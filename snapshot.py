@@ -1,0 +1,1362 @@
+"""Composes one board snapshot from whichever providers the config named.
+
+This is where the honest-absence rule is actually enforced. Every panel is built
+from a provider that may not exist, may have failed, or may be mid-refresh, and
+each of those three is a different thing to say. Nothing here invents a value to
+fill a gap: a panel with no provider says so, a panel whose provider failed says
+what failed and how old the value it is still showing is, and a panel that has
+never had a value says it is loading.
+
+The joins live here too, because none of them belong to a single provider: a PR
+gets its gate verdict from a worktree, its distance from trunk from a batched
+`for-each-ref`, and its bucket from all three.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import re
+import subprocess
+import time
+
+import sessions
+import todos
+from cache import Cache
+from config import BoardConfig, PoolConfig
+from model import Item, LaneActivity, Panel, PullRequest, VerdictSegment, jsonable
+from providers import prruns
+from providers.appruns import AppRunProvider
+from providers.exec_provider import ExecProvider
+from providers.github import GitHubPRProvider, to_pull_request
+from providers.leases import LeasePoolProvider
+from providers.processes import (
+    ACTIVE,
+    DAEMON,
+    REMNANT,
+    SERVING,
+    ProcessProvider,
+    alarm_state,
+    classify,
+    interactive_builds,
+    lane_activity,
+    serves_slotted_gradle,
+    subtree_pids,
+)
+from providers.slots import SlotPoolProvider, typical_holds
+from providers.worktrees import WorktreeProvider
+
+# Cleanliness is the one per-worktree cost, so it is scoped to the worktrees
+# something else already points at, and bounded even then.
+MAX_CLEAN_CHECKS = 80
+
+
+class Board:
+    """Owns the providers and the cache, and produces snapshots."""
+
+    def __init__(self, cfg: BoardConfig) -> None:
+        self.cfg = cfg
+        self.cache = Cache(name=cfg.name)
+        # The first slots pool is the primary one and keeps the panel names the
+        # page and the tests already know. Any further pool is a real semaphore
+        # with its own size, queue and holds, reported beside it rather than
+        # folded into it: a lint waiting on an analyzer lane is not a compile
+        # lane being busy, and one number covering both describes neither.
+        slot_cfgs = cfg.pools_of("slots")
+        self.slots = SlotPoolProvider(slot_cfgs[0]) if slot_cfgs else None
+        self.extra_slots = tuple(SlotPoolProvider(pool, primary=False) for pool in slot_cfgs[1:])
+        self.leases = tuple(LeasePoolProvider(pool) for pool in cfg.pools if pool.kind == "leases")
+        self.worktrees = (
+            WorktreeProvider(
+                cfg.repo_root, cfg.worktrees, cfg.github.trunk if cfg.github else "main"
+            )
+            if cfg.worktrees and cfg.worktrees.enabled
+            else None
+        )
+        self.github = GitHubPRProvider(cfg.github) if cfg.github else None
+        # A short-lived cache of the live tmux sessions, shared by every state
+        # poll so the merged-pull join does not add a tmux list per request.
+        self._live_sessions: tuple[float, list] = (0.0, [])
+        self.processes = (
+            ProcessProvider(cfg.processes) if cfg.processes and cfg.processes.enabled else None
+        )
+        self.appruns = AppRunProvider(cfg.appruns) if cfg.appruns and cfg.appruns.enabled else None
+        self.execs = tuple(ExecProvider(p) for p in cfg.providers)
+
+    def close(self) -> None:
+        self.cache.close()
+
+    # -- panels ------------------------------------------------------------
+
+    def _panel(
+        self,
+        name: str,
+        title: str,
+        key: str,
+        ttl: float,
+        producer,
+        *,
+        background: bool = False,
+        blocking: bool = False,
+        persist: bool = False,
+    ) -> Panel:
+        entry = self.cache.get(
+            key, ttl, producer, background=background, blocking=blocking, persist=persist
+        )
+        return Panel(
+            name=name,
+            title=title,
+            present=True,
+            ok=entry.error is None and entry.value is not None,
+            ts=entry.ts,
+            stale=entry.stale,
+            error=entry.error,
+            ttl=ttl,
+            data=entry.value,
+        )
+
+    def _history_panel(self, provider: SlotPoolProvider, key: str, *, blocking: bool) -> Panel:
+        """The lane log, reduced to what each label typically takes.
+
+        The raw events are deliberately not carried in the snapshot. A thousand
+        of them ride in every poll for a panel the page does not draw, and the
+        only thing read from them is the per-label typical. `/api/history` still
+        serves the events themselves for anyone who wants them.
+        """
+        cfg = provider.cfg
+        entry = self.cache.get(
+            key,
+            cfg.history_ttl,
+            lambda: provider.read_history(cfg.history_lines),
+            blocking=blocking,
+        )
+        raw = entry.value or {}
+        events = raw.get("events") or []
+        return Panel(
+            name=key,
+            title=f"{provider.name} history",
+            present=True,
+            ok=entry.error is None and entry.value is not None,
+            ts=entry.ts,
+            stale=entry.stale,
+            error=entry.error,
+            ttl=cfg.history_ttl,
+            data={
+                "path": raw.get("path"),
+                "exists": bool(raw.get("present")),
+                "events_read": len(events),
+                "samples": cfg.typical_samples,
+                "typical": typical_holds(events, cfg.typical_samples),
+            },
+        )
+
+    def _extra_lane_panel(self, provider: SlotPoolProvider, *, blocking: bool) -> Panel:
+        """One further slots pool: its lanes and its own typical durations.
+
+        The typicals ride inside the pool's own panel rather than in a second
+        top-level history panel, because they are only ever read beside these
+        lanes and a pool's own log is the only honest source for them.
+        """
+        key = f"pool:lanes:{provider.name}"
+        panel = self._panel(
+            key, provider.name, key, provider.cfg.ttl, provider.read, blocking=blocking
+        )
+        history = self._history_panel(provider, f"history:{provider.name}", blocking=blocking)
+        data = dict(panel.data or {})
+        data["typical"] = (history.data or {}).get("typical") or {}
+        data["name"] = provider.name
+        return dataclasses.replace(panel, data=data)
+
+    def _pool_cfg(self, name: str):
+        """The config of the slots pool with this name, falling back to the primary.
+
+        A pool's own `long_hold_seconds` is what its lanes are judged against:
+        a 40-second lint and a 30-minute cross-compile share no useful mark.
+        """
+        for provider in [self.slots, *self.extra_slots] if self.slots else []:
+            if provider.name == name:
+                return provider.cfg
+        return self.slots.cfg
+
+    def _absent(self, name: str, title: str, reason: str) -> Panel:
+        return Panel(name=name, title=title, present=False, ok=False, reason=reason)
+
+    # -- the snapshot ------------------------------------------------------
+
+    def snapshot(self, *, blocking: bool = False) -> dict:
+        now = time.time()
+        panels: dict[str, Panel] = {}
+
+        panels["lanes"] = (
+            self._panel(
+                "lanes",
+                self.slots.name,
+                "pool:lanes",
+                self.slots.cfg.ttl,
+                self.slots.read,
+                blocking=blocking,
+            )
+            if self.slots
+            else self._absent(
+                "lanes",
+                "build lanes",
+                "no build-lane pool is configured, so how busy this machine is cannot be shown",
+            )
+        )
+
+        panels["history"] = (
+            self._history_panel(self.slots, "history", blocking=blocking)
+            if self.slots
+            else self._absent("history", "lane history", "there is no build-lane pool to log")
+        )
+
+        # Every further slots pool, each carrying its own lanes, queue and
+        # typical durations, so the page can draw it in the same idiom without
+        # any of them borrowing the primary pool's numbers.
+        extra_lane_panels = [
+            self._extra_lane_panel(provider, blocking=blocking) for provider in self.extra_slots
+        ]
+        panels["lanes_extra"] = Panel(
+            name="lanes_extra",
+            title="other lane pools",
+            present=bool(extra_lane_panels),
+            ok=all(p.ok for p in extra_lane_panels),
+            ts=min((p.ts for p in extra_lane_panels if p.ts), default=None),
+            data=extra_lane_panels,
+            reason=None if extra_lane_panels else "this machine has one lane pool",
+        )
+
+        lease_panels = []
+        for provider in self.leases:
+            lease_panels.append(
+                self._panel(
+                    f"pool:{provider.name}",
+                    provider.name,
+                    f"pool:{provider.name}",
+                    provider.cfg.ttl,
+                    provider.read,
+                    blocking=blocking,
+                )
+            )
+        panels["pools"] = Panel(
+            name="pools",
+            title="device pools",
+            present=bool(lease_panels),
+            ok=all(p.ok for p in lease_panels),
+            ts=min((p.ts for p in lease_panels if p.ts), default=None),
+            data=lease_panels,
+            reason=None if lease_panels else "no device pools are configured",
+        )
+
+        # Primed before the worktrees because the cleanliness scan is scoped to
+        # the worktrees that have a PR, and on a cold start it would otherwise
+        # have nothing to scope by and walk the whole fleet.
+        gh_entry = self._prime_github(blocking=blocking)
+        panels["processes"] = self._process_panel(
+            panels["lanes"], extra_lane_panels, now, blocking=blocking
+        )
+        worktrees, wt_panel = self._worktree_panel(blocking=blocking)
+        panels["worktrees"] = wt_panel
+
+        pulls, gh_panel = self._github_panel(gh_entry, worktrees, now)
+        pulls.extend(self._session_held_pulls(pulls))
+        pulls.sort(key=lambda p: -p.number)
+        open_pulls = [p for p in pulls if p.state == "OPEN"]
+        panels["github"] = gh_panel
+
+        if self.appruns is not None:
+            panels["appruns"] = self._panel(
+                "appruns",
+                "App runner",
+                "appruns",
+                self.appruns.cfg.ttl,
+                self.appruns.read,
+                blocking=blocking,
+            )
+
+        for provider in self.execs:
+            panels[f"exec:{provider.name}"] = self._panel(
+                f"exec:{provider.name}",
+                provider.cfg.title or provider.name,
+                f"exec:{provider.name}",
+                provider.cfg.ttl,
+                provider.read,
+                blocking=blocking,
+            )
+
+        items = self._items(now, panels, worktrees, open_pulls)
+        items = sorted([*items, *self._pr_run_items(worktrees, open_pulls)], key=lambda i: i.rank)
+        # The count, not the list: the list is truncated to what the panel shows,
+        # and a verdict that says 8 beside a panel saying 12 is worse than none.
+        # The count of builds actually running outside the cap. Parked daemons
+        # and idle leftovers are in the panel with their own lines; putting them
+        # in this number would be claiming work that is not happening.
+        outside = (panels["processes"].data or {}).get("active_count") or 0
+        outside_level = (panels["processes"].data or {}).get("level") or "quiet"
+        ready = [p for p in open_pulls if is_ready(p, self.cfg)]
+        green_not_ready = [p for p in open_pulls if p.bucket == "green" and p not in ready]
+        lanes_data = panels["lanes"].data or {}
+        slots = lanes_data.get("slots") or []
+        waiters = [w for w in (lanes_data.get("waiters") or []) if w.alive and w.rank]
+        running = [s for s in slots if s.occupied and s.alive is not False]
+
+        return jsonable(
+            {
+                "now": now,
+                "project": {
+                    "name": self.cfg.name,
+                    "root": str(self.cfg.repo_root),
+                    "config": str(self.cfg.source) if self.cfg.source else None,
+                    "repo": self.cfg.github.repo if self.cfg.github else None,
+                    "trunk": self.cfg.github.trunk if self.cfg.github else None,
+                    "accent": {"day": self.cfg.accent_day, "night": self.cfg.accent_night},
+                },
+                "capabilities": {
+                    "reprioritize": (lanes_data.get("control") or {}),
+                    "checks_are_authoritative": False,
+                    # Per pool, because a control script can know how to reorder
+                    # one queue and have no way to name another.
+                    "queues": [
+                        {"name": panel.title, "control": (panel.data or {}).get("control") or {}}
+                        for panel in [panels["lanes"], *extra_lane_panels]
+                        if panel.present
+                    ],
+                },
+                "panels": panels,
+                "summary": {
+                    "verdict": verdict_line(
+                        items,
+                        ready,
+                        green_not_ready,
+                        waiters,
+                        running,
+                        slots,
+                        outside,
+                        outside_level,
+                        extra_pools=[_pool_summary(panel) for panel in extra_lane_panels],
+                    ),
+                    "stuck": [i.key for i in items if i.severity == "stuck"],
+                    "ready": [p.number for p in ready],
+                    "lanes_running": len(running),
+                    "lanes_total": len(slots),
+                    "waiting": len(waiters),
+                    "unslotted": outside,
+                },
+                "items": items,
+                "worktrees": worktrees,
+                "pulls": pulls,
+                # What to call each device family on the runner's tabs. Config,
+                # not code: "ios" is the key the run scripts write, "iPhone" is
+                # what the person holding it calls the thing.
+                "appRunLabels": dict(self.appruns.cfg.labels) if self.appruns else {},
+                "todos": self._todos_view(),
+                # Branch to open pull request, so a lane or a queued ticket can
+                # say which review its build belongs to. Built once here rather
+                # than scanned per row in the page.
+                "branch_prs": {
+                    p.branch: {"number": p.number, "url": p.url, "title": p.title}
+                    for p in open_pulls
+                    if p.branch
+                },
+            }
+        )
+
+    # -- build work outside the lanes --------------------------------------
+
+    def _process_panel(
+        self, lanes: Panel, extra: list[Panel], now: float, *, blocking: bool
+    ) -> Panel:
+        if self.processes is None:
+            return self._absent(
+                "processes",
+                "outside the lanes",
+                "process reporting is off, so builds running outside the lane cap are not shown",
+            )
+        cfg = self.cfg.processes
+        # `ps` over a couple of thousand processes takes seconds on a machine
+        # that is already loaded, which is precisely when this panel matters, so
+        # it never runs on the request thread.
+        entry = self.cache.get(
+            "processes", cfg.ttl, self.processes.read, background=True, blocking=blocking
+        )
+        raw = entry.value or {}
+        # The lane holders are the whole point of the comparison, so a lanes
+        # panel that failed leaves this one unable to answer rather than
+        # reporting every build as unslotted.
+        # Every pool's holders, not just the primary's. A lint holding an
+        # analyzer lane is capped work, and leaving it out of this map would
+        # report every lint as running outside the cap.
+        owners: dict[int, int] = {}
+        for panel in [lanes, *extra]:
+            for slot in (panel.data or {}).get("slots") or []:
+                if slot.pid is not None:
+                    owners[slot.pid] = slot.n
+        rows = raw.get("rows") or []
+        # Gradle's client and its daemon are separate trees, so a busy daemon is
+        # judged by whether anything admitted could be waiting on it.
+        gradle_slotted = serves_slotted_gradle(rows, owners, cfg) if rows else False
+        heavy = classify(rows, cfg, owners, gradle_slotted=gradle_slotted)
+        # Keyed by pool, because lane 1 exists in every pool and a flat map
+        # would have them overwrite each other.
+        activity = (
+            {
+                panel.title: self._lane_activity(rows, panel, now)
+                for panel in [lanes, *extra]
+                if panel.present
+            }
+            if rows
+            else {}
+        )
+        lanes_known = lanes.present and bool(lanes.data)
+        # Without the lane holders there is nothing to compare against, so every
+        # build would read as unslotted. Say the comparison could not be made
+        # rather than accuse all of them.
+        unslotted = [h for h in heavy if not h.slotted] if lanes_known else []
+        slotted = [h for h in heavy if h.slotted]
+        # A build a person started in an IDE is neither: it never asked the cap
+        # for permission, and it is not the fleet's work to account for. It is
+        # shown in a reserved lane instead, and only what is shown there is
+        # taken out of this panel, so a build with no free reserved lane to
+        # appear in stays counted here rather than vanishing from the board.
+        interactive = interactive_builds(rows, unslotted, cfg) if rows else []
+        free_reserved = [
+            slot
+            for slot in (lanes.data or {}).get("slots") or []
+            if slot.reserved and not slot.occupied
+        ]
+        shown = interactive[: len(free_reserved)]
+        claimed: set[int] = set()
+        for build in shown:
+            # Every tree the build owns, not only the one naming the row, or the
+            # rest would be drawn in a lane and counted here at the same time.
+            for root in build.pids or (build.pid,):
+                claimed |= subtree_pids(rows, root)
+        unslotted = [h for h in unslotted if h.pid not in claimed]
+        # The three sub-classes are the whole point: a headline that counts a
+        # parked daemon and a corpse alongside a running build reports five
+        # problems where there is one, and a reader who learns that stops
+        # reading the number.
+        active = [h for h in unslotted if h.activity == ACTIVE]
+        daemons = [h for h in unslotted if h.activity == DAEMON]
+        remnants = [h for h in unslotted if h.activity == REMNANT]
+        # A daemon doing an admitted build's work is not the fleet running
+        # uncapped: it is the cap's own work, in another process tree.
+        serving = [h for h in unslotted if h.activity == SERVING]
+        # Only the active set weighs on the alarm. Daemons are supposed to be
+        # there, and a remnant is worth reaping without being worth shouting at.
+        level, reason = alarm_state(
+            count=len(active),
+            cpu_percent=sum(h.cpu for h in active),
+            rss_mb=sum(h.rss_mb for h in active),
+            load_per_core=raw.get("load_per_core"),
+            load=(raw.get("load") or [None])[0],
+            cores=raw.get("cores"),
+            pressure=raw.get("pressure"),
+            cfg=cfg,
+        )
+        return Panel(
+            name="processes",
+            title="outside the lanes",
+            present=True,
+            ok=entry.error is None and entry.value is not None,
+            ts=entry.ts,
+            stale=entry.stale,
+            error=entry.error,
+            ttl=cfg.ttl,
+            data={
+                "lanes_known": lanes_known,
+                "heavy": heavy[: cfg.top] if not lanes_known else [],
+                "heavy_count": len(heavy),
+                "load": raw.get("load"),
+                "cores": raw.get("cores"),
+                "load_per_core": raw.get("load_per_core"),
+                "pressure": raw.get("pressure"),
+                "level": level,
+                "level_reason": reason,
+                "alert_unslotted": cfg.alert_unslotted,
+                "unslotted": unslotted[: cfg.top],
+                "unslotted_count": len(unslotted),
+                "unslotted_cpu": round(sum(h.cpu for h in unslotted), 1),
+                "unslotted_rss_mb": round(sum(h.rss_mb for h in unslotted), 1),
+                "active_count": len(active),
+                "active_cpu": round(sum(h.cpu for h in active), 1),
+                "active_rss_mb": round(sum(h.rss_mb for h in active), 1),
+                "daemon_count": len(daemons),
+                "daemon_rss_mb": round(sum(h.rss_mb for h in daemons), 1),
+                "serving_count": len(serving),
+                "serving_cpu": round(sum(h.cpu for h in serving), 1),
+                "remnant_count": len(remnants),
+                "remnant_rss_mb": round(sum(h.rss_mb for h in remnants), 1),
+                "remnant_pids": [h.pid for h in remnants],
+                "slotted_count": len(slotted),
+                "lane_activity": activity,
+                # The human's own builds, in the order the reserved lanes take
+                # them. `interactive_unshown` is the honest remainder: those are
+                # still in the rows and counts above.
+                "interactive": shown,
+                "interactive_unshown": len(interactive) - len(shown),
+                "patterns": raw.get("patterns") or [],
+            },
+        )
+
+    def _lane_activity(self, rows: list[dict], lanes: Panel, now: float) -> dict:
+        """What every held lane's process tree is doing, and whether it is wedged.
+
+        A lane holder can be alive and doing nothing at all: the sccache server
+        dying under memory pressure leaves its clients blocked forever on a
+        socket that will never answer, and the lane is held until someone
+        notices. `alive` cannot see that and CPU can, so the two are reported as
+        different things: a lane burning CPU past its mark is slow, a lane
+        burning none is wedged.
+
+        A gradle-class lane is exempt from the verdict, never from the
+        measurement. Gradle hands its work to a daemon detached from the client,
+        so the client's tree is idle by construction for the whole build and its
+        CPU is evidence of nothing. Without the exemption every Android build
+        past the mark was reported wedged while its worker burned CPU a few pids
+        away, which is the worst kind of wrong for this row: it invites killing
+        a build that is working.
+
+        The lane is recognised by its own label, not by scanning its subtree for
+        a marker. `serves_slotted_gradle` does the latter and has to, since it
+        answers a question about daemons that have no lane of their own — but it
+        matches against whole command lines, and those carry worktree paths, so
+        an iOS lane in a worktree branched as `android-build-…` would match on
+        its path alone and be quietly exempted. The label is set by the recipe
+        that took the lane and names the command rather than where it ran.
+        """
+        cfg = self.cfg.processes
+        mark = self._pool_cfg(lanes.title).long_hold_seconds if self.slots else 1800
+        out: dict[str, LaneActivity] = {}
+        for slot in (lanes.data or {}).get("slots") or []:
+            if not slot.occupied or slot.alive is False or slot.since is None:
+                continue
+            found = lane_activity(rows, slot.pid)
+            if not found.found:
+                continue
+            past_mark = (now - slot.since) >= mark
+            label = (slot.label or "").lower()
+            detached = any(marker in label for marker in cfg.gradle_markers)
+            out[str(slot.n)] = dataclasses.replace(
+                found,
+                wedged=past_mark and not detached and found.cpu_percent <= cfg.wedge_cpu_percent,
+            )
+        return out
+
+    # -- worktrees ---------------------------------------------------------
+
+    def _worktree_panel(self, *, blocking: bool) -> tuple[list, Panel]:
+        if self.worktrees is None:
+            return [], self._absent(
+                "worktrees",
+                "worktrees & gate state",
+                "worktree reporting is switched off in the board config",
+            )
+        cfg = self.cfg.worktrees
+        entry = self.cache.get("worktrees", cfg.ttl, self.worktrees.read, blocking=blocking)
+        raw = entry.value or {}
+        trees = raw.get("worktrees") or []
+        clean = self._cleanliness(trees, blocking=blocking)
+        judged = [self.worktrees.judge(t, clean.get(t["path"])) for t in trees]
+        ahead_behind = raw.get("ahead_behind") or {}
+        judged = [
+            dataclasses.replace(
+                w,
+                ahead=ahead_behind.get(w.branch, (None, None))[0] if w.branch else None,
+                behind=ahead_behind.get(w.branch, (None, None))[1] if w.branch else None,
+            )
+            for w in judged
+        ]
+        panel = Panel(
+            name="worktrees",
+            title="worktrees & gate state",
+            present=True,
+            ok=entry.error is None and entry.value is not None,
+            ts=entry.ts,
+            stale=entry.stale,
+            error=entry.error,
+            ttl=cfg.ttl,
+            data={
+                "count": len(judged),
+                "gates": list(cfg.gates),
+                "gate_dir": cfg.gate_dir,
+                "fetch_age": raw.get("fetch_age"),
+                "trunk_ref": raw.get("trunk_ref"),
+                "ahead_behind_error": raw.get("ahead_behind_error"),
+                # Not "pending": these are the worktrees nothing points at, so
+                # the board deliberately never spends a `git status` on them.
+                "cleanliness_unchecked": sum(1 for t in trees if t["path"] not in clean),
+            },
+        )
+        return judged, panel
+
+    def _cleanliness(self, trees: list[dict], *, blocking: bool) -> dict[str, dict]:
+        cfg = self.cfg.worktrees
+        if cfg.dirty_check == "off":
+            return {}
+        wanted = self._interesting(trees)
+        entry = self.cache.get(
+            "worktrees.clean",
+            cfg.dirty_ttl,
+            lambda: self.worktrees.cleanliness(wanted),
+            background=True,
+            blocking=blocking,
+        )
+        return entry.value or {}
+
+    def _interesting(self, trees: list[dict]) -> list[str]:
+        """The worktrees worth a status call: the ones with a PR or a running build."""
+        by_branch = {t.get("branch"): t["path"] for t in trees if t.get("branch")}
+        wanted: list[str] = []
+        pulls = self.cache.peek("github") or None
+        payload = pulls.value if pulls else None
+        if payload:
+            for raw in payload.get("pulls") or []:
+                path = by_branch.get(raw.get("headRefName"))
+                if path and path not in wanted:
+                    wanted.append(path)
+        lanes = self.cache.peek("pool:lanes")
+        if lanes and lanes.value:
+            for record in list(lanes.value.get("slots") or []) + list(
+                lanes.value.get("waiters") or []
+            ):
+                path = getattr(record, "worktree", None)
+                if path and path not in wanted:
+                    wanted.append(path)
+        if not wanted:
+            # Nothing points anywhere yet (first poll, or no GitHub provider), so
+            # fall back to the whole fleet rather than reporting nothing at all.
+            wanted = [t["path"] for t in trees]
+        return wanted[:MAX_CLEAN_CHECKS]
+
+    # -- pull requests -----------------------------------------------------
+
+    def _prime_github(self, *, blocking: bool):
+        if self.github is None:
+            return None
+        return self.cache.get(
+            "github",
+            self.cfg.github.cache_seconds,
+            self.github.read,
+            background=True,
+            blocking=blocking,
+            persist=True,
+        )
+
+    def _github_panel(self, entry, worktrees: list, now: float) -> tuple[list, Panel]:
+        if self.github is None or entry is None:
+            return [], self._absent(
+                "github",
+                "merge queue",
+                "no GitHub repo is configured, so open pull requests cannot be shown",
+            )
+        cfg = self.cfg.github
+        raw = entry.value or {}
+        pulls = []
+        by_branch = {w.branch: w for w in worktrees if w.branch}
+        by_head = {w.head: w for w in worktrees if w.head}
+        for record in raw.get("pulls") or []:
+            pull = to_pull_request(record, cfg)
+            if pull is None:
+                continue
+            worktree = by_branch.get(pull.branch) or by_head.get(pull.head_sha)
+            pull = attach_worktree(pull, worktree, cfg, now)
+            if worktree is not None and pull.branch:
+                run = prruns.load(worktree.path, pull.branch, worktree.tree_hash)
+                if run is not None:
+                    pull = dataclasses.replace(pull, pr_run=run)
+            pulls.append(pull)
+        pulls.sort(key=lambda p: -p.number)
+        panel = Panel(
+            name="github",
+            title="merge queue",
+            present=True,
+            ok=entry.error is None and entry.value is not None,
+            ts=entry.ts,
+            stale=entry.stale,
+            error=entry.error,
+            ttl=cfg.cache_seconds,
+            data={
+                "repo": cfg.repo,
+                "trunk": cfg.trunk,
+                "count": len(pulls),
+                "loading": entry.loading and entry.value is None,
+                "stale_days": cfg.stale_days,
+                "behind_warn": cfg.behind_warn,
+            },
+        )
+        return pulls, panel
+
+    def _session_held_pulls(self, pulls: list) -> list:
+        """Merged or closed pulls whose board sessions are still alive.
+
+        Merging removes a pull from the open list at exactly the moment its
+        merge session starts the interesting part — rebasing stacked children,
+        closing resolved issues — so a pull with live sessions keeps its card,
+        marked with its real state, until the user dismisses it. Dismissing is
+        what reaps the sessions; nothing here does.
+        """
+        if self.github is None:
+            return []
+        open_numbers = {str(p.number) for p in pulls}
+        out: list = []
+        seen: set[str] = set()
+        for sess in self._sessions_live():
+            number = sess.pr
+            # Work sessions are keyed by a todo id, not a pull request number,
+            # so they never belong in this join (and must not cost a gh call).
+            if not number or not number.isdigit() or number in open_numbers or number in seen:
+                continue
+            seen.add(number)
+            raw = self.github.lookup(number)
+            if not raw:
+                continue
+            pull = to_pull_request(raw, self.cfg.github)
+            if pull is not None and pull.state != "OPEN":
+                out.append(pull)
+        return out
+
+    def _pr_run_items(self, worktrees: list, pulls: list) -> list:
+        """The /pr pipeline states parked on a human, as attention items.
+
+        Pulls carry their artifact already. Worktrees whose branch has no open
+        pull are scanned too, because a run parked on plan approval exists
+        before any pull request does — that state was previously invisible
+        everywhere.
+        """
+        items: list[Item] = []
+        seen: set[str] = set()
+        for pull in pulls:
+            if pull.pr_run and pull.branch:
+                seen.add(pull.branch)
+                item = self._pr_run_item(pull.pr_run, f"#{pull.number}", pull.branch, pull.url)
+                if item:
+                    items.append(item)
+        for w in worktrees:
+            if not w.branch or w.branch in seen:
+                continue
+            run = prruns.load(w.path, w.branch, w.tree_hash)
+            if run:
+                item = self._pr_run_item(run, w.branch, w.branch, None)
+                if item:
+                    items.append(item)
+        return items
+
+    def _pr_run_item(self, run: dict, label: str, branch: str, url: str | None):
+        stop = run.get("stop")
+        at = run.get("at")
+        key = f"prrun-{branch}"
+        if stop == "not-converging":
+            blockers = run.get("blockers") or []
+            first = blockers[0]["summary"] if blockers else ""
+            return Item(
+                key=key,
+                severity="stuck",
+                kind="prrun",
+                rank=4,
+                title=f"{label} converge is contested — do not re-run",
+                why=(
+                    "a blocker came back unchanged after a fix attempt, so the fixer and the "
+                    "rubric disagree and re-running cannot settle it"
+                    + (f". First blocker: {first}" if first else "")
+                ),
+                since=at,
+                url=url,
+            )
+        if stop == "needs-input":
+            questions = run.get("questions") or []
+            return Item(
+                key=key,
+                severity="attention",
+                kind="prrun",
+                rank=8,
+                title=f"{label} converge is waiting on a decision",
+                why=(
+                    questions[0]
+                    if questions
+                    else "the fixer hit a design decision and refused to guess"
+                )
+                + " — answer in its session",
+                since=at,
+                url=url,
+            )
+        if stop == "needs-approval":
+            budget = run.get("budget")
+            spent = f"its {budget}-cycle budget" if budget else "its cycle budget"
+            return Item(
+                key=key,
+                severity="attention",
+                kind="prrun",
+                rank=9,
+                title=f"{label} converge spent {spent} short of ready",
+                why="approve more cycles in its session, or take the branch over",
+                since=at,
+                url=url,
+            )
+        if run.get("dead"):
+            return Item(
+                key=key,
+                severity="attention",
+                kind="prrun",
+                rank=7,
+                title=f"{label} converge died mid-run",
+                why=(
+                    "the run stopped stamping and its owner process is gone, so the worktree "
+                    "state is unknown — look at it before re-running anything"
+                ),
+                since=at,
+                url=url,
+            )
+        if run.get("phase") == "awaiting-approval":
+            return Item(
+                key=key,
+                severity="attention",
+                kind="prrun",
+                rank=7,
+                title=f"a /pr plan on {branch} is waiting for approval",
+                why="no code exists yet; the run is parked until the plan is read in its session",
+                since=at,
+                url=url,
+            )
+        return None
+
+    def _todos_view(self) -> list[dict]:
+        """The saved prompts, each stamped with whether its session is live."""
+        items = todos.load(self.cfg.repo_root)
+        live = {s.name for s in self._sessions_live()}
+        for item in items:
+            item["running"] = bool(item.get("session")) and item["session"] in live
+        return items
+
+    def forget_sessions(self) -> None:
+        """Drop the live-session cache, so a dismiss is visible on the next poll."""
+        self._live_sessions = (0.0, [])
+
+    def _sessions_live(self) -> list:
+        ts, cached = self._live_sessions
+        now = time.time()
+        if now - ts < 10:
+            return cached
+        try:
+            live = sessions.Tmux().sessions()
+        except (sessions.SessionError, subprocess.SubprocessError):
+            live = cached
+        self._live_sessions = (now, live)
+        return live
+
+    def _long_hold_item(
+        self, slot, where: str, wedge: LaneActivity | None, cfg, lane_name: str, prefix: str
+    ) -> Item:
+        """A lane past its own pool's mark, as either wedged or merely slow."""
+        mark = fmt_short(cfg.long_hold_seconds)
+        if wedge is None:
+            return Item(
+                key=f"{prefix}lane-{slot.n}-long",
+                severity="attention",
+                kind="lane",
+                rank=11,
+                title=f"{lane_name} has been held a long time",
+                why=(
+                    f"pid {slot.pid} has held it for longer than this pool's {mark} mark. "
+                    "A running build cannot be handed over, so nothing can free it but the "
+                    "build itself."
+                ),
+                since=slot.since,
+                meta=where,
+                command=f"ps -o etime=,command= -p {slot.pid}",
+            )
+        spent = (
+            f"{wedge.cpu_seconds:.0f}s of CPU time in total"
+            if wedge.cpu_seconds is not None
+            else "no measurable CPU time"
+        )
+        target = wedge.idle_pid if wedge.idle_pid is not None else slot.pid
+        deepest = (
+            f"The deepest idle process under it is {wedge.idle_name} (pid {wedge.idle_pid}), "
+            "which is the one to kill: killing the wrapper holding the lane would leak the "
+            "lane instead of freeing it."
+            if wedge.idle_pid is not None and wedge.idle_depth > 0
+            else "Nothing is left under it, so the holder itself is all there is to kill."
+        )
+        return Item(
+            key=f"{prefix}lane-{slot.n}-long",
+            severity="stuck",
+            kind="lane",
+            rank=5,
+            title=f"{lane_name} is over budget and nothing in it is running",
+            why=(
+                f"pid {slot.pid} is past this pool's {mark} mark and its whole process tree "
+                f"({wedge.processes} process(es)) is using {wedge.cpu_percent:.1f}% CPU, with "
+                f"{spent}. That is what a wedged build looks like rather than a slow one. "
+                + deepest
+            ),
+            since=slot.since,
+            meta=wedge.idle_command or where,
+            command=f"kill {target}",
+        )
+
+    # -- what needs a decision ---------------------------------------------
+
+    def _pool_items(self, panel: Panel, wedged: dict, *, primary: bool, now: float) -> list[Item]:
+        """The decisions one slots pool's lanes and queue are asking for.
+
+        Item keys carry the pool for every pool but the primary, so two pools
+        each holding a dead lane 2 raise two cards rather than one overwriting
+        the other. The primary keeps the bare keys the board has always used.
+        """
+        items: list[Item] = []
+        data = panel.data or {}
+        cfg = self._pool_cfg(panel.title)
+        prefix = "" if primary else f"{_slug(panel.title)}-"
+
+        # "Lane 2" is unambiguous on a one-pool machine and says nothing on a
+        # machine with two, so the pool is named where it is not the primary.
+        def lane_name(n: int) -> str:
+            return f"Lane {n}" if primary else f"Lane {n} of {panel.title}"
+
+        for slot in data.get("slots") or []:
+            if not slot.occupied:
+                continue
+            if slot.pid is None:
+                items.append(
+                    Item(
+                        key=f"{prefix}lane-{slot.n}-malformed",
+                        severity="attention",
+                        kind="lane",
+                        rank=13,
+                        title=f"{lane_name(slot.n)} is held by something the board cannot name",
+                        why=f"{slot.malformed}. The lane is taken either way.",
+                        since=slot.since,
+                    )
+                )
+                continue
+            age = None if slot.since is None else max(0.0, now - slot.since)
+            where = f"{slot.label or 'unlabelled'} · {slot.worktree or 'unknown worktree'}"
+            if slot.alive is False:
+                items.append(
+                    Item(
+                        key=f"{prefix}lane-{slot.n}",
+                        severity="attention",
+                        kind="lane",
+                        rank=10,
+                        title=f"{lane_name(slot.n)} is held by a process that is gone",
+                        why=(
+                            f"pid {slot.pid} exited without releasing it. The next build "
+                            "to ask for a lane reclaims it automatically, so this only "
+                            "costs while nothing is building."
+                        ),
+                        since=slot.since,
+                        meta=where,
+                    )
+                )
+            elif age is not None and age > cfg.long_hold_seconds:
+                items.append(
+                    self._long_hold_item(
+                        slot, where, wedged.get(str(slot.n)), cfg, lane_name(slot.n), prefix
+                    )
+                )
+
+        for waiter in data.get("waiters") or []:
+            if not waiter.alive or waiter.arrival is None:
+                continue
+            if max(0.0, now - waiter.arrival) < cfg.slow_wait_seconds:
+                continue
+            items.append(
+                Item(
+                    key=f"{prefix}waiter-{waiter.pid}",
+                    severity="attention",
+                    kind="queue",
+                    rank=12,
+                    title=(
+                        f"{waiter.label or 'a build'} has been waiting for "
+                        + ("a lane" if primary else f"a lane in {panel.title}")
+                    ),
+                    why=(
+                        f"pid {waiter.pid} is number {waiter.rank} in the queue "
+                        f"at {waiter.priority} priority."
+                    ),
+                    since=waiter.arrival,
+                    meta=waiter.branch or waiter.worktree,
+                )
+            )
+        return items
+
+    def _items(
+        self, now: float, panels: dict[str, Panel], worktrees: list, pulls: list
+    ) -> list[Item]:
+        items: list[Item] = []
+        processes = panels["processes"].data or {}
+        activity = processes.get("lane_activity") or {}
+        wt_cfg = self.cfg.worktrees
+        by_path = {w.path: w for w in worktrees}
+
+        # Every pool's lanes and queue, each judged against its own marks. A
+        # pool nobody is using contributes nothing, which is the point: an idle
+        # pool is not news.
+        for panel in [panels["lanes"], *(panels["lanes_extra"].data or [])]:
+            if not panel.present:
+                continue
+            items.extend(
+                self._pool_items(
+                    panel,
+                    {n: a for n, a in (activity.get(panel.title) or {}).items() if a.wedged},
+                    primary=panel.name == "lanes",
+                    now=now,
+                )
+            )
+
+        outside = processes.get("active_count") or 0
+        # Only the alarm state raises a card. Work outside the cap on a machine
+        # that is coping is worth seeing in the panel and is not a decision.
+        if outside and processes.get("level") == "alarm":
+            running = [h for h in (processes.get("unslotted") or []) if h.activity == ACTIVE]
+            where = ", ".join(sorted({h.worktree or h.name for h in running}))
+            builds = "build is" if outside == 1 else "builds are"
+            items.append(
+                Item(
+                    key="processes-unslotted",
+                    severity="stuck",
+                    kind="process",
+                    rank=4,
+                    title=f"{outside} {builds} running outside the cap while the machine struggles",
+                    why=(
+                        "These builds hold no lane, so the cap never saw them and the lanes "
+                        "above read calm while they run. "
+                        + (processes.get("level_reason") or "The machine is under strain.")
+                    ),
+                    meta=where or None,
+                    command="ps -Aww -o pid,ppid,pcpu,rss,command | sort -k3 -rn | head -20",
+                )
+            )
+        # A leftover is worth reaping and is never an emergency: nothing is
+        # waiting on it, it is just holding memory until someone kills it.
+        leftovers = processes.get("remnant_count") or 0
+        pids = processes.get("remnant_pids") or []
+        if leftovers and pids:
+            held = processes.get("remnant_rss_mb") or 0
+            items.append(
+                Item(
+                    key="processes-remnants",
+                    severity="attention",
+                    kind="process",
+                    rank=16,
+                    title=(
+                        f"{leftovers} idle leftover{'' if leftovers == 1 else 's'} "
+                        f"{'is' if leftovers == 1 else 'are'} holding {fmt_mb(held)}"
+                    ),
+                    why=(
+                        "Each one is idle and has lost the caller that was waiting on it, so "
+                        "nothing will collect its output. Killing them frees the memory and "
+                        "affects nothing else."
+                    ),
+                    meta=", ".join(
+                        sorted(
+                            {
+                                h.worktree or h.name
+                                for h in (processes.get("unslotted") or [])
+                                if h.activity == REMNANT
+                            }
+                        )
+                    )
+                    or None,
+                    command="kill " + " ".join(str(pid) for pid in pids),
+                )
+            )
+
+        for panel in panels["pools"].data or []:
+            data = panel.data or {}
+            pool = next((p for p in self.cfg.pools if p.name == panel.title), None)
+            for lease in data.get("leases") or []:
+                if lease.owner is None or lease.alive is not False:
+                    continue
+                items.append(
+                    Item(
+                        key=f"lease-{panel.title}-{lease.key}",
+                        severity="stuck",
+                        kind="lease",
+                        rank=2,
+                        title=f"A {panel.title} lease is held by a process that is gone",
+                        why=(
+                            f"{lease.key} is leased to pid {lease.owner}, which is not running. "
+                            "Until it is released the device is unavailable to everything else."
+                        ),
+                        since=lease.since,
+                        meta=", ".join(f"{k} {v}" for k, v in lease.extra.items()) or None,
+                        command=release_command(pool, lease.key),
+                    )
+                )
+
+        for worktree in worktrees:
+            if worktree.verdict in ("failed", "mutated"):
+                items.append(
+                    Item(
+                        key=f"gate-{worktree.name}",
+                        severity="stuck",
+                        kind="gate",
+                        rank=1,
+                        title=f"The gate in {worktree.name} is red",
+                        why=worktree.verdict_detail,
+                        meta=worktree.branch,
+                        command=template(wt_cfg.verify_command if wt_cfg else None, worktree.path),
+                    )
+                )
+
+        for pull in pulls:
+            if pull.bucket != "green":
+                continue
+            worktree = by_path.get(pull.worktree) if pull.worktree else None
+            if pull.mergeable == "CONFLICTING":
+                items.append(
+                    Item(
+                        key=f"pr-{pull.number}",
+                        severity="stuck",
+                        kind="pr",
+                        rank=3,
+                        title=(
+                            f"#{pull.number} passed its gate but conflicts "
+                            f"with {self.cfg.github.trunk}"
+                        ),
+                        why=(
+                            "the gate ran and passed, then trunk moved underneath it. It "
+                            "cannot be merged until the conflict is resolved, and the gate "
+                            "has to run again after that."
+                        ),
+                        since=pull.updated_ts,
+                        meta=pull.title,
+                        url=pull.url,
+                        command=(
+                            f"git -C {worktree.path} rebase origin/{self.cfg.github.trunk}"
+                            if worktree
+                            else None
+                        ),
+                    )
+                )
+            elif pull.behind_trunk is not None and pull.behind_trunk >= self.cfg.github.behind_warn:
+                items.append(
+                    Item(
+                        key=f"pr-{pull.number}",
+                        severity="attention",
+                        kind="pr",
+                        rank=16,
+                        title=f"#{pull.number} passed its gate, {pull.behind_trunk} commits ago",
+                        why=(
+                            f"the gate passed on a tree {pull.behind_trunk} commits behind "
+                            f"{self.cfg.github.trunk}, so it says nothing about how the "
+                            "merged result behaves."
+                        ),
+                        since=pull.updated_ts,
+                        meta=pull.title,
+                        url=pull.url,
+                        command=template(wt_cfg.gate_command if wt_cfg else None, worktree.path)
+                        if worktree
+                        else None,
+                    )
+                )
+
+        for worktree in worktrees:
+            if worktree.verdict != "stale":
+                continue
+            pull = next((p for p in pulls if p.worktree == worktree.path), None)
+            if pull is None:
+                continue
+            items.append(
+                Item(
+                    key=f"gate-stale-{worktree.name}",
+                    severity="attention",
+                    kind="gate",
+                    rank=14,
+                    title=f"The gate artifact in {worktree.name} no longer matches the tree",
+                    why=worktree.verdict_detail + ". A stale artifact is not a pass.",
+                    meta=worktree.branch,
+                    url=pull.url,
+                    command=template(wt_cfg.gate_command if wt_cfg else None, worktree.path),
+                )
+            )
+
+        for pull in pulls:
+            if pull.bucket != "stale":
+                continue
+            items.append(
+                Item(
+                    key=f"pr-idle-{pull.number}",
+                    severity="attention",
+                    kind="pr",
+                    rank=30,
+                    title=f"#{pull.number} has not moved in {idle_days(pull, now):.0f} days",
+                    why=f"{behind_word(pull.behind_trunk, self.cfg.github.trunk)}, "
+                    f"{mergeable_word(pull.mergeable)}",
+                    since=pull.updated_ts,
+                    meta=pull.title,
+                    url=pull.url,
+                )
+            )
+
+        items.sort(key=lambda i: (i.rank, i.since if i.since is not None else float("inf")))
+        return items
+
+
+# -- joins and derivations --------------------------------------------------
+
+
+def attach_worktree(pull: PullRequest, worktree, cfg, now: float) -> PullRequest:
+    if worktree is None:
+        return dataclasses.replace(
+            pull,
+            bucket=bucket_for(pull, "no_worktree", cfg, now),
+            verdict="no_worktree",
+            verdict_detail=(
+                "there is no local worktree on this branch, so its gate state is unknown"
+            ),
+        )
+    verdict = worktree.verdict
+    return dataclasses.replace(
+        pull,
+        worktree=worktree.path,
+        behind_trunk=worktree.behind,
+        verdict=verdict,
+        verdict_detail=worktree.verdict_detail,
+        gates=worktree.gates,
+        bucket=bucket_for(pull, verdict, cfg, now),
+    )
+
+
+def idle_days(pull: PullRequest, now: float) -> float:
+    if pull.updated_ts is None:
+        return 0.0
+    return max(0.0, (now - pull.updated_ts) / 86400.0)
+
+
+def bucket_for(pull: PullRequest, verdict: str, cfg, now: float) -> str:
+    if verdict == "verified":
+        return "green"
+    if idle_days(pull, now) >= cfg.stale_days:
+        return "stale"
+    return "active"
+
+
+def is_ready(pull: PullRequest, cfg: BoardConfig) -> bool:
+    """Whether a PR can be merged as it stands, with no caveat worth reading first."""
+    if pull.bucket != "green" or pull.draft:
+        return False
+    if pull.mergeable != "MERGEABLE":
+        return False
+    behind = pull.behind_trunk
+    return behind is not None and behind < (cfg.github.behind_warn if cfg.github else 25)
+
+
+def release_command(pool: PoolConfig | None, key: str) -> str | None:
+    if pool is None or not pool.release_command:
+        return None
+    return " ".join(part.replace("{key}", key) for part in pool.release_command)
+
+
+def template(command: str | None, worktree: str) -> str | None:
+    if not command:
+        return None
+    return command.replace("{worktree}", worktree)
+
+
+def behind_word(behind: int | None, trunk: str) -> str:
+    if behind is None:
+        return f"its distance from {trunk} is unknown, because it has no local branch"
+    return f"{behind} commits behind {trunk}"
+
+
+def mergeable_word(state: str) -> str:
+    return {
+        "MERGEABLE": "no conflicts",
+        "CONFLICTING": "conflicts with trunk",
+        "UNKNOWN": "GitHub is still working out whether it merges",
+    }.get(state, state.lower())
+
+
+def _pool_summary(panel: Panel) -> dict:
+    """What one further slots pool is worth saying in the verdict line."""
+    data = panel.data or {}
+    slots = data.get("slots") or []
+    waiters = [w for w in (data.get("waiters") or []) if w.alive and w.rank]
+    return {
+        "name": panel.title,
+        "busy": sum(1 for s in slots if s.occupied and s.alive is not False),
+        "total": len(slots),
+        "waiting": len(waiters),
+    }
+
+
+def verdict_line(
+    items,
+    ready,
+    green_not_ready,
+    waiters,
+    running,
+    slots,
+    unslotted=0,
+    unslotted_level="quiet",
+    extra_pools=(),
+) -> list[VerdictSegment]:
+    """The one line that answers "is anything stuck, and what should I merge next"."""
+    stuck = [i for i in items if i.severity == "stuck"]
+    segments = [
+        VerdictSegment("bad", len(stuck), "stuck")
+        if stuck
+        else VerdictSegment("ok", None, "nothing is stuck")
+    ]
+    segments.append(VerdictSegment("ok" if ready else "idle", len(ready), "ready to merge"))
+    if green_not_ready:
+        segments.append(VerdictSegment("warn", len(green_not_ready), "green but not mergeable"))
+    if waiters:
+        earliest = min(w.arrival for w in waiters if w.arrival is not None)
+        segments.append(VerdictSegment("warn", len(waiters), "waiting", "worst", earliest))
+    else:
+        segments.append(VerdictSegment("idle", None, "nobody is waiting"))
+    # Every lane, not just the unreserved ones: an interactive build may legitimately
+    # hold the reserved lane, and "4 of 3 lanes running" reads as a bug.
+    segments.append(VerdictSegment("accent", len(running), f"of {len(slots)} lanes running"))
+    # Last, and only when there is something to say: this is the number that was
+    # invisible while the machine was at load 499 and the lanes read calm. It is
+    # loud only when the machine is actually in trouble, so that the colour keeps
+    # meaning something.
+    if unslotted:
+        # "building" is a measured claim: these are the ones burning CPU or too
+        # new to have started yet, never the parked daemons or the leftovers.
+        tone = "bad" if unslotted_level == "alarm" else "idle"
+        segments.append(VerdictSegment(tone, unslotted, "building outside the cap"))
+    # Another pool speaks only when it has something to say. An idle pool is not
+    # news, and a chip that is always there is one the reader stops seeing.
+    for pool in extra_pools:
+        if not pool["busy"] and not pool["waiting"]:
+            continue
+        waiting = pool["waiting"]
+        segments.append(
+            VerdictSegment(
+                "idle",
+                None,
+                f"{pool['busy']}/{pool['total']} {pool['name']} busy",
+                f"{waiting} waiting" if waiting else None,
+            )
+        )
+    return segments
+
+
+def _slug(name: str) -> str:
+    """A pool's name as a key fragment: lowercase, non-alphanumerics collapsed."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "pool"
+
+
+def fmt_mb(mb: float | None) -> str:
+    """Megabytes at the scale a reader thinks in, so 8620 reads as 8.4 GB."""
+    if mb is None:
+        return "—"
+    return f"{mb / 1024.0:.1f} GB" if mb >= 1024 else f"{round(mb)} MB"
+
+
+def fmt_short(seconds: float | None) -> str:
+    if seconds is None:
+        return "—"
+    seconds = max(0, int(round(seconds)))
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{round(seconds / 60)}m"
+    if seconds < 86400:
+        return f"{seconds // 3600}h"
+    return f"{seconds // 86400}d"

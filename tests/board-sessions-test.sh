@@ -1,0 +1,264 @@
+#!/usr/bin/env bash
+# The PR session manager, driven against a real tmux on a throwaway socket.
+#
+# Real tmux rather than a mock, because everything worth asserting here is tmux
+# behaviour: that a session survives, that a dead pane can be respawned without
+# losing the session, that send-keys delivers a slash command literally. A mock
+# would only assert that this file calls the functions this file calls.
+set -uo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+BOARD="$ROOT/scripts/board"
+SOCKET="patchly-test-$$"
+WORK=$(mktemp -d)
+FAILED=0
+
+cleanup() {
+	tmux -L "$SOCKET" kill-server 2>/dev/null
+	# The server exiting does not remove its socket file, and a test run per
+	# push left dozens of them piling up under /tmp/tmux-<uid>/.
+	rm -f "/private/tmp/tmux-$(id -u)/$SOCKET" "/tmp/tmux-$(id -u)/$SOCKET"
+	rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+pass() { printf '  ok  %s\n' "$1"; }
+fail() {
+	printf '  NOT OK  %s\n' "$1"
+	FAILED=$((FAILED + 1))
+}
+
+if ! command -v tmux >/dev/null 2>&1; then
+	echo "board-sessions: tmux is not installed, skipping"
+	exit 0
+fi
+
+# Every case drives the module the way the board does, through python.
+py() { PYTHONPATH="$BOARD" python3 -c "$1" 2>&1; }
+
+echo "== names =="
+out=$(py "
+import sessions
+print(sessions.session_name(3049))
+print(sessions.session_name(3049, 'review'))
+print(sessions.parse_name('patchly-pr-3049'))
+print(sessions.parse_name('patchly-pr-3049-review'))
+print(sessions.parse_name('some-unrelated-session'))
+")
+[ "$(echo "$out" | sed -n 1p)" = "patchly-pr-3049" ] &&
+	pass "a main session is named for its PR" || fail "main name wrong: $out"
+[ "$(echo "$out" | sed -n 2p)" = "patchly-pr-3049-review" ] &&
+	pass "a review session carries its kind" || fail "review name wrong: $out"
+[ "$(echo "$out" | sed -n 3p)" = "('3049', 'main')" ] &&
+	pass "a main name parses back" || fail "main parse wrong: $out"
+[ "$(echo "$out" | sed -n 4p)" = "('3049', 'review')" ] &&
+	pass "a review name parses back" || fail "review parse wrong: $out"
+[ "$(echo "$out" | sed -n 5p)" = "None" ] &&
+	pass "someone else's tmux session is not ours to touch" || fail "foreign parse wrong: $out"
+
+out=$(py "
+import sessions
+for bad in ['not-a-number', '', '3049; rm -rf /']:
+    try:
+        sessions.session_name(bad); print('ACCEPTED', repr(bad))
+    except sessions.SessionError: print('refused')
+")
+[ "$(echo "$out" | grep -c refused)" = "3" ] &&
+	pass "a PR number that is not a number is refused before it reaches tmux" ||
+	fail "bad PR accepted: $out"
+
+echo "== lifecycle =="
+out=$(py "
+import sessions
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET', keep=20)
+print(len(t.sessions()))
+name, started = t.ensure(3049, Path('$WORK'), 'sleep 300')
+print(name, len(t.sessions()), started)
+again, again_started = t.ensure(3049, Path('$WORK'), 'sleep 300')
+print(again, len(t.sessions()), again_started)
+")
+[ "$(echo "$out" | sed -n 1p)" = "0" ] &&
+	pass "no server running reads as no sessions, not an error" || fail "empty read wrong: $out"
+[ "$(echo "$out" | sed -n 2p)" = "patchly-pr-3049 1 True" ] &&
+	pass "opening a PR creates its session, and reports that it started it" || fail "create wrong: $out"
+[ "$(echo "$out" | sed -n 3p)" = "patchly-pr-3049 1 False" ] &&
+	pass "opening it again attaches the same one, and reports it did not start it" ||
+	fail "re-open made a duplicate: $out"
+
+echo "== the session survives its command exiting =="
+out=$(py "
+import sessions, time
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET')
+t.kill('patchly-pr-77')
+t.create('patchly-pr-77', Path('$WORK'), 'true')
+time.sleep(1)
+print('alive-after-exit', t.exists('patchly-pr-77'))
+print('dead-pane', t.dead('patchly-pr-77'))
+t.ensure(77, Path('$WORK'), 'sleep 300')
+time.sleep(0.5)
+print('respawned', t.exists('patchly-pr-77'), t.dead('patchly-pr-77'))
+")
+[ "$(echo "$out" | grep -c 'alive-after-exit True')" = "1" ] &&
+	pass "quitting the command does not destroy the session" || fail "session died: $out"
+[ "$(echo "$out" | grep -c 'dead-pane True')" = "1" ] &&
+	pass "and the pane reports that its process is gone" || fail "dead not seen: $out"
+[ "$(echo "$out" | grep -c 'respawned True False')" = "1" ] &&
+	pass "re-opening puts the command back without losing the session" ||
+	fail "respawn wrong: $out"
+
+echo "== review is replaced, not resumed =="
+out=$(py "
+import sessions
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET')
+a = t.restart(3049, Path('$WORK'), 'sleep 300', 'review')
+first = [s.touched for s in t.sessions() if s.name == a][0]
+import time; time.sleep(1.1)
+b = t.restart(3049, Path('$WORK'), 'sleep 300', 'review')
+second = [s.touched for s in t.sessions() if s.name == b][0]
+print(a == b, second > first)
+print('main-untouched', t.exists('patchly-pr-3049'))
+")
+[ "$(echo "$out" | sed -n 1p)" = "True True" ] &&
+	pass "asking for a review again replaces it with a fresh one" ||
+	fail "review not replaced: $out"
+[ "$(echo "$out" | grep -c 'main-untouched True')" = "1" ] &&
+	pass "and the PR's main session is left alone" || fail "review killed main: $out"
+
+echo "== typing a command in =="
+out=$(py "
+import sessions, time
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET')
+t.kill('patchly-pr-88')
+t.create('patchly-pr-88', Path('$WORK'), 'cat > $WORK/typed.txt')
+time.sleep(0.6)
+t.send('patchly-pr-88', '/check 3049')
+time.sleep(0.6)
+")
+sleep 1
+[ "$(head -1 "$WORK/typed.txt" 2>/dev/null)" = "/check 3049" ] &&
+	pass "a slash command arrives literally, not read as tmux keys" ||
+	fail "send-keys mangled it: [$(head -1 "$WORK/typed.txt" 2>/dev/null)]"
+
+echo "== LRU =="
+out=$(py "
+import sessions
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET', keep=3)
+for s in t.sessions(): t.kill(s.name)
+for i, pr in enumerate([101, 102, 103, 104, 105]):
+    t.create(sessions.session_name(pr), Path('$WORK'), 'sleep 300', now=1000.0 + i)
+killed = t.prune()
+live = sorted(s.pr for s in t.sessions())
+print(len(live), live)
+print(sorted(killed))
+")
+[ "$(echo "$out" | sed -n 1p)" = "3 ['103', '104', '105']" ] &&
+	pass "over the limit, the warmest are what is kept" || fail "LRU kept wrong set: $out"
+[ "$(echo "$out" | sed -n 2p)" = "['patchly-pr-101', 'patchly-pr-102']" ] &&
+	pass "and it says which it evicted rather than them just vanishing" ||
+	fail "eviction not reported: $out"
+
+out=$(py "
+import sessions
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET', keep=3)
+t.ensure(103, Path('$WORK'), 'sleep 300')
+t.ensure(106, Path('$WORK'), 'sleep 300')
+print(sorted(s.pr for s in t.sessions()))
+")
+[ "$(echo "$out" | sed -n 1p)" = "['103', '105', '106']" ] &&
+	pass "re-opening an old PR keeps it warm and evicts something colder" ||
+	fail "touch did not protect it: $out"
+
+echo "== the wheel reaches tmux's history =="
+out=$(py "
+import sessions
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET')
+t.ensure(555, Path('$WORK'), 'sleep 300')
+print(t._run('show-options', '-g', 'mouse', check=False).strip())
+print(t._run('show-options', '-g', 'history-limit', check=False).strip())
+t.kill('patchly-pr-555')
+")
+[ "$(echo "$out" | sed -n 1p)" = "mouse on" ] &&
+	pass "creating a session turns mouse mode on, so wheeling scrolls real history" ||
+	fail "mouse: $out"
+[ "$(echo "$out" | sed -n 2p)" = "history-limit 50000" ] &&
+	pass "and the history is deep enough to be worth scrolling" || fail "history: $out"
+
+echo "== reaping, so sessions cannot pile up =="
+out=$(py "
+import sessions
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET', keep=20)
+for s in t.sessions(): t.kill(s.name)
+for pr in [201, 202, 203]:
+    t.create(sessions.session_name(pr), Path('$WORK'), 'sleep 300', now=5000.0)
+killed = t.reap(open_prs={'201', '203'})
+print(sorted(s.pr for s in t.sessions()), sorted(killed))
+")
+[ "$(echo "$out" | sed -n 1p)" = "['201', '203'] ['patchly-pr-202']" ] &&
+	pass "a session whose PR is no longer open is reaped" || fail "closed-PR reap wrong: $out"
+
+out=$(py "
+import sessions
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET', keep=20)
+before = sorted(s.pr for s in t.sessions())
+killed = t.reap(open_prs=None)
+print(before == sorted(s.pr for s in t.sessions()), killed)
+")
+[ "$(echo "$out" | sed -n 1p)" = "True []" ] &&
+	pass "a failed GitHub read reaps nothing, rather than reading as no PRs are open" ||
+	fail "unknown PR set killed sessions: $out"
+
+out=$(py "
+import sessions
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET', keep=20)
+for s in t.sessions(): t.kill(s.name)
+t.create(sessions.session_name(301), Path('$WORK'), 'sleep 300', now=1000.0)
+t.create(sessions.session_name(302), Path('$WORK'), 'sleep 300', now=9000.0)
+killed = t.reap(ttl=3600, now=9000.0)
+print(sorted(s.pr for s in t.sessions()), killed)
+")
+[ "$(echo "$out" | sed -n 1p)" = "['302'] ['patchly-pr-301']" ] &&
+	pass "a session nobody has opened for a long time is reaped" || fail "TTL reap wrong: $out"
+
+out=$(py "
+import sessions
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET', keep=2)
+for s in t.sessions(): t.kill(s.name)
+for i, pr in enumerate([401, 402, 403, 404]):
+    t.create(sessions.session_name(pr), Path('$WORK'), 'sleep 300', now=1000.0 + i)
+killed = t.reap(open_prs={'401','402','403','404'})
+print(sorted(s.pr for s in t.sessions()), sorted(killed))
+")
+[ "$(echo "$out" | sed -n 1p)" = "['403', '404'] ['patchly-pr-401', 'patchly-pr-402']" ] &&
+	pass "and the count limit still bounds what survives the other two rules" ||
+	fail "count bound wrong: $out"
+
+out=$(py "
+import sessions, subprocess
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET')
+for s in t.sessions(): t.kill(s.name)
+r = subprocess.run(['tmux','-L','$SOCKET','list-sessions'], capture_output=True, text=True)
+print('server-gone', r.returncode != 0)
+")
+[ "$(echo "$out" | grep -c 'server-gone True')" = "1" ] &&
+	pass "killing the last session takes the tmux server with it, leaving nothing behind" ||
+	fail "an empty tmux server was left running: $out"
+
+echo
+if [ "$FAILED" -eq 0 ]; then
+	echo "board-sessions: all checks passed"
+else
+	echo "board-sessions: $FAILED check(s) failed"
+fi
+exit "$((FAILED > 0))"

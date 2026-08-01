@@ -1,0 +1,500 @@
+"""`.board.toml` loading.
+
+The board is meant to be copied into another repo, so nothing about a project
+is compiled in: the pools, their file layouts, the trunk branch and the required
+gate labels are all config. A key the file does not set falls back to a default
+that is safe rather than convenient, and a pool the file does not mention is
+absent, never empty.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+# Patterns are matched against the whole command line, so these are chosen to be
+# specific enough not to catch an editor or a shell that merely mentions them.
+DEFAULT_PATTERNS = (
+    "rustc",
+    "clippy-driver",
+    "cargo",
+    "swift-frontend",
+    "swiftc",
+    "xcodebuild",
+    "kotlinc",
+    "tippecanoe",
+    "java GradleDaemon",
+    "java KotlinCompileDaemon",
+    # Catches a compiled test or benchmark binary run directly, which carries no
+    # toolchain name of its own.
+    "/target/release/deps/",
+    "/target/debug/deps/",
+)
+
+
+# The build daemons that live between builds by design. Matched as substrings on
+# the whole command line, because what marks one is a distinctive argument or
+# main class rather than the executable, which is a bare `java`. `--start-server`
+# is what separates the sccache server from an `sccache rustc ...` client.
+DEFAULT_DAEMON_PATTERNS = (
+    "GradleDaemon",
+    "KotlinCompileDaemon",
+    "sccache --start-server",
+)
+
+
+DEFAULT_FILENAME = ".board.toml"
+USER_CONFIG_DIR = Path("~/.config/ops-board")
+
+
+class ConfigError(Exception):
+    """A config file that is missing, unreadable, or internally inconsistent."""
+
+
+@dataclass(frozen=True)
+class GitHubConfig:
+    repo: str
+    trunk: str = "main"
+    cache_seconds: int = 120
+    stale_days: int = 30
+    behind_warn: int = 25
+    limit: int = 100
+    # A GitHub check that fails in under this many seconds is infrastructure
+    # noise (a workflow that could not start), not a test result.
+    check_noise_seconds: float = 5.0
+
+
+@dataclass(frozen=True)
+class PoolConfig:
+    kind: str
+    name: str
+    dir: Path
+    total: int = 0
+    # Lanes held back for interactive builds. The control script reserves by
+    # count and fills from the lowest lane, so the reserve is the top `reserve`
+    # lanes by construction. No lane file marks itself.
+    reserve: int = 0
+    control: Path | None = None
+    # How this pool is named to the control script, for a machine that runs more
+    # than one. `None` means the script has no way to name it, in which case the
+    # board offers no queue controls for the pool rather than shelling a command
+    # whose form it is guessing at.
+    control_pool: str | None = None
+    key: str = "key"
+    fields: tuple[str, ...] = ()
+    # How an operator releases one lease of this pool. `{key}` is the lease's
+    # key. The board never runs it: it is offered to copy, because reclaiming a
+    # device is a decision, not a refresh.
+    release_command: tuple[str, ...] = ()
+    long_hold_seconds: float = 1800.0
+    slow_wait_seconds: float = 600.0
+    # How many recent holds of a label make up its typical duration, and how
+    # much of the log to read looking for them.
+    typical_samples: int = 8
+    history_lines: int = 1000
+    ttl: float = 1.0
+    history_ttl: float = 5.0
+
+
+@dataclass(frozen=True)
+class WorktreeConfig:
+    enabled: bool = True
+    gate_dir: str = ".gate-runs"
+    gates: tuple[str, ...] = ()
+    dirty_check: str = "background"
+    ttl: float = 15.0
+    dirty_ttl: float = 60.0
+    # Project-specific commands the board offers to copy, never runs. `{worktree}`
+    # is the worktree path. Unset means the card names the problem without
+    # claiming to know how this project fixes it.
+    gate_command: str | None = None
+    verify_command: str | None = None
+
+
+@dataclass(frozen=True)
+class ProcessConfig:
+    enabled: bool = True
+    ttl: float = 10.0
+    patterns: tuple[str, ...] = ()
+    # How many unslotted builds it takes before the board calls it a problem.
+    # Some uncapped work is deliberate, a developer's own terminal build for
+    # instance, so one is not news. Nine at once is what ate the machine.
+    alert_unslotted: int = 3
+    # Rows shown in the panel. The counts and totals cover everything.
+    top: int = 8
+    # A lane past its long-hold mark whose whole process tree is under this much
+    # CPU is reported wedged rather than slow. `%CPU` is a decaying average, so
+    # a tree beneath it has been quiet for a while, not merely between bursts.
+    wedge_cpu_percent: float = 1.0
+    # What turns unslotted work from a fact into an alarm. Count alone never
+    # does: seventeen small incremental compiles on an idle machine are not the
+    # same event as nine cross-compiles in a swap storm, and colouring them the
+    # same teaches the reader to ignore the colour.
+    alarm_load_per_core: float = 4.0
+    alarm_cpu_percent: float = 400.0
+    alarm_rss_gb: float = 8.0
+    # macOS reports 2 (warning) readily under ordinary load, so the default
+    # alarms only on 4 (critical). Set it to 2 to include warning.
+    alarm_pressure_level: int = 4
+    # Where a matched process stops being a build that is running. Deliberately
+    # low: a compile between two source files still shows several percent, while
+    # a parked daemon sits near zero.
+    active_cpu_percent: float = 5.0
+    # How long anything is too new to judge by its CPU at all. A build that has
+    # just started is resolving dependencies, not burning cores, and calling it
+    # a leftover the moment its parent shell exits would be wrong.
+    young_seconds: float = 180.0
+    # How long a quiet process with a living parent keeps the benefit of the
+    # doubt before it is called a leftover.
+    remnant_idle_seconds: float = 600.0
+    daemon_patterns: tuple[str, ...] = DEFAULT_DAEMON_PATTERNS
+    # What a lane holder's process tree has to mention for a busy build daemon
+    # to be presumed to be working for it. Lowercase; matched against the
+    # lowercased command.
+    gradle_markers: tuple[str, ...] = ("gradle", "android-build")
+    # Whose build a process is, answered from its ancestry. The app markers are
+    # the running application itself, never the JVM or toolchain a process was
+    # launched with: a live false positive claimed two Studio builds while
+    # Studio was not running, because an agent had used its bundled JBR as a
+    # JAVA_HOME. `terminal_markers` are how a login shell reaches a terminal on
+    # this platform, and `/usr/bin/login` covers most of them.
+    # The agent's own process name. Checked first and decisive, because an
+    # agent's shell hangs off it and that shell hangs off the user's terminal.
+    agent_process: str = "claude"
+    studio_app_marker: str = "Android Studio.app/Contents/MacOS/studio"
+    xcode_app_marker: str = "Xcode.app/Contents/MacOS/Xcode"
+    terminal_markers: tuple[str, ...] = (
+        "/usr/bin/login",
+        "iTerm.app",
+        "Terminal.app",
+        "Ghostty",
+        "WezTerm",
+        "Alacritty",
+    )
+
+
+@dataclass(frozen=True)
+class ExecProviderConfig:
+    name: str
+    command: tuple[str, ...]
+    ttl: float = 300.0
+    title: str | None = None
+
+
+@dataclass(frozen=True)
+class AppRunConfig:
+    """What the run commands recorded about each physical device.
+
+    `platforms` is config rather than code because the device families a project
+    ships to are the project's business: a repo with one app names one, and the
+    board renders exactly the slots it is told about instead of assuming this
+    repo's iOS-and-Android pair.
+    """
+
+    enabled: bool = True
+    ttl: float = 3.0
+    dir: Path = Path("/tmp/patchly-app-runs")
+    platforms: tuple[str, ...] = ("ios", "android")
+    # Shown on each slot so an operator knows what the platform key means.
+    labels: dict[str, str] = field(default_factory=dict)
+    # The script the Run button starts. Absent means the board shows the runner
+    # read-only and refuses the endpoint, rather than shelling a guess.
+    runner: Path | None = None
+
+
+@dataclass(frozen=True)
+class BoardConfig:
+    name: str
+    repo_root: Path
+    source: Path | None = None
+    accent_day: str = "#506b3d"
+    accent_night: str = "#85aa5d"
+    github: GitHubConfig | None = None
+    pools: tuple[PoolConfig, ...] = ()
+    worktrees: WorktreeConfig | None = None
+    processes: ProcessConfig | None = None
+    appruns: AppRunConfig | None = None
+    providers: tuple[ExecProviderConfig, ...] = field(default_factory=tuple)
+
+    def pool(self, kind: str) -> PoolConfig | None:
+        for pool in self.pools:
+            if pool.kind == kind:
+                return pool
+        return None
+
+    def pools_of(self, kind: str) -> tuple[PoolConfig, ...]:
+        """Every pool of a kind, in config order.
+
+        A machine can run more than one semaphore: compile lanes and the
+        analyzer lanes ktlint and detekt take, which are separate resources with
+        their own sizes and their own queues. Reading only the first would
+        report half the machine while looking complete.
+        """
+        return tuple(pool for pool in self.pools if pool.kind == kind)
+
+
+def _expand(value: str) -> str:
+    return os.path.expanduser(os.path.expandvars(value))
+
+
+def _resolve(value: str, base: Path) -> Path:
+    path = Path(_expand(value))
+    return path if path.is_absolute() else (base / path)
+
+
+def _require(table: dict, key: str, where: str) -> object:
+    if key not in table:
+        raise ConfigError(f"{where}: missing required key '{key}'")
+    return table[key]
+
+
+def git_root(start: Path) -> Path:
+    """The repo `start` sits in, or `start` itself when it is not a checkout."""
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(start), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return start
+    if out.returncode != 0:
+        return start
+    root = out.stdout.strip()
+    return Path(root) if root else start
+
+
+def candidate_paths(explicit: str | None, cwd: Path) -> list[Path]:
+    """Config locations in resolution order, most specific first."""
+    if explicit:
+        return [Path(_expand(explicit))]
+    paths: list[Path] = []
+    env = os.environ.get("OPS_BOARD_CONFIG")
+    if env:
+        paths.append(Path(_expand(env)))
+    root = git_root(cwd)
+    paths.append(root / DEFAULT_FILENAME)
+    paths.append(Path(_expand(str(USER_CONFIG_DIR))) / f"{root.name}.toml")
+    return paths
+
+
+def load(explicit: str | None = None, cwd: Path | None = None) -> BoardConfig:
+    """Read the first config that exists, or raise with the paths that were tried."""
+    cwd = (cwd or Path.cwd()).resolve()
+    tried = candidate_paths(explicit, cwd)
+    for path in tried:
+        if path.is_file():
+            return parse(path.read_bytes(), path, cwd)
+    listed = "\n  ".join(str(p) for p in tried)
+    raise ConfigError(
+        "no board config found. Tried:\n  "
+        + listed
+        + "\n\nCopy scripts/board/board.example.toml to the repo root as .board.toml "
+        "and edit it, or point at one with --config."
+    )
+
+
+def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
+    try:
+        table = tomllib.loads(raw.decode("utf-8"))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+        raise ConfigError(f"{source or '<config>'}: {exc}") from exc
+
+    base = source.parent.resolve() if source else cwd
+    repo_root = _resolve(str(table.get("repo_root", ".")), base).resolve()
+    name = str(table.get("name") or repo_root.name)
+
+    theme = table.get("theme") or {}
+    github = _github(table.get("github"), source)
+    pools = tuple(
+        _pool(entry, repo_root, i, source) for i, entry in enumerate(table.get("pools", []))
+    )
+    worktrees = _worktrees(table.get("worktrees"))
+    processes = _processes(table.get("processes"))
+    appruns = _appruns(table.get("appruns"), repo_root)
+    providers = tuple(
+        _exec_provider(entry, i, source) for i, entry in enumerate(table.get("providers", []))
+    )
+
+    seen: set[str] = set()
+    for pool in pools:
+        if pool.name in seen:
+            raise ConfigError(f"{source or '<config>'}: two pools are both named '{pool.name}'")
+        seen.add(pool.name)
+
+    return BoardConfig(
+        name=name,
+        repo_root=repo_root,
+        source=source,
+        accent_day=str(theme.get("accent_day", "#506b3d")),
+        accent_night=str(theme.get("accent_night", "#85aa5d")),
+        github=github,
+        pools=pools,
+        worktrees=worktrees,
+        processes=processes,
+        appruns=appruns,
+        providers=providers,
+    )
+
+
+def _github(table: object, source: Path | None) -> GitHubConfig | None:
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise ConfigError(f"{source or '<config>'}: [github] must be a table")
+    where = f"{source or '<config>'} [github]"
+    return GitHubConfig(
+        repo=str(_require(table, "repo", where)),
+        trunk=str(table.get("trunk", "main")),
+        cache_seconds=int(table.get("cache_seconds", 120)),
+        stale_days=int(table.get("stale_days", 30)),
+        behind_warn=int(table.get("behind_warn", 25)),
+        limit=int(table.get("limit", 100)),
+        check_noise_seconds=float(table.get("check_noise_seconds", 5.0)),
+    )
+
+
+def _pool(table: object, repo_root: Path, index: int, source: Path | None) -> PoolConfig:
+    where = f"{source or '<config>'} [[pools]] #{index + 1}"
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where}: must be a table")
+    kind = str(_require(table, "kind", where))
+    if kind not in ("slots", "leases"):
+        raise ConfigError(f"{where}: kind must be 'slots' or 'leases' (got '{kind}')")
+    control = table.get("control")
+    total = int(table.get("total", 0))
+    reserve = int(table.get("reserve", 0))
+    if kind == "slots" and total < 1:
+        raise ConfigError(f"{where}: a slots pool needs total >= 1")
+    if reserve < 0 or reserve >= max(total, 1):
+        raise ConfigError(f"{where}: reserve must be between 0 and total - 1")
+    return PoolConfig(
+        kind=kind,
+        name=str(_require(table, "name", where)),
+        dir=_resolve(str(_require(table, "dir", where)), repo_root),
+        total=total,
+        reserve=reserve,
+        control=_resolve(str(control), repo_root) if control else None,
+        control_pool=str(table["control_pool"]) if table.get("control_pool") else None,
+        key=str(table.get("key", "key")),
+        fields=tuple(str(f) for f in table.get("fields", [])),
+        release_command=tuple(str(c) for c in table.get("release_command", [])),
+        long_hold_seconds=float(table.get("long_hold_seconds", 1800)),
+        typical_samples=int(table.get("typical_samples", 8)),
+        history_lines=int(table.get("history_lines", 1000)),
+        slow_wait_seconds=float(table.get("slow_wait_seconds", 600)),
+    )
+
+
+def _worktrees(table: object) -> WorktreeConfig | None:
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise ConfigError("[worktrees] must be a table")
+    dirty_check = str(table.get("dirty_check", "background"))
+    if dirty_check not in ("background", "off"):
+        raise ConfigError("[worktrees] dirty_check must be 'background' or 'off'")
+    return WorktreeConfig(
+        enabled=bool(table.get("enabled", True)),
+        gate_dir=str(table.get("gate_dir", ".gate-runs")),
+        gates=tuple(str(g) for g in table.get("gates", [])),
+        dirty_check=dirty_check,
+        ttl=float(table.get("cache_seconds", 15)),
+        dirty_ttl=float(table.get("dirty_cache_seconds", 60)),
+        gate_command=str(table["gate_command"]) if table.get("gate_command") else None,
+        verify_command=str(table["verify_command"]) if table.get("verify_command") else None,
+    )
+
+
+def _appruns(table: object, repo_root: Path) -> AppRunConfig | None:
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise ConfigError("[appruns] must be a table")
+    platforms = table.get("platforms", ["ios", "android"])
+    if not isinstance(platforms, list) or not all(isinstance(x, str) for x in platforms):
+        raise ConfigError("[appruns] platforms must be a list of strings")
+    if not platforms:
+        raise ConfigError("[appruns] needs at least one platform")
+    labels = table.get("labels", {})
+    if not isinstance(labels, dict) or not all(isinstance(v, str) for v in labels.values()):
+        raise ConfigError("[appruns] labels must be a table of strings")
+    directory = table.get("dir")
+    if directory is None:
+        raise ConfigError("[appruns] needs dir, the run-status directory")
+    return AppRunConfig(
+        enabled=bool(table.get("enabled", True)),
+        ttl=float(table.get("ttl", 3.0)),
+        dir=_resolve(str(directory), repo_root),
+        platforms=tuple(platforms),
+        labels={str(k): str(v) for k, v in labels.items()},
+        runner=_resolve(str(table["runner"]), repo_root) if table.get("runner") else None,
+    )
+
+
+def _processes(table: object) -> ProcessConfig | None:
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise ConfigError("[processes] must be a table")
+    patterns = table.get("patterns")
+    if patterns is None:
+        base = DEFAULT_PATTERNS
+    elif isinstance(patterns, list) and all(isinstance(x, str) for x in patterns):
+        base = tuple(patterns)
+    else:
+        raise ConfigError("[processes] patterns must be a list of strings")
+    extra = table.get("extra_patterns", [])
+    if not isinstance(extra, list) or not all(isinstance(x, str) for x in extra):
+        raise ConfigError("[processes] extra_patterns must be a list of strings")
+    daemon_patterns = table.get("daemon_patterns")
+    if daemon_patterns is None:
+        daemons = DEFAULT_DAEMON_PATTERNS
+    elif isinstance(daemon_patterns, list) and all(isinstance(x, str) for x in daemon_patterns):
+        daemons = tuple(daemon_patterns)
+    else:
+        raise ConfigError("[processes] daemon_patterns must be a list of strings")
+    return ProcessConfig(
+        enabled=bool(table.get("enabled", True)),
+        ttl=float(table.get("cache_seconds", 10)),
+        patterns=base + tuple(extra),
+        alert_unslotted=int(table.get("alert_unslotted", 3)),
+        top=int(table.get("top", 8)),
+        wedge_cpu_percent=float(table.get("wedge_cpu_percent", 1.0)),
+        alarm_load_per_core=float(table.get("alarm_load_per_core", 4.0)),
+        alarm_cpu_percent=float(table.get("alarm_cpu_percent", 400.0)),
+        alarm_rss_gb=float(table.get("alarm_rss_gb", 8.0)),
+        alarm_pressure_level=int(table.get("alarm_pressure_level", 4)),
+        active_cpu_percent=float(table.get("active_cpu_percent", 5.0)),
+        young_seconds=float(table.get("young_seconds", 180)),
+        remnant_idle_seconds=float(table.get("remnant_idle_seconds", 600)),
+        daemon_patterns=daemons,
+        agent_process=str(table.get("agent_process", "claude")),
+        studio_app_marker=str(
+            table.get("studio_app_marker", "Android Studio.app/Contents/MacOS/studio")
+        ),
+        xcode_app_marker=str(table.get("xcode_app_marker", "Xcode.app/Contents/MacOS/Xcode")),
+        terminal_markers=tuple(str(m) for m in table["terminal_markers"])
+        if isinstance(table.get("terminal_markers"), list)
+        else ProcessConfig.terminal_markers,
+    )
+
+
+def _exec_provider(table: object, index: int, source: Path | None) -> ExecProviderConfig:
+    where = f"{source or '<config>'} [[providers]] #{index + 1}"
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where}: must be a table")
+    command = _require(table, "command", where)
+    if not isinstance(command, list) or not command or not all(isinstance(c, str) for c in command):
+        raise ConfigError(f"{where}: command must be a non-empty list of strings")
+    return ExecProviderConfig(
+        name=str(_require(table, "name", where)),
+        command=tuple(_expand(c) for c in command),
+        ttl=float(table.get("ttl", 300)),
+        title=str(table["title"]) if table.get("title") else None,
+    )

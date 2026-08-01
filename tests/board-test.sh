@@ -1,0 +1,1922 @@
+#!/usr/bin/env bash
+# Tests for the local ops board (scripts/board).
+#
+# The board's whole job is to be honest about a machine it does not control, so
+# what is tested is mostly the ways that honesty can fail: a half-written pool
+# file read as free, a gate artifact from another tree read as a pass, a GitHub
+# outage read as "no open pull requests", a request that reaches `subprocess`
+# before it is validated.
+#
+# Everything runs against the real modules, real `git`, real `curl` and the real
+# `scripts/gate-verify.sh`, in temp directories. No toolchain, no network: the
+# `gh` calls go through a stub on PATH. Run standalone:
+#
+#   bash scripts/tests/board-test.sh
+set -uo pipefail
+
+# Clear the caller's git environment before anything else.
+#
+# This runs as a pre-commit hook, and pre-commit hands a hook the outer repo's
+# git environment. `git init` under an inherited GIT_DIR re-initialises that repo
+# instead of the fixture, and every later `git -C <fixture>` then operates on the
+# real checkout: the first run inside the hook staged a deletion of the entire
+# tree. Clearing these is what makes the fixture repo a fixture.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+    GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_PREFIX \
+    GIT_CONFIG GIT_CONFIG_COUNT GIT_AUTHOR_DATE GIT_COMMITTER_DATE 2>/dev/null || true
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+BOARD="$ROOT/scripts/board"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/board-test.XXXXXX")"
+FAILURES=0
+SERVER_PID=""
+SLEEPERS=()
+
+cleanup() {
+    [ -z "$SERVER_PID" ] || kill "$SERVER_PID" 2>/dev/null || true
+    for pid in ${SLEEPERS[@]+"${SLEEPERS[@]}"}; do kill "$pid" 2>/dev/null || true; done
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+fail() { echo "FAIL: $*" >&2; FAILURES=$((FAILURES + 1)); }
+pass() { echo "  ok  $*"; }
+section() { echo; echo "== $* =="; }
+
+# Assert a Python expression over the dumped snapshot in $1. `d` is the parsed
+# state. Keeping the assertions as expressions is what lets one helper cover
+# every shape without a query language.
+check() {
+    local file="$1" expr="$2" what="$3" got
+    got=$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+print(eval(sys.argv[2]))' "$file" "$expr" 2>&1)
+    if [ "$got" = "True" ]; then pass "$what"; else fail "$what (got: $got)"; fi
+}
+
+value() {
+    python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+print(eval(sys.argv[2]))' "$1" "$2" 2>&1
+}
+
+# A pid that is running for the duration of the test, and one that is not.
+#
+# Both detach their descriptors. These run inside a command substitution, and a
+# background child that inherits its stdout keeps that pipe open for its whole
+# life, so a bare `sleep 300 &` would hang the assignment reading it for five
+# minutes rather than returning a pid.
+live_pid() {
+    sleep 300 >/dev/null 2>&1 &
+    local pid=$!
+    SLEEPERS+=("$pid")
+    echo "$pid"
+}
+dead_pid() {
+    (exit 0) >/dev/null 2>&1 &
+    local pid=$!
+    wait "$pid" 2>/dev/null || true
+    echo "$pid"
+}
+
+free_port() {
+    python3 -c '
+import socket
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1])
+s.close()'
+}
+
+# Every external call is bounded. A wedged `git`, `curl` or board process must
+# fail the test with a message, not hang a pre-push hook indefinitely.
+bounded() {
+    local seconds="$1"; shift
+    perl -e 'alarm shift; exec @ARGV' "$seconds" "$@"
+}
+
+dump() {
+    # $1 config, $2 output file.
+    bounded 120 python3 "$BOARD" --config "$1" --dump-state >"$2" 2>"$2.err"
+    local rc=$?
+    [ "$rc" -eq 0 ] || { fail "--dump-state exited $rc: $(head -3 "$2.err")"; return 1; }
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+section "pool files, including the ones that are half written"
+# ---------------------------------------------------------------------------
+SLOTS="$WORK/slots"
+mkdir -p "$SLOTS"
+HOLDER=$(live_pid)
+OLD_HOLDER=$(live_pid)
+GONE=$(dead_pid)
+W_HIGH=$(live_pid)
+W_NORMAL=$(live_pid)
+W_TORN=$(live_pid)
+W_GARBLED=$(live_pid)
+W_GONE=$(dead_pid)
+
+printf '%s\n%s\nandroid-build\n/repo/wt/a\nfeat/a\n' "$HOLDER" "$(date +%s)" >"$SLOTS/slot-1"
+# The three-line layout an older control script wrote: no worktree, no branch.
+printf '%s\n%s\ncargo-test\n' "$OLD_HOLDER" "$(date +%s)" >"$SLOTS/slot-2"
+printf '%s\n%s\nios-xcframework\n/repo/wt/c\nfeat/c\n' "$GONE" "$(($(date +%s) - 2500))" >"$SLOTS/slot-3"
+# A lane file caught mid-write: the holder cannot be named, but the lane is taken.
+printf 'not-a-pid\n' >"$SLOTS/slot-4"
+
+printf '%s\n%s\njust gate\n1\n/repo/wt/h\nfeat/h\n3\nv=2\n' "$W_HIGH" "$(($(date +%s) - 900))" >"$SLOTS/wait-$W_HIGH"
+printf '%s\n%s\nktlint\n0\n/repo/wt/n\nfeat/n\n3\n' "$W_NORMAL" "$(($(date +%s) - 60))" >"$SLOTS/wait-$W_NORMAL"
+printf '%s\n' "$W_TORN" >"$SLOTS/wait-$W_TORN"
+printf '%s\n%s\nsomething\nurgent\n/repo/wt/g\nfeat/g\n3\nv=2\n' "$W_GARBLED" "$(($(date +%s) - 30))" >"$SLOTS/wait-$W_GARBLED"
+printf '%s\n%s\nstale\n0\n/repo/wt/x\nfeat/x\n3\nv=2\n' "$W_GONE" "$(($(date +%s) - 99))" >"$SLOTS/wait-$W_GONE"
+
+LEASES_SIM="$WORK/sim"
+LEASES_EMU="$WORK/emu"
+mkdir -p "$LEASES_SIM" "$LEASES_EMU"
+printf '%s\n%s\n/repo/wt/a\n' "$HOLDER" "$(date +%s)" >"$LEASES_SIM/lease-B41C-9E02"
+printf '%s\n%s\n' "$GONE" "$(($(date +%s) - 7000))" >"$LEASES_EMU/lease-3"
+printf 'garbage\n' >"$LEASES_EMU/lease-4"
+
+cat >"$SLOTS/history.log" <<EOF
+2026-07-25T14:31:10 acquire pid=101 slot=1 prio=normal wait=42s label=roborazzi verify branch=feat/a
+2026-07-25T14:20:00 release pid=99 slot=2 hold=510s label=ktlint
+2026-07-25T14:10:00 giveup pid=98 prio=high waited=1788s rank=4 label=android-build
+this line is torn and has no timestamp
+EOF
+
+cat >"$WORK/pools.toml" <<EOF
+name = "board-test"
+repo_root = "$WORK"
+
+[[pools]]
+kind = "slots"
+name = "build lanes"
+dir = "$SLOTS"
+total = 4
+reserve = 1
+long_hold_seconds = 1800
+
+[[pools]]
+kind = "leases"
+name = "simulators"
+dir = "$LEASES_SIM"
+key = "udid"
+fields = ["pid", "epoch", "worktree"]
+release_command = ["bash", "sim-pool.sh", "release", "--udid", "{key}"]
+
+[[pools]]
+kind = "leases"
+name = "emulators"
+dir = "$LEASES_EMU"
+key = "slot"
+fields = ["pid", "epoch"]
+release_command = ["bash", "emu-pool.sh", "release", "--slot", "{key}"]
+EOF
+
+if dump "$WORK/pools.toml" "$WORK/pools.json"; then
+    S='d["panels"]["lanes"]["data"]["slots"]'
+    check "$WORK/pools.json" "len($S) == 4" "every configured lane is reported"
+    check "$WORK/pools.json" "$S[0]['pid'] == $HOLDER and $S[0]['alive'] is True" "a live holder is alive"
+    check "$WORK/pools.json" "$S[0]['branch'] == 'feat/a'" "the five-line layout parses whole"
+    check "$WORK/pools.json" "$S[1]['label'] == 'cargo-test' and $S[1]['branch'] is None" \
+        "a three-line lane file parses without its trailing fields"
+    check "$WORK/pools.json" "$S[2]['alive'] is False" "a holder that has exited is not alive"
+    check "$WORK/pools.json" "$S[3]['occupied'] is True and $S[3]['pid'] is None" \
+        "a half-written lane file reads as taken, never as free"
+    check "$WORK/pools.json" "$S[3]['malformed'] is not None" "and it says why it could not be read"
+    check "$WORK/pools.json" "$S[3]['reserved'] is True" "the top lane is the reserved one"
+
+    Q='d["panels"]["lanes"]["data"]["waiters"]'
+    check "$WORK/pools.json" "[w['pid'] for w in $Q if w['rank'] == 1] == [$W_HIGH]" \
+        "high priority ranks ahead of an earlier normal arrival"
+    check "$WORK/pools.json" "[w['rank'] for w in $Q if w['pid'] == $W_GONE] == [None]" \
+        "a waiter whose process is gone holds no place in the queue"
+    check "$WORK/pools.json" "[w['format_version'] for w in $Q if w['pid'] == $W_NORMAL] == [1]" \
+        "a ticket with no format marker is version 1"
+    check "$WORK/pools.json" "[w['format_version'] for w in $Q if w['pid'] == $W_HIGH] == [2]" \
+        "a ticket with the marker is version 2"
+    check "$WORK/pools.json" "[w['priority'] for w in $Q if w['pid'] == $W_GARBLED] == ['unknown']" \
+        "an unrecognised priority is unknown, not silently normal"
+    check "$WORK/pools.json" "[w['priority'] for w in $Q if w['pid'] == $W_HIGH] == ['high']" \
+        "the control script's numeric priority rank reads back as a word"
+    check "$WORK/pools.json" "[w['arrival'] for w in $Q if w['pid'] == $W_TORN] == [None]" \
+        "a ticket caught mid-write parses with the fields it has"
+
+    P='d["panels"]["pools"]["data"]'
+    check "$WORK/pools.json" "$P[0]['data']['leases'][0]['extra']['worktree'] == '/repo/wt/a'" \
+        "a lease pool's trailing fields are read by the names the config gives"
+    check "$WORK/pools.json" "$P[1]['data']['leases'][0]['alive'] is False" \
+        "a lease whose owner has exited is reported dead"
+    check "$WORK/pools.json" "$P[1]['data']['leases'][1]['owner'] is None" \
+        "a lease with an unreadable owner is not claimed to be owned"
+
+    check "$WORK/pools.json" \
+        "any(i['kind'] == 'lease' and i['severity'] == 'stuck' for i in d['items'])" \
+        "a dead-owner lease is stuck"
+    check "$WORK/pools.json" \
+        "any('release --slot 3' in (i['command'] or '') for i in d['items'])" \
+        "and it offers the pool's own release command"
+    check "$WORK/pools.json" \
+        "any(i['key'] == 'lane-3' and i['severity'] == 'attention' for i in d['items'])" \
+        "a leaked lane is attention, not stuck: the next build reclaims it"
+    check "$WORK/pools.json" "any(i['key'] == 'lane-4-malformed' for i in d['items'])" \
+        "an unreadable lane raises an item of its own"
+fi
+
+# ---------------------------------------------------------------------------
+section "the lane history log"
+# ---------------------------------------------------------------------------
+HIST=$(python3 -c "
+import sys
+sys.path.insert(0, '$BOARD')
+from providers.slots import parse_history_line
+print(parse_history_line('2026-07-25T14:31:10 acquire pid=101 slot=1 prio=normal wait=42s label=roborazzi verify branch=feat/a'))
+print(parse_history_line('this line is torn'))
+" 2>&1)
+case "$HIST" in
+    *"'label': 'roborazzi verify'"*) pass "a label containing a space is kept whole" ;;
+    *) fail "a label containing a space is kept whole (got: $HIST)" ;;
+esac
+case "$HIST" in
+    *"'branch': 'feat/a'"*) pass "the branch after a spaced label is still separated" ;;
+    *) fail "the branch after a spaced label is still separated (got: $HIST)" ;;
+esac
+case "$HIST" in
+    *$'\n'None) pass "a torn log line is dropped, not guessed at" ;;
+    *) fail "a torn log line is dropped, not guessed at (got: $HIST)" ;;
+esac
+
+# ---------------------------------------------------------------------------
+section "the clean-tree hash shortcut, against the real gate_tree_hash"
+# ---------------------------------------------------------------------------
+REPO="$WORK/repo"
+mkdir -p "$REPO" "$WORK/nohooks"
+git -C "$REPO" init -q -b main
+# Belt and braces against the inherited-environment trap above: if `git init`
+# did not produce a repo rooted at the fixture, every assertion below would be
+# made against whatever repo it did find. Stop rather than touch it.
+ACTUAL_ROOT=$(git -C "$REPO" rev-parse --show-toplevel 2>/dev/null)
+if [ "$(cd "$ACTUAL_ROOT" 2>/dev/null && pwd -P)" != "$(cd "$REPO" && pwd -P)" ]; then
+    echo "FAIL: the fixture repo resolved to '$ACTUAL_ROOT', not '$REPO'. Refusing to continue." >&2
+    exit 1
+fi
+git -C "$REPO" config user.email board@test
+git -C "$REPO" config user.name board
+# The developer's own hooks have no business running inside a fixture.
+git -C "$REPO" config core.hooksPath "$WORK/nohooks"
+echo one >"$REPO/a.txt"
+# Gate artifacts live in the worktree, so a real repo gitignores them. Without
+# that the artifacts are untracked files, every tree reads as not-clean, and
+# nothing could ever be verified.
+printf '.gate-runs/\n' >"$REPO/.gitignore"
+git -C "$REPO" add -A && git -C "$REPO" commit -qm one
+HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
+
+# shellcheck source=../lib/gate-tree.sh
+source "$ROOT/scripts/lib/gate-tree.sh"
+REAL_HASH=$(gate_tree_hash "$REPO")
+SHORTCUT=$(python3 -c "
+import sys
+sys.path.insert(0, '$BOARD')
+from providers.worktrees import clean_tree_hash
+print(clean_tree_hash('$HEAD_SHA'))")
+if [ "$REAL_HASH" = "$SHORTCUT" ]; then
+    pass "a clean worktree's tree hash is the sha256 of its HEAD and a newline"
+else
+    fail "the clean-tree shortcut does not match gate_tree_hash ($SHORTCUT vs $REAL_HASH)"
+fi
+
+echo untracked >"$REPO/b.txt"
+DIRTY_HASH=$(gate_tree_hash "$REPO")
+if [ "$DIRTY_HASH" != "$SHORTCUT" ]; then
+    pass "an untracked file moves the real hash, so the shortcut is not applied to one"
+else
+    fail "an untracked file did not move gate_tree_hash, which the shortcut relies on"
+fi
+rm -f "$REPO/b.txt"
+
+# ---------------------------------------------------------------------------
+section "gate verdicts, with scripts/gate-verify.sh as the oracle"
+# ---------------------------------------------------------------------------
+RUNS="$REPO/.gate-runs"
+mkdir -p "$RUNS"
+
+artifact() {
+    # artifact <tree-hash> <label> <exit> <skipped> <hooks-json> <post-hash>
+    cat >"$RUNS/$1-$2.json" <<EOF
+{
+  "label": "$2",
+  "command": "true",
+  "tree_hash": "$1",
+  "post_run_tree_hash": "$6",
+  "head_sha": "$HEAD_SHA",
+  "start_ts": "2026-07-25T14:00:00",
+  "end_ts": "2026-07-25T14:05:00",
+  "exit_code": $3,
+  "skipped": $4,
+  "skipped_hooks": $5,
+  "log_path": "/dev/null",
+  "machine": "test"
+}
+EOF
+}
+
+cat >"$WORK/repo.toml" <<EOF
+name = "board-gates"
+repo_root = "$REPO"
+
+[worktrees]
+enabled = true
+gate_dir = ".gate-runs"
+gates = ["ios"]
+gate_command = "just gate   # in {worktree}"
+EOF
+
+verdict_of() {
+    dump "$WORK/repo.toml" "$WORK/gates.json" || return 1
+    value "$WORK/gates.json" "d['worktrees'][0]['verdict']"
+}
+
+# green
+artifact "$REAL_HASH" ios 0 false '[]' "$REAL_HASH"
+[ "$(verdict_of)" = "verified" ] && pass "a green artifact at this exact tree is verified" \
+    || fail "a green artifact at this exact tree should be verified (got $(verdict_of))"
+bounded 60 bash "$ROOT/scripts/gate-verify.sh" --dir "$REPO" ios >/dev/null 2>&1 \
+    && pass "and gate-verify.sh agrees" || fail "gate-verify.sh disagrees with 'verified'"
+
+# green, but hooks matched no file: gate-verify calls this OK, so the board must too
+artifact "$REAL_HASH" ios 0 false '["check yaml", "cargo clippy (workspace, -D warnings)"]' "$REAL_HASH"
+[ "$(verdict_of)" = "verified" ] \
+    && pass "hooks that matched no file are a caveat on a pass, not a skip" \
+    || fail "skipped hooks must not empty the green bucket (got $(verdict_of))"
+DETAIL=$(value "$WORK/gates.json" "d['worktrees'][0]['verdict_detail']")
+case "$DETAIL" in
+    *"2 hook(s)"*) pass "and the count of skipped hooks is surfaced, not hidden" ;;
+    *) fail "the skipped-hook count is not surfaced (got: $DETAIL)" ;;
+esac
+# Captured rather than piped: `pipefail` would otherwise take gate-verify's own
+# non-zero exit as the pipeline's status and read a matched grep as a failure.
+VERIFY=$(bounded 60 bash "$ROOT/scripts/gate-verify.sh" --dir "$REPO" ios 2>&1)
+case "$VERIFY" in
+    *"hook(s) skipped"*) pass "and gate-verify.sh reports the same caveat" ;;
+    *) fail "gate-verify.sh does not report the skipped hooks (got: $VERIFY)" ;;
+esac
+
+# red
+artifact "$REAL_HASH" ios 1 false '[]' "$REAL_HASH"
+[ "$(verdict_of)" = "failed" ] && pass "a non-zero exit is failed" \
+    || fail "a non-zero exit should be failed (got $(verdict_of))"
+bounded 60 bash "$ROOT/scripts/gate-verify.sh" --dir "$REPO" ios >/dev/null 2>&1 \
+    && fail "gate-verify.sh passed a red artifact" || pass "and gate-verify.sh fails it too"
+
+# skipped: it ran, but nothing was in scope
+artifact "$REAL_HASH" ios 0 true '[]' "$REAL_HASH"
+[ "$(verdict_of)" = "skipped" ] && pass "a gate that had nothing to check is skipped, never green" \
+    || fail "a skipped gate should not be green (got $(verdict_of))"
+
+# mutated: the run changed the tree it was attesting
+artifact "$REAL_HASH" ios 0 false '[]' "0000000000000000000000000000000000000000000000000000000000000000"
+[ "$(verdict_of)" = "mutated" ] && pass "a gate that moved the tree while running is mutated" \
+    || fail "a post-run hash mismatch should be mutated (got $(verdict_of))"
+VERIFY=$(bounded 60 bash "$ROOT/scripts/gate-verify.sh" --dir "$REPO" ios 2>&1)
+case "$VERIFY" in
+    *"mutated the tree"*) pass "and gate-verify.sh names the same problem" ;;
+    *) fail "gate-verify.sh does not report the mutation (got: $VERIFY)" ;;
+esac
+
+# stale: the artifact belongs to an older tree
+rm -f "$RUNS"/*.json
+artifact "$REAL_HASH" ios 0 false '[]' "$REAL_HASH"
+echo two >"$REPO/a.txt"
+git -C "$REPO" commit -qam two
+NEW_SHA=$(git -C "$REPO" rev-parse HEAD)
+[ "$(verdict_of)" = "stale" ] && pass "an artifact from an earlier commit is stale" \
+    || fail "an artifact keyed to another tree should be stale (got $(verdict_of))"
+DETAIL=$(value "$WORK/gates.json" "d['worktrees'][0]['verdict_detail']")
+case "$DETAIL" in
+    *"1 commit ago"*) pass "and it says how far back the gate ran" ;;
+    *) fail "a stale artifact should say how far back it ran (got: $DETAIL)" ;;
+esac
+
+# missing: the normal state of a branch nobody has gated
+rm -f "$RUNS"/*.json
+[ "$(verdict_of)" = "unverified" ] && pass "no artifact at all is unverified, which is not a failure" \
+    || fail "a missing artifact should be unverified (got $(verdict_of))"
+
+# dirty: the gates refuse a dirty tree, so it can never be verified
+artifact "$(gate_tree_hash "$REPO")" ios 0 false '[]' "$(gate_tree_hash "$REPO")"
+echo three >"$REPO/a.txt"
+[ "$(verdict_of)" = "unverified" ] && pass "a dirty worktree is never verified" \
+    || fail "a dirty worktree must not be verified (got $(verdict_of))"
+DETAIL=$(value "$WORK/gates.json" "d['worktrees'][0]['verdict_detail']")
+case "$DETAIL" in
+    *uncommitted*) pass "and it says the tree is dirty rather than that the gate is missing" ;;
+    *) fail "a dirty tree should say so (got: $DETAIL)" ;;
+esac
+git -C "$REPO" checkout -q -- a.txt
+rm -f "$RUNS"/*.json
+: "$NEW_SHA"
+
+# ---------------------------------------------------------------------------
+section "absence is not emptiness"
+# ---------------------------------------------------------------------------
+check "$WORK/gates.json" "d['panels']['lanes']['present'] is False" \
+    "a config with no lane pool reports the panel absent"
+check "$WORK/gates.json" "'no build-lane pool' in d['panels']['lanes']['reason']" \
+    "and says why, rather than showing every lane free"
+check "$WORK/gates.json" "d['panels']['github']['present'] is False" \
+    "a config with no GitHub repo reports the merge queue absent"
+check "$WORK/gates.json" "d['panels']['pools']['present'] is False" \
+    "a config with no device pools reports them absent"
+check "$WORK/pools.json" "d['panels']['worktrees']['present'] is False" \
+    "a config with no worktree section reports it absent"
+
+# ---------------------------------------------------------------------------
+section "a GitHub outage serves the last good answer, with its age"
+# ---------------------------------------------------------------------------
+mkdir -p "$WORK/bin" "$WORK/cache"
+cat >"$WORK/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+if [ -n "${BOARD_TEST_GH_FAIL:-}" ]; then
+    echo "gh: HTTP 401: Bad credentials" >&2
+    exit 1
+fi
+if [ -n "${BOARD_TEST_GH_JOIN:-}" ]; then
+    cat "$BOARD_TEST_GH_JOIN"
+    exit 0
+fi
+cat <<'JSON'
+[{"number":7,"title":"a real pull request","url":"https://example.invalid/7",
+  "headRefName":"main","headRefOid":"deadbeef","isDraft":false,
+  "author":{"login":"dev"},"createdAt":"2026-07-01T00:00:00Z","updatedAt":"2026-07-20T00:00:00Z",
+  "mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","labels":[{"name":"core"}],
+  "additions":10,"deletions":2,
+  "statusCheckRollup":[
+    {"conclusion":"FAILURE","status":"COMPLETED","startedAt":"2026-07-20T00:00:00Z","completedAt":"2026-07-20T00:00:01Z"},
+    {"conclusion":"SUCCESS","status":"COMPLETED","startedAt":"2026-07-20T00:00:00Z","completedAt":"2026-07-20T00:10:00Z"}]}]
+JSON
+EOF
+chmod +x "$WORK/bin/gh"
+
+cat >"$WORK/gh.toml" <<EOF
+name = "board-gh"
+repo_root = "$REPO"
+
+[github]
+repo = "owner/name"
+trunk = "main"
+# Zero, so the second run actually attempts a refresh: a value still inside its
+# TTL would be served fresh and the failure path would never be reached.
+cache_seconds = 0
+EOF
+
+export PATH="$WORK/bin:$PATH"
+# An isolated TMPDIR so the on-disk cache under test is this test's, not the
+# developer's real board cache.
+export TMPDIR="$WORK/cache"
+
+if dump "$WORK/gh.toml" "$WORK/gh1.json"; then
+    check "$WORK/gh1.json" "len(d['pulls']) == 1" "a working gh call fills the merge queue"
+    check "$WORK/gh1.json" "d['pulls'][0]['checks'] == 'passed'" \
+        "a check that failed in under a second is dropped as infrastructure noise"
+    check "$WORK/gh1.json" "'dropped as noise' in (d['pulls'][0]['checks_detail'] or '')" \
+        "and the drop is disclosed rather than silent"
+fi
+
+BOARD_TEST_GH_FAIL=1 dump "$WORK/gh.toml" "$WORK/gh2.json"
+check "$WORK/gh2.json" "d['panels']['github']['present'] is True" \
+    "a failed refresh still reports the panel as present"
+check "$WORK/gh2.json" "len(d['pulls']) == 1" \
+    "and serves the last good payload rather than an empty list"
+check "$WORK/gh2.json" "d['panels']['github']['stale'] is True" "marked stale"
+check "$WORK/gh2.json" "'Bad credentials' in (d['panels']['github']['error'] or '')" \
+    "carrying the error that stopped the refresh"
+check "$WORK/gh2.json" "d['panels']['github']['ts'] is not None" \
+    "and the timestamp the page renders its age from"
+# ---------------------------------------------------------------------------
+section "a pull request is joined to its local worktree and its gate artifact"
+# ---------------------------------------------------------------------------
+# This is the board's central claim, so it is asserted end to end: the verdict
+# on a PR comes from an artifact in the worktree on its branch, and "ready to
+# merge" is that verdict plus a clean merge state plus a small distance from
+# trunk. An `origin` is needed for the distance to exist at all.
+git clone -q --bare "$REPO" "$WORK/origin"
+git -C "$REPO" remote add origin "$WORK/origin"
+git -C "$REPO" fetch -q origin
+JOIN_HASH=$(gate_tree_hash "$REPO")
+JOIN_HEAD=$(git -C "$REPO" rev-parse HEAD)
+HEAD_SHA="$JOIN_HEAD"
+rm -f "$RUNS"/*.json
+artifact "$JOIN_HASH" ios 0 false '[]' "$JOIN_HASH"
+
+cat >"$WORK/join.json" <<EOF
+[{"number":11,"title":"gated and mergeable","url":"https://example.invalid/11",
+  "headRefName":"main","headRefOid":"$JOIN_HEAD","isDraft":false,
+  "author":{"login":"dev"},"createdAt":"2026-07-01T00:00:00Z","updatedAt":"2026-07-20T00:00:00Z",
+  "mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","labels":[],"additions":1,"deletions":0,
+  "statusCheckRollup":[]},
+ {"number":12,"title":"gated but conflicting","url":"https://example.invalid/12",
+  "headRefName":"main","headRefOid":"$JOIN_HEAD","isDraft":false,
+  "author":{"login":"dev"},"createdAt":"2026-07-01T00:00:00Z","updatedAt":"2026-07-20T00:00:00Z",
+  "mergeable":"CONFLICTING","mergeStateStatus":"DIRTY","labels":[],"additions":1,"deletions":0,
+  "statusCheckRollup":[]},
+ {"number":13,"title":"no local branch at all","url":"https://example.invalid/13",
+  "headRefName":"branch-that-does-not-exist","headRefOid":"0000000000000000000000000000000000000000",
+  "isDraft":false,"author":{"login":"dev"},"createdAt":"2026-07-01T00:00:00Z",
+  "updatedAt":"2026-07-20T00:00:00Z","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN",
+  "labels":[],"additions":1,"deletions":0,"statusCheckRollup":[]}]
+EOF
+
+cat >"$WORK/join.toml" <<EOF
+name = "board-join"
+repo_root = "$REPO"
+
+[github]
+repo = "owner/name"
+trunk = "main"
+cache_seconds = 0
+
+[worktrees]
+enabled = true
+gate_dir = ".gate-runs"
+gates = ["ios"]
+gate_command = "just gate   # in {worktree}"
+
+[[providers]]
+name = "extra"
+title = "an extra panel"
+command = ["bash", "$WORK/bin/extra.sh"]
+ttl = 1
+EOF
+
+cat >"$WORK/bin/extra.sh" <<'EOF'
+#!/usr/bin/env bash
+echo '{"headroom": 41}'
+EOF
+chmod +x "$WORK/bin/extra.sh"
+
+if BOARD_TEST_GH_JOIN="$WORK/join.json" dump "$WORK/join.toml" "$WORK/join.out"; then
+    PR='{p["number"]: p for p in d["pulls"]}'
+    check "$WORK/join.out" "$PR[11]['verdict'] == 'verified'" \
+        "a pull request takes the verdict of the artifact in the worktree on its branch"
+    check "$WORK/join.out" "$PR[11]['bucket'] == 'green' and $PR[11]['behind_trunk'] == 0" \
+        "and its distance from trunk, from the batched ahead/behind"
+    check "$WORK/join.out" "d['summary']['ready'] == [11]" \
+        "gated plus mergeable plus close to trunk is the whole of 'ready to merge'"
+    check "$WORK/join.out" "$PR[12]['verdict'] == 'verified' and 12 not in d['summary']['ready']" \
+        "a gated pull request that conflicts is not ready, however green its gate"
+    check "$WORK/join.out" \
+        "any(i['key'] == 'pr-12' and i['severity'] == 'stuck' for i in d['items'])" \
+        "and it is raised as stuck rather than quietly left out"
+    check "$WORK/join.out" "$PR[13]['verdict'] == 'no_worktree'" \
+        "a pull request with no local worktree reports unknown gate state, not a failure"
+    check "$WORK/join.out" "$PR[13]['bucket'] != 'green'" "and is never counted as gated"
+    check "$WORK/join.out" "d['panels']['exec:extra']['data']['payload'] == {'headroom': 41}" \
+        "a configured command's JSON becomes a panel of its own"
+fi
+unset TMPDIR
+
+# ---------------------------------------------------------------------------
+section "build work outside the lanes"
+# ---------------------------------------------------------------------------
+# A fixture process table covering every shape that matters: a build under a
+# lane holder, an orphan whose parent died, a shell that merely mentions cargo
+# in its arguments, and a compiled benchmark run directly.
+cat >"$WORK/ps.txt" <<EOF
+  PID  PPID  %CPU     ELAPSED      TIME    RSS COMMAND
+    1     0   0.1 40-02:00:00  10:00.00  12000 /sbin/launchd
+$HOLDER     1   0.2    05:20.00   0:00.40  20000 bash scripts/build-slot.sh run --label cargo-test -- cargo test
+ 5001 $HOLDER   4.0    05:19.00   0:31.20  50000 /Users/dev/.cargo/bin/cargo test --workspace
+ 5002  5001  90.0    05:10.00   4:12.00 900000 /Users/dev/.rustup/bin/rustc --crate-name patchly_store --out-dir /repo/.claude/worktrees/slotted-tree/target/debug/deps
+ 6001     1  70.0    04:02.00   3:02.10 700000 /Users/dev/.cargo/bin/cargo clippy --workspace --all-targets
+ 6002  6001  60.0    03:44.00   2:44.00 600000 /Users/dev/.rustup/bin/rustc --crate-name patchly_core --out-dir /repo/.claude/worktrees/orphan-tree/target/debug/deps
+ 7001     1  30.0    02:10.00   1:10.00 300000 /Users/dev/.rustup/bin/rustc --crate-name uniffi_bindgen --out-dir /repo/.claude/worktrees/reparented/target/debug/deps
+ 8001     1   2.0    00:30.00   0:00.90  40000 -zsh -c cd /repo && cargo build --release
+ 9001     1  25.0    09:40.00   6:40.00 250000 /repo/.claude/worktrees/bench-tree/target/release/deps/patchly_store-9ea37 --ignored bench
+ 9500     1  15.0    04:15.00   2:15.00 150000 (tippecanoe)
+ 9600     1   1.0 01-06:00:00 120:00.00  90000 /opt/homebrew/bin/java -cp x.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.14
+ 9700     1   3.0    00:05.00   0:05.00  30000 /usr/bin/vim notes-about-cargo-and-rustc.txt
+ 9800     1   0.0    02:23:00   0:44.00 120000 /Users/dev/.rustup/bin/rustc --crate-name patchly_ffi --out-dir /repo/.claude/worktrees/abandoned-tree/target/debug/deps
+EOF
+
+PROC=$(python3 - <<PYEOF 2>&1
+import json, sys
+sys.path.insert(0, "$BOARD")
+from config import DEFAULT_PATTERNS, ProcessConfig
+from providers.processes import classify, parse_ps
+rows = parse_ps(open("$WORK/ps.txt").read())
+# Lane 1 is held by the build-slot.sh process, exactly as the pool records it.
+heavy = classify(rows, ProcessConfig(patterns=DEFAULT_PATTERNS), {$HOLDER: 1})
+print(json.dumps([
+    {"pid": h.pid, "name": h.name, "slotted": h.slotted, "slot": h.slot,
+     "worktree": h.worktree, "procs": h.processes, "cpu": h.cpu, "rss": h.rss_mb,
+     "activity": h.activity, "age": h.age_seconds}
+    for h in heavy]))
+PYEOF
+)
+echo "$PROC" >"$WORK/procs.json"
+if ! python3 -c "import json,sys; json.load(open('$WORK/procs.json'))" 2>/dev/null; then
+    fail "classifying the fixture process table failed: $PROC"
+else
+    pcheck() {
+        local expr="$1" what="$2" got
+        got=$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+by = {p["pid"]: p for p in d}
+print(eval(sys.argv[2]))' "$WORK/procs.json" "$expr" 2>&1)
+        if [ "$got" = "True" ]; then pass "$what"; else fail "$what (got: $got)"; fi
+    }
+    pcheck "by[5001]['slotted'] is True and by[5001]['slot'] == 1" \
+        "a build whose ancestry reaches a lane holder is slotted"
+    pcheck "5002 not in by" \
+        "and its compiler children roll into it rather than being counted again"
+    # The lane holder is the root's parent, not part of its subtree: cargo plus
+    # the one rustc it forked.
+    pcheck "by[5001]['procs'] == 2" "the root carries its whole subtree"
+    pcheck "by[5001]['rss'] > 900" "including the subtree's memory"
+    pcheck "by[6001]['slotted'] is False" "a bare compile holds no lane, so it is unslotted"
+    pcheck "by[6001]['worktree'] == 'orphan-tree'" \
+        "a worktree name is read from a worktrees/<name> path in the subtree"
+    pcheck "by[7001]['slotted'] is False and by[7001]['worktree'] == 'reparented'" \
+        "an orphaned compiler is its own root"
+    pcheck "9001 in by and by[9001]['slotted'] is False" \
+        "a compiled benchmark run directly is matched by its target path"
+    pcheck "9500 in by and by[9500]['name'] == 'tippecanoe'" \
+        "a process ps reports as (name) is matched on the name inside the parentheses"
+    pcheck "9600 in by" "the Gradle daemon is matched by its class name, not by being java"
+    pcheck "8001 not in by" \
+        "a shell that merely mentions cargo in its arguments is not a build"
+    pcheck "9700 not in by" "and neither is an editor with a file named after one"
+    pcheck "sum(1 for p in d if not p['slotted']) == 6" "six matched trees are outside the cap"
+    # The three sub-classes. Reporting all six as builds outside the cap is what
+    # made the panel read as six problems when it was four.
+    pcheck "by[6001]['activity'] == 'active'" "a compile burning CPU is building"
+    pcheck "by[9600]['activity'] == 'daemon'" \
+        "an idle build daemon is parked, not a build and not a leftover"
+    pcheck "by[9800]['activity'] == 'remnant'" \
+        "an idle orphan is a leftover worth reaping"
+    pcheck "by[9800]['age'] == 8580.0" "and its age comes from the elapsed column"
+    pcheck "sum(1 for p in d if not p['slotted'] and p['activity'] == 'active') == 4" \
+        "so four of the six are actually building"
+fi
+
+# The rules that decide a class, at their edges. A daemon that is genuinely
+# compiling must read as building, and nothing new or still busy may be called a
+# leftover, because that is the mistake that costs someone a live build.
+CLASSES=$(python3 - <<PYEOF 2>&1
+import json, sys
+sys.path.insert(0, "$BOARD")
+from config import ProcessConfig
+from providers.processes import activity_class
+
+cfg = ProcessConfig()
+cases = {
+    "busy_daemon": dict(cpu_percent=250.0, age_seconds=90000, ppid=1,
+                        command="java ... GradleDaemon 8.14"),
+    "parked_daemon": dict(cpu_percent=0.9, age_seconds=90000, ppid=1,
+                          command="java ... GradleDaemon 8.14"),
+    "sccache_server": dict(cpu_percent=0.0, age_seconds=90000, ppid=1,
+                           command="sccache --start-server"),
+    "sccache_client": dict(cpu_percent=0.0, age_seconds=9000, ppid=1,
+                           command="sccache /Users/dev/.rustup/bin/rustc --crate-name x"),
+    "fresh_orphan": dict(cpu_percent=0.0, age_seconds=30, ppid=1, command="cargo build"),
+    "old_orphan": dict(cpu_percent=0.0, age_seconds=9000, ppid=1, command="cargo build"),
+    "lightly_busy_orphan": dict(cpu_percent=4.0, age_seconds=9000, ppid=1, command="cargo build"),
+    "idle_but_owned": dict(cpu_percent=0.0, age_seconds=300, ppid=4242, command="cargo build"),
+    "long_idle_owned": dict(cpu_percent=0.0, age_seconds=9000, ppid=4242, command="cargo build"),
+    "no_age": dict(cpu_percent=0.0, age_seconds=None, ppid=4242, command="cargo build"),
+}
+print(json.dumps({k: activity_class(cfg=cfg, **v) for k, v in cases.items()}))
+PYEOF
+)
+echo "$CLASSES" >"$WORK/classes.json"
+if ! python3 -c "import json;json.load(open('$WORK/classes.json'))" 2>/dev/null; then
+    fail "classifying the class-edge cases failed: $CLASSES"
+else
+    ccheck() {
+        local key="$1" want="$2" what="$3" got
+        got=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' \
+            "$WORK/classes.json" "$key")
+        if [ "$got" = "$want" ]; then pass "$what"; else fail "$what (got: $got)"; fi
+    }
+    ccheck busy_daemon active "a daemon that is genuinely compiling reads as building"
+    ccheck parked_daemon daemon "and the same daemon idle reads as parked"
+    ccheck sccache_server daemon "the sccache server is a daemon by its --start-server argument"
+    ccheck sccache_client remnant "while an abandoned sccache client is a leftover, not a daemon"
+    ccheck fresh_orphan active "a process too new to have burned CPU keeps the benefit of the doubt"
+    ccheck old_orphan remnant "an old idle orphan does not"
+    ccheck lightly_busy_orphan active "and neither does anything still burning CPU"
+    ccheck idle_but_owned active "an idle process with a living parent is still someone's build"
+    ccheck long_idle_owned remnant "until it has been idle long enough that nobody is waiting"
+    ccheck no_age active "an unreadable age is never enough on its own to call something a corpse"
+fi
+
+cat >"$WORK/procs.toml" <<EOF
+name = "board-procs"
+repo_root = "$REPO"
+
+[[pools]]
+kind = "slots"
+name = "build lanes"
+dir = "$SLOTS"
+total = 4
+reserve = 1
+
+[processes]
+enabled = true
+alert_unslotted = 2
+# Pinned out of reach so this case is informational whatever the machine
+# running the test is doing. `os.getloadavg` is in-process and cannot be
+# stubbed on PATH, so the thresholds are what make the outcome deterministic.
+alarm_load_per_core = 100000
+alarm_cpu_percent = 100000
+alarm_rss_gb = 100000
+alarm_pressure_level = 99
+EOF
+
+# The provider shells `ps`, so a stub on PATH exercises the whole path from the
+# command through to the panel and the verdict.
+cat >"$WORK/bin/ps" <<EOF
+#!/usr/bin/env bash
+cat "$WORK/ps.txt"
+EOF
+chmod +x "$WORK/bin/ps"
+
+if dump "$WORK/procs.toml" "$WORK/procs.out"; then
+    check "$WORK/procs.out" "d['panels']['processes']['present'] is True" \
+        "the panel reports present when configured"
+    check "$WORK/procs.out" "d['panels']['processes']['data']['unslotted_count'] == 6" \
+        "and counts every matched tree outside the cap"
+    check "$WORK/procs.out" \
+        "[d['panels']['processes']['data'][k] for k in ('active_count','daemon_count','remnant_count')] == [4, 1, 1]" \
+        "split into what is building, what is parked, and what is left over"
+    check "$WORK/procs.out" "d['summary']['unslotted'] == 4" \
+        "the summary carries the builds that are running, never the parked and the dead"
+    check "$WORK/procs.out" \
+        "any(s['n'] == 4 and s['label'] == 'building outside the cap' for s in d['summary']['verdict'])" \
+        "the verdict line claims only what is measured to be running"
+    check "$WORK/procs.out" \
+        "any(i['key'] == 'processes-remnants' and i['severity'] == 'attention' for i in d['items'])" \
+        "a leftover raises a nudge with the command to clear it, never an alarm"
+    check "$WORK/procs.out" \
+        "[i for i in d['items'] if i['key'] == 'processes-remnants'][0]['command'] == 'kill 9800'" \
+        "and the command names the leftover, not the whole class"
+    # Pinned whole, because the fault this replaced was one word: calling an
+    # idle corpse a heavy build claimed a weight nothing had measured.
+    check "$WORK/procs.out" \
+        "[i for i in d['items'] if i['key'] == 'processes-remnants'][0]['title'] == '1 idle leftover is holding 117 MB'" \
+        "the nudge says what is measured: idle, and the memory it holds"
+    check "$WORK/procs.out" "d['panels']['processes']['data']['level'] == 'informational'" \
+        "a healthy machine reports the work outside the cap without alarming"
+    check "$WORK/procs.out" \
+        "[s['tone'] for s in d['summary']['verdict'] if 'outside the cap' in s['label']] == ['idle']" \
+        "the verdict chip is muted to match"
+    check "$WORK/procs.out" "any(i['key'] == 'processes-unslotted' for i in d['items']) is False" \
+        "and it raises no card, because nothing here is a decision"
+    check "$WORK/procs.out" "d['panels']['processes']['data']['cores'] is not None" \
+        "the core count and load per core are carried for the panel's meta line"
+fi
+
+# The same fixture with one floor dropped: the work is now heavy enough to be
+# the alarm, and every part of the board follows.
+sed 's/^alarm_cpu_percent = 100000$/alarm_cpu_percent = 1/' "$WORK/procs.toml" >"$WORK/procs-alarm.toml"
+if dump "$WORK/procs-alarm.toml" "$WORK/procs-alarm.out"; then
+    check "$WORK/procs-alarm.out" "d['panels']['processes']['data']['level'] == 'alarm'" \
+        "crossing a footprint floor turns the same work into an alarm"
+    check "$WORK/procs-alarm.out" \
+        "[s['tone'] for s in d['summary']['verdict'] if 'outside the cap' in s['label']] == ['bad']" \
+        "the verdict chip goes loud with it"
+    check "$WORK/procs-alarm.out" \
+        "any(i['key'] == 'processes-unslotted' and i['severity'] == 'stuck' for i in d['items'])" \
+        "and only then is a card raised"
+    check "$WORK/procs-alarm.out" \
+        "[i for i in d['items'] if i['key'] == 'processes-unslotted'][0]['title'] == '4 builds are running outside the cap while the machine struggles'" \
+        "whose title claims only the builds that are running, and says why it matters"
+fi
+
+# ---------------------------------------------------------------------------
+section "a machine with two lane pools reports both, and never as one"
+# ---------------------------------------------------------------------------
+# ktlint and detekt hold their own semaphore, so the machine has two pools with
+# different sizes, different queues and marks an order of magnitude apart. The
+# failure this guards against is the board reading only the first: half the
+# machine unreported while the page looks complete.
+ASLOTS="$WORK/analyzer-slots"
+mkdir -p "$ASLOTS"
+AHOLDER=$(live_pid)
+ABUSY=$(live_pid)
+AWAITER=$(live_pid)
+# Held well past this pool's own three-minute mark, and idle: a lint that
+# finished and never released.
+printf '%s\n%s\nktlint\n/repo/wt/a\nfeat/a\n' "$AHOLDER" "$(($(date +%s) - 400))" >"$ASLOTS/slot-1"
+printf '%s\n%s\ndetekt\n/repo/wt/d\nfeat/d\n' "$ABUSY" "$(($(date +%s) - 20))" >"$ASLOTS/slot-2"
+printf '%s\n%s\nktlint\n1\n/repo/wt/w\nfeat/w\n2\nv=2\n' \
+    "$AWAITER" "$(($(date +%s) - 120))" >"$ASLOTS/wait-$AWAITER"
+
+cat >"$WORK/ps-two-pools.txt" <<EOF
+  PID  PPID  %CPU     ELAPSED      TIME    RSS COMMAND
+    1     0   0.1 40-02:00:00   0:10.00  12000 /sbin/launchd
+$AHOLDER     1   0.0    00:06:40   0:00.40  20000 bash scripts/build-slot.sh run --pool analyzer --label ktlint -- ktlint
+ 7100 $AHOLDER   0.0    00:06:30   0:04.10  90000 /opt/homebrew/bin/java -jar /repo/ktlint.jar --reporter=plain apps/android
+$ABUSY     1   0.0    00:00:20   0:00.40  20000 bash scripts/build-slot.sh run --pool analyzer --label detekt -- detekt
+ 7200 $ABUSY  96.0    00:00:19   0:18.00 400000 /opt/homebrew/bin/java -jar /repo/detekt.jar --build-upon-default-config
+ 7300     1  70.0    05:02.00   3:02.10 700000 /Users/dev/.cargo/bin/cargo clippy --workspace --all-targets
+EOF
+cat >"$WORK/bin/ps" <<EOF
+#!/usr/bin/env bash
+cat "$WORK/ps-two-pools.txt"
+EOF
+chmod +x "$WORK/bin/ps"
+
+# Its own empty primary pool, so anything the board says about lanes here comes
+# from the second pool and cannot be the first one's numbers wearing its name.
+# The shared $SLOTS is left alone: a later section's ticket lives in it.
+PSLOTS="$WORK/primary-slots"
+mkdir -p "$PSLOTS"
+
+# A control script that can reorder its own queue and knows nothing about pools,
+# which is the state of the real one today. Written into the fixture repo,
+# because a pool's `control` resolves against `repo_root`.
+mkdir -p "$REPO/scripts"
+cat >"$REPO/scripts/build-slot.sh" <<'CTL'
+#!/usr/bin/env bash
+# reprioritize --pid N --arrival T --priority high|normal
+exit 0
+CTL
+chmod +x "$REPO/scripts/build-slot.sh"
+
+cat >"$WORK/two-pools.toml" <<EOF
+name = "board-two-pools"
+repo_root = "$REPO"
+
+[[pools]]
+kind = "slots"
+name = "build lanes"
+dir = "$PSLOTS"
+total = 4
+reserve = 1
+long_hold_seconds = 1800
+control = "scripts/build-slot.sh"
+
+[[pools]]
+kind = "slots"
+name = "analyzer lanes"
+dir = "$ASLOTS"
+total = 2
+reserve = 0
+long_hold_seconds = 180
+slow_wait_seconds = 60
+# The same script both pools are driven by. It knows its own default pool and
+# has no way to name this one, which is what the refusal below asserts.
+control = "scripts/build-slot.sh"
+
+[processes]
+enabled = true
+alert_unslotted = 99
+extra_patterns = ["java ktlint.jar", "java detekt.jar"]
+EOF
+
+if dump "$WORK/two-pools.toml" "$WORK/two-pools.out"; then
+    X="d['panels']['lanes_extra']"
+    check "$WORK/two-pools.out" "$X['present'] is True and len($X['data']) == 1" \
+        "a second slots pool is read, not silently dropped"
+    P="$X['data'][0]['data']"
+    check "$WORK/two-pools.out" "$X['data'][0]['title'] == 'analyzer lanes'" \
+        "and carries its own name"
+    check "$WORK/two-pools.out" "len($P['slots']) == 2 and $P['long_hold_seconds'] == 180" \
+        "with its own size and its own mark, not the primary pool's"
+    check "$WORK/two-pools.out" "len($P['waiters']) == 1" "and its own queue"
+    check "$WORK/two-pools.out" "d['panels']['lanes']['data']['slots'][0]['occupied'] is False" \
+        "while the primary pool keeps reporting itself, here as empty"
+
+    # Per pool, because lane 1 exists in both and one map would have them
+    # overwrite each other.
+    A="d['panels']['processes']['data']['lane_activity']"
+    check "$WORK/two-pools.out" "sorted($A.keys()) == ['analyzer lanes', 'build lanes']" \
+        "lane activity is keyed by pool, so two lane 1s cannot collide"
+    W="{k: v for k, v in $A['analyzer lanes'].items() if v['wedged']}"
+    check "$WORK/two-pools.out" "'1' in $W" \
+        "an analyzer lane past its own three-minute mark and idle is wedged"
+    check "$WORK/two-pools.out" "'2' not in $W" \
+        "and the busy one beside it is not, though the same rule was applied"
+    check "$WORK/two-pools.out" \
+        "any(i['key'] == 'analyzer-lanes-lane-1-long' and i['severity'] == 'stuck' for i in d['items'])" \
+        "the wedged analyzer lane raises its own card under its own key"
+    check "$WORK/two-pools.out" \
+        "'of analyzer lanes' in [i for i in d['items'] if i['key'] == 'analyzer-lanes-lane-1-long'][0]['title']" \
+        "whose title names the pool, since 'lane 1' says nothing on a two-pool machine"
+    check "$WORK/two-pools.out" \
+        "\"3m mark\" in [i for i in d['items'] if i['key'] == 'analyzer-lanes-lane-1-long'][0]['why']" \
+        "and is judged against its own pool's mark, not the compile pool's half hour"
+
+    # The whole point of watching the pool: a lint that holds a lane is capped
+    # work. Counting it as unslotted would report every lint as uncapped.
+    U="d['panels']['processes']['data']"
+    check "$WORK/two-pools.out" "$U['slotted_count'] == 2" \
+        "an analyzer lane's holder counts as slotted, exactly like a compile lane's"
+    check "$WORK/two-pools.out" \
+        "[h['name'] for h in $U['unslotted']] == ['cargo']" \
+        "so only the build that truly holds no lane is reported outside the cap"
+
+    V="[s for s in d['summary']['verdict'] if 'analyzer' in (s['label'] or '')]"
+    check "$WORK/two-pools.out" "len($V) == 1 and $V[0]['tone'] == 'idle'" \
+        "a busy second pool earns one muted chip, never a share of the headline"
+    check "$WORK/two-pools.out" "$V[0]['label'] == '2/2 analyzer lanes busy'" \
+        "which says how much of that pool is busy in its own words"
+    check "$WORK/two-pools.out" "$V[0]['sub'] == '1 waiting'" "and that someone is queued for it"
+    check "$WORK/two-pools.out" \
+        "[s['label'] for s in d['summary']['verdict'] if 'lanes running' in (s['label'] or '')] == ['of 4 lanes running']" \
+        "the headline still counts the primary pool alone, never the two added together"
+
+    Q="[q for q in d['capabilities']['queues'] if q['name'] == 'analyzer lanes'][0]['control']"
+    check "$WORK/two-pools.out" "$Q['reprioritize'] is False" \
+        "a queue the control script cannot name offers no reordering"
+    check "$WORK/two-pools.out" "'control_pool' in ($Q['reason'] or '')" \
+        "and says what is missing rather than leaving the control quietly absent"
+fi
+
+# The refusal is about naming the pool, not about the pool being second: give the
+# script a `--pool` argument and tell the board the name, and the same queue
+# becomes reorderable.
+cat >"$REPO/scripts/build-slot-pooled.sh" <<'CTL'
+#!/usr/bin/env bash
+# reprioritize --pool NAME --pid N --arrival T --priority high|normal
+exit 0
+CTL
+chmod +x "$REPO/scripts/build-slot-pooled.sh"
+sed -e 's|^control = "scripts/build-slot.sh"$|control = "scripts/build-slot-pooled.sh"|' \
+    -e 's|^slow_wait_seconds = 60$|slow_wait_seconds = 60\ncontrol_pool = "analyzer"|' \
+    "$WORK/two-pools.toml" >"$WORK/two-pools-named.toml"
+if dump "$WORK/two-pools-named.toml" "$WORK/two-named.out"; then
+    N="[q for q in d['capabilities']['queues'] if q['name'] == 'analyzer lanes'][0]['control']"
+    check "$WORK/two-named.out" "$N['reprioritize'] is True" \
+        "a script that takes --pool, plus a configured name, restores the queue controls"
+fi
+
+# A script that cannot name a pool refuses even when the board was told a name,
+# because the board would otherwise pass an argument the script does not take.
+sed 's|^slow_wait_seconds = 60$|slow_wait_seconds = 60\ncontrol_pool = "analyzer"|' \
+    "$WORK/two-pools.toml" >"$WORK/two-pools-blind.toml"
+if dump "$WORK/two-pools-blind.toml" "$WORK/two-blind.out"; then
+    B="[q for q in d['capabilities']['queues'] if q['name'] == 'analyzer lanes'][0]['control']"
+    check "$WORK/two-blind.out" "$B['reprioritize'] is False" \
+        "a configured name is not enough when the script takes no --pool argument"
+    check "$WORK/two-blind.out" "'--pool' in ($B['reason'] or '')" \
+        "and the refusal names the argument that is missing from the script"
+fi
+
+# The same two pools with the analyzer one idle: it still draws, and the verdict
+# says nothing about it, because an idle pool is not news.
+rm -f "$ASLOTS"/slot-* "$ASLOTS"/wait-*
+if dump "$WORK/two-pools.toml" "$WORK/two-idle.out"; then
+    check "$WORK/two-idle.out" "d['panels']['lanes_extra']['present'] is True" \
+        "an idle second pool is still reported present"
+    check "$WORK/two-idle.out" \
+        "[s for s in d['summary']['verdict'] if 'analyzer' in (s['label'] or '')] == []" \
+        "but earns no verdict chip at all, since nothing is happening in it"
+fi
+
+# ---------------------------------------------------------------------------
+section "the human's own build is visible in the lane they look at"
+# ---------------------------------------------------------------------------
+# An interactive build bypasses admission by design, so the reserved lanes read
+# idle while the user's build burns cores. It is shown in the reserved lane as
+# occupancy without admission semantics. The rule has to be exact in both
+# directions: attributing an agent's build to the user is the same confusion
+# inverted, so only what is provably theirs is drawn there.
+# A real file at a path containing a space, so the executable-name recovery is
+# exercised on every machine rather than only where Studio happens to be
+# installed. The marker the board matches on is a fragment of this path.
+STUDIO_JVM="$WORK/Android Studio.app/Contents/jbr/Contents/Home/bin/java"
+mkdir -p "$(dirname "$STUDIO_JVM")"
+printf '#!/bin/sh\n' >"$STUDIO_JVM"
+chmod +x "$STUDIO_JVM"
+
+NAMED=$(python3 - <<PYEOF 2>&1
+import sys
+sys.path.insert(0, "$BOARD")
+from providers.processes import exe_name
+print(exe_name("$STUDIO_JVM -cp x.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.14"))
+PYEOF
+)
+if [ "$NAMED" = "java" ]; then
+    pass "an executable whose path contains a space is still named correctly"
+else
+    fail "an executable whose path contains a space is still named correctly (got: $NAMED)"
+fi
+
+cat >"$WORK/ps-human.txt" <<EOF
+  PID  PPID  %CPU     ELAPSED      TIME    RSS COMMAND
+    1     0   0.1 40-02:00:00   0:10.00  12000 /sbin/launchd
+  600     1   0.4 05-00:00:00  20:00.00 200000 /Applications/iTerm.app/Contents/MacOS/iTerm2
+  610   600   0.1 05-00:00:00   1:00.00  40000 /usr/bin/login -fpl dev /Applications/iTerm.app/Contents/MacOS/ShellLauncher --launch_shell
+  620   610   0.0    04:00:00   0:30.00  20000 -zsh
+  630   610   0.0    03:00:00   0:20.00  20000 -zsh
+  640   630   0.2    02:00:00   5:00.00 120000 claude --dangerously-skip-permissions
+  650   640   0.0    01:00:00   0:10.00  20000 /bin/zsh -c source /Users/dev/.claude/shell-snapshots/snapshot.sh && cargo test
+ 3000     1  60.7 01-04:00:00  90:00.00 900000 /Applications/Android Studio.app/Contents/MacOS/studio
+ 3100  3000 480.0    04:22.00  30:00.00 800000 $STUDIO_JVM -cp x.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.14
+ 3200  3000   0.3 02-00:00:00 120:00.00  90000 $STUDIO_JVM -cp x.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.9
+ 3300  3000 300.0    03:10.00  15:00.00 500000 $STUDIO_JVM -cp x.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.14
+ 3400     1   0.0 01-00:00:00   0:05.00  10000 bash scripts/build-slot.sh run --label android-build -- just android-build
+ 3500  3400 260.0    05:00.00  12:00.00 480000 $STUDIO_JVM -cp x.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.14
+ 4000     1 290.0    06:00.00  20:00.00 700000 /opt/homebrew/Cellar/openjdk@17/17.0.19/libexec/openjdk.jdk/Contents/Home/bin/java -cp x.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.14
+ 5000     1   0.0 01-00:00:00   1:00.00  50000 /Applications/Xcode.app/Contents/MacOS/Xcode
+ 5100  5000 210.0    03:00.00  10:00.00 600000 /Applications/Xcode.app/Contents/SharedFrameworks/SwiftBuild.framework/Versions/A/PlugIns/SWBBuildService.bundle/Contents/MacOS/SWBBuildService
+ 6000     1  12.0    05:00.00   2:00.00 100000 /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild build-for-testing -project /repo/.claude/worktrees/agent-tree/apps/ios/Patchly.xcodeproj
+ 6100  6000 250.0    04:50.00   9:00.00 640000 /Applications/Xcode.app/Contents/SharedFrameworks/SwiftBuild.framework/Versions/A/PlugIns/SWBBuildService.bundle/Contents/MacOS/SWBBuildService
+ 7000     1  95.0    07:00.00   5:00.00 300000 /Library/Internet Plug-Ins/JavaAppletPlugin.plugin/Contents/Home/bin/java -cp /Users/dev/.gradle/wrapper/dists/x org.gradle.wrapper.GradleWrapperMain assembleDebug
+ 8000   620 140.0    02:30.00   4:00.00 260000 /Users/dev/.cargo/bin/cargo test --workspace
+ 8100   650 155.0    02:20.00   4:10.00 270000 /Users/dev/.cargo/bin/cargo clippy --workspace --all-targets
+ 8200     1 120.0    02:10.00   3:30.00 240000 /Users/dev/.cargo/bin/cargo build --release
+EOF
+
+HUMAN=$(python3 - <<PYEOF 2>&1
+import json, sys
+sys.path.insert(0, "$BOARD")
+from config import DEFAULT_PATTERNS, ProcessConfig
+from providers.processes import classify, interactive_builds, parse_ps
+rows = parse_ps(open("$WORK/ps-human.txt").read())
+cfg = ProcessConfig(patterns=DEFAULT_PATTERNS)
+found = interactive_builds(rows, classify(rows, cfg, {}), cfg)
+print(json.dumps([{"kind": b.kind, "pid": b.pid, "cpu": b.cpu, "label": b.label,
+                   "pids": list(b.pids), "processes": b.processes} for b in found]))
+PYEOF
+)
+echo "$HUMAN" >"$WORK/human.json"
+if ! python3 -c "import json;json.load(open('$WORK/human.json'))" 2>/dev/null; then
+    fail "detecting interactive builds failed: $HUMAN"
+else
+    hcheck() {
+        local expr="$1" what="$2" got
+        got=$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+by = {b["pid"]: b for b in d}
+print(eval(sys.argv[2]))' "$WORK/human.json" "$expr" 2>&1)
+        if [ "$got" = "True" ]; then pass "$what"; else fail "$what (got: $got)"; fi
+    }
+    hcheck "3100 in by and by[3100]['kind'] == 'studio'" \
+        "a busy Gradle daemon whose ancestry reaches Studio is the user's"
+    hcheck "by[3100]['label'] == 'Android Studio is running Gradle work'" \
+        "and says what is known, since Studio runs Gradle for a sync nobody clicked"
+    # The live false positive: an agent used Studio's bundled JBR as its
+    # JAVA_HOME while Studio was not running at all, and the board claimed two
+    # Studio builds. The JVM a process runs on says nothing about who asked.
+    hcheck "3500 not in by" \
+        "a daemon on Studio's JVM with no Studio ancestor is not claimed as Studio's"
+    hcheck "4000 not in by" \
+        "the agents' daemon on the toolchain JVM is not the user's either, though it is busier"
+    hcheck "3200 not in by" \
+        "and an idle Studio daemon is not work in progress: idle is its resting state"
+    hcheck "5100 in by and by[5100]['kind'] == 'xcode'" \
+        "a build service whose ancestry reaches Xcode itself is the user's"
+    hcheck "6100 not in by" \
+        "while the same service under an agent's xcodebuild is not, though the name matches"
+    hcheck "7000 not in by" \
+        "a Gradle launcher on a third JVM has no traceable client, so it is not claimed"
+    # The live bug: one build drawn twice. An IDE hands its build several
+    # sibling trees, and claiming each root on its own made the reserved lanes
+    # report two builds where the user had started one.
+    hcheck "3300 not in by" \
+        "a second busy Studio daemon under the same Studio is not a second row"
+    hcheck "by[3100]['pids'] == [3100, 3300]" \
+        "it is folded into the first, since both trees hang off the one Studio"
+    hcheck "by[3100]['cpu'] == 780.0" "and the row burns what both trees burn together"
+    hcheck "by[3100]['processes'] == 2" "counting the processes of both"
+    hcheck "len(by[5100]['pids']) == 1" \
+        "while a build that owns one tree says one, so nothing is folded that was not"
+    # The user's own command line, which is now their main way of building.
+    hcheck "8000 in by and by[8000]['kind'] == 'terminal'" \
+        "a bare cargo under a plain shell that reaches a terminal is the user's"
+    hcheck "by[8000]['label'] == 'Your build from the terminal'" "and is labelled as theirs"
+    hcheck "8100 not in by" \
+        "the same command under a claude ancestor is the agent's, though the shell is identical"
+    hcheck "8200 not in by" \
+        "and an orphan with no chain at all is left unattributed rather than guessed at"
+    hcheck "len(d) == 3" "which leaves exactly the three builds that are provably the user's"
+fi
+
+# Two windows on two projects are two builds and must stay two rows: the fold is
+# keyed on the IDE process the chain reached, which is the only thing that tells
+# one instance from another once the app name and the service name are identical.
+cat >"$WORK/ps-two-xcodes.txt" <<'EOF'
+  PID  PPID  %CPU     ELAPSED      TIME    RSS COMMAND
+    1     0   0.1 40-02:00:00   0:10.00  12000 /sbin/launchd
+73640     1  20.0 01-00:00:00   5:00.00 900000 /Applications/Xcode.app/Contents/MacOS/Xcode
+51535 73640   0.4    04:00.00   0:20.00  30000 /bin/sh -c bash scripts/build-ios-xcframework.sh
+51600 51535 190.0    03:50.00   7:30.00 380000 /Users/dev/.cargo/bin/cargo build --release
+47546 73640 210.0    03:00.00   9:00.00 600000 /Applications/Xcode.app/Contents/SharedFrameworks/SwiftBuild.framework/Versions/A/PlugIns/SWBBuildService.bundle/Contents/MacOS/SWBBuildService
+80000     1  15.0 01-00:00:00   4:00.00 850000 /Applications/Xcode.app/Contents/MacOS/Xcode
+80100 80000 230.0    02:00.00   6:00.00 500000 /Applications/Xcode.app/Contents/SharedFrameworks/SwiftBuild.framework/Versions/A/PlugIns/SWBBuildService.bundle/Contents/MacOS/SWBBuildService
+EOF
+
+TWO=$(python3 - <<PYEOF 2>&1
+import json, sys
+sys.path.insert(0, "$BOARD")
+from config import DEFAULT_PATTERNS, ProcessConfig
+from providers.processes import classify, interactive_builds, parse_ps
+rows = parse_ps(open("$WORK/ps-two-xcodes.txt").read())
+cfg = ProcessConfig(patterns=DEFAULT_PATTERNS)
+found = interactive_builds(rows, classify(rows, cfg, {}), cfg)
+print(json.dumps([{"pid": b.pid, "cpu": b.cpu, "pids": sorted(b.pids)} for b in found]))
+PYEOF
+)
+echo "$TWO" >"$WORK/two-xcodes.json"
+if ! python3 -c "import json;json.load(open('$WORK/two-xcodes.json'))" 2>/dev/null; then
+    fail "folding two Xcode instances failed: $TWO"
+else
+    xcheck() {
+        local expr="$1" what="$2" got
+        got=$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+by = {b["pid"]: b for b in d}
+print(eval(sys.argv[2]))' "$WORK/two-xcodes.json" "$expr" 2>&1)
+        if [ "$got" = "True" ]; then pass "$what"; else fail "$what (got: $got)"; fi
+    }
+    xcheck "len(d) == 2" "two Xcode windows building are two builds, not one and not four"
+    # The live case exactly: the FFI pre-action's compile and the build service
+    # are separate children of the same Xcode, and were drawn as two lane rows.
+    xcheck "by[47546]['pids'] == [47546, 51600]" \
+        "the pre-action's compile and the build service under one Xcode are one build"
+    xcheck "by[47546]['cpu'] == 400.0" "which burns what both of its trees burn"
+    xcheck "by[80100]['pids'] == [80100]" \
+        "and the other window's build stands alone, keyed on its own Xcode pid"
+fi
+
+# End to end: the reserved lane carries it, and the outside-the-lanes panel does
+# not also count it. Being in both places would be the same build reported twice.
+cat >"$WORK/bin/ps" <<EOF
+#!/usr/bin/env bash
+cat "$WORK/ps-human.txt"
+EOF
+chmod +x "$WORK/bin/ps"
+HSLOTS="$WORK/human-slots"
+mkdir -p "$HSLOTS"
+rm -f "$HSLOTS"/slot-* "$HSLOTS"/wait-*
+
+cat >"$WORK/human.toml" <<EOF
+name = "board-human"
+repo_root = "$REPO"
+
+[[pools]]
+kind = "slots"
+name = "build lanes"
+dir = "$HSLOTS"
+total = 4
+reserve = 1
+
+[processes]
+enabled = true
+alert_unslotted = 99
+EOF
+
+if dump "$WORK/human.toml" "$WORK/human.out"; then
+    I="d['panels']['processes']['data']['interactive']"
+    check "$WORK/human.out" "len($I) == 1 and $I[0]['kind'] == 'studio'" \
+        "one free reserved lane takes one interactive build"
+    check "$WORK/human.out" "d['panels']['processes']['data']['interactive_unshown'] == 2" \
+        "and the ones with no lane left to appear in are counted as unshown"
+    U="d['panels']['processes']['data']"
+    check "$WORK/human.out" "3100 not in [h['pid'] for h in $U['unslotted']]" \
+        "the build shown in a lane is not also a row in the outside-the-lanes panel"
+    check "$WORK/human.out" "4000 in [h['pid'] for h in $U['unslotted']]" \
+        "while the agents' daemon stays there, since it is the fleet's work"
+    # The exclusion covers what is shown, and only that. An interactive build
+    # with no lane left to appear in stays in the panel it was already in, or it
+    # would be a build the board knows about and mentions nowhere.
+    check "$WORK/human.out" "8000 in [h['pid'] for h in $U['unslotted']]" \
+        "an interactive build with no free reserved lane stays counted here instead"
+    # The other half of the fold: a shown build takes every tree it owns out of
+    # this panel, or the trees it was drawn with would be counted here as well.
+    check "$WORK/human.out" "3300 not in [h['pid'] for h in $U['unslotted']]" \
+        "and the second tree of the build in the lane leaves with it"
+fi
+
+# ---------------------------------------------------------------------------
+section "a waiter that cannot see the free lanes says so"
+# ---------------------------------------------------------------------------
+# The live puzzle this comes from: a build sat in the queue while lane 4 was
+# free, because its worktree ran an older copy of the control script whose own
+# cap was 3. A free lane beside a waiting build, with nothing said about it,
+# reads as a broken pool.
+CSLOTS="$WORK/cap-slots"
+mkdir -p "$CSLOTS"
+rm -f "$CSLOTS"/slot-* "$CSLOTS"/wait-*
+CAPPED=$(live_pid)
+FULL=$(live_pid)
+# cap 3 against a six-lane pool: this one cannot see lanes 4 to 6.
+printf '%s\n%s\nandroid-build\n0\n/repo/wt/c\nfeat/c\n3\nv=2\n' \
+    "$CAPPED" "$(($(date +%s) - 300))" >"$CSLOTS/wait-$CAPPED"
+# cap 4, the whole usable pool: nothing to explain, it is simply queued.
+printf '%s\n%s\njust gate\n1\n/repo/wt/f\nfeat/f\n4\nv=2\n' \
+    "$FULL" "$(($(date +%s) - 200))" >"$CSLOTS/wait-$FULL"
+
+cat >"$WORK/cap.toml" <<EOF
+name = "board-cap"
+repo_root = "$REPO"
+
+[[pools]]
+kind = "slots"
+name = "build lanes"
+dir = "$CSLOTS"
+total = 6
+reserve = 2
+EOF
+
+if dump "$WORK/cap.toml" "$WORK/cap.out"; then
+    W="{w['pid']: w for w in d['panels']['lanes']['data']['waiters']}"
+    check "$WORK/cap.out" "$W[$CAPPED]['cap_note'] == 'sees only 3 of 6 lanes (its own cap)'" \
+        "a waiter whose cap is below the pool's usable lanes says what it can see"
+    check "$WORK/cap.out" "$W[$FULL]['cap_note'] is None" \
+        "while one that can see the whole pool explains nothing, having nothing to explain"
+    # Lanes 4 to 6 are free in this pool, which is the contradiction the note
+    # exists to resolve: the board must not leave it standing unexplained.
+    check "$WORK/cap.out" \
+        "len([s for s in d['panels']['lanes']['data']['slots'] if not s['occupied']]) == 6" \
+        "and it is stated even though every lane in the pool is free"
+fi
+
+# ---------------------------------------------------------------------------
+section "the theme is remembered"
+# ---------------------------------------------------------------------------
+# The harness cannot run the page's JavaScript, so what is pinned here is the
+# contract the browser check relies on: the theme is resolved in the head,
+# before the body paints, and it is stored. A day frame that flips to night on
+# every load is the fault being prevented.
+PAGE="$BOARD/web/index.html"
+HEAD=$(python3 - <<PYEOF
+import pathlib
+text = pathlib.Path("$PAGE").read_text()
+head = text[: text.index("</head>")]
+print("stored" if 'localStorage.getItem("board.theme")' in head else "missing")
+print("system" if "prefers-color-scheme: dark" in head else "missing")
+print("applied" if 'setAttribute("data-theme"' in head else "missing")
+print("saved" if 'localStorage.setItem("board.theme"' in text else "missing")
+PYEOF
+)
+[ "$(echo "$HEAD" | sed -n 1p)" = "stored" ] \
+    && pass "the stored theme is read before the body is parsed" \
+    || fail "the stored theme is read before the body is parsed"
+[ "$(echo "$HEAD" | sed -n 2p)" = "system" ] \
+    && pass "and the system preference is the default when nothing is stored" \
+    || fail "and the system preference is the default when nothing is stored"
+[ "$(echo "$HEAD" | sed -n 3p)" = "applied" ] \
+    && pass "and it is applied there, so no frame paints in the wrong theme" \
+    || fail "and it is applied there, so no frame paints in the wrong theme"
+[ "$(echo "$HEAD" | sed -n 4p)" = "saved" ] \
+    && pass "and the toggle writes the choice back" \
+    || fail "and the toggle writes the choice back"
+
+# ---------------------------------------------------------------------------
+section "a daemon doing an admitted build's work is not uncapped work"
+# ---------------------------------------------------------------------------
+# From the user's screenshot: a Gradle daemon burning 176% was reported as
+# building outside the cap while the same panel's footer counted the slotted
+# gradle build it was computing for. Gradle's client and its daemon are separate
+# process trees, so no ancestry joins them; a presumption stands in for one.
+GHOLD=$(live_pid)
+CHOLD=$(live_pid)
+cat >"$WORK/ps-serving.txt" <<EOF
+  PID  PPID  %CPU     ELAPSED      TIME    RSS COMMAND
+    1     0   0.1 40-02:00:00   0:10.00  12000 /sbin/launchd
+$GHOLD     1   0.2    05:00.00   0:00.40  20000 bash scripts/build-slot.sh run --label android-build -- just android-build
+$CHOLD     1   0.2    05:00.00   0:00.40  20000 bash scripts/build-slot.sh run --label cargo-test -- cargo test --workspace
+ 9910     1 176.0    04:00.00  10:00.00 1900000 /opt/homebrew/bin/java -cp x.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.14
+ 9920     1   0.4 02-00:00:00 120:00.00   90000 /opt/homebrew/bin/java -cp x.jar org.jetbrains.kotlin.daemon.KotlinCompileDaemon
+ 9930     1 130.0    03:00.00   8:00.00  600000 /Users/dev/.cargo/bin/cargo clippy --workspace
+EOF
+cat >"$WORK/bin/ps" <<EOF
+#!/usr/bin/env bash
+cat "$WORK/ps-serving.txt"
+EOF
+chmod +x "$WORK/bin/ps"
+
+# Two pools differing only in what holds the lane.
+GSLOTS="$WORK/gradle-slots"
+CSLOTS2="$WORK/cargo-slots"
+mkdir -p "$GSLOTS" "$CSLOTS2"
+rm -f "$GSLOTS"/slot-* "$CSLOTS2"/slot-*
+printf '%s\n%s\nandroid-build\n/repo/wt/a\nfeat/a\n' "$GHOLD" "$(date +%s)" >"$GSLOTS/slot-1"
+printf '%s\n%s\ncargo-test\n/repo/wt/c\nfeat/c\n' "$CHOLD" "$(date +%s)" >"$CSLOTS2/slot-1"
+
+serving_config() {
+    cat >"$WORK/serving-$1.toml" <<EOF
+name = "board-serving-$1"
+repo_root = "$REPO"
+
+[[pools]]
+kind = "slots"
+name = "build lanes"
+dir = "$2"
+total = 4
+reserve = 1
+
+[processes]
+enabled = true
+alert_unslotted = 99
+EOF
+}
+serving_config gradle "$GSLOTS"
+serving_config cargo "$CSLOTS2"
+
+if dump "$WORK/serving-gradle.toml" "$WORK/serving-gradle.out"; then
+    D="d['panels']['processes']['data']"
+    check "$WORK/serving-gradle.out" \
+        "[h['activity'] for h in $D['unslotted'] if h['pid'] == 9910] == ['serving']" \
+        "a busy daemon is presumed to be working for the gradle build holding a lane"
+    check "$WORK/serving-gradle.out" "$D['serving_count'] == 1" "and is counted as that"
+    check "$WORK/serving-gradle.out" \
+        "9910 not in [h['pid'] for h in $D['unslotted'] if h['activity'] == 'active']" \
+        "so it is not also reported as running outside the cap"
+    check "$WORK/serving-gradle.out" "$D['active_cpu'] == 130.0" \
+        "and its 176% stays out of the footprint the alarm is weighed on"
+    check "$WORK/serving-gradle.out" \
+        "[h['activity'] for h in $D['unslotted'] if h['pid'] == 9920] == ['daemon']" \
+        "while an idle daemon beside it is still just parked"
+    check "$WORK/serving-gradle.out" \
+        "[h['activity'] for h in $D['unslotted'] if h['pid'] == 9930] == ['active']" \
+        "and a bare cargo is uncapped work whatever holds the lane"
+fi
+
+if dump "$WORK/serving-cargo.toml" "$WORK/serving-cargo.out"; then
+    D="d['panels']['processes']['data']"
+    check "$WORK/serving-cargo.out" \
+        "[h['activity'] for h in $D['unslotted'] if h['pid'] == 9910] == ['active']" \
+        "with no gradle client holding a lane there is nothing to presume"
+    check "$WORK/serving-cargo.out" "$D['serving_count'] == 0" \
+        "so the same daemon is counted as the uncapped work it plainly is"
+    check "$WORK/serving-cargo.out" "$D['active_cpu'] == 306.0" \
+        "and its CPU is back in the footprint the alarm is weighed on"
+fi
+
+# ---------------------------------------------------------------------------
+section "the alarm is health-weighted, so a count alone is never red"
+# ---------------------------------------------------------------------------
+# Seventeen small incremental compiles on an idle machine and nine
+# cross-compiles in a swap storm are not the same event. Colouring them alike is
+# how a reader learns to ignore the colour, so the three states are asserted
+# from the same fixture with only the machine's health changed.
+STATES=$(python3 - <<PYEOF 2>&1
+import json, sys
+sys.path.insert(0, "$BOARD")
+from config import DEFAULT_PATTERNS, ProcessConfig
+from providers.processes import alarm_state, pressure_name
+
+cfg = ProcessConfig(patterns=DEFAULT_PATTERNS)
+cases = {
+    # Nothing outside the cap at all.
+    "quiet": dict(count=0, cpu_percent=0, rss_mb=0, load_per_core=0.4, load=5, cores=12,
+                  pressure="normal"),
+    # The user's report: 17 tiny compiles, load 18 on 12 cores, 199% CPU.
+    "healthy": dict(count=17, cpu_percent=199, rss_mb=1740, load_per_core=1.53, load=18,
+                    cores=12, pressure="normal"),
+    # The sentence the copy fix came from: the machine is five times
+    # oversubscribed while the uncapped set accounts for only four of its cores.
+    "oversubscribed": dict(count=9, cpu_percent=400, rss_mb=2000, load_per_core=5.0, load=61,
+                           cores=12, pressure="normal"),
+    # The incident: nine monsters in a swap storm.
+    "storm": dict(count=9, cpu_percent=494, rss_mb=8620, load_per_core=41.6, load=499,
+                  cores=12, pressure="critical"),
+    # Few, but between them holding more memory than the machine can spare.
+    "heavy": dict(count=4, cpu_percent=120, rss_mb=9000, load_per_core=1.0, load=12,
+                  cores=12, pressure="normal"),
+    # A struggling machine with almost nothing uncapped: not the cause.
+    "one_in_storm": dict(count=1, cpu_percent=90, rss_mb=500, load_per_core=41.6, load=499,
+                         cores=12, pressure="critical"),
+    # No pressure probe at all, as on a system without the sysctl.
+    "no_probe": dict(count=6, cpu_percent=90, rss_mb=500, load_per_core=1.0, load=12,
+                     cores=12, pressure=None),
+    # Nothing measurable at all, as where neither probe answers.
+    "no_health": dict(count=6, cpu_percent=90, rss_mb=500, load_per_core=None, load=None,
+                      cores=None, pressure=None),
+}
+out = {k: alarm_state(cfg=cfg, **v) for k, v in cases.items()}
+out["pressure_names"] = [pressure_name("1"), pressure_name("2"), pressure_name("4"),
+                         pressure_name("bogus"), pressure_name(None)]
+print(json.dumps(out))
+PYEOF
+)
+echo "$STATES" >"$WORK/states.json"
+if ! python3 -c "import json; json.load(open('$WORK/states.json'))" 2>/dev/null; then
+    fail "computing the alarm states failed: $STATES"
+else
+    scheck() {
+        local expr="$1" what="$2" got
+        got=$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+print(eval(sys.argv[2]))' "$WORK/states.json" "$expr" 2>&1)
+        if [ "$got" = "True" ]; then pass "$what"; else fail "$what (got: $got)"; fi
+    }
+    scheck "d['quiet'][0] == 'quiet'" "nothing outside the cap is quiet"
+    scheck "d['healthy'][0] == 'informational'" \
+        "seventeen compiles on a healthy machine are informational, not an alarm"
+    scheck "d['healthy'][1] == 'Machine healthy: load 18 on 12 cores, memory normal.'" \
+        "and the panel says why it is calm, so the distinction can be learned"
+    scheck "d['storm'][0] == 'alarm'" "nine compiles in a swap storm are an alarm"
+
+    # The copy rule: the machine's condition and what the uncapped builds
+    # account for are separate sentences, each naming its own subject, and the
+    # uncapped share is given in cores so it compares with the load beside it.
+    # Kept on one line: a shell continuation would fold its indentation into the
+    # string literal being compared.
+    scheck "d['oversubscribed'][1] == 'Machine overloaded: load 61 on 12 cores. Uncapped builds are using about 4 of the 12 cores.'" \
+        "the alarm separates the machine's state from what the uncapped builds account for"
+    scheck "all(w[1].split()[0].lower() not in ('they', 'them', 'it') for w in d.values() if isinstance(w, list) and w[1])" \
+        "no sentence opens on a bare pronoun"
+    scheck "'12 cores' in d['storm'][1] and 'critical' in d['storm'][1]" \
+        "the storm names the machine's cores and its memory pressure"
+    scheck "'Uncapped builds are using about 5 of the 12 cores' in d['storm'][1]" \
+        "and attributes the uncapped share in cores, not as a percentage to convert"
+    scheck "d['heavy'][0] == 'alarm'" \
+        "a small set holding more memory than the machine can spare is an alarm too"
+    scheck "d['heavy'][1] == 'Uncapped builds are holding 8.8 GB.'" \
+        "and that case leads on the builds, since the machine itself is fine"
+    scheck "d['one_in_storm'][0] == 'informational'" \
+        "one uncapped build never alarms, however badly the machine is doing"
+    scheck "d['one_in_storm'][1] == 'Machine is under strain, but only 1 uncapped build to account for it.'" \
+        "and that case does not claim the struggling machine is healthy"
+    scheck "d['no_probe'][0] == 'informational'" \
+        "a system with no pressure sysctl claims nothing about pressure"
+    scheck "d['no_health'][1] == 'Machine health could not be read.'" \
+        "and with nothing measured at all it claims no health rather than reassuring"
+    scheck "d['pressure_names'] == ['normal', 'warning', 'critical', None, None]" \
+        "the pressure levels map to words, and anything unreadable to nothing"
+fi
+
+cat >"$WORK/bin/ps" <<'EOF'
+#!/usr/bin/env bash
+echo "ps: cannot read the process table" >&2
+exit 1
+EOF
+chmod +x "$WORK/bin/ps"
+if dump "$WORK/procs.toml" "$WORK/procs-fail.out"; then
+    check "$WORK/procs-fail.out" "d['panels']['processes']['present'] is True" \
+        "a failed ps still reports the panel as present"
+    check "$WORK/procs-fail.out" "'cannot read' in (d['panels']['processes']['error'] or '')" \
+        "carrying the error rather than an empty list"
+    check "$WORK/procs-fail.out" "d['summary']['unslotted'] == 0" \
+        "and claims nothing about what is running"
+fi
+rm -f "$WORK/bin/ps"
+
+sed 's/^enabled = true$/enabled = false/' "$WORK/procs.toml" >"$WORK/procs-off.toml"
+if dump "$WORK/procs-off.toml" "$WORK/procs-off.out"; then
+    check "$WORK/procs-off.out" "d['panels']['processes']['present'] is False" \
+        "switching it off reports the panel absent"
+    check "$WORK/procs-off.out" "'not shown' in (d['panels']['processes']['reason'] or '')" \
+        "and says so rather than showing nothing outside the lanes"
+fi
+
+# ---------------------------------------------------------------------------
+section "a lane held by a process that is alive but doing nothing"
+# ---------------------------------------------------------------------------
+# The failure this exists for: sccache died under memory pressure and its
+# clients blocked forever on a socket that would never answer, holding two lanes
+# for over an hour. Every holder was alive, so liveness said nothing, and the
+# board reported two healthy over-budget lanes.
+#
+# Lane 1 is that shape. Lane 2 is a build that is genuinely slow and burning
+# CPU, which must not be confused with it. Both are past the same mark.
+WEDGED=$(live_pid)
+BUSY=$(live_pid)
+printf '%s\n%s\nios-xcframework\n/repo/wt/w\nfeat/w\n' "$WEDGED" "$(($(date +%s) - 4000))" >"$SLOTS/slot-1"
+printf '%s\n%s\ncargo-test\n/repo/wt/b\nfeat/b\n' "$BUSY" "$(($(date +%s) - 4000))" >"$SLOTS/slot-2"
+rm -f "$SLOTS/slot-3" "$SLOTS/slot-4"
+
+cat >"$WORK/ps-wedge.txt" <<EOF
+  PID  PPID  %CPU     ELAPSED      TIME    RSS COMMAND
+    1     0   0.1 40-02:00:00   0:10.00  12000 /sbin/launchd
+$WEDGED     1   0.0    01:06:40   0:00.40  20000 bash scripts/build-slot.sh run --label ios-xcframework -- cargo build
+ 5100 $WEDGED   0.0    01:06:39   0:31.20  90000 /Users/dev/.cargo/bin/cargo build --release
+ 5200  5100   0.0    01:06:30   0:00.01  30000 /opt/homebrew/bin/sccache /Users/dev/.rustup/bin/rustc --crate-name patchly_core
+$BUSY     1   0.0    01:06:40   0:00.40  20000 bash scripts/build-slot.sh run --label cargo-test -- cargo test
+ 6100 $BUSY   3.5    01:06:39   9:12.10  80000 /Users/dev/.cargo/bin/cargo test --workspace
+ 6200  6100  98.0    01:06:30  12:00.00 900000 /Users/dev/.rustup/bin/rustc --crate-name patchly_store
+EOF
+
+cat >"$WORK/bin/ps" <<EOF
+#!/usr/bin/env bash
+cat "$WORK/ps-wedge.txt"
+EOF
+chmod +x "$WORK/bin/ps"
+
+cat >"$WORK/wedge.toml" <<EOF
+name = "board-wedge"
+repo_root = "$REPO"
+
+[[pools]]
+kind = "slots"
+name = "build lanes"
+dir = "$SLOTS"
+total = 4
+reserve = 1
+long_hold_seconds = 1800
+
+[processes]
+enabled = true
+alert_unslotted = 99
+EOF
+
+if dump "$WORK/wedge.toml" "$WORK/wedge.out"; then
+    # Keyed by pool now, because lane 1 exists in every pool.
+    ACT="d['panels']['processes']['data']['lane_activity']['build lanes']"
+    W="{k: v for k, v in $ACT.items() if v['wedged']}"
+    check "$WORK/wedge.out" "'1' in $W" \
+        "a lane past its mark whose whole tree is idle is reported wedged"
+    check "$WORK/wedge.out" "'2' not in $W" \
+        "a lane past its mark that is burning CPU is not, however slow it is"
+    A="$ACT"
+    check "$WORK/wedge.out" "'2' in $A and $A['2']['cpu_percent'] > 100" \
+        "every held lane is measured, so a busy one reports what it is burning"
+    check "$WORK/wedge.out" "$W['1']['idle_name'] == 'sccache'" \
+        "the deepest idle process is named, since that is the one to kill"
+    check "$WORK/wedge.out" "$W['1']['idle_depth'] == 2" \
+        "and it is the grandchild, never the wrapper holding the lane"
+    check "$WORK/wedge.out" "$W['1']['processes'] == 3 and $W['1']['cpu_seconds'] < 40" \
+        "the whole tree is measured, and its accumulated CPU time reported"
+
+    L="[i for i in d['items'] if i['key'] == 'lane-1-long'][0]"
+    check "$WORK/wedge.out" "$L['severity'] == 'stuck'" \
+        "the wedged lane is stuck, not merely attention"
+    check "$WORK/wedge.out" "'nothing in it is running' in $L['title']" \
+        "and says what is actually wrong with it"
+    check "$WORK/wedge.out" "$L['command'] == 'kill ' + str($W['1']['idle_pid'])" \
+        "offering the grandchild's pid to kill, not the lane holder's"
+    check "$WORK/wedge.out" "any(i['key'] == 'processes-unslotted' for i in d['items']) is False" \
+        "and the unslotted alert stays out of the way at a high threshold"
+
+    B="[i for i in d['items'] if i['key'] == 'lane-2-long'][0]"
+    check "$WORK/wedge.out" "$B['severity'] == 'attention'" \
+        "the busy over-budget lane stays attention"
+    check "$WORK/wedge.out" "'held a long time' in $B['title']" "and reads as slow rather than wedged"
+    check "$WORK/wedge.out" \
+        "sum(1 for s in d['summary']['verdict'] if s['tone'] == 'bad' and s['label'] == 'stuck') == 1" \
+        "the verdict's stuck count carries the wedged lane"
+fi
+
+# Without the process table there is nothing to judge activity by, so the lane
+# must fall back to the old wording rather than guess.
+sed 's/^enabled = true$/enabled = false/' "$WORK/wedge.toml" >"$WORK/wedge-off.toml"
+if dump "$WORK/wedge-off.toml" "$WORK/wedge-off.out"; then
+    check "$WORK/wedge-off.out" \
+        "[i for i in d['items'] if i['key'] == 'lane-1-long'][0]['severity'] == 'attention'" \
+        "with no process provider a long-held lane claims nothing about being wedged"
+fi
+rm -f "$WORK/bin/ps" "$SLOTS/slot-1" "$SLOTS/slot-2"
+
+# ---------------------------------------------------------------------------
+section "how long a lane's label typically takes"
+# ---------------------------------------------------------------------------
+# Percent-complete is not observable from outside a build. What is observable is
+# how long this label's recent holds took, so the bar runs against that and the
+# copy says "typically" rather than pretending to know.
+#
+# It stops pretending entirely once a label's own samples disagree too much. One
+# label covering two kinds of build is the common cause, and the middle of the
+# two describes neither, so such a label is marked `broad` and the row states its
+# range. The false alarm is not the reason for it. A blended median cries wolf
+# over the long job, and worse, says nothing at all when the short one is stuck.
+#
+# The shared log is saved and put back afterwards: a later section asserts
+# against the records written earlier, and silently rewriting a fixture another
+# test depends on is its own kind of dishonesty.
+cp "$SLOTS/history.log" "$WORK/history.log.orig"
+cat >"$SLOTS/history.log" <<'EOF'
+2026-07-26T10:00:00 acquire pid=101 slot=1 prio=normal wait=2s label=ktlint branch=feat/a
+2026-07-26T10:05:00 release pid=101 slot=1 hold=300s label=ktlint
+2026-07-26T10:10:00 release pid=102 slot=1 hold=100s label=ktlint
+2026-07-26T10:20:00 release pid=103 slot=1 hold=200s label=ktlint
+2026-07-26T10:30:00 release pid=104 slot=2 hold=60s label=detekt
+2026-07-26T10:40:00 giveup pid=105 prio=high waited=1800s rank=4 label=detekt
+2026-07-26T10:50:00 release pid=106 slot=2 hold=?s label=detekt
+2026-07-26T11:00:00 release pid=107 slot=3 hold=900s label=ios-test latest
+2026-07-26T11:10:00 release pid=108 slot=1 hold=9s label=gradle assembleDebug
+2026-07-26T11:20:00 release pid=109 slot=1 hold=246s label=gradle assembleDebug
+2026-07-26T11:30:00 release pid=110 slot=2 hold=50s label=rust clippy
+2026-07-26T11:40:00 release pid=111 slot=2 hold=200s label=rust clippy
+this line is torn and carries no timestamp
+EOF
+
+TYP=$(python3 - <<PYEOF 2>&1
+import json, sys
+sys.path.insert(0, "$BOARD")
+from providers.slots import parse_history_line, typical_holds
+events = [e for e in (parse_history_line(l) for l in open("$SLOTS/history.log")) if e]
+events.reverse()
+print(json.dumps(typical_holds(events, 8)))
+PYEOF
+)
+echo "$TYP" >"$WORK/typical.json"
+if ! python3 -c "import json; json.load(open('$WORK/typical.json'))" 2>/dev/null; then
+    fail "computing typical holds failed: $TYP"
+else
+    tcheck() {
+        local expr="$1" what="$2" got
+        got=$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+print(eval(sys.argv[2]))' "$WORK/typical.json" "$expr" 2>&1)
+        if [ "$got" = "True" ]; then pass "$what"; else fail "$what (got: $got)"; fi
+    }
+    tcheck "d['ktlint']['median'] == 200" "the typical hold is the median of the recent ones"
+    tcheck "d['ktlint']['low'] == 100 and d['ktlint']['high'] == 300" \
+        "with the range kept, since a cold build and a warm one differ by more than one number"
+    tcheck "d['ktlint']['count'] == 3" "and the sample size, so the claim can be judged"
+    tcheck "'detekt' not in d" \
+        "a label with one usable hold makes no typical claim at all"
+    tcheck "'ios-test latest' not in d" "and neither does a label with only one"
+    tcheck "all(v['median'] > 0 for v in d.values())" "an unreadable hold is dropped, never counted as zero"
+    tcheck "d['gradle assembleDebug']['broad'] is True" \
+        "a label whose fastest and slowest holds are worlds apart claims no typical duration"
+    tcheck "d['gradle assembleDebug']['low'] == 9 and d['gradle assembleDebug']['high'] == 246" \
+        "keeping the range, which is what the row states in place of a delta from a middle"
+    tcheck "d['ktlint']['broad'] is False" "while a label whose holds agree still claims one"
+    tcheck "d['rust clippy']['broad'] is False" \
+        "and the limit is a ceiling on the ratio, so holds exactly that far apart still agree"
+fi
+
+# A giveup is a waiter that never got a lane, so its wait must never be read as
+# a hold. The 1800s giveup above would dominate detekt's median if it were.
+tcheck2=$(python3 - <<PYEOF 2>&1
+import sys
+sys.path.insert(0, "$BOARD")
+from providers.slots import parse_history_line, typical_holds
+events = [e for e in (parse_history_line(l) for l in open("$SLOTS/history.log")) if e]
+events.reverse()
+print(any(v.get("high", 0) >= 1800 for v in typical_holds(events, 8).values()))
+PYEOF
+)
+if [ "$tcheck2" = "False" ]; then
+    pass "a giveup is a wait, not a hold, and never enters a typical"
+else
+    fail "a giveup leaked into a typical duration (got: $tcheck2)"
+fi
+
+if dump "$WORK/wedge.toml" "$WORK/typical.out"; then
+    check "$WORK/typical.out" "d['panels']['history']['data']['typical']['ktlint']['median'] == 200" \
+        "the snapshot carries the typicals the lane rows draw their bars against"
+    check "$WORK/typical.out" \
+        "d['panels']['history']['data']['typical']['gradle assembleDebug']['broad'] is True" \
+        "and carries the refusal with them, so /api/history is honest to every consumer"
+    check "$WORK/typical.out" "'events' not in d['panels']['history']['data']" \
+        "and not the thousand raw events, which no panel draws"
+    check "$WORK/typical.out" "d['panels']['history']['data']['events_read'] > 0" \
+        "while still reporting how much of the log was read"
+fi
+mv "$WORK/history.log.orig" "$SLOTS/history.log"
+
+# ---------------------------------------------------------------------------
+section "which pull request a queued build belongs to"
+# ---------------------------------------------------------------------------
+# A queued row that says only pid and label does not tell anyone whose work is
+# waiting. The ticket already records the worktree and branch, so the branch is
+# joined to the open pull requests the board already fetches.
+#
+# Note the three cases are not "v2 versus v1": a seven-line ticket from an older
+# script still carries worktree and branch, it only lacks the format marker. The
+# absent case is a ticket that genuinely never recorded them.
+ORIGIN_SLOTS="$WORK/slots-origin"
+mkdir -p "$ORIGIN_SLOTS"
+O_MATCHED=$(live_pid)
+O_UNMATCHED=$(live_pid)
+O_BARE=$(live_pid)
+NOW_TS=$(date +%s)
+printf '%s\n%s\nktlint\n0\n/repo/.claude/worktrees/opacity-lock\nfeat/stack-layer-opacity-lock\n3\nv=2\n' \
+    "$O_MATCHED" "$((NOW_TS - 300))" >"$ORIGIN_SLOTS/wait-$O_MATCHED"
+# A seven-line ticket: no format marker, but the origin fields are all there.
+printf '%s\n%s\ndetekt\n0\n/repo/.claude/worktrees/no-pr-yet\nfix/branch-with-no-pull-request\n3\n' \
+    "$O_UNMATCHED" "$((NOW_TS - 200))" >"$ORIGIN_SLOTS/wait-$O_UNMATCHED"
+# Caught mid-write: a pid and an arrival, and nothing about where it came from.
+printf '%s\n%s\n' "$O_BARE" "$((NOW_TS - 100))" >"$ORIGIN_SLOTS/wait-$O_BARE"
+
+cat >"$WORK/origin.json" <<EOF
+[{"number":2866,"title":"feat: per-layer opacity lock survives a restart",
+  "url":"https://example.invalid/2866","headRefName":"feat/stack-layer-opacity-lock",
+  "headRefOid":"abc123","isDraft":false,"author":{"login":"dev"},
+  "createdAt":"2026-07-20T00:00:00Z","updatedAt":"2026-07-24T00:00:00Z",
+  "mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","labels":[],"additions":1,"deletions":0,
+  "statusCheckRollup":[]}]
+EOF
+
+cat >"$WORK/origin.toml" <<EOF
+name = "board-origin"
+repo_root = "$REPO"
+
+[github]
+repo = "owner/name"
+trunk = "main"
+cache_seconds = 0
+
+[[pools]]
+kind = "slots"
+name = "build lanes"
+dir = "$ORIGIN_SLOTS"
+total = 4
+reserve = 1
+EOF
+
+if BOARD_TEST_GH_JOIN="$WORK/origin.json" dump "$WORK/origin.toml" "$WORK/origin.out"; then
+    Q="{w['pid']: w for w in d['panels']['lanes']['data']['waiters']}"
+    check "$WORK/origin.out" "d['branch_prs']['feat/stack-layer-opacity-lock']['number'] == 2866" \
+        "a branch with an open pull request is joined to it"
+    check "$WORK/origin.out" "'fix/branch-with-no-pull-request' not in d['branch_prs']" \
+        "a branch with no open pull request is simply absent from the join"
+    check "$WORK/origin.out" \
+        "$Q[$O_MATCHED]['worktree'].endswith('opacity-lock') and $Q[$O_MATCHED]['branch'] == 'feat/stack-layer-opacity-lock'" \
+        "a queued ticket carries the worktree and branch its row shows"
+    check "$WORK/origin.out" \
+        "$Q[$O_UNMATCHED]['branch'] == 'fix/branch-with-no-pull-request' and $Q[$O_UNMATCHED]['format_version'] == 1" \
+        "a ticket from an older script still carries its origin, it only lacks the format marker"
+    check "$WORK/origin.out" \
+        "$Q[$O_BARE]['worktree'] is None and $Q[$O_BARE]['branch'] is None" \
+        "and a ticket that never recorded them reports neither, for the row to say so"
+    check "$WORK/origin.out" \
+        "d['branch_prs']['feat/stack-layer-opacity-lock']['url'].startswith('https://')" \
+        "the join carries the url the row links to"
+fi
+
+# ---------------------------------------------------------------------------
+section "the HTTP surface refuses what it should"
+# ---------------------------------------------------------------------------
+PORT=$(free_port)
+cat >"$WORK/serve.toml" <<EOF
+name = "board-serve"
+repo_root = "$REPO"
+
+[[pools]]
+kind = "slots"
+name = "build lanes"
+dir = "$SLOTS"
+total = 4
+reserve = 1
+control = "$ROOT/scripts/build-slot.sh"
+EOF
+
+PATCHLY_BUILD_SLOT_DIR="$SLOTS" python3 "$BOARD" --config "$WORK/serve.toml" \
+    --port "$PORT" --no-open >"$WORK/serve.log" 2>&1 &
+SERVER_PID=$!
+# Off the job table, so killing it in cleanup does not print "Terminated" as if
+# something had gone wrong.
+disown "$SERVER_PID" 2>/dev/null || true
+
+TOKEN=""
+for _ in $(seq 1 60); do
+    TOKEN=$(sed -n 's/.*[?]t=\([A-Za-z0-9_-]*\).*/\1/p' "$WORK/serve.log" | head -1)
+    [ -z "$TOKEN" ] || break
+    sleep 0.2
+done
+if [ -z "$TOKEN" ]; then
+    fail "the board did not start: $(head -5 "$WORK/serve.log")"
+else
+    code() { bounded 30 curl -s -o /dev/null -w '%{http_code}' "$@"; }
+    body() { bounded 30 curl -s "$@"; }
+    URL="http://127.0.0.1:$PORT"
+
+    [ "$(code "$URL/api/state")" = "401" ] \
+        && pass "a request with no token is refused" || fail "a tokenless request was served"
+    [ "$(code -H "X-Board-Token: not-the-token" "$URL/api/state")" = "401" ] \
+        && pass "a request with the wrong token is refused" || fail "a wrong token was accepted"
+    [ "$(code -H "X-Board-Token: $TOKEN" "$URL/api/state")" = "200" ] \
+        && pass "a request with the token is served" || fail "the correct token was refused"
+    [ "$(code -H "X-Board-Token: $TOKEN" "$URL/")" = "200" ] \
+        && pass "the page itself is served" || fail "the page is not served"
+
+    # A token in the URL is a bootstrap, not a session: it is exchanged for a
+    # cookie and bounced to a clean address, so the secret stops living in the
+    # address bar and in history. These pin that exchange, and the properties
+    # that make the cookie worth having.
+    JAR="$WORK/cookies.txt"
+    rm -f "$JAR"
+    [ "$(code -c "$JAR" "$URL/?t=$TOKEN")" = "302" ] \
+        && pass "a token in the URL is redirected rather than served" \
+        || fail "a token in the URL was served instead of exchanged"
+    COOKIE_HEADERS=$(bounded 30 curl -s -D - -o /dev/null "$URL/?t=$TOKEN" | tr -d '\r')
+    printf '%s' "$COOKIE_HEADERS" | grep -qi 'Set-Cookie:.*HttpOnly' \
+        && pass "the cookie is HttpOnly, so page scripts cannot read it" \
+        || fail "the session cookie is reachable from JavaScript"
+    printf '%s' "$COOKIE_HEADERS" | grep -qi 'Set-Cookie:.*SameSite=Strict' \
+        && pass "the cookie is SameSite=Strict, so another site never sends it" \
+        || fail "the session cookie is sent cross-site"
+    printf '%s' "$COOKIE_HEADERS" | grep -q "$TOKEN" \
+        && fail "the raw token was handed to the browser" \
+        || pass "the cookie is derived, so the token itself never leaves the process"
+    [ "$(code -b "$JAR" "$URL/api/state")" = "200" ] \
+        && pass "the cookie alone authenticates, with no token in the URL" \
+        || fail "the session cookie was not accepted"
+    [ "$(code -H "Cookie: patchly_board=not-the-session" "$URL/api/state")" = "401" ] \
+        && pass "a forged session cookie is refused" || fail "a wrong cookie was accepted"
+    [ "$(code -H "Host: attacker.example" -H "X-Board-Token: $TOKEN" "$URL/api/state")" = "403" ] \
+        && pass "a foreign Host is refused, which is what closes DNS rebinding" \
+        || fail "a foreign Host header was accepted"
+    [ "$(code -X POST -H "Content-Type: application/json" -H "Origin: http://attacker.example" \
+        -H "X-Board-Token: $TOKEN" -d '{}' "$URL/api/refresh")" = "403" ] \
+        && pass "a POST from a foreign Origin is refused" || fail "a foreign Origin was accepted"
+    [ "$(code -X POST -H "Content-Type: application/x-www-form-urlencoded" \
+        -H "X-Board-Token: $TOKEN" -d 'a=1' "$URL/api/refresh")" = "403" ] \
+        && pass "a form-encoded POST is refused, so a cross-origin form cannot reach it" \
+        || fail "a form-encoded POST was accepted"
+
+    BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+        -d '{"pid":"1; rm -rf /","arrival":"1","priority":"high"}' "$URL/api/reprioritize")
+    case "$BODY" in
+        *"pid must be a process id"*) pass "a pid that is not a pid is refused before anything is run" ;;
+        *) fail "a malformed pid was not refused (got: $BODY)" ;;
+    esac
+    BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+        -d '{"pid":"1","arrival":"1","priority":"urgent"}' "$URL/api/reprioritize")
+    case "$BODY" in
+        *"priority must be one of"*) pass "a priority outside the literal set is refused" ;;
+        *) fail "an unknown priority was not refused (got: $BODY)" ;;
+    esac
+
+    HIST=$(body -H "X-Board-Token: $TOKEN" "$URL/api/history?n=20")
+    case "$HIST" in
+        *'"event":"acquire"'*) pass "the history endpoint parses the lane log" ;;
+        *) fail "the history endpoint returned no events (got: ${HIST:0:200})" ;;
+    esac
+    case "$HIST" in
+        *'"label":"roborazzi verify"'*) pass "and keeps a spaced label whole across the wire" ;;
+        *) fail "the history endpoint mangled a spaced label (got: ${HIST:0:200})" ;;
+    esac
+
+    # Both requests must fall inside one TTL window of the fastest panel, which
+    # is the pool at one second: a refresh between them moves that panel's
+    # timestamp, the snapshot genuinely differs, and a 304 would be wrong. So
+    # the pair is retried rather than slept between, and one 304 proves the
+    # mechanism.
+    ETAG_304=""
+    for _ in $(seq 1 12); do
+        ETAG=$(bounded 30 curl -s -D- -o /dev/null -H "X-Board-Token: $TOKEN" "$URL/api/state" \
+            | tr -d '\r' | sed -n 's/^[Ee][Tt][Aa][Gg]: //p')
+        [ -n "$ETAG" ] || continue
+        if [ "$(code -H "X-Board-Token: $TOKEN" -H "If-None-Match: $ETAG" "$URL/api/state")" = "304" ]; then
+            ETAG_304="$ETAG"
+            break
+        fi
+    done
+    if [ -n "$ETAG_304" ]; then
+        pass "an unchanged snapshot answers 304, so an idle board costs nothing"
+    else
+        fail "the ETag never produced a 304 over twelve attempts (last etag: ${ETAG:-none})"
+    fi
+
+    # ------------------------------------------------------------------
+    section "reprioritize, end to end against a real waiter"
+    # ------------------------------------------------------------------
+    if ! grep -q 'reprioritize' "$ROOT/scripts/build-slot.sh"; then
+        echo "  SKIP: this branch's scripts/build-slot.sh has no 'reprioritize' subcommand."
+        echo "        The board detects that and hides the control, so there is nothing to round-trip."
+        if dump "$WORK/serve.toml" "$WORK/serve.json"; then
+            check "$WORK/serve.json" \
+                "d['capabilities']['reprioritize']['reprioritize'] is False \
+                 and 'cannot be changed from here' in d['capabilities']['reprioritize']['reason']" \
+                "the page is told queue reordering is unavailable, and why"
+        fi
+        RESP=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+            -d "{\"pid\":\"$W_HIGH\",\"arrival\":\"1\",\"priority\":\"normal\"}" "$URL/api/reprioritize")
+        case "$RESP" in
+            *"no \`reprioritize\` subcommand"*) pass "and the endpoint refuses rather than shelling a command that does not exist" ;;
+            *) fail "the endpoint should refuse when the control script cannot do it (got: $RESP)" ;;
+        esac
+    else
+        ARRIVAL=$(sed -n 2p "$SLOTS/wait-$W_HIGH")
+        RESP=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+            -d "{\"pid\":\"$W_HIGH\",\"arrival\":\"$ARRIVAL\",\"priority\":\"normal\"}" "$URL/api/reprioritize")
+        case "$RESP" in
+            *'"ok":true'*) pass "a valid reprioritize is carried out" ;;
+            *) fail "a valid reprioritize was refused (got: $RESP)" ;;
+        esac
+        # 0 is the control script's rank for normal, which is what it stores.
+        [ "$(sed -n 4p "$SLOTS/wait-$W_HIGH")" = "0" ] \
+            && pass "and the ticket on disk carries the new priority" \
+            || fail "the ticket was not rewritten (line 4 is $(sed -n 4p "$SLOTS/wait-$W_HIGH"))"
+
+        RESP=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+            -d "{\"pid\":\"$W_HIGH\",\"arrival\":\"1\",\"priority\":\"high\"}" "$URL/api/reprioritize")
+        case "$RESP" in
+            *'"ok":false'*) pass "a wrong arrival is refused: the compare-and-swap holds through the board" ;;
+            *) fail "a stale arrival should be refused (got: $RESP)" ;;
+        esac
+        RESP=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+            -d "{\"pid\":\"$W_NORMAL\",\"arrival\":\"$(sed -n 2p "$SLOTS/wait-$W_NORMAL")\",\"priority\":\"high\"}" \
+            "$URL/api/reprioritize")
+        case "$RESP" in
+            *'"ok":false'*) pass "a waiter running an older control script is refused, not silently reordered" ;;
+            *) fail "a version-1 ticket should be refused (got: $RESP)" ;;
+        esac
+    fi
+fi
+
+echo
+if [ "$FAILURES" -eq 0 ]; then
+    echo "board-test: all checks passed"
+    exit 0
+fi
+echo "board-test: $FAILURES check(s) failed" >&2
+exit 1
