@@ -1860,6 +1860,23 @@ else
         && pass "revealing a path needs the token like every other write" \
         || fail "a tokenless reveal was accepted"
 
+    # Bringing a reclaimed session back must refuse when there is nothing to
+    # bring back, rather than minting an id and opening an empty conversation
+    # beside the output that made the button look worth pressing.
+    BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+        -d '{"pr":"999999","action":"reopen-review","attach":false}' "$URL/api/session")
+    case "$BODY" in
+        *"no saved conversation to bring back"*)
+            pass "bringing back a session nobody saved is refused, not faked" ;;
+        *) fail "a reopen with no conversation was not refused (got: $BODY)" ;;
+    esac
+    BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/review?pr=999999")
+    case "$BODY" in
+        *'"resumable":false'*)
+            pass "the review endpoint says when there is nothing to bring back" ;;
+        *) fail "the review endpoint did not report resumability (got: $BODY)" ;;
+    esac
+
     HIST=$(body -H "X-Board-Token: $TOKEN" "$URL/api/history?n=20")
     case "$HIST" in
         *'"event":"acquire"'*) pass "the history endpoint parses the lane log" ;;

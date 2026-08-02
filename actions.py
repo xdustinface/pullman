@@ -302,7 +302,20 @@ SESSION_ACTIONS = {
     # than the pull request's worktree, because tearing down the directory you
     # are standing in is exactly the kind of thing /merge does.
     "merge": {"kind": "merge", "send": "/merge {pr}", "fresh": True, "home": "repo"},
+    # Bringing a reclaimed session back: `open`, but for a kind other than
+    # `main`. Nothing is sent and no id is minted, so the conversation reopens
+    # where it stopped instead of being replaced. `review` and `converge` are
+    # exactly the two whose own buttons mint a fresh id, which is what otherwise
+    # leaves a finished conversation on disk with no way back to it — its output
+    # is kept and readable, but there is no way to ask it anything.
+    "reopen-review": {"kind": "review", "send": None, "fresh": False},
+    "reopen-converge": {"kind": "converge", "send": None, "fresh": False, "needs_worktree": True},
 }
+# The actions above that only ever reopen. They must refuse when there is
+# nothing to reopen, rather than quietly minting an id and opening an empty
+# session: a button called "Bring back" that starts a blank conversation is
+# worse than no button, because the output it appeared beside is still on screen.
+REOPEN_ACTIONS = ("reopen-review", "reopen-converge")
 # Bypass rather than auto: the classifier's per-command round trip is a token
 # cost on sessions that are almost entirely shell, and deny rules still apply in
 # this mode, which is where the guardrails live.
@@ -320,6 +333,20 @@ def _conversation_on_disk(cwd: Path, cid: str) -> bool:
     """
     project = re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
     return (Path.home() / ".claude" / "projects" / project / f"{cid}.jsonl").is_file()
+
+
+def resumable_conversation(pr: str, kind: str, cwd: Path) -> bool:
+    """Whether this kind's conversation could actually be reopened.
+
+    Both halves have to hold: the board must still remember an id for the kind
+    (a fresh review mints a new one and forgets its predecessor), and Claude
+    must still have that conversation on disk. Offering to bring back something
+    that would open empty is the failure this exists to prevent, so the page
+    asks this before drawing the button and the action asks it again before
+    acting on one.
+    """
+    cid = workflow.claude_id(pr, kind)
+    return bool(cid) and _conversation_on_disk(cwd, cid)
 
 
 def _claude_command(pr: str, kind: str, cwd: Path, fresh: bool) -> str:
@@ -385,6 +412,9 @@ def session_action(
         )
     at_home = spec.get("home") == "repo"
     where = repo_root if at_home or not (cwd and cwd.is_dir()) else cwd
+
+    if action in REOPEN_ACTIONS and not resumable_conversation(pr, spec["kind"], where):
+        raise ActionError("there is no saved conversation to bring back", 409)
 
     command = _claude_command(pr, spec["kind"], where, spec["fresh"])
     try:
@@ -470,6 +500,14 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
     if not engine.available():
         raise ActionError("tmux is not installed, so the board cannot hold sessions", 409)
     first_time = not item.get("started_at")
+    # Whether there is really a conversation to come back to, asked before the
+    # session is made. `_claude_command` falls back to a fresh id when there is
+    # not, which is right — resuming a conversation the OS has cleaned away
+    # would leave a dead pane — but it is silent, and "its conversation resumed"
+    # was reported either way. A conversation goes missing under a remembered id
+    # more easily than it looks: they are filed by the directory Claude ran in,
+    # so moving the board to a different checkout strands every earlier one.
+    resuming = resumable_conversation(item["id"], "work", repo_root)
     try:
         name, started = engine.ensure(
             item["id"],
@@ -477,7 +515,11 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
             _claude_command(item["id"], "work", repo_root, fresh=False),
             "work",
         )
-        if started and first_time:
+        # Typed whenever the conversation behind the session is empty, not only
+        # the very first time. A prompt whose conversation could not be found
+        # otherwise opened a blank Claude that was never told what to work on —
+        # the session looked brought back and could do nothing.
+        if started and (first_time or not resuming):
             time.sleep(CLAUDE_BOOT_SECONDS)
             # One line: an embedded newline would submit the prompt early,
             # since Enter is how the input is sent.
@@ -485,8 +527,10 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
         todos.mark_started(repo_root, item["id"], name)
         if started and first_time:
             message = "started — /pr is planning"
-        elif started:
+        elif started and resuming:
             message = "brought back — its conversation resumed"
+        elif started:
+            message = "its earlier conversation is gone — started again from the prompt"
         else:
             message = "already running — attaching"
         return ActionResult(True, 0, message, [name]), name

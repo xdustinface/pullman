@@ -777,6 +777,9 @@ button { font: inherit; color: inherit; }
       <span class="mono" id="pv-num" style="color:var(--accent)"></span>
       <span class="sp"></span>
       <a class="rbtn" id="pv-gh" href="#" target="_blank" rel="noreferrer">GitHub&nbsp;↗</a>
+      <!-- Work only: a saved prompt opened here had no way to be removed
+           without closing back out to the list to find its row again. -->
+      <button class="rbtn" id="pv-remove" hidden>Remove</button>
       <button class="rbtn" data-pv="close">Close</button>
     </div>
     <div class="runnerbody one" id="prviewbody"></div>
@@ -2851,11 +2854,24 @@ async function showNoSession() {
   // while this fetch was in flight — that content wins.
   if (PRVIEW !== pr || TERM_SESSION || !host.isConnected) return;
   if (saved && saved.text && (saved.review || {}).verdict) {
-    host.innerHTML = `<div class="savednote">The finished review's output, kept after its
-        session was reclaimed. Review starts a fresh one.</div>
+    // The conversation behind this output usually survives its session, so
+    // offer it back rather than leaving Review — which deliberately replaces it
+    // — as the only way forward. Only offered when the board has checked there
+    // is really something to reopen; otherwise the note stands on its own.
+    const note = saved.resumable
+      ? `This review's session was reclaimed, but its conversation is still here.
+         Bring it back to ask it anything; Review starts a fresh one instead.
+         <button class="rbtn tiny" data-reopen="review">Bring back</button>`
+      : `The finished review's output, kept after its session was reclaimed.
+         Review starts a fresh one.`;
+    host.innerHTML = `<div class="savednote">${note}</div>
       <pre class="savedreview">${esc(saved.text)}</pre>`;
     const pre = host.querySelector(".savedreview");
     if (pre) pre.scrollTop = pre.scrollHeight;
+    // Wired here rather than delegated because this block is replaced wholesale
+    // every time the view lands on a pull request with no session.
+    const back = host.querySelector("[data-reopen]");
+    if (back) back.addEventListener("click", () => prAction(`reopen-${back.dataset.reopen}`));
   } else {
     host.innerHTML = '<div style="padding:14px 4px;color:var(--mut);font-size:13px">'
       + "No session is running for this pull request yet. "
@@ -2877,6 +2893,15 @@ function renderPRView() {
   if (work) {
     el("pv-num").textContent = "new work";
     el("pv-gh").hidden = true;
+    // Removing goes through the same handler the list row uses, so the prompt
+    // is named in the confirmation and the removal still offers its undo. The
+    // view closes first: leaving it open on a card that no longer exists is
+    // how you end up pressing Bring back on nothing.
+    const rm = el("pv-remove");
+    if (rm) {
+      rm.hidden = false;
+      rm.onclick = () => { const id = work; closePRView(); todoAction("remove", id); };
+    }
     if (PRVIEW_BUILT !== PRVIEW) {
       el("prviewbody").innerHTML = `
       <div class="rmain">
@@ -2902,6 +2927,9 @@ function renderPRView() {
   const pr = prByNumber(PRVIEW);
   el("pv-num").textContent = `#${PRVIEW}`;
   el("pv-gh").hidden = false;
+  // Remove is a saved prompt's action; a pull request is not the board's to
+  // delete, so the button never appears on one.
+  if (el("pv-remove")) el("pv-remove").hidden = true;
   el("pv-gh").href = pr ? pr.url : `https://github.com/patchly-gold/patchly/pull/${PRVIEW}`;
   const behind = pr && pr.behind_trunk != null ? `${pr.behind_trunk} behind dev` : "";
   const gone = pr && pr.state && pr.state !== "OPEN";

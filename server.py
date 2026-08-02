@@ -43,6 +43,7 @@ from actions import (
     attach_terminal,
     list_devices,
     reprioritize,
+    resumable_conversation,
     reveal_path,
     session_action,
     set_clipboard,
@@ -688,9 +689,25 @@ class BoardHandler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.BAD_REQUEST, "pr must be a pull request number")
             return
         record = workflow._load(pr)  # noqa: SLF001 - same package, shared store
+        # Whether the conversation behind that output can still be reopened, so
+        # the page only offers to bring back something that is really there.
+        # Resolved against the pull request's own worktree, since that is where
+        # its session ran and where Claude filed the conversation.
+        board = self.server.board
+        tree = None
+        for pull in board.snapshot().get("pulls") or []:
+            if str(pull.get("number")) == pr:
+                if pull.get("worktree"):
+                    tree = Path(pull["worktree"])
+                break
+        where = tree if tree and tree.is_dir() else board.cfg.repo_root
         self._json(
             HTTPStatus.OK,
-            {"review": record.get("review") or {}, "text": workflow.review_text(pr)},
+            {
+                "review": record.get("review") or {},
+                "text": workflow.review_text(pr),
+                "resumable": resumable_conversation(pr, "review", where),
+            },
         )
 
     def _gate(self, payload: dict) -> None:
