@@ -45,6 +45,25 @@ if ! "$python_bin" -c 'import tomllib' >/dev/null 2>&1; then
     exit 1
 fi
 
+# Bake this shell's PATH in for the same reason, one layer out: the interpreter
+# is only the first thing launchd's PATH hides. The board itself shells out to
+# `tmux` (the sessions), `gh` (the pull requests and the merge queue) and `just`
+# (the build lanes), all of which live in Homebrew and none of which launchd's
+# PATH can reach. A shell-launched board finds them and a Finder-launched one
+# does not, so the app showed a board whose sessions refused with "tmux is not
+# installed" while the rest of the page quietly rendered as though the machine
+# had nothing on it. Baking the building shell's PATH means the app runs the
+# board with the tools `just board` would have found, which is the whole promise
+# of tying a built shell to the checkout that built it.
+board_path="$PATH"
+missing=""
+for tool in tmux gh just; do
+    command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+done
+if [ -n "$missing" ]; then
+    echo "board-app: not on this shell's PATH:$missing. The board will run without them." >&2
+fi
+
 rm -rf "$app"
 mkdir -p "$macos_dir" "$app/Contents/Resources"
 
@@ -93,6 +112,11 @@ cat >"$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+# Written with `plutil` rather than into the heredoc above: a PATH is a joined
+# list of whatever directories this machine has accumulated, so it is the one
+# baked value likely to carry an `&` or a `<` and turn the plist into garbage.
+plutil -replace PatchlyBoardPath -string "$board_path" "$app/Contents/Info.plist"
+
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 
 # Ad-hoc signing so macOS treats it as a stable identity across rebuilds rather
@@ -104,3 +128,4 @@ codesign --force --sign - "$app" >/dev/null 2>&1 || {
 echo "board-app: built $app"
 echo "board-app: repo root baked in: $repo_root"
 echo "board-app: python baked in:    $python_bin ($("$python_bin" -V 2>&1))"
+echo "board-app: PATH baked in:      $board_path"

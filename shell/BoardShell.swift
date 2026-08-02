@@ -27,6 +27,15 @@ private enum Shell {
     /// prove works and writes the absolute path here, so nothing depends on the
     /// environment the app happens to be launched with.
     static let pythonKey = "PatchlyBoardPython"
+    /// The building shell's `PATH`, baked for the reason above taken one layer
+    /// out. The interpreter is only the first thing launchd's `PATH` hides: the
+    /// board shells out to `tmux` for its sessions, `gh` for the pull requests
+    /// and the merge queue, and `just` for the build lanes, all of them in
+    /// Homebrew and none of them reachable from `/usr/bin:/bin:/usr/sbin:/sbin`.
+    /// A board that cannot see them is not an app that fails to start — it is a
+    /// board that renders, refuses every session, and reports a machine with
+    /// nothing on it, which is worse.
+    static let pathKey = "PatchlyBoardPath"
     static let windowAutosaveName = "PatchlyBoardWindow"
 }
 
@@ -83,6 +92,9 @@ final class BoardServer {
         process.executableURL = URL(fileURLWithPath: python)
         process.arguments = ["scripts/board", "--no-open", "--port", "0"]
         process.currentDirectoryURL = URL(fileURLWithPath: root)
+        process.environment = Self.childEnvironment(
+            path: Bundle.main.object(forInfoDictionaryKey: Shell.pathKey) as? String
+        )
         process.standardError = errPipe
 
         errPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
@@ -103,6 +115,20 @@ final class BoardServer {
         } catch {
             deliver(.failure(error))
         }
+    }
+
+    /// This process's environment with the baked `PATH` substituted in.
+    ///
+    /// Everything else is inherited rather than built from nothing, so the child
+    /// keeps `HOME`, `TMPDIR` and anything else the board or the tools it calls
+    /// read. An absent or empty key leaves the inherited `PATH` alone: a shell
+    /// built before this was baked still runs, on the terms it always had.
+    static func childEnvironment(path: String?) -> [String: String] {
+        var environment = ProcessInfo.processInfo.environment
+        if let path, !path.isEmpty {
+            environment["PATH"] = path
+        }
+        return environment
     }
 
     private func snapshotTranscript() -> String {
