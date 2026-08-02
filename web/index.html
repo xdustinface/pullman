@@ -809,6 +809,10 @@ button { font: inherit; color: inherit; }
         <!-- Lives in this header rather than on the column, so it is still
              there to press once the column it hides is gone. -->
         <button class="rbtn tiny" id="stale-toggle" data-stale="toggle"></button>
+        <!-- The merge queue is the one read the board serves from a cache
+             measured in tens of seconds, so it is also the one place where
+             "I know that merged, show me now" is a real thing to want. -->
+        <button class="rbtn tiny" id="mq-refresh" title="Re-read the merge queue from GitHub now">Refresh</button>
         <span class="chip mono" id="mq-total"></span>
       </header>
       <div class="caveat" id="mq-caveat"></div>
@@ -1933,6 +1937,7 @@ document.addEventListener("click", ev => {
     return;
   }
   if (ev.target.closest("[data-stale]")) { toggleStale(); return; }
+  if (ev.target.closest("#mq-refresh")) { refreshMergeQueue(); return; }
   const prio = ev.target.closest("[data-prio]");
   if (prio) {
     reprioritize(prio.dataset.prio, prio.dataset.arrival, prio.dataset.to, prio.dataset.from,
@@ -2575,6 +2580,36 @@ async function todoAction(kind, id) {
     renderTodos();
     if (res.ok && body.session) openWorkSession(body.session);
   } catch { toast("the board did not answer", null, true); }
+}
+
+// Drop the cached merge-queue read so the next poll goes to GitHub.
+//
+// The endpoint has existed since the board did, with nothing calling it. It is
+// worth a control because this read is the one served from a cache measured in
+// tens of seconds: everything else on the board is either local and cheap or
+// pushed, so this is the only panel that can be confidently behind reality.
+// The button says what it did rather than claiming freshness it cannot yet
+// have — expiring the entry is not the same as the new answer being on screen,
+// which lands on the following poll.
+async function refreshMergeQueue() {
+  const btn = el("mq-refresh");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`/api/refresh?t=${encodeURIComponent(TOKEN)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider: "github" }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.ok) toast("re-reading the merge queue…");
+    else toast(body.error || `could not refresh it (${res.status})`, null, true);
+    ETAG = null;
+    await poll();
+  } catch {
+    toast("the board did not answer", null, true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function dismissPR(number) {
