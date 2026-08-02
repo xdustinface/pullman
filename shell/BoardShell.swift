@@ -362,6 +362,94 @@ extension AppDelegate: WKNavigationDelegate, WKUIDelegate {
         return nil
     }
 
+    /// JavaScript's dialogs, which a `WKWebView` will not show on its own.
+    ///
+    /// WebKit routes `alert`, `confirm` and `prompt` through the UI delegate and
+    /// does nothing at all when it declines them — `confirm()` then returns
+    /// `false` without anything appearing on screen. The board guards its one
+    /// destructive action, removing a saved prompt, behind exactly such a
+    /// `confirm`, so in this window that button silently did nothing: no
+    /// question asked and no removal performed.
+    ///
+    /// All three are implemented rather than only the one in use today, because
+    /// the failure is silent in both directions — a later `alert` would vanish
+    /// unseen and a later `prompt` would read as an empty answer — and a page
+    /// cannot tell that its dialog never appeared.
+    func webView(
+        _: WKWebView,
+        runJavaScriptAlertPanelWithMessage message: String,
+        initiatedByFrame _: WKFrameInfo,
+        completionHandler: @escaping () -> Void
+    ) {
+        panel(message, buttons: ["OK"]) { _ in completionHandler() }
+    }
+
+    func webView(
+        _: WKWebView,
+        runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame _: WKFrameInfo,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        // Cancel first in the returned order but second on screen: `NSAlert`
+        // makes the first button the default, and the default on a destructive
+        // question should not be the one that goes through with it.
+        panel(message, buttons: ["OK", "Cancel"]) { response in
+            completionHandler(response == .alertFirstButtonReturn)
+        }
+    }
+
+    func webView(
+        _: WKWebView,
+        runJavaScriptTextInputPanelWithPrompt prompt: String,
+        defaultText: String?,
+        initiatedByFrame _: WKFrameInfo,
+        completionHandler: @escaping (String?) -> Void
+    ) {
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 22))
+        field.stringValue = defaultText ?? ""
+        panel(prompt, buttons: ["OK", "Cancel"], accessory: field) { response in
+            // nil, not "": the page distinguishes a cancelled prompt from an
+            // empty answer, and reporting the wrong one is a silent lie.
+            completionHandler(response == .alertFirstButtonReturn ? field.stringValue : nil)
+        }
+    }
+
+    /// Show one dialog as a sheet on the board's own window.
+    ///
+    /// A sheet rather than a free-floating modal because the dialog belongs to
+    /// this window, and `beginSheetModal` does not block the main thread the way
+    /// `runModal` would — WebKit is waiting on the completion handler, and a
+    /// blocked main thread while it waits is a deadlock in the making.
+    private func panel(
+        _ message: String,
+        buttons: [String],
+        accessory: NSView? = nil,
+        done: @escaping (NSApplication.ModalResponse) -> Void
+    ) {
+        let alert = NSAlert()
+        // The board writes these as a sentence plus context separated by blank
+        // lines, so the first line is the question and the rest is detail.
+        let parts = message.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        alert.messageText = String(parts.first ?? "")
+        alert.informativeText = parts.count > 1
+            ? String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+            : ""
+        for title in buttons {
+            alert.addButton(withTitle: title)
+        }
+        if let accessory {
+            alert.accessoryView = accessory
+        }
+        guard let window else {
+            done(alert.runModal())
+            return
+        }
+        alert.beginSheetModal(for: window, completionHandler: done)
+        if let field = accessory {
+            window.makeFirstResponder(field)
+        }
+    }
+
     func webView(_: WKWebView, didFail _: WKNavigation!, withError error: Error) {
         presentLoadFailure(error)
     }
