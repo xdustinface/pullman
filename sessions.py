@@ -23,6 +23,7 @@ Three deliberate choices:
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -37,7 +38,16 @@ WORK_ID_RE = re.compile(r"^[a-z0-9]{4,32}$")
 TOUCHED = "@patchly_touched"
 # What the LRU keeps warm. Past this the coldest is killed, because every live
 # session is a Claude process holding context and a share of this machine.
-DEFAULT_KEEP = 20
+#
+# Overridable because the right number is a property of how somebody works, not
+# of this code: a dozen open pull requests plus a handful of work sessions sits
+# at the default exactly, and a pool pinned at its cap evicts something on every
+# single open, which reads as the board destroying sessions at random.
+DEFAULT_KEEP = int(os.environ.get("PATCHLY_BOARD_KEEP_SESSIONS", 0) or 20)
+# How long a session must have been silent before eviction may consider it idle.
+# A working Claude prints continuously — even its spinner is output — so this
+# separates "sitting at a prompt" from "in the middle of something".
+WORKING_QUIET_SECONDS = 45.0
 # A session name reaches a tmux argument, so it is built here and never taken
 # from a caller verbatim.
 KIND_RE = re.compile(r"^[a-z]{1,12}$")
@@ -102,9 +112,19 @@ class Tmux:
     throwaway socket and drive the real tmux rather than a mock of it.
     """
 
-    def __init__(self, socket: str = SOCKET, keep: int = DEFAULT_KEEP) -> None:
+    def __init__(
+        self,
+        socket: str = SOCKET,
+        keep: int = DEFAULT_KEEP,
+        quiet_floor: float = WORKING_QUIET_SECONDS,
+    ) -> None:
         self.socket = socket
         self.keep = keep
+        # How long a session must have been silent before eviction may touch it.
+        # Injected so a test can ask for the plain LRU ordering (`0`, nothing
+        # counts as working) or for the protection (a floor it can outwait),
+        # without either depending on how fast the suite happens to run.
+        self.quiet_floor = quiet_floor
 
     # -- plumbing ----------------------------------------------------------
 
@@ -378,17 +398,55 @@ class Tmux:
         self.prune()
         return name
 
+    def working(self, name: str) -> bool:
+        """Whether this session is mid-task right now.
+
+        Unknown counts as working. The question is only ever asked to decide
+        whether to kill something, so a tmux that will not answer must not be
+        read as permission.
+        """
+        if self.quiet_floor <= 0:
+            return False
+        quiet = self.quiet_for(name)
+        return quiet is None or quiet < self.quiet_floor
+
+    def _evictable(self, live: list[Session]) -> list[Session]:
+        """The sessions past the limit that may actually be killed, coldest first.
+
+        `touched` is set when a session is created and when it is opened, and by
+        nothing else — so "coldest" means *least recently looked at*, which is
+        not the same as least recently useful. A session left running an hour ago
+        while its Claude worked is the coldest thing here and the worst possible
+        thing to kill, which is exactly what happened: opening anything at a full
+        pool destroyed whatever had been grinding away unattended.
+
+        So the order still decides who is asked first, but a session that is
+        working is skipped and the next-coldest considered in its place. If
+        everything over the limit is working, nothing is killed and the pool is
+        allowed over its cap until something finishes. Running one session over
+        a soft limit costs a little memory; killing work costs the work.
+        """
+        excess = len(live) - self.keep
+        if excess <= 0:
+            return []
+        doomed: list[Session] = []
+        for session in reversed(live):
+            if len(doomed) >= excess:
+                break
+            if self.working(session.name):
+                continue
+            doomed.append(session)
+        return doomed
+
     def prune(self) -> list[str]:
-        """Kill the coldest sessions past the keep-warm limit.
+        """Kill the coldest idle sessions past the keep-warm limit.
 
         Returns what was killed, so the caller can say so rather than having a
         session disappear with no account of why.
         """
         live = self.sessions()
-        if len(live) <= self.keep:
-            return []
         killed = []
-        for session in live[self.keep :]:
+        for session in self._evictable(live):
             self.kill(session.name)
             killed.append(session.name)
         return killed
@@ -409,7 +467,12 @@ class Tmux:
 
         1. A session whose pull request is no longer open. Merged is done.
         2. A session nobody has opened for `ttl`.
-        3. Whatever is still over the keep-warm count, coldest first.
+        3. Whatever is still over the keep-warm count, coldest **idle** first.
+
+        Rules 1 and 2 are answers about whether anybody could still want the
+        session, so they hold whatever it is doing. Rule 3 is only a resource
+        bound, and a bound is never worth interrupting live work for, so it
+        skips a session that is mid-task exactly as `prune` does.
 
         `open_prs` of `None` means *the board could not find out*, which is not
         the same as *no pull requests are open*: a failed GitHub read must never
@@ -427,7 +490,7 @@ class Tmux:
                 killed.append(session.name)
             else:
                 keep.append(session)
-        for session in keep[self.keep :]:
+        for session in self._evictable(keep):
             self.kill(session.name)
             killed.append(session.name)
         return killed

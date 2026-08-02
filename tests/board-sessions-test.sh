@@ -147,7 +147,7 @@ echo "== LRU =="
 out=$(py "
 import sessions
 from pathlib import Path
-t = sessions.Tmux(socket='$SOCKET', keep=3)
+t = sessions.Tmux(socket='$SOCKET', keep=3, quiet_floor=0)
 for s in t.sessions(): t.kill(s.name)
 for i, pr in enumerate([101, 102, 103, 104, 105]):
     t.create(sessions.session_name(pr), Path('$WORK'), 'sleep 300', now=1000.0 + i)
@@ -165,7 +165,7 @@ print(sorted(killed))
 out=$(py "
 import sessions
 from pathlib import Path
-t = sessions.Tmux(socket='$SOCKET', keep=3)
+t = sessions.Tmux(socket='$SOCKET', keep=3, quiet_floor=0)
 t.ensure(103, Path('$WORK'), 'sleep 300')
 t.ensure(106, Path('$WORK'), 'sleep 300')
 print(sorted(s.pr for s in t.sessions()))
@@ -173,6 +173,51 @@ print(sorted(s.pr for s in t.sessions()))
 [ "$(echo "$out" | sed -n 1p)" = "['103', '105', '106']" ] &&
 	pass "re-opening an old PR keeps it warm and evicts something colder" ||
 	fail "touch did not protect it: $out"
+
+echo "== eviction never interrupts work =="
+# The one that matters. `touched` is set on create and on open and nowhere else,
+# so the coldest session is the one nobody has *looked at* — which is precisely
+# the one that has been left running. Evicting by that alone killed live work.
+out=$(py "
+import sessions, time
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET', keep=1, quiet_floor=1.0)
+for s in t.sessions(): t.kill(s.name)
+# 201 is opened first, so it is the coldest and the plain LRU would take it —
+# but it is the one doing the work. 202 is opened later and sits silent.
+t.create(sessions.session_name(201), Path('$WORK'),
+         'while true; do echo working; sleep 0.1; done', now=1000.0)
+t.create(sessions.session_name(202), Path('$WORK'), 'sleep 300', now=2000.0)
+# Long enough for the silent one to cross the floor while the busy one cannot.
+time.sleep(2.2)
+killed = t.prune()
+print(sorted(killed))
+print(sorted(s.pr for s in t.sessions()))
+")
+[ "$(echo "$out" | sed -n 1p)" = "['patchly-pr-202']" ] &&
+	pass "the busy session survives even though it is the coldest" ||
+	fail "eviction took the working session: $out"
+[ "$(echo "$out" | sed -n 2p)" = "['201']" ] &&
+	pass "and the idle one is what went instead" || fail "wrong survivor: $out"
+
+out=$(py "
+import sessions, time
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET', keep=1, quiet_floor=1.0)
+for s in t.sessions(): t.kill(s.name)
+for pr in (203, 204):
+    t.create(sessions.session_name(pr), Path('$WORK'),
+             'while true; do echo working; sleep 0.1; done')
+time.sleep(2.2)
+print(t.prune())
+print(len(t.sessions()))
+")
+[ "$(echo "$out" | sed -n 1p)" = "[]" ] &&
+	pass "when everything over the cap is working, nothing is killed" ||
+	fail "work was killed to satisfy the cap: $out"
+[ "$(echo "$out" | sed -n 2p)" = "2" ] &&
+	pass "and the pool is allowed over its limit rather than losing the work" ||
+	fail "pool did not hold over the cap: $out"
 
 echo "== the wheel reaches tmux's history =="
 out=$(py "
@@ -232,7 +277,7 @@ print(sorted(s.pr for s in t.sessions()), killed)
 out=$(py "
 import sessions
 from pathlib import Path
-t = sessions.Tmux(socket='$SOCKET', keep=2)
+t = sessions.Tmux(socket='$SOCKET', keep=2, quiet_floor=0)
 for s in t.sessions(): t.kill(s.name)
 for i, pr in enumerate([401, 402, 403, 404]):
     t.create(sessions.session_name(pr), Path('$WORK'), 'sleep 300', now=1000.0 + i)
