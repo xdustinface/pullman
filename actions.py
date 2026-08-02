@@ -137,6 +137,50 @@ def set_clipboard(payload: dict) -> ActionResult:
     return ActionResult(ok=True, exit_code=0, message=f"copied {len(text)} characters", command=[])
 
 
+def reveal_path(payload: dict) -> ActionResult:
+    """Show a path in Finder, the way Cmd-clicking one in iTerm does.
+
+    A path in terminal output is not a link and cannot become one the browser
+    understands: a page served over http may not navigate to `file://`, and no
+    web API reveals a file. The board is same-machine by design, so it hands the
+    path to `open -R` for the same reason the clipboard goes to `pbcopy`.
+
+    `-R` is load-bearing, not a nicety. Bare `open` would *launch* the path with
+    whatever application claims it, so clicking a path in a log could run
+    something; `-R` only selects it in Finder and can never execute it. Anything
+    that changes this call must keep that property.
+
+    Symlinks are resolved before the existence check so a link into a deleted
+    worktree reports as missing rather than opening its stale parent.
+    """
+    raw = payload.get("path")
+    if not isinstance(raw, str) or not raw.strip():
+        raise ActionError("there is no path to show")
+    candidate = Path(raw.strip())
+    if not candidate.is_absolute():
+        raise ActionError(
+            "only absolute paths can be shown, since the board cannot know the pane's directory"
+        )
+    try:
+        resolved = candidate.resolve()
+    except OSError as exc:
+        raise ActionError(f"that path could not be resolved: {exc}") from exc
+    if not resolved.exists():
+        raise ActionError(f"{resolved} does not exist", 404)
+    opener = shutil.which("open")
+    if opener is None:
+        raise ActionError("this machine has no `open`, so the board cannot show a path", 409)
+    try:
+        proc = subprocess.run(  # noqa: S603 - fixed argv, -R can only reveal, never launch
+            [opener, "-R", str(resolved)], capture_output=True, text=True, timeout=10
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ActionError(f"that path could not be shown: {exc}", 409) from exc
+    if proc.returncode != 0:
+        raise ActionError((proc.stderr or "open failed").strip(), 409)
+    return ActionResult(ok=True, exit_code=0, message=f"showed {resolved.name}", command=[])
+
+
 def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict) -> ActionResult:
     """Build a pull request, or a bare ref, and put it on the user's own device.
 

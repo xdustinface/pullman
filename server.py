@@ -43,6 +43,7 @@ from actions import (
     attach_terminal,
     list_devices,
     reprioritize,
+    reveal_path,
     session_action,
     set_clipboard,
     start_gate,
@@ -357,6 +358,9 @@ class BoardHandler(BaseHTTPRequestHandler):
                 self._viewport(payload)
             elif route == "/api/clipboard":
                 result = set_clipboard(payload)
+                self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
+            elif route == "/api/reveal":
+                result = reveal_path(payload)
                 self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
             else:
                 self._error(HTTPStatus.NOT_FOUND, "no such endpoint")

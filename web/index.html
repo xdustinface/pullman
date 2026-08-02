@@ -3126,6 +3126,7 @@ function mountTerminal(session, force) {
       window.open(uri, "_blank", "noopener");
     }));
   }
+  TERM.registerLinkProvider({ provideLinks: (row, callback) => callback(pathLinks(row)) });
   // tmux owns drag-selection (mouse mode), and on release it clears its
   // highlight — so releasing a drag looks like the selection vanishing unless
   // the copy actually lands somewhere. tmux is configured to publish every
@@ -3331,6 +3332,65 @@ async function copySelection(text) {
     else toast(body.error || `the copy did not reach the clipboard (${res.status})`, null, true);
   } catch (err) {
     toast(`the copy did not reach the clipboard: ${err}`, null, true);
+  }
+}
+
+// A path in the output is not a link and the browser cannot make it one: a page
+// served over http may not navigate to `file://`, and no web API reveals a file
+// in Finder. So the match is made here and the reveal is done by the board, the
+// same split the clipboard uses above.
+//
+// Two segments are required, so `/Users/kevin` is offered and `/ios-run` is not:
+// slash commands are all over this output, and offering one as a path only earns
+// an error toast when it turns out not to exist.
+const PATH_RE = /(^|[\s'"`(<[])(\/[^/\s'"`)>\]]+(?:\/[^/\s'"`)>\]]+)+)/g;
+// Prose puts these after a path far more often than a name ends with one.
+const PATH_TRAILING = /[.,;:!?]+$/;
+// `file.swift:107` and `file.swift:107:4` are how this repo cites code, so that
+// suffix is stripped rather than sent to `open`, which would only report that no
+// such file exists. Finder cannot select a line, so the file itself is revealed.
+const PATH_LINE_SUFFIX = /:\d+(?::\d+)?$/;
+
+// Only the row's own text is searched, so a path wrapped across two rows is not
+// offered. Stitching wrapped rows would have to guess where the path resumes,
+// and a link that reveals the wrong thing is worse than one that is absent.
+function pathLinks(row) {
+  if (!TERM) return undefined;
+  const buf = TERM.buffer.active;
+  const line = buf.getLine(buf.viewportY + row - 1);
+  if (!line) return undefined;
+  const text = line.translateToString(true);
+  const links = [];
+  PATH_RE.lastIndex = 0;
+  let m;
+  while ((m = PATH_RE.exec(text)) !== null) {
+    const matched = m[2].replace(PATH_TRAILING, "");
+    const path = matched.replace(PATH_LINE_SUFFIX, "");
+    if (!path.includes("/", 1)) continue;
+    const start = m.index + m[1].length;
+    // The underline covers the cited line number too, since that is the whole
+    // reference the eye reads as one thing.
+    links.push({
+      range: { start: { x: start + 1, y: row }, end: { x: start + matched.length, y: row } },
+      text: path,
+      activate: (ev, uri) => revealPath(uri),
+    });
+  }
+  return links.length ? links : undefined;
+}
+
+async function revealPath(path) {
+  try {
+    const res = await fetch("/api/reveal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      body: JSON.stringify({ path }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.ok) toast(body.message || `Showed ${path}`);
+    else toast(body.error || `that path could not be shown (${res.status})`, null, true);
+  } catch (err) {
+    toast(`that path could not be shown: ${err}`, null, true);
   }
 }
 

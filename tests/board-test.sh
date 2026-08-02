@@ -1835,6 +1835,31 @@ else
         *) fail "an unknown priority was not refused (got: $BODY)" ;;
     esac
 
+    # Revealing a path hands it to `open -R`, so what it refuses matters more
+    # than what it accepts. Only the refusals are asserted here on purpose: the
+    # accepting path opens a Finder window on whoever is running the suite.
+    BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+        -d '{"path":"scripts/board"}' "$URL/api/reveal")
+    case "$BODY" in
+        *"only absolute paths"*) pass "a relative path is refused, since the pane's directory is unknown" ;;
+        *) fail "a relative path was not refused (got: $BODY)" ;;
+    esac
+    BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+        -d '{"path":"/does/not/exist/9f2c1a"}' "$URL/api/reveal")
+    case "$BODY" in
+        *"does not exist"*) pass "a path that is not there is refused rather than handed to open" ;;
+        *) fail "a missing path was not refused (got: $BODY)" ;;
+    esac
+    BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+        -d '{"path":""}' "$URL/api/reveal")
+    case "$BODY" in
+        *"no path to show"*) pass "an empty path is refused" ;;
+        *) fail "an empty path was not refused (got: $BODY)" ;;
+    esac
+    [ "$(code -X POST -H "Content-Type: application/json" -d '{"path":"/tmp"}' "$URL/api/reveal")" = "401" ] \
+        && pass "revealing a path needs the token like every other write" \
+        || fail "a tokenless reveal was accepted"
+
     HIST=$(body -H "X-Board-Token: $TOKEN" "$URL/api/history?n=20")
     case "$HIST" in
         *'"event":"acquire"'*) pass "the history endpoint parses the lane log" ;;
