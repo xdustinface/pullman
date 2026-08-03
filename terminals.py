@@ -24,6 +24,7 @@ import errno
 import fcntl
 import os
 import pty
+import re
 import select
 import signal
 import struct
@@ -35,6 +36,13 @@ import time
 # arrives in a few reads, small enough that a keystroke's echo is not held back
 # waiting for the buffer to fill.
 READ_BYTES = 16384
+# DECSET/DECRST: the private modes a program turns on and off in its terminal.
+# The ones that matter here are the alternate screen (1049) and mouse reporting
+# (1000/1002/1006), all of which tmux sets once, at the top of the stream.
+MODE_RE = re.compile(rb"\x1b\[\?([0-9;]+)([hl])")
+# Enough of the previous chunk to re-join a mode escape that a read split down
+# the middle. The longest of them is a handful of bytes, so this is generous.
+MODE_SCAN_OVERLAP = 64
 # How long a terminal with no reader may sit before it is closed. A browser tab
 # that goes away stops consuming its stream, and the PTY behind it would
 # otherwise hold a tmux client attached for ever — which is visible as a phantom
@@ -58,6 +66,20 @@ class Terminal:
         # absolute position in the output rather than an index into this
         # buffer, so trimming does not silently rewind them.
         self.dropped = 0
+        # Every private terminal mode seen going past, and whether it was last
+        # set or reset. Kept apart from the backlog because it has to outlive
+        # it: tmux announces the alternate screen and mouse reporting once, in
+        # the first kilobyte or so of the pty's life, and trimming eventually
+        # throws that away. A browser attaching after the trim would otherwise
+        # be a terminal nobody had told to report the mouse — and with mouse
+        # reporting off the wheel never reaches tmux, so scrolling the session's
+        # history silently stops working while typing carries on fine.
+        self.modes: dict[bytes, bytes] = {}
+        # The tail of the last chunk, re-scanned with the next one so an escape
+        # split across a read is still seen. Recording a mode twice is harmless
+        # (the second says what the first did), which is what makes the overlap
+        # safe to scan rather than something that has to be tracked exactly.
+        self.mode_tail = b""
         self.closed = False
         self.touched = time.time()
         # The size this pty was last actually told, so an unchanged one costs
@@ -107,6 +129,7 @@ class Terminal:
             if not chunk:
                 break
             with self.lock:
+                self._note_modes(chunk)
                 self.buffer.extend(chunk)
                 # Bounded: a build's output is unbounded and a backlog is only
                 # ever used to paint a screen, so only the last screenful or so
@@ -116,6 +139,28 @@ class Terminal:
                     del self.buffer[:trim]
                     self.dropped += trim
         self.closed = True
+
+    def _note_modes(self, chunk: bytes) -> None:
+        """Record the private modes this chunk sets or resets.
+
+        Called under the lock, from the reader thread only.
+        """
+        data = self.mode_tail + chunk
+        for params, action in MODE_RE.findall(data):
+            # One escape can carry several modes (`\x1b[?1000;1006h`), and each
+            # is its own switch.
+            for mode in params.split(b";"):
+                if mode:
+                    self.modes[mode] = action
+        self.mode_tail = data[-MODE_SCAN_OVERLAP:]
+
+    def _mode_preamble(self) -> bytes:
+        """The escapes that put a fresh reader's terminal into the current modes.
+
+        In the order the modes were first seen, which is the order the far side
+        chose: the alternate screen comes before what is drawn into it.
+        """
+        return b"".join(b"\x1b[?" + mode + action for mode, action in self.modes.items())
 
     def close(self) -> None:
         self.closed = True
@@ -151,14 +196,24 @@ class Terminal:
         `None` starts at the oldest retained byte, so a tab that connects or
         reconnects repaints from the backlog rather than waiting for the far side
         to redraw of its own accord.
+
+        A reader that starts past the front is handed the current terminal modes
+        first. The backlog is a window on the output, not the whole of it, and
+        the escapes that turn on the alternate screen and mouse reporting were
+        sent once at the very beginning — so once anything has been trimmed, the
+        backlog alone describes a terminal in the wrong modes.
         """
         with self.lock:
             end = self.dropped + len(self.buffer)
+            preamble = self._mode_preamble() if self.dropped else b""
             if cursor is None or cursor < self.dropped:
                 cursor = self.dropped
+            else:
+                # Mid-stream: this reader was there for the real escapes.
+                preamble = b""
             if cursor >= end:
-                return b"", end
-            return bytes(self.buffer[cursor - self.dropped :]), end
+                return preamble, end
+            return preamble + bytes(self.buffer[cursor - self.dropped :]), end
 
     def write(self, data: bytes) -> None:
         self.touched = time.time()
