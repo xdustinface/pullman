@@ -35,8 +35,11 @@ right.
 from __future__ import annotations
 
 import contextlib
+import fcntl
+import json
 import os
 import shutil
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -52,6 +55,7 @@ DEFAULT_ROOT = "~/.local/state/ops-board"
 TODOS_FILE = "todos.json"
 TRASH_FILE = "todos-removed.json"
 WORKFLOW_SUBDIR = "workflow"
+LOCK_FILE = "board.lock"
 
 # Where each store lived while it was derived from the main checkout, paired
 # with its home now. Read once, when a state directory is first used, so an
@@ -133,3 +137,102 @@ def is_empty(state_dir: Path | None = None) -> bool:
     if any((root / name).exists() for name in (TODOS_FILE, TRASH_FILE)):
         return False
     return not any((root / WORKFLOW_SUBDIR).glob("pr-*.json"))
+
+
+class AlreadyRunning(Exception):
+    """Another board already holds this state directory.
+
+    Carries what the holder recorded about itself, so the refusal can name it
+    rather than leaving the operator to hunt for a process.
+    """
+
+    def __init__(self, state_dir: Path, holder: dict) -> None:
+        self.state_dir = state_dir
+        self.holder = holder
+        super().__init__(f"another board is already using {state_dir}")
+
+    def explain(self) -> str:
+        pid = self.holder.get("pid")
+        url = self.holder.get("url")
+        started = self.holder.get("started_at")
+        since = ""
+        if isinstance(started, (int, float)):
+            mins = max(0, int((time.time() - started) / 60))
+            since = f", running for {mins} min" if mins else ", just started"
+        where = f"\n  It is serving {url}" if url else ""
+        return (
+            f"another board is already using {self.state_dir}\n"
+            f"  Holder: pid {pid if pid else 'unknown'}{since}.{where}\n"
+            "  Two boards on one state directory both reap sessions and both write the same\n"
+            "  records, so the second one is refused rather than started beside it.\n"
+            "  Quit the running board first, or start this one with its own --state-dir."
+        )
+
+
+# Held for the life of the process. The lock is the open file descriptor, so it
+# has to outlive this function — a garbage-collected file object closes the fd
+# and silently releases the lock, which is worse than never taking one.
+_LOCK_FD: int | None = None
+
+
+def hold(state_dir: Path, url: str | None = None) -> None:
+    """Claim this state directory for this process, or refuse to start.
+
+    Two boards sharing a directory is not merely redundant: both reap sessions
+    on their own timers and both write the same conversation-id and verdict
+    records, so one can evict what the other is holding and the last writer
+    silently wins. The board is a single-operator tool, so the second one is
+    refused with the first one named.
+
+    `flock` is what makes the refusal honest across a crash: the lock lives on
+    the descriptor, so the kernel drops it the moment the holder dies, however
+    it died. A pid file would have to guess whether a recorded pid is stale,
+    and guessing wrong either strands the directory or lets a second board in.
+    """
+    global _LOCK_FD
+    path = Path(state_dir).expanduser() / LOCK_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        holder = _read_holder(fd)
+        os.close(fd)
+        raise AlreadyRunning(Path(state_dir), holder) from exc
+    os.ftruncate(fd, 0)
+    os.write(
+        fd,
+        json.dumps({"pid": os.getpid(), "started_at": time.time(), "url": url}).encode(),
+    )
+    os.fsync(fd)
+    _LOCK_FD = fd
+
+
+def note_url(url: str) -> None:
+    """Record the URL the holder ended up serving, once it is known.
+
+    The port is chosen after the lock is taken (the shell asks for an ephemeral
+    one), so the holder's own address cannot be written at claim time — and a
+    refusal that cannot say where the running board is leaves the operator with
+    a pid and nothing to click.
+    """
+    if _LOCK_FD is None:
+        return
+    with contextlib.suppress(OSError):
+        os.lseek(_LOCK_FD, 0, os.SEEK_SET)
+        os.ftruncate(_LOCK_FD, 0)
+        os.write(
+            _LOCK_FD,
+            json.dumps({"pid": os.getpid(), "started_at": time.time(), "url": url}).encode(),
+        )
+        os.fsync(_LOCK_FD)
+
+
+def _read_holder(fd: int) -> dict:
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+        raw = os.read(fd, 4096).decode("utf-8")
+        held = json.loads(raw)
+    except (OSError, ValueError):
+        return {}
+    return held if isinstance(held, dict) else {}

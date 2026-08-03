@@ -368,10 +368,16 @@ def _claude_command(pr: str, kind: str, cwd: Path, fresh: bool) -> str:
     return f"{CLAUDE_CMD} --session-id {cid}"
 
 
-# How long Claude needs before it can be typed into. Measured on this machine
-# at well under two seconds to a drawn prompt; the cost of overshooting is a
-# pause nobody notices, and of undershooting a command that vanishes.
-CLAUDE_BOOT_SECONDS = 4.0
+# How long to wait for Claude to draw its prompt before typing into it anyway.
+#
+# A ceiling, not a delay: `wait_until_ready` returns the moment the prompt is
+# there, so an idle machine pays under two seconds. It replaced a flat 4-second
+# sleep, which was measured on an idle machine and then held on a machine that
+# runs parallel builds — so the budget was usually generous and ran out exactly
+# when the machine was busiest. A work session came up blank that way: the whole
+# `/pr` line was typed into a program that was not listening yet, Enter was
+# pressed on an empty prompt, and the board reported it started.
+CLAUDE_BOOT_TIMEOUT = 30.0
 
 
 def session_action(
@@ -433,7 +439,7 @@ def session_action(
             # Keystrokes sent to a program still starting up are dropped, which
             # showed up as a command sitting in the input with its Enter lost.
             if started:
-                time.sleep(CLAUDE_BOOT_SECONDS)
+                engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
             engine.send(name, spec["send"].format(pr=pr))
     except sessions.SessionError as exc:
         raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
@@ -529,13 +535,21 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
         # the very first time. A prompt whose conversation could not be found
         # otherwise opened a blank Claude that was never told what to work on —
         # the session looked brought back and could do nothing.
+        typed = True
         if started and (first_time or not resuming):
-            time.sleep(CLAUDE_BOOT_SECONDS)
+            typed = engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
             # One line: an embedded newline would submit the prompt early,
             # since Enter is how the input is sent.
             engine.send(name, "/pr " + " ".join(item["prompt"].split()))
         todos.mark_started(item["id"], name)
-        if started and first_time:
+        if started and first_time and not typed:
+            # Typed anyway — a prompt a second from being drawn is worth the
+            # attempt — but never reported as started when the board could not
+            # confirm Claude was listening. A session that silently swallowed
+            # its prompt looks identical to one working on it, which is what
+            # made the empty session so puzzling to find.
+            message = "started, but Claude was slow to wake — check the prompt landed"
+        elif started and first_time:
             message = "started — /pr is planning"
         elif started and resuming:
             message = "brought back — its conversation resumed"

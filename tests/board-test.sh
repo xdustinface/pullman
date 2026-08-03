@@ -2064,6 +2064,69 @@ print(state.default_dir('patchly'))
     git -C "$WORK/repo" worktree remove --force "$WORK/wt" >/dev/null 2>&1
 fi
 
+section "one board per state directory"
+
+# Two boards sharing a directory both reap sessions on their own timers and both
+# write the same conversation-id and verdict records, so one can evict what the
+# other is holding and the last writer wins in silence. The second is refused.
+
+LOCKED="$STATE_HOME/locked"
+HOLD_PY="import sys,pathlib;sys.path.insert(0,'$BOARD');import state
+state.adopt(pathlib.Path('$LOCKED'))
+state.hold(pathlib.Path('$LOCKED'), url='http://127.0.0.1:8787/')
+print('held', flush=True)
+import time; time.sleep(30)"
+python3 -c "$HOLD_PY" >"$WORK/holder.out" 2>&1 &
+HOLDER=$!
+SLEEPERS+=("$HOLDER")
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    grep -q held "$WORK/holder.out" 2>/dev/null && break
+    perl -e 'select undef, undef, undef, 0.3'
+done
+
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, state
+state.adopt(pathlib.Path('$LOCKED'))
+try:
+    state.hold(pathlib.Path('$LOCKED')); print('ACCEPTED')
+except state.AlreadyRunning as exc: print(exc.explain())
+" 2>&1)
+case "$OUT" in
+    ACCEPTED*) fail "a second board was allowed into a directory another one holds" ;;
+    *"already using"*) pass "a second board on the same state directory is refused" ;;
+    *) fail "unexpected refusal: $OUT" ;;
+esac
+case "$OUT" in
+    *"pid $HOLDER"*) pass "and the refusal names the process holding it" ;;
+    *) fail "refusal did not name the holder ($HOLDER): $OUT" ;;
+esac
+case "$OUT" in
+    *"127.0.0.1:8787"*) pass "and where that board is being served, so it can be reached" ;;
+    *) fail "refusal did not carry the holder's URL: $OUT" ;;
+esac
+
+# A different directory is a different board, which is what --state-dir is for.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, state
+state.adopt(pathlib.Path('$STATE_HOME/elsewhere'))
+state.hold(pathlib.Path('$STATE_HOME/elsewhere')); print('ok')
+" 2>&1)
+[ "$OUT" = "ok" ] \
+    && pass "a board pointed at its own directory is unaffected" || fail "second dir: $OUT"
+
+# The lock rides the file descriptor, so the kernel drops it when the holder
+# dies however it died. A pid file would have to guess whether a pid is stale,
+# and guessing wrong either strands the directory or lets a second board in.
+kill "$HOLDER" 2>/dev/null
+wait "$HOLDER" 2>/dev/null
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, state
+state.adopt(pathlib.Path('$LOCKED'))
+state.hold(pathlib.Path('$LOCKED')); print('ok')
+" 2>&1)
+[ "$OUT" = "ok" ] \
+    && pass "a killed board's lock is released, with no stale-pid guessing" || fail "reclaim: $OUT"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then
     echo "board-test: all checks passed"

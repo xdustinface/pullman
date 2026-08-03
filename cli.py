@@ -135,6 +135,19 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
         print(f"board: {exc}", file=sys.stderr)
         return 2
 
+    # Claimed here rather than beside `state.adopt`, so `--dump-state` stays a
+    # read-only one-shot that a running board never blocks. Only a board that
+    # serves — and therefore reaps sessions and writes records — needs to be
+    # the only one.
+    # The adopted directory, not `cfg.state_dir`: `--state-dir` overrides the
+    # config, and locking the one the config named would guard a directory this
+    # board is not using.
+    try:
+        state.hold(todos.state_dir())
+    except state.AlreadyRunning as exc:
+        print(f"board: {exc.explain()}", file=sys.stderr)
+        return 3
+
     try:
         httpd = server.serve(board, args.port, once=args.once, token=token)
     except OSError as exc:
@@ -148,6 +161,7 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
         raise
 
     url = httpd.url
+    state.note_url(url)
     print(f"board: {board.cfg.name} on {url}", file=sys.stderr)
     if token:
         print(

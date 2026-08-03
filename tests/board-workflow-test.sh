@@ -182,6 +182,9 @@ class FakeTmux:
         self.cwd, self.kind = str(cwd), kind
         return (f'patchly-pr-{pr}-{kind}', False)
     def send(self, name, text): self.sent = text
+    # The board waits for the prompt before typing, so the stand-in has to
+    # answer that too — already ready, since nothing here is really starting.
+    def wait_until_ready(self, name, timeout): return True
 
 t = FakeTmux(has_review=False)
 r = actions.session_action(Path('/main-checkout'), {'pr': '9', 'action': 'merge'},

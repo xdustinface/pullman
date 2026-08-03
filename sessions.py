@@ -58,6 +58,14 @@ DEFAULT_KEEP = int(os.environ.get("PATCHLY_BOARD_KEEP_SESSIONS", 0) or 20)
 # the cap still bounds the pool, and an abandoned session is silent forever, so
 # it is still reached.
 WORKING_QUIET_SECONDS = 900.0
+# A named buffer, so a paste never consumes or reorders whatever the operator
+# has in tmux's own buffer stack.
+PASTE_BUFFER = "patchly-board-paste"
+# What a drawn Claude prompt looks like in a captured pane. The caret is the
+# input box itself; the status line under it is a second, independent sign, so
+# a caret that has scrolled out of the capture is still recognised.
+READY_MARKERS = ("❯", "bypass permissions", "Model:")
+READY_POLL_SECONDS = 0.25
 # A session name reaches a tmux argument, so it is built here and never taken
 # from a caller verbatim.
 KIND_RE = re.compile(r"^[a-z]{1,12}$")
@@ -268,16 +276,19 @@ class Tmux:
         # bar renders as a cryptic green strip (the session name truncated at
         # ten characters) that reads as corruption rather than information.
         self._run("set-option", "-g", "status", "off", check=False)
-        # Mouse mode means tmux owns drag-selection, and on release it copies
-        # into its own buffer and drops the highlight — which reads from the
-        # browser as the selection simply vanishing. The board is same-machine
-        # by design, so the release pipes the selection straight onto the Mac
-        # clipboard with pbcopy: browsers refuse a programmatic clipboard
-        # write that arrives after the mouse gesture ended (the OSC 52 route
-        # failed exactly that way in Safari), and pbcopy needs no browser at
-        # all. The OSC 52 escape still goes to the page as a courtesy signal
-        # (its handler shows the "Copied" toast); plain set, not `-a`, since
-        # this runs on every create and appending would accumulate.
+        # Mouse mode means tmux owns drag-selection, so what happens when the
+        # button comes up is a binding rather than a given. tmux's default —
+        # and what this used to set — is `copy-pipe-and-cancel`: copy, then
+        # drop the highlight. From the browser that reads as the selection
+        # vanishing the instant you let go, and it means no text can ever be
+        # highlighted without the clipboard being overwritten, so selecting to
+        # *read* a column of output silently costs you whatever you had copied.
+        #
+        # `stop-selection` ends the drag and keeps the highlight, copying
+        # nothing. Copying is then Cmd+C, which is what every other Mac
+        # application does and what the page's key handler sends back as an
+        # explicit `copy-pipe-no-clear` — deliberate, and the selection stays
+        # up afterwards so it can be re-copied or extended.
         self._run("set-option", "-s", "set-clipboard", "on", check=False)
         self._run("set-option", "-s", "terminal-features", "*:clipboard", check=False)
         for table in ("copy-mode", "copy-mode-vi"):
@@ -288,10 +299,34 @@ class Tmux:
                 "MouseDragEnd1Pane",
                 "send-keys",
                 "-X",
-                "copy-pipe-and-cancel",
-                "pbcopy",
+                "stop-selection",
                 check=False,
             )
+
+    def copy_selection(self, name: str) -> None:
+        """Copy what is highlighted in the pane, keeping the highlight.
+
+        The counterpart to `stop-selection`: the drag only selects, and this is
+        the deliberate copy behind Cmd+C. `no-clear` is the whole point — the
+        highlight survives, so the same selection can be copied again or
+        extended, which is how selection behaves everywhere else on the Mac.
+
+        Fails quietly when the pane is not in copy-mode, because "Cmd+C with
+        nothing selected" is a normal thing to do rather than an error.
+        """
+        self._run("send-keys", "-t", name, "-X", "copy-pipe-no-clear", "pbcopy", check=False)
+
+    def paste(self, name: str, text: str) -> None:
+        """Put text into the pane the way a real paste arrives.
+
+        Through a tmux buffer rather than the keystroke queue: a paste is one
+        event, not a burst of keys, and `-p` wraps it in bracketed-paste
+        markers so the receiving program can tell it from typing. Claude reads
+        those markers to keep a multi-line paste as one message — sent as bare
+        keystrokes, every newline in it would submit.
+        """
+        self._run("set-buffer", "-b", PASTE_BUFFER, "--", text, check=False)
+        self._run("paste-buffer", "-p", "-d", "-b", PASTE_BUFFER, "-t", name, check=False)
 
     def create(self, name: str, cwd: Path, command: str, now: float | None = None) -> None:
         """Start a detached session running `command`, held open when it exits.
@@ -368,7 +403,52 @@ class Tmux:
         """
         self.leave_copy_mode(name)
         self._run("send-keys", "-t", name, "-l", text)
+        # Look before submitting. A program still starting up accepts no
+        # keystrokes and silently drops them, so the board could type a whole
+        # command into nothing, press Enter on an empty prompt and report the
+        # session started — which is exactly how a work session came up blank
+        # with its prompt nowhere. Checking the text is actually in the input
+        # box costs one capture and turns a silent loss into a retry.
+        if not self._echoed(name, text):
+            self._run("send-keys", "-t", name, "-l", text)
         self._run("send-keys", "-t", name, "Enter")
+
+    def _echoed(self, name: str, text: str) -> bool:
+        """Whether what was typed is visibly sitting in the pane.
+
+        Compared on a short leading fragment with whitespace collapsed: the
+        input box wraps long lines and redraws them with its own padding, so
+        the full string rarely appears verbatim while the opening never fails
+        to.
+        """
+        probe = " ".join(text.split())[:24]
+        if not probe:
+            return True
+        pane = " ".join(self._run("capture-pane", "-p", "-t", name, check=False).split())
+        return probe in pane
+
+    def wait_until_ready(self, name: str, timeout: float) -> bool:
+        """Block until the pane's program can be typed into, or give up.
+
+        Replaces guessing a fixed number of seconds. The old fixed wait was
+        measured on an idle machine and held there — but this machine runs
+        parallel builds, and the same launch that draws its prompt in under two
+        seconds idle takes far longer under load. A budget that is usually
+        enough fails exactly when the machine is busiest, and it fails
+        silently, which is the worst shape available.
+
+        Readiness is the prompt caret being drawn. Returning `False` on the
+        timeout rather than raising lets the caller type anyway and report
+        honestly, which beats refusing to start a session that may be a second
+        from ready.
+        """
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            pane = self._run("capture-pane", "-p", "-t", name, check=False)
+            if any(marker in pane for marker in READY_MARKERS):
+                return True
+            time.sleep(READY_POLL_SECONDS)
+        return False
 
     # -- what the board actually asks for ----------------------------------
 

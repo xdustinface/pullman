@@ -300,6 +300,117 @@ print('server-gone', r.returncode != 0)
 	pass "killing the last session takes the tmux server with it, leaving nothing behind" ||
 	fail "an empty tmux server was left running: $out"
 
+echo "== selecting reads, copying is deliberate =="
+# The drag used to be bound to `copy-pipe-and-cancel`: letting go copied and
+# dropped the highlight, so the selection appeared to vanish and no text could
+# be highlighted to *read* without overwriting the clipboard. The drag now only
+# selects; Cmd+C is what copies.
+out=$(py "
+import sessions, time, subprocess
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET')
+name = sessions.session_name(902)
+t.create(name, Path('$WORK'), \"sh -c 'echo MARKER-9F3A; cat'\")
+time.sleep(0.8)
+for table in ('copy-mode', 'copy-mode-vi'):
+    keys = t._run('list-keys', '-T', table, check=False)
+    line = [l for l in keys.splitlines() if 'MouseDragEnd1Pane' in l]
+    print('bind', table, 'stop-selection' in (line[0] if line else ''))
+# Stand in for the drag: enter copy-mode and select the line, as a drag leaves it.
+t._run('copy-mode', '-t', name, check=False)
+for key in ('top-line', 'begin-selection', 'end-of-line'):
+    t._run('send-keys', '-t', name, '-X', key, check=False)
+time.sleep(0.3)
+print('held', t._run('display-message', '-p', '-t', name, '#{pane_in_mode}#{selection_present}', check=False).strip())
+t.copy_selection(name)
+time.sleep(0.4)
+print('clip', 'MARKER-9F3A' in subprocess.run(['pbpaste'], capture_output=True, text=True).stdout)
+print('kept', t._run('display-message', '-p', '-t', name, '#{selection_present}', check=False).strip())
+t.copy_selection(sessions.session_name(903))
+print('quiet', 'ok')
+")
+[ "$(echo "$out" | grep -c 'bind .* True')" = "2" ] &&
+	pass "letting go of a drag stops the selection rather than copying and cancelling it" ||
+	fail "drag-end binding: $out"
+[ "$(echo "$out" | grep -c '^held 11$')" = "1" ] &&
+	pass "and the highlight is still there afterwards, so it can be read" ||
+	fail "selection did not survive the drag: $out"
+[ "$(echo "$out" | grep -c '^clip True$')" = "1" ] &&
+	pass "the deliberate copy puts the selection on the real clipboard" ||
+	fail "copy did not reach the clipboard: $out"
+[ "$(echo "$out" | grep -c '^kept 1$')" = "1" ] &&
+	pass "and keeps the selection, so it can be copied again or extended" ||
+	fail "copy cleared the selection: $out"
+[ "$(echo "$out" | grep -c '^quiet ok$')" = "1" ] &&
+	pass "copying with nothing selected is quiet, not an error" ||
+	fail "empty copy raised: $out"
+
+echo "== pasting arrives as one paste, not as typing =="
+# Through a tmux buffer with `-p`, so the receiving program sees bracketed-paste
+# markers. As bare keystrokes every newline would submit, which turns one
+# multi-line paste into several messages.
+out=$(py "
+import sessions, time
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET')
+name = sessions.session_name(904)
+t.create(name, Path('$WORK'), 'cat')
+time.sleep(0.8)
+t.paste(name, 'first line')
+time.sleep(0.6)
+pane = t._run('capture-pane', '-p', '-t', name, check=False)
+print('landed', 'first line' in pane)
+print('buffers', t._run('list-buffers', check=False).count(sessions.PASTE_BUFFER))
+")
+[ "$(echo "$out" | grep -c '^landed True$')" = "1" ] &&
+	pass "pasted text reaches the pane" || fail "paste did not land: $out"
+[ "$(echo "$out" | grep -c '^buffers 0$')" = "1" ] &&
+	pass "and its buffer is consumed, so tmux's own buffer stack is left alone" ||
+	fail "paste buffer leaked: $out"
+
+echo "== typing waits for the prompt instead of guessing how long it takes =="
+# The old code slept a flat 4s and typed. That budget was measured on an idle
+# machine and then held on one running parallel builds, so it ran out exactly
+# when the machine was busiest — and it failed silently: the whole line went
+# into a program that was not listening, Enter landed on nothing, and the board
+# reported the session started. A work session really did come up blank that way.
+#
+# What is asserted here is the *wait*, not the original loss. A shell stand-in
+# cannot reproduce that loss: its tty line discipline buffers anything typed
+# early and hands it over once the program starts, so text sent at 4s to a
+# shell that wakes at 6s still arrives (measured). Claude's TUI puts the
+# terminal in raw mode and drops what it is not ready for, which is why the
+# board must not guess. So `slow` proves the wait tracks a real prompt however
+# late it is drawn, and the bounded-timeout case proves it cannot hang.
+out=$(py "
+import sessions, time
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET')
+
+slow = sessions.session_name(905)
+t.create(slow, Path('$WORK'), \"sh -c 'sleep 6; printf \\\"Model: x\\n\\\"; cat'\")
+began = time.time()
+ready = t.wait_until_ready(slow, 30.0)
+print('ready', ready, round(time.time() - began) >= 5)
+t.send(slow, '/pr the line that used to vanish')
+time.sleep(1.0)
+print('landed', 'used to vanish' in t._run('capture-pane', '-p', '-t', slow, check=False))
+
+mute = sessions.session_name(906)
+t.create(mute, Path('$WORK'), 'sleep 60')
+began = time.time()
+print('timeout', t.wait_until_ready(mute, 2.0), round(time.time() - began, 1) < 5)
+")
+[ "$(echo "$out" | grep -c '^ready True True$')" = "1" ] &&
+	pass "the wait returns only once the prompt is really drawn, however long that takes" ||
+	fail "wait_until_ready: $out"
+[ "$(echo "$out" | grep -c '^landed True$')" = "1" ] &&
+	pass "so a slow start no longer swallows the line the board types" ||
+	fail "the typed line vanished: $out"
+[ "$(echo "$out" | grep -c '^timeout False True$')" = "1" ] &&
+	pass "and a program that never draws one is given up on, not waited for for ever" ||
+	fail "unbounded wait: $out"
+
 echo
 if [ "$FAILED" -eq 0 ]; then
 	echo "board-sessions: all checks passed"

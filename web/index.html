@@ -3237,6 +3237,15 @@ function mountTerminal(session, force) {
     TERM_OBSERVER.observe(host);
   }
 
+  // Focused as soon as it is mounted, so opening a pull request lands the
+  // caret in its session and the first thing typed goes to Claude. Without it
+  // every visit began with a click into the terminal to wake it up, which is a
+  // step with no decision in it. Deferred to the settle frame for the same
+  // reason the first fit is: focusing an element that has not been laid out
+  // does not take.
+  requestAnimationFrame(() => { if (TERM_SESSION === session && TERM) TERM.focus(); });
+  mountTerminalDrop(host, session);
+
   // Everything typed goes straight through, including control keys: this is a
   // real terminal, so Ctrl-C must interrupt Claude rather than be swallowed by
   // the page as a copy shortcut.
@@ -3249,7 +3258,23 @@ function mountTerminal(session, force) {
   // what Claude's own `/terminal-setup` installs into iTerm2 and VS Code. This
   // is the same binding, for the terminal on this page.
   TERM.attachCustomKeyEventHandler(ev => {
-    if (ev.type !== "keydown" || ev.key !== "Enter") return true;
+    if (ev.type !== "keydown") return true;
+    // Cmd+C and Cmd+V, as they behave in every other Mac application. The drag
+    // now only selects (tmux's MouseDragEnd1Pane is `stop-selection`), so
+    // copying is deliberate rather than a side effect of letting go — which
+    // means a selection made to *read* something no longer overwrites whatever
+    // was on the clipboard.
+    //
+    // Both are handled server-side through tmux rather than in the browser:
+    // the selection belongs to tmux, not to xterm, so the page cannot read it;
+    // and a paste has to arrive as one bracketed event, not as a burst of
+    // keystrokes whose newlines would each submit.
+    if (ev.metaKey && !ev.ctrlKey && !ev.altKey && (ev.key === "c" || ev.key === "v")) {
+      ev.preventDefault();
+      if (ev.key === "c") termCopy(session); else termPaste(session);
+      return false;
+    }
+    if (ev.key !== "Enter") return true;
     if (!ev.shiftKey || ev.ctrlKey || ev.metaKey || ev.altKey) return true;
     queueTermInput(session, "\x1b\r");
     // Both halves are needed. Returning false stops xterm handling the key, but
@@ -3403,6 +3428,104 @@ async function copySelection(text) {
   } catch (err) {
     toast(`the copy did not reach the clipboard: ${err}`, null, true);
   }
+}
+
+// Cmd+C. tmux owns the selection, so the page cannot read it — it asks tmux to
+// copy what is highlighted, keeping the highlight, and tmux's own OSC 52 comes
+// back through the stream and raises the "Copied" toast. Silent when nothing is
+// selected: Cmd+C with an empty selection is ordinary, not a failure.
+async function termCopy(session) {
+  try {
+    const res = await fetch("/api/term/copy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      body: JSON.stringify({ session }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      toast(body.error || `the copy did not run (${res.status})`, null, true);
+    }
+  } catch (err) {
+    toast(`the copy did not reach the board: ${err}`, null, true);
+  }
+}
+
+// Cmd+V. The clipboard is read here because only the page can read it, and the
+// text is handed to tmux to deliver as one bracketed paste — sent as keystrokes,
+// every newline in a multi-line paste would submit instead of continuing.
+async function termPaste(session) {
+  let text = "";
+  try {
+    text = await navigator.clipboard.readText();
+  } catch {
+    // Safari refuses a clipboard read outside a gesture it recognises, and
+    // there is no fallback that could read it another way — so say what is
+    // missing rather than pasting nothing and looking broken.
+    toast("the browser would not let the board read the clipboard", null, true);
+    return;
+  }
+  if (!text) return;
+  await sendPaste(session, text);
+}
+
+async function sendPaste(session, text) {
+  try {
+    const res = await fetch("/api/term/paste", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      body: JSON.stringify({ session, text }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.ok) {
+      toast(body.error || `the paste did not land (${res.status})`, null, true);
+    }
+  } catch (err) {
+    toast(`the paste did not reach the board: ${err}`, null, true);
+  }
+}
+
+/* Dropping a file types its path, the way dragging one into iTerm does — which
+   is the form Claude Code reads, so an image dropped here is one it can open.
+
+   The path has to come from the drag itself: a browser exposes a dropped file's
+   bytes but never its location on disk, so `File.name` is a bare filename and
+   there is nothing to resolve it against. WebKit does publish the real location
+   as a `text/uri-list` file URL for a drag that came from Finder, and that is
+   the case worth serving. A drag with no URL — from a browser, or a screenshot
+   with no file behind it — is refused with the reason, rather than typing a
+   filename that points nowhere. */
+function mountTerminalDrop(host, session) {
+  const stop = ev => { ev.preventDefault(); ev.stopPropagation(); };
+  host.addEventListener("dragover", ev => { stop(ev); ev.dataTransfer.dropEffect = "copy"; });
+  host.addEventListener("drop", ev => {
+    stop(ev);
+    if (TERM_SESSION !== session) return;
+    const paths = droppedPaths(ev.dataTransfer);
+    if (!paths.length) {
+      const named = ev.dataTransfer.files && ev.dataTransfer.files.length;
+      toast(named
+        ? "that drag carried the file but not where it is — save it, then drag it from Finder"
+        : "that drop had no file in it", null, true);
+      return;
+    }
+    // Space-separated and each one quoted, so several files read as several
+    // arguments and a path with a space in it stays one.
+    sendPaste(session, paths.map(shellQuote).join(" ") + " ");
+  });
+}
+
+function droppedPaths(dt) {
+  if (!dt) return [];
+  const raw = dt.getData("text/uri-list") || dt.getData("URL") || "";
+  return raw.split(/[\r\n]+/)
+    .map(line => line.trim())
+    .filter(line => line.startsWith("file://"))
+    .map(line => { try { return decodeURIComponent(new URL(line).pathname); } catch { return ""; } })
+    .filter(Boolean);
+}
+
+function shellQuote(path) {
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(path) ? path : "'" + path.replace(/'/g, "'\\''") + "'";
 }
 
 // A path in the output is not a link and the browser cannot make it one: a page
@@ -3645,10 +3768,34 @@ async function startRun(target, label) {
   }
 }
 
+/* Whether the reader is holding a selection anywhere on the board.
+
+   Every render below replaces markup wholesale, and replacing the node a
+   selection lives in destroys the selection — so a poll landing mid-drag pulls
+   the text out from under the reader. That is what makes copying anything here
+   feel broken: the board repaints on a timer, so on a busy machine there is
+   almost always one arriving. The runner had its own guard for this; the same
+   reasoning applies to every panel, so it is answered once, here.
+
+   Skipping a render is safe in a way that skipping a fetch would not be: the
+   state behind it is already updated, so the next poll after the selection is
+   released paints the current answer rather than a stale one. */
+function selectionLive() {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
+  const node = sel.getRangeAt(0).commonAncestorContainer;
+  const host = node.nodeType === 1 ? node : node.parentNode;
+  return !!(host && host.closest && host.closest("#deck"));
+}
+
 function render() {
   if (!STATE) return;
+  // After the visibility flip, never before it: those two lines are what takes
+  // the board off its loading screen, and a selection cannot exist until they
+  // have run at least once.
   el("boot").hidden = true;
   el("deck").hidden = false;
+  if (selectionLive()) return;
   renderBand();
   renderMachine();
   renderMergeQueue();

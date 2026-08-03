@@ -74,6 +74,10 @@ MAINTENANCE_INTERVAL = 300.0
 CONVERGE_QUIET_SECONDS = 45.0
 SESSION_TTL = float(os.environ.get("PATCHLY_BOARD_SESSION_TTL", 0)) or None
 MAX_BODY_BYTES = 64 * 1024
+# What one paste may carry. Comfortably above a stack trace or a log excerpt,
+# and below the body cap so an oversized paste is refused with a sentence about
+# pasting rather than a generic request-too-large.
+MAX_PASTE_CHARS = 32 * 1024
 WEB = Path(__file__).resolve().parent / "web"
 PAGE = WEB / "index.html"
 
@@ -351,6 +355,10 @@ class BoardHandler(BaseHTTPRequestHandler):
                 self._term_input(payload)
             elif route == "/api/term/resize":
                 self._term_resize(payload)
+            elif route == "/api/term/copy":
+                self._term_copy(payload)
+            elif route == "/api/term/paste":
+                self._term_paste(payload)
             elif route == "/api/gate":
                 self._gate(payload)
             elif route == "/api/refresh":
@@ -829,6 +837,38 @@ class BoardHandler(BaseHTTPRequestHandler):
             sessions.Tmux().leave_copy_mode(name)
         term.write(data)
         self._json(HTTPStatus.OK, {"ok": True})
+
+    def _term_copy(self, payload: dict) -> None:
+        """Copy the pane's current selection, keeping it highlighted.
+
+        The drag only selects (tmux's `MouseDragEnd1Pane` is bound to
+        `stop-selection`), so this is the deliberate half behind Cmd+C. It
+        answers `ok` whether or not anything was selected: pressing Cmd+C with
+        no selection is ordinary, not an error, and the page decides what to
+        say from the toast tmux's own OSC 52 raises.
+        """
+        name = self._wanted_session(payload.get("session", ""))
+        sessions.Tmux().copy_selection(name)
+        self._json(HTTPStatus.OK, {"ok": True})
+
+    def _term_paste(self, payload: dict) -> None:
+        """Put clipboard text into the pane as one bracketed paste.
+
+        Not routed through `/api/term/input`: that path cancels copy-mode on
+        anything that looks like typing and is capped at a keystroke's worth of
+        bytes, and a paste is neither. tmux's own buffer carries it, so the
+        receiving program sees one paste event rather than a burst of keys.
+        """
+        name = self._wanted_session(payload.get("session", ""))
+        text = str(payload.get("text", ""))
+        if not text:
+            raise ActionError("there is nothing to paste")
+        if len(text) > MAX_PASTE_CHARS:
+            raise ActionError(
+                f"that is {len(text)} characters, more than the {MAX_PASTE_CHARS} a paste carries"
+            )
+        sessions.Tmux().paste(name, text)
+        self._json(HTTPStatus.OK, {"ok": True, "chars": len(text)})
 
     def _term_resize(self, payload: dict) -> None:
         name = self._wanted_session(payload.get("session", ""))
