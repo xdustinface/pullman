@@ -3233,10 +3233,18 @@ function mountTerminal(session, force) {
   // with a small rectangle of output in the corner. So the first fit waits for
   // a frame in which the host has a size, and a ResizeObserver catches every
   // later change rather than relying on the window firing `resize`.
+  //
+  // The caret goes in on the same frame, and for the same reason: opening a
+  // pull request should land in its session so the first thing typed reaches
+  // Claude, and focusing an element that has not been laid out does not take.
+  // Once only — a later re-settle (the font landing, a resize) must not pull
+  // focus back out of wherever the reader has since put it.
+  let focused = false;
   const settle = () => {
     if (!TERM) return;
     if (!host.clientWidth || !host.clientHeight) { requestAnimationFrame(settle); return; }
     fitTerminal();
+    if (!focused && TERM_SESSION === session) { focused = true; TERM.focus(); }
   };
   requestAnimationFrame(settle);
   // Re-settle once the font is in, for the ordering where it lands after the
@@ -3251,14 +3259,9 @@ function mountTerminal(session, force) {
     TERM_OBSERVER.observe(host);
   }
 
-  // Focused as soon as it is mounted, so opening a pull request lands the
-  // caret in its session and the first thing typed goes to Claude. Without it
-  // every visit began with a click into the terminal to wake it up, which is a
-  // step with no decision in it. Deferred to the settle frame for the same
-  // reason the first fit is: focusing an element that has not been laid out
-  // does not take.
-  requestAnimationFrame(() => { if (TERM_SESSION === session && TERM) TERM.focus(); });
-  mountTerminalDrop(host, session);
+  // Dropping a file types its path into the session, so an image or a log can
+  // be handed to Claude by dragging it in.
+  mountPathTarget(host, text => { if (TERM_SESSION === session) sendPaste(session, text); });
 
   // Everything typed goes straight through, including control keys: this is a
   // real terminal, so Ctrl-C must interrupt Claude rather than be swallowed by
@@ -3498,44 +3501,99 @@ async function sendPaste(session, text) {
   }
 }
 
-/* Dropping a file types its path, the way dragging one into iTerm does — which
-   is the form Claude Code reads, so an image dropped here is one it can open.
+/* Dropping or pasting a file gives its path, the way dragging one into iTerm
+   does — which is the form Claude Code reads, so an image dropped here is one
+   it can open.
 
-   The path has to come from the drag itself: a browser exposes a dropped file's
-   bytes but never its location on disk, so `File.name` is a bare filename and
-   there is nothing to resolve it against. WebKit does publish the real location
-   as a `text/uri-list` file URL for a drag that came from Finder, and that is
-   the case worth serving. A drag with no URL — from a browser, or a screenshot
-   with no file behind it — is refused with the reason, rather than typing a
-   filename that points nowhere. */
-function mountTerminalDrop(host, session) {
+   The path cannot come from the drag. A browser hands over a dropped file's
+   bytes and withholds where they came from: `File.name` is a bare filename with
+   nothing to resolve it against, and WebKit sanitises the file URL out of the
+   pasteboard, so `text/uri-list` arrives empty. A pasted screenshot is further
+   still from having a path — there is no file behind it at all.
+
+   So the bytes are sent to the board, which writes them under its own state
+   directory and answers with where they went. That is a copy rather than the
+   original, which is the trade: a real path that opens beats a location the
+   page is never told. A drag that *does* carry one is used as-is, since naming
+   the user's own file is better when it is on offer. */
+function mountPathTarget(node, deliver) {
   const stop = ev => { ev.preventDefault(); ev.stopPropagation(); };
-  host.addEventListener("dragover", ev => { stop(ev); ev.dataTransfer.dropEffect = "copy"; });
-  host.addEventListener("drop", ev => {
+  node.addEventListener("dragover", ev => { stop(ev); ev.dataTransfer.dropEffect = "copy"; });
+  node.addEventListener("drop", ev => { stop(ev); handOffFiles(ev.dataTransfer, deliver); });
+  node.addEventListener("paste", ev => {
+    // Only a file needs somewhere to live. A text paste is the browser's to
+    // handle, and intercepting it here would break ordinary pasting.
+    if (!ev.clipboardData || !(ev.clipboardData.files || []).length) return;
     stop(ev);
-    if (TERM_SESSION !== session) return;
-    const paths = droppedPaths(ev.dataTransfer);
-    if (!paths.length) {
-      const named = ev.dataTransfer.files && ev.dataTransfer.files.length;
-      toast(named
-        ? "that drag carried the file but not where it is — save it, then drag it from Finder"
-        : "that drop had no file in it", null, true);
-      return;
-    }
-    // Space-separated and each one quoted, so several files read as several
-    // arguments and a path with a space in it stays one.
-    sendPaste(session, paths.map(shellQuote).join(" ") + " ");
+    handOffFiles(ev.clipboardData, deliver);
   });
 }
 
-function droppedPaths(dt) {
+async function handOffFiles(dt, deliver) {
+  const paths = await transferPaths(dt);
+  if (!paths.length) return;
+  // Space-separated and each one quoted, so several files read as several
+  // arguments and a path with a space in it stays one.
+  deliver(paths.map(shellQuote).join(" ") + " ");
+}
+
+async function transferPaths(dt) {
   if (!dt) return [];
-  const raw = dt.getData("text/uri-list") || dt.getData("URL") || "";
+  const named = uriListPaths(dt);
+  if (named.length) return named;
+  const files = Array.from(dt.files || []);
+  if (!files.length) {
+    toast("that drop had no file in it", null, true);
+    return [];
+  }
+  const stored = [];
+  for (const file of files) {
+    const path = await storeFile(file);
+    if (path) stored.push(path);
+  }
+  return stored;
+}
+
+/* Hand one file's bytes to the board and take back the path it wrote them to.
+   Sent as its own body rather than encoded into a JSON field: a photo is
+   megabytes, and base64 inside a control message would be a third larger again
+   and would have to be held in memory twice to build. */
+async function storeFile(file) {
+  try {
+    const res = await fetch(`/api/drop?name=${encodeURIComponent(file.name || "file")}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream", "X-Board-Token": TOKEN },
+      body: file,
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.path) return body.path;
+    toast(body.error || `that file did not reach the board (${res.status})`, null, true);
+  } catch (err) {
+    toast(`that file did not reach the board: ${err}`, null, true);
+  }
+  return null;
+}
+
+/* The locations a drag names outright, when it names any. Kept for the drags
+   and the browsers that still publish one, so those cost no copy. */
+function uriListPaths(dt) {
+  const raw = dt.getData ? (dt.getData("text/uri-list") || dt.getData("URL") || "") : "";
   return raw.split(/[\r\n]+/)
     .map(line => line.trim())
     .filter(line => line.startsWith("file://"))
     .map(line => { try { return decodeURIComponent(new URL(line).pathname); } catch { return ""; } })
     .filter(Boolean);
+}
+
+/* Splice text in at the caret, the way typing it would. Anything the user had
+   selected is replaced, and the caret lands after what was inserted so they can
+   keep writing. */
+function insertAtCaret(box, text) {
+  const at = box.selectionStart ?? box.value.length;
+  const to = box.selectionEnd ?? at;
+  box.value = box.value.slice(0, at) + text + box.value.slice(to);
+  box.selectionStart = box.selectionEnd = at + text.length;
+  box.focus();
 }
 
 function shellQuote(path) {
@@ -4452,6 +4510,11 @@ if (FIXTURE) {
 }
 setInterval(tickAges, 1000);
 fetchDevices();
+// The prompt box takes files too: dropping or pasting one writes the path it
+// lives at into the prompt, so a screenshot can be part of the work described
+// without saving it somewhere by hand first. Mounted once, because the box is
+// in the page's own markup rather than rendered into it.
+mountPathTarget(el("todo-prompt"), text => insertAtCaret(el("todo-prompt"), text));
 
 })();
 </script>

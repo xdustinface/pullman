@@ -38,6 +38,8 @@ import contextlib
 import fcntl
 import json
 import os
+import re
+import secrets
 import shutil
 import time
 from dataclasses import dataclass
@@ -56,6 +58,28 @@ TODOS_FILE = "todos.json"
 TRASH_FILE = "todos-removed.json"
 WORKFLOW_SUBDIR = "workflow"
 LOCK_FILE = "board.lock"
+# Where a file dropped or pasted into the page is put so it has somewhere on
+# disk to be named from. Under the state directory rather than the system temp,
+# because the path is handed to Claude and typed into a session that may still
+# be reading it an hour later — and a temp sweeper deleting it underneath is a
+# file that vanishes between being named and being opened.
+DROPS_SUBDIR = "drops"
+# How long a dropped file is kept. Long enough to outlive the session that was
+# given the path, short enough that the directory does not become an archive of
+# every screenshot ever dragged in.
+DROP_TTL_SECONDS = 7 * 24 * 3600
+# What survives of the name the browser reported. Everything else becomes an
+# underscore: the name reaches a shell command and a filesystem, and it is the
+# one part of a drop that came from outside.
+DROP_NAME_RE = re.compile(r"[^A-Za-z0-9._-]")
+# Long enough for any real filename, short enough to stay under every path
+# limit once the state directory is in front of it.
+DROP_NAME_MAX = 96
+
+# Resolved by `adopt`, like every other store here. `None` until then, so a
+# drop arriving before a directory was named fails loudly instead of writing
+# somewhere nobody chose.
+DROPS_DIR: Path | None = None
 
 # Where each store lived while it was derived from the main checkout, paired
 # with its home now. Read once, when a state directory is first used, so an
@@ -97,7 +121,47 @@ def adopt(state_dir: Path, legacy_root: Path | None = None) -> StateReport:
     carried = _carry_forward(state_dir, legacy_root) if legacy_root else ()
     todos.STATE_DIR = state_dir
     workflow.WORKFLOW_DIR = state_dir / WORKFLOW_SUBDIR
+    global DROPS_DIR
+    DROPS_DIR = state_dir / DROPS_SUBDIR
     return StateReport(dir=state_dir, created=created, carried=carried)
+
+
+def store_drop(name: str, data: bytes) -> Path:
+    """Put a dropped or pasted file on disk, and answer where it went.
+
+    A file only reaches a Claude session as a path it can open, and the page
+    has bytes rather than a location: a browser hands a dropped file's contents
+    over but never says where it came from, and a pasted screenshot has no file
+    behind it at all. So the bytes are written somewhere real and that is what
+    gets typed.
+
+    Each drop takes its own directory so the reported name can be kept as-is,
+    which is what makes the path read as the thing it is rather than as a hash.
+    Older drops are swept on the way past, since nothing else ever visits.
+    """
+    if DROPS_DIR is None:
+        raise RuntimeError("no state directory has been adopted")
+    safe = DROP_NAME_RE.sub("_", Path(name).name).lstrip(".")[:DROP_NAME_MAX]
+    home = DROPS_DIR / f"{int(time.time())}-{secrets.token_hex(4)}"
+    home.mkdir(parents=True, exist_ok=True)
+    # A name that was nothing but separators, dots or control characters leaves
+    # an empty string behind, and that would write over the directory itself.
+    path = home / (safe or "file")
+    path.write_bytes(data)
+    _sweep_drops()
+    return path
+
+
+def _sweep_drops() -> None:
+    """Drop what is older than the TTL. Never fatal: this is housekeeping."""
+    if DROPS_DIR is None:
+        return
+    cutoff = time.time() - DROP_TTL_SECONDS
+    with contextlib.suppress(OSError):
+        for home in DROPS_DIR.iterdir():
+            with contextlib.suppress(OSError):
+                if home.is_dir() and home.stat().st_mtime < cutoff:
+                    shutil.rmtree(home, ignore_errors=True)
 
 
 def _carry_forward(state_dir: Path, legacy_root: Path) -> tuple[str, ...]:

@@ -1758,8 +1758,12 @@ reserve = 1
 control = "$ROOT/scripts/build-slot.sh"
 EOF
 
+# Normalised, because `$TMPDIR` ends in a slash and so `$WORK` carries a doubled
+# one, which Python collapses — leaving the prefix checks below comparing two
+# spellings of the same directory.
+SERVE_STATE="$(cd "$WORK" && pwd)/serve-state"
 PATCHLY_BUILD_SLOT_DIR="$SLOTS" python3 "$BOARD" --config "$WORK/serve.toml" \
-    --port "$PORT" --no-open >"$WORK/serve.log" 2>&1 &
+    --state-dir "$SERVE_STATE" --port "$PORT" --no-open >"$WORK/serve.log" 2>&1 &
 SERVER_PID=$!
 # Off the job table, so killing it in cleanup does not print "Terminated" as if
 # something had gone wrong.
@@ -1953,6 +1957,74 @@ else
             *) fail "a version-1 ticket should be refused (got: $RESP)" ;;
         esac
     fi
+
+    # -- dropped files ----------------------------------------------------
+    #
+    # A file reaches a Claude session as a path it can open, and the page never
+    # has one: a browser hands over a dropped file's bytes and withholds where
+    # they came from, and a pasted screenshot has no file behind it at all. So
+    # the bytes are posted here and the answer is where they were put.
+    printf 'the log line that matters\n' >"$WORK/dropped.txt"
+    RESP=$(body -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
+        --data-binary "@$WORK/dropped.txt" "$URL/api/drop?name=dropped.txt")
+    STORED=$(printf '%s' "$RESP" | sed -n 's/.*"path": *"\([^"]*\)".*/\1/p')
+    if [ -z "$STORED" ]; then
+        fail "a dropped file was not stored (got: $RESP)"
+    else
+        [ "$(cat "$STORED")" = "the log line that matters" ] \
+            && pass "a dropped file is stored, and the path answers with its bytes" \
+            || fail "the stored file does not hold what was sent"
+        # The name is what makes the path read as the thing it is rather than
+        # as a hash, so it survives; the directory around it is what keeps two
+        # drops of the same name apart.
+        [ "$(basename "$STORED")" = "dropped.txt" ] \
+            && pass "and it keeps the name it was dropped under" \
+            || fail "the name was not kept (stored at $STORED)"
+        case "$STORED" in
+            "$SERVE_STATE"/*) pass "and it lands inside the board's own state directory" ;;
+            *) fail "a drop landed outside the state directory: $STORED" ;;
+        esac
+    fi
+
+    # The name is the one part of a drop that comes from outside, and it reaches
+    # a filesystem. A traversal must not resolve to one.
+    RESP=$(body -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
+        --data-binary 'x' "$URL/api/drop?name=..%2F..%2F..%2Fescaped.txt")
+    ESCAPED=$(printf '%s' "$RESP" | sed -n 's/.*"path": *"\([^"]*\)".*/\1/p')
+    case "$ESCAPED" in
+        "$SERVE_STATE"/*) pass "a traversal in the name cannot escape the state directory" ;;
+        *) fail "a name traversal escaped to: $ESCAPED" ;;
+    esac
+
+    # A body with nothing in it is a drop that carried no file, which is a
+    # sentence rather than an empty file written under a name.
+    [ "$(code -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
+        --data-binary '' "$URL/api/drop?name=empty.txt")" = "400" ] \
+        && pass "an empty drop is refused" || fail "an empty drop was stored"
+
+    # The cap is checked against the declared length, before a byte is read, so
+    # an oversized drop costs nothing rather than being buffered and then
+    # rejected. Declared over a raw socket for exactly that reason: sending 25MB
+    # to prove 25MB is refused would be the waste this guards against.
+    OUT=$(python3 -c "
+import socket
+body = b'POST /api/drop?name=huge.bin HTTP/1.1\r\nHost: 127.0.0.1:$PORT\r\n'
+body += b'Content-Type: application/octet-stream\r\nX-Board-Token: $TOKEN\r\n'
+body += b'Content-Length: 99999999\r\n\r\n'
+s = socket.create_connection(('127.0.0.1', $PORT), timeout=10)
+s.sendall(body)
+print(s.recv(64).split()[1].decode())
+" 2>&1)
+    [ "$OUT" = "400" ] \
+        && pass "an oversized drop is refused on its declared length, unread" \
+        || fail "an oversized drop was not refused (got: $OUT)"
+
+    # The relaxed content type is scoped to this one route. Everywhere else the
+    # JSON requirement is what stops a cross-origin form reaching the board.
+    [ "$(code -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
+        -d '{}' "$URL/api/todo")" = "403" ] \
+        && pass "and every other route still demands JSON" \
+        || fail "octet-stream was accepted somewhere other than the drop route"
 fi
 
 section "the state directory is named, not derived"
@@ -2063,6 +2135,39 @@ print(state.default_dir('patchly'))
         || fail "worktree/checkout disagree: '$OUT' vs '$OUT2'"
     git -C "$WORK/repo" worktree remove --force "$WORK/wt" >/dev/null 2>&1
 fi
+
+# A dropped file's name comes from outside and reaches a filesystem, so what is
+# left of it after sanitising is worth pinning directly rather than only through
+# the endpoint above.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, state
+state.adopt(pathlib.Path('$STATE_HOME/drops'))
+names = ['../../etc/passwd', 'shot 1.png', '...', 'a/b/c.txt', '', 'x' * 300 + '.log']
+for name in names:
+    path = state.store_drop(name, b'body')
+    assert path.read_bytes() == b'body', name
+    assert path.resolve().is_relative_to(state.DROPS_DIR.resolve()), (name, path)
+    assert path.name, name
+    assert len(path.name) <= state.DROP_NAME_MAX, (name, path.name)
+print('ok')
+" 2>&1)
+[ "$OUT" = "ok" ] \
+    && pass "every dropped name lands inside the drops directory, named and bounded" \
+    || fail "drop naming: $OUT"
+
+# Housekeeping, since nothing else ever visits the directory: a drop older than
+# the TTL goes on the next one's way past.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import os, pathlib, state, time
+state.adopt(pathlib.Path('$STATE_HOME/drops-ttl'))
+old = state.store_drop('old.txt', b'old')
+stale = time.time() - state.DROP_TTL_SECONDS - 60
+os.utime(old.parent, (stale, stale))
+state.store_drop('new.txt', b'new')
+print('swept' if not old.exists() else 'kept')
+" 2>&1)
+[ "$OUT" = "swept" ] \
+    && pass "and a drop past its TTL is swept by the next one" || fail "drop sweep: $OUT"
 
 section "removing a saved prompt"
 

@@ -36,6 +36,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import sessions
+import state
 import terminals
 import workflow
 from actions import (
@@ -78,6 +79,10 @@ MAX_BODY_BYTES = 64 * 1024
 # and below the body cap so an oversized paste is refused with a sentence about
 # pasting rather than a generic request-too-large.
 MAX_PASTE_CHARS = 32 * 1024
+# What one dropped or pasted file may carry. A screenshot or a log is well
+# inside it; a video is not, and refusing that with a sentence beats writing
+# hundreds of megabytes into the state directory to name one path.
+MAX_DROP_BYTES = 25 * 1024 * 1024
 WEB = Path(__file__).resolve().parent / "web"
 PAGE = WEB / "index.html"
 
@@ -226,11 +231,21 @@ class BoardHandler(BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "").strip().lower()
         return host in {h.lower() for h in self.server.hosts}
 
-    def _post_ok(self) -> str | None:
-        """None when the POST may proceed, otherwise the reason it may not."""
+    def _post_ok(self, route: str) -> str | None:
+        """None when the POST may proceed, otherwise the reason it may not.
+
+        A dropped file is the one body that is not JSON, so it is allowed to be
+        `application/octet-stream` instead. That keeps the guard's real
+        property: an HTML form can only ever send urlencoded, multipart or
+        plain text, so both of these still need a preflight this board never
+        answers, and neither can be forged cross-origin.
+        """
         content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-        if content_type != "application/json":
-            return "a POST to this board must be application/json"
+        allowed = ("application/json",)
+        if route == "/api/drop":
+            allowed += ("application/octet-stream",)
+        if content_type not in allowed:
+            return f"a POST to this board must be {' or '.join(allowed)}"
         origin = self.headers.get("Origin")
         if origin and origin not in self.server.origins:
             return "that Origin is not this board"
@@ -332,12 +347,18 @@ class BoardHandler(BaseHTTPRequestHandler):
         if not self._authorised(query):
             self._error(HTTPStatus.UNAUTHORIZED, "missing or wrong board token")
             return
-        refused = self._post_ok()
+        route = parsed.path.rstrip("/") or "/"
+        refused = self._post_ok(route)
         if refused:
             self._error(HTTPStatus.FORBIDDEN, refused)
             return
-        route = parsed.path.rstrip("/") or "/"
         try:
+            # Ahead of `_body`, which is JSON under a small cap. A dropped file
+            # is neither: it arrives as its own bytes, and a photo is orders of
+            # magnitude past what a control message is allowed to be.
+            if route == "/api/drop":
+                self._drop(query)
+                return
             payload = self._body()
             if route == "/api/reprioritize":
                 self._reprioritize(payload)
@@ -869,6 +890,36 @@ class BoardHandler(BaseHTTPRequestHandler):
             )
         sessions.Tmux().paste(name, text)
         self._json(HTTPStatus.OK, {"ok": True, "chars": len(text)})
+
+    def _drop(self, query: dict) -> None:
+        """Store a file the page was given, and answer with its path.
+
+        The page has a dropped or pasted file's bytes and never its location:
+        a browser withholds where a dragged file came from, and a pasted
+        screenshot has no file behind it at all. So the only way to hand one to
+        a session is to give it somewhere on disk of its own.
+
+        The name rides the query rather than the body, because the body is the
+        file. Whatever it says is treated as untrusted and reduced to a bare
+        filename by `state.store_drop`.
+        """
+        name = (query.get("name") or [""])[0]
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError as exc:
+            raise ActionError("Content-Length is not a number") from exc
+        if length <= 0:
+            raise ActionError("that drop had no file in it")
+        if length > MAX_DROP_BYTES:
+            raise ActionError(
+                f"that file is {length // (1024 * 1024)}MB, "
+                f"more than the {MAX_DROP_BYTES // (1024 * 1024)}MB a drop carries"
+            )
+        data = self.rfile.read(length)
+        if len(data) != length:
+            raise ActionError("the upload ended early")
+        path = state.store_drop(name, data)
+        self._json(HTTPStatus.OK, {"ok": True, "path": str(path)})
 
     def _term_resize(self, payload: dict) -> None:
         name = self._wanted_session(payload.get("session", ""))
