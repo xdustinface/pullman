@@ -154,6 +154,20 @@ def remove(item_id: str) -> dict | None:
     return gone
 
 
+def was_removed(item_id: str) -> bool:
+    """Whether this id is one the trash remembers.
+
+    What separates a second press of Remove from a call that never named a
+    saved prompt at all. Both find nothing in the live list, and answering them
+    the same way let a caller passing the wrong key read as success.
+    """
+    try:
+        held = json.loads(_trash().read_text("utf-8"))
+    except (OSError, ValueError):
+        return False
+    return any(isinstance(i, dict) and i.get("id") == item_id for i in held)
+
+
 def restore(item_id: str) -> dict | None:
     """Put a removed prompt back, keeping its id so its session re-links."""
     try:

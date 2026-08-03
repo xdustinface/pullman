@@ -2555,7 +2555,10 @@ async function todoAction(kind, id) {
     toast(body.message || body.error || `that did not work (${res.status})`, undo, !(res.ok && body.ok));
     ETAG = null;
     await poll();
-    renderTodos();
+    // The whole board, not just this panel. The cards in the overview are what
+    // gets acted on next, and redrawing only the Todo list left them showing a
+    // prompt that had just been removed.
+    render(true);
     if (res.ok && body.session) openWorkSession(body.session);
   } catch { toast("the board did not answer", null, true); }
 }
@@ -2894,10 +2897,21 @@ function renderPRView() {
     // is named in the confirmation and the removal still offers its undo. The
     // view closes first: leaving it open on a card that no longer exists is
     // how you end up pressing Bring back on nothing.
+    //
+    // What that handler takes is the saved prompt's id, and what this view is
+    // keyed by is its tmux session name. Handing over the name removed nothing
+    // and said "already gone" while doing it, so the card was still there
+    // afterwards and the button read as broken. The card is resolved here.
     const rm = el("pv-remove");
     if (rm) {
+      const card = ((STATE && STATE.todos) || []).find(t => t.session === work);
       rm.hidden = false;
-      rm.onclick = () => { const id = work; closePRView(); todoAction("remove", id); };
+      rm.onclick = () => {
+        if (!card) { toast("this session has no saved prompt to remove", null, true); return; }
+        const id = card.id;
+        closePRView();
+        todoAction("remove", id);
+      };
     }
     if (PRVIEW_BUILT !== PRVIEW) {
       el("prviewbody").innerHTML = `
@@ -3788,14 +3802,18 @@ function selectionLive() {
   return !!(host && host.closest && host.closest("#deck"));
 }
 
-function render() {
+function render(force) {
   if (!STATE) return;
   // After the visibility flip, never before it: those two lines are what takes
   // the board off its loading screen, and a selection cannot exist until they
   // have run at least once.
   el("boot").hidden = true;
   el("deck").hidden = false;
-  if (selectionLive()) return;
+  // A poll landing mid-drag would pull the text out from under whoever is
+  // reading it, so an unasked-for repaint waits. A repaint somebody just asked
+  // for by pressing a button does not: they acted, and the board owes them the
+  // result rather than whatever the last poll drew.
+  if (!force && selectionLive()) return;
   renderBand();
   renderMachine();
   renderMergeQueue();

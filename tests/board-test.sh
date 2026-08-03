@@ -2064,6 +2064,47 @@ print(state.default_dir('patchly'))
     git -C "$WORK/repo" worktree remove --force "$WORK/wt" >/dev/null 2>&1
 fi
 
+section "removing a saved prompt"
+
+# Remove is keyed by the prompt's own id, and the pull-request view is keyed by
+# its tmux session name. Handing the name over removed nothing and reported
+# "already gone" while doing it, so the button read as broken and the card was
+# still there afterwards. What makes that impossible to hide is the board
+# telling a second press of Remove apart from a call that never named a prompt.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, actions, state, todos
+state.adopt(pathlib.Path('$STATE_HOME/removing'))
+item = todos.add('the prompt that gets removed')
+root = pathlib.Path('$REPO')
+
+result, _ = actions.todo_action(root, {'action': 'remove', 'id': item['id']})
+print('removed', result.ok, result.command == [item['id']])
+print('gone', not any(i['id'] == item['id'] for i in todos.load()))
+
+# A second press: the trash remembers it, so this really is already gone.
+again, _ = actions.todo_action(root, {'action': 'remove', 'id': item['id']})
+print('again', again.ok, again.message)
+
+# A key that was never a prompt id — a session name, say — is refused rather
+# than reported as a removal that happened.
+try:
+    actions.todo_action(root, {'action': 'remove', 'id': item.get('session') or 'patchly-work-deadbeef'})
+    print('wrongkey', 'ACCEPTED')
+except actions.ActionError as exc:
+    print('wrongkey', 'refused', exc)
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1p)" = "removed True True" ] \
+    && pass "removing by id removes it, and hands the id back for the undo" \
+    || fail "remove by id: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "gone True" ] \
+    && pass "and the prompt is really out of the list" || fail "remove by id: $OUT"
+[ "$(echo "$OUT" | sed -n 3p)" = "again True already gone" ] \
+    && pass "a second press is already gone, not an error" || fail "second remove: $OUT"
+case "$(echo "$OUT" | sed -n 4p)" in
+    "wrongkey refused"*) pass "a key that never named a prompt is refused, not reported as removed" ;;
+    *) fail "a wrong key was accepted as a removal: $OUT" ;;
+esac
+
 section "one board per state directory"
 
 # Two boards sharing a directory both reap sessions on their own timers and both

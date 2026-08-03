@@ -479,7 +479,14 @@ def todo_action(repo_root: Path, payload: dict) -> tuple[ActionResult, str | Non
         # names the prompt: "removed" alone gives a misclick nothing to
         # recognise, which is how one went missing without being noticed.
         if removed is None:
-            return ActionResult(True, 0, "already gone", []), None
+            # "Already gone" is the truth for a second press of Remove, and a
+            # lie for a call that never named a saved prompt: it reported a
+            # removal that could not have happened, which is how a caller
+            # passing the wrong key stayed hidden. The trash is what tells the
+            # two apart.
+            if todos.was_removed(str(payload.get("id", ""))):
+                return ActionResult(True, 0, "already gone", []), None
+            raise ActionError("no saved prompt with that id")
         short = removed["prompt"][:48] + ("…" if len(removed["prompt"]) > 48 else "")
         return ActionResult(True, 0, f"removed “{short}”", [removed["id"]]), None
     if action == "restore":
