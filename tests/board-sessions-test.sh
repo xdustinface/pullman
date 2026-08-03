@@ -411,6 +411,111 @@ print('timeout', t.wait_until_ready(mute, 2.0), round(time.time() - began, 1) < 
 	pass "and a program that never draws one is given up on, not waited for for ever" ||
 	fail "unbounded wait: $out"
 
+echo "== typing a line into a session =="
+
+# A stand-in for Claude's input box: raw mode, a caret row that shows what has
+# been typed, and Enter submitting it. Two knobs, one per fault this covers —
+# how late the first redraw lands, and how many Enters are swallowed before one
+# takes. A shell cannot stand in for either: its tty buffers what arrives early
+# and hands it over whole, which is the opposite of what a raw-mode TUI does.
+cat >"$WORK/box.py" <<'BOX'
+import os, sys, termios, time, tty
+
+late = float(os.environ.get("BOX_RENDER_DELAY", "0"))
+swallow = int(os.environ.get("BOX_SWALLOW_ENTER", "0"))
+buf, ran = "", []
+fd = sys.stdin.fileno()
+saved = termios.tcgetattr(fd)
+tty.setraw(fd)
+
+
+def draw():
+    sys.stdout.write("\x1b[2J\x1b[H")
+    for line in ran:
+        sys.stdout.write("RAN " + line + "\r\n")
+    sys.stdout.write("\r\n❯ " + buf + "\r\n")
+    sys.stdout.flush()
+
+
+draw()
+try:
+    while True:
+        ch = sys.stdin.read(1)
+        if not ch or ch == "\x03":
+            break
+        if ch in ("\r", "\n"):
+            if swallow > 0:
+                swallow -= 1
+                continue
+            if buf:
+                ran.append(buf)
+                buf = ""
+            draw()
+            continue
+        buf += ch
+        # The redraw a caller races: the keystrokes have arrived, the screen has
+        # not caught up. Charged once, on the first character of a burst.
+        if late:
+            time.sleep(late)
+            late = 0
+        draw()
+finally:
+    termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+BOX
+
+# A screen that catches up late must not be read as keystrokes that went
+# missing. It was, and the line was typed a second time on top of the first —
+# so the box held the prompt twice and what ran was the two of them joined.
+out=$(BOX_RENDER_DELAY=1.5 py "
+import sessions, time
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET')
+t.kill('patchly-pr-8801')
+t.create('patchly-pr-8801', Path('$WORK'), 'python3 $WORK/box.py')
+time.sleep(0.6)
+t.send('patchly-pr-8801', '/pr make the widget blue')
+time.sleep(0.6)
+print(t.capture('patchly-pr-8801').count('RAN /pr make the widget blue'))
+print('doubled' if 'blue/pr' in ' '.join(t.capture('patchly-pr-8801').split()) else 'once')
+")
+[ "$(echo "$out" | sed -n 1p)" = "1" ] &&
+	pass "a late redraw does not make the board type the line again" || fail "late redraw: $out"
+[ "$(echo "$out" | sed -n 2p)" = "once" ] &&
+	pass "and the line that ran is the one that was asked for" || fail "doubled line: $out"
+
+# Pressing Enter is not the same as the line having been submitted. A prompt
+# left sitting in the box with the session reported as started is a silent
+# failure whose only symptom is that nothing ever runs.
+out=$(BOX_SWALLOW_ENTER=1 py "
+import sessions, time
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET')
+t.kill('patchly-pr-8802')
+t.create('patchly-pr-8802', Path('$WORK'), 'python3 $WORK/box.py')
+time.sleep(0.6)
+t.send('patchly-pr-8802', '/pr make the widget blue')
+time.sleep(0.6)
+print(t.capture('patchly-pr-8802').count('RAN /pr make the widget blue'))
+")
+[ "$(echo "$out" | sed -n 1p)" = "1" ] &&
+	pass "an Enter that did not take is pressed again, so the line runs" || fail "swallowed Enter: $out"
+
+# And exactly once when nothing went wrong: the second Enter is a repair, not a
+# routine extra keystroke.
+out=$(py "
+import sessions, time
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET')
+t.kill('patchly-pr-8803')
+t.create('patchly-pr-8803', Path('$WORK'), 'python3 $WORK/box.py')
+time.sleep(0.6)
+t.send('patchly-pr-8803', '/pr make the widget blue')
+time.sleep(0.6)
+print(t.capture('patchly-pr-8803').count('RAN'))
+")
+[ "$(echo "$out" | sed -n 1p)" = "1" ] &&
+	pass "an ordinary send runs the line once" || fail "ordinary send: $out"
+
 echo
 if [ "$FAILED" -eq 0 ]; then
 	echo "board-sessions: all checks passed"

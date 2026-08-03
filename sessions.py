@@ -28,6 +28,7 @@ import re
 import shutil
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -66,6 +67,16 @@ PASTE_BUFFER = "patchly-board-paste"
 # a caret that has scrolled out of the capture is still recognised.
 READY_MARKERS = ("❯", "bypass permissions", "Model:")
 READY_POLL_SECONDS = 0.25
+# The caret Claude draws its input box with. Finding the typed line still on
+# that row is how the board knows a submit did not take.
+PROMPT_CARET = "❯"
+# How long to keep looking for what was typed, and for it to leave the box
+# again. Both are waits for something to *appear on screen*, which is a render
+# rather than a round trip, so a fraction of a second is generous — but a
+# machine running parallel builds redraws late, and reading a pane too early is
+# the whole fault these replace.
+SETTLE_TIMEOUT = 4.0
+SETTLE_POLL_SECONDS = 0.1
 # A session name reaches a tmux argument, so it is built here and never taken
 # from a caller verbatim.
 KIND_RE = re.compile(r"^[a-z]{1,12}$")
@@ -408,24 +419,77 @@ class Tmux:
         # command into nothing, press Enter on an empty prompt and report the
         # session started — which is exactly how a work session came up blank
         # with its prompt nowhere. Checking the text is actually in the input
-        # box costs one capture and turns a silent loss into a retry.
+        # box turns a silent loss into a retry.
         if not self._echoed(name, text):
             self._run("send-keys", "-t", name, "-l", text)
         self._run("send-keys", "-t", name, "Enter")
+        # And look again, because pressing Enter is not the same as the line
+        # having been submitted. A prompt left sitting in the box with the
+        # session reported as started is the same silent failure one step
+        # later, and the operator's only clue is that nothing ever runs.
+        if not self._submitted(name, text):
+            self._run("send-keys", "-t", name, "Enter")
+
+    def _probe(self, text: str) -> str:
+        """The leading fragment of `text` to look for on screen.
+
+        Whitespace is collapsed and only the opening is kept: the input box
+        wraps long lines and redraws them with its own padding, so the full
+        string rarely appears verbatim while the opening never fails to.
+        """
+        return " ".join(text.split())[:24]
 
     def _echoed(self, name: str, text: str) -> bool:
-        """Whether what was typed is visibly sitting in the pane.
+        """Whether what was typed reached the pane, waited for rather than sampled.
 
-        Compared on a short leading fragment with whitespace collapsed: the
-        input box wraps long lines and redraws them with its own padding, so
-        the full string rarely appears verbatim while the opening never fails
-        to.
+        This used to be a single capture taken the instant after the keystrokes
+        went out, which is a race against the program's next redraw and not a
+        check of anything. Losing that race meant retyping a line that had in
+        fact arrived, and the box was then holding the prompt twice.
         """
-        probe = " ".join(text.split())[:24]
+        probe = self._probe(text)
         if not probe:
             return True
-        pane = " ".join(self._run("capture-pane", "-p", "-t", name, check=False).split())
-        return probe in pane
+        return self._wait_for(name, lambda pane: probe in " ".join(pane.split()))
+
+    def _submitted(self, name: str, text: str) -> bool:
+        """Whether the typed line has left the input box.
+
+        The box is the row carrying the caret, and it is read on its own rather
+        than against the whole pane: a submitted prompt is echoed back into the
+        transcript above, so anything looking at the pane as a whole would find
+        it there and call every submit a success.
+
+        A pane drawing no caret at all answers `True`. That is not a program
+        holding an unsubmitted line, and pressing Enter into something whose
+        shape is not understood is worse than leaving it alone.
+        """
+        probe = self._probe(text)
+        if not probe:
+            return True
+        return self._wait_for(name, lambda pane: probe not in self._input_line(pane))
+
+    def _wait_for(
+        self, name: str, done: Callable[[str], bool], timeout: float = SETTLE_TIMEOUT
+    ) -> bool:
+        """Poll the pane until `done` accepts it, or give up and say so.
+
+        `done` is handed the capture as tmux gave it, rows intact, because one
+        caller reads the pane as a whole and the other reads a single row of it.
+        """
+        deadline = time.time() + timeout
+        while True:
+            if done(self._run("capture-pane", "-p", "-t", name, check=False)):
+                return True
+            if time.time() >= deadline:
+                return False
+            time.sleep(SETTLE_POLL_SECONDS)
+
+    @staticmethod
+    def _input_line(pane: str) -> str:
+        """The caret row of a captured pane, whitespace collapsed."""
+        rows = [row for row in pane.splitlines() if row.strip().startswith(PROMPT_CARET)]
+        return " ".join(rows[-1].split()) if rows else ""
 
     def wait_until_ready(self, name: str, timeout: float) -> bool:
         """Block until the pane's program can be typed into, or give up.
