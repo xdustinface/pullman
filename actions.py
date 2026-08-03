@@ -507,12 +507,22 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
     # was reported either way. A conversation goes missing under a remembered id
     # more easily than it looks: they are filed by the directory Claude ran in,
     # so moving the board to a different checkout strands every earlier one.
-    resuming = resumable_conversation(item["id"], "work", repo_root)
+    # Anchored on the main checkout, never on whichever tree this board happens
+    # to run from. A work session has no worktree of its own — unlike a pull
+    # request's, which must run in its branch — so there is nothing to gain from
+    # the board's own root and a great deal to lose: a session started from a
+    # worktree files its transcript under that directory, and every other board
+    # then looks in the right place, finds nothing, and starts an empty
+    # conversation under the same id. The work survives on disk and is
+    # unreachable, which to the person looking at it is indistinguishable from
+    # destroyed.
+    home = todos.main_checkout(repo_root)
+    resuming = resumable_conversation(item["id"], "work", home)
     try:
         name, started = engine.ensure(
             item["id"],
-            repo_root,
-            _claude_command(item["id"], "work", repo_root, fresh=False),
+            home,
+            _claude_command(item["id"], "work", home, fresh=False),
             "work",
         )
         # Typed whenever the conversation behind the session is empty, not only

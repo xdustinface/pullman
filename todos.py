@@ -59,6 +59,17 @@ def _root(repo_root: Path) -> Path:
     return root
 
 
+def main_checkout(repo_root: Path) -> Path:
+    """The tree that survives, for anything that must not be worktree-scoped.
+
+    Public because the session engine needs the same answer: a work session's
+    Claude files its transcript under the directory it was launched in, so a
+    session started from a worktree is invisible to a board started anywhere
+    else, and reopening it starts an empty conversation instead.
+    """
+    return _root(repo_root)
+
+
 def _path(repo_root: Path) -> Path:
     return _root(repo_root) / FILE
 

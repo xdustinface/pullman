@@ -507,6 +507,12 @@ button { font: inherit; color: inherit; }
 /* Informational rows stay legible but stop competing with the alarm state. */
 .dm.calm .c { color: var(--mut); }
 
+/* A started session that is not running now. Deliberately "closed" rather than
+   "evicted": the board cannot tell its own keep-warm reclaim from a Claude that
+   exited on its own, and blaming the reclaim for both would be a claim nothing
+   measured. Either way Open resumes it, which is what the reader needs. */
+.chip.closed { color: var(--mut); border-color: var(--line2); }
+
 /* ---- merge queue ---- */
 .mq {
   display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0;
@@ -574,24 +580,6 @@ button { font: inherit; color: inherit; }
 .bucket > h3 .c { margin-left: auto; font-family: var(--mono); font-size: 11px; letter-spacing: 0; }
 .bucket .list { overflow: auto; min-height: 0; padding: 8px 11px 12px; }
 .bucket.stale { background: color-mix(in srgb, var(--canvas) 55%, transparent); }
-
-.next {
-  position: relative; padding: 12px 13px 12px 15px; margin-bottom: 10px;
-  border-radius: var(--r); border: 1px solid var(--accent);
-  background: linear-gradient(135deg, var(--accent-wash), color-mix(in srgb, var(--ok) 9%, transparent));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
-}
-.next::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; border-radius: 4px 0 0 4px; background: var(--accent); }
-.next .kick { font-size: 9.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
-.next h4 { margin: 4px 0 0; font-size: 15px; font-weight: 700; line-height: 1.22; }
-.next .prbranch { margin-top: 4px; font-size: 11px; }
-.next .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; align-items: center; }
-.next .why { margin-top: 8px; font-family: var(--mono); font-size: 11px; color: var(--ok); font-weight: 600; }
-.next .acts { display: flex; gap: 6px; margin-top: 10px; }
-.next.none { border-color: var(--line2); background: var(--surf2); box-shadow: none; }
-.next.none::before { background: var(--line2); }
-.next.none .kick { color: var(--mut); }
-
 .card { padding: 9px 11px; margin-bottom: 7px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surf2); }
 .bucket.ready .card { border-color: color-mix(in srgb, var(--ok) 34%, var(--line)); background: var(--ok-wash); }
 .bucket.ready .card.blocked { border-color: color-mix(in srgb, var(--bad) 42%, var(--line)); background: var(--bad-wash); }
@@ -1754,58 +1742,28 @@ function renderMergeQueue() {
     readyHtml += `<div class="note"><b>Asking GitHub for the open pull requests.</b> `
       + `This takes a few seconds on a busy repo and never blocks the rest of the board.</div>`;
   }
-  // The review drives merge-readiness: only a pull request with both ticks —
-  // review said ready, the gate the operator chose to run passed — is ever
-  // pitched as the thing to merge. The old fallback pitched any PR whose gate
-  // artifact matched, which put unreviewed work at the top of the queue
-  // wearing a merge recommendation it had not earned.
-  const done = flow.filter(p => (wfDisplay(p.number) || {}).rank === 0
-    && p.mergeable !== "CONFLICTING");
-  const next = scores ? null : done[0];
-  // A gated, mergeable pull request with no review yet is not "merge this
-  // next" — it is "review this next", which is the step that earns it.
-  const suggest = scores || next ? null : ready[0];
-  readyHtml += next
-    ? `<div class="next" data-pr-open="${next.number}" style="cursor:pointer"><div class="kick">Merge this next</div>
-        <h4>#${next.number} ${esc(next.title)}${baseChip(next)}</h4>
-        ${branchLine(next)}
-        <div class="meta"><span class="chip mono">+${next.additions} −${next.deletions}</span>
-          <span class="chip mono">idle ${ageSpan(next.updated_ts, "", true)}</span>
-          ${(next.labels || []).map(l => `<span class="chip">${esc(l)}</span>`).join("")}</div>
-        ${reviewScopeDetail(WFLOW[String(next.number)]) ? `<div class="why t-mut">${esc(reviewScopeDetail(WFLOW[String(next.number)]))}</div>` : ""}
-        <div class="why">${wfDisplay(next.number) ? esc(wfDisplay(next.number).label) + " · " : ""}${esc(next.verdict_detail)}${
-          next.behind_trunk === 0 ? " · at the trunk tip" : ` · ${next.behind_trunk} behind`}</div>
-        <div class="acts">
-          ${mergeButton(next.number, "btn primary")}
-          <a class="btn" href="${esc(next.url)}" target="_blank" rel="noreferrer">Open #${next.number}</a>
-        </div></div>`
-    : suggest
-      ? `<div class="next" data-pr-open="${suggest.number}" style="cursor:pointer">
-          <div class="kick">Review this next</div>
-          <h4>#${suggest.number} ${esc(suggest.title)}${baseChip(suggest)}</h4>
-          ${branchLine(suggest)}
-          <div class="meta"><span class="chip mono">+${suggest.additions} −${suggest.deletions}</span>
-            ${(suggest.labels || []).map(l => `<span class="chip">${esc(l)}</span>`).join("")}</div>
-          <div class="why">${esc(suggest.verdict_detail)} · no review yet — a merge pitch has to earn its review tick first</div>
-          <div class="acts">
-            <button class="btn primary" data-hero-review="${suggest.number}">Start review</button>
-            <a class="btn" href="${esc(suggest.url)}" target="_blank" rel="noreferrer">Open #${suggest.number}</a>
-          </div></div>`
-    : scores
-      ? (flow.length + green.length
-          ? ""
-          : `<div class="note">No open pull request here matches that.</div>`)
-      : `<div class="next none"><div class="kick">Nothing to merge</div>
-        <h4>No pull request can land as it stands</h4>
-        <div class="why t-mut">${green.length
-          ? "every gated pull request needs a rebase or a fresh gate run first"
-          : "no open pull request has a gate artifact matching its current tree"}</div></div>`;
+  // Every pull request in this column renders as the same card. There used to
+  // be a promoted one at the top — "Merge this next", or "Review this next"
+  // where nothing had earned a merge pitch yet — drawn twice the size with its
+  // own actions and lifted out of the list below it. It read as a different
+  // kind of object rather than as the same queue with one item emphasised, and
+  // the column is already ordered, so the top card is the next one either way.
+  //
+  // Nothing is lost by dropping it: a card opens the pull request on click, and
+  // every action the promoted one carried lives there, on one surface, for all
+  // of them rather than for whichever happened to be first.
+  const empty = !merged.length && !flow.length && !green.length;
+  if (scores) {
+    if (empty) readyHtml += `<div class="note">No open pull request here matches that.</div>`;
+  } else if (empty) {
+    readyHtml += `<div class="note"><b>No pull request can land as it stands.</b> ${green.length
+      ? "Every gated pull request needs a rebase or a fresh gate run first."
+      : "No open pull request has a gate artifact matching its current tree."}</div>`;
+  }
 
   readyHtml += merged.map(p => prCard(p, "")).join("");
-  readyHtml += flow.filter(p => !next || p.number !== next.number)
-    .map(p => prCard(p, "")).join("");
-  readyHtml += green.filter(p => (!next || p.number !== next.number)
-      && (!suggest || p.number !== suggest.number))
+  readyHtml += flow.map(p => prCard(p, "")).join("");
+  readyHtml += green
     .map(p => prCard(p, readyNumbers.has(p.number) ? "" : p.mergeable === "CONFLICTING" ? "blocked" : "regate"))
     .join("");
   el("b-ready").innerHTML = readyHtml;
@@ -1838,9 +1796,13 @@ function renderWork() {
         <div class="w">${note}</div>
         <div class="row">
           <span class="age">${t.started_at ? ageSpan(t.started_at) : ageSpan(t.created_at)}</span>
+          ${t.session && !t.running
+            ? `<span class="chip closed" title="The session was reclaimed to keep the pool bounded. Open resumes the conversation where it stopped.">closed</span>`
+            : ""}
           <span class="acts">
-            ${t.session ? `<button class="rbtn tiny" data-todo="opensession" data-id="${esc(t.id)}">Open</button>` : ""}
-            ${t.running ? "" : `<button class="rbtn tiny" data-todo="start" data-id="${esc(t.id)}">${t.session ? "Bring back" : "Start"}</button>`}
+            ${t.session
+              ? `<button class="rbtn tiny" data-todo="opensession" data-id="${esc(t.id)}">Open</button>`
+              : `<button class="rbtn tiny" data-todo="start" data-id="${esc(t.id)}">Start</button>`}
             <button class="rbtn tiny" data-todo="remove" data-id="${esc(t.id)}">Remove</button>
           </span>
         </div></div></div>`;
@@ -1978,12 +1940,6 @@ document.addEventListener("click", ev => {
   if (ev.target.closest("[data-pv=close]")) { closePRView(); return; }
   const pvAct = ev.target.closest("[data-pv-act]");
   if (pvAct) { prAction(pvAct.dataset.pvAct); return; }
-  const heroReview = ev.target.closest("[data-hero-review]");
-  if (heroReview) {
-    openPRView(heroReview.dataset.heroReview);
-    prAction("review");
-    return;
-  }
   const mergeB = ev.target.closest("[data-merge]");
   if (mergeB) {
     const pr = mergeB.dataset.merge;
@@ -2505,10 +2461,13 @@ function renderTodos() {
     <div class="todoitem">
       <div style="flex:1;min-width:0">
         <div class="p">${esc(t.prompt)}</div>
-        <div class="meta">${t.running ? `<span style="color:var(--ok)">running</span> · ` : t.session ? "started earlier · " : ""}saved <span class="age-live" data-since="${t.created_at || ""}" data-short="1"></span> ago</div>
+        <div class="meta">${t.running
+        ? `<span style="color:var(--ok)">running</span> · `
+        : t.session ? `<span class="chip closed" title="Open resumes it where it stopped">closed</span> · ` : ""}saved <span class="age-live" data-since="${t.created_at || ""}" data-short="1"></span> ago</div>
       </div>
-      ${t.session ? `<button class="rbtn tiny" data-todo="opensession" data-id="${esc(t.id)}">Open</button>` : ""}
-      ${t.running ? "" : `<button class="rbtn tiny go" data-todo="start" data-id="${esc(t.id)}">Start</button>`}
+      ${t.session
+        ? `<button class="rbtn tiny" data-todo="opensession" data-id="${esc(t.id)}">Open</button>`
+        : `<button class="rbtn tiny go" data-todo="start" data-id="${esc(t.id)}">Start</button>`}
       <button class="rbtn tiny" data-todo="remove" data-id="${esc(t.id)}">Remove</button>
     </div>`).join("")
   : `<div class="rempty">Nothing saved yet. Write a prompt above — it is kept on disk
@@ -2541,7 +2500,13 @@ async function todoAction(kind, id) {
   if (kind === "close") { el("todopanel").hidden = true; setViewHash(""); return; }
   if (kind === "opensession") {
     const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
-    if (item && item.session) openWorkSession(item.session);
+    if (!item || !item.session) return;
+    if (item.running) { openWorkSession(item.session); return; }
+    // The session was reclaimed, but its conversation is on disk under an id the
+    // board remembers. Opening the card is the intent to work on it, so it is
+    // brought back here rather than behind a second button the reader has to
+    // notice — `start` resumes, never restarts, and mounts the terminal itself.
+    await todoAction("start", id);
     return;
   }
   let payload = null;
@@ -2702,12 +2667,6 @@ function mergeArmed(pr) {
   return MERGE_ARMED && MERGE_ARMED.pr === String(pr) && Date.now() < MERGE_ARMED.until;
 }
 
-function mergeButton(number, cls) {
-  const armed = mergeArmed(number);
-  return `<button class="${cls}${armed ? " armed" : ""}" data-merge="${number}">`
-    + `${armed ? "Really merge #" + number + "?" : "Merge #" + number}</button>`;
-}
-
 async function refreshWorkflow() {
   try {
     const res = await fetch("/api/workflow", { headers: { "X-Board-Token": TOKEN }, cache: "no-store" });
@@ -2731,16 +2690,6 @@ function reviewScopeSuffix(wf) {
   return cv.areas && cv.areas.length < cv.area_total
     ? ` (${cv.areas.length} of ${cv.area_total} areas)`
     : ` (all ${cv.area_total} areas)`;
-}
-
-function reviewScopeDetail(wf) {
-  const cv = wf && wf.converge;
-  if (!cv || !cv.area_total) return "";
-  if (!cv.classified) {
-    return "no classification was recorded, so this reviewed everything by default rather than by decision";
-  }
-  const skipped = (cv.skipped_areas || []).map(s => `${s.key} (${s.why})`).join(", ");
-  return skipped ? `reviewed ${(cv.areas || []).join(", ")} · skipped ${skipped}` : cv.scope || "";
 }
 
 function wfDisplay(number) {
@@ -3055,10 +3004,50 @@ function renderPRView() {
     live.title = bits.join(" · ");
     live.style.color = d ? `var(--${d.tone})` : PRVIEW_LIVE.length ? "var(--ok)" : "var(--faint)";
   }
+  // Last, so a render that happens while an action is in flight re-disables the
+  // buttons it just rebuilt.
+  applyPrActionBusy();
+}
+
+// One session action at a time, per pull request.
+//
+// These take seconds — the board creates a tmux session, waits for Claude to
+// draw its prompt, then types the command — and the buttons stayed live
+// throughout, so a second press landed while the first was still working.
+//
+// For `review` that was destructive rather than merely wasteful. It mints a
+// fresh conversation id and overwrites the stored one, so the second press
+// forgot the first review's conversation, and it restarts the session, so it
+// killed the Claude that was already running. Both presses also target the same
+// session name, so the first press's delayed keystrokes could land in the second
+// press's session. The visible symptom was a session appearing and being
+// replaced; the invisible one was a conversation left on disk with nothing
+// pointing at it.
+//
+// Guarded here rather than only on the buttons because the guard has to cover
+// the action, not one route to it: the keyboard and the card both reach this.
+const PR_ACTION_BUSY = new Set();
+
+// Derived from the set rather than set as a flag, because the view re-renders
+// while an action is in flight — a `disabled` written onto the old buttons is
+// gone the moment they are replaced, which handed back exactly the double press
+// this prevents. Every render ends by asking again.
+function applyPrActionBusy() {
+  const busy = [...PR_ACTION_BUSY].some(k => k.startsWith(`${PRVIEW}:`));
+  document.querySelectorAll("[data-pv-act]").forEach(b => { b.disabled = busy; });
 }
 
 async function prAction(action) {
   const pr = PRVIEW;
+  const key = `${pr}:${action}`;
+  // Keyed by pull request, not globally: two views are never open at once, but
+  // an in-flight action must not block a different pull request's.
+  if ([...PR_ACTION_BUSY].some(k => k.startsWith(`${pr}:`))) {
+    toast("that pull request is already starting something — give it a moment", null, true);
+    return;
+  }
+  PR_ACTION_BUSY.add(key);
+  applyPrActionBusy();
   toast(`${action} on #${pr}…`);
   try {
     const res = await fetch("/api/session", {
@@ -3098,6 +3087,11 @@ async function prAction(action) {
     }
   } catch (err) {
     toast(`the board could not reach the session: ${err}`, null, true);
+  } finally {
+    // Released in `finally` so a failed request re-arms the buttons rather than
+    // leaving the view permanently inert.
+    PR_ACTION_BUSY.delete(key);
+    applyPrActionBusy();
   }
 }
 

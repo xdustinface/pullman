@@ -218,6 +218,14 @@ class BoardConfig:
     processes: ProcessConfig | None = None
     appruns: AppRunConfig | None = None
     providers: tuple[ExecProviderConfig, ...] = field(default_factory=tuple)
+    # How many sessions stay warm, and how long one must be silent before
+    # eviction may treat it as idle. Config rather than environment because the
+    # board is usually started by the native shell from Finder, which inherits
+    # no environment at all — an env-only knob is unreachable exactly where it
+    # is needed. `cli` applies both to the sessions module at startup, so every
+    # Tmux() sees them however the board was launched.
+    keep_sessions: int = 20
+    session_quiet_floor: float = 900.0
 
     def pool(self, kind: str) -> PoolConfig | None:
         for pool in self.pools:
@@ -310,6 +318,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
     name = str(table.get("name") or repo_root.name)
 
     theme = table.get("theme") or {}
+    sess = table.get("sessions") or {}
     github = _github(table.get("github"), source)
     pools = tuple(
         _pool(entry, repo_root, i, source) for i, entry in enumerate(table.get("pools", []))
@@ -333,6 +342,8 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         source=source,
         accent_day=str(theme.get("accent_day", "#506b3d")),
         accent_night=str(theme.get("accent_night", "#85aa5d")),
+        keep_sessions=max(1, int(sess.get("keep", 20))),
+        session_quiet_floor=max(0.0, float(sess.get("quiet_floor_seconds", 900))),
         github=github,
         pools=pools,
         worktrees=worktrees,

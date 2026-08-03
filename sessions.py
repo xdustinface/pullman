@@ -45,9 +45,19 @@ TOUCHED = "@patchly_touched"
 # single open, which reads as the board destroying sessions at random.
 DEFAULT_KEEP = int(os.environ.get("PATCHLY_BOARD_KEEP_SESSIONS", 0) or 20)
 # How long a session must have been silent before eviction may consider it idle.
-# A working Claude prints continuously — even its spinner is output — so this
-# separates "sitting at a prompt" from "in the middle of something".
-WORKING_QUIET_SECONDS = 45.0
+#
+# Fifteen minutes, not the seconds it looks like it should be. A Claude prints
+# continuously while it is *typing*, but it prints nothing at all while it waits
+# — on a build, on a subagent, on a long tool call — and those waits run to
+# minutes. Measured on a live board, a 45s floor called 13 of 20 sessions idle,
+# several of them quiet for barely a minute and plainly mid-task.
+#
+# The 45s figure came from the converge panel, which asks a different question:
+# there, silence means the loop has stopped. Here it only means nothing was
+# printed, which is not the same as nothing happening. Erring long is cheap —
+# the cap still bounds the pool, and an abandoned session is silent forever, so
+# it is still reached.
+WORKING_QUIET_SECONDS = 900.0
 # A session name reaches a tmux argument, so it is built here and never taken
 # from a caller verbatim.
 KIND_RE = re.compile(r"^[a-z]{1,12}$")
@@ -115,16 +125,20 @@ class Tmux:
     def __init__(
         self,
         socket: str = SOCKET,
-        keep: int = DEFAULT_KEEP,
-        quiet_floor: float = WORKING_QUIET_SECONDS,
+        keep: int | None = None,
+        quiet_floor: float | None = None,
     ) -> None:
         self.socket = socket
-        self.keep = keep
+        # Resolved from the module here rather than taken as a default argument:
+        # Python binds defaults once at definition time, so a config applied
+        # after import would have been read as if it had never been set — a
+        # setting that silently does nothing is worse than not having one.
+        self.keep = DEFAULT_KEEP if keep is None else keep
         # How long a session must have been silent before eviction may touch it.
         # Injected so a test can ask for the plain LRU ordering (`0`, nothing
         # counts as working) or for the protection (a floor it can outwait),
         # without either depending on how fast the suite happens to run.
-        self.quiet_floor = quiet_floor
+        self.quiet_floor = WORKING_QUIET_SECONDS if quiet_floor is None else quiet_floor
 
     # -- plumbing ----------------------------------------------------------
 

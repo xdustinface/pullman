@@ -17,6 +17,7 @@ import webbrowser
 
 import config
 import server
+import sessions
 from snapshot import Board
 
 DEFAULT_PORT = 8787
@@ -53,6 +54,14 @@ def main(argv: list[str] | None = None) -> int:
     except config.ConfigError as exc:
         print(f"board: {exc}", file=sys.stderr)
         return 2
+
+    # Applied to the module rather than threaded through every `Tmux()`, because
+    # the sessions engine is constructed in a dozen places and none of them has
+    # the config. Done once here so it holds however the board was started —
+    # including from the native shell, which Finder launches with no
+    # environment at all, so an env-only knob never reaches it.
+    sessions.DEFAULT_KEEP = cfg.keep_sessions
+    sessions.WORKING_QUIET_SECONDS = cfg.session_quiet_floor
 
     board = Board(cfg)
     try:
