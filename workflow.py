@@ -31,54 +31,29 @@ import contextlib
 import json
 import os
 import re
-import shutil
-import subprocess
 import time
 from pathlib import Path
 
+# Where the board keeps what it must not lose across a reboot: each session's
+# Claude conversation id, the review verdicts and the gate logs. The
+# conversation *transcripts* live under ~/.claude and survive anything, but the
+# id is the only thing linking a pull request to its transcript — lose the id
+# and reopening the pull request starts an empty conversation while the real
+# one is orphaned on disk.
+#
+# Set once by `state.adopt` at startup, and `None` until then so a record
+# written before the board has been told where its state lives fails loudly
+# rather than landing somewhere nobody will look for it.
+WORKFLOW_DIR: Path | None = None
 
-def _durable_dir() -> Path:
-    """Where the board keeps what it must not lose across a reboot.
 
-    This holds each session's Claude conversation id, the review verdicts and
-    the gate logs. The conversation *transcripts* live under ~/.claude and
-    survive anything, but the id is the only thing linking a pull request to
-    its transcript — lose the id and reopening the pull request starts an empty
-    conversation while the real one is orphaned on disk. That is not temporary
-    data, so it does not live in a temporary directory the OS is free to clear.
-
-    Anchored on the main checkout, like the todo list, because the board is
-    usually run from a worktree and a worktree is deleted when its branch
-    merges.
-    """
-    override = os.environ.get("PATCHLY_BOARD_WORKFLOW_DIR")
-    if override:
-        return Path(override)
-    root = Path(__file__).resolve().parent.parent.parent
-    try:
-        common = subprocess.run(  # noqa: S603 - fixed argv
-            ["git", "-C", str(root), "rev-parse", "--git-common-dir"],
-            capture_output=True,
-            text=True,
-            timeout=10,
+def directory() -> Path:
+    if WORKFLOW_DIR is None:
+        raise RuntimeError(
+            "the board's state directory was never set; state.adopt() runs at startup"
         )
-        if common.returncode == 0 and common.stdout.strip():
-            resolved = (root / common.stdout.strip()).resolve()
-            if resolved.name == ".git":
-                root = resolved.parent
-    except (OSError, subprocess.SubprocessError):
-        pass
-    target = root / ".board-state"
-    # One-time carry across from the old temporary location, so an upgrade does
-    # not read as every session having lost its conversation.
-    legacy = Path(os.environ.get("TMPDIR", "/tmp")) / "patchly-board-workflow"
-    if not target.exists() and legacy.is_dir():
-        with contextlib.suppress(OSError):
-            shutil.copytree(legacy, target)
-    return target
+    return WORKFLOW_DIR
 
-
-WORKFLOW_DIR = _durable_dir()
 
 # The verdict line as /check prints it, allowing the CLI's own decoration
 # (bullets, indentation, bold markers) before it on the line.
@@ -109,11 +84,11 @@ def parse_verdict(text: str) -> str | None:
 
 
 def _record_path(pr: str) -> Path:
-    return WORKFLOW_DIR / f"pr-{pr}.json"
+    return directory() / f"pr-{pr}.json"
 
 
 def _review_text_path(pr: str) -> Path:
-    return WORKFLOW_DIR / f"review-{pr}.txt"
+    return directory() / f"review-{pr}.txt"
 
 
 def _load(pr: str) -> dict:
@@ -125,7 +100,7 @@ def _load(pr: str) -> dict:
 
 def _store(pr: str, record: dict) -> None:
     with contextlib.suppress(OSError):
-        WORKFLOW_DIR.mkdir(parents=True, exist_ok=True)
+        directory().mkdir(parents=True, exist_ok=True)
         tmp = _record_path(pr).with_suffix(".tmp")
         tmp.write_text(json.dumps(record), "utf-8")
         tmp.replace(_record_path(pr))

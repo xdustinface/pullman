@@ -6,7 +6,6 @@ set -uo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 BOARD="$ROOT/scripts/board"
 WORK=$(mktemp -d)
-export PATCHLY_BOARD_WORKFLOW_DIR="$WORK/wf"
 FAILED=0
 
 cleanup() { rm -rf "$WORK"; }
@@ -15,7 +14,15 @@ trap cleanup EXIT
 pass() { printf '  ok  %s\n' "$1"; }
 fail() { printf '  NOT OK  %s\n' "$1"; FAILED=$((FAILED + 1)); }
 
-py() { PYTHONPATH="$BOARD" python3 -c "$1" 2>&1; }
+# Every snippet adopts a throwaway state directory first, through the real
+# entry point rather than by poking the module global, so the tests exercise
+# the same resolution the board does.
+py() {
+    PYTHONPATH="$BOARD" python3 -c "
+import pathlib, state
+state.adopt(pathlib.Path('$WORK/state'))
+$1" 2>&1
+}
 
 echo "== reading a verdict off the review's screen =="
 out=$(py "
@@ -98,15 +105,15 @@ echo "== gate runs =="
 out=$(py "
 import workflow, os
 from pathlib import Path
-exit_file = Path('$WORK/wf/gate-9.exit')
-workflow.record_gate('9', os.getpid(), 'ddd444', '$WORK/wf/gate-9.log', str(exit_file))
+exit_file = Path('$WORK/state/workflow/gate-9.exit')
+workflow.record_gate('9', os.getpid(), 'ddd444', '$WORK/state/workflow/gate-9.log', str(exit_file))
 snap = workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})
 print(snap['9']['gate'])
 exit_file.write_text('0')
 print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})['9']['gate'])
 exit_file.write_text('1')
 print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})['9']['gate'])
-workflow.record_gate('10', 999999, 'eee555', '$WORK/wf/gate-10.log', '$WORK/wf/gate-10.exit')
+workflow.record_gate('10', 999999, 'eee555', '$WORK/state/workflow/gate-10.log', '$WORK/state/workflow/gate-10.exit')
 print(workflow.snapshot([{'number': 10, 'head_sha': 'eee555'}], {})['10']['gate'], '(killed run)')
 ")
 [ "$(echo "$out" | sed -n 1p)" = "running" ] && pass "a live pid with no exit file is running" || fail "gate running: $out"

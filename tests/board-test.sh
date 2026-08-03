@@ -1955,6 +1955,115 @@ else
     fi
 fi
 
+section "the state directory is named, not derived"
+
+# The board used to resolve its stores from wherever it ran, and a board started
+# in a worktree then looked for its conversations in a folder that had none —
+# starting empty ones under ids that already pointed at real transcripts. These
+# checks are about that: one named directory, the same answer from anywhere, an
+# honest word when it is empty, and nothing stranded by the move.
+
+STATE_HOME="$WORK/state-tests"
+mkdir -p "$STATE_HOME"
+
+state_py() {
+    PYTHONPATH="$BOARD" python3 -c "
+import pathlib, state, todos, workflow
+$1" 2>&1
+}
+
+OUT=$(state_py "
+d = pathlib.Path('$STATE_HOME/plain')
+r = state.adopt(d)
+print('created', r.created)
+print('empty-before', state.is_empty())
+todos.add('write the thing')
+workflow.set_claude_id('4242', 'review', 'conv-4242')
+print('empty-after', state.is_empty())
+print('todo', todos.load()[0]['prompt'])
+print('id', workflow.claude_id('4242', 'review'))
+print('layout', sorted(p.relative_to(d).as_posix() for p in d.rglob('*')))
+")
+[ "$(echo "$OUT" | sed -n 1p)" = "created True" ] \
+    && pass "a directory that did not exist is created and reported as new" || fail "created: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "empty-before True" ] \
+    && pass "a directory holding nothing reports empty, so the page can say so" || fail "empty: $OUT"
+[ "$(echo "$OUT" | sed -n 3p)" = "empty-after False" ] \
+    && pass "and stops reporting empty once anything is stored" || fail "not empty: $OUT"
+[ "$(echo "$OUT" | sed -n 4p)" = "todo write the thing" ] \
+    && pass "saved prompts round-trip through the state directory" || fail "todo: $OUT"
+[ "$(echo "$OUT" | sed -n 5p)" = "id conv-4242" ] \
+    && pass "conversation ids round-trip through the state directory" || fail "id: $OUT"
+case "$(echo "$OUT" | sed -n 6p)" in
+    *"todos.json"*"workflow/pr-4242.json"*)
+        pass "both stores land in the one directory, todos beside workflow" ;;
+    *) fail "layout: $OUT" ;;
+esac
+
+# The store must fail loudly rather than inventing a second copy somewhere: a
+# board that silently wrote its state to the wrong place is the whole failure.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import todos
+try:
+    todos.load(); print('ACCEPTED')
+except RuntimeError as e: print('refused:', e)
+" 2>&1)
+case "$OUT" in
+    refused:*) pass "a store used before the directory is set refuses, it does not guess" ;;
+    *) fail "unset state dir should refuse (got: $OUT)" ;;
+esac
+
+# The carry-forward: state that lived beside the main checkout has to arrive in
+# the new directory, or the move reads as every prompt and conversation being
+# lost — which is the incident this whole change is about.
+LEGACY="$WORK/legacy-checkout"
+mkdir -p "$LEGACY/.board-state"
+printf '[{"id":"abc1","prompt":"from the old home"}]' > "$LEGACY/.board-todos.json"
+printf '[{"id":"abc2","prompt":"binned earlier"}]' > "$LEGACY/.board-todos-removed.json"
+printf '{"claude":{"review":"conv-old"}}' > "$LEGACY/.board-state/pr-77.json"
+
+OUT=$(state_py "
+r = state.adopt(pathlib.Path('$STATE_HOME/moved'), legacy_root=pathlib.Path('$LEGACY'))
+print('carried', len(r.carried))
+print('todo', todos.load()[0]['prompt'])
+print('trash', (todos.restore('abc2') or {}).get('prompt'))
+print('id', workflow.claude_id('77', 'review'))
+print('original-kept', pathlib.Path('$LEGACY/.board-todos.json').exists())
+todos.add('added since the move')
+r2 = state.adopt(pathlib.Path('$STATE_HOME/moved'), legacy_root=pathlib.Path('$LEGACY'))
+print('second-run', len(r2.carried), todos.load()[0]['prompt'])
+")
+[ "$(echo "$OUT" | sed -n 1p)" = "carried 3" ] \
+    && pass "all three old stores are carried into the new directory" || fail "carry: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "todo from the old home" ] \
+    && pass "a saved prompt survives the move" || fail "carried todo: $OUT"
+[ "$(echo "$OUT" | sed -n 3p)" = "trash binned earlier" ] \
+    && pass "so does the trash, so an undo still works after the move" || fail "carried trash: $OUT"
+[ "$(echo "$OUT" | sed -n 4p)" = "id conv-old" ] \
+    && pass "and the conversation id, which is the pointer that must not break" || fail "carried id: $OUT"
+[ "$(echo "$OUT" | sed -n 5p)" = "original-kept True" ] \
+    && pass "the old copy is left in place, so a bad move is recoverable" || fail "original: $OUT"
+[ "$(echo "$OUT" | sed -n 6p)" = "second-run 0 added since the move" ] \
+    && pass "a second run carries nothing and never stomps newer state" || fail "second run: $OUT"
+
+# The point of the whole change: the answer does not depend on where the board
+# was started from. A worktree and its main checkout must resolve identically.
+if [ -d "$WORK/repo/.git" ]; then
+    git -C "$WORK/repo" worktree add -q "$WORK/wt" -b board-state-probe >/dev/null 2>&1
+    OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, state
+print(state.default_dir('patchly'))
+" 2>&1)
+    OUT2=$(cd "$WORK/wt" 2>/dev/null && PYTHONPATH="$BOARD" python3 -c "
+import pathlib, state
+print(state.default_dir('patchly'))
+" 2>&1)
+    [ -n "$OUT" ] && [ "$OUT" = "$OUT2" ] \
+        && pass "the default directory is the same from a worktree and from its checkout" \
+        || fail "worktree/checkout disagree: '$OUT' vs '$OUT2'"
+    git -C "$WORK/repo" worktree remove --force "$WORK/wt" >/dev/null 2>&1
+fi
+
 echo
 if [ "$FAILURES" -eq 0 ]; then
     echo "board-test: all checks passed"

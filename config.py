@@ -15,6 +15,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import state
+
 # Patterns are matched against the whole command line, so these are chosen to be
 # specific enough not to catch an editor or a shell that merely mentions them.
 DEFAULT_PATTERNS = (
@@ -209,6 +211,10 @@ class AppRunConfig:
 class BoardConfig:
     name: str
     repo_root: Path
+    # Everything the board must not lose, in one named directory rather than
+    # derived from wherever the board was started. See `state.py` for why that
+    # derivation had to go.
+    state_dir: Path = Path()
     source: Path | None = None
     accent_day: str = "#506b3d"
     accent_night: str = "#85aa5d"
@@ -319,6 +325,13 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
 
     theme = table.get("theme") or {}
     sess = table.get("sessions") or {}
+    # Resolved against the user's home rather than `repo_root`, because a
+    # relative state directory would put it back inside a checkout, which is
+    # the coupling the explicit directory exists to break.
+    stored = table.get("state") or {}
+    if not isinstance(stored, dict):
+        raise ConfigError(f"{source or '<config>'}: [state] must be a table")
+    state_dir = Path(_expand(str(stored["dir"]))) if stored.get("dir") else state.default_dir(name)
     github = _github(table.get("github"), source)
     pools = tuple(
         _pool(entry, repo_root, i, source) for i, entry in enumerate(table.get("pools", []))
@@ -339,6 +352,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
     return BoardConfig(
         name=name,
         repo_root=repo_root,
+        state_dir=state_dir,
         source=source,
         accent_day=str(theme.get("accent_day", "#506b3d")),
         accent_night=str(theme.get("accent_night", "#85aa5d")),

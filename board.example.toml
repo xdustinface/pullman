@@ -13,6 +13,19 @@ name = "my-project"
 # The repository the board reports on. Relative to this file. Default ".".
 repo_root = "."
 
+# Where the board keeps everything it must not lose: the saved work prompts and
+# their trash, each session's Claude conversation id, the review verdicts and the
+# gate logs. Default `~/.local/state/ops-board/<name>`.
+#
+# Named rather than derived, and deliberately outside any checkout. When it was
+# resolved from wherever the board ran, a board started in a worktree looked for
+# its conversations in the wrong folder, found none, and started empty ones under
+# ids that already pointed at real transcripts — the work still on disk and
+# unreachable. One directory per board, so a project's board state is movable and
+# deletable as a unit. Overridden per launch by `--state-dir`.
+[state]
+dir = "~/.local/state/ops-board/my-project"
+
 # Optional accent colour. It means project identity and "running", never status:
 # the healthy / waiting / stuck ramp is fixed so that two projects' boards read
 # the same way.

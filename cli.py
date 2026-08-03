@@ -14,10 +14,13 @@ import os
 import sys
 import threading
 import webbrowser
+from pathlib import Path
 
 import config
 import server
 import sessions
+import state
+import todos
 from snapshot import Board
 
 DEFAULT_PORT = 8787
@@ -30,6 +33,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--config", help="path to a .board.toml (default: search from the repo root)"
+    )
+    parser.add_argument(
+        "--state-dir",
+        help="where the board keeps saved prompts, conversation ids, verdicts and gate "
+        "logs (default: [state] dir in .board.toml, else ~/.local/state/ops-board/<name>)",
     )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="port to bind on loopback")
     parser.add_argument("--no-open", action="store_true", help="do not open a browser")
@@ -63,11 +71,31 @@ def main(argv: list[str] | None = None) -> int:
     sessions.DEFAULT_KEEP = cfg.keep_sessions
     sessions.WORKING_QUIET_SECONDS = cfg.session_quiet_floor
 
+    # Before anything reads or writes, so no store resolves its own root and
+    # none of them can disagree about where the board's memory lives. The
+    # legacy root is the main checkout, where every store used to sit; its
+    # contents are carried in once, on the first run against a new directory.
+    try:
+        report = state.adopt(
+            Path(os.path.expanduser(args.state_dir)) if args.state_dir else cfg.state_dir,
+            legacy_root=todos.main_checkout(cfg.repo_root),
+        )
+    except OSError as exc:
+        print(f"board: cannot use the state directory: {exc}", file=sys.stderr)
+        return 2
+    print(f"board: state in {report.dir}", file=sys.stderr)
+    if report.carried:
+        print(
+            f"board: carried forward {', '.join(report.carried)} from "
+            f"{todos.main_checkout(cfg.repo_root)}",
+            file=sys.stderr,
+        )
+
     board = Board(cfg)
     try:
         if args.dump_state:
-            state = board.snapshot(blocking=True)
-            json.dump(state, sys.stdout, indent=args.indent or None, sort_keys=True)
+            dumped = board.snapshot(blocking=True)
+            json.dump(dumped, sys.stdout, indent=args.indent or None, sort_keys=True)
             sys.stdout.write("\n")
             return 0
         return _serve(board, args)

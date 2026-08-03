@@ -714,10 +714,10 @@ button { font: inherit; color: inherit; }
     <div class="link" id="link"></div>
   </div>
 
-  <!-- Saved work prompts. Durable on disk (.board-todos.json at the repo
-       root): these are the user's own words about work not started yet, and
-       losing them is the one failure this panel exists to prevent. Starting
-       one spawns a session running /pr with the prompt. -->
+  <!-- Saved work prompts. Durable on disk (todos.json in the board's state
+       directory): these are the user's own words about work not started yet,
+       and losing them is the one failure this panel exists to prevent.
+       Starting one spawns a session running /pr with the prompt. -->
   <div class="runner" id="todopanel" hidden>
     <div class="runnerbar">
       <b>Todo</b>
@@ -1812,7 +1812,19 @@ function renderWork() {
   html += started.map(t => row(t, "", "its session has ended — bring it back to resume that conversation")).join("");
   html += saved.map(t => row(t, "", "saved, not started")).join("");
   if (!todos.length) {
-    html += `<div class="empty">No work in flight.<br>Press <b>New…</b> to write a prompt<br>and start it as a <span class="mono">/pr</span>.</div>`;
+    /* An empty board and a board pointed at the wrong directory look identical,
+       and reading the second as the first is how a misresolved state directory
+       read as data loss. So when the directory holds nothing at all — no
+       prompts, no remembered conversations — say that and name it, instead of
+       an empty panel that looks like an ordinary quiet day. */
+    const st = (STATE && STATE.state) || {};
+    html += st.empty
+      ? `<div class="empty">Nothing is saved in this board's state directory yet.
+         <br><span class="mono">${esc(st.dir || "unknown")}</span>
+         <br>If saved prompts and sessions were expected here, this board is pointed
+         <br>somewhere else — set <span class="mono">[state] dir</span> in
+         <span class="mono">.board.toml</span>, or pass <span class="mono">--state-dir</span>.</div>`
+      : `<div class="empty">No work in flight.<br>Press <b>New…</b> to write a prompt<br>and start it as a <span class="mono">/pr</span>.</div>`;
   }
   el("work").innerHTML = html;
   tickAges();
@@ -2471,7 +2483,8 @@ function renderTodos() {
       <button class="rbtn tiny" data-todo="remove" data-id="${esc(t.id)}">Remove</button>
     </div>`).join("")
   : `<div class="rempty">Nothing saved yet. Write a prompt above — it is kept on disk
-     (<span class="mono">.board-todos.json</span>) until you start or remove it, and survives restarts.</div>`;
+     (<span class="mono">${esc((((STATE && STATE.state) || {}).dir || "") + "/todos.json")}</span>)
+     until you start or remove it, and survives restarts.</div>`;
   tickAges();
 }
 

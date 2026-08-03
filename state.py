@@ -1,0 +1,135 @@
+"""The one directory the board keeps what it must not lose in.
+
+Everything durable the board owns lives here: the saved work prompts and their
+trash, each session's Claude conversation id, the review verdicts and the gate
+logs. The directory is *named* — by `.board.toml`, by `--state-dir`, or by the
+default below — and never derived from wherever the board happens to run.
+
+That derivation is the whole reason this module exists. The todo list and the
+workflow records each resolved through `git rev-parse --git-common-dir`, so
+they agreed with each other and pointed at the main checkout. Claude, though,
+files a transcript under the directory a session was *launched* in, which is a
+different question with a different answer. A board started from a feature
+worktree therefore held the right todo list, looked for its conversations in
+the wrong folder, found none, and started empty ones under ids that already
+pointed at real transcripts. The work survived on disk and was unreachable,
+which to the person looking at it is indistinguishable from destroyed.
+
+Three roots resolved three ways is the hazard; one named root is the fix.
+
+**Transcripts stay where Claude puts them** (`~/.claude/projects/<launch dir>`).
+They are Claude's, not the board's, and relocating them is not on the table.
+What the board owes them is a *stable launch directory*, which is a separate
+guarantee living in `todos.main_checkout`.
+
+**One root, one directory per board.** The root is shared and each board gets a
+subdirectory named after itself, rather than a single directory serving every
+repo with per-repo keys inside each file. A board is copied to another project
+as a unit, so its state should be movable, inspectable and deletable as a unit
+too — "throw this project's board away" is `rm -rf` on one directory instead of
+a surgical edit to files another project is still reading. The name comes from
+`.board.toml`, which already has to identify the project for the header to be
+right.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+
+import todos
+import workflow
+
+# Under the user's state root rather than beside the checkout, because the
+# point is that no checkout owns it. `~/.config/ops-board` is already where a
+# board looks for a config it was not given, so this sits in the sibling
+# location for data that is written rather than authored.
+DEFAULT_ROOT = "~/.local/state/ops-board"
+
+TODOS_FILE = "todos.json"
+TRASH_FILE = "todos-removed.json"
+WORKFLOW_SUBDIR = "workflow"
+
+# Where each store lived while it was derived from the main checkout, paired
+# with its home now. Read once, when a state directory is first used, so an
+# upgrade does not read as every saved prompt and every conversation id having
+# been lost. The originals are copied rather than moved: a carry-forward that
+# goes wrong should be re-runnable, and a few kilobytes is a cheap undo.
+LEGACY_LAYOUT = (
+    (".board-todos.json", TODOS_FILE),
+    (".board-todos-removed.json", TRASH_FILE),
+    (".board-state", WORKFLOW_SUBDIR),
+)
+
+
+@dataclass(frozen=True)
+class StateReport:
+    """What `adopt` found and did, for the launch line and the page."""
+
+    dir: Path
+    created: bool
+    carried: tuple[str, ...]
+
+
+def default_dir(name: str) -> Path:
+    """This board's directory under the shared root."""
+    return Path(os.path.expanduser(DEFAULT_ROOT)) / name
+
+
+def adopt(state_dir: Path, legacy_root: Path | None = None) -> StateReport:
+    """Point every durable store at `state_dir`, carrying old state in once.
+
+    Called before anything reads or writes, so the stores are never resolved
+    twice and never resolved late. `legacy_root` is the main checkout the
+    board used to keep its state beside; passing `None` skips the carry
+    forward, which is what a test wants.
+    """
+    state_dir = Path(state_dir).expanduser()
+    created = not state_dir.exists()
+    state_dir.mkdir(parents=True, exist_ok=True)
+    carried = _carry_forward(state_dir, legacy_root) if legacy_root else ()
+    todos.STATE_DIR = state_dir
+    workflow.WORKFLOW_DIR = state_dir / WORKFLOW_SUBDIR
+    return StateReport(dir=state_dir, created=created, carried=carried)
+
+
+def _carry_forward(state_dir: Path, legacy_root: Path) -> tuple[str, ...]:
+    """Copy in whatever the old checkout-relative layout still holds.
+
+    Only ever fills a gap: anything already in the state directory wins, so a
+    second run is a no-op and a board that has been used since the move is
+    never overwritten by the stale copy it was migrated from.
+    """
+    carried: list[str] = []
+    for old, new in LEGACY_LAYOUT:
+        source, target = legacy_root / old, state_dir / new
+        if target.exists() or not source.exists():
+            continue
+        with contextlib.suppress(OSError):
+            if source.is_dir():
+                shutil.copytree(source, target)
+            else:
+                shutil.copy2(source, target)
+            carried.append(new)
+    return tuple(carried)
+
+
+def is_empty(state_dir: Path | None = None) -> bool:
+    """Whether this directory holds nothing the board would have written.
+
+    The board cannot tell "you have not saved anything yet" from "you are
+    pointed at the wrong directory" — both render as a board with no prompts
+    and no remembered conversations. So it does not guess: the page says the
+    directory is empty and names it, and the reader decides which one it is.
+    Rendering a blank board with live buttons instead is exactly how an
+    earlier misresolution read as data loss.
+    """
+    root = Path(state_dir) if state_dir is not None else todos.STATE_DIR
+    if root is None:
+        return True
+    if any((root / name).exists() for name in (TODOS_FILE, TRASH_FILE)):
+        return False
+    return not any((root / WORKFLOW_SUBDIR).glob("pr-*.json"))

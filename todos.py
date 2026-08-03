@@ -1,10 +1,10 @@
-"""Saved work prompts: the board's todo list, durable at the repo root.
+"""Saved work prompts: the board's todo list, durable in the state directory.
 
-Deliberately NOT in the workflow state under $TMPDIR: that directory is a
-cache the OS may clear, and these are the user's own words about work they
-have not started yet — losing them costs real thought. A gitignored JSON file
-at the repo root survives reboots and cleanups, rides the machine's backup,
-and stays readable by hand.
+Deliberately NOT in a cache the OS may clear: these are the user's own words
+about work they have not started yet, and losing them costs real thought. They
+live in the board's one named state directory (`state.py`), which survives
+reboots, cleanups and the teardown of whatever worktree the board was started
+from, and stays readable by hand.
 
 Writes are atomic (tmp + rename), so a crash mid-save leaves the previous
 list rather than half a file.
@@ -19,25 +19,32 @@ import time
 import uuid
 from pathlib import Path
 
-FILE = ".board-todos.json"
-TRASH = ".board-todos-removed.json"
 MAX_PROMPT = 4000
 MAX_ITEMS = 200
 MAX_TRASH = 50
 
-_ROOTS: dict[str, Path] = {}
+# Set once by `state.adopt` before anything reads or writes. `None` until then
+# so a store used before the board has been told where its state lives fails
+# loudly, rather than materialising a second list somewhere nobody will look.
+STATE_DIR: Path | None = None
+
+_CHECKOUTS: dict[str, Path] = {}
 
 
-def _root(repo_root: Path) -> Path:
-    """The main checkout, however the board itself was started.
+def main_checkout(repo_root: Path) -> Path:
+    """The tree that survives, for anything that must not be worktree-scoped.
 
-    The board often runs from a feature worktree, and a worktree is torn down
-    the day its branch merges — taking anything stored in it. The main
-    checkout is the one tree that survives, so the file anchors there: the
+    This is about a working *directory*, not about storage — the state
+    directory above owns storage now. The session engine needs it because a
+    work session's Claude files its transcript under the directory it was
+    launched in, so a session started from a worktree is invisible to a board
+    started anywhere else, and reopening it starts an empty conversation.
+
+    The main checkout is the one tree that outlives a merged branch: the
     parent of the shared git dir, the same resolution app-run.sh uses.
     """
     key = str(repo_root)
-    cached = _ROOTS.get(key)
+    cached = _CHECKOUTS.get(key)
     if cached is not None:
         return cached
     root = Path(repo_root)
@@ -55,32 +62,29 @@ def _root(repo_root: Path) -> Path:
                 root = resolved.parent
     except (OSError, subprocess.SubprocessError):
         pass
-    _ROOTS[key] = root
+    _CHECKOUTS[key] = root
     return root
 
 
-def main_checkout(repo_root: Path) -> Path:
-    """The tree that survives, for anything that must not be worktree-scoped.
-
-    Public because the session engine needs the same answer: a work session's
-    Claude files its transcript under the directory it was launched in, so a
-    session started from a worktree is invisible to a board started anywhere
-    else, and reopening it starts an empty conversation instead.
-    """
-    return _root(repo_root)
+def state_dir() -> Path:
+    if STATE_DIR is None:
+        raise RuntimeError(
+            "the board's state directory was never set; state.adopt() runs at startup"
+        )
+    return STATE_DIR
 
 
-def _path(repo_root: Path) -> Path:
-    return _root(repo_root) / FILE
+def _path() -> Path:
+    return state_dir() / "todos.json"
 
 
-def _trash(repo_root: Path) -> Path:
-    return _root(repo_root) / TRASH
+def _trash() -> Path:
+    return state_dir() / "todos-removed.json"
 
 
-def load(repo_root: Path) -> list[dict]:
+def load() -> list[dict]:
     try:
-        raw = json.loads(_path(repo_root).read_text("utf-8"))
+        raw = json.loads(_path().read_text("utf-8"))
     except (OSError, ValueError):
         return []
     if not isinstance(raw, list):
@@ -100,15 +104,15 @@ def load(repo_root: Path) -> list[dict]:
     return items[:MAX_ITEMS]
 
 
-def save(repo_root: Path, items: list[dict]) -> None:
-    path = _path(repo_root)
+def save(items: list[dict]) -> None:
+    path = _path()
     tmp = path.with_suffix(f".tmp-{os.getpid()}")
     tmp.write_text(json.dumps(items, indent=2) + "\n", "utf-8")
     tmp.replace(path)
 
 
-def add(repo_root: Path, prompt: str) -> dict:
-    items = load(repo_root)
+def add(prompt: str) -> dict:
+    items = load()
     item = {
         "id": uuid.uuid4().hex[:12],
         "prompt": prompt.strip()[:MAX_PROMPT],
@@ -117,11 +121,11 @@ def add(repo_root: Path, prompt: str) -> dict:
         "session": None,
     }
     items.insert(0, item)
-    save(repo_root, items)
+    save(items)
     return item
 
 
-def remove(repo_root: Path, item_id: str) -> dict | None:
+def remove(item_id: str) -> dict | None:
     """Drop a saved prompt, returning it so a caller can offer it back.
 
     The removed item is also appended to a bounded trash file. A prompt is
@@ -129,12 +133,12 @@ def remove(repo_root: Path, item_id: str) -> dict | None:
     misclick has already cost one — the confirmation in the page is the first
     guard, this is the one that works after the guard is clicked through.
     """
-    items = load(repo_root)
+    items = load()
     gone = next((i for i in items if i["id"] == item_id), None)
     if gone is None:
         return None
-    save(repo_root, [i for i in items if i["id"] != item_id])
-    trash = _trash(repo_root)
+    save([i for i in items if i["id"] != item_id])
+    trash = _trash()
     try:
         held = json.loads(trash.read_text("utf-8"))
         held = held if isinstance(held, list) else []
@@ -150,29 +154,29 @@ def remove(repo_root: Path, item_id: str) -> dict | None:
     return gone
 
 
-def restore(repo_root: Path, item_id: str) -> dict | None:
+def restore(item_id: str) -> dict | None:
     """Put a removed prompt back, keeping its id so its session re-links."""
     try:
-        held = json.loads(_trash(repo_root).read_text("utf-8"))
+        held = json.loads(_trash().read_text("utf-8"))
     except (OSError, ValueError):
         return None
     item = next((i for i in held if isinstance(i, dict) and i.get("id") == item_id), None)
     if item is None:
         return None
     item = {k: v for k, v in item.items() if k != "removed_at"}
-    items = load(repo_root)
+    items = load()
     if not any(i["id"] == item_id for i in items):
         items.insert(0, item)
-        save(repo_root, items)
+        save(items)
     return item
 
 
-def mark_started(repo_root: Path, item_id: str, session: str) -> dict | None:
-    items = load(repo_root)
+def mark_started(item_id: str, session: str) -> dict | None:
+    items = load()
     for item in items:
         if item["id"] == item_id:
             item["started_at"] = time.time()
             item["session"] = session
-            save(repo_root, items)
+            save(items)
             return item
     return None

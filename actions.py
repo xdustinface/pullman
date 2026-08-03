@@ -463,12 +463,12 @@ def todo_action(repo_root: Path, payload: dict) -> tuple[ActionResult, str | Non
             raise ActionError("the prompt is empty")
         if len(prompt) > todos.MAX_PROMPT:
             raise ActionError("that prompt is too long to save")
-        item = todos.add(repo_root, prompt)
+        item = todos.add(prompt)
         if payload.get("start"):
             return _todo_start(repo_root, item)
         return ActionResult(True, 0, "saved", []), None
     if action == "remove":
-        removed = todos.remove(repo_root, str(payload.get("id", "")))
+        removed = todos.remove(str(payload.get("id", "")))
         # The id rides back so the page can offer an undo, and the message
         # names the prompt: "removed" alone gives a misclick nothing to
         # recognise, which is how one went missing without being noticed.
@@ -477,11 +477,11 @@ def todo_action(repo_root: Path, payload: dict) -> tuple[ActionResult, str | Non
         short = removed["prompt"][:48] + ("…" if len(removed["prompt"]) > 48 else "")
         return ActionResult(True, 0, f"removed “{short}”", [removed["id"]]), None
     if action == "restore":
-        item = todos.restore(repo_root, str(payload.get("id", "")))
+        item = todos.restore(str(payload.get("id", "")))
         return ActionResult(bool(item), 0, "restored" if item else "nothing to restore", []), None
     if action == "start":
         wanted = str(payload.get("id", ""))
-        item = next((i for i in todos.load(repo_root) if i["id"] == wanted), None)
+        item = next((i for i in todos.load() if i["id"] == wanted), None)
         if item is None:
             raise ActionError("no saved prompt with that id")
         return _todo_start(repo_root, item)
@@ -534,7 +534,7 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
             # One line: an embedded newline would submit the prompt early,
             # since Enter is how the input is sent.
             engine.send(name, "/pr " + " ".join(item["prompt"].split()))
-        todos.mark_started(repo_root, item["id"], name)
+        todos.mark_started(item["id"], name)
         if started and first_time:
             message = "started — /pr is planning"
         elif started and resuming:
@@ -603,9 +603,9 @@ def start_gate(payload: dict, cwd: Path | None = None) -> ActionResult:
     if gate and workflow._gate_state(gate) == "running":  # noqa: SLF001
         raise ActionError("a gate is already running for this pull request", 409)
 
-    workflow.WORKFLOW_DIR.mkdir(parents=True, exist_ok=True)
-    log = workflow.WORKFLOW_DIR / f"gate-{pr}.log"
-    exit_file = workflow.WORKFLOW_DIR / f"gate-{pr}.exit"
+    workflow.directory().mkdir(parents=True, exist_ok=True)
+    log = workflow.directory() / f"gate-{pr}.log"
+    exit_file = workflow.directory() / f"gate-{pr}.exit"
     with contextlib.suppress(OSError):
         exit_file.unlink()
 

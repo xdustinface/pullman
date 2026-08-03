@@ -20,6 +20,7 @@ import subprocess
 import time
 
 import sessions
+import state
 import todos
 from cache import Cache
 from config import BoardConfig, PoolConfig
@@ -349,6 +350,7 @@ class Board:
                 # what the person holding it calls the thing.
                 "appRunLabels": dict(self.appruns.cfg.labels) if self.appruns else {},
                 "todos": self._todos_view(),
+                "state": self._state_view(),
                 # Branch to open pull request, so a lane or a queued ticket can
                 # say which review its build belongs to. Built once here rather
                 # than scanned per row in the page.
@@ -819,9 +821,18 @@ class Board:
             )
         return None
 
+    def _state_view(self) -> dict:
+        """Where the durable state lives, and whether it holds anything yet.
+
+        The page needs both. A board is not able to tell "nothing saved yet"
+        from "pointed at the wrong directory", so it reports the fact and
+        names the path rather than rendering a blank board that looks live.
+        """
+        return {"dir": str(todos.state_dir()), "empty": state.is_empty()}
+
     def _todos_view(self) -> list[dict]:
         """The saved prompts, each stamped with whether its session is live."""
-        items = todos.load(self.cfg.repo_root)
+        items = todos.load()
         live = {s.name for s in self._sessions_live()}
         for item in items:
             item["running"] = bool(item.get("session")) and item["session"] in live
