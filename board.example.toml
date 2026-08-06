@@ -63,7 +63,7 @@ enabled = true
 gate_dir = ".gate-runs"
 # The labels a worktree must have a green artifact for before the board calls it
 # gated. An empty list means the board never claims anything is verified.
-gates = ["ios", "hooks"]
+gates = ["ios", "hooks", "android"]
 # "background" inspects each worktree off the request thread. "off" skips it, in
 # which case no worktree is ever reported as gated.
 dirty_check = "background"
@@ -73,7 +73,7 @@ dirty_cache_seconds = 60
 # the worktree's path. Leave them out and the board names the problem without
 # claiming to know how your project fixes it.
 gate_command   = "just gate   # in {worktree}"
-verify_command = "bash scripts/gate-verify.sh --dir {worktree} ios hooks"
+verify_command = "bash scripts/gate-verify.sh --dir {worktree} ios hooks android"
 
 # ---------------------------------------------------------------------------
 # Pools. `slots` is a counting semaphore (lane files plus a wait queue);
