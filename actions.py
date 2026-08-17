@@ -62,7 +62,7 @@ REF_RE = re.compile(r"^[A-Za-z0-9._/-]{1,120}$")
 # iOS runs target the phone or one of the pinned simulator profiles; Android
 # targets an adb serial, whose alphabet includes a wireless serial's dots,
 # colons and dashes.
-IOS_DEVICES = ("phone", "se", "ios18", "ios17", "ios16", "ios15")
+IOS_DEVICES = ("phone", "latest", "se", "ios18", "ios17", "ios16", "ios15")
 ANDROID_SERIAL_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 
 
@@ -76,6 +76,9 @@ def list_devices() -> dict:
     """
     ios = [
         {"id": "phone", "label": "iPhone (None)"},
+        # Resolved at run time rather than pinned, so this row keeps naming the
+        # current OS after the next one ships.
+        {"id": "latest", "label": "iPhone · newest iOS · simulator"},
         {"id": "se", "label": "iPhone SE · iOS 26 · simulator"},
         {"id": "ios18", "label": "iPhone Xs · iOS 18 · simulator"},
         # Unpinned, and labelled as such: the deployment floor is iOS 17, so any
