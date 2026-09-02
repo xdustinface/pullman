@@ -287,6 +287,19 @@ class WorktreeProvider:
                 ),
                 **common,
             )
+        # Read before the exit code, the order gate-verify.sh and
+        # gate_artifact_green use: gate-run.sh leaves a blocked run's exit
+        # non-zero on purpose, so judging the code first would report a busy
+        # machine as a red branch and this state could never be reached.
+        if bool(art.get("could_not_run")):
+            return GateRun(
+                verdict="blocked",
+                detail=(
+                    f"the `{label}` gate never got a device, so nothing was compiled "
+                    "or tested. Re-run it; this is not a verdict on the branch"
+                ),
+                **common,
+            )
         if common["exit_code"] not in (0, None):
             return GateRun(
                 verdict="failed",

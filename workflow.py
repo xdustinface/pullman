@@ -178,17 +178,28 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
+# `just gate` leaves with this when the only non-zero halves never got a device.
+# Mirrors GATE_BLOCKED_EXIT in scripts/lib/gate-tree.sh.
+GATE_BLOCKED_EXIT = "70"
+
+
 def _gate_state(gate: dict) -> str:
-    """running, passed or failed — from the exit file, then the pid.
+    """running, passed, blocked or failed — from the exit file, then the pid.
 
     The exit file is written by the wrapper as its last act, so it is the
     authority; a missing exit file with a dead pid means the run was killed,
     which is a failure and not something to wait on.
+
+    A blocked run is its own state, not a red: nothing was compiled or tested,
+    so it is neither a pass nor a verdict on the branch. Collapsing it into
+    `failed` would have the queue contradict the recipe's own summary.
     """
     exit_file = gate.get("exit_file") or ""
     try:
         code = Path(exit_file).read_text("utf-8").strip()
-        return "passed" if code == "0" else "failed"
+        if code == "0":
+            return "passed"
+        return "blocked" if code == GATE_BLOCKED_EXIT else "failed"
     except (OSError, ValueError):
         pass
     return "running" if _pid_alive(int(gate.get("pid") or 0)) else "failed"

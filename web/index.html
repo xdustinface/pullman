@@ -929,12 +929,13 @@ const now = () => {
 const panel = name => (STATE && STATE.panels && STATE.panels[name]) || { present: false, reason: "not reported" };
 
 const VERDICT_TONE = {
-  mutated: "bad", failed: "bad", stale: "warn", skipped: "warn",
+  mutated: "bad", failed: "bad", stale: "warn", skipped: "warn", blocked: "warn",
   unverified: "idle", no_worktree: "idle", verified: "ok",
 };
 const VERDICT_WORD = {
   mutated: "gate mutated the tree", failed: "gate failed", stale: "gate stale",
-  skipped: "gate skipped", unverified: "not gated", no_worktree: "no worktree", verified: "gated",
+  skipped: "gate skipped", blocked: "gate never ran — machine busy",
+  unverified: "not gated", no_worktree: "no worktree", verified: "gated",
 };
 
 // ---------------------------------------------------------------------------
@@ -2764,6 +2765,11 @@ function wfDisplay(number) {
     return { tone: "bad", label: "review: address findings first", ticks, rank: 2 };
   if (wf.gate === "failed" && !wf.gate_stale)
     return { tone: "bad", label: [...ticks, "gate failed — see its log"].join(" · "), ticks, rank: 2 };
+  // Exit 70: the machine never freed a device, so nothing was compiled or
+  // tested. Neither a tick nor a red — the branch was never judged, and the
+  // move is to re-run the gate once the machine is free.
+  if (wf.gate === "blocked" && !wf.gate_stale)
+    return { tone: "warn", label: [...ticks, "gate never ran — machine busy, re-run it"].join(" · "), ticks, rank: 4 };
   if (wf.review_stale)
     return { tone: "warn", label: "review is from an older commit — re-review?", ticks, rank: 4 };
   if (ticks.length === 2)

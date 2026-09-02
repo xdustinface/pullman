@@ -113,14 +113,25 @@ exit_file.write_text('0')
 print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})['9']['gate'])
 exit_file.write_text('1')
 print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})['9']['gate'])
+exit_file.write_text(workflow.GATE_BLOCKED_EXIT)
+print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})['9']['gate'])
 workflow.record_gate('10', 999999, 'eee555', '$WORK/state/workflow/gate-10.log', '$WORK/state/workflow/gate-10.exit')
 print(workflow.snapshot([{'number': 10, 'head_sha': 'eee555'}], {})['10']['gate'], '(killed run)')
 ")
 [ "$(echo "$out" | sed -n 1p)" = "running" ] && pass "a live pid with no exit file is running" || fail "gate running: $out"
 [ "$(echo "$out" | sed -n 2p)" = "passed" ] && pass "exit 0 is a pass" || fail "gate pass: $out"
 [ "$(echo "$out" | sed -n 3p)" = "failed" ] && pass "a non-zero exit is a failure" || fail "gate fail: $out"
-[ "$(echo "$out" | sed -n 4p)" = "failed (killed run)" ] \
+[ "$(echo "$out" | sed -n 4p)" = "blocked" ] \
+	&& pass "the blocked exit is its own state, not a failure" || fail "gate blocked: $out"
+[ "$(echo "$out" | sed -n 5p)" = "failed (killed run)" ] \
 	&& pass "a dead pid with no exit file is a failure, not something to wait on" || fail "gate killed: $out"
+# The board reads a code the shell writes, so the two spellings of it move together.
+shell_blocked=$(sed -n 's/^GATE_BLOCKED_EXIT=\([0-9]*\).*/\1/p' "$ROOT/scripts/lib/gate-tree.sh" | head -n 1)
+board_blocked=$(py "import workflow
+print(workflow.GATE_BLOCKED_EXIT)")
+[ -n "$shell_blocked" ] && [ "$shell_blocked" = "$board_blocked" ] \
+	&& pass "the board's blocked exit code matches gate-tree.sh" \
+	|| fail "blocked exit pin: gate-tree.sh $shell_blocked, board $board_blocked"
 
 echo "== the gate starter refuses what it must =="
 out=$(py "

@@ -25,6 +25,7 @@ VERDICT_ORDER = (
     "mutated",
     "failed",
     "stale",
+    "blocked",
     "no_worktree",
     "unverified",
     "skipped",
