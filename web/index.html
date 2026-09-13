@@ -225,6 +225,98 @@ button { font: inherit; color: inherit; }
 .verdict .seg.idle .seg-n, .verdict .seg.idle .seg-l { color: var(--mut); }
 .verdict .seg.accent .seg-n { color: var(--accent); }
 
+/* --- Claude accounts ---------------------------------------------------- */
+/* Takes the verdict's place when the board has an [accounts] tool: one tile
+   per account, and clicking one moves every running and new session onto it.
+   On a narrow window the tiles get their own row rather than being squeezed
+   between the name and the buttons. */
+.accts { flex: 1 1 560px; min-width: 0; container: accts / inline-size; }
+/* The verdict's own display rule would otherwise beat the attribute and keep
+   its empty slot open beside the tiles. */
+.verdict[hidden] { display: none; }
+@media (max-width: 1100px) { .accts { order: 3; flex-basis: 100%; } }
+.tiles { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)) auto; gap: 8px; align-items: stretch; }
+.tiles > .acct-refresh { align-self: center; }
+.tile {
+  position: relative; display: grid; gap: 3px; align-content: center; min-width: 0;
+  padding: 6px 10px 7px 11px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--surf2); cursor: pointer; text-align: left;
+  transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease, opacity .2s ease;
+}
+.tile:hover { border-color: var(--line2); background: var(--surf3); }
+.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tile .th { display: flex; align-items: center; gap: 6px; min-width: 0; height: 18px; overflow: hidden; }
+.tile .lbl { font-family: var(--disp); font-size: 18px; font-weight: 800; line-height: 1; color: var(--ink); letter-spacing: -.01em; }
+.tile .plan, .tile .mail { font-size: 11px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tile .mail { display: none; font-family: var(--mono); font-size: 10px; }
+.tile .right { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
+.tile .age-live { font-family: var(--mono); font-size: 10px; color: var(--faint); white-space: nowrap; }
+.tile .go { display: none; font-size: 11px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.tile[data-to]:hover .right .age-live { display: none; }
+.tile[data-to]:hover .go { display: inline; }
+.tile:hover .plan { display: none; }
+.tile:hover .mail { display: inline; }
+.tile .tag { font-size: 10px; font-weight: 600; padding: 0 6px; line-height: 15px; border-radius: 999px; white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tile .tag.use { background: var(--accent); color: var(--accent-ink); }
+.tile .tag.next { color: var(--ok); background: var(--ok-wash); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 40%, transparent); }
+.tile .tag.out { color: var(--bad); background: var(--bad-wash); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 40%, transparent); }
+.tile .tag.busy { color: var(--accent); background: var(--accent-wash); }
+.tile .tag.fail { color: var(--accent-ink); background: var(--bad); }
+.tile .row { display: grid; grid-template-columns: 17px minmax(18px, 1fr) 31px minmax(0, auto); align-items: center; gap: 0 6px; min-width: 0; }
+.tile .row em { font-style: normal; font-family: var(--mono); font-size: 9.5px; color: var(--faint); }
+.tile .row .bar.stale > i { opacity: .55; }
+.tile .row .pct { font-family: var(--mono); font-size: 11px; color: var(--ink2); text-align: right; font-variant-numeric: tabular-nums; }
+.tile .row .pct.warn { color: var(--warn); }
+.tile .row .pct.bad { color: var(--bad); font-weight: 600; }
+.tile .row .rs { font-family: var(--mono); font-size: 10px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .row .rs .rw { color: var(--faint); }
+.tile .row .rs .done { color: var(--ok); }
+.tile .empty { font-size: 11px; color: var(--mut); line-height: 1.35; }
+.tile .empty code { font-family: var(--mono); font-size: 10.5px; color: var(--ink2); background: var(--surf3); border: 1px solid var(--line2); border-radius: 4px; padding: 0 5px; user-select: all; }
+.tile .empty button { color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; font-size: 11px; }
+/* In use: filled edge, accent wash, accent label. The one tile that is never a button. */
+.tile.active { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); background: var(--accent-wash);
+  box-shadow: inset 3px 0 0 var(--accent); cursor: default; }
+.tile.active .lbl { color: var(--accent); }
+.tile.sugg { border-color: color-mix(in srgb, var(--ok) 38%, var(--line)); }
+.tile.stale .th .age-live { color: var(--warn); }
+.tile.never { border-style: dashed; }
+.tile.nologin { border-style: dashed; background: transparent; cursor: default; }
+.tile.nologin .lbl { color: var(--mut); }
+.tile.pending { border-color: var(--accent); border-style: dashed; overflow: hidden; }
+.tile.pending::after { content: ""; position: absolute; inset: auto 0 0 0; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  background-size: 40% 100%; background-repeat: no-repeat; animation: tile-sweep 1.1s ease-in-out infinite; }
+@keyframes tile-sweep { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+.tile.failed { border-color: var(--bad); background: var(--bad-wash); }
+.tiles.locked .tile:not(.active):not(.pending) { opacity: .55; cursor: progress; }
+.tile.landed { animation: tile-landed .9s ease-out; }
+@keyframes tile-landed { 0% { box-shadow: inset 3px 0 0 var(--accent), 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+  100% { box-shadow: inset 3px 0 0 var(--accent), 0 0 0 10px transparent; } }
+.acct-refresh {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none;
+  border-radius: 999px; border: 1px solid transparent; background: transparent; color: var(--faint);
+  cursor: pointer; padding: 0;
+}
+.acct-refresh:hover { color: var(--ink2); background: var(--surf3); border-color: var(--line2); }
+.acct-refresh svg { width: 13px; height: 13px; }
+.acct-refresh.spin { color: var(--accent); }
+.acct-refresh.spin svg { animation: acct-spin .9s linear infinite; }
+@keyframes acct-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .tile.pending::after, .tile.landed, .acct-refresh.spin svg { animation: none; }
+}
+/* Narrow tiles keep the reset times, they only drop the words around them. */
+@container accts (max-width: 860px) {
+  .tile .plan { display: none; }
+  .tile .tag .x, .tile .row .rs .rw { display: none; }
+  .tile:hover .mail { display: none; }
+}
+@container accts (max-width: 560px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
+  .tiles > .acct-refresh { grid-column: 3; grid-row: 1 / span 2; }
+}
+
 .worksep { margin: 12px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); border-top: 1px solid var(--line); padding-top: 9px; display: flex; gap: 6px; }
 
 /* --- todo list --------------------------------------------------------- */
@@ -1021,6 +1113,7 @@ button { font: inherit; color: inherit; }
   <div class="band">
     <div class="ident"><b id="proj">—</b><span id="ident-meta"></span></div>
     <div class="verdict" id="verdict"></div>
+    <div class="accts" id="accounts" hidden role="radiogroup" aria-label="Claude account for every session"></div>
     <button class="runnerbtn" id="runnerbtn" hidden data-runner="open">App runner</button>
     <!-- Which model every session the board launches runs on, unless a card
          says otherwise. A board-wide setting kept on the server rather than in
@@ -1391,7 +1484,10 @@ function renderBand() {
   const colour = theme === "night" ? accent.night : accent.day;
   if (colour) document.documentElement.style.setProperty("--accent", colour);
 
-  el("verdict").innerHTML = (STATE.summary.verdict || []).map(seg => {
+  // The account tiles take the verdict's place whenever the board has them.
+  const showAccounts = renderAccounts();
+  el("verdict").hidden = showAccounts;
+  el("verdict").innerHTML = showAccounts ? "" : (STATE.summary.verdict || []).map(seg => {
     const head = seg.n == null
       ? `<span class="seg-l">${esc(seg.label)}</span>`
       : `<span class="seg-n">${seg.n}</span><span class="seg-l">${esc(seg.label)}</span>`;
@@ -1440,6 +1536,219 @@ function renderBand() {
       ? ` <span class="mono" style="color:var(--warn)">· magnified: showing ${window.innerWidth}x${window.innerHeight} of ${d.clientWidth}x${d.clientHeight} — ⌘0, then pinch out</span>`
       : ` <span class="mono" style="color:var(--warn)">· ${d.scrollWidth}x${d.scrollHeight} in ${d.clientWidth}x${d.clientHeight}</span>`);
 }
+
+// ---------------------------------------------------------------------------
+// Claude accounts
+// ---------------------------------------------------------------------------
+// One tile per account the [accounts] tool lists. A click asks the server to
+// switch, which swaps the login every session reads, so running sessions move
+// within 30 s and new ones start on it. Whatever the tool says is shown as-is;
+// the page only decides how it looks.
+const ACCOUNT_STALE = 35 * 60;
+const ACCOUNT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const REFRESH_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.7-3.97"/><path d="M13.6 2.6v3.3h-3.3"/></svg>`;
+let ACCOUNT_SWITCH = null;
+let ACCOUNT_LANDED = null;
+let ACCOUNT_HTML = null;
+let ACCOUNT_FAIL_TIMER = null;
+
+function accountWindow(w, t) {
+  const pct = Math.max(0, Math.min(100, Math.round(Number(w.used_percentage) || 0)));
+  // A window whose reset time has passed is empty now, whatever it last said.
+  if (w.resets_at && w.resets_at <= t) return { pct: 0, was: pct, reset: true, at: null };
+  return { pct, at: w.resets_at || null };
+}
+
+function accountView(a, t) {
+  const v = { name: a.name, plan: a.plan || "", email: a.email || "", active: !!a.active };
+  if (!a.logged_in) return Object.assign(v, { kind: "nologin", room: -1 });
+  const l = a.limits;
+  if (!l || !l.five_hour || !l.seven_day) return Object.assign(v, { kind: "never", room: -1 });
+  const s = accountWindow(l.five_hour, t), w = accountWindow(l.seven_day, t);
+  const blocked = w.pct >= 100 ? "week" : s.pct >= 100 ? "session" : null;
+  return Object.assign(v, {
+    kind: "ok", updated: l.updated_at, stale: t - l.updated_at > ACCOUNT_STALE, s, w, blocked,
+    until: blocked === "week" ? w.at : blocked === "session" ? s.at : null,
+    room: blocked ? 0 : Math.min(100 - s.pct, 100 - w.pct),
+  });
+}
+
+const accountTone = p => (p >= 90 ? "bad" : p >= 70 ? "warn" : "");
+const accountDay = ts => `${ACCOUNT_DAYS[new Date(ts * 1000).getDay()]} ${fmtClock(ts)}`;
+// A countdown the age ticker keeps current. Rendered empty and filled in after
+// insertion, so the markup is the same from one poll to the next and a redraw
+// does not steal focus from a tile every two seconds.
+const untilSpan = ts => `<span class="until-live" data-until="${ts}"></span>`;
+
+// Within a day a countdown, further out the weekday and time it resets.
+function resetText(w, t) {
+  if (w.reset) return `<span class="done" title="was ${w.was}% when last checked">reset</span>`;
+  if (!w.at) return "";
+  return w.at - t < 86400
+    ? `<span class="rw">resets in </span>${untilSpan(w.at)}`
+    : `<span class="rw">resets </span>${accountDay(w.at)}`;
+}
+
+function accountRow(key, w, v, t) {
+  return `<span class="row"><em>${key}</em>`
+    + `<span class="bar${v.stale ? " stale" : ""}"><i class="${accountTone(w.pct)}" style="width:${w.pct}%"></i></span>`
+    + `<span class="pct ${accountTone(w.pct)}">${w.pct}%</span><span class="rs">${resetText(w, t)}</span></span>`;
+}
+
+function accountTile(v, t, busy) {
+  const pending = !!(ACCOUNT_SWITCH && ACCOUNT_SWITCH.to === v.name && !ACCOUNT_SWITCH.failed);
+  const failed = !!(ACCOUNT_SWITCH && ACCOUNT_SWITCH.to === v.name && ACCOUNT_SWITCH.failed);
+  const cls = ["tile", v.kind === "ok" ? "" : v.kind, v.active ? "active" : "", v.suggested ? "sugg" : "",
+    v.stale ? "stale" : "", pending ? "pending" : "", failed ? "failed" : "",
+    ACCOUNT_LANDED === v.name ? "landed" : ""].join(" ");
+  let tag = "";
+  if (pending) tag = `<span class="tag busy">switching…</span>`;
+  else if (failed) tag = `<span class="tag fail">failed</span>`;
+  else if (v.active) tag = `<span class="tag use">in use</span>`;
+  else if (v.blocked) tag = `<span class="tag out">out</span>`;
+  else if (v.suggested) tag = `<span class="tag next"><span class="x">best </span>next</span>`;
+  const go = `<span class="go">${v.blocked ? "use anyway" : "use this"}</span>`;
+  const right = v.kind === "ok" ? `<span class="right">${ageSpan(v.updated, "", true)}${go}</span>`
+    : v.kind === "never" ? `<span class="right">${go}</span>` : "";
+  const head = `<span class="th"><b class="lbl">${esc(v.name)}</b><span class="plan">${esc(v.plan)}</span>`
+    + `<span class="mail">${esc(v.email)}</span>${tag}${right}</span>`;
+  let body;
+  if (v.kind === "nologin") {
+    body = `<span class="empty">Not logged in. Run <code>claude-${esc(v.name)}</code> in a terminal.</span>`;
+  } else if (v.kind === "never") {
+    body = `<span class="empty">Logged in, no numbers yet. <button data-act="refresh">Check now</button></span>`;
+  } else {
+    body = accountRow("5h", v.s, v, t) + accountRow("wk", v.w, v, t);
+  }
+  let title = [v.email, v.plan].filter(Boolean).join(", ");
+  if (v.blocked) title += `. Out of ${v.blocked === "week" ? "weekly" : "session"} usage until ${accountDay(v.until)}: switching is allowed, but sessions stall until then`;
+  if (v.stale) title += ". These numbers are over 35 minutes old";
+  if (failed) title += `. Switch failed: ${ACCOUNT_SWITCH.failed}`;
+  const can = v.kind !== "nologin" && !v.active && !busy;
+  return `<div class="${cls}" role="radio" aria-checked="${v.active}" tabindex="${v.kind === "nologin" ? -1 : 0}"`
+    + ` data-k="${esc(v.name)}"${can ? ` data-to="${esc(v.name)}"` : ""}${busy && !v.active ? ` aria-disabled="true"` : ""}`
+    + ` title="${esc(title)}">${head}${body}</div>`;
+}
+
+// Draws the tiles, or reports that there are none to draw, in which case the
+// verdict keeps the slot.
+function renderAccounts() {
+  const p = panel("accounts");
+  const data = p.present && p.ok && p.data;
+  const box = el("accounts");
+  if (!data || !Array.isArray(data.accounts) || !data.accounts.length) {
+    box.hidden = true;
+    ACCOUNT_HTML = null;
+    return false;
+  }
+  const t = now();
+  const vs = data.accounts.map(a => accountView(a, t));
+  // The suggestion is the idle account with the most room in its tighter window.
+  const best = vs.filter(v => !v.active && v.kind === "ok" && !v.blocked).sort((x, y) => y.room - x.room)[0];
+  if (best) best.suggested = true;
+  const busy = !!(ACCOUNT_SWITCH && !ACCOUNT_SWITCH.failed);
+  const spin = data.refreshing ? " spin" : "";
+  const label = data.refreshing ? "Checking every account's limits…" : "Check every account's limits now";
+  const html = `<div class="tiles${busy ? " locked" : ""}" style="--n:${vs.length}">${vs.map(v => accountTile(v, t, busy)).join("")}`
+    + `<button class="acct-refresh${spin}" data-act="refresh" data-k="refresh" title="${label}" aria-label="${label}">${REFRESH_SVG}</button></div>`;
+  box.hidden = false;
+  if (html !== ACCOUNT_HTML) {
+    const focused = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+    box.innerHTML = html;
+    ACCOUNT_HTML = html;
+    if (focused) {
+      const back = box.querySelector(`[data-k="${CSS.escape(focused)}"]`);
+      if (back) back.focus({ preventScroll: true });
+    }
+    tickAges();
+  }
+  return true;
+}
+
+async function accountPost(body) {
+  const res = await fetch("/api/account", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+    body: JSON.stringify(body),
+  });
+  const reply = await res.json().catch(() => ({}));
+  return { ok: res.ok && reply.ok, message: reply.message || reply.error || `the board refused this (${res.status})` };
+}
+
+async function switchAccount(to) {
+  const p = panel("accounts");
+  const data = p.present && p.data;
+  if (!data || (ACCOUNT_SWITCH && !ACCOUNT_SWITCH.failed) || data.active === to) return;
+  const from = data.active;
+  const target = (data.accounts || []).find(a => a.name === to);
+  const view = target ? accountView(target, now()) : null;
+  clearTimeout(ACCOUNT_FAIL_TIMER);
+  ACCOUNT_SWITCH = { to, failed: null };
+  renderBand();
+  let result;
+  try {
+    result = await accountPost({ op: "use", name: to });
+  } catch (err) {
+    result = { ok: false, message: `the board could not reach the server: ${err}` };
+  }
+  if (result.ok) {
+    ACCOUNT_SWITCH = null;
+    ACCOUNT_LANDED = to;
+    setTimeout(() => { ACCOUNT_LANDED = null; ACCOUNT_HTML = null; if (STATE) renderBand(); }, 1000);
+    // Carried locally too, so the polls before the next snapshot do not flash
+    // the previous account back as the one in use.
+    data.active = to;
+    for (const a of data.accounts) a.active = a.name === to;
+    const out = view && view.blocked
+      ? ` ${to} is out of ${view.blocked === "week" ? "weekly" : "session"} usage until ${accountDay(view.until)}, so sessions stall until then.`
+      : "";
+    toast(result.message + out, from ? () => switchAccount(from) : null, !!out, from ? `Back to ${from}` : null);
+  } else {
+    ACCOUNT_SWITCH = { to, failed: result.message };
+    ACCOUNT_FAIL_TIMER = setTimeout(() => { ACCOUNT_SWITCH = null; if (STATE) renderBand(); }, 15000);
+    toast(`Switch to ${to} failed: ${result.message}. Sessions stay on ${from}.`, () => switchAccount(to), true, "Retry");
+  }
+  renderBand();
+  ETAG = null;
+  poll();
+}
+
+async function refreshAccounts() {
+  let result;
+  try {
+    result = await accountPost({ op: "refresh" });
+  } catch (err) {
+    result = { ok: false, message: `the board could not reach the server: ${err}` };
+  }
+  toast(result.message, null, !result.ok);
+  ETAG = null;
+  poll();
+}
+
+el("accounts").addEventListener("click", e => {
+  const act = e.target.closest("[data-act]");
+  if (act) {
+    e.stopPropagation();
+    if (act.dataset.act === "refresh") refreshAccounts();
+    return;
+  }
+  const tile = e.target.closest("[data-to]");
+  if (tile) switchAccount(tile.dataset.to);
+});
+el("accounts").addEventListener("keydown", e => {
+  const tile = e.target.closest(".tile");
+  if (!tile) return;
+  if ((e.key === "Enter" || e.key === " ") && tile.dataset.to) {
+    e.preventDefault();
+    switchAccount(tile.dataset.to);
+  }
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    const all = Array.from(el("accounts").querySelectorAll(".tile[tabindex='0']"));
+    const i = all.indexOf(tile);
+    const next = all[(i + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length];
+    if (next) { e.preventDefault(); next.focus(); }
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Fit report: what this layout is actually doing, in this browser.
@@ -7203,6 +7512,10 @@ function tickAges() {
       ? fmtShort(t - Number(since))
       : fmtAge(t - Number(since));
   });
+  document.querySelectorAll(".until-live").forEach(node => {
+    const until = node.getAttribute("data-until");
+    if (until) node.textContent = fmtAge(Number(until) - t);
+  });
 }
 
 function connection(ok, message, tone) {
@@ -7633,6 +7946,20 @@ function makeFixture(calm) {
       ],
     },
     panels: {
+      accounts: panelOf("accounts", "Claude accounts", {
+        active: "one", refreshing: false, accounts: [
+          { name: "one", logged_in: true, active: true, email: "one@example.com", plan: "Max 20x",
+            limits: { updated_at: ago(m(2)), five_hour: { used_percentage: 62, resets_at: NOW + h(1) + m(12) },
+              seven_day: { used_percentage: 40, resets_at: NOW + d(4) + h(3) } } },
+          { name: "two", logged_in: true, active: false, email: "two@example.com", plan: "Max 5x",
+            limits: { updated_at: ago(m(6)), five_hour: { used_percentage: 5, resets_at: NOW + h(4) + m(31) },
+              seven_day: { used_percentage: 22, resets_at: NOW + d(3) + h(20) } } },
+          { name: "three", logged_in: true, active: false, email: "three@example.com", plan: "Pro",
+            limits: { updated_at: ago(m(48)), five_hour: { used_percentage: 97, resets_at: NOW - m(9) },
+              seven_day: { used_percentage: 71, resets_at: NOW + d(1) + h(2) } } },
+          { name: "four", logged_in: false, active: false, email: "", plan: "", limits: null },
+        ],
+      }),
       lanes: panelOf("lanes", "build lanes", lanes, { ttl: 1 }),
       lanes_extra: {
         name: "lanes_extra", title: "other lane pools", present: true, ok: true, ts: ago(3),
