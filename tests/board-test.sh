@@ -3390,6 +3390,112 @@ else
     fail "colours pinned outside the palette: $(echo "$STRAY" | head -4 | tr '\n' ' ')"
 fi
 
+# ---------------------------------------------------------------------------
+section "the Claude accounts in the header, and switching between them"
+# ---------------------------------------------------------------------------
+# A stand-in for the account tool: status comes from a file, and every switch
+# and refresh it is asked for is logged, so a refused request can be proven to
+# have run nothing.
+ACCT="$WORK/accounts"
+mkdir -p "$ACCT"
+cat >"$ACCT/tool" <<'EOF'
+#!/bin/bash
+dir="$(dirname "$0")"
+case "$1" in
+    status) cat "$dir/status.json" ;;
+    use) echo "use $2" >>"$dir/log"; echo "switched to $2 (x@example.com), running sessions follow within 30 s" ;;
+    refresh) echo "refresh" >>"$dir/log"; sleep 1 ;;
+    *) exit 2 ;;
+esac
+EOF
+chmod +x "$ACCT/tool"
+cat >"$ACCT/status.json" <<'EOF'
+{"active": "one", "accounts": [
+  {"name": "one", "logged_in": true, "active": true, "email": "a@example.com", "plan": "Max 20x",
+   "limits": {"updated_at": 1789000000, "five_hour": {"used_percentage": 61, "resets_at": 1789280400},
+              "seven_day": {"used_percentage": 60, "resets_at": 1789747200}}},
+  {"name": "two", "logged_in": true, "active": false, "email": "b@example.com", "plan": "Max 20x", "limits": null},
+  {"name": "four", "logged_in": false, "active": false, "email": "", "plan": "", "limits": null}]}
+EOF
+: >"$ACCT/log"
+
+cat >"$WORK/accounts.toml" <<EOF
+name = "board-accounts"
+repo_root = "$REPO"
+
+[accounts]
+command = "$ACCT/tool"
+EOF
+if dump "$WORK/accounts.toml" "$WORK/accounts.json"; then
+    check "$WORK/accounts.json" \
+        "d['panels']['accounts']['present'] and d['panels']['accounts']['data']['active'] == 'one'" \
+        "a configured account tool puts the active account in the snapshot"
+    check "$WORK/accounts.json" \
+        "[a['name'] for a in d['panels']['accounts']['data']['accounts']] == ['one', 'two', 'four']" \
+        "every account the tool lists is carried, logged in or not"
+fi
+if dump "$WORK/repo.toml" "$WORK/no-accounts.json"; then
+    check "$WORK/no-accounts.json" "d['panels']['accounts']['present'] is False" \
+        "a board with no [accounts] reports the panel absent, so the header keeps its verdict"
+fi
+
+# Only a name the tool itself just listed, with a login, reaches `use`. The
+# page is not trusted with the name, and a refused switch must run nothing.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, time, actions
+from config import AccountsConfig
+from providers.accounts import AccountsProvider
+p = AccountsProvider(AccountsConfig(command=pathlib.Path('$ACCT/tool')))
+print('use', actions.account_action(p, {'op': 'use', 'name': 'two'}).message)
+for bad in ('nobody', 'four', 'two; rm -rf /', ''):
+    try:
+        actions.account_action(p, {'op': 'use', 'name': bad})
+        print('refused no', bad)
+    except actions.ActionError as exc:
+        print('refused', exc.status)
+print('first', actions.account_action(p, {'op': 'refresh'}).message)
+print('second', actions.account_action(p, {'op': 'refresh'}).message)
+print('running', p.read()['refreshing'])
+for _ in range(50):
+    if not p.refreshing():
+        break
+    time.sleep(0.1)
+print('done', p.read()['refreshing'])
+try:
+    actions.account_action(p, {'op': 'delete'})
+    print('op no')
+except actions.ActionError:
+    print('op refused')
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1p)" = "use switched to two (x@example.com), running sessions follow within 30 s" ] \
+    && pass "a switch passes the tool's own message back to the page" || fail "use: $OUT"
+[ "$(echo "$OUT" | sed -n 2,5p | tr '\n' ' ')" = "refused 400 refused 409 refused 400 refused 400 " ] \
+    && pass "an unknown, logged-out, hostile or empty name is refused" || fail "refusals: $OUT"
+[ "$(cat "$ACCT/log" | head -n 1)" = "use two" ] && [ "$(grep -c '^use' "$ACCT/log")" = "1" ] \
+    && pass "and a refused switch never reaches the tool" || fail "tool log: $(cat "$ACCT/log")"
+[ "$(echo "$OUT" | sed -n 6,7p | tr '\n' '|')" = "first checking every account's limits|second a limits check is already running|" ] \
+    && pass "a refresh starts once, and a second press while it runs starts nothing" || fail "refresh: $OUT"
+[ "$(echo "$OUT" | sed -n 8,9p | tr '\n' ' ')" = "running True done False " ] \
+    && pass "the panel reports a refresh as running until it exits" || fail "refreshing: $OUT"
+[ "$(echo "$OUT" | sed -n 10p)" = "op refused" ] \
+    && pass "an unknown account action is refused" || fail "op: $OUT"
+
+echo 'not json' >"$ACCT/status.json"
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, actions
+from config import AccountsConfig
+from providers.accounts import AccountsProvider
+p = AccountsProvider(AccountsConfig(command=pathlib.Path('$ACCT/tool')))
+try:
+    actions.account_action(p, {'op': 'use', 'name': 'two'})
+    print('garbage no')
+except actions.ActionError as exc:
+    print('garbage', exc.status)
+" 2>&1)
+[ "$OUT" = "garbage 409" ] && [ "$(grep -c '^use' "$ACCT/log")" = "1" ] \
+    && pass "a tool that answers garbage refuses every switch rather than guessing" \
+    || fail "garbage status: $OUT"
+
 echo
 if [ "$FAILURES" -eq 0 ]; then
     echo "board-test: all checks passed"

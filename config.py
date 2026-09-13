@@ -217,6 +217,20 @@ class AppRunConfig:
 
 
 @dataclass(frozen=True)
+class AccountsConfig:
+    """The Claude accounts shown in the header, and the tool that switches them.
+
+    `command` answers `status --json`, `use <name>` and `refresh`. The board
+    keeps no account logic of its own: which login every session reads, and how
+    a switch keeps each login alive, belong to that tool. So an operator with
+    one account leaves the section out and the header keeps its verdict.
+    """
+
+    command: Path
+    ttl: float = 5.0
+
+
+@dataclass(frozen=True)
 class BoardConfig:
     name: str
     repo_root: Path
@@ -232,6 +246,7 @@ class BoardConfig:
     worktrees: WorktreeConfig | None = None
     processes: ProcessConfig | None = None
     appruns: AppRunConfig | None = None
+    accounts: AccountsConfig | None = None
     providers: tuple[ExecProviderConfig, ...] = field(default_factory=tuple)
     # How many sessions stay warm, and how long one must be silent before
     # eviction may treat it as idle. Config rather than environment because the
@@ -345,6 +360,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
     worktrees = _worktrees(table.get("worktrees"))
     processes = _processes(table.get("processes"))
     appruns = _appruns(table.get("appruns"), repo_root)
+    accounts = _accounts(table.get("accounts"), repo_root)
     providers = tuple(
         _exec_provider(entry, i, source) for i, entry in enumerate(table.get("providers", []))
     )
@@ -367,6 +383,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         worktrees=worktrees,
         processes=processes,
         appruns=appruns,
+        accounts=accounts,
         providers=providers,
     )
 
@@ -463,6 +480,22 @@ def _appruns(table: object, repo_root: Path) -> AppRunConfig | None:
         platforms=tuple(platforms),
         labels={str(k): str(v) for k, v in labels.items()},
         runner=_resolve(str(table["runner"]), repo_root) if table.get("runner") else None,
+    )
+
+
+def _accounts(table: object, repo_root: Path) -> AccountsConfig | None:
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise ConfigError("[accounts] must be a table")
+    command = table.get("command")
+    if not isinstance(command, str) or not command:
+        raise ConfigError("[accounts] needs command, the account tool")
+    if not table.get("enabled", True):
+        return None
+    return AccountsConfig(
+        command=_resolve(command, repo_root),
+        ttl=float(table.get("ttl", 5.0)),
     )
 
 

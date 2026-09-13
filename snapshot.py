@@ -31,6 +31,7 @@ from cache import Cache
 from config import BoardConfig, PoolConfig
 from model import Item, LaneActivity, Panel, PullRequest, VerdictSegment, jsonable
 from providers import prruns
+from providers.accounts import AccountsProvider
 from providers.appruns import AppRunProvider
 from providers.exec_provider import ExecProvider
 from providers.github import GitHubPRProvider, to_pull_request
@@ -86,6 +87,7 @@ class Board:
             ProcessProvider(cfg.processes) if cfg.processes and cfg.processes.enabled else None
         )
         self.appruns = AppRunProvider(cfg.appruns) if cfg.appruns and cfg.appruns.enabled else None
+        self.accounts = AccountsProvider(cfg.accounts) if cfg.accounts else None
         self.execs = tuple(ExecProvider(p) for p in cfg.providers)
 
     def close(self) -> None:
@@ -278,6 +280,22 @@ class Board:
                 self.appruns.read,
                 blocking=blocking,
             )
+
+        # In the background, because the account tool reads a handful of files
+        # per account and a poll must never wait on it.
+        panels["accounts"] = (
+            self._panel(
+                "accounts",
+                "Claude accounts",
+                "accounts",
+                self.accounts.cfg.ttl,
+                self.accounts.read,
+                background=True,
+                blocking=blocking,
+            )
+            if self.accounts is not None
+            else self._absent("accounts", "Claude accounts", "no [accounts] in the board config")
+        )
 
         for provider in self.execs:
             panels[f"exec:{provider.name}"] = self._panel(

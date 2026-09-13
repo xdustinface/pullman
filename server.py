@@ -48,6 +48,7 @@ import workflow
 from actions import (
     RESUMABLE_KINDS,
     ActionError,
+    account_action,
     attach_terminal,
     backlog_action,
     clipboard_files,
@@ -458,6 +459,8 @@ class BoardHandler(BaseHTTPRequestHandler):
                 self._backlog_post(payload)
             elif route == "/api/todo":
                 self._todo(payload)
+            elif route == "/api/account":
+                self._account(payload)
             elif route == "/api/settings":
                 result = settings_action(payload)
                 self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
@@ -648,6 +651,17 @@ class BoardHandler(BaseHTTPRequestHandler):
             HTTPStatus.OK if result.ok else HTTPStatus.CONFLICT,
             {"ok": result.ok, "message": result.message, "command": result.command},
         )
+
+    def _account(self, payload: dict) -> None:
+        """Switch the active Claude account, or start a limits check of all of them."""
+        board = self.server.board
+        if board.accounts is None:
+            raise ActionError("no Claude accounts are configured", 409)
+        result = account_action(board.accounts, payload)
+        # The next poll must show the account that is active now, not the one
+        # cached before the click.
+        board.cache.expire("accounts")
+        self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
 
     def _stop_run(self, payload: dict) -> None:
         board = self.server.board

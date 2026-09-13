@@ -1335,6 +1335,43 @@ def settings_action(payload: dict) -> ActionResult:
     return ActionResult(True, 0, f"new sessions will run on {label}", [])
 
 
+def account_action(provider, payload: dict) -> ActionResult:
+    """Switch the Claude account every session uses, or check every account's limits.
+
+    A switch reaches running sessions too, within the 30 s they cache a login,
+    because it swaps the one login they all read. Only a name the account tool
+    itself just listed, and has a login for, is passed on.
+    """
+    op = payload.get("op")
+    if op == "refresh":
+        started = provider.refresh()
+        return ActionResult(
+            True,
+            0,
+            "checking every account's limits" if started else "a limits check is already running",
+            [],
+        )
+    if op != "use":
+        raise ActionError("unknown account action")
+    name = str(payload.get("name") or "").strip()
+    try:
+        known = {a.get("name"): a for a in provider.read()["accounts"]}
+    except RuntimeError as exc:
+        raise ActionError(f"the account tool did not answer: {exc}", 409) from exc
+    account = known.get(name)
+    if account is None:
+        raise ActionError(f"{name!r} is not an account the board knows")
+    if not account.get("logged_in"):
+        raise ActionError(
+            f"{name} is not logged in yet, run claude-{name} in a terminal first", 409
+        )
+    try:
+        message = provider.use(name)
+    except (RuntimeError, ValueError) as exc:
+        raise ActionError(str(exc), 409) from exc
+    return ActionResult(True, 0, message, [])
+
+
 ATTACH_SCRIPT = Path(__file__).resolve().parent / "attach-session.sh"
 
 
