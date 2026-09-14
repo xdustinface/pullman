@@ -56,9 +56,21 @@ def directory() -> Path:
 
 
 # The verdict line as /check prints it, allowing the CLI's own decoration
-# (bullets, indentation, bold markers) before it on the line.
-READY_RE = re.compile(r"^[^A-Za-z0-9]*READY TO MERGE\b", re.MULTILINE)
-ADDRESS_RE = re.compile(r"^[^A-Za-z0-9]*ADDRESS FIRST\b", re.MULTILINE)
+# (bullets, indentation, bold markers) before it on the line, and the optional
+# `Verdict:` label it now prints in front of the words themselves.
+#
+# That label is why #3064 sat at "review session open, not running" over a
+# review that had said READY TO MERGE: the pane held `  Verdict: READY TO
+# MERGE`, and a prefix class of `[^A-Za-z0-9]*` cannot cross the letters in
+# `Verdict`, so the match failed and no verdict was ever recorded. Decoration
+# and a label are different things and the pattern only allowed for the first.
+#
+# The verdict words stay case-sensitive on purpose. Only the label is allowed to
+# vary, because lowercasing the verdict itself would let a sentence discussing
+# the review ("...so this is ready to merge") count as one.
+_VERDICT_LABEL = r"(?:[Vv]erdict\s*:\s*)?"
+READY_RE = re.compile(rf"^[^A-Za-z0-9]*{_VERDICT_LABEL}READY TO MERGE\b", re.MULTILINE)
+ADDRESS_RE = re.compile(rf"^[^A-Za-z0-9]*{_VERDICT_LABEL}ADDRESS FIRST\b", re.MULTILINE)
 # Printed directly under every verdict, which is what separates a real printed
 # review from the command talking about verdicts while it works.
 VERIFICATION_RE = re.compile(r"\*?\*?Verification:", re.IGNORECASE)
@@ -106,6 +118,100 @@ def _store(pr: str, record: dict) -> None:
         tmp.replace(_record_path(pr))
 
 
+# How many dismissed pull requests the board offers to put back. Bounded like
+# the todo trash, and for the same reason: a permanent list of removals would
+# compete with the live work for the reader's attention.
+DISMISSED_MAX = 50
+# How many replaced conversations one session kind keeps a pointer to. A way
+# back to the last few, not an archive — the transcripts are Claude's own and
+# survive regardless, so what is bounded here is only how far back the board
+# offers to look.
+SUPERSEDED_MAX = 5
+
+
+def _dismissed_path() -> Path:
+    return directory() / "dismissed.json"
+
+
+def _dismissed() -> list[dict]:
+    try:
+        held = json.loads(_dismissed_path().read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [e for e in held if isinstance(e, dict) and str(e.get("pr", "")).isdigit()]
+
+
+def remember_dismissed(pr: str, title: str, kinds: list[str], branch: str | None = None) -> None:
+    """Record a dismissal so the card can be put back later.
+
+    A merged pull request's card exists only while a board session for it is
+    alive, so dismissing it destroys the thing the card was drawn from and there
+    is no hidden record to unhide. What survives is each session's conversation,
+    filed under the id this module already keeps, so the kinds are what has to be
+    remembered: restoring reopens them, and the conversations come back with
+    them. Storing the title too, because a put-back list that can only say
+    "#4467" is asking the reader to remember what that was.
+
+    The branch is remembered for the one kind that cannot be reopened without
+    it. `converge` and `rebase` need the branch's worktree and will not create
+    one, and the worktree can only be found by branch — but a dismissed pull
+    request is merged or closed, so it has already left the open list the board
+    resolves worktrees from. Recording it here is what lets the restore find the
+    tree without asking GitHub again.
+    """
+    held = [e for e in _dismissed() if str(e.get("pr")) != str(pr)]
+    held.insert(
+        0,
+        {
+            "pr": str(pr),
+            "title": title,
+            "kinds": list(kinds),
+            "branch": branch or None,
+            "removed_at": time.time(),
+        },
+    )
+    with contextlib.suppress(OSError):
+        directory().mkdir(parents=True, exist_ok=True)
+        tmp = _dismissed_path().with_suffix(".tmp")
+        tmp.write_text(json.dumps(held[:DISMISSED_MAX]), "utf-8")
+        tmp.replace(_dismissed_path())
+
+
+def recently_dismissed() -> list[dict]:
+    """The dismissed pull requests the board can still put back, newest first."""
+    return _dismissed()
+
+
+def forget_dismissed(pr: str) -> None:
+    """Drop a dismissal, once it has been put back or is not worth offering."""
+    held = [e for e in _dismissed() if str(e.get("pr")) != str(pr)]
+    with contextlib.suppress(OSError):
+        directory().mkdir(parents=True, exist_ok=True)
+        tmp = _dismissed_path().with_suffix(".tmp")
+        tmp.write_text(json.dumps(held), "utf-8")
+        tmp.replace(_dismissed_path())
+
+
+def pinned(pr: str) -> bool:
+    """Whether this pull request is held at the top of its column."""
+    return bool(_load(pr).get("pinned"))
+
+
+def set_pinned(pr: str, value: bool) -> None:
+    """Hold a pull request at the top of its column, or let it fall back.
+
+    Kept in the per-PR record this module already writes rather than in a list
+    of its own: the pin belongs to the pull request, and a separate store would
+    be a second thing to keep in step with the same lifecycle.
+    """
+    record = _load(pr)
+    if value:
+        record["pinned"] = True
+    else:
+        record.pop("pinned", None)
+    _store(pr, record)
+
+
 def record_review(pr: str, verdict: str, sha: str, text: str | None = None) -> None:
     record = _load(pr)
     record["review"] = {"verdict": verdict, "sha": sha, "at": time.time()}
@@ -150,10 +256,29 @@ def set_claude_id(pr: str, kind: str, cid: str) -> None:
     reclaims; the conversation itself lives on disk under the id. Holding the
     id here is what turns eviction from losing a conversation into closing a
     window on it.
+
+    The id being replaced is kept rather than dropped. A fresh review or
+    converge mints a new id and lands here, and the conversation it displaces is
+    still on disk — but nothing pointed at it any more, so to the operator it
+    was simply gone, and the only way back was reading the id out of a transcript
+    store by hand. Bounded, because this is a way back to the last few and not
+    an archive: the transcripts themselves are Claude's and outlive it either
+    way.
     """
     record = _load(pr)
-    record.setdefault("claude", {})[kind] = cid
+    held = record.setdefault("claude", {})
+    previous = held.get(kind)
+    if previous and previous != cid:
+        kept = [previous, *(record.get("superseded", {}).get(kind) or [])]
+        record.setdefault("superseded", {})[kind] = kept[:SUPERSEDED_MAX]
+    held[kind] = cid
     _store(pr, record)
+
+
+def superseded_ids(pr: str, kind: str) -> list[str]:
+    """The conversations this PR's session of that kind has replaced, newest first."""
+    held = (_load(pr).get("superseded") or {}).get(kind) or []
+    return [str(cid) for cid in held if cid]
 
 
 def record_gate(pr: str, pid: int, sha: str, log: str, exit_file: str) -> None:
@@ -169,6 +294,14 @@ def record_gate(pr: str, pid: int, sha: str, log: str, exit_file: str) -> None:
 
 
 def _pid_alive(pid: int) -> bool:
+    # A child of this board that has exited but never been waited on is still
+    # in the process table and still answers the probe below. Waiting on it
+    # here is what makes the answer honest. A pid that is not this board's
+    # child — a gate an earlier board started — is left to the probe.
+    if pid > 0:
+        with contextlib.suppress(OSError):
+            if os.waitpid(pid, os.WNOHANG)[0] == pid:
+                return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -210,6 +343,8 @@ def snapshot(
     live_reviews: dict[str, str],
     converge_sessions: dict[str, str] | None = None,
     idle_reviews: set[str] | None = None,
+    work_sessions: dict[str, str] | None = None,
+    attention_since: dict[str, float] | None = None,
 ) -> dict:
     """Workflow state per pull request number, for the page.
 
@@ -219,9 +354,16 @@ def snapshot(
     `ended` for the ones with a converge session, which is the liveness signal
     that needs no artifact. A PR with nothing going on is simply absent, so the
     page never has to filter out empty entries.
+
+    `work_sessions` is the same signal for the `/pr` run that opened the pull
+    request, which is keyed by a todo id rather than by a number and so had no
+    way to reach a card at all — the caller resolves that, and what arrives
+    here is already keyed by pull request like everything else.
     """
     converge_sessions = converge_sessions or {}
     idle_reviews = idle_reviews or set()
+    work_sessions = work_sessions or {}
+    attention_since = attention_since or {}
     out: dict[str, dict] = {}
     for pull in pulls:
         pr = str(pull.get("number") or "")
@@ -230,6 +372,19 @@ def snapshot(
             continue
         record = _load(pr)
         entry: dict = {}
+
+        # Carried on the entry rather than gathered by a second pass over the
+        # records: this loop has the record open already, and the pin was
+        # reaching the page through no path at all — the button wrote it and
+        # nothing ever read it back, so the card could not draw itself pinned,
+        # the column could not order by it, and the toggle recomputed "want" from
+        # an always-empty set and so only ever re-pinned.
+        #
+        # It is also why a pinned pull request is the one thing that keeps an
+        # otherwise idle entry alive below: absent from the snapshot, it would be
+        # absent from the pin list built off it, which is the same silence again.
+        if record.get("pinned"):
+            entry["pinned"] = True
 
         pane = live_reviews.get(pr)
         review = record.get("review") or {}
@@ -260,9 +415,37 @@ def snapshot(
             if gate.get("sha") and head and gate["sha"] != head:
                 entry["gate_stale"] = True
 
+        # The conversations a fresh review or converge has replaced, by kind, so
+        # the view can offer a way back to one. The ids themselves rather than a
+        # count, because a row with no id has nothing to reopen — five per kind
+        # at most, and only for a pull request that has actually replaced one,
+        # so it costs less than the round trip it saves. Written only where
+        # there are any, following every other key here: an entry is absent for
+        # a pull request with nothing going on, and a key carrying an empty map
+        # would make every quiet one look like it had something.
+        replaced = {
+            kind: [str(cid) for cid in ids if cid]
+            for kind, ids in (record.get("superseded") or {}).items()
+            if isinstance(ids, list) and any(ids)
+        }
+        if replaced:
+            entry["superseded"] = replaced
+
         session_state = converge_sessions.get(pr)
         if session_state:
             entry["converge_session"] = session_state
+
+        work_state = work_sessions.get(pr)
+        if work_state:
+            entry["work_session"] = work_state
+
+        # When this pull request started waiting on a person, absent while it is
+        # not. Sent as the moment rather than a duration so the page renders a
+        # live age from it, and so the payload is identical between polls while
+        # nothing changes — which is what lets the page skip a redraw.
+        stalled = attention_since.get(pr)
+        if stalled:
+            entry["attention"] = stalled
 
         run = pull.get("pr_run") or {}
         if run:
@@ -284,6 +467,14 @@ def snapshot(
                     "skipped_areas",
                     "scope",
                     "classified",
+                    # When the run last said anything. Carried because the
+                    # artifact is stamped at phase boundaries and nowhere in
+                    # between, so "implementing" is a claim about the moment it
+                    # was written and not about now. Dropping it left a phase
+                    # from an hour ago rendering identically to one from five
+                    # seconds ago, which is most of what "the card does not
+                    # match the session" looks like from the outside.
+                    "at",
                 )
             }
             # A settled, still-fresh converge verdict is a second review-verdict

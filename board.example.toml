@@ -108,8 +108,17 @@ slow_wait_seconds = 600
 # than a few times apart end to end claims no duration at all and states its
 # range instead: that far apart, one label is covering more than one kind of
 # build and their middle describes neither.
+#
+# `history_lines` is a line count, not a span, so how far back it reaches falls
+# as the pool gets busier: 1000 lines was a day on a machine running the lanes
+# hard, which left every label that does not run daily with no samples and a bar
+# measured against `long_hold_seconds`, a threshold that says nothing about that
+# label. Widening it never displaces a label's newest records: the events are read
+# newest-first, so a label already holding `typical_samples` of them is untouched
+# and a label short of that is topped up with older ones rather than swapped onto
+# them. The whole file is read either way, so the cost is parsing, not IO.
 typical_samples = 8
-history_lines = 1000
+history_lines = 5000
 # A machine can run more than one semaphore. Every `kind = "slots"` pool is read:
 # the first is the primary and keeps the main lanes panel, and each further one
 # draws beneath it as a compact strip with its own lanes, queue, typicals and

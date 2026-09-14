@@ -67,16 +67,23 @@ def load(worktree_path: str, branch: str, worktree_tree_hash: str | None) -> dic
     running = stop is None and bool(alive)
     dead = stop is None and alive is False
 
-    # Staleness only judges a settled verdict. A run in flight rewrites the
-    # tree on every fix commit, so comparing digests mid-run would call every
-    # live run stale.
+    # Staleness judges any run that is not still going. A run in flight rewrites
+    # the tree on every fix commit, so comparing digests mid-run would call every
+    # live run stale — but a run that stopped and one that died are both settled,
+    # and only the first used to be judged. A dead run has no `stop` by
+    # definition, so it was never compared and stayed fresh for ever: a converge
+    # abandoned four days and several commits ago still announced "died mid-run
+    # — worktree state unknown" over the top of the review that had happened
+    # since. That warning is worth shouting while it is about *this* tree, and
+    # says nothing once the tree has moved on.
     stale = False
     stale_reason = None
-    if stop is not None:
+    if stop is not None or dead:
         recorded = str(raw.get("tree_hash") or "")
+        settled = "died" if dead else "finished"
         if recorded and worktree_tree_hash and recorded != worktree_tree_hash:
             stale = True
-            stale_reason = "the tree has moved since this run finished"
+            stale_reason = f"the tree has moved since this run {settled}"
         elif recorded and worktree_tree_hash is None:
             stale = True
             stale_reason = "the worktree has uncommitted changes"

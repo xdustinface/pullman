@@ -19,12 +19,18 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+import attention
+import backends
+import backlog
 import sessions
+import settings
+import state
 import todos
 import workflow
 
@@ -36,13 +42,46 @@ PRIORITIES = ("high", "normal")
 POOL_ARG_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
 TIMEOUT_SECONDS = 20.0
 
+# Runs and gates are detached so the request returns while they work, which
+# leaves this process as their parent with nobody waiting on them. A child that
+# has exited but not been waited on stays in the process table, and such a
+# zombie still answers `kill(pid, 0)`: a gate whose wrapper was killed before it
+# wrote its exit file reads as running for ever, and a stopped run is waited on
+# until the wait gives up. Every detached child is kept here and polled by pid,
+# which is the one wait that cannot collide with the `subprocess.run` calls the
+# rest of the board makes — a `waitpid(-1)` would take their exit statuses out
+# from under them.
+_detached: list[subprocess.Popen] = []
+_detached_lock = threading.Lock()
+
+
+def _detach(proc: subprocess.Popen) -> None:
+    reap_detached()
+    with _detached_lock:
+        _detached.append(proc)
+
+
+def reap_detached() -> list[int]:
+    """Wait on every detached child that has exited. Returns their pids."""
+    with _detached_lock:
+        gone = [proc.pid for proc in _detached if proc.poll() is not None]
+        _detached[:] = [proc for proc in _detached if proc.returncode is None]
+    return gone
+
 
 class ActionError(Exception):
-    """A request the board refuses before running anything."""
+    """A request the board refuses before running anything.
 
-    def __init__(self, message: str, status: int = 400) -> None:
+    `retry` marks the refusals a second, deliberate press is allowed to override.
+    It rides the error body because the page reads `res.ok` and never the status,
+    so a 409 alone cannot tell it whether to re-offer the action or simply report
+    that it failed.
+    """
+
+    def __init__(self, message: str, status: int = 400, retry: bool = False) -> None:
         super().__init__(message)
         self.status = status
+        self.retry = retry
 
 
 @dataclass(frozen=True)
@@ -54,6 +93,82 @@ class ActionResult:
 
 
 PLATFORMS = ("ios", "android")
+# A lane is a thing that can be running on its own: its own build worktree, its
+# own status, its own log. iOS is two of them, because the phone and a simulator
+# are independent work and are wanted together — one for how it really feels,
+# the other for an old OS beside it.
+#
+# The lane is what the board shows and what a run is keyed by; the platform is
+# only what the build is. Keeping them separate is what lets a second iOS lane
+# exist at all, since everything that collided did so on the platform.
+LANE_PLATFORM = {"ios-device": "ios", "ios-mac": "ios", "ios-sim": "ios", "android": "android"}
+LANES = tuple(LANE_PLATFORM)
+
+
+def resolve_lane(named: str, device: str = "") -> str:
+    """The lane a request means, given what it named and what it targets.
+
+    A caller may name the lane outright, which is what the board does now. A
+    bare `ios` is the name the wire had before there was a second iOS lane, and
+    it is resolved the same way `app-run.sh` resolves its own: by where the build
+    lands. Mapping it to the phone unconditionally would refuse every simulator
+    run started by a page older than this change, or by anything else still
+    speaking the old shape — the request is not ambiguous, it just predates the
+    distinction.
+    """
+    if named != "ios":
+        return named
+    if device == "mac":
+        return "ios-mac"
+    return "ios-device" if device in ("", "phone") else "ios-sim"
+
+
+def one_row_per_phone(attached: list[dict]) -> list[dict]:
+    """Fold the several adb transports one phone answers on into a single row.
+
+    A phone with wireless debugging on is connected by adb's own mDNS discovery
+    as `adb-<hardware serial>-<suffix>._adb-tls-connect._tcp`, and an explicit
+    `adb connect <ip>:<port>` opens a *second* transport to the same handset.
+    `adb devices` then lists one phone twice under two unrelated names, and the
+    address one dies silently the next time wireless debugging picks a new port
+    — so the row that goes stale is exactly as pickable as the one that works.
+
+    Only address transports are folded, and only into a single mDNS transport
+    describing the same hardware. That serial carries the phone's own hardware
+    serial, so it is the name that survives a reconnect; an address does not
+    even identify the handset.
+
+    A group holding no mDNS transport, or more than one, is left completely
+    alone: an address says nothing about which phone it reaches, and guessing
+    would hide a real device, which is far worse than listing one twice. That is
+    also the safe direction in practice, because adb connects every phone
+    advertising wireless debugging — so a second handset of the same model
+    arrives carrying an mDNS transport of its own, and its group is untouched.
+    """
+
+    def is_mdns(serial: str) -> bool:
+        return serial.startswith("adb-") and "_adb-tls-connect._tcp" in serial
+
+    # Model alone is far too coarse — two of the same phone share it — so the
+    # whole hardware description adb already reported is the key.
+    def described(row: dict) -> tuple:
+        tags = row.get("tags", {})
+        return (tags.get("product", ""), tags.get("model", ""), tags.get("device", ""))
+
+    groups: dict[tuple, list[dict]] = {}
+    for row in attached:
+        groups.setdefault(described(row), []).append(row)
+
+    kept = []
+    for rows in groups.values():
+        mdns = [r for r in rows if is_mdns(r["serial"])]
+        kept.extend([mdns[0]] if len(mdns) == 1 and len(rows) > 1 else rows)
+    # Back into the order adb reported, so the picker does not reshuffle itself
+    # between polls as transports come and go.
+    order = {id(r): i for i, r in enumerate(attached)}
+    return sorted(kept, key=lambda r: order[id(r)])
+
+
 PR_RE = re.compile(r"^[0-9]{1,7}$")
 # What a git ref may be built from. Deliberately the same set `app-run.sh`
 # already refuses anything outside, so a ref the runner would reject is refused
@@ -62,23 +177,60 @@ REF_RE = re.compile(r"^[A-Za-z0-9._/-]{1,120}$")
 # iOS runs target the phone or one of the pinned simulator profiles; Android
 # targets an adb serial, whose alphabet includes a wireless serial's dots,
 # colons and dashes.
-IOS_DEVICES = ("phone", "latest", "se", "ios18", "ios17", "ios16", "ios15")
+# Every target `list_devices` offers for iOS has to appear here as well, because
+# this is what `start_run` validates a pick against — a target the picker shows
+# and this tuple omits is refused before the runner it was added to is ever
+# reached, and the refusal names this list, so it reads as the picker offering
+# something that does not exist. `ipad` was exactly that for the life of the
+# branch that added it.
+IOS_DEVICES = ("phone", "mac", "latest", "ipad", "se", "ios18", "ios17", "ios16", "ios15")
+# Which of those belong to which lane. The split is the whole point: a lane that
+# could start a run on the other's device would put its status in the other's
+# file and the two would overwrite each other again, which is the fault this
+# exists to remove.
+LANE_DEVICES = {
+    "ios-device": ("phone",),
+    # The Mac gets its own lane rather than joining the phone's, because running
+    # both at once is the point of it: a second Patchly install against the same
+    # iCloud container is how multi-device sync is tested. Sharing a lane would
+    # have the two overwrite each other's status, which is the exact fault the
+    # split exists to remove.
+    "ios-mac": ("mac",),
+    "ios-sim": ("latest", "ipad", "se", "ios18", "ios17", "ios16", "ios15"),
+}
 ANDROID_SERIAL_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 
 
 def list_devices() -> dict:
     """What a run can target, per platform.
 
-    The iOS side is the pinned set — the phone plus the pool's simulator
-    profiles — because those are the only targets the runner accepts. The
-    Android side is read live from adb, so the picker never offers a phone
-    that is not actually attached.
+    The iOS side is the pinned set — the phone plus the simulator profiles —
+    because those are the only targets the runner accepts, and each resolves to
+    one of the operator's own simulators rather than a pooled one.
+
+    The Android side is read live on both halves: the physical phones from adb,
+    and the emulators from the AVDs that actually exist. Neither is pinned, so
+    the picker cannot offer a device that is not there.
+
+    Emulators here are the operator's own AVDs, never the pool's. The pool is
+    the agent fleet: headless, on a private adb server so its devices appear in
+    nobody's device list including Android Studio's, and reclaimed the moment an
+    agent needs the slot. A run exists to be looked at, so all three of those are
+    wrong for it — the same reason the iOS side has always skipped the simulator
+    pool. The pool pins `ANDROID_AVD_HOME` at its own directory, so reading the
+    default home excludes it by construction.
     """
     ios = [
         {"id": "phone", "label": "iPhone (None)"},
+        # This Mac, running the iOS build natively through "Designed for iPad".
+        # It is a second Patchly install against the same iCloud container as the
+        # phone, which is what makes multi-device sync testable without a second
+        # handset; no simulator can stand in, having no ubiquity container at all.
+        {"id": "mac", "label": "This Mac · Designed for iPad"},
         # Resolved at run time rather than pinned, so this row keeps naming the
         # current OS after the next one ships.
         {"id": "latest", "label": "iPhone · newest iOS · simulator"},
+        {"id": "ipad", "label": "iPad · iOS 26 · simulator"},
         {"id": "se", "label": "iPhone SE · iOS 26 · simulator"},
         {"id": "ios18", "label": "iPhone Xs · iOS 18 · simulator"},
         # Unpinned, and labelled as such: the deployment floor is iOS 17, so any
@@ -87,12 +239,30 @@ def list_devices() -> dict:
         {"id": "ios16", "label": "iPhone Xs · iOS 16 · simulator"},
         {"id": "ios15", "label": "iPhone 7 · iOS 15 · simulator"},
     ]
-    android = []
+    android: list[dict] = []
+    emulator = shutil.which("emulator") or (
+        "/opt/homebrew/share/android-commandlinetools/emulator/emulator"
+    )
+    try:
+        # Without the pool's `ANDROID_AVD_HOME`, which the board may have
+        # inherited from whatever started it. Leaving it set would list the
+        # agent fleet as though it were the operator's own devices.
+        env = {k: v for k, v in os.environ.items() if k != "ANDROID_AVD_HOME"}
+        proc = subprocess.run(  # noqa: S603 - fixed argv
+            [emulator, "-list-avds"], capture_output=True, text=True, timeout=10, env=env
+        )
+        for name in proc.stdout.split():
+            if name.startswith(("patchly-pool", "patchly-ci")):
+                continue
+            android.append({"id": f"avd-{name}", "label": f"{name} · emulator"})
+    except (OSError, subprocess.TimeoutExpired):
+        pass
     adb = shutil.which("adb") or "/opt/homebrew/share/android-commandlinetools/platform-tools/adb"
     try:
         proc = subprocess.run(  # noqa: S603 - fixed argv
             [adb, "devices", "-l"], capture_output=True, text=True, timeout=10
         )
+        attached = []
         for line in proc.stdout.splitlines()[1:]:
             parts = line.split()
             if len(parts) < 2 or parts[1] != "device":
@@ -100,11 +270,97 @@ def list_devices() -> dict:
             serial = parts[0]
             if serial.startswith("emulator-") or not ANDROID_SERIAL_RE.match(serial):
                 continue
-            model = next((p.split(":", 1)[1] for p in parts if p.startswith("model:")), "")
+            tagged = {p.split(":", 1)[0]: p.split(":", 1)[1] for p in parts[2:] if ":" in p}
+            attached.append({"serial": serial, "tags": tagged})
+        for phone in one_row_per_phone(attached):
+            serial = phone["serial"]
+            model = phone["tags"].get("model", "")
             android.append({"id": serial, "label": f"{model or 'phone'} ({serial[:24]})"})
     except (OSError, subprocess.TimeoutExpired):
         pass
-    return {"ios": ios, "android": android}
+    # Keyed by lane, so each picker offers only what its own lane can run. The
+    # phone and the simulators are separate lists for the same reason they are
+    # separate lanes: a lane that could be pointed at the other's device would
+    # write its status into the other's file.
+    by_id = {d["id"]: d for d in ios}
+    return {lane: [by_id[i] for i in ids if i in by_id] for lane, ids in LANE_DEVICES.items()} | {
+        "android": android
+    }
+
+
+# What the pasteboard is asked for, best first. A file reference wins outright:
+# it names the user's own file, so nothing is copied and the path reads as the
+# thing itself. The image flavours are for a capture that never was a file — a
+# screenshot taken straight to the clipboard, a photo arriving from a phone.
+# PNG before JPEG before TIFF, because the first two are what an image is
+# actually stored as and the third is the uncompressed fallback, routinely
+# eighty times the size.
+_CLIPBOARD_FILE_URL = "«class furl»"
+_CLIPBOARD_IMAGES = (("«class PNGf»", "png"), ("JPEG picture", "jpg"), ("TIFF picture", "tiff"))
+# Long enough for a phone photo to arrive over Universal Clipboard, which is
+# fetched on demand and so is a network round trip rather than a memory read.
+_CLIPBOARD_TIMEOUT = 20
+
+
+def _osascript(*lines: str, timeout: int = 10) -> str | None:
+    """Run a snippet and answer with its output, or None if it would not run."""
+    runner = shutil.which("osascript")
+    if runner is None:
+        return None
+    argv = [runner]
+    for line in lines:
+        argv += ["-e", line]
+    try:
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)  # noqa: S603
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return proc.stdout.strip() if proc.returncode == 0 else None
+
+
+def clipboard_files() -> list[str]:
+    """The paths behind whatever is on the clipboard, empty when it holds none.
+
+    A page cannot get at this, and what it is given instead is wrong in a way
+    that looks right. For a file *copied* rather than captured — picked up in
+    Finder, or arriving from a phone — macOS advertises a file reference and a
+    promise to produce the contents, and the browser resolves that to the one
+    thing it can hand over synchronously: the file's **icon**. So a pasted
+    screenshot arrived as a 1024-square generic document icon, a real PNG of
+    the wrong picture entirely, with nothing in the page able to tell the
+    difference.
+
+    The board is not a page, so it asks the pasteboard itself. Answering with
+    nothing is a normal outcome — a text clipboard, a machine with no
+    `osascript` — and the caller then falls back to the bytes the page holds.
+    """
+    named = _osascript(f"POSIX path of (the clipboard as {_CLIPBOARD_FILE_URL})")
+    if named and Path(named).is_file():
+        return [named]
+    for flavour, suffix in _CLIPBOARD_IMAGES:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / f"clipboard.{suffix}"
+            # `set eof` because `open for access` on an existing file appends,
+            # and `close access` inside the failure path because an unclosed
+            # handle outlives the script and locks the next attempt out.
+            wrote = _osascript(
+                f'set target to POSIX file "{out}"',
+                "set fh to (open for access target with write permission)",
+                "try",
+                "set eof fh to 0",
+                f"write (the clipboard as {flavour}) to fh",
+                "close access fh",
+                "on error err",
+                "close access fh",
+                "error err",
+                "end try",
+                timeout=_CLIPBOARD_TIMEOUT,
+            )
+            if wrote is None or not out.is_file() or out.stat().st_size == 0:
+                continue
+            data = out.read_bytes()
+        stamp = time.strftime("%Y-%m-%d-%H%M%S")
+        return [str(state.store_drop(f"pasted-{stamp}.{suffix}", data))]
+    return []
 
 
 def set_clipboard(payload: dict) -> ActionResult:
@@ -193,12 +449,20 @@ def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict
     the command line — through the run-status files the board already reads —
     so there is one answer to "how is it going", not two.
     """
-    platform = str(payload.get("platform", "")).strip()
+    # The board names a lane; the script is told a platform. `platform` on the
+    # wire keeps its name because that is what the page has always sent, and a
+    # board still running the older page sends `ios`, which resolves to the
+    # device lane — the behaviour it had before there was a second one.
+    lane = resolve_lane(
+        str(payload.get("platform", "")).strip(),
+        str(payload.get("device", "")).strip(),
+    )
     pr = str(payload.get("pr", "")).strip()
     ref = str(payload.get("ref", "")).strip()
 
-    if platform not in PLATFORMS:
-        raise ActionError(f"platform must be one of {', '.join(PLATFORMS)}")
+    if lane not in LANES:
+        raise ActionError(f"platform must be one of {', '.join(LANES)}")
+    platform = LANE_PLATFORM[lane]
     # A run names a pull request or a ref, never both: `app-run.sh` takes one or
     # the other and silently prefers one if handed two, so the ambiguity is
     # refused here rather than resolved by whichever the script happens to read.
@@ -212,8 +476,14 @@ def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict
         raise ActionError("ref must be a branch name or commit")
     device = str(payload.get("device", "")).strip()
     if device:
-        if platform == "ios" and device not in IOS_DEVICES:
-            raise ActionError(f"an ios device must be one of {', '.join(IOS_DEVICES)}")
+        # Checked against the lane rather than the platform. `app-run.sh` picks
+        # its lane from the device it was handed, so a phone started under the
+        # simulator lane would write its status into the other lane's files and
+        # the board would show one run in two places and the wrong one in each.
+        if platform == "ios" and device not in LANE_DEVICES[lane]:
+            raise ActionError(
+                f"the {lane} lane runs on {', '.join(LANE_DEVICES[lane])}, not {device}"
+            )
         if platform == "android" and not ANDROID_SERIAL_RE.match(device):
             raise ActionError("an android device must be an adb serial")
     if runner is None:
@@ -231,7 +501,7 @@ def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict
     except OSError as exc:
         raise ActionError(f"the runner could not be staged: {exc}", 409) from exc
 
-    _end_previous_run(run_dir, platform)
+    _end_previous_run(run_dir, lane)
 
     argv = [str(snapshot), "--platform", platform, *(["--pr", pr] if pr else ["--ref", ref])]
     if device:
@@ -262,14 +532,16 @@ def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict
     try:
         # Detached into its own session so it outlives this request.
         with log:
-            subprocess.Popen(  # noqa: S603 - fixed argv, both arguments pattern-checked above
-                ["/bin/bash", *argv],
-                cwd=str(repo_root),
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-                env=env,
+            _detach(
+                subprocess.Popen(  # noqa: S603 - fixed argv, both arguments pattern-checked above
+                    ["/bin/bash", *argv],
+                    cwd=str(repo_root),
+                    stdin=subprocess.DEVNULL,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                    env=env,
+                )
             )
     except OSError as exc:
         raise ActionError(f"the runner could not be started: {exc}", 409) from exc
@@ -319,26 +591,107 @@ SESSION_ACTIONS = {
 # session: a button called "Bring back" that starts a blank conversation is
 # worse than no button, because the output it appeared beside is still on screen.
 REOPEN_ACTIONS = ("reopen-review", "reopen-converge")
+# Every kind whose conversation is worth offering back, which is not the same
+# list. `main` has no reopen action because its own button already resumes
+# rather than replacing — but the page still has to be told the conversation is
+# there, or it says nothing has been started for this pull request "yet" over a
+# session that only needs opening.
+RESUMABLE_KINDS = ("main", "review", "converge")
 # Bypass rather than auto: the classifier's per-command round trip is a token
 # cost on sessions that are almost entirely shell, and deny rules still apply in
 # this mode, which is where the guardrails live.
 CLAUDE_CMD = "claude --permission-mode bypassPermissions"
+# Scrubbed onto the front of every Claude the board launches. The sessions run
+# under the zmx daemon, so they inherit *its* environment, not the board's — and
+# a daemon that happened to be started from an agent's shell carries
+# CLAUDE_CODE_CHILD_SESSION, which makes every Claude born under it silently
+# stop saving transcripts ("Transcript saving is off — inherited ... marker").
+# A conversation without a transcript cannot be resumed, so the next open finds
+# nothing to bring back: to the reader, the session was simply lost. Scrubbing
+# in the command itself makes it irrelevant who started the daemon or the board.
+#
+# The renderer is pinned here for the same reason: per launch, so it binds the
+# board's own sessions and leaves the operator's terminal ones alone. Claude's
+# classic renderer draws into the terminal's normal buffer and repaints its tail
+# region in place, which is the root of the whole history seam — a scrollback
+# holding only what scrolled off the top, never the middles of long messages, so
+# the board had to rebuild the conversation from the record beside it. The
+# fullscreen renderer draws on the alternate screen buffer instead and keeps its
+# own history, which it can write back into the scrollback on request.
+#
+# `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN` is dropped because it is exported from
+# the operator's shell profile to hold their terminal sessions on the classic
+# renderer, it is inherited all the way down through the zmx daemon, and it beats
+# every other switch wherever it survives — measured: with it inherited neither
+# `CLAUDE_CODE_NO_FLICKER=1` nor `--settings '{"tui":"fullscreen"}'` changes the
+# renderer, and with it dropped the session enters the alternate screen.
+#
+# `CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1` is the last of them, and it is here
+# because the fullscreen renderer sends only the cells that changed between
+# frames. That is an incremental update against a model of what the terminal
+# already shows, and this terminal is not the one it is talking to: the bytes
+# cross a pty, a bounded backlog that can trim, a resume offset, and a filter
+# that removes the mouse-mode escapes — so a terminal that falls a frame behind
+# is never corrected, and the fragments simply stay. On screen that reads as
+# Claude's floating "Jump to bottom" button drawn nine times down the middle of
+# a conversation while the session's own renderer holds exactly one. Repainting
+# every cell costs bandwidth on a local socket and buys a screen that cannot
+# drift.
+CLAUDE_ENV_GUARD = (
+    "env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE_SESSION_ID "
+    "-u CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN "
+    "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 CLAUDE_CODE_NO_FLICKER=1 "
+    "CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1"
+)
+
+
+def _conversation_path(cwd: Path, cid: str) -> Path:
+    """Where Claude files this conversation for work done in this tree.
+
+    Claude keeps each conversation under a per-directory store whose name is
+    the directory's path with every non-alphanumeric collapsed to a dash.
+    """
+    project = re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
+    return Path.home() / ".claude" / "projects" / project / f"{cid}.jsonl"
 
 
 def _conversation_on_disk(cwd: Path, cid: str) -> bool:
     """Whether Claude holds a stored conversation for this id in this tree.
 
-    Claude keeps each conversation under a per-directory store whose name is
-    the directory's path with every non-alphanumeric collapsed to a dash.
     Checking before resuming is what keeps the choice deterministic: a stored
     conversation is resumed, an absent one is started fresh, and the pane never
     opens on a resume error for a conversation the OS has since cleaned away.
     """
-    project = re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
-    return (Path.home() / ".claude" / "projects" / project / f"{cid}.jsonl").is_file()
+    return _conversation_path(cwd, cid).is_file()
 
 
-def resumable_conversation(pr: str, kind: str, cwd: Path) -> bool:
+def conversation_home(cid: str, cwd: Path, home: Path | None = None) -> Path | None:
+    """The directory Claude actually filed this conversation under, or None.
+
+    Two candidates, and the second one is not optional. Claude files a
+    conversation under the directory the session was *launched* in, and a `/pr`
+    run launches in the main checkout (`todos.main_checkout` guarantees it) and
+    only then works inside the branch's worktree. So a pull request's own
+    conversation routinely lives under the main checkout while the board asks
+    about the worktree.
+
+    Looking in one place is not a near miss, it is the worst outcome available:
+    the id resolves to nothing, `_claude_command` falls through to `--session-id`,
+    and Claude opens an *empty* conversation under that id in the other
+    directory. On screen that is indistinguishable from a resume that found
+    nothing — and the real conversation, still on disk and often still running,
+    now has a second thing wearing its name. That is how a live 5 MB session was
+    replaced on screen by a 2 KB blank one.
+    """
+    for directory in (cwd, home):
+        if directory and _conversation_path(directory, cid).is_file():
+            return directory
+    return None
+
+
+def resumable_conversation(
+    pr: str, kind: str, cwd: Path, home: Path | None = None, cid: str | None = None
+) -> bool:
     """Whether this kind's conversation could actually be reopened.
 
     Both halves have to hold: the board must still remember an id for the kind
@@ -348,27 +701,97 @@ def resumable_conversation(pr: str, kind: str, cwd: Path) -> bool:
     asks this before drawing the button and the action asks it again before
     acting on one.
     """
-    cid = workflow.claude_id(pr, kind)
-    return bool(cid) and _conversation_on_disk(cwd, cid)
+    return conversation_age(pr, kind, cwd, home, cid) is not None
 
 
-def _claude_command(pr: str, kind: str, cwd: Path, fresh: bool) -> str:
-    """The command a session speaks Claude with, keyed to a durable conversation.
+def conversation_age(
+    pr: str, kind: str, cwd: Path, home: Path | None = None, cid: str | None = None
+) -> float | None:
+    """Seconds since this kind's conversation was last written, or None.
+
+    The page needs the age and not merely the fact, because opening a pull
+    request brings a *recent* conversation back on its own and leaves an old one
+    behind a button. Both halves of that matter: work put down an hour ago is
+    what the reader means to carry on with, and a pull request last touched in
+    March is one they are looking at — reviving those on sight is how browsing a
+    handful of pull requests would leave a Claude running behind each of them.
+
+    The file's mtime rather than anything the board records, because Claude
+    writes it on every turn and the board only learns about a session when it
+    acts on one.
+    """
+    cid = cid or workflow.claude_id(pr, kind)
+    if not cid:
+        return None
+    found = conversation_home(cid, cwd, home)
+    if found is None:
+        return None
+    try:
+        return max(0.0, time.time() - _conversation_path(found, cid).stat().st_mtime)
+    except OSError:
+        return None
+
+
+def _model_flag(model: object) -> str:
+    """The `--model` this session launches with, or nothing at all.
+
+    Resolution order is the card, then the board's default, then no flag —
+    which leaves the operator's own Claude configuration to choose, and is what
+    every session did before this existed. A card is asked first so that
+    picking a model for one prompt does not become a standing change, and the
+    board default is read *here*, at launch, rather than copied onto the card
+    when it was written: changing the default is meant to reach the prompts
+    still waiting to start.
+
+    The value is checked against the allow-list on the way past, because what
+    comes back is interpolated into a command string that reaches `bash -lc`.
+    Anything not on the list leaves the flag off rather than raising, so a
+    retired alias on an old card costs the default, never the session.
+    """
+    chosen = settings.clean_model(model) or settings.model()
+    return f" --model {chosen}" if chosen else ""
+
+
+def _claude_command(
+    pr: str,
+    kind: str,
+    cwd: Path,
+    fresh: bool,
+    home: Path | None = None,
+    model: object = None,
+    cid: str | None = None,
+) -> tuple[str, Path]:
+    """The command a session speaks Claude with, and where to run it.
 
     Every session gets a conversation id the board chose and remembered, so the
     keep-warm bound can reclaim the process while the conversation survives on
     disk: reopening the pull request resumes it where it stopped. `fresh` mints
     a new id, which is how a review replaces its predecessor's conversation
     rather than resuming it.
+
+    The directory comes back with the command because it is not a free choice.
+    Claude resolves `--resume` against the directory it is launched in, so a
+    conversation filed under the main checkout can only be resumed from there —
+    starting it in the worktree finds nothing and quietly opens an empty one
+    instead. Resuming where it lives also reproduces the `/pr` run's own layout,
+    which launched in the main checkout and worked in the worktree from there.
     """
-    cid = None if fresh else workflow.claude_id(pr, kind)
+    cmd = f"{CLAUDE_ENV_GUARD} {CLAUDE_CMD}{_model_flag(model)}"
+    # A caller may name one of the conversations this kind has replaced, to
+    # reach it rather than the current one. Never trusted from the payload: the
+    # id reaches a shell command, so the caller's is checked against the list the
+    # board itself wrote before it is used.
+    if cid and cid not in workflow.superseded_ids(pr, kind):
+        cid = None
+    cid = cid or (None if fresh else workflow.claude_id(pr, kind))
     if not cid:
         cid = str(uuid.uuid4())
         workflow.set_claude_id(pr, kind, cid)
-        return f"{CLAUDE_CMD} --session-id {cid}"
-    if _conversation_on_disk(cwd, cid):
-        return f"{CLAUDE_CMD} --resume {cid}"
-    return f"{CLAUDE_CMD} --session-id {cid}"
+        return f"{cmd} --session-id {cid}", cwd
+    found = conversation_home(cid, cwd, home)
+    if found is not None:
+        return f"{cmd} --resume {cid}", found
+    return f"{cmd} --session-id {cid}", cwd
 
 
 # How long to wait for Claude to draw its prompt before typing into it anyway.
@@ -381,6 +804,112 @@ def _claude_command(pr: str, kind: str, cwd: Path, fresh: bool) -> str:
 # `/pr` line was typed into a program that was not listening yet, Enter was
 # pressed on an empty prompt, and the board reported it started.
 CLAUDE_BOOT_TIMEOUT = 30.0
+
+
+# Sessions whose pane was launched moments ago, by name. A freshly launched
+# Claude — resumed or brand new — reprints its whole conversation into the new
+# pty, so the terminal's backlog IS the complete history and serving a rendered
+# transcript beside it would paint the same conversation twice. Consumed by the
+# history endpoint; the TTL only covers a marker the page never collected.
+FRESH_REPLAY: dict[str, float] = {}
+FRESH_REPLAY_TTL = 180.0
+
+
+def mark_fresh(name: str) -> None:
+    FRESH_REPLAY[name] = time.time()
+
+
+def consume_fresh(name: str) -> bool:
+    """Whether this session's pane was just launched, said once per launch."""
+    now = time.time()
+    for stale in [n for n, at in FRESH_REPLAY.items() if now - at > FRESH_REPLAY_TTL]:
+        del FRESH_REPLAY[stale]
+    return FRESH_REPLAY.pop(name, None) is not None
+
+
+# Which live session a merge is typed into, best first. The reviewing kinds lead
+# because /merge can lean on what that conversation already read; `main` is the
+# general session and last. A `merge` session of its own is not here: reusing one
+# is what the ordinary path already does.
+MERGE_HOSTS = ("converge", "review", "main")
+
+
+def merge_host_kind(pr: str, wanted: str, engine: object) -> str | None:
+    """The kind of live session to merge in, or None to open a merge session.
+
+    `wanted` is the kind the board has on screen, which is the honest answer to
+    "the open session" whenever there is more than one — the order below is only
+    the fallback for a caller that did not say. It is checked against what is
+    actually live rather than trusted, so a stale page cannot type /merge into a
+    session that is not there.
+    """
+    live = live_kinds(pr, engine)
+    if wanted in live:
+        return wanted
+    return next((kind for kind in MERGE_HOSTS if kind in live), None)
+
+
+def live_kinds(pr: str, engine: object) -> set[str]:
+    """The session kinds live for this pull request.
+
+    Work sessions are excluded because their id is a todo id and never a pull
+    request number, so one can only ever be another pull request's by accident
+    of matching text.
+    """
+    return {s.kind for s in engine.live() if s.pr == pr and s.kind != sessions.WORK_KIND}
+
+
+def worktree_holder(pr: str, kind: str, engine: object) -> str | None:
+    """The kind of a different session already standing in this pull request's tree.
+
+    Every kind but `merge` opens in the branch's own worktree, so two kinds is
+    two Claudes in one directory — each with a fixer that commits and a prologue
+    that rebases and force-pushes. Measured once at three sessions writing or
+    waiting in one tree inside nine hours.
+
+    The same kind is not a collision: that is the session itself, and opening it
+    attaches rather than adding a writer.
+    """
+    return next((k for k in sorted(live_kinds(pr, engine)) if k != kind), None)
+
+
+def refuse_busy_replace(pr: str, kind: str, engine: object, force: bool) -> None:
+    """Refuse to replace this session while it is in the middle of something.
+
+    A fresh review or converge is a replacement, not a resume, and the replacing
+    is the point — a second `/check` carrying the first one's conversation
+    answers about its findings rather than the current diff. So an idle session
+    is still replaced silently, and re-review keeps its single press.
+
+    What must not happen silently is the other case: a run that has been working
+    for forty minutes ended by a second press of the button that started it,
+    with no prompt and its conversation orphaned under an id the replacement has
+    already overwritten.
+
+    `ready_for_a_prompt` is the gate rather than `waiting_for_a_human`, because
+    both of its refusals cost something here — mid-turn destroys running work,
+    and a menu awaiting a choice destroys a decision somebody still has to make.
+    Its failure modes point the right way for a destructive action too: an empty
+    or unreadable screen, and a session still booting, all read as busy and
+    refuse rather than replace.
+
+    A session that does not exist is not a replacement at all, so the first press
+    on a pull request is never refused.
+    """
+    if force:
+        return
+    name = sessions.session_name(pr, kind)
+    if not engine.exists(name):
+        return
+    ok, why = attention.ready_for_a_prompt(engine.screen(name))
+    if ok:
+        return
+    raise ActionError(
+        f"#{pr}'s {kind} session is busy: {why}. Press again to replace it, "
+        "or open it to see what it is doing.",
+        409,
+        retry=True,
+    )
 
 
 def session_action(
@@ -403,16 +932,39 @@ def session_action(
         raise ActionError(f"action must be one of {', '.join(SESSION_ACTIONS)}")
 
     spec = SESSION_ACTIONS[action]
-    engine = tmux if tmux is not None else sessions.Tmux()
+    engine = tmux if tmux is not None else backends.current()
     if not engine.available():
         raise ActionError("tmux is not installed, so the board cannot hold sessions", 409)
-    if action == "merge" and engine.exists(sessions.session_name(pr, "review")):
-        # A live review session already holds the whole pull request — /merge
-        # even falls back to "the PR /check reviewed in this conversation" — so
-        # the merge runs there rather than in a third Claude. Safe because
-        # /merge tears the worktree down as its final chained act, after
-        # everything that needs a working shell has run.
-        spec = {"kind": "review", "send": spec["send"], "fresh": False}
+    if action == "merge":
+        # A session that already holds this pull request runs the merge, rather
+        # than a third Claude opening beside it. /merge even falls back to "the
+        # PR /check reviewed in this conversation", so the one already looking
+        # at it is the right place. Safe because the session exists: `cwd` and
+        # `home` only choose where a session is *created*, so reusing one types
+        # into the shell it already has, and /merge tears the worktree down as
+        # its final chained act, after everything needing that shell has run.
+        #
+        # Only `review` was considered here, which stopped matching how the
+        # board is used: review runs under /converge now, so the open session is
+        # a converge one and every merge opened a third session next to it.
+        chosen = merge_host_kind(pr, str(payload.get("in_kind", "")).strip(), engine)
+        if chosen:
+            spec = {"kind": chosen, "send": spec["send"], "fresh": False}
+    else:
+        # Every other action opens in the branch's own worktree, so a live
+        # session of another kind there is a second writer rather than a second
+        # window. `merge` is exempt above because it asks the same question and
+        # answers it better: its command is a one-shot any holder can run, so it
+        # redirects into that session instead of refusing. A converge or a check
+        # each drive their own loop, and typing one into a session running the
+        # other stacks two loops in one conversation.
+        holder = worktree_holder(pr, spec["kind"], engine)
+        if holder is not None:
+            raise ActionError(
+                f"#{pr}'s {holder} session is already in that worktree. Open it rather than "
+                "starting a second Claude beside it, or park it first.",
+                409,
+            )
     if spec.get("needs_worktree") and not (cwd and cwd.is_dir()):
         raise ActionError(
             "converge needs the branch's worktree and this pull request has none — "
@@ -421,13 +973,28 @@ def session_action(
         )
     at_home = spec.get("home") == "repo"
     where = repo_root if at_home or not (cwd and cwd.is_dir()) else cwd
+    # The other place a conversation for this pull request can be filed. A `/pr`
+    # run launches in the main checkout and works in the worktree from there, so
+    # the transcript belongs to the checkout even though the work does not.
+    home = todos.main_checkout(repo_root)
 
-    if action in REOPEN_ACTIONS and not resumable_conversation(pr, spec["kind"], where):
+    # Asked about the conversation this is actually reopening, which is the
+    # named one when a superseded id was given: the current id may well have no
+    # transcript, and refusing on its absence would hide the older one behind it.
+    wanted_cid = str(payload.get("cid") or "") or None
+    if wanted_cid and wanted_cid not in workflow.superseded_ids(pr, spec["kind"]):
+        raise ActionError("that conversation is not one this session replaced", 409)
+    if action in REOPEN_ACTIONS and not resumable_conversation(
+        pr, spec["kind"], where, home, wanted_cid
+    ):
         raise ActionError("there is no saved conversation to bring back", 409)
 
-    command = _claude_command(pr, spec["kind"], where, spec["fresh"])
+    # `where` can move here: a conversation filed under the main checkout has to
+    # be resumed from there, or Claude finds nothing and opens an empty one.
+    command, where = _claude_command(pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid)
     try:
         if spec["fresh"]:
+            refuse_busy_replace(pr, spec["kind"], engine, bool(payload.get("force")))
             # The recorded verdict describes the review being replaced, so it
             # goes before the new one starts — a queue still coloured by the
             # old review while a new one runs would be answering the wrong
@@ -436,7 +1003,16 @@ def session_action(
             name = engine.restart(pr, where, command, spec["kind"])
             started = True
         else:
+            # Opening an idle session relaunches it on its own conversation,
+            # which is what resuming in iTerm does and the only thing that
+            # makes the visible screen right: Claude reprints the whole run at
+            # this terminal's size. A working session, a drafted prompt or a
+            # queued message is attached instead — the relaunch would eat them.
             name, started = engine.ensure(pr, where, command, spec["kind"])
+        if started:
+            # A just-launched pane reprints its conversation from the top, so
+            # the terminal must not also be handed a rendered transcript.
+            mark_fresh(name)
         if spec["send"]:
             # Claude has to have drawn its prompt before it can be typed into.
             # Keystrokes sent to a program still starting up are dropped, which
@@ -453,6 +1029,25 @@ def session_action(
         message=f"{action} on #{pr}",
         command=[name, spec["send"].format(pr=pr) if spec["send"] else "(attach only)"],
     )
+
+
+def park_sessions(engine: object, match) -> list[str]:
+    """End the live sessions `match` selects, and report what was ended.
+
+    Parking is the opposite of removing: it closes the window, never the work.
+    The board mints a conversation id for every session it opens and remembers
+    it, so a killed Claude is resumed by the next open rather than started
+    empty — which is what makes this safe to offer as a button rather than as
+    a thing the operator does with a heavy heart.
+
+    Nothing else is written. The card, its prompt, its pin, its verdict and its
+    conversation id all belong to records this does not touch, so the only
+    difference afterwards is that no process is holding memory.
+    """
+    names = [s.name for s in engine.live() if match(s)]
+    for name in names:
+        engine.kill(name)
+    return names
 
 
 def todo_action(repo_root: Path, payload: dict) -> tuple[ActionResult, str | None]:
@@ -472,7 +1067,11 @@ def todo_action(repo_root: Path, payload: dict) -> tuple[ActionResult, str | Non
             raise ActionError("the prompt is empty")
         if len(prompt) > todos.MAX_PROMPT:
             raise ActionError("that prompt is too long to save")
-        item = todos.add(prompt)
+        item = todos.add(
+            prompt,
+            plain=bool(payload.get("plain")),
+            model=settings.clean_model(payload.get("model")),
+        )
         if payload.get("start"):
             return _todo_start(repo_root, item)
         return ActionResult(True, 0, "saved", []), None
@@ -492,6 +1091,41 @@ def todo_action(repo_root: Path, payload: dict) -> tuple[ActionResult, str | Non
             raise ActionError("no saved prompt with that id")
         short = removed["prompt"][:48] + ("…" if len(removed["prompt"]) > 48 else "")
         return ActionResult(True, 0, f"removed “{short}”", [removed["id"]]), None
+    if action == "edit":
+        prompt = str(payload.get("prompt", "")).strip()
+        if not prompt:
+            raise ActionError("the prompt is empty")
+        if len(prompt) > todos.MAX_PROMPT:
+            raise ActionError("that prompt is too long to save")
+        item = todos.edit(
+            str(payload.get("id", "")),
+            prompt,
+            plain=bool(payload.get("plain")),
+            model=settings.clean_model(payload.get("model")),
+        )
+        if item is None:
+            raise ActionError("no saved prompt with that id")
+        # Said plainly rather than left to be discovered. The card is what a
+        # start types, so editing one that has already run changes the next
+        # start and reaches nothing in the conversation already holding the old
+        # words — which is not what "saved" implies on its own.
+        if item.get("started_at"):
+            return ActionResult(True, 0, "saved — its session still has the old prompt", []), None
+        return ActionResult(True, 0, "saved", []), None
+    if action == "rename":
+        # A title is display only: the prompt is still what gets typed into the
+        # session, and clearing the title puts it back as the name. So this can
+        # never lose what the user wrote, which is why it needs no confirmation.
+        item = todos.rename(str(payload.get("id", "")), str(payload.get("title", "")))
+        if item is None:
+            raise ActionError("no saved prompt with that id")
+        named = "named" if item.get("title") else "back to its prompt"
+        return ActionResult(True, 0, named, []), None
+    if action == "pin":
+        item = todos.set_pinned(str(payload.get("id", "")), bool(payload.get("pinned")))
+        if item is None:
+            raise ActionError("no saved prompt with that id")
+        return ActionResult(True, 0, "pinned" if item["pinned"] else "unpinned", []), None
     if action == "restore":
         item = todos.restore(str(payload.get("id", "")))
         return ActionResult(bool(item), 0, "restored" if item else "nothing to restore", []), None
@@ -501,7 +1135,20 @@ def todo_action(repo_root: Path, payload: dict) -> tuple[ActionResult, str | Non
         if item is None:
             raise ActionError("no saved prompt with that id")
         return _todo_start(repo_root, item)
-    raise ActionError("action must be add, remove, restore or start")
+    if action == "park":
+        wanted = str(payload.get("id", ""))
+        item = next((i for i in todos.load() if i["id"] == wanted), None)
+        if item is None:
+            raise ActionError("no saved prompt with that id")
+        engine = backends.current()
+        if not engine.available():
+            raise ActionError("tmux is not installed, so the board cannot hold sessions", 409)
+        ended = park_sessions(engine, lambda s: s.name == item.get("session"))
+        # Kept exactly as it was, `started_at` included: that is what tells the
+        # next start to resume rather than to type the prompt again, so a parked
+        # card must not look like one that was never started.
+        return ActionResult(True, 0, "parked" if ended else "nothing to park", []), None
+    raise ActionError("action must be add, edit, remove, rename, pin, restore, start or park")
 
 
 def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
@@ -512,7 +1159,7 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
     work over from an empty context. The prompt is typed only the first time
     for the same reason — a resumed conversation already has it.
     """
-    engine = sessions.Tmux()
+    engine = backends.current()
     if not engine.available():
         raise ActionError("tmux is not installed, so the board cannot hold sessions", 409)
     first_time = not item.get("started_at")
@@ -535,12 +1182,15 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
     home = todos.main_checkout(repo_root)
     resuming = resumable_conversation(item["id"], "work", home)
     try:
-        name, started = engine.ensure(
-            item["id"],
-            home,
-            _claude_command(item["id"], "work", home, fresh=False),
-            "work",
+        work_command, work_home = _claude_command(
+            item["id"], "work", home, fresh=False, model=item.get("model")
         )
+        name, started = engine.ensure(item["id"], work_home, work_command, "work")
+        if started:
+            # A just-launched pane resumes its conversation and reprints it
+            # from the top, so the terminal must not also be handed a rendered
+            # transcript beside the replay.
+            mark_fresh(name)
         # Typed whenever the conversation behind the session is empty, not only
         # the very first time. A prompt whose conversation could not be found
         # otherwise opened a blank Claude that was never told what to work on —
@@ -548,9 +1198,12 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
         typed = True
         if started and (first_time or not resuming):
             typed = engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
-            # One line: an embedded newline would submit the prompt early,
-            # since Enter is how the input is sent.
-            engine.send(name, "/pr " + " ".join(item["prompt"].split()))
+            # A plain card's prompt goes in verbatim — it was saved with the
+            # /pr switch off, for a question or a task that should not become
+            # a branch. One line either way: an embedded newline would submit
+            # early, since Enter is how the input is sent.
+            flat = " ".join(item["prompt"].split())
+            engine.send(name, flat if item.get("plain") else "/pr " + flat)
         todos.mark_started(item["id"], name)
         if started and first_time and not typed:
             # Typed anyway — a prompt a second from being drawn is worth the
@@ -560,7 +1213,10 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
             # made the empty session so puzzling to find.
             message = "started, but Claude was slow to wake — check the prompt landed"
         elif started and first_time:
-            message = "started — /pr is planning"
+            if item.get("plain"):
+                message = "started — Claude has the prompt"
+            else:
+                message = "started — /pr is planning"
         elif started and resuming:
             message = "brought back — its conversation resumed"
         elif started:
@@ -570,6 +1226,113 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
         return ActionResult(True, 0, message, [name]), name
     except sessions.SessionError as exc:
         raise ActionError(f"the work session could not be prepared: {exc}", 409) from exc
+
+
+BACKLOG_ACTIONS = ("add", "edit", "remove", "move", "run", "restore")
+
+
+def backlog_session(subject: str) -> str:
+    """The session a subject's backlog fires into.
+
+    A pull request has several sessions and this names `main` alone. The others
+    are each driving something of their own — a review is answering its own
+    findings, a converge run is mid-cycle — and a prompt from a list written
+    about the branch is not an answer to any of them. A work card has exactly
+    one session, so there is nothing to choose.
+    """
+    subject = backlog.clean_subject(subject)
+    if subject.startswith("work-"):
+        return sessions.session_name(subject[len("work-") :], sessions.WORK_KIND)
+    return sessions.session_name(subject[len("pr-") :], "main")
+
+
+def backlog_action(payload: dict) -> ActionResult:
+    """A session's queue of prompts: add, edit, remove, reorder, fire, put back."""
+    action = str(payload.get("action", "")).strip()
+    if action not in BACKLOG_ACTIONS:
+        raise ActionError(f"action must be one of {', '.join(BACKLOG_ACTIONS)}")
+    try:
+        subject = backlog.clean_subject(payload.get("subject"))
+    except backlog.BacklogError as exc:
+        raise ActionError(str(exc)) from exc
+    item_id = str(payload.get("id", ""))
+
+    try:
+        if action == "add":
+            backlog.add(subject, str(payload.get("prompt", "")))
+            return ActionResult(True, 0, "queued", [])
+        if action == "edit":
+            if backlog.edit(subject, item_id, str(payload.get("prompt", ""))) is None:
+                raise ActionError("no queued prompt with that id")
+            return ActionResult(True, 0, "saved", [])
+        if action == "remove":
+            if backlog.remove(subject, item_id) is None:
+                raise ActionError("no queued prompt with that id")
+            return ActionResult(True, 0, "removed", [])
+        if action == "move":
+            if backlog.move(subject, item_id, int(payload.get("delta") or 0)) is None:
+                raise ActionError("no queued prompt with that id")
+            return ActionResult(True, 0, "moved", [])
+        if action == "restore":
+            if backlog.restore_sent(subject, item_id) is None:
+                raise ActionError("that prompt is not in the sent list")
+            return ActionResult(True, 0, "back at the top", [])
+    except backlog.BacklogError as exc:
+        raise ActionError(str(exc)) from exc
+    return _backlog_run(subject, bool(payload.get("force")))
+
+
+def _backlog_run(subject: str, force: bool) -> ActionResult:
+    """Type the top prompt into the session and take it off the queue.
+
+    The order matters and is the whole safety of it: the prompt is read first,
+    sent second, and only removed once the send has returned. A queue emptied
+    by a send that then failed is a prompt the operator has to reconstruct from
+    memory, which is the thing this store exists to prevent.
+    """
+    queued = backlog.load(subject)["items"]
+    if not queued:
+        raise ActionError("there is nothing queued to run")
+    name = backlog_session(subject)
+    engine = backends.current()
+    if not engine.available():
+        raise ActionError("tmux is not installed, so the board cannot reach the session", 409)
+    if not any(s.name == name for s in engine.live()):
+        # Never started as a side effect. Opening a session is a bigger action
+        # than this button offers, and one started here would be handed the
+        # prompt before anybody had seen what it opened into.
+        raise ActionError("that session is not open — open it first, then run this", 409)
+    if not force:
+        ok, why = attention.ready_for_a_prompt(engine.screen(name))
+        if not ok:
+            raise ActionError(f"the session is busy: {why}", 409)
+    item = queued[0]
+    # One line, for the reason `_todo_start` gives: Enter is how the input is
+    # sent, so an embedded newline submits half a prompt and leaves the rest
+    # typed into the box behind it.
+    engine.send(name, " ".join(item["prompt"].split()))
+    backlog.pop_top(subject)
+    return ActionResult(True, 0, "sent to the session", [name])
+
+
+def settings_action(payload: dict) -> ActionResult:
+    """Change a board-wide preference. Today: which model sessions launch on.
+
+    Takes effect on the next session the board starts, never on one already
+    running — a model is chosen when Claude is launched, so a live pane keeps
+    the one it was started with until it is restarted.
+    """
+    if "model" not in payload:
+        raise ActionError("nothing to set")
+    wanted = payload.get("model")
+    # Empty is the real "no preference" answer, so only a value that was meant
+    # to name a model and does not is an error. Silently storing it as "no
+    # preference" would read as the board accepting a model it will not launch.
+    if wanted and not settings.clean_model(wanted):
+        raise ActionError(f"{wanted!r} is not a model the board can launch")
+    chosen = settings.set_model(wanted)
+    label = settings.MODEL_LABELS.get(chosen, "your Claude default")
+    return ActionResult(True, 0, f"new sessions will run on {label}", [])
 
 
 ATTACH_SCRIPT = Path(__file__).resolve().parent / "attach-session.sh"
@@ -648,6 +1411,7 @@ def start_gate(payload: dict, cwd: Path | None = None) -> ActionResult:
     except OSError as exc:
         raise ActionError(f"the gate could not be started: {exc}", 409) from exc
 
+    _detach(proc)
     workflow.record_gate(pr, proc.pid, sha, str(log), str(exit_file))
     return ActionResult(
         ok=True,
@@ -704,12 +1468,14 @@ def stop_run(run_dir: Path, platforms: tuple, payload: dict) -> ActionResult:
     The pid is never taken from the request. It is read from the run this board
     itself recorded, so the endpoint can only ever stop a run it knows about.
     """
-    platform = str(payload.get("platform", "")).strip()
-    if platform not in platforms:
+    # A lane, under the name the wire has always used. An older page sends `ios`
+    # and means the phone, which is the lane it had before there was a second.
+    lane = resolve_lane(str(payload.get("platform", "")).strip())
+    if lane not in platforms:
         raise ActionError(f"platform must be one of {', '.join(platforms)}")
 
-    status = run_dir / f"run-{platform}"
-    owner = _recorded_owner(run_dir, platform)
+    status = run_dir / f"run-{lane}"
+    owner = _recorded_owner(run_dir, lane)
     if owner is None:
         raise ActionError("there is no run recorded for that device", 409)
 
@@ -738,7 +1504,7 @@ def stop_run(run_dir: Path, platforms: tuple, payload: dict) -> ActionResult:
         # run, which is not wrong.
         pass
 
-    return ActionResult(ok=True, exit_code=0, message=f"stopped the {platform} run", command=[])
+    return ActionResult(ok=True, exit_code=0, message=f"stopped the {lane} run", command=[])
 
 
 def reprioritize_capability(

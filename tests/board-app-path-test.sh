@@ -67,7 +67,27 @@ done <<<"$build_keys"
 grep -q 'process.environment = ' "$SWIFT" ||
 	fail "$SWIFT no longer sets the board's environment, so it inherits launchd's PATH"
 
+# The signature has to seal the whole bundle, so nothing may be written into the
+# .app after `codesign` runs. A file added afterwards makes the signature fail to
+# verify, and an app whose signature does not verify has no identity for macOS to
+# match a permission grant against — so every read of Claude's transcripts asks
+# again, and the board polls those every couple of seconds. The build stamp was
+# written one line past the signing block and produced exactly that: a permission
+# dialog every few seconds, saying nothing about why.
+BUILD="scripts/board/shell/build.sh"
+stamp_at=$(grep -n '>"\$stamp_file"' "$BUILD" | cut -d: -f1 | head -1)
+sign_at=$(grep -n 'codesign --force' "$BUILD" | cut -d: -f1 | head -1)
+if [ -z "$stamp_at" ] || [ -z "$sign_at" ]; then
+	fail "the build no longer stamps or no longer signs, so this guard is reading the wrong file"
+elif [ "$stamp_at" -gt "$sign_at" ]; then
+	fail "the build stamp is written after signing, which breaks the seal and re-asks every permission"
+fi
+
+# And the build checks its own work, because the only symptom is a dialog.
+grep -q 'codesign --verify --strict "$app"' "$BUILD" ||
+	fail "the build never verifies the signature it just made, so a broken seal is silent"
+
 if [ "$status" -eq 0 ]; then
-	echo "board-app-path: shell bakes and reads the same keys ($(tr '\n' ' ' <<<"$swift_keys"))"
+	echo "board-app-path: shell bakes its env, and signs a bundle nothing is added to after ($(tr '\n' ' ' <<<"$swift_keys"))"
 fi
 exit "$status"

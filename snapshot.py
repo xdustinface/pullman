@@ -19,9 +19,14 @@ import re
 import subprocess
 import time
 
+import backends
+import backlog
+import conversations
 import sessions
+import settings
 import state
 import todos
+import workflow
 from cache import Cache
 from config import BoardConfig, PoolConfig
 from model import Item, LaneActivity, Panel, PullRequest, VerdictSegment, jsonable
@@ -349,8 +354,41 @@ class Board:
                 # not code: "ios" is the key the run scripts write, "iPhone" is
                 # what the person holding it calls the thing.
                 "appRunLabels": dict(self.appruns.cfg.labels) if self.appruns else {},
+                # Which pull requests are held at the top of their column. A
+                # list of its own rather than a field on each pull, because a
+                # pull is what GitHub said it is and a pin is this board's own
+                # note about it — and because the workflow map beside it is
+                # deliberately absent for a pull with nothing going on, which
+                # is exactly when a pin still has to be readable.
+                "pins": [str(p.number) for p in pulls if workflow.pinned(str(p.number))],
                 "todos": self._todos_view(),
+                # How many prompts each session has queued behind it, so the
+                # drawer's own toggle can say so without being opened. Counts
+                # only: the prompts themselves are read when the drawer opens,
+                # because carrying every subject's words through a two-second
+                # poll would be paying for all of them to render one.
+                "backlog_counts": self._backlog_counts(),
+                # What Remove can still take back. Carried in the snapshot
+                # rather than fetched when the list is opened, because it is
+                # opened in a hurry after a misclick and a round trip then is
+                # the one moment it must not cost anything.
+                "trash": self._trash_view(),
+                # False until the session backend has answered once. An empty
+                # session list means "none running" only when this is true.
+                "sessions_known": self._live_read_ok,
                 "state": self._state_view(),
+                # Board-wide preferences, so the page renders what the board is
+                # actually set to rather than what this browser last chose. The
+                # vocabulary rides along with the value: the models a dropdown
+                # may offer are the ones the launcher will accept, and deriving
+                # them from one list is what keeps an option from being offered
+                # and then silently ignored.
+                "settings": {
+                    "model": settings.model(),
+                    "models": [
+                        {"id": m, "label": settings.MODEL_LABELS.get(m, m)} for m in settings.MODELS
+                    ],
+                },
                 # Branch to open pull request, so a lane or a queued ticket can
                 # say which review its build belongs to. Built once here rather
                 # than scanned per row in the page.
@@ -666,7 +704,14 @@ class Board:
                 run = prruns.load(worktree.path, pull.branch, worktree.tree_hash)
                 if run is not None:
                     pull = dataclasses.replace(pull, pr_run=run)
+            local = getattr(worktree, "head", None) if worktree is not None else None
+            pull = dataclasses.replace(
+                pull,
+                local_head={"sha": local} if local else None,
+                remote_head={"sha": pull.head_sha} if pull.head_sha else None,
+            )
             pulls.append(pull)
+        pulls = describe_heads(pulls, self.cfg.repo_root)
         pulls.sort(key=lambda p: -p.number)
         panel = Panel(
             name="github",
@@ -706,6 +751,11 @@ class Board:
             number = sess.pr
             # Work sessions are keyed by a todo id, not a pull request number,
             # so they never belong in this join (and must not cost a gh call).
+            # Asked of the kind rather than of the id, which only looked like it
+            # excluded them: a todo id is twelve hex characters, so roughly one
+            # in three hundred is all digits and passed for a pull request.
+            if sess.kind == sessions.WORK_KIND:
+                continue
             if not number or not number.isdigit() or number in open_numbers or number in seen:
                 continue
             seen.add(number)
@@ -800,7 +850,7 @@ class Board:
                 severity="attention",
                 kind="prrun",
                 rank=7,
-                title=f"{label} converge died mid-run",
+                title=f"{label} {run.get('stage') or 'a run'} died mid-run",
                 why=(
                     "the run stopped stamping and its owner process is gone, so the worktree "
                     "state is unknown — look at it before re-running anything"
@@ -836,11 +886,61 @@ class Board:
         live = {s.name for s in self._sessions_live()}
         for item in items:
             item["running"] = bool(item.get("session")) and item["session"] in live
+            # Not the same claim as "its session has ended", and the page draws
+            # them differently: until the backend has answered once, a card that
+            # names a session is one whose state nobody knows yet. Saying
+            # "closed" there invites parking or restarting a session that is
+            # running perfectly well somewhere the board could not see.
+            item["session_unknown"] = bool(item.get("session")) and not self._live_read_ok
+        return items
+
+    def _backlog_counts(self) -> dict[str, int]:
+        """Pending prompt counts per subject, or nothing if they cannot be read.
+
+        Never fatal: a backlog directory that will not list is a drawer with no
+        number on it, which is a great deal better than a snapshot that fails
+        and takes the whole board with it.
+        """
+        try:
+            return backlog.counts()
+        except (OSError, RuntimeError):
+            return {}
+
+    def _trash_view(self) -> list[dict]:
+        """Removed cards the board can put back, each stamped live or not.
+
+        Work cards and dismissed pull requests, in one list, because "put back
+        the thing I just removed" is one question and having to know which kind
+        of card it was before looking is not an answer. They are merged newest
+        first and each carries what its own restore needs.
+        """
+        items = todos.recently_removed()
+        live = {s.name for s in self._sessions_live()}
+        for item in items:
+            item["running"] = bool(item.get("session")) and item["session"] in live
+        # A dismissed pull request never has a live session — ending them is
+        # what the dismissal was — so it is stamped by what it can bring back
+        # rather than by what is still up.
+        for entry in workflow.recently_dismissed():
+            items.append(
+                {
+                    "pr": str(entry.get("pr")),
+                    "title": str(entry.get("title") or ""),
+                    "kinds": list(entry.get("kinds") or []),
+                    "removed_at": entry.get("removed_at"),
+                    "running": False,
+                }
+            )
+        items.sort(key=lambda i: i.get("removed_at") or 0, reverse=True)
         return items
 
     def forget_sessions(self) -> None:
         """Drop the live-session cache, so a dismiss is visible on the next poll."""
         self._live_sessions = (0.0, [])
+        # Whether the backend has ever answered. Until it has, an empty list is
+        # "not asked yet", not "nothing is running".
+        self._live_read_ok = False
+        self._live_reads_failed = 0
 
     def _sessions_live(self) -> list:
         ts, cached = self._live_sessions
@@ -848,10 +948,31 @@ class Board:
         if now - ts < 10:
             return cached
         try:
-            live = sessions.Tmux().sessions()
+            live = backends.current().live()
         except (sessions.SessionError, subprocess.SubprocessError):
-            live = cached
+            # A read that failed is not an answer, and the answer it used to be
+            # mistaken for is the worst one available: on a cold start `cached`
+            # is empty, so one slow `zmx list` rendered every card as having no
+            # session — which now reads as "parked", a state the operator acts
+            # on. Observed on a restart with 69 sessions alive, every one of
+            # them shown as closed.
+            #
+            # So the failure is not stamped into the cache. Returning the last
+            # known list is still the best guess available, but writing it with
+            # a fresh timestamp would serve that guess for the whole window
+            # instead of retrying on the next poll two seconds later, which is
+            # what turned a blink into ten seconds of a board saying the
+            # machine was idle.
+            self._live_reads_failed += 1
+            return cached
+        # Asked here because a conversation can only be followed while its
+        # process is alive: `/clear` starts a new one under a new id, and once
+        # the session has been evicted there is nothing left to read it from.
+        # This is the board's one regular pass over live sessions, so it is
+        # also the only place the question can be asked in time.
+        conversations.follow(live)
         self._live_sessions = (now, live)
+        self._live_read_ok = True
         return live
 
     def _long_hold_item(
@@ -1208,6 +1329,68 @@ class Board:
 # -- joins and derivations --------------------------------------------------
 
 
+def describe_heads(pulls: list[PullRequest], root) -> list[PullRequest]:
+    """Give every head sha its subject and date, in one git call for the lot.
+
+    Every worktree shares the repository's object store, so one `git log` at the
+    root describes a commit whichever worktree it belongs to, and the whole board
+    costs one call rather than two per pull request.
+
+    `--ignore-missing` is what makes that safe: a remote head this machine has
+    never fetched is an unknown object, and without it one such sha makes `git
+    log` refuse the entire list — so a single unfetched branch would leave every
+    other pull request undescribed. Undescribed is a fine outcome on its own; the
+    sha is still shown, which is the part that says whether the two sides agree.
+    """
+    wanted = {
+        head["sha"]
+        for pull in pulls
+        for head in (pull.local_head, pull.remote_head)
+        if head and head.get("sha")
+    }
+    if not wanted:
+        return pulls
+    described: dict[str, dict] = {}
+    try:
+        proc = subprocess.run(  # noqa: S603 - fixed argv, shas matched below
+            [
+                "git",
+                "-C",
+                str(root),
+                "log",
+                "--no-walk",
+                "--ignore-missing",
+                "--format=%H%x09%ct%x09%s",
+                *sorted(wanted),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        for line in proc.stdout.splitlines():
+            sha, _, rest = line.partition("\t")
+            stamp, _, subject = rest.partition("\t")
+            if sha not in wanted:
+                continue
+            described[sha] = {
+                "subject": subject,
+                "ts": float(stamp) if stamp.isdigit() else None,
+            }
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return pulls
+
+    def fill(head: dict | None) -> dict | None:
+        if not head or not head.get("sha"):
+            return None
+        return {**head, **described.get(head["sha"], {})}
+
+    return [
+        dataclasses.replace(p, local_head=fill(p.local_head), remote_head=fill(p.remote_head))
+        for p in pulls
+    ]
+
+
 def attach_worktree(pull: PullRequest, worktree, cfg, now: float) -> PullRequest:
     if worktree is None:
         return dataclasses.replace(
@@ -1245,8 +1428,23 @@ def bucket_for(pull: PullRequest, verdict: str, cfg, now: float) -> str:
 
 
 def is_ready(pull: PullRequest, cfg: BoardConfig) -> bool:
-    """Whether a PR can be merged as it stands, with no caveat worth reading first."""
+    """Whether a PR can be merged as it stands, with no caveat worth reading first.
+
+    A stacked pull request never qualifies, however green it is. Merging one
+    lands it in its parent's branch rather than in the trunk, so "ready to
+    merge" would be inviting an action that does not do what the column says —
+    and the parent can still change under it, which would make the review that
+    earned the green a review of something else. It stays in progress until it
+    is rebased onto the trunk, which is the moment it becomes a real candidate.
+
+    Trunk unknown (no GitHub config) means every pull request is judged on its
+    own merits as before, rather than every one being demoted by a comparison
+    that cannot be made.
+    """
     if pull.bucket != "green" or pull.draft:
+        return False
+    trunk = cfg.github.trunk if cfg.github else None
+    if trunk and pull.base and pull.base != trunk:
         return False
     if pull.mergeable != "MERGEABLE":
         return False

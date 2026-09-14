@@ -45,6 +45,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import backlog
 import todos
 import workflow
 
@@ -54,10 +55,37 @@ import workflow
 # location for data that is written rather than authored.
 DEFAULT_ROOT = "~/.local/state/ops-board"
 
+# The one knob that moves the whole root, so a test never has to construct a
+# path inside the real one.
+#
+# `hold_pool` is deliberately not under the adopted `--state-dir`, so before
+# this existed a test that needed its own pool had no way to stay out of the
+# developer's root: it had to create a directory beside their live board's and
+# remove it afterwards. That `rm -rf` was built from the pool name, and one edit
+# to that name pointed it at the real board and erased its todos, its trash and
+# its workflow records. Pointing the root itself somewhere disposable leaves a
+# test with nothing in the shared root to clean up, so the mistake has no path
+# to the real data rather than a rule against taking it.
+ROOT_ENV = "PATCHLY_BOARD_STATE_ROOT"
+
+
+def state_root() -> Path:
+    """The root every board's directory and pool lock sit under."""
+    return Path(os.path.expanduser(os.environ.get(ROOT_ENV) or DEFAULT_ROOT))
+
+
 TODOS_FILE = "todos.json"
 TRASH_FILE = "todos-removed.json"
 WORKFLOW_SUBDIR = "workflow"
+# The per-session prompt queues, one file per subject. Its own subdirectory
+# for the same reason the workflow records have one: a directory listing is
+# how the board counts them, and mixing them in with the single-file stores
+# would make that listing a filter instead.
+BACKLOG_SUBDIR = "backlog"
 LOCK_FILE = "board.lock"
+# The pool lock's name, kept beside the default state directory rather than
+# inside whichever one was adopted: see `hold_pool`.
+POOL_LOCK_FILE = "pool.lock"
 # Where a file dropped or pasted into the page is put so it has somewhere on
 # disk to be named from. Under the state directory rather than the system temp,
 # because the path is handed to Claude and typed into a session that may still
@@ -104,7 +132,7 @@ class StateReport:
 
 def default_dir(name: str) -> Path:
     """This board's directory under the shared root."""
-    return Path(os.path.expanduser(DEFAULT_ROOT)) / name
+    return state_root() / name
 
 
 def adopt(state_dir: Path, legacy_root: Path | None = None) -> StateReport:
@@ -121,6 +149,7 @@ def adopt(state_dir: Path, legacy_root: Path | None = None) -> StateReport:
     carried = _carry_forward(state_dir, legacy_root) if legacy_root else ()
     todos.STATE_DIR = state_dir
     workflow.WORKFLOW_DIR = state_dir / WORKFLOW_SUBDIR
+    backlog.BACKLOG_DIR = state_dir / BACKLOG_SUBDIR
     global DROPS_DIR
     DROPS_DIR = state_dir / DROPS_SUBDIR
     return StateReport(dir=state_dir, created=created, carried=carried)
@@ -200,7 +229,11 @@ def is_empty(state_dir: Path | None = None) -> bool:
         return True
     if any((root / name).exists() for name in (TODOS_FILE, TRASH_FILE)):
         return False
-    return not any((root / WORKFLOW_SUBDIR).glob("pr-*.json"))
+    if any((root / WORKFLOW_SUBDIR).glob("pr-*.json")):
+        return False
+    # Counted too, or a directory holding nothing but backlogs reads as the
+    # wrong directory and the page says so over the operator's own prompts.
+    return not any((root / BACKLOG_SUBDIR).glob("*.json"))
 
 
 class AlreadyRunning(Exception):
@@ -210,9 +243,14 @@ class AlreadyRunning(Exception):
     rather than leaving the operator to hunt for a process.
     """
 
-    def __init__(self, state_dir: Path, holder: dict) -> None:
+    def __init__(self, state_dir: Path, holder: dict, pool: str | None = None) -> None:
         self.state_dir = state_dir
         self.holder = holder
+        # The project whose sessions are already claimed, when it was the pool
+        # that refused rather than the directory. The two need different advice:
+        # a fresh `--state-dir` is the way past the directory lock and is
+        # exactly what must not get past this one.
+        self.pool = pool
         super().__init__(f"another board is already using {state_dir}")
 
     def explain(self) -> str:
@@ -224,12 +262,21 @@ class AlreadyRunning(Exception):
             mins = max(0, int((time.time() - started) / 60))
             since = f", running for {mins} min" if mins else ", just started"
         where = f"\n  It is serving {url}" if url else ""
+        if self.pool:
+            return (
+                f"another board already holds {self.pool}'s sessions\n"
+                f"  Holder: pid {pid if pid else 'unknown'}{since}.{where}\n"
+                "  Every board for a project reaps the same pool of sessions, wherever its own\n"
+                "  records live, so a second one collects what the first is holding. A separate\n"
+                "  --state-dir does not make this safe: it moves the records, not the sessions.\n"
+                "  Quit the running board first."
+            )
         return (
             f"another board is already using {self.state_dir}\n"
             f"  Holder: pid {pid if pid else 'unknown'}{since}.{where}\n"
             "  Two boards on one state directory both reap sessions and both write the same\n"
             "  records, so the second one is refused rather than started beside it.\n"
-            "  Quit the running board first, or start this one with its own --state-dir."
+            "  Quit the running board first."
         )
 
 
@@ -237,6 +284,9 @@ class AlreadyRunning(Exception):
 # has to outlive this function — a garbage-collected file object closes the fd
 # and silently releases the lock, which is worse than never taking one.
 _LOCK_FD: int | None = None
+# The same, for the pool lock. Separate because the two guard different things
+# and a board holds both for its whole life.
+_POOL_LOCK_FD: int | None = None
 
 
 def hold(state_dir: Path, url: str | None = None) -> None:
@@ -270,6 +320,39 @@ def hold(state_dir: Path, url: str | None = None) -> None:
     )
     os.fsync(fd)
     _LOCK_FD = fd
+
+
+def hold_pool(name: str) -> None:
+    """Claim this project's *sessions* for this process, or refuse to start.
+
+    The directory lock above guards the records. This guards the thing those
+    records are about, and it is the one that matters: the sessions are named
+    per project and live in one daemon, so every board for a project reaps the
+    same pool however its own state directory was chosen. `--state-dir` moves
+    the directory lock and moved the protection with it, so a second board
+    started that way was admitted beside the first — and its reaper, judging a
+    pool it had no cards for, collected fifteen live work sessions the running
+    board was holding.
+
+    So this one is deliberately *not* under the adopted directory. It sits at
+    the default root under the project's name, which is what the sessions are
+    named after, so it is the same file for every board of this project no
+    matter where its records go.
+    """
+    path = state_root() / name / POOL_LOCK_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        holder = _read_holder(fd)
+        os.close(fd)
+        raise AlreadyRunning(path.parent, holder, pool=name) from exc
+    os.ftruncate(fd, 0)
+    os.write(fd, json.dumps({"pid": os.getpid(), "started_at": time.time(), "url": None}).encode())
+    os.fsync(fd)
+    global _POOL_LOCK_FD
+    _POOL_LOCK_FD = fd
 
 
 def note_url(url: str) -> None:

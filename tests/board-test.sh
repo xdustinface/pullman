@@ -729,7 +729,7 @@ reserve = 1
 enabled = true
 alert_unslotted = 2
 # Pinned out of reach so this case is informational whatever the machine
-# running the test is doing. `os.getloadavg` is in-process and cannot be
+# running the test is doing. \`os.getloadavg\` is in-process and cannot be
 # stubbed on PATH, so the thresholds are what make the outcome deterministic.
 alarm_load_per_core = 100000
 alarm_cpu_percent = 100000
@@ -1669,6 +1669,34 @@ if dump "$WORK/wedge.toml" "$WORK/typical.out"; then
     check "$WORK/typical.out" "d['panels']['history']['data']['events_read'] > 0" \
         "while still reporting how much of the log was read"
 fi
+
+# How far back the window reaches is a line count, not a span, so a busy pool
+# shortens it. A label that runs a few times a week then falls out of it and its
+# bar is measured against `long_hold_seconds` instead, which is a flag-this-as-
+# long threshold and says nothing about that label: on Patchly `rust coverage
+# floors` really runs 4m to 12m and was drawn against a 30m mark. The window has
+# to outlive a quiet label, so the default is pinned here against a log where
+# one exists.
+{
+    for i in $(seq 1 1200); do
+        printf '2026-07-27T12:00:00 release pid=%s slot=1 hold=90s label=gradle assembleDebug\n' "$i"
+    done
+} >"$WORK/noise.log"
+{
+    echo "2026-07-26T09:00:00 release pid=901 slot=1 hold=400s label=rust coverage floors"
+    echo "2026-07-26T09:30:00 release pid=902 slot=1 hold=700s label=rust coverage floors"
+    cat "$WORK/noise.log"
+} >"$SLOTS/history.log"
+
+if dump "$WORK/wedge.toml" "$WORK/window.out"; then
+    WTYP="d['panels']['history']['data']['typical']"
+    check "$WORK/window.out" "'rust coverage floors' in $WTYP" \
+        "a label buried under a busier one's thousand records still has a typical"
+    check "$WORK/window.out" "$WTYP['rust coverage floors']['median'] == 550" \
+        "and it is that label's own holds, not the pool's long-hold mark standing in"
+    check "$WORK/window.out" "$WTYP['gradle assembleDebug']['median'] == 90" \
+        "while a label already holding its full sample keeps exactly the newest records"
+fi
 mv "$WORK/history.log.orig" "$SLOTS/history.log"
 
 # ---------------------------------------------------------------------------
@@ -1791,6 +1819,16 @@ else
     [ "$(code -H "X-Board-Token: $TOKEN" "$URL/")" = "200" ] \
         && pass "the page itself is served" || fail "the page is not served"
 
+    # The session list is what every PR view mounts its terminal from, so a
+    # handler error here is a blank terminal over a live session — measured on
+    # a live board when a removed pool attribute was still read in the
+    # response: every view showed "no session" while the session sat there.
+    SESS_BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/sessions?pr=999")
+    case "$SESS_BODY" in
+        *'"sessions"'*) pass "the session list answers, so views can mount their terminal" ;;
+        *) fail "the session list is broken, so every view mounts nothing: $SESS_BODY" ;;
+    esac
+
     # A token in the URL is a bootstrap, not a session: it is exchanged for a
     # cookie and bounced to a clean address, so the secret stops living in the
     # address bar and in history. These pin that exchange, and the properties
@@ -1864,6 +1902,31 @@ else
         && pass "revealing a path needs the token like every other write" \
         || fail "a tokenless reveal was accepted"
 
+    # What a paste is really carrying, read from the pasteboard rather than from
+    # the page — which is handed a copied file's *icon* in its place, a real PNG
+    # of the wrong picture that nothing in the page can tell from the file. The
+    # clipboard here belongs to whoever is running the suite, so only the shape
+    # of the answer is asserted, never its contents.
+    BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/clipboard/files")
+    case "$BODY" in
+        *'"paths"'*) pass "the board answers what the pasteboard holds, whatever that is" ;;
+        *) fail "the clipboard endpoint named no paths (got: $BODY)" ;;
+    esac
+    [ "$(code "$URL/api/clipboard/files")" = "401" ] \
+        && pass "reading the clipboard needs the token, like every other route" \
+        || fail "a tokenless clipboard read was accepted"
+
+    # A refusal the page may insist past has to say so in the body. The page
+    # reads `res.ok` and never the status, so a 409 alone cannot tell a refusal
+    # it may override from one it may not, and every refusal would either be
+    # re-offered or none would.
+    BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+        -d '{"pr":"999999","action":"reopen-review","attach":false}' "$URL/api/session")
+    case "$BODY" in
+        *'"retry"'*) fail "a refusal nobody may override offered a retry: $BODY" ;;
+        *) pass "an ordinary refusal carries no retry, so the page cannot re-offer it" ;;
+    esac
+
     # Bringing a reclaimed session back must refuse when there is nothing to
     # bring back, rather than minting an id and opening an empty conversation
     # beside the output that made the button look worth pressing.
@@ -1874,9 +1937,13 @@ else
             pass "bringing back a session nobody saved is refused, not faked" ;;
         *) fail "a reopen with no conversation was not refused (got: $BODY)" ;;
     esac
+    # A list of kinds rather than a flag for the review alone: converge mints a
+    # fresh conversation every time its button is pressed, so once its session
+    # was reclaimed the old one sat on disk with nothing on the page pointing at
+    # it, and pressing the button again was how a working session was lost.
     BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/review?pr=999999")
     case "$BODY" in
-        *'"resumable":false'*)
+        *'"resumable":{}'*)
             pass "the review endpoint says when there is nothing to bring back" ;;
         *) fail "the review endpoint did not report resumability (got: $BODY)" ;;
     esac
@@ -2025,6 +2092,28 @@ print(s.recv(64).split()[1].decode())
         -d '{}' "$URL/api/todo")" = "403" ] \
         && pass "and every other route still demands JSON" \
         || fail "octet-stream was accepted somewhere other than the drop route"
+
+    # The backlog carries the operator's own words for a session, so its two
+    # routes inherit the same gates as everything else — and its subject becomes
+    # a filename, which is the one refusal that is its own.
+    [ "$(code -H "X-Board-Token: $TOKEN" "$URL/api/backlog?subject=pr-1")" = "200" ] \
+        && pass "a backlog reads back for a subject that names a session" \
+        || fail "the backlog route did not answer"
+    [ "$(code "$URL/api/backlog?subject=pr-1")" = "401" ] \
+        && pass "and refuses a read with no token" \
+        || fail "the backlog route answered without a token"
+    [ "$(code -H "X-Board-Token: $TOKEN" "$URL/api/backlog?subject=../../etc/passwd")" = "400" ] \
+        && pass "a subject outside its grammar is refused, never sanitised" \
+        || fail "a traversal subject was not refused"
+    [ "$(code -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
+        -d '{}' "$URL/api/backlog")" = "403" ] \
+        && pass "and a write to it demands JSON like every other route" \
+        || fail "the backlog route took octet-stream"
+    OUT=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+        -d '{"action":"add","subject":"pr-1","prompt":"run the gate"}' "$URL/api/backlog")
+    echo "$OUT" | grep -q '"items"' \
+        && pass "a write answers with the queue the store now holds" \
+        || fail "the backlog write did not answer with its list: $OUT"
 fi
 
 section "the state directory is named, not derived"
@@ -2210,6 +2299,314 @@ case "$(echo "$OUT" | sed -n 4p)" in
     *) fail "a wrong key was accepted as a removal: $OUT" ;;
 esac
 
+section "copy-mode before input reaches a pane"
+
+# Only a wheel or an arrow key puts a pane into copy-mode, and those are exactly
+# the input the board never checks before. So it watched the one event that
+# makes its cached answer wrong go past and kept trusting the answer anyway —
+# scroll, then type inside the window, and the keystrokes went to copy-mode,
+# where a slash opens a search prompt and everything after it vanishes into it.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import server
+now = 100.0
+typing, wheel = b'/pr do the thing', b'\x1b[<64;10;10M'
+print('cold', server._copy_mode_stance(typing, 0.0, now))
+print('warm', server._copy_mode_stance(typing, now - 0.1, now))
+print('stale', server._copy_mode_stance(typing, now - 5.0, now))
+print('scroll', server._copy_mode_stance(wheel, now - 0.1, now))
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1p)" = "cold check" ] \
+    && pass "the first thing typed asks tmux whether the pane is in a mode" || fail "cold: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "warm skip" ] \
+    && pass "and a burst behind it rides the answer instead of asking per key" || fail "warm: $OUT"
+[ "$(echo "$OUT" | sed -n 3p)" = "stale check" ] \
+    && pass "an answer old enough to have gone stale is asked again" || fail "stale: $OUT"
+[ "$(echo "$OUT" | sed -n 4p)" = "scroll forget" ] \
+    && pass "and a scroll throws the answer away, since scrolling is what makes it wrong" \
+    || fail "scroll did not invalidate the cached answer: $OUT"
+
+section "naming and pinning cards"
+
+# The prompt is what the work is, and it is often a paragraph — which makes a
+# poor card. A title replaces it for display only: the prompt is still what gets
+# typed into the session, and clearing the title puts it back as the name, so
+# renaming can never lose what the user wrote.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, actions, state, todos
+state.adopt(pathlib.Path('$STATE_HOME/cards'))
+root = pathlib.Path('$REPO')
+item = todos.add('rework the honeycomb so repeated passes stop stacking up')
+
+actions.todo_action(root, {'action': 'rename', 'id': item['id'], 'title': '  Honeycomb  passes '})
+named = todos.load()[0]
+print('title', repr(named['title']))
+print('prompt-kept', named['prompt'] == item['prompt'])
+
+actions.todo_action(root, {'action': 'rename', 'id': item['id'], 'title': '   '})
+print('cleared', todos.load()[0]['title'])
+
+actions.todo_action(root, {'action': 'pin', 'id': item['id'], 'pinned': True})
+print('pinned', todos.load()[0]['pinned'])
+actions.todo_action(root, {'action': 'pin', 'id': item['id'], 'pinned': False})
+print('unpinned', todos.load()[0]['pinned'])
+
+# Both are refused on an id that names nothing, rather than reported as done.
+for action in ('rename', 'pin'):
+    try:
+        actions.todo_action(root, {'action': action, 'id': 'patchly-work-nope', 'title': 'x'})
+        print(action, 'ACCEPTED')
+    except actions.ActionError:
+        print(action, 'refused')
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1p)" = "title 'Honeycomb passes'" ] \
+    && pass "a card takes a name of its own, with its whitespace collapsed" || fail "rename: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "prompt-kept True" ] \
+    && pass "and the prompt it was started from is untouched" || fail "rename ate the prompt: $OUT"
+[ "$(echo "$OUT" | sed -n 3p)" = "cleared None" ] \
+    && pass "clearing the name puts the prompt back, so nothing is ever lost" || fail "clear: $OUT"
+[ "$(echo "$OUT" | sed -n 4p)" = "pinned True" ] \
+    && pass "a card can be held at the top of its column" || fail "pin: $OUT"
+[ "$(echo "$OUT" | sed -n 5p)" = "unpinned False" ] \
+    && pass "and let fall back into order again" || fail "unpin: $OUT"
+[ "$(echo "$OUT" | sed -n 6p)" = "rename refused" ] \
+    && pass "renaming something that is not a card is refused" || fail "rename miss: $OUT"
+[ "$(echo "$OUT" | sed -n 7p)" = "pin refused" ] \
+    && pass "and so is pinning one" || fail "pin miss: $OUT"
+
+# The fields have to survive the normalisation `load` puts every record through:
+# that rebuild is what a stored card is reduced to, so a field missing from it
+# is a field silently dropped on the next save.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, state, todos
+state.adopt(pathlib.Path('$STATE_HOME/cards2'))
+item = todos.add('something')
+todos.rename(item['id'], 'Kept')
+todos.set_pinned(item['id'], True)
+todos.save(todos.load())          # the round trip a later write performs
+back = todos.load()[0]
+print(back['title'], back['pinned'])
+" 2>&1)
+[ "$OUT" = "Kept True" ] \
+    && pass "and both survive the round trip every later write puts them through" \
+    || fail "fields dropped on reload: $OUT"
+
+# The same rebuild, for the two fields that decide how a card is launched. Both
+# have been dropped by it: `plain` silently, for as long as it has existed, so a
+# card saved with the /pr switch off ran /pr anyway once it had been reloaded.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, state, todos
+state.adopt(pathlib.Path('$STATE_HOME/cardlaunch'))
+todos.add('ask a question', plain=True, model='haiku')
+todos.save(todos.load())          # the round trip a later write performs
+back = todos.load()[0]
+print(back['plain'], back['model'])
+" 2>&1)
+[ "$OUT" = "True haiku" ] \
+    && pass "and so do the /pr switch and the model a card was written for" \
+    || fail "launch fields dropped on reload: $OUT"
+
+# == editing a saved card ==
+echo
+echo "== a saved card's prompt can be rewritten, and its session is left alone =="
+
+# Unlike a rename, this replaces the words that get typed into the session. So
+# what matters is the boundary: it must reach the prompt, the /pr switch and the
+# model, and it must not reach `started_at` or `session` — a card whose session
+# is already running keeps it, because that conversation was handed the old
+# prompt and no edit can reach back into it.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, actions, state, todos
+state.adopt(pathlib.Path('$STATE_HOME/cardedit'))
+root = pathlib.Path('$REPO')
+item = todos.add('recheck the honeycomb', plain=False, model='opus')
+todos.rename(item['id'], 'Honeycomb')
+todos.mark_started(item['id'], 'patchly-work-' + item['id'])
+
+res, _ = actions.todo_action(root, {'action': 'edit', 'id': item['id'],
+    'prompt': '  rework the honeycomb entirely  ', 'plain': True, 'model': 'haiku'})
+back = todos.load()[0]
+print('prompt', repr(back['prompt']))
+print('switches', back['plain'], back['model'])
+print('title-kept', repr(back['title']))
+print('session-kept', back['session'] == 'patchly-work-' + item['id'],
+      isinstance(back['started_at'], float))
+print('message', res.message)
+
+todos.save(todos.load())          # the round trip a later write performs
+after = todos.load()[0]
+print('round-trip', repr(after['prompt']), after['plain'], after['model'], repr(after['title']))
+
+fresh = todos.add('never started')
+res2, _ = actions.todo_action(root, {'action': 'edit', 'id': fresh['id'],
+    'prompt': 'still not started', 'plain': False, 'model': ''})
+print('unstarted-message', res2.message)
+
+for bad, why in (({'id': item['id'], 'prompt': '   '}, 'blank'),
+                 ({'id': 'patchly-work-nope', 'prompt': 'x'}, 'missing')):
+    try:
+        actions.todo_action(root, dict(bad, action='edit'))
+        print(why, 'ACCEPTED')
+    except actions.ActionError as exc:
+        print(why, 'refused', exc)
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1p)" = "prompt 'rework the honeycomb entirely'" ] \
+    && pass "an edit replaces the prompt, trimmed" || fail "edit: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "switches True haiku" ] \
+    && pass "and carries the /pr switch and the model with it" || fail "switches: $OUT"
+[ "$(echo "$OUT" | sed -n 3p)" = "title-kept 'Honeycomb'" ] \
+    && pass "the name the card was given is not what this edits" || fail "title: $OUT"
+[ "$(echo "$OUT" | sed -n 4p)" = "session-kept True True" ] \
+    && pass "and a running session is left exactly where it was" || fail "session: $OUT"
+[ "$(echo "$OUT" | sed -n 5p)" = "message saved — its session still has the old prompt" ] \
+    && pass "which the board says rather than leaving to be discovered" || fail "message: $OUT"
+[ "$(echo "$OUT" | sed -n 6p)" = "round-trip 'rework the honeycomb entirely' True haiku 'Honeycomb'" ] \
+    && pass "and every edited field survives the round trip a later write performs" \
+    || fail "edit fields dropped on reload: $OUT"
+[ "$(echo "$OUT" | sed -n 7p)" = "unstarted-message saved" ] \
+    && pass "a card that never started is just saved, with nothing to warn about" \
+    || fail "unstarted: $OUT"
+echo "$OUT" | sed -n 8p | grep -q "^blank refused" \
+    && pass "an empty prompt is refused, so a card can never be silently emptied" \
+    || fail "blank: $OUT"
+echo "$OUT" | sed -n 9p | grep -q "^missing refused" \
+    && pass "and editing something that is not a card is refused" || fail "edit miss: $OUT"
+
+# == putting a removed card back ==
+echo
+echo "== the recently deleted list only offers what it can really put back =="
+
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, state, todos
+state.adopt(pathlib.Path('$STATE_HOME/recover'))
+keep = todos.add('one that stays')
+gone = todos.add('one that is removed', plain=True, model='opus')
+todos.remove(gone['id'])
+offered = todos.recently_removed()
+print('offered', [i['id'] for i in offered] == [gone['id']])
+print('fields', offered[0]['plain'], offered[0]['model'])
+# Removed, put back, removed again: the trash holds it twice, and a list that
+# showed both would carry a row whose press restores nothing.
+todos.restore(gone['id'])
+print('afterrestore', [i['id'] for i in todos.recently_removed()])
+todos.remove(gone['id'])
+again = todos.recently_removed()
+print('dupes', len(again), len({i['id'] for i in again}))
+# Bounded, so a long history cannot bury the card that was just lost.
+for n in range(30):
+    item = todos.add(f'noise {n}')
+    todos.remove(item['id'])
+print('cap', len(todos.recently_removed()) <= todos.RECOVERABLE)
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1p)" = "offered True" ] \
+    && pass "a removed card is offered back, and a live one never is" || fail "offered: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "fields True opus" ] \
+    && pass "carrying the /pr switch and model it was written with" || fail "fields: $OUT"
+[ "$(echo "$OUT" | sed -n 3p)" = "afterrestore []" ] \
+    && pass "once put back it drops off the list, so no row restores nothing" \
+    || fail "restored card still offered: $OUT"
+[ "$(echo "$OUT" | sed -n 4p)" = "dupes 1 1" ] \
+    && pass "and a card removed twice is one row, not two" || fail "duplicate rows: $OUT"
+[ "$(echo "$OUT" | sed -n 5p)" = "cap True" ] \
+    && pass "the list stays bounded so a fresh loss is never buried" || fail "cap: $OUT"
+
+# == the board's model setting ==
+echo
+echo "== the model a session is launched on is chosen, stored and bounded =="
+
+# The value reaches a command string that is handed to `bash -lc`, so the
+# allow-list is what stands between the page and the shell. Anything not on it
+# is refused where it is set and ignored where it is read: loud at the door,
+# quiet at the launch, so a retired alias costs the default and not the session.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, state, settings, actions
+state.adopt(pathlib.Path('$STATE_HOME/models'))
+print('cold', settings.model())
+settings.set_model('opus'); print('set', settings.model())
+try:
+    actions.settings_action({'model': 'gpt-9; rm -rf /'})
+    print('refused no')
+except actions.ActionError:
+    print('refused yes', settings.model())
+actions.settings_action({'model': None}); print('cleared', settings.model())
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1p)" = "cold None" ] \
+    && pass "a board that has never chosen one reads as unset, not as a guess" || fail "cold: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "set opus" ] \
+    && pass "a model can be set and is remembered" || fail "set: $OUT"
+[ "$(echo "$OUT" | sed -n 3p)" = "refused yes opus" ] \
+    && pass "one the board cannot launch is refused, and leaves the old choice standing" \
+    || fail "junk model: $OUT"
+[ "$(echo "$OUT" | sed -n 4p)" = "cleared None" ] \
+    && pass "and clearing it goes back to whatever Claude is configured to use" || fail "clear: $OUT"
+
+# Card first, then the board, then no flag at all. The board default is read at
+# launch rather than copied onto the card, so changing it reaches the prompts
+# still sitting in the list.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, state, settings, actions
+state.adopt(pathlib.Path('$STATE_HOME/modelcmd'))
+here = pathlib.Path('/tmp')
+def flag(cmd):
+    bits = cmd.split()
+    return bits[bits.index('--model') + 1] if '--model' in bits else 'none'
+print('bare', flag(actions._claude_command('1', 'main', here, False)[0]))
+print('card', flag(actions._claude_command('2', 'main', here, False, model='sonnet')[0]))
+settings.set_model('opus')
+print('board', flag(actions._claude_command('3', 'main', here, False)[0]))
+print('override', flag(actions._claude_command('4', 'main', here, False, model='haiku')[0]))
+cmd = actions._claude_command('5', 'main', here, False, model='x; rm -rf /')[0]
+print('junk', flag(cmd), ';' not in cmd)
+print('guard', cmd.startswith(actions.CLAUDE_ENV_GUARD + ' claude'))
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1p)" = "bare none" ] \
+    && pass "a board with no model set launches exactly the command it always did" || fail "bare: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "card sonnet" ] \
+    && pass "a card's own model reaches its session" || fail "card: $OUT"
+[ "$(echo "$OUT" | sed -n 3p)" = "board opus" ] \
+    && pass "and the board's default reaches every session that does not name one" || fail "board: $OUT"
+[ "$(echo "$OUT" | sed -n 4p)" = "override haiku" ] \
+    && pass "a card that names one overrides the board" || fail "override: $OUT"
+[ "$(echo "$OUT" | sed -n 5p)" = "junk opus True" ] \
+    && pass "a value the allow-list refuses never reaches the shell, and falls back to the default" \
+    || fail "junk in command: $OUT"
+[ "$(echo "$OUT" | sed -n 6p)" = "guard True" ] \
+    && pass "and the environment guard is still the front of the command" || fail "guard: $OUT"
+
+# Every model the page can offer has to be one the launcher will accept, or the
+# board offers a choice it then silently ignores. The page builds its dropdowns
+# from the snapshot rather than from a list of its own, so this is the check
+# that the snapshot is the only list.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import re, pathlib, settings
+page = pathlib.Path('$ROOT/scripts/board/web/index.html').read_text()
+# A model literal hard-coded into an option would be a second list.
+literals = set(re.findall(r'<option value=\"(fable|opus|sonnet|haiku)\"', page))
+print('hardcoded', sorted(literals) or 'none')
+print('offered', [m['id'] for m in [{'id': x} for x in settings.MODELS]])
+print('labelled', all(m in settings.MODEL_LABELS for m in settings.MODELS))
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1p)" = "hardcoded none" ] \
+    && pass "the page hard-codes no model of its own, so it can offer only what the board sends" \
+    || fail "a model is hard-coded into the page: $OUT"
+[ "$(echo "$OUT" | sed -n 3p)" = "labelled True" ] \
+    && pass "and every model the board offers has a name a person can read" || fail "labels: $OUT"
+
+# A pull request is what GitHub says it is, so its pin is the board's own note
+# and lives in the per-PR record beside the verdict and the gate.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, state, workflow
+state.adopt(pathlib.Path('$STATE_HOME/prpins'))
+print('cold', workflow.pinned('3316'))
+workflow.set_pinned('3316', True); print('set', workflow.pinned('3316'))
+workflow.set_pinned('3316', False); print('cleared', workflow.pinned('3316'))
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1p)" = "cold False" ] \
+    && pass "an unpinned pull request reads as unpinned, not as missing" || fail "pr pin: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "set True" ] \
+    && pass "a pull request can be pinned" || fail "pr pin set: $OUT"
+[ "$(echo "$OUT" | sed -n 3p)" = "cleared False" ] \
+    && pass "and unpinned again" || fail "pr pin clear: $OUT"
+
 section "one board per state directory"
 
 # Two boards sharing a directory both reap sessions on their own timers and both
@@ -2260,6 +2657,47 @@ state.hold(pathlib.Path('$STATE_HOME/elsewhere')); print('ok')
 [ "$OUT" = "ok" ] \
     && pass "a board pointed at its own directory is unaffected" || fail "second dir: $OUT"
 
+# And the lock that --state-dir must not get past. The directory lock guards
+# the records; the sessions are named per project and live in one daemon, so
+# every board for a project reaps the same pool wherever its records go. A
+# second board started with its own directory was admitted beside the first,
+# and its reaper — judging a pool it had no cards for — collected fifteen live
+# work sessions the running board was holding.
+POOL_PY="import sys;sys.path.insert(0,'$BOARD');import state
+state.hold_pool('patchly-pooltest')
+print('held', flush=True)
+import time; time.sleep(30)"
+HOME="$STATE_HOME/poolhome" python3 -c "$POOL_PY" >"$WORK/pool.out" 2>&1 &
+POOLER=$!
+SLEEPERS+=("$POOLER")
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    grep -q held "$WORK/pool.out" 2>/dev/null && break
+    perl -e 'select undef, undef, undef, 0.3'
+done
+OUT=$(HOME="$STATE_HOME/poolhome" PYTHONPATH="$BOARD" python3 -c "
+import state
+try:
+    state.hold_pool('patchly-pooltest'); print('ACCEPTED')
+except state.AlreadyRunning as exc: print(exc.explain())
+" 2>&1)
+case "$OUT" in
+    ACCEPTED*) fail "a second board was allowed to reap a pool another board holds" ;;
+    *"holds patchly-pooltest's sessions"*) pass "a second board is refused the project's sessions" ;;
+    *) fail "unexpected pool refusal: $OUT" ;;
+esac
+case "$OUT" in
+    *"--state-dir does not make this safe"*)
+        pass "and it says why a separate --state-dir is not the way past it" ;;
+    *) fail "the pool refusal does not name the --state-dir trap: $OUT" ;;
+esac
+# A different project is a different pool, so nothing here blocks a second repo.
+OUT=$(HOME="$STATE_HOME/poolhome" PYTHONPATH="$BOARD" python3 -c "
+import state
+state.hold_pool('some-other-project'); print('ok')
+" 2>&1)
+[ "$OUT" = "ok" ] \
+    && pass "another project's board is unaffected" || fail "other pool: $OUT"
+
 # The lock rides the file descriptor, so the kernel drops it when the holder
 # dies however it died. A pid file would have to guess whether a pid is stale,
 # and guessing wrong either strands the directory or lets a second board in.
@@ -2272,6 +2710,625 @@ state.hold(pathlib.Path('$LOCKED')); print('ok')
 " 2>&1)
 [ "$OUT" = "ok" ] \
     && pass "a killed board's lock is released, with no stale-pid guessing" || fail "reclaim: $OUT"
+
+section "a copied selection is text, not the grid it was drawn on"
+
+# The complaint this answers: an email draft copied out of a board terminal
+# arrived with the output's left gutter on every line and the terminal's own
+# hard wraps baked in. Neither is in the text — both belong to the character
+# grid xterm drew it on — so the copy path rebuilds the selection from the
+# buffer, which still knows which rows are continuations and where the columns
+# were. Driven against a stand-in buffer, so no browser is involved.
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    SEL_JS=$(mktemp -t board-selection-XXXXXX.js)
+    if python3 - "$ROOT" "$SEL_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+start = page.index("function selectionAsText() {")
+end = page.index("\n}\n", start) + 3
+harness = (root / "scripts/tests/fixtures/board-selection-harness.js").read_text()
+out.write_text(page[start:end] + "\nlet TERM;\n" + harness)
+EXTRACT
+    then
+        if OUT=$(node "$SEL_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^/  /' | sed 's/^    ok/  ok /'
+            pass "every selection case round-trips as written text"
+        else
+            fail "selection copy: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract selectionAsText() from the page — has it been renamed?"
+    fi
+    rm -f "$SEL_JS"
+fi
+
+section "a path in the terminal is clickable wherever it is scrolled to"
+
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    PL_JS=$(mktemp -t board-pathlinks-XXXXXX.js)
+    if python3 - "$ROOT" "$PL_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+pieces = []
+for anchor in ("const PATH_RE =", "const PATH_TRAILING =", "const PATH_LINE_SUFFIX ="):
+    i = page.index(anchor)
+    pieces.append(page[i:page.index("\n", i) + 1])
+start = page.index("function pathLinks(row) {")
+end = page.index("\n}\n", start) + 3
+harness = (root / "scripts/tests/fixtures/board-pathlinks-harness.js").read_text()
+out.write_text("".join(pieces) + "\n" + harness + "\n" + page[start:end])
+EXTRACT
+    then
+        if OUT=$(node "$PL_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "a path resolves from the line it is actually on"
+        else
+            fail "path links: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract pathLinks() from the page — has it been renamed?"
+    fi
+    rm -f "$PL_JS"
+fi
+
+section "a pull-request body renders as text, never as markup"
+
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    MD_JS=$(mktemp -t board-prmarkdown-XXXXXX.js)
+    if python3 - "$ROOT" "$MD_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+start = page.index("function prMarkdown(src) {")
+end = page.index("\n}\n", start) + 3
+harness = (root / "scripts/tests/fixtures/board-prmarkdown-harness.js").read_text()
+out.write_text(harness + "\n" + page[start:end])
+EXTRACT
+    then
+        if OUT=$(node "$MD_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "every construct renders, and nothing in a body becomes markup"
+        else
+            fail "pr markdown: $(echo "$OUT" | grep -A1 FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract prMarkdown() from the page — has it been renamed?"
+    fi
+    rm -f "$MD_JS"
+fi
+
+section "the wheel is only taken from the reader for a backend that wants it"
+
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    IM_JS=$(mktemp -t board-inputmodes-XXXXXX.js)
+    if python3 - "$ROOT" "$IM_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+start = page.index("function assertInputModes() {")
+end = page.index("\n}\n", start) + 3
+harness = (root / "scripts/tests/fixtures/board-inputmodes-harness.js").read_text()
+out.write_text(harness + "\n" + page[start:end])
+EXTRACT
+    then
+        if OUT=$(node "$IM_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "an unannounced backend asserts nothing, and only tmux gets the mouse modes"
+        else
+            fail "input modes: $(echo "$OUT" | grep -A1 FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract assertInputModes() from the page — has it been renamed?"
+    fi
+    rm -f "$IM_JS"
+fi
+
+section "a run that died is judged stale like one that stopped"
+
+# A dead run has no `stop` by definition, and staleness used to be computed only
+# for a stopped one — so a converge abandoned days and several commits ago
+# stayed "fresh" for ever and went on announcing "died mid-run — worktree state
+# unknown" over the top of the review that had happened since. Observed on
+# #3064, whose artifact was four days old.
+OUT=$(PYTHONPATH="$ROOT/scripts/board" python3 - "$ROOT" <<'PROBE'
+import json, pathlib, sys, tempfile
+sys.path.insert(0, str(pathlib.Path(sys.argv[1]) / "scripts" / "board"))
+from providers import prruns
+
+wt = pathlib.Path(tempfile.mkdtemp())
+(wt / ".converge-runs").mkdir()
+art = {
+    "schema": 1, "branch": "feat/x", "stage": "converge", "phase": "fix",
+    "stop": None, "verdict": None, "owner_pid": 999999,
+    "tree_hash": "aaaa", "head_sha": "deadbeef",
+}
+(wt / ".converge-runs" / "feat__x.json").write_text(json.dumps(art))
+
+moved = prruns.load(str(wt), "feat/x", "bbbb")
+if not moved.get("dead"):
+    raise SystemExit("a run with no stop and a dead owner must read as dead")
+if not moved.get("stale"):
+    raise SystemExit("a dead run whose tree has moved must read as stale")
+if "died" not in (moved.get("stale_reason") or ""):
+    raise SystemExit("the reason should say it died, not that it finished")
+
+same = prruns.load(str(wt), "feat/x", "aaaa")
+if same.get("stale"):
+    raise SystemExit("a dead run on its own tree must NOT be stale — the warning is real there")
+
+# A run still going is never called stale, whatever the tree does.
+art["owner_pid"] = None
+(wt / ".converge-runs" / "feat__x.json").write_text(json.dumps(art))
+live = prruns.load(str(wt), "feat/x", "bbbb")
+if live.get("stale"):
+    raise SystemExit("a run with no resolvable owner must not be called stale on a moved tree")
+print("ok")
+PROBE
+)
+if [ "$OUT" = "ok" ]; then
+    pass "a dead run goes stale when the tree moves, and stays loud on its own tree"
+else
+    fail "dead-run staleness: $OUT"
+fi
+
+section "every pull request lands in exactly one column"
+
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    PT_JS=$(mktemp -t board-partition-XXXXXX.js)
+    if python3 - "$ROOT" "$PT_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+start = page.index("function partitionPulls(pulls, inFlow, stackedTest) {")
+end = page.index("\n}\n", start) + 3
+harness = (root / "scripts/tests/fixtures/board-partition-harness.js").read_text()
+out.write_text(harness + "\n" + page[start:end])
+EXTRACT
+    then
+        if OUT=$(node "$PT_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "stacked lands only in progress, and nothing is drawn twice"
+        else
+            fail "partition: $(echo "$OUT" | grep -A1 FAIL | head -8 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract partitionPulls() from the page — has it been renamed?"
+    fi
+    rm -f "$PT_JS"
+fi
+
+section "a stacked pull request is never offered as ready"
+
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    SK_JS=$(mktemp -t board-stacked-XXXXXX.js)
+    if python3 - "$ROOT" "$SK_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+start = page.index("function isStacked(p) {")
+end = page.index("\n}\n", start) + 3
+harness = (root / "scripts/tests/fixtures/board-stacked-harness.js").read_text()
+out.write_text(harness + "\n" + page[start:end])
+EXTRACT
+    then
+        if OUT=$(node "$SK_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "the page and the server agree on what stacked means"
+        else
+            fail "stacked: $(echo "$OUT" | grep -A1 FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract isStacked() from the page — has it been renamed?"
+    fi
+    rm -f "$SK_JS"
+fi
+
+section "a card knows when its session is waiting on a person"
+
+# Silence is not the signal and must not become one: a Claude prints nothing at
+# all while it waits on a build or a subagent, which is why the pool's own idle
+# floor is 900 seconds. The screen is read instead — a running turn lists its
+# tasks under the status row, and a finished one does not.
+#
+# The clock is how long it has been classified as waiting, so that *looking* at
+# a session leaves it alone. Attaching repaints the pane, and a repaint is
+# output, so any clock driven by activity stamps or by the screen's bytes would
+# restart the moment somebody opens the card.
+OUT=$(PYTHONPATH="$ROOT/scripts/board" python3 - "$ROOT" <<'PROBE'
+import pathlib, sys
+sys.path.insert(0, str(pathlib.Path(sys.argv[1]) / "scripts" / "board"))
+import attention
+
+IDLE = """  Some output from the last turn.
+────────────────────────────────
+❯
+────────────────────────────────
+  Model: Opus 5 | Ctx Used: 9.0% | ⎇ dev
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 3 agents
+"""
+# The same pane with a turn running: the caret is still drawn — messages can be
+# queued into it — and the task list underneath is the only difference.
+WORKING = IDLE + """  ⏺ main
+  ◯ architect  You are a Systems Architect...
+"""
+MENU = """  4. Type something.
+  5. Chat about this
+Enter to select · ↑/↓ to navigate · Esc to cancel
+"""
+
+if not attention.waiting_for_a_human(IDLE):
+    raise SystemExit("a session sitting at its prompt must read as waiting")
+if attention.waiting_for_a_human(WORKING):
+    raise SystemExit("a running turn must never read as waiting — the caret is drawn either way")
+if not attention.waiting_for_a_human(MENU):
+    raise SystemExit("a menu awaiting a choice is the most urgent waiting state there is")
+if attention.waiting_for_a_human(""):
+    raise SystemExit("an empty pane claims nothing")
+if attention.waiting_for_a_human("just a shell prompt\n$ "):
+    raise SystemExit("a pane that is not a Claude at rest must claim nothing")
+# The working screen has to carry a caret, or the case above proves nothing:
+# the whole point is that the caret cannot be the discriminator.
+if "\u276f" not in WORKING:
+    raise SystemExit("the working screen carries no caret, so it tests nothing")
+
+w = attention.Watch(idle_seconds=60.0)
+w.observe("s", IDLE, 1000.0)
+if w.waiting_since("s", 1030.0) is not None:
+    raise SystemExit("30s is not long enough to raise the marker")
+if w.waiting_since("s", 1061.0) != 1000.0:
+    raise SystemExit("past the threshold it reports when the wait began")
+
+# Opening the card must not reset it. The repaint redraws the same waiting
+# screen, so the classification is unmoved and the clock runs on.
+w.observe("s", IDLE, 1061.0)
+if w.waiting_since("s", 1062.0) != 1000.0:
+    raise SystemExit("looking at a session restarted its clock, which is the whole bug")
+
+# The session starting work again is what re-arms it.
+w.observe("s", WORKING, 1100.0)
+if w.waiting_since("s", 1200.0) is not None:
+    raise SystemExit("a working session must not be flagged")
+w.observe("s", IDLE, 1300.0)
+if w.waiting_since("s", 1330.0) is not None:
+    raise SystemExit("the clock did not restart when it went back to waiting")
+if w.waiting_since("s", 1361.0) != 1300.0:
+    raise SystemExit("it must time from when it stopped working, not from before")
+
+# Firing a prompt re-arms immediately, rather than waiting for the next poll.
+w.rearm("s", 1400.0)
+if w.waiting_since("s", 1500.0) is not None:
+    raise SystemExit("a fired prompt must clear the marker at once")
+# And a session that is gone stops being tracked, or the map grows for ever.
+w.observe("gone", IDLE, 1000.0)
+w.forget({"s"})
+if w.waiting_since("gone", 2000.0) is not None:
+    raise SystemExit("a session that no longer exists was still being tracked")
+
+# And a session that is gone is dropped rather than accumulating for ever.
+w.observe("s", IDLE, 1600.0)
+w.forget(set())
+if w.waiting_since("s", 9999.0) is not None:
+    raise SystemExit("a dead session was still remembered")
+print("ok")
+PROBE
+)
+if [ "$OUT" = "ok" ]; then
+    pass "waiting is read from the screen, and looking at a session does not reset its clock"
+else
+    fail "attention: $OUT"
+fi
+
+section "the page's own JavaScript parses"
+
+# The cheapest check there is, and it was missing. A syntax error anywhere in
+# the page is not a broken feature, it is a **blank board**: the browser abandons
+# the whole script block, so nothing renders at all and the failure looks like
+# the server being down rather than like the one edit that caused it. Turning an
+# arrow function's expression body into a block and forgetting to close it did
+# exactly that, and every other suite here passed while the board was dead.
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be parsed"
+else
+    # A directory with a fixed name inside it, not `mktemp -t …js`: macOS puts
+    # its random suffix on the *end*, so the file would not be named `.js` at
+    # all and `node --check` refuses it by extension — a guard that fails
+    # identically whether or not the page is broken.
+    PAGE_JS="$(mktemp -d -t board-page)/page.js"
+    python3 - "$ROOT" "$PAGE_JS" <<'EXTRACT'
+import pathlib, re, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+# Every script block, concatenated the way the browser sees them.
+blocks = re.findall(r"<script[^>]*>(.*?)</script>", page, re.S)
+if not blocks:
+    raise SystemExit("no <script> blocks found — has the page been restructured?")
+out.write_text("\n".join(blocks))
+EXTRACT
+    if ERR=$(node --check "$PAGE_JS" 2>&1); then
+        pass "every script block in the page parses"
+    else
+        fail "the page's JavaScript does not parse, so the board renders nothing: $(echo "$ERR" | head -3 | tr '\n' ' ')"
+    fi
+    rm -f "$PAGE_JS"
+fi
+
+section "a /pr run reaches the card of the pull request it opened"
+
+# The largest single source of a card disagreeing with its session: a `/pr` run
+# started from the todo list is keyed by a todo id, because no pull request
+# existed when it began, and nothing re-keys it when the run opens one. So the
+# card looked for `patchly-pr-<n>-*`, found nothing, and reported no session at
+# all while `patchly-work-<id>` sat beside it doing the work.
+# stderr folded in, because the probe reports a failure by raising and the
+# message goes to stderr — without this every failure in this section reads as
+# an empty one, which is the least useful thing a test can say.
+OUT=$(PYTHONPATH="$ROOT/scripts/board" python3 - "$ROOT" 2>&1 <<'PROBE'
+import pathlib, sys, tempfile
+sys.path.insert(0, str(pathlib.Path(sys.argv[1]) / "scripts" / "board"))
+import labels, workflow
+
+labels.LABELS_DIR = pathlib.Path(tempfile.mkdtemp())
+(labels.LABELS_DIR / "conv-1").write_text(
+    "activity=pr\npr=#3790\ntopic=board card status\nbranch=fix/board-card-status\n"
+)
+if labels.pull_requests("conv-1") != ["3790"]:
+    raise SystemExit("the pr field a /pr run writes must be readable back")
+
+# The field is empty for most of a run, which is not a pull request to guess at.
+(labels.LABELS_DIR / "conv-2").write_text("activity=pr\npr=\ntopic=x\nbranch=y\n")
+if labels.pull_requests("conv-2"):
+    raise SystemExit("an unset pr field must name nothing, never the topic or branch")
+if labels.pull_requests("nothing-here"):
+    raise SystemExit("a missing label must read as nothing said")
+# Another tool's bookkeeping: a path that escapes the directory is never read.
+if labels.pull_requests("../../etc/passwd"):
+    raise SystemExit("a label id must not reach outside the labels directory")
+
+# And the run's own timestamp reaches the page, because the artifact is stamped
+# at phase boundaries only — a phase is a claim about when it was written.
+workflow.WORKFLOW_DIR = pathlib.Path(tempfile.mkdtemp())
+pulls = [{"number": 7, "head_sha": "abc", "pr_run": {"phase": "implementing", "at": 1234.5}}]
+snap = workflow.snapshot(pulls, {}, {}, set(), {"7": "running"})
+if snap["7"].get("work_session") != "running":
+    raise SystemExit("a work session resolved to a pull request must reach that card")
+if snap["7"]["converge"].get("at") != 1234.5:
+    raise SystemExit("the run's stamp time must survive into the page's payload")
+
+# And the resolution the page folds a work card on. Only a positive answer is
+# ever published: the fold removes a card from the work panel, so every way the
+# link can fail has to leave the card standing rather than take the session off
+# the board entirely.
+import server, sessions
+
+by_pr = {"7": {"number": 7}}
+work = sessions.Session(name="patchly-work-a1b2c3d4e5f6", pr="a1b2c3d4e5f6",
+                        kind=sessions.WORK_KIND, touched=0.0)
+attribute = server.BoardHandler._attributed_pr
+
+if attribute(work, by_pr) is not None:
+    raise SystemExit("a run whose conversation is not recorded must fold nothing")
+
+workflow.set_claude_id(work.pr, sessions.WORK_KIND, "conv-work")
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\ntopic=t\n")
+if attribute(work, by_pr) is not None:
+    raise SystemExit("a run that has not opened a pull request yet must fold nothing")
+
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\npr=#42\ntopic=t\n")
+if attribute(work, by_pr) is not None:
+    raise SystemExit("a pull request the board does not carry must fold nothing")
+
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\npr=#7\ntopic=t\n")
+if attribute(work, by_pr) != "7":
+    raise SystemExit("a labelled run whose pull request is on the board must fold into it")
+
+# The branch is the fallback for the call that gets dropped: a run labels its
+# branch when the worktree is made and its pull request only once `gh pr create`
+# returns, so a run that never makes the second call leaves a session and a pull
+# request naming the same branch with nothing joining them.
+branchy = {"7": {"number": 7, "branch": "fix/a-thing"}}
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=fix/a-thing\ntopic=t\n")
+if attribute(work, branchy) != "7":
+    raise SystemExit("a run naming the branch of exactly one open pull request must fold into it")
+
+# Exact, never near. A branch that merely looks like another is a different
+# branch, and folding on a prefix would attach a card to somebody else's work.
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=fix/a-thing-2\ntopic=t\n")
+if attribute(work, branchy) is not None:
+    raise SystemExit("a branch that only resembles another must fold nothing")
+
+# Two candidates make it a choice, and choosing is the guessing this refuses.
+two = {"7": {"number": 7, "branch": "fix/a-thing"}, "8": {"number": 8, "branch": "fix/a-thing"}}
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=fix/a-thing\ntopic=t\n")
+if attribute(work, two) is not None:
+    raise SystemExit("two pull requests on one branch must fold nothing rather than pick one")
+
+# The number still wins where both are present: it is what the run said about
+# itself, and the branch is only ever standing in for a missing answer.
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\npr=#8\nbranch=fix/a-thing\ntopic=t\n")
+if attribute(work, two) != "8":
+    raise SystemExit("an explicit pull request label must win over the branch fallback")
+
+# A session with neither is attributed to nothing, whatever else it carries.
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\ntopic=fix/a-thing\n")
+if attribute(work, branchy) is not None:
+    raise SystemExit("a topic that happens to read like a branch must fold nothing")
+print("ok")
+PROBE
+)
+if [ "$OUT" = "ok" ]; then
+    pass "a labelled /pr run is attributed to its pull request, stamp time and all"
+else
+    fail "work-session attribution: $OUT"
+fi
+
+section "the workflow strip names the run it is describing"
+
+# The artifact behind this covers a whole `/pr` run — plan, implement, converge,
+# publish — so naming any of them "converge" points the reader at a session that
+# was never started, and a run carrying no verdict has no staleness to report at
+# all. Both had already been got right for a died run and wrong one line below.
+echo "== work cards answer the same search the columns do =="
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    TS_JS=$(mktemp -t board-todosearch-XXXXXX.js)
+    if python3 - "$ROOT" "$TS_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+# `todoScores` scores through the same `fieldScore` a pull request title uses,
+# and names cards through `cardName`, so both come along rather than being
+# stubbed into agreeing with whatever the checks expect.
+parts = []
+for fn in ("function subsequenceSpan(", "function fieldScore(", "function cardName(",
+           "function todoScores("):
+    start = page.index(fn)
+    parts.append(page[start:page.index("\n}\n", start) + 3])
+harness = (root / "scripts/tests/fixtures/board-todosearch-harness.js").read_text()
+out.write_text("\n".join(parts) + "\n" + harness)
+EXTRACT
+    then
+        if OUT=$(node "$TS_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "a query narrows the work panel, ranked, and never by card id"
+        else
+            fail "work-card search: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract todoScores() from the page — has it been renamed?"
+    fi
+    rm -f "$TS_JS"
+fi
+
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    WF_JS=$(mktemp -t board-wfdisplay-XXXXXX.js)
+    if python3 - "$ROOT" "$WF_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+# From the stamp-age helper rather than from `wfDisplay` itself, so the age the
+# strip reports is driven here too rather than stubbed into always agreeing.
+page.index("function wfDisplay(number) {")
+start = page.index("const WF_STAMP_FLOOR_SECONDS")
+end = page.index("\n}\n", page.index("function wfDisplay(number) {")) + 3
+harness = (root / "scripts/tests/fixtures/board-wfdisplay-harness.js").read_text()
+# Page first. The harness runs its checks as it is read, and the extracted block
+# opens with a `const` — appended after them, every check reading it died in the
+# temporal dead zone instead of reporting anything.
+out.write_text(page[start:end] + "\n" + harness)
+EXTRACT
+    then
+        if OUT=$(node "$WF_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "every workflow strip names its own stage, and stays quiet with no verdict"
+        else
+            fail "workflow strip: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract wfDisplay() from the page — has it been renamed?"
+    fi
+    rm -f "$WF_JS"
+fi
+
+section "a work card folds into the pull request it opened, and comes back"
+
+# The fold removes a card from the work panel, so every one of its preconditions
+# is a way to lose a running session off the board entirely. The rule is that
+# nothing goes on the absence of evidence: a positive attribution *and* a card
+# actually drawn where somebody can see it, or the work card stays exactly where
+# it is. Driven through the page's own functions rather than described here.
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    FOLD_JS=$(mktemp -t board-fold-XXXXXX.js)
+    if python3 - "$ROOT" "$FOLD_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+
+
+def span(first: str, last: str) -> str:
+    """The page from one anchor to the end of the declaration the other opens."""
+    start = page.index(first)
+    end = page.index("\n}\n", page.index(last, start)) + 3 if last.startswith("function ") \
+        else page.index(last, start) + len(last)
+    return page[start:end]
+
+
+# The globals the fold is decided from, the work panel that spends them, and the
+# row the pull request's card draws — taken from the page so a rename here fails
+# the suite instead of testing a copy that no longer exists.
+blocks = [
+    span("let WFLOW = {};", "let FOLD_HOSTS = new Set();"),
+    # The search scorers, because the work panel narrows to the same query the
+    # columns do and so calls into them. Contiguous in the page, from the
+    # subsequence matcher through the work-card scorer.
+    span("function subsequenceSpan(hay, term) {", "function todoScores(query) {"),
+    span("function pinnedFirst(rows) {", "function renderWork() {"),
+    span("function foldedState(t) {", "function foldedRows(number) {"),
+]
+harness = (root / "scripts/tests/fixtures/board-fold-harness.js").read_text()
+# Page first: the harness runs its checks as it is read, and the extracted
+# blocks open with `let` declarations every one of those checks reads.
+out.write_text("\n".join(blocks) + "\n" + harness)
+EXTRACT
+    then
+        if OUT=$(node "$FOLD_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "a work card folds only into a card that is really there, and returns otherwise"
+        else
+            fail "work-card fold: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract the fold functions from the page — have they been renamed?"
+    fi
+    rm -f "$FOLD_JS"
+fi
+
+section "the page takes every colour from the palette"
+
+# A colour pinned in a rule rather than taken from a variable is one that cannot
+# follow the theme, and the direction it fails in is silent: the saved-review
+# text was a fixed light grey, perfectly legible over a dark card and all but
+# invisible over a light one, so that panel simply could not be read in day.
+# Both `:root` blocks are where colour is allowed to be a literal; everywhere
+# else in the stylesheet it has to be a `var()`.
+PAGE="$ROOT/scripts/board/web/index.html"
+STRAY=$(awk '
+    /^<style>/ { in_style = 1; next }
+    /^<\/style>/ { in_style = 0 }
+    !in_style { next }
+    # The palette blocks themselves, which is the one place a hex belongs.
+    /^:root/ { in_root = 1 }
+    in_root && /^}/ { in_root = 0; next }
+    in_root { next }
+    # `#fff` on a solid status fill is a deliberate literal, and named as such
+    # rather than silently tolerated by the pattern.
+    /color: #fff; }$/ { next }
+    /#[0-9a-fA-F]{3,8}\b/ { print NR ": " $0 }
+' "$PAGE")
+
+if [ -z "$STRAY" ]; then
+    pass "no rule outside the palette blocks pins a colour of its own"
+else
+    fail "colours pinned outside the palette: $(echo "$STRAY" | head -4 | tr '\n' ' ')"
+fi
 
 echo
 if [ "$FAILURES" -eq 0 ]; then

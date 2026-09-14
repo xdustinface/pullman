@@ -23,7 +23,6 @@ Three deliberate choices:
 
 from __future__ import annotations
 
-import os
 import re
 import shutil
 import subprocess
@@ -36,37 +35,65 @@ SOCKET = "patchly-board"
 PREFIX = "patchly-pr-"
 WORK_PREFIX = "patchly-work-"
 WORK_ID_RE = re.compile(r"^[a-z0-9]{4,32}$")
+# The one kind that is a prefix rather than a suffix, and therefore the one that
+# cannot also be a PR sub-kind. Named so both halves of the naming agree on it.
+WORK_KIND = "work"
 TOUCHED = "@patchly_touched"
-# What the LRU keeps warm. Past this the coldest is killed, because every live
-# session is a Claude process holding context and a share of this machine.
-#
-# Overridable because the right number is a property of how somebody works, not
-# of this code: a dozen open pull requests plus a handful of work sessions sits
-# at the default exactly, and a pool pinned at its cap evicts something on every
-# single open, which reads as the board destroying sessions at random.
-DEFAULT_KEEP = int(os.environ.get("PATCHLY_BOARD_KEEP_SESSIONS", 0) or 20)
-# How long a session must have been silent before eviction may consider it idle.
-#
-# Fifteen minutes, not the seconds it looks like it should be. A Claude prints
-# continuously while it is *typing*, but it prints nothing at all while it waits
-# — on a build, on a subagent, on a long tool call — and those waits run to
-# minutes. Measured on a live board, a 45s floor called 13 of 20 sessions idle,
-# several of them quiet for barely a minute and plainly mid-task.
-#
-# The 45s figure came from the converge panel, which asks a different question:
-# there, silence means the loop has stopped. Here it only means nothing was
-# printed, which is not the same as nothing happening. Erring long is cheap —
-# the cap still bounds the pool, and an abandoned session is silent forever, so
-# it is still reached.
-WORKING_QUIET_SECONDS = 900.0
 # A named buffer, so a paste never consumes or reorders whatever the operator
 # has in tmux's own buffer stack.
 PASTE_BUFFER = "patchly-board-paste"
+# Where the server records that it already carries the board's settings, and
+# which revision of them. Every option and binding `enable_scrolling` applies is
+# global and outlives the board, so applying them is a once-per-server job — but
+# each one is a separate `tmux` process, and there are dozens, so doing it on
+# every attach cost seconds on a busy machine while the terminal sat blank.
+#
+# Bump `SETUP_REVISION` whenever what `enable_scrolling` applies changes, or a
+# server already marked will keep the settings it was given first. A server that
+# restarts loses the option along with everything else, so it re-applies on its
+# own with nothing to remember.
+SETUP_OPTION = "@patchly_board_setup"
+SETUP_REVISION = "1"
+# The size the board's terminal really is in the browser, remembered on the tmux
+# server so it outlives the board process exactly as the sessions do.
+#
+# It has to be one number end to end, because tmux never reflows: whatever width
+# a line was written at is baked into the scrollback for good. A session left
+# running detached writes its whole history at `default-size`, so a default that
+# does not match the browser means every one of those lines spills its tail onto
+# the next row the moment anybody scrolls back through it — which reads as the
+# terminal being corrupted rather than as a size disagreement. Attaching at the
+# wrong size is the same fault one step later: the resize makes the program
+# redraw, and the redraw lands in the history beside the copy it replaced.
+SIZE_OPTION = "@patchly_board_size"
+# What to assume before any browser has said. Generous rather than tmux's 80x24,
+# since a session that starts printing before its first attach bakes this width.
+FALLBACK_SIZE = (230, 50)
 # What a drawn Claude prompt looks like in a captured pane. The caret is the
 # input box itself; the status line under it is a second, independent sign, so
 # a caret that has scrolled out of the capture is still recognised.
 READY_MARKERS = ("❯", "bypass permissions", "Model:")
 READY_POLL_SECONDS = 0.25
+# Every copy-mode key that opens a prompt on the bottom line. Unbound on the
+# board's own tmux server, because a prompt nothing on the page explains is
+# indistinguishable from the terminal having broken.
+PROMPT_KEYS = (
+    "/",
+    "?",
+    "f",
+    "F",
+    "t",
+    "T",
+    "g",
+    ":",
+    "C-r",
+    "C-s",
+    # The repeat-count prompts, which are `M-<digit>` in the emacs table and a
+    # bare digit in the vi one. Both tables get both spellings; unbinding a key
+    # a table never had is a no-op.
+    *(f"M-{n}" for n in range(1, 10)),
+    *(str(n) for n in range(1, 10)),
+)
 # The caret Claude draws its input box with. Finding the typed line still on
 # that row is how the board knows a submit did not take.
 PROMPT_CARET = "❯"
@@ -109,7 +136,7 @@ def session_name(pr: str | int, kind: str = "main") -> str:
     todo's id instead of a number (`patchly-work-<id>`).
     """
     pr = str(pr).strip()
-    if kind == "work":
+    if kind == WORK_KIND:
         if not WORK_ID_RE.match(pr):
             raise SessionError("a work session needs a todo id")
         return f"{WORK_PREFIX}{pr}"
@@ -121,17 +148,26 @@ def session_name(pr: str | int, kind: str = "main") -> str:
 
 
 def parse_name(name: str) -> tuple[str, str] | None:
-    """`(pr, kind)` for a session this module owns, or None for anything else."""
+    """`(pr, kind)` for a session this module owns, or None for anything else.
+
+    Total against `session_name`, which callers rely on: a name that parses is
+    one that spells itself again. `patchly-pr-<n>-work` is the exception that
+    proves it — `work` is not a PR sub-kind but the other prefix entirely, so
+    `session_name` would spell that pair `patchly-work-<n>` and hand back a
+    different session in the other namespace. Refused here rather than
+    round-tripped into somebody else's session.
+    """
     if name.startswith(WORK_PREFIX):
         wid = name[len(WORK_PREFIX) :]
-        return (wid, "work") if WORK_ID_RE.match(wid) else None
+        return (wid, WORK_KIND) if WORK_ID_RE.match(wid) else None
     if not name.startswith(PREFIX):
         return None
     rest = name[len(PREFIX) :]
     pr, _, kind = rest.partition("-")
     if not pr.isdigit():
         return None
-    return pr, (kind or "main")
+    kind = kind or "main"
+    return None if kind == WORK_KIND else (pr, kind)
 
 
 class Tmux:
@@ -141,23 +177,8 @@ class Tmux:
     throwaway socket and drive the real tmux rather than a mock of it.
     """
 
-    def __init__(
-        self,
-        socket: str = SOCKET,
-        keep: int | None = None,
-        quiet_floor: float | None = None,
-    ) -> None:
+    def __init__(self, socket: str = SOCKET) -> None:
         self.socket = socket
-        # Resolved from the module here rather than taken as a default argument:
-        # Python binds defaults once at definition time, so a config applied
-        # after import would have been read as if it had never been set — a
-        # setting that silently does nothing is worse than not having one.
-        self.keep = DEFAULT_KEEP if keep is None else keep
-        # How long a session must have been silent before eviction may touch it.
-        # Injected so a test can ask for the plain LRU ordering (`0`, nothing
-        # counts as working) or for the protection (a floor it can outwait),
-        # without either depending on how fast the suite happens to run.
-        self.quiet_floor = WORKING_QUIET_SECONDS if quiet_floor is None else quiet_floor
 
     # -- plumbing ----------------------------------------------------------
 
@@ -187,6 +208,35 @@ class Tmux:
         if check and proc.returncode != 0:
             raise SessionError((proc.stderr or proc.stdout).strip() or f"tmux {args[0]} failed")
         return proc.stdout
+
+    def view_state(self, session: str) -> tuple[bool, int]:
+        """Whether the pane is in copy-mode, and how far back it is scrolled.
+
+        The two are not the same question, which is what the first version of
+        this got wrong. A pane can be in copy-mode sitting at the bottom — a
+        drag that only selected leaves it there — and reporting that as "you
+        have scrolled up" puts a bar on screen contradicting what the reader
+        can plainly see.
+
+        Unreadable answers as not-in-a-mode, since claiming a pause that is not
+        there is worse than missing one.
+        """
+        try:
+            answer = self._run(
+                "display-message",
+                "-p",
+                "-t",
+                session,
+                "#{pane_in_mode} #{scroll_position}",
+                check=False,
+                timeout=2,
+            ).split()
+        except SessionError:
+            return (False, 0)
+        if not answer or answer[0] != "1":
+            return (False, 0)
+        scroll = answer[1] if len(answer) > 1 else "0"
+        return (True, int(scroll) if scroll.isdigit() else 0)
 
     def leave_copy_mode(self, session: str) -> bool:
         """Drop a pane out of copy-mode, so ordinary typing reaches the program.
@@ -258,7 +308,79 @@ class Tmux:
     def kill(self, name: str) -> None:
         self._run("kill-session", "-t", name, check=False)
 
-    def enable_scrolling(self) -> None:
+    def setup_done(self) -> bool:
+        """Whether this tmux server already carries the current settings.
+
+        One cheap read standing in for the dozens of writes behind it. An
+        unreadable answer is "not done", so the cost of being wrong is applying
+        settings twice rather than a server left without them.
+        """
+        try:
+            return (
+                self._run("show-options", "-gv", SETUP_OPTION, check=False, timeout=5).strip()
+                == SETUP_REVISION
+            )
+        except SessionError:
+            return False
+
+    def preferred_size(self) -> tuple[int, int]:
+        """The size sessions should be created and attached at, as `(cols, rows)`.
+
+        What the browser last said it was, falling back to a generous default
+        for a tmux server nobody has attached to yet.
+        """
+        try:
+            answer = self._run("show-options", "-gv", SIZE_OPTION, check=False, timeout=5).strip()
+            cols, _, rows = answer.partition("x")
+            if cols.isdigit() and rows.isdigit() and int(cols) > 0 and int(rows) > 0:
+                return (int(cols), int(rows))
+        except SessionError:
+            pass
+        return FALLBACK_SIZE
+
+    def pin_size(self, name: str, cols: int = 0, rows: int = 0) -> None:
+        """Fix this session's window size, so attaching never changes it.
+
+        `window-size latest` makes the window follow whichever client attached
+        most recently, which sounds harmless and is not: every attach and every
+        detach is a resize, a resize makes a full-screen program repaint its
+        whole transcript, and tmux writes that repaint into the scrollback. On a
+        board that attaches and detaches constantly, the history fills with
+        half-overwritten repaints — text shredded into a narrow column with
+        stray characters at the right margin, which no scrollbar can make
+        readable and tmux will never reflow away.
+
+        Manual sizing means the window is the size the board's terminal is and
+        stays there. It follows the browser only when the browser's size really
+        changes, which is `remember_size`'s job and is rare, rather than on
+        every time somebody opens a card.
+        """
+        if not cols or not rows:
+            cols, rows = self.preferred_size()
+        self._run("set-option", "-t", name, "window-size", "manual", check=False)
+        self._run("resize-window", "-t", name, "-x", str(cols), "-y", str(rows), check=False)
+
+    def remember_size(self, cols: int, rows: int) -> bool:
+        """Record the browser terminal's real size, and size new sessions to it.
+
+        Written straight through to `default-size`, so a session created while
+        nothing is attached starts at the width it will eventually be read at
+        rather than at a default nobody chose. Returns whether it changed, since
+        re-announcing a size costs a tmux round trip and buys nothing.
+        """
+        if cols <= 0 or rows <= 0 or (cols, rows) == self.preferred_size():
+            return False
+        self._run("set-option", "-g", SIZE_OPTION, f"{cols}x{rows}", check=False)
+        self._run("set-option", "-g", "default-size", f"{cols}x{rows}", check=False)
+        # Carry it to the sessions that already exist. They are pinned, so this
+        # is the only thing that ever resizes them — which is the point: one
+        # repaint when the browser really changed shape, rather than one on
+        # every attach and detach.
+        for session in self.sessions():
+            self.pin_size(session.name, cols, rows)
+        return True
+
+    def enable_scrolling(self, force: bool = False) -> None:
         """Let the wheel scroll the session's real history.
 
         The page's terminal only ever holds the visible screen — the PTY
@@ -268,11 +390,21 @@ class Tmux:
         With mouse on, wheeling up enters tmux copy-mode over the pane's
         history and wheeling back down past the bottom leaves it again.
 
-        Global on the server so it also covers sessions that already exist,
-        and safe to repeat. The history limit applies to panes created after
-        it is set, which is why it is worth setting on every call rather than
-        once: the server outlives any one create.
+        Global on the server so it also covers sessions that already exist, and
+        safe to repeat — but not cheap to repeat, so it is applied once per tmux
+        server and skipped afterwards. Every line below is a separate `tmux`
+        process, and there are sixty-odd of them; run on every attach, on a
+        loaded machine, that was measured at eight seconds with the terminal
+        blank and unresponsive for all of it, because the stream sends nothing
+        until this returns. The history limit still reaches every pane that
+        matters: it applies to panes created after it is set, and this runs
+        before the first session exists.
+
+        `force` re-applies them anyway, which is what a test that has changed a
+        binding by hand needs.
         """
+        if not force and self.setup_done():
+            return
         self._run("set-option", "-g", "mouse", "on", check=False)
         self._run("set-option", "-g", "history-limit", "50000", check=False)
         # A session sizes from `default-size` until its first client attaches
@@ -280,9 +412,10 @@ class Tmux:
         # is 80x24. A review session starts printing immediately, so its whole
         # opening stretch got hard-wrapped at 80 columns — baked into history,
         # never reflowed, and visible as weirdly narrow text the moment anyone
-        # scrolls up. Wide-by-default matches the board terminal's real
-        # viewport; an attaching client still resizes to its own size.
-        self._run("set-option", "-g", "default-size", "230x50", check=False)
+        # scrolls up. Only the fallback is set here: once a browser has said what
+        # the board's terminal really is, `remember_size` owns this option.
+        cols, rows = FALLBACK_SIZE
+        self._run("set-option", "-g", "default-size", f"{cols}x{rows}", check=False)
         # No tmux status bar: the page carries its own chrome, and the default
         # bar renders as a cryptic green strip (the session name truncated at
         # ten characters) that reads as corruption rather than information.
@@ -313,6 +446,22 @@ class Tmux:
                 "stop-selection",
                 check=False,
             )
+            # And nothing in this mode may open a prompt. Scrolling puts the
+            # pane in copy-mode, where bare keys are tmux commands rather than
+            # input, and several of them open a prompt on the bottom line: a
+            # slash gives "(search up)", `f` gives "(jump forward)". From the
+            # page that is a box nothing explains, swallowing everything typed
+            # after it, in a terminal the reader believes is their session.
+            #
+            # tmux's search is a real feature and this is not the place for it:
+            # these panes are one Claude session each, viewed through a browser,
+            # and the board already leaves copy-mode on anything typed. Scoped
+            # to the board's own server, so a tmux anywhere else is untouched.
+            for key in PROMPT_KEYS:
+                self._run("unbind-key", "-T", table, key, check=False)
+        # Last, so a run that dies part-way leaves the server unmarked and the
+        # next attach finishes the job rather than trusting a half-applied set.
+        self._run("set-option", "-g", SETUP_OPTION, SETUP_REVISION, check=False)
 
     def copy_selection(self, name: str) -> None:
         """Copy what is highlighted in the pane, keeping the highlight.
@@ -335,7 +484,15 @@ class Tmux:
         markers so the receiving program can tell it from typing. Claude reads
         those markers to keep a multi-line paste as one message — sent as bare
         keystrokes, every newline in it would submit.
+
+        Copy-mode is left first for the same reason `send` does it, and this is
+        the other half of that choke point: a paste lands wherever typing would.
+        A pane the reader scrolled up in is in copy-mode, where the paste is
+        read as copy-mode commands instead — and a dropped file's path begins
+        with a slash, which opens copy-mode's search prompt and swallows
+        everything after it.
         """
+        self.leave_copy_mode(name)
         self._run("set-buffer", "-b", PASTE_BUFFER, "--", text, check=False)
         self._run("paste-buffer", "-p", "-d", "-b", PASTE_BUFFER, "-t", name, check=False)
 
@@ -356,18 +513,21 @@ class Tmux:
         self.enable_scrolling()
         self._run("set-option", "-w", "-t", name, "remain-on-exit", "on")
         # tmux sizes a window to the *smallest* attached client by default, so one
-        # stale 80x24 client pins the session to 80x24 however large the reader's
-        # window is — which shows up as a small rectangle of output in the corner
-        # of a much bigger terminal. `latest` follows the most recently active
-        # client instead, and `aggressive-resize` lets the window follow it.
-        self._run("set-option", "-t", name, "window-size", "latest", check=False)
-        self._run("set-option", "-w", "-t", name, "aggressive-resize", "on", check=False)
+        # stale 80x24 client would pin the session to 80x24 however large the
+        # reader's window is. `latest` was the answer to that and brought a worse
+        # problem of its own — see `pin_size` — so the window is sized once, here,
+        # and left alone.
+        self.pin_size(name)
         self._run("respawn-pane", "-k", "-t", f"{name}.0", "-c", str(cwd), command)
         self.touch(name, now)
 
-    def respawn(self, name: str, command: str) -> None:
-        """Put the command back in a pane whose process has exited."""
-        self._run("respawn-pane", "-k", "-t", f"{name}.0", command, check=False)
+    def respawn(self, name: str, cwd: Path, command: str) -> None:
+        """Put the command back in a pane whose process has exited.
+
+        Named `-c` rather than left to the pane, which otherwise restarts in
+        whatever directory the previous command wandered into.
+        """
+        self._run("respawn-pane", "-k", "-t", f"{name}.0", "-c", str(cwd), command, check=False)
 
     def dead(self, name: str) -> bool:
         """Whether the session's pane is sitting on an exited process."""
@@ -394,15 +554,41 @@ class Tmux:
 
         What the verdict parser reads. Enough scrollback that a review whose
         summary has scrolled off the visible pane is still found.
+
+        `-J` rejoins lines tmux wrapped, which matters more than it looks: a
+        pane holds no line longer than its width, so a sentence the program
+        wrote as one line arrives as several, split at whatever column the pane
+        happens to be. Anything looking for a phrase would miss it whenever the
+        split landed inside one.
         """
-        return self._run("capture-pane", "-p", "-t", name, "-S", "-3000", check=False)
+        return self._run("capture-pane", "-p", "-J", "-t", name, "-S", "-3000", check=False)
+
+    def screen(self, name: str) -> str:
+        """Just what is on screen now, without the scrollback behind it.
+
+        The caret row is read from this rather than from `capture`: a submitted
+        prompt is echoed back into the transcript above, so anything reading the
+        history too would find it there and call every submit a success.
+        """
+        return self._run("capture-pane", "-p", "-t", name, check=False)
+
+    def write(self, name: str, text: str) -> None:
+        """Put text in the input box without submitting it.
+
+        `-l` sends it literally, so a command with a slash, a quote or a brace
+        is not read as the name of a tmux key.
+        """
+        self._run("send-keys", "-t", name, "-l", text)
+
+    def submit(self, name: str) -> None:
+        """Press Enter, which is a key rather than a character."""
+        self._run("send-keys", "-t", name, "Enter")
 
     def send(self, name: str, text: str) -> None:
         """Type a line into the session, as though the operator had typed it.
 
-        `-l` sends the text literally, so a command with a slash, a quote or a
-        brace is not read as a tmux key name. The newline is sent separately for
-        the same reason: `Enter` is a key, not a character.
+        The typing and the Enter are `write` and `submit`; what this adds is
+        looking, twice, to see that each of them landed.
 
         Copy-mode is left first, and this is the choke point for it because every
         button that types into a session comes through here. A pane the reader
@@ -413,7 +599,7 @@ class Tmux:
         "(search down)" box and merged nothing.
         """
         self.leave_copy_mode(name)
-        self._run("send-keys", "-t", name, "-l", text)
+        self.write(name, text)
         # Look before submitting. A program still starting up accepts no
         # keystrokes and silently drops them, so the board could type a whole
         # command into nothing, press Enter on an empty prompt and report the
@@ -421,14 +607,14 @@ class Tmux:
         # with its prompt nowhere. Checking the text is actually in the input
         # box turns a silent loss into a retry.
         if not self._echoed(name, text):
-            self._run("send-keys", "-t", name, "-l", text)
-        self._run("send-keys", "-t", name, "Enter")
+            self.write(name, text)
+        self.submit(name)
         # And look again, because pressing Enter is not the same as the line
         # having been submitted. A prompt left sitting in the box with the
         # session reported as started is the same silent failure one step
         # later, and the operator's only clue is that nothing ever runs.
         if not self._submitted(name, text):
-            self._run("send-keys", "-t", name, "Enter")
+            self.submit(name)
 
     def _probe(self, text: str) -> str:
         """The leading fragment of `text` to look for on screen.
@@ -479,7 +665,7 @@ class Tmux:
         """
         deadline = time.time() + timeout
         while True:
-            if done(self._run("capture-pane", "-p", "-t", name, check=False)):
+            if done(self.screen(name)):
                 return True
             if time.time() >= deadline:
                 return False
@@ -508,7 +694,7 @@ class Tmux:
         """
         deadline = time.time() + timeout
         while time.time() < deadline:
-            pane = self._run("capture-pane", "-p", "-t", name, check=False)
+            pane = self.screen(name)
             if any(marker in pane for marker in READY_MARKERS):
                 return True
             time.sleep(READY_POLL_SECONDS)
@@ -534,12 +720,11 @@ class Tmux:
             # needs its process back. Recreating it would lose the history that
             # is the reason for keeping it.
             if self.dead(name):
-                self.respawn(name, command)
+                self.respawn(name, cwd, command)
                 started = True
             self.touch(name)
         else:
             self.create(name, cwd, command)
-            self.prune()
             started = True
         return name, started
 
@@ -553,61 +738,7 @@ class Tmux:
         name = session_name(pr, kind)
         self.kill(name)
         self.create(name, cwd, command)
-        self.prune()
         return name
-
-    def working(self, name: str) -> bool:
-        """Whether this session is mid-task right now.
-
-        Unknown counts as working. The question is only ever asked to decide
-        whether to kill something, so a tmux that will not answer must not be
-        read as permission.
-        """
-        if self.quiet_floor <= 0:
-            return False
-        quiet = self.quiet_for(name)
-        return quiet is None or quiet < self.quiet_floor
-
-    def _evictable(self, live: list[Session]) -> list[Session]:
-        """The sessions past the limit that may actually be killed, coldest first.
-
-        `touched` is set when a session is created and when it is opened, and by
-        nothing else — so "coldest" means *least recently looked at*, which is
-        not the same as least recently useful. A session left running an hour ago
-        while its Claude worked is the coldest thing here and the worst possible
-        thing to kill, which is exactly what happened: opening anything at a full
-        pool destroyed whatever had been grinding away unattended.
-
-        So the order still decides who is asked first, but a session that is
-        working is skipped and the next-coldest considered in its place. If
-        everything over the limit is working, nothing is killed and the pool is
-        allowed over its cap until something finishes. Running one session over
-        a soft limit costs a little memory; killing work costs the work.
-        """
-        excess = len(live) - self.keep
-        if excess <= 0:
-            return []
-        doomed: list[Session] = []
-        for session in reversed(live):
-            if len(doomed) >= excess:
-                break
-            if self.working(session.name):
-                continue
-            doomed.append(session)
-        return doomed
-
-    def prune(self) -> list[str]:
-        """Kill the coldest idle sessions past the keep-warm limit.
-
-        Returns what was killed, so the caller can say so rather than having a
-        session disappear with no account of why.
-        """
-        live = self.sessions()
-        killed = []
-        for session in self._evictable(live):
-            self.kill(session.name)
-            killed.append(session.name)
-        return killed
 
     def reap(
         self,
@@ -616,39 +747,27 @@ class Tmux:
         ttl: float | None = None,
         now: float | None = None,
     ) -> list[str]:
-        """Kill what nobody can still want, then bound what is left.
+        """Kill only what nobody can still want. There is no count bound.
 
-        The count limit alone is not enough to stop these accumulating. It only
-        bites when a new session is opened, so twenty sessions left behind by a
-        day's work stay live indefinitely, each one a Claude process holding its
-        context. Three rules, cheapest and most certain first:
-
-        1. A session whose pull request is no longer open. Merged is done.
-        2. A session nobody has opened for `ttl`.
-        3. Whatever is still over the keep-warm count, coldest **idle** first.
-
-        Rules 1 and 2 are answers about whether anybody could still want the
-        session, so they hold whatever it is doing. Rule 3 is only a resource
-        bound, and a bound is never worth interrupting live work for, so it
-        skips a session that is mid-task exactly as `prune` does.
+        Two rules, both answers about whether anybody could still want the
+        session: one whose pull request is no longer open (merged is done),
+        and one nobody has opened for `ttl`. The count bound that used to be
+        the third rule is gone by the operator's ruling — it evicted the
+        coldest parked session for every new one created past the cap, which
+        destroyed real work the moment a busy night opened a fleet of new
+        sessions. The board never kills a session to save memory.
 
         `open_prs` of `None` means *the board could not find out*, which is not
         the same as *no pull requests are open*: a failed GitHub read must never
-        be read as licence to kill every session. Rule 1 is skipped entirely
+        be read as licence to kill every session. That rule is skipped entirely
         rather than applied to an empty set.
         """
         now = now if now is not None else time.time()
         killed: list[str] = []
-        keep: list[Session] = []
         for session in self.sessions():
             closed = open_prs is not None and session.pr not in open_prs
             abandoned = ttl is not None and session.touched and (now - session.touched) > ttl
             if closed or abandoned:
                 self.kill(session.name)
                 killed.append(session.name)
-            else:
-                keep.append(session)
-        for session in self._evictable(keep):
-            self.kill(session.name)
-            killed.append(session.name)
         return killed

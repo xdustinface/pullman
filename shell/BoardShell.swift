@@ -60,6 +60,15 @@ final class BoardServer {
 
     private let process = Process()
     private let errPipe = Pipe()
+    /// The child's stdin, held open for as long as this app lives and never
+    /// written to. It exists so the kernel can do what the quit path cannot: on
+    /// `SIGKILL`, a force quit or a crash, `applicationWillTerminate` never
+    /// runs and `stop()` is never called, but every fd this process holds is
+    /// closed regardless — and the server, blocked reading the other end, sees
+    /// end-of-file and stops itself. Without it an orphaned server keeps its
+    /// port and the state directory, so the next start is refused and the user
+    /// is left restarting an app that cannot replace what is already there.
+    private let lifelinePipe = Pipe()
     /// Everything the child has written to stderr, kept only until the URL turns
     /// up so that a failed launch can be shown to the user in full.
     private var transcript = ""
@@ -90,12 +99,14 @@ final class BoardServer {
         // child pid is python's own and the terminate below reaches the server
         // rather than a surviving wrapper.
         process.executableURL = URL(fileURLWithPath: python)
-        process.arguments = ["scripts/board", "--no-open", "--port", "0"]
+        process.arguments = ["scripts/board", "--no-open", "--port", "0", "--exit-with-parent"]
         process.currentDirectoryURL = URL(fileURLWithPath: root)
         process.environment = Self.childEnvironment(
             path: Bundle.main.object(forInfoDictionaryKey: Shell.pathKey) as? String
         )
         process.standardError = errPipe
+        // The read end becomes the child's stdin; the write end stays here.
+        process.standardInput = lifelinePipe
 
         errPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
@@ -180,8 +191,10 @@ final class BoardServer {
     }
 
     /// Stop the board. Every ordinary quit comes through here, including a
-    /// `SIGTERM` from a terminal, which the app traps for this reason. Only
-    /// `SIGKILL` escapes it, because nothing can run on that path.
+    /// `SIGTERM` from a terminal, which the app traps for this reason. This is
+    /// the fast path, not the guarantee: `SIGKILL` and a crash still escape it,
+    /// because nothing can run on those, and the lifeline pipe is what covers
+    /// them.
     func stop() {
         errPipe.fileHandleForReading.readabilityHandler = nil
         process.terminationHandler = nil
@@ -216,9 +229,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// stops firing, which would silently restore the orphaning this prevents.
     private var signalSources: [DispatchSourceSignal] = []
 
+    private var quitHold: QuitHold?
+    private var keyMonitor: Any?
+
     func applicationDidFinishLaunching(_: Notification) {
         buildMenu()
         buildWindow()
+        watchForQuit()
         trapTerminationSignals()
         server.start { [weak self] result in
             switch result {
@@ -244,8 +261,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// process without ever running `applicationWillTerminate` — which orphans
     /// the server and leaves it holding its port. A plain `kill <pid>` is an
     /// ordinary way to stop a windowed app from a terminal, so it has to clean
-    /// up like any other quit. `SIGKILL` still cannot be caught, and that one
-    /// case does leave the Python behind.
+    /// up like any other quit. `SIGKILL` still cannot be caught, and the
+    /// lifeline pipe on the child's stdin is what stops the board in that case.
     private func trapTerminationSignals() {
         for sig in [SIGTERM, SIGINT] {
             // The default action must be disabled first, or it fires before the
@@ -264,8 +281,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // phone — so its page must not be resurrected from a store that outlives
         // the server whose token authorised it.
         config.websiteDataStore = .nonPersistent()
+        // Tell the page it is in this window, so it can keep its top-left corner
+        // clear of the traffic lights that now float over it. The same page is
+        // served to a browser by `just board`, where there is no title bar and
+        // an inset would be a gap for nothing, so this cannot be assumed in CSS.
+        //
+        // At document start, or the first paint happens before the class lands
+        // and the header jumps down as it arrives.
+        config.userContentController.addUserScript(WKUserScript(
+            source: "document.documentElement.classList.add('shell')",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
 
-        webView = WKWebView(frame: .zero, configuration: config)
+        webView = ClickThroughWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         // A large part of why this app exists: a trackpad pinch over the board
@@ -279,10 +308,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             defer: false
         )
         window.title = "Patchly Board"
+        // Seamless rather than frameless: the page runs the full height of the
+        // window and paints its own background behind the title bar, so there is
+        // no separate band in a colour the board did not choose — and the theme
+        // follows the page for free, which a window background set from here
+        // could not do without being told about every day/night switch.
+        //
+        // The frame itself is kept. Losing `.titled` would take the traffic
+        // lights and the drag region with it, leaving a window that cannot be
+        // moved or closed except through the menu.
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
         window.contentView = webView
         window.setFrameAutosaveName(Shell.windowAutosaveName)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Watch for ⌘Q by hand, because quitting has to be held rather than pressed.
+    ///
+    /// The board is a window full of live sessions, and quitting it takes every
+    /// one of them down. ⌘Q sits one key away from ⌘W, which closes a view, and
+    /// on this keyboard that is a slip worth a deliberate hold.
+    ///
+    /// A local monitor rather than a menu shortcut: a key equivalent is delivered
+    /// once, on the way down, with nothing said about how long it stayed there.
+    private func watchForQuit() {
+        let matching: NSEvent.EventTypeMask = [.keyDown, .flagsChanged]
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: matching) { [weak self] event in
+            guard let self else { return event }
+            if event.type == .flagsChanged {
+                // Letting go of Command is letting go of the shortcut, and it is
+                // the release that actually arrives: macOS withholds key-up while
+                // Command is down, so watching for a `q` release alone would wait
+                // for an event that never comes.
+                if !event.modifierFlags.contains(.command) { quitHold?.cancel() }
+                return event
+            }
+            let onlyCommand = event.modifierFlags
+                .intersection(.deviceIndependentFlagsMask)
+                .subtracting(.function) == .command
+            guard onlyCommand, event.charactersIgnoringModifiers?.lowercased() == "q" else {
+                return event
+            }
+            // Auto-repeat while the key is held is not a second press.
+            if !event.isARepeat { beginQuitHold() }
+            return nil
+        }
+    }
+
+    private func beginQuitHold() {
+        if let hold = quitHold {
+            // Still counting means this is the same press arriving again, and
+            // restarting it would make the hold unreachable by holding.
+            if hold.isCounting { return }
+            // Otherwise it is the last one winding down — its warning showing, or
+            // its panel fading. Pressing again is a fresh intent and must be
+            // treated as one: waiting out somebody else's animation reads as ⌘Q
+            // being ignored, which is exactly what a shortcut must never do.
+            hold.abort()
+            quitHold = nil
+        }
+        let hold = QuitHold(over: window)
+        quitHold = hold
+        hold.start(
+            onQuit: { NSApp.terminate(nil) },
+            // Only if it is still the current one: a hold replaced mid-wind-down
+            // finishes after its replacement started, and clearing blindly would
+            // drop the live one on the floor.
+            onEnd: { [weak self, weak hold] in
+                if self?.quitHold === hold { self?.quitHold = nil }
+            }
+        )
     }
 
     private func presentFatal(_ error: Error) {
@@ -314,10 +412,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keyEquivalent: "h"
         )
         appMenu.addItem(.separator())
+        // Deliberately carries no key equivalent. A menu shortcut fires once on
+        // key-down and quits there and then, which is the whole thing being
+        // prevented — ⌘Q is watched for by hand below so it can be held rather
+        // than pressed. Choosing Quit from the menu still quits at once, because
+        // reaching into a menu is already the deliberate act the hold exists to
+        // require.
         appMenu.addItem(
             withTitle: "Quit Patchly Board",
             action: #selector(NSApplication.terminate(_:)),
-            keyEquivalent: "q"
+            keyEquivalent: ""
         )
         appItem.submenu = appMenu
         main.addItem(appItem)
@@ -369,9 +473,29 @@ extension AppDelegate: WKNavigationDelegate, WKUIDelegate {
         if url.host == "127.0.0.1" || url.host == "localhost" || url.scheme == "about" {
             decisionHandler(.allow)
         } else {
-            NSWorkspace.shared.open(url)
+            handOff(url)
             decisionHandler(.cancel)
         }
+    }
+
+    /// Give a URL to the browser, but only one the browser can be expected to
+    /// take.
+    ///
+    /// Everything here arrives from a terminal transcript, where the link addon
+    /// finds URLs in whatever a program happened to print. Handing an arbitrary
+    /// scheme to `NSWorkspace` asks LaunchServices to find an *application* to
+    /// register it, and when there is none macOS puts a Finder dialog on screen
+    /// saying "The application can't be opened. -50" — a modal error about a
+    /// word in a log line, which the reader cannot act on and did not ask for.
+    ///
+    /// So the schemes a link is allowed to be are named, and anything else is
+    /// dropped. Dropping is the right failure: the alternative is a dialog for
+    /// text that was never a link.
+    private func handOff(_ url: URL) {
+        guard let scheme = url.scheme?.lowercased(),
+              ["http", "https", "mailto", "file"].contains(scheme)
+        else { return }
+        NSWorkspace.shared.open(url)
     }
 
     /// A `target="_blank"` never gets a second web view; it goes to the browser
@@ -383,7 +507,7 @@ extension AppDelegate: WKNavigationDelegate, WKUIDelegate {
         windowFeatures _: WKWindowFeatures
     ) -> WKWebView? {
         if let url = navigationAction.request.url {
-            NSWorkspace.shared.open(url)
+            handOff(url)
         }
         return nil
     }
@@ -490,6 +614,220 @@ extension AppDelegate: WKNavigationDelegate, WKUIDelegate {
     private func presentLoadFailure(_ error: Error) {
         guard !server.isRunning else { return }
         presentFatal(error)
+    }
+}
+
+// MARK: - Clicking into the window
+
+/// A web view whose first click does the thing it was aimed at.
+///
+/// AppKit's default is to spend the click that activates a window: the window
+/// comes forward and the view underneath never hears about it. On an ordinary
+/// document that is a kindness, since a stray click cannot edit anything by
+/// accident. This window is a deck of buttons somebody glances at while working
+/// elsewhere, so it turns every action into two clicks — and the first one looks
+/// like the board ignoring them, which is worse than the accident it prevents.
+private final class ClickThroughWebView: WKWebView {
+    override func acceptsFirstMouse(for _: NSEvent?) -> Bool {
+        true
+    }
+}
+
+// MARK: - Holding ⌘Q
+
+/// The hold that stands between ⌘Q and every running session, and the strip of
+/// progress that shows it filling.
+///
+/// Presented as a panel over the window rather than drawn into the page: the web
+/// view is showing a terminal that may be mid-repaint, and the one moment this
+/// has to be legible is the moment somebody is trying to leave.
+private final class QuitHold {
+    /// Long enough that a slip cannot reach it, short enough that meaning it is
+    /// not a chore. ⌘Q is one key from ⌘W, which is what makes the slip likely.
+    private static let required: TimeInterval = 0.9
+    /// Under this, the key was tapped rather than held, and the panel says so
+    /// instead of vanishing — a bar that appears and disappears explains nothing.
+    private static let tap: TimeInterval = 0.35
+    private static let qKeyCode: CGKeyCode = 12
+
+    private let panel: NSPanel
+    private let bar: NSView
+    private let barWidth: NSLayoutConstraint
+    private let label: NSTextField
+    private let track: NSView
+    private weak var over: NSWindow?
+
+    private var began = Date()
+    private var ticker: Timer?
+    private var onEnd: (() -> Void)?
+
+    init(over window: NSWindow?) {
+        self.over = window
+        panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 260, height: 64),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .floating
+        // Never takes focus: the key being held belongs to the window underneath,
+        // and a panel that stole first responder would end the hold by existing.
+        panel.ignoresMouseEvents = true
+
+        let blur = NSVisualEffectView(frame: panel.contentRect(forFrameRect: panel.frame))
+        blur.material = .hudWindow
+        blur.blendingMode = .behindWindow
+        blur.state = .active
+        blur.wantsLayer = true
+        blur.layer?.cornerRadius = 12
+        blur.layer?.masksToBounds = true
+        panel.contentView = blur
+
+        label = NSTextField(labelWithString: "Hold ⌘Q to quit")
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        label.textColor = .labelColor
+        label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        blur.addSubview(label)
+
+        track = NSView()
+        track.wantsLayer = true
+        track.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.15).cgColor
+        track.layer?.cornerRadius = 2
+        track.translatesAutoresizingMaskIntoConstraints = false
+        blur.addSubview(track)
+
+        bar = NSView()
+        bar.wantsLayer = true
+        bar.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        bar.layer?.cornerRadius = 2
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        track.addSubview(bar)
+
+        barWidth = bar.widthAnchor.constraint(equalToConstant: 0)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: blur.centerXAnchor),
+            label.topAnchor.constraint(equalTo: blur.topAnchor, constant: 16),
+            label.leadingAnchor.constraint(greaterThanOrEqualTo: blur.leadingAnchor, constant: 14),
+
+            track.centerXAnchor.constraint(equalTo: blur.centerXAnchor),
+            track.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 12),
+            track.widthAnchor.constraint(equalToConstant: 200),
+            track.heightAnchor.constraint(equalToConstant: 4),
+
+            bar.leadingAnchor.constraint(equalTo: track.leadingAnchor),
+            bar.topAnchor.constraint(equalTo: track.topAnchor),
+            bar.bottomAnchor.constraint(equalTo: track.bottomAnchor),
+            barWidth
+        ])
+    }
+
+    func start(onQuit: @escaping () -> Void, onEnd: @escaping () -> Void) {
+        self.onEnd = onEnd
+        began = Date()
+        show()
+        // Polled rather than driven by key-up, because macOS does not deliver
+        // key-up while Command is held — the key's own state is the only reading
+        // that stays true for the whole hold.
+        //
+        // Added to the run loop's common modes by hand rather than through
+        // `Timer.scheduledTimer`, which installs in the default mode alone. A key
+        // being held is exactly when AppKit runs the loop in event-tracking mode
+        // instead, and a default-mode timer does not fire there — so the bar
+        // stalled part-filled and the hold only elapsed once the loop came
+        // back, which is felt as a hold far longer than the one being asked for.
+        let ticking = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let held = Date().timeIntervalSince(began)
+            let down = CGEventSource.keyState(.combinedSessionState, key: Self.qKeyCode)
+                && NSEvent.modifierFlags.contains(.command)
+            if held >= Self.required {
+                finish()
+                onQuit()
+                return
+            }
+            if !down {
+                if held < Self.tap { warn() } else { finish() }
+                return
+            }
+            barWidth.constant = 200 * CGFloat(min(1, held / Self.required))
+        }
+        RunLoop.main.add(ticking, forMode: .common)
+        ticker = ticking
+    }
+
+    /// Whether the clock is still running. False once the key is let go, while
+    /// the warning is showing or the panel is fading — the window in which a
+    /// fresh press must replace this one rather than be swallowed by it.
+    var isCounting: Bool {
+        ticker != nil
+    }
+
+    /// Tear down at once, with no fade and no completion.
+    ///
+    /// For the case where another hold is taking over: an animated dismissal
+    /// would leave two panels on screen and call back after its replacement had
+    /// already started.
+    func abort() {
+        ticker?.invalidate()
+        ticker = nil
+        onEnd = nil
+        panel.parent?.removeChildWindow(panel)
+        panel.orderOut(nil)
+    }
+
+    /// Let go early. A hold that had visibly started just closes; a tap says why
+    /// nothing happened, because otherwise ⌘Q reads as a shortcut that is broken.
+    func cancel() {
+        guard ticker != nil else { return }
+        if Date().timeIntervalSince(began) < Self.tap { warn() } else { finish() }
+    }
+
+    private func warn() {
+        ticker?.invalidate()
+        ticker = nil
+        // Kept in step with `required` rather than spelled out, so shortening
+        // the hold can never leave the panel asking for a duration nobody is
+        // being held to.
+        label.stringValue = "Keep ⌘Q held to quit"
+        barWidth.constant = 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in self?.finish() }
+    }
+
+    private func show() {
+        guard let over, let screen = over.screen ?? NSScreen.main else { return }
+        let frame = over.frame
+        let size = panel.frame.size
+        // Low on the window, where a HUD belongs and where it cannot cover the
+        // session header somebody may be reading as they decide to leave.
+        panel.setFrameOrigin(NSPoint(
+            x: frame.midX - size.width / 2,
+            y: max(screen.visibleFrame.minY + 24, frame.minY + 90)
+        ))
+        panel.alphaValue = 0
+        over.addChildWindow(panel, ordered: .above)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.12
+            panel.animator().alphaValue = 1
+        }
+    }
+
+    private func finish() {
+        ticker?.invalidate()
+        ticker = nil
+        let done = onEnd
+        onEnd = nil
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.14
+            panel.animator().alphaValue = 0
+        } completionHandler: { [panel] in
+            panel.parent?.removeChildWindow(panel)
+            panel.orderOut(nil)
+            done?()
+        }
     }
 }
 

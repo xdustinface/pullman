@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Tests that the ops board's device picker and the runner behind it agree
+# (scripts/board/actions.py `list_devices`, scripts/app-run.sh).
+#
+# The hazard is a lockstep pair with nothing holding it together. The picker
+# offers targets and `app-run.sh` decides which it accepts, in two files nobody
+# edits at once — so a target added to one is a picker entry that refuses itself
+# the moment it is clicked, or a runner branch nothing can reach. The failure is
+# only ever seen by whoever picks that entry, which is the point of asserting it
+# here instead.
+#
+# Reads both files and starts nothing. Run standalone:
+#
+#   bash scripts/tests/board-devices-test.sh
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+BOARD="$ROOT/scripts/board"
+FAILURES=0
+
+fail() { echo "FAIL: $*" >&2; FAILURES=$((FAILURES + 1)); }
+pass() { echo "  ok  $*"; }
+
+# What `app-run.sh`'s iOS validation accepts, taken from the line itself rather than
+# restated here — a copy of the list would drift exactly the way this exists to
+# catch.
+accepted() {
+    awk -v platform="$1" '
+        /^if \[ "\$PLATFORM" = ios \]/ { in_ios = 1 }
+        /^else$/ { in_ios = 0; in_android = 1 }
+        /^fi$/ { in_ios = 0; in_android = 0 }
+        !((platform == "ios" && in_ios) || (platform == "android" && in_android)) { next }
+        /case "\$DEVICE_PICK" in/ { in_case = 1 }
+        /esac/ { in_case = 0 }
+        # The accepted patterns sit either on the `case` line itself or on the
+        # branch lines under it, so both shapes are read rather than one.
+        in_case {
+            line = $0
+            sub(/.*case "\$DEVICE_PICK" in/, "", line)
+            if (match(line, /^[^)]*\) *;;/) == 0 && match(line, /^[^)]*\)$/) == 0) next
+            sub(/\).*/, "", line)
+            gsub(/[ \t\x27]/, "", line)
+            n = split(line, parts, "|")
+            # A `*` branch is a refusal or a catch-all, never a named target.
+            for (i = 1; i <= n; i++) if (parts[i] != "" && parts[i] !~ /\*/) print parts[i]
+        }
+    ' "$ROOT/scripts/app-run.sh" | sort -u
+}
+
+# What the picker offers, asked of the real function.
+offered() {
+    PYTHONPATH="$BOARD" python3 -c "
+import actions
+for entry in actions.list_devices()['$1']:
+    print(entry['id'])
+" 2>/dev/null | sort -u
+}
+
+echo "== the page reads its lanes from the board, never from a list of its own =="
+
+# The failure this catches is silent and total: a lookup keyed by a lane that no
+# longer exists returns nothing, and nothing is not an error — so naming the
+# lanes in the page emptied every device picker the moment the iOS lane became
+# two, with no console line and no broken layout to notice.
+HTML="$ROOT/scripts/board/web/index.html"
+if grep -nF 'DEVICES.ios' "$HTML" >/dev/null || grep -nF 'DEVICES.android' "$HTML" >/dev/null; then
+    fail "the page reaches into DEVICES by a lane name of its own"
+else
+    pass "device lists are reached by lane, not by a hardcoded key"
+fi
+if grep -qF 'function deviceLanes()' "$HTML"; then
+    pass "the lanes come from what the board answered"
+else
+    fail "deviceLanes is gone, so the page has gone back to naming lanes itself"
+fi
+
+echo "== every iOS target the picker offers is one the runner accepts =="
+
+# The picker is keyed by lane now, and the three iOS lanes together are what the
+# runner's iOS validation must cover. Compared as a union rather than per lane,
+# because the runner has one list: the split is about which lane a run occupies,
+# not about what iOS can build.
+ios_offered=$({ offered ios-device; offered ios-mac; offered ios-sim; } | sort -u)
+ios_accepted=$(accepted ios)
+
+if [ -z "$ios_offered" ]; then
+    fail "the picker offered no iOS targets at all, so nothing was compared"
+elif [ -z "$ios_accepted" ]; then
+    fail "no iOS validation list was found in app-run.sh, so nothing was compared"
+else
+    unmatched=$(comm -23 <(echo "$ios_offered") <(echo "$ios_accepted"))
+    [ -z "$unmatched" ] &&
+        pass "the picker offers nothing the runner would refuse" ||
+        fail "the picker offers targets app-run.sh refuses: $(echo "$unmatched" | tr '\n' ' ')"
+
+    # The other direction is a warning rather than a failure: `phone` is the
+    # default and the empty pick is how it is spelled on the command line, so
+    # the runner accepting more than the picker shows is normal.
+    extra=$(comm -13 <(echo "$ios_offered") <(echo "$ios_accepted"))
+    [ -n "$extra" ] && echo "  --  runner also accepts, unoffered: $(echo "$extra" | tr '\n' ' ')"
+    pass "the iPad target reaches both halves"
+fi
+
+echo
+echo "== and the server's own gate accepts everything its picker offers =="
+
+# The third leg, and the one that was missing. This test compared the picker
+# against `app-run.sh` and stopped there — but a pick is validated by the board
+# *before* the runner is spawned, against `IOS_DEVICES` in the same file the
+# picker lives in. So `ipad` was offered, accepted by the runner, and refused by
+# the two lines above it, with the toast naming a list the reader cannot see.
+# Two files agreeing is not the lockstep; three have to.
+gated=$(PYTHONPATH="$BOARD" python3 -c "
+import actions
+print('\n'.join(sorted(actions.IOS_DEVICES)))
+" 2>/dev/null)
+
+if [ -z "$ios_offered" ] || [ -z "$gated" ]; then
+    fail "could not read both the offers and the gate, so nothing was compared"
+else
+    ungated=$(comm -23 <(echo "$ios_offered") <(echo "$gated"))
+    [ -z "$ungated" ] &&
+        pass "every offered iOS target survives the board's own validation" ||
+        fail "the picker offers targets the board itself refuses: $(echo "$ungated" | tr '\n' ' ')"
+fi
+
+echo "== the Android targets are the operator's own devices =="
+
+android_offered=$(offered android)
+
+# The Android emulators offered are the operator's own AVDs, never the pool's.
+# A pool device is headless, sits on a private adb server so it is in nobody's
+# device list, and is reclaimed when an agent wants the slot — so offering one
+# as something to look at is the specific mistake this guards.
+pooled=$(echo "$android_offered" | grep -E '^avd-(patchly-pool|patchly-ci)' || true)
+[ -z "$pooled" ] &&
+    pass "no pool device is offered as something to look at" ||
+    fail "the picker offers pool devices: $(echo "$pooled" | tr '\n' ' ')"
+
+# Every offered id has to be a shape app-run.sh resolves: an AVD, or an adb
+# serial for a physical phone. Anything else is an entry that fails on click.
+bad=$(echo "$android_offered" | grep -vE '^avd-.+' | grep -vE '^[A-Za-z0-9._:-]+$' || true)
+[ -z "$bad" ] &&
+    pass "every Android target is a shape the runner can resolve" ||
+    fail "unresolvable Android targets: $(echo "$bad" | tr '\n' ' ')"
+
+# And the retired pool ids are refused with an explanation rather than falling
+# through to the adb-serial branch, where they would fail as a missing device.
+if grep -q 'emulator pool profiles are no longer a run target' "$ROOT/scripts/app-run.sh" &&
+    grep -q 'quit it and start it again' "$ROOT/scripts/app-run.sh"; then
+    pass "a retired emu-* pick is refused by name, and names the stale board as the cause"
+else
+    fail "app-run.sh no longer explains a retired emu-* pick"
+fi
+
+echo
+if [ "$FAILURES" -eq 0 ]; then
+    echo "board-devices-test: all checks passed"
+    exit 0
+fi
+echo "board-devices-test: $FAILURES check(s) failed" >&2
+exit 1

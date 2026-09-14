@@ -64,6 +64,27 @@ if [ -n "$missing" ]; then
     echo "board-app: not on this shell's PATH:$missing. The board will run without them." >&2
 fi
 
+# What this build would produce, as one hash: the source, this script, the
+# values baked into the bundle, and the compiler. Unchanged means the app on
+# disk is already the app that would be built.
+#
+# Rebuilding regardless is what made macOS ask for permission every time. A
+# signature is an identity, macOS records a grant against it, and a rebuild
+# produces a new one — so an unnecessary rebuild silently threw away every
+# answer given to every prompt.
+stamp_file="$app/Contents/Resources/build-stamp"
+stamp=$(
+    {
+        cat "$here/BoardShell.swift" "$here/build.sh"
+        printf '%s\0%s\0%s\0%s\n' "$repo_root" "$python_bin" "$board_path" "$(swiftc --version 2>&1)"
+    } | shasum -a 256 | cut -d' ' -f1
+)
+if [ -x "$binary" ] && [ -f "$stamp_file" ] && [ "$(cat "$stamp_file")" = "$stamp" ]; then
+    echo "board-app: unchanged, keeping $app"
+    echo "board-app: (its signature — and every permission granted to it — stays put)"
+    exit 0
+fi
+
 rm -rf "$app"
 mkdir -p "$macos_dir" "$app/Contents/Resources"
 
@@ -119,11 +140,47 @@ plutil -replace PatchlyBoardPath -string "$board_path" "$app/Contents/Info.plist
 
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 
-# Ad-hoc signing so macOS treats it as a stable identity across rebuilds rather
-# than prompting about an unsigned binary on every launch.
-codesign --force --sign - "$app" >/dev/null 2>&1 || {
-    echo "board-app: codesign failed; the app will still run but macOS may prompt." >&2
-}
+# Stamped before signing, not after. The signature seals every file in the
+# bundle, so a file written afterwards is one `codesign --verify` reports as
+# "a sealed resource is missing or invalid" — and an app whose signature does
+# not verify has no identity for macOS to match a grant against. That put the
+# App Data prompt back on a loop: the board polls Claude's transcripts every
+# couple of seconds, and each read asked again, which is exactly the symptom
+# the stable identity below was added to cure.
+printf '%s' "$stamp" >"$stamp_file"
+
+# Signed with a stable local identity, created once on this machine.
+#
+# Ad-hoc signing (`--sign -`) was the reason every permission prompt came back:
+# it has no identity at all, so each build produced a different signature and
+# macOS saw a brand-new app with nothing granted to it. The board reads Claude's
+# own transcripts to decide whether a session can be resumed, so the App Data
+# prompt it raises is one that has to be answered yes — and answered once.
+#
+# Falling back rather than failing: a board that will not build is far worse
+# than a board that prompts.
+# shellcheck source=signing.sh
+if source "$here/signing.sh" && identity=$(board_signing_identity); then
+    codesign --force --sign "$identity" "$app" >/dev/null 2>&1 || {
+        echo "board-app: signing with $identity failed; falling back to ad-hoc." >&2
+        codesign --force --sign - "$app" >/dev/null 2>&1 || true
+    }
+else
+    echo "board-app: no local signing identity; ad-hoc signing instead." >&2
+    echo "board-app: macOS will ask for its permissions again after each rebuild." >&2
+    codesign --force --sign - "$app" >/dev/null 2>&1 || true
+fi
+
+# The seal is checked rather than assumed. A signature that does not verify
+# costs a permission prompt every few seconds and says nothing about why, which
+# is a long way to walk back from — and the only way it breaks is a file written
+# into the bundle after the line above, which is easy to add and invisible until
+# somebody wonders why macOS keeps asking.
+if ! codesign --verify --strict "$app" 2>/dev/null; then
+    echo "board-app: WARNING — the signature does not verify:" >&2
+    codesign --verify --strict --verbose=4 "$app" 2>&1 | sed 's/^/board-app:   /' >&2
+    echo "board-app: macOS will re-ask for permissions until this is fixed." >&2
+fi
 
 echo "board-app: built $app"
 echo "board-app: repo root baked in: $repo_root"

@@ -191,6 +191,13 @@ class PullRequest:
     # when its worktree carries one. Advisory: verdicts and blocked-on-a-human
     # states, never an attestation.
     pr_run: dict | None = None
+    # The newest commit on this branch, in the worktree and on the remote, each
+    # `{sha, subject, ts}` where they could be described. Kept as two rather than
+    # one plus a flag, because the useful reading is what each side is *at* —
+    # "pushed" is the answer only when they agree, and when they do not the two
+    # subjects say which way round it is.
+    local_head: dict | None = None
+    remote_head: dict | None = None
 
 
 @dataclass(frozen=True)

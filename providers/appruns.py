@@ -45,6 +45,53 @@ MAX_LINES = 400
 # door. So the boundary is resolved here, where the log is read incrementally
 # and the line is seen as it arrives, and survives being dropped from the tail.
 APP_LOG_MARKER = "app-run: streaming"
+# What the app's own vitals sampler prints, twice a second-ish, in a Debug build:
+#
+#   vitals cpu=75.5 mem=66.3 avail=1840 threads=27 thermal=nominal
+#
+# Read here rather than on the page because the page only ever holds the bounded
+# tail above, and a chart built from that would lose its history the moment the
+# app logged anything else — which on a busy launch is seconds. Accumulated as
+# the log is tailed, where each line is seen exactly once.
+VITALS_PREFIX = "vitals "
+# How many samples to keep. At the app's two-second interval this is about ten
+# minutes, which is the span a memory climb or a leak is actually read over. A
+# run that outlives it loses the oldest end rather than growing the snapshot.
+MAX_VITALS = 300
+# The fields worth charting, and the type each is read as. Anything else the app
+# starts emitting is ignored rather than guessed at, so adding a field there is
+# additive here rather than a break.
+VITALS_FIELDS = {
+    "cpu": float,
+    "mem": float,
+    "avail": float,
+    "threads": int,
+    "thermal": str,
+}
+
+
+def parse_vitals(line: str) -> dict | None:
+    """One sample from one log line, or None when the line is not one.
+
+    Tolerant on purpose: the app omits a field the kernel would not answer for
+    (a simulator reports no memory headroom), so a missing key is absent from
+    the sample rather than zero — the difference between "not measured" and
+    "measured as nothing", which a chart would otherwise draw as a cliff.
+    """
+    at = line.find(VITALS_PREFIX)
+    if at < 0:
+        return None
+    sample: dict = {}
+    for token in line[at + len(VITALS_PREFIX) :].split():
+        key, _, raw = token.partition("=")
+        cast = VITALS_FIELDS.get(key)
+        if cast is None or not raw:
+            continue
+        try:
+            sample[key] = cast(raw)
+        except ValueError:
+            continue
+    return sample or None
 
 
 @dataclass
@@ -67,6 +114,9 @@ class DeviceRun:
     # and said nothing, and the page says so differently.
     app_from: int | None = None
     log_path: str | None = None
+    # What the app said it was costing, oldest first. Empty for a build that
+    # never reached the app, and for a Release build, which emits none.
+    vitals: list[dict] = field(default_factory=list)
     history: list[dict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
@@ -89,6 +139,9 @@ class AppRunProvider:
         # which is exactly what the tail can no longer answer once it has moved
         # past the line that says so.
         self._app_seen: dict[str, bool] = {}
+        # Samples accumulated as the log is tailed, so the series outlives the
+        # bounded tail the page is handed.
+        self._vitals: dict[str, list[dict]] = {}
 
     def _tail(self, path: Path) -> tuple[list[str], int | None]:
         """Incremental read, and where the app's own output starts within it.
@@ -106,6 +159,7 @@ class AppRunProvider:
         except OSError:
             self._offsets.pop(key, None)
             self._app_seen.pop(key, None)
+            self._vitals.pop(key, None)
             return self._lines.pop(key, []), None
 
         prev_inode, prev_size = self._offsets.get(key, (0, 0))
@@ -116,6 +170,9 @@ class AppRunProvider:
         if st.st_ino != prev_inode or st.st_size < prev_size:
             buffered, prev_size = [], 0
             self._app_seen.pop(key, None)
+            # A new run's numbers are not a continuation of the last run's, and
+            # charting them as one would draw a step where a relaunch was.
+            self._vitals.pop(key, None)
 
         if st.st_size > prev_size:
             try:
@@ -128,6 +185,12 @@ class AppRunProvider:
             fresh = [ln for ln in text.split("\n") if ln.strip()]
             if not self._app_seen.get(key) and any(ln.startswith(APP_LOG_MARKER) for ln in fresh):
                 self._app_seen[key] = True
+            samples = self._vitals.get(key, [])
+            for ln in fresh:
+                sample = parse_vitals(ln)
+                if sample is not None:
+                    samples.append(sample)
+            self._vitals[key] = samples[-MAX_VITALS:]
             buffered = buffered + fresh
             buffered = buffered[-MAX_LINES:]
 
@@ -202,6 +265,7 @@ class AppRunProvider:
         run.step = values.get("step") or ""
         log_file = self.dir / f"run-{platform}.log"
         run.log, run.app_from = self._tail(log_file)
+        run.vitals = list(self._vitals.get(str(log_file), ()))
         # The whole log, not the bounded tail the page holds. Handing over the
         # path is what makes the untruncated thing reachable at all.
         run.log_path = str(log_file)
@@ -241,6 +305,7 @@ class AppRunProvider:
                     "log": r.log,
                     "app_from": r.app_from,
                     "log_path": r.log_path,
+                    "vitals": r.vitals,
                     "history": r.history,
                     "notes": r.notes,
                 }

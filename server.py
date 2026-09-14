@@ -20,13 +20,13 @@ response even if it manages to make the request.
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import json
 import mimetypes
 import os
 import secrets
-import shutil
 import threading
 import time
 import traceback
@@ -35,23 +35,38 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
+import attention
+import backends
+import backlog
+import conversations
+import labels
 import sessions
 import state
 import terminals
+import todos
 import workflow
 from actions import (
+    RESUMABLE_KINDS,
     ActionError,
     attach_terminal,
+    backlog_action,
+    clipboard_files,
+    conversation_age,
     list_devices,
+    park_sessions,
+    reap_detached,
     reprioritize,
-    resumable_conversation,
     reveal_path,
     session_action,
     set_clipboard,
+    settings_action,
     start_gate,
     start_run,
     stop_run,
     todo_action,
+)
+from actions import (
+    consume_fresh as actions_consume_fresh,
 )
 from snapshot import Board
 
@@ -85,6 +100,39 @@ MAX_PASTE_CHARS = 32 * 1024
 MAX_DROP_BYTES = 25 * 1024 * 1024
 WEB = Path(__file__).resolve().parent / "web"
 PAGE = WEB / "index.html"
+
+
+# How often an open terminal asks whether its pane's view is frozen. Slow
+# enough to cost nothing beside a stream that spins every 50ms, quick enough
+# that the answer on screen is never stale for long.
+COPY_MODE_POLL_SECONDS = 1.0
+# How long an answer of "this pane is not in a mode" is trusted for.
+#
+# Derived from the poll rather than picked, because the stream loop above is
+# what refreshes that answer: a window shorter than the interval refreshing it
+# is stale most of the time, and every stale keystroke pays two tmux round
+# trips before it reaches the pane. Typing is a queue on the page — one request
+# at a time, each awaited — so a slow keystroke stalls every key behind it, and
+# that is what "typing comes up laggy" was.
+COPY_MODE_RECHECK_SECONDS = COPY_MODE_POLL_SECONDS * 1.5
+
+
+def _copy_mode_stance(data: bytes, checked_at: float, now: float) -> str:
+    """What to do about copy-mode before letting this input through.
+
+    `check` asks tmux and cancels any mode; `skip` trusts a recent answer;
+    `forget` throws that answer away without asking.
+
+    `forget` is the case the throttle got wrong on its own. Only a wheel or an
+    arrow key puts a pane into copy-mode, and those are exactly the input this
+    never checks — so the board watched the one event that invalidates its
+    cached answer go past and kept trusting the answer anyway. Scrolling and
+    then typing inside the window left the keystrokes in copy-mode, where a
+    slash opens a search prompt and everything after it disappears into that.
+    """
+    if not _is_typing(data):
+        return "forget"
+    return "check" if now - checked_at > COPY_MODE_RECHECK_SECONDS else "skip"
 
 
 def _is_typing(data: bytes) -> bool:
@@ -131,14 +179,26 @@ class BoardServer(ThreadingHTTPServer):
         self.served = threading.Event()
         self.terminals = terminals.Terminals()
         self.last_maintenance = 0.0
+        # Sessions that printed something between the last two workflow polls.
+        # Held across requests because "is it working" is a question about a
+        # trend, and one request can only ever see a single moment of it.
+        self.printed_last: set[str] = set()
+        # How long each session has been parked waiting on a person. Held across
+        # requests for the same reason: one poll sees a moment, and the question
+        # is how long that moment has lasted.
+        self.attention = attention.Watch()
         # What the page measured about itself in the browser actually showing
         # it. A headless render of the same markup answered "fits" while the
         # window on the desk did not, so the only trustworthy measurement is
         # one the real tab takes and posts back. Bounded and in memory: this is
         # a diagnostic, never board state.
         self.viewport_reports: list[dict] = []
-        # When each session's copy-mode was last checked, so a burst of typing
-        # does not pay a tmux round trip per keystroke.
+        # When each session's pane was last known to be following its output,
+        # so a burst of typing does not pay a tmux round trip per keystroke.
+        # Written by whoever learns it: the input path when it cancels a mode,
+        # and the open stream each time its poll finds the pane following. A
+        # session missing from here is one nothing can currently vouch for,
+        # which is the safe reading — the next keystroke asks tmux itself.
         self.copy_mode_checked: dict[str, float] = {}
         # What the browser is given to hold, derived from the token rather than
         # being the token: a cookie is the one credential that leaves this
@@ -191,8 +251,14 @@ class BoardHandler(BaseHTTPRequestHandler):
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         self._send(status, body, "application/json; charset=utf-8", extra)
 
-    def _error(self, status: int, message: str) -> None:
-        self._json(status, {"error": message})
+    def _error(self, status: int, message: str, retry: bool = False) -> None:
+        body = {"error": message}
+        if retry:
+            # Marks a refusal a second press may override. The page reads
+            # `res.ok` and never the status, so without this a refusal it is
+            # allowed to insist past is indistinguishable from one it is not.
+            body["retry"] = True
+        self._json(status, body)
 
     # -- guards ------------------------------------------------------------
 
@@ -301,7 +367,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         try:
             self._get_route(route, query)
         except ActionError as exc:
-            self._error(exc.status, str(exc))
+            self._error(exc.status, str(exc), exc.retry)
         except sessions.SessionError as exc:
             self._error(HTTPStatus.CONFLICT, str(exc))
         except Exception as exc:  # noqa: BLE001 - see the POST handler
@@ -323,16 +389,30 @@ class BoardHandler(BaseHTTPRequestHandler):
             self._workflow()
         elif route == "/api/review":
             self._review(query)
+        elif route == "/api/backlog":
+            self._backlog(query)
+        elif route == "/api/pr-detail":
+            self._pr_detail(query)
         elif route == "/api/devices":
             self._json(HTTPStatus.OK, list_devices())
         elif route == "/api/term":
             self._term_stream(query)
+        elif route == "/api/term/history":
+            self._term_history(query)
         elif route == "/api/state":
             self._state()
         elif route == "/api/history":
             self._history(query)
         elif route == "/api/viewport":
             self._json(HTTPStatus.OK, {"reports": self.server.viewport_reports})
+        elif route == "/api/search":
+            self._search(query)
+        elif route == "/api/clipboard/files":
+            # What the page is about to paste, read from the pasteboard rather
+            # than from the page, which is handed a copied file's icon in place
+            # of the file. Empty is the ordinary answer for a text clipboard,
+            # and the page then falls back to the bytes it holds.
+            self._json(HTTPStatus.OK, {"ok": True, "paths": clipboard_files()})
         elif route == "/api/healthz":
             self._json(HTTPStatus.OK, {"ok": True, "project": self.server.board.cfg.name})
         else:
@@ -368,16 +448,31 @@ class BoardHandler(BaseHTTPRequestHandler):
                 self._stop_run(payload)
             elif route == "/api/pr/dismiss":
                 self._dismiss(payload)
+            elif route == "/api/pr/pin":
+                self._pin(payload)
+            elif route == "/api/pr/restore":
+                self._restore_pr(payload)
+            elif route == "/api/pr/park":
+                self._park(payload)
+            elif route == "/api/backlog":
+                self._backlog_post(payload)
             elif route == "/api/todo":
                 self._todo(payload)
+            elif route == "/api/settings":
+                result = settings_action(payload)
+                self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
             elif route == "/api/session":
                 self._session(payload)
             elif route == "/api/term/input":
                 self._term_input(payload)
+            elif route == "/api/term/note":
+                self._term_note(payload)
             elif route == "/api/term/resize":
                 self._term_resize(payload)
             elif route == "/api/term/copy":
                 self._term_copy(payload)
+            elif route == "/api/term/resume":
+                self._term_resume(payload)
             elif route == "/api/term/paste":
                 self._term_paste(payload)
             elif route == "/api/gate":
@@ -395,7 +490,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             else:
                 self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
         except ActionError as exc:
-            self._error(exc.status, str(exc))
+            self._error(exc.status, str(exc), exc.retry)
         except sessions.SessionError as exc:
             # tmux refusing or not answering is an ordinary outcome here, not a
             # bug in the board, and it is not an `ActionError`, so before this it
@@ -577,10 +672,18 @@ class BoardHandler(BaseHTTPRequestHandler):
                 break
         result = session_action(board.cfg.repo_root, payload, cwd=tree)
         # The window is opened after the session is ready, and only when the
-        # caller wants one: Fix and Rebase are sent into a session the operator
-        # is already looking at, so raising a second window over it would be
-        # taking the screen for no reason.
-        if payload.get("attach", True):
+        # caller asked for one: Fix and Rebase are sent into a session the
+        # operator is already looking at, so raising a second window over it
+        # would be taking the screen for no reason.
+        #
+        # Asked for explicitly, never by default. The page has always named it
+        # on every call, so the default only ever answered for something else —
+        # and what it answered was a window that cannot work: the wrapper it
+        # opens asks *tmux* whether the session exists, and on a backend that
+        # is not tmux the answer is always no. So a caller that simply forgot
+        # the field got an iTerm window over their screen saying the session it
+        # had just created did not exist.
+        if payload.get("attach", False):
             attach_terminal(result.command[0])
         self._json(
             HTTPStatus.OK,
@@ -593,14 +696,14 @@ class BoardHandler(BaseHTTPRequestHandler):
         A read, so the page can show what is running and attach to it without
         having to start one to find out whether one was there.
         """
-        engine = sessions.Tmux()
+        engine = backends.current()
         wanted = str((query.get("pr") or [""])[0]).strip().lstrip("#")
         live = [
             {"name": s.name, "pr": s.pr, "kind": s.kind, "touched": s.touched}
-            for s in engine.sessions()
+            for s in engine.live()
             if not wanted or s.pr == wanted
         ]
-        self._json(HTTPStatus.OK, {"sessions": live, "keep": engine.keep})
+        self._json(HTTPStatus.OK, {"sessions": live})
 
     def _todo(self, payload: dict) -> None:
         """The saved-prompt list: add, remove, or start one as a /pr session."""
@@ -613,6 +716,54 @@ class BoardHandler(BaseHTTPRequestHandler):
             body["removed"] = result.command[0]
         self._json(HTTPStatus.OK, body)
 
+    def _backlog(self, query: dict) -> None:
+        """One session's queued prompts, read when its drawer is opened.
+
+        A read rather than a field on the snapshot: the prompts are paragraphs,
+        there is one list per session, and the page polls the snapshot every two
+        seconds to render none of them. The counts ride the snapshot instead, so
+        the drawer can say how many it holds without carrying what they say.
+        """
+        subject = (query.get("subject") or [""])[0]
+        try:
+            data = backlog.load(subject)
+        except backlog.BacklogError as exc:
+            raise ActionError(str(exc)) from exc
+        self._json(HTTPStatus.OK, data)
+
+    def _backlog_post(self, payload: dict) -> None:
+        """Change a session's queue, or fire the top of it into the session."""
+        try:
+            result = backlog_action(payload)
+        except backlog.BacklogError as exc:
+            raise ActionError(str(exc)) from exc
+        subject = backlog.clean_subject(payload.get("subject"))
+        if str(payload.get("action", "")) == "run" and result.command:
+            # The clock the "waiting" chip is drawn from counts how long a
+            # session has sat at its prompt, and something was just typed into
+            # this one. Left alone it would keep reporting the wait that ended
+            # the moment this landed, which is the board contradicting an action
+            # it took itself.
+            self.server.attention.rearm(result.command[0], time.time())
+        # Answered from the store rather than from what the page believed, so a
+        # drawer never renders an order the disk disagrees with.
+        body = {"ok": result.ok, "message": result.message}
+        body.update(backlog.load(subject))
+        self._json(HTTPStatus.OK, body)
+
+    def _pin(self, payload: dict) -> None:
+        """Hold a pull request at the top of its column, or let it fall back.
+
+        A pull request is what GitHub says it is, so the pin is the board's own
+        note about it and lives in the per-PR record beside the verdict and the
+        gate rather than on the pull itself.
+        """
+        number = str(payload.get("pr", "")).strip()
+        if not number.isdigit():
+            raise ActionError("pr must be a pull request number")
+        workflow.set_pinned(number, bool(payload.get("pinned")))
+        self._json(HTTPStatus.OK, {"ok": True, "pinned": workflow.pinned(number)})
+
     def _dismiss(self, payload: dict) -> None:
         """Take a merged pull request off the board, reaping its sessions.
 
@@ -624,13 +775,172 @@ class BoardHandler(BaseHTTPRequestHandler):
         number = str(payload.get("pr", "")).strip()
         if not number.isdigit():
             raise ActionError("pr must be a pull request number")
-        engine = sessions.Tmux()
-        names = [s.name for s in engine.sessions() if s.pr == number]
+        board = self.server.board
+        engine = backends.current()
+        held = [s for s in engine.live() if s.pr == number]
+        names = [s.name for s in held]
+        # Remembered before the kill, because after it there is nothing left to
+        # read the answer off: the card is drawn from these sessions, so ending
+        # them is what removes it. The conversations outlive them, so recording
+        # which kinds were here is what lets the card be put back with its
+        # history rather than as an empty stub.
+        pull = next(
+            (p for p in board.snapshot().get("pulls") or [] if str(p.get("number")) == number),
+            None,
+        )
+        workflow.remember_dismissed(
+            number,
+            str(payload.get("title", "")).strip(),
+            [s.kind for s in held if s.kind in RESUMABLE_KINDS],
+            branch=(pull or {}).get("branch"),
+        )
         for name in names:
             engine.kill(name)
         self.server.board.forget_sessions()
+        # Asked again rather than assumed. The card is drawn *because* these
+        # sessions are alive, so one that outlived its kill brings the card
+        # back on the next poll — and the reader is told it was removed, which
+        # makes the return look like the board losing track of what it was
+        # asked. Saying so instead is the difference between a failure and a
+        # mystery.
+        left = [s.name for s in engine.live() if s.pr == number]
+        if left:
+            raise ActionError(
+                f"#{number} still has {len(left)} session"
+                f"{'s' if len(left) != 1 else ''} that would not end, "
+                "so its card will come back",
+                409,
+            )
         suffix = f" — ended {len(names)} session{'s' if len(names) != 1 else ''}" if names else ""
         self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} removed{suffix}"})
+
+    # kind -> the action that brings that kind back without replacing it.
+    # `main` has no reopen action because its own open already resumes; the two
+    # that mint a fresh id on their own buttons are exactly the two that need
+    # one. A kind absent here is one whose conversation is not worth offering
+    # back, so restoring simply does not reopen it.
+    _RESTORE_ACTIONS = {"main": "open", "review": "reopen-review", "converge": "reopen-converge"}
+
+    def _park(self, payload: dict) -> None:
+        """End a pull request's sessions without taking its card off the board.
+
+        The card of an open pull request is drawn from GitHub, so ending its
+        sessions frees the memory and leaves everything else standing: the
+        conversations resume on the next open, because the board opened them
+        under ids it remembers.
+
+        A merged or closed pull request is the one case this must refuse. Its
+        card is drawn *from* those sessions, so parking them would remove it —
+        which is the exit, not a park, and it reaps rather than resumes. Saying
+        so is better than doing something the button does not claim to do.
+        """
+        number = str(payload.get("pr", "")).strip()
+        if not number.isdigit():
+            raise ActionError("pr must be a pull request number")
+        board = self.server.board
+        pull = next(
+            (p for p in board.snapshot().get("pulls") or [] if str(p.get("number")) == number),
+            None,
+        )
+        if pull is not None and pull.get("state") and pull["state"] != "OPEN":
+            raise ActionError(
+                f"#{number} is {str(pull['state']).lower()}, and its card is drawn from these "
+                "sessions — parking them would remove it. Use Remove for that.",
+                409,
+            )
+        engine = backends.current()
+        if not engine.available():
+            raise ActionError("tmux is not installed, so the board cannot hold sessions", 409)
+        ended = park_sessions(engine, lambda s: s.pr == number and s.kind != sessions.WORK_KIND)
+        board.forget_sessions()
+        if not ended:
+            self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} had nothing running"})
+            return
+        word = "session" if len(ended) == 1 else "sessions"
+        self._json(
+            HTTPStatus.OK,
+            {"ok": True, "message": f"#{number} parked — {len(ended)} {word} closed, work kept"},
+        )
+
+    def _restore_pr(self, payload: dict) -> None:
+        """Put a dismissed pull request's card back, with its conversations.
+
+        Restoring is not un-hiding a record: the card is drawn from live
+        sessions, so it comes back by reopening the ones the dismissal ended.
+        Each is reopened rather than started, so it resumes where it stopped
+        instead of replacing what was there.
+
+        A kind that will not reopen is reported and not fatal. Reopening three
+        sessions and failing on the third would otherwise leave the pull request
+        half restored and still in the list offering to do it again.
+        """
+        number = str(payload.get("pr", "")).strip()
+        if not number.isdigit():
+            raise ActionError("pr must be a pull request number")
+        entry = next((e for e in workflow.recently_dismissed() if str(e.get("pr")) == number), None)
+        if entry is None:
+            raise ActionError(f"#{number} is not in the list of removed pull requests", 404)
+
+        board = self.server.board
+        tree = self._restore_worktree(board, number, entry)
+
+        opened, refused = [], []
+        for kind in entry.get("kinds") or ["main"]:
+            action = self._RESTORE_ACTIONS.get(kind)
+            if action is None:
+                continue
+            try:
+                session_action(board.cfg.repo_root, {"pr": number, "action": action}, cwd=tree)
+                opened.append(kind)
+            except ActionError as err:
+                refused.append(f"{kind} ({err})")
+        # Always reopen something. Every recorded kind refusing would otherwise
+        # drop the entry while leaving the card gone, which is the removal all
+        # over again with the undo spent.
+        if not opened:
+            if not refused:
+                session_action(board.cfg.repo_root, {"pr": number, "action": "open"}, cwd=tree)
+                opened.append("main")
+            else:
+                raise ActionError(f"#{number} could not be put back: {'; '.join(refused)}", 409)
+
+        workflow.forget_dismissed(number)
+        board.forget_sessions()
+        note = f" — reopened {', '.join(opened)}"
+        if refused:
+            note += f"; {', '.join(refused)} did not reopen"
+        self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is back{note}"})
+
+    def _restore_worktree(self, board, number: str, entry: dict) -> Path | None:
+        """The worktree a restore should reopen this pull request's sessions in.
+
+        Three routes, because the obvious one cannot work here. A pull request
+        carries its worktree only while it is in the board's open list, and a
+        dismissed pull request is merged or closed — so by the time anything is
+        being put back, the pull has already left that list and the sessions
+        that would have kept it renderable are the ones the dismissal ended.
+        Resolving from there alone therefore found nothing every time, and
+        `converge` and `rebase`, which need a branch's worktree and will not
+        create one, refused the restore outright while the tree sat on disk.
+
+        So the open list is tried first and is still the cheapest answer, then
+        the branch recorded at dismissal, then GitHub's own record of the pull —
+        which is cached for the process and exists for exactly this, rendering
+        pulls outside the open list. The last one is what heals an entry
+        dismissed before the branch was being written down.
+        """
+        for pull in board.snapshot().get("pulls") or []:
+            if str(pull.get("number")) == number and pull.get("worktree"):
+                return Path(pull["worktree"])
+        branch = str(entry.get("branch") or "").strip()
+        if not branch and board.github is not None:
+            branch = str((board.github.lookup(number) or {}).get("headRefName") or "").strip()
+        if not branch:
+            return None
+        for tree in board.snapshot().get("worktrees") or []:
+            if tree.get("branch") == branch and tree.get("path"):
+                return Path(tree["path"])
+        return None
 
     def _maintain(self) -> None:
         """Reap what nobody can still want, on the poll the page already does.
@@ -638,7 +948,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         It rides the workflow poll because that is the one request guaranteed
         to keep arriving while anyone is looking at the board, throttled so
         the steady state stays one tmux list every few minutes. What it reaps:
-        anything past the keep-warm count, and abandoned terminal bridges.
+        anything past the keep-warm count, abandoned terminal bridges, and the
+        detached runs and gates that have exited since the last pass.
         Idle age is not on that list — an idle session for an open pull
         request is held state. Neither is a closed pull request's session: a
         merge session keeps working after the merge (rebasing stacked
@@ -649,11 +960,17 @@ class BoardHandler(BaseHTTPRequestHandler):
         if now - self.server.last_maintenance < MAINTENANCE_INTERVAL:
             return
         self.server.last_maintenance = now
-        engine = sessions.Tmux()
+        engine = backends.current()
         killed = engine.reap(ttl=SESSION_TTL)
         gone = self.server.terminals.sweep()
-        if killed or gone:
-            print(f"board: reaped {', '.join(killed + gone)}", flush=True)
+        exited = reap_detached()
+        # Backlogs whose card can no longer be put back. Keyed on the same
+        # question the session pool asks, so a card in the trash keeps its
+        # queue for exactly as long as the undo that would want it.
+        dropped = backlog.prune(todos.remembered_ids())
+        if killed or gone or exited or dropped:
+            ended = killed + gone + [f"pid {pid}" for pid in exited] + dropped
+            print(f"board: reaped {', '.join(ended)}", flush=True)
 
     def _workflow(self) -> None:
         """Where each pull request stands: reviews running, verdicts, gates.
@@ -664,48 +981,203 @@ class BoardHandler(BaseHTTPRequestHandler):
         """
         self._maintain()
         pulls = self.server.board.snapshot().get("pulls") or []
-        engine = sessions.Tmux()
+        engine = backends.current()
         live: dict[str, str] = {}
         converge: dict[str, str] = {}
         idle: set[str] = set()
+        # Pull requests with a session still printing, whatever kind it is. A
+        # merged card's only exit kills its sessions, and the session that
+        # matters there is the merge run — which keeps working long after the
+        # merge itself, rebasing stacked children and closing resolved issues.
+        # Offering that exit mid-rebase is offering to kill the work, so the
+        # button waits for silence. Deliberately not asked of the kind: whatever
+        # is printing is work somebody is waiting on.
+        #
+        # "Printing" means on this poll *and* the one before, not "printed at
+        # some point in the last threshold". A session that prints once is not
+        # working, and one thing that prints once is opening it: attaching
+        # repaints the screen, the resize announces itself, and Claude redraws
+        # its prompt. Read as "printed recently" that made looking at an idle
+        # session mark it busy for the whole window — so checking whether a
+        # session was safe to remove was what took the button away. A working
+        # Claude prints continuously, its own spinner included, so it satisfies
+        # both polls and stays protected.
+        busy: set[str] = set()
+        printing: set[str] = set()
+        work: dict[str, str] = {}
+        # Todo id -> the pull request its `/pr` run opened, for the work cards
+        # the page may fold into that pull request's card. Positive attribution
+        # only: every way the link can fail leaves the id out of here, and the
+        # page reads an absent id as "keep the work card where it is".
+        folded: dict[str, str] = {}
+        printed_before = self.server.printed_last
         by_pr = {str(p.get("number")): p for p in pulls}
-        for sess in engine.sessions():
-            if sess.pr not in by_pr:
+        # Who is waiting on a person, gathered over every session the board owns
+        # rather than only the ones that reach a card. A work session's card is
+        # its todo, and the pull request it may also be attributed to is a
+        # different card; both are answered from this one pass.
+        watch = self.server.attention
+        now = time.time()
+        live_sessions = engine.live()
+        # Every per-session fact this poll needs, read exactly once each.
+        #
+        # `exited` and `silent_for` were asked twice per session — once here and
+        # again inside the state helper — and on this backend neither is a cheap
+        # lookup: `exited` reads the whole session table and `silent_for` dumps
+        # the session's entire scrollback to measure how much of it is new. At 29
+        # sessions that was well over a hundred processes and a full history dump
+        # per session on every poll, which is what made the board slow to answer
+        # and slow to list its sessions at all.
+        ended = {s.name: engine.exited(s.name) for s in live_sessions}
+        quiet_for = {s.name: engine.silent_for(s.name) for s in live_sessions}
+        waiting: dict[str, float | None] = {}
+        for sess in live_sessions:
+            watch.observe(sess.name, engine.screen(sess.name), now)
+            waiting[sess.name] = watch.waiting_since(sess.name, now)
+        watch.forget({s.name for s in live_sessions})
+        work_attention = {
+            s.pr: waiting[s.name]
+            for s in live_sessions
+            if s.kind == sessions.WORK_KIND and waiting[s.name] is not None
+        }
+        pr_waiting: dict[str, list[float | None]] = {}
+        for sess in live_sessions:
+            # Which pull request this session is really about, which for a `/pr`
+            # run started from the todo list is not what it is keyed by. Resolved
+            # before anything else in the loop so every answer below — busy,
+            # liveness, the card's session state — is about the same pull
+            # request rather than about a todo id nothing on the board matches.
+            pr = self._attributed_pr(sess, by_pr)
+            if pr is None:
+                continue
+            # A pull request may hold several sessions — its own, a converge, a
+            # review — and it is only waiting on somebody when none of them is
+            # working. One session still going is the pull request progressing,
+            # whatever the others are parked on.
+            pr_waiting.setdefault(pr, []).append(waiting[sess.name])
+            quiet = quiet_for[sess.name]
+            # Zero means the output grew since this was last asked, which is the
+            # only reading that says anything happened *between* polls.
+            if not ended[sess.name] and quiet == 0.0:
+                printing.add(sess.name)
+                if sess.name in printed_before:
+                    busy.add(pr)
+            if sess.kind == sessions.WORK_KIND:
+                work[pr] = self._session_state(ended[sess.name], quiet)
+                folded[sess.pr] = pr
                 continue
             if sess.kind == "converge":
-                # What tmux can actually answer, read fresh on every request:
-                # is the session there, and is it still printing. A session
-                # existing is NOT the loop running — stopping converge leaves
-                # its Claude sitting at a prompt, which reported "running" for
-                # ever. A working Claude prints continuously (its spinner is
-                # output), so silence past the threshold is an idle session.
-                if engine.dead(sess.name):
-                    converge[sess.pr] = "ended"
-                else:
-                    quiet = engine.quiet_for(sess.name)
-                    working = quiet is not None and quiet < CONVERGE_QUIET_SECONDS
-                    converge[sess.pr] = "running" if working else "idle"
+                converge[pr] = self._session_state(ended[sess.name], quiet)
                 continue
             if not sess.is_review:
                 continue
-            record = workflow._load(sess.pr)  # noqa: SLF001 - same package, shared store
+            record = workflow._load(pr)  # noqa: SLF001 - same package, shared store
             review = record.get("review") or {}
-            head = str(by_pr[sess.pr].get("head_sha") or "")
+            head = str(by_pr[pr].get("head_sha") or "")
             if review.get("verdict") and review.get("sha") == head:
                 # Settled for this head: report the record, skip the capture.
                 continue
             # A session whose Claude has exited is not a review in progress.
             # Reporting one as running is how a card sat on "review running…"
             # for hours after the review had actually finished or died.
-            if engine.dead(sess.name):
+            if ended[sess.name]:
                 continue
-            live[sess.pr] = engine.capture(sess.name)
+            live[pr] = engine.text(sess.name)
             # Same rule as converge: a review whose pane has stopped printing
             # is a session sitting at its prompt, not a review in progress.
-            quiet = engine.quiet_for(sess.name)
             if quiet is not None and quiet >= CONVERGE_QUIET_SECONDS:
-                idle.add(sess.pr)
-        self._json(HTTPStatus.OK, {"workflow": workflow.snapshot(pulls, live, converge, idle)})
+                idle.add(pr)
+        # Recorded after the whole pass, so every session is compared against the
+        # same previous poll rather than against a set being rewritten under it.
+        self.server.printed_last = printing
+        # Only where every one of the pull request's sessions is waiting, and
+        # timed from the one that has waited longest, since that is how long the
+        # pull request as a whole has been stalled.
+        attention_by_pr = {
+            pr: min(held)
+            for pr, held in pr_waiting.items()
+            if held and all(h is not None for h in held)
+        }
+        snapshot = workflow.snapshot(pulls, live, converge, idle, work, attention_by_pr)
+        self._json(
+            HTTPStatus.OK,
+            {
+                "workflow": snapshot,
+                # Read off the snapshot rather than re-opening every record: it
+                # was just built from them. The page has always consumed this
+                # key; nothing ever sent it, so every pin was written and then
+                # dropped on the floor.
+                "pins": sorted(pr for pr, entry in snapshot.items() if entry.get("pinned")),
+                "busy": sorted(busy),
+                "work_attention": work_attention,
+                "work_folded": folded,
+            },
+        )
+
+    @staticmethod
+    def _session_state(ended: bool, quiet: float | None) -> str:
+        """`running`, `idle` or `ended`, from facts the caller already has.
+
+        The distinction the card depends on: a session existing is NOT its
+        command running. Stopping converge leaves its Claude sitting at a
+        prompt, which reported "running" for ever. A working Claude prints
+        continuously — its spinner is output — so silence past the threshold is
+        a session at its prompt.
+
+        Takes the two readings rather than the backend, because asking for them
+        here meant asking twice per session for facts the poll had already
+        gathered, and on this backend neither is cheap.
+        """
+        if ended:
+            return "ended"
+        return "running" if quiet is not None and quiet < CONVERGE_QUIET_SECONDS else "idle"
+
+    @staticmethod
+    def _attributed_pr(sess: sessions.Session, by_pr: dict[str, dict]) -> str | None:
+        """The pull request on the board this session belongs to, or None.
+
+        For every kind but one that is what the session is keyed by. The
+        exception is a `/pr` run started from the todo list: it is keyed by the
+        todo id because no pull request existed when it began, and nothing
+        re-keys it when the run opens one. So its own Claude is asked instead —
+        `/pr` labels its session with the number the moment `gh pr create`
+        returns, and the board already remembers which conversation that is.
+
+        The branch is the fallback, and it is a fact rather than a guess. That
+        second label is written when the worktree is made and the pull request
+        one only once `gh pr create` returns, so a run that drops the later call
+        leaves a session and a pull request that both name the same branch and
+        nothing joining them — which is exactly what happened to the card this
+        was written for. Matched only when *one* open pull request has that head
+        branch: two would make it a choice, and choosing is the guessing this
+        refuses to do.
+
+        A work session naming no pull request and no branch on the board is
+        attributed to nothing rather than guessed at: the card saying less is
+        the state it was already in, and the card saying the wrong thing is the
+        fault being fixed. Nothing is inferred from a title, a topic or a
+        timestamp — a session claiming the wrong pull request is worse than one
+        claiming none.
+
+        Failing is safe because nothing is ever removed on the strength of a
+        failure. The page folds a work card into a pull request's card only on
+        a positive answer here, so every way this can return None — no label
+        written yet, a pull request the board has not polled, a conversation id
+        that no longer resolves — leaves both cards exactly where they are.
+        """
+        if sess.kind != sessions.WORK_KIND:
+            return sess.pr if sess.pr in by_pr else None
+        cid = workflow.claude_id(sess.pr, sessions.WORK_KIND)
+        if not cid:
+            return None
+        named = next((pr for pr in labels.pull_requests(cid) if pr in by_pr), None)
+        if named is not None:
+            return named
+        wanted = labels.branch(cid)
+        if not wanted:
+            return None
+        on_branch = [pr for pr, pull in by_pr.items() if str(pull.get("branch") or "") == wanted]
+        return on_branch[0] if len(on_branch) == 1 else None
 
     def _review(self, query: dict) -> None:
         """The saved output of a pull request's finished review.
@@ -718,10 +1190,16 @@ class BoardHandler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.BAD_REQUEST, "pr must be a pull request number")
             return
         record = workflow._load(pr)  # noqa: SLF001 - same package, shared store
-        # Whether the conversation behind that output can still be reopened, so
-        # the page only offers to bring back something that is really there.
+        # Which conversations behind that output can still be reopened, so the
+        # page only offers to bring back something that is really there.
         # Resolved against the pull request's own worktree, since that is where
         # its session ran and where Claude filed the conversation.
+        #
+        # Every kind, not only the review's. A converge session's own button
+        # always mints a fresh conversation, so once its session is reclaimed the
+        # one it was working in is on disk with nothing on the page pointing at
+        # it — which is how pressing Converge cost a session pointer that had to
+        # be recovered by hand.
         board = self.server.board
         tree = None
         for pull in board.snapshot().get("pulls") or []:
@@ -730,12 +1208,26 @@ class BoardHandler(BaseHTTPRequestHandler):
                     tree = Path(pull["worktree"])
                 break
         where = tree if tree and tree.is_dir() else board.cfg.repo_root
+        # And the main checkout, because a `/pr` run launches there and works in
+        # the worktree from there, so its conversation is filed against the
+        # checkout. Asking only about the worktree is what reported "nothing to
+        # bring back" over a live session and let the next press open an empty
+        # conversation beside it.
+        home = todos.main_checkout(board.cfg.repo_root)
         self._json(
             HTTPStatus.OK,
             {
                 "review": record.get("review") or {},
                 "text": workflow.review_text(pr),
-                "resumable": resumable_conversation(pr, "review", where),
+                # Keyed by kind, valued in seconds since that conversation was
+                # last written: the page brings a recent one back on sight and
+                # leaves an old one behind a button, so the fact alone is not
+                # enough to answer with.
+                "resumable": {
+                    kind: round(age)
+                    for kind in RESUMABLE_KINDS
+                    if (age := conversation_age(pr, kind, where, home)) is not None
+                },
             },
         )
 
@@ -780,6 +1272,82 @@ class BoardHandler(BaseHTTPRequestHandler):
             raise ActionError("that is not one of this board's sessions")
         return sessions.session_name(parsed[0], parsed[1])
 
+    def _pr_detail(self, query: dict) -> None:
+        """A pull request's description and linked issues, read on demand.
+
+        Its own endpoint rather than a field on the snapshot: the snapshot is
+        polled for every open pull request and this is wanted for at most one,
+        when its drawer is opened. Answers `{}` rather than an error when the
+        read fails, because an unreachable GitHub is a drawer that says it has
+        nothing to show, not a broken board.
+        """
+        number = (query.get("number") or [""])[0].strip()
+        # It reaches a `gh` argument, so it is a number or it is refused.
+        if not number.isdigit():
+            self._error(HTTPStatus.BAD_REQUEST, "that is not a pull request number")
+            return
+        provider = self.server.board.github
+        detail = provider.detail(number) if provider is not None else None
+        self._json(HTTPStatus.OK, detail or {"body": "", "issues": []})
+
+    def _search(self, query: dict) -> None:
+        """Issues and pull requests on GitHub matching what was typed.
+
+        Asked only when the board's own search came back empty, which is what
+        keeps this off the poll path entirely: it is a question about what is
+        *not* here, and nothing on the board can answer it.
+
+        An unreachable GitHub is an empty list rather than an error. The reader
+        has already been told nothing local matched, and a red box under that
+        adds a second failure to read where the honest answer is "nothing found
+        anywhere".
+        """
+        wanted = (query.get("q") or [""])[0]
+        provider = self.server.board.github
+        found = provider.search(wanted) if provider is not None else []
+        self._json(HTTPStatus.OK, {"ok": True, "query": wanted, "results": found})
+
+    def _attached_terminal(self, name: str, engine) -> terminals.Terminal:
+        """The pty for a session, opened if this is the first view of it.
+
+        Shared by the history and the stream because which of the two runs
+        first decided whether the reader saw their conversation or watched it
+        be erased. The history's padding and its resume cursor are both
+        measured against a terminal, so served without one they were simply
+        absent — and on a first view there was none, because the stream that
+        creates it runs second. The stream then replayed the attach's own
+        `ESC[2J` straight over the transcript just written, which erases the
+        viewport: the reader got their history and lost the tail of it a frame
+        later. Opening here is what makes a first view behave like every later
+        one. Idempotent, so the stream's own open returns this same terminal.
+        """
+        # The tmux server outlives board restarts, so a session created before
+        # scrolling existed would otherwise stay wheel-deaf for ever. It rides
+        # every attach, which it can afford to because a server already carrying
+        # the settings is one cheap read rather than the whole set — and this
+        # runs before the response headers, so whatever it costs is time the
+        # terminal spends blank.
+        engine.prepare()
+        # Attach at the size the browser last reported rather than at a default,
+        # so this attachment does not itself resize the window. tmux bakes the
+        # width a line was written at into the scrollback and never reflows it,
+        # so an attach that changes the size makes the program repaint and
+        # leaves that repaint in the history beside the differently-wrapped copy
+        # it replaced.
+        cols, rows = engine.preferred_size()
+        # Sessions made before the board pinned sizes are still on `window-size
+        # latest`, where this attach would resize the window and make whatever is
+        # running repaint its whole transcript into the scrollback. Pinning is
+        # two tmux calls and it is what stops that, so it rides the attach until
+        # every session predating it has been opened once.
+        engine.pin_size(name, cols, rows)
+        return self.server.terminals.open(
+            name,
+            engine.attach_argv(name),
+            size=(rows, cols),
+            strip_mouse=not engine.needs_mouse_reporting,
+        )
+
     def _term_stream(self, query: dict) -> None:
         """Stream one session's output as server-sent events.
 
@@ -790,19 +1358,13 @@ class BoardHandler(BaseHTTPRequestHandler):
         try:
             name = self._wanted_session((query.get("session") or [""])[0])
         except ActionError as exc:
-            self._error(exc.status, str(exc))
+            self._error(exc.status, str(exc), exc.retry)
             return
-        tmux_bin = shutil.which("tmux")
-        if not tmux_bin:
-            self._error(HTTPStatus.CONFLICT, "tmux is not installed")
+        engine = backends.current()
+        if not engine.available():
+            self._error(HTTPStatus.CONFLICT, f"{engine.kind} is not installed")
             return
-        # The tmux server outlives board restarts, so a session created before
-        # scrolling existed would otherwise stay wheel-deaf for ever. Idempotent
-        # and cheap, so it rides every attach.
-        sessions.Tmux().enable_scrolling()
-        term = self.server.terminals.open(
-            name, [tmux_bin, "-L", sessions.SOCKET, "attach", "-t", name]
-        )
+        term = self._attached_terminal(name, engine)
 
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -816,14 +1378,126 @@ class BoardHandler(BaseHTTPRequestHandler):
         # Base64, because terminal output is arbitrary bytes and an event stream
         # is line-delimited text: a newline in the payload would end the event
         # early and corrupt the screen.
+        # Said before anything else, because the page behaves differently
+        # depending on who owns the scrollback and it must not guess. The epoch
+        # rides along so a page that kept its terminal across a re-attach can
+        # tell whether it is still looking at the same pty: a session replaced
+        # behind its name comes back under a new one, and what is on screen then
+        # belongs to a terminal that no longer exists.
+        # `mouse` says the far side asked to be sent mouse events, which the
+        # board filtered out on this backend to keep click-and-drag selection
+        # in the browser. The page still needs to know, because it is what
+        # makes the wheel deliverable as the wheel rather than as a page key.
+        hello = json.dumps({"kind": engine.kind, "epoch": term.epoch, "mouse": term.wants_mouse})
+        self.wfile.write(f"event: backend\ndata: {hello}\n\n".encode())
+        self.wfile.flush()
+
+        # Registered for the stream's whole life, so the terminal's trim stays
+        # behind this reader's position: a browser stalled a few seconds behind
+        # a streaming repaint must catch up to everything, not to everything
+        # minus the bytes that were cut while it was behind.
+        # Where this reader had got to, if the browser is re-establishing a stream
+        # it already had. An event source reconnects on its own and sends back the
+        # id of the last event it saw, which is the only way the resumed stream
+        # can carry on from the same byte — without it the reader restarts at
+        # whatever survived the trim meanwhile, and everything in between is gone
+        # from its transcript with nothing to say so.
+        # Honoured only when it was measured in the pty now being read. A cursor
+        # is a byte offset into one terminal's buffer and means nothing in
+        # another's, so an id carried across a new pty is dropped and the reader
+        # starts from the oldest byte that terminal still holds — a repaint,
+        # rather than a silent skip to the live edge with everything in between
+        # missing.
+        #
+        # An event source only sends that header when the *browser* reconnects a
+        # stream it still owns. A page that closes one stream and opens another
+        # for the same session sends nothing, so the reader would start again at
+        # the oldest retained byte — a full repaint. That is fine for a terminal
+        # being built from nothing and wrong for one being kept, which would
+        # then hold the backlog twice, so the page names its position in the
+        # query instead. Validated identically either way: an offset from
+        # another pty is refused rather than trusted.
+        cursor = term.resume_cursor(
+            self.headers.get("Last-Event-ID") or (query.get("from") or [""])[0]
+        )
+        rid = term.register_reader(cursor)
         try:
-            cursor = None
+            # Whether the pane's view is frozen at a scroll position, and when
+            # that was last asked. A pane in copy-mode stops following output,
+            # so the stream goes quiet and the terminal reads as stale — with
+            # nothing on screen to say the view is paused rather than the work
+            # stopped. Asked on an interval rather than per pass: it is a tmux
+            # round trip, and the loop spins every 50ms.
+            paused: bool | None = None
+            asked = 0.0
+            # What the hello said, so the page is told again if it stops being
+            # true. A session opened from cold has produced no output yet when
+            # the hello is written, so its request to be sent mouse events
+            # arrives a moment later — and a page that only ever heard the
+            # first answer would scroll that session by the page for as long as
+            # it stayed open.
+            announced_mouse = term.wants_mouse
             while term.alive:
                 term.touched = time.time()
+                now = time.time()
+                if term.wants_mouse != announced_mouse:
+                    announced_mouse = term.wants_mouse
+                    again = json.dumps(
+                        {"kind": engine.kind, "epoch": term.epoch, "mouse": announced_mouse}
+                    )
+                    self.wfile.write(f"event: backend\ndata: {again}\n\n".encode())
+                    self.wfile.flush()
+                if now - asked > COPY_MODE_POLL_SECONDS:
+                    asked = now
+                    engine = backends.current()
+                    in_mode, scroll = engine.view_state(name)
+                    # In a mode but sitting at the bottom is not "scrolled up",
+                    # and it is also not worth being in: copy-mode stops the
+                    # pane following its output, so a pane left there by a drag
+                    # that only selected would freeze for no reason the reader
+                    # can see. Put it back rather than reporting it.
+                    if in_mode and scroll == 0:
+                        engine.focus(name)
+                        in_mode = False
+                    # This poll is a tmux read the keystroke path would
+                    # otherwise have to make for itself, so its answer is
+                    # published rather than thrown away: a pane found following
+                    # its output is vouched for, and one genuinely scrolled back
+                    # withdraws any earlier voucher, so the next thing typed
+                    # cancels the mode instead of disappearing into it.
+                    if in_mode:
+                        self.server.copy_mode_checked.pop(name, None)
+                    else:
+                        self.server.copy_mode_checked[name] = time.time()
+                    live = in_mode
+                    if live != paused:
+                        paused = live
+                        self.wfile.write(
+                            f"event: paused\ndata: {json.dumps({'paused': live})}\n\n".encode()
+                        )
+                        self.wfile.flush()
+                # A cursor behind the oldest retained byte means those bytes are
+                # genuinely gone — whether the trim ran over a lagging reader or
+                # over one that was mid-reconnect. Said out loud at the exact
+                # spot in the stream, so the reader sees a labelled seam where
+                # the loss is rather than a silent hole. This covers the resumed
+                # cursor too, which is how a reconnect used to lose text without
+                # anything reporting it.
+                behind = cursor is not None and cursor < term.dropped
                 chunk, cursor = term.read_from(cursor)
+                term.update_reader(rid, cursor)
+                if behind:
+                    self.wfile.write(b"event: gap\ndata: {}\n\n")
                 if chunk:
+                    # Recorded before it is encoded, so the trace is the bytes
+                    # themselves rather than this hop's rendering of them.
+                    term.trace(chunk)
                     payload = base64.b64encode(chunk).decode("ascii")
-                    self.wfile.write(f"data: {payload}\n\n".encode())
+                    # Stamped with the position after this chunk: an event source
+                    # hands the last id it saw back on reconnect, and that is what
+                    # lets the stream resume on the same byte instead of on
+                    # whatever is left.
+                    self.wfile.write(f"id: {term.epoch}:{cursor}\ndata: {payload}\n\n".encode())
                 else:
                     # Also how an abandoned tab is noticed: this write fails as
                     # soon as the reader has gone, which ends the attachment
@@ -834,6 +1508,145 @@ class BoardHandler(BaseHTTPRequestHandler):
                     time.sleep(0.05)
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
+        finally:
+            # Certain, or a gone reader pins the buffer to the runaway cap.
+            term.drop_reader(rid)
+
+    def _term_history(self, query: dict) -> None:
+        """Everything this session printed before the terminal now attached.
+
+        The half the live stream can never send. A board terminal is a pty
+        attached to the session, so it can only ever replay what the *session*
+        still holds — and a session whose scrollback has rolled, or that was
+        reclaimed while idle and re-attached later, has nothing older to give.
+        Measured on a real report: 209 KB delivered over six hours, 22 KB left
+        in the session, and the terminal showed exactly that 22 KB.
+
+        So the board serves its own record instead, bounded above by where the
+        current pty began. The stream replays from there, so the two meet
+        exactly once and the reader is handed each byte a single time.
+        """
+        try:
+            name = self._wanted_session((query.get("session") or [""])[0])
+        except ActionError as exc:
+            self._error(exc.status, str(exc), exc.retry)
+            return
+        # The conversation transcript as `claude --resume` would reprint it,
+        # and the position the stream should start at so it never replays the
+        # backlog behind it.
+        #
+        # The transcript file is the only faithful source, and every earlier
+        # attempt failed by reaching for a terminal-shaped one instead. A pty's
+        # scrollback cannot hold a full-screen program's long messages — the UI
+        # streams them by repainting its tail region in place, so only what
+        # scrolls off the top ever enters history and the middle of a long
+        # message never does. Measured on a live session: the scrollback held
+        # two section headers of a five-section message and none of their
+        # bodies, while resuming the same conversation in iTerm showed all of
+        # it, because resuming reprints from this file.
+        #
+        # The stream is then pointed at the live edge rather than the backlog:
+        # the backlog is screen paints, and replaying paints over a rendered
+        # transcript either erases it or interleaves with it. Transcript above,
+        # live output below.
+        parsed = sessions.parse_name(name)
+        # A live session is never relaunched to answer this — opening must not
+        # cost the session its process, ever. `fresh` is only ever true for a
+        # pane the board itself just launched: a brought-back session whose
+        # Claude had exited, which resumes and reprints from the top.
+        fresh = actions_consume_fresh(name)
+        if fresh:
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        # Opened here rather than left to the stream that follows. Both the
+        # padding and the cursor below are measured against a terminal, and on
+        # a first view there was none — so the one view that most needs them
+        # was the only one served without them.
+        engine = backends.current()
+        term = self._attached_terminal(name, engine) if engine.available() else None
+        # A session drawing on the alternate screen keeps its own history and
+        # redraws all of it, so everything below is not merely unnecessary for
+        # one — it is the whole defect. The record lands in the normal buffer
+        # under the alternate screen, where the reader finds it by scrolling:
+        # the conversation once as the board rebuilt it, the divider, and then
+        # the same paragraphs again as the session drew them. Nothing here can
+        # stitch that seam, because the session is not leaving a seam to stitch.
+        #
+        # Read from the terminal's own record of the modes the far side set,
+        # which is what a fresh reader is replayed anyway, rather than from
+        # anything the board was told at launch: a session's renderer is a fact
+        # about the running program, not about the command that started it.
+        # Asked *after* the open, waiting for the attach to speak — asked of a
+        # terminal that already existed, the first view of every fullscreen
+        # session read as classic and was served the record its own redraw then
+        # duplicated, which is the very thing the fullscreen renderer exists to
+        # end.
+        if term is not None and term.on_alternate_screen(wait=1.0):
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        cid = workflow.claude_id(*parsed) if parsed else None
+        # The screen the attach is about to repaint, so the record can stop
+        # where it starts. Without it the reader is handed the end of the
+        # conversation twice: once as saved text, once as the live repaint.
+        screen = engine.screen(name) if engine.available() else ""
+        if term is not None:
+            # The stream replays from the terminal's last full paint, which on
+            # a long-viewed session sits several screenfuls behind — so the
+            # record must stop where the *replay* starts repeating it, not
+            # merely where the visible screen does.
+            screen = f"{screen}\n{conversations.screen_from_replay(term.replay_tail())}"
+        # Wrapped to the terminal it is about to be written into, so the record
+        # breaks at spaces where the live session below it does, rather than
+        # being broken mid-word by the terminal's own right edge.
+        cols = (term.size or (0, 0))[1] if term is not None else 0
+        body = conversations.transcript_text(cid or "", screen, cols).encode("utf-8", "replace")
+        if not body:
+            # No transcript to read: the session's own rendered scrollback,
+            # incomplete for long messages but ordered and clean.
+            body = backends.current().history_above_screen(name).encode("utf-8", "replace")
+        if not body and term is not None:
+            # And the board's byte recording last. It carries the replay
+            # hazard, so it is stripped of the sequences that would erase it —
+            # imperfect, and better than blank.
+            body = term.history_before_this_pty()
+        if body and term is not None:
+            # A screen's worth of padding under the divider, because the stream
+            # opens with the current frame and a frame begins by erasing the
+            # display. In the terminal that erase clears the *viewport* — the
+            # last screenful of whatever was just written — so unpadded, the
+            # repaint ate the tail of the transcript it was meant to sit under.
+            # Padded, it eats only blank rows.
+            # Rows, and the size is stored as `(rows, cols)`: taking the other
+            # element padded with the *column* count, which on a normal window
+            # is four screenfuls rather than one and reads as a huge blank gap
+            # between the conversation and the session under it.
+            rows = term.size[0] if term.size else 50
+            body += b"\r\n" * max(rows, 10)
+        self.send_response(HTTPStatus.OK)
+        if term is not None:
+            # The last full paint, not the live edge: at the live edge an idle
+            # session renders as a transcript over empty space, because nothing
+            # paints the input box until the program next speaks. Named per pty
+            # and validated as such — an offset from a pty that has since been
+            # replaced is refused rather than trusted.
+            self.send_header("X-Board-Cursor", f"{term.epoch}:{term.frame_edge()}")
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(body)))
+        # Never cached: the answer grows every time the pty behind it is
+        # replaced, and a stale copy would leave a hole exactly where this
+        # exists to close one.
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        with contextlib.suppress(OSError):
+            self.wfile.write(body)
 
     def _term_input(self, payload: dict) -> None:
         name = self._wanted_session(payload.get("session", ""))
@@ -851,11 +1664,14 @@ class BoardHandler(BaseHTTPRequestHandler):
         # reads as frozen. Cancel the mode first, but only for real typing:
         # wheel and arrow keys arrive as escape sequences and are exactly what
         # copy-mode is for, so cancelling on those would make scrolling
-        # impossible. Throttled on its own answer, so a burst of typing into a
-        # pane that is not in a mode costs one tmux round trip, not one per key.
-        if _is_typing(data) and time.time() - self.server.copy_mode_checked.get(name, 0.0) > 0.4:
+        # impossible — they drop the cached answer instead, since they are the
+        # very thing that makes it wrong.
+        stance = _copy_mode_stance(data, self.server.copy_mode_checked.get(name, 0.0), time.time())
+        if stance == "check":
             self.server.copy_mode_checked[name] = time.time()
-            sessions.Tmux().leave_copy_mode(name)
+            backends.current().focus(name)
+        elif stance == "forget":
+            self.server.copy_mode_checked.pop(name, None)
         term.write(data)
         self._json(HTTPStatus.OK, {"ok": True})
 
@@ -869,7 +1685,19 @@ class BoardHandler(BaseHTTPRequestHandler):
         say from the toast tmux's own OSC 52 raises.
         """
         name = self._wanted_session(payload.get("session", ""))
-        sessions.Tmux().copy_selection(name)
+        backends.current().copy_selection(name)
+        self._json(HTTPStatus.OK, {"ok": True})
+
+    def _term_resume(self, payload: dict) -> None:
+        """Drop the pane out of copy-mode, so it follows its output again.
+
+        The same cancel typing into a scrolled-up pane already performs, offered
+        as a control of its own so following the output again does not require
+        putting a character into the session to get there.
+        """
+        name = self._wanted_session(payload.get("session", ""))
+        backends.current().focus(name)
+        self.server.copy_mode_checked[name] = time.time()
         self._json(HTTPStatus.OK, {"ok": True})
 
     def _term_paste(self, payload: dict) -> None:
@@ -888,7 +1716,8 @@ class BoardHandler(BaseHTTPRequestHandler):
             raise ActionError(
                 f"that is {len(text)} characters, more than the {MAX_PASTE_CHARS} a paste carries"
             )
-        sessions.Tmux().paste(name, text)
+        # `paste` leaves copy-mode itself, the same way `send` does.
+        backends.current().paste(name, text)
         self._json(HTTPStatus.OK, {"ok": True, "chars": len(text)})
 
     def _drop(self, query: dict) -> None:
@@ -921,6 +1750,21 @@ class BoardHandler(BaseHTTPRequestHandler):
         path = state.store_drop(name, data)
         self._json(HTTPStatus.OK, {"ok": True, "path": str(path)})
 
+    def _term_note(self, payload: dict) -> None:
+        """The page reporting what it did with bytes it had already been sent.
+
+        Only ever called when the page throws something away, so it costs no
+        traffic in the ordinary case. It answers the half of "where did the text
+        go" that the byte trace cannot: the trace proves what left here, and a
+        gap can just as easily be the reader discarding it after arrival.
+        """
+        name = self._wanted_session(payload.get("session", ""))
+        term = self.server.terminals.get(name)
+        if term is None:
+            raise ActionError("that session has no terminal open", 409)
+        term.note(str(payload.get("note", ""))[:400])
+        self._json(HTTPStatus.OK, {"ok": True})
+
     def _term_resize(self, payload: dict) -> None:
         name = self._wanted_session(payload.get("session", ""))
         term = self.server.terminals.get(name)
@@ -931,6 +1775,15 @@ class BoardHandler(BaseHTTPRequestHandler):
         except (TypeError, ValueError) as exc:
             raise ActionError("rows and cols must be numbers") from exc
         term.resize(rows, cols)
+        # And remember it, because this is the only place the board ever learns
+        # how wide its terminal really is. A session started while nothing is
+        # attached writes its whole history at `default-size`, so a default that
+        # disagrees with the browser means every one of those lines spills its
+        # tail onto the next row when somebody scrolls back — tmux bakes the
+        # width in and never reflows. `term.resize` already clamps, so what is
+        # recorded is a size a pty accepted rather than whatever was posted.
+        if term.size:
+            backends.current().remember_size(term.size[1], term.size[0])
         self._json(HTTPStatus.OK, {"ok": True, "rows": rows, "cols": cols})
 
     def _reprioritize(self, payload: dict) -> None:

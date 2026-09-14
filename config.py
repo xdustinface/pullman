@@ -94,9 +94,18 @@ class PoolConfig:
     long_hold_seconds: float = 1800.0
     slow_wait_seconds: float = 600.0
     # How many recent holds of a label make up its typical duration, and how
-    # much of the log to read looking for them.
+    # much of the log to read looking for them. The window is a line count
+    # rather than a span, so how far back it reaches depends on how busy the
+    # pool has been: on a machine running the lanes hard, 1000 lines was a
+    # single day. A label that does not run daily then has no samples in the
+    # window and its bar falls back to `long_hold_seconds`, which is a
+    # flag-this-as-long threshold and says nothing about that label. Reaching
+    # back about a week costs one parse per `history_ttl` and never displaces a
+    # label's newest records: the events are read newest-first, so a label
+    # already holding `typical_samples` of them is untouched and a label short of
+    # that is topped up with older ones rather than swapped onto them.
     typical_samples: int = 8
-    history_lines: int = 1000
+    history_lines: int = 5000
     ttl: float = 1.0
     history_ttl: float = 5.0
 
@@ -230,8 +239,6 @@ class BoardConfig:
     # no environment at all — an env-only knob is unreachable exactly where it
     # is needed. `cli` applies both to the sessions module at startup, so every
     # Tmux() sees them however the board was launched.
-    keep_sessions: int = 20
-    session_quiet_floor: float = 900.0
 
     def pool(self, kind: str) -> PoolConfig | None:
         for pool in self.pools:
@@ -324,7 +331,6 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
     name = str(table.get("name") or repo_root.name)
 
     theme = table.get("theme") or {}
-    sess = table.get("sessions") or {}
     # Resolved against the user's home rather than `repo_root`, because a
     # relative state directory would put it back inside a checkout, which is
     # the coupling the explicit directory exists to break.
@@ -356,8 +362,6 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         source=source,
         accent_day=str(theme.get("accent_day", "#506b3d")),
         accent_night=str(theme.get("accent_night", "#85aa5d")),
-        keep_sessions=max(1, int(sess.get("keep", 20))),
-        session_quiet_floor=max(0.0, float(sess.get("quiet_floor_seconds", 900))),
         github=github,
         pools=pools,
         worktrees=worktrees,
@@ -411,7 +415,7 @@ def _pool(table: object, repo_root: Path, index: int, source: Path | None) -> Po
         release_command=tuple(str(c) for c in table.get("release_command", [])),
         long_hold_seconds=float(table.get("long_hold_seconds", 1800)),
         typical_samples=int(table.get("typical_samples", 8)),
-        history_lines=int(table.get("history_lines", 1000)),
+        history_lines=int(table.get("history_lines", 5000)),
         slow_wait_seconds=float(table.get("slow_wait_seconds", 600)),
     )
 

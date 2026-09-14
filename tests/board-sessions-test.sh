@@ -56,6 +56,33 @@ print(sessions.parse_name('some-unrelated-session'))
 [ "$(echo "$out" | sed -n 5p)" = "None" ] &&
 	pass "someone else's tmux session is not ours to touch" || fail "foreign parse wrong: $out"
 
+# The two namespaces must not be able to name each other's sessions. A name
+# that parses is one that spells itself again, and `patchly-pr-<n>-work` broke
+# that: it parsed, and rebuilding it produced `patchly-work-<n>` — a different
+# session, in the other namespace. `_wanted_session` rebuilds every name it is
+# handed, so that is a request for one session served from another.
+out=$(py "
+import sessions
+print(sessions.parse_name('patchly-pr-3343-work'))
+print(sessions.session_name('a26aeb60a56e', 'work'))
+print(sessions.parse_name('patchly-work-a26aeb60a56e'))
+crossed = []
+for name in ['patchly-pr-3049', 'patchly-pr-3049-review', 'patchly-work-a26aeb60a56e']:
+    pr, kind = sessions.parse_name(name)
+    if sessions.session_name(pr, kind) != name:
+        crossed.append(name)
+print('crossed', crossed)
+")
+[ "$(echo "$out" | sed -n 1p)" = "None" ] &&
+	pass "a PR session cannot claim the work kind, which is the other namespace" ||
+	fail "pr-work parse wrong: $out"
+[ "$(echo "$out" | sed -n 2p)" = "patchly-work-a26aeb60a56e" ] &&
+	pass "and a real work session is still named for its todo" || fail "work name wrong: $out"
+[ "$(echo "$out" | sed -n 3p)" = "('a26aeb60a56e', 'work')" ] &&
+	pass "and parses back" || fail "work parse wrong: $out"
+[ "$(echo "$out" | sed -n 4p)" = "crossed []" ] &&
+	pass "every name the board owns spells itself again" || fail "round trip broken: $out"
+
 out=$(py "
 import sessions
 for bad in ['not-a-number', '', '3049; rm -rf /']:
@@ -71,7 +98,7 @@ echo "== lifecycle =="
 out=$(py "
 import sessions
 from pathlib import Path
-t = sessions.Tmux(socket='$SOCKET', keep=20)
+t = sessions.Tmux(socket='$SOCKET')
 print(len(t.sessions()))
 name, started = t.ensure(3049, Path('$WORK'), 'sleep 300')
 print(name, len(t.sessions()), started)
@@ -143,81 +170,32 @@ sleep 1
 	pass "a slash command arrives literally, not read as tmux keys" ||
 	fail "send-keys mangled it: [$(head -1 "$WORK/typed.txt" 2>/dev/null)]"
 
-echo "== LRU =="
+echo "== the pool never kills for a count =="
+# The count bound is gone by the operator's ruling: it evicted the coldest
+# parked session for every new one created past the cap, so a busy night that
+# opened a fleet of converge sessions silently destroyed the parked work
+# sessions beside them. However many sessions exist, creating more kills none,
+# a bare reap kills none, and the machinery that enforced the bound is gone so
+# it cannot quietly return.
 out=$(py "
 import sessions
 from pathlib import Path
-t = sessions.Tmux(socket='$SOCKET', keep=3, quiet_floor=0)
+t = sessions.Tmux(socket='$SOCKET')
 for s in t.sessions(): t.kill(s.name)
 for i, pr in enumerate([101, 102, 103, 104, 105]):
     t.create(sessions.session_name(pr), Path('$WORK'), 'sleep 300', now=1000.0 + i)
-killed = t.prune()
-live = sorted(s.pr for s in t.sessions())
-print(len(live), live)
-print(sorted(killed))
-")
-[ "$(echo "$out" | sed -n 1p)" = "3 ['103', '104', '105']" ] &&
-	pass "over the limit, the warmest are what is kept" || fail "LRU kept wrong set: $out"
-[ "$(echo "$out" | sed -n 2p)" = "['patchly-pr-101', 'patchly-pr-102']" ] &&
-	pass "and it says which it evicted rather than them just vanishing" ||
-	fail "eviction not reported: $out"
-
-out=$(py "
-import sessions
-from pathlib import Path
-t = sessions.Tmux(socket='$SOCKET', keep=3, quiet_floor=0)
-t.ensure(103, Path('$WORK'), 'sleep 300')
-t.ensure(106, Path('$WORK'), 'sleep 300')
 print(sorted(s.pr for s in t.sessions()))
-")
-[ "$(echo "$out" | sed -n 1p)" = "['103', '105', '106']" ] &&
-	pass "re-opening an old PR keeps it warm and evicts something colder" ||
-	fail "touch did not protect it: $out"
-
-echo "== eviction never interrupts work =="
-# The one that matters. `touched` is set on create and on open and nowhere else,
-# so the coldest session is the one nobody has *looked at* — which is precisely
-# the one that has been left running. Evicting by that alone killed live work.
-out=$(py "
-import sessions, time
-from pathlib import Path
-t = sessions.Tmux(socket='$SOCKET', keep=1, quiet_floor=1.0)
+print(hasattr(t, 'prune') or hasattr(t, '_evictable') or hasattr(t, 'working'))
+print(sorted(t.reap()), len(t.sessions()))
 for s in t.sessions(): t.kill(s.name)
-# 201 is opened first, so it is the coldest and the plain LRU would take it —
-# but it is the one doing the work. 202 is opened later and sits silent.
-t.create(sessions.session_name(201), Path('$WORK'),
-         'while true; do echo working; sleep 0.1; done', now=1000.0)
-t.create(sessions.session_name(202), Path('$WORK'), 'sleep 300', now=2000.0)
-# Long enough for the silent one to cross the floor while the busy one cannot.
-time.sleep(2.2)
-killed = t.prune()
-print(sorted(killed))
-print(sorted(s.pr for s in t.sessions()))
 ")
-[ "$(echo "$out" | sed -n 1p)" = "['patchly-pr-202']" ] &&
-	pass "the busy session survives even though it is the coldest" ||
-	fail "eviction took the working session: $out"
-[ "$(echo "$out" | sed -n 2p)" = "['201']" ] &&
-	pass "and the idle one is what went instead" || fail "wrong survivor: $out"
-
-out=$(py "
-import sessions, time
-from pathlib import Path
-t = sessions.Tmux(socket='$SOCKET', keep=1, quiet_floor=1.0)
-for s in t.sessions(): t.kill(s.name)
-for pr in (203, 204):
-    t.create(sessions.session_name(pr), Path('$WORK'),
-             'while true; do echo working; sleep 0.1; done')
-time.sleep(2.2)
-print(t.prune())
-print(len(t.sessions()))
-")
-[ "$(echo "$out" | sed -n 1p)" = "[]" ] &&
-	pass "when everything over the cap is working, nothing is killed" ||
-	fail "work was killed to satisfy the cap: $out"
-[ "$(echo "$out" | sed -n 2p)" = "2" ] &&
-	pass "and the pool is allowed over its limit rather than losing the work" ||
-	fail "pool did not hold over the cap: $out"
+[ "$(echo "$out" | sed -n 1p)" = "['101', '102', '103', '104', '105']" ] &&
+	pass "every session survives however many exist" || fail "creation evicted something: $out"
+[ "$(echo "$out" | sed -n 2p)" = "False" ] &&
+	pass "the count-bound machinery is gone, so it cannot quietly return" ||
+	fail "prune/_evictable/working is back: $out"
+[ "$(echo "$out" | sed -n 3p)" = "[] 5" ] &&
+	pass "a bare reap kills nothing" || fail "reap killed for a count: $out"
 
 echo "== the wheel reaches tmux's history =="
 out=$(py "
@@ -239,7 +217,7 @@ echo "== reaping, so sessions cannot pile up =="
 out=$(py "
 import sessions
 from pathlib import Path
-t = sessions.Tmux(socket='$SOCKET', keep=20)
+t = sessions.Tmux(socket='$SOCKET')
 for s in t.sessions(): t.kill(s.name)
 for pr in [201, 202, 203]:
     t.create(sessions.session_name(pr), Path('$WORK'), 'sleep 300', now=5000.0)
@@ -252,7 +230,7 @@ print(sorted(s.pr for s in t.sessions()), sorted(killed))
 out=$(py "
 import sessions
 from pathlib import Path
-t = sessions.Tmux(socket='$SOCKET', keep=20)
+t = sessions.Tmux(socket='$SOCKET')
 before = sorted(s.pr for s in t.sessions())
 killed = t.reap(open_prs=None)
 print(before == sorted(s.pr for s in t.sessions()), killed)
@@ -264,7 +242,7 @@ print(before == sorted(s.pr for s in t.sessions()), killed)
 out=$(py "
 import sessions
 from pathlib import Path
-t = sessions.Tmux(socket='$SOCKET', keep=20)
+t = sessions.Tmux(socket='$SOCKET')
 for s in t.sessions(): t.kill(s.name)
 t.create(sessions.session_name(301), Path('$WORK'), 'sleep 300', now=1000.0)
 t.create(sessions.session_name(302), Path('$WORK'), 'sleep 300', now=9000.0)
@@ -277,16 +255,16 @@ print(sorted(s.pr for s in t.sessions()), killed)
 out=$(py "
 import sessions
 from pathlib import Path
-t = sessions.Tmux(socket='$SOCKET', keep=2, quiet_floor=0)
+t = sessions.Tmux(socket='$SOCKET')
 for s in t.sessions(): t.kill(s.name)
 for i, pr in enumerate([401, 402, 403, 404]):
     t.create(sessions.session_name(pr), Path('$WORK'), 'sleep 300', now=1000.0 + i)
 killed = t.reap(open_prs={'401','402','403','404'})
 print(sorted(s.pr for s in t.sessions()), sorted(killed))
 ")
-[ "$(echo "$out" | sed -n 1p)" = "['403', '404'] ['patchly-pr-401', 'patchly-pr-402']" ] &&
-	pass "and the count limit still bounds what survives the other two rules" ||
-	fail "count bound wrong: $out"
+[ "$(echo "$out" | sed -n 1p)" = "['401', '402', '403', '404'] []" ] &&
+	pass "every open pull request keeps its session — no count bounds the survivors" ||
+	fail "the count bound is back: $out"
 
 out=$(py "
 import sessions, subprocess
@@ -515,6 +493,237 @@ print(t.capture('patchly-pr-8803').count('RAN'))
 ")
 [ "$(echo "$out" | sed -n 1p)" = "1" ] &&
 	pass "an ordinary send runs the line once" || fail "ordinary send: $out"
+
+echo "== a scrolled-up pane still takes what is sent to it =="
+# Scrolling puts the pane in copy-mode, where bare keys are commands rather than
+# input: a slash opens copy-mode's own search prompt, and everything typed after
+# it disappears into that box instead of reaching the program. Every path that
+# puts text into a pane has to leave the mode first, and a paste is one of those
+# — a dropped file's path begins with a slash, which is exactly the trigger.
+out=$(py "
+import sessions, time
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET')
+t.kill('patchly-pr-8810')
+t.create('patchly-pr-8810', Path('$WORK'), 'cat')
+time.sleep(0.5)
+t.enable_scrolling()
+t._run('copy-mode', '-t', 'patchly-pr-8810')
+print('in-mode', t._run('display-message', '-p', '-t', 'patchly-pr-8810', '#{pane_in_mode}').strip())
+print('left', t.leave_copy_mode('patchly-pr-8810'))
+print('after', t._run('display-message', '-p', '-t', 'patchly-pr-8810', '#{pane_in_mode}').strip())
+")
+[ "$(echo "$out" | sed -n 1p)" = "in-mode 1" ] &&
+	pass "scrolling up puts the pane in copy-mode, as the wheel is meant to" ||
+	fail "copy-mode not entered: $out"
+[ "$(echo "$out" | sed -n 2p)" = "left True" ] &&
+	pass "and leaving it reports that it cancelled one" || fail "leave not reported: $out"
+[ "$(echo "$out" | sed -n 3p)" = "after 0" ] &&
+	pass "and the pane is out of the mode afterwards" || fail "still in mode: $out"
+
+# A paste is the other way text reaches a pane, and it needs the same guard: a
+# dropped file's path begins with a slash, which in copy-mode opens the search
+# prompt rather than reaching the program.
+out=$(py "
+import sessions, time
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET')
+t.kill('patchly-pr-8811')
+t.create('patchly-pr-8811', Path('$WORK'), 'cat')
+time.sleep(0.5)
+t.enable_scrolling()
+t._run('copy-mode', '-t', 'patchly-pr-8811')
+print('before', t._run('display-message', '-p', '-t', 'patchly-pr-8811', '#{pane_in_mode}').strip())
+t.paste('patchly-pr-8811', '/Users/kevin/shot.png ')
+time.sleep(0.4)
+print('after', t._run('display-message', '-p', '-t', 'patchly-pr-8811', '#{pane_in_mode}').strip())
+print('landed', '/Users/kevin/shot.png' in t.capture('patchly-pr-8811'))
+")
+[ "$(echo "$out" | sed -n 1p)" = "before 1" ] &&
+	pass "a pane scrolled up is in copy-mode when the paste arrives" || fail "setup: $out"
+[ "$(echo "$out" | sed -n 2p)" = "after 0" ] &&
+	pass "pasting leaves copy-mode first, like typing does" || fail "paste left the pane in a mode: $out"
+[ "$(echo "$out" | sed -n 3p)" = "landed True" ] &&
+	pass "so a dropped path reaches the program instead of its search prompt" ||
+	fail "the pasted path never arrived: $out"
+
+
+echo "== a frozen view is something the board can see =="
+# A pane scrolled up stops following its output, so the stream goes quiet and
+# the terminal reads as stale — with nothing to say the view is paused rather
+# than the work finished. The board has to be able to ask.
+#
+# Being in a mode and being scrolled back are two different questions, and the
+# board needs them apart: a drag that only selects leaves the pane in copy-mode
+# sitting at the bottom, and reporting that as "you have scrolled up" puts a bar
+# on screen contradicting what the reader can plainly see.
+out=$(py "
+import sessions, time
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET')
+t.kill('patchly-pr-8820')
+t.create('patchly-pr-8820', Path('$WORK'), 'cat')
+time.sleep(0.5)
+t.enable_scrolling()
+print('live', t.view_state('patchly-pr-8820'))
+# Scrolling back needs somewhere to scroll back to, and a fresh pane has no
+# history at all — so fill one, through the cat the session is running.
+t._run('send-keys', '-t', 'patchly-pr-8820', '-l', ''.join('line %d\n' % i for i in range(120)))
+time.sleep(0.6)
+t._run('copy-mode', '-t', 'patchly-pr-8820')
+print('bottom', t.view_state('patchly-pr-8820'))
+t._run('send-keys', '-t', 'patchly-pr-8820', '-X', 'scroll-up')
+t._run('send-keys', '-t', 'patchly-pr-8820', '-X', 'scroll-up')
+in_mode, scroll = t.view_state('patchly-pr-8820')
+print('scrolled', in_mode, scroll > 0)
+t.leave_copy_mode('patchly-pr-8820')
+print('resumed', t.view_state('patchly-pr-8820'))
+print('gone', t.view_state('patchly-pr-no-such-session'))
+")
+[ "$(echo "$out" | sed -n 1p)" = "live (False, 0)" ] &&
+	pass "a pane following its output reads as not paused" || fail "live: $out"
+[ "$(echo "$out" | sed -n 2p)" = "bottom (True, 0)" ] &&
+	pass "and one in a mode at the bottom is in a mode without being scrolled back" ||
+	fail "bottom: $out"
+[ "$(echo "$out" | sed -n 3p)" = "scrolled True True" ] &&
+	pass "and one actually scrolled back says so" || fail "scrolled: $out"
+[ "$(echo "$out" | sed -n 4p)" = "resumed (False, 0)" ] &&
+	pass "and following again once it is resumed" || fail "resumed: $out"
+[ "$(echo "$out" | sed -n 5p)" = "gone (False, 0)" ] &&
+	pass "a session that is not there is not a pause, since a claimed one is worse than a missed one" ||
+	fail "missing session: $out"
+
+
+echo "== a session is created at the size it will be read at =="
+# tmux bakes the width a line was written at into the scrollback and never
+# reflows it. A session left running detached writes its whole history at
+# `default-size`, so a default that disagrees with the browser's real terminal
+# means every one of those lines spills its tail onto the next row the moment
+# anyone scrolls back — which reads as a corrupted terminal rather than as a
+# size disagreement. So what the browser reports is what new sessions get.
+out=$(py "
+import sessions
+from pathlib import Path
+t = sessions.Tmux(socket='$SOCKET')
+t._run('set-option', '-gu', sessions.SIZE_OPTION, check=False)
+t.enable_scrolling(force=True)
+print('fallback', t.preferred_size())
+print('changed', t.remember_size(192, 42))
+print('remembered', t.preferred_size())
+print('default-size', t._run('show-options', '-gv', 'default-size', check=False).strip())
+print('again', t.remember_size(192, 42))
+print('nonsense', t.remember_size(0, 0), t.preferred_size())
+t.kill('patchly-pr-8830')
+t.create('patchly-pr-8830', Path('$WORK'), 'cat')
+print('created', t._run('display-message', '-p', '-t', 'patchly-pr-8830', '#{window_width}').strip())
+")
+[ "$(echo "$out" | sed -n 1p)" = "fallback (230, 50)" ] &&
+	pass "a server no browser has reported to falls back to a generous size" || fail "fallback: $out"
+[ "$(echo "$out" | sed -n 2p)" = "changed True" ] &&
+	pass "and the first report is recorded" || fail "not recorded: $out"
+[ "$(echo "$out" | sed -n 3p)" = "remembered (192, 42)" ] &&
+	pass "and read back as what sessions should be created at" || fail "not read back: $out"
+[ "$(echo "$out" | sed -n 4p)" = "default-size 192x42" ] &&
+	pass "and it is tmux's own default-size, so a detached session starts there" ||
+	fail "default-size not moved: $out"
+[ "$(echo "$out" | sed -n 5p)" = "again False" ] &&
+	pass "re-announcing the same size costs nothing" || fail "unchanged size rewritten: $out"
+[ "$(echo "$out" | sed -n 6p)" = "nonsense False (192, 42)" ] &&
+	pass "and a nonsense size is refused rather than baked into every new session" ||
+	fail "nonsense accepted: $out"
+[ "$(echo "$out" | sed -n 7p)" = "created 192" ] &&
+	pass "so a session created with nobody watching is already the right width" ||
+	fail "created at the wrong width: $out"
+
+# And it stays that width. `window-size latest` made every attach and detach a
+# resize, a resize makes a full-screen program repaint its whole transcript, and
+# tmux writes that repaint into the scrollback — which is the text shredded into
+# a narrow column that no scrollbar can make readable and tmux never reflows.
+out=$(py "
+import sessions
+t = sessions.Tmux(socket='$SOCKET')
+w = lambda: t._run('display-message', '-p', '-t', 'patchly-pr-8830', '#{window_width}').strip()
+print('mode', t._run('show-options', '-t', 'patchly-pr-8830', '-v', 'window-size', check=False).strip())
+print('pinned', w())
+# What an attaching client of another size would do, if anything could.
+t._run('resize-window', '-t', 'patchly-pr-8830', '-x', '111', '-y', '30', check=False)
+print('forced', w())
+t.remember_size(150, 40)
+print('followed', w(), t.preferred_size())
+")
+[ "$(echo "$out" | sed -n 1p)" = "mode manual" ] &&
+	pass "a session's size is pinned rather than following whoever attached last" ||
+	fail "still following clients: $out"
+[ "$(echo "$out" | sed -n 2p)" = "pinned 192" ] &&
+	pass "and pinned at the size the browser reported" || fail "pinned wrong: $out"
+[ "$(echo "$out" | sed -n 3p)" = "forced 111" ] &&
+	pass "a deliberate resize still works, since that is how the browser is followed" ||
+	fail "deliberate resize refused: $out"
+[ "$(echo "$out" | sed -n 4p)" = "followed 150 (150, 40)" ] &&
+	pass "and a real change to the browser's size is carried to sessions that already exist" ||
+	fail "existing session not carried: $out"
+
+
+echo "== nothing in copy-mode opens a prompt =="
+# Scrolling puts the pane in copy-mode, where bare keys are tmux commands: a
+# slash gives "(search up)", `f` gives "(jump forward)". From the page that is a
+# box nothing explains, swallowing everything typed after it, in a terminal the
+# reader believes is their session. tmux's search is a real feature and this is
+# not the place for it.
+out=$(py "
+import sessions
+t = sessions.Tmux(socket='$SOCKET')
+t.enable_scrolling()
+opens = []
+for table in ('copy-mode', 'copy-mode-vi'):
+    for line in t._run('list-keys', '-T', table, check=False).splitlines():
+        if 'command-prompt' in line:
+            opens.append(line.split()[3])
+print('prompt-openers', sorted(set(opens)))
+wheel = [l for l in t._run('list-keys', '-T', 'copy-mode', check=False).splitlines() if 'WheelUpPane' in l]
+print('wheel-kept', bool(wheel))
+")
+[ "$(echo "$out" | sed -n 1p)" = "prompt-openers []" ] &&
+	pass "no key left in copy-mode can open a prompt over the session" ||
+	fail "a prompt-opening key survived: $out"
+[ "$(echo "$out" | sed -n 2p)" = "wheel-kept True" ] &&
+	pass "and the wheel still scrolls, which is what copy-mode is for" || fail "wheel lost: $out"
+
+
+echo "== the server's settings are applied once, not on every attach =="
+# Every option and binding is a separate tmux process and there are sixty-odd of
+# them, so running the set on every terminal attach cost seconds on a loaded
+# machine — with the terminal blank the whole time, because the stream sends
+# nothing until it returns. They are global and outlive the board, so once per
+# tmux server is all they need.
+out=$(py "
+import sessions, time
+t = sessions.Tmux(socket='$SOCKET')
+t.enable_scrolling()
+print('marked', t.setup_done())
+t._run('set-option', '-g', 'mouse', 'off', check=False)
+s = time.time()
+t.enable_scrolling()
+print('skipped', t._run('show-options', '-gv', 'mouse', check=False).strip(), round(time.time() - s, 2) < 0.5)
+t.enable_scrolling(force=True)
+print('forced', t._run('show-options', '-gv', 'mouse', check=False).strip())
+t._run('set-option', '-gu', sessions.SETUP_OPTION, check=False)
+print('forgotten', t.setup_done())
+t._run('set-option', '-g', 'mouse', 'off', check=False)
+t.enable_scrolling()
+print('reapplied', t._run('show-options', '-gv', 'mouse', check=False).strip())
+")
+[ "$(echo "$out" | sed -n 1p)" = "marked True" ] &&
+	pass "applying the settings marks the server as carrying them" || fail "marked: $out"
+[ "$(echo "$out" | sed -n 2p)" = "skipped off True" ] &&
+	pass "so a second call does nothing, cheaply" || fail "a marked server re-applied the set: $out"
+[ "$(echo "$out" | sed -n 3p)" = "forced on" ] &&
+	pass "and force re-applies them anyway" || fail "force did not apply: $out"
+[ "$(echo "$out" | sed -n 4p)" = "forgotten False" ] &&
+	pass "a server that has lost the mark is not carrying them" || fail "forgotten: $out"
+[ "$(echo "$out" | sed -n 5p)" = "reapplied on" ] &&
+	pass "so a restarted tmux server gets them back without being asked" ||
+	fail "a fresh server was left without the settings: $out"
 
 echo
 if [ "$FAILED" -eq 0 ]; then
