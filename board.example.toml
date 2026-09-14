@@ -257,11 +257,11 @@ wedge_cpu_percent = 1.0
 # ---------------------------------------------------------------------------
 # Claude accounts: which one every session uses, and each one's limits.
 # ---------------------------------------------------------------------------
-# With this section the header shows one box per account in place of the
-# verdict line, and clicking a box switches every running and new session to
-# that account. `command` must answer `status --json`, `use <name>` and
-# `refresh`, as `claude-account.sh` from the Claude toolbox does. Leave the
-# section out and the header keeps its verdict.
+# With this section the header carries a chip naming the account every session
+# is on, and the chip opens a panel listing them all with their limits; picking
+# one switches every running and new session to it. `command` must answer
+# `status --json`, `use <name>` and `refresh`, as `claude-account.sh` from the
+# Claude toolbox does. Leave the section out and the header draws no chip.
 # [accounts]
 # command = "~/.claude/scripts/claude-account.sh"
 # ttl     = 5

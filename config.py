@@ -223,7 +223,7 @@ class AccountsConfig:
     `command` answers `status --json`, `use <name>` and `refresh`. The board
     keeps no account logic of its own: which login every session reads, and how
     a switch keeps each login alive, belong to that tool. So an operator with
-    one account leaves the section out and the header keeps its verdict.
+    one account leaves the section out and the header draws no chip.
     """
 
     command: Path

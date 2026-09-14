@@ -226,95 +226,110 @@ button { font: inherit; color: inherit; }
 .verdict .seg.accent .seg-n { color: var(--accent); }
 
 /* --- Claude accounts ---------------------------------------------------- */
-/* Takes the verdict's place when the board has an [accounts] tool: one tile
-   per account, and clicking one moves every running and new session onto it.
-   On a narrow window the tiles get their own row rather than being squeezed
-   between the name and the buttons. */
-.accts { flex: 1 1 560px; min-width: 0; container: accts / inline-size; }
-/* The verdict's own display rule would otherwise beat the attribute and keep
-   its empty slot open beside the tiles. */
-.verdict[hidden] { display: none; }
-@media (max-width: 1100px) { .accts { order: 3; flex-basis: 100%; } }
-.tiles { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)) auto; gap: 8px; align-items: stretch; }
-.tiles > .acct-refresh { align-self: center; }
-.tile {
-  position: relative; display: grid; gap: 3px; align-content: center; min-width: 0;
-  padding: 6px 10px 7px 11px; border-radius: 8px; border: 1px solid var(--line);
-  background: var(--surf2); cursor: pointer; text-align: left;
-  transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease, opacity .2s ease;
+/* One chip in the band, carrying the account every session is on and its
+   tighter meter. Everything else — the other accounts, both windows, when each
+   one resets — lives in a panel that chip opens, so the header pays for this
+   with a chip rather than a row of tiles, and the verdict keeps its place. */
+.accts { position: relative; flex: 0 0 auto; }
+.acct-chip {
+  display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 11px;
+  border: 1px solid var(--line2); border-radius: 999px; background: var(--surf2);
+  cursor: pointer; transition: background-color .15s ease, border-color .15s ease;
 }
-.tile:hover { border-color: var(--line2); background: var(--surf3); }
-.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.tile .th { display: flex; align-items: center; gap: 6px; min-width: 0; height: 18px; overflow: hidden; }
-.tile .lbl { font-family: var(--disp); font-size: 18px; font-weight: 800; line-height: 1; color: var(--ink); letter-spacing: -.01em; }
-.tile .plan, .tile .mail { font-size: 11px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.tile .mail { display: none; font-family: var(--mono); font-size: 10px; }
-.tile .right { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
-.tile .age-live { font-family: var(--mono); font-size: 10px; color: var(--faint); white-space: nowrap; }
-.tile .go { display: none; font-size: 11px; font-weight: 600; color: var(--accent); white-space: nowrap; }
-.tile[data-to]:hover .right .age-live { display: none; }
-.tile[data-to]:hover .go { display: inline; }
-.tile:hover .plan { display: none; }
-.tile:hover .mail { display: inline; }
-.tile .tag { font-size: 10px; font-weight: 600; padding: 0 6px; line-height: 15px; border-radius: 999px; white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tile .tag.use { background: var(--accent); color: var(--accent-ink); }
-.tile .tag.next { color: var(--ok); background: var(--ok-wash); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 40%, transparent); }
-.tile .tag.out { color: var(--bad); background: var(--bad-wash); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 40%, transparent); }
-.tile .tag.busy { color: var(--accent); background: var(--accent-wash); }
-.tile .tag.fail { color: var(--accent-ink); background: var(--bad); }
-.tile .row { display: grid; grid-template-columns: 17px minmax(18px, 1fr) 31px minmax(0, auto); align-items: center; gap: 0 6px; min-width: 0; }
-.tile .row em { font-style: normal; font-family: var(--mono); font-size: 9.5px; color: var(--faint); }
-.tile .row .bar.stale > i { opacity: .55; }
-.tile .row .pct { font-family: var(--mono); font-size: 11px; color: var(--ink2); text-align: right; font-variant-numeric: tabular-nums; }
-.tile .row .pct.warn { color: var(--warn); }
-.tile .row .pct.bad { color: var(--bad); font-weight: 600; }
-.tile .row .rs { font-family: var(--mono); font-size: 10px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tile .row .rs .rw { color: var(--faint); }
-.tile .row .rs .done { color: var(--ok); }
-.tile .empty { font-size: 11px; color: var(--mut); line-height: 1.35; }
-.tile .empty code { font-family: var(--mono); font-size: 10.5px; color: var(--ink2); background: var(--surf3); border: 1px solid var(--line2); border-radius: 4px; padding: 0 5px; user-select: all; }
-.tile .empty button { color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; font-size: 11px; }
-/* In use: filled edge, accent wash, accent label. The one tile that is never a button. */
-.tile.active { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); background: var(--accent-wash);
-  box-shadow: inset 3px 0 0 var(--accent); cursor: default; }
-.tile.active .lbl { color: var(--accent); }
-.tile.sugg { border-color: color-mix(in srgb, var(--ok) 38%, var(--line)); }
-.tile.stale .th .age-live { color: var(--warn); }
-.tile.never { border-style: dashed; }
-.tile.nologin { border-style: dashed; background: transparent; cursor: default; }
-.tile.nologin .lbl { color: var(--mut); }
-.tile.pending { border-color: var(--accent); border-style: dashed; overflow: hidden; }
-.tile.pending::after { content: ""; position: absolute; inset: auto 0 0 0; height: 2px;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  background-size: 40% 100%; background-repeat: no-repeat; animation: tile-sweep 1.1s ease-in-out infinite; }
-@keyframes tile-sweep { from { background-position: -40% 0; } to { background-position: 140% 0; } }
-.tile.failed { border-color: var(--bad); background: var(--bad-wash); }
-.tiles.locked .tile:not(.active):not(.pending) { opacity: .55; cursor: progress; }
-.tile.landed { animation: tile-landed .9s ease-out; }
-@keyframes tile-landed { 0% { box-shadow: inset 3px 0 0 var(--accent), 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
-  100% { box-shadow: inset 3px 0 0 var(--accent), 0 0 0 10px transparent; } }
-.acct-refresh {
-  display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none;
+.acct-chip:hover { background: var(--surf3); }
+.acct-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.acct-chip .who { font-size: 12.5px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.acct-chip .met { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px;
+  color: var(--mut); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.acct-chip .met .bar { width: 26px; flex: none; }
+.acct-chip .met .pct.warn { color: var(--warn); }
+.acct-chip .met .pct.bad { color: var(--bad); font-weight: 600; }
+.acct-chip .caret { font-size: 10px; line-height: 1; color: var(--faint); }
+.acct-chip.open { border-color: color-mix(in srgb, var(--accent) 50%, var(--line2)); background: var(--accent-wash); }
+/* The active account being out of usage is the one state worth carrying out
+   to the chip: every session is stalled until it resets. */
+.acct-chip.out { border-color: color-mix(in srgb, var(--bad) 45%, var(--line2)); background: var(--bad-wash); }
+.acct-chip.out .who { color: var(--bad); }
+.acct-chip.stale .met { color: var(--warn); }
+.acct-chip.busy .who { color: var(--mut); }
+.acct-chip.failed { border-color: var(--bad); }
+.acct-chip .spin { display: inline-grid; place-items: center; color: var(--accent); }
+.acct-chip .spin svg { width: 11px; height: 11px; animation: acct-spin .9s linear infinite; }
+@keyframes acct-spin { to { transform: rotate(360deg); } }
+
+.acct-pop {
+  position: absolute; z-index: 40; top: calc(100% + 9px); right: 0; width: 340px; padding: 7px;
+  border: 1px solid var(--line2); border-radius: var(--r); background: var(--surf);
+  box-shadow: var(--shadow-lg);
+}
+@media (max-width: 700px) { .acct-pop { right: auto; left: 0; } }
+.acct-head { display: flex; align-items: center; gap: 8px; padding: 2px 6px 7px;
+  font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+.acct-head .checked { margin-left: auto; font-family: var(--mono); font-size: 10px; letter-spacing: 0;
+  text-transform: none; }
+.acct-head .checked.stale { color: var(--warn); }
+.acct-refresh { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none;
   border-radius: 999px; border: 1px solid transparent; background: transparent; color: var(--faint);
-  cursor: pointer; padding: 0;
-}
+  cursor: pointer; padding: 0; }
 .acct-refresh:hover { color: var(--ink2); background: var(--surf3); border-color: var(--line2); }
-.acct-refresh svg { width: 13px; height: 13px; }
+.acct-refresh svg { width: 12px; height: 12px; }
 .acct-refresh.spin { color: var(--accent); }
 .acct-refresh.spin svg { animation: acct-spin .9s linear infinite; }
-@keyframes acct-spin { to { transform: rotate(360deg); } }
+.acct-foot { padding: 7px 7px 2px; font-size: 10.5px; color: var(--faint); line-height: 1.35;
+  border-top: 1px solid var(--line); margin-top: 5px; }
+
+.arow { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px;
+  padding: 6px 8px 7px; border-radius: var(--r-sm); cursor: pointer; overflow: hidden;
+  transition: background-color .15s ease; }
+.arow:hover { background: var(--surf2); }
+.arow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.arow .nm { font-size: 13px; font-weight: 600; color: var(--ink); min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arow .nm .plan { margin-left: 7px; font-size: 10.5px; font-weight: 400; color: var(--mut); }
+.arow .tag { font-size: 10px; font-weight: 600; padding: 0 6px; line-height: 15px; border-radius: 999px;
+  white-space: nowrap; justify-self: end; }
+.arow .tag.use { background: var(--accent); color: var(--accent-ink); }
+.arow .tag.next { color: var(--ok); background: var(--ok-wash); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 40%, transparent); }
+.arow .tag.out { color: var(--bad); background: var(--bad-wash); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 40%, transparent); }
+.arow .tag.busy { color: var(--accent); background: var(--accent-wash); }
+.arow .tag.fail { color: var(--accent-ink); background: var(--bad); }
+.arow .go { display: none; font-size: 11px; font-weight: 600; color: var(--accent); white-space: nowrap; justify-self: end; }
+.arow[data-to]:hover .tag.next, .arow[data-to]:hover .tag.out { display: none; }
+.arow[data-to]:hover .go { display: inline; }
+.arow .m { grid-column: 1 / -1; display: grid; grid-template-columns: 16px minmax(24px, 1fr) 32px minmax(0, auto);
+  align-items: center; gap: 0 7px; min-width: 0; }
+.arow .m em { font-style: normal; font-family: var(--mono); font-size: 9.5px; color: var(--faint); }
+.arow .m .bar.stale > i { opacity: .55; }
+.arow .m .pct { font-family: var(--mono); font-size: 11px; color: var(--ink2); text-align: right;
+  font-variant-numeric: tabular-nums; }
+.arow .m .pct.warn { color: var(--warn); }
+.arow .m .pct.bad { color: var(--bad); font-weight: 600; }
+.arow .m .rs { font-family: var(--mono); font-size: 10px; color: var(--mut); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
+.arow .m .rs .rw { color: var(--faint); }
+.arow .m .rs .done { color: var(--ok); }
+.arow .why { grid-column: 1 / -1; font-size: 11px; color: var(--mut); line-height: 1.35; }
+.arow .why code { font-family: var(--mono); font-size: 10.5px; color: var(--ink2); background: var(--surf3);
+  border: 1px solid var(--line2); border-radius: 4px; padding: 0 5px; user-select: all; }
+.arow .why button { color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 2px; font-size: 11px; }
+/* In use: accent wash and a filled edge. The one row that is never a button. */
+.arow.active { background: var(--accent-wash); box-shadow: inset 2px 0 0 var(--accent); cursor: default; }
+.arow.active .nm { color: var(--accent); }
+.arow.nologin, .arow.never { cursor: default; }
+.arow.nologin .nm { color: var(--mut); font-weight: 500; }
+.arow.never { cursor: pointer; }
+.arow.pending::after { content: ""; position: absolute; inset: auto 0 0 0; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  background-size: 40% 100%; background-repeat: no-repeat; animation: acct-sweep 1.1s ease-in-out infinite; }
+@keyframes acct-sweep { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+.arow.failed { background: var(--bad-wash); }
+.acct-rows.locked .arow:not(.active):not(.pending) { opacity: .55; cursor: progress; }
+.arow.landed { animation: acct-landed .9s ease-out; }
+@keyframes acct-landed { 0% { box-shadow: inset 2px 0 0 var(--accent), 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+  100% { box-shadow: inset 2px 0 0 var(--accent), 0 0 0 10px transparent; } }
 @media (prefers-reduced-motion: reduce) {
-  .tile.pending::after, .tile.landed, .acct-refresh.spin svg { animation: none; }
-}
-/* Narrow tiles keep the reset times, they only drop the words around them. */
-@container accts (max-width: 860px) {
-  .tile .plan { display: none; }
-  .tile .tag .x, .tile .row .rs .rw { display: none; }
-  .tile:hover .mail { display: none; }
-}
-@container accts (max-width: 560px) {
-  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
-  .tiles > .acct-refresh { grid-column: 3; grid-row: 1 / span 2; }
+  .arow.pending::after, .arow.landed, .acct-refresh.spin svg, .acct-chip .spin svg { animation: none; }
 }
 
 .worksep { margin: 12px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); border-top: 1px solid var(--line); padding-top: 9px; display: flex; gap: 6px; }
@@ -1113,7 +1128,7 @@ button { font: inherit; color: inherit; }
   <div class="band">
     <div class="ident"><b id="proj">—</b><span id="ident-meta"></span></div>
     <div class="verdict" id="verdict"></div>
-    <div class="accts" id="accounts" hidden role="radiogroup" aria-label="Claude account for every session"></div>
+    <div class="accts" id="accounts" hidden></div>
     <button class="runnerbtn" id="runnerbtn" hidden data-runner="open">App runner</button>
     <!-- Which model every session the board launches runs on, unless a card
          says otherwise. A board-wide setting kept on the server rather than in
@@ -1484,10 +1499,8 @@ function renderBand() {
   const colour = theme === "night" ? accent.night : accent.day;
   if (colour) document.documentElement.style.setProperty("--accent", colour);
 
-  // The account tiles take the verdict's place whenever the board has them.
-  const showAccounts = renderAccounts();
-  el("verdict").hidden = showAccounts;
-  el("verdict").innerHTML = showAccounts ? "" : (STATE.summary.verdict || []).map(seg => {
+  renderAccounts();
+  el("verdict").innerHTML = (STATE.summary.verdict || []).map(seg => {
     const head = seg.n == null
       ? `<span class="seg-l">${esc(seg.label)}</span>`
       : `<span class="seg-n">${seg.n}</span><span class="seg-l">${esc(seg.label)}</span>`;
@@ -1540,10 +1553,11 @@ function renderBand() {
 // ---------------------------------------------------------------------------
 // Claude accounts
 // ---------------------------------------------------------------------------
-// One tile per account the [accounts] tool lists. A click asks the server to
-// switch, which swaps the login every session reads, so running sessions move
-// within 30 s and new ones start on it. Whatever the tool says is shown as-is;
-// the page only decides how it looks.
+// A chip in the band names the account every session is on, and opens a panel
+// listing the rest. Picking one asks the server to switch, which swaps the
+// login every session reads, so running sessions move within 30 s and new ones
+// start on it. Whatever the tool says is shown as-is; the page only decides how
+// it looks.
 const ACCOUNT_STALE = 35 * 60;
 const ACCOUNT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const REFRESH_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.7-3.97"/><path d="M13.6 2.6v3.3h-3.3"/></svg>`;
@@ -1551,6 +1565,7 @@ let ACCOUNT_SWITCH = null;
 let ACCOUNT_LANDED = null;
 let ACCOUNT_HTML = null;
 let ACCOUNT_FAIL_TIMER = null;
+let ACCOUNT_OPEN = false;
 
 function accountWindow(w, t) {
   const pct = Math.max(0, Math.min(100, Math.round(Number(w.used_percentage) || 0)));
@@ -1577,8 +1592,11 @@ const accountTone = p => (p >= 90 ? "bad" : p >= 70 ? "warn" : "");
 const accountDay = ts => `${ACCOUNT_DAYS[new Date(ts * 1000).getDay()]} ${fmtClock(ts)}`;
 // A countdown the age ticker keeps current. Rendered empty and filled in after
 // insertion, so the markup is the same from one poll to the next and a redraw
-// does not steal focus from a tile every two seconds.
+// does not steal focus from a row every two seconds.
 const untilSpan = ts => `<span class="until-live" data-until="${ts}"></span>`;
+// Whichever window is closer to its limit: the one that decides whether this
+// account can do any work, and so the one the chip shows.
+const accountTight = v => (v.w.pct >= v.s.pct ? v.w : v.s);
 
 // Within a day a countdown, further out the weekday and time it resets.
 function resetText(w, t) {
@@ -1589,57 +1607,95 @@ function resetText(w, t) {
     : `<span class="rw">resets </span>${accountDay(w.at)}`;
 }
 
-function accountRow(key, w, v, t) {
-  return `<span class="row"><em>${key}</em>`
+function accountMeter(key, w, v, t) {
+  return `<span class="m"><em>${key}</em>`
     + `<span class="bar${v.stale ? " stale" : ""}"><i class="${accountTone(w.pct)}" style="width:${w.pct}%"></i></span>`
     + `<span class="pct ${accountTone(w.pct)}">${w.pct}%</span><span class="rs">${resetText(w, t)}</span></span>`;
 }
 
-function accountTile(v, t, busy) {
+function accountTitle(v, failed) {
+  let title = [v.email, v.plan].filter(Boolean).join(", ");
+  if (v.blocked) title += `. Out of ${v.blocked === "week" ? "weekly" : "session"} usage until ${accountDay(v.until)}: switching is allowed, but sessions stall until then`;
+  if (v.stale) title += ". These numbers are over 35 minutes old";
+  if (failed) title += `. Switch failed: ${ACCOUNT_SWITCH.failed}`;
+  return title;
+}
+
+function accountRow(v, t, busy) {
   const pending = !!(ACCOUNT_SWITCH && ACCOUNT_SWITCH.to === v.name && !ACCOUNT_SWITCH.failed);
   const failed = !!(ACCOUNT_SWITCH && ACCOUNT_SWITCH.to === v.name && ACCOUNT_SWITCH.failed);
-  const cls = ["tile", v.kind === "ok" ? "" : v.kind, v.active ? "active" : "", v.suggested ? "sugg" : "",
-    v.stale ? "stale" : "", pending ? "pending" : "", failed ? "failed" : "",
+  const cls = ["arow", v.kind === "ok" ? "" : v.kind, v.active ? "active" : "",
+    pending ? "pending" : "", failed ? "failed" : "",
     ACCOUNT_LANDED === v.name ? "landed" : ""].join(" ");
   let tag = "";
   if (pending) tag = `<span class="tag busy">switching…</span>`;
   else if (failed) tag = `<span class="tag fail">failed</span>`;
   else if (v.active) tag = `<span class="tag use">in use</span>`;
   else if (v.blocked) tag = `<span class="tag out">out</span>`;
-  else if (v.suggested) tag = `<span class="tag next"><span class="x">best </span>next</span>`;
-  const go = `<span class="go">${v.blocked ? "use anyway" : "use this"}</span>`;
-  const right = v.kind === "ok" ? `<span class="right">${ageSpan(v.updated, "", true)}${go}</span>`
-    : v.kind === "never" ? `<span class="right">${go}</span>` : "";
-  const head = `<span class="th"><b class="lbl">${esc(v.name)}</b><span class="plan">${esc(v.plan)}</span>`
-    + `<span class="mail">${esc(v.email)}</span>${tag}${right}</span>`;
+  else if (v.suggested) tag = `<span class="tag next">best next</span>`;
+  const can = v.kind !== "nologin" && !v.active && !busy;
+  const go = can ? `<span class="go">${v.blocked ? "use anyway" : "use this"}</span>` : "";
+  const head = `<span class="nm">${esc(v.name)}${v.plan ? `<span class="plan">${esc(v.plan)}</span>` : ""}</span>${tag}${go}`;
   let body;
   if (v.kind === "nologin") {
-    body = `<span class="empty">Not logged in. Run <code>claude-${esc(v.name)}</code> in a terminal.</span>`;
+    body = `<span class="why">Not logged in. Run <code>claude-${esc(v.name)}</code> in a terminal.</span>`;
   } else if (v.kind === "never") {
-    body = `<span class="empty">Logged in, no numbers yet. <button data-act="refresh">Check now</button></span>`;
+    body = `<span class="why">Logged in, no numbers yet. <button data-act="refresh">Check now</button></span>`;
   } else {
-    body = accountRow("5h", v.s, v, t) + accountRow("wk", v.w, v, t);
+    body = accountMeter("5h", v.s, v, t) + accountMeter("wk", v.w, v, t);
   }
-  let title = [v.email, v.plan].filter(Boolean).join(", ");
-  if (v.blocked) title += `. Out of ${v.blocked === "week" ? "weekly" : "session"} usage until ${accountDay(v.until)}: switching is allowed, but sessions stall until then`;
-  if (v.stale) title += ". These numbers are over 35 minutes old";
-  if (failed) title += `. Switch failed: ${ACCOUNT_SWITCH.failed}`;
-  const can = v.kind !== "nologin" && !v.active && !busy;
   return `<div class="${cls}" role="radio" aria-checked="${v.active}" tabindex="${v.kind === "nologin" ? -1 : 0}"`
     + ` data-k="${esc(v.name)}"${can ? ` data-to="${esc(v.name)}"` : ""}${busy && !v.active ? ` aria-disabled="true"` : ""}`
-    + ` title="${esc(title)}">${head}${body}</div>`;
+    + ` title="${esc(accountTitle(v, failed))}">${head}${body}</div>`;
 }
 
-// Draws the tiles, or reports that there are none to draw, in which case the
-// verdict keeps the slot.
+// The chip: who every session is on, and how close that account is to the
+// limit that would stall them.
+function accountChip(vs, refreshing) {
+  const pending = ACCOUNT_SWITCH && !ACCOUNT_SWITCH.failed ? ACCOUNT_SWITCH.to : null;
+  const failed = ACCOUNT_SWITCH && ACCOUNT_SWITCH.failed ? ACCOUNT_SWITCH.to : null;
+  const live = vs.find(v => v.active);
+  const v = pending ? vs.find(x => x.name === pending) : live;
+  const cls = ["acct-chip", ACCOUNT_OPEN ? "open" : "", pending ? "busy" : "", failed ? "failed" : "",
+    !pending && v && v.blocked ? "out" : "", !pending && v && v.stale ? "stale" : ""].join(" ");
+  let met = "";
+  let title;
+  if (pending) {
+    met = `<span class="met">switching…</span>`;
+    title = `Moving every session onto ${pending}`;
+  } else if (!v) {
+    met = `<span class="met">none in use</span>`;
+    title = "No account is in use. Pick one for every session to run on.";
+  } else if (v.kind === "ok") {
+    const w = accountTight(v);
+    const which = w === v.w ? "week" : "5h";
+    met = `<span class="met"><span class="bar"><i class="${accountTone(w.pct)}" style="width:${w.pct}%"></i></span>`
+      + `<span class="pct ${accountTone(w.pct)}">${w.pct}%</span></span>`;
+    const rest = accountTitle(v, false);
+    title = `Every session runs on ${v.name}. Its ${which} window is the tighter one at ${w.pct}%`
+      + (w.at ? `, resetting ${accountDay(w.at)}` : "") + (rest ? `. ${rest}` : "");
+  } else {
+    met = `<span class="met">${v.kind === "nologin" ? "not logged in" : "no numbers yet"}</span>`;
+    title = `Every session runs on ${v.name}. ${v.kind === "nologin"
+      ? `It is not logged in — run claude-${v.name} in a terminal.` : "Its limits have not been checked yet."}`;
+  }
+  const tail = refreshing ? `<span class="spin" aria-hidden="true">${REFRESH_SVG}</span>`
+    : `<span class="caret" aria-hidden="true">▾</span>`;
+  return `<button class="${cls}" id="acct-chip" data-k="chip" aria-expanded="${ACCOUNT_OPEN}" title="${esc(title)}">`
+    + `<span class="who">${esc(v ? v.name : "Claude")}</span>${met}${tail}</button>`;
+}
+
+// Draws the chip, and the panel behind it while it is open. A board with no
+// [accounts] tool draws nothing and the band is exactly what it was.
 function renderAccounts() {
   const p = panel("accounts");
   const data = p.present && p.ok && p.data;
   const box = el("accounts");
   if (!data || !Array.isArray(data.accounts) || !data.accounts.length) {
     box.hidden = true;
+    ACCOUNT_OPEN = false;
     ACCOUNT_HTML = null;
-    return false;
+    return;
   }
   const t = now();
   const vs = data.accounts.map(a => accountView(a, t));
@@ -1647,10 +1703,20 @@ function renderAccounts() {
   const best = vs.filter(v => !v.active && v.kind === "ok" && !v.blocked).sort((x, y) => y.room - x.room)[0];
   if (best) best.suggested = true;
   const busy = !!(ACCOUNT_SWITCH && !ACCOUNT_SWITCH.failed);
-  const spin = data.refreshing ? " spin" : "";
+  const checked = vs.filter(v => v.kind === "ok").map(v => v.updated);
   const label = data.refreshing ? "Checking every account's limits…" : "Check every account's limits now";
-  const html = `<div class="tiles${busy ? " locked" : ""}" style="--n:${vs.length}">${vs.map(v => accountTile(v, t, busy)).join("")}`
-    + `<button class="acct-refresh${spin}" data-act="refresh" data-k="refresh" title="${label}" aria-label="${label}">${REFRESH_SVG}</button></div>`;
+  let html = accountChip(vs, data.refreshing);
+  if (ACCOUNT_OPEN) {
+    const age = checked.length
+      ? `<span class="checked${vs.some(v => v.stale) ? " stale" : ""}">${ageSpan(Math.min(...checked), "", true)} ago</span>`
+      : "";
+    html += `<div class="acct-pop"><div class="acct-head"><span>Claude accounts</span>${age}`
+      + `<button class="acct-refresh${data.refreshing ? " spin" : ""}" data-act="refresh" data-k="refresh"`
+      + ` title="${label}" aria-label="${label}">${REFRESH_SVG}</button></div>`
+      + `<div class="acct-rows${busy ? " locked" : ""}" role="radiogroup" aria-label="Claude account for every session">`
+      + vs.map(v => accountRow(v, t, busy)).join("") + `</div>`
+      + `<div class="acct-foot">Picking one moves every running and new session onto it.</div></div>`;
+  }
   box.hidden = false;
   if (html !== ACCOUNT_HTML) {
     const focused = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.k : null;
@@ -1662,7 +1728,22 @@ function renderAccounts() {
     }
     tickAges();
   }
-  return true;
+}
+
+function toggleAccounts(open) {
+  const next = open === undefined ? !ACCOUNT_OPEN : open;
+  if (next === ACCOUNT_OPEN) return;
+  ACCOUNT_OPEN = next;
+  if (STATE) renderAccounts();
+}
+
+// Closing puts the focus back on the chip that opened it, so dismissing the
+// panel from the keyboard does not drop the caret at the top of the page.
+function closeAccounts() {
+  const focused = document.activeElement && el("accounts").contains(document.activeElement);
+  toggleAccounts(false);
+  const chip = el("accounts").querySelector("#acct-chip");
+  if (focused && chip) chip.focus({ preventScroll: true });
 }
 
 async function accountPost(body) {
@@ -1684,7 +1765,7 @@ async function switchAccount(to) {
   const view = target ? accountView(target, now()) : null;
   clearTimeout(ACCOUNT_FAIL_TIMER);
   ACCOUNT_SWITCH = { to, failed: null };
-  renderBand();
+  renderAccounts();
   let result;
   try {
     result = await accountPost({ op: "use", name: to });
@@ -1694,7 +1775,10 @@ async function switchAccount(to) {
   if (result.ok) {
     ACCOUNT_SWITCH = null;
     ACCOUNT_LANDED = to;
-    setTimeout(() => { ACCOUNT_LANDED = null; ACCOUNT_HTML = null; if (STATE) renderBand(); }, 1000);
+    // The panel was a menu and the pick is made: close it, and let the chip
+    // carry the account that was chosen.
+    ACCOUNT_OPEN = false;
+    setTimeout(() => { ACCOUNT_LANDED = null; ACCOUNT_HTML = null; if (STATE) renderAccounts(); }, 1000);
     // Carried locally too, so the polls before the next snapshot do not flash
     // the previous account back as the one in use.
     data.active = to;
@@ -1705,10 +1789,10 @@ async function switchAccount(to) {
     toast(result.message + out, from ? () => switchAccount(from) : null, !!out, from ? `Back to ${from}` : null);
   } else {
     ACCOUNT_SWITCH = { to, failed: result.message };
-    ACCOUNT_FAIL_TIMER = setTimeout(() => { ACCOUNT_SWITCH = null; if (STATE) renderBand(); }, 15000);
+    ACCOUNT_FAIL_TIMER = setTimeout(() => { ACCOUNT_SWITCH = null; if (STATE) renderAccounts(); }, 15000);
     toast(`Switch to ${to} failed: ${result.message}. Sessions stay on ${from}.`, () => switchAccount(to), true, "Retry");
   }
-  renderBand();
+  renderAccounts();
   ETAG = null;
   poll();
 }
@@ -1726,28 +1810,37 @@ async function refreshAccounts() {
 }
 
 el("accounts").addEventListener("click", e => {
+  if (e.target.closest("#acct-chip")) {
+    toggleAccounts();
+    return;
+  }
   const act = e.target.closest("[data-act]");
   if (act) {
     e.stopPropagation();
     if (act.dataset.act === "refresh") refreshAccounts();
     return;
   }
-  const tile = e.target.closest("[data-to]");
-  if (tile) switchAccount(tile.dataset.to);
+  const row = e.target.closest("[data-to]");
+  if (row) switchAccount(row.dataset.to);
 });
 el("accounts").addEventListener("keydown", e => {
-  const tile = e.target.closest(".tile");
-  if (!tile) return;
-  if ((e.key === "Enter" || e.key === " ") && tile.dataset.to) {
+  const row = e.target.closest(".arow");
+  if (!row) return;
+  if ((e.key === "Enter" || e.key === " ") && row.dataset.to) {
     e.preventDefault();
-    switchAccount(tile.dataset.to);
+    switchAccount(row.dataset.to);
   }
-  if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-    const all = Array.from(el("accounts").querySelectorAll(".tile[tabindex='0']"));
-    const i = all.indexOf(tile);
-    const next = all[(i + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length];
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const all = Array.from(el("accounts").querySelectorAll(".arow[tabindex='0']"));
+    const i = all.indexOf(row);
+    const next = all[(i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length];
     if (next) { e.preventDefault(); next.focus(); }
   }
+});
+// A panel over the board is dismissed by looking away from it, the way the
+// board's other overlays are.
+document.addEventListener("click", e => {
+  if (ACCOUNT_OPEN && !e.target.closest(".accts")) closeAccounts();
 });
 
 // ---------------------------------------------------------------------------
@@ -3861,6 +3954,7 @@ document.addEventListener("keydown", ev => {
     else if (!el("trashdim").hidden) todoAction("trashclose");
     else if (!el("palette").hidden) closePalette();
     else if (!el("runner").hidden) closeRunner();
+    else if (ACCOUNT_OPEN) closeAccounts();
     return;
   }
   // ⌘Enter submits from inside the box, which is where the cursor already is —

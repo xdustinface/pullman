@@ -3436,7 +3436,7 @@ if dump "$WORK/accounts.toml" "$WORK/accounts.json"; then
 fi
 if dump "$WORK/repo.toml" "$WORK/no-accounts.json"; then
     check "$WORK/no-accounts.json" "d['panels']['accounts']['present'] is False" \
-        "a board with no [accounts] reports the panel absent, so the header keeps its verdict"
+        "a board with no [accounts] reports the panel absent, so the header draws no chip"
 fi
 
 # Only a name the tool itself just listed, with a login, reaches `use`. The
