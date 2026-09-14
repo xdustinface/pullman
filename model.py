@@ -26,6 +26,7 @@ VERDICT_ORDER = (
     "failed",
     "stale",
     "blocked",
+    "superseded",
     "no_worktree",
     "unverified",
     "skipped",

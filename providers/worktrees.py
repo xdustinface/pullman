@@ -300,6 +300,19 @@ class WorktreeProvider:
                 ),
                 **common,
             )
+        # Beside the blocked arm and for the same reason: a superseded run left
+        # the queue because something newer arrived for the same work, so its
+        # non-zero exit is a report of what it did not do. Judging the code
+        # would paint a branch red for having been overtaken (#4845).
+        if art.get("outcome") == "superseded":
+            return GateRun(
+                verdict="superseded",
+                detail=(
+                    f"the `{label}` gate stood down for a newer revision, so nothing was "
+                    "compiled or tested. This is not a verdict on the branch"
+                ),
+                **common,
+            )
         if common["exit_code"] not in (0, None):
             return GateRun(
                 verdict="failed",
