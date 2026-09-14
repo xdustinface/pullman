@@ -192,8 +192,7 @@ button { font: inherit; color: inherit; }
 }
 
 .band {
-  /* Wraps rather than forcing a minimum width: this row carries a verdict
-     sentence and the buttons, and on a narrower window (or at
+  /* Wraps rather than forcing a minimum width: on a narrower window (or at
      any page zoom) an unwrapped row makes the whole board wider than the
      viewport and cuts the right-hand column off. */
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px 22px; min-width: 0;
@@ -204,26 +203,6 @@ button { font: inherit; color: inherit; }
 .ident { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 0 1 168px; }
 .ident b { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
 .ident span { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
-.verdict {
-  /* Centre, not baseline: a wrapped verdict aligned on the first line's
-     baseline pushes its later lines underneath the chips beside it, which
-     is the overlap this row used to show at any narrow width. */
-  display: flex; align-items: center; flex-wrap: wrap; gap: 2px 14px; flex: 1 1 320px; min-width: 0;
-  font-family: var(--disp); font-weight: 700; font-size: clamp(18px, 1.55vw, 26px); line-height: 1.05;
-}
-/* A segment wraps as a unit or not at all: the line already wraps between
-   segments, and letting it break inside one turns "0 ready to merge" into
-   three stacked words. */
-.verdict .seg { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
-.verdict .seg + .seg::before { content: "·"; color: var(--faint); margin-right: 8px; font-weight: 500; }
-.verdict .seg-n { font-family: var(--mono); font-weight: 600; font-size: .78em; }
-.verdict .seg-l { font-size: .82em; color: var(--ink2); font-weight: 600; }
-.verdict .seg-sub { font-family: var(--mono); font-size: .46em; color: var(--mut); font-weight: 400; }
-.verdict .seg.bad .seg-n, .verdict .seg.bad .seg-l { color: var(--bad); }
-.verdict .seg.warn .seg-n { color: var(--warn); }
-.verdict .seg.ok .seg-n, .verdict .seg.ok .seg-l { color: var(--ok); }
-.verdict .seg.idle .seg-n, .verdict .seg.idle .seg-l { color: var(--mut); }
-.verdict .seg.accent .seg-n { color: var(--accent); }
 
 /* --- Claude accounts ---------------------------------------------------- */
 /* One chip in the band, carrying the account every session is on and its
@@ -969,7 +948,6 @@ button { font: inherit; color: inherit; }
   .main > .mq { grid-column: 1; grid-row: auto; order: 1; }
   #panel-work { grid-column: 1; grid-row: auto; order: 2; }
   #panel-machine { grid-column: 1; grid-row: auto; order: 3; }
-  .verdict { font-size: clamp(15px, 2.2vw, 20px); }
 }
 @media (max-width: 1240px) {
   /* The three buckets stop dividing the width and become a scrolling row of
@@ -1007,8 +985,8 @@ button { font: inherit; color: inherit; }
 .bucket.stale .card h5 { font-size: 11.5px; color: var(--ink2); }
 /* One line, always. A branch name is unbounded and these columns are 300px at
    their narrowest, so it truncates rather than wrapping: two lines of branch
-   would push the verdict and the chips below the fold of a card that is mostly
-   read at a glance. The full name is on the element's own title. */
+   would push the chips below the fold of a card that is mostly read at a
+   glance. The full name is on the element's own title. */
 .prbranch {
   margin-top: 3px; font-family: var(--mono); font-size: 10px; color: var(--mut);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
@@ -1131,7 +1109,6 @@ button { font: inherit; color: inherit; }
 <div class="deck" id="deck" hidden>
   <div class="band">
     <div class="ident"><b id="proj">—</b><span id="ident-meta"></span></div>
-    <div class="verdict" id="verdict"></div>
     <div class="accts" id="accounts" hidden></div>
     <button class="runnerbtn" id="runnerbtn" hidden data-runner="open">App runner</button>
     <!-- Which model every session the board launches runs on, unless a card
@@ -1565,15 +1542,6 @@ function renderBand() {
   if (colour) document.documentElement.style.setProperty("--accent", colour);
 
   renderAccounts();
-  el("verdict").innerHTML = (STATE.summary.verdict || []).map(seg => {
-    const head = seg.n == null
-      ? `<span class="seg-l">${esc(seg.label)}</span>`
-      : `<span class="seg-n">${seg.n}</span><span class="seg-l">${esc(seg.label)}</span>`;
-    const sub = seg.sub
-      ? `<span class="seg-sub">${esc(seg.sub)} ${seg.sub_since != null ? ageSpan(seg.sub_since) : ""}</span>`
-      : "";
-    return `<span class="seg ${esc(seg.tone)}">${head}${sub}</span>`;
-  }).join("");
 
   renderModels();
   // Chrome like the model pickers, and drawn from the same place for the same
