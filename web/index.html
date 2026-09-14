@@ -239,11 +239,15 @@ button { font: inherit; color: inherit; }
 .acct-chip:hover { background: var(--surf3); }
 .acct-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .acct-chip .who { font-size: 12.5px; font-weight: 600; color: var(--accent); white-space: nowrap; }
-.acct-chip .met { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px;
+.acct-chip .met { display: flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 11px;
   color: var(--mut); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.acct-chip .met .bar { width: 26px; flex: none; }
+.acct-chip .met em { font-style: normal; font-size: 9.5px; color: var(--faint); }
+.acct-chip .met .bar { width: 22px; flex: none; }
 .acct-chip .met .pct.warn { color: var(--warn); }
 .acct-chip .met .pct.bad { color: var(--bad); font-weight: 600; }
+/* The two windows are one reading, so they sit closer to each other than to
+   the name, with a hairline rather than a gap between them. */
+.acct-chip .met + .met { padding-left: 9px; border-left: 1px solid var(--line2); }
 .acct-chip .caret { font-size: 10px; line-height: 1; color: var(--faint); }
 .acct-chip.open { border-color: color-mix(in srgb, var(--accent) 50%, var(--line2)); background: var(--accent-wash); }
 /* The active account being out of usage is the one state worth carrying out
@@ -1649,8 +1653,12 @@ function accountRow(v, t, busy) {
     + ` title="${esc(accountTitle(v, failed))}">${head}${body}</div>`;
 }
 
-// The chip: who every session is on, and how close that account is to the
-// limit that would stall them.
+const chipMeter = (key, w) => `<span class="met"><em>${key}</em>`
+  + `<span class="bar"><i class="${accountTone(w.pct)}" style="width:${w.pct}%"></i></span>`
+  + `<span class="pct ${accountTone(w.pct)}">${w.pct}%</span></span>`;
+
+// The chip: who every session is on, and how close each of that account's two
+// windows is to the limit that would stall them.
 function accountChip(vs, refreshing) {
   const pending = ACCOUNT_SWITCH && !ACCOUNT_SWITCH.failed ? ACCOUNT_SWITCH.to : null;
   const failed = ACCOUNT_SWITCH && ACCOUNT_SWITCH.failed ? ACCOUNT_SWITCH.to : null;
@@ -1667,13 +1675,13 @@ function accountChip(vs, refreshing) {
     met = `<span class="met">none in use</span>`;
     title = "No account is in use. Pick one for every session to run on.";
   } else if (v.kind === "ok") {
-    const w = accountTight(v);
-    const which = w === v.w ? "week" : "5h";
-    met = `<span class="met"><span class="bar"><i class="${accountTone(w.pct)}" style="width:${w.pct}%"></i></span>`
-      + `<span class="pct ${accountTone(w.pct)}">${w.pct}%</span></span>`;
+    met = chipMeter("5h", v.s) + chipMeter("wk", v.w);
+    const tight = accountTight(v);
+    const which = tight === v.w ? "weekly" : "session";
     const rest = accountTitle(v, false);
-    title = `Every session runs on ${v.name}. Its ${which} window is the tighter one at ${w.pct}%`
-      + (w.at ? `, resetting ${accountDay(w.at)}` : "") + (rest ? `. ${rest}` : "");
+    title = `Every session runs on ${v.name}. Session ${v.s.pct}% used, weekly ${v.w.pct}%`
+      + `; the ${which} window is the tighter one`
+      + (tight.at ? `, resetting ${accountDay(tight.at)}` : "") + (rest ? `. ${rest}` : "");
   } else {
     met = `<span class="met">${v.kind === "nologin" ? "not logged in" : "no numbers yet"}</span>`;
     title = `Every session runs on ${v.name}. ${v.kind === "nologin"
@@ -1838,10 +1846,13 @@ el("accounts").addEventListener("keydown", e => {
   }
 });
 // A panel over the board is dismissed by looking away from it, the way the
-// board's other overlays are.
+// board's other overlays are. Read in the capture phase, before the handlers
+// above redraw the box: a redraw detaches the node that was clicked, and a
+// detached node reports no ancestor, so by the bubble phase the click that
+// opened the panel reads as one outside it and closes it again.
 document.addEventListener("click", e => {
   if (ACCOUNT_OPEN && !e.target.closest(".accts")) closeAccounts();
-});
+}, true);
 
 // ---------------------------------------------------------------------------
 // Fit report: what this layout is actually doing, in this browser.

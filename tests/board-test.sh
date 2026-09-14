@@ -1309,6 +1309,14 @@ section "the theme is remembered"
 # before the body paints, and it is stored. A day frame that flips to night on
 # every load is the fault being prevented.
 PAGE="$BOARD/web/index.html"
+# The check below, held in a variable so its `if` needs no nested heredoc.
+DISMISS_PY='
+import os, sys
+src = open(os.environ["PAGE"], encoding="utf-8").read()
+i = src.find("if (ACCOUNT_OPEN && !e.target.closest(\".accts\"))")
+tail = src[i:i + 400].split("closeAccounts();", 1) if i >= 0 else []
+sys.exit(0 if len(tail) > 1 and tail[1].lstrip().startswith("}, true)") else 1)
+'
 HEAD=$(python3 - <<PYEOF
 import pathlib
 text = pathlib.Path("$PAGE").read_text()
@@ -3495,6 +3503,18 @@ except actions.ActionError as exc:
 [ "$OUT" = "garbage 409" ] && [ "$(grep -c '^use' "$ACCT/log")" = "1" ] \
     && pass "a tool that answers garbage refuses every switch rather than guessing" \
     || fail "garbage status: $OUT"
+
+# The click that opens the account panel also redraws the box the chip lives in,
+# which detaches the node that was clicked. A detached node reports no ancestor,
+# so a dismiss-on-outside-click handler reading `closest(".accts")` in the bubble
+# phase calls that very click an outside one and closes the panel again in the
+# same gesture: the chip looks dead, and nothing reaches the console. Reading it
+# in the capture phase, before any redraw, is what keeps it open.
+if PAGE="$PAGE" python3 -c "$DISMISS_PY"; then
+    pass "the click that opens the account panel cannot close it again"
+else
+    fail "the accounts dismiss-on-outside-click handler is missing or not registered with capture"
+fi
 
 echo
 if [ "$FAILURES" -eq 0 ]; then
