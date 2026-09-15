@@ -63,6 +63,9 @@ class Cache:
     def __init__(self, name: str = "board", workers: int = 4) -> None:
         self._lock = threading.Lock()
         self._entries: dict[str, Entry] = {}
+        # Bumped by `expire`, so a caller holding an assembled view of this
+        # cache can tell whether anything under it was dropped since.
+        self._generation = 0
         self._inflight: set[str] = set()
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="board-refresh")
         self._dir = cache_dir(name)
@@ -100,6 +103,12 @@ class Cache:
         with self._lock:
             return self._entries.get(key)
 
+    @property
+    def generation(self) -> int:
+        """Changes whenever a key was expired. Never whenever one refreshed."""
+        with self._lock:
+            return self._generation
+
     def expire(self, key: str) -> bool:
         """Force the next read to refresh. Returns whether anything was cached."""
         with self._lock:
@@ -107,6 +116,7 @@ class Cache:
             if entry is None:
                 return False
             self._entries[key] = Entry(value=entry.value, ts=None, error=entry.error, stale=True)
+            self._generation += 1
             return True
 
     def get(

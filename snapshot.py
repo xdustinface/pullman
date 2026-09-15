@@ -17,6 +17,7 @@ from __future__ import annotations
 import dataclasses
 import re
 import subprocess
+import threading
 import time
 
 import backends
@@ -57,12 +58,20 @@ from providers.worktrees import WorktreeProvider
 MAX_CLEAN_CHECKS = 80
 
 
+# How long an assembled snapshot may be handed out again. Comfortably under the
+# page's 2s poll, so it only ever collapses the requests of a single poll.
+SNAPSHOT_MEMO_SECONDS = 1.0
+
+
 class Board:
     """Owns the providers and the cache, and produces snapshots."""
 
     def __init__(self, cfg: BoardConfig) -> None:
         self.cfg = cfg
         self.cache = Cache(name=cfg.name)
+        # The last assembled snapshot, reused for a beat. See `snapshot`.
+        self._memo: tuple[float, int, dict] | None = None
+        self._memo_lock = threading.Lock()
         # The first slots pool is the primary one and keeps the panel names the
         # page and the tests already know. Any further pool is a real semaphore
         # with its own size, queue and holds, reported beside it rather than
@@ -191,6 +200,51 @@ class Board:
     # -- the snapshot ------------------------------------------------------
 
     def snapshot(self, *, blocking: bool = False) -> dict:
+        """The whole board, assembled from the panel caches.
+
+        Memoised for a beat, because assembling it is not free and the page asks
+        for it twice in the same breath: `/api/state` serves it, and
+        `/api/workflow` — fired from the same 2s poll — needs the pull requests
+        out of it. Each build judges every worktree in the fleet and lays out a
+        payload of a few hundred kilobytes, so building it once per poll instead
+        of twice halves that whole cost.
+
+        The memo is shorter than the poll, so no reader waits longer for a
+        reading than they did before. It is dropped the moment any panel is
+        expired, which is what an action does when it needs the next poll to
+        show its result, and it is bypassed entirely for `blocking` callers such
+        as `--dump-state` that have no later poll to correct them.
+        """
+        if not blocking:
+            cached = self._memoised()
+            if cached is not None:
+                return cached
+        generation = self.cache.generation
+        built = self._build(blocking=blocking)
+        if not blocking:
+            with self._memo_lock:
+                self._memo = (time.time(), generation, built)
+        return dict(built)
+
+    def _memoised(self) -> dict | None:
+        with self._memo_lock:
+            memo = self._memo
+        if memo is None:
+            return None
+        built_at, generation, value = memo
+        if time.time() - built_at >= SNAPSHOT_MEMO_SECONDS:
+            return None
+        if generation != self.cache.generation:
+            return None
+        # A shallow copy: the state handler pops `now` out to hash the rest and
+        # puts it back, and that must not reach the next reader's copy. The
+        # clock itself is re-read, so a memoised snapshot never hands back a
+        # stale "now" for the page to measure its own lag against.
+        fresh = dict(value)
+        fresh["now"] = time.time()
+        return fresh
+
+    def _build(self, *, blocking: bool = False) -> dict:
         now = time.time()
         panels: dict[str, Panel] = {}
 

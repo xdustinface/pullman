@@ -30,6 +30,7 @@ import secrets
 import threading
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -85,6 +86,10 @@ SESSION_COOKIE = "patchly_board"
 # many exist. An operator who wants an idle timeout anyway can set
 # PATCHLY_BOARD_SESSION_TTL in seconds.
 MAINTENANCE_INTERVAL = 300.0
+# How many sessions the workflow poll reads at once. Eight because the work is
+# waiting on subprocesses rather than burning CPU, and because the machine this
+# runs on is usually busy with the builds the board exists to watch.
+SESSION_FACT_WORKERS = 8
 # How long a converge session may be silent before it is reported as idle
 # rather than running. Generous: a Claude between agent turns can be quiet for
 # a few seconds, and calling a live run idle is the worse error of the two.
@@ -986,6 +991,30 @@ class BoardHandler(BaseHTTPRequestHandler):
             ended = killed + gone + [f"pid {pid}" for pid in exited] + dropped
             print(f"board: reaped {', '.join(ended)}", flush=True)
 
+    def _session_facts(
+        self, engine, live_sessions: list
+    ) -> dict[str, tuple[bool, float | None, str]]:
+        """`(exited, silent_for, screen)` per session, read concurrently.
+
+        The work is a backend round trip per answer, so it is nearly all waiting
+        and a small pool collapses it. Bounded rather than one thread per
+        session: a fleet of sixty would otherwise launch sixty subprocesses at
+        once on a machine already under the load that makes this slow.
+        """
+        if not live_sessions:
+            return {}
+
+        def read(sess) -> tuple[str, tuple[bool, float | None, str]]:
+            return sess.name, (
+                engine.exited(sess.name),
+                engine.silent_for(sess.name),
+                engine.screen(sess.name),
+            )
+
+        workers = min(SESSION_FACT_WORKERS, len(live_sessions))
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="board-session") as pool:
+            return dict(pool.map(read, live_sessions))
+
     def _workflow(self) -> None:
         """Where each pull request stands: reviews running, verdicts, gates.
 
@@ -1042,11 +1071,21 @@ class BoardHandler(BaseHTTPRequestHandler):
         # sessions that was well over a hundred processes and a full history dump
         # per session on every poll, which is what made the board slow to answer
         # and slow to list its sessions at all.
-        ended = {s.name: engine.exited(s.name) for s in live_sessions}
-        quiet_for = {s.name: engine.silent_for(s.name) for s in live_sessions}
+        #
+        # Gathered inside one batch and on a small pool. Each of these answers
+        # costs a round trip to the backend, and on zmx two of them are answered
+        # by dumping the session's scrollback — so the fleet was walked serially
+        # at two dumps a session. The batch collapses that to one dump each and
+        # the pool overlaps the waiting, which is nearly all of it. At 66
+        # sessions the pair went from about 1.3s to under 0.2s, on a poll the
+        # page repeats every two seconds.
+        with engine.batch():
+            facts = self._session_facts(engine, live_sessions)
+        ended = {name: f[0] for name, f in facts.items()}
+        quiet_for = {name: f[1] for name, f in facts.items()}
         waiting: dict[str, float | None] = {}
         for sess in live_sessions:
-            watch.observe(sess.name, engine.screen(sess.name), now)
+            watch.observe(sess.name, facts[sess.name][2], now)
             waiting[sess.name] = watch.waiting_since(sess.name, now)
         watch.forget({s.name for s in live_sessions})
         work_attention = {

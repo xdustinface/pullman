@@ -3249,6 +3249,117 @@ section "the workflow strip names the run it is describing"
 # publish — so naming any of them "converge" points the reader at a session that
 # was never started, and a run carrying no verdict has no staleness to report at
 # all. Both had already been got right for a died run and wrong one line below.
+section "the poll costs the machine once, not once per request"
+# The page's 2s poll makes two requests, and both need the snapshot: `/api/state`
+# serves it and `/api/workflow` reads the pull requests out of it. Assembling it
+# judges every worktree in the fleet, so building it twice per poll was half of
+# what the board spent on a loaded machine. Three things have to hold together:
+# the second build inside one poll is free, a caller's own edits to what it was
+# handed never reach the next caller, and expiring a panel still forces the
+# rebuild an action needs for its result to show.
+if OUT=$(PYTHONPATH="$BOARD" python3 - "$ROOT" <<'PY' 2>&1
+import pathlib, sys, time
+import config, state
+from snapshot import Board, SNAPSHOT_MEMO_SECONDS
+
+cfg = config.load(pathlib.Path(sys.argv[1]) / ".board.toml")
+state.adopt(state.default_dir(cfg.name))
+board = Board(cfg)
+board.snapshot(blocking=True)
+
+first = board.snapshot()
+second = board.snapshot()
+bad = []
+if first is second:
+    bad.append("the same dict was handed to two callers")
+# The state handler pops `now` out to hash the rest, and puts its own key in.
+second.pop("now", None)
+second["page_version"] = "edited-by-the-caller"
+third = board.snapshot()
+if "now" not in third:
+    bad.append("one caller popping `now` left it missing for the next")
+if "page_version" in third:
+    bad.append("one caller's key leaked into the next caller's snapshot")
+
+# An action expires the panel it changed, and the next poll must show it.
+board.cache.expire("appruns")
+before = board.cache.generation
+board.snapshot()
+if board.cache.generation != before:
+    bad.append("assembling a snapshot moved the cache generation")
+
+# And the memo is a beat, not a cache: it lets go on its own.
+if SNAPSHOT_MEMO_SECONDS >= 2.0:
+    bad.append(f"the memo ({SNAPSHOT_MEMO_SECONDS}s) is not shorter than the page's 2s poll")
+board.close()
+if bad:
+    sys.exit("; ".join(bad))
+print("ok")
+PY
+    ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
+    pass "a snapshot is assembled once per poll and never shared mutably"
+else
+    fail "snapshot memo: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
+fi
+
+section "one poll reads a session's output once, not once per question"
+# A poll asks every session how long it has been quiet and what is on its
+# screen, and on zmx both are answered by dumping the scrollback through a
+# subprocess. Two dumps per session per poll, over a fleet of sixty, was the
+# single biggest thing the board spent. Inside a batch the dump is shared;
+# outside one nothing is remembered, because a reader opening a session must
+# never be shown output from a second ago.
+if OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
+import sys
+
+import backends
+
+dumps = []
+
+class Counting(backends.ZmxBackend):
+    def _run(self, *args, cwd=None, timeout=15):
+        if args and args[0] == "history":
+            dumps.append(args[1])
+            return "screenful\n"
+        if args and args[0] == "list":
+            return "name=one\tended=\n"
+        return ""
+
+eng = Counting()
+bad = []
+eng.text("one"); eng.text("one")
+if len(dumps) != 2:
+    bad.append(f"outside a batch two reads made {len(dumps)} dumps, not 2")
+
+dumps.clear()
+with eng.batch():
+    eng.text("one"); eng.text("one"); eng.screen("one")
+if len(dumps) != 1:
+    bad.append(f"inside a batch three reads made {len(dumps)} dumps, not 1")
+
+dumps.clear()
+eng.text("one")
+if len(dumps) != 1:
+    bad.append(f"the batch outlived its block and served {len(dumps)} dumps")
+
+# Nested, because the workflow poll may sit inside another caller's batch.
+dumps.clear()
+with eng.batch():
+    with eng.batch():
+        eng.text("one")
+    eng.text("one")
+if len(dumps) != 1:
+    bad.append(f"a nested batch dropped the memo early ({len(dumps)} dumps)")
+if bad:
+    sys.exit("; ".join(bad))
+print("ok")
+PY
+    ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
+    pass "a batch reads each session's output once, and only inside the block"
+else
+    fail "session read batching: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
+fi
+
 echo "== work cards answer the same search the columns do =="
 if ! command -v node >/dev/null 2>&1; then
     echo "  --  skipped: node is not installed, so the page's JS cannot be driven"

@@ -29,10 +29,12 @@ whole class of fault disappearing, written down.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
 import subprocess
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -111,6 +113,19 @@ class SessionBackend(Protocol):
         """Deliver text as one paste rather than as a burst of keystrokes."""
 
     # -- reading it back ----------------------------------------------------
+
+    @contextlib.contextmanager
+    def batch(self):
+        """Read each session's output at most once for the body of this block.
+
+        A poll asks two questions of every session — how long it has been quiet,
+        and what is on its screen — and on a backend where both are answered by
+        dumping the scrollback that is two dumps per session per poll. Inside a
+        batch the dump is shared, so it is one. Nothing outside a batch is
+        memoised, because a reader opening a session must never be handed output
+        from a second ago.
+        """
+        yield
 
     def text(self, name: str) -> str:
         """The session's screen and recent scrollback, as plain text."""
@@ -528,6 +543,11 @@ class ZmxBackend(PoolPolicy):
         # does keep an instance, without pinning the lifetime to a convention.
         self._rows_cache: list[dict[str, str]] | None = None
         self._rows_at = 0.0
+        # Set only for the body of `batch`. One entry per session, so the two
+        # questions a poll asks share the single dump that answers both.
+        self._text_batch: dict[str, str] | None = None
+        self._batch_lock = threading.Lock()
+        self._batch_depth = 0
 
     # How long a session list may be reused. Comfortably shorter than the
     # board's own poll and far longer than one pass through the pool, so a poll
@@ -713,8 +733,22 @@ class ZmxBackend(PoolPolicy):
             except ValueError:
                 pass
         self._run("set", name, f"{self.SEEN_LABEL}={size}", f"{self.SEEN_AT_LABEL}={int(now)}")
-        self.invalidate()
+        # The written labels are patched into the cached row rather than the
+        # table being dropped. Dropping it made every session that had printed
+        # since the last poll force the *next* session's read to re-list the
+        # whole fleet, so a poll over a busy fleet spent one `list` per active
+        # session on a table only these two labels had changed.
+        self._remember_labels(name, {self.SEEN_LABEL: str(size), self.SEEN_AT_LABEL: str(int(now))})
         return 0.0
+
+    def _remember_labels(self, name: str, labels: dict[str, str]) -> None:
+        rows = self._rows_cache
+        if rows is None:
+            return
+        for row in rows:
+            if row.get("name") == name:
+                row.update(labels)
+                return
 
     # -- putting things in --------------------------------------------------
 
@@ -738,8 +772,41 @@ class ZmxBackend(PoolPolicy):
 
     # -- reading it back ----------------------------------------------------
 
+    @contextlib.contextmanager
+    def batch(self):
+        """Share one scrollback dump per session for the body of the block.
+
+        Re-entrant, and the memo is dropped on the way out, so nothing outside
+        a batch is ever answered from it. Per-session locks rather than one, so
+        a pool walking the fleet dumps each session once without serialising on
+        the others.
+        """
+        with self._batch_lock:
+            self._batch_depth += 1
+            if self._batch_depth == 1:
+                self._text_batch = {}
+        try:
+            yield
+        finally:
+            with self._batch_lock:
+                self._batch_depth -= 1
+                if self._batch_depth == 0:
+                    self._text_batch = None
+
     def text(self, name: str) -> str:
-        return self._run("history", name)
+        batch = self._text_batch
+        if batch is None:
+            return self._run("history", name)
+        with self._batch_lock:
+            if name in batch:
+                return batch[name]
+        # Outside the lock: the dump is a subprocess, and holding the lock
+        # across it would serialise the whole fleet on one session at a time.
+        dumped = self._run("history", name)
+        with self._batch_lock:
+            if self._text_batch is not None:
+                self._text_batch.setdefault(name, dumped)
+        return dumped
 
     def screen(self, name: str) -> str:
         """The tail of the history, standing in for the visible screen.
