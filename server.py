@@ -168,6 +168,46 @@ def page_version() -> str:
     return f"{int(st.st_mtime)}-{st.st_size}"
 
 
+def _without_panel_stamps(value):
+    """`value` with every panel's own freshness fields dropped.
+
+    A panel envelope, never anything inside one: `ts` on a lane event or a
+    lease, and `stale` on an account's limits or a converge verdict, are all
+    facts the page draws. The envelope is recognised by the two fields every
+    panel has and nothing else here does.
+    """
+    if isinstance(value, dict):
+        panel = "name" in value and "present" in value
+        drop = {"ts", "stale"} if panel else set()
+        return {k: _without_panel_stamps(v) for k, v in value.items() if k not in drop}
+    if isinstance(value, list):
+        return [_without_panel_stamps(v) for v in value]
+    return value
+
+
+def content_version(state: dict) -> str:
+    """A fingerprint of everything on the board except how fresh each reading is.
+
+    The ETag beside this covers the freshness stamps deliberately, so a 304 can
+    promise the board has nothing newer to say at all, its own currency
+    included. The cost of that promise was never traced through: the lane pool
+    is on a one-second TTL and the page polls every two, so the stamp moves
+    between every pair of polls and the ETag has therefore **never** matched.
+    Measured over 90 polls on a 65-session fleet: not one 304, and the two
+    payloads either side of a poll differed in ten leaves out of 482KB, every
+    one of them a stamp. The page was rebuilding its whole deck twice a second
+    to draw identical pixels, which is most of what made it unresponsive while
+    the machine was loaded.
+
+    So the page is given both. The ETag still means "nothing newer at all";
+    this means "nothing you draw has moved", and lets the page repaint the
+    stamps alone instead of everything.
+    """
+    stripped = _without_panel_stamps(state)
+    body = json.dumps(stripped, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    return hashlib.sha256(body).hexdigest()[:32]
+
+
 VENDOR = WEB / "vendor"
 
 
@@ -587,9 +627,15 @@ class BoardHandler(BaseHTTPRequestHandler):
         every poll, and those polls do not 304. That is the honest trade: the
         alternative is a page that renders "as of 4m ago" for a pool the board
         re-read a second ago, and understating its own freshness is exactly the
-        kind of quiet lie this board exists to avoid. The saving is real on
-        everything slower: the merge queue, the worktrees and the process table
-        all sit still between refreshes.
+        kind of quiet lie this board exists to avoid.
+
+        What that trade cost was the part nobody measured. With the lane pool at
+        a one-second TTL the ETag never matches at all, so the saving it was
+        supposed to buy on the slower panels was never collected either, and the
+        page repainted everything twice a second. `content_version` is the other
+        half of the answer rather than a retreat from this one: the stamps stay
+        in the ETag, and the page is told separately whether anything it draws
+        has actually moved.
         """
         state = self.server.board.snapshot()
         # The page is long-lived: it polls for data but never re-fetches its own
@@ -601,6 +647,10 @@ class BoardHandler(BaseHTTPRequestHandler):
         volatile = state.pop("now")
         body = json.dumps(state, separators=(",", ":"), sort_keys=True).encode("utf-8")
         etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+        # Added after the ETag body, so what the page compares and what the
+        # ETag covers stay two separate questions rather than one feeding the
+        # other.
+        state["content_version"] = content_version(state)
         state["now"] = volatile
         if self.headers.get("If-None-Match") == etag:
             self.send_response(HTTPStatus.NOT_MODIFIED)
@@ -690,6 +740,13 @@ class BoardHandler(BaseHTTPRequestHandler):
                 tree = Path(pull["worktree"])
                 break
         result = session_action(board.cfg.repo_root, payload, cwd=tree)
+        # The live-session list is cached for ten seconds, so without this the
+        # session that was just created cannot reach a card until that window
+        # runs out — the board keeps answering out of the list it read before
+        # the button was pressed. Every other handler that creates, ends or
+        # restores a session already drops it here; this one was the exception,
+        # and it is the one the operator presses most.
+        board.forget_sessions()
         # The window is opened after the session is ready, and only when the
         # caller asked for one: Fix and Rebase are sent into a session the
         # operator is already looking at, so raising a second window over it

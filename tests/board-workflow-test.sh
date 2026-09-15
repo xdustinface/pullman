@@ -379,7 +379,7 @@ echo "== a session list the board could not read is not an idle machine =="
 # fresh timestamp, so the wrong answer was served for the whole cache window
 # rather than retried on the next poll.
 out=$(py "
-import json, time, snapshot, backends, sessions
+import json, time, cache, snapshot, backends, sessions, conversations
 
 class Boom:
     def live(self): raise sessions.SessionError('zmx did not answer')
@@ -392,6 +392,12 @@ b = snapshot.Board.__new__(snapshot.Board)
 b._live_sessions = (0.0, [])
 b._live_read_ok = False
 b._live_reads_failed = 0
+# A successful read hands the conversation follow to the cache's pool, so the
+# stub needs one. Stubbed out rather than left to run: following means a \`ps\`
+# over the whole machine, and this test is about what a failed session read
+# does, not about what is running on the developer's laptop.
+b.cache = cache.Cache(name='board-workflow-test')
+conversations.follow = lambda live: {}
 
 backends.current = lambda: Boom()
 first = b._sessions_live()

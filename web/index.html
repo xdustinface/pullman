@@ -1408,6 +1408,10 @@ const ageSpan = (since, cls, short) =>
 // ---------------------------------------------------------------------------
 let STATE = null;
 let ETAG = null;
+// The board's own fingerprint of everything on it except how fresh each reading
+// is, as of the last poll that was actually drawn. Null until the first one, so
+// a page that has never rendered always renders.
+let CONTENT_VERSION = null;
 // The page's own source version, as the server sees it on disk. Captured on the
 // first poll so a later change can be noticed and reloaded into.
 let PAGE_VERSION = null;
@@ -1457,11 +1461,51 @@ function verdictWord(pr) {
 // ---------------------------------------------------------------------------
 // Panel chrome: age, staleness and the two kinds of nothing.
 // ---------------------------------------------------------------------------
+/* Every chip carries the panel it speaks for, so `refreshStamps` can redraw it
+   on its own. A poll whose only news is how fresh each reading is must not cost
+   a rebuild of the deck, and this is the whole of what such a poll changes. */
 function panelChip(p) {
-  if (!p.present) return `<span class="chip">not configured</span>`;
-  if (p.ts == null) return `<span class="chip warn">loading…</span>`;
+  const key = p.name ? ` data-stamp="${esc(p.name)}"` : "";
+  if (!p.present) return `<span class="chip"${key}>not configured</span>`;
+  if (p.ts == null) return `<span class="chip warn"${key}>loading…</span>`;
   const stale = p.stale || (p.ttl && now() - p.ts > p.ttl * 2);
-  return `<span class="chip ${stale ? "warn" : ""} mono">as of ${ageSpan(p.ts, "", true)} ago</span>`;
+  return `<span class="chip ${stale ? "warn" : ""} mono"${key}>as of ${ageSpan(p.ts, "", true)} ago</span>`;
+}
+
+/* Every panel in the snapshot by its own name, the nested ones included: the
+   extra lane pools and the device pools are panels in their own right, each
+   with its own reading and its own chip. */
+function panelsByName() {
+  const out = {};
+  const add = p => { if (p && p.name) out[p.name] = p; };
+  const panels = (STATE && STATE.panels) || {};
+  for (const key of Object.keys(panels)) {
+    const panel = panels[key];
+    add(panel);
+    if (panel && Array.isArray(panel.data)) panel.data.forEach(add);
+  }
+  return out;
+}
+
+/* The freshness chips and the band, redrawn with the deck left alone.
+
+   This is what a poll costs when nothing the reader can see has moved, which on
+   a busy machine is most of them: the lane pool re-reads every second, so its
+   stamp changes between every pair of polls while the lanes themselves sit
+   still. Rebuilding the deck for that repainted a few hundred cards to put the
+   same pixels back, and took the reader's hover and focus with it every time.
+
+   The band is here because it is the other thing that genuinely moves on its
+   own — the clock, and whether the board is still answering. */
+function refreshStamps() {
+  const by = panelsByName();
+  document.querySelectorAll("[data-stamp]").forEach(node => {
+    const p = by[node.getAttribute("data-stamp")];
+    if (p) node.outerHTML = panelChip(p);
+  });
+  const lanes = (STATE.panels || {}).lanes;
+  if (lanes && el("panel-machine")) dim("panel-machine", lanes);
+  renderBand();
 }
 
 function panelNotes(p) {
@@ -7607,8 +7651,10 @@ function selectionLive() {
   return !!(host && host.closest && host.closest("#deck"));
 }
 
+/* Draws the whole board. Answers whether it did: a caller banking the version
+   it has just drawn needs to know that the refusal below happened. */
 function render(force) {
-  if (!STATE) return;
+  if (!STATE) return false;
   // After the visibility flip, never before it: those two lines are what takes
   // the board off its loading screen, and a selection cannot exist until they
   // have run at least once.
@@ -7618,7 +7664,7 @@ function render(force) {
   // reading it, so an unasked-for repaint waits. A repaint somebody just asked
   // for by pressing a button does not: they acted, and the board owes them the
   // result rather than whatever the last poll drew.
-  if (!force && selectionLive()) return;
+  if (!force && selectionLive()) return false;
   renderBand();
   renderMachine();
   // Draws the work panel too, because which cards that panel holds is decided
@@ -7631,6 +7677,7 @@ function render(force) {
   if (el("pv-runner")) el("pv-runner").hidden = noRuns;
   renderRunner();
   renderPRView();
+  return true;
 }
 
 function tickAges() {
@@ -7693,7 +7740,19 @@ async function poll() {
       }
     }
     connection(true, "live", "");
-    render();
+    // Nothing the deck draws has moved: repaint the freshness chips and stop
+    // there. The board reports this separately from the ETag because the ETag
+    // covers those chips on purpose and so never matches — see `content_version`
+    // in server.py. A board that does not send one renders as it always did.
+    if (STATE.content_version && STATE.content_version === CONTENT_VERSION) {
+      refreshStamps();
+      return;
+    }
+    // Recorded only once the deck has actually been drawn. `render` declines
+    // while the reader is holding a selection, and a version banked through
+    // that refusal would have the next poll take the cheap path above over
+    // content this page never painted.
+    if (render()) CONTENT_VERSION = STATE.content_version || null;
     placeMagWarning();
     if (!FIT_REPORTED) { FIT_REPORTED = true; reportFit(); }
   } catch (err) {

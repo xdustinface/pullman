@@ -3360,6 +3360,211 @@ else
     fail "session read batching: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
 fi
 
+section "a poll whose only news is its own freshness repaints nothing"
+# The page rebuilt its whole deck twice a second to draw identical pixels. The
+# ETag covers each panel's freshness stamp on purpose, and the lane pool re-reads
+# every second, so the ETag never matched once in 90 measured polls while the two
+# payloads either side of a poll differed in ten leaves out of 482KB — every one
+# of them a stamp. `content_version` is the second answer the page needs to tell
+# "nothing you draw has moved" from "nothing at all has moved".
+if OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
+import copy, hashlib, json, sys
+
+from server import content_version
+
+state = {
+    "panels": {
+        "lanes": {
+            "name": "lanes", "present": True, "ts": 1.0, "stale": False,
+            "data": {"slots": [{"n": 1, "occupied": True, "since": 5.0}]},
+        },
+        "pools": {
+            "name": "pools", "present": True, "ts": 2.0, "stale": False,
+            "data": [{
+                "name": "pool:emulators", "present": True, "ts": 3.0, "stale": False,
+                # A lease carries a `ts` of its own, and it is a fact the page draws.
+                "data": {"leases": [{"key": "emu-1", "ts": 9.0}]},
+            }],
+        },
+    },
+    "pulls": [{"number": 1, "title": "one"}],
+}
+
+def etag_of(s):
+    return hashlib.sha256(json.dumps(s, sort_keys=True).encode()).hexdigest()
+
+base, base_etag = content_version(state), etag_of(state)
+bad = []
+
+# Only the stamps move, nested panels included.
+fresher = copy.deepcopy(state)
+fresher["panels"]["lanes"]["ts"] = 99.0
+fresher["panels"]["pools"]["ts"] = 98.0
+fresher["panels"]["pools"]["data"][0]["ts"] = 97.0
+fresher["panels"]["pools"]["data"][0]["stale"] = True
+if content_version(fresher) != base:
+    bad.append("a panel re-reading with nothing new to say changed the content version")
+# The ETag must still move, or the 304 would be claiming a currency it has not got.
+if etag_of(fresher) == base_etag:
+    bad.append("the freshness stamps stopped reaching the ETag")
+
+# A panel's own data is content, however small the change.
+moved = copy.deepcopy(state)
+moved["panels"]["lanes"]["data"]["slots"][0]["occupied"] = False
+if content_version(moved) == base:
+    bad.append("a lane changing hands did not change the content version")
+
+# And a `ts` inside a panel's data is data, not a stamp.
+leased = copy.deepcopy(state)
+leased["panels"]["pools"]["data"][0]["data"]["leases"][0]["ts"] = 11.0
+if content_version(leased) == base:
+    bad.append("a lease's own timestamp was mistaken for a panel's freshness stamp")
+
+elsewhere = copy.deepcopy(state)
+elsewhere["pulls"][0]["title"] = "two"
+if content_version(elsewhere) == base:
+    bad.append("a change outside the panels did not change the content version")
+
+if bad:
+    sys.exit("; ".join(bad))
+print("ok")
+PY
+    ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
+    pass "the content version ignores a panel's freshness and nothing else"
+else
+    fail "content version: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
+fi
+
+section "the costly reads all happen off the request thread"
+# Four git calls, one of them walking every local branch in the repository. At
+# load 150 over 123 worktrees and 408 branches that was 400-700ms, paid by
+# whichever poll happened to land when the TTL ran out. Every other panel this
+# expensive was moved off the poll long ago; this one was missed.
+if OUT=$(PYTHONPATH="$BOARD" python3 - "$ROOT" <<'PY' 2>&1
+import pathlib, sys, time
+import config, state
+from snapshot import Board
+
+cfg = config.load(pathlib.Path(sys.argv[1]) / ".board.toml")
+state.adopt(state.default_dir(cfg.name))
+board = Board(cfg)
+
+slow = {"calls": 0}
+def read():
+    slow["calls"] += 1
+    time.sleep(0.6)
+    return {"worktrees": [{"path": "/w", "branch": "b", "head": "h", "detached": False}]}
+board.worktrees.read = read
+
+bad = []
+started = time.monotonic()
+board.snapshot()
+took = time.monotonic() - started
+if took > 0.4:
+    bad.append(f"a cold snapshot took {took:.2f}s, so something costly is still on the thread")
+# The direct proof, rather than the clock: the read is still running when the
+# snapshot that started it has already been handed back.
+entry = board.cache.peek("worktrees")
+if entry is not None and entry.value is not None:
+    bad.append("the snapshot waited for the worktree read before answering")
+
+# It really did go and read, and the answer lands for a later poll.
+deadline = time.monotonic() + 5
+while time.monotonic() < deadline and not (board.cache.peek("worktrees") or {}) :
+    time.sleep(0.05)
+entry = board.cache.peek("worktrees")
+if entry is None or entry.value is None:
+    bad.append("the background read never landed")
+if slow["calls"] == 0:
+    bad.append("the worktree read was never made at all")
+
+# Nothing to ask about is not an answer worth keeping for a minute: cached, it
+# would outlive the empty merge queue that caused it.
+board.cache._entries.pop("worktrees.clean", None)
+if board._cleanliness([], blocking=False) != {}:
+    bad.append("an empty fleet reported cleanliness for something")
+if board.cache.peek("worktrees.clean") is not None:
+    bad.append("an empty cleanliness scan was cached, and would outlive its cause")
+
+board.close()
+if bad:
+    sys.exit("; ".join(bad))
+print("ok")
+PY
+    ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
+    pass "the worktree fleet is read off the poll, and an empty scan is not banked"
+else
+    fail "worktree panel: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
+fi
+
+section "creating a session makes it visible on the next poll"
+# The live-session list is cached for ten seconds, so a handler that changes what
+# is running and does not drop it leaves the board answering out of the list it
+# read before the button was pressed. Every handler that creates, ends or restores
+# a session has to drop it; `_session`, the one pressed most, did not.
+if OUT=$(PYTHONPATH="$BOARD" python3 - "$ROOT" <<'PY' 2>&1
+import ast, pathlib, sys
+
+src = (pathlib.Path(sys.argv[1]) / "scripts/board/server.py").read_text("utf-8")
+tree = ast.parse(src)
+
+def calls(node):
+    return {
+        n.func.attr for n in ast.walk(node)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+    } | {
+        n.func.id for n in ast.walk(node)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+    }
+
+# Anything that starts, ends or brings back a session changes what is live.
+MUTATORS = {"session_action", "todo_action", "park_sessions", "restore_session", "kill"}
+missing = []
+for node in ast.walk(tree):
+    if not isinstance(node, ast.FunctionDef):
+        continue
+    made = calls(node)
+    if made & MUTATORS and "forget_sessions" not in made:
+        missing.append(node.name)
+if missing:
+    sys.exit("these change what is running and never drop the session cache: " + ", ".join(missing))
+print("ok")
+PY
+    ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
+    pass "every handler that changes what is running drops the session cache"
+else
+    fail "session cache: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
+fi
+
+echo "== the freshness chips can be repainted without the deck =="
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    ST_JS=$(mktemp -t board-stamps-XXXXXX.js)
+    if python3 - "$ROOT" "$ST_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+parts = []
+for fn in ("function panelChip(", "function panelsByName("):
+    start = page.index(fn)
+    parts.append(page[start:page.index("\n}\n", start) + 3])
+harness = (root / "scripts/tests/fixtures/board-stamps-harness.js").read_text()
+out.write_text("\n".join(parts) + "\n" + harness)
+EXTRACT
+    then
+        if OUT=$(node "$ST_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "a chip names its panel, and every panel is reachable by that name"
+        else
+            fail "freshness chips: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract panelChip() from the page — has it been renamed?"
+    fi
+    rm -f "$ST_JS"
+fi
+
 echo "== work cards answer the same search the columns do =="
 if ! command -v node >/dev/null 2>&1; then
     echo "  --  skipped: node is not installed, so the page's JS cannot be driven"

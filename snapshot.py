@@ -62,13 +62,33 @@ MAX_CLEAN_CHECKS = 80
 # page's 2s poll, so it only ever collapses the requests of a single poll.
 SNAPSHOT_MEMO_SECONDS = 1.0
 
+# How long the live-session list is reused. The window a session created
+# somewhere the board did not watch takes to reach a card, so it is short —
+# every handler that creates or ends one drops the cache outright rather than
+# waiting this out.
+SESSIONS_LIVE_SECONDS = 10.0
+
+# How often a live session is asked whether its conversation has moved. Costs
+# a `ps` over the whole machine, so it rides the cache's pool rather than the
+# poll. See `_sessions_live`.
+CONVERSATION_FOLLOW_SECONDS = 10.0
+
+# Threads the cache refreshes background keys on. One per key that can be in
+# flight at once — the process table, the merge queue, the Claude accounts, the
+# worktree fleet, its cleanliness scan and the conversation follow — with room
+# to spare, because a key that finds no thread is not slow, it is stale: it
+# waits behind whichever refresh is running and serves its old value until one
+# frees up. The work is a subprocess and therefore almost entirely waiting, so
+# the threads cost little beyond their stacks.
+BACKGROUND_WORKERS = 8
+
 
 class Board:
     """Owns the providers and the cache, and produces snapshots."""
 
     def __init__(self, cfg: BoardConfig) -> None:
         self.cfg = cfg
-        self.cache = Cache(name=cfg.name)
+        self.cache = Cache(name=cfg.name, workers=BACKGROUND_WORKERS)
         # The last assembled snapshot, reused for a beat. See `snapshot`.
         self._memo: tuple[float, int, dict] | None = None
         self._memo_lock = threading.Lock()
@@ -664,7 +684,18 @@ class Board:
                 "worktree reporting is switched off in the board config",
             )
         cfg = self.cfg.worktrees
-        entry = self.cache.get("worktrees", cfg.ttl, self.worktrees.read, blocking=blocking)
+        # Off the request thread, for the same reason the process table and the
+        # merge queue are: the read is four git calls, and the ahead-behind one
+        # walks every local branch in the repository. Measured at load 150 over
+        # 123 worktrees and 408 branches, `worktree list` took 110-218ms and
+        # `for-each-ref --format=%(ahead-behind:)` 226-402ms, so one poll in
+        # every `ttl` stalled for half a second or more on work the page could
+        # perfectly well have drawn a beat later. It was the last costly panel
+        # still answered inline, and the only reason it stayed that way is that
+        # nothing here reads as expensive until the fleet is this large.
+        entry = self.cache.get(
+            "worktrees", cfg.ttl, self.worktrees.read, background=True, blocking=blocking
+        )
         raw = entry.value or {}
         trees = raw.get("worktrees") or []
         clean = self._cleanliness(trees, blocking=blocking)
@@ -706,6 +737,14 @@ class Board:
         if cfg.dirty_check == "off":
             return {}
         wanted = self._interesting(trees)
+        # Nothing to ask about is not an answer worth keeping for a minute. The
+        # list is derived from the worktree read and the merge queue, and both
+        # land in the background, so early in a board's life it is empty for a
+        # reason that has nothing to do with the fleet. Cached, that emptiness
+        # would outlive the reason and leave every card without a cleanliness
+        # reading until `dirty_ttl` ran out.
+        if not wanted:
+            return {}
         entry = self.cache.get(
             "worktrees.clean",
             cfg.dirty_ttl,
@@ -1017,7 +1056,7 @@ class Board:
     def _sessions_live(self) -> list:
         ts, cached = self._live_sessions
         now = time.time()
-        if now - ts < 10:
+        if now - ts < SESSIONS_LIVE_SECONDS:
             return cached
         try:
             live = backends.current().live()
@@ -1042,7 +1081,21 @@ class Board:
         # the session has been evicted there is nothing left to read it from.
         # This is the board's one regular pass over live sessions, so it is
         # also the only place the question can be asked in time.
-        conversations.follow(live)
+        #
+        # Off the request thread, though. Following means one `ps -axww` over
+        # every process on the machine and a regex across its whole output —
+        # 89-123ms and 474KB at load 143, measured — plus a stored id read per
+        # session. The process panel was moved off the poll for exactly that
+        # `ps`; this second copy of it was left behind on the thread answering
+        # `/api/state`. The cache is the throttle rather than the store here:
+        # the value is a report of what moved and nothing reads it, so what is
+        # wanted from it is the TTL, the single flight and the pool.
+        self.cache.get(
+            "conversations",
+            CONVERSATION_FOLLOW_SECONDS,
+            lambda: conversations.follow(live),
+            background=True,
+        )
         self._live_sessions = (now, live)
         self._live_read_ok = True
         return live
