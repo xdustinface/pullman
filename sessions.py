@@ -127,6 +127,12 @@ class Session:
         return self.kind == "review"
 
 
+def input_line(pane: str) -> str:
+    """The caret row of a captured pane, whitespace collapsed."""
+    rows = [row for row in pane.splitlines() if row.strip().startswith(PROMPT_CARET)]
+    return " ".join(rows[-1].split()) if rows else ""
+
+
 def session_name(pr: str | int, kind: str = "main") -> str:
     """The tmux name for a PR's session of that kind.
 
@@ -653,7 +659,7 @@ class Tmux:
         probe = self._probe(text)
         if not probe:
             return True
-        return self._wait_for(name, lambda pane: probe not in self._input_line(pane))
+        return self._wait_for(name, lambda pane: probe not in input_line(pane))
 
     def _wait_for(
         self, name: str, done: Callable[[str], bool], timeout: float = SETTLE_TIMEOUT
@@ -670,12 +676,6 @@ class Tmux:
             if time.time() >= deadline:
                 return False
             time.sleep(SETTLE_POLL_SECONDS)
-
-    @staticmethod
-    def _input_line(pane: str) -> str:
-        """The caret row of a captured pane, whitespace collapsed."""
-        rows = [row for row in pane.splitlines() if row.strip().startswith(PROMPT_CARET)]
-        return " ".join(rows[-1].split()) if rows else ""
 
     def wait_until_ready(self, name: str, timeout: float) -> bool:
         """Block until the pane's program can be typed into, or give up.

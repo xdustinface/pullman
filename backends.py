@@ -376,7 +376,7 @@ class PoolPolicy:
         probe = self._probe(text)
         if not probe:
             return True
-        return self._wait_for(name, lambda pane: probe not in self._input_line(pane))
+        return self._wait_for(name, lambda pane: probe not in sessions.input_line(pane))
 
     def _wait_for(
         self,
@@ -392,12 +392,6 @@ class PoolPolicy:
             if time.time() >= deadline:
                 return False
             time.sleep(sessions.SETTLE_POLL_SECONDS)
-
-    @staticmethod
-    def _input_line(pane: str) -> str:
-        """The caret row of a screen, whitespace collapsed."""
-        rows = [row for row in pane.splitlines() if row.strip().startswith(sessions.PROMPT_CARET)]
-        return " ".join(rows[-1].split()) if rows else ""
 
     def wait_until_ready(self, name: str, timeout: float) -> bool:
         """Block until the session can be typed into, or give up.
