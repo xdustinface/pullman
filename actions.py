@@ -756,6 +756,11 @@ def _model_flag(model: object) -> str:
     return f" --model {chosen}" if chosen else ""
 
 
+def _claude_launch(model: object = None) -> str:
+    """Claude as every board session starts it, before any conversation flag."""
+    return f"{CLAUDE_ENV_GUARD} {CLAUDE_CMD}{_model_flag(model)}"
+
+
 def _claude_command(
     pr: str,
     kind: str,
@@ -780,7 +785,7 @@ def _claude_command(
     instead. Resuming where it lives also reproduces the `/pr` run's own layout,
     which launched in the main checkout and worked in the worktree from there.
     """
-    cmd = f"{CLAUDE_ENV_GUARD} {CLAUDE_CMD}{_model_flag(model)}"
+    cmd = _claude_launch(model)
     # A caller may name one of the conversations this kind has replaced, to
     # reach it rather than the current one. Never trusted from the payload: the
     # id reaches a shell command, so the caller's is checked against the list the
