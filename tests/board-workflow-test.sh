@@ -877,6 +877,263 @@ echo "$out" | grep -q "^nogh None" \
 	&& pass "and a board with no GitHub provider answers rather than raising" \
 	|| fail "no-provider route: $out"
 
+echo "== an account switch moves running sessions over, and only ones at rest =="
+# A switch swaps the login a new Claude reads. A running Claude keeps the token
+# it holds for hours, so the board restarts each session on its own conversation
+# once it is at rest. What must never happen is a restart that throws away work:
+# a turn still running, something backgrounded under the Claude, a typed prompt,
+# a menu awaiting a choice, or a conversation that does not exist on disk.
+REST='────
+❯
+────
+  ⏵⏵ bypass permissions on'
+WORKING='────
+❯
+────
+  ⏵⏵ bypass permissions on
+⏺ Running cargo build'
+MENU='Pick one
+  1. yes
+Enter to select · Esc to cancel
+────
+❯
+────
+  ⏵⏵ bypass permissions on'
+DRAFT='────
+❯ fix the tile cache
+────
+  ⏵⏵ bypass permissions on'
+out=$(REST="$REST" WORKING="$WORKING" MENU="$MENU" DRAFT="$DRAFT" py "
+import os, account_moves as m
+at = dict(ended=False, running_claude=True, conversation=True, reader=False,
+          busy_below=False, screen=os.environ['REST'], at_rest=True)
+def v(**over):
+    return m.decide(**{**at, **over})[0]
+print('rest', v())
+print('ended', v(ended=True))
+print('noclaude', v(running_claude=False))
+print('noconv', v(conversation=False))
+print('reader', v(reader=True))
+print('below', v(busy_below=True))
+print('working', v(screen=os.environ['WORKING']))
+print('menu', v(screen=os.environ['MENU']))
+print('draft', v(screen=os.environ['DRAFT']))
+print('fresh', v(at_rest=False))
+# The reason for a session that can never move must not read like a wait.
+print('order', v(conversation=False, busy_below=True, reader=True))
+")
+expect() { echo "$out" | grep -qxF -- "$1" && pass "$2" || fail "$2: $out"; }
+expect "rest move" "a session at an empty prompt with nothing running under it is moved"
+expect "ended done" "one whose Claude has exited needs nothing, it starts on the new login when opened"
+expect "noclaude done" "and so does one with no Claude running in it at all"
+expect "noconv leave" "one with no saved conversation is never restarted, since that would empty it"
+expect "reader wait" "one open in the board waits until nobody is reading it"
+expect "below wait" "one with anything still running under its Claude waits, whatever the screen says"
+expect "working wait" "one mid-turn waits"
+expect "menu wait" "one sitting on a menu waits, since its question would be lost"
+expect "draft wait" "one with a typed but unsent prompt waits"
+expect "fresh wait" "one that has only just finished waits until it has been at rest a while"
+expect "order leave" "a session that can never move says so, rather than promising a wait"
+
+out=$(py "
+import account_moves as m
+print('empty', m.typed_but_not_sent('────' + chr(10) + '❯ ' + chr(10) + '────'))
+print('typed', m.typed_but_not_sent('❯ run the gate'))
+rows = [
+    {'pid': 1, 'ppid': 0, 'command': 'bash -lc claude'},
+    {'pid': 2, 'ppid': 1, 'command': 'claude --permission-mode bypassPermissions --model opus --resume abc'},
+    {'pid': 10, 'ppid': 0, 'command': 'bash -lc claude'},
+    {'pid': 11, 'ppid': 10, 'command': '/opt/bin/claude --resume def'},
+    {'pid': 12, 'ppid': 11, 'command': 'bash -c just gate'},
+    {'pid': 20, 'ppid': 0, 'command': 'bash'},
+    {'pid': 30, 'ppid': 0, 'command': 'bash -lc claude'},
+    {'pid': 31, 'ppid': 30, 'command': 'claude --resume ghi'},
+    {'pid': 32, 'ppid': 31, 'command': '/Users/x/.rustup/toolchains/stable/bin/rust-analyzer'},
+    {'pid': 33, 'ppid': 32, 'command': 'rust-analyzer-proc-macro-srv'},
+    {'pid': 34, 'ppid': 31, 'command': 'caffeinate -i -t 300'},
+]
+c, busy = m.claude_under(rows, 1); print('quiet', c['pid'], busy)
+c, busy = m.claude_under(rows, 10); print('busy', c['pid'], busy)
+c, busy = m.claude_under(rows, 20); print('none', c, busy)
+c, busy = m.claude_under(rows, 30); print('helpers', c['pid'], busy)
+print('model', m.model_of(rows[1]['command']), m.model_of('claude --model=sonnet'), m.model_of('claude'))
+")
+expect "empty False" "an empty input box is not a draft"
+expect "typed True" "and text left in it is"
+expect "quiet 2 False" "a Claude with nothing under it is at rest"
+expect "busy 11 True" "a Claude with a build running under it is not, and is found by its path too"
+expect "none None False" "a shell with no Claude in it is recognised as such"
+expect "helpers 31 False" "a language server or caffeinate under a Claude is not work, or the session would never move"
+expect "model opus sonnet None" "the model a running Claude was launched with is carried over"
+
+out=$(py "
+import time, account_moves as m
+m.begin('work', ['a', 'b', 'c', 'd'])
+m.settle(moved=['a'], done=['b'], left={'c': 'no conversation'})
+r = m.pending()
+print('open', r['sessions'], r['moved'], [l['name'] for l in r['left']], r['finished_at'] is None)
+m.settle(moved=['d'])
+r = m.pending()
+print('finished', r['sessions'], sorted(r['moved']), r['finished_at'] is not None)
+rec = m._read(); rec['finished_at'] = time.time() - m.SHOWN_AFTER_FINISH_SECONDS - 1; m._write(rec)
+print('expired', m.pending())
+m.begin('home', ['a', 'd'])
+print('replaced', m.pending()['account'], m.pending()['sessions'], m.pending()['moved'])
+")
+expect "open ['d'] ['a'] ['c'] True" "a move settles each session as moved, needing nothing, or left, and stays open"
+expect "finished [] ['a', 'd'] True" "it finishes when the last one settles"
+expect "expired None" "and stops being reported a while after"
+expect "replaced home ['a', 'd'] []" "a second switch replaces the move, since every live session is owed one again"
+
+# Never `--session-id`: an absent conversation must refuse, not become an empty one.
+mkdir -p "$WORK/home"
+out=$(HOME="$WORK/home" py "
+import actions, sessions, workflow
+from pathlib import Path
+tree = Path('$WORK/tree'); tree.mkdir(exist_ok=True)
+s = sessions.Session(name='patchly-pr-77', pr='77', kind='main', touched=0.0)
+print('nocid', actions.move_command(s, tree, tree, 'opus'))
+workflow.set_claude_id('77', 'main', 'cid-77')
+print('nofile', actions.move_command(s, tree, tree, 'opus'))
+path = actions._conversation_path(tree, 'cid-77'); path.parent.mkdir(parents=True); path.write_text('{}')
+cmd, where = actions.move_command(s, tree, tree, 'opus')
+print('resume', '--resume cid-77' in cmd, '--session-id' in cmd, '--model opus' in cmd, where == tree)
+print('badmodel', ';' in actions.move_command(s, tree, tree, 'opus; rm -rf /')[0])
+")
+expect "nocid None" "a session with no remembered conversation cannot be moved"
+expect "nofile None" "nor one whose conversation is not on disk, rather than being emptied"
+expect "resume True False True True" "a movable one resumes its own conversation, on its own model, where it lives"
+expect "badmodel False" "a model read off a command line never reaches the shell unchecked"
+
+# The switch itself: every live session is owed a move, and a switch to the
+# account already in use moves nothing.
+out=$(py "
+import actions, backends, sessions, account_moves as m
+class Provider:
+    def __init__(self): self.used = []
+    def read(self):
+        return {'accounts': [{'name': 'home', 'logged_in': True, 'active': True},
+                             {'name': 'work', 'logged_in': True, 'active': False}]}
+    def use(self, name): self.used.append(name); return 'switched'
+class Engine:
+    def live(self):
+        return [sessions.Session(name=n, pr='1', kind='main', touched=0.0) for n in ('patchly-pr-1', 'patchly-work-abcd')]
+backends.current = lambda: Engine()
+p = Provider()
+r = actions.account_action(p, {'op': 'use', 'name': 'work'})
+print('switch', p.used, m.pending()['account'], m.pending()['sessions'], '2 running sessions' in r.message)
+p.used.clear()
+r = actions.account_action(p, {'op': 'use', 'name': 'home'})
+print('same', p.used, 'already' in r.message, m.pending()['account'])
+")
+expect "switch ['work'] work ['patchly-pr-1', 'patchly-work-abcd'] True" \
+	"a switch owes every running session a move and says how many"
+expect "same [] True work" "switching to the account already in use changes nothing"
+
+# While a session restarts, nothing may be typed into it or open a second one.
+out=$(py "
+import actions, backends, backlog, sessions, account_moves as m
+from pathlib import Path
+class Engine:
+    def available(self): return True
+    def live(self): return [sessions.Session(name='patchly-pr-5', pr='5', kind='main', touched=0.0)]
+    def exists(self, name): return True
+    def exited(self, name): return False
+    def screen(self, name): return ''
+    def ensure(self, *a, **k): raise AssertionError('reached the session while it was restarting')
+    def send(self, *a, **k): raise AssertionError('typed into a restarting session')
+backends.current = lambda: Engine()
+m.claim('patchly-pr-5')
+try:
+    actions.session_action(Path('$WORK'), {'pr': '5', 'action': 'open'})
+    print('session NO-ERROR')
+except actions.ActionError as e:
+    print('session', 'restarting' in str(e))
+subject = backlog.subject_for(pr='5')
+backlog.add(subject, 'queued prompt')
+try:
+    actions._backlog_run(subject, True)
+    print('backlog NO-ERROR')
+except actions.ActionError as e:
+    print('backlog', 'restarting' in str(e), len(backlog.load(subject)['items']))
+m.release('patchly-pr-5')
+")
+expect "session True" "opening a session while it restarts is refused, so a second one cannot appear"
+expect "backlog True 1" "and a queued prompt is not sent into it even when forced, and stays queued"
+
+
+# The pass on the workflow poll: one restart at a time, off the request thread,
+# with every session it leaves alone named and the reason given.
+out=$(REST="$REST" WORKING="$WORKING" py "
+import os, threading, time, types
+import server, sessions, account_moves as m
+from pathlib import Path
+
+moved = []
+gate = threading.Event()
+def fake_move(engine, sess, repo_root, launched_in, claude_command):
+    gate.wait(5)
+    moved.append((sess.name, claude_command))
+server.move_session = fake_move
+server.move_command = lambda sess, where, root, model: ('cmd', where)
+
+names = ['patchly-pr-1', 'patchly-pr-2', 'patchly-pr-3', 'patchly-pr-4']
+live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in names[:3]]
+pid = {n: 100 * (i + 1) for i, n in enumerate(names)}
+rows = []
+for n in names[:3]:
+    rows += [{'pid': pid[n], 'ppid': 1, 'command': 'bash'},
+             {'pid': pid[n] + 1, 'ppid': pid[n], 'command': 'claude --model opus --resume x'}]
+rows.append({'pid': pid['patchly-pr-3'] + 2, 'ppid': pid['patchly-pr-3'] + 1, 'command': 'cargo build'})
+m.process_table = lambda: rows
+
+class Engine:
+    def launched(self, name): return (Path('$WORK'), pid[name])
+class Terms:
+    def get(self, name): return None
+    def close(self, name): pass
+class Board:
+    cfg = types.SimpleNamespace(repo_root=Path('$WORK'))
+    def forget_sessions(self): pass
+handler = types.SimpleNamespace(server=types.SimpleNamespace(
+    terminals=Terms(), board=Board(), move_waiting={}))
+facts = {
+    'patchly-pr-1': (False, 0.0, os.environ['REST']),
+    'patchly-pr-2': (False, 0.0, os.environ['REST']),
+    'patchly-pr-3': (False, 0.0, os.environ['REST']),
+}
+waiting = {n: 1.0 for n in facts}
+m.begin('work', names)
+advance = server.BoardHandler._advance_account_move
+handler._move_in_background = lambda *a: server.BoardHandler._move_in_background(handler, *a)
+
+first = advance(handler, Engine(), live, facts, waiting)
+print('first', sorted(first['waiting'].items()))
+print('gone', 'patchly-pr-4' not in m.pending()['sessions'])
+second = advance(handler, Engine(), live, facts, waiting)
+print('overlap', len([v for v in second['waiting'].values() if v == 'restarting now']))
+gate.set()
+deadline = time.time() + 5
+while time.time() < deadline and not (moved and not m.is_moving(moved[0][0])):
+    time.sleep(0.02)
+print('moved', moved, m.pending()['moved'])
+third = advance(handler, Engine(), live, facts, waiting)
+gate.set()
+deadline = time.time() + 5
+while time.time() < deadline and len(moved) < 2:
+    time.sleep(0.02)
+time.sleep(0.1)
+print('next', [n for n, _ in moved], sorted(m.pending()['sessions']))
+")
+expect "first [('patchly-pr-1', 'restarting now'), ('patchly-pr-2', 'waiting for another session to finish moving'), ('patchly-pr-3', 'it is still running something in the background')]" \
+	"the first session at rest restarts, the next waits its turn, and a busy one says why"
+expect "gone True" "a session that is no longer running is settled rather than waited on"
+expect "overlap 1" "a poll while a restart is in flight starts no second one"
+expect "moved [('patchly-pr-1', 'claude --model opus --resume x')] ['patchly-pr-1']" \
+	"the restart runs off the request thread and is recorded once it lands"
+expect "next ['patchly-pr-1', 'patchly-pr-2'] ['patchly-pr-3']" \
+	"the next poll moves the next one, and the busy session is still owed its move"
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "board-workflow: all checks passed"; else echo "board-workflow: $FAILED check(s) failed"; fi
 exit "$((FAILED > 0))"

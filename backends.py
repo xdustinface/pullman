@@ -98,6 +98,14 @@ class SessionBackend(Protocol):
     def exited(self, name: str) -> bool:
         """Whether the session is sitting on a process that has finished."""
 
+    def launched(self, name: str) -> tuple[Path | None, int | None]:
+        """The directory the session was started in, and the pid at its root.
+
+        Both halves are what relaunching it faithfully needs: Claude resolves
+        `--resume` against the directory it runs in, and what is running under
+        the root is the only sign of work the screen does not show.
+        """
+
     def silent_for(self, name: str) -> float | None:
         """Seconds since this session last printed anything, or None."""
 
@@ -453,6 +461,9 @@ class TmuxBackend(PoolPolicy):
     def exited(self, name: str) -> bool:
         return self.engine.dead(name)
 
+    def launched(self, name: str) -> tuple[Path | None, int | None]:
+        return self.engine.launched(name)
+
     def silent_for(self, name: str) -> float | None:
         return self.engine.quiet_for(name)
 
@@ -699,6 +710,14 @@ class ZmxBackend(PoolPolicy):
             if row["name"] == name:
                 return bool(row.get("ended"))
         return False
+
+    def launched(self, name: str) -> tuple[Path | None, int | None]:
+        for row in self._rows():
+            if row["name"] == name:
+                where = row.get("start_dir") or ""
+                pid = row.get("pid") or ""
+                return (Path(where) if where else None, int(pid) if pid.isdigit() else None)
+        return (None, None)
 
     def silent_for(self, name: str) -> float | None:
         """Seconds since this session last printed anything.

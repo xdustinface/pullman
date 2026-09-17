@@ -1603,9 +1603,9 @@ function renderBand() {
 // ---------------------------------------------------------------------------
 // A chip in the band names the account every session is on, and opens a panel
 // listing the rest. Picking one asks the server to switch, which swaps the
-// login every session reads, so running sessions move within 30 s and new ones
-// start on it. Whatever the tool says is shown as-is; the page only decides how
-// it looks.
+// login a newly started Claude reads. A running Claude keeps its login for hours,
+// so the board restarts each running session on its own conversation once it is
+// at rest, and the chip and panel say how far that has got.
 const ACCOUNT_STALE = 35 * 60;
 const ACCOUNT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const REFRESH_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.7-3.97"/><path d="M13.6 2.6v3.3h-3.3"/></svg>`;
@@ -1614,6 +1614,9 @@ let ACCOUNT_LANDED = null;
 let ACCOUNT_HTML = null;
 let ACCOUNT_FAIL_TIMER = null;
 let ACCOUNT_OPEN = false;
+// The board's move of running sessions onto the account last switched to, as
+// the workflow poll reported it. Null when no move is in progress or recent.
+let ACCOUNT_MOVE = null;
 
 function accountWindow(w, t) {
   const pct = Math.max(0, Math.min(100, Math.round(Number(w.used_percentage) || 0)));
@@ -1703,6 +1706,33 @@ const chipMeter = (key, w) => `<span class="met"><em>${key}</em>`
 
 // The chip: who every session is on, and how close each of that account's two
 // windows is to the limit that would stall them.
+/* What the move of running sessions has done, in words.
+
+   A switch only reaches a Claude started after it, so the board restarts each
+   running session on its own conversation once it has finished what it was
+   doing. That can take a while for a busy session, and a session with no saved
+   conversation is never restarted at all, so both are said rather than left to
+   be discovered as a bill on the old account. */
+function accountMoveText(move) {
+  if (!move || !move.total) return null;
+  const waiting = Object.entries(move.waiting || {});
+  const left = move.left || [];
+  const remaining = move.finished_at ? 0 : Math.max(0, move.total - move.moved - left.length);
+  const noun = n => (n === 1 ? "session" : "sessions");
+  let line = move.finished_at
+    ? `Moved ${move.moved} running ${noun(move.moved)} onto ${move.account}.`
+    : `Moving running sessions onto ${move.account}: ${move.moved} of ${move.total} done`
+      + (waiting.length ? `, ${waiting.length} still finishing their work.` : ".");
+  if (left.length) {
+    line += ` ${left.length} could not be moved and stay${left.length === 1 ? "s" : ""} on the previous account until restarted.`;
+  }
+  const tip = [
+    ...waiting.map(([name, why]) => `${name}: ${why}`),
+    ...left.map(l => `${l.name}: not moved, ${l.reason}`),
+  ].join("\n");
+  return { line, tip, remaining };
+}
+
 function accountChip(vs, refreshing) {
   const pending = ACCOUNT_SWITCH && !ACCOUNT_SWITCH.failed ? ACCOUNT_SWITCH.to : null;
   const failed = ACCOUNT_SWITCH && ACCOUNT_SWITCH.failed ? ACCOUNT_SWITCH.to : null;
@@ -1730,6 +1760,11 @@ function accountChip(vs, refreshing) {
     met = `<span class="met">${v.kind === "nologin" ? "not logged in" : "no numbers yet"}</span>`;
     title = `Every session runs on ${v.name}. ${v.kind === "nologin"
       ? `It is not logged in — run claude-${v.name} in a terminal.` : "Its limits have not been checked yet."}`;
+  }
+  const move = accountMoveText(ACCOUNT_MOVE);
+  if (move && move.remaining && !pending) {
+    met += `<span class="met">moving ${move.remaining}</span>`;
+    title += `. ${move.line}`;
   }
   const tail = refreshing ? `<span class="spin" aria-hidden="true">${REFRESH_SVG}</span>`
     : `<span class="caret" aria-hidden="true">▾</span>`;
@@ -1767,7 +1802,12 @@ function renderAccounts() {
       + ` title="${label}" aria-label="${label}">${REFRESH_SVG}</button></div>`
       + `<div class="acct-rows${busy ? " locked" : ""}" role="radiogroup" aria-label="Claude account for every session">`
       + vs.map(v => accountRow(v, t, busy)).join("") + `</div>`
-      + `<div class="acct-foot">Picking one moves every running and new session onto it.</div></div>`;
+      + (() => {
+        const move = accountMoveText(ACCOUNT_MOVE);
+        return move
+          ? `<div class="acct-foot" title="${esc(move.tip)}">${esc(move.line)}</div></div>`
+          : `<div class="acct-foot">Picking one starts new sessions on it at once. Running sessions move over one by one, each once it has finished what it is doing.</div></div>`;
+      })();
   }
   box.hidden = false;
   if (html !== ACCOUNT_HTML) {
@@ -4757,7 +4797,7 @@ async function refreshWorkflow(force) {
     // meant a card kept offering its exit for as long as nothing else moved.
     const fresh = JSON.stringify([body.workflow || {}, body.busy || [],
                                   body.pins || [], body.work_attention || {},
-                                  body.work_folded || {}]);
+                                  body.work_folded || {}, body.account_move || null]);
     if (fresh === WFLOW_SIG) return;
     WFLOW_SIG = fresh;
     WFLOW = body.workflow || {};
@@ -4765,6 +4805,8 @@ async function refreshWorkflow(force) {
     WORK_FOLDED = body.work_folded || {};
     WF_BUSY = new Set((body.busy || []).map(String));
     PINS = new Set((body.pins || []).map(String));
+    ACCOUNT_MOVE = body.account_move || null;
+    if (STATE) renderAccounts();
     renderMergeQueue();
     renderPRView();
   } catch (err) { /* the queue keeps its last colouring */ }

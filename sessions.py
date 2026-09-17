@@ -540,6 +540,14 @@ class Tmux:
         out = self._run("list-panes", "-t", name, "-F", "#{pane_dead}", check=False)
         return out.strip().startswith("1")
 
+    def launched(self, name: str) -> tuple[Path | None, int | None]:
+        """The directory the session was started in, and its pane's pid."""
+        out = self._run(
+            "display-message", "-p", "-t", name, "#{session_path}\t#{pane_pid}", check=False
+        )
+        where, _, pid = out.strip().partition("\t")
+        return (Path(where) if where else None, int(pid) if pid.isdigit() else None)
+
     def quiet_for(self, name: str) -> float | None:
         """Seconds since this session last printed anything, or None.
 

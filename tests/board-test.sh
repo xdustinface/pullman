@@ -3766,11 +3766,20 @@ fi
 # Only a name the tool itself just listed, with a login, reaches `use`. The
 # page is not trusted with the name, and a refused switch must run nothing.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, time, actions
+import pathlib, time, account_moves, actions, backends, sessions, state
 from config import AccountsConfig
 from providers.accounts import AccountsProvider
+# A throwaway state directory and a fake session list, so a switch here never
+# reads or records the sessions running on the machine the test is run on.
+state.adopt(pathlib.Path('$ACCT/state'))
+class Engine:
+    def live(self):
+        return [sessions.Session(name=n, pr='1', kind='main', touched=0.0)
+                for n in ('patchly-pr-1', 'patchly-pr-2')]
+backends.current = lambda: Engine()
 p = AccountsProvider(AccountsConfig(command=pathlib.Path('$ACCT/tool')))
 print('use', actions.account_action(p, {'op': 'use', 'name': 'two'}).message)
+print('owed', account_moves.pending()['sessions'])
 for bad in ('nobody', 'four', 'two; rm -rf /', ''):
     try:
         actions.account_action(p, {'op': 'use', 'name': bad})
@@ -3791,17 +3800,22 @@ try:
 except actions.ActionError:
     print('op refused')
 " 2>&1)
-[ "$(echo "$OUT" | sed -n 1p)" = "use switched to two (x@example.com), running sessions follow within 30 s" ] \
-    && pass "a switch passes the tool's own message back to the page" || fail "use: $OUT"
-[ "$(echo "$OUT" | sed -n 2,5p | tr '\n' ' ')" = "refused 400 refused 409 refused 400 refused 400 " ] \
+# The tool's own line promised running sessions would follow within 30 s, and
+# they kept their login for hours. The board says what it will actually do.
+[ "$(echo "$OUT" | sed -n 1p)" = "use switched to two. New sessions start on it now, and the 2 running sessions move over one by one as each finishes what it is doing" ] \
+    && pass "a switch says running sessions move over as each finishes, not that they already have" \
+    || fail "use: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "owed ['patchly-pr-1', 'patchly-pr-2']" ] \
+    && pass "and every session running at the moment of the switch is owed a move" || fail "owed: $OUT"
+[ "$(echo "$OUT" | sed -n 3,6p | tr '\n' ' ')" = "refused 400 refused 409 refused 400 refused 400 " ] \
     && pass "an unknown, logged-out, hostile or empty name is refused" || fail "refusals: $OUT"
 [ "$(cat "$ACCT/log" | head -n 1)" = "use two" ] && [ "$(grep -c '^use' "$ACCT/log")" = "1" ] \
     && pass "and a refused switch never reaches the tool" || fail "tool log: $(cat "$ACCT/log")"
-[ "$(echo "$OUT" | sed -n 6,7p | tr '\n' '|')" = "first checking every account's limits|second a limits check is already running|" ] \
+[ "$(echo "$OUT" | sed -n 7,8p | tr '\n' '|')" = "first checking every account's limits|second a limits check is already running|" ] \
     && pass "a refresh starts once, and a second press while it runs starts nothing" || fail "refresh: $OUT"
-[ "$(echo "$OUT" | sed -n 8,9p | tr '\n' ' ')" = "running True done False " ] \
+[ "$(echo "$OUT" | sed -n 9,10p | tr '\n' ' ')" = "running True done False " ] \
     && pass "the panel reports a refresh as running until it exits" || fail "refreshing: $OUT"
-[ "$(echo "$OUT" | sed -n 10p)" = "op refused" ] \
+[ "$(echo "$OUT" | sed -n 11p)" = "op refused" ] \
     && pass "an unknown account action is refused" || fail "op: $OUT"
 
 echo 'not json' >"$ACCT/status.json"

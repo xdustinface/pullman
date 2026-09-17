@@ -3,8 +3,10 @@
 Everything here is the configured account tool's answer, carried as-is. The
 tool owns the logins, so the board only reads `status --json`, asks for `use
 <name>`, and starts a `refresh`. That keeps the one piece of this with real
-consequences, swapping the login every running session reads, in a single
-place with its own tests, rather than half of it here.
+consequences, swapping the login a newly started Claude reads, in a single place
+with its own tests, rather than half of it here. Moving the sessions already
+running onto it is the board's job, since only the board holds them
+(`account_moves`).
 """
 
 from __future__ import annotations

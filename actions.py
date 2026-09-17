@@ -25,6 +25,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+import account_moves
 import attention
 import backends
 import backlog
@@ -1000,6 +1001,13 @@ def session_action(
 
     # `where` can move here: a conversation filed under the main checkout has to
     # be resumed from there, or Claude finds nothing and opens an empty one.
+    # Asked before anything touches the session. While it is being restarted its
+    # name is briefly gone, so opening it then would create a second one under
+    # the same name, and anything typed would land in a Claude being replaced.
+    if account_moves.is_moving(sessions.session_name(pr, spec["kind"])):
+        raise ActionError(
+            f"#{pr}'s session is restarting on the new account — try again shortly", 409
+        )
     command, where = _claude_command(pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid)
     try:
         if spec["fresh"]:
@@ -1188,6 +1196,8 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
     # conversation under the same id. The work survives on disk and is
     # unreachable, which to the person looking at it is indistinguishable from
     # destroyed.
+    if account_moves.is_moving(sessions.session_name(item["id"], "work")):
+        raise ActionError("that session is restarting on the new account — try again shortly", 409)
     home = todos.main_checkout(repo_root)
     resuming = resumable_conversation(item["id"], "work", home)
     try:
@@ -1311,6 +1321,10 @@ def _backlog_run(subject: str, force: bool) -> ActionResult:
         # than this button offers, and one started here would be handed the
         # prompt before anybody had seen what it opened into.
         raise ActionError("that session is not open — open it first, then run this", 409)
+    # Not overridable: a prompt typed while the Claude behind it is being
+    # replaced is lost whatever the operator meant, and then taken off the queue.
+    if account_moves.is_moving(name):
+        raise ActionError("that session is restarting on the new account — try again shortly", 409)
     if not force:
         ok, why = attention.ready_for_a_prompt(engine.screen(name))
         if not ok:
@@ -1347,9 +1361,12 @@ def settings_action(payload: dict) -> ActionResult:
 def account_action(provider, payload: dict) -> ActionResult:
     """Switch the Claude account every session uses, or check every account's limits.
 
-    A switch reaches running sessions too, within the 30 s they cache a login,
-    because it swaps the one login they all read. Only a name the account tool
-    itself just listed, and has a login for, is passed on.
+    The switch swaps the login a newly started Claude reads, and nothing more: a
+    Claude already running keeps the token it holds, for hours. So every session
+    live at the moment of the switch is recorded as owed a move, and the
+    workflow poll restarts each one on its own conversation once it is at rest
+    (`account_moves`). Only a name the account tool itself just listed, and has
+    a login for, is passed on.
     """
     op = payload.get("op")
     if op == "refresh":
@@ -1374,11 +1391,72 @@ def account_action(provider, payload: dict) -> ActionResult:
         raise ActionError(
             f"{name} is not logged in yet, run claude-{name} in a terminal first", 409
         )
+    if account.get("active"):
+        return ActionResult(True, 0, f"{name} is already the active account", [])
     try:
-        message = provider.use(name)
+        provider.use(name)
     except (RuntimeError, ValueError) as exc:
         raise ActionError(str(exc), 409) from exc
-    return ActionResult(True, 0, message, [])
+    # Read after the switch rather than before, so a session opened while the
+    # tool was renewing a login is owed a move too.
+    try:
+        live = [s.name for s in backends.current().live()]
+    except (sessions.SessionError, subprocess.SubprocessError, OSError):
+        return ActionResult(
+            True,
+            0,
+            f"switched to {name}. New sessions start on it, but the running ones could not be "
+            "listed, so they stay on the previous account until they are restarted",
+            [],
+        )
+    account_moves.begin(name, live)
+    if not live:
+        return ActionResult(True, 0, f"switched to {name}", [])
+    count = "session" if len(live) == 1 else "sessions"
+    return ActionResult(
+        True,
+        0,
+        f"switched to {name}. New sessions start on it now, and the {len(live)} running "
+        f"{count} move over one by one as each finishes what it is doing",
+        [],
+    )
+
+
+def move_command(
+    sess: sessions.Session, launched_in: Path, repo_root: Path, model: str | None
+) -> tuple[str, Path] | None:
+    """How to restart a live session on its own conversation, or None if it has none.
+
+    Never `_claude_command`, whose answer to a conversation it cannot find is a
+    fresh, empty one under the same id. That is right for opening a session and
+    the worst possible outcome for moving one: the session would come back on
+    the new account with nothing in it.
+    """
+    cid = workflow.claude_id(sess.pr, sess.kind)
+    if not cid:
+        return None
+    where = conversation_home(cid, launched_in, todos.main_checkout(repo_root))
+    if where is None:
+        return None
+    return f"{_claude_launch(model)} --resume {cid}", where
+
+
+def move_session(
+    engine, sess: sessions.Session, repo_root: Path, launched_in: Path, claude_command: str
+) -> None:
+    """Restart a session's Claude on its conversation, so it reads the active login.
+
+    The model is the one the running Claude was launched with, read off its own
+    command line, so moving a session never quietly changes what it runs on.
+    """
+    command = move_command(sess, launched_in, repo_root, account_moves.model_of(claude_command))
+    if command is None:
+        raise ActionError("it has no saved conversation to resume", 409)
+    line, where = command
+    engine.relaunch(sess.name, where, line)
+    # The relaunched Claude reprints its conversation into the new pane, so the
+    # next attach must not also be handed a rendered transcript beside it.
+    mark_fresh(sess.name)
 
 
 ATTACH_SCRIPT = Path(__file__).resolve().parent / "attach-session.sh"

@@ -36,6 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
+import account_moves
 import attention
 import backends
 import backlog
@@ -55,6 +56,8 @@ from actions import (
     clipboard_files,
     conversation_age,
     list_devices,
+    move_command,
+    move_session,
     park_sessions,
     reap_detached,
     reprioritize,
@@ -233,6 +236,9 @@ class BoardServer(ThreadingHTTPServer):
         # requests for the same reason: one poll sees a moment, and the question
         # is how long that moment has lasted.
         self.attention = attention.Watch()
+        # Why each session still owed an account move is being left alone, as of
+        # the last workflow poll, so the page can say rather than just count.
+        self.move_waiting: dict[str, str] = {}
         # What the page measured about itself in the browser actually showing
         # it. A headless render of the same markup answered "fits" while the
         # window on the desk did not, so the only trustworthy measurement is
@@ -1145,6 +1151,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             watch.observe(sess.name, facts[sess.name][2], now)
             waiting[sess.name] = watch.waiting_since(sess.name, now)
         watch.forget({s.name for s in live_sessions})
+        account_move = self._advance_account_move(engine, live_sessions, facts, waiting)
         work_attention = {
             s.pr: waiting[s.name]
             for s in live_sessions
@@ -1221,8 +1228,109 @@ class BoardHandler(BaseHTTPRequestHandler):
                 "busy": sorted(busy),
                 "work_attention": work_attention,
                 "work_folded": folded,
+                "account_move": account_move,
             },
         )
+
+    def _advance_account_move(
+        self, engine, live_sessions: list, facts: dict, waiting: dict
+    ) -> dict | None:
+        """Move the next session that is at rest onto the account switched to.
+
+        Rides the workflow poll because it already holds every fact the decision
+        needs, read once: whether each Claude has exited, what is on its screen,
+        and how long it has been at rest. One session is restarted at a time, off
+        the request thread. Restarting a Claude costs a boot and a replay of its
+        whole conversation, and sixty of those at once on a machine already busy
+        enough to be switching accounts is exactly the load this board exists to
+        warn about. One at a time, a poll apart, spreads them out.
+        """
+        record = account_moves.pending()
+        if record is None:
+            self.server.move_waiting = {}
+            return None
+        owed = record["sessions"]
+        if owed:
+            by_name = {s.name: s for s in live_sessions}
+            rows = account_moves.process_table()
+            repo_root = self.server.board.cfg.repo_root
+            done: list[str] = []
+            left: dict[str, str] = {}
+            held: dict[str, str] = {}
+            ready = None
+            for name in owed:
+                sess = by_name.get(name)
+                if sess is None or name not in facts:
+                    # Ended somewhere the board did not watch. Whatever reopens
+                    # it starts a Claude, which reads the new login.
+                    done.append(name)
+                    continue
+                if account_moves.is_moving(name):
+                    held[name] = "restarting now"
+                    continue
+                launched_in, root = engine.launched(name)
+                claude, busy_below = account_moves.claude_under(rows, root)
+                term = self.server.terminals.get(name)
+                verdict, why = account_moves.decide(
+                    ended=facts[name][0],
+                    running_claude=claude is not None,
+                    conversation=launched_in is not None
+                    and move_command(sess, launched_in, repo_root, None) is not None,
+                    reader=bool(term and term.has_readers),
+                    busy_below=busy_below,
+                    screen=facts[name][2],
+                    at_rest=waiting.get(name) is not None,
+                )
+                if verdict == account_moves.DONE:
+                    done.append(name)
+                elif verdict == account_moves.LEAVE:
+                    left[name] = why
+                elif verdict == account_moves.MOVE and ready is None:
+                    ready = (sess, launched_in, claude["command"])
+                else:
+                    held[name] = why or "waiting for another session to finish moving"
+            account_moves.settle(done=done, left=left)
+            if ready is not None and not any(account_moves.is_moving(n) for n in owed):
+                self._move_in_background(*ready, repo_root)
+                held[ready[0].name] = "restarting now"
+            self.server.move_waiting = held
+            record = account_moves.pending() or record
+        return {
+            "account": record.get("account"),
+            "at": record.get("at"),
+            "total": record.get("total", 0),
+            "moved": len(record.get("moved", [])),
+            "left": record.get("left", []),
+            "waiting": dict(self.server.move_waiting),
+            "finished_at": record.get("finished_at"),
+        }
+
+    def _move_in_background(
+        self, sess, launched_in: Path, claude_command: str, repo_root: Path
+    ) -> None:
+        if not account_moves.claim(sess.name):
+            return
+        board = self.server.board
+        term_manager = self.server.terminals
+
+        def run() -> None:
+            try:
+                # Checked again at the last moment: somebody may have opened it
+                # in the poll since it was judged at rest.
+                term = term_manager.get(sess.name)
+                if term and term.has_readers:
+                    return
+                # A bridge nobody is reading still holds the old pane open.
+                term_manager.close(sess.name)
+                move_session(backends.current(), sess, repo_root, launched_in, claude_command)
+                account_moves.settle(moved=[sess.name])
+            except (ActionError, sessions.SessionError, OSError) as exc:
+                account_moves.settle(left={sess.name: f"the restart failed: {exc}"})
+            finally:
+                account_moves.release(sess.name)
+                board.forget_sessions()
+
+        threading.Thread(target=run, name="board-account-move", daemon=True).start()
 
     @staticmethod
     def _session_state(ended: bool, quiet: float | None) -> str:
