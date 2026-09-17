@@ -520,7 +520,11 @@ def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict
     # Anything the runner says before it redirects its own output belongs in the
     # run log too. Sending it to DEVNULL instead is what turned a broken start
     # into a button that reported success and did nothing.
-    log_path = run_dir / f"run-{platform}.log"
+    # Named for the lane, like every other file a run writes and the one the
+    # board reads back. The runner is told this is its log and so never tees
+    # into the lane's own; named for the platform, both iOS lanes poured their
+    # output into one shared file nobody displays while the lane log sat empty.
+    log_path = run_dir / f"run-{lane}.log"
     try:
         run_dir.mkdir(parents=True, exist_ok=True)
         # Appended, never truncated: the runner truncates this log itself once it

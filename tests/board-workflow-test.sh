@@ -371,6 +371,37 @@ for payload, want in cases:
 	&& pass "good devices pass through, bad ones are refused before any process exists" \
 	|| fail "device validation: $out"
 
+echo "== a run's output lands in the log its lane is read from =="
+# The runner is handed its log as stdout, so it does not tee into the file it
+# owns. When that log was named for the platform rather than the lane, an iPhone
+# run wrote everything into `run-ios.log` — shared by both iOS lanes and never
+# truncated, 76MB of it — while `run-ios-device.log`, the one the board shows,
+# stayed empty. The run read "failed" beside a log saying "Nothing here yet".
+RUNS="$WORK/runs-lane-log"
+mkdir -p "$RUNS"
+cat >"$WORK/fake-runner.sh" <<'RUNNER'
+#!/bin/bash
+echo "runner-output-marker"
+RUNNER
+chmod +x "$WORK/fake-runner.sh"
+out=$(py "
+import actions, time
+from pathlib import Path
+runs = Path('$RUNS')
+for lane, device in (('ios-device', 'phone'), ('ios-sim', 'se'), ('android', 'emulator-5554')):
+    actions.start_run(Path('$WORK/fake-runner.sh'), Path('$WORK'), runs,
+                      {'platform': lane, 'pr': '9', 'device': device})
+    log = runs / f'run-{lane}.log'
+    deadline = time.time() + 10
+    while time.time() < deadline and 'runner-output-marker' not in (log.read_text() if log.exists() else ''):
+        time.sleep(0.05)
+    print(lane, 'ok' if 'runner-output-marker' in (log.read_text() if log.exists() else '') else 'EMPTY')
+print('shared', 'ABSENT' if not (runs / 'run-ios.log').exists() else 'PRESENT')
+")
+[ "$(echo "$out" | grep -c ' ok$')" = "3" ] && echo "$out" | grep -q '^shared ABSENT$' \
+	&& pass "each lane's output reaches its own log, and no two lanes share one" \
+	|| fail "run log naming: $out"
+
 echo "== a session list the board could not read is not an idle machine =="
 
 # Observed on a board restart with 69 sessions alive: every card drew as having
