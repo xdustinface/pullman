@@ -26,8 +26,9 @@ SLOT_FIELDS = 5
 # `wait-PID`: pid, arrival epoch, label, priority, worktree root, branch, the cap
 # that waiter sees, and a format marker. The marker is what tells a reprioritize
 # caller the waiter re-reads its own priority instead of ranking from a value it
-# captured at startup.
-TICKET_FIELDS = 8
+# captured at startup. A ninth line, when present, is the epoch the waiter ranks
+# from, which only a caller carrying an earlier arrival moves off the second.
+TICKET_FIELDS = 9
 TICKET_MARKER = "v=2"
 
 # The control script stores priority as a rank, not a word: 1 is high, 0 is
@@ -98,12 +99,16 @@ class SlotPoolProvider:
         arrival = as_float(lines[1])
         if arrival is None:
             notes.append("no arrival time")
+        rank_arrival = as_float(lines[8])
+        if rank_arrival is None:
+            rank_arrival = arrival
         priority = PRIORITY_NAMES.get(lines[3], "unknown")
         if priority == "unknown":
             notes.append(f"unrecognised priority {lines[3]!r}")
         return Waiter(
             pid=pid,
             arrival=arrival,
+            rank_arrival=rank_arrival,
             label=lines[2] or None,
             priority=priority,
             worktree=lines[4] or None,
@@ -143,7 +148,9 @@ class SlotPoolProvider:
         # waiter is about to be reaped and holds no place, so it is ranked last
         # and carries no number.
         live = [w for w in found if w.alive and w.arrival is not None]
-        order = sorted(live, key=lambda w: (0 if w.priority == "high" else 1, w.arrival, w.pid))
+        order = sorted(
+            live, key=lambda w: (0 if w.priority == "high" else 1, w.rank_arrival, w.pid)
+        )
         ranks = {w.pid: i + 1 for i, w in enumerate(order)}
         ranked = [dataclasses.replace(w, rank=ranks.get(w.pid)) for w in found]
         ranked.sort(key=lambda w: (w.rank is None, w.rank or 0, w.arrival or 0, w.pid))

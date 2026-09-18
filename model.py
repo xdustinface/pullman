@@ -97,6 +97,9 @@ class Waiter:
 
     pid: int
     arrival: float | None = None
+    # What the control script ranks this waiter by, earlier than `arrival` when
+    # its caller carried the arrival of the work it belongs to.
+    rank_arrival: float | None = None
     label: str | None = None
     priority: str = "unknown"
     worktree: str | None = None
