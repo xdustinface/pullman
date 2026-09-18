@@ -635,6 +635,17 @@ class ZmxBackend(PoolPolicy):
         return any(row["name"] == name for row in self._rows())
 
     def create(self, name: str, cwd: Path, command: str, now: float | None = None) -> None:
+        # Refused rather than sent, because `zmx run` into a session that still
+        # exists does not create anything: it types the command into whatever is
+        # running there. Into a live Claude that is a prompt nobody wrote, and
+        # into the shell of one that has just died it is the original launch
+        # line replayed — which is how a converge session came back as
+        # `--session-id <id>` on an id that already had a conversation, was
+        # refused by Claude, and left the reader at a bash prompt.
+        if self.exists(name):
+            raise sessions.SessionError(
+                f"the session {name} still exists, so starting it would type into it instead"
+            )
         # `-d` starts it with nobody watching, which is the case that matters:
         # the board creates sessions from a button press and attaches later, or
         # never. Verified to come up with `clients=0`.
@@ -665,6 +676,11 @@ class ZmxBackend(PoolPolicy):
         deadline = time.time() + 5
         while self.exists(name) and time.time() < deadline:
             time.sleep(0.05)
+        if self.exists(name):
+            raise sessions.SessionError(
+                f"{name} did not go away after being killed, so it was left alone rather than "
+                "having a command typed into it"
+            )
         self.create(name, cwd, command)
 
     @staticmethod

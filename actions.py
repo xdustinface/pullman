@@ -13,6 +13,7 @@ cannot become an argument at all, let alone a command.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 import shutil
@@ -691,7 +692,63 @@ def conversation_home(cid: str, cwd: Path, home: Path | None = None) -> Path | N
     for directory in (cwd, home):
         if directory and _conversation_path(directory, cid).is_file():
             return directory
+    # Neither, so ask the conversation where it lives. A session launched
+    # somewhere the board no longer asks about is otherwise indistinguishable
+    # from one that never existed, and the fallback for that is an id Claude
+    # refuses.
+    return conversation_cwd(cid)
+
+
+# How much of a transcript to read looking for the directory it was held in.
+# The first record carries none, and these files reach tens of megabytes, so it
+# is a few records rather than the file.
+CONVERSATION_CWD_SCAN = 64
+
+
+def conversation_cwd(cid: str) -> Path | None:
+    """Where a stored conversation was held, read out of the conversation itself.
+
+    The last resort behind `conversation_home`, and the one that cannot be
+    fooled by a session having been launched somewhere the board no longer
+    looks: Claude files a conversation under the directory it ran in, and
+    records that directory in the transcript. The store is searched for the id
+    and the answer read from the file, rather than unmangling a directory name
+    whose dashes stand for several characters.
+    """
+    if not cid or "/" in cid:
+        return None
+    root = Path.home() / ".claude" / "projects"
+    try:
+        found = sorted(root.glob(f"*/{cid}.jsonl"))
+    except OSError:
+        return None
+    for path in found:
+        try:
+            with path.open("r", encoding="utf-8", errors="replace") as handle:
+                for _, line in zip(range(CONVERSATION_CWD_SCAN), handle, strict=False):
+                    try:
+                        where = json.loads(line).get("cwd")
+                    except ValueError:
+                        continue
+                    if where and Path(where).is_dir():
+                        return Path(where)
+        except OSError:
+            continue
     return None
+
+
+def conversation_exists(cid: str) -> bool:
+    """Whether Claude holds a conversation under this id anywhere at all.
+
+    Asked before minting one: `--session-id` on an id Claude already knows is
+    refused outright, which leaves the session dead at a shell prompt.
+    """
+    if not cid or "/" in cid:
+        return False
+    try:
+        return any((Path.home() / ".claude" / "projects").glob(f"*/{cid}.jsonl"))
+    except OSError:
+        return False
 
 
 def resumable_conversation(
@@ -794,13 +851,20 @@ def _claude_command(
     if cid and cid not in workflow.superseded_ids(pr, kind):
         cid = None
     cid = cid or (None if fresh else workflow.claude_id(pr, kind))
-    if not cid:
+    if cid:
+        found = conversation_home(cid, cwd, home)
+        if found is not None:
+            return f"{cmd} --resume {cid}", found
+    # A brand new conversation, or one whose id cannot be resumed from anywhere.
+    # Never the remembered id once Claude holds a conversation under it: it
+    # refuses `--session-id` for an id it already knows, and the session is left
+    # sitting at a shell prompt with the reader locked out of the run. A fresh
+    # id opens an empty conversation, which is the same outcome the unresumable
+    # id was reaching for and actually works; the old one stays recorded as
+    # superseded, so it is still reachable from the card.
+    if not cid or conversation_exists(cid):
         cid = str(uuid.uuid4())
         workflow.set_claude_id(pr, kind, cid)
-        return f"{cmd} --session-id {cid}", cwd
-    found = conversation_home(cid, cwd, home)
-    if found is not None:
-        return f"{cmd} --resume {cid}", found
     return f"{cmd} --session-id {cid}", cwd
 
 

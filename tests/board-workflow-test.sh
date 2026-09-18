@@ -1134,6 +1134,67 @@ expect "moved [('patchly-pr-1', 'claude --model opus --resume x')] ['patchly-pr-
 expect "next ['patchly-pr-1', 'patchly-pr-2'] ['patchly-pr-3']" \
 	"the next poll moves the next one, and the busy session is still owed its move"
 
+echo "== a conversation Claude already holds is never launched as a new one =="
+# The lockout this exists for: a converge session was relaunched with the
+# `--session-id <id>` it was first created with, Claude refused the id as
+# already in use, and the pane was left at a bash prompt with an 18 MB
+# conversation on disk and no way into it from the card.
+mkdir -p "$WORK/h2"
+out=$(HOME="$WORK/h2" py "
+import json, actions, workflow
+from pathlib import Path
+real = Path('$WORK/h2/tree'); real.mkdir(parents=True, exist_ok=True)
+elsewhere = Path('$WORK/h2/elsewhere'); elsewhere.mkdir(parents=True, exist_ok=True)
+cid = 'dead-beef-cafe'
+# A transcript filed under the directory it ran in, recording that directory,
+# exactly as Claude writes one.
+path = actions._conversation_path(real, cid); path.parent.mkdir(parents=True, exist_ok=True)
+path.write_text(json.dumps({'type': 'summary', 'sessionId': cid}) + chr(10)
+                + json.dumps({'type': 'user', 'cwd': str(real)}) + chr(10))
+print('anywhere', actions.conversation_exists(cid), actions.conversation_exists('no-such-id'))
+print('fallback', actions.conversation_home(cid, elsewhere, elsewhere) == real)
+workflow.set_claude_id('88', 'converge', cid)
+cmd, where = actions._claude_command('88', 'converge', elsewhere, False, elsewhere)
+print('asked-elsewhere', '--resume ' + cid in cmd, where == real)
+# And when the directory it names is gone, a fresh id rather than the one
+# Claude would refuse.
+import shutil; shutil.rmtree(real); actions._conversation_path(elsewhere, cid).parent.mkdir(parents=True, exist_ok=True)
+actions._conversation_path(elsewhere, cid).write_text(json.dumps({'type': 'user'}) + chr(10))
+cmd, _ = actions._claude_command('88', 'converge', Path('$WORK/h2/gone'), False, Path('$WORK/h2/gone'))
+print('unresumable', '--session-id' in cmd, cid not in cmd, workflow.claude_id('88', 'converge') != cid)
+")
+expect "anywhere True False" "the board can tell whether Claude already holds a conversation under an id"
+expect "fallback True" "a conversation is found by asking it where it ran, not only where the board looked"
+expect "asked-elsewhere True True" "so a session asked about from the wrong directory still resumes its own conversation"
+expect "unresumable True True True" "and an id that cannot be resumed is replaced, never handed back for Claude to refuse"
+
+echo "== a session that still exists is never typed into =="
+# `zmx run` into an existing session does not create one, it sends the command
+# to whatever is running there — a prompt nobody wrote into a live Claude, or
+# the original launch line replayed into the shell of one that just died.
+out=$(py "
+import backends, sessions
+from pathlib import Path
+class Stubborn(backends.ZmxBackend):
+    killed = 0
+    def exists(self, name): return True
+    def kill(self, name): Stubborn.killed += 1
+    def _run(self, *a, **k):
+        raise AssertionError('sent ' + ' '.join(a) + ' to a session that still exists')
+    def touch(self, name, now=None): pass
+e = Stubborn()
+for what, call in (('create', lambda: e.create('s', Path('.'), 'claude')),
+                   ('relaunch', lambda: e.relaunch('s', Path('.'), 'claude'))):
+    try:
+        call(); print(what, 'NO-ERROR')
+    except sessions.SessionError as exc:
+        print(what, 'refused')
+print('killed', Stubborn.killed)
+")
+expect "create refused" "starting a session whose name is still taken is refused rather than sent"
+expect "relaunch refused" "and so is a relaunch whose kill did not take"
+expect "killed 1" "the relaunch still tried the kill first, so an ordinary one is unaffected"
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "board-workflow: all checks passed"; else echo "board-workflow: $FAILED check(s) failed"; fi
 exit "$((FAILED > 0))"
