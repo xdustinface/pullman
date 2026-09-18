@@ -75,6 +75,16 @@ check("the deck is redrawn on a change, and on the floor even without one", () =
   eq(RENDER_FLOOR_MS <= 15000, true, "the floor is short enough to be a floor");
 });
 
+check("the ready column says why nothing can land, and only when nothing can", () => {
+  const gated = [{ number: 1 }];
+  eq(cannotLandReason([], [], gated).includes("rebase"), true,
+     "gated cards that all need a rebase say so, which the old test could never reach");
+  eq(cannotLandReason([], [], []).includes("gate artifact"), true,
+     "no gated card at all says there is no artifact");
+  eq(cannotLandReason([], gated, gated), "", "one ready to merge means something can land");
+  eq(cannotLandReason([{ number: 2 }], [], []), "", "and so does one whose work is done");
+});
+
 check("every panel is found by name, the nested ones included", () => {
   STATE = {
     now: 100,

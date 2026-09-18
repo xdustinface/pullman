@@ -3546,7 +3546,8 @@ import pathlib, re, sys
 root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 page = (root / "scripts/board/web/index.html").read_text()
 parts = []
-for fn in ("function panelChip(", "function panelsByName(", "function repaintNeeded("):
+for fn in ("function panelChip(", "function panelsByName(", "function repaintNeeded(",
+           "function cannotLandReason("):
     start = page.index(fn)
     parts.append(page[start:page.index("\n}\n", start) + 3])
 harness = (root / "scripts/tests/fixtures/board-stamps-harness.js").read_text()

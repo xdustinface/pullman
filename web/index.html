@@ -1491,6 +1491,20 @@ function repaintNeeded(version, drawn, sinceFullRender) {
   return sinceFullRender >= RENDER_FLOOR_MS;
 }
 
+/* Why nothing in the ready column can merge, or "" when something can.
+
+   Asked of what could land rather than of whether the column is empty. The
+   emptiness test this replaced also required no gated pull request at all, so
+   its own branch for gated ones could never be taken: a column of gated cards
+   that every one needed a rebase said nothing, which is the case the message
+   was written for. */
+function cannotLandReason(flowReady, ready, green) {
+  if (flowReady.length || ready.length) return "";
+  return green.length
+    ? "Every gated pull request needs a rebase or a fresh gate run first."
+    : "No open pull request has a gate artifact matching its current tree.";
+}
+
 function refreshStamps() {
   const by = panelsByName();
   document.querySelectorAll("[data-stamp]").forEach(node => {
@@ -3080,10 +3094,9 @@ function renderQueueColumns() {
         ? `<div class="note">No open pull request matches that — the match is a work card, below.</div>`
         : `<div class="note">No open pull request here matches that.</div>`;
     }
-  } else if (empty) {
-    readyHtml += `<div class="note"><b>No pull request can land as it stands.</b> ${green.length
-      ? "Every gated pull request needs a rebase or a fresh gate run first."
-      : "No open pull request has a gate artifact matching its current tree."}</div>`;
+  } else {
+    const why = cannotLandReason(flowReady, ready, green);
+    if (why) readyHtml += `<div class="note"><b>No pull request can land as it stands.</b> ${esc(why)}</div>`;
   }
 
   // Every card about to be drawn where it can be read, which is what a work
