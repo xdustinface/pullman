@@ -1412,6 +1412,12 @@ let ETAG = null;
 // is, as of the last poll that was actually drawn. Null until the first one, so
 // a page that has never rendered always renders.
 let CONTENT_VERSION = null;
+// When the deck was last drawn in full, and the longest it may go without being.
+// The floor is what makes the skip above safe to be wrong: a repaint the hash
+// did not ask for costs one render, and a repaint that never comes is a board
+// showing yesterday.
+let LAST_FULL_RENDER = 0;
+const RENDER_FLOOR_MS = 8000;
 // The page's own source version, as the server sees it on disk. Captured on the
 // first poll so a later change can be noticed and reloaded into.
 let PAGE_VERSION = null;
@@ -1497,6 +1503,17 @@ function panelsByName() {
 
    The band is here because it is the other thing that genuinely moves on its
    own — the clock, and whether the board is still answering. */
+/* Whether the deck has to be drawn again, given what the board says is on it.
+
+   Three answers in one place so the floor cannot be lost in a later edit of the
+   poll: a board that sends no version is drawn every time, a version that moved
+   is drawn, and a version that has not moved is drawn anyway once the floor has
+   passed. */
+function repaintNeeded(version, drawn, sinceFullRender) {
+  if (!version || version !== drawn) return true;
+  return sinceFullRender >= RENDER_FLOOR_MS;
+}
+
 function refreshStamps() {
   const by = panelsByName();
   document.querySelectorAll("[data-stamp]").forEach(node => {
@@ -4788,35 +4805,45 @@ async function refreshWorkflow(force) {
   if (!force && performance.now() < WFLOW_NEXT_AT) return;
   WFLOW_INFLIGHT = true;
   const startedAt = performance.now();
+  let body = null;
+  // Only the request is guarded. Drawing used to sit in here too, and this
+  // `catch` exists for a request that failed — so a fault in a *render* was
+  // swallowed by it, silently, and took every later line of the block with it:
+  // the queue and the pull-request view stopped being drawn at all while the
+  // board went on polling and looked healthy. Renders now run below, where an
+  // error escapes to the page's own reporter and says so.
   try {
     const res = await fetch("/api/workflow", { headers: { "X-Board-Token": TOKEN }, cache: "no-store" });
-    if (!res.ok) return;
-    const body = await res.json();
-    // Everything the answer carries, not just the workflow half: which pull
-    // requests are busy changes on its own, and comparing the workflow alone
-    // meant a card kept offering its exit for as long as nothing else moved.
-    const fresh = JSON.stringify([body.workflow || {}, body.busy || [],
-                                  body.pins || [], body.work_attention || {},
-                                  body.work_folded || {}, body.account_move || null]);
-    if (fresh === WFLOW_SIG) return;
-    WFLOW_SIG = fresh;
-    WFLOW = body.workflow || {};
-    WORK_ATTENTION = body.work_attention || {};
-    WORK_FOLDED = body.work_folded || {};
-    WF_BUSY = new Set((body.busy || []).map(String));
-    PINS = new Set((body.pins || []).map(String));
-    ACCOUNT_MOVE = body.account_move || null;
-    if (STATE) renderAccounts();
-    renderMergeQueue();
-    renderPRView();
+    if (res.ok) body = await res.json();
   } catch (err) { /* the queue keeps its last colouring */ }
-  // Always, including the early returns above: a flag left set would stop the
+  // Always, including a request that threw: a flag left set would stop the
   // workflow refreshing for the life of the page.
   finally {
     WFLOW_INFLIGHT = false;
     const took = performance.now() - startedAt;
     WFLOW_NEXT_AT = performance.now() + Math.min(WFLOW_MAX_GAP_MS, took);
   }
+  if (!body) return;
+  // Everything the answer carries, not just the workflow half: which pull
+  // requests are busy changes on its own, and comparing the workflow alone
+  // meant a card kept offering its exit for as long as nothing else moved.
+  const fresh = JSON.stringify([body.workflow || {}, body.busy || [],
+                                body.pins || [], body.work_attention || {},
+                                body.work_folded || {}, body.account_move || null]);
+  if (fresh === WFLOW_SIG) return;
+  WFLOW_SIG = fresh;
+  WFLOW = body.workflow || {};
+  WORK_ATTENTION = body.work_attention || {};
+  WORK_FOLDED = body.work_folded || {};
+  WF_BUSY = new Set((body.busy || []).map(String));
+  PINS = new Set((body.pins || []).map(String));
+  ACCOUNT_MOVE = body.account_move || null;
+  // The deck first, and the header chip after it. Where a card sits and which
+  // work card folds into it are what the reader is waiting on; the account chip
+  // is decoration beside that, and must never be in front of it.
+  renderMergeQueue();
+  renderPRView();
+  if (STATE) renderAccounts();
 }
 
 /* One place turns a workflow entry into what the queue shows for it. */
@@ -7786,7 +7813,15 @@ async function poll() {
     // there. The board reports this separately from the ETag because the ETag
     // covers those chips on purpose and so never matches — see `content_version`
     // in server.py. A board that does not send one renders as it always did.
-    if (STATE.content_version && STATE.content_version === CONTENT_VERSION) {
+    //
+    // Never for longer than the floor, though. This is an optimisation over a
+    // hash of what the server sent, and anything the board draws that the hash
+    // cannot see — a rendered age, a threshold the wall clock crosses, a fault
+    // that skipped a render once — would otherwise sit wrong on screen until
+    // the next real change, which on a quiet board is minutes. A full repaint
+    // every few seconds keeps that bounded and still spares most of them.
+    if (!repaintNeeded(STATE.content_version, CONTENT_VERSION,
+                       performance.now() - LAST_FULL_RENDER)) {
       refreshStamps();
       return;
     }
@@ -7794,7 +7829,10 @@ async function poll() {
     // while the reader is holding a selection, and a version banked through
     // that refusal would have the next poll take the cheap path above over
     // content this page never painted.
-    if (render()) CONTENT_VERSION = STATE.content_version || null;
+    if (render()) {
+      CONTENT_VERSION = STATE.content_version || null;
+      LAST_FULL_RENDER = performance.now();
+    }
     placeMagWarning();
     if (!FIT_REPORTED) { FIT_REPORTED = true; reportFit(); }
   } catch (err) {

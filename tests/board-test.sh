@@ -3542,15 +3542,16 @@ if ! command -v node >/dev/null 2>&1; then
 else
     ST_JS=$(mktemp -t board-stamps-XXXXXX.js)
     if python3 - "$ROOT" "$ST_JS" <<'EXTRACT'
-import pathlib, sys
+import pathlib, re, sys
 root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 page = (root / "scripts/board/web/index.html").read_text()
 parts = []
-for fn in ("function panelChip(", "function panelsByName("):
+for fn in ("function panelChip(", "function panelsByName(", "function repaintNeeded("):
     start = page.index(fn)
     parts.append(page[start:page.index("\n}\n", start) + 3])
 harness = (root / "scripts/tests/fixtures/board-stamps-harness.js").read_text()
-out.write_text("\n".join(parts) + "\n" + harness)
+floor = re.search(r"^const RENDER_FLOOR_MS = .*$", page, re.M).group(0)
+out.write_text(floor + "\n" + "\n".join(parts) + "\n" + harness)
 EXTRACT
     then
         if OUT=$(node "$ST_JS" 2>&1); then

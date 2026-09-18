@@ -65,6 +65,16 @@ check("a reading past its own TTL is marked, and a fresh one is not", () => {
      "a refresh that failed says so however recent the reading");
 });
 
+check("the deck is redrawn on a change, and on the floor even without one", () => {
+  eq(repaintNeeded("abc", null, 0), true, "a page that has never drawn draws");
+  eq(repaintNeeded("abc", "abc", 0), false, "an unchanged version just after a draw skips");
+  eq(repaintNeeded("abc", "xyz", 0), true, "a changed version draws");
+  eq(repaintNeeded(undefined, "abc", 0), true, "a board sending no version draws every time");
+  eq(repaintNeeded("abc", "abc", RENDER_FLOOR_MS), true,
+     "and an unchanged version draws anyway once the floor has passed");
+  eq(RENDER_FLOOR_MS <= 15000, true, "the floor is short enough to be a floor");
+});
+
 check("every panel is found by name, the nested ones included", () => {
   STATE = {
     now: 100,
