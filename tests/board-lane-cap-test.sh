@@ -81,19 +81,25 @@ print('hold', p['hold'], 'evict', len(p['evict']))
 expect "hold [2, 3, 4] evict 0" \
 	"a lane whose owner is gone is taken with the free ones, never treated as a build to stop"
 
-echo "== a restart re-applies the cap without stopping anything =="
+echo "== nothing is stopped unless it is named, and the rest are taken as they end =="
 out=$(py "
 import lanes, os
 from pathlib import Path
 d = Path('$WORK/pool3'); d.mkdir(parents=True, exist_ok=True)
 (d / 'slot-2').write_text(chr(10).join([str(os.getpid()), '10', 'a build', '/w', 'b', '4']) + chr(10))
-killed = []
-r = lanes.apply(d, 3, 6, sleep=lambda s: None, stop_builds=False)
-print('held', r['held'], 'killed', len(r['killed']))
+# A restart, and the poll: neither names a lane, so neither ends anything.
+r = lanes.apply(d, 3, 6, sleep=lambda s: None)
+print('held', r['held'], 'killed', len(r['killed']), 'waiting', r['waiting'])
 print('survivor', (lanes.holder(d, 2) or {}).get('label'))
+# The build finishes on its own and releases its lane; the next pass takes it.
+(d / 'slot-2').unlink()
+r = lanes.apply(d, 3, 6, sleep=lambda s: None)
+print('after', r['held'], 'waiting', r['waiting'])
 ")
-expect "held [3, 4] killed 0" "a board coming back up takes the free lanes only"
-expect "survivor a build" "and leaves a build that predates it alone"
+expect "held [3, 4] killed 0 waiting [2]" \
+	"a pass that names no lane takes the free ones and stops nothing"
+expect "survivor a build" "so a build nobody chose to end keeps its lane"
+expect "after [2, 3, 4] waiting []" "and that lane is taken once the build in it finishes"
 
 echo "== stopping a build takes its children with it =="
 # The half that actually ends a build. Children first and by the pool's own
@@ -116,6 +122,37 @@ top.wait(timeout=5)
 expect "had True signalled True survivors 0" \
 	"a build and everything it backgrounded are gone, not just the process holding the lane"
 
+echo "== only a build that is in the way can be named for stopping =="
+# The page sends lane numbers. They are checked against what the plan would
+# actually take, so a number that names something else — a lane below the cap,
+# a lane nothing is running in, a typo — can never become a way to have the
+# board kill an arbitrary build on request.
+out=$(py "
+import pathlib, types, state, actions, lanes
+state.adopt(pathlib.Path('$WORK/state2'))
+d = pathlib.Path('$WORK/pool4'); d.mkdir(parents=True, exist_ok=True)
+import os
+def slot(n, label):
+    (d / f'slot-{n}').write_text(chr(10).join([str(os.getpid()), '10', label, '/w/tree', 'b', '4']) + chr(10))
+slot(1, 'below the cap'); slot(3, 'in the way')
+pool = types.SimpleNamespace(total=6, dir=str(d))
+# Lane 1 is inside the new agent range and lane 9 does not exist, so neither is
+# stoppable; only lane 3 is. Nothing is killed here because the stub pid is this
+# test process — what is checked is which lanes the action is willing to name.
+plan = lanes.plan(d, 3, 6)
+print('inway', sorted(h['lane'] for h in plan['evict']))
+r = actions._lanes_action({'lanes': 3, 'stop': [1, 9]}, pool)
+print('refused', 'nothing to stop' in r.message, 'survives', (lanes.holder(d, 1) or {}).get('label'))
+try:
+    actions._lanes_action({'lanes': 99}, pool); print('bounds NO-ERROR')
+except actions.ActionError as e:
+    print('bounds', 'between 2 and 6' in str(e))
+")
+expect "inway [3]" "only the lane carrying a build above the new cap is in the way"
+expect "refused True survives below the cap" \
+	"a lane that is not in the way is refused by name, and the build in it is untouched"
+expect "bounds True" "a count outside what the pool can offer is refused before anything moves"
+
 echo "== the count is bounded at both ends =="
 out=$(py "
 import pathlib, state, settings
@@ -129,6 +166,33 @@ expect "clean [3, 6, None, None, None, None, None, 2]" "only a count the pool ca
 expect "default 6" "an unset preference is the pool's own total"
 expect "stored 3" "a stored count is what the board applies"
 expect "cleared None 6" "choosing the pool's own total stores nothing, so a resize still moves it"
+
+echo "== the dialog offers exactly the builds the server would take =="
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    LN_JS=$(mktemp -t board-lanes-XXXXXX.js)
+    if python3 - "$ROOT" "$LN_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+start = page.index("function lanesInTheWay(")
+fn = page[start:page.index("\n}\n", start) + 3]
+harness = (root / "scripts/tests/fixtures/board-lanes-harness.js").read_text()
+out.write_text(fn + "\n" + harness)
+EXTRACT
+    then
+        if OUT=$(node "$LN_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "the dialog lists the builds in the way, and nothing else"
+        else
+            fail "lane dialog: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract lanesInTheWay() from the page — has it been renamed?"
+    fi
+    rm -f "$LN_JS"
+fi
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "board-lane-cap: all checks passed"; else echo "board-lane-cap: $FAILED check(s) failed"; fi

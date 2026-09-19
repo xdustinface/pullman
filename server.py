@@ -1152,6 +1152,11 @@ class BoardHandler(BaseHTTPRequestHandler):
             waiting[sess.name] = watch.waiting_since(sess.name, now)
         watch.forget({s.name for s in live_sessions})
         account_move = self._advance_account_move(engine, live_sessions, facts, waiting)
+        # A lane left carrying a build the operator chose to let finish is taken
+        # the moment it ends. Nothing is stopped here — the poll never names a
+        # lane — so this only ever collects what has already freed itself.
+        with contextlib.suppress(OSError):
+            self.server.board.apply_lane_cap()
         work_attention = {
             s.pr: waiting[s.name]
             for s in live_sessions
@@ -2065,5 +2070,5 @@ def serve(board: Board, port: int, *, once: bool = False, token: str | None = No
     # this board existed, and a build running since then is not what the
     # operator was asking to stop when they set it.
     with contextlib.suppress(OSError):
-        board.apply_lane_cap(stop_builds=False)
+        board.apply_lane_cap()
     return BoardServer(("127.0.0.1", port), board, token or mint_token(), once)

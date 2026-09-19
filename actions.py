@@ -1436,13 +1436,29 @@ def _lanes_action(payload: dict, pool: object) -> ActionResult:
     wanted = settings.clean_lanes(payload.get("lanes"), pool.total)
     if wanted is None:
         raise ActionError(f"lanes must be a number between {lanes.MIN_LANES} and {pool.total}")
+    # Which builds to end, named by lane. Only a lane the plan would actually
+    # take can be named: a number from the page is checked against what is in
+    # the way rather than trusted, so this can never become a way to kill an
+    # arbitrary build by asking the board to.
+    asked = {int(n) for n in (payload.get("stop") or []) if str(n).strip().lstrip("-").isdigit()}
+    in_the_way = {h["lane"] for h in lanes.plan(Path(pool.dir), wanted, pool.total)["evict"]}
+    stop = sorted(asked & in_the_way)
+    refused = sorted(asked - in_the_way)
+
     settings.set_lane_total(wanted, pool.total)
-    report = lanes.apply(Path(pool.dir), wanted, pool.total)
-    killed = report["killed"]
+    report = lanes.apply(Path(pool.dir), wanted, pool.total, stop_lanes=stop)
+    killed, waiting = report["killed"], report["waiting"]
     said = f"{wanted} of {pool.total} lanes, {report['agents']} for agents"
     if killed:
         where = ", ".join(sorted({h["worktree"].rsplit("/", 1)[-1] or "?" for h in killed}))
         said += f" — stopped {len(killed)} build{'' if len(killed) == 1 else 's'} in {where}"
+    if waiting:
+        said += (
+            f", and {len(waiting)} lane{'' if len(waiting) == 1 else 's'} "
+            "will be taken once the build in it finishes"
+        )
+    if refused:
+        said += f" (lane {', '.join(str(n) for n in refused)} had nothing to stop)"
     return ActionResult(True, 0, said, [])
 
 

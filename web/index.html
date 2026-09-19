@@ -258,6 +258,16 @@ button { font: inherit; color: inherit; }
 .acct-refresh svg { width: 12px; height: 12px; }
 .acct-refresh.spin { color: var(--accent); }
 .acct-refresh.spin svg { animation: acct-spin .9s linear infinite; }
+/* One row per build a lower lane count would displace: what it is, where, and
+   how long it has been going, with the tick that ends it. */
+.lanerow { display: flex; align-items: center; gap: 10px; padding: 7px 9px; border-radius: var(--r-sm);
+  cursor: pointer; border: 1px solid transparent; }
+.lanerow:hover { background: var(--surf2); border-color: var(--line); }
+.lanewhat { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.lanewhat b { font-size: 12px; font-weight: 600; }
+.lanewhat .mono { font-size: 10px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lanewhen { font-size: 10.5px; color: var(--faint); }
+
 .acct-foot { padding: 7px 7px 2px; font-size: 10.5px; color: var(--faint); line-height: 1.35;
   border-top: 1px solid var(--line); margin-top: 5px; }
 
@@ -1177,6 +1187,22 @@ button { font: inherit; color: inherit; }
       <div class="composeacts">
         <span class="sp"></span>
         <button class="rbtn" data-todo="trashclose">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lowering the lane count: which builds to end, and which to let finish.
+       Nothing is ticked when it opens. The board takes every free lane either
+       way, and a lane whose build is left running is taken the moment it ends,
+       so the safe answer is also the default one. -->
+  <div class="composedim" id="lanedim" hidden>
+    <div class="composecard wide" role="dialog" aria-modal="true" aria-label="Build lanes">
+      <div class="composehead">Fewer build lanes<span class="mono" id="lane-summary"></span></div>
+      <div class="trashlist" id="lane-list"></div>
+      <div class="composeacts">
+        <span class="sp"></span>
+        <button class="rbtn" data-lane="cancel">Cancel</button>
+        <button class="rbtn primary" data-lane="apply" id="lane-apply">Apply</button>
       </div>
     </div>
   </div>
@@ -3471,6 +3497,15 @@ document.addEventListener("click", ev => {
     choosePR(pick.dataset.runnerPr);
     return;
   }
+  const laneAct = ev.target.closest("[data-lane]");
+  if (laneAct) {
+    const wanted = LANE_PENDING && LANE_PENDING.wanted;
+    const stop = LANE_PENDING ? [...LANE_PENDING.lanes] : [];
+    const apply = laneAct.dataset.lane === "apply";
+    closeLaneDialog();
+    if (apply && wanted) setBoardLanes(wanted, stop);
+    return;
+  }
   if (ev.target.closest("[data-pv=close]")) { closePRView(); return; }
   const past = ev.target.closest("[data-past]");
   if (past) {
@@ -3969,6 +4004,14 @@ document.addEventListener("input", ev => {
     setBoardLanes(ev.target.value);
     return;
   }
+  const pick = ev.target && ev.target.closest && ev.target.closest("[data-lane-pick]");
+  if (pick && LANE_PENDING) {
+    const lane = Number(pick.dataset.lanePick);
+    if (pick.checked) LANE_PENDING.lanes.add(lane); else LANE_PENDING.lanes.delete(lane);
+    const n = LANE_PENDING.lanes.size;
+    el("lane-apply").textContent = n ? `Stop ${n} and apply` : "Apply, stopping nothing";
+    return;
+  }
   if (ev.target && ev.target.id === "logfilter") {
     LOG_FILTER = ev.target.value;
     renderRunner(true);
@@ -4200,24 +4243,67 @@ function renderLanes() {
     + " — lowering this stops what is building in the lanes it takes, newest first.";
 }
 
-async function setBoardLanes(value) {
+/* The builds standing in the lanes a new count would take.
+
+   Read from the lanes panel the board already sends, so the dialog and the
+   panel can never disagree about what is running where. A lane the board is
+   already holding is not a build and never appears. */
+function lanesInTheWay(wanted) {
+  const s = (STATE && STATE.settings) || {};
+  const data = (panel("lanes").data) || {};
+  const agentsNow = s.lanes_agents || 0;
+  const agentsThen = Math.max(1, wanted - (s.lanes - agentsNow));
+  return (data.slots || []).filter(slot =>
+    slot.n > agentsThen && slot.n <= agentsNow && slot.occupied && slot.alive !== false
+    && !String(slot.label || "").startsWith("board: lane cap"));
+}
+
+let LANE_PENDING = null;
+
+function openLaneDialog(wanted, running) {
+  LANE_PENDING = { wanted, lanes: new Set() };
+  el("lane-summary").textContent = `${wanted} lanes · ${running.length} building`;
+  el("lane-list").innerHTML = running
+    .sort((a, b) => (b.since || 0) - (a.since || 0))
+    .map(slot => {
+      const tree = String(slot.worktree || "").split("/").pop() || "?";
+      return `<label class="lanerow"><input type="checkbox" data-lane-pick="${slot.n}">`
+        + `<span class="lanewhat"><b>${esc(slot.label || "a build")}</b>`
+        + `<span class="mono">${esc(tree)}${slot.branch ? " · " + esc(slot.branch) : ""}</span></span>`
+        + `<span class="mono lanewhen">${ageSpan(slot.since, "", true)}</span></label>`;
+    }).join("")
+    + `<div class="note">Ticked builds are stopped now. The rest keep their lane, `
+    + `and the board takes it as each one finishes.</div>`;
+  el("lanedim").hidden = false;
+  tickAges();
+}
+
+function closeLaneDialog() {
+  el("lanedim").hidden = true;
+  LANE_PENDING = null;
+  renderLanes();
+}
+
+async function setBoardLanes(value, stop = []) {
   const previous = (STATE && STATE.settings && STATE.settings.lanes) || null;
-  if (Number(value) < Number(previous)
-      && !confirm(`Drop to ${value} build lanes?\n\nWhatever is building in the lanes above it is stopped, newest first.`)) {
-    renderLanes();
-    return;
+  const wanted = Number(value);
+  // Lowering past a running build asks which ones to end rather than deciding
+  // for the operator. With nothing in the way there is nothing to ask about.
+  if (wanted < Number(previous)) {
+    const running = lanesInTheWay(wanted);
+    if (running.length) { openLaneDialog(wanted, running); return; }
   }
   BOARD_LANES_BUSY = true;
   try {
     const res = await fetch("/api/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
-      body: JSON.stringify({ lanes: Number(value) }),
+      body: JSON.stringify({ lanes: wanted, stop }),
     });
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.ok) {
-      if (STATE && STATE.settings) STATE.settings.lanes = Number(value);
-      toast(body.message || "saved", previous === Number(value) ? null : () => setBoardLanes(previous));
+      if (STATE && STATE.settings) STATE.settings.lanes = wanted;
+      toast(body.message || "saved", previous === wanted ? null : () => setBoardLanes(previous));
     } else {
       toast(body.message || body.error || `the board refused this (${res.status})`, null, true);
     }

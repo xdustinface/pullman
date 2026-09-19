@@ -228,14 +228,20 @@ def _process_table() -> list[dict]:
 
 
 def apply(
-    pool_dir: Path, total: int, pool_total: int, sleep=time.sleep, stop_builds: bool = True
+    pool_dir: Path, total: int, pool_total: int, sleep=time.sleep, stop_lanes: object = ()
 ) -> dict:
-    """Make the lanes match `total`, killing the newest builds that are in the way.
+    """Make the lanes match `total`, stopping only the builds named in `stop_lanes`.
+
+    Nothing is killed unless it was asked for by lane number. A build left
+    running keeps its lane, and the lane is taken the moment it finishes, so the
+    cap arrives either at once or by attrition depending on what the operator
+    chose to end. That is also what makes a board restart safe: it re-applies
+    with nothing named, so a build older than this board is never its business.
 
     Order matters: a lane is given back before any is taken, so raising the
-    number never passes through a moment of holding more than it should; and a
-    build is killed only once its lane is the one still needed.
+    number never passes through a moment of holding more than it should.
     """
+    wanted_stops = {int(n) for n in (stop_lanes or ())}
     steps = plan(pool_dir, total, pool_total)
     for lane in steps["release"]:
         release(pool_dir, lane)
@@ -244,7 +250,7 @@ def apply(
     # has been running since before it restarted is not what the operator was
     # asking to stop when they set that number. So a restart takes the free
     # lanes and waits for the rest.
-    for held in steps["evict"] if stop_builds else []:
+    for held in [h for h in steps["evict"] if h["lane"] in wanted_stops]:
         rows = _process_table()
         evict(rows, held["pid"], sleep=sleep)
         deadline = time.time() + RELEASE_WAIT_SECONDS
@@ -263,6 +269,10 @@ def apply(
     return {
         "total": total,
         "agents": steps["wanted"],
+        # The lanes still carrying a build the operator chose to let finish.
+        # They are taken as each one ends, which is why the cap is re-applied on
+        # the poll rather than only when the number is changed.
+        "waiting": [h["lane"] for h in steps["evict"] if h["lane"] not in wanted_stops],
         "held": sorted(
             n for n in range(1, pool_total + 1) if (holder(pool_dir, n) or {}).get("ours")
         ),

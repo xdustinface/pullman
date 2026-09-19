@@ -1069,13 +1069,22 @@ class Board:
             "lanes_agents": lanes.agent_cap(total),
         }
 
-    def apply_lane_cap(self, *, stop_builds: bool = False) -> dict | None:
-        """Put the stored lane cap back in force. Called when the board starts."""
+    def apply_lane_cap(self, stop_lanes: object = ()) -> dict | None:
+        """Put the stored lane cap back in force, stopping only what was named.
+
+        Called when the board starts and on the poll, both with nothing named:
+        a lane carrying a build the operator let finish is taken when it ends,
+        without anything having to be killed to get there.
+        """
         pool = self.lane_pool()
         if pool is None or not pool.total:
             return None
         total = settings.lane_total(pool.total)
-        return lanes.apply(Path(pool.dir), total, pool.total, stop_builds=stop_builds)
+        if total >= pool.total and not stop_lanes:
+            # No cap in force, so there is nothing to hold and no reason to walk
+            # the pool on every poll.
+            return None
+        return lanes.apply(Path(pool.dir), total, pool.total, stop_lanes=stop_lanes)
 
     def forget_sessions(self) -> None:
         """Drop the live-session cache, so a dismiss is visible on the next poll."""
