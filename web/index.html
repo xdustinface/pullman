@@ -3503,7 +3503,7 @@ document.addEventListener("click", ev => {
     const stop = LANE_PENDING ? [...LANE_PENDING.lanes] : [];
     const apply = laneAct.dataset.lane === "apply";
     closeLaneDialog();
-    if (apply && wanted) setBoardLanes(wanted, stop);
+    if (apply && wanted) setBoardLanes(wanted, stop, true);
     return;
   }
   if (ev.target.closest("[data-pv=close]")) { closePRView(); return; }
@@ -4284,14 +4284,28 @@ function closeLaneDialog() {
   renderLanes();
 }
 
-async function setBoardLanes(value, stop = []) {
+/* Whether a lane change still has to be put to the operator.
+
+   Its own function because getting it wrong is invisible: the first version
+   asked again on the way back from the dialog, so Apply closed it and reopened
+   it in the same breath and the button read as dead. Answered from the three
+   things that decide it, and nothing else. */
+function laneChangeNeedsAsking(wanted, previous, answered, runningCount) {
+  if (answered) return false;
+  if (!(wanted < previous)) return false;
+  return runningCount > 0;
+}
+
+async function setBoardLanes(value, stop = [], answered = false) {
   const previous = (STATE && STATE.settings && STATE.settings.lanes) || null;
   const wanted = Number(value);
   // Lowering past a running build asks which ones to end rather than deciding
-  // for the operator. With nothing in the way there is nothing to ask about.
-  if (wanted < Number(previous)) {
-    const running = lanesInTheWay(wanted);
-    if (running.length) { openLaneDialog(wanted, running); return; }
+  // for the operator. With nothing in the way, or with the question already
+  // answered in the dialog, there is nothing to ask about.
+  const running = lanesInTheWay(wanted);
+  if (laneChangeNeedsAsking(wanted, Number(previous), answered, running.length)) {
+    openLaneDialog(wanted, running);
+    return;
   }
   BOARD_LANES_BUSY = true;
   try {

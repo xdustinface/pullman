@@ -176,8 +176,10 @@ else
 import pathlib, sys
 root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 page = (root / "scripts/board/web/index.html").read_text()
-start = page.index("function lanesInTheWay(")
-fn = page[start:page.index("\n}\n", start) + 3]
+fn = ""
+for name in ("function lanesInTheWay(", "function laneChangeNeedsAsking("):
+    start = page.index(name)
+    fn += page[start:page.index("\n}\n", start) + 3] + "\n"
 harness = (root / "scripts/tests/fixtures/board-lanes-harness.js").read_text()
 out.write_text(fn + "\n" + harness)
 EXTRACT

@@ -68,6 +68,16 @@ check("a board with no lanes panel offers nothing rather than throwing", () => {
   eq(lanesInTheWay(3).length, 0, "nothing known, nothing offered");
 });
 
+check("the dialog's own Apply never re-opens the dialog", () => {
+  // The fault this exists for: Apply called back into the same function, which
+  // asked again and reopened the dialog, so the button did nothing visible.
+  eq(laneChangeNeedsAsking(3, 6, false, 2), true, "lowering past running builds asks");
+  eq(laneChangeNeedsAsking(3, 6, true, 2), false, "and never asks twice once answered");
+  eq(laneChangeNeedsAsking(3, 6, false, 0), false, "with nothing in the way there is nothing to ask");
+  eq(laneChangeNeedsAsking(6, 3, false, 2), false, "raising the count asks nothing");
+  eq(laneChangeNeedsAsking(3, 3, false, 2), false, "and neither does picking what is already set");
+});
+
 if (failures) {
   console.log(`\n${failures} check(s) failed`);
   process.exit(1);
