@@ -1116,6 +1116,11 @@ button { font: inherit; color: inherit; }
          this tab, so the native shell and a browser window agree about it. -->
     <select class="rbtn tiny" id="boardmodel"
       title="Which model the board launches its sessions on. Takes effect on the next session started, not on one already running."></select>
+    <!-- How wide this machine is open for builds. Lowering it takes effect at
+         once and stops what is building in the lanes it takes, newest first,
+         which is what an operator asking for their machine back means. Hidden
+         on a board whose config has no build-lane pool to resize. -->
+    <select class="rbtn tiny" id="boardlanes" hidden></select>
     <button class="runnerbtn" id="todobtn" data-todo="open" title="Write a new work prompt (⌘N)">New</button>
     <div class="link" id="link"></div>
   </div>
@@ -1558,6 +1563,7 @@ function renderBand() {
   renderAccounts();
 
   renderModels();
+  renderLanes();
   // Chrome like the model pickers, and drawn from the same place for the same
   // reason: the work panel is rebuilt from the merge queue's own pass, and a
   // control that only exists sometimes must not depend on which pass ran.
@@ -3959,6 +3965,10 @@ document.addEventListener("input", ev => {
     setBoardModel(ev.target.value);
     return;
   }
+  if (ev.target && ev.target.id === "boardlanes") {
+    setBoardLanes(ev.target.value);
+    return;
+  }
   if (ev.target && ev.target.id === "logfilter") {
     LOG_FILTER = ev.target.value;
     renderRunner(true);
@@ -4116,6 +4126,9 @@ function modelOptions(selected, emptyLabel) {
 // still carries the old value, and letting it write the dropdown back would
 // undo the pick in front of the person who just made it.
 let BOARD_MODEL_BUSY = false;
+// Set while a lane change is in flight, so a poll landing mid-save does not put
+// the dropdown back to the number the board has not accepted yet.
+let BOARD_LANES_BUSY = false;
 
 // Rebuilt only when the markup would actually change, like the device pickers:
 // a poll landing while the list is open must not shut it.
@@ -4163,6 +4176,56 @@ async function setBoardModel(value) {
   }
   BOARD_MODEL_BUSY = false;
   renderModels();
+  ETAG = null;
+  poll();
+}
+
+/* The build-lane picker: every count the pool can offer, with what each one
+   leaves an agent. The agent figure comes from the board rather than being
+   worked out here, so the pool's reserve policy lives in one place. */
+function renderLanes() {
+  const sel = el("boardlanes");
+  if (!sel) return;
+  const s = (STATE && STATE.settings) || {};
+  if (!s.lanes_max) { sel.hidden = true; return; }
+  sel.hidden = false;
+  const opts = [];
+  for (let n = s.lanes_min || 2; n <= s.lanes_max; n++) {
+    opts.push(`<option value="${n}"${n === s.lanes ? " selected" : ""}>${n} lane${n === 1 ? "" : "s"}</option>`);
+  }
+  const wanted = opts.join("");
+  if (sel.innerHTML !== wanted) sel.innerHTML = wanted;
+  if (!BOARD_LANES_BUSY && Number(sel.value) !== s.lanes) sel.value = String(s.lanes);
+  sel.title = `${s.lanes} of ${s.lanes_max} build lanes, ${s.lanes_agents} of them for agents`
+    + " — lowering this stops what is building in the lanes it takes, newest first.";
+}
+
+async function setBoardLanes(value) {
+  const previous = (STATE && STATE.settings && STATE.settings.lanes) || null;
+  if (Number(value) < Number(previous)
+      && !confirm(`Drop to ${value} build lanes?\n\nWhatever is building in the lanes above it is stopped, newest first.`)) {
+    renderLanes();
+    return;
+  }
+  BOARD_LANES_BUSY = true;
+  try {
+    const res = await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      body: JSON.stringify({ lanes: Number(value) }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.ok) {
+      if (STATE && STATE.settings) STATE.settings.lanes = Number(value);
+      toast(body.message || "saved", previous === Number(value) ? null : () => setBoardLanes(previous));
+    } else {
+      toast(body.message || body.error || `the board refused this (${res.status})`, null, true);
+    }
+  } catch (err) {
+    toast(`the board could not save that: ${err}`, null, true);
+  }
+  BOARD_LANES_BUSY = false;
+  renderLanes();
   ETAG = null;
   poll();
 }

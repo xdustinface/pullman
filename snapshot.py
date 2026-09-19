@@ -19,10 +19,12 @@ import re
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 import backends
 import backlog
 import conversations
+import lanes
 import sessions
 import settings
 import state
@@ -480,6 +482,11 @@ class Board:
                     "models": [
                         {"id": m, "label": settings.MODEL_LABELS.get(m, m)} for m in settings.MODELS
                     ],
+                    # How wide the machine is open for builds. The agent figure
+                    # rides along because it is what the number actually costs
+                    # an agent, and deriving it on the page would put the pool's
+                    # reserve policy in two places.
+                    **self._lane_settings(),
                 },
                 # Branch to open pull request, so a lane or a queued ticket can
                 # say which review its build belongs to. Built once here rather
@@ -1044,6 +1051,31 @@ class Board:
             )
         items.sort(key=lambda i: i.get("removed_at") or 0, reverse=True)
         return items
+
+    def lane_pool(self):
+        """The build-lane pool this board can resize, or None if it has none."""
+        pools = self.cfg.pools_of("slots")
+        return pools[0] if pools else None
+
+    def _lane_settings(self) -> dict:
+        pool = self.lane_pool()
+        if pool is None or not pool.total:
+            return {}
+        total = settings.lane_total(pool.total)
+        return {
+            "lanes": total,
+            "lanes_max": pool.total,
+            "lanes_min": lanes.MIN_LANES,
+            "lanes_agents": lanes.agent_cap(total),
+        }
+
+    def apply_lane_cap(self, *, stop_builds: bool = False) -> dict | None:
+        """Put the stored lane cap back in force. Called when the board starts."""
+        pool = self.lane_pool()
+        if pool is None or not pool.total:
+            return None
+        total = settings.lane_total(pool.total)
+        return lanes.apply(Path(pool.dir), total, pool.total, stop_builds=stop_builds)
 
     def forget_sessions(self) -> None:
         """Drop the live-session cache, so a dismiss is visible on the next poll."""

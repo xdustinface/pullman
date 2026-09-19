@@ -1,0 +1,270 @@
+"""How many build lanes this machine offers, set from the board.
+
+`scripts/build-slot.sh` caps concurrent builds, and its total is a constant in
+the script with an env override. Neither reaches the fleet: every worktree runs
+its *own* checkout of that script, and most sit on branches cut before any
+given change, so a new config knob would be read by almost none of them. What
+they do share is the pool directory, because that is one path on the machine.
+
+So the cap is applied by holding lanes rather than by configuring them. The
+board writes ordinary slot files of its own, and a lane holding one is a lane
+nothing else can take — whatever version of the script asks, and whichever
+worktree asks from. Lowering the number therefore binds instantly and
+everywhere, which a constant never could.
+
+Which lanes to hold follows from how the pool is filled. Builds take the lowest
+free lane, and an agent counts free lanes only within its own cap of
+`total - RESERVED_LANES`, so the top lanes are the operator's interactive
+reserve without being marked. Holding from the top of the *agent* range down
+therefore takes lanes away from agents first and leaves that reserve intact.
+
+Writes go through a temporary file and a rename: a half-written slot file reads
+as a free lane, which is the one failure this pool must never have.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import subprocess
+import time
+from pathlib import Path
+
+# The pool's own policy, mirrored from `build-slot.sh`. Changing it there means
+# changing it here, which `scripts/tests/board-lane-cap-test.sh` enforces.
+RESERVED_LANES = 2
+# The smallest cap worth offering. Below this the machine cannot run the
+# operator's own build and an agent's at the same time, which is the pool's
+# whole purpose.
+MIN_LANES = 2
+# How a held lane names itself, so `just build-slots` and the board agree about
+# who is holding it and why.
+HOLD_LABEL = "board: lane cap"
+
+
+def agent_cap(total: int) -> int:
+    """How many lanes an agent may fill at a total of `total`.
+
+    The pool's own clamp, repeated rather than inferred: an agent always sees at
+    least one lane however low the total goes, or lowering the cap would stop
+    every agent build instead of slowing it.
+    """
+    return max(1, total - RESERVED_LANES)
+
+
+def _slot(pool_dir: Path, n: int) -> Path:
+    return pool_dir / f"slot-{n}"
+
+
+def _read(path: Path) -> list[str] | None:
+    try:
+        return path.read_text("utf-8").splitlines()
+    except OSError:
+        return None
+
+
+def _stamp(text: str) -> float:
+    try:
+        return float(text.strip())
+    except ValueError:
+        return 0.0
+
+
+def holder(pool_dir: Path, n: int) -> dict | None:
+    """Who holds lane `n`: its pid, when it started, and what it is doing."""
+    lines = _read(_slot(pool_dir, n))
+    if not lines or not lines[0].strip().isdigit():
+        return None
+    return {
+        "lane": n,
+        "pid": int(lines[0].strip()),
+        "since": _stamp(lines[1]) if len(lines) > 1 else 0.0,
+        "label": lines[2].strip() if len(lines) > 2 else "",
+        "worktree": lines[3].strip() if len(lines) > 3 else "",
+        "branch": lines[4].strip() if len(lines) > 4 else "",
+        "ours": len(lines) > 2 and lines[2].startswith(HOLD_LABEL),
+    }
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def hold(pool_dir: Path, n: int, total: int) -> bool:
+    """Take lane `n` for the board. False when something else already has it."""
+    path = _slot(pool_dir, n)
+    if path.exists():
+        return False
+    body = "\n".join(
+        [
+            str(os.getpid()),
+            str(int(time.time())),
+            f"{HOLD_LABEL} {total}",
+            str(pool_dir),
+            "-",
+            "0",
+        ]
+    )
+    tmp = path.with_suffix(f".tmp-{os.getpid()}-{n}")
+    try:
+        pool_dir.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(body + "\n", "utf-8")
+        # `link` rather than `replace`: it fails when the target exists, so two
+        # writers racing for one lane cannot both believe they took it.
+        os.link(tmp, path)
+        return True
+    except OSError:
+        return False
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+
+
+def release(pool_dir: Path, n: int) -> bool:
+    """Give back a lane the board is holding. Never one somebody else took."""
+    held = holder(pool_dir, n)
+    if held is None or not held["ours"]:
+        return False
+    with contextlib.suppress(OSError):
+        _slot(pool_dir, n).unlink()
+        return True
+    return False
+
+
+def plan(pool_dir: Path, total: int, pool_total: int) -> dict:
+    """What has to change for the agent range to be `agent_cap(total)` wide.
+
+    Returns the lanes to hold, the lanes to give back, and the builds that are
+    standing where a held lane needs to be — newest first, because a build that
+    started a minute ago has the least to lose and is the one the operator means
+    when they say to make room now.
+    """
+    wanted = agent_cap(total)
+    agent_lanes = list(range(1, agent_cap(pool_total) + 1))
+    keep = agent_lanes[:wanted]
+    take = agent_lanes[wanted:]
+
+    to_release = [n for n in agent_lanes if n in keep and (holder(pool_dir, n) or {}).get("ours")]
+    to_hold, standing = [], []
+    for n in take:
+        held = holder(pool_dir, n)
+        if held is None:
+            to_hold.append(n)
+        elif held["ours"]:
+            continue
+        elif not alive(held["pid"]):
+            # A dead owner's lane is the pool's to reap, not a build to kill.
+            to_hold.append(n)
+        else:
+            standing.append(held)
+    standing.sort(key=lambda h: h["since"], reverse=True)
+    return {"wanted": wanted, "hold": to_hold, "release": to_release, "evict": standing}
+
+
+# How long a build gets to die politely before it is killed outright, and how
+# long its lane may take to come back after that. The pool's own teardown uses
+# the same two-pass shape: TERM the subtree deepest-first, pause, then KILL only
+# what is still there *and* still the same command, so a pid recycled onto a
+# stranger in between is never signalled.
+TERM_GRACE_SECONDS = 2.0
+RELEASE_WAIT_SECONDS = 5.0
+
+
+def _subtree_deepest_first(rows: list[dict], root: int) -> list[tuple[int, str]]:
+    kids: dict[int, list[int]] = {}
+    by_pid: dict[int, dict] = {}
+    for row in rows:
+        kids.setdefault(row["ppid"], []).append(row["pid"])
+        by_pid[row["pid"]] = row
+    out: list[tuple[int, str]] = []
+
+    def walk(pid: int, depth: int) -> None:
+        for child in kids.get(pid, []):
+            walk(child, depth + 1)
+        if pid in by_pid:
+            out.append((depth, pid, by_pid[pid]["command"]))
+
+    walk(root, 0)
+    out.sort(key=lambda item: -item[0])
+    return [(pid, command) for _, pid, command in out]
+
+
+def evict(rows: list[dict], pid: int, sleep=time.sleep) -> int:
+    """End the build holding a lane, children first. Returns how many it signalled."""
+    targets = _subtree_deepest_first(rows, pid)
+    if not targets:
+        return 0
+    for target, _ in targets:
+        with contextlib.suppress(OSError):
+            os.kill(target, 15)
+    sleep(TERM_GRACE_SECONDS)
+    live = {row["pid"]: row["command"] for row in _process_table()}
+    for target, command in targets:
+        if live.get(target) == command:
+            with contextlib.suppress(OSError):
+                os.kill(target, 9)
+    return len(targets)
+
+
+def _process_table() -> list[dict]:
+    try:
+        out = subprocess.run(  # noqa: S603 - fixed argv
+            ["ps", "-Ao", "pid=,ppid=,command="], capture_output=True, text=True, timeout=15
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    rows = []
+    for line in out.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            rows.append({"pid": int(parts[0]), "ppid": int(parts[1]), "command": parts[2]})
+    return rows
+
+
+def apply(
+    pool_dir: Path, total: int, pool_total: int, sleep=time.sleep, stop_builds: bool = True
+) -> dict:
+    """Make the lanes match `total`, killing the newest builds that are in the way.
+
+    Order matters: a lane is given back before any is taken, so raising the
+    number never passes through a moment of holding more than it should; and a
+    build is killed only once its lane is the one still needed.
+    """
+    steps = plan(pool_dir, total, pool_total)
+    for lane in steps["release"]:
+        release(pool_dir, lane)
+    killed = []
+    # A board coming back up applies the cap it was left with, and a build that
+    # has been running since before it restarted is not what the operator was
+    # asking to stop when they set that number. So a restart takes the free
+    # lanes and waits for the rest.
+    for held in steps["evict"] if stop_builds else []:
+        rows = _process_table()
+        evict(rows, held["pid"], sleep=sleep)
+        deadline = time.time() + RELEASE_WAIT_SECONDS
+        while time.time() < deadline and _slot(pool_dir, held["lane"]).exists():
+            if not alive(held["pid"]):
+                # The build is gone and its own release never ran, so the lane
+                # is the pool's to reclaim rather than a holder's to give back.
+                with contextlib.suppress(OSError):
+                    _slot(pool_dir, held["lane"]).unlink()
+                break
+            sleep(0.2)
+        killed.append(held)
+        hold(pool_dir, held["lane"], total)
+    for lane in steps["hold"]:
+        hold(pool_dir, lane, total)
+    return {
+        "total": total,
+        "agents": steps["wanted"],
+        "held": sorted(
+            n for n in range(1, pool_total + 1) if (holder(pool_dir, n) or {}).get("ours")
+        ),
+        "killed": killed,
+    }

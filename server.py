@@ -513,7 +513,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             elif route == "/api/account":
                 self._account(payload)
             elif route == "/api/settings":
-                result = settings_action(payload)
+                result = settings_action(payload, self.server.board.lane_pool())
                 self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
             elif route == "/api/session":
                 self._session(payload)
@@ -2060,4 +2060,10 @@ def mint_token() -> str:
 
 def serve(board: Board, port: int, *, once: bool = False, token: str | None = None) -> BoardServer:
     """Bind the board to loopback. The caller runs `serve_forever`."""
+    # The lane cap is held by this process, so a restart drops it and it has to
+    # be taken again. Never stopping a build to do so: the cap was set before
+    # this board existed, and a build running since then is not what the
+    # operator was asking to stop when they set it.
+    with contextlib.suppress(OSError):
+        board.apply_lane_cap(stop_builds=False)
     return BoardServer(("127.0.0.1", port), board, token or mint_token(), once)

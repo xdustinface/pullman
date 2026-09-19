@@ -2,7 +2,8 @@
 
 One file, in the board's own state directory, for the choices that belong to
 the board rather than to a single card or a single browser tab. Today that is
-the model its Claude sessions run on.
+the model its Claude sessions run on, and how many build lanes the machine
+offers.
 
 Deliberately not `localStorage`: the page is not the only reader. The command a
 session launches with is built server-side, the native shell and a browser tab
@@ -20,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 
+import lanes
 import todos
 
 # The models the board is willing to launch, by their Claude CLI alias.
@@ -91,5 +93,41 @@ def set_model(value: object) -> str | None:
         values["model"] = chosen
     else:
         values.pop("model", None)
+    save(values)
+    return chosen
+
+
+def clean_lanes(value: object, pool_total: int) -> int | None:
+    """A lane count the pool can actually offer, or `None` for "leave it alone".
+
+    Bounded at both ends rather than trusted: below `MIN_LANES` the machine
+    cannot run the operator's own build beside an agent's, which is what the
+    pool is for, and above the pool's own total there is nothing to hand out.
+    """
+    try:
+        wanted = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    if wanted < lanes.MIN_LANES or wanted > pool_total:
+        return None
+    return wanted
+
+
+def lane_total(pool_total: int) -> int:
+    """The lane count in force: the operator's choice, or the pool's own total."""
+    chosen = clean_lanes(load().get("lanes"), pool_total)
+    return pool_total if chosen is None else chosen
+
+
+def set_lane_total(value: object, pool_total: int) -> int | None:
+    values = load()
+    chosen = clean_lanes(value, pool_total)
+    if chosen is None or chosen == pool_total:
+        # The pool's own total is the absence of a choice, not a choice to
+        # match it: leaving a number on file that happens to equal the default
+        # would pin the board to it if the pool were ever resized.
+        values.pop("lanes", None)
+    else:
+        values["lanes"] = chosen
     save(values)
     return chosen

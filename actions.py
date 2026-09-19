@@ -30,6 +30,7 @@ import account_moves
 import attention
 import backends
 import backlog
+import lanes
 import sessions
 import settings
 import state
@@ -1402,13 +1403,20 @@ def _backlog_run(subject: str, force: bool) -> ActionResult:
     return ActionResult(True, 0, "sent to the session", [name])
 
 
-def settings_action(payload: dict) -> ActionResult:
-    """Change a board-wide preference. Today: which model sessions launch on.
+def settings_action(payload: dict, pool: object = None) -> ActionResult:
+    """Change a board-wide preference: the session model, or the build lanes.
 
-    Takes effect on the next session the board starts, never on one already
-    running — a model is chosen when Claude is launched, so a live pane keeps
-    the one it was started with until it is restarted.
+    A model takes effect on the next session the board starts, never on one
+    already running — a model is chosen when Claude is launched, so a live pane
+    keeps the one it was started with until it is restarted.
+
+    A lane count takes effect at once, and downwards that means ending builds:
+    the operator lowering it is asking for the machine back now, so the lanes
+    above the new cap are taken and whatever was building in them is stopped,
+    newest first. Nothing touches the lanes reserved for interactive builds.
     """
+    if "lanes" in payload:
+        return _lanes_action(payload, pool)
     if "model" not in payload:
         raise ActionError("nothing to set")
     wanted = payload.get("model")
@@ -1420,6 +1428,22 @@ def settings_action(payload: dict) -> ActionResult:
     chosen = settings.set_model(wanted)
     label = settings.MODEL_LABELS.get(chosen, "your Claude default")
     return ActionResult(True, 0, f"new sessions will run on {label}", [])
+
+
+def _lanes_action(payload: dict, pool: object) -> ActionResult:
+    if pool is None or not getattr(pool, "total", 0):
+        raise ActionError("this board has no build-lane pool to resize", 409)
+    wanted = settings.clean_lanes(payload.get("lanes"), pool.total)
+    if wanted is None:
+        raise ActionError(f"lanes must be a number between {lanes.MIN_LANES} and {pool.total}")
+    settings.set_lane_total(wanted, pool.total)
+    report = lanes.apply(Path(pool.dir), wanted, pool.total)
+    killed = report["killed"]
+    said = f"{wanted} of {pool.total} lanes, {report['agents']} for agents"
+    if killed:
+        where = ", ".join(sorted({h["worktree"].rsplit("/", 1)[-1] or "?" for h in killed}))
+        said += f" — stopped {len(killed)} build{'' if len(killed) == 1 else 's'} in {where}"
+    return ActionResult(True, 0, said, [])
 
 
 def account_action(provider, payload: dict) -> ActionResult:
