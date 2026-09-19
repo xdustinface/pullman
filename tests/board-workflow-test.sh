@@ -905,7 +905,7 @@ DRAFT='────
   ⏵⏵ bypass permissions on'
 out=$(REST="$REST" WORKING="$WORKING" MENU="$MENU" DRAFT="$DRAFT" py "
 import os, account_moves as m
-at = dict(ended=False, running_claude=True, conversation=True, reader=False,
+at = dict(ended=False, running_claude=True, conversation=True, tree=True, reader=False,
           busy_below=False, screen=os.environ['REST'], at_rest=True)
 def v(**over):
     return m.decide(**{**at, **over})[0]
@@ -913,6 +913,7 @@ print('rest', v())
 print('ended', v(ended=True))
 print('noclaude', v(running_claude=False))
 print('noconv', v(conversation=False))
+print('notree', v(tree=False))
 print('reader', v(reader=True))
 print('below', v(busy_below=True))
 print('working', v(screen=os.environ['WORKING']))
@@ -927,6 +928,7 @@ expect "rest move" "a session at an empty prompt with nothing running under it i
 expect "ended done" "one whose Claude has exited needs nothing, it starts on the new login when opened"
 expect "noclaude done" "and so does one with no Claude running in it at all"
 expect "noconv leave" "one with no saved conversation is never restarted, since that would empty it"
+expect "notree leave" "nor one whose folder is gone, since the restart would kill it and start nothing"
 expect "reader wait" "one open in the board waits until nobody is reading it"
 expect "below wait" "one with anything still running under its Claude waits, whatever the screen says"
 expect "working wait" "one mid-turn waits"
@@ -1190,10 +1192,47 @@ for what, call in (('create', lambda: e.create('s', Path('.'), 'claude')),
     except sessions.SessionError as exc:
         print(what, 'refused')
 print('killed', Stubborn.killed)
+class Gone(backends.ZmxBackend):
+    killed = 0
+    def exists(self, name): return False
+    def kill(self, name): Gone.killed += 1
+    def _run(self, *a, cwd=None, **k): raise FileNotFoundError(cwd)
+try:
+    Gone().relaunch('s', Path('$WORK/no-such-tree'), 'claude'); print('gone NO-ERROR')
+except (sessions.SessionError, FileNotFoundError) as exc:
+    print('gone', 'refused' if isinstance(exc, sessions.SessionError) else 'failed')
+print('gone-killed', Gone.killed)
 ")
 expect "create refused" "starting a session whose name is still taken is refused rather than sent"
 expect "relaunch refused" "and so is a relaunch whose kill did not take"
 expect "killed 1" "the relaunch still tried the kill first, so an ordinary one is unaffected"
+expect "gone refused" "a relaunch into a folder that is gone is refused"
+expect "gone-killed 0" "before the kill, so the running session survives it"
+
+echo "== a session whose folder is gone is never killed by a move =="
+# A worktree removed under a live session: its conversation is still on disk,
+# so it looks movable, and the restart killed it before failing to start one.
+mkdir -p "$WORK/h3"
+out=$(HOME="$WORK/h3" py "
+import json, actions, sessions, workflow
+from pathlib import Path
+gone = Path('$WORK/h3/gone-tree')
+s = sessions.Session(name='patchly-pr-91-converge', pr='91', kind='converge', touched=0.0)
+workflow.set_claude_id('91', 'converge', 'cid-91')
+path = actions._conversation_path(gone, 'cid-91'); path.parent.mkdir(parents=True)
+path.write_text(json.dumps({'type': 'user', 'cwd': str(gone)}) + chr(10))
+class Engine:
+    calls = []
+    def relaunch(self, *a): Engine.calls.append(a)
+try:
+    actions.move_session(Engine(), s, gone, gone, 'claude --model opus')
+    print('move NO-ERROR')
+except actions.ActionError:
+    print('move refused')
+print('relaunched', len(Engine.calls))
+")
+expect "move refused" "moving a session whose folder is gone is refused"
+expect "relaunched 0" "and nothing is asked of the engine, so the session keeps running"
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "board-workflow: all checks passed"; else echo "board-workflow: $FAILED check(s) failed"; fi

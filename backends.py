@@ -671,7 +671,15 @@ class ZmxBackend(PoolPolicy):
         create are two commands to a daemon, and creating into a name the old
         daemon has not finished releasing is how this reopens as the same bug
         wearing a different hat.
+
+        The directory is checked before the kill, because a create into one
+        that is gone fails only after the session it replaces has been ended.
         """
+        if not cwd.is_dir():
+            raise sessions.SessionError(
+                f"{cwd} is gone, so {name} was left running rather than killed with nowhere "
+                "to start it again"
+            )
         self.kill(name)
         deadline = time.time() + 5
         while self.exists(name) and time.time() < deadline:

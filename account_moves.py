@@ -244,6 +244,7 @@ def decide(
     ended: bool,
     running_claude: bool,
     conversation: bool,
+    tree: bool,
     reader: bool,
     busy_below: bool,
     screen: str,
@@ -259,6 +260,8 @@ def decide(
         return DONE, "no Claude is running in it, so it starts on the new account when opened"
     if not conversation:
         return LEAVE, "it has no saved conversation to resume, so a restart would empty it"
+    if not tree:
+        return LEAVE, "the folder its conversation ran in is gone, so it could not be started again"
     if reader:
         return WAIT, "it is open in the board"
     if busy_below:

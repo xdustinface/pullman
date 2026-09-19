@@ -1276,11 +1276,12 @@ class BoardHandler(BaseHTTPRequestHandler):
                 launched_in, root = engine.launched(name)
                 claude, busy_below = account_moves.claude_under(rows, root)
                 term = self.server.terminals.get(name)
+                command = launched_in and move_command(sess, launched_in, repo_root, None)
                 verdict, why = account_moves.decide(
                     ended=facts[name][0],
                     running_claude=claude is not None,
-                    conversation=launched_in is not None
-                    and move_command(sess, launched_in, repo_root, None) is not None,
+                    conversation=bool(command),
+                    tree=bool(command) and command[1].is_dir(),
                     reader=bool(term and term.has_readers),
                     busy_below=busy_below,
                     screen=facts[name][2],

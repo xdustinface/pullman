@@ -1557,6 +1557,11 @@ def move_session(
     if command is None:
         raise ActionError("it has no saved conversation to resume", 409)
     line, where = command
+    # Checked here rather than left to the relaunch, which kills the session
+    # before it creates the new one: a worktree removed under a live session
+    # would otherwise cost the session and bring nothing back.
+    if not where.is_dir():
+        raise ActionError(f"the folder it ran in, {where}, is gone", 409)
     engine.relaunch(sess.name, where, line)
     # The relaunched Claude reprints its conversation into the new pane, so the
     # next attach must not also be handed a rendered transcript beside it.
