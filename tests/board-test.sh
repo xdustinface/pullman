@@ -376,6 +376,33 @@ artifact "$REAL_HASH" ios 0 true '[]' "$REAL_HASH"
 [ "$(verdict_of)" = "skipped" ] && pass "a gate that had nothing to check is skipped, never green" \
     || fail "a skipped gate should not be green (got $(verdict_of))"
 
+# push subset: an older push hook recorded `hooks` from the pre-push stage alone
+cat >"$RUNS/$REAL_HASH-hooks.json" <<EOF
+{
+  "label": "hooks",
+  "command": "pre-commit run --from-ref abc --to-ref HEAD --hook-stage pre-push",
+  "tree_hash": "$REAL_HASH",
+  "post_run_tree_hash": "$REAL_HASH",
+  "head_sha": "$HEAD_SHA",
+  "start_ts": "2026-07-25T14:00:00",
+  "end_ts": "2026-07-25T14:05:00",
+  "exit_code": 0,
+  "skipped": false,
+  "skipped_hooks": [],
+  "log_path": "/dev/null",
+  "machine": "test"
+}
+EOF
+sed 's/gates = \["ios"\]/gates = ["hooks"]/' "$WORK/repo.toml" >"$WORK/hooks.toml"
+dump "$WORK/hooks.toml" "$WORK/hooks.json"
+case "$(value "$WORK/hooks.json" "d['worktrees'][0]['verdict'], d['worktrees'][0]['verdict_detail']")" in
+    *unverified*"recorded by a push"*) pass "a push-recorded hooks artifact is never verified, and says why" ;;
+    *) fail "a push-recorded hooks artifact should be unverified (got: $(value "$WORK/hooks.json" "d['worktrees'][0]['verdict_detail']"))" ;;
+esac
+bounded 60 bash "$ROOT/scripts/gate-verify.sh" --dir "$REPO" hooks >/dev/null 2>&1 \
+    && fail "gate-verify.sh passed a push-recorded hooks artifact" || pass "and gate-verify.sh refuses it too"
+rm -f "$RUNS/$REAL_HASH-hooks.json"
+
 # mutated: the run changed the tree it was attesting
 artifact "$REAL_HASH" ios 0 false '[]' "0000000000000000000000000000000000000000000000000000000000000000"
 [ "$(verdict_of)" = "mutated" ] && pass "a gate that moved the tree while running is mutated" \

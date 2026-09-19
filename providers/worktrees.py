@@ -319,6 +319,18 @@ class WorktreeProvider:
                 detail=f"the `{label}` gate exited {common['exit_code']}",
                 **common,
             )
+        # Mirrors gate_artifact_push_subset: a push runs only the `pre-push`
+        # stage, which leaves out every hook that compiles, so an older installed
+        # push hook's `hooks` artifact vouches for the fast subset, never the suite.
+        if label == "hooks" and "--hook-stage pre-push" in str(art.get("command") or ""):
+            return GateRun(
+                verdict="unverified",
+                detail=(
+                    "the `hooks` artifact was recorded by a push, which skips the compile "
+                    "and test hooks; run `just gate`"
+                ),
+                **common,
+            )
         if common["skipped"]:
             return GateRun(
                 verdict="skipped",
