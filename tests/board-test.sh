@@ -2856,7 +2856,7 @@ import pathlib, sys
 root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 page = (root / "scripts/board/web/index.html").read_text()
 fn = ""
-for name in ("function isPinned(", "function pinnedPRs(", "function pinnedCards("):
+for name in ("function isPinned(", "function pinnedPRs(", "function pinnedCards(", "function readyColumn("):
     start = page.index(name)
     fn += page[start:page.index("\n}\n", start) + 3] + "\n"
 harness = (root / "scripts/tests/fixtures/board-pins-harness.js").read_text()

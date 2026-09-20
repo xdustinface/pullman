@@ -18,33 +18,39 @@ const merged = [{ number: 100 }];
 const flowReady = [{ number: 4936 }, { number: 4001 }];
 const green = [{ number: 5000 }];
 const judging = [{ number: 5398 }, { number: 5401 }];
-const cards = [
-  ...merged.map(p => [p, ""]),
+const mergedCards = merged.map(p => [p, ""]);
+const rest = [
   ...flowReady.map(p => [p, ""]),
   ...green.map(p => [p, "regate"]),
   ...judging.map(p => [p, ""]),
 ];
+const column = () => readyColumn(mergedCards, rest).map(([p]) => p.number);
 
 PINS = new Set(["5398"]);
-let order = pinnedCards(cards).map(([p]) => p.number);
-check("a pinned card in the last group leads the whole column",
-  order[0] === 5398, "got " + order.join(","));
+let order = column();
+check("a pinned card in the last group leads everything that is still open",
+  order[1] === 5398, "got " + order.join(","));
+check("but never rises over a merged row, which keeps the top of the column",
+  order[0] === 100, "got " + order.join(","));
 check("and everything else keeps the order the groups give it",
-  order.slice(1).join(",") === "100,4936,4001,5000,5401", "got " + order.join(","));
+  order.slice(2).join(",") === "4936,4001,5000,5401", "got " + order.join(","));
 
 PINS = new Set(["5398", "4001"]);
-order = pinnedCards(cards).map(([p]) => p.number);
+order = column();
 check("several pins lead in group order, not in the order they were pinned",
-  order.slice(0, 2).join(",") === "4001,5398", "got " + order.join(","));
+  order.slice(1, 3).join(",") === "4001,5398", "got " + order.join(","));
 
 PINS = new Set(["5398"]);
 check("a card keeps the styling its group gave it",
-  pinnedCards(cards).find(([p]) => p.number === 5000)[1] === "regate");
+  readyColumn(mergedCards, rest).find(([p]) => p.number === 5000)[1] === "regate");
 
 PINS = new Set();
 check("no pins leaves the column exactly as the groups built it",
-  pinnedCards(cards).map(([p]) => p.number).join(",") === "100,4936,4001,5000,5398,5401",
-  "got " + pinnedCards(cards).map(([p]) => p.number).join(","));
+  column().join(",") === "100,4936,4001,5000,5398,5401", "got " + column().join(","));
+
+PINS = new Set(["100"]);
+check("a pin inside the merged rows still sorts them among themselves",
+  column()[0] === 100, "got " + column().join(","));
 
 // The row form still works the same way, for the columns built from one list.
 PINS = new Set(["5401"]);
