@@ -3154,14 +3154,21 @@ function renderQueueColumns() {
     FOLD_HOSTS.add(String(p.number));
   }
 
-  readyHtml += pinnedPRs(stableOrder("merged", merged)).map(p => prCard(p, "")).join("");
-  readyHtml += pinnedPRs(stableOrder("flow", flowReady)).map(p => prCard(p, "")).join("");
-  readyHtml += pinnedPRs(stableOrder("green", green))
-    .map(p => prCard(p, readyNumbers.has(p.number) ? "" : p.mergeable === "CONFLICTING" ? "blocked" : "regate"))
-    .join("");
-  // One column: what can land leads, and what is still being judged follows
-  // in the same list rather than in a section of its own.
-  readyHtml += pinnedPRs(stableOrder("review", flowJudging)).map(p => prCard(p, "")).join("");
+  // One column, drawn in one pass. The four groups are still the order
+  // everything unpinned follows - what can land leads, and what is still being
+  // judged follows in the same list rather than in a section of its own - but a
+  // pin now lifts a card over all of them. Pinning each group separately meant
+  // a pin could only reach the top of whichever group its card happened to sit
+  // in, so an unpinned card in an earlier group still drew above a pinned one
+  // in a later group, which is the opposite of what the reader asked for.
+  const readyCards = [
+    ...stableOrder("merged", merged).map(p => [p, ""]),
+    ...stableOrder("flow", flowReady).map(p => [p, ""]),
+    ...stableOrder("green", green).map(p => [p,
+      readyNumbers.has(p.number) ? "" : p.mergeable === "CONFLICTING" ? "blocked" : "regate"]),
+    ...stableOrder("review", flowJudging).map(p => [p, ""]),
+  ];
+  readyHtml += pinnedCards(readyCards).map(([p, cls]) => prCard(p, cls)).join("");
   el("b-ready").innerHTML = readyHtml;
   el("b-active").innerHTML = active.length
     ? pinnedPRs(stableOrder("active", active)).map(p => prCard(p)).join("")
@@ -3188,8 +3195,18 @@ const PIN_GLYPH = "\u{1F4CC}";
    rather than a sort, so nothing inside either half is reordered — the columns
    already carry an order somebody chose, and a pin is not a licence to rewrite
    it. */
+function isPinned(pr) {
+  return PINS.has(String(pr.number));
+}
+
 function pinnedPRs(rows) {
-  return [...rows.filter(p => PINS.has(String(p.number))), ...rows.filter(p => !PINS.has(String(p.number)))];
+  return [...rows.filter(isPinned), ...rows.filter(p => !isPinned(p))];
+}
+
+// The same rule over cards that carry their own styling, so a column assembled
+// from several groups can still be pinned as one list.
+function pinnedCards(cards) {
+  return [...cards.filter(([p]) => isPinned(p)), ...cards.filter(([p]) => !isPinned(p))];
 }
 
 function pinnedFirst(rows) {

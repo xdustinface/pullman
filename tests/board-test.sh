@@ -2845,6 +2845,36 @@ EXTRACT
     rm -f "$PL_JS"
 fi
 
+section "a pin lifts a card over the whole column, not over its own group"
+
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    PN_JS=$(mktemp -t board-pins-XXXXXX.js)
+    if python3 - "$ROOT" "$PN_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+fn = ""
+for name in ("function isPinned(", "function pinnedPRs(", "function pinnedCards("):
+    start = page.index(name)
+    fn += page[start:page.index("\n}\n", start) + 3] + "\n"
+harness = (root / "scripts/tests/fixtures/board-pins-harness.js").read_text()
+out.write_text("let PINS;\n" + fn + "\n" + harness)
+EXTRACT
+    then
+        if OUT=$(node "$PN_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "a pinned card leads the column whichever group it came from"
+        else
+            fail "pins: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract the pin helpers from the page — have they been renamed?"
+    fi
+    rm -f "$PN_JS"
+fi
+
 section "a pull-request body renders as text, never as markup"
 
 if ! command -v node >/dev/null 2>&1; then
