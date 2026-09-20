@@ -808,6 +808,9 @@ button { font: inherit; color: inherit; }
 .lane.wedged { border-color: color-mix(in srgb, var(--bad) 55%, var(--line)); background: var(--bad-wash); }
 .lane.wedged .n { background: var(--bad); color: #fff; }
 .lane.free { border-style: dashed; background: transparent; }
+/* A lane the board is holding. Deliberate, so it reads like a free lane rather
+   than like a build in trouble. */
+.lane.held { border-style: dashed; background: transparent; }
 /* The user's own build. Accent means identity and "running", never status. */
 .lane.human { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-wash); }
 .lane.human .n { background: var(--accent); color: var(--accent-ink); }
@@ -2193,6 +2196,17 @@ function laneRow(lane, data, wedge, typical, activity, prs, compact, human) {
       <div class="mid"><b><span class="lbl t-mut">${lane.reserved ? "reserved" : "free"}</span></b>
         <div class="sub">${lane.reserved ? "interactive builds only" : "no holder"}</div></div>
       <div class="r"><span class="chip">idle</span></div></div>`;
+  }
+  // A lane the board holds to cap this machine carries no build, so it says
+  // what it is and stops there. It used to draw as an ordinary holder: a
+  // runtime counting the hours since the setting was made, a full budget bar
+  // and, once past the pool's mark, a red `wedged` badge telling the reader to
+  // kill the board.
+  if (lane.held) {
+    return `<div class="lane ${compact ? "compact " : ""}held"><div class="n">${lane.n}</div>
+      <div class="mid"><b><span class="lbl t-mut">${esc(lane.label || "held by the board")}</span></b>
+        <div class="sub">kept out of use so fewer builds run at once</div></div>
+      <div class="r"><span class="chip">held</span></div></div>`;
   }
   const dead = lane.alive === false;
   const progress = laneProgress(lane, data, typical);

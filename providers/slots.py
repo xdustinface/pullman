@@ -16,6 +16,7 @@ from pathlib import Path
 
 from actions import reprioritize_capability
 from config import PoolConfig
+from lanes import HOLD_LABEL
 from model import Slot, Waiter
 
 from . import as_float, as_int, pid_alive, read_lines
@@ -81,6 +82,10 @@ class SlotPoolProvider:
             alive=pid_alive(pid),
             reserved=reserved,
             malformed=malformed,
+            # Recognised by the label the board writes when it takes a lane,
+            # which is the same string `lanes.holder` reads to decide which
+            # lanes are its own to give back.
+            held=(lines[2] or "").startswith(HOLD_LABEL),
         )
 
     # -- queue -------------------------------------------------------------

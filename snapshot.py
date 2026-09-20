@@ -669,6 +669,11 @@ class Board:
         for slot in (lanes.data or {}).get("slots") or []:
             if not slot.occupied or slot.alive is False or slot.since is None:
                 continue
+            # A lane the board holds carries the board's own pid, which is busy
+            # doing something else entirely, so the tree under it says nothing
+            # about this lane and the verdict would be drawn from a stranger.
+            if slot.held:
+                continue
             found = lane_activity(rows, slot.pid)
             if not found.found:
                 continue
@@ -1246,6 +1251,10 @@ class Board:
                         meta=where,
                     )
                 )
+            elif slot.held:
+                # Held on purpose and for as long as the setting stands, so its
+                # age is not news and there is no build to free.
+                continue
             elif age is not None and age > cfg.long_hold_seconds:
                 items.append(
                     self._long_hold_item(

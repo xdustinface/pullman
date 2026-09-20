@@ -196,6 +196,49 @@ EXTRACT
     rm -f "$LN_JS"
 fi
 
+echo "== a lane the board holds is not judged as a build =="
+# The hold carries the board's own pid, which is busy doing something else, so
+# every verdict drawn from a holder's process tree was drawn from a stranger:
+# the card counted the hours since the setting was made, filled its budget bar,
+# and past the pool's mark went red with `wedged` and told the reader to kill
+# the board.
+out=$(py "
+import time, types, pathlib
+import lanes, snapshot
+from config import PoolConfig
+from model import LaneActivity, Panel
+from providers.slots import SlotPoolProvider
+
+d = pathlib.Path('$WORK/judged'); d.mkdir(parents=True)
+lanes.hold(d, 3, 4)
+# Aged past the pool's mark, which is the state the card was drawn in: a hold
+# stands for as long as the setting does, so every one of them reaches it.
+held = (d / 'slot-3').read_text().split(chr(10))
+held[1] = str(time.time() - 54000)
+(d / 'slot-3').write_text(chr(10).join(held))
+(d / 'slot-1').write_text('\n'.join([str(1), str(time.time() - 7200), 'ios-test all latest', '/w', 'b']))
+cfg = PoolConfig(name='slots', kind='slots', dir=d, total=6, reserve=1)
+slots = SlotPoolProvider(cfg).read()['slots']
+by_n = {s.n: s for s in slots}
+print('flag', getattr(by_n[3], 'held', 'missing'), getattr(by_n[1], 'held', 'missing'))
+
+panel = Panel(name='lanes', title='compile lane', present=True, data={'slots': slots, 'waiters': []})
+fake = types.SimpleNamespace(cfg=types.SimpleNamespace(processes=types.SimpleNamespace(
+    wedge_cpu_percent=1.0, gradle_markers=('gradle',))), slots=True,
+    _pool_cfg=lambda title: cfg)
+fake._long_hold_item = lambda *a, **k: snapshot.Board._long_hold_item(fake, *a, **k)
+items = snapshot.Board._pool_items(fake, panel, {}, primary=True, now=time.time())
+print('items', [i.key for i in items])
+
+rows = [{'pid': by_n[3].pid, 'ppid': 1, 'command': 'board', 'cpu': 0.0, 'time': 0.0},
+        {'pid': 1, 'ppid': 1, 'command': 'xcodebuild', 'cpu': 0.0, 'time': 0.0}]
+seen = snapshot.Board._lane_activity(fake, rows, panel, time.time())
+print('activity', sorted(seen), [a.wedged for a in seen.values()])
+")
+expect "flag True False" "a lane carrying the board's hold label is marked held, an ordinary build is not"
+expect "items ['lane-1-long']" "so the long-held card is raised for the build alone, never for the hold"
+expect "activity ['1'] [True]" "and only the build's tree is measured, so the hold can never read as wedged"
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "board-lane-cap: all checks passed"; else echo "board-lane-cap: $FAILED check(s) failed"; fi
 exit "$((FAILED > 0))"

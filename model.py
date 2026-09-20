@@ -89,6 +89,11 @@ class Slot:
     alive: bool | None = None
     reserved: bool = False
     malformed: str | None = None
+    # A lane the board took to cap this machine, rather than a build. Nothing
+    # runs in one, so every judgment drawn from a holder's process tree - the
+    # wedge verdict, the long-hold item, the budget bar - measures something
+    # that was never going to happen.
+    held: bool = False
 
 
 @dataclass(frozen=True)
