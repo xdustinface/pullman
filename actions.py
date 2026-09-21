@@ -1132,6 +1132,21 @@ def park_sessions(engine: object, match) -> list[str]:
     return names
 
 
+def _refuse_long_prompt(prompt: str) -> None:
+    """Refuse a prompt past the cap, saying by how much.
+
+    The bare "too long to save" said neither what the limit was nor how far over
+    the prompt sat, so the only way to find out was to delete words and press
+    the button again.
+    """
+    if len(prompt) > todos.MAX_PROMPT:
+        raise ActionError(
+            f"that prompt is {len(prompt)} characters and the limit is "
+            f"{todos.MAX_PROMPT}. Shorten it, or put the detail in a file and "
+            "point the prompt at it."
+        )
+
+
 def todo_action(repo_root: Path, payload: dict) -> tuple[ActionResult, str | None]:
     """The board's saved-prompt list: add, remove, start.
 
@@ -1147,8 +1162,7 @@ def todo_action(repo_root: Path, payload: dict) -> tuple[ActionResult, str | Non
         prompt = str(payload.get("prompt", "")).strip()
         if not prompt:
             raise ActionError("the prompt is empty")
-        if len(prompt) > todos.MAX_PROMPT:
-            raise ActionError("that prompt is too long to save")
+        _refuse_long_prompt(prompt)
         item = todos.add(
             prompt,
             plain=bool(payload.get("plain")),
@@ -1177,8 +1191,7 @@ def todo_action(repo_root: Path, payload: dict) -> tuple[ActionResult, str | Non
         prompt = str(payload.get("prompt", "")).strip()
         if not prompt:
             raise ActionError("the prompt is empty")
-        if len(prompt) > todos.MAX_PROMPT:
-            raise ActionError("that prompt is too long to save")
+        _refuse_long_prompt(prompt)
         item = todos.edit(
             str(payload.get("id", "")),
             prompt,

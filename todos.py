@@ -19,7 +19,14 @@ import time
 import uuid
 from pathlib import Path
 
-MAX_PROMPT = 4000
+# A saved prompt is bounded because it is typed into a session as one line and
+# carried in this file, which every poll reads. Neither is what 4000 was: that
+# number bounded nothing in particular and refused prompts a person had actually
+# written, which is the one thing the cap must not do. The real limits are far
+# above any prompt: the line is handed to the backend as a single argument
+# (ARG_MAX is 1MB on macOS, 2MB on Linux), and this file is JSON a poll parses.
+# 32000 sits under both with room to spare and above anything anyone types.
+MAX_PROMPT = 32_000
 # A card's own name, when the prompt is not the name worth reading. Short on
 # purpose: this is a label on a card, and anything that does not fit one is
 # what the prompt is already there for.

@@ -2367,6 +2367,39 @@ case "$(echo "$OUT" | sed -n 4p)" in
     *) fail "a wrong key was accepted as a removal: $OUT" ;;
 esac
 
+section "a prompt the cap refuses says how long it was"
+
+# The cap bounds a line typed into a session and a file every poll parses, and
+# both of those sit far above anything anyone writes. At 4000 it refused prompts
+# a person had actually typed, and said only "too long to save": neither the
+# limit nor the length, so the only way to find either was to cut words and
+# press the button again.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, actions, state, todos
+state.adopt(pathlib.Path('$STATE_HOME/longprompt'))
+root = pathlib.Path('$REPO')
+print('cap', todos.MAX_PROMPT >= 32000)
+
+# A prompt of the size someone really pastes in is saved, not refused.
+long_one = 'work through this spec. ' * 400
+print('paste', len(long_one) > 4000, actions.todo_action(root, {'action': 'add', 'prompt': long_one})[0].ok)
+
+try:
+    actions.todo_action(root, {'action': 'add', 'prompt': 'x' * (todos.MAX_PROMPT + 1)})
+    print('over', 'ACCEPTED')
+except actions.ActionError as exc:
+    said = str(exc)
+    print('over', str(todos.MAX_PROMPT + 1) in said, str(todos.MAX_PROMPT) in said)
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1p)" = "cap True" ] \
+    && pass "the cap is sized to the limits that exist, not to a round number" \
+    || fail "cap: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "paste True True" ] \
+    && pass "a prompt far past the old cap saves" || fail "long prompt refused: $OUT"
+[ "$(echo "$OUT" | sed -n 3p)" = "over True True" ] \
+    && pass "and one past the cap is refused with its own length and the limit" \
+    || fail "refusal message: $OUT"
+
 section "copy-mode before input reaches a pane"
 
 # Only a wheel or an arrow key puts a pane into copy-mode, and those are exactly
