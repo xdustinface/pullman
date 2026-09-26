@@ -1549,13 +1549,28 @@ def move_command(
     the worst possible outcome for moving one: the session would come back on
     the new account with nothing in it.
     """
+    found = _move_conversation(sess, launched_in, repo_root)
+    if found is None:
+        return None
+    cid, where = found
+    return f"{_claude_launch(model)} --resume {cid}", where
+
+
+def conversation_file(sess: sessions.Session, launched_in: Path, repo_root: Path) -> Path | None:
+    """The transcript of the conversation a move would resume, or None."""
+    found = _move_conversation(sess, launched_in, repo_root)
+    return None if found is None else _conversation_path(found[1], found[0])
+
+
+def _move_conversation(
+    sess: sessions.Session, launched_in: Path, repo_root: Path
+) -> tuple[str, Path] | None:
+    """The conversation id a session speaks under, and where Claude filed it."""
     cid = workflow.claude_id(sess.pr, sess.kind)
     if not cid:
         return None
     where = conversation_home(cid, launched_in, todos.main_checkout(repo_root))
-    if where is None:
-        return None
-    return f"{_claude_launch(model)} --resume {cid}", where
+    return None if where is None else (cid, where)
 
 
 def move_session(

@@ -147,6 +147,78 @@ def settle(moved: list[str] = (), done: list[str] = (), left: dict[str, str] | N
     _write(record)
 
 
+# A transcript can run to tens of megabytes and only its last few entries are
+# needed, so only the end is read. Sized to hold the largest single entry seen
+# (a tool result carrying a whole file); when it does not, the answer is "cannot
+# tell", which leaves the session alone.
+TRANSCRIPT_TAIL_BYTES = 1 << 20
+
+# How an assistant entry closes a turn: `end_turn` for an answer, and
+# `stop_sequence` for the entry Claude writes itself when it closes a turn left
+# dangling. Any other stop reason, a missing one included, is a turn still going.
+_TURN_CLOSED = frozenset({"end_turn", "stop_sequence"})
+
+
+def turn_open(path: Path) -> bool | None:
+    """Whether the conversation is in the middle of a turn, or None if unreadable.
+
+    The screen and the process table can only guess at this, and both guessed
+    wrong: between a tool result and the next tool call Claude is waiting on the
+    model with no child process, and a session woken by a background task's
+    notification goes from an empty prompt to five tool calls inside one poll.
+    Moves killed sessions in exactly those windows. The transcript does not
+    guess: Claude files every tool result and every answer as it happens, so
+    whether its last turn entry closed the turn is the fact itself.
+
+    A notification is queued before it becomes a turn, so a trailing `enqueue`
+    the transcript has not yet dequeued or removed counts as a turn starting.
+    """
+    try:
+        with path.open("rb") as fh:
+            size = fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, size - TRANSCRIPT_TAIL_BYTES))
+            lines = fh.read().split(b"\n")
+    except OSError:
+        return None
+    if size > TRANSCRIPT_TAIL_BYTES:
+        # The first line of a tail read starts wherever the seek landed.
+        lines = lines[1:]
+    queued = 0
+    for raw in reversed(lines):
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            # Blank, or a line Claude is still writing.
+            continue
+        if not isinstance(entry, dict) or entry.get("isSidechain"):
+            continue
+        kind = entry.get("type")
+        if kind == "queue-operation":
+            queued += 1 if entry.get("operation") == "enqueue" else -1
+            continue
+        if kind not in ("user", "assistant"):
+            continue
+        if queued > 0:
+            return True
+        message = entry.get("message") or {}
+        return not (kind == "assistant" and message.get("stop_reason") in _TURN_CLOSED)
+    return None
+
+
+def still_at_rest(path: Path, size: int) -> bool:
+    """Whether a conversation judged at rest at `size` bytes has stayed that way.
+
+    Asked in the thread that kills the session, immediately before the kill. The
+    verdict came from a poll that may be seconds old, and a session woken since
+    has written to its transcript, so any growth at all refuses the move.
+    """
+    try:
+        now = path.stat().st_size
+    except OSError:
+        return False
+    return now == size and turn_open(path) is False
+
+
 def typed_but_not_sent(screen: str) -> bool:
     """Whether text sits in the input box. Relaunching would throw it away."""
     line = sessions.input_line(screen)
@@ -247,6 +319,7 @@ def decide(
     tree: bool,
     reader: bool,
     busy_below: bool,
+    turn_open: bool | None,
     screen: str,
     at_rest: bool,
 ) -> tuple[str, str]:
@@ -266,6 +339,10 @@ def decide(
         return WAIT, "it is open in the board"
     if busy_below:
         return WAIT, "it is still running something in the background"
+    if turn_open is None:
+        return WAIT, "its conversation could not be read, so whether it is mid-turn is unknown"
+    if turn_open:
+        return WAIT, "it is in the middle of a turn"
     ready, why = attention.ready_for_a_prompt(screen)
     if not ready:
         return WAIT, why

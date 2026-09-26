@@ -905,7 +905,7 @@ DRAFT='────
   ⏵⏵ bypass permissions on'
 out=$(REST="$REST" WORKING="$WORKING" MENU="$MENU" DRAFT="$DRAFT" py "
 import os, account_moves as m
-at = dict(ended=False, running_claude=True, conversation=True, tree=True, reader=False,
+at = dict(ended=False, running_claude=True, conversation=True, tree=True, reader=False, turn_open=False,
           busy_below=False, screen=os.environ['REST'], at_rest=True)
 def v(**over):
     return m.decide(**{**at, **over})[0]
@@ -916,6 +916,8 @@ print('noconv', v(conversation=False))
 print('notree', v(tree=False))
 print('reader', v(reader=True))
 print('below', v(busy_below=True))
+print('midturn', v(turn_open=True))
+print('unread', v(turn_open=None))
 print('working', v(screen=os.environ['WORKING']))
 print('menu', v(screen=os.environ['MENU']))
 print('draft', v(screen=os.environ['DRAFT']))
@@ -931,6 +933,8 @@ expect "noconv leave" "one with no saved conversation is never restarted, since 
 expect "notree leave" "nor one whose folder is gone, since the restart would kill it and start nothing"
 expect "reader wait" "one open in the board waits until nobody is reading it"
 expect "below wait" "one with anything still running under its Claude waits, whatever the screen says"
+expect "midturn wait" "one whose conversation is in the middle of a turn waits, whatever the screen and process table say"
+expect "unread wait" "and one whose conversation cannot be read waits too, since not knowing is not at rest"
 expect "working wait" "one mid-turn waits"
 expect "menu wait" "one sitting on a menu waits, since its question would be lost"
 expect "draft wait" "one with a typed but unsent prompt waits"
@@ -1068,7 +1072,7 @@ expect "backlog True 1" "and a queued prompt is not sent into it even when force
 # with every session it leaves alone named and the reason given.
 out=$(REST="$REST" WORKING="$WORKING" py "
 import os, threading, time, types
-import server, sessions, account_moves as m
+import json, server, sessions, account_moves as m
 from pathlib import Path
 
 moved = []
@@ -1078,6 +1082,13 @@ def fake_move(engine, sess, repo_root, launched_in, claude_command):
     moved.append((sess.name, claude_command))
 server.move_session = fake_move
 server.move_command = lambda sess, where, root, model: ('cmd', where)
+closed_turn = json.dumps({'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}) + chr(10)
+def transcript_of(sess, where, root):
+    path = Path('$WORK') / ('transcript-' + sess.name + '.jsonl')
+    if not path.exists():
+        path.write_text(closed_turn)
+    return path
+server.conversation_file = transcript_of
 
 names = ['patchly-pr-1', 'patchly-pr-2', 'patchly-pr-3', 'patchly-pr-4']
 live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in names[:3]]
@@ -1135,6 +1146,114 @@ expect "moved [('patchly-pr-1', 'claude --model opus --resume x')] ['patchly-pr-
 	"the restart runs off the request thread and is recorded once it lands"
 expect "next ['patchly-pr-1', 'patchly-pr-2'] ['patchly-pr-3']" \
 	"the next poll moves the next one, and the busy session is still owed its move"
+
+echo "== a move never cuts a turn off =="
+# The moves that interrupted sessions all killed one in the middle of a turn:
+# a tool result filed, the next model call in flight, no child process running
+# and nothing on screen the pass read as work. PR #5648's converge was killed
+# 1.7s after its `gh pr merge` result landed. The transcript is what knows a
+# turn is open, so the verdict asks it, and the thread that kills asks again.
+out=$(py "
+import json, os, pathlib, account_moves as m
+d = pathlib.Path('$WORK/turns'); d.mkdir(exist_ok=True)
+def t(name, *entries):
+    p = d / name
+    p.write_text(''.join(json.dumps(e) + chr(10) for e in entries))
+    return p
+end = {'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}
+tool = {'type': 'assistant', 'message': {'stop_reason': 'tool_use'}}
+result = {'type': 'user', 'message': {'content': [{'type': 'tool_result'}]}}
+noise = [{'type': 'attachment'}, {'type': 'system'}, {'type': 'ai-title'}]
+print('answered', m.turn_open(t('a', result, end, *noise)))
+print('result', m.turn_open(t('b', end, tool, result, *noise)))
+print('calling', m.turn_open(t('c', end, tool)))
+print('synthetic', m.turn_open(t('d', result, {'type': 'assistant', 'message': {'stop_reason': 'stop_sequence', 'model': '<synthetic>'}})))
+print('prompt', m.turn_open(t('e', end, {'type': 'user', 'message': {'content': 'go'}})))
+# A background task's notification is queued before it becomes a turn.
+print('queued', m.turn_open(t('f', end, {'type': 'queue-operation', 'operation': 'enqueue'})))
+print('dropped', m.turn_open(t('g', end, {'type': 'queue-operation', 'operation': 'enqueue'},
+                                {'type': 'queue-operation', 'operation': 'remove'})))
+print('subagent', m.turn_open(t('h', end, dict(result, isSidechain=True))))
+print('missing', m.turn_open(d / 'nope'), m.turn_open(t('i')))
+# A transcript far larger than the tail is read from its end.
+big = t('j', *([result] * 3), end)
+with big.open('r+') as fh:
+    body = fh.read(); fh.seek(0)
+    fh.write(json.dumps({'type': 'system', 'pad': 'x' * (m.TRANSCRIPT_TAIL_BYTES + 10)}) + chr(10) + body)
+print('large', m.turn_open(big))
+# The recheck refuses any growth since the verdict, even a closed turn.
+p = t('k', end); size = p.stat().st_size
+print('rest', m.still_at_rest(p, size))
+with p.open('a') as fh: fh.write(json.dumps(result) + chr(10))
+print('woke', m.still_at_rest(p, size), m.still_at_rest(d / 'nope', 0))
+")
+expect "answered False" "a conversation whose last entry answered is at rest, whatever Claude filed after it"
+expect "result True" "one with a tool result filed and the model not yet answered is mid-turn: the #5648 kill"
+expect "calling True" "one whose model has asked for a tool is mid-turn"
+expect "synthetic False" "the entry Claude writes to close a dangling turn closes it"
+expect "prompt True" "a prompt the model has not answered yet is a turn in progress"
+expect "queued True" "a notification queued to start a turn counts as that turn"
+expect "dropped False" "and one taken off the queue again does not"
+expect "subagent False" "a subagent's entries say nothing about the main turn"
+expect "missing None None" "an absent or empty transcript is not read as at rest"
+expect "large False" "a transcript larger than the tail is judged from its end"
+expect "rest True" "a conversation untouched since the verdict is still at rest"
+expect "woke False False" "any growth since the verdict refuses the kill, and so does a transcript that is gone"
+
+# End to end through the pass: a session mid-turn is held and named, and one
+# that wakes between the verdict and the kill is left running.
+out=$(REST="$REST" py "
+import json, os, threading, time, types, pathlib
+import server, sessions, account_moves as m
+from pathlib import Path
+
+d = pathlib.Path('$WORK/midturn'); d.mkdir(exist_ok=True)
+line = lambda e: json.dumps(e) + chr(10)
+end = {'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}
+result = {'type': 'user', 'message': {'content': [{'type': 'tool_result'}]}}
+(d / 'patchly-pr-1.jsonl').write_text(line(result))
+(d / 'patchly-pr-2.jsonl').write_text(line(end))
+server.conversation_file = lambda sess, where, root: d / (sess.name + '.jsonl')
+server.move_command = lambda sess, where, root, model: ('cmd', where)
+killed = []
+server.move_session = lambda engine, sess, *a: killed.append(sess.name)
+
+names = ['patchly-pr-1', 'patchly-pr-2']
+live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in names]
+pid = {n: 100 * (i + 1) for i, n in enumerate(names)}
+m.process_table = lambda: [r for n in names for r in (
+    {'pid': pid[n], 'ppid': 1, 'command': 'bash'},
+    {'pid': pid[n] + 1, 'ppid': pid[n], 'command': 'claude --model opus --resume x'})]
+opened = threading.Event(); woken = threading.Event()
+class Terms:
+    def get(self, name):
+        # The kill thread's last look: hold it here while the session wakes.
+        opened.set(); woken.wait(5)
+        return None
+    def close(self, name): pass
+class Engine:
+    def launched(self, name): return (d, pid[name])
+class Board:
+    cfg = types.SimpleNamespace(repo_root=d)
+    def forget_sessions(self): pass
+handler = types.SimpleNamespace(server=types.SimpleNamespace(terminals=Terms(), board=Board(), move_waiting={}))
+handler._move_in_background = lambda *a: server.BoardHandler._move_in_background(handler, *a)
+facts = {n: (False, 0.0, os.environ['REST']) for n in names}
+m.begin('work', names)
+got = server.BoardHandler._advance_account_move(handler, Engine(), live, facts, {n: 1.0 for n in names})
+print('held', got['waiting'].get('patchly-pr-1'))
+print('judged', got['waiting'].get('patchly-pr-2'))
+opened.wait(5)
+# The notification lands: a turn starts between the verdict and the kill.
+with (d / 'patchly-pr-2.jsonl').open('a') as fh: fh.write(line({'type': 'queue-operation', 'operation': 'enqueue'}))
+woken.set()
+deadline = time.time() + 5
+while time.time() < deadline and m.is_moving('patchly-pr-2'): time.sleep(0.02)
+print('killed', killed, sorted(m.pending()['sessions']))
+")
+expect "held it is in the middle of a turn" "a session mid-turn is held, and the board says why"
+expect "judged restarting now" "one at rest is judged movable"
+expect "killed [] ['patchly-pr-1', 'patchly-pr-2']" "and one that wakes before the kill is left running and still owed its move"
 
 echo "== a conversation Claude already holds is never launched as a new one =="
 # The lockout this exists for: a converge session was relaunched with the

@@ -55,6 +55,7 @@ from actions import (
     backlog_action,
     clipboard_files,
     conversation_age,
+    conversation_file,
     list_devices,
     move_command,
     move_session,
@@ -1277,6 +1278,7 @@ class BoardHandler(BaseHTTPRequestHandler):
                 claude, busy_below = account_moves.claude_under(rows, root)
                 term = self.server.terminals.get(name)
                 command = launched_in and move_command(sess, launched_in, repo_root, None)
+                transcript = command and conversation_file(sess, launched_in, repo_root)
                 verdict, why = account_moves.decide(
                     ended=facts[name][0],
                     running_claude=claude is not None,
@@ -1284,6 +1286,7 @@ class BoardHandler(BaseHTTPRequestHandler):
                     tree=bool(command) and command[1].is_dir(),
                     reader=bool(term and term.has_readers),
                     busy_below=busy_below,
+                    turn_open=account_moves.turn_open(transcript) if transcript else None,
                     screen=facts[name][2],
                     at_rest=waiting.get(name) is not None,
                 )
@@ -1292,7 +1295,10 @@ class BoardHandler(BaseHTTPRequestHandler):
                 elif verdict == account_moves.LEAVE:
                     left[name] = why
                 elif verdict == account_moves.MOVE and ready is None:
-                    ready = (sess, launched_in, claude["command"])
+                    # The size it was judged at rest at, so the thread that
+                    # kills it can tell whether it has woken since.
+                    size = transcript.stat().st_size if transcript.exists() else -1
+                    ready = (sess, launched_in, claude["command"], transcript, size)
                 else:
                     held[name] = why or "waiting for another session to finish moving"
             account_moves.settle(done=done, left=left)
@@ -1312,7 +1318,13 @@ class BoardHandler(BaseHTTPRequestHandler):
         }
 
     def _move_in_background(
-        self, sess, launched_in: Path, claude_command: str, repo_root: Path
+        self,
+        sess,
+        launched_in: Path,
+        claude_command: str,
+        transcript: Path,
+        judged_size: int,
+        repo_root: Path,
     ) -> None:
         if not account_moves.claim(sess.name):
             return
@@ -1325,6 +1337,13 @@ class BoardHandler(BaseHTTPRequestHandler):
                 # in the poll since it was judged at rest.
                 term = term_manager.get(sess.name)
                 if term and term.has_readers:
+                    return
+                # And whether it has woken. The verdict is a poll old, and a
+                # background task's notification can start a turn inside that
+                # gap; killing it then cuts the turn off mid-call, which is what
+                # every interrupted move had in common. It stays owed, and the
+                # next poll judges it afresh.
+                if not account_moves.still_at_rest(transcript, judged_size):
                     return
                 # A bridge nobody is reading still holds the old pane open.
                 term_manager.close(sess.name)
