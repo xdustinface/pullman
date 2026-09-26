@@ -855,7 +855,11 @@ def _claude_command(
     if cid:
         found = conversation_home(cid, cwd, home)
         if found is not None:
-            return f"{cmd} --resume {cid}", found
+            # A resumed conversation keeps the model it was on. The card's pick
+            # and the board default are for starting one, and applying either
+            # here changed the model of a conversation under the operator.
+            kept = account_moves.conversation_model(_conversation_path(found, cid))
+            return f"{_claude_launch(kept or model)} --resume {cid}", found
     # A brand new conversation, or one whose id cannot be resumed from anywhere.
     # Never the remembered id once Claude holds a conversation under it: it
     # refuses `--session-id` for an id it already knows, and the session is left
@@ -1578,10 +1582,15 @@ def move_session(
 ) -> None:
     """Restart a session's Claude on its conversation, so it reads the active login.
 
-    The model is the one the running Claude was launched with, read off its own
-    command line, so moving a session never quietly changes what it runs on.
+    The model is the one the conversation last answered with, read from its
+    transcript. The command line is only the fallback: it records the model at
+    launch, so a session switched with `/model` since came back on the old one.
     """
-    command = move_command(sess, launched_in, repo_root, account_moves.model_of(claude_command))
+    transcript = conversation_file(sess, launched_in, repo_root)
+    model = (transcript and account_moves.conversation_model(transcript)) or account_moves.model_of(
+        claude_command
+    )
+    command = move_command(sess, launched_in, repo_root, model)
     if command is None:
         raise ActionError("it has no saved conversation to resume", 409)
     line, where = command

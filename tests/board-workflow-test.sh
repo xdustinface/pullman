@@ -1255,6 +1255,57 @@ expect "held it is in the middle of a turn" "a session mid-turn is held, and the
 expect "judged restarting now" "one at rest is judged movable"
 expect "killed [] ['patchly-pr-1', 'patchly-pr-2']" "and one that wakes before the kill is left running and still owed its move"
 
+echo "== a relaunch keeps the model the conversation is on =="
+# Both relaunch paths chose the model from somewhere other than the
+# conversation: a move copied the `--model` off the old command line, which is
+# the model at launch and misses any `/model` switch since, and bringing a
+# session back used the card or the board default of the day. A session could
+# come back on a different model with nothing on screen saying so.
+mkdir -p "$WORK/h4"
+out=$(HOME="$WORK/h4" py "
+import json, pathlib, actions, account_moves as m, sessions, settings, state, workflow
+state.adopt(pathlib.Path('$WORK/h4/state'))
+tree = pathlib.Path('$WORK/h4/tree'); tree.mkdir(parents=True, exist_ok=True)
+line = lambda e: json.dumps(e) + chr(10)
+answer = lambda model: {'type': 'assistant', 'message': {'model': model, 'stop_reason': 'end_turn'}}
+synthetic = {'type': 'assistant', 'message': {'model': '<synthetic>', 'stop_reason': 'stop_sequence'}}
+sub = dict(answer('claude-haiku-4-5-20251001'), isSidechain=True)
+
+cid = 'model-kept-cid'
+path = actions._conversation_path(tree, cid); path.parent.mkdir(parents=True, exist_ok=True)
+path.write_text(line(answer('claude-fable-5-1')) + line(answer('claude-opus-5')) + line(synthetic) + line(sub))
+print('read', m.conversation_model(path), m.conversation_model(tree / 'none.jsonl'))
+
+# Exact ids pass the allow-list; nothing that could leave the shell word does.
+print('ids', settings.clean_model('claude-opus-5-5'), settings.clean_model('claude-haiku-4-5-20251001'),
+      settings.clean_model('claude-opus-5; rm -rf /'), settings.clean_model('claude-opus-5 --x'),
+      settings.clean_model('gpt-4'))
+
+# Bringing a session back: the card asks for sonnet, the conversation is on opus 5.
+workflow.set_claude_id('91', 'converge', cid)
+cmd, _ = actions._claude_command('91', 'converge', tree, False, tree, model='sonnet')
+print('resume', '--model claude-opus-5 ' in cmd, 'sonnet' in cmd)
+# A conversation with no answer yet takes the card's model as before.
+workflow.set_claude_id('92', 'converge', 'model-new-cid')
+bare = actions._conversation_path(tree, 'model-new-cid'); bare.write_text(line({'type': 'user', 'message': {'content': 'go'}}))
+cmd, _ = actions._claude_command('92', 'converge', tree, False, tree, model='sonnet')
+print('unanswered', '--model sonnet ' in cmd)
+
+# A move: launched with --model opus, since switched with /model to fable 5.1.
+path.write_text(line(answer('claude-opus-5-5')) + line(answer('claude-fable-5-1')))
+class Engine:
+    def relaunch(self, name, where, command): self.command = command
+e = Engine()
+sess = sessions.Session(name='patchly-pr-91-converge', pr='91', kind='converge', touched=0.0)
+actions.move_session(e, sess, tree, tree, 'claude --permission-mode bypassPermissions --model opus --resume ' + cid)
+print('move', '--model claude-fable-5-1 ' in e.command, '--model opus ' in e.command)
+")
+expect "read claude-opus-5 None" "the model is the last real answer's, never Claude's own stand-in or a subagent's"
+expect "ids claude-opus-5-5 claude-haiku-4-5-20251001 None None None" "an exact model id passes the allow-list, and nothing that could leave the shell word does"
+expect "resume True False" "bringing a session back keeps its conversation's model over the card's"
+expect "unanswered True" "a conversation that has not answered yet takes the card's model as before"
+expect "move True False" "a move keeps a model switched with /model, not the one on the old command line"
+
 echo "== a conversation Claude already holds is never launched as a new one =="
 # The lockout this exists for: a converge session was relaunched with the
 # `--session-id <id>` it was first created with, Claude refused the id as

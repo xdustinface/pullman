@@ -159,6 +159,29 @@ TRANSCRIPT_TAIL_BYTES = 1 << 20
 _TURN_CLOSED = frozenset({"end_turn", "stop_sequence"})
 
 
+def _entries_from_end(path: Path):
+    """The main conversation's entries at the end of a transcript, newest first.
+
+    Lazy, so a caller that finds its answer in the last few entries parses only
+    those. Raises `OSError` when the transcript cannot be read.
+    """
+    with path.open("rb") as fh:
+        size = fh.seek(0, os.SEEK_END)
+        fh.seek(max(0, size - TRANSCRIPT_TAIL_BYTES))
+        lines = fh.read().split(b"\n")
+    if size > TRANSCRIPT_TAIL_BYTES:
+        # The first line of a tail read starts wherever the seek landed.
+        lines = lines[1:]
+    for raw in reversed(lines):
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            # Blank, or a line Claude is still writing.
+            continue
+        if isinstance(entry, dict) and not entry.get("isSidechain"):
+            yield entry
+
+
 def turn_open(path: Path) -> bool | None:
     """Whether the conversation is in the middle of a turn, or None if unreadable.
 
@@ -173,35 +196,44 @@ def turn_open(path: Path) -> bool | None:
     A notification is queued before it becomes a turn, so a trailing `enqueue`
     the transcript has not yet dequeued or removed counts as a turn starting.
     """
+    queued = 0
     try:
-        with path.open("rb") as fh:
-            size = fh.seek(0, os.SEEK_END)
-            fh.seek(max(0, size - TRANSCRIPT_TAIL_BYTES))
-            lines = fh.read().split(b"\n")
+        for entry in _entries_from_end(path):
+            kind = entry.get("type")
+            if kind == "queue-operation":
+                queued += 1 if entry.get("operation") == "enqueue" else -1
+                continue
+            if kind not in ("user", "assistant"):
+                continue
+            if queued > 0:
+                return True
+            message = entry.get("message") or {}
+            return not (kind == "assistant" and message.get("stop_reason") in _TURN_CLOSED)
     except OSError:
         return None
-    if size > TRANSCRIPT_TAIL_BYTES:
-        # The first line of a tail read starts wherever the seek landed.
-        lines = lines[1:]
-    queued = 0
-    for raw in reversed(lines):
-        try:
-            entry = json.loads(raw)
-        except ValueError:
-            # Blank, or a line Claude is still writing.
-            continue
-        if not isinstance(entry, dict) or entry.get("isSidechain"):
-            continue
-        kind = entry.get("type")
-        if kind == "queue-operation":
-            queued += 1 if entry.get("operation") == "enqueue" else -1
-            continue
-        if kind not in ("user", "assistant"):
-            continue
-        if queued > 0:
-            return True
-        message = entry.get("message") or {}
-        return not (kind == "assistant" and message.get("stop_reason") in _TURN_CLOSED)
+    return None
+
+
+def conversation_model(path: Path) -> str | None:
+    """The exact model the conversation last answered with, or None.
+
+    What a relaunch must keep. The `--model` on the old command line is only the
+    model at launch, so a session switched with `/model` since came back on the
+    one it started with; and the board's default is whatever it is today. The
+    transcript names the model on every answer, in full (`claude-opus-5-5`),
+    which also keeps a conversation on an older model from being moved onto the
+    newest one an alias would pick.
+    """
+    try:
+        for entry in _entries_from_end(path):
+            if entry.get("type") != "assistant":
+                continue
+            model = (entry.get("message") or {}).get("model")
+            # Claude's own stand-in for a turn it closed itself carries no model.
+            if model and model != "<synthetic>":
+                return model
+    except OSError:
+        return None
     return None
 
 

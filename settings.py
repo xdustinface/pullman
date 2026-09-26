@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 import lanes
 import todos
@@ -32,6 +33,12 @@ import todos
 # checked against this tuple and dropped if it is not on it, so the worst a
 # malformed or hostile value can do is leave the flag off.
 MODELS = ("fable", "opus", "sonnet", "haiku")
+
+# An exact model id as a transcript records it (`claude-opus-5-5`,
+# `claude-haiku-4-5-20251001`). Accepted beside the aliases so a relaunch can
+# keep precisely the model a conversation was on. Anchored and built from a
+# closed alphabet, because the value reaches `bash -lc`.
+_MODEL_ID = re.compile(r"claude-(?:fable|opus|sonnet|haiku)(?:-[0-9]+)+")
 
 # What the board calls each one. The alias is what `claude --model` wants; this
 # is what a person reading a dropdown wants.
@@ -56,7 +63,7 @@ def clean_model(value: object) -> str | None:
     safe one.
     """
     text = str(value or "").strip().lower()
-    return text if text in MODELS else None
+    return text if text in MODELS or _MODEL_ID.fullmatch(text) else None
 
 
 def load() -> dict:
