@@ -7216,6 +7216,12 @@ async function copySelection(text) {
 //
 // Falls back to the raw selection if the buffer API is not there, since a
 // slightly ugly copy beats none.
+//
+// The first of those two is only half the story on the alternate screen, which
+// is where Claude's full-screen renderer draws. It lays out every row itself, so
+// the terminal never wraps anything and never sets `isWrapped`: a paragraph
+// arrives as rows the terminal believes are separate lines, broken at the pane
+// width and carrying the message's gutter. `reflowScreenRows` rejoins those.
 function selectionAsText() {
   if (!TERM || !TERM.hasSelection || !TERM.hasSelection()) return "";
   const raw = TERM.getSelection();
@@ -7223,7 +7229,7 @@ function selectionAsText() {
   const buf = TERM.buffer && TERM.buffer.active;
   if (!pos || !buf || !buf.getLine) return raw;
 
-  const lines = [];
+  const rows = [];
   let logical = "";
   for (let y = pos.start.y; y <= pos.end.y; y++) {
     const line = buf.getLine(y);
@@ -7236,12 +7242,17 @@ function selectionAsText() {
     logical += line.translateToString(false, from, to);
     const next = y < pos.end.y ? buf.getLine(y + 1) : null;
     if (!next || !next.isWrapped) {
-      lines.push(logical.replace(/\s+$/, ""));
+      // The whole row beside the selected part: how far it reached and where
+      // its text starts are what tell a wrapped row from a line that ended.
+      rows.push({ text: logical.replace(/\s+$/, ""), full: line.translateToString(true) });
       logical = "";
     }
   }
-  if (logical) lines.push(logical.replace(/\s+$/, ""));
-  if (!lines.length) return raw;
+  if (!rows.length) return raw;
+  const texts = buf.type === "alternate" ? reflowScreenRows(rows, TERM.cols) : rows.map((r) => r.text);
+  // The glyphs Claude heads a message (⏺) and a status line (✻) with sit in the
+  // gutter, so they go with it rather than holding every line's indent at zero.
+  const lines = texts.map((l) => l.replace(/^(\s*)[⏺✻] /, "$1  "));
 
   // Measured over the lines that have content: a blank line has no indent to
   // speak of, and counting it as zero would make every dedent a no-op.
@@ -7250,6 +7261,38 @@ function selectionAsText() {
     .map((l) => (l.match(/^[ \t]*/) || [""])[0].length);
   const shared = indents.length ? Math.min.apply(null, indents) : 0;
   return lines.map((l) => (l.trim() ? l.slice(shared) : "")).join("\n");
+}
+
+// Where a paragraph or list item's text starts after its marker, and what starts
+// a new one. A continuation row sits at the text column, never at the marker.
+const SCREEN_ITEM_START = /^(?:[-*•⏺✻]|\d+[.)])\s/;
+
+// Rows drawn by a program that wraps its own text, joined back into lines.
+//
+// A row carries on the one above when it sits at the paragraph's text column,
+// does not start an item of its own, and its first word would not have fitted
+// on the row above. That last test is the word-wrapper's own rule run
+// backwards: it moves a word down only when there is no room for it, so a line
+// that stopped with room to spare ended there on purpose.
+function reflowScreenRows(rows, width) {
+  const out = [];
+  let body = -1;
+  let reached = 0;
+  for (const row of rows) {
+    const rest = row.full.trimStart();
+    const lead = row.full.length - rest.length;
+    const word = rest.split(/\s/, 1)[0];
+    if (out.length && rest && lead === body && !SCREEN_ITEM_START.test(rest)
+        && reached + 1 + word.length > width) {
+      out[out.length - 1] += " " + row.text.trimStart();
+    } else {
+      out.push(row.text);
+      const marker = rest.match(SCREEN_ITEM_START);
+      body = rest ? lead + (marker ? marker[0].length : 0) : -1;
+    }
+    reached = row.full.length;
+  }
+  return out;
 }
 
 // Cmd+C. tmux owns the selection, so the page cannot read it — it asks tmux to

@@ -2828,10 +2828,14 @@ else
 import pathlib, sys
 root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 page = (root / "scripts/board/web/index.html").read_text()
-start = page.index("function selectionAsText() {")
-end = page.index("\n}\n", start) + 3
+pieces = []
+for anchor in ("function selectionAsText() {", "function reflowScreenRows("):
+    start = page.index(anchor)
+    pieces.append(page[start:page.index("\n}\n", start) + 3])
+i = page.index("const SCREEN_ITEM_START =")
+pieces.append(page[i:page.index("\n", i) + 1])
 harness = (root / "scripts/tests/fixtures/board-selection-harness.js").read_text()
-out.write_text(page[start:end] + "\nlet TERM;\n" + harness)
+out.write_text("\n".join(pieces) + "\nlet TERM;\n" + harness)
 EXTRACT
     then
         if OUT=$(node "$SEL_JS" 2>&1); then
