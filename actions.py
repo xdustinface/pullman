@@ -418,7 +418,9 @@ def reveal_path(payload: dict) -> ActionResult:
     raw = payload.get("path")
     if not isinstance(raw, str) or not raw.strip():
         raise ActionError("there is no path to show")
-    candidate = Path(raw.strip())
+    # `~/…` is how Claude writes a path under the home folder as often as not,
+    # and it names exactly one place, so it is expanded rather than refused.
+    candidate = Path(raw.strip()).expanduser()
     if not candidate.is_absolute():
         raise ActionError(
             "only absolute paths can be shown, since the board cannot know the pane's directory"

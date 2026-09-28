@@ -49,5 +49,18 @@ cited[10] = "see /Users/kevin/GIT/patchly/scripts/board/server.py:107 for it";
 run("a cited line number is stripped from the revealed path", cited, 5, 11,
   ["/Users/kevin/GIT/patchly/scripts/board/server.py"]);
 
+// Claude writes a path under the home folder as `~/…` as often as in full, and
+// matching only a leading `/` left every one of those as plain text.
+const home = [];
+home[0] = "the video is at ~/patchly/release-1-2-clean/patchly-1-2-lidar-clean-shell-1080x1920.mp4, and I can open it";
+run("a path under the home folder written with a tilde is offered", home, 0, 1,
+  ["~/patchly/release-1-2-clean/patchly-1-2-lidar-clean-shell-1080x1920.mp4"]);
+home[1] = "saved to ~/notes.md.";
+run("and one straight under it, since no slash command starts with a tilde", home, 0, 2, ["~/notes.md"]);
+home[2] = "run /ios-run and then /converge to review it";
+run("slash commands are still not offered", home, 0, 3, []);
+home[3] = "a tilde inside a word~/is/not/a/path";
+run("a tilde glued to a word is not the start of a path", home, 0, 4, []);
+
 console.log(fails ? "\n" + fails + " failed" : "\nall path-link checks passed");
 process.exit(fails ? 1 : 0);

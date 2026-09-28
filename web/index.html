@@ -7511,7 +7511,12 @@ function shellQuote(path) {
 // Two segments are required, so `/Users/kevin` is offered and `/ios-run` is not:
 // slash commands are all over this output, and offering one as a path only earns
 // an error toast when it turns out not to exist.
-const PATH_RE = /(^|[\s'"`(<[])(\/[^/\s'"`)>\]]+(?:\/[^/\s'"`)>\]]+)+)/g;
+//
+// A path under the home folder is offered as `~/…` too, with any number of
+// segments, since no slash command starts with a tilde. Claude writes paths that
+// way as often as it writes them in full, and matching only a leading `/` left
+// every one of those plain text. The board expands the `~` when revealing it.
+const PATH_RE = /(^|[\s'"`(<[])(~\/[^/\s'"`)>\]]+(?:\/[^/\s'"`)>\]]+)*|\/[^/\s'"`)>\]]+(?:\/[^/\s'"`)>\]]+)+)/g;
 // Prose puts these after a path far more often than a name ends with one.
 const PATH_TRAILING = /[.,;:!?]+$/;
 // `file.swift:107` and `file.swift:107:4` are how this repo cites code, so that

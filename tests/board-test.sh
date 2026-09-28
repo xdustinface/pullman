@@ -1960,6 +1960,14 @@ else
         *"does not exist"*) pass "a path that is not there is refused rather than handed to open" ;;
         *) fail "a missing path was not refused (got: $BODY)" ;;
     esac
+    # A `~/…` path names one place, so it is expanded rather than refused as
+    # relative. Asserted on a path that is not there, for the same reason.
+    BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+        -d '{"path":"~/does-not-exist-9f2c1a/x"}' "$URL/api/reveal")
+    case "$BODY" in
+        *"$HOME/does-not-exist-9f2c1a/x does not exist"*) pass "a path under the home folder written with a tilde is expanded, not refused" ;;
+        *) fail "a tilde path was not expanded (got: $BODY)" ;;
+    esac
     BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
         -d '{"path":""}' "$URL/api/reveal")
     case "$BODY" in
