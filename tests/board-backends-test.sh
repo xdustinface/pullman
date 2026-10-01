@@ -666,6 +666,67 @@ print("ok")
 '
 
 echo
+echo "== a prompt somebody wrote reaches Claude whole, once =="
+# A long prompt typed as keystrokes was read by Claude's input box as a paste
+# partway through: the front folded into a `[Pasted text #1]` placeholder, the
+# rest arrived as typing, and the board, seeing neither the text nor its opening,
+# typed it all again. Claude got the placeholder with its contents gone and the
+# tail twice. The box below folds a long burst the same way and keeps a
+# bracketed paste whole, as Claude's does.
+out=$(PYTHONPATH="$ROOT/scripts/board" python3 -c "
+import backends, sessions
+
+FOLD = 200
+
+class Box(backends.PoolPolicy):
+    def __init__(self, lands=True, swallow_enter=0):
+        self.buf, self.store, self.ran = '', {}, []
+        self.lands, self.swallow_enter, self.pastes = lands, swallow_enter, 0
+    def focus(self, name): return True
+    def screen(self, name): return 'earlier output' + chr(10) + '❯ ' + self.buf.replace(chr(10), ' ')
+    def _fold(self, text):
+        n = len(self.store) + 1
+        self.store[n] = text
+        self.buf += '[Pasted text #%d]' % n
+    def write(self, name, text):
+        if len(text) > FOLD:
+            self._fold(text[:FOLD]); self.buf += text[FOLD:]
+        else:
+            self.buf += text
+    def paste(self, name, text):
+        self.pastes += 1
+        if not self.lands:
+            return
+        if len(text) > FOLD or chr(10) in text: self._fold(text)
+        else: self.buf += text
+    def submit(self, name):
+        if self.swallow_enter:
+            self.swallow_enter -= 1; return
+        sent = self.buf
+        for n, body in self.store.items():
+            sent = sent.replace('[Pasted text #%d]' % n, body)
+        self.ran.append(sent); self.buf, self.store = '', {}
+
+prompt = 'we need to make few changes to the bulk logbook edit tool..' + chr(10) * 2 + chr(10).join(
+    '- point %d about the add/remove buttons and the tool selector layout' % i for i in range(14))
+box = Box()
+ok = box.send_prompt('s', prompt, '/pr ')
+print('whole', ok, box.ran == ['/pr ' + prompt])
+short = Box()
+short.send_prompt('s', 'fix the tiny thing', '/pr ')
+print('short', short.ran)
+lost = Box(lands=False)
+print('lost', lost.send_prompt('s', prompt, '/pr '), lost.ran, lost.pastes)
+late = Box(swallow_enter=1)
+late.send_prompt('s', prompt)
+print('enter', late.ran == [prompt])
+" 2>&1)
+expect_line() { echo "$out" | grep -qxF -- "$1" && pass "$2" || fail "$2: $out"; }
+expect_line "whole True True" "a long prompt arrives once, whole, line breaks and all, after its /pr"
+expect_line "short ['/pr fix the tiny thing']" "a short one still arrives as typed"
+expect_line "lost False [] 1" "a paste that never lands is reported, never submitted and never sent twice"
+expect_line "enter True" "an Enter that did not take is pressed again, so the prompt still runs once"
+
 if [ "$FAILURES" -eq 0 ]; then
     echo "board-backends-test: all checks passed"
     exit 0

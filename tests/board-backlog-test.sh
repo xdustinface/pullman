@@ -246,20 +246,24 @@ out=$(py "
 import actions, backends, backlog, sessions
 
 class Fake(backends.PoolPolicy):
-    def __init__(self, screen, live=True, fail=False):
+    def __init__(self, screen, live=True, fail=False, lands=True):
         self._screen = screen
         self._live = live
         self._fail = fail
+        self._lands = lands
         self.sent = []
     def available(self): return True
     def live(self):
         return [sessions.Session(name='patchly-work-abc123', pr='abc123',
                                  kind='work', touched=0.0)] if self._live else []
     def screen(self, name): return self._screen
-    def send(self, name, text):
+    def send_prompt(self, name, text, prefix=''):
         if self._fail:
             raise RuntimeError('the pane would not take it')
-        self.sent.append((name, text))
+        if not self._lands:
+            return False
+        self.sent.append((name, prefix + text))
+        return True
 
 resting = '⏵⏵ accept edits on' + chr(10) + '> '
 working = '⏵⏵ accept edits on' + chr(10) + '⏺ busy'
@@ -288,6 +292,9 @@ try:
 except RuntimeError as exc:
     print('raised', exc)
 print('kept-after-failure', [i['prompt'] for i in backlog.load(s)['items']])
+lost = Fake(resting, lands=False)
+print('lost', run(lost))
+print('kept-after-lost', [i['prompt'] for i in backlog.load(s)['items']][:1])
 good = Fake(resting)
 print('sent', run(good), good.sent)
 print('queue', [i['prompt'] for i in backlog.load(s)['items']])
@@ -299,10 +306,14 @@ echo "$out" | grep -q "^busy refused:the session is busy: it is working" \
     && pass "and the prompt stays on the queue when it is, newline and all" || fail "kept: $out"
 echo "$out" | grep -q "^forced ok:" \
     && pass "the override sends into a busy session deliberately" || fail "force: $out"
-# Flattened only on the way out. Enter is how the input is sent, so a stored
-# newline would submit half a prompt and leave the rest typed into the box.
-echo "$out" | grep -q "^forced .*'first line two'" \
-    && pass "and the prompt is flattened as it is typed, never in the store" || fail "flat: $out"
+# As written, newline and all. It goes as one paste, so a newline no longer
+# submits half of it, and flattening it only threw the operator's layout away.
+echo "$out" | grep -qF "forced ok:sent to the session:patchly-work-abc123 [('patchly-work-abc123', 'first\\nline two')]" \
+    && pass "and the prompt goes as written, newline and all" || fail "as written: $out"
+echo "$out" | grep -q "^lost refused:the prompt did not reach the session, so it stays queued" \
+    && pass "a prompt that does not land is said so" || fail "lost: $out"
+[ "$(echo "$out" | sed -n '/^kept-after-lost/p')" = "kept-after-lost ['second']" ] \
+    && pass "and stays at the top of the queue rather than being dropped" || fail "kept-after-lost: $out"
 echo "$out" | grep -q "^closed refused:that session is not open" \
     && pass "a session that is not open is said so, never started underneath" || fail "closed: $out"
 [ "$(echo "$out" | grep -c '^kept-after-failure')" = "1" ] \

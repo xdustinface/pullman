@@ -1304,16 +1304,21 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
         # otherwise opened a blank Claude that was never told what to work on —
         # the session looked brought back and could do nothing.
         typed = True
+        delivered = True
         if started and (first_time or not resuming):
             typed = engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
             # A plain card's prompt goes in verbatim — it was saved with the
             # /pr switch off, for a question or a task that should not become
-            # a branch. One line either way: an embedded newline would submit
-            # early, since Enter is how the input is sent.
-            flat = " ".join(item["prompt"].split())
-            engine.send(name, flat if item.get("plain") else "/pr " + flat)
+            # a branch. As written, line breaks and all: it goes as one paste,
+            # so a newline no longer submits half of it.
+            delivered = engine.send_prompt(
+                name, item["prompt"], "" if item.get("plain") else "/pr "
+            )
         todos.mark_started(item["id"], name)
-        if started and first_time and not typed:
+        if started and not delivered:
+            # The card still holds the prompt, so saying so is the whole remedy.
+            message = "started, but the prompt did not reach Claude — paste it in from the card"
+        elif started and first_time and not typed:
             # Typed anyway — a prompt a second from being drawn is worth the
             # attempt — but never reported as started when the board could not
             # confirm Claude was listening. A session that silently swallowed
@@ -1419,10 +1424,10 @@ def _backlog_run(subject: str, force: bool) -> ActionResult:
         if not ok:
             raise ActionError(f"the session is busy: {why}", 409)
     item = queued[0]
-    # One line, for the reason `_todo_start` gives: Enter is how the input is
-    # sent, so an embedded newline submits half a prompt and leaves the rest
-    # typed into the box behind it.
-    engine.send(name, " ".join(item["prompt"].split()))
+    # As one paste, for the reason `send_prompt` gives. Left on the queue when it
+    # did not land, since the queue is the only copy the operator has.
+    if not engine.send_prompt(name, item["prompt"]):
+        raise ActionError("the prompt did not reach the session, so it stays queued", 409)
     backlog.pop_top(subject)
     return ActionResult(True, 0, "sent to the session", [name])
 

@@ -351,12 +351,56 @@ class PoolPolicy:
         loss into a retry.
         """
         self.focus(name)
-        self.write(name, text)
-        if not self._echoed(name, text):
-            self.write(name, text)
+        self._type(name, text)
         self.submit(name)
         if not self._submitted(name, text):
             self.submit(name)
+
+    def _type(self, name: str, text: str) -> None:
+        """Type `text`, and again only when none of it reached the screen."""
+        self.write(name, text)
+        if not self._echoed(name, text):
+            self.write(name, text)
+
+    # What Claude's input box shows in place of a paste it has folded away.
+    PASTE_PLACEHOLDER = "[Pasted text"
+
+    def send_prompt(self, name: str, text: str, prefix: str = "") -> bool:
+        """Deliver a prompt somebody wrote, whole, and submit it once.
+
+        `send` types its text as keystrokes, which is right for a short command
+        and lost a long prompt. Claude's input box reads a burst that size as a
+        paste partway through, folding the front into a `[Pasted text #1]`
+        placeholder and taking the rest as typing; `send`, finding neither the
+        text nor its opening on screen, typed it all again. Claude received the
+        placeholder with its contents gone and the tail twice.
+
+        So the prompt goes as one bracketed paste, which Claude stores whole
+        and expands on submit, line breaks included, after an optional typed
+        `prefix` such as `/pr `. The paste is never sent twice: one that cannot
+        be seen to land is reported as `False`, since a repeat is what doubled
+        it, and the caller still holds the prompt.
+        """
+        self.focus(name)
+        if prefix:
+            self._type(name, prefix)
+        self.paste(name, text)
+        if not self._wait_for(name, lambda pane: self._holds_prompt(pane, text)):
+            return False
+        self.submit(name)
+        if not self._wait_for(name, lambda pane: not self._holds_prompt(pane, text)):
+            self.submit(name)
+        return True
+
+    def _holds_prompt(self, pane: str, text: str) -> bool:
+        """Whether the input box holds this prompt, inline or folded away.
+
+        Read from the caret row alone, as `_submitted` is: once sent, the
+        prompt is echoed into the transcript above, so a wider read would find
+        it there and call it still waiting.
+        """
+        line = sessions.input_line(pane)
+        return self.PASTE_PLACEHOLDER in line or self._probe(text) in line
 
     @staticmethod
     def _probe(text: str) -> str:
