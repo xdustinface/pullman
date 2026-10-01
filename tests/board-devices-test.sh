@@ -74,6 +74,26 @@ else
     fail "deviceLanes is gone, so the page has gone back to naming lanes itself"
 fi
 
+echo "== every lane the server runs has a tab on the runner page =="
+
+# The runner page draws one tab per lane in .board.toml, and its device picker
+# offers only that lane's targets. The Mac got a lane of its own in the server
+# and never in the config, so it could be picked from a pull request (whose
+# picker reads the server's lanes) and not from the runner page, and a Mac run
+# had no tab to show its progress on.
+out=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, actions, config
+cfg = config.load(pathlib.Path('$ROOT') / '.board.toml')
+missing = [lane for lane in actions.LANE_PLATFORM if lane not in cfg.appruns.platforms]
+unlabelled = [lane for lane in cfg.appruns.platforms if lane not in cfg.appruns.labels]
+print('missing', missing, 'unlabelled', unlabelled)
+" 2>&1)
+if [ "$out" = "missing [] unlabelled []" ]; then
+    pass "the runner page has a labelled tab for every lane the server can run"
+else
+    fail "a server lane has no runner tab or label: $out"
+fi
+
 echo "== every iOS target the picker offers is one the runner accepts =="
 
 # The picker is keyed by lane now, and the three iOS lanes together are what the
