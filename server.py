@@ -55,6 +55,7 @@ from actions import (
     backlog_action,
     clipboard_files,
     conversation_age,
+    conversation_cwd,
     conversation_file,
     list_devices,
     move_command,
@@ -966,6 +967,9 @@ class BoardHandler(BaseHTTPRequestHandler):
 
         board = self.server.board
         tree = self._restore_worktree(board, number, entry)
+        recreated = None
+        if tree is None:
+            tree = recreated = self._recreate_conversation_folder(number, entry)
 
         opened, refused = [], []
         for kind in entry.get("kinds") or ["main"]:
@@ -992,7 +996,39 @@ class BoardHandler(BaseHTTPRequestHandler):
         note = f" — reopened {', '.join(opened)}"
         if refused:
             note += f"; {', '.join(refused)} did not reopen"
+        if recreated is not None:
+            note += (
+                f". Its worktree went with the merge, so the conversation resumes in "
+                f"{recreated} without the branch's code"
+            )
         self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is back{note}"})
+
+    @staticmethod
+    def _recreate_conversation_folder(number: str, entry: dict) -> Path | None:
+        """An empty folder where a dismissed pull request's conversation ran.
+
+        A merged pull request's worktree is torn down with its branch, and its
+        card is drawn only from its sessions, so putting the card back means
+        resuming a conversation whose folder is gone. Claude resumes a
+        conversation only from the directory it ran in, so that directory is
+        made again, empty. The conversation comes back whole; the code does not.
+
+        Only ever a directory that does not exist: an existing one, whatever is
+        in it, is never touched here.
+        """
+        for kind in entry.get("kinds") or []:
+            cid = workflow.claude_id(number, kind)
+            where = conversation_cwd(cid, existing_only=False) if cid else None
+            if where is None:
+                continue
+            if where.exists():
+                return where if where.is_dir() else None
+            try:
+                where.mkdir(parents=True)
+            except OSError:
+                return None
+            return where
+        return None
 
     def _restore_worktree(self, board, number: str, entry: dict) -> Path | None:
         """The worktree a restore should reopen this pull request's sessions in.

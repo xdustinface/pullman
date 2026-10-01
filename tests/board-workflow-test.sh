@@ -877,6 +877,72 @@ echo "$out" | grep -q "^nogh None" \
 	&& pass "and a board with no GitHub provider answers rather than raising" \
 	|| fail "no-provider route: $out"
 
+echo "== a merged pull request is put back even though its worktree is gone =="
+# #5842 merged, the merge tore its worktree down, and "put back" then refused:
+# its card is drawn only from its converge session, converge needs the branch's
+# worktree, and Claude resumes a conversation only from the folder it ran in.
+# The folder is recreated empty, so the conversation comes back whole without
+# the code it was about.
+expect() { echo "$out" | grep -qxF -- "$1" && pass "$2" || fail "$2: $out"; }
+mkdir -p "$WORK/h5"
+out=$(HOME="$WORK/h5" PYTHONPATH="$BOARD" python3 -c "
+import json, pathlib, sys, types
+sys.argv = ['board']
+import actions, server, state, workflow
+state.adopt(pathlib.Path('$WORK/h5/state'))
+gone = pathlib.Path('$WORK/h5/wt/colocated-occurrence-rows')
+cid = 'merged-converge-cid'
+transcript = actions._conversation_path(gone, cid)
+transcript.parent.mkdir(parents=True, exist_ok=True)
+transcript.write_text(json.dumps({'type': 'user', 'cwd': str(gone)}) + chr(10))
+workflow.set_claude_id('5842', 'converge', cid)
+workflow.remember_dismissed('5842', 'a merged fix', ['converge'], 'fix/colocated-occurrence-rows')
+
+# The lookup that only ever answered for a folder still on disk is unchanged.
+print('existing', actions.conversation_cwd(cid), actions.conversation_cwd(cid, existing_only=False) == gone)
+
+opened = []
+def fake_session_action(root, payload, cwd=None):
+    # converge refuses exactly as the real one does without a worktree
+    if not (cwd and cwd.is_dir()):
+        raise actions.ActionError('converge needs the branch' + chr(39) + 's worktree and this pull request has none')
+    opened.append((payload['action'], cwd))
+server.session_action = fake_session_action
+
+class Board:
+    github = None
+    cfg = types.SimpleNamespace(repo_root=pathlib.Path('$WORK/h5'))
+    def snapshot(self): return {'pulls': [], 'worktrees': []}
+    def forget_sessions(self): pass
+replies = []
+handler = types.SimpleNamespace(server=types.SimpleNamespace(board=Board()))
+handler._RESTORE_ACTIONS = server.BoardHandler._RESTORE_ACTIONS
+handler._restore_worktree = lambda *a: server.BoardHandler._restore_worktree(handler, *a)
+handler._recreate_conversation_folder = server.BoardHandler._recreate_conversation_folder
+handler._json = lambda status, body: replies.append(body)
+try:
+    server.BoardHandler._restore_pr(handler, {'pr': '5842'})
+    print('restored', opened == [('reopen-converge', gone)], gone.is_dir(), list(gone.iterdir()) == [])
+    print('told', 'without the branch' in replies[0]['message'], workflow.recently_dismissed() == [])
+except actions.ActionError as exc:
+    print('refused', exc)
+
+# A folder that is already there is used as it is, never emptied.
+kept = pathlib.Path('$WORK/h5/kept'); kept.mkdir(); (kept / 'note.txt').write_text('mine')
+cid2 = 'kept-cid'
+t2 = actions._conversation_path(kept, cid2); t2.parent.mkdir(parents=True, exist_ok=True)
+t2.write_text(json.dumps({'type': 'user', 'cwd': str(kept)}) + chr(10))
+workflow.set_claude_id('77', 'converge', cid2)
+got = server.BoardHandler._recreate_conversation_folder('77', {'kinds': ['converge']})
+print('kept', got == kept, (kept / 'note.txt').read_text())
+print('nothing', server.BoardHandler._recreate_conversation_folder('78', {'kinds': ['converge']}))
+" 2>&1)
+expect "existing None True" "a lookup of a gone folder still answers nothing unless asked to name it"
+expect "restored True True True" "a merged pull request whose worktree is gone comes back, its conversation in a recreated empty folder"
+expect "told True True" "the board says the code is not there, and the card leaves the removed list"
+expect "kept True mine" "a folder already on disk is used as it is, never emptied"
+expect "nothing None" "a pull request with no remembered conversation gets no folder"
+
 echo "== an account switch moves running sessions over, and only ones at rest =="
 # A switch swaps the login a new Claude reads. A running Claude keeps the token
 # it holds for hours, so the board restarts each session on its own conversation

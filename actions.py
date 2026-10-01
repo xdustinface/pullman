@@ -708,7 +708,7 @@ def conversation_home(cid: str, cwd: Path, home: Path | None = None) -> Path | N
 CONVERSATION_CWD_SCAN = 64
 
 
-def conversation_cwd(cid: str) -> Path | None:
+def conversation_cwd(cid: str, existing_only: bool = True) -> Path | None:
     """Where a stored conversation was held, read out of the conversation itself.
 
     The last resort behind `conversation_home`, and the one that cannot be
@@ -717,6 +717,11 @@ def conversation_cwd(cid: str) -> Path | None:
     records that directory in the transcript. The store is searched for the id
     and the answer read from the file, rather than unmangling a directory name
     whose dashes stand for several characters.
+
+    `existing_only=False` also answers for a directory that is gone, which is
+    what a restore needs to put one back: Claude resumes a conversation only
+    from the directory it ran in, so that path is the one thing a recreated
+    folder has to match.
     """
     if not cid or "/" in cid:
         return None
@@ -733,7 +738,7 @@ def conversation_cwd(cid: str) -> Path | None:
                         where = json.loads(line).get("cwd")
                     except ValueError:
                         continue
-                    if where and Path(where).is_dir():
+                    if where and (Path(where).is_dir() or not existing_only):
                         return Path(where)
         except OSError:
             continue
