@@ -1249,6 +1249,17 @@ print('result', m.turn_open(t('b', end, tool, result, *noise)))
 print('calling', m.turn_open(t('c', end, tool)))
 print('synthetic', m.turn_open(t('d', result, {'type': 'assistant', 'message': {'stop_reason': 'stop_sequence', 'model': '<synthetic>'}})))
 print('prompt', m.turn_open(t('e', end, {'type': 'user', 'message': {'content': 'go'}})))
+# Esc files a marker after the open turn it ends; a local command files entries
+# the model never answers. Neither starts a turn, and a real prompt after either does.
+denied = {'type': 'user', 'message': {'content': [{'type': 'tool_result', 'is_error': True}]}}
+esc = {'type': 'user', 'message': {'content': [{'type': 'text', 'text': '[Request interrupted by user for tool use]'}]}}
+local = [{'type': 'user', 'isMeta': True, 'message': {'content': '<local-command-caveat>Caveat</local-command-caveat>'}},
+         {'type': 'user', 'message': {'content': '<command-name>/model</command-name>'}},
+         {'type': 'user', 'message': {'content': '<local-command-stdout>Set model</local-command-stdout>'}}]
+go = {'type': 'user', 'message': {'content': 'go'}}
+print('interrupted', m.turn_open(t('e1', end, tool, denied, esc, *noise)))
+print('local', m.turn_open(t('e2', end, *local, *noise)))
+print('reprompted', m.turn_open(t('e3', end, tool, denied, esc, go)), m.turn_open(t('e4', end, *local, go)))
 # A background task's notification is queued before it becomes a turn.
 print('queued', m.turn_open(t('f', end, {'type': 'queue-operation', 'operation': 'enqueue'})))
 print('dropped', m.turn_open(t('g', end, {'type': 'queue-operation', 'operation': 'enqueue'},
@@ -1272,6 +1283,9 @@ expect "result True" "one with a tool result filed and the model not yet answere
 expect "calling True" "one whose model has asked for a tool is mid-turn"
 expect "synthetic False" "the entry Claude writes to close a dangling turn closes it"
 expect "prompt True" "a prompt the model has not answered yet is a turn in progress"
+expect "interrupted False" "a turn the operator interrupted with Esc is closed, though the entry before the marker is not"
+expect "local False" "a local command such as \`/model\` after an answer leaves the conversation at rest"
+expect "reprompted True True" "and a real prompt after either is a turn in progress"
 expect "queued True" "a notification queued to start a turn counts as that turn"
 expect "dropped False" "and one taken off the queue again does not"
 expect "subagent False" "a subagent's entries say nothing about the main turn"

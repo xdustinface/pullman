@@ -158,6 +158,30 @@ TRANSCRIPT_TAIL_BYTES = 1 << 20
 # dangling. Any other stop reason, a missing one included, is a turn still going.
 _TURN_CLOSED = frozenset({"end_turn", "stop_sequence"})
 
+# What a local slash command such as `/model` or `/login` files: a caveat, the
+# command and its output, all as user entries the model never answers.
+_LOCAL_COMMAND_PREFIXES = (
+    "<command-name>",
+    "<local-command-stdout>",
+    "<local-command-stderr>",
+    "<local-command-caveat>",
+)
+
+# The user entry Claude files when the operator presses Esc, which ends the turn
+# it lands in. Both "... by user]" and "... by user for tool use]" start so.
+_INTERRUPTED = "[Request interrupted by user"
+
+
+def _user_text(message: dict) -> str:
+    """The text a user entry opens with, empty when it opens with something else."""
+    content = message.get("content")
+    if isinstance(content, str):
+        return content
+    first = content[0] if isinstance(content, list) and content else None
+    if isinstance(first, dict) and first.get("type") == "text":
+        return str(first.get("text", ""))
+    return ""
+
 
 def _entries_from_end(path: Path):
     """The main conversation's entries at the end of a transcript, newest first.
@@ -195,6 +219,11 @@ def turn_open(path: Path) -> bool | None:
 
     A notification is queued before it becomes a turn, so a trailing `enqueue`
     the transcript has not yet dequeued or removed counts as a turn starting.
+
+    Not every user entry starts a turn. A local slash command's entries are
+    passed over, so the entry before them decides, and an interrupt closes the
+    turn it lands in: the entry before one is always a turn left open, a tool
+    result or a half-written answer.
     """
     queued = 0
     try:
@@ -205,9 +234,14 @@ def turn_open(path: Path) -> bool | None:
                 continue
             if kind not in ("user", "assistant"):
                 continue
+            message = entry.get("message") or {}
+            text = _user_text(message) if kind == "user" else ""
+            if kind == "user" and (entry.get("isMeta") or text.startswith(_LOCAL_COMMAND_PREFIXES)):
+                continue
             if queued > 0:
                 return True
-            message = entry.get("message") or {}
+            if text.startswith(_INTERRUPTED):
+                return False
             return not (kind == "assistant" and message.get("stop_reason") in _TURN_CLOSED)
     except OSError:
         return None
