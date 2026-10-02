@@ -124,6 +124,22 @@ expect "held [3, 4] killed 0 waiting [2]" \
 expect "survivor a build" "so a build nobody chose to end keeps its lane"
 expect "after [2, 3, 4] waiting []" "and that lane is taken once the build in it finishes"
 
+echo "== a build the table could not be read for is never reported stopped =="
+# A `ps` that times out on a loaded machine leaves nothing signalled, and the
+# build keeps running, so the dialog must not say it was stopped.
+out=$(py "
+import lanes, os
+from pathlib import Path
+d = Path('$WORK/pool-unread'); d.mkdir(parents=True, exist_ok=True)
+(d / 'slot-2').write_text(chr(10).join([str(os.getpid()), '10', 'a build', '/w/tree', 'b', '4']) + chr(10))
+lanes._process_table = lambda: None
+r = lanes.apply(d, 3, 6, sleep=lambda s: None, stop_lanes=[2])
+print('killed', len(r['killed']), 'unstopped', [h['lane'] for h in r['unstopped']])
+print('survivor', (lanes.holder(d, 2) or {}).get('label'))
+")
+expect "killed 0 unstopped [2]" "a stop that signalled nothing is reported as not stopped"
+expect "survivor a build" "and the build keeps its lane"
+
 echo "== stopping a build takes its children with it =="
 # The half that actually ends a build. Children first and by the pool's own
 # rule: TERM the subtree, pause, then KILL only what is still there and still

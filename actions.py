@@ -1476,11 +1476,22 @@ def _lanes_action(payload: dict, pool: object) -> ActionResult:
 
     settings.set_lane_total(wanted, pool.total)
     report = lanes.apply(Path(pool.dir), wanted, pool.total, stop_lanes=stop)
-    killed, waiting = report["killed"], report["waiting"]
+    killed, waiting, unstopped = report["killed"], report["waiting"], report["unstopped"]
     said = f"{wanted} of {pool.total} lanes, {report['agents']} for agents"
+
+    def where(builds: list[dict]) -> str:
+        return ", ".join(sorted({h["worktree"].rsplit("/", 1)[-1] or "?" for h in builds}))
+
     if killed:
-        where = ", ".join(sorted({h["worktree"].rsplit("/", 1)[-1] or "?" for h in killed}))
-        said += f" — stopped {len(killed)} build{'' if len(killed) == 1 else 's'} in {where}"
+        plural = "" if len(killed) == 1 else "s"
+        said += f" — stopped {len(killed)} build{plural} in {where(killed)}"
+    if unstopped:
+        one = len(unstopped) == 1
+        said += (
+            f", but could not stop {len(unstopped)} build{'' if one else 's'} in "
+            f"{where(unstopped)}, so {'its lane is' if one else 'each lane is'} taken once "
+            f"{'it finishes' if one else 'its build finishes'}"
+        )
     if waiting:
         said += (
             f", and {len(waiting)} lane{'' if len(waiting) == 1 else 's'} "

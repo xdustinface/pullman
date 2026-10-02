@@ -324,7 +324,8 @@ def evict(rows: list[dict], pid: int, sleep=time.sleep, poll=lambda: None) -> in
         poll()
         sleep(LANE_POLL_SECONDS)
     poll()
-    live = {row["pid"]: row["command"] for row in _process_table()}
+    # Unread, nothing is known to be the same command, so nothing is killed.
+    live = {row["pid"]: row["command"] for row in _process_table() or []}
     for target, command in targets:
         if live.get(target) == command:
             with contextlib.suppress(OSError):
@@ -332,19 +333,26 @@ def evict(rows: list[dict], pid: int, sleep=time.sleep, poll=lambda: None) -> in
     return len(targets)
 
 
-def _process_table() -> list[dict]:
+def _process_table() -> list[dict] | None:
+    """Every process's pid, parent and command, or None when it could not be read.
+
+    An empty answer would read as a build with nothing left to stop, and the
+    operator would be told it was stopped while it kept its lane.
+    """
     try:
         out = subprocess.run(  # noqa: S603 - fixed argv
             ["ps", "-Ao", "pid=,ppid=,command="], capture_output=True, text=True, timeout=15
         ).stdout
     except (OSError, subprocess.SubprocessError):
-        return []
+        return None
     rows = []
     for line in out.splitlines():
         parts = line.split(None, 2)
         if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
             rows.append({"pid": int(parts[0]), "ppid": int(parts[1]), "command": parts[2]})
-    return rows
+    # The board itself is always running, so a table with nothing in it is a
+    # failed read rather than an empty machine.
+    return rows or None
 
 
 def apply(
@@ -381,14 +389,16 @@ def _apply(pool_dir: Path, total: int, pool_total: int, sleep, stop_lanes: objec
     steps = plan(pool_dir, total, pool_total)
     for lane in steps["release"]:
         release(pool_dir, lane)
-    killed = []
+    killed, unstopped = [], []
     # A board coming back up applies the cap it was left with, and a build that
     # has been running since before it restarted is not what the operator was
     # asking to stop when they set that number. So a restart takes the free
     # lanes and waits for the rest.
     for held in [h for h in steps["evict"] if h["lane"] in wanted_stops]:
-        _stop_and_take(pool_dir, held, total, sleep)
-        killed.append(held)
+        if _stop_and_take(pool_dir, held, total, sleep):
+            killed.append(held)
+        else:
+            unstopped.append(held)
     for lane in steps["hold"]:
         hold(pool_dir, lane, total)
     return {
@@ -402,6 +412,9 @@ def _apply(pool_dir: Path, total: int, pool_total: int, sleep, stop_lanes: objec
             n for n in range(1, pool_total + 1) if (holder(pool_dir, n) or {}).get("ours")
         ),
         "killed": killed,
+        # Named, but nothing could be signalled. Each keeps its lane until it
+        # ends, like a build in `waiting`.
+        "unstopped": unstopped,
     }
 
 
@@ -422,8 +435,12 @@ def _take_freed_lane(pool_dir: Path, held: dict, total: int) -> bool | None:
     return True if hold(pool_dir, lane, total) else None
 
 
-def _stop_and_take(pool_dir: Path, held: dict, total: int, sleep) -> None:
-    """Stop the build in a lane and hold the lane the instant it frees."""
+def _stop_and_take(pool_dir: Path, held: dict, total: int, sleep) -> bool:
+    """Stop the build in a lane and hold the lane the instant it frees.
+
+    False when nothing was signalled and the lane is still the build's, so a
+    build left running is never reported as stopped.
+    """
     taken: bool | None = None
 
     def take() -> None:
@@ -431,9 +448,15 @@ def _stop_and_take(pool_dir: Path, held: dict, total: int, sleep) -> None:
         if taken is None:
             taken = _take_freed_lane(pool_dir, held, total)
 
-    evict(_process_table(), held["pid"], sleep=sleep, poll=take)
+    rows = _process_table()
+    if rows is None:
+        return False
+    signalled = evict(rows, held["pid"], sleep=sleep, poll=take)
     for _ in range(round(RELEASE_WAIT_SECONDS / LANE_POLL_SECONDS)):
         take()
         if taken is not None:
-            return
+            break
         sleep(LANE_POLL_SECONDS)
+    # A build already gone by the time the table was read leaves nothing to
+    # signal, and its lane is the board's once it is held.
+    return signalled > 0 or taken is True
