@@ -1098,6 +1098,8 @@ class Board:
         # "not asked yet", not "nothing is running".
         self._live_read_ok = False
         self._live_reads_failed = 0
+        with self._memo_lock:
+            self._memo = None
 
     def _sessions_live(self) -> list:
         ts, cached = self._live_sessions
