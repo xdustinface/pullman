@@ -1077,9 +1077,9 @@ class Board:
     def apply_lane_cap(self, stop_lanes: object = ()) -> dict | None:
         """Put the stored lane cap back in force, stopping only what was named.
 
-        Called when the board starts and on the poll, both with nothing named:
-        a lane carrying a build the operator let finish is taken when it ends,
-        without anything having to be killed to get there.
+        Called when the board starts and on the server's lane-cap timer, both
+        with nothing named: a lane carrying a build the operator let finish is
+        taken when it ends, without anything having to be killed to get there.
         """
         pool = self.lane_pool()
         if pool is None or not pool.total:

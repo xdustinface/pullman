@@ -26,8 +26,12 @@ from __future__ import annotations
 
 import contextlib
 import os
+import secrets
+import shutil
 import subprocess
+import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 # The pool's own policy, mirrored from `build-slot.sh`. Changing it there means
@@ -43,6 +47,18 @@ MIN_LANES = 2
 # to does not, and divides its jobs by every hold as if it were a build: under a
 # lowered cap such a build runs slower than the cap alone would make it.
 HOLD_LABEL = "board: lane cap"
+# The pool's mutex, the directory `scripts/lib/pool-lock.sh` takes around every
+# claim. An acquirer checks a lane is free and writes its slot file inside it,
+# so a hold written outside it can land between the two and be overwritten.
+LOCK_NAME = ".lock"
+# How long a hold waits for that mutex before leaving the lane to the next pass.
+# A claim's section is a few file reads, so this only runs out on a wedge.
+LOCK_WAIT_SECONDS = 1.0
+# The pool's own age for a lock that never published a holder.
+LOCK_STALE_SECONDS = 120
+# One board process applies the cap from its timer and from the dialog at once,
+# and two passes interleaving a release with a hold leave the wrong lanes held.
+_APPLY_LOCK = threading.Lock()
 
 
 def agent_cap(total: int) -> int:
@@ -99,6 +115,71 @@ def alive(pid: int) -> bool:
     return True
 
 
+def _lock_pid(lock: Path) -> int | None:
+    try:
+        text = (lock / "pid").read_text("utf-8").strip()
+    except OSError:
+        return None
+    return int(text) if text.isdigit() else None
+
+
+def _lock_age(lock: Path) -> float:
+    try:
+        stamp = float((lock / "ts").read_text("utf-8").strip())
+    except (OSError, ValueError):
+        try:
+            stamp = lock.stat().st_mtime
+        except OSError:
+            return 0.0
+    return time.time() - stamp
+
+
+@contextlib.contextmanager
+def _pool_lock(pool_dir: Path) -> Iterator[bool]:
+    """Hold the pool's mutex by its own protocol. Yields whether to go ahead.
+
+    The writes follow `global_lock`: timestamp and nonce before the pid, since
+    the pid is what marks the lock published, then the pid read back to settle
+    a race for it. A lock whose holder is gone is not stolen here, because the
+    pool's waiters reap it by a protocol of their own; the hold goes ahead
+    without it, as it did before there was a lock to take. A live holder past
+    the wait leaves the lane to the next pass.
+    """
+    lock = pool_dir / LOCK_NAME
+    me = str(os.getpid())
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    while True:
+        try:
+            lock.mkdir()
+        except FileExistsError:
+            pid = _lock_pid(lock)
+            if (pid is not None and not alive(pid)) or (
+                pid is None and _lock_age(lock) > LOCK_STALE_SECONDS
+            ):
+                yield True
+                return
+            if time.monotonic() >= deadline:
+                yield False
+                return
+            time.sleep(0.05)
+            continue
+        except OSError:
+            yield False
+            return
+        nonce = f"{me}-{int(time.time())}-{secrets.token_hex(4)}"
+        with contextlib.suppress(OSError):
+            (lock / "ts").write_text(f"{int(time.time())}\n", "utf-8")
+            (lock / "nonce").write_text(f"{nonce}\n", "utf-8")
+            (lock / "pid").write_text(f"{me}\n", "utf-8")
+        if _lock_pid(lock) == os.getpid():
+            break
+    try:
+        yield True
+    finally:
+        if _lock_pid(lock) == os.getpid():
+            shutil.rmtree(lock, ignore_errors=True)
+
+
 def hold(pool_dir: Path, n: int, total: int) -> bool:
     """Take lane `n` for the board. False when something else already has it.
 
@@ -107,6 +188,13 @@ def hold(pool_dir: Path, n: int, total: int) -> bool:
     reaps a dead owner's lane and claims it in the same step, so leaving it
     would let an agent fill a capped lane after every board restart.
     """
+    with contextlib.suppress(OSError):
+        pool_dir.mkdir(parents=True, exist_ok=True)
+    with _pool_lock(pool_dir) as go:
+        return go and _hold_locked(pool_dir, n, total)
+
+
+def _hold_locked(pool_dir: Path, n: int, total: int) -> bool:
     path = _slot(pool_dir, n)
     if path.exists():
         held = holder(pool_dir, n)
@@ -126,7 +214,6 @@ def hold(pool_dir: Path, n: int, total: int) -> bool:
     )
     tmp = path.with_suffix(f".tmp-{os.getpid()}-{n}")
     try:
-        pool_dir.mkdir(parents=True, exist_ok=True)
         tmp.write_text(body + "\n", "utf-8")
         # `link` rather than `replace`: it fails when the target exists, so two
         # writers racing for one lane cannot both believe they took it.
@@ -256,6 +343,11 @@ def apply(
     Order matters: a lane is given back before any is taken, so raising the
     number never passes through a moment of holding more than it should.
     """
+    with _APPLY_LOCK:
+        return _apply(pool_dir, total, pool_total, sleep, stop_lanes)
+
+
+def _apply(pool_dir: Path, total: int, pool_total: int, sleep, stop_lanes: object) -> dict:
     wanted_stops = {int(n) for n in (stop_lanes or ())}
     steps = plan(pool_dir, total, pool_total)
     for lane in steps["release"]:
@@ -290,8 +382,8 @@ def apply(
         "total": total,
         "agents": steps["wanted"],
         # The lanes still carrying a build the operator chose to let finish.
-        # They are taken as each one ends, which is why the cap is re-applied on
-        # the poll rather than only when the number is changed.
+        # They are taken as each one ends, which is why the board re-applies the
+        # cap on a timer rather than only when the number is changed.
         "waiting": [h["lane"] for h in steps["evict"] if h["lane"] not in wanted_stops],
         "held": sorted(
             n for n in range(1, pool_total + 1) if (holder(pool_dir, n) or {}).get("ours")

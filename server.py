@@ -95,6 +95,11 @@ MAINTENANCE_INTERVAL = 300.0
 # waiting on subprocesses rather than burning CPU, and because the machine this
 # runs on is usually busy with the builds the board exists to watch.
 SESSION_FACT_WORKERS = 8
+# How often the lane cap is put back in force. A queued build re-checks for a
+# free lane every two seconds (`POLL_SECONDS` in build-slot.sh) and claims the
+# lowest one, so a lane a finishing build gives up goes to whichever looks
+# first. Looking several times per waiter poll is what lets the board take it.
+LANE_CAP_TICK_SECONDS = 0.25
 # How long a converge session may be silent before it is reported as idle
 # rather than running. Generous: a Claude between agent turns can be quiet for
 # a few seconds, and calling a live run idle is the worse error of the two.
@@ -228,6 +233,7 @@ class BoardServer(ThreadingHTTPServer):
         self.token = token
         self.once = once
         self.served = threading.Event()
+        self.closed = threading.Event()
         self.terminals = terminals.Terminals()
         self.last_maintenance = 0.0
         # Sessions that printed something between the last two workflow polls.
@@ -276,6 +282,10 @@ class BoardServer(ThreadingHTTPServer):
     def url(self) -> str:
         host, port = self.server_address[0], self.server_address[1]
         return f"http://{host}:{port}/?{TOKEN_PARAM}={self.token}"
+
+    def server_close(self) -> None:
+        self.closed.set()
+        super().server_close()
 
 
 class BoardHandler(BaseHTTPRequestHandler):
@@ -1189,11 +1199,6 @@ class BoardHandler(BaseHTTPRequestHandler):
             waiting[sess.name] = watch.waiting_since(sess.name, now)
         watch.forget({s.name for s in live_sessions})
         account_move = self._advance_account_move(engine, live_sessions, facts, waiting)
-        # A lane left carrying a build the operator chose to let finish is taken
-        # the moment it ends. Nothing is stopped here — the poll never names a
-        # lane — so this only ever collects what has already freed itself.
-        with contextlib.suppress(OSError):
-            self.server.board.apply_lane_cap()
         work_attention = {
             s.pr: waiting[s.name]
             for s in live_sessions
@@ -2133,4 +2138,21 @@ def serve(board: Board, port: int, *, once: bool = False, token: str | None = No
     # operator was asking to stop when they set it.
     with contextlib.suppress(OSError):
         board.apply_lane_cap()
-    return BoardServer(("127.0.0.1", port), board, token or mint_token(), once)
+    httpd = BoardServer(("127.0.0.1", port), board, token or mint_token(), once)
+    threading.Thread(
+        target=_keep_lane_cap, args=(httpd,), name="board-lane-cap", daemon=True
+    ).start()
+    return httpd
+
+
+def _keep_lane_cap(httpd: BoardServer) -> None:
+    """Take each lane a capped-out build gives up, before a queued build can.
+
+    On a timer of its own rather than on the page's poll, which backs off to
+    half a minute when answers are slow and stops while no page is open: the
+    pool's waiters look every two seconds, so either would hand the lane to the
+    next build in the queue. Nothing is stopped here, since nothing is named.
+    """
+    while not httpd.closed.wait(LANE_CAP_TICK_SECONDS):
+        with contextlib.suppress(OSError):
+            httpd.board.apply_lane_cap()
