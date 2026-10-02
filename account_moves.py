@@ -52,6 +52,11 @@ SHOWN_AFTER_FINISH_SECONDS = 600.0
 _moving: set[str] = set()
 _moving_lock = threading.Lock()
 
+# The move record is read, changed and written back by the account switch, by
+# every workflow poll and by the move thread, all at once. A writer that read
+# before a switch would otherwise put the old record back over the new one.
+_record_lock = threading.Lock()
+
 
 def claim(name: str) -> bool:
     """Mark a session as being moved. False if something already is moving it."""
@@ -79,7 +84,7 @@ def _path() -> Path:
 def _write(record: dict) -> None:
     with contextlib.suppress(OSError):
         path = _path()
-        tmp = path.with_suffix(".tmp")
+        tmp = path.with_suffix(f".tmp-{os.getpid()}-{threading.get_ident()}")
         tmp.write_text(json.dumps(record), "utf-8")
         tmp.replace(path)
 
@@ -102,17 +107,18 @@ def begin(account: str, names: list[str], now: float | None = None) -> None:
     one, including those the previous move already relaunched, so the whole
     set is owed a move again.
     """
-    _write(
-        {
-            "account": account,
-            "at": time.time() if now is None else now,
-            "total": len(names),
-            "sessions": sorted(set(names)),
-            "moved": [],
-            "left": [],
-            "finished_at": None,
-        }
-    )
+    with _record_lock:
+        _write(
+            {
+                "account": account,
+                "at": time.time() if now is None else now,
+                "total": len(names),
+                "sessions": sorted(set(names)),
+                "moved": [],
+                "left": [],
+                "finished_at": None,
+            }
+        )
 
 
 def pending() -> dict | None:
@@ -128,10 +134,14 @@ def pending() -> dict | None:
 
 def settle(moved: list[str] = (), done: list[str] = (), left: dict[str, str] | None = None) -> None:
     """Take sessions off the move, recording how each one ended."""
+    with _record_lock:
+        _settle(moved, done, left or {})
+
+
+def _settle(moved: list[str], done: list[str], left: dict[str, str]) -> None:
     record = _read()
     if record is None:
         return
-    left = left or {}
     gone = set(moved) | set(done) | set(left)
     if not gone & set(record["sessions"]):
         return
