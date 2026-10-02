@@ -276,6 +276,10 @@ def plan(pool_dir: Path, total: int, pool_total: int) -> dict:
 # stranger in between is never signalled.
 TERM_GRACE_SECONDS = 2.0
 RELEASE_WAIT_SECONDS = 5.0
+# How often a stopped build's lane is looked at while it dies. A queued build
+# polls every two seconds and takes the lowest free lane, which is the one just
+# freed, so a lane taken only once the grace is over is usually a waiter's.
+LANE_POLL_SECONDS = 0.05
 
 
 def _subtree_deepest_first(rows: list[dict], root: int) -> list[tuple[int, str]]:
@@ -297,15 +301,22 @@ def _subtree_deepest_first(rows: list[dict], root: int) -> list[tuple[int, str]]
     return [(pid, command) for _, pid, command in out]
 
 
-def evict(rows: list[dict], pid: int, sleep=time.sleep) -> int:
-    """End the build holding a lane, children first. Returns how many it signalled."""
+def evict(rows: list[dict], pid: int, sleep=time.sleep, poll=lambda: None) -> int:
+    """End the build holding a lane, children first. Returns how many it signalled.
+
+    `poll` runs throughout the grace, so a caller can act on the build's exit
+    the moment it happens rather than once the grace is over.
+    """
     targets = _subtree_deepest_first(rows, pid)
     if not targets:
         return 0
     for target, _ in targets:
         with contextlib.suppress(OSError):
             os.kill(target, 15)
-    sleep(TERM_GRACE_SECONDS)
+    for _ in range(round(TERM_GRACE_SECONDS / LANE_POLL_SECONDS)):
+        poll()
+        sleep(LANE_POLL_SECONDS)
+    poll()
     live = {row["pid"]: row["command"] for row in _process_table()}
     for target, command in targets:
         if live.get(target) == command:
@@ -358,24 +369,8 @@ def _apply(pool_dir: Path, total: int, pool_total: int, sleep, stop_lanes: objec
     # asking to stop when they set that number. So a restart takes the free
     # lanes and waits for the rest.
     for held in [h for h in steps["evict"] if h["lane"] in wanted_stops]:
-        rows = _process_table()
-        evict(rows, held["pid"], sleep=sleep)
-        deadline = time.time() + RELEASE_WAIT_SECONDS
-        while time.time() < deadline and _slot(pool_dir, held["lane"]).exists():
-            # The pool hands a freed lane to the next waiter within one poll,
-            # so the file seen here may already be a new build's.
-            current = holder(pool_dir, held["lane"])
-            if current is None or current["pid"] != held["pid"]:
-                break
-            if not alive(held["pid"]):
-                # The build is gone and its own release never ran, so the lane
-                # is the pool's to reclaim rather than a holder's to give back.
-                with contextlib.suppress(OSError):
-                    _slot(pool_dir, held["lane"]).unlink()
-                break
-            sleep(0.2)
+        _stop_and_take(pool_dir, held, total, sleep)
         killed.append(held)
-        hold(pool_dir, held["lane"], total)
     for lane in steps["hold"]:
         hold(pool_dir, lane, total)
     return {
@@ -390,3 +385,40 @@ def _apply(pool_dir: Path, total: int, pool_total: int, sleep, stop_lanes: objec
         ),
         "killed": killed,
     }
+
+
+def _take_freed_lane(pool_dir: Path, held: dict, total: int) -> bool | None:
+    """Hold a stopped build's lane once it is free. None while it is still the build's.
+
+    False once another build has it: the pool hands a freed lane to the next
+    waiter within one poll, so the file seen here may already be a new build's.
+    """
+    lane = held["lane"]
+    current = holder(pool_dir, lane)
+    if current is not None and current["pid"] != held["pid"]:
+        return current["ours"] and current["pid"] == os.getpid()
+    if current is not None and alive(held["pid"]):
+        return None
+    if current is not None:
+        # The build is gone and its own release never ran, so the lane is the
+        # pool's to reclaim rather than a holder's to give back.
+        with contextlib.suppress(OSError):
+            _slot(pool_dir, lane).unlink()
+    return True if hold(pool_dir, lane, total) else None
+
+
+def _stop_and_take(pool_dir: Path, held: dict, total: int, sleep) -> None:
+    """Stop the build in a lane and hold the lane the instant it frees."""
+    taken: bool | None = None
+
+    def take() -> None:
+        nonlocal taken
+        if taken is None:
+            taken = _take_freed_lane(pool_dir, held, total)
+
+    evict(_process_table(), held["pid"], sleep=sleep, poll=take)
+    for _ in range(round(RELEASE_WAIT_SECONDS / LANE_POLL_SECONDS)):
+        take()
+        if taken is not None:
+            return
+        sleep(LANE_POLL_SECONDS)
