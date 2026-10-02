@@ -30,6 +30,13 @@ board_reserve=$(py "import lanes; print(lanes.RESERVED_LANES)")
 [ "$script_reserve" = "$board_reserve" ] \
 	&& pass "build-slot.sh reserves $script_reserve lanes and the board agrees" \
 	|| fail "reserve drift: build-slot.sh says $script_reserve, lanes.py says $board_reserve"
+# The pool script leaves the board's holds out of its compile-job share by this
+# label, so a drift would quietly divide every build's jobs by the holds again.
+script_label=$(sed -nE 's/^LANE_CAP_HOLD_LABEL="(.*)"$/\1/p' "$ROOT/scripts/build-slot.sh" | head -1)
+board_label=$(py "import lanes; print(lanes.HOLD_LABEL)")
+[ -n "$script_label" ] && [ "$script_label" = "$board_label" ] \
+	&& pass "build-slot.sh and the board name a held lane alike ('$board_label')" \
+	|| fail "hold label drift: build-slot.sh says '$script_label', lanes.py says '$board_label'"
 
 echo "== what each count leaves an agent =="
 out=$(py "

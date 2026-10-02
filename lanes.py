@@ -38,7 +38,10 @@ RESERVED_LANES = 2
 # whole purpose.
 MIN_LANES = 2
 # How a held lane names itself, so `just build-slots` and the board agree about
-# who is holding it and why.
+# who is holding it and why. `build-slot.sh` also reads it to leave holds out of
+# its compile-job share. A copy of that script on a branch cut before it learned
+# to does not, and divides its jobs by every hold as if it were a build: under a
+# lowered cap such a build runs slower than the cap alone would make it.
 HOLD_LABEL = "board: lane cap"
 
 
