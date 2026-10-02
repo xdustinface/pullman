@@ -37,6 +37,12 @@ private enum Shell {
     /// nothing on it, which is worse.
     static let pathKey = "PatchlyBoardPath"
     static let windowAutosaveName = "PatchlyBoardWindow"
+    /// What the page posts to move the window from one of its own bars.
+    /// `index.html` names it too, as `WINDOW_DRAG_MESSAGE`.
+    static let windowDragMessage = "windowDrag"
+    /// How old a press may be and still start a drag, in seconds. The page's
+    /// request lands a few milliseconds after the press, never this late.
+    static let windowDragWindow: TimeInterval = 0.5
 }
 
 // MARK: - The board server
@@ -231,11 +237,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var quitHold: QuitHold?
     private var keyMonitor: Any?
+    /// The press a window drag starts from, kept because the page asks for the
+    /// drag a few milliseconds after the press reached it.
+    private var lastMouseDown: NSEvent?
+    private var mouseMonitor: Any?
 
     func applicationDidFinishLaunching(_: Notification) {
         buildMenu()
         buildWindow()
         watchForQuit()
+        watchForDragPresses()
         trapTerminationSignals()
         server.start { [weak self] result in
             switch result {
@@ -293,6 +304,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         ))
+        // The page's own bars move the window, the way a title bar does. The
+        // window keeps its real title bar, but the page runs up underneath it,
+        // so only the strip it covers could drag: the lower part of the band
+        // took every press and the window would not move from it. A web view
+        // cannot mark a drag region itself, so the page names the press and
+        // this side starts the drag from it.
+        config.userContentController.add(self, name: Shell.windowDragMessage)
 
         webView = ClickThroughWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
@@ -455,6 +473,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 // MARK: - Navigation
+
+extension AppDelegate: WKScriptMessageHandler {
+    /// Keep the latest left press. `performDrag` needs the event that began
+    /// the gesture, and the page's request arrives after that event has gone.
+    private func watchForDragPresses() {
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            self?.lastMouseDown = event
+            return event
+        }
+    }
+
+    func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == Shell.windowDragMessage,
+              let press = lastMouseDown,
+              press.window === window,
+              // Still held and still recent. A quick click is over before the
+              // message lands, and a drag started from it would follow a button
+              // that is no longer down.
+              NSEvent.pressedMouseButtons & 1 == 1,
+              ProcessInfo.processInfo.systemUptime - press.timestamp < Shell.windowDragWindow
+        else { return }
+        window.performDrag(with: press)
+    }
+}
 
 extension AppDelegate: WKNavigationDelegate, WKUIDelegate {
     /// Keep the window on the board and hand everything else to the real browser.

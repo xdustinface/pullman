@@ -7194,6 +7194,29 @@ async function copySelection(text) {
   }
 }
 
+// The board's own bars move the window in the native shell, as a title bar
+// does. The shell keeps a real title bar, but the page runs up underneath it,
+// so only the strip it covers could drag: the lower part of the band took every
+// press and the window would not move from it. A web view cannot mark a drag
+// region, so the press is named to the shell, which starts the drag from it.
+// Controls in a bar keep their own clicks, and in a browser there is no shell
+// to ask, so this does nothing there.
+const WINDOW_DRAG_MESSAGE = "windowDrag";
+const WINDOW_DRAG_BARS = ".band, .runnerbar";
+const WINDOW_DRAG_KEEPS = "button, select, input, textarea, a, label, .accts, .link, .rtabs";
+
+function startsWindowDrag(ev) {
+  if (ev.button !== 0 || ev.detail > 1) return false;
+  const target = ev.target instanceof Element ? ev.target : null;
+  return !!(target && target.closest(WINDOW_DRAG_BARS) && !target.closest(WINDOW_DRAG_KEEPS));
+}
+
+document.addEventListener("mousedown", ev => {
+  const shell = window.webkit && window.webkit.messageHandlers
+    && window.webkit.messageHandlers[WINDOW_DRAG_MESSAGE];
+  if (shell && startsWindowDrag(ev)) shell.postMessage(null);
+});
+
 // The selection as text somebody can paste somewhere else.
 //
 // `TERM.getSelection()` hands back the character grid: every row padded to the

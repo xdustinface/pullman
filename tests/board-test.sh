@@ -2920,6 +2920,47 @@ EXTRACT
     rm -f "$PN_JS"
 fi
 
+section "the board's own bars move the native window"
+
+# The shell keeps a real title bar, but the page runs up underneath it, so only
+# the strip it covers could drag the window and the lower part of the band took
+# every press. The page now names a press in a bar to the shell, which starts the
+# drag; this pins which presses count, and that both sides use one message name.
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    WD_JS=$(mktemp -t board-windowdrag-XXXXXX.js)
+    if python3 - "$ROOT" "$WD_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+pieces = []
+for anchor in ("const WINDOW_DRAG_BARS =", "const WINDOW_DRAG_KEEPS ="):
+    i = page.index(anchor)
+    pieces.append(page[i:page.index("\n", i) + 1])
+start = page.index("function startsWindowDrag(")
+pieces.append(page[start:page.index("\n}\n", start) + 3])
+harness = (root / "scripts/tests/fixtures/board-windowdrag-harness.js").read_text()
+out.write_text(harness.split("let fails")[0] + "".join(pieces) + "\nlet fails" + harness.split("let fails", 1)[1])
+EXTRACT
+    then
+        if OUT=$(node "$WD_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "a press in a bar moves the window, and a control in it keeps its click"
+        else
+            fail "window drag: $(echo "$OUT" | grep -A1 FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract startsWindowDrag() from the page — has it been renamed?"
+    fi
+    rm -f "$WD_JS"
+fi
+page_name=$(sed -n 's/^const WINDOW_DRAG_MESSAGE = "\(.*\)";$/\1/p' "$ROOT/scripts/board/web/index.html")
+shell_name=$(sed -n 's/^ *static let windowDragMessage = "\(.*\)"$/\1/p' "$ROOT/scripts/board/shell/BoardShell.swift")
+[ -n "$page_name" ] && [ "$page_name" = "$shell_name" ] \
+    && pass "the page and the shell name the drag message the same" \
+    || fail "the drag message differs between the page ('$page_name') and the shell ('$shell_name')"
+
 section "a pull-request body renders as text, never as markup"
 
 if ! command -v node >/dev/null 2>&1; then
