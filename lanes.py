@@ -186,7 +186,9 @@ def hold(pool_dir: Path, n: int, total: int) -> bool:
     A hold left by an earlier board process is reclaimed rather than counted as
     held: it carries the pid of a board that has since gone, and `build-slot.sh`
     reaps a dead owner's lane and claims it in the same step, so leaving it
-    would let an agent fill a capped lane after every board restart.
+    would let an agent fill a capped lane after every board restart. A build
+    whose owner is gone is reclaimed the same way, and only here, under the
+    pool's mutex: unlinked outside it, the file could already be a new build's.
     """
     with contextlib.suppress(OSError):
         pool_dir.mkdir(parents=True, exist_ok=True)
@@ -198,7 +200,9 @@ def _hold_locked(pool_dir: Path, n: int, total: int) -> bool:
     path = _slot(pool_dir, n)
     if path.exists():
         held = holder(pool_dir, n)
-        if held is None or not held["ours"] or held["pid"] == os.getpid():
+        if held is None or held["pid"] == os.getpid():
+            return False
+        if not held["ours"] and alive(held["pid"]):
             return False
         with contextlib.suppress(OSError):
             path.unlink()
@@ -228,13 +232,16 @@ def _hold_locked(pool_dir: Path, n: int, total: int) -> bool:
 
 def release(pool_dir: Path, n: int) -> bool:
     """Give back a lane the board is holding. Never one somebody else took."""
-    held = holder(pool_dir, n)
-    if held is None or not held["ours"]:
+    with _pool_lock(pool_dir) as go:
+        if not go:
+            return False
+        held = holder(pool_dir, n)
+        if held is None or not held["ours"]:
+            return False
+        with contextlib.suppress(OSError):
+            _slot(pool_dir, n).unlink()
+            return True
         return False
-    with contextlib.suppress(OSError):
-        _slot(pool_dir, n).unlink()
-        return True
-    return False
 
 
 def plan(pool_dir: Path, total: int, pool_total: int) -> dict:
@@ -399,11 +406,8 @@ def _take_freed_lane(pool_dir: Path, held: dict, total: int) -> bool | None:
         return current["ours"] and current["pid"] == os.getpid()
     if current is not None and alive(held["pid"]):
         return None
-    if current is not None:
-        # The build is gone and its own release never ran, so the lane is the
-        # pool's to reclaim rather than a holder's to give back.
-        with contextlib.suppress(OSError):
-            _slot(pool_dir, lane).unlink()
+    # A build gone without its own release leaves its file behind, which `hold`
+    # reclaims under the pool's mutex.
     return True if hold(pool_dir, lane, total) else None
 
 
