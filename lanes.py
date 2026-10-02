@@ -267,6 +267,11 @@ def apply(
         evict(rows, held["pid"], sleep=sleep)
         deadline = time.time() + RELEASE_WAIT_SECONDS
         while time.time() < deadline and _slot(pool_dir, held["lane"]).exists():
+            # The pool hands a freed lane to the next waiter within one poll,
+            # so the file seen here may already be a new build's.
+            current = holder(pool_dir, held["lane"])
+            if current is None or current["pid"] != held["pid"]:
+                break
             if not alive(held["pid"]):
                 # The build is gone and its own release never ran, so the lane
                 # is the pool's to reclaim rather than a holder's to give back.
