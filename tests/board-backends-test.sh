@@ -720,12 +720,22 @@ print('lost', lost.send_prompt('s', prompt, '/pr '), lost.ran, lost.pastes)
 late = Box(swallow_enter=1)
 late.send_prompt('s', prompt)
 print('enter', late.ran == [prompt])
+# A short multi-line paste Claude keeps inline: the caret row shows only its
+# first line, the rest sitting on the rows below it.
+class Inline(Box):
+    def screen(self, name): return 'earlier output' + chr(10) + '❯ ' + self.buf
+    def paste(self, name, text):
+        self.pastes += 1; self.buf += text
+inline = Inline()
+small = 'Fix the tab bar' + chr(10) * 2 + 'Also the rail'
+print('inline', inline.send_prompt('s', small, '/pr '), inline.ran == ['/pr ' + small])
 " 2>&1)
 expect_line() { echo "$out" | grep -qxF -- "$1" && pass "$2" || fail "$2: $out"; }
 expect_line "whole True True" "a long prompt arrives once, whole, line breaks and all, after its /pr"
 expect_line "short ['/pr fix the tiny thing']" "a short one still arrives as typed"
 expect_line "lost False [] 1" "a paste that never lands is reported, never submitted and never sent twice"
 expect_line "enter True" "an Enter that did not take is pressed again, so the prompt still runs once"
+expect_line "inline True True" "a short multi-line paste shown inline is seen to land by its first line, and runs once"
 
 if [ "$FAILURES" -eq 0 ]; then
     echo "board-backends-test: all checks passed"

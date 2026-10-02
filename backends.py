@@ -397,10 +397,13 @@ class PoolPolicy:
 
         Read from the caret row alone, as `_submitted` is: once sent, the
         prompt is echoed into the transcript above, so a wider read would find
-        it there and call it still waiting.
+        it there and call it still waiting. So only the prompt's first line is
+        looked for, since that is all the caret row shows of a short multi-line
+        paste Claude keeps inline rather than folding away.
         """
         line = sessions.input_line(pane)
-        return self.PASTE_PLACEHOLDER in line or self._probe(text) in line
+        first = text.strip().splitlines()[0] if text.strip() else ""
+        return self.PASTE_PLACEHOLDER in line or self._probe(first) in line
 
     @staticmethod
     def _probe(text: str) -> str:
