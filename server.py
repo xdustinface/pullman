@@ -1306,14 +1306,16 @@ class BoardHandler(BaseHTTPRequestHandler):
             held: dict[str, str] = {}
             ready = None
             for name in owed:
+                # First, because a relaunch kills the session before it starts
+                # it again, and a poll in that gap finds no session at all.
+                if account_moves.is_moving(name):
+                    held[name] = "restarting now"
+                    continue
                 sess = by_name.get(name)
                 if sess is None or name not in facts:
                     # Ended somewhere the board did not watch. Whatever reopens
                     # it starts a Claude, which reads the new login.
                     done.append(name)
-                    continue
-                if account_moves.is_moving(name):
-                    held[name] = "restarting now"
                     continue
                 launched_in, root = engine.launched(name)
                 ended = facts[name][0]
