@@ -97,10 +97,20 @@ def alive(pid: int) -> bool:
 
 
 def hold(pool_dir: Path, n: int, total: int) -> bool:
-    """Take lane `n` for the board. False when something else already has it."""
+    """Take lane `n` for the board. False when something else already has it.
+
+    A hold left by an earlier board process is reclaimed rather than counted as
+    held: it carries the pid of a board that has since gone, and `build-slot.sh`
+    reaps a dead owner's lane and claims it in the same step, so leaving it
+    would let an agent fill a capped lane after every board restart.
+    """
     path = _slot(pool_dir, n)
     if path.exists():
-        return False
+        held = holder(pool_dir, n)
+        if held is None or not held["ours"] or held["pid"] == os.getpid():
+            return False
+        with contextlib.suppress(OSError):
+            path.unlink()
     body = "\n".join(
         [
             str(os.getpid()),
@@ -156,8 +166,10 @@ def plan(pool_dir: Path, total: int, pool_total: int) -> dict:
         held = holder(pool_dir, n)
         if held is None:
             to_hold.append(n)
-        elif held["ours"]:
+        elif held["ours"] and held["pid"] == os.getpid():
             continue
+        elif held["ours"]:
+            to_hold.append(n)
         elif not alive(held["pid"]):
             # A dead owner's lane is the pool's to reap, not a build to kill.
             to_hold.append(n)

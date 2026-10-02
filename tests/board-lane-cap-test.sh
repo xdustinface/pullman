@@ -81,6 +81,22 @@ print('hold', p['hold'], 'evict', len(p['evict']))
 expect "hold [2, 3, 4] evict 0" \
 	"a lane whose owner is gone is taken with the free ones, never treated as a build to stop"
 
+echo "== a hold left by an earlier board is taken again, not trusted =="
+# A restart drops the hold with the process that wrote it. Its slot file still
+# carries the board's label, so reading it as already held would leave a lane
+# a dead pid owns, which the next agent build reaps and claims.
+out=$(py "
+import lanes, os
+from pathlib import Path
+d = Path('$WORK/pool-restart'); d.mkdir(parents=True, exist_ok=True)
+(d / 'slot-4').write_text(chr(10).join(['999999', '10', lanes.HOLD_LABEL + ' 3', str(d), '-', '0']) + chr(10))
+print('hold', lanes.plan(d, 3, 6)['hold'])
+r = lanes.apply(d, 3, 6, sleep=lambda s: None)
+print('held', r['held'], 'mine', (lanes.holder(d, 4) or {}).get('pid') == os.getpid())
+")
+expect "hold [2, 3, 4]" "a stale board hold is planned as a lane to take"
+expect "held [2, 3, 4] mine True" "and is rewritten under the live board's pid"
+
 echo "== nothing is stopped unless it is named, and the rest are taken as they end =="
 out=$(py "
 import lanes, os
