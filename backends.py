@@ -727,6 +727,18 @@ class ZmxBackend(PoolPolicy):
                 f"{cwd} is gone, so {name} was left running rather than killed with nowhere "
                 "to start it again"
             )
+        self._kill_and_wait(name)
+        self.create(name, cwd, command)
+
+    def restart(self, pr: str | int, cwd: Path, command: str, kind: str) -> str:
+        # The daemon can hold the name for a moment after the kill, and `create`
+        # refuses a name that still exists, so a bare kill-then-create fails at random.
+        name = sessions.session_name(pr, kind)
+        self._kill_and_wait(name)
+        self.create(name, cwd, command)
+        return name
+
+    def _kill_and_wait(self, name: str) -> None:
         self.kill(name)
         deadline = time.time() + 5
         while self.exists(name) and time.time() < deadline:
@@ -736,7 +748,6 @@ class ZmxBackend(PoolPolicy):
                 f"{name} did not go away after being killed, so it was left alone rather than "
                 "having a command typed into it"
             )
-        self.create(name, cwd, command)
 
     @staticmethod
     def _argv(command: str) -> list[str]:

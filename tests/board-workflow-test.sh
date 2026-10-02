@@ -1466,12 +1466,27 @@ try:
 except (sessions.SessionError, FileNotFoundError) as exc:
     print('gone', 'refused' if isinstance(exc, sessions.SessionError) else 'failed')
 print('gone-killed', Gone.killed)
+class Lingering(backends.ZmxBackend):
+    polls = None
+    sent = []
+    def exists(self, name):
+        if Lingering.polls is None: return True
+        Lingering.polls -= 1
+        return Lingering.polls >= 0
+    def kill(self, name): Lingering.polls = 3
+    def _run(self, *a, **k): Lingering.sent.append(a[0])
+    def touch(self, name, now=None): pass
+try:
+    print('lingering', Lingering().restart('91', Path('.'), 'claude', 'review'), Lingering.sent)
+except sessions.SessionError:
+    print('lingering refused')
 ")
 expect "create refused" "starting a session whose name is still taken is refused rather than sent"
 expect "relaunch refused" "and so is a relaunch whose kill did not take"
 expect "killed 1" "the relaunch still tried the kill first, so an ordinary one is unaffected"
 expect "gone refused" "a relaunch into a folder that is gone is refused"
 expect "gone-killed 0" "before the kill, so the running session survives it"
+expect "lingering patchly-pr-91-review ['run']" "a fresh restart waits for a killed name the daemon is still releasing"
 
 echo "== a session whose folder is gone is never killed by a move =="
 # A worktree removed under a live session: its conversation is still on disk,
