@@ -3923,6 +3923,32 @@ else
     fail "the accounts dismiss-on-outside-click handler is missing or not registered with capture"
 fi
 
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    AM_JS=$(mktemp -t board-accountmove-XXXXXX.js)
+    if python3 - "$ROOT" "$AM_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+start = page.index("function accountMoveText(")
+fn = page[start:page.index("\n}\n", start) + 3]
+harness = (root / "scripts/tests/fixtures/board-accountmove-harness.js").read_text()
+out.write_text(fn + "\n" + harness)
+EXTRACT
+    then
+        if OUT=$(node "$AM_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "a session settled as done is never counted as still moving"
+        else
+            fail "account move: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract accountMoveText() from the page — has it been renamed?"
+    fi
+    rm -f "$AM_JS"
+fi
+
 echo
 if [ "$FAILURES" -eq 0 ]; then
     echo "board-test: all checks passed"

@@ -1362,6 +1362,9 @@ class BoardHandler(BaseHTTPRequestHandler):
             "total": record.get("total", 0),
             "moved": len(record.get("moved", [])),
             "left": record.get("left", []),
+            # Counted rather than derived from the rest: a session settled as
+            # done (it exited, or ran no Claude) is in neither `moved` nor `left`.
+            "owed": len(record.get("sessions", [])),
             "waiting": dict(self.server.move_waiting),
             "finished_at": record.get("finished_at"),
         }

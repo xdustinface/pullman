@@ -1751,11 +1751,12 @@ function accountMoveText(move) {
   if (!move || !move.total) return null;
   const waiting = Object.entries(move.waiting || {});
   const left = move.left || [];
-  const remaining = move.finished_at ? 0 : Math.max(0, move.total - move.moved - left.length);
+  const remaining = move.finished_at ? 0 : (move.owed ?? 0);
+  const settled = Math.max(0, move.total - remaining - left.length);
   const noun = n => (n === 1 ? "session" : "sessions");
   let line = move.finished_at
     ? `Moved ${move.moved} running ${noun(move.moved)} onto ${move.account}.`
-    : `Moving running sessions onto ${move.account}: ${move.moved} of ${move.total} done`
+    : `Moving running sessions onto ${move.account}: ${settled} of ${move.total} done`
       + (waiting.length ? `, ${waiting.length} still finishing their work.` : ".");
   if (left.length) {
     line += ` ${left.length} could not be moved and stay${left.length === 1 ? "s" : ""} on the previous account until restarted.`;
