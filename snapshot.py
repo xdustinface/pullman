@@ -1089,7 +1089,12 @@ class Board:
             # No cap in force, so there is nothing to hold and no reason to walk
             # the pool on every poll.
             return None
-        return lanes.apply(Path(pool.dir), total, pool.total, stop_lanes=stop_lanes)
+        return lanes.apply(
+            Path(pool.dir),
+            lambda: settings.lane_total(pool.total),
+            pool.total,
+            stop_lanes=stop_lanes,
+        )
 
     def forget_sessions(self) -> None:
         """Drop the live-session cache, so a dismiss is visible on the next poll."""

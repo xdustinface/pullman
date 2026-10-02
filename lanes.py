@@ -31,7 +31,7 @@ import shutil
 import subprocess
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 # The pool's own policy, mirrored from `build-slot.sh`. Changing it there means
@@ -348,7 +348,11 @@ def _process_table() -> list[dict]:
 
 
 def apply(
-    pool_dir: Path, total: int, pool_total: int, sleep=time.sleep, stop_lanes: object = ()
+    pool_dir: Path,
+    total: int | Callable[[], int],
+    pool_total: int,
+    sleep=time.sleep,
+    stop_lanes: object = (),
 ) -> dict:
     """Make the lanes match `total`, stopping only the builds named in `stop_lanes`.
 
@@ -360,9 +364,16 @@ def apply(
 
     Order matters: a lane is given back before any is taken, so raising the
     number never passes through a moment of holding more than it should.
+
+    A caller applying the stored total rather than one it was just handed passes
+    a function, read only once the lock is held. Read before it, the total can
+    be one the dialog has since replaced and applied: re-held after a raise to
+    the whole pool, those lanes are never given back, since no later pass runs
+    once nothing is capped.
     """
     with _APPLY_LOCK:
-        return _apply(pool_dir, total, pool_total, sleep, stop_lanes)
+        wanted = total() if callable(total) else total
+        return _apply(pool_dir, wanted, pool_total, sleep, stop_lanes)
 
 
 def _apply(pool_dir: Path, total: int, pool_total: int, sleep, stop_lanes: object) -> dict:
