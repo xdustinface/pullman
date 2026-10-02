@@ -1203,6 +1203,16 @@ while time.time() < deadline and len(moved) < 2:
     time.sleep(0.02)
 time.sleep(0.1)
 print('next', [n for n, _ in moved], sorted(m.pending()['sessions']))
+# A process table that could not be read, or a session whose root could not
+# be, is no evidence that its Claude has gone, so nothing is settled.
+m.process_table = lambda: None
+blind = advance(handler, Engine(), live, facts, waiting)
+print('blind', sorted(m.pending()['sessions']), blind['waiting'].get('patchly-pr-3'))
+m.process_table = lambda: rows
+class Rootless:
+    def launched(self, name): return (Path('$WORK'), None)
+rootless = advance(handler, Rootless(), live, facts, waiting)
+print('rootless', sorted(m.pending()['sessions']), rootless['waiting'].get('patchly-pr-3'))
 ")
 expect "first [('patchly-pr-1', 'restarting now'), ('patchly-pr-2', 'waiting for another session to finish moving'), ('patchly-pr-3', 'it is still running something in the background')]" \
 	"the first session at rest restarts, the next waits its turn, and a busy one says why"
@@ -1212,6 +1222,10 @@ expect "moved [('patchly-pr-1', 'claude --model opus --resume x')] ['patchly-pr-
 	"the restart runs off the request thread and is recorded once it lands"
 expect "next ['patchly-pr-1', 'patchly-pr-2'] ['patchly-pr-3']" \
 	"the next poll moves the next one, and the busy session is still owed its move"
+expect "blind ['patchly-pr-3'] what is running in it could not be read" \
+	"a process table that could not be read settles nothing and says why"
+expect "rootless ['patchly-pr-3'] what is running in it could not be read" \
+	"and neither does a session whose root could not be read"
 
 echo "== a move never cuts a turn off =="
 # The moves that interrupted sessions all killed one in the middle of a turn:

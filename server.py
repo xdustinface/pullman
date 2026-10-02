@@ -1311,12 +1311,18 @@ class BoardHandler(BaseHTTPRequestHandler):
                     held[name] = "restarting now"
                     continue
                 launched_in, root = engine.launched(name)
-                claude, busy_below = account_moves.claude_under(rows, root)
+                ended = facts[name][0]
+                # Only a Claude positively seen to be gone is settled. A table or
+                # a root that could not be read says nothing either way.
+                if not ended and (rows is None or root is None):
+                    held[name] = "what is running in it could not be read"
+                    continue
+                claude, busy_below = account_moves.claude_under(rows or [], root)
                 term = self.server.terminals.get(name)
                 command = launched_in and move_command(sess, launched_in, repo_root, None)
                 transcript = command and conversation_file(sess, launched_in, repo_root)
                 verdict, why = account_moves.decide(
-                    ended=facts[name][0],
+                    ended=ended,
                     running_claude=claude is not None,
                     conversation=bool(command),
                     tree=bool(command) and command[1].is_dir(),

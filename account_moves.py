@@ -257,8 +257,12 @@ def typed_but_not_sent(screen: str) -> bool:
     return bool(line) and bool(line[len(sessions.PROMPT_CARET) :].strip())
 
 
-def process_table() -> list[dict]:
-    """Every process's pid, parent and command, read once for a whole pass."""
+def process_table() -> list[dict] | None:
+    """Every process's pid, parent and command, read once for a whole pass.
+
+    None when the table could not be read. An empty answer would read as no
+    Claude running anywhere, which settles every owed session as moved.
+    """
     try:
         out = subprocess.run(  # noqa: S603 - fixed argv
             ["ps", "-Ao", "pid=,ppid=,command="],
@@ -268,13 +272,15 @@ def process_table() -> list[dict]:
             check=False,
         ).stdout
     except (OSError, subprocess.SubprocessError):
-        return []
+        return None
     rows = []
     for line in out.splitlines():
         parts = line.split(None, 2)
         if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
             rows.append({"pid": int(parts[0]), "ppid": int(parts[1]), "command": parts[2]})
-    return rows
+    # The board itself is always running, so a table with nothing in it is a
+    # failed read rather than an empty machine.
+    return rows or None
 
 
 # Children a Claude keeps for its own sake rather than for a task. A language
