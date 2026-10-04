@@ -235,6 +235,57 @@ EXTRACT
     rm -f "$VJS"
 fi
 
+# The read is bounded however far behind the log the board is. A board starting
+# against a log a day-long run had grown to 3 GB read all of it into lines,
+# which peaked at 60 GB of memory. The marker still has to be found in what was
+# skipped, or the whole tail would be classed as build output.
+probe "a cold start against a huge log reads a bounded tail and still finds the marker" '
+import pathlib, tempfile, tracemalloc
+from providers import appruns
+
+tmp = pathlib.Path(tempfile.mkdtemp())
+log = tmp / "run-ios-mac.log"
+
+class Cfg:
+    name = "app runs"
+    dir = str(tmp)
+    platforms = ("ios-mac",)
+    ttl = 1
+
+line = "2026-10-05 01:58:42.562 Df Patchly[86883:2c6fed46] [gold.patchly.app:diagnostics] line %d\n"
+with log.open("w", encoding="utf-8") as fh:
+    fh.write("app-run: building\n")
+    fh.write(appruns.APP_LOG_MARKER + " the app own log\n")
+    fh.write("vitals cpu=1.0 mem=100.0 threads=10 thermal=nominal\n")
+    for i in range(appruns.MAX_READ_BYTES * 6 // len(line)):
+        fh.write(line % i)
+    fh.write("vitals cpu=2.0 mem=200.0 threads=10 thermal=nominal\n")
+    fh.write("last line\n")
+
+tracemalloc.start()
+p = appruns.AppRunProvider(Cfg())
+lines, app_from = p._tail(log)
+peak = tracemalloc.get_traced_memory()[1]
+tracemalloc.stop()
+if peak > appruns.MAX_READ_BYTES * 8:
+    raise SystemExit("read %.0f MB for a %d MB log" % (peak / 1e6, log.stat().st_size >> 20))
+if lines[-1] != "last line" or len(lines) != appruns.MAX_LINES:
+    raise SystemExit("the tail is not the end of the log: " + repr(lines[-2:]))
+if app_from != 0:
+    raise SystemExit("the marker skipped over was lost, app_from=%r" % app_from)
+held = p._vitals[str(log)]
+if held != [{"cpu": 2.0, "mem": 200.0, "threads": 10, "thermal": "nominal"}]:
+    raise SystemExit("the vitals in the read window were not kept: " + repr(held))
+
+# A later poll that is only a little behind reads just what was appended.
+with log.open("a", encoding="utf-8") as fh:
+    fh.write("after\n")
+lines, app_from = p._tail(log)
+if lines[-1] != "after" or app_from != 0:
+    raise SystemExit("the incremental read broke after a skip: " + repr((lines[-1], app_from)))
+print("ok")
+'
+
 if [ "$FAILURES" -eq 0 ]; then
     echo "board-vitals-test: all checks passed"
     exit 0

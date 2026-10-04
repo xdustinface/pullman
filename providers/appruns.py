@@ -36,6 +36,14 @@ TERMINAL = ("failed", "closed", "stopped")
 # Only the tail of a log is worth holding: the page shows a scrollback, not the
 # whole build. Bounded so a runaway log cannot grow the snapshot without limit.
 MAX_LINES = 400
+# The most of a log that is read in one poll. Everything kept comes from the end
+# of what is unread, so the rest is skipped rather than read: a board starting
+# against a log a day-long run had grown to 3 GB read the whole of it into one
+# string and split it into lines, which peaked at 60 GB and had to be killed.
+MAX_READ_BYTES = 4 << 20
+# How much of a skipped stretch is held at once while it is scanned for the
+# marker below.
+SCAN_CHUNK_BYTES = 1 << 20
 # The line the runner prints once it stops building and starts relaying the
 # app's own output. Everything after it belongs to the app rather than the
 # build, and the page used to find it by searching the tail it was given — which
@@ -92,6 +100,29 @@ def parse_vitals(line: str) -> dict | None:
         except ValueError:
             continue
     return sample or None
+
+
+def _marker_within(fh, length: int, at_line_start: bool) -> bool:
+    """Whether the next `length` bytes of `fh` hold the marker at a line start.
+
+    Read a bounded piece at a time, so a stretch of gigabytes costs the scan
+    and nothing else. Looks one marker past `length`, so a marker the stretch
+    cuts through is not lost to the fragment the caller drops.
+    """
+    marker = APP_LOG_MARKER.encode("utf-8")
+    at_newline = b"\n" + marker
+    carry = b""
+    left = length + len(at_newline)
+    while left > 0:
+        piece = fh.read(min(SCAN_CHUNK_BYTES, left))
+        if not piece:
+            return False
+        left -= len(piece)
+        window = carry + piece
+        if at_newline in window or (at_line_start and not carry and window.startswith(marker)):
+            return True
+        carry = window[-len(marker) :]
+    return False
 
 
 @dataclass
@@ -175,12 +206,25 @@ class AppRunProvider:
             self._vitals.pop(key, None)
 
         if st.st_size > prev_size:
+            # Past the bound, only the end of the unread stretch becomes lines.
+            # The rest is skipped, scanned only for the marker: a board starting
+            # against a run that handed over long ago would otherwise class the
+            # whole tail as build output.
+            skipped = max(0, st.st_size - prev_size - MAX_READ_BYTES)
             try:
                 with path.open("rb") as fh:
                     fh.seek(prev_size)
-                    chunk = fh.read(st.st_size - prev_size)
+                    if skipped and not self._app_seen.get(key):
+                        at_line_start = prev_size == 0
+                        if _marker_within(fh, skipped, at_line_start):
+                            self._app_seen[key] = True
+                    fh.seek(prev_size + skipped)
+                    chunk = fh.read(st.st_size - prev_size - skipped)
             except OSError:
                 return buffered, self._app_from(key, buffered)
+            if skipped:
+                # The read lands mid-line, and a fragment is not a line.
+                chunk = chunk.partition(b"\n")[2]
             text = chunk.decode("utf-8", errors="replace")
             fresh = [ln for ln in text.split("\n") if ln.strip()]
             if not self._app_seen.get(key) and any(ln.startswith(APP_LOG_MARKER) for ln in fresh):
