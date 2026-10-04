@@ -3892,13 +3892,32 @@ function visibleLog(run) {
 /* An empty app log means something different on each platform, so one shared
    sentence is wrong on whichever tab it was not written for. */
 function emptyAppLogNote(platform) {
-  if (platform === "ios") {
+  if (platform.startsWith("ios")) {
     return "The app has not written anything yet.\n\nOn a simulator both the app's stdout and its Logger (os_log) output arrive here. On the iPhone only stdout arrives, because the console the phone relays carries nothing else — so a phone run stays sparse even when the app is running normally, and a quiet log says nothing about whether it is working.\n\nTo read the app's own logging, pick a simulator in the device menu and run it again.";
   }
   if (platform === "android") {
     return "The app has not written anything yet.\n\nThe whole logcat for the app's process arrives here, so this fills up as soon as the app logs anything.";
   }
+  if (platform === "mac") {
+    return "The desktop app has not written anything yet.\n\nIts unified log (os_log) arrives here. Its stdout does not, because macOS keeps that for an app started with `open`, so a quiet log says nothing about whether it is working.";
+  }
   return "The app has not written anything yet.";
+}
+
+/* Lanes whose one target is the machine itself, so a picker would offer a
+   single choice that is never a choice. */
+const PICKERLESS_LANES = new Set(["mac"]);
+
+/* A lane's label, told apart when another lane shares it. The two Mac lanes
+   are both "Mac", which is right in the grouped picker, where each option
+   names what it runs; on a tab the label stands alone, so it carries the
+   difference from its device's own label. */
+function laneTabLabel(lane) {
+  const label = runLabel(lane);
+  const shared = deviceLanes().some(other => other !== lane && runLabel(other) === label);
+  const target = ((DEVICES[lane] || [])[0] || {}).label || "";
+  const kind = target.includes(" · ") ? target.split(" · ").slice(1).join(" · ") : "";
+  return shared && kind ? `${label} · ${kind}` : label;
 }
 
 function renderRunner(force) {
@@ -3915,7 +3934,7 @@ function renderRunner(force) {
   el("rtabs").innerHTML = runs.map(r => `
     <button class="rtab" aria-selected="${r.platform === run.platform}"
             data-runner-dev="${esc(r.platform)}">
-      <span class="dot ${runTone(r)}"></span>${esc(runLabel(r.platform))}
+      <span class="dot ${runTone(r)}"></span>${esc(laneTabLabel(r.platform))}
       ${r.pr ? `<span class="mono" style="opacity:.7">#${esc(r.pr)}</span>` : ""}
     </button>`).join("");
 
@@ -3943,6 +3962,7 @@ function renderRunner(force) {
   // Options are rebuilt only when the set changed, so a poll never yanks an
   // open dropdown out from under the person choosing.
   const devSel = el("rundevice");
+  devSel.hidden = PICKERLESS_LANES.has(run.platform);
   const wanted = deviceOptions(run.platform);
   if (devSel.dataset.for !== run.platform || devSel.innerHTML !== wanted) {
     devSel.innerHTML = wanted;
@@ -3953,7 +3973,10 @@ function renderRunner(force) {
   // run something different.
   const startB = el("runnerstart");
   startB.hidden = run.live || !run.pr;
-  if (!startB.hidden) startB.textContent = `Run #${run.pr} again`;
+  if (!startB.hidden) {
+    startB.textContent = `Run #${run.pr} again`;
+    startB.title = `Build #${run.pr} again and put it on ${runLabel(run.platform)}`;
+  }
   // Named from the board's own trunk rather than a literal, and hidden outright
   // when it has no name to use: a button that cannot say what it would build is
   // worse than no button.
@@ -6177,10 +6200,13 @@ function renderPRView() {
   const pvSel = el("pv-device");
   if (pvSel) {
     const labels = (STATE && STATE.appRunLabels) || {};
-    const grouped = deviceLanes().map(pl => {
-      const opts = deviceOptions(pl, false);
-      return opts ? `<optgroup label="${esc(labels[pl] || pl)}">${opts}</optgroup>` : "";
-    }).join("");
+    const groups = new Map();
+    for (const pl of deviceLanes()) {
+      const name = labels[pl] || pl;
+      groups.set(name, (groups.get(name) || "") + deviceOptions(pl, false));
+    }
+    const grouped = [...groups].map(([name, opts]) =>
+      opts ? `<optgroup label="${esc(name)}">${opts}</optgroup>` : "").join("");
     if (pvSel.dataset.built !== grouped) {
       const keep = pvSel.value;
       pvSel.innerHTML = grouped;

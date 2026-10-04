@@ -174,6 +174,58 @@ else
 fi
 
 echo
+echo "== the desktop app has a Mac lane of its own, beside the iPhone app's =="
+
+# The desktop app is a different build from the iPhone app running on this Mac,
+# so it is a fourth lane. Its one target is this Mac, and the runner's own check
+# for it is a separate block from the iOS and Android ones, read the same way.
+mac_offered=$(offered mac)
+mac_accepted=$(awk '
+    /^if \[ "\$PLATFORM" = mac \]; then$/ { in_mac = 1; next }
+    in_mac && /^fi$/ { in_mac = 0 }
+    in_mac && /case "\$DEVICE_PICK" in/ {
+        line = $0
+        sub(/.*case "\$DEVICE_PICK" in/, "", line)
+        sub(/\).*/, "", line)
+        gsub(/[ \t\x27]/, "", line)
+        n = split(line, parts, "|")
+        for (i = 1; i <= n; i++) if (parts[i] != "") print parts[i]
+    }
+' "$ROOT/scripts/app-run.sh" | sort -u)
+if [ "$mac_offered" = "desktop" ] && [ "$mac_accepted" = "desktop" ]; then
+    pass "the Mac lane offers this Mac's desktop app, and the runner accepts it"
+else
+    fail "the Mac lane offers [$mac_offered] and the runner accepts [$mac_accepted]"
+fi
+
+out=$(PYTHONPATH="$BOARD" python3 -c "
+import actions
+from pathlib import Path
+lanes = actions.list_devices()
+ids = [d['id'] for lane in lanes.values() for d in lane]
+print('unique', len(ids) == len(set(ids)))
+print('platform', actions.LANE_PLATFORM['mac'], actions.resolve_lane('mac', 'desktop'))
+for device in ('desktop', 'mac', 'phone'):
+    try:
+        actions.start_run(None, Path('.'), Path('.'), {'platform': 'mac', 'ref': 'dev', 'device': device})
+    except actions.ActionError as exc:
+        print(device, 'no runner' if 'no runner' in str(exc) else str(exc))
+" 2>&1)
+grep -qxF "unique True" <<<"$out" &&
+    pass "no target id is offered by two lanes, so a pick always finds its own lane" ||
+    fail "a target id is offered by more than one lane: $out"
+grep -qxF "platform mac mac" <<<"$out" &&
+    pass "the Mac lane runs the runner's mac platform" ||
+    fail "the Mac lane is not wired to the mac platform: $out"
+grep -qxF "desktop no runner" <<<"$out" &&
+    pass "the board's own gate lets a desktop run through" ||
+    fail "the board refuses a desktop run on the Mac lane: $out"
+grep -qxF "mac the mac lane runs on desktop, not mac" <<<"$out" &&
+    grep -qxF "phone the mac lane runs on desktop, not phone" <<<"$out" &&
+    pass "and refuses the iPhone app's targets on it" ||
+    fail "the Mac lane accepts a target that is not the desktop app: $out"
+
+echo
 if [ "$FAILURES" -eq 0 ]; then
     echo "board-devices-test: all checks passed"
     exit 0

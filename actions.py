@@ -95,7 +95,7 @@ class ActionResult:
     command: list[str]
 
 
-PLATFORMS = ("ios", "android")
+PLATFORMS = ("ios", "android", "mac")
 # A lane is a thing that can be running on its own: its own build worktree, its
 # own status, its own log. iOS is two of them, because the phone and a simulator
 # are independent work and are wanted together — one for how it really feels,
@@ -104,7 +104,15 @@ PLATFORMS = ("ios", "android")
 # The lane is what the board shows and what a run is keyed by; the platform is
 # only what the build is. Keeping them separate is what lets a second iOS lane
 # exist at all, since everything that collided did so on the platform.
-LANE_PLATFORM = {"ios-device": "ios", "ios-mac": "ios", "ios-sim": "ios", "android": "android"}
+# `mac` is the desktop app (apps/desktop), a build of its own, unlike `ios-mac`,
+# which is the iPhone app running on this Mac.
+LANE_PLATFORM = {
+    "ios-device": "ios",
+    "ios-mac": "ios",
+    "mac": "mac",
+    "ios-sim": "ios",
+    "android": "android",
+}
 LANES = tuple(LANE_PLATFORM)
 
 
@@ -200,6 +208,9 @@ LANE_DEVICES = {
     # split exists to remove.
     "ios-mac": ("mac",),
     "ios-sim": ("latest", "ipad", "se", "ios18", "ios17", "ios16", "ios15"),
+    # Its id is not `mac`, which already names the iPhone app on this Mac: the
+    # pull request view finds a pick's lane by its id, so the two must differ.
+    "mac": ("desktop",),
 }
 ANDROID_SERIAL_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 
@@ -285,7 +296,8 @@ def list_devices() -> dict:
     # phone and the simulators are separate lists for the same reason they are
     # separate lanes: a lane that could be pointed at the other's device would
     # write its status into the other's file.
-    by_id = {d["id"]: d for d in ios}
+    desktop = [{"id": "desktop", "label": "This Mac · Desktop app"}]
+    by_id = {d["id"]: d for d in ios + desktop}
     return {lane: [by_id[i] for i in ids if i in by_id] for lane, ids in LANE_DEVICES.items()} | {
         "android": android
     }
@@ -485,7 +497,7 @@ def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict
         # its lane from the device it was handed, so a phone started under the
         # simulator lane would write its status into the other lane's files and
         # the board would show one run in two places and the wrong one in each.
-        if platform == "ios" and device not in LANE_DEVICES[lane]:
+        if platform != "android" and device not in LANE_DEVICES[lane]:
             raise ActionError(
                 f"the {lane} lane runs on {', '.join(LANE_DEVICES[lane])}, not {device}"
             )

@@ -2920,6 +2920,66 @@ EXTRACT
     rm -f "$PN_JS"
 fi
 
+section "the desktop app's Mac lane reads apart from the iPhone app's"
+
+# Both Mac lanes are labelled "Mac". In the grouped picker that is right, since
+# each option names what it runs; a tab shows the label alone, so a tab whose
+# label another lane shares carries its device's own wording.
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    ML_JS=$(mktemp -t board-maclane-XXXXXX.js)
+    if python3 - "$ROOT" "$ML_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+fn = ""
+for name in ("function runLabel(", "function deviceLanes(", "function laneTabLabel(", "function emptyAppLogNote("):
+    start = page.index(name)
+    fn += page[start:page.index("\n}\n", start) + 3] + "\n"
+harness = r"""
+const STATE = { appRunLabels: { "ios-device": "iPhone", "ios-mac": "Mac", "mac": "Mac", "ios-sim": "Simulator" } };
+const DEVICES = {
+  "ios-device": [{ id: "phone", label: "iPhone (None)" }],
+  "ios-mac": [{ id: "mac", label: "This Mac · Designed for iPad" }],
+  "mac": [{ id: "desktop", label: "This Mac · Desktop app" }],
+  "ios-sim": [{ id: "latest", label: "iPhone · newest iOS · simulator" }],
+};
+let fails = 0;
+const eq = (want, got, what) => {
+  if (want === got) console.log("  ok  " + what);
+  else { console.log("FAIL " + what + ": want " + JSON.stringify(want) + ", got " + JSON.stringify(got)); fails++; }
+};
+eq("Mac · Desktop app", laneTabLabel("mac"), "the desktop app's tab says what it runs");
+eq("Mac · Designed for iPad", laneTabLabel("ios-mac"), "and so does the iPhone app's");
+eq("iPhone", laneTabLabel("ios-device"), "a label no other lane shares stays as it is");
+eq("Simulator", laneTabLabel("ios-sim"), "however its device is described");
+eq(true, emptyAppLogNote("mac").includes("unified log"), "an empty desktop log says what arrives there");
+eq(true, emptyAppLogNote("ios-sim").includes("simulator"), "and every iOS lane gets the iOS note, not the generic one");
+process.exit(fails ? 1 : 0);
+"""
+out.write_text(fn + harness)
+EXTRACT
+    then
+        if OUT=$(node "$ML_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok'
+            pass "the two Mac lanes read apart on the runner page"
+        else
+            fail "mac lane: $(echo "$OUT" | grep FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract the lane helpers from the page — have they been renamed?"
+    fi
+    rm -f "$ML_JS"
+fi
+grep -q 'devSel.hidden = PICKERLESS_LANES.has(run.platform);' "$PAGE" &&
+    grep -q 'const PICKERLESS_LANES = new Set(\["mac"\]);' "$PAGE" &&
+    pass "the Mac lane draws no device picker, since its one target is this Mac" ||
+    fail "the Mac lane offers a device picker for its single target"
+grep -q 'groups.set(name, (groups.get(name) || "") + deviceOptions(pl, false));' "$PAGE" &&
+    pass "lanes sharing a label share one group in the pull request view's picker" ||
+    fail "the pull request view's picker draws a heading per lane, so 'Mac' appears twice"
+
 section "the board's own bars move the native window"
 
 # The shell keeps a real title bar, but the page runs up underneath it, so only
