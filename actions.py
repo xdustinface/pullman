@@ -240,7 +240,9 @@ def list_devices() -> dict:
         # It is a second Patchly install against the same iCloud container as the
         # phone, which is what makes multi-device sync testable without a second
         # handset; no simulator can stand in, having no ubiquity container at all.
-        {"id": "mac", "label": "This Mac · Designed for iPad"},
+        # `tag` is what tells this lane's runner tab apart from the desktop
+        # app's, which shares its "Mac" label.
+        {"id": "mac", "label": "This Mac · Designed for iPad", "tag": "iPad app"},
         # Resolved at run time rather than pinned, so this row keeps naming the
         # current OS after the next one ships.
         {"id": "latest", "label": "iPhone · newest iOS · simulator"},
@@ -296,7 +298,7 @@ def list_devices() -> dict:
     # phone and the simulators are separate lists for the same reason they are
     # separate lanes: a lane that could be pointed at the other's device would
     # write its status into the other's file.
-    desktop = [{"id": "desktop", "label": "This Mac · Desktop app"}]
+    desktop = [{"id": "desktop", "label": "This Mac · Desktop app", "tag": "desktop"}]
     by_id = {d["id"]: d for d in ios + desktop}
     return {lane: [by_id[i] for i in ids if i in by_id] for lane, ids in LANE_DEVICES.items()} | {
         "android": android

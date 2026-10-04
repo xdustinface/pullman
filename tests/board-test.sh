@@ -2941,8 +2941,8 @@ harness = r"""
 const STATE = { appRunLabels: { "ios-device": "iPhone", "ios-mac": "Mac", "mac": "Mac", "ios-sim": "Simulator" } };
 const DEVICES = {
   "ios-device": [{ id: "phone", label: "iPhone (None)" }],
-  "ios-mac": [{ id: "mac", label: "This Mac · Designed for iPad" }],
-  "mac": [{ id: "desktop", label: "This Mac · Desktop app" }],
+  "ios-mac": [{ id: "mac", label: "This Mac · Designed for iPad", tag: "iPad app" }],
+  "mac": [{ id: "desktop", label: "This Mac · Desktop app", tag: "desktop" }],
   "ios-sim": [{ id: "latest", label: "iPhone · newest iOS · simulator" }],
 };
 let fails = 0;
@@ -2950,10 +2950,11 @@ const eq = (want, got, what) => {
   if (want === got) console.log("  ok  " + what);
   else { console.log("FAIL " + what + ": want " + JSON.stringify(want) + ", got " + JSON.stringify(got)); fails++; }
 };
-eq("Mac · Desktop app", laneTabLabel("mac"), "the desktop app's tab says what it runs");
-eq("Mac · Designed for iPad", laneTabLabel("ios-mac"), "and so does the iPhone app's");
-eq("iPhone", laneTabLabel("ios-device"), "a label no other lane shares stays as it is");
-eq("Simulator", laneTabLabel("ios-sim"), "however its device is described");
+const tab = lane => [laneTabLabel(lane).label, laneTabLabel(lane).tag].join("|");
+eq("Mac|desktop", tab("mac"), "the desktop app's tab carries a short tag saying what it runs");
+eq("Mac|iPad app", tab("ios-mac"), "and so does the iPhone app's");
+eq("iPhone|", tab("ios-device"), "a label no other lane shares carries no tag");
+eq("Simulator|", tab("ios-sim"), "however its device is described");
 eq(true, emptyAppLogNote("mac").includes("unified log"), "an empty desktop log says what arrives there");
 eq(true, emptyAppLogNote("ios-sim").includes("simulator"), "and every iOS lane gets the iOS note, not the generic one");
 process.exit(fails ? 1 : 0);
@@ -2972,6 +2973,11 @@ EXTRACT
     fi
     rm -f "$ML_JS"
 fi
+grep -q '^#runner > \.runnerbar > \* { flex-shrink: 0; white-space: nowrap; }' "$PAGE" &&
+    grep -q '<div class="racts">' "$PAGE" &&
+    grep -q '^\.rtab { flex-shrink: 0; white-space: nowrap; }' "$PAGE" &&
+    pass "the runner bar's tabs and buttons stay on one line rather than wrapping" ||
+    fail "a squeezed runner bar can wrap its tabs and buttons onto two lines"
 grep -q 'devSel.hidden = PICKERLESS_LANES.has(run.platform);' "$PAGE" &&
     grep -q 'const PICKERLESS_LANES = new Set(\["mac"\]);' "$PAGE" &&
     pass "the Mac lane draws no device picker, since its one target is this Mac" ||

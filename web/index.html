@@ -455,8 +455,18 @@ button { font: inherit; color: inherit; }
    from ever exceeding it. */
 .runner { position: fixed; inset: 0; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
 .runnerbar { display: flex; align-items: center; gap: 14px; padding: 11px 18px; background: var(--surf); border-bottom: 1px solid var(--line); }
+/* Every tab and button stays one line. A squeezed row wrapped the text inside
+   each of them and doubled the bar's height; now whole pieces move to a second
+   row instead, and only when the window is too narrow for one. */
+#runner > .runnerbar { flex-wrap: wrap; row-gap: 10px; }
+#runner > .runnerbar > * { flex-shrink: 0; white-space: nowrap; }
+/* The buttons move as one group, kept to the right, so a narrow window drops
+   them to a row of their own rather than splitting them across two. */
+.racts { display: flex; align-items: center; gap: 14px; margin-left: auto; }
 .runnerbar > b { font-family: var(--disp); font-size: 23px; font-weight: 700; }
-.rtabs { display: flex; gap: 6px; }
+.rtabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.rtab { flex-shrink: 0; white-space: nowrap; }
+.rtab .rtag { opacity: .62; font-weight: 400; }
 .rtab { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line2); background: var(--surf2); color: var(--mut); border-radius: 999px; padding: 5px 14px; font-family: inherit; font-size: 13px; cursor: pointer; }
 .rtab[aria-selected="true"] { background: var(--accent-wash); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 38%, transparent); font-weight: 600; }
 .rbtn { border: 1px solid var(--line2); background: var(--surf2); color: var(--ink2); border-radius: var(--r-sm); padding: 6px 12px; font-family: inherit; font-size: 12.5px; cursor: pointer; }
@@ -1216,13 +1226,14 @@ button { font: inherit; color: inherit; }
     <div class="runnerbar">
       <b>App runner</b>
       <div class="rtabs" id="rtabs"></div>
-      <span class="sp"></span>
-      <button class="rbtn" data-runner="palette">Run a PR&nbsp; <span class="mono">⌘K</span></button>
-      <button class="rbtn" id="runnertrunk" hidden data-runner="trunk"></button>
-      <select class="rbtn" id="rundevice" title="Which device a run targets"></select>
-      <button class="rbtn" id="runnerstart" hidden data-runner="start">Start</button>
-      <button class="rbtn stop" id="runnerstop" hidden data-runner="stop">Stop</button>
-      <button class="rbtn" data-runner="close">Close</button>
+      <div class="racts">
+        <button class="rbtn" data-runner="palette">Run a PR&nbsp; <span class="mono">⌘K</span></button>
+        <button class="rbtn" id="runnertrunk" hidden data-runner="trunk"></button>
+        <select class="rbtn" id="rundevice" title="Which device a run targets"></select>
+        <button class="rbtn" id="runnerstart" hidden data-runner="start">Start</button>
+        <button class="rbtn stop" id="runnerstop" hidden data-runner="stop">Stop</button>
+        <button class="rbtn" data-runner="close">Close</button>
+      </div>
     </div>
     <div class="runnerbody" id="runnerbody"></div>
   </div>
@@ -3908,16 +3919,15 @@ function emptyAppLogNote(platform) {
    single choice that is never a choice. */
 const PICKERLESS_LANES = new Set(["mac"]);
 
-/* A lane's label, told apart when another lane shares it. The two Mac lanes
-   are both "Mac", which is right in the grouped picker, where each option
-   names what it runs; on a tab the label stands alone, so it carries the
-   difference from its device's own label. */
+/* A lane's label, and the short tag that tells it apart when another lane
+   shares the label. The two Mac lanes are both "Mac", which is right in the
+   grouped picker, where each option names what it runs; on a tab the label
+   stands alone, so it carries its device's tag. */
 function laneTabLabel(lane) {
   const label = runLabel(lane);
   const shared = deviceLanes().some(other => other !== lane && runLabel(other) === label);
-  const target = ((DEVICES[lane] || [])[0] || {}).label || "";
-  const kind = target.includes(" · ") ? target.split(" · ").slice(1).join(" · ") : "";
-  return shared && kind ? `${label} · ${kind}` : label;
+  const tag = ((DEVICES[lane] || [])[0] || {}).tag || "";
+  return { label, tag: shared ? tag : "" };
 }
 
 function renderRunner(force) {
@@ -3934,7 +3944,7 @@ function renderRunner(force) {
   el("rtabs").innerHTML = runs.map(r => `
     <button class="rtab" aria-selected="${r.platform === run.platform}"
             data-runner-dev="${esc(r.platform)}">
-      <span class="dot ${runTone(r)}"></span>${esc(laneTabLabel(r.platform))}
+      <span class="dot ${runTone(r)}"></span>${esc(laneTabLabel(r.platform).label)}${laneTabLabel(r.platform).tag ? ` <span class="rtag">${esc(laneTabLabel(r.platform).tag)}</span>` : ""}
       ${r.pr ? `<span class="mono" style="opacity:.7">#${esc(r.pr)}</span>` : ""}
     </button>`).join("");
 
