@@ -448,6 +448,8 @@ class Board:
                 # not code: "ios" is the key the run scripts write, "iPhone" is
                 # what the person holding it calls the thing.
                 "appRunLabels": dict(self.appruns.cfg.labels) if self.appruns else {},
+                # Which device each lane offers first, by part of its id.
+                "appRunPreferred": dict(self.appruns.cfg.preferred) if self.appruns else {},
                 # Which pull requests are held at the top of their column. A
                 # list of its own rather than a field on each pull, because a
                 # pull is what GitHub said it is and a pin is this board's own

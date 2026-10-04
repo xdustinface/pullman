@@ -2986,6 +2986,89 @@ grep -q 'groups.set(name, (groups.get(name) || "") + deviceOptions(pl, false));'
     pass "lanes sharing a label share one group in the pull request view's picker" ||
     fail "the pull request view's picker draws a heading per lane, so 'Mac' appears twice"
 
+section "a pull request opens on the device its labels point at"
+
+# Every pull request carries component labels (scripts/label-pr.sh), so the PR
+# view's picker starts on the target those name rather than on the last pick:
+# desktop alone runs on this Mac, Android alone on the preferred phone, and
+# anything else on the iPhone, a mix of apps included.
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    DT_JS=$(mktemp -t board-defaulttarget-XXXXXX.js)
+    if python3 - "$ROOT" "$DT_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+fn = ""
+for name in ("function laneTarget(", "function defaultRunTarget("):
+    start = page.index(name)
+    fn += page[start:page.index("\n}\n", start) + 3] + "\n"
+harness = r"""
+let STATE = { appRunPreferred: { android: "RFCT40LLLGB" } };
+let DEVICES = {
+  "ios-device": [{ id: "phone" }],
+  "mac": [{ id: "desktop" }],
+  "android": [
+    { id: "avd-Pixel_9" },
+    { id: "adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp" },
+    { id: "adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp" },
+  ],
+};
+let fails = 0;
+const eq = (want, got, what) => {
+  if (want === got) console.log("  ok  " + what);
+  else { console.log("FAIL " + what + ": want " + JSON.stringify(want) + ", got " + JSON.stringify(got)); fails++; }
+};
+eq("desktop", defaultRunTarget(["desktop"]), "a desktop-only pull request opens on this Mac's desktop app");
+eq("adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android", "enhancement"]),
+   "an Android-only one opens on the preferred phone, past an emulator and another phone listed first");
+eq("phone", defaultRunTarget(["ios"]), "an iOS one opens on the iPhone");
+eq("phone", defaultRunTarget(["ios", "android", "core"]), "a mixed one prefers the iPhone");
+eq("phone", defaultRunTarget(["android", "desktop"]), "even a mix without iOS");
+eq("phone", defaultRunTarget(["core", "ffi"]), "the shared crates alone open on the iPhone");
+eq("phone", defaultRunTarget([]), "and so does a pull request with no labels yet");
+eq("phone", defaultRunTarget(undefined), "or none read at all");
+DEVICES.android = DEVICES.android.filter(d => !d.id.includes("RFCT40LLLGB"));
+eq("adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+   "with the preferred phone away, the first real phone, never the emulator");
+DEVICES.android = [{ id: "avd-Pixel_9" }];
+eq("avd-Pixel_9", defaultRunTarget(["android"]), "and an emulator only when nothing else is attached");
+DEVICES.mac = [];
+eq("phone", defaultRunTarget(["desktop"]), "a lane offering nothing falls back to the iPhone");
+process.exit(fails ? 1 : 0);
+"""
+out.write_text(fn + harness)
+EXTRACT
+    then
+        if OUT=$(node "$DT_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok'
+            pass "the PR view's picker starts on the target the labels name"
+        else
+            fail "default target: $(echo "$OUT" | grep FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract the default-target helpers from the page — have they been renamed?"
+    fi
+    rm -f "$DT_JS"
+fi
+grep -q 'ev.target.dataset.picked = "1";' "$PAGE" &&
+    grep -q 'if (!pvSel.dataset.picked || !offered(pvSel.value)) {' "$PAGE" &&
+    pass "a pick of the reader's own holds over the default until another pull request opens" ||
+    fail "the PR view's default overrides a device the reader picked"
+out=$(PYTHONPATH="$BOARD" python3 -c "
+import config
+print(config._appruns({'dir': '/tmp/x', 'preferred': {'android': 'RFCT'}}, __import__('pathlib').Path('.')).preferred)
+try:
+    config._appruns({'dir': '/tmp/x', 'preferred': {'android': 3}}, __import__('pathlib').Path('.'))
+    print('accepted')
+except config.ConfigError:
+    print('refused')
+" 2>&1)
+[ "$out" = "$(printf "{'android': 'RFCT'}\nrefused")" ] &&
+    pass "the preferred device per lane is read from the config, and a non-string is refused" ||
+    fail "[appruns.preferred] is not read as a table of strings: $out"
+
 section "the board's own bars move the native window"
 
 # The shell keeps a real title bar, but the page runs up underneath it, so only

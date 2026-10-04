@@ -4079,6 +4079,10 @@ document.addEventListener("input", ev => {
     RUN_DEVICE[ev.target.dataset.for || RUNNER_DEV] = ev.target.value;
     return;
   }
+  if (ev.target && ev.target.id === "pv-device") {
+    ev.target.dataset.picked = "1";
+    return;
+  }
   if (ev.target && ev.target.id === "todo-model") {
     WORK_MODEL = ev.target.value;
     try { localStorage.setItem("board.workmodel", WORK_MODEL); } catch (e) {}
@@ -4993,6 +4997,27 @@ async function fetchDevices() {
     renderRunner(true);
     renderPRView();
   } catch (err) { /* the pickers keep what they had */ }
+}
+
+/* The device a lane offers first: its preferred one when that is attached,
+   otherwise its first that is not an emulator, otherwise its first. */
+function laneTarget(lane) {
+  const devices = DEVICES[lane] || [];
+  const want = ((STATE && STATE.appRunPreferred) || {})[lane];
+  return (want && devices.find(d => d.id.includes(want)))
+    || devices.find(d => !d.id.startsWith("avd-")) || devices[0] || null;
+}
+
+/* Where a pull request most likely wants to run, from the component labels
+   every pull request is stamped with (scripts/label-pr.sh). Desktop alone runs
+   on this Mac, Android alone on the phone, and everything else on the iPhone:
+   iOS, a mix of apps, the shared crates alone, or no labels yet. */
+function defaultRunTarget(labels) {
+  const apps = ["ios", "android", "desktop"].filter(a => (labels || []).includes(a));
+  const only = apps.length === 1 ? apps[0] : "";
+  const lane = only === "desktop" ? "mac" : only === "android" ? "android" : "ios-device";
+  const target = laneTarget(lane);
+  return target ? target.id : "phone";
 }
 
 function deviceOptions(platform, markSelected = true) {
@@ -6221,9 +6246,19 @@ function renderPRView() {
       const keep = pvSel.value;
       pvSel.innerHTML = grouped;
       pvSel.dataset.built = grouped;
-      // Keep whatever was picked; first build lands on the phone, the primary
-      // target on this repo.
-      pvSel.value = keep && [...pvSel.options].some(o => o.value === keep) ? keep : "phone";
+      if (keep) pvSel.value = keep;
+    }
+    // Each pull request opens on the target its labels point at. A pick of the
+    // reader's own holds until another pull request is opened; until then the
+    // default follows the labels, which can arrive after the view does.
+    const offered = id => [...pvSel.options].some(o => o.value === id);
+    if (pvSel.dataset.pr !== String(PRVIEW)) {
+      pvSel.dataset.pr = String(PRVIEW);
+      pvSel.dataset.picked = "";
+    }
+    if (!pvSel.dataset.picked || !offered(pvSel.value)) {
+      const want = defaultRunTarget(pr && pr.labels);
+      pvSel.value = offered(want) ? want : offered("phone") ? "phone" : pvSel.value;
     }
   }
   const mergeB = el("pv-merge");

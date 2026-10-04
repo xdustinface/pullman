@@ -211,6 +211,10 @@ class AppRunConfig:
     platforms: tuple[str, ...] = ("ios", "android")
     # Shown on each slot so an operator knows what the platform key means.
     labels: dict[str, str] = field(default_factory=dict)
+    # Per lane, part of the device id to offer first when a pull request opens
+    # on that lane: a lane whose devices are read live lists them in whatever
+    # order the tool reports, which is not the order anyone prefers.
+    preferred: dict[str, str] = field(default_factory=dict)
     # The script the Run button starts. Absent means the board shows the runner
     # read-only and refuses the endpoint, rather than shelling a guess.
     runner: Path | None = None
@@ -470,6 +474,9 @@ def _appruns(table: object, repo_root: Path) -> AppRunConfig | None:
     labels = table.get("labels", {})
     if not isinstance(labels, dict) or not all(isinstance(v, str) for v in labels.values()):
         raise ConfigError("[appruns] labels must be a table of strings")
+    preferred = table.get("preferred", {})
+    if not isinstance(preferred, dict) or not all(isinstance(v, str) for v in preferred.values()):
+        raise ConfigError("[appruns] preferred must be a table of strings")
     directory = table.get("dir")
     if directory is None:
         raise ConfigError("[appruns] needs dir, the run-status directory")
@@ -479,6 +486,7 @@ def _appruns(table: object, repo_root: Path) -> AppRunConfig | None:
         dir=_resolve(str(directory), repo_root),
         platforms=tuple(platforms),
         labels={str(k): str(v) for k, v in labels.items()},
+        preferred=dict(preferred),
         runner=_resolve(str(table["runner"]), repo_root) if table.get("runner") else None,
     )
 

@@ -288,6 +288,11 @@ wedge_cpu_percent = 1.0
 # mac        = "Mac"
 # ios-sim    = "Simulator"
 # android    = "Android"
+#
+# Which device a pull request opens on in a lane whose devices are read live,
+# by part of the device id. Otherwise the first the tool lists.
+# [appruns.preferred]
+# android = "<part of the phone's adb serial>"
 
 # ---------------------------------------------------------------------------
 # Anything else worth watching: a command that prints JSON becomes a panel.
