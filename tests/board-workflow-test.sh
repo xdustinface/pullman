@@ -1185,6 +1185,7 @@ waiting = {n: 1.0 for n in facts}
 m.begin('work', names)
 advance = server.BoardHandler._advance_account_move
 handler._move_in_background = lambda *a: server.BoardHandler._move_in_background(handler, *a)
+handler._owe_login_restarts = lambda *a: None
 
 first = advance(handler, Engine(), live, facts, waiting)
 print('first', sorted(first['waiting'].items()))
@@ -1332,6 +1333,7 @@ class Board:
     def forget_sessions(self): pass
 handler = types.SimpleNamespace(server=types.SimpleNamespace(terminals=Terms(), board=Board(), move_waiting={}))
 handler._move_in_background = lambda *a: server.BoardHandler._move_in_background(handler, *a)
+handler._owe_login_restarts = lambda *a: None
 facts = {n: (False, 0.0, os.environ['REST']) for n in names}
 m.begin('work', names)
 got = server.BoardHandler._advance_account_move(handler, Engine(), live, facts, {n: 1.0 for n in names})
@@ -1512,6 +1514,90 @@ print('relaunched', len(Engine.calls))
 ")
 expect "move refused" "moving a session whose folder is gone is refused"
 expect "relaunched 0" "and nothing is asked of the engine, so the session keeps running"
+
+echo "== a session that outlived the Mac login is restarted like an account move =="
+# Killing WindowServer ended the macOS login while 55 sessions kept running.
+# Each kept the ended login's bootstrap namespace, so it could no longer resolve
+# github.com, read the keychain or trust a certificate, while a session started
+# afterwards was fine. The board restarts those through the account move, which
+# already waits until a session is at rest and keeps its conversation and model.
+out=$(py "
+import time, types, server, sessions, account_moves as m
+from pathlib import Path
+
+lines = [
+    '  101     1   501 Sun Oct  4 14:25:15 2026     /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow console',
+    '  102     1     0 Sun Oct  4 15:00:00 2026     /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow',
+    '  202     1   501 Sat Oct  3 18:33:44 2026     zmx run patchly-pr-1 -d bash -lc claude',
+    '  203   202   501 Sat Oct  3 18:33:45 2026     claude --model opus --resume one',
+    '  404     1   501 Sun Oct  4 15:12:00 2026     zmx run patchly-pr-2 -d bash -lc claude',
+    '  not a row',
+]
+m.subprocess.run = lambda *a, **k: types.SimpleNamespace(stdout=chr(10).join(lines))
+m.os.getuid = lambda: 501
+rows = m.process_table()
+print('rows', len(rows), rows[2]['pid'], rows[2]['ppid'], rows[2]['uid'], rows[2]['command'])
+login = m.login_started(rows)
+print('login', time.strftime('%d %H:%M:%S', time.localtime(login)))
+roots = {'patchly-pr-1': 202, 'patchly-pr-2': 404, 'patchly-pr-3': 999, 'patchly-pr-4': None}
+print('outlived', m.outlived_login(rows, roots, login))
+print('nologin', m.login_started([r for r in rows if r['pid'] != 101 and r['pid'] != 102]))
+
+# The sections above leave a move behind in the shared state.
+m._path().unlink(missing_ok=True)
+added = m.owe_restart(['a', 'b'], login)
+rec = m.pending()
+print('fresh', added, rec['reason'], rec['account'], rec['total'], rec['sessions'])
+print('again', m.owe_restart(['a', 'b'], login))
+m.settle(moved=['a'], left={'b': 'it has no saved conversation to resume'})
+print('finished', m.pending()['finished_at'] is not None)
+print('settled', m.owe_restart(['b'], login))
+print('newcomer', m.owe_restart(['b', 'c'], login), m.pending()['sessions'])
+m.settle(done=['c'])
+print('carried', m.owe_restart(['b', 'c'], login))
+print('nextlogin', m.owe_restart(['b'], login + 3600))
+
+m.begin('work', ['x', 'y'])
+print('joins', m.owe_restart(['y', 'z'], login))
+rec = m.pending()
+print('joined', rec['reason'], rec['account'], rec['total'], rec['sessions'])
+
+class Engine:
+    def launched(self, name): return (Path('$WORK'), roots[name])
+handler = types.SimpleNamespace(server=types.SimpleNamespace(login_checked_at=0.0))
+m.settle(moved=['x', 'y', 'z'])
+live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in roots]
+m.process_table = lambda: rows
+owe = server.BoardHandler._owe_login_restarts
+got = owe(handler, Engine(), live)
+rec = m.pending()
+print('poll', got is rows, rec['reason'], rec['sessions'])
+roots['patchly-pr-2'] = 203
+print('throttled', owe(handler, Engine(), live), m.pending()['sessions'])
+handler.server.login_checked_at = 0.0
+owe(handler, Engine(), live)
+print('rechecked', m.pending()['sessions'])
+m.process_table = lambda: None
+handler.server.login_checked_at = 0.0
+print('blind', owe(handler, Engine(), live), m.pending()['sessions'])
+")
+expect "rows 5 202 1 501 zmx run patchly-pr-1 -d bash -lc claude" "the process table carries each process's owner and start, and skips a line it cannot read"
+expect "login 04 14:25:15" "the login is the operator's own login window, not another user's newer one"
+expect "outlived ['patchly-pr-1']" "only a session whose process started before the login is owed a restart, never one whose start is unknown"
+expect "nologin None" "with no login window to read, nothing is judged stale"
+expect "fresh ['a', 'b'] login None 2 ['a', 'b']" "sessions left from an earlier login start a restart of their own"
+expect "again []" "asking again adds nothing while they are owed"
+expect "finished True" "the restart finishes once every session is settled"
+expect "settled []" "a session that could not be restarted is not retried on every pass"
+expect "newcomer ['c'] ['c']" "a session newly found stale after the restart finished is owed one"
+expect "carried []" "and what the earlier record settled is still remembered after it is replaced"
+expect "nextlogin ['b']" "a later login owes the restart again"
+expect "joins ['z']" "a restart owed during an account move joins it rather than replacing it"
+expect "joined account work 3 ['x', 'y', 'z']" "and the account move keeps its own wording and counts the new session"
+expect "poll True login ['patchly-pr-1']" "the workflow poll owes the restart to the session that outlived the login, and hands the table on"
+expect "throttled None ['patchly-pr-1']" "and checks again only every so often, not on every poll"
+expect "rechecked ['patchly-pr-1', 'patchly-pr-2']" "a later check finds a session that has since been seen to predate the login"
+expect "blind None ['patchly-pr-1', 'patchly-pr-2']" "a process table that could not be read owes nothing"
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "board-workflow: all checks passed"; else echo "board-workflow: $FAILED check(s) failed"; fi

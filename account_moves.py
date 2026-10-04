@@ -16,6 +16,14 @@ between two steps, and with nobody reading it in the board. Silence is not one
 of the signals and must not become one (see `attention`): a Claude waiting on a
 build prints nothing for minutes.
 
+The same restart cures a session that outlived the operator's macOS login. A
+process started before a login ended keeps that login's bootstrap namespace,
+which is torn down with it: from then on it cannot resolve a host, read the
+keychain, trust a certificate or find its cache folder, so git and gh cannot
+reach GitHub and xcodebuild aborts. Nothing it can do repairs that, and a
+process started in the new login is fine, so those sessions are added to the
+same move and restarted the same careful way.
+
 Everything here is the decision and its bookkeeping. The relaunch itself is
 `actions.move_session`, and the pass that asks is the workflow poll.
 """
@@ -41,6 +49,15 @@ MOVE = "move"
 WAIT = "wait"
 DONE = "done"
 LEAVE = "leave"
+
+# Why a move was started: onto a newly switched account, or off a macOS login
+# that has since ended. The page words the two differently.
+ACCOUNT = "account"
+LOGIN = "login"
+
+# What the operator's login session runs as. Its start is when the current
+# login began, since it is replaced when the login is.
+LOGIN_WINDOW = "/loginwindow.app/Contents/MacOS/loginwindow"
 
 # How long a finished move stays readable, so the operator can see what it did
 # and which sessions it could not take. After that it is history, not news.
@@ -110,15 +127,63 @@ def begin(account: str, names: list[str], now: float | None = None) -> None:
     with _record_lock:
         _write(
             {
+                "reason": ACCOUNT,
                 "account": account,
                 "at": time.time() if now is None else now,
                 "total": len(names),
                 "sessions": sorted(set(names)),
                 "moved": [],
+                "done": [],
                 "left": [],
                 "finished_at": None,
             }
         )
+
+
+def owe_restart(names: list[str], login_at: float, now: float | None = None) -> list[str]:
+    """Owe a restart to every one of `names` left over from an earlier login.
+
+    Returns the ones added. Joins a move still in progress rather than replacing
+    it, since an account move restarts its sessions in exactly the same way. A
+    session this login already settled is not added again: one that could not
+    be restarted would otherwise be retried on every pass, and one with no
+    Claude running in it stays from the earlier login until it is opened.
+    """
+    with _record_lock:
+        record = _read()
+        running = record is not None and not record.get("finished_at")
+        # Carried from one record to the next, since a finished move is replaced
+        # by the next one and its own lists go with it.
+        settled: set[str] = set()
+        if record is not None and record.get("login_at") == login_at:
+            settled |= set(record.get("login_settled", []))
+            settled |= set(record.get("moved", [])) | set(record.get("done", []))
+            settled |= {entry["name"] for entry in record.get("left", [])}
+        owed = set(record["sessions"]) if running else set()
+        added = sorted(set(names) - settled - owed)
+        if not added:
+            return []
+        if running:
+            record["sessions"] = sorted(owed | set(added))
+            record["total"] = record.get("total", 0) + len(added)
+            record["login_at"] = login_at
+            record["login_settled"] = sorted(settled)
+        else:
+            record = {
+                "reason": LOGIN,
+                "account": None,
+                "login_at": login_at,
+                "login_settled": sorted(settled),
+                "at": time.time() if now is None else now,
+                "total": len(added),
+                "sessions": added,
+                "moved": [],
+                "done": [],
+                "left": [],
+                "finished_at": None,
+            }
+        _write(record)
+        return added
 
 
 def pending() -> dict | None:
@@ -148,6 +213,8 @@ def _settle(moved: list[str], done: list[str], left: dict[str, str]) -> None:
     record["sessions"] = [n for n in record["sessions"] if n not in gone]
     already = record.get("moved", [])
     record["moved"] = [*already, *[n for n in moved if n not in already]]
+    finished = record.get("done", [])
+    record["done"] = [*finished, *[n for n in done if n not in finished]]
     record["left"] = [
         *record.get("left", []),
         *[{"name": n, "reason": why} for n, why in left.items()],
@@ -302,26 +369,42 @@ def typed_but_not_sent(screen: str) -> bool:
 
 
 def process_table() -> list[dict] | None:
-    """Every process's pid, parent and command, read once for a whole pass.
+    """Every process's pid, parent, owner, start and command, read once for a pass.
 
     None when the table could not be read. An empty answer would read as no
     Claude running anywhere, which settles every owed session as moved.
     """
     try:
         out = subprocess.run(  # noqa: S603 - fixed argv
-            ["ps", "-Ao", "pid=,ppid=,command="],
+            ["ps", "-Ao", "pid=,ppid=,uid=,lstart=,command="],
             capture_output=True,
             text=True,
             timeout=15,
             check=False,
+            # `lstart` is spelled in the locale's words, and only the C one is
+            # what the parse below expects.
+            env={**os.environ, "LC_ALL": "C"},
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     rows = []
     for line in out.splitlines():
-        parts = line.split(None, 2)
-        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
-            rows.append({"pid": int(parts[0]), "ppid": int(parts[1]), "command": parts[2]})
+        parts = line.split(None, 8)
+        if len(parts) != 9 or not all(p.isdigit() for p in parts[:3]):
+            continue
+        try:
+            started = time.mktime(time.strptime(" ".join(parts[3:8]), "%a %b %d %H:%M:%S %Y"))
+        except ValueError:
+            started = None
+        rows.append(
+            {
+                "pid": int(parts[0]),
+                "ppid": int(parts[1]),
+                "uid": int(parts[2]),
+                "started": started,
+                "command": parts[8],
+            }
+        )
     # The board itself is always running, so a table with nothing in it is a
     # failed read rather than an empty machine.
     return rows or None
@@ -355,6 +438,31 @@ def _program(command: str) -> str:
 
 def _is_claude(command: str) -> bool:
     return _program(command) == "claude"
+
+
+def login_started(rows: list[dict]) -> float | None:
+    """When the operator's current macOS login began, or None if it cannot be told."""
+    uid = os.getuid()
+    starts = [
+        row["started"]
+        for row in rows
+        if row.get("uid") == uid and row.get("started") and LOGIN_WINDOW in row["command"]
+    ]
+    return max(starts) if starts else None
+
+
+def outlived_login(rows: list[dict], roots: dict[str, int | None], login_at: float) -> list[str]:
+    """The sessions whose process started before the login that began at `login_at`.
+
+    A session whose start cannot be read is not counted: restarting it is only
+    safe to promise for one known to be broken.
+    """
+    started = {row["pid"]: row.get("started") for row in rows}
+    return sorted(
+        name
+        for name, root in roots.items()
+        if root is not None and started.get(root) is not None and started[root] < login_at
+    )
 
 
 def claude_under(rows: list[dict], root: int | None) -> tuple[dict | None, bool]:
@@ -412,7 +520,7 @@ def decide(
     would promise a move that never comes.
     """
     if ended or not running_claude:
-        return DONE, "no Claude is running in it, so it starts on the new account when opened"
+        return DONE, "no Claude is running in it, so it starts afresh when opened"
     if not conversation:
         return LEAVE, "it has no saved conversation to resume, so a restart would empty it"
     if not tree:

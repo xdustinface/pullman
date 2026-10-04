@@ -104,6 +104,10 @@ LANE_CAP_TICK_SECONDS = 0.25
 # rather than running. Generous: a Claude between agent turns can be quiet for
 # a few seconds, and calling a live run idle is the worse error of the two.
 CONVERGE_QUIET_SECONDS = 45.0
+# How often sessions are checked for having outlived the macOS login. A login
+# ends a few times a month, so checking on every poll would read the whole
+# process table every two seconds to find nothing.
+LOGIN_CHECK_SECONDS = 30.0
 SESSION_TTL = float(os.environ.get("PATCHLY_BOARD_SESSION_TTL", 0)) or None
 MAX_BODY_BYTES = 64 * 1024
 # What one paste may carry. Comfortably above a stack trace or a log excerpt,
@@ -247,6 +251,8 @@ class BoardServer(ThreadingHTTPServer):
         # Why each session still owed an account move is being left alone, as of
         # the last workflow poll, so the page can say rather than just count.
         self.move_waiting: dict[str, str] = {}
+        # When sessions were last checked for having outlived the macOS login.
+        self.login_checked_at = 0.0
         # What the page measured about itself in the browser actually showing
         # it. A headless render of the same markup answered "fits" while the
         # window on the desk did not, so the only trustworthy measurement is
@@ -1292,6 +1298,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         enough to be switching accounts is exactly the load this board exists to
         warn about. One at a time, a poll apart, spreads them out.
         """
+        rows = self._owe_login_restarts(engine, live_sessions)
         record = account_moves.pending()
         if record is None:
             self.server.move_waiting = {}
@@ -1299,7 +1306,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         owed = record["sessions"]
         if owed:
             by_name = {s.name: s for s in live_sessions}
-            rows = account_moves.process_table()
+            rows = rows or account_moves.process_table()
             repo_root = self.server.board.cfg.repo_root
             done: list[str] = []
             left: dict[str, str] = {}
@@ -1357,6 +1364,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             self.server.move_waiting = held
             record = account_moves.pending() or record
         return {
+            "reason": record.get("reason", account_moves.ACCOUNT),
             "account": record.get("account"),
             "at": record.get("at"),
             "total": record.get("total", 0),
@@ -1368,6 +1376,24 @@ class BoardHandler(BaseHTTPRequestHandler):
             "waiting": dict(self.server.move_waiting),
             "finished_at": record.get("finished_at"),
         }
+
+    def _owe_login_restarts(self, engine, live_sessions: list) -> list[dict] | None:
+        """Owe a restart to every session started before the current macOS login.
+
+        Returns the process table when it was read, so the move that follows
+        reuses it rather than reading it again.
+        """
+        now = time.time()
+        if now - self.server.login_checked_at < LOGIN_CHECK_SECONDS:
+            return None
+        self.server.login_checked_at = now
+        rows = account_moves.process_table()
+        login_at = rows and account_moves.login_started(rows)
+        if not login_at:
+            return rows
+        roots = {s.name: engine.launched(s.name)[1] for s in live_sessions}
+        account_moves.owe_restart(account_moves.outlived_login(rows, roots, login_at), login_at)
+        return rows
 
     def _move_in_background(
         self,
