@@ -59,6 +59,13 @@ LOGIN = "login"
 # login began, since it is replaced when the login is.
 LOGIN_WINDOW = "/loginwindow.app/Contents/MacOS/loginwindow"
 
+# How long a session cut off by an ended login may leave its conversation
+# untouched before it counts as stuck rather than busy. Without the network its
+# turn can never finish and what runs under it is hung on a lookup, so waiting
+# for it to come to rest waits for ever: on the fleet that ended a login, 16
+# sessions sat mid-turn for up to sixteen hours.
+LOGIN_STUCK_SECONDS = 900.0
+
 # How long a finished move stays readable, so the operator can see what it did
 # and which sessions it could not take. After that it is history, not news.
 SHOWN_AFTER_FINISH_SECONDS = 600.0
@@ -168,12 +175,14 @@ def owe_restart(names: list[str], login_at: float, now: float | None = None) -> 
             record["total"] = record.get("total", 0) + len(added)
             record["login_at"] = login_at
             record["login_settled"] = sorted(settled)
+            record["login_owed"] = sorted({*record.get("login_owed", []), *added})
         else:
             record = {
                 "reason": LOGIN,
                 "account": None,
                 "login_at": login_at,
                 "login_settled": sorted(settled),
+                "login_owed": added,
                 "at": time.time() if now is None else now,
                 "total": len(added),
                 "sessions": added,
@@ -348,18 +357,34 @@ def conversation_model(path: Path) -> str | None:
     return None
 
 
-def still_at_rest(path: Path, size: int) -> bool:
+def still_at_rest(path: Path, size: int, stuck: bool = False) -> bool:
     """Whether a conversation judged at rest at `size` bytes has stayed that way.
 
     Asked in the thread that kills the session, immediately before the kill. The
     verdict came from a poll that may be seconds old, and a session woken since
-    has written to its transcript, so any growth at all refuses the move.
+    has written to its transcript, so any growth at all refuses the move. A
+    stuck session was judged with its turn open, so only the growth is asked.
     """
     try:
         now = path.stat().st_size
     except OSError:
         return False
-    return now == size and turn_open(path) is False
+    return now == size and (stuck or turn_open(path) is False)
+
+
+def stuck(record: dict, name: str, transcript: Path | None, now: float | None = None) -> bool:
+    """Whether a session owed a restart for an ended login has stopped for good.
+
+    Only a session the login left behind: one owed an account move alone is
+    working normally, and waits to come to rest however long that takes.
+    """
+    if name not in record.get("login_owed", []) or transcript is None:
+        return False
+    try:
+        written = transcript.stat().st_mtime
+    except OSError:
+        return False
+    return (time.time() if now is None else now) - written >= LOGIN_STUCK_SECONDS
 
 
 def typed_but_not_sent(screen: str) -> bool:
@@ -512,6 +537,7 @@ def decide(
     turn_open: bool | None,
     screen: str,
     at_rest: bool,
+    stuck: bool = False,
 ) -> tuple[str, str]:
     """What to do with one session still owed a move, and why, in plain words.
 
@@ -527,6 +553,8 @@ def decide(
         return LEAVE, "the folder its conversation ran in is gone, so it could not be started again"
     if reader:
         return WAIT, "it is open in the board"
+    if stuck:
+        return MOVE, ""
     if busy_below:
         return WAIT, "it is still running something in the background"
     if turn_open is None:

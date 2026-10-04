@@ -1335,6 +1335,7 @@ class BoardHandler(BaseHTTPRequestHandler):
                 term = self.server.terminals.get(name)
                 command = launched_in and move_command(sess, launched_in, repo_root, None)
                 transcript = command and conversation_file(sess, launched_in, repo_root)
+                stuck = account_moves.stuck(record, name, transcript or None)
                 verdict, why = account_moves.decide(
                     ended=ended,
                     running_claude=claude is not None,
@@ -1345,6 +1346,7 @@ class BoardHandler(BaseHTTPRequestHandler):
                     turn_open=account_moves.turn_open(transcript) if transcript else None,
                     screen=facts[name][2],
                     at_rest=waiting.get(name) is not None,
+                    stuck=stuck,
                 )
                 if verdict == account_moves.DONE:
                     done.append(name)
@@ -1354,12 +1356,12 @@ class BoardHandler(BaseHTTPRequestHandler):
                     # The size it was judged at rest at, so the thread that
                     # kills it can tell whether it has woken since.
                     size = transcript.stat().st_size if transcript.exists() else -1
-                    ready = (sess, launched_in, claude["command"], transcript, size)
+                    ready = (sess, launched_in, claude["command"], transcript, size, stuck)
                 else:
                     held[name] = why or "waiting for another session to finish moving"
             account_moves.settle(done=done, left=left)
             if ready is not None and not any(account_moves.is_moving(n) for n in owed):
-                self._move_in_background(*ready, repo_root)
+                self._move_in_background(*ready[:5], repo_root, ready[5])
                 held[ready[0].name] = "restarting now"
             self.server.move_waiting = held
             record = account_moves.pending() or record
@@ -1403,6 +1405,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         transcript: Path,
         judged_size: int,
         repo_root: Path,
+        stuck: bool = False,
     ) -> None:
         if not account_moves.claim(sess.name):
             return
@@ -1421,7 +1424,7 @@ class BoardHandler(BaseHTTPRequestHandler):
                 # gap; killing it then cuts the turn off mid-call, which is what
                 # every interrupted move had in common. It stays owed, and the
                 # next poll judges it afresh.
-                if not account_moves.still_at_rest(transcript, judged_size):
+                if not account_moves.still_at_rest(transcript, judged_size, stuck):
                     return
                 # A bridge nobody is reading still holds the old pane open.
                 term_manager.close(sess.name)

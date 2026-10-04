@@ -1599,6 +1599,47 @@ expect "throttled None ['patchly-pr-1']" "and checks again only every so often, 
 expect "rechecked ['patchly-pr-1', 'patchly-pr-2']" "a later check finds a session that has since been seen to predate the login"
 expect "blind None ['patchly-pr-1', 'patchly-pr-2']" "a process table that could not be read owes nothing"
 
+echo "== a session the login cut off is restarted once stuck, even mid-turn =="
+# Without the network a cut-off session's turn never finishes and what runs
+# under it hangs on a lookup, so waiting for it to come to rest waited for ever:
+# 16 sessions sat mid-turn for up to sixteen hours after the login ended.
+out=$(REST="$REST" py "
+import json, os, time, account_moves as m
+from pathlib import Path
+d = Path('$WORK/stuck'); d.mkdir(exist_ok=True)
+open_turn = json.dumps({'type': 'assistant', 'message': {'stop_reason': 'tool_use'}}) + chr(10)
+t = d / 'cut-off.jsonl'; t.write_text(open_turn)
+old = time.time() - m.LOGIN_STUCK_SECONDS - 60
+os.utime(t, (old, old))
+m._path().unlink(missing_ok=True)
+m.owe_restart(['cut-off'], 1000.0)
+rec = m.pending()
+print('owed', rec['login_owed'])
+print('stuck', m.stuck(rec, 'cut-off', t))
+print('fresh', m.stuck(rec, 'cut-off', t, now=time.time() - m.LOGIN_STUCK_SECONDS))
+print('account', m.stuck({'sessions': ['cut-off']}, 'cut-off', t))
+print('missing', m.stuck(rec, 'cut-off', None))
+at = dict(ended=False, running_claude=True, conversation=True, tree=True, reader=False, turn_open=True,
+          busy_below=True, screen='working', at_rest=False)
+print('decide', m.decide(**at, stuck=True)[0], m.decide(**at)[0])
+print('reader', m.decide(**{**at, 'reader': True}, stuck=True)[0])
+print('notree', m.decide(**{**at, 'tree': False}, stuck=True)[0])
+size = t.stat().st_size
+print('rest', m.still_at_rest(t, size, True), m.still_at_rest(t, size))
+t.write_text(open_turn * 2)
+print('woke', m.still_at_rest(t, size, True))
+")
+expect "owed ['cut-off']" "a restart owed for an ended login names the sessions it was owed for"
+expect "stuck True" "one whose conversation has not moved for long enough is stuck"
+expect "fresh False" "one that wrote to it recently is not"
+expect "account False" "nor is one owed only an account move, which works normally and waits its turn"
+expect "missing False" "nor one whose conversation cannot be found"
+expect "decide move wait" "a stuck session is restarted mid-turn and over what hangs under it, where a working one waits"
+expect "reader wait" "but never while it is open in the board"
+expect "notree leave" "and never when its folder is gone"
+expect "rest True False" "the last check before the kill accepts its open turn"
+expect "woke False" "but not a conversation that has grown since it was judged"
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "board-workflow: all checks passed"; else echo "board-workflow: $FAILED check(s) failed"; fi
 exit "$((FAILED > 0))"
