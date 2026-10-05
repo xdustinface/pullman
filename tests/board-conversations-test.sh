@@ -23,7 +23,7 @@ fail() { printf '  NOT OK  %s\n' "$1"; FAILED=$((FAILED + 1)); }
 # to still exist — which is a stale reading in the test rather than in the
 # thing under test.
 py() {
-    rm -rf "$WORK/pids"
+    rm -rf "$WORK/pids" "$WORK/projects"
     PYTHONPATH="$BOARD" python3 -c "
 import json, pathlib, state
 state.adopt(pathlib.Path('$WORK/state'))
@@ -33,6 +33,13 @@ from sessions import Session
 SESSIONS = pathlib.Path('$WORK/pids')
 SESSIONS.mkdir(parents=True, exist_ok=True)
 conversations.SESSIONS_DIR = SESSIONS
+PROJECTS = pathlib.Path('$WORK/projects')
+conversations.PROJECTS_DIR = PROJECTS
+
+def transcript(cid):
+    folder = PROJECTS / '-Users-someone-repo'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f'{cid}.jsonl').write_text('{}\n', 'utf-8')
 
 def pidfile(pid, cid):
     (SESSIONS / f'{pid}.json').write_text(json.dumps({'pid': pid, 'sessionId': cid}), 'utf-8')
@@ -52,6 +59,7 @@ echo "== a cleared conversation is followed to the one the process is now in =="
 out=$(py "
 workflow.set_claude_id('abc123', 'work', OLD)
 pidfile(4242, NEW)
+transcript(NEW)
 scanning({OLD: [4242]})
 print(conversations.follow(live('abc123')))
 print(workflow.claude_id('abc123', 'work'))")
@@ -62,6 +70,22 @@ esac
 case "$out" in
     *71cb2d74-1e68-428a-a819-03c535f86859*) pass "the new id is recorded" ;;
     *) fail "the new id is recorded: $out" ;;
+esac
+
+echo "== a Claude that refused to start is not followed =="
+# A launch whose id is already in use is refused, but the refused Claude has
+# already written a pid file naming a fresh id. Following it left #6212's
+# converge pointing at a conversation that never existed.
+out=$(py "
+workflow.set_claude_id('abc123', 'work', OLD)
+transcript(OLD)
+pidfile(4242, NEW)
+scanning({OLD: [4242]})
+print(conversations.follow(live('abc123')))
+print(workflow.claude_id('abc123', 'work'))")
+case "$out" in
+    "{}"*e558838a-d93e-4e5d-bce2-842fd7d9357c*) pass "the remembered conversation is kept while the new id has no transcript" ;;
+    *) fail "the remembered conversation is kept while the new id has no transcript: $out" ;;
 esac
 
 echo "== an uncleared session is left alone =="
@@ -91,6 +115,7 @@ echo "== the wrapper carrying the same id is skipped for the process that answer
 out=$(py "
 workflow.set_claude_id('abc123', 'work', OLD)
 pidfile(4243, NEW)
+transcript(NEW)
 scanning({OLD: [4242, 4243]})
 conversations.follow(live('abc123'))
 print(workflow.claude_id('abc123', 'work'))")
@@ -135,6 +160,7 @@ echo "== a session the board never recorded an id for is not invented one =="
 # recorded by an earlier case would answer this one.
 out=$(py "
 pidfile(4242, NEW)
+transcript(NEW)
 scanning({OLD: [4242]})
 print(conversations.follow(live('def456')))
 print('id:', workflow.claude_id('def456', 'work'))")
@@ -186,6 +212,7 @@ STRANGER = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
 workflow.set_claude_id('abc123', 'work', OLD)
 pidfile(4242, STRANGER)   # a wrapper sitting on a dead Claude's pid
 pidfile(4243, NEW)        # Claude itself
+transcript(NEW)
 conversations._scan = lambda: {OLD: [4243, 4242]}
 conversations.follow(live('abc123'))
 print(workflow.claude_id('abc123', 'work'))")

@@ -149,6 +149,11 @@ def _current_id(pids: list[int]) -> str | None:
     return None
 
 
+def _has_transcript(cid: str) -> bool:
+    """Whether Claude has filed a transcript for this conversation anywhere."""
+    return any(PROJECTS_DIR.glob(f"*/{cid}.jsonl"))
+
+
 def follow(live) -> dict[str, str]:
     """Record where each live session's conversation has moved to.
 
@@ -164,6 +169,12 @@ def follow(live) -> dict[str, str]:
     never recorded an id for, a process it cannot find, a pid file that will
     not parse, or a process that reports the id it was launched with. Guessing
     here would break the case this exists to protect.
+
+    Nor is a conversation followed until its transcript exists. A Claude that
+    refuses to start, because the id it was launched with is already in use,
+    still writes a pid file naming a fresh id first; following that left a
+    pull request pointing at a conversation that never existed, in place of
+    the real one.
     """
     running = _scan()
     moved: dict[str, str] = {}
@@ -172,7 +183,7 @@ def follow(live) -> dict[str, str]:
         if not remembered:
             continue
         current = _current_id(running.get(remembered, []))
-        if current is None or current == remembered:
+        if current is None or current == remembered or not _has_transcript(current):
             continue
         workflow.set_claude_id(session.pr, session.kind, current)
         moved[session.name] = current
