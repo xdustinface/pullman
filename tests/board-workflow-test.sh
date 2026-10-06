@@ -225,10 +225,10 @@ Path.home = lambda: Path('$WORK/home')
 # The command comes back with the directory to run it in, because a
 # conversation filed under the main checkout can only be resumed from there.
 first, _ = actions._claude_command('55', 'main', Path('/some/worktree'), fresh=False)
-cid = first.split()[-1]
+cid = re.search(r'--session-id ([0-9a-f-]+)', first).group(1)
 print('fresh-form', '--session-id' in first, len(cid) == 36)
 again, _ = actions._claude_command('55', 'main', Path('/some/worktree'), fresh=False)
-print('same-id-no-store', again.split()[-1] == cid, '--session-id' in again)
+print('same-id-no-store', re.search(r'--session-id ([0-9a-f-]+)', again).group(1) == cid, '--session-id' in again)
 
 project = re.sub(r'[^A-Za-z0-9]', '-', '/some/worktree')
 store = Path('$WORK/home/.claude/projects') / project
@@ -239,7 +239,8 @@ print('resumes', '--resume ' + cid in resumed, where == Path('/some/worktree'))
 
 replaced, _ = actions._claude_command('55', 'review', Path('/some/worktree'), fresh=True)
 replaced2, _ = actions._claude_command('55', 'review', Path('/some/worktree'), fresh=True)
-print('fresh-mints-new', replaced.split()[-1] != replaced2.split()[-1])
+minted = lambda c: re.search(r'--session-id ([0-9a-f-]+)', c).group(1)
+print('fresh-mints-new', minted(replaced) != minted(replaced2))
 ")
 [ "$(echo "$out" | sed -n 1p)" = "fresh-form True True" ] \
 	&& pass "a first open mints a conversation id and starts under it" || fail "mint: $out"
@@ -1639,6 +1640,32 @@ expect "reader wait" "but never while it is open in the board"
 expect "notree leave" "and never when its folder is gone"
 expect "rest True False" "the last check before the kill accepts its open turn"
 expect "woke False" "but not a conversation that has grown since it was judged"
+
+echo "== a launch line replayed in the leftover shell resumes, never refuses =="
+# A session whose Claude crashed left a shell whose history held the launch
+# line, and Up and Enter there ran `--session-id` on an id Claude already held:
+# "Session ID ... is already in use", and the reader locked out of the run.
+mkdir -p "$WORK/replay/bin" "$WORK/replay/home"
+cat >"$WORK/replay/bin/claude" <<'STUB'
+#!/bin/bash
+echo "claude $*"
+STUB
+chmod +x "$WORK/replay/bin/claude"
+out=$(HOME="$WORK/replay/home" py "
+import actions, re, subprocess, os
+from pathlib import Path
+actions.CLAUDE_ENV_GUARD = ''
+tree = Path('$WORK/replay/tree'); tree.mkdir(exist_ok=True)
+line, where = actions._claude_command('66', 'converge', tree, fresh=False)
+cid = re.search(r'--session-id ([0-9a-f-]+)', line).group(1)
+env = dict(os.environ, PATH='$WORK/replay/bin:' + os.environ['PATH'])
+run = lambda: subprocess.run(['bash', '-c', line], capture_output=True, text=True, env=env, cwd=where).stdout.strip()
+print('first', run().endswith('--session-id ' + cid))
+transcript = actions._conversation_path(tree, cid); transcript.parent.mkdir(parents=True); transcript.write_text('{}')
+print('replayed', run().endswith('--resume ' + cid))
+")
+expect "first True" "the first run of a launch line starts the conversation it names"
+expect "replayed True" "and the same line run again once it exists resumes it rather than being refused"
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "board-workflow: all checks passed"; else echo "board-workflow: $FAILED check(s) failed"; fi

@@ -16,6 +16,7 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -891,7 +892,15 @@ def _claude_command(
     if not cid or conversation_exists(cid):
         cid = str(uuid.uuid4())
         workflow.set_claude_id(pr, kind, cid)
-    return f"{cmd} --session-id {cid}", cwd
+    # The line outlives its first run. A session whose Claude exits, by a crash
+    # or a stop, leaves a shell holding this line in its history, and Up and
+    # Enter there replayed `--session-id` on an id Claude by then held, which it
+    # refuses. Guarded, a replay resumes the conversation instead.
+    path = shlex.quote(str(_conversation_path(cwd, cid)))
+    return (
+        f"if [ -e {path} ]; then {cmd} --resume {cid}; else {cmd} --session-id {cid}; fi",
+        cwd,
+    )
 
 
 # How long to wait for Claude to draw its prompt before typing into it anyway.

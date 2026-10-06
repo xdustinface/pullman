@@ -2664,8 +2664,9 @@ settings.set_model('opus')
 print('board', flag(actions._claude_command('3', 'main', here, False)[0]))
 print('override', flag(actions._claude_command('4', 'main', here, False, model='haiku')[0]))
 cmd = actions._claude_command('5', 'main', here, False, model='x; rm -rf /')[0]
-print('junk', flag(cmd), ';' not in cmd)
-print('guard', cmd.startswith(actions.CLAUDE_ENV_GUARD + ' claude'))
+print('junk', flag(cmd), 'rm -rf' not in cmd)
+launches = cmd.count('claude --permission-mode')
+print('guard', launches > 0 and cmd.count(actions.CLAUDE_ENV_GUARD + ' claude --permission-mode') == launches)
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "bare none" ] \
     && pass "a board with no model set launches exactly the command it always did" || fail "bare: $OUT"
@@ -2679,7 +2680,7 @@ print('guard', cmd.startswith(actions.CLAUDE_ENV_GUARD + ' claude'))
     && pass "a value the allow-list refuses never reaches the shell, and falls back to the default" \
     || fail "junk in command: $OUT"
 [ "$(echo "$OUT" | sed -n 6p)" = "guard True" ] \
-    && pass "and the environment guard is still the front of the command" || fail "guard: $OUT"
+    && pass "and the environment guard still fronts every Claude the command can launch" || fail "guard: $OUT"
 
 # Every model the page can offer has to be one the launcher will accept, or the
 # board offers a choice it then silently ignores. The page builds its dropdowns

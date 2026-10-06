@@ -245,7 +245,10 @@ import pathlib, tempfile, workflow
 workflow.WORKFLOW_DIR = pathlib.Path(tempfile.mkdtemp())
 for fresh in (True, False):
     cmd, _ = actions._claude_command("7", "main", pathlib.Path("/tmp"), fresh)
-    if not cmd.startswith(actions.CLAUDE_ENV_GUARD + " claude"):
+    # Counted per launch, since a fresh command carries two: the one that
+    # starts the conversation and the one that resumes it when run again.
+    launches = cmd.count("claude --permission-mode")
+    if not launches or cmd.count(actions.CLAUDE_ENV_GUARD + " claude --permission-mode") != launches:
         raise SystemExit("a board-launched Claude is missing the env scrub: " + cmd[:80])
 if "-u CLAUDE_CODE_CHILD_SESSION" not in actions.CLAUDE_ENV_GUARD:
     raise SystemExit("the guard no longer strips the child marker")
