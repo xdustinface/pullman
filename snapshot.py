@@ -24,6 +24,7 @@ from pathlib import Path
 import backends
 import backlog
 import conversations
+import devred
 import lanes
 import sessions
 import settings
@@ -1299,7 +1300,7 @@ class Board:
     def _items(
         self, now: float, panels: dict[str, Panel], worktrees: list, pulls: list
     ) -> list[Item]:
-        items: list[Item] = []
+        items: list[Item] = devred.items(now)
         processes = panels["processes"].data or {}
         activity = processes.get("lane_activity") or {}
         wt_cfg = self.cfg.worktrees
