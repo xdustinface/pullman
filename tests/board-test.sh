@@ -3097,7 +3097,7 @@ import pathlib, sys
 root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 page = (root / "scripts/board/web/index.html").read_text()
 pieces = []
-for anchor in ("const WINDOW_DRAG_BARS =", "const WINDOW_DRAG_KEEPS ="):
+for anchor in ("const WINDOW_DRAG_BARS =", "const WINDOW_DRAG_KEEPS =", "const WINDOW_DRAG_SURFACES ="):
     i = page.index(anchor)
     pieces.append(page[i:page.index("\n", i) + 1])
 start = page.index("function startsWindowDrag(")

@@ -7364,14 +7364,26 @@ async function copySelection(text) {
 // region, so the press is named to the shell, which starts the drag from it.
 // Controls in a bar keep their own clicks, and in a browser there is no shell
 // to ask, so this does nothing there.
+//
+// The strip above a bar moves it too. That is where the title bar sits, under
+// the traffic lights, but the page paints it as its own top inset, so a press
+// there landed on the surface behind the bar and the window stayed put. Only
+// the stretch above the bar counts: the gaps between the columns below it are
+// the page's.
 const WINDOW_DRAG_MESSAGE = "windowDrag";
 const WINDOW_DRAG_BARS = ".band, .runnerbar";
 const WINDOW_DRAG_KEEPS = "button, select, input, textarea, a, label, .accts, .link, .rtabs";
+const WINDOW_DRAG_SURFACES = ".deck, .runner";
 
 function startsWindowDrag(ev) {
   if (ev.button !== 0 || ev.detail > 1) return false;
   const target = ev.target instanceof Element ? ev.target : null;
-  return !!(target && target.closest(WINDOW_DRAG_BARS) && !target.closest(WINDOW_DRAG_KEEPS));
+  if (!target) return false;
+  if (target.matches(WINDOW_DRAG_SURFACES)) {
+    const bar = target.firstElementChild;
+    return !!(bar && ev.clientY < bar.getBoundingClientRect().top);
+  }
+  return !!(target.closest(WINDOW_DRAG_BARS) && !target.closest(WINDOW_DRAG_KEEPS));
 }
 
 document.addEventListener("mousedown", ev => {
