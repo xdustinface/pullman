@@ -4146,17 +4146,17 @@ fi
 # ---------------------------------------------------------------------------
 section "a breakage claimed on dev"
 # ---------------------------------------------------------------------------
-DR="$WORK/dev-red-items"
-mkdir -p "$DR/claims/ios-a" "$DR/claims/old-fix" "$DR/claims/ghost" "$DR/claims/torn"
-printf '{"id":"ios-a","half":"ios","status":"confirmed","owner_pid":%s,"created_at":1,"confirmed_at":%s,"fix_pr":77,"issue":6455,"targets":[{"kind":"test","target":"PatchlyTests/A/testA"}]}' "$$" "$(date +%s)" >"$DR/claims/ios-a/claim.json"
-printf '{"id":"old-fix","half":"ios","status":"fixed","targets":[]}' >"$DR/claims/old-fix/claim.json"
-printf '{"id":"ghost","half":"android","status":"suspected","owner_pid":999999,"created_at":1,"targets":[{"kind":"compile","target":"compile"}]}' >"$DR/claims/ghost/claim.json"
-printf '{"id":' >"$DR/claims/torn/claim.json"
 OUT=$(PYTHONPATH="$BOARD" python3 -c '
-import sys, time
-from pathlib import Path
+import time
 import devred
-items = {i.key: i for i in devred.items(time.time(), Path(sys.argv[1]))}
+claims = [
+    {"id": "ios-a", "half": "ios", "status": "confirmed", "owner_alive": True, "created_at": 1,
+     "confirmed_at": time.time(), "fix_pr": 77, "issue": 6455,
+     "targets": [{"kind": "test", "target": "PatchlyTests/A/testA"}]},
+    {"id": "ghost", "half": "android", "status": "suspected", "owner_alive": False, "created_at": 1,
+     "targets": [{"kind": "compile", "target": "compile"}]},
+]
+items = {i.key: i for i in devred.items(time.time(), claims)}
 assert set(items) == {"dev-red-ios-a", "dev-red-ghost"}, sorted(items)
 a = items["dev-red-ios-a"]
 assert a.severity == "stuck" and a.rank == 0, a
@@ -4165,12 +4165,12 @@ assert "Fix PR #77" in a.why and "alive" in a.why, a.why
 g = items["dev-red-ghost"].why
 assert items["dev-red-ghost"].title == "dev may be red: android does not compile", items["dev-red-ghost"].title
 assert "free for the next session" in g, g
-late = devred.items(time.time() + 49 * 3600, Path(sys.argv[1]))
+late = devred.items(time.time() + 49 * 3600, claims)
 assert any("overdue" in i.title for i in late), [i.title for i in late]
-assert devred.items(time.time(), Path(sys.argv[1]) / "missing") == []
-print("ok")' "$DR" 2>&1)
+assert devred.items(time.time(), []) == []
+print("ok")' 2>&1)
 if [ "$OUT" = ok ]; then
-    pass "open claims become the top item, a fixed or torn one never does, and a missing record shows nothing"
+    pass "open claims become the top item, and no claims shows nothing"
 else
     fail "dev-red items: $OUT"
 fi

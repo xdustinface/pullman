@@ -267,6 +267,21 @@ wedge_cpu_percent = 1.0
 # ttl     = 5
 
 # ---------------------------------------------------------------------------
+# A red trunk: the repo's claim record, and the session that fixes it.
+# ---------------------------------------------------------------------------
+# `script` answers `--repo <checkout> list --json` with the open claims, and is
+# run in the main checkout, never in the tree the board runs from. The band then
+# says when the trunk is red. `lead = true` has the board keep one Claude session
+# (`patchly-dev-red-lead`, briefed by prompts/dev-red-lead.md) fixing every open
+# claim, starting it again with a growing delay if it dies, and restart each
+# converge that stopped `base-broken` once its claims are fixed. Leave `lead` off
+# for a board that should only show the record.
+# [dev_red]
+# script = "scripts/dev-red.py"
+# lead   = false
+# ttl    = 15
+
+# ---------------------------------------------------------------------------
 # App runs: what the Run button last put on each device, and its live log.
 # ---------------------------------------------------------------------------
 # Written by the runner through scripts/lib/app-run-status.sh, so it keeps

@@ -1364,6 +1364,33 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
         raise ActionError(f"the work session could not be prepared: {exc}", 409) from exc
 
 
+def start_dev_red_lead(repo_root: Path, prompt: str, engine: object | None = None) -> str:
+    """Start the dev-red lead on a fresh conversation and hand it its brief.
+
+    In the main checkout, like a work session, so its transcript is filed where
+    every board looks and it stands in no branch's worktree. Fresh every time:
+    the brief has it rebuild what it owns from the claim record and the fix
+    branches, so a lead that died mid-fix is taken over by the next one rather
+    than resumed into whatever killed it.
+    """
+    engine = engine if engine is not None else backends.current()
+    if not engine.available():
+        raise ActionError("no session backend is installed, so the lead cannot be held", 409)
+    home = todos.main_checkout(repo_root)
+    command, where = _claude_command(sessions.DEV_RED_ID, sessions.DEV_RED_KIND, home, fresh=True)
+    try:
+        name, started = engine.ensure(sessions.DEV_RED_ID, where, command, sessions.DEV_RED_KIND)
+        if not started:
+            return name
+        mark_fresh(name)
+        engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
+        if not engine.send_prompt(name, prompt):
+            raise ActionError("the dev-red lead started, but its brief did not reach it", 409)
+    except sessions.SessionError as exc:
+        raise ActionError(f"the dev-red lead could not be started: {exc}", 409) from exc
+    return name
+
+
 BACKLOG_ACTIONS = ("add", "edit", "remove", "move", "run", "restore")
 
 

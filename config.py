@@ -235,6 +235,23 @@ class AccountsConfig:
 
 
 @dataclass(frozen=True)
+class DevRedConfig:
+    """The repo's record of a breakage on the trunk itself, and the session that fixes it.
+
+    `script` answers `list --json` and lives in the main checkout, never in the
+    tree the board runs from, so a board on an older branch still reads the
+    current record. `lead` is what lets the board act on it: spawn the session
+    that owns every open claim, and restart each converge that stopped waiting
+    on one once its claims are fixed. Off unless the config asks, because a
+    board started by a test against this repo must never spawn a real session.
+    """
+
+    script: str = "scripts/dev-red.py"
+    lead: bool = False
+    ttl: float = 15.0
+
+
+@dataclass(frozen=True)
 class BoardConfig:
     name: str
     repo_root: Path
@@ -251,6 +268,7 @@ class BoardConfig:
     processes: ProcessConfig | None = None
     appruns: AppRunConfig | None = None
     accounts: AccountsConfig | None = None
+    dev_red: DevRedConfig | None = None
     providers: tuple[ExecProviderConfig, ...] = field(default_factory=tuple)
     # How many sessions stay warm, and how long one must be silent before
     # eviction may treat it as idle. Config rather than environment because the
@@ -365,6 +383,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
     processes = _processes(table.get("processes"))
     appruns = _appruns(table.get("appruns"), repo_root)
     accounts = _accounts(table.get("accounts"), repo_root)
+    dev_red = _dev_red(table.get("dev_red"))
     providers = tuple(
         _exec_provider(entry, i, source) for i, entry in enumerate(table.get("providers", []))
     )
@@ -388,6 +407,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         processes=processes,
         appruns=appruns,
         accounts=accounts,
+        dev_red=dev_red,
         providers=providers,
     )
 
@@ -504,6 +524,21 @@ def _accounts(table: object, repo_root: Path) -> AccountsConfig | None:
     return AccountsConfig(
         command=_resolve(command, repo_root),
         ttl=float(table.get("ttl", 5.0)),
+    )
+
+
+def _dev_red(table: object) -> DevRedConfig | None:
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise ConfigError("[dev_red] must be a table")
+    script = table.get("script", "scripts/dev-red.py")
+    if not isinstance(script, str) or not script:
+        raise ConfigError("[dev_red] script must name the record's script")
+    return DevRedConfig(
+        script=script,
+        lead=bool(table.get("lead", False)),
+        ttl=float(table.get("ttl", 15.0)),
     )
 
 

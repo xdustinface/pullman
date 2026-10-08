@@ -41,6 +41,7 @@ import attention
 import backends
 import backlog
 import conversations
+import devred
 import labels
 import sessions
 import state
@@ -1263,10 +1264,15 @@ class BoardHandler(BaseHTTPRequestHandler):
         # Only where every one of the pull request's sessions is waiting, and
         # timed from the one that has waited longest, since that is how long the
         # pull request as a whole has been stalled.
+        # Never a card whose converge stopped `base-broken`: its session sits at
+        # its prompt because the board restarts it once dev is fixed, so there
+        # is nothing for a person to answer there.
         attention_by_pr = {
             pr: min(held)
             for pr, held in pr_waiting.items()
-            if held and all(h is not None for h in held)
+            if held
+            and all(h is not None for h in held)
+            and not devred.waiting_on_dev(by_pr.get(pr))
         }
         snapshot = workflow.snapshot(pulls, live, converge, idle, work, attention_by_pr)
         self._json(
@@ -2176,6 +2182,10 @@ def serve(board: Board, port: int, *, once: bool = False, token: str | None = No
     threading.Thread(
         target=_keep_lane_cap, args=(httpd,), name="board-lane-cap", daemon=True
     ).start()
+    if board.dev_red is not None and board.dev_red.cfg.lead:
+        threading.Thread(
+            target=_keep_dev_red, args=(httpd,), name="board-dev-red", daemon=True
+        ).start()
     return httpd
 
 
@@ -2190,3 +2200,16 @@ def _keep_lane_cap(httpd: BoardServer) -> None:
     while not httpd.closed.wait(LANE_CAP_TICK_SECONDS):
         with contextlib.suppress(OSError):
             httpd.board.apply_lane_cap()
+
+
+def _keep_dev_red(httpd: BoardServer) -> None:
+    """Keep one lead on a red `dev`, and wake the converges waiting on it.
+
+    On a timer of its own rather than on the page's poll, because a red `dev`
+    overnight is exactly when no page is open to drive one.
+    """
+    while not httpd.closed.wait(devred.TICK_SECONDS):
+        try:
+            devred.supervise(httpd.board)
+        except Exception as exc:  # noqa: BLE001 - a dead supervisor stops fixing dev for good
+            print(f"board: dev-red supervision failed: {type(exc).__name__}: {exc}", flush=True)

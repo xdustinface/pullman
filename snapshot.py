@@ -37,6 +37,7 @@ from model import Item, LaneActivity, Panel, PullRequest, VerdictSegment, jsonab
 from providers import prruns
 from providers.accounts import AccountsProvider
 from providers.appruns import AppRunProvider
+from providers.devred import DevRedProvider
 from providers.exec_provider import ExecProvider
 from providers.github import GitHubPRProvider, to_pull_request
 from providers.leases import LeasePoolProvider
@@ -120,6 +121,12 @@ class Board:
         )
         self.appruns = AppRunProvider(cfg.appruns) if cfg.appruns and cfg.appruns.enabled else None
         self.accounts = AccountsProvider(cfg.accounts) if cfg.accounts else None
+        self.dev_red = (
+            DevRedProvider(cfg.dev_red, todos.main_checkout(cfg.repo_root)) if cfg.dev_red else None
+        )
+        # What the dev-red supervisor last saw and did, written by its own
+        # thread and only read here. Empty until its first tick.
+        self.dev_red_status: dict = {}
         self.execs = tuple(ExecProvider(p) for p in cfg.providers)
 
     def close(self) -> None:
@@ -219,6 +226,51 @@ class Board:
 
     def _absent(self, name: str, title: str, reason: str) -> Panel:
         return Panel(name=name, title=title, present=False, ok=False, reason=reason)
+
+    def dev_red_entry(self, *, blocking: bool = False):
+        """The open claims as last read, or None when there is no record to read.
+
+        One cache key for the page and the supervisor, so the two never disagree
+        about which claims are open and the script runs once per TTL between them.
+        """
+        if self.dev_red is None or not self.dev_red.available():
+            return None
+        return self.cache.get(
+            "dev-red",
+            self.dev_red.cfg.ttl,
+            self.dev_red.read,
+            background=not blocking,
+            blocking=blocking,
+        )
+
+    def _dev_red_panel(self, *, blocking: bool) -> Panel:
+        title = "dev red"
+        if self.dev_red is None:
+            return self._absent("dev_red", title, "no [dev_red] in the board config")
+        if not self.dev_red.available():
+            return self._absent(
+                "dev_red",
+                title,
+                f"there is no {self.dev_red.cfg.script} in {self.dev_red.checkout}, "
+                "so whether dev is red cannot be read",
+            )
+        entry = self.dev_red_entry(blocking=blocking)
+        return Panel(
+            name="dev_red",
+            title=title,
+            present=True,
+            ok=entry.error is None and entry.value is not None,
+            ts=entry.ts,
+            stale=entry.stale,
+            error=entry.error,
+            ttl=self.dev_red.cfg.ttl,
+            data={
+                "claims": (entry.value or {}).get("claims") or [],
+                "lead_enabled": self.dev_red.cfg.lead,
+                "lead_session": sessions.DEV_RED_NAME,
+                "supervisor": self.dev_red_status,
+            },
+        )
 
     # -- the snapshot ------------------------------------------------------
 
@@ -373,6 +425,8 @@ class Board:
             if self.accounts is not None
             else self._absent("accounts", "Claude accounts", "no [accounts] in the board config")
         )
+
+        panels["dev_red"] = self._dev_red_panel(blocking=blocking)
 
         for provider in self.execs:
             panels[f"exec:{provider.name}"] = self._panel(
@@ -1300,7 +1354,7 @@ class Board:
     def _items(
         self, now: float, panels: dict[str, Panel], worktrees: list, pulls: list
     ) -> list[Item]:
-        items: list[Item] = devred.items(now)
+        items: list[Item] = devred.items(now, (panels["dev_red"].data or {}).get("claims") or [])
         processes = panels["processes"].data or {}
         activity = processes.get("lane_activity") or {}
         wt_cfg = self.cfg.worktrees
