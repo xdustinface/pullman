@@ -1182,12 +1182,10 @@ button { font: inherit; color: inherit; }
           <input type="checkbox" id="todo-pr" checked> <span class="mono">/pr</span>
         </label>
         <!-- This card's model, overriding the board's default for this prompt
-             alone. Unlike the /pr switch beside it, the last pick is
-             remembered: the switch is a per-prompt opt-out whose default is
-             the common case, while a model is a standing choice — a run of
-             cards written for one model would otherwise need it re-picked
-             every time. The dropdown shows the choice on every open, so
-             nothing is remembered invisibly. -->
+             alone, so it opens on the board default every time. The standing
+             choice is the header's dropdown: a pick remembered here as well
+             was a second default that quietly outlived the prompt it was
+             made for. -->
         <select class="rbtn tiny" id="todo-model"
           title="Which model this prompt's session runs on. Board default follows the setting in the header."></select>
         <span class="sp"></span>
@@ -4155,11 +4153,6 @@ document.addEventListener("input", ev => {
     ev.target.dataset.picked = "1";
     return;
   }
-  if (ev.target && ev.target.id === "todo-model") {
-    WORK_MODEL = ev.target.value;
-    try { localStorage.setItem("board.workmodel", WORK_MODEL); } catch (e) {}
-    return;
-  }
   if (ev.target && ev.target.id === "boardmodel") {
     setBoardModel(ev.target.value);
     return;
@@ -4298,8 +4291,6 @@ document.addEventListener("keydown", ev => {
 // The model a new card is written for, remembered across reloads. The board's
 // own default lives on the server; this is only this browser's last pick in the
 // compose dialog, so it is the one half that belongs in local storage.
-let WORK_MODEL = "";
-try { WORK_MODEL = localStorage.getItem("board.workmodel") || ""; } catch (e) {}
 /* The card the compose sheet is editing, or null while it is writing a new one.
 
    The sheet is one dialog serving both, because a card's prompt, its /pr switch
@@ -4352,7 +4343,9 @@ function renderModels() {
   }
   const cardSel = el("todo-model");
   if (cardSel) {
-    const wanted = modelOptions(WORK_MODEL, "Board default");
+    // Built around whatever the dialog holds, so a poll landing while the
+    // prompt is being written keeps the pick rather than resetting it.
+    const wanted = modelOptions(cardSel.value, "Board default");
     if (cardSel.innerHTML !== wanted) cardSel.innerHTML = wanted;
   }
 }
@@ -4590,10 +4583,11 @@ async function todoAction(kind, id) {
     // Back to the default on every open: an opt-out is a per-prompt choice, and
     // one silently remembered from the last card would make /pr look broken.
     if (el("todo-pr")) el("todo-pr").checked = true;
-    // The model, by contrast, opens on the last pick — see the dialog's markup
-    // for why the two switches differ. Rebuilt here as well as on every poll so
-    // a dialog opened before the first snapshot landed still has its options.
+    // The model too: it overrides the board's default for one prompt, and the
+    // header holds the standing choice. Rebuilt here as well as on every poll
+    // so a dialog opened before the first snapshot landed has its options.
     renderModels();
+    if (el("todo-model")) el("todo-model").value = "";
     // It exists to write a prompt in, so it opens with the cursor in the box.
     // Anything else makes the first act on a surface for typing a click.
     el("todo-prompt").focus();
@@ -4608,9 +4602,6 @@ async function todoAction(kind, id) {
     el("todo-prompt").value = item.prompt;
     if (el("todo-pr")) el("todo-pr").checked = !item.plain;
     renderModels();
-    // The card's own model, not the sticky default a new prompt opens on —
-    // reading `WORK_MODEL` here would quietly rewrite this card to whatever was
-    // last picked for a different one.
     if (el("todo-model")) el("todo-model").value = item.model || "";
     // Said before it is saved rather than after. The prompt is what a start
     // types, so a card already running keeps the words its conversation was
@@ -4661,18 +4652,16 @@ async function todoAction(kind, id) {
     // `plain` rather than `pr`, so absent means the default and only the
     // opt-out travels — a stored card from before the switch stays a /pr card.
     const plain = !(el("todo-pr") || { checked: true }).checked;
+    const model = (el("todo-model") || { value: "" }).value || null;
     if (TODO_EDITING) {
-      // The dropdown, not `WORK_MODEL`: that variable is the sticky default for
-      // *new* cards and has nothing to do with what this one was written for.
-      payload = { action: "edit", id: TODO_EDITING, prompt, plain,
-        model: (el("todo-model") || { value: "" }).value || null };
+      payload = { action: "edit", id: TODO_EDITING, prompt, plain, model };
     } else {
       payload = { action: "add", prompt, start: kind === "addstart",
         plain,
         // Empty means the card follows the board's default, resolved when it
         // starts rather than copied onto the card now — so changing the default
         // still reaches the prompts sitting in the list unstarted.
-        model: WORK_MODEL || null };
+        model };
     }
     // Remembered before the sheet is put back, because that is what clears it —
     // and pressing Start while editing has to save first and then start the card

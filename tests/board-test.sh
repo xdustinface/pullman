@@ -2621,6 +2621,15 @@ print('cap', len(todos.recently_removed()) <= todos.RECOVERABLE)
 [ "$(echo "$OUT" | sed -n 5p)" = "cap True" ] \
     && pass "the list stays bounded so a fresh loss is never buried" || fail "cap: $OUT"
 
+echo "== the new prompt dialog's model is a one-prompt override =="
+# A pick there used to be remembered for every later prompt, a second default
+# beside the header's that outlived the prompt it was made for.
+! grep -q 'board.workmodel' "$PAGE" && ! grep -q 'WORK_MODEL' "$PAGE" &&
+    grep -q 'if (el("todo-model")) el("todo-model").value = "";' "$PAGE" &&
+    grep -q 'const wanted = modelOptions(cardSel.value, "Board default");' "$PAGE" \
+    && pass "a new prompt opens on the board default and nothing stores the pick" \
+    || fail "the new prompt dialog still remembers its model"
+
 # == the board's model setting ==
 echo
 echo "== the model a session is launched on is chosen, stored and bounded =="
