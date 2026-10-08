@@ -194,5 +194,20 @@ run("a stale verdict beside an open session never reads as ready",
                 stale: true, stale_reason: "2 commits since" } },
   "converge session open, not running");
 
+// A converge that stopped because dev itself is broken is waiting on the board's
+// dev-red lead, not on the reader. Its session sits idle at its prompt and its
+// tree may have moved, and neither may turn it into "open, not running".
+run("a base-broken stop reads as waiting on dev, naming its claims",
+  { converge_session: "idle",
+    converge: { stage: "converge", running: false, stop: "base-broken", stale: false,
+                dev_red_claims: ["ios-a", "hooks-ktlint"] } },
+  "waiting on dev (ios-a, hooks-ktlint), restarts once it is fixed");
+
+run("and still does once the tree has moved under it",
+  { converge_session: "idle",
+    converge: { stage: "converge", running: false, stop: "base-broken", stale: true,
+                stale_reason: "the tree has moved since this run finished", dev_red_claims: [] } },
+  "waiting on dev, restarts once it is fixed");
+
 console.log(fails ? "\n" + fails + " failed" : "\nall workflow-strip checks passed");
 process.exit(fails ? 1 : 0);

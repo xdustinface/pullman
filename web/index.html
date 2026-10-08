@@ -443,6 +443,13 @@ button { font: inherit; color: inherit; }
   font-family: inherit; cursor: pointer;
 }
 .runnerbtn:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+/* A red `dev`, in the band. The same button as the runner's, in the colour of
+   what it reports, because it outranks everything else on the board. */
+.runnerbtn.devred { border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+  background: var(--bad-wash); color: var(--bad); font-weight: 500; }
+.runnerbtn.devred.waiting { border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: var(--warn-wash); color: var(--warn); }
+.runnerbtn.devred.absent { border-color: var(--line2); background: var(--surf2); color: var(--mut); }
 
 /* `hidden` must beat the layout display below. A bare `display: flex` on a
    fixed, full-cover element outranks the UA stylesheet's `[hidden]` rule, which
@@ -1134,6 +1141,7 @@ button { font: inherit; color: inherit; }
     <div class="ident"><b id="proj">—</b><span id="ident-meta"></span></div>
     <div class="accts" id="accounts" hidden></div>
     <button class="runnerbtn" id="runnerbtn" hidden data-runner="open">App runner</button>
+    <button class="runnerbtn devred" id="devred" hidden></button>
     <!-- Which model every session the board launches runs on, unless a card
          says otherwise. A board-wide setting kept on the server rather than in
          this tab, so the native shell and a browser window agree about it. -->
@@ -1601,6 +1609,7 @@ function renderBand() {
   if (colour) document.documentElement.style.setProperty("--accent", colour);
 
   renderAccounts();
+  renderDevRed();
 
   renderModels();
   renderLanes();
@@ -1641,6 +1650,62 @@ function renderBand() {
     + (fits ? "" : magnified
       ? ` <span class="mono" style="color:var(--warn)">· magnified: showing ${window.innerWidth}x${window.innerHeight} of ${d.clientWidth}x${d.clientHeight} — ⌘0, then pinch out</span>`
       : ` <span class="mono" style="color:var(--warn)">· ${d.scrollWidth}x${d.scrollHeight} in ${d.clientWidth}x${d.clientHeight}</span>`);
+}
+
+// ---------------------------------------------------------------------------
+// A red dev
+// ---------------------------------------------------------------------------
+/* One line in the band while `dev` is red: how many claims are open, whether the
+   lead session fixing them is alive, their fix PRs, and how many converges are
+   parked waiting on them. Silent while `dev` is green, since a chip that is
+   always there is one the reader stops seeing. Absent says so, rather than
+   reading as green, except on a board whose config never asked for it. */
+const DEVRED_LEAD = {
+  working: "lead working", resting: "lead resting", asking: "lead is asking, open it",
+  moving: "lead moving accounts", ended: "lead died", absent: "no lead",
+};
+function devRedLine(p, pulls, now) {
+  if (!p.present) {
+    if (/\[dev_red\]/.test(p.reason || "")) return null;
+    return { tone: "absent", text: "dev-red record not readable", title: p.reason || "" };
+  }
+  const data = p.data || {};
+  const claims = data.claims || [];
+  const waiting = pulls.filter(pr => ((pr.pr_run || {}).stop === "base-broken"));
+  if (!claims.length && !waiting.length) return null;
+  const sup = data.supervisor || {};
+  const bits = [];
+  if (claims.length) {
+    const suspected = claims.filter(c => c.status === "suspected").length;
+    bits.push(`dev red · ${claims.length} claim${claims.length === 1 ? "" : "s"}`
+      + (suspected ? ` (${suspected} suspected)` : ""));
+  } else {
+    bits.push("dev fixed");
+  }
+  if (data.lead_enabled && claims.length) {
+    let lead = DEVRED_LEAD[sup.lead] || "lead starting";
+    if ((sup.lead === "ended" || sup.lead === "absent") && sup.next_spawn_at > now)
+      lead = `lead restarts in ${fmtShort(sup.next_spawn_at - now)}`;
+    bits.push(lead);
+  }
+  const fixes = [...new Set(claims.map(c => c.fix_pr).filter(Boolean))];
+  if (fixes.length) bits.push("fix " + fixes.map(n => `#${n}`).join(" "));
+  if (waiting.length) bits.push(`${waiting.length} converge${waiting.length === 1 ? "" : "s"} waiting`);
+  const ids = claims.map(c => `${c.id} (${c.status}${c.owner_alive ? "" : ", owner gone"})`);
+  const title = (ids.length ? "Open claims: " + ids.join(", ") + ". " : "")
+    + (sup.error ? `Last lead start failed: ${sup.error}. ` : "")
+    + (data.lead_enabled ? "Click to open the lead session." : "");
+  return { tone: claims.length ? "" : "waiting", text: bits.join(" · "), title };
+}
+function renderDevRed() {
+  const node = el("devred");
+  if (!node) return;
+  const line = devRedLine(panel("dev_red"), (STATE && STATE.pulls) || [], now());
+  node.hidden = !line;
+  if (!line) return;
+  node.className = `runnerbtn devred ${line.tone}`;
+  node.textContent = line.text;
+  node.title = line.title;
 }
 
 // ---------------------------------------------------------------------------
@@ -3525,6 +3590,13 @@ document.addEventListener("click", ev => {
   }
   if (ev.target.closest("[data-stacked]")) { toggleStacked(); return; }
   if (ev.target.closest("[data-stale]")) { toggleStale(); return; }
+  if (ev.target.closest("#devred")) {
+    const data = panel("dev_red").data || {};
+    const lead = (data.supervisor || {}).lead;
+    if (data.lead_session && lead && lead !== "absent") openWorkSession(data.lead_session);
+    else toast("no dev-red lead session is running", null, true);
+    return;
+  }
   if (ev.target.closest("#mq-refresh")) { refreshMergeQueue(); return; }
   const prio = ev.target.closest("[data-prio]");
   if (prio) {
@@ -5165,6 +5237,14 @@ function wfDisplay(number) {
   // the one thing that can contradict an artifact claiming the run died.
   const workAlive = ws === "running" || ws === "idle";
   const parked = cv && !cv.stale ? cv.stop : null;
+  // Not the branch's to fix and nothing to answer: the board's dev-red lead
+  // fixes dev, and the board restarts this converge once its claims are fixed.
+  // So it is never drawn as waiting on the reader, stale tree or not.
+  if (cv && cv.stop === "base-broken" && !cv.running) {
+    const claims = (cv.dev_red_claims || []).join(", ");
+    return { tone: "idle", label: `waiting on dev${claims ? ` (${claims})` : ""}, restarts once it is fixed`,
+      ticks, rank: 3 };
+  }
   if (parked === "not-converging")
     return { tone: "bad", label: "converge contested — do not re-run", ticks, rank: 2 };
   if (parked === "needs-input")
@@ -6036,8 +6116,9 @@ function renderPastSessions() {
 function renderPRView() {
   if (el("prview").hidden || !PRVIEW) return;
   const work = String(PRVIEW).startsWith("work:") ? String(PRVIEW).slice(5) : null;
+  const lead = work && work === (panel("dev_red").data || {}).lead_session;
   if (work) {
-    el("pv-num").textContent = "new work";
+    el("pv-num").textContent = lead ? "dev red" : "new work";
     el("pv-gh").hidden = true;
     // Removing goes through the same handler the list row uses, so the prompt
     // is named in the confirmation and the removal still offers its undo. The
@@ -6051,7 +6132,9 @@ function renderPRView() {
     const rm = el("pv-remove");
     if (rm) {
       const card = ((STATE && STATE.todos) || []).find(t => t.session === work);
-      rm.hidden = false;
+      // The lead has no card to remove, and the board brings it back while
+      // dev is red, so a Remove here could only ever say it did nothing.
+      rm.hidden = lead;
       rm.onclick = () => {
         if (!card) { toast("this session has no saved prompt to remove", null, true); return; }
         const id = card.id;
@@ -6063,7 +6146,7 @@ function renderPRView() {
       el("prviewbody").innerHTML = `
       <div class="rmain">
         <div class="rhero">
-          <div class="rk">/pr — no pull request yet</div>
+          <div class="rk">${lead ? "the board's own session, no pull request" : "/pr — no pull request yet"}</div>
           <h3 id="pv-title"></h3>
           <!-- The state line carries the backlog toggle beside it, so the id
                moves onto a span of its own: the container is now a row of
@@ -6083,6 +6166,12 @@ function renderPRView() {
       wireBacklog();
     }
     const item = ((STATE && STATE.todos) || []).find(t => t.session === work);
+    if (lead) {
+      el("pv-title").textContent = "dev-red lead";
+      el("pv-backlog-toggle").hidden = true;
+      el("pv-state").textContent = "fixes every open claim on dev and merges its own fix. It never asks.";
+      return;
+    }
     el("pv-title").textContent = item ? (item.title || item.prompt.slice(0, 140)) : work;
     labelBacklogToggle();
     el("pv-state").textContent = item && item.session && item.running === false
