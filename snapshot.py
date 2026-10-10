@@ -116,6 +116,11 @@ class Board:
         # A short-lived cache of the live tmux sessions, shared by every state
         # poll so the merged-pull join does not add a tmux list per request.
         self._live_sessions: tuple[float, list] = (0.0, [])
+        # Bumped by `forget_sessions`. A read or a build already under way on
+        # another request thread saw the sessions from before the forget, and
+        # storing its answer afterwards would put a removed card back for a
+        # whole cache window, so each one only stores if this has not moved.
+        self._sessions_epoch = 0
         self.processes = (
             ProcessProvider(cfg.processes) if cfg.processes and cfg.processes.enabled else None
         )
@@ -295,10 +300,12 @@ class Board:
             if cached is not None:
                 return cached
         generation = self.cache.generation
+        epoch = self._sessions_epoch
         built = self._build(blocking=blocking)
         if not blocking:
             with self._memo_lock:
-                self._memo = (time.time(), generation, built)
+                if epoch == self._sessions_epoch:
+                    self._memo = (time.time(), generation, built)
         return dict(built)
 
     def _memoised(self) -> dict | None:
@@ -1155,6 +1162,8 @@ class Board:
 
     def forget_sessions(self) -> None:
         """Drop the live-session cache, so a dismiss is visible on the next poll."""
+        with self._memo_lock:
+            self._sessions_epoch += 1
         self._live_sessions = (0.0, [])
         # Whether the backend has ever answered. Until it has, an empty list is
         # "not asked yet", not "nothing is running".
@@ -1168,6 +1177,7 @@ class Board:
         now = time.time()
         if now - ts < SESSIONS_LIVE_SECONDS:
             return cached
+        epoch = self._sessions_epoch
         try:
             live = backends.current().live()
         except (sessions.SessionError, subprocess.SubprocessError):
@@ -1206,7 +1216,8 @@ class Board:
             lambda: conversations.follow(live),
             background=True,
         )
-        self._live_sessions = (now, live)
+        if epoch == self._sessions_epoch:
+            self._live_sessions = (now, live)
         self._live_read_ok = True
         return live
 

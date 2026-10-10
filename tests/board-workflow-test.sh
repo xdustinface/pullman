@@ -424,6 +424,7 @@ b = snapshot.Board.__new__(snapshot.Board)
 b._live_sessions = (0.0, [])
 b._live_read_ok = False
 b._live_reads_failed = 0
+b._sessions_epoch = 0
 # A successful read hands the conversation follow to the cache's pool, so the
 # stub needs one. Stubbed out rather than left to run: following means a \`ps\`
 # over the whole machine, and this test is about what a failed session read
@@ -459,6 +460,54 @@ print(json.dumps({
 grep -q 'session_unknown' "$BOARD/snapshot.py" \
 	&& pass "a card whose session state is unknown says so instead of claiming it is closed" \
 	|| fail "an unread session list still renders every card as closed"
+
+echo "== a removal is not undone by a read already under way =="
+
+# A dismiss kills the sessions and drops the cache, while the 2s poll runs on
+# another request thread. A session read or a snapshot build that started before
+# the kill stored its answer after the drop, so the removed card came back for a
+# whole cache window and then went again.
+out=$(py "
+import json, threading, time, cache, snapshot, backends, sessions, conversations
+
+stale = [sessions.Session(name='patchly-pr-9-converge', pr='9', kind='converge', touched=1.0)]
+
+b = snapshot.Board.__new__(snapshot.Board)
+b._live_sessions = (0.0, [])
+b._live_read_ok = False
+b._live_reads_failed = 0
+b._sessions_epoch = 0
+b._memo = None
+b._memo_lock = threading.Lock()
+b.cache = cache.Cache(name='board-workflow-test')
+conversations.follow = lambda live: {}
+
+class Racing:
+    def live(self):
+        b.forget_sessions()
+        return stale
+
+backends.current = lambda: Racing()
+read = b._sessions_live()
+
+def build(blocking=False):
+    b.forget_sessions()
+    return {'pulls': [{'number': 9}]}
+b._build = build
+built = b.snapshot()
+print(json.dumps({
+    'answered': [s.name for s in read],
+    'cached': b._live_sessions[0],
+    'built': built['pulls'],
+    'memo': b._memo,
+}))
+")
+[ "$(echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["answered"]==["patchly-pr-9-converge"] and d["cached"]==0.0)')" = "True" ] \
+	&& pass "a session read that began before the forget answers its caller but is not cached" \
+	|| fail "racing read: $out"
+[ "$(echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["built"]==[{"number": 9}] and d["memo"] is None)')" = "True" ] \
+	&& pass "a snapshot built across the forget is not memoised for the next poll" \
+	|| fail "racing build: $out"
 
 echo "== parking closes the session and keeps the card =="
 

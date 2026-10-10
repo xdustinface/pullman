@@ -3148,7 +3148,8 @@ function renderQueueColumns() {
   // A removal waiting out its grace is drawn as already gone, because that is
   // what was asked for — the board is simply not told until the grace expires,
   // so bringing it back is the card reappearing rather than anything rebuilt.
-  const all = (STATE.pulls || []).filter(p => !PENDING_DISMISS.has(String(p.number)));
+  const all = (STATE.pulls || []).filter(p => !PENDING_DISMISS.has(String(p.number))
+    && !REMOVING.has(String(p.number)));
   // Merged pulls with live sessions ride along in STATE.pulls; they never
   // compete in the open buckets or the pitches — they render as their own
   // purple strip until dismissed.
@@ -5047,6 +5048,22 @@ const DISMISS_GRACE_MS = 20000;
    rather than an attempt to rebuild what was destroyed: dismissing kills every
    session the pull request has, and no undo could bring those back. */
 let PENDING_DISMISS = new Map();
+/* Removals the board has been sent, by pull request number, to the last poll
+   issued before it confirmed them, or null while it is still ending the
+   sessions. Ending them takes seconds, and every poll answered in that time,
+   or issued before the answer, still carries the card, so lifting the grace's
+   hiding at the send drew it back for a moment before it went for good. */
+let REMOVING = new Map();
+let POLL_SEQ = 0;
+
+/* Stop hiding the removals that a poll issued after their confirmation has now
+   answered for: from here on the board's own list is the truth, including a
+   card that came back because a session was started for it again. */
+function settleRemovals(seq) {
+  for (const [key, after] of REMOVING) {
+    if (after !== null && seq > after) REMOVING.delete(key);
+  }
+}
 
 /* Whether the keystroke belongs to a text box. A shortcut that fires over an
    input steals the meaning that box already has for it — ⌘Z in a field is undo,
@@ -5138,6 +5155,7 @@ addEventListener("pagehide", flushPendingDismissals);
 
 async function reallyDismissPR(key) {
   PENDING_DISMISS.delete(key);
+  REMOVING.set(key, null);
   try {
     const res = await fetch(`/api/pr/dismiss?t=${encodeURIComponent(TOKEN)}`, {
       method: "POST",
@@ -5145,13 +5163,17 @@ async function reallyDismissPR(key) {
       body: dismissBody(key),
     });
     const body = await res.json().catch(() => ({}));
-    if (!(res.ok && body.ok)) {
+    if (res.ok && body.ok) {
+      REMOVING.set(key, POLL_SEQ);
+    } else {
+      REMOVING.delete(key);
       toast(body.message || body.error || `could not remove it (${res.status})`, null, true);
     }
     ETAG = null;
     poll();
   } catch {
     // The card comes back on the next poll, since nothing was ever removed.
+    REMOVING.delete(key);
     toast("the board did not answer, so it was not removed", null, true);
     render();
   }
@@ -8543,12 +8565,13 @@ async function poll() {
     render();
     return;
   }
+  const seq = ++POLL_SEQ;
   try {
     refreshWorkflow();
     const headers = { "X-Board-Token": TOKEN };
     if (ETAG) headers["If-None-Match"] = ETAG;
     const res = await fetchWithin("/api/state", { headers, cache: "no-store" }, POLL_TIMEOUT_MS);
-    if (res.status === 304) { connection(true, "up to date", ""); return; }
+    if (res.status === 304) { settleRemovals(seq); connection(true, "up to date", ""); return; }
     if (res.status === 401) {
       connection(false, "wrong or missing token. Reopen the URL the board printed.", "bad");
       showBootError("This page needs the token the board printed when it started. Reopen that URL.");
@@ -8558,6 +8581,7 @@ async function poll() {
     ETAG = res.headers.get("ETag");
     STATE = await res.json();
     FETCHED_AT = Date.now() / 1000;
+    settleRemovals(seq);
     // This page outlives its own source: it polls for data for hours through
     // whatever stylesheet and script the tab happened to boot with, so an
     // edited board keeps rendering the old one and looks exactly like a fix

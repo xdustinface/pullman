@@ -141,6 +141,80 @@ awk '/⌘Z takes back a removal/,/^  \}/' "$HTML" | grep -qF '!isTyping(ev.targe
   fail "⌘Z fires inside a text box, where it already means undo the typing"
 pass "a removal waits out its grace and can be taken back"
 
+# -- a removal stays gone while the board is ending it ------------------------
+
+begin
+
+# Ending the sessions takes seconds. The grace's hiding used to be lifted the
+# moment the request went out, so every poll answered during the kill, and one
+# issued before the answer but landing after it, drew the card back for a
+# moment before it went for good.
+if ! command -v node >/dev/null 2>&1; then
+  echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+  RM_JS=$(mktemp -t board-removing-XXXXXX.js)
+  python3 - "$HTML" "$RM_JS" <<'EXTRACT'
+import pathlib, sys
+page = pathlib.Path(sys.argv[1]).read_text()
+start = page.index("let REMOVING = new Map();")
+state = page[start:page.index("\n}\n", page.index("function settleRemovals(", start)) + 3]
+start = page.index("async function reallyDismissPR(key) {")
+fn = page[start:page.index("\n}\n", start) + 3]
+pathlib.Path(sys.argv[2]).write_text("""
+let PENDING_DISMISS = new Map(), ETAG = "x", TOKEN = "t", toasts = [];
+let answer = null;
+const fetch = () => new Promise((resolve, reject) => { answer = { resolve, reject }; });
+const reply = ok => answer.resolve({ ok, status: ok ? 200 : 409, json: async () => ({ ok }) });
+const toast = m => toasts.push(m);
+const render = () => {};
+const dismissBody = key => key;
+const poll = () => { POLL_SEQ++; };
+const tick = () => new Promise(r => setTimeout(r, 0));
+let fails = 0;
+const check = (name, got, want) => {
+  if (got === want) console.log("  ok  " + name);
+  else { fails++; console.log("  FAIL " + name + " - got " + got + ", want " + want); }
+};
+""" + state + fn + """
+(async () => {
+  reallyDismissPR("42");
+  settleRemovals(++POLL_SEQ);
+  check("a poll answered while the sessions are being ended keeps the card hidden", REMOVING.has("42"), true);
+  const before = ++POLL_SEQ;
+  reply(true);
+  await tick(); await tick();
+  settleRemovals(before);
+  check("a poll issued before the board confirmed keeps it hidden", REMOVING.has("42"), true);
+  settleRemovals(POLL_SEQ);
+  check("the first poll issued after the confirmation hands the card back to the board", REMOVING.has("42"), false);
+
+  reallyDismissPR("43");
+  reply(false);
+  await tick(); await tick();
+  check("a removal the board refused shows the card again at once", REMOVING.has("43"), false);
+
+  reallyDismissPR("44");
+  answer.reject(new Error("down"));
+  await tick(); await tick();
+  check("a removal the board never answered shows the card again at once", REMOVING.has("44"), false);
+  process.exit(fails ? 1 : 0);
+})();
+""")
+EXTRACT
+  if OUT=$(node "$RM_JS" 2>&1); then
+    echo "$OUT" | grep '^  ok'
+  else
+    fail "removing: $(echo "$OUT" | grep -E 'FAIL|Error' | head -4 | tr '\n' ' ')"
+  fi
+  rm -f "$RM_JS"
+fi
+
+grep -qF '&& !REMOVING.has(String(p.number)));' "$HTML" ||
+  fail "a removal the board is still carrying out is not hidden from the deck"
+awk '/^async function poll\(\)/,/^\}/' "$HTML" | grep -qF 'settleRemovals(seq)' ||
+  fail "the poll never hands a confirmed removal back to the board's list, so a card started again stays hidden"
+pass "a removal stays gone while the board ends its sessions"
+
 # --- the second tier: putting one back after the grace has been spent ---------
 #
 # The kinds are recorded *before* the kill, because afterwards there is nothing
