@@ -3016,7 +3016,8 @@ page = (root / "scripts/board/web/index.html").read_text()
 fn = ""
 i = page.index("const LAST_DEVICE_KEY =")
 fn += page[i:page.index("\n", i) + 1]
-for name in ("function lastDevices(", "function rememberDevice(", "function laneTarget(", "function defaultRunTarget("):
+for name in ("function lastDevices(", "function rememberDevice(", "function phoneKey(", "function findDevice(",
+             "function laneTarget(", "function defaultRunTarget("):
     start = page.index(name)
     fn += page[start:page.index("\n}\n", start) + 3] + "\n"
 harness = r"""
@@ -3202,6 +3203,81 @@ section "the board app may reach the phones on the local network"
 grep -q '<key>NSLocalNetworkUsageDescription</key>' "$ROOT/scripts/board/shell/build.sh" \
     && pass "the board app asks macOS for Local Network access, so the adb server it starts can reach a phone" \
     || fail "the board app no longer asks for Local Network access"
+
+section "the runner warns when the phone it would run on is not there"
+
+# Android can be fixed from the runner by pairing again, so its warning offers
+# that; the iPhone has no such step and is only reported.
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    DW_JS=$(mktemp -t board-devicewarn-XXXXXX.js)
+    if python3 - "$ROOT" "$DW_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+i = page.index("const LAST_DEVICE_KEY =")
+fn = page[i:page.index("\n", i) + 1]
+for name in ("function lastDevices(", "function rememberDevice(", "function phoneKey(",
+             "function findDevice(", "function deviceWarning("):
+    start = page.index(name)
+    fn += page[start:page.index("\n}\n", start) + 3] + "\n"
+harness = r"""
+const esc = s => String(s);
+const store = {};
+const localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+const XIAOMI = "adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp";
+const SAMSUNG = "adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp";
+let DEVICES = {
+  "ios-device": [{ id: "phone", label: "iPhone (None)", available: true }],
+  android: [{ id: "avd-Pixel_9", label: "Pixel_9 · emulator" }, { id: XIAOMI, label: "Mi A3" }, { id: SAMSUNG, label: "SM-A336E" }],
+};
+let RUN_DEVICE = { android: XIAOMI };
+let fails = 0;
+const eq = (want, got, what) => {
+  if (want === got) console.log("  ok  " + what);
+  else { console.log("FAIL " + what + ": want " + JSON.stringify(want) + ", got " + JSON.stringify(got)); fails++; }
+};
+const says = (lane, text) => deviceWarning(lane).includes(text);
+eq("", deviceWarning("ios-device"), "an available iPhone says nothing");
+DEVICES["ios-device"][0].available = false;
+eq(true, says("ios-device", "iPhone (None) is not available"), "an iPhone that is away is reported");
+eq(false, says("ios-device", "Pair phone"), "with no pairing offered, since the iPhone has none");
+delete DEVICES["ios-device"][0].available;
+eq("", deviceWarning("ios-device"), "and one devicectl could not ask about is not called away");
+rememberDevice("android", XIAOMI);
+eq("", deviceWarning("android"), "a remembered phone that is attached says nothing");
+DEVICES.android = DEVICES.android.filter(d => d.id !== XIAOMI);
+RUN_DEVICE.android = SAMSUNG;
+eq(true, says("android", "Mi A3 is not connected"), "a remembered phone that is gone is named, by the label it was remembered with");
+eq(true, says("android", "Pair phone") && says("android", "Until then a run goes to SM-A336E"),
+   "with pairing offered, and where a run goes meanwhile");
+DEVICES.android.push({ id: "adb-10fc422d89ca-NEWsfx._adb-tls-connect._tcp", label: "Mi A3" });
+eq("", deviceWarning("android"), "the same phone back under a new pairing suffix counts as back");
+rememberDevice("android", "avd-Pixel_9");
+DEVICES.android = [{ id: "avd-Pixel_9", label: "Pixel_9 · emulator" }];
+eq("", deviceWarning("android"), "a lane last run on an emulator never nags about phones");
+for (const k of Object.keys(store)) delete store[k];
+eq(true, says("android", "No phone is connected"), "and with nothing remembered and no phone attached, pairing one is offered");
+process.exit(fails ? 1 : 0);
+"""
+out.write_text(fn + harness)
+EXTRACT
+    then
+        if OUT=$(node "$DW_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "the runner says when its phone is away, and offers pairing only for Android"
+        else
+            fail "device warning: $(echo "$OUT" | grep FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract the device warning from the page"
+    fi
+    rm -f "$DW_JS"
+fi
+[ "$(grep -c 'fetchDevices(true)' "$PAGE_JS")" = 2 ] \
+    && pass "the runner re-reads its devices when it opens and while it stays open" \
+    || fail "the runner no longer re-reads its devices while open"
 
 section "the runner pairs an Android phone by QR code"
 

@@ -417,6 +417,9 @@ button { font: inherit; color: inherit; }
   border-left: 2px solid var(--line2); padding-left: 9px; }
 .composeacts { display: flex; align-items: center; gap: 8px; }
 .paircard { width: min(420px, 100%); }
+.runwarn { margin: 12px 18px 0; }
+.runwarn .note { margin: 0; display: flex; align-items: center; gap: 12px; }
+.runwarn .note .rbtn { margin-left: auto; flex-shrink: 0; }
 /* White behind the code whatever the theme: a phone camera reads dark modules on
    a light field, and an inverted code is one many scanners refuse. */
 .pairqr { justify-self: center; width: 260px; height: 260px; background: #fff; border-radius: var(--r-sm); }
@@ -1251,6 +1254,7 @@ button { font: inherit; color: inherit; }
         <button class="rbtn" data-runner="close">Close</button>
       </div>
     </div>
+    <div class="runwarn" id="runnerwarn" hidden></div>
     <div class="runnerbody" id="runnerbody"></div>
   </div>
 
@@ -3973,6 +3977,7 @@ function openRunner() {
   el("runner").hidden = false;
   setViewHash(`runner=${RUNNER_DEV}`);
   renderRunner(true);
+  fetchDevices(true);
 }
 function closeRunner() {
   el("runner").hidden = true;
@@ -4155,13 +4160,10 @@ function renderRunner(force) {
   const sig = JSON.stringify([run.platform, run.pr, run.sha, run.branch, run.phase, run.step, run.live,
     run.since, run.notes, run.history.length, run.log.length, run.log[run.log.length - 1] || "",
     LOG_VIEW, LOG_FILTER]);
-  if (!force && sig === RUNNER_SIG) return;
-  RUNNER_SIG = sig;
-
-  el("runnerstop").hidden = !run.live;
-  el("runnerpair").hidden = run.platform !== "android";
-  // Options are rebuilt only when the set changed, so a poll never yanks an
-  // open dropdown out from under the person choosing.
+  // Ahead of the signature: the device list changes on its own, and neither the
+  // picker nor the warning touches the log a reader may be selecting in. Options
+  // are rebuilt only when the set changed, so a poll never yanks an open
+  // dropdown out from under the person choosing.
   const devSel = el("rundevice");
   devSel.hidden = PICKERLESS_LANES.has(run.platform);
   const wanted = deviceOptions(run.platform);
@@ -4169,6 +4171,12 @@ function renderRunner(force) {
     devSel.innerHTML = wanted;
     devSel.dataset.for = run.platform;
   }
+  renderDeviceWarning(run.platform);
+  if (!force && sig === RUNNER_SIG) return;
+  RUNNER_SIG = sig;
+
+  el("runnerstop").hidden = !run.live;
+  el("runnerpair").hidden = run.platform !== "android";
   // The slot remembers which pull request it last held, so a finished or
   // failed run offers to start that one again — the palette is only needed to
   // run something different.
@@ -5168,17 +5176,22 @@ function deviceLanes() {
   return Object.keys(DEVICES);
 }
 
-async function fetchDevices() {
+async function fetchDevices(quiet) {
   try {
     const res = await fetch("/api/devices", { headers: { "X-Board-Token": TOKEN } });
     if (!res.ok) return;
     DEVICES = await res.json();
     // Each lane lands on its own target until something is picked, so a lane
     // whose devices are read live is never left pointing at nothing.
+    // A pick whose device has since gone is replaced too, or a run would be
+    // sent to a phone that is no longer there.
     for (const lane of deviceLanes()) {
-      if (!RUN_DEVICE[lane] && DEVICES[lane].length) RUN_DEVICE[lane] = laneTarget(lane).id;
+      const picked = RUN_DEVICE[lane];
+      if ((!picked || !DEVICES[lane].some(d => d.id === picked)) && DEVICES[lane].length) {
+        RUN_DEVICE[lane] = laneTarget(lane).id;
+      }
     }
-    renderRunner(true);
+    renderRunner(!quiet);
     renderPRView();
   } catch (err) { /* the pickers keep what they had */ }
 }
@@ -5188,11 +5201,69 @@ async function fetchDevices() {
    its preferred device. */
 const LAST_DEVICE_KEY = "board.lastdevice";
 function lastDevices() {
-  try { return JSON.parse(localStorage.getItem(LAST_DEVICE_KEY) || "{}") || {}; } catch (e) { return {}; }
+  let held = {};
+  try { held = JSON.parse(localStorage.getItem(LAST_DEVICE_KEY) || "{}") || {}; } catch (e) { return {}; }
+  // Each entry carries its label as well as its id, so a phone that has dropped
+  // off the list can still be named. An entry from before that is its id alone.
+  const out = {};
+  for (const [lane, v] of Object.entries(held)) {
+    if (typeof v === "string") out[lane] = { id: v, label: v };
+    else if (v && v.id) out[lane] = { id: v.id, label: v.label || v.id };
+  }
+  return out;
 }
 function rememberDevice(lane, id) {
   if (!lane || !id) return;
-  try { localStorage.setItem(LAST_DEVICE_KEY, JSON.stringify({ ...lastDevices(), [lane]: id })); } catch (e) {}
+  const device = (DEVICES[lane] || []).find(d => d.id === id);
+  const entry = { id, label: device ? device.label : id };
+  try { localStorage.setItem(LAST_DEVICE_KEY, JSON.stringify({ ...lastDevices(), [lane]: entry })); } catch (e) {}
+}
+
+/* Which physical phone a device id names. A wireless adb id is
+   `adb-<serial>-<suffix>._adb-tls-connect._tcp`, and the suffix can change when
+   the phone is paired again, so two ids carrying one serial are one phone. */
+function phoneKey(id) {
+  const m = /^adb-([0-9A-Za-z]+)-/.exec(id || "");
+  return m ? m[1] : id;
+}
+function findDevice(devices, id) {
+  return devices.find(d => d.id === id) || devices.find(d => phoneKey(d.id) === phoneKey(id)) || null;
+}
+
+/* What the runner should say about the device a lane would run on, as markup,
+   or "" when there is nothing to say. Android can be fixed from here by pairing
+   again; the iPhone has no such step, so it is only reported. */
+function deviceWarning(lane) {
+  const devices = DEVICES[lane] || [];
+  if (lane === "ios-device") {
+    const phone = devices.find(d => d.id === "phone");
+    return phone && phone.available === false
+      ? `<div class="note warn"><span><b>${esc(phone.label)} is not available.</b> `
+        + `Unlock it and keep it close to this Mac, then run again.</span></div>`
+      : "";
+  }
+  if (lane !== "android") return "";
+  const pair = `<button class="rbtn" data-runner="pair">Pair phone</button>`;
+  const last = lastDevices()[lane];
+  if (last && last.id.startsWith("avd-")) return "";
+  if (last && !findDevice(devices, last.id)) {
+    const instead = devices.find(d => d.id === RUN_DEVICE[lane]);
+    return `<div class="note warn"><span><b>${esc(last.label)} is not connected.</b> `
+      + `If it is on and on this Wi-Fi, it needs pairing again.`
+      + `${instead ? ` Until then a run goes to ${esc(instead.label)}.` : ""}</span>${pair}</div>`;
+  }
+  if (!last && !devices.some(d => !d.id.startsWith("avd-"))) {
+    return `<div class="note warn"><span><b>No phone is connected.</b> Pair one to run on it.</span>${pair}</div>`;
+  }
+  return "";
+}
+
+function renderDeviceWarning(lane) {
+  const node = el("runnerwarn");
+  if (!node) return;
+  const html = deviceWarning(lane);
+  if (node.innerHTML !== html) node.innerHTML = html;
+  node.hidden = !html;
 }
 
 /* The device a lane offers first: the one it last ran on when that is still
@@ -5202,7 +5273,7 @@ function laneTarget(lane) {
   const devices = DEVICES[lane] || [];
   const last = lastDevices()[lane];
   const want = ((STATE && STATE.appRunPreferred) || {})[lane];
-  return (last && devices.find(d => d.id === last))
+  return (last && findDevice(devices, last.id))
     || (want && devices.find(d => d.id.includes(want)))
     || devices.find(d => !d.id.startsWith("avd-")) || devices[0] || null;
 }
@@ -9020,6 +9091,10 @@ if (FIXTURE) {
 }
 setInterval(tickAges, 1000);
 fetchDevices();
+// While the runner is open its devices are read again every few seconds, so a
+// phone that drops off is warned about before a run is sent to it.
+const DEVICE_REFRESH_MS = 10000;
+setInterval(() => { if (!el("runner").hidden) fetchDevices(true); }, DEVICE_REFRESH_MS);
 // The prompt box takes files too: dropping or pasting one writes the path it
 // lives at into the prompt, so a screenshot can be part of the work described
 // without saving it somewhere by hand first. Mounted once, because the box is
