@@ -3613,6 +3613,7 @@ document.addEventListener("click", ev => {
   const dev = ev.target.closest("[data-runner-dev]");
   if (dev) {
     RUNNER_DEV = dev.dataset.runnerDev;
+    setViewHash(`runner=${RUNNER_DEV}`);
     // Forced: the other device's panel is different content at the same
     // signature slot, so the no-op guard would otherwise hold the old one.
     renderRunner(true);
@@ -3841,7 +3842,7 @@ function openRunner() {
   // Only a real other view counts: opening the runner from the runner (a reload
   // on its own hash) must not record itself as somewhere to return to.
   const from = location.hash.replace(/^#/, "");
-  RUNNER_RETURN = from && from !== "runner" ? from : null;
+  RUNNER_RETURN = from && !RUNNER_HASH.test(from) ? from : null;
   // Stand the session view down first. Both are full-cover siblings and this one
   // is later in the document, so it paints over the runner: opening the runner
   // from a session put it *behind* the screen the button was on, and it only
@@ -3851,7 +3852,7 @@ function openRunner() {
   // Returning re-opens it exactly as a reload on that hash would.
   if (!el("prview").hidden) closePRView();
   el("runner").hidden = false;
-  setViewHash("runner");
+  setViewHash(`runner=${RUNNER_DEV}`);
   renderRunner(true);
 }
 function closeRunner() {
@@ -5454,12 +5455,18 @@ function setViewHash(hash) {
    per kind of view, and the one that existed got the kinds wrong — a work
    session's id is twelve hex characters, so returning to it through `pr=` names
    a pull request that does not exist. */
+// The runner carries the tab it shows, so a reload lands on that device rather
+// than on whichever lane happens to be first. A bare `runner` is still read, for
+// a page that set it before the tab was recorded.
+const RUNNER_HASH = /^runner(?:=([A-Za-z0-9_.-]+))?$/;
+
 function openViewForHash(h) {
   const pr = h.match(/^pr=(\d+)$/);
   const work = h.match(/^work=([A-Za-z0-9_.-]+)$/);
+  const runner = h.match(RUNNER_HASH);
   if (pr) openPRView(pr[1]);
   else if (work) openWorkSession(work[1]);
-  else if (h === "runner") openRunner();
+  else if (runner) { if (runner[1]) RUNNER_DEV = runner[1]; openRunner(); }
   else if (h === "todo") { composeReset(); el("compose").hidden = false; el("todo-prompt").focus(); }
   else setViewHash("");
 }

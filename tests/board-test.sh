@@ -3123,7 +3123,63 @@ shell_name=$(sed -n 's/^ *static let windowDragMessage = "\(.*\)"$/\1/p' "$ROOT/
     && pass "the page and the shell name the drag message the same" \
     || fail "the drag message differs between the page ('$page_name') and the shell ('$shell_name')"
 
+section "a reload keeps the app runner on the tab it showed"
+
+# The runner came back after a reload, but always on its first lane: the tab was
+# never recorded, so a reader on the Mac tab was put back on the iPhone one.
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    RH_JS=$(mktemp -t board-runnerhash-XXXXXX.js)
+    if python3 - "$ROOT" "$RH_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+i = page.index("const RUNNER_HASH =")
+hash_line = page[i:page.index("\n", i) + 1]
+start = page.index("function openViewForHash(h) {")
+fn = page[start:page.index("\n}\n", start) + 3]
+out.write_text("""
+let RUNNER_DEV = null, opened = [], hash = null;
+const openPRView = n => opened.push("pr " + n);
+const openWorkSession = id => opened.push("work " + id);
+const openRunner = () => opened.push("runner " + RUNNER_DEV);
+const setViewHash = h => { hash = h; };
+let fails = 0;
+const check = (name, got, want) => {
+  if (got === want) console.log("  ok  " + name);
+  else { fails++; console.log("  FAIL " + name + " - got " + got + ", want " + want); }
+};
+""" + hash_line + fn + """
+openViewForHash("runner=mac");
+check("a reload on the Mac tab opens the runner on the Mac tab", opened.pop(), "runner mac");
+RUNNER_DEV = "ios-device";
+openViewForHash("runner");
+check("a bare runner hash keeps the lane it has", opened.pop(), "runner ios-device");
+openViewForHash("pr=6812");
+check("a pull request hash still opens that pull request", opened.pop(), "pr 6812");
+openViewForHash("runner=mac; alert(1)");
+check("a hash that is not a lane name opens nothing", opened.length + "/" + hash, "0/");
+process.exit(fails ? 1 : 0);
+""")
+EXTRACT
+    then
+        if OUT=$(node "$RH_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "the runner's hash names its tab, and a reload opens that tab"
+        else
+            fail "runner hash: $(echo "$OUT" | grep FAIL | head -4 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract openViewForHash() from the page"
+    fi
+    rm -f "$RH_JS"
+fi
 PAGE_JS="$ROOT/scripts/board/web/index.html"
+[ "$(grep -c 'setViewHash(`runner=${RUNNER_DEV}`);' "$PAGE_JS")" = 2 ] \
+    && pass "opening the runner and switching its tab both record the tab" \
+    || fail "the runner does not record its tab on open and on every switch"
+
 section "a request the web view never settles cannot freeze the board"
 
 # The workflow poll refuses to start while one is out, so a fetch WebKit left
