@@ -237,12 +237,12 @@ class PoolPolicy:
         `pinned` is passed in so a pass over the whole pool reads the card list
         once rather than per session.
 
-        The dev-red lead too. It is keyed by no pull request and no card, so the
-        closed-PR rule would read it as belonging to a closed one, and nobody
-        opens it for the TTL to spare it. The board never ends it, and
-        `devred.supervise` brings it back when it dies.
+        The fixed sessions too, such as the dev-red lead. It is keyed by no pull
+        request and no card, so the closed-PR rule would read it as belonging to
+        a closed one, and nobody opens it for the TTL to spare it. The board
+        never ends it, and `devred.supervise` brings it back when it dies.
         """
-        if session.kind == sessions.DEV_RED_KIND:
+        if session.kind in sessions.FIXED:
             return True
         if session.kind != sessions.WORK_KIND:
             return False

@@ -38,12 +38,14 @@ WORK_ID_RE = re.compile(r"^[a-z0-9]{4,32}$")
 # The one kind that is a prefix rather than a suffix, and therefore the one that
 # cannot also be a PR sub-kind. Named so both halves of the naming agree on it.
 WORK_KIND = "work"
-# The board's one session that belongs to no card at all: the lead that fixes a
-# red `dev`. A fixed name outside both namespaces, so no pull request's teardown,
-# no closed-PR reap and no forgotten-card reap can ever match it.
+# The board's sessions that belong to no card at all, by kind: so far the lead
+# that fixes a red `dev`. Each has one fixed name outside both namespaces, so no
+# pull request's teardown, no closed-PR reap and no forgotten-card reap can ever
+# match it.
 DEV_RED_KIND = "devred"
 DEV_RED_ID = "dev-red-lead"
 DEV_RED_NAME = "patchly-dev-red-lead"
+FIXED = {DEV_RED_KIND: (DEV_RED_ID, DEV_RED_NAME)}
 TOUCHED = "@patchly_touched"
 # A named buffer, so a paste never consumes or reorders whatever the operator
 # has in tmux's own buffer stack.
@@ -145,14 +147,15 @@ def session_name(pr: str | int, kind: str = "main") -> str:
     `main` carries no suffix so the common case reads as `patchly-pr-3049`.
     The `work` kind is the one non-PR family keyed by an id: a `/pr` run started
     from the board's todo list, which exists before any pull request does, keyed
-    by the todo's id instead of a number (`patchly-work-<id>`). The dev-red lead
-    is the other non-PR session, and there is only ever one of it.
+    by the todo's id instead of a number (`patchly-work-<id>`). The `FIXED`
+    sessions are the others, and there is only ever one of each.
     """
     pr = str(pr).strip()
-    if kind == DEV_RED_KIND:
-        if pr != DEV_RED_ID:
-            raise SessionError("the dev-red lead is the only session of its kind")
-        return DEV_RED_NAME
+    if kind in FIXED:
+        fixed_id, fixed_name = FIXED[kind]
+        if pr != fixed_id:
+            raise SessionError(f"'{fixed_name}' is the only session of its kind")
+        return fixed_name
     if kind == WORK_KIND:
         if not WORK_ID_RE.match(pr):
             raise SessionError("a work session needs a todo id")
@@ -174,8 +177,9 @@ def parse_name(name: str) -> tuple[str, str] | None:
     different session in the other namespace. Refused here rather than
     round-tripped into somebody else's session.
     """
-    if name == DEV_RED_NAME:
-        return (DEV_RED_ID, DEV_RED_KIND)
+    for kind, (fixed_id, fixed_name) in FIXED.items():
+        if name == fixed_name:
+            return (fixed_id, kind)
     if name.startswith(WORK_PREFIX):
         wid = name[len(WORK_PREFIX) :]
         return (wid, WORK_KIND) if WORK_ID_RE.match(wid) else None
@@ -186,7 +190,7 @@ def parse_name(name: str) -> tuple[str, str] | None:
     if not pr.isdigit():
         return None
     kind = kind or "main"
-    return None if kind == WORK_KIND else (pr, kind)
+    return None if kind == WORK_KIND or kind in FIXED else (pr, kind)
 
 
 class Tmux:
