@@ -852,13 +852,16 @@ def _model_flag(model: object) -> str:
     return f" --model {chosen}" if chosen else ""
 
 
-def _claude_launch(model: object = None, brief: str | None = None) -> str:
+def _claude_launch(model: object = None, brief: Path | None = None) -> str:
     """Claude as every board session starts it, before any conversation flag.
 
     A `brief` rides along as an appended system prompt on every launch, a resume
     included, since the flag holds for one process and not for the conversation.
+    Named by its file, never inlined: the line is typed into a shell, whose
+    terminal cuts a line past 1024 bytes, and a brief inlined there was cut
+    mid-word, leaving an unclosed quote and no Claude.
     """
-    extra = f" --append-system-prompt {shlex.quote(brief)}" if brief else ""
+    extra = f" --append-system-prompt-file {shlex.quote(str(brief))}" if brief else ""
     return f"{CLAUDE_ENV_GUARD} {CLAUDE_CMD}{_model_flag(model)}{extra}"
 
 
@@ -870,7 +873,7 @@ def _claude_command(
     home: Path | None = None,
     model: object = None,
     cid: str | None = None,
-    brief: str | None = None,
+    brief: Path | None = None,
 ) -> tuple[str, Path]:
     """The command a session speaks Claude with, and where to run it.
 
@@ -1415,12 +1418,9 @@ def start_dev_red_lead(repo_root: Path, prompt: str, engine: object | None = Non
 ASK_BRIEF = Path(__file__).resolve().parent / "prompts" / "ask.md"
 
 
-def _brief(kind: str) -> str | None:
-    """The system prompt a session of this kind launches with, or None.
-
-    One line, so it reads the same whatever shell carries it.
-    """
-    return " ".join(ASK_BRIEF.read_text("utf-8").split()) if kind == sessions.ASK_KIND else None
+def _brief(kind: str) -> Path | None:
+    """The file of the system prompt a session of this kind launches with, or None."""
+    return ASK_BRIEF if kind == sessions.ASK_KIND else None
 
 
 def start_ask(repo_root: Path, fresh: bool = False, engine: object | None = None) -> ActionResult:

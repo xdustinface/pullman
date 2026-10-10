@@ -4471,20 +4471,20 @@ first = actions.start_ask(home, engine=e)
 cid = workflow.claude_id(sessions.ASK_ID, sessions.ASK_KIND)
 print('first', first.command[0], first.message, e.calls[-1][1] == home)
 cmd = e.calls[-1][2]
-print('briefed', '--append-system-prompt' in cmd, 'casual questions' in cmd, cid in cmd)
+print('briefed', f'--append-system-prompt-file {actions.ASK_BRIEF}' in cmd, cid in cmd)
 transcript(cid)
 e.up.clear()
 again = actions.start_ask(home, engine=e)
 cmd = e.calls[-1][2]
 print('again', again.message, workflow.claude_id(sessions.ASK_ID, sessions.ASK_KIND) == cid,
-      f'--resume {cid}' in cmd, '--append-system-prompt' in cmd)
+      f'--resume {cid}' in cmd, '--append-system-prompt-file' in cmd)
 print('open', actions.start_ask(home, engine=e).message)
 fresh = actions.start_ask(home, fresh=True, engine=e)
 now = workflow.claude_id(sessions.ASK_ID, sessions.ASK_KIND)
 print('fresh', e.calls[-1][0], now != cid, cid in workflow.superseded_ids(sessions.ASK_ID, sessions.ASK_KIND))
 transcript(now)
 moved = actions.move_command(sessions.Session('patchly-ask', 'ask', 'ask', 1.0), home, home, None)
-print('moved', f'--resume {now}' in moved[0], '--append-system-prompt' in moved[0])
+print('moved', f'--resume {now}' in moved[0], '--append-system-prompt-file' in moved[0])
 class Pool(backends.PoolPolicy):
     def __init__(self):
         self.killed = []
@@ -4497,8 +4497,8 @@ print('reaped', pool.killed)
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "first patchly-ask ask session started True" ] \
     && pass "Ask starts its session in the main checkout" || fail "ask start: $OUT"
-[ "$(echo "$OUT" | sed -n 2p)" = "briefed True True True" ] \
-    && pass "briefed as a system prompt, on a conversation id the board remembers" || fail "ask brief: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "briefed True True" ] \
+    && pass "briefed from its file, on a conversation id the board remembers" || fail "ask brief: $OUT"
 [ "$(echo "$OUT" | sed -n 3p)" = "again ask session started True True True" ] \
     && pass "brought back after it stopped, it resumes the same conversation, still briefed" || fail "ask again: $OUT"
 [ "$(echo "$OUT" | sed -n 4p)" = "open ask session open" ] \
@@ -4509,6 +4509,19 @@ print('reaped', pool.killed)
     && pass "a move to another account resumes it and keeps the brief" || fail "ask move: $OUT"
 [ "$(echo "$OUT" | sed -n 7p)" = "reaped ['patchly-pr-7']" ] \
     && pass "and no closed-PR or idle reap ever takes it" || fail "ask reap: $OUT"
+
+# zmx types the launch line into a shell, and the terminal cuts a line past
+# 1024 bytes, so a brief inlined into it left an unclosed quote and no Claude.
+# Measured as the line is typed, for a home of an ordinary length on a model.
+OUT=$(HOME=/Users/someone PYTHONPATH="$BOARD" python3 -c "
+import pathlib, shlex, state, actions, backends, settings
+state.adopt(pathlib.Path('$STATE_HOME/askline'))
+settings.set_model('opus')
+cmd, _ = actions._claude_command('ask', 'ask', pathlib.Path('/Users/someone/GIT/patchly'), True,
+                                 brief=actions._brief('ask'))
+print(len(shlex.join(backends.ZmxBackend._argv(cmd)).encode()) < 1024)
+" 2>&1)
+[ "$OUT" = True ] && pass "and its launch line fits what a terminal will take" || fail "ask line too long: $OUT"
 
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, re, sessions
