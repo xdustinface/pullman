@@ -5103,6 +5103,25 @@ function mergeArmed(pr) {
   return MERGE_ARMED && MERGE_ARMED.pr === String(pr) && Date.now() < MERGE_ARMED.until;
 }
 
+/* A request to the board that is given up on after `ms`, rejecting like a
+   network failure. Nothing else bounds one: a fetch the web view never settles,
+   as WebKit can leave one pending across a window it suspended in the
+   background, never resolves and never throws, so whatever waits on it waits
+   for the life of the page. The workflow poll waits on exactly that, behind a
+   guard that refuses to start another while one is out, and the deck froze
+   until a reload: cards stayed in the column they were in while their converge
+   moved on. */
+const POLL_TIMEOUT_MS = 20000;
+async function fetchWithin(url, init, ms) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    return await fetch(url, Object.assign({}, init, { signal: ctl.signal }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // The workflow poll is fired from `poll` without being waited for, so a slow
 // answer would otherwise have the next one launched on top of it. Each costs
 // the server a walk of every session it holds, so overlapping them is how a
@@ -5131,7 +5150,8 @@ async function refreshWorkflow(force) {
   // board went on polling and looked healthy. Renders now run below, where an
   // error escapes to the page's own reporter and says so.
   try {
-    const res = await fetch("/api/workflow", { headers: { "X-Board-Token": TOKEN }, cache: "no-store" });
+    const res = await fetchWithin("/api/workflow",
+      { headers: { "X-Board-Token": TOKEN }, cache: "no-store" }, POLL_TIMEOUT_MS);
     if (res.ok) body = await res.json();
   } catch (err) { /* the queue keeps its last colouring */ }
   // Always, including a request that threw: a flag left set would stop the
@@ -8213,7 +8233,7 @@ async function poll() {
     refreshWorkflow();
     const headers = { "X-Board-Token": TOKEN };
     if (ETAG) headers["If-None-Match"] = ETAG;
-    const res = await fetch("/api/state", { headers, cache: "no-store" });
+    const res = await fetchWithin("/api/state", { headers, cache: "no-store" }, POLL_TIMEOUT_MS);
     if (res.status === 304) { connection(true, "up to date", ""); return; }
     if (res.status === 401) {
       connection(false, "wrong or missing token. Reopen the URL the board printed.", "bad");

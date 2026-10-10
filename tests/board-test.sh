@@ -3123,6 +3123,17 @@ shell_name=$(sed -n 's/^ *static let windowDragMessage = "\(.*\)"$/\1/p' "$ROOT/
     && pass "the page and the shell name the drag message the same" \
     || fail "the drag message differs between the page ('$page_name') and the shell ('$shell_name')"
 
+PAGE_JS="$ROOT/scripts/board/web/index.html"
+section "a request the web view never settles cannot freeze the board"
+
+# The workflow poll refuses to start while one is out, so a fetch WebKit left
+# pending across a suspended window held every card in its column until a reload.
+[ "$(grep -c 'await fetchWithin("/api/' "$PAGE_JS")" = 2 ] &&
+    ! grep -q 'await fetch("/api/workflow"' "$PAGE_JS" &&
+    ! grep -q 'await fetch("/api/state"' "$PAGE_JS" \
+    && pass "both polls give up on a request after a bound, so the next one goes out" \
+    || fail "a poll can still wait forever on a request the web view never settles"
+
 section "a pull-request body renders as text, never as markup"
 
 if ! command -v node >/dev/null 2>&1; then
