@@ -3279,6 +3279,71 @@ fi
     && pass "the runner re-reads its devices when it opens and while it stays open" \
     || fail "the runner no longer re-reads its devices while open"
 
+section "a pin lands the moment it is pressed, and stays"
+
+# The pins come with the workflow refresh, which a busy board spaces out, so a
+# pin waited seconds to show and a second press re-sent the old value. And a
+# refresh that left before the press carries the old set, which must not flip
+# the card back.
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    PN_JS=$(mktemp -t board-pins-XXXXXX.js)
+    if python3 - "$ROOT" "$PN_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+a = page.index("const PIN_PENDING = new Map();")
+b = page.index("\n}\n", page.index("function withPendingPins(")) + 3
+start = page.index("async function pinPR(")
+fn = page[a:b] + page[start:page.index("\n}\n", start) + 3]
+out.write_text(r"""
+let PINS = new Set(), drawn = 0, refreshed = 0, answer = { ok: true, status: 200 };
+const TOKEN = "t";
+const renderMergeQueue = () => { drawn++; };
+const renderPRView = () => {};
+const refreshWorkflow = () => { refreshed++; };
+const toast = () => {};
+let fetch = async () => ({ ok: answer.ok, status: answer.status, json: async () => ({ ok: answer.ok }) });
+""" + fn + r"""
+let fails = 0;
+const eq = (want, got, what) => {
+  if (want === got) console.log("  ok  " + what);
+  else { console.log("FAIL " + what + ": want " + JSON.stringify(want) + ", got " + JSON.stringify(got)); fails++; }
+};
+(async () => {
+  const pending = pinPR(7034);
+  eq(true, PINS.has("7034") && drawn === 1, "the card is pinned and redrawn before the board has answered");
+  await pending;
+  eq(1, refreshed, "and the board's own answer is asked for at once rather than at the next spaced-out refresh");
+  PINS = withPendingPins([]);
+  eq(true, PINS.has("7034"), "a refresh carrying the set from before the press does not unpin it");
+  PINS = withPendingPins(["7034"]);
+  PINS = withPendingPins([]);
+  eq(false, PINS.has("7034"), "once the board has agreed, its answer is the truth again");
+  answer = { ok: false, status: 500 };
+  await pinPR(6999);
+  eq(false, PINS.has("6999"), "a pin the board refused is taken back off the card");
+  process.exit(fails ? 1 : 0);
+})();
+""")
+EXTRACT
+    then
+        if OUT=$(node "$PN_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "pinning is drawn at once, held against a stale refresh, and undone when refused"
+        else
+            fail "pins: $(echo "$OUT" | grep FAIL | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract the pin code from the page"
+    fi
+    rm -f "$PN_JS"
+fi
+grep -q '<div class="n"><button' "$PAGE_JS" \
+    && pass "a pinned card shows one pin, the lit button, not a mark beside it as well" \
+    || fail "a pinned card draws its pin twice again"
+
 section "the runner pairs an Android phone by QR code"
 
 # Pairing only means anything for a phone on wireless adb, so the button lives on

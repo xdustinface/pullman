@@ -2864,7 +2864,7 @@ function prCard(pr, extraClass) {
   const stalled = (WFLOW[String(pr.number)] || {}).attention || null;
   return `<div class="card ${extraClass || ""} ${stalled ? "waiting" : ""} ${gone ? goneClass : wf ? "wf-" + wf.tone : ""}" data-pr-open="${pr.number}"
       style="cursor:pointer" title="${esc(pr.verdict_detail)}">
-    <div class="n">${pinned ? `<span class="pinmark" title="Pinned to the top">${PIN_GLYPH}</span> ` : ""}<button
+    <div class="n"><button
       class="pinbtn${pinned ? " on" : ""}" data-pr-pin="${pr.number}"
       title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_GLYPH}</button>#${pr.number}${pr.draft ? " · draft" : ""}${baseChip(pr)}${conflictChip(pr)}${
       gone ? `<span class="chip ${goneClass}">${goneWord}</span>${
@@ -4923,19 +4923,36 @@ async function restorePR(number) {
    decides the new value from what it is showing, so the button is a toggle
    rather than two controls that can disagree with the card under them. */
 async function pinPR(number) {
-  const want = !PINS.has(String(number));
+  const pr = String(number);
+  const want = !PINS.has(pr);
+  // Drawn before the board answers. The pins arrive with the workflow refresh,
+  // which a busy board spaces out, so waiting for it left the card unmoved for
+  // seconds and a second press read the old set and sent the same value again.
+  const apply = value => {
+    PIN_PENDING.set(pr, { want: value, at: Date.now() });
+    if (value) PINS.add(pr);
+    else PINS.delete(pr);
+    renderMergeQueue();
+    renderPRView();
+  };
+  apply(want);
   try {
     const res = await fetch(`/api/pr/pin?t=${encodeURIComponent(TOKEN)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pr: String(number), pinned: want }),
+      body: JSON.stringify({ pr, pinned: want }),
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok || !body.ok) { toast(body.error || `that did not work (${res.status})`, null, true); return; }
-    ETAG = null;
-    await poll();
-    render(true);
-  } catch { toast("the board did not answer", null, true); }
+    if (!res.ok || !body.ok) {
+      apply(!want);
+      toast(body.error || `that did not work (${res.status})`, null, true);
+      return;
+    }
+    refreshWorkflow(true);
+  } catch {
+    apply(!want);
+    toast("the board did not answer", null, true);
+  }
 }
 
 // Drop the cached merge-queue read so the next poll goes to GitHub.
@@ -5157,6 +5174,22 @@ let WFLOW_SIG = "";
 let WF_BUSY = new Set();
 // Pull request numbers held at the top of their column, as strings.
 let PINS = new Set();
+/* Pins this page has just set, held until the board's own answer agrees. A
+   workflow refresh already in flight when the pin was pressed carries the old
+   set, and applying it as it stands flipped the card straight back. Each entry
+   lapses after a while, so a pin the board never took cannot be held forever. */
+const PIN_PENDING = new Map();
+const PIN_PENDING_MS = 15000;
+function withPendingPins(fromBoard) {
+  const pins = new Set(fromBoard);
+  const now = Date.now();
+  for (const [pr, { want, at }] of PIN_PENDING) {
+    if (pins.has(pr) === want || now - at > PIN_PENDING_MS) { PIN_PENDING.delete(pr); continue; }
+    if (want) pins.add(pr);
+    else pins.delete(pr);
+  }
+  return pins;
+}
 /* A merge arms on the first click and fires on the second, because it is the
    one click on this board that cannot be taken back. Held as state rather than
    on the button, so the poll re-rendering the card cannot swallow the arming
@@ -5383,7 +5416,7 @@ async function refreshWorkflow(force) {
   WORK_ATTENTION = body.work_attention || {};
   WORK_FOLDED = body.work_folded || {};
   WF_BUSY = new Set((body.busy || []).map(String));
-  PINS = new Set((body.pins || []).map(String));
+  PINS = withPendingPins((body.pins || []).map(String));
   ACCOUNT_MOVE = body.account_move || null;
   // The deck first, and the header chip after it. Where a card sits and which
   // work card folds into it are what the reader is waiting on; the account chip
