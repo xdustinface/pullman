@@ -1021,6 +1021,13 @@ button { font: inherit; color: inherit; }
   background: color-mix(in srgb, var(--bad) 12%, transparent);
 }
 .card .n { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
+/* The number is what gets read out, typed into a prompt and searched for, so it
+   stands a size up from the rest of its line and carries its own copy button. */
+.card .n .prnum { font-size: 13px; font-weight: 600; color: var(--ink); }
+.copybtn { background: none; border: 0; padding: 0 2px; margin: 0 4px 0 2px; cursor: pointer;
+  color: var(--faint); vertical-align: -2px; line-height: 0; }
+.copybtn:hover { color: var(--ink); }
+.copybtn svg { width: 12px; height: 12px; }
 .card h5 { margin: 2px 0 0; font-weight: 600; line-height: 1.25; font-size: 12.5px; }
 .bucket.ready .card h5 { font-size: 13.5px; }
 .bucket.stale .card h5 { font-size: 11.5px; color: var(--ink2); }
@@ -2821,6 +2828,16 @@ function stableOrder(column, list) {
   return list;
 }
 
+const COPY_GLYPH = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">`
+  + `<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1.5 1.5 0 0 0-1.5-1.5H4a1.5 1.5 0 0 0-1.5 1.5V9A1.5 1.5 0 0 0 4 10.5h1.5"/></svg>`;
+
+// A card's number, with a button that copies it as `#N`, the form a prompt or a
+// commit message takes it in.
+function prNumber(number) {
+  return `<span class="prnum">#${number}</span><button class="copybtn" data-copy="#${number}"`
+    + ` title="Copy #${number}" aria-label="Copy #${number}">${COPY_GLYPH}</button>`;
+}
+
 function prCard(pr, extraClass) {
   // A pull that left the open set but still has live sessions renders as a
   // merged card: purple, no verdict theatre, and a dismiss button — which is
@@ -2855,7 +2872,7 @@ function prCard(pr, extraClass) {
       : `<button class="dismiss" data-pr-dismiss="${pr.number}" title="Remove this card and end its sessions">✕</button>`;
     return `<div class="card gonecard ${goneClass}" data-pr-open="${pr.number}"
         style="cursor:pointer" title="${esc(pr.title)}">
-      <div class="n">${pinned ? `<span class="pinmark" title="Pinned to the top">${PIN_GLYPH}</span> ` : ""}#${pr.number}<span class="chip ${goneClass}">${goneWord}</span>
+      <div class="n">${pinned ? `<span class="pinmark" title="Pinned to the top">${PIN_GLYPH}</span> ` : ""}${prNumber(pr.number)}<span class="chip ${goneClass}">${goneWord}</span>
         ${leave}</div>
       <h5>${esc(pr.title)}</h5></div>`;
   }
@@ -2866,7 +2883,7 @@ function prCard(pr, extraClass) {
       style="cursor:pointer" title="${esc(pr.verdict_detail)}">
     <div class="n"><button
       class="pinbtn${pinned ? " on" : ""}" data-pr-pin="${pr.number}"
-      title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_GLYPH}</button>#${pr.number}${pr.draft ? " · draft" : ""}${baseChip(pr)}${conflictChip(pr)}${
+      title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_GLYPH}</button>${prNumber(pr.number)}${pr.draft ? " · draft" : ""}${baseChip(pr)}${conflictChip(pr)}${
       gone ? `<span class="chip ${goneClass}">${goneWord}</span>${
         WF_BUSY.has(String(pr.number))
           ? `<span class="stillworking" title="Its session is still printing. The exit ends every session this pull request has, so it waits until the work has stopped.">still working</span>`
@@ -3609,12 +3626,11 @@ document.addEventListener("click", ev => {
     renderMergeQueue();
     return;
   }
+  // Through the board's `pbcopy`, as a terminal copy is: the web view refuses
+  // some clipboard writes outright, and the board says whether it landed.
   const copy = ev.target.closest("[data-copy]");
   if (copy) {
-    const text = copy.getAttribute("data-copy");
-    navigator.clipboard.writeText(text).then(
-      () => toast(`copied: ${text}`),
-      () => toast(text, null, true));
+    copySelection(copy.getAttribute("data-copy"));
     return;
   }
   if (ev.target.closest("[data-stacked]")) { toggleStacked(); return; }

@@ -3344,6 +3344,18 @@ grep -q '<div class="n"><button' "$PAGE_JS" \
     && pass "a pinned card shows one pin, the lit button, not a mark beside it as well" \
     || fail "a pinned card draws its pin twice again"
 
+section "a card's number is easy to read and to copy"
+
+# Every copy button goes through the board's `pbcopy`, which says whether the
+# copy landed: the web view refuses some clipboard writes outright, and the old
+# browser route then reported a copy that never happened.
+grep -q 'return `<span class="prnum">#${number}</span><button class="copybtn" data-copy="#${number}"`' "$PAGE_JS" &&
+    [ "$(grep -c '${prNumber(pr.number)}' "$PAGE_JS")" = 2 ] &&
+    grep -q '    copySelection(copy.getAttribute("data-copy"));' "$PAGE_JS" &&
+    ! grep -q 'navigator.clipboard.writeText' "$PAGE_JS" \
+    && pass "both kinds of card show their number with a copy button, and every copy goes through the board" \
+    || fail "a card's number lost its copy button, or a copy goes around the board again"
+
 section "the runner pairs an Android phone by QR code"
 
 # Pairing only means anything for a phone on wireless adb, so the button lives on
