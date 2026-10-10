@@ -96,11 +96,11 @@ fi
 
 echo "== every iOS target the picker offers is one the runner accepts =="
 
-# The picker is keyed by lane now, and the three iOS lanes together are what the
+# The picker is keyed by lane now, and the two iOS lanes together are what the
 # runner's iOS validation must cover. Compared as a union rather than per lane,
 # because the runner has one list: the split is about which lane a run occupies,
 # not about what iOS can build.
-ios_offered=$({ offered ios-device; offered ios-mac; offered ios-sim; } | sort -u)
+ios_offered=$({ offered ios-device; offered ios-sim; } | sort -u)
 ios_accepted=$(accepted ios)
 
 if [ -z "$ios_offered" ]; then

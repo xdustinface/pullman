@@ -244,12 +244,12 @@ import pathlib, tempfile, tracemalloc
 from providers import appruns
 
 tmp = pathlib.Path(tempfile.mkdtemp())
-log = tmp / "run-ios-mac.log"
+log = tmp / "run-ios-sim.log"
 
 class Cfg:
     name = "app runs"
     dir = str(tmp)
-    platforms = ("ios-mac",)
+    platforms = ("ios-sim",)
     ttl = 1
 
 line = "2026-10-05 01:58:42.562 Df Patchly[86883:2c6fed46] [gold.patchly.app:diagnostics] line %d\n"

@@ -105,11 +105,9 @@ PLATFORMS = ("ios", "android", "mac")
 # The lane is what the board shows and what a run is keyed by; the platform is
 # only what the build is. Keeping them separate is what lets a second iOS lane
 # exist at all, since everything that collided did so on the platform.
-# `mac` is the desktop app (apps/desktop), a build of its own, unlike `ios-mac`,
-# which is the iPhone app running on this Mac.
+# `mac` is the desktop app (apps/desktop), a build of its own.
 LANE_PLATFORM = {
     "ios-device": "ios",
-    "ios-mac": "ios",
     "mac": "mac",
     "ios-sim": "ios",
     "android": "android",
@@ -130,8 +128,6 @@ def resolve_lane(named: str, device: str = "") -> str:
     """
     if named != "ios":
         return named
-    if device == "mac":
-        return "ios-mac"
     return "ios-device" if device in ("", "phone") else "ios-sim"
 
 
@@ -202,15 +198,7 @@ IOS_DEVICES = ("phone", "mac", "latest", "ipad", "se", "ios18", "ios17", "ios16"
 # exists to remove.
 LANE_DEVICES = {
     "ios-device": ("phone",),
-    # The Mac gets its own lane rather than joining the phone's, because running
-    # both at once is the point of it: a second Patchly install against the same
-    # iCloud container is how multi-device sync is tested. Sharing a lane would
-    # have the two overwrite each other's status, which is the exact fault the
-    # split exists to remove.
-    "ios-mac": ("mac",),
     "ios-sim": ("latest", "ipad", "se", "ios18", "ios17", "ios16", "ios15"),
-    # Its id is not `mac`, which already names the iPhone app on this Mac: the
-    # pull request view finds a pick's lane by its id, so the two must differ.
     "mac": ("desktop",),
 }
 ANDROID_SERIAL_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
@@ -241,13 +229,6 @@ def list_devices() -> dict:
     """
     ios = [
         {"id": "phone", "label": "iPhone (None)"},
-        # This Mac, running the iOS build natively through "Designed for iPad".
-        # It is a second Patchly install against the same iCloud container as the
-        # phone, which is what makes multi-device sync testable without a second
-        # handset; no simulator can stand in, having no ubiquity container at all.
-        # `tag` is what tells this lane's runner tab apart from the desktop
-        # app's, which shares its "Mac" label.
-        {"id": "mac", "label": "This Mac · Designed for iPad", "tag": "iPad app"},
         # Resolved at run time rather than pinned, so this row keeps naming the
         # current OS after the next one ships.
         {"id": "latest", "label": "iPhone · newest iOS · simulator"},

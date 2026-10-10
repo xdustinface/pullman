@@ -2951,10 +2951,10 @@ for name in ("function runLabel(", "function deviceLanes(", "function laneTabLab
     start = page.index(name)
     fn += page[start:page.index("\n}\n", start) + 3] + "\n"
 harness = r"""
-const STATE = { appRunLabels: { "ios-device": "iPhone", "ios-mac": "Mac", "mac": "Mac", "ios-sim": "Simulator" } };
+const STATE = { appRunLabels: { "ios-device": "iPhone", "mac": "Mac", "other-mac": "Mac", "ios-sim": "Simulator" } };
 const DEVICES = {
   "ios-device": [{ id: "phone", label: "iPhone (None)" }],
-  "ios-mac": [{ id: "mac", label: "This Mac · Designed for iPad", tag: "iPad app" }],
+  "other-mac": [{ id: "other", label: "This Mac · something else", tag: "other" }],
   "mac": [{ id: "desktop", label: "This Mac · Desktop app", tag: "desktop" }],
   "ios-sim": [{ id: "latest", label: "iPhone · newest iOS · simulator" }],
 };
@@ -2964,8 +2964,8 @@ const eq = (want, got, what) => {
   else { console.log("FAIL " + what + ": want " + JSON.stringify(want) + ", got " + JSON.stringify(got)); fails++; }
 };
 const tab = lane => [laneTabLabel(lane).label, laneTabLabel(lane).tag].join("|");
-eq("Mac|desktop", tab("mac"), "the desktop app's tab carries a short tag saying what it runs");
-eq("Mac|iPad app", tab("ios-mac"), "and so does the iPhone app's");
+eq("Mac|desktop", tab("mac"), "a tab whose label another lane shares carries a short tag saying what it runs");
+eq("Mac|other", tab("other-mac"), "and so does the lane it shares the label with");
 eq("iPhone|", tab("ios-device"), "a label no other lane shares carries no tag");
 eq("Simulator|", tab("ios-sim"), "however its device is described");
 eq(true, emptyAppLogNote("mac").includes("unified log"), "an empty desktop log says what arrives there");

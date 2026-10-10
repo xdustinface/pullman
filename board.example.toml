@@ -292,14 +292,13 @@ wedge_cpu_percent = 1.0
 # [appruns]
 # enabled   = true
 # dir       = "$TMPDIR/patchly-app-runs"
-# `mac` is the desktop app; `ios-mac` is the iPhone app running on this Mac.
-# platforms = ["ios-device", "ios-mac", "mac", "ios-sim", "android"]
+# `mac` is the desktop app.
+# platforms = ["ios-device", "mac", "ios-sim", "android"]
 # The Run button starts this. Remove it and the runner goes read-only.
 # runner    = "scripts/app-run.sh"
 #
 # [appruns.labels]
 # ios-device = "iPhone"
-# ios-mac    = "Mac"
 # mac        = "Mac"
 # ios-sim    = "Simulator"
 # android    = "Android"
