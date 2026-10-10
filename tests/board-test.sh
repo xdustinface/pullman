@@ -3189,6 +3189,15 @@ grep -q '<key>NSLocalNetworkUsageDescription</key>' "$ROOT/scripts/board/shell/b
     && pass "the board app asks macOS for Local Network access, so the adb server it starts can reach a phone" \
     || fail "the board app no longer asks for Local Network access"
 
+section "the runner pairs an Android phone by QR code"
+
+# Pairing only means anything for a phone on wireless adb, so the button lives on
+# the Android tab alone, and closing the dialog stops the server's wait for it.
+grep -q 'el("runnerpair").hidden = run.platform !== "android";' "$PAGE_JS" &&
+    grep -q 'else if (kind === "pairclose") closePairing();' "$PAGE_JS" &&
+    grep -q 'body: JSON.stringify({ action: "cancel", id }),' "$PAGE_JS" \
+    && pass "Pair phone shows on the Android tab only, and closing the dialog cancels the wait" \
+    || fail "the Pair phone button or its dialog lost its wiring"
 section "a request the web view never settles cannot freeze the board"
 
 # The workflow poll refuses to start while one is out, so a fetch WebKit left

@@ -37,6 +37,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import account_moves
+import adbpair
 import attention
 import backends
 import backlog
@@ -466,6 +467,12 @@ class BoardHandler(BaseHTTPRequestHandler):
             self._pr_detail(query)
         elif route == "/api/devices":
             self._json(HTTPStatus.OK, list_devices())
+        elif route == "/api/adb-pair":
+            found = adbpair.status((query.get("id") or [""])[0])
+            if found is None:
+                self._error(HTTPStatus.NOT_FOUND, "no such pairing, or a newer one replaced it")
+            else:
+                self._json(HTTPStatus.OK, found)
         elif route == "/api/term":
             self._term_stream(query)
         elif route == "/api/term/history":
@@ -531,6 +538,8 @@ class BoardHandler(BaseHTTPRequestHandler):
                 self._todo(payload)
             elif route == "/api/account":
                 self._account(payload)
+            elif route == "/api/adb-pair":
+                self._adb_pair(payload)
             elif route == "/api/settings":
                 result = settings_action(payload, self.server.board.lane_pool())
                 self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
@@ -1601,6 +1610,19 @@ class BoardHandler(BaseHTTPRequestHandler):
         if not parsed:
             raise ActionError("that is not one of this board's sessions")
         return sessions.session_name(parsed[0], parsed[1])
+
+    def _adb_pair(self, payload: dict) -> None:
+        """Start a QR pairing, answering with its code, or cancel one."""
+        if payload.get("action") == "cancel":
+            adbpair.cancel(str(payload.get("id") or ""))
+            self._json(HTTPStatus.OK, {"ok": True})
+            return
+        try:
+            pairing = adbpair.start()
+        except adbpair.PairError as exc:
+            self._error(HTTPStatus.SERVICE_UNAVAILABLE, str(exc))
+            return
+        self._json(HTTPStatus.OK, {**pairing.view(), "svg": pairing.svg})
 
     def _pr_detail(self, query: dict) -> None:
         """A pull request's description and linked issues, read on demand.

@@ -416,6 +416,14 @@ button { font: inherit; color: inherit; }
 .composenote { font-size: 11.5px; line-height: 1.5; color: var(--faint);
   border-left: 2px solid var(--line2); padding-left: 9px; }
 .composeacts { display: flex; align-items: center; gap: 8px; }
+.paircard { width: min(420px, 100%); }
+/* White behind the code whatever the theme: a phone camera reads dark modules on
+   a light field, and an inverted code is one many scanners refuse. */
+.pairqr { justify-self: center; width: 260px; height: 260px; background: #fff; border-radius: var(--r-sm); }
+.pairqr svg { width: 100%; height: 100%; display: block; }
+.pairhow { font-size: 13px; line-height: 1.5; color: var(--mut); }
+#pair-status.bad { color: var(--bad); border-left-color: var(--bad); }
+#pair-status.ok { color: var(--ok); border-left-color: var(--ok); }
 .composeacts .sp { flex: 1; }
 .composeplain { display: inline-flex; align-items: center; gap: 5px; font-size: 12px;
   color: var(--mut); cursor: pointer; user-select: none; }
@@ -1235,6 +1243,8 @@ button { font: inherit; color: inherit; }
       <div class="racts">
         <button class="rbtn" data-runner="palette">Run a PR&nbsp; <span class="mono">⌘K</span></button>
         <button class="rbtn" id="runnertrunk" hidden data-runner="trunk"></button>
+        <button class="rbtn" id="runnerpair" hidden data-runner="pair"
+          title="Pair an Android phone for wireless debugging by scanning a QR code">Pair phone</button>
         <select class="rbtn" id="rundevice" title="Which device a run targets"></select>
         <button class="rbtn" id="runnerstart" hidden data-runner="start">Start</button>
         <button class="rbtn stop" id="runnerstop" hidden data-runner="stop">Stop</button>
@@ -1242,6 +1252,23 @@ button { font: inherit; color: inherit; }
       </div>
     </div>
     <div class="runnerbody" id="runnerbody"></div>
+  </div>
+
+  <!-- Pairing a phone for wireless debugging. The code is drawn by the server,
+       which also waits for the phone that scans it. -->
+  <div class="composedim" id="pairdim" hidden>
+    <div class="composecard paircard" role="dialog" aria-modal="true" aria-label="Pair a phone">
+      <div class="composehead">Pair a phone</div>
+      <div class="pairqr" id="pair-qr"></div>
+      <div class="pairhow">On the phone, open <b>Developer options</b>, then <b>Wireless debugging</b>,
+        then <b>Pair device with QR code</b>, and scan this.</div>
+      <div class="composenote" id="pair-status"></div>
+      <div class="composeacts">
+        <span class="sp"></span>
+        <button class="rbtn" data-runner="pairagain" id="pair-again" hidden>New code</button>
+        <button class="rbtn" data-runner="pairclose">Close</button>
+      </div>
+    </div>
   </div>
 
   <!-- One pull request, with everything that acts on it in one place. A cover
@@ -3831,7 +3858,99 @@ function runnerAction(kind) {
   } else if (kind === "start") {
     const run = appRuns().find(r => r.platform === RUNNER_DEV) || appRuns()[0];
     if (run && run.pr) choosePR(run.pr);
+  } else if (kind === "pair" || kind === "pairagain") startPairing();
+  else if (kind === "pairclose") closePairing();
+}
+
+/* The pairing on screen: its id, and the timer polling it. Cleared on close, so
+   a poll still in flight for a closed dialog draws nothing. */
+let PAIRING = null;
+const PAIR_POLL_MS = 1000;
+const PAIR_WAITING = new Set(["waiting", "pairing"]);
+
+function pairStatus(text, tone) {
+  const node = el("pair-status");
+  node.textContent = text;
+  node.className = `composenote${tone ? " " + tone : ""}`;
+}
+
+function showPairing(p) {
+  const words = {
+    waiting: "Waiting for the phone to scan the code.",
+    pairing: "Found the phone. Pairing…",
+  };
+  const tone = p.state === "paired" ? "ok" : PAIR_WAITING.has(p.state) ? "" : "bad";
+  pairStatus(words[p.state] || p.message || p.state, tone);
+  el("pair-again").hidden = PAIR_WAITING.has(p.state);
+  if (p.state === "paired") {
+    // The phone connects itself over mDNS a moment after pairing, so the list
+    // is read now and again once that has had time to happen.
+    fetchDevices();
+    setTimeout(fetchDevices, 4000);
   }
+}
+
+async function startPairing() {
+  closePairing(true);
+  el("pairdim").hidden = false;
+  el("pair-qr").innerHTML = "";
+  el("pair-again").hidden = true;
+  pairStatus("Drawing a code…");
+  try {
+    const res = await fetch("/api/adb-pair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      body: JSON.stringify({ action: "start" }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.id) {
+      pairStatus(body.error || `the board refused this (${res.status})`, "bad");
+      el("pair-again").hidden = false;
+      return;
+    }
+    // Drawn by `qrencode` on the server from a payload the server made, so this
+    // is the board's own markup rather than anything a person typed.
+    el("pair-qr").innerHTML = body.svg;
+    PAIRING = { id: body.id, timer: null };
+    showPairing(body);
+    pollPairing(body.id);
+  } catch (err) {
+    pairStatus(`the board could not start pairing: ${err}`, "bad");
+    el("pair-again").hidden = false;
+  }
+}
+
+function pollPairing(id) {
+  if (!PAIRING || PAIRING.id !== id) return;
+  PAIRING.timer = setTimeout(async () => {
+    try {
+      const res = await fetch(`/api/adb-pair?id=${encodeURIComponent(id)}`,
+        { headers: { "X-Board-Token": TOKEN }, cache: "no-store" });
+      const body = await res.json().catch(() => ({}));
+      if (!PAIRING || PAIRING.id !== id) return;
+      if (!res.ok) { pairStatus(body.error || `the board answered ${res.status}`, "bad"); return; }
+      showPairing(body);
+      if (PAIR_WAITING.has(body.state)) pollPairing(id);
+    } catch (err) {
+      if (PAIRING && PAIRING.id === id) pollPairing(id);
+    }
+  }, PAIR_POLL_MS);
+}
+
+// Leaving the dialog stops the wait on the server too, so a code nobody can see
+// any more is not left open for the full two minutes.
+function closePairing(keepOpen) {
+  if (PAIRING) {
+    clearTimeout(PAIRING.timer);
+    const id = PAIRING.id;
+    PAIRING = null;
+    fetch("/api/adb-pair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      body: JSON.stringify({ action: "cancel", id }),
+    }).catch(() => {});
+  }
+  if (!keepOpen) el("pairdim").hidden = true;
 }
 
 function openRunner() {
@@ -4040,6 +4159,7 @@ function renderRunner(force) {
   RUNNER_SIG = sig;
 
   el("runnerstop").hidden = !run.live;
+  el("runnerpair").hidden = run.platform !== "android";
   // Options are rebuilt only when the set changed, so a poll never yanks an
   // open dropdown out from under the person choosing.
   const devSel = el("rundevice");

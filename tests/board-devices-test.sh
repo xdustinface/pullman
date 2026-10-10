@@ -226,6 +226,82 @@ grep -qxF "mac the mac lane runs on desktop, not mac" <<<"$out" &&
     fail "the Mac lane accepts a target that is not the desktop app: $out"
 
 echo
+# Pairing by QR code: the board draws a code, waits for the phone that scans it
+# to advertise itself, resolves it and runs `adb pair`. Driven end to end against
+# stand-in `dns-sd`, `adb` and `qrencode`, so no phone and no network are needed.
+PAIR_DIR=$(mktemp -d)
+cat >"$PAIR_DIR/dns-sd" <<'STUB'
+#!/bin/bash
+# -B prints its header, a stranger's service, then ours by the name in the env;
+# -L resolves it to this machine. Each then idles, as the real one never exits.
+case "$1" in
+    -B) printf 'Browsing for _adb-tls-pairing._tcp\nDATE: ---\nTimestamp     A/R    Flags  if Domain               Service Type         Instance Name\n'
+        printf '13:00:00.001  Add        3  14 local.               _adb-tls-pairing._tcp. someone-else\n'
+        sleep "${PAIR_STUB_DELAY:-0.3}"
+        printf '13:00:01.002  Add        2  14 local.               _adb-tls-pairing._tcp. %s\n' "$(cat "$PAIR_STUB_NAME")" ;;
+    -L) printf 'Lookup %s\n13:00:01.100  %s._adb-tls-pairing._tcp.local. can be reached at localhost.:37099 (interface 14)\n' "$2" "$2" ;;
+esac
+sleep 30
+STUB
+cat >"$PAIR_DIR/adb" <<'STUB'
+#!/bin/bash
+echo "$*" >>"$PAIR_STUB_LOG"
+[ "$1" = pair ] && { [ -n "${PAIR_STUB_NO_ROUTE:-}" ] && { echo "error: failed to connect to $2: No route to host"; exit 1; }; echo "Successfully paired to $2 [guid=adb-x]"; }
+exit 0
+STUB
+cat >"$PAIR_DIR/qrencode" <<'STUB'
+#!/bin/bash
+printf '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>\n'
+STUB
+chmod +x "$PAIR_DIR"/*
+pair_run() {
+    PATH="$PAIR_DIR:$PATH" PAIR_STUB_NAME="$PAIR_DIR/name" PAIR_STUB_LOG="$PAIR_DIR/adb.log" \
+        PYTHONPATH="$BOARD" python3 -c "
+import time, adbpair, actions
+actions.adb_binary = lambda: '$PAIR_DIR/adb'
+adbpair.WAIT_SECONDS = float('${PAIR_WAIT:-5}')
+p = adbpair.start()
+open('$PAIR_DIR/name', 'w').write(p.name)
+print('svg', p.svg.startswith('<svg'), 'WIFI:T:ADB;S:' + p.name + ';P:' + p.password + ';;' == adbpair.qr_payload(p.name, p.password))
+for _ in range(100):
+    v = adbpair.status(p.id)
+    if v['state'] not in ('waiting', 'pairing'):
+        break
+    time.sleep(0.1)
+print('state', v['state'])
+print('message', v['message'])
+print('pw', p.password)
+"
+}
+: >"$PAIR_DIR/name"
+out=$(pair_run 2>&1)
+grep -qx 'svg True True' <<<"$out" \
+    && pass "the code is an SVG carrying the service name and password the phone needs" \
+    || fail "the pairing code is not what the phone reads: $out"
+grep -qx 'state paired' <<<"$out" \
+    && pass "a phone that scans the code is found by its name, resolved and paired" \
+    || fail "a scanned code did not pair: $out"
+pw=$(sed -n 's/^pw //p' <<<"$out")
+grep -qx "pair 127.0.0.1:37099 $pw" "$PAIR_DIR/adb.log" \
+    && pass "and \`adb pair\` is given the resolved address and the code's password" \
+    || fail "adb pair got the wrong arguments: $(cat "$PAIR_DIR/adb.log")"
+out=$(PAIR_STUB_NO_ROUTE=1 pair_run 2>&1)
+grep -q 'message The adb server cannot reach the phone' <<<"$out" \
+    && pass "an adb server macOS keeps off the network is explained, not relayed" \
+    || fail "No route to host was not explained: $out"
+out=$(PAIR_STUB_DELAY=3 PAIR_WAIT=1 pair_run 2>&1)
+grep -qx 'state expired' <<<"$out" \
+    && pass "a code nobody scans expires rather than waiting forever" \
+    || fail "an unscanned code did not expire: $out"
+out=$(PYTHONPATH="$BOARD" python3 -c "
+import adbpair
+print(adbpair.instance_of('13:00:01.002  Rmv        0  14 local.  _adb-tls-pairing._tcp. gone'))
+print(adbpair.reached_at('x can be reached at Android.local.:38723 (interface 14)'))")
+[ "$out" = $'None\n(\'Android.local\', 38723)' ] \
+    && pass "a service going away is not a phone arriving, and a resolved name loses its trailing dot" \
+    || fail "dns-sd lines misread: $out"
+rm -rf "$PAIR_DIR"
+
 if [ "$FAILURES" -eq 0 ]; then
     echo "board-devices-test: all checks passed"
     exit 0
