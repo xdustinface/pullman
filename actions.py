@@ -204,6 +204,24 @@ LANE_DEVICES = {
 ANDROID_SERIAL_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 
 
+# The phone `app-run.sh` runs on, matched by its name in `devicectl`.
+IPHONE_NAME = "None"
+
+
+def iphone_available(listing: str, name: str = IPHONE_NAME) -> bool:
+    """Whether `devicectl list devices` shows the phone ready for a run.
+
+    The same reading `app-run.sh` makes before a phone run: the row whose name is
+    this phone, not marked unavailable. A usable phone reads "available (paired)"
+    or "connected", so neither of those can be the test.
+    """
+    for line in listing.splitlines():
+        parts = line.split()
+        if parts and parts[0] == name:
+            return "unavailable" not in parts
+    return False
+
+
 def adb_binary() -> str:
     return shutil.which("adb") or "/opt/homebrew/share/android-commandlinetools/platform-tools/adb"
 
@@ -227,8 +245,21 @@ def list_devices() -> dict:
     pool. The pool pins `ANDROID_AVD_HOME` at its own directory, so reading the
     default home excludes it by construction.
     """
+    phone = {"id": "phone", "label": f"iPhone ({IPHONE_NAME})"}
+    # Asked on every read rather than assumed: the phone is the one iOS target
+    # that can be away, and a run started against an absent one fails only after
+    # its build. Left unset when `devicectl` cannot answer, which the page reads
+    # as unknown rather than as gone.
+    try:
+        proc = subprocess.run(  # noqa: S603 - fixed argv
+            ["xcrun", "devicectl", "list", "devices"], capture_output=True, text=True, timeout=10
+        )
+        if proc.returncode == 0:
+            phone["available"] = iphone_available(proc.stdout)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
     ios = [
-        {"id": "phone", "label": "iPhone (None)"},
+        phone,
         # Resolved at run time rather than pinned, so this row keeps naming the
         # current OS after the next one ships.
         {"id": "latest", "label": "iPhone · newest iOS · simulator"},

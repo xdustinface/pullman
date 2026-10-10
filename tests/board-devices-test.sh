@@ -302,6 +302,26 @@ print(adbpair.reached_at('x can be reached at Android.local.:38723 (interface 14
     || fail "dns-sd lines misread: $out"
 rm -rf "$PAIR_DIR"
 
+# The iPhone is the one iOS target that can be away, so the board reads
+# `devicectl` the way `app-run.sh` does before a phone run.
+out=$(PYTHONPATH="$BOARD" python3 - <<'PY'
+import actions
+rows = [
+    "Name                     Hostname                                 Identifier                             State         Model",
+    "Someone Else             Someone.coredevice.local                 0E553D27-5011-5FA8-9DED-FCF8D18250C5   unavailable   iPhone 14 (iPhone14,7)",
+    "None                     None.coredevice.local                    182828B6-4FE0-59E7-BD2E-89C64C2A769C   connected     iPhone 15 Pro (iPhone16,1)",
+]
+listing = "\n".join(rows)
+print("connected", actions.iphone_available(listing))
+print("paired", actions.iphone_available(listing.replace("connected  ", "available (paired)")))
+print("away", actions.iphone_available(listing.replace("connected    ", "unavailable  ")))
+print("absent", actions.iphone_available("\n".join(rows[:2])))
+PY
+)
+[ "$out" = $'connected True\npaired True\naway False\nabsent False' ] \
+    && pass "the iPhone reads available when devicectl lists it usable, and not when it is away or missing" \
+    || fail "the iPhone's availability is misread: $out"
+
 if [ "$FAILURES" -eq 0 ]; then
     echo "board-devices-test: all checks passed"
     exit 0
