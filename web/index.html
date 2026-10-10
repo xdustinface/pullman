@@ -1072,8 +1072,12 @@ button { font: inherit; color: inherit; }
 .waitchip { font-family: var(--mono); font-size: 10.5px; color: var(--accent); }
 .att b { font-size: 12px; display: block; line-height: 1.25; }
 .att .w { margin-top: 2px; font-size: 11px; color: var(--ink2); }
-.att .row { display: flex; align-items: center; gap: 7px; margin-top: 6px; }
-.att .age { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
+/* Wraps, and the buttons wrap as one group: in a narrow column they drop under
+   the age and chips together and run across, rather than the group being
+   squeezed to one button wide and stacking them down the card. */
+.att .row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 6px; }
+.att .row .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.att .age { font-family: var(--mono); font-size: 10.5px; color: var(--mut); white-space: nowrap; }
 .att .btn { padding: 2px 8px; font-size: 10.5px; }
 .att .row .btn:first-of-type { margin-left: auto; }
 
@@ -3416,7 +3420,7 @@ function renderWork() {
     return `
     <div class="att ${tone} ${stalled ? "waiting" : ""}" data-todo="opensession" data-id="${esc(t.id)}" style="cursor:pointer">
       <div class="rail"></div>
-      <div><b>${t.pinned ? `<span class="pinmark" title="Pinned to the top">${PIN_GLYPH}</span> ` : ""}${esc(cardName(t))}</b>
+      <div><b>${esc(cardName(t))}</b>
         <div class="w">${note}</div>
         <div class="row">
           <span class="age">${t.started_at ? ageSpan(t.started_at) : ageSpan(t.created_at)}</span>
