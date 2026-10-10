@@ -216,6 +216,10 @@ LANE_DEVICES = {
 ANDROID_SERIAL_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 
 
+def adb_binary() -> str:
+    return shutil.which("adb") or "/opt/homebrew/share/android-commandlinetools/platform-tools/adb"
+
+
 def list_devices() -> dict:
     """What a run can target, per platform.
 
@@ -274,10 +278,9 @@ def list_devices() -> dict:
             android.append({"id": f"avd-{name}", "label": f"{name} · emulator"})
     except (OSError, subprocess.TimeoutExpired):
         pass
-    adb = shutil.which("adb") or "/opt/homebrew/share/android-commandlinetools/platform-tools/adb"
     try:
         proc = subprocess.run(  # noqa: S603 - fixed argv
-            [adb, "devices", "-l"], capture_output=True, text=True, timeout=10
+            [adb_binary(), "devices", "-l"], capture_output=True, text=True, timeout=10
         )
         attached = []
         for line in proc.stdout.splitlines()[1:]:
