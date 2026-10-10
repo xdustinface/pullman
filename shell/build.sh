@@ -97,6 +97,11 @@ swiftc -O \
 
 # NSAllowsLocalNetworking is required: the board serves plain HTTP on loopback,
 # which App Transport Security blocks by default.
+#
+# NSLocalNetworkUsageDescription is what lets macOS ask for Local Network access
+# at all. Without it the app is refused silently, and so is everything it starts:
+# an adb server the device list starts can then reach no phone, every phone reads
+# as gone, and pairing fails with "No route to host".
 cat >"$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -125,6 +130,13 @@ cat >"$app/Contents/Info.plist" <<PLIST
         <key>NSAllowsLocalNetworking</key>
         <true/>
     </dict>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>The board lists, pairs and runs builds on the Android phones on this network.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_adb-tls-pairing._tcp</string>
+        <string>_adb-tls-connect._tcp</string>
+    </array>
     <key>PatchlyBoardRepoRoot</key>
     <string>$repo_root</string>
     <key>PatchlyBoardPython</key>

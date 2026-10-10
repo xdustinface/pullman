@@ -3180,6 +3180,15 @@ PAGE_JS="$ROOT/scripts/board/web/index.html"
     && pass "opening the runner and switching its tab both record the tab" \
     || fail "the runner does not record its tab on open and on every switch"
 
+section "the board app may reach the phones on the local network"
+
+# Without the usage string macOS refuses the app Local Network access silently,
+# and everything it starts with it: an adb server the device list starts can
+# then reach no phone, so every phone reads as gone.
+grep -q '<key>NSLocalNetworkUsageDescription</key>' "$ROOT/scripts/board/shell/build.sh" \
+    && pass "the board app asks macOS for Local Network access, so the adb server it starts can reach a phone" \
+    || fail "the board app no longer asks for Local Network access"
+
 section "a request the web view never settles cannot freeze the board"
 
 # The workflow poll refuses to start while one is out, so a fetch WebKit left
