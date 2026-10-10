@@ -3152,12 +3152,15 @@ root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 page = (root / "scripts/board/web/index.html").read_text()
 i = page.index("const RUNNER_HASH =")
 hash_line = page[i:page.index("\n", i) + 1]
+i = page.index("const ASK_SESSION =")
+hash_line += page[i:page.index("\n", i) + 1]
 start = page.index("function openViewForHash(h) {")
 fn = page[start:page.index("\n}\n", start) + 3]
 out.write_text("""
 let RUNNER_DEV = null, opened = [], hash = null;
 const openPRView = n => opened.push("pr " + n);
 const openWorkSession = id => opened.push("work " + id);
+const openAsk = fresh => opened.push("ask " + fresh);
 const openRunner = () => opened.push("runner " + RUNNER_DEV);
 const setViewHash = h => { hash = h; };
 let fails = 0;
@@ -3173,6 +3176,10 @@ openViewForHash("runner");
 check("a bare runner hash keeps the lane it has", opened.pop(), "runner ios-device");
 openViewForHash("pr=6812");
 check("a pull request hash still opens that pull request", opened.pop(), "pr 6812");
+openViewForHash("work=patchly-ask");
+check("a reload on the ask session asks the board for it, which brings it back if it is gone", opened.pop(), "ask false");
+openViewForHash("work=patchly-work-a26aeb60a56e");
+check("a work session's hash still opens that session", opened.pop(), "work patchly-work-a26aeb60a56e");
 openViewForHash("runner=mac; alert(1)");
 check("a hash that is not a lane name opens nothing", opened.length + "/" + hash, "0/");
 process.exit(fails ? 1 : 0);
@@ -4435,6 +4442,80 @@ if [ "$OUT" = ok ]; then
 else
     fail "dev-red items: $OUT"
 fi
+
+# == the ask session ==
+echo
+echo "== the ask session is one conversation, kept, briefed and never reaped =="
+
+# A stand-in engine, because what matters is what the board asks of it: which
+# directory, which command, and whether it resumes or replaces.
+OUT=$(HOME="$STATE_HOME/ask-user" PYTHONPATH="$BOARD" python3 -c "
+import pathlib, state, actions, backends, sessions, todos, workflow
+state.adopt(pathlib.Path('$STATE_HOME/ask'))
+def transcript(cid):
+    path = actions._conversation_path(home, cid)
+    path.parent.mkdir(parents=True, exist_ok=True); path.write_text('{}\\n')
+home = pathlib.Path('$STATE_HOME/ask-home'); home.mkdir(parents=True, exist_ok=True)
+todos._CHECKOUTS[str(home)] = home
+class Engine:
+    def __init__(self): self.calls, self.up = [], set()
+    def available(self): return True
+    def ensure(self, pr, cwd, command, kind):
+        name = sessions.session_name(pr, kind); started = name not in self.up
+        self.up.add(name); self.calls.append(('ensure', cwd, command)); return name, started
+    def restart(self, pr, cwd, command, kind):
+        name = sessions.session_name(pr, kind); self.up.add(name)
+        self.calls.append(('restart', cwd, command)); return name
+e = Engine()
+first = actions.start_ask(home, engine=e)
+cid = workflow.claude_id(sessions.ASK_ID, sessions.ASK_KIND)
+print('first', first.command[0], first.message, e.calls[-1][1] == home)
+cmd = e.calls[-1][2]
+print('briefed', '--append-system-prompt' in cmd, 'casual questions' in cmd, cid in cmd)
+transcript(cid)
+e.up.clear()
+again = actions.start_ask(home, engine=e)
+cmd = e.calls[-1][2]
+print('again', again.message, workflow.claude_id(sessions.ASK_ID, sessions.ASK_KIND) == cid,
+      f'--resume {cid}' in cmd, '--append-system-prompt' in cmd)
+print('open', actions.start_ask(home, engine=e).message)
+fresh = actions.start_ask(home, fresh=True, engine=e)
+now = workflow.claude_id(sessions.ASK_ID, sessions.ASK_KIND)
+print('fresh', e.calls[-1][0], now != cid, cid in workflow.superseded_ids(sessions.ASK_ID, sessions.ASK_KIND))
+transcript(now)
+moved = actions.move_command(sessions.Session('patchly-ask', 'ask', 'ask', 1.0), home, home, None)
+print('moved', f'--resume {now}' in moved[0], '--append-system-prompt' in moved[0])
+class Pool(backends.PoolPolicy):
+    def __init__(self):
+        self.killed = []
+        self.held = [sessions.Session('patchly-ask', 'ask', 'ask', 1.0),
+                     sessions.Session('patchly-pr-7', '7', 'main', 1.0)]
+    def live(self): return self.held
+    def kill(self, name): self.killed.append(name)
+pool = Pool(); pool.reap(open_prs=set(), ttl=1.0, now=10_000.0)
+print('reaped', pool.killed)
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1p)" = "first patchly-ask ask session started True" ] \
+    && pass "Ask starts its session in the main checkout" || fail "ask start: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "briefed True True True" ] \
+    && pass "briefed as a system prompt, on a conversation id the board remembers" || fail "ask brief: $OUT"
+[ "$(echo "$OUT" | sed -n 3p)" = "again ask session started True True True" ] \
+    && pass "brought back after it stopped, it resumes the same conversation, still briefed" || fail "ask again: $OUT"
+[ "$(echo "$OUT" | sed -n 4p)" = "open ask session open" ] \
+    && pass "and pressing it while it runs only opens it" || fail "ask open: $OUT"
+[ "$(echo "$OUT" | sed -n 5p)" = "fresh restart True True" ] \
+    && pass "a fresh chat replaces it, and the old conversation stays recorded" || fail "ask fresh: $OUT"
+[ "$(echo "$OUT" | sed -n 6p)" = "moved True True" ] \
+    && pass "a move to another account resumes it and keeps the brief" || fail "ask move: $OUT"
+[ "$(echo "$OUT" | sed -n 7p)" = "reaped ['patchly-pr-7']" ] \
+    && pass "and no closed-PR or idle reap ever takes it" || fail "ask reap: $OUT"
+
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, re, sessions
+page = pathlib.Path('$ROOT/scripts/board/web/index.html').read_text()
+print(re.search(r'const ASK_SESSION = \"([^\"]+)\"', page).group(1) == sessions.ASK_NAME)
+" 2>&1)
+[ "$OUT" = True ] && pass "the page names the ask session the board does" || fail "ask name on page: $OUT"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then

@@ -1170,6 +1170,7 @@ button { font: inherit; color: inherit; }
          which is what an operator asking for their machine back means. Hidden
          on a board whose config has no build-lane pool to resize. -->
     <select class="rbtn tiny" id="boardlanes" hidden></select>
+    <button class="runnerbtn" id="askbtn" title="Ask anything, in one session kept open for it (⌘K)">Ask</button>
     <button class="runnerbtn" id="todobtn" data-todo="open" title="Write a new work prompt (⌘N)">New</button>
     <div class="link" id="link"></div>
   </div>
@@ -3635,6 +3636,8 @@ document.addEventListener("click", ev => {
   }
   if (ev.target.closest("[data-stacked]")) { toggleStacked(); return; }
   if (ev.target.closest("[data-stale]")) { toggleStale(); return; }
+  if (ev.target.closest("#askbtn")) { openAsk(false); return; }
+  if (ev.target.closest("#pv-fresh")) { openAsk(true); return; }
   if (ev.target.closest("#devred")) {
     const data = panel("dev_red").data || {};
     const lead = (data.supervisor || {}).lead;
@@ -4352,7 +4355,13 @@ document.addEventListener("keydown", ev => {
     openPalette();
     return;
   }
-  // Compose, from anywhere. Unlike ⌘K this is not gated on a view, because the
+  // Ask, from anywhere the runner's palette does not already own the key.
+  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k" && !ev.shiftKey && !ev.altKey) {
+    ev.preventDefault();
+    openAsk(false);
+    return;
+  }
+  // Compose, from anywhere. Unlike ⌘K in the runner this is not gated on a view, because the
   // thing it writes is not about whatever is on screen — the whole point is
   // catching a thought while looking at something else. The native shell binds
   // no ⌘N, so nothing upstream swallows it, but the default is still refused:
@@ -4690,6 +4699,30 @@ function renderTrash() {
       <button class="rbtn tiny go" data-todo="unremove" data-id="${esc(t.id)}">Put back</button>
     </div>`;
   }).join("");
+}
+
+// The board's session for asking anything: `sessions.ASK_NAME`. Always opened
+// through the server, which brings it back when it is not running, so a reload
+// or a board restart never leaves the view on a session that is gone.
+const ASK_SESSION = "patchly-ask";
+
+async function openAsk(fresh) {
+  try {
+    const res = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      body: JSON.stringify({ fresh: !!fresh }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.session) {
+      toast(body.error || `the board refused this (${res.status})`, null, true);
+      return;
+    }
+    if (fresh) toast(body.message);
+    openWorkSession(body.session);
+  } catch (err) {
+    toast(`the ask session could not be opened: ${err.message || err}`, null, true);
+  }
 }
 
 function openWorkSession(session) {
@@ -5722,6 +5755,7 @@ function openViewForHash(h) {
   const work = h.match(/^work=([A-Za-z0-9_.-]+)$/);
   const runner = h.match(RUNNER_HASH);
   if (pr) openPRView(pr[1]);
+  else if (work && work[1] === ASK_SESSION) openAsk(false);
   else if (work) openWorkSession(work[1]);
   else if (runner) { if (runner[1]) RUNNER_DEV = runner[1]; openRunner(); }
   else if (h === "todo") { composeReset(); el("compose").hidden = false; el("todo-prompt").focus(); }
@@ -6390,8 +6424,9 @@ function renderPRView() {
   if (el("prview").hidden || !PRVIEW) return;
   const work = String(PRVIEW).startsWith("work:") ? String(PRVIEW).slice(5) : null;
   const lead = work && work === (panel("dev_red").data || {}).lead_session;
+  const ask = work === ASK_SESSION;
   if (work) {
-    el("pv-num").textContent = lead ? "dev red" : "new work";
+    el("pv-num").textContent = lead ? "dev red" : ask ? "ask" : "new work";
     el("pv-gh").hidden = true;
     // Removing goes through the same handler the list row uses, so the prompt
     // is named in the confirmation and the removal still offers its undo. The
@@ -6406,8 +6441,9 @@ function renderPRView() {
     if (rm) {
       const card = ((STATE && STATE.todos) || []).find(t => t.session === work);
       // The lead has no card to remove, and the board brings it back while
-      // dev is red, so a Remove here could only ever say it did nothing.
-      rm.hidden = lead;
+      // dev is red, so a Remove here could only ever say it did nothing. The
+      // ask session has no card either.
+      rm.hidden = lead || ask;
       rm.onclick = () => {
         if (!card) { toast("this session has no saved prompt to remove", null, true); return; }
         const id = card.id;
@@ -6419,7 +6455,7 @@ function renderPRView() {
       el("prviewbody").innerHTML = `
       <div class="rmain">
         <div class="rhero">
-          <div class="rk">${lead ? "the board's own session, no pull request" : "/pr — no pull request yet"}</div>
+          <div class="rk">${lead || ask ? "the board's own session, no pull request" : "/pr — no pull request yet"}</div>
           <h3 id="pv-title"></h3>
           <!-- The state line carries the backlog toggle beside it, so the id
                moves onto a span of its own: the container is now a row of
@@ -6427,6 +6463,8 @@ function renderPRView() {
           <div class="rbr">
             <span id="pv-state"></span>
             <button class="rbtn tiny" id="pv-backlog-toggle" style="margin-left:10px"></button>
+            <button class="rbtn tiny" id="pv-fresh" style="margin-left:10px" hidden
+              title="Start an empty conversation here. /resume in it brings back the last one.">Fresh chat</button>
           </div>
           <div class="prdesc" id="pv-backlog" hidden></div>
         </div>
@@ -6439,6 +6477,13 @@ function renderPRView() {
       wireBacklog();
     }
     const item = ((STATE && STATE.todos) || []).find(t => t.session === work);
+    el("pv-fresh").hidden = !ask;
+    if (ask) {
+      el("pv-title").textContent = "Ask anything";
+      el("pv-backlog-toggle").hidden = true;
+      el("pv-state").textContent = "one conversation kept open for questions. It reads, and changes nothing unless you ask it to.";
+      return;
+    }
     if (lead) {
       el("pv-title").textContent = "dev-red lead";
       el("pv-backlog-toggle").hidden = true;

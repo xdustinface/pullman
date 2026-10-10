@@ -67,7 +67,8 @@ print(sessions.parse_name('patchly-pr-3343-work'))
 print(sessions.session_name('a26aeb60a56e', 'work'))
 print(sessions.parse_name('patchly-work-a26aeb60a56e'))
 crossed = []
-for name in ['patchly-pr-3049', 'patchly-pr-3049-review', 'patchly-work-a26aeb60a56e']:
+for name in ['patchly-pr-3049', 'patchly-pr-3049-review', 'patchly-work-a26aeb60a56e',
+             'patchly-ask', 'patchly-dev-red-lead']:
     pr, kind = sessions.parse_name(name)
     if sessions.session_name(pr, kind) != name:
         crossed.append(name)
@@ -82,6 +83,26 @@ print('crossed', crossed)
 	pass "and parses back" || fail "work parse wrong: $out"
 [ "$(echo "$out" | sed -n 4p)" = "crossed []" ] &&
 	pass "every name the board owns spells itself again" || fail "round trip broken: $out"
+
+# The board's own sessions, keyed by no card: one fixed name each, and no pull
+# request can borrow their kind to reach one.
+out=$(py "
+import sessions
+print(sessions.session_name(sessions.ASK_ID, sessions.ASK_KIND))
+print(sessions.parse_name('patchly-ask'))
+print(sessions.parse_name('patchly-pr-7-ask'), sessions.parse_name('patchly-pr-7-devred'))
+try:
+    sessions.session_name('7', sessions.ASK_KIND); print('ACCEPTED')
+except sessions.SessionError: print('refused')
+")
+[ "$(echo "$out" | sed -n 1p)" = "patchly-ask" ] &&
+	pass "the ask session has one fixed name" || fail "ask name wrong: $out"
+[ "$(echo "$out" | sed -n 2p)" = "('ask', 'ask')" ] &&
+	pass "which parses back as the board's own, so its terminal can be opened" || fail "ask parse wrong: $out"
+[ "$(echo "$out" | sed -n 3p)" = "None None" ] &&
+	pass "a PR session cannot claim a fixed session's kind" || fail "pr-fixed parse wrong: $out"
+[ "$(echo "$out" | sed -n 4p)" = "refused" ] &&
+	pass "and nothing but its own id names a fixed session" || fail "ask id accepted: $out"
 
 out=$(py "
 import sessions

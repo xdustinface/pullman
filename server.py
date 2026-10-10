@@ -69,6 +69,7 @@ from actions import (
     session_action,
     set_clipboard,
     settings_action,
+    start_ask,
     start_gate,
     start_run,
     stop_run,
@@ -545,6 +546,8 @@ class BoardHandler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
             elif route == "/api/session":
                 self._session(payload)
+            elif route == "/api/ask":
+                self._ask(payload)
             elif route == "/api/term/input":
                 self._term_input(payload)
             elif route == "/api/term/note":
@@ -795,6 +798,15 @@ class BoardHandler(BaseHTTPRequestHandler):
         # had just created did not exist.
         if payload.get("attach", False):
             attach_terminal(result.command[0])
+        self._json(
+            HTTPStatus.OK,
+            {"ok": result.ok, "message": result.message, "session": result.command[0]},
+        )
+
+    def _ask(self, payload: dict) -> None:
+        """Open the ask session, starting it, or a fresh chat in it, as asked."""
+        result = start_ask(self.server.board.cfg.repo_root, fresh=bool(payload.get("fresh")))
+        self.server.board.forget_sessions()
         self._json(
             HTTPStatus.OK,
             {"ok": result.ok, "message": result.message, "session": result.command[0]},

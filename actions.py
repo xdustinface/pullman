@@ -852,9 +852,14 @@ def _model_flag(model: object) -> str:
     return f" --model {chosen}" if chosen else ""
 
 
-def _claude_launch(model: object = None) -> str:
-    """Claude as every board session starts it, before any conversation flag."""
-    return f"{CLAUDE_ENV_GUARD} {CLAUDE_CMD}{_model_flag(model)}"
+def _claude_launch(model: object = None, brief: str | None = None) -> str:
+    """Claude as every board session starts it, before any conversation flag.
+
+    A `brief` rides along as an appended system prompt on every launch, a resume
+    included, since the flag holds for one process and not for the conversation.
+    """
+    extra = f" --append-system-prompt {shlex.quote(brief)}" if brief else ""
+    return f"{CLAUDE_ENV_GUARD} {CLAUDE_CMD}{_model_flag(model)}{extra}"
 
 
 def _claude_command(
@@ -865,6 +870,7 @@ def _claude_command(
     home: Path | None = None,
     model: object = None,
     cid: str | None = None,
+    brief: str | None = None,
 ) -> tuple[str, Path]:
     """The command a session speaks Claude with, and where to run it.
 
@@ -881,7 +887,7 @@ def _claude_command(
     instead. Resuming where it lives also reproduces the `/pr` run's own layout,
     which launched in the main checkout and worked in the worktree from there.
     """
-    cmd = _claude_launch(model)
+    cmd = _claude_launch(model, brief)
     # A caller may name one of the conversations this kind has replaced, to
     # reach it rather than the current one. Never trusted from the payload: the
     # id reaches a shell command, so the caller's is checked against the list the
@@ -896,7 +902,7 @@ def _claude_command(
             # and the board default are for starting one, and applying either
             # here changed the model of a conversation under the operator.
             kept = account_moves.conversation_model(_conversation_path(found, cid))
-            return f"{_claude_launch(kept or model)} --resume {cid}", found
+            return f"{_claude_launch(kept or model, brief)} --resume {cid}", found
     # A brand new conversation, or one whose id cannot be resumed from anywhere.
     # Never the remembered id once Claude holds a conversation under it: it
     # refuses `--session-id` for an id it already knows, and the session is left
@@ -1406,6 +1412,55 @@ def start_dev_red_lead(repo_root: Path, prompt: str, engine: object | None = Non
     return name
 
 
+ASK_BRIEF = Path(__file__).resolve().parent / "prompts" / "ask.md"
+
+
+def _brief(kind: str) -> str | None:
+    """The system prompt a session of this kind launches with, or None.
+
+    One line, so it reads the same whatever shell carries it.
+    """
+    return " ".join(ASK_BRIEF.read_text("utf-8").split()) if kind == sessions.ASK_KIND else None
+
+
+def start_ask(repo_root: Path, fresh: bool = False, engine: object | None = None) -> ActionResult:
+    """Open the session for asking anything, starting it when it is not running.
+
+    One conversation for every question, resumed each time, so a question needs
+    no card and no branch. `fresh` replaces it with an empty one, and the one it
+    replaces stays recorded as superseded, as a fresh review's does. In the main
+    checkout, so it can read the code it is asked about, and so its transcript
+    is filed where every board looks.
+    """
+    engine = engine if engine is not None else backends.current()
+    if not engine.available():
+        raise ActionError("no session backend is installed, so the board cannot hold sessions", 409)
+    if account_moves.is_moving(sessions.ASK_NAME):
+        raise ActionError(
+            "the ask session is restarting on the new account, try again shortly", 409
+        )
+    home = todos.main_checkout(repo_root)
+    command, where = _claude_command(
+        sessions.ASK_ID, sessions.ASK_KIND, home, fresh=fresh, brief=_brief(sessions.ASK_KIND)
+    )
+    try:
+        if fresh:
+            name, started = engine.restart(sessions.ASK_ID, where, command, sessions.ASK_KIND), True
+        else:
+            name, started = engine.ensure(sessions.ASK_ID, where, command, sessions.ASK_KIND)
+    except sessions.SessionError as exc:
+        raise ActionError(f"the ask session could not be started: {exc}", 409) from exc
+    if started:
+        mark_fresh(name)
+    if fresh:
+        message = "fresh chat started, /resume brings back the last one"
+    elif started:
+        message = "ask session started"
+    else:
+        message = "ask session open"
+    return ActionResult(True, 0, message, [name])
+
+
 BACKLOG_ACTIONS = ("add", "edit", "remove", "move", "run", "restore")
 
 
@@ -1645,7 +1700,7 @@ def move_command(
     if found is None:
         return None
     cid, where = found
-    return f"{_claude_launch(model)} --resume {cid}", where
+    return f"{_claude_launch(model, _brief(sess.kind))} --resume {cid}", where
 
 
 def conversation_file(sess: sessions.Session, launched_in: Path, repo_root: Path) -> Path | None:

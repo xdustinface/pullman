@@ -38,14 +38,17 @@ WORK_ID_RE = re.compile(r"^[a-z0-9]{4,32}$")
 # The one kind that is a prefix rather than a suffix, and therefore the one that
 # cannot also be a PR sub-kind. Named so both halves of the naming agree on it.
 WORK_KIND = "work"
-# The board's sessions that belong to no card at all, by kind: so far the lead
-# that fixes a red `dev`. Each has one fixed name outside both namespaces, so no
-# pull request's teardown, no closed-PR reap and no forgotten-card reap can ever
-# match it.
+# The board's sessions that belong to no card at all: the lead that fixes a red
+# `dev`, and the one kept open for asking anything. Each has one fixed name
+# outside both namespaces, so no pull request's teardown, no closed-PR reap and
+# no forgotten-card reap can ever match it.
 DEV_RED_KIND = "devred"
 DEV_RED_ID = "dev-red-lead"
 DEV_RED_NAME = "patchly-dev-red-lead"
-FIXED = {DEV_RED_KIND: (DEV_RED_ID, DEV_RED_NAME)}
+ASK_KIND = "ask"
+ASK_ID = "ask"
+ASK_NAME = "patchly-ask"
+FIXED = {DEV_RED_KIND: (DEV_RED_ID, DEV_RED_NAME), ASK_KIND: (ASK_ID, ASK_NAME)}
 TOUCHED = "@patchly_touched"
 # A named buffer, so a paste never consumes or reorders whatever the operator
 # has in tmux's own buffer stack.
