@@ -3014,10 +3014,14 @@ import pathlib, sys
 root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 page = (root / "scripts/board/web/index.html").read_text()
 fn = ""
-for name in ("function laneTarget(", "function defaultRunTarget("):
+i = page.index("const LAST_DEVICE_KEY =")
+fn += page[i:page.index("\n", i) + 1]
+for name in ("function lastDevices(", "function rememberDevice(", "function laneTarget(", "function defaultRunTarget("):
     start = page.index(name)
     fn += page[start:page.index("\n}\n", start) + 3] + "\n"
 harness = r"""
+const store = {};
+let localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
 let STATE = { appRunPreferred: { android: "RFCT40LLLGB" } };
 let DEVICES = {
   "ios-device": [{ id: "phone" }],
@@ -3042,6 +3046,16 @@ eq("phone", defaultRunTarget(["android", "desktop"]), "even a mix without iOS");
 eq("phone", defaultRunTarget(["core", "ffi"]), "the shared crates alone open on the iPhone");
 eq("phone", defaultRunTarget([]), "and so does a pull request with no labels yet");
 eq("phone", defaultRunTarget(undefined), "or none read at all");
+rememberDevice("android", "adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp");
+eq("adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+   "the phone a lane last ran on wins over its preferred one");
+rememberDevice("android", "adb-gone-phone._adb-tls-connect._tcp");
+eq("adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+   "and a remembered phone that is not attached falls back to the preferred one");
+localStorage = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
+rememberDevice("android", "adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp");
+eq("adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+   "as does storage this browser will not give the page");
 DEVICES.android = DEVICES.android.filter(d => !d.id.includes("RFCT40LLLGB"));
 eq("adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
    "with the preferred phone away, the first real phone, never the emulator");

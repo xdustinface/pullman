@@ -4267,7 +4267,9 @@ document.addEventListener("input", ev => {
   // survives the re-render and keeps its own focus — narrowing is enough.
   if (ev.target && ev.target.id === "mqq") { renderMergeQueue(); return; }
   if (ev.target && ev.target.id === "rundevice") {
-    RUN_DEVICE[ev.target.dataset.for || RUNNER_DEV] = ev.target.value;
+    const lane = ev.target.dataset.for || RUNNER_DEV;
+    RUN_DEVICE[lane] = ev.target.value;
+    rememberDevice(lane, ev.target.value);
     return;
   }
   if (ev.target && ev.target.id === "pv-device") {
@@ -5171,22 +5173,37 @@ async function fetchDevices() {
     const res = await fetch("/api/devices", { headers: { "X-Board-Token": TOKEN } });
     if (!res.ok) return;
     DEVICES = await res.json();
-    // Each lane lands on its own first target until something is picked, so a
-    // lane whose devices are read live is never left pointing at nothing.
+    // Each lane lands on its own target until something is picked, so a lane
+    // whose devices are read live is never left pointing at nothing.
     for (const lane of deviceLanes()) {
-      if (!RUN_DEVICE[lane] && DEVICES[lane].length) RUN_DEVICE[lane] = DEVICES[lane][0].id;
+      if (!RUN_DEVICE[lane] && DEVICES[lane].length) RUN_DEVICE[lane] = laneTarget(lane).id;
     }
     renderRunner(true);
     renderPRView();
   } catch (err) { /* the pickers keep what they had */ }
 }
 
-/* The device a lane offers first: its preferred one when that is attached,
-   otherwise its first that is not an emulator, otherwise its first. */
+/* The device each lane last ran on, kept in this browser. A convenience only:
+   storage that cannot be read is simply no memory, and the lane falls back to
+   its preferred device. */
+const LAST_DEVICE_KEY = "board.lastdevice";
+function lastDevices() {
+  try { return JSON.parse(localStorage.getItem(LAST_DEVICE_KEY) || "{}") || {}; } catch (e) { return {}; }
+}
+function rememberDevice(lane, id) {
+  if (!lane || !id) return;
+  try { localStorage.setItem(LAST_DEVICE_KEY, JSON.stringify({ ...lastDevices(), [lane]: id })); } catch (e) {}
+}
+
+/* The device a lane offers first: the one it last ran on when that is still
+   attached, otherwise its preferred one, otherwise its first that is not an
+   emulator, otherwise its first. */
 function laneTarget(lane) {
   const devices = DEVICES[lane] || [];
+  const last = lastDevices()[lane];
   const want = ((STATE && STATE.appRunPreferred) || {})[lane];
-  return (want && devices.find(d => d.id.includes(want)))
+  return (last && devices.find(d => d.id === last))
+    || (want && devices.find(d => d.id.includes(want)))
     || devices.find(d => !d.id.startsWith("avd-")) || devices[0] || null;
 }
 
@@ -8254,6 +8271,7 @@ function trunkRef() {
 
 async function startRun(target, label) {
   const platform = RUNNER_DEV;
+  rememberDevice(platform, RUN_DEVICE[platform]);
   toast(`starting ${label} on ${runLabel(platform)}\u2026`);
   try {
     const res = await fetch(`/api/run?t=${encodeURIComponent(TOKEN)}`, {
