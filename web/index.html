@@ -5619,6 +5619,16 @@ function wfDisplay(number) {
   // finished without writing an artifact. Either way it is not running, and
   // saying so is the whole point — claiming otherwise is what made the board
   // untrustworthy.
+  // The run never stopped and its owner is alive, yet the session has gone
+  // silent, and a working converge prints the whole time its workflow runs. A
+  // workflow agent whose reply stalled mid-stream leaves exactly this: the
+  // session waiting on the workflow for ever, the artifact still naming its
+  // phase, and nothing moving. "Not running" alone read as a run that had ended
+  // cleanly, beside a pane saying converge was running.
+  if (cs === "idle" && cv && cv.running) {
+    const where = cv.phase || cv.stage || "its run";
+    return { tone: "warn", label: `converge at ${esc(where)} has gone silent${wfStampAge(cv)}`, ticks, rank: 2 };
+  }
   if (cs === "idle")
     return { tone: "idle", label: "converge session open, not running", ticks, rank: 4 };
   // Named from the artifact, never assumed to be converge: `.pr-runs` covers a
