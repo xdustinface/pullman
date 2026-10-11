@@ -450,6 +450,36 @@ for want in "grid_drawn: True" "header_ruled: True" "cells_aligned: True" "too_w
     fi
 done
 
+echo "== a quiet converge is judged by its agents' writes, not its session =="
+# A converge hands its run to a background workflow and its session waits at
+# the prompt, so a quiet session is a run at work, gate included. The one that
+# is stuck is the run whose agents have written nothing: a workflow agent whose
+# reply stalled mid-stream left its session waiting for fifteen hours.
+out=$(py "
+import os, time, server
+transcript(OLD)
+folder = PROJECTS / '-Users-someone-repo'
+agent = folder / OLD / 'subagents' / 'workflows' / 'wf_1' / 'agent-a.jsonl'
+agent.parent.mkdir(parents=True)
+agent.write_text('{}\n', 'utf-8')
+now = time.time()
+hour = server.CONVERGE_STALL_SECONDS
+os.utime(folder / f'{OLD}.jsonl', (now - 5 * hour, now - 5 * hour))
+os.utime(agent, (now - 60, now - 60))
+print('agent_counts:', abs(conversations.last_written(OLD) - (now - 60)) < 1)
+print('working:', server.BoardHandler._quiet_run_state(OLD, now))
+os.utime(agent, (now - 2 * hour, now - 2 * hour))
+print('stalled:', server.BoardHandler._quiet_run_state(OLD, now))
+print('unknown:', server.BoardHandler._quiet_run_state(NEW, now), server.BoardHandler._quiet_run_state(None, now))
+")
+for want in "agent_counts: True" "working: running" "stalled: stalled" "unknown: running running"; do
+    if printf '%s\n' "$out" | grep -qx "$want"; then
+        pass "$want"
+    else
+        fail "$want (got: $out)"
+    fi
+done
+
 if [ "$FAILED" -eq 0 ]; then
     echo "all conversation-following tests passed"
 else

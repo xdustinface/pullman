@@ -3206,7 +3206,7 @@ function renderQueueColumns() {
   const judging = p => {
     const wf = WFLOW[String(p.number)] || {};
     const cs = wf.converge_session;
-    return wf.review === "running" || cs === "running" || cs === "idle";
+    return wf.review === "running" || cs === "running" || cs === "idle" || cs === "stalled";
   };
   const flowReady = flow.filter(settled);
   const flowJudging = flow.filter(p => !settled(p) && judging(p));
@@ -5619,15 +5619,15 @@ function wfDisplay(number) {
   // finished without writing an artifact. Either way it is not running, and
   // saying so is the whole point — claiming otherwise is what made the board
   // untrustworthy.
-  // The run never stopped and its owner is alive, yet the session has gone
-  // silent, and a working converge prints the whole time its workflow runs. A
-  // workflow agent whose reply stalled mid-stream leaves exactly this: the
-  // session waiting on the workflow for ever, the artifact still naming its
-  // phase, and nothing moving. "Not running" alone read as a run that had ended
-  // cleanly, beside a pane saying converge was running.
-  if (cs === "idle" && cv && cv.running) {
-    const where = cv.phase || cv.stage || "its run";
-    return { tone: "warn", label: `converge at ${esc(where)} has gone silent${wfStampAge(cv)}`, ticks, rank: 2 };
+  // A live run none of whose transcripts has been written for an hour. Its
+  // session sitting silent says nothing, since it waits at its prompt while the
+  // workflow works; the server judges this from the agents' own writes. A
+  // workflow agent whose reply stalled mid-stream leaves the session waiting
+  // for ever with the artifact still naming its phase, and "not running" alone
+  // read as a run that had ended cleanly.
+  if (cs === "stalled") {
+    const where = cv && (cv.phase || cv.stage) || "its run";
+    return { tone: "warn", label: `converge at ${esc(where)} has stopped moving${wfStampAge(cv)}`, ticks, rank: 2 };
   }
   if (cs === "idle")
     return { tone: "idle", label: "converge session open, not running", ticks, rank: 4 };

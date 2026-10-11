@@ -184,22 +184,21 @@ run("a converge that really is running still says so",
     converge: { running: true, cycle: 2, budget: 5, phase: "gate" } },
   "converge — cycle 2/5 · gate…");
 
-// A run that never stopped, owned by a live process, whose session has gone
-// silent: a workflow agent stalled mid-reply and the session waits on it for
-// ever. It must name where it stuck and how long ago, never "not running",
-// which reads as a run that ended cleanly.
-run("a live run whose session went silent says it is stuck, and where",
-  { converge_session: "idle",
+// A live run whose agents have written nothing for an hour. The server calls it
+// stalled; the strip must name where it stopped and how long ago, never "not
+// running", which reads as a run that ended cleanly.
+run("a stalled run says it stopped moving, and where",
+  { converge_session: "stalled",
     converge: { stage: "converge", running: true, phase: "verdict", stop: null,
                 stale: false, at: NOW - 15 * 3600 } },
-  "converge at verdict has gone silent · 15h ago");
+  "converge at verdict has stopped moving · 15h ago");
 
 (function () {
-  WFLOW = { "1": { converge_session: "idle",
+  WFLOW = { "1": { converge_session: "stalled",
                    converge: { running: true, phase: "verdict", at: NOW - 15 * 3600 } } };
   const d = wfDisplay(1);
-  if (d.tone === "warn" && d.rank === 2) { console.log("  ok  a silent live run asks for attention"); }
-  else { fails++; console.log("  FAIL a silent live run asks for attention");
+  if (d.tone === "warn" && d.rank === 2) { console.log("  ok  a stalled run asks for attention"); }
+  else { fails++; console.log("  FAIL a stalled run asks for attention");
          console.log("      expected: warn, rank 2"); console.log("      got:      " + d.tone + ", " + d.rank); }
 })();
 

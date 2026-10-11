@@ -360,8 +360,8 @@ def snapshot(
 
     `pulls` carries each PR's number and head sha; `live_reviews` maps a PR
     number to its review pane's current text, for the ones with a review
-    session running; `converge_sessions` maps a PR number to `running` or
-    `ended` for the ones with a converge session, which is the liveness signal
+    session running; `converge_sessions` maps a PR number to `running`, `idle`,
+    `stalled` or `ended` for the ones with a converge session, which is the liveness signal
     that needs no artifact. A PR with nothing going on is simply absent, so the
     page never has to filter out empty entries.
 

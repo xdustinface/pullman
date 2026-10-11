@@ -107,6 +107,12 @@ LANE_CAP_TICK_SECONDS = 0.25
 # rather than running. Generous: a Claude between agent turns can be quiet for
 # a few seconds, and calling a live run idle is the worse error of the two.
 CONVERGE_QUIET_SECONDS = 45.0
+# How long a live converge run may go without any of its transcripts being
+# written before it is reported as stalled. Its session sits silent at the
+# prompt while the workflow works, so silence there is normal; its agents write
+# on every reply and tool result, and a single tool call is capped well under
+# this, so an hour of nothing is a run that is no longer moving.
+CONVERGE_STALL_SECONDS = 3600.0
 # How often sessions are checked for having outlived the macOS login. A login
 # ends a few times a month, so checking on every poll would read the whole
 # process table every two seconds to find nothing.
@@ -1259,7 +1265,10 @@ class BoardHandler(BaseHTTPRequestHandler):
                 folded[sess.pr] = pr
                 continue
             if sess.kind == "converge":
-                converge[pr] = self._session_state(ended[sess.name], quiet)
+                state_now = self._session_state(ended[sess.name], quiet)
+                if state_now == "idle" and (by_pr[pr].get("pr_run") or {}).get("running"):
+                    state_now = self._quiet_run_state(workflow.claude_id(pr, "converge"), now)
+                converge[pr] = state_now
                 continue
             if not sess.is_review:
                 continue
@@ -1482,6 +1491,19 @@ class BoardHandler(BaseHTTPRequestHandler):
         if ended:
             return "ended"
         return "running" if quiet is not None and quiet < CONVERGE_QUIET_SECONDS else "idle"
+
+    @staticmethod
+    def _quiet_run_state(cid: str | None, now: float) -> str:
+        """`running` or `stalled`, for a live run whose session has gone quiet.
+
+        Only an hour of nothing written is called stalled. A transcript that
+        cannot be found is no evidence, and calling a working run stuck is the
+        worse error of the two.
+        """
+        written = conversations.last_written(cid)
+        if written is not None and now - written >= CONVERGE_STALL_SECONDS:
+            return "stalled"
+        return "running"
 
     @staticmethod
     def _attributed_pr(sess: sessions.Session, by_pr: dict[str, dict]) -> str | None:

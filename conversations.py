@@ -29,6 +29,7 @@ it was before this module existed — which is the bug, and no worse than it.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import subprocess
@@ -152,6 +153,36 @@ def _current_id(pids: list[int]) -> str | None:
 def _has_transcript(cid: str) -> bool:
     """Whether Claude has filed a transcript for this conversation anywhere."""
     return any(PROJECTS_DIR.glob(f"*/{cid}.jsonl"))
+
+
+# Where each conversation's transcript was found, since finding it means a glob
+# across every project directory and a transcript never moves once filed.
+_TRANSCRIPTS: dict[str, Path] = {}
+
+
+def last_written(cid: str | None) -> float | None:
+    """When this conversation, or any agent it started, last wrote its transcript.
+
+    A run delegated to a background workflow leaves its own session silent at
+    the prompt while the agents work, so the session's output says nothing
+    about whether the run is moving. The agents' transcripts do: each one is
+    written on every reply and tool result. None when no transcript is found,
+    which is no evidence either way.
+    """
+    if not cid:
+        return None
+    path = _TRANSCRIPTS.get(cid)
+    if path is None:
+        path = next(iter(PROJECTS_DIR.glob(f"*/{cid}.jsonl")), None)
+        if path is None:
+            return None
+        _TRANSCRIPTS[cid] = path
+    files = [path, *(f for f in (path.parent / cid / "subagents").rglob("*") if f.is_file())]
+    stamps = []
+    for f in files:
+        with contextlib.suppress(OSError):
+            stamps.append(f.stat().st_mtime)
+    return max(stamps, default=None)
 
 
 def follow(live) -> dict[str, str]:
