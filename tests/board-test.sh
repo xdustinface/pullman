@@ -2933,6 +2933,40 @@ EXTRACT
     rm -f "$PN_JS"
 fi
 
+section "a pasted screenshot becomes a path in the prompt"
+
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    PS_JS=$(mktemp -t board-paste-XXXXXX.js)
+    if python3 - "$ROOT" "$PS_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+fn = ""
+for name in ("async function transferPaths(", "async function storeFile(",
+             "async function clipboardPaths(", "function uriListPaths("):
+    start = page.index(name)
+    fn += page[start:page.index("\n}\n", start) + 3] + "\n"
+harness = (root / "scripts/tests/fixtures/board-paste-harness.js").read_text()
+out.write_text(harness.replace("(async () => {", fn + "\n(async () => {", 1))
+EXTRACT
+    then
+        if OUT=$(node "$PS_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "a paste keeps its bytes for the board, whether or not the pasteboard could be read"
+        else
+            fail "paste: $(echo "$OUT" | grep -A2 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract the paste helpers from the page — have they been renamed?"
+    fi
+    rm -f "$PS_JS"
+fi
+grep -q 'mountPathTarget(el("todo-prompt"), text => insertAtCaret(el("todo-prompt"), text));' "$ROOT/scripts/board/web/index.html" \
+    && pass "the new work prompt box takes pasted and dropped files" \
+    || fail "the new work prompt box no longer takes pasted files"
+
 section "the desktop app's Mac lane reads apart from the iPhone app's"
 
 # Both Mac lanes are labelled "Mac". In the grouped picker that is right, since

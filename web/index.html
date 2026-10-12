@@ -7958,6 +7958,11 @@ async function transferPaths(dt, pasted) {
   if (!dt) return [];
   const named = uriListPaths(dt);
   if (named.length) return named;
+  // Taken before anything is awaited. The browser empties a paste's clipboard
+  // data once its event has been dispatched, so after the pasteboard question
+  // below a captured screenshot would be gone, and the fallback for a clipboard
+  // the board could not read would find no file at all.
+  const files = Array.from(dt.files || []);
   // A paste asks the board what is actually on the pasteboard before trusting
   // the bytes in hand. For a file copied rather than captured — picked up in
   // Finder, or arriving from a phone — macOS offers a reference and a promise,
@@ -7968,7 +7973,6 @@ async function transferPaths(dt, pasted) {
     const resolved = await clipboardPaths();
     if (resolved.length) return resolved;
   }
-  const files = Array.from(dt.files || []);
   if (!files.length) {
     toast("that drop had no file in it", null, true);
     return [];
