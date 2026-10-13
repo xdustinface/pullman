@@ -643,12 +643,17 @@ class Sess:
     def __init__(self, pr, kind): self.pr, self.kind = pr, kind
 
 class Fake:
-    def __init__(self, kinds=(), other=(), screen='⏵⏵ on' + chr(10) + '> '):
+    def __init__(self, kinds=(), other=(), screen='⏵⏵ on' + chr(10) + '> ', dirs=None):
         self.sessions = [Sess('9', k) for k in kinds] + list(other)
         self._screen = screen
         self.restarted = []
+        self.dirs = dirs or {}
+        self.ensured_in = None
     def available(self): return True
     def live(self): return self.sessions
+    def launched(self, nm):
+        where = self.dirs.get(nm, '$WORK')
+        return (Path(where) if where else None, 1)
     def name(self, pr, kind):
         return f'patchly-pr-{pr}' if kind == 'main' else f'patchly-pr-{pr}-{kind}'
     def exists(self, nm): return any(nm == self.name(s.pr, s.kind) for s in self.sessions)
@@ -656,15 +661,17 @@ class Fake:
     def restart(self, pr, cwd, cmd, kind):
         self.restarted.append(kind)
         return self.name(pr, kind)
-    def ensure(self, pr, cwd, cmd, kind): return (self.name(pr, kind), False)
+    def ensure(self, pr, cwd, cmd, kind):
+        self.ensured_in = cwd
+        return (self.name(pr, kind), False)
     def send(self, name, text): pass
     def wait_until_ready(self, name, timeout): return True
 
-def act(tmux, action, **extra):
+def act(tmux, action, cwd=Path('$WORK'), **extra):
     payload = {'pr': '9', 'action': action}
     payload.update(extra)
     try:
-        r = actions.session_action(Path('/main'), payload, cwd=Path('$WORK'), tmux=tmux)
+        r = actions.session_action(Path('/main'), payload, cwd=cwd, tmux=tmux)
         return 'ok:' + r.command[0]
     except actions.ActionError as exc:
         return 'refused:' + str(exc) + ':retry=' + str(exc.retry)
@@ -677,6 +684,16 @@ print('same-kind', act(Fake(kinds=['converge']), 'converge'))
 # A work session is keyed by a todo id and never by a pull request number.
 print('work-ignored', act(Fake(other=[Sess('abc123def456', 'work')]), 'converge'))
 print('nothing-live', act(Fake(), 'converge'))
+# A main session opened before the branch had a worktree stands somewhere else,
+# and holds nothing in this tree. One whose directory cannot be read still counts.
+print('main-elsewhere', act(Fake(kinds=['main'], dirs={'patchly-pr-9': '/elsewhere'}), 'converge'))
+print('main-unknown', act(Fake(kinds=['main'], dirs={'patchly-pr-9': ''}), 'converge'))
+# With no worktree, a session opens in the main checkout, never in whatever tree
+# the board itself was started from.
+actions.todos.main_checkout = lambda root: Path('/checkout')
+fake = Fake()
+act(fake, 'open', cwd=None)
+print('no-worktree-opens-in', fake.ensured_in)
 ")
 echo "$out" | grep -q "^converge-on-review refused:#9's review session is already in that worktree" \
 	&& pass "converge refuses to stand beside a live review, and names it" || fail "collide: $out"
@@ -692,6 +709,13 @@ echo "$out" | grep -q "^work-ignored ok:" \
 	&& pass "a work session never holds a pull request's worktree" || fail "work: $out"
 echo "$out" | grep -q "^nothing-live ok:" \
 	&& pass "and an empty tree opens as it always did" || fail "empty: $out"
+echo "$out" | grep -q "^main-elsewhere ok:patchly-pr-9-converge" \
+	&& pass "a session standing in another directory does not hold this worktree" || fail "elsewhere: $out"
+echo "$out" | grep -q "^main-unknown refused:#9's main session is already" \
+	&& pass "and one whose directory cannot be read is still counted" || fail "unknown: $out"
+echo "$out" | grep -qx "no-worktree-opens-in /checkout" \
+	&& pass "a pull request with no worktree opens its session in the main checkout, not the board's own tree" \
+	|| fail "fallback: $out"
 
 echo
 echo "== replacing a busy session is refused, and can be insisted past =="

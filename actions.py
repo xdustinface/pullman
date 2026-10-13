@@ -992,8 +992,8 @@ def live_kinds(pr: str, engine: object) -> set[str]:
     return {s.kind for s in engine.live() if s.pr == pr and s.kind != sessions.WORK_KIND}
 
 
-def worktree_holder(pr: str, kind: str, engine: object) -> str | None:
-    """The kind of a different session already standing in this pull request's tree.
+def worktree_holder(pr: str, kind: str, engine: object, where: Path) -> str | None:
+    """The kind of a different session already standing in `where`, this pull request's tree.
 
     Every kind but `merge` opens in the branch's own worktree, so two kinds is
     two Claudes in one directory — each with a fixer that commits and a prologue
@@ -1001,9 +1001,19 @@ def worktree_holder(pr: str, kind: str, engine: object) -> str | None:
     waiting in one tree inside nine hours.
 
     The same kind is not a collision: that is the session itself, and opening it
-    attaches rather than adding a writer.
+    attaches rather than adding a writer. Nor is one standing somewhere else,
+    such as a main session opened before the branch had a worktree, which held
+    the converge off a tree it was never in. A session whose directory cannot
+    be read is counted, since a second writer is the worse mistake.
     """
-    return next((k for k in sorted(live_kinds(pr, engine)) if k != kind), None)
+    target = where.resolve()
+    for other in sorted(live_kinds(pr, engine)):
+        if other == kind:
+            continue
+        launched, _ = engine.launched(sessions.session_name(pr, other))
+        if launched is None or launched.resolve() == target:
+            return other
+    return None
 
 
 def refuse_busy_replace(pr: str, kind: str, engine: object, force: bool) -> None:
@@ -1055,7 +1065,8 @@ def session_action(
     `/rebase` rebase whichever branch happens to be checked out there, and
     `/check` read a diff belonging to something else. Falling back to the main
     checkout is the honest default — wrong branch, but not a *different* branch's
-    work.
+    work. Never `repo_root` itself, which is wherever the board was started: run
+    from a feature worktree, that is exactly a different branch's work.
     """
     pr = str(payload.get("pr", "")).strip().lstrip("#")
     action = str(payload.get("action", "open")).strip()
@@ -1068,6 +1079,10 @@ def session_action(
     engine = tmux if tmux is not None else backends.current()
     if not engine.available():
         raise ActionError("tmux is not installed, so the board cannot hold sessions", 409)
+    # The other place a conversation for this pull request can be filed. A `/pr`
+    # run launches in the main checkout and works in the worktree from there, so
+    # the transcript belongs to the checkout even though the work does not.
+    home = todos.main_checkout(repo_root)
     if action == "merge":
         # A session that already holds this pull request runs the merge, rather
         # than a third Claude opening beside it. /merge even falls back to "the
@@ -1083,7 +1098,9 @@ def session_action(
         chosen = merge_host_kind(pr, str(payload.get("in_kind", "")).strip(), engine)
         if chosen:
             spec = {"kind": chosen, "send": spec["send"], "fresh": False}
-    else:
+    at_home = spec.get("home") == "repo"
+    where = home if at_home or not (cwd and cwd.is_dir()) else cwd
+    if action != "merge":
         # Every other action opens in the branch's own worktree, so a live
         # session of another kind there is a second writer rather than a second
         # window. `merge` is exempt above because it asks the same question and
@@ -1091,7 +1108,7 @@ def session_action(
         # redirects into that session instead of refusing. A converge or a check
         # each drive their own loop, and typing one into a session running the
         # other stacks two loops in one conversation.
-        holder = worktree_holder(pr, spec["kind"], engine)
+        holder = worktree_holder(pr, spec["kind"], engine, where)
         if holder is not None:
             raise ActionError(
                 f"#{pr}'s {holder} session is already in that worktree. Open it rather than "
@@ -1104,12 +1121,6 @@ def session_action(
             "it will not create one",
             409,
         )
-    at_home = spec.get("home") == "repo"
-    where = repo_root if at_home or not (cwd and cwd.is_dir()) else cwd
-    # The other place a conversation for this pull request can be filed. A `/pr`
-    # run launches in the main checkout and works in the worktree from there, so
-    # the transcript belongs to the checkout even though the work does not.
-    home = todos.main_checkout(repo_root)
 
     # Asked about the conversation this is actually reopening, which is the
     # named one when a superseded id was given: the current id may well have no

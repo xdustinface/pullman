@@ -1580,13 +1580,13 @@ class BoardHandler(BaseHTTPRequestHandler):
                 if pull.get("worktree"):
                     tree = Path(pull["worktree"])
                 break
-        where = tree if tree and tree.is_dir() else board.cfg.repo_root
         # And the main checkout, because a `/pr` run launches there and works in
         # the worktree from there, so its conversation is filed against the
         # checkout. Asking only about the worktree is what reported "nothing to
         # bring back" over a live session and let the next press open an empty
         # conversation beside it.
         home = todos.main_checkout(board.cfg.repo_root)
+        where = tree if tree and tree.is_dir() else home
         self._json(
             HTTPStatus.OK,
             {
