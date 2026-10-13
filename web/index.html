@@ -279,6 +279,7 @@ button { font: inherit; color: inherit; }
 .arow .nm { font-size: 13px; font-weight: 600; color: var(--ink); min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arow .nm .plan { margin-left: 7px; font-size: 10.5px; font-weight: 400; color: var(--mut); }
+.arow .nm .plan.ended { color: var(--bad); font-weight: 600; }
 .arow .tag { font-size: 10px; font-weight: 600; padding: 0 6px; line-height: 15px; border-radius: 999px;
   white-space: nowrap; justify-self: end; }
 .arow .tag.use { background: var(--accent); color: var(--accent-ink); }
@@ -1759,6 +1760,11 @@ function renderDevRed() {
 // at rest, and the chip and panel say how far that has got.
 const ACCOUNT_STALE = 35 * 60;
 const ACCOUNT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const ACCOUNT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// The plan types a subscription leaves behind. Anything else on a profile that
+// was read means the subscription has run out. An empty type is a profile never
+// read, which says nothing either way.
+const ACCOUNT_PAID_TYPES = ["claude_max", "claude_pro", "claude_team", "claude_enterprise"];
 const REFRESH_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.7-3.97"/><path d="M13.6 2.6v3.3h-3.3"/></svg>`;
 let ACCOUNT_SWITCH = null;
 let ACCOUNT_LANDED = null;
@@ -1776,8 +1782,31 @@ function accountWindow(w, t) {
   return { pct, at: w.resets_at || null };
 }
 
+/* The next day a monthly subscription that began at `started` bills again.
+
+   Only the start is known: nothing on this machine says whether a plan is billed
+   monthly or yearly, or has been cancelled, so this is the day a monthly plan
+   renews on. A month too short for the start day bills on its last day, as
+   Stripe does. */
+function accountRenewal(started, t) {
+  const start = new Date(started || "");
+  if (isNaN(start.getTime())) return null;
+  const now = new Date(t * 1000);
+  for (let ahead = 0; ahead < 2; ahead++) {
+    const year = now.getFullYear(), month = now.getMonth() + ahead;
+    const last = new Date(year, month + 1, 0).getDate();
+    const at = new Date(year, month, Math.min(start.getDate(), last), start.getHours(), start.getMinutes());
+    if (at > now) return at;
+  }
+  return null;
+}
+
 function accountView(a, t) {
   const v = { name: a.name, plan: a.plan || "", email: a.email || "", active: !!a.active };
+  const type = a.plan_type || "";
+  v.lapsed = !!a.logged_in && type !== "" && !ACCOUNT_PAID_TYPES.includes(type);
+  const renews = v.lapsed ? null : accountRenewal(a.subscribed_at, t);
+  v.renews = renews ? `${renews.getDate()} ${ACCOUNT_MONTHS[renews.getMonth()]}` : "";
   if (!a.logged_in) return Object.assign(v, { kind: "nologin", room: -1 });
   const l = a.limits;
   if (!l || !l.five_hour || !l.seven_day) return Object.assign(v, { kind: "never", room: -1 });
@@ -1817,6 +1846,8 @@ function accountMeter(key, w, v, t) {
 
 function accountTitle(v, failed) {
   let title = [v.email, v.plan].filter(Boolean).join(", ");
+  if (v.renews) title += `. Renews ${v.renews}, counted monthly from when the subscription began`;
+  if (v.lapsed) title += ". Its plan is no longer a paid one, so the subscription has ended";
   if (v.blocked) title += `. Out of ${v.blocked === "week" ? "weekly" : "session"} usage until ${accountDay(v.until)}: switching is allowed, but sessions stall until then`;
   if (v.stale) title += ". These numbers are over 35 minutes old";
   if (failed) title += `. Switch failed: ${ACCOUNT_SWITCH.failed}`;
@@ -1837,7 +1868,9 @@ function accountRow(v, t, busy) {
   else if (v.suggested) tag = `<span class="tag next">best next</span>`;
   const can = v.kind !== "nologin" && !v.active && !busy;
   const go = can ? `<span class="go">${v.blocked ? "use anyway" : "use this"}</span>` : "";
-  const head = `<span class="nm">${esc(v.name)}${v.plan ? `<span class="plan">${esc(v.plan)}</span>` : ""}</span>${tag}${go}`;
+  const plan = v.lapsed ? `<span class="plan ended">no paid plan</span>`
+    : v.plan ? `<span class="plan">${esc(v.plan)}${v.renews ? ` · renews ${v.renews}` : ""}</span>` : "";
+  const head = `<span class="nm">${esc(v.name)}${plan}</span>${tag}${go}`;
   let body;
   if (v.kind === "nologin") {
     body = `<span class="why">Not logged in. Run <code>claude-${esc(v.name)}</code> in a terminal.</span>`;

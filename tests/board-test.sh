@@ -4445,6 +4445,37 @@ EXTRACT
     rm -f "$AM_JS"
 fi
 
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    AP_JS=$(mktemp -t board-accountplan-XXXXXX.js)
+    if python3 - "$ROOT" "$AP_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+code = ""
+for name in ("const ACCOUNT_STALE =", "const ACCOUNT_MONTHS =", "const ACCOUNT_PAID_TYPES ="):
+    start = page.index(name)
+    code += page[start:page.index(";\n", start) + 2]
+for name in ("function accountWindow(", "function accountRenewal(", "function accountView("):
+    start = page.index(name)
+    code += page[start:page.index("\n}\n", start) + 3] + "\n"
+harness = (root / "scripts/tests/fixtures/board-accountplan-harness.js").read_text()
+out.write_text(code + "\n" + harness)
+EXTRACT
+    then
+        if OUT=$(node "$AP_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "an account says when it renews, and when its plan has ended"
+        else
+            fail "account plan: $(echo "$OUT" | grep -A2 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract the account plan helpers from the page — have they been renamed?"
+    fi
+    rm -f "$AP_JS"
+fi
+
 # ---------------------------------------------------------------------------
 section "a breakage claimed on dev"
 # ---------------------------------------------------------------------------
