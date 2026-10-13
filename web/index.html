@@ -312,6 +312,7 @@ button { font: inherit; color: inherit; }
 .arow.active .nm { color: var(--accent); }
 .arow.nologin, .arow.never { cursor: default; }
 .arow.nologin .nm { color: var(--mut); font-weight: 500; }
+.arow.dead:not(.active) .nm { color: var(--bad); }
 .arow.never { cursor: pointer; }
 .arow.pending::after { content: ""; position: absolute; inset: auto 0 0 0; height: 2px;
   background: linear-gradient(90deg, transparent, var(--accent), transparent);
@@ -1808,6 +1809,9 @@ function accountView(a, t) {
   const renews = v.lapsed ? null : accountRenewal(a.subscribed_at, t);
   v.renews = renews ? `${renews.getDate()} ${ACCOUNT_MONTHS[renews.getMonth()]}` : "";
   if (!a.logged_in) return Object.assign(v, { kind: "nologin", room: -1 });
+  // Its saved login is on disk but stopped answering at the last check. Its
+  // numbers are from before then, so they are not shown as if it could work.
+  if (a.probe_failed_at) return Object.assign(v, { kind: "dead", room: -1 });
   const l = a.limits;
   if (!l || !l.five_hour || !l.seven_day) return Object.assign(v, { kind: "never", room: -1 });
   const s = accountWindow(l.five_hour, t), w = accountWindow(l.seven_day, t);
@@ -1850,6 +1854,7 @@ function accountTitle(v, failed) {
   if (v.lapsed) title += ". Its plan is no longer a paid one, so the subscription has ended";
   if (v.blocked) title += `. Out of ${v.blocked === "week" ? "weekly" : "session"} usage until ${accountDay(v.until)}: switching is allowed, but sessions stall until then`;
   if (v.stale) title += ". These numbers are over 35 minutes old";
+  if (v.kind === "dead") title += ". The last check could not get a reply through its saved login";
   if (failed) title += `. Switch failed: ${ACCOUNT_SWITCH.failed}`;
   return title;
 }
@@ -1865,6 +1870,7 @@ function accountRow(v, t, busy) {
   else if (failed) tag = `<span class="tag fail">failed</span>`;
   else if (v.active) tag = `<span class="tag use">in use</span>`;
   else if (v.blocked) tag = `<span class="tag out">out</span>`;
+  else if (v.kind === "dead") tag = `<span class="tag out">needs login</span>`;
   else if (v.suggested) tag = `<span class="tag next">best next</span>`;
   const can = v.kind !== "nologin" && !v.active && !busy;
   const go = can ? `<span class="go">${v.blocked ? "use anyway" : "use this"}</span>` : "";
@@ -1876,6 +1882,10 @@ function accountRow(v, t, busy) {
     body = `<span class="why">Not logged in. Run <code>claude-${esc(v.name)}</code> in a terminal.</span>`;
   } else if (v.kind === "never") {
     body = `<span class="why">Logged in, no numbers yet. <button data-act="refresh">Check now</button></span>`;
+  } else if (v.kind === "dead") {
+    body = v.active
+      ? `<span class="why">Its login stopped working. Run <code>/login</code> in any session, then <button data-act="refresh">Check now</button></span>`
+      : `<span class="why">Its saved login stopped working. Run <code>claude-${esc(v.name)}</code> in a terminal and <code>/login</code>, then <button data-act="refresh">Check now</button></span>`;
   } else {
     body = accountMeter("5h", v.s, v, t) + accountMeter("wk", v.w, v, t);
   }
@@ -1938,7 +1948,7 @@ function accountChip(vs, refreshing) {
   const live = vs.find(v => v.active);
   const v = pending ? vs.find(x => x.name === pending) : live;
   const cls = ["acct-chip", ACCOUNT_OPEN ? "open" : "", pending ? "busy" : "", failed ? "failed" : "",
-    !pending && v && v.blocked ? "out" : "", !pending && v && v.stale ? "stale" : ""].join(" ");
+    !pending && v && (v.blocked || v.kind === "dead") ? "out" : "", !pending && v && v.stale ? "stale" : ""].join(" ");
   let met = "";
   let title;
   if (pending) {
@@ -1955,6 +1965,9 @@ function accountChip(vs, refreshing) {
     title = `Every session runs on ${v.name}. Session ${v.s.pct}% used, weekly ${v.w.pct}%`
       + `; the ${which} window is the tighter one`
       + (tight.at ? `, resetting ${accountDay(tight.at)}` : "") + (rest ? `. ${rest}` : "");
+  } else if (v.kind === "dead") {
+    met = `<span class="met">needs login</span>`;
+    title = `Every session runs on ${v.name}, and its login stopped working. Run /login in any session.`;
   } else {
     met = `<span class="met">${v.kind === "nologin" ? "not logged in" : "no numbers yet"}</span>`;
     title = `Every session runs on ${v.name}. ${v.kind === "nologin"

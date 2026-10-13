@@ -4,6 +4,8 @@
 // The invariant: an account says the day its subscription next bills, counted
 // monthly from when it began, and says plainly when its plan is no longer a
 // paid one, without mistaking a profile that was never read for an ended one.
+// An account whose saved login stopped answering says it needs a login rather
+// than showing numbers from before it died.
 let fails = 0;
 function check(name, got, want) {
   if (got === want) { console.log("  ok  " + name); return; }
@@ -38,5 +40,13 @@ check("a profile never read is not called ended",
   accountView({ ...base, plan: "", plan_type: "" }, t).lapsed, false);
 check("an account logged out is not called ended",
   accountView({ ...base, logged_in: false, plan_type: "claude_free" }, t).lapsed, false);
+
+const limits = { updated_at: t, five_hour: { used_percentage: 10 }, seven_day: { used_percentage: 20 } };
+check("a saved login that stopped answering reads as needing a login, not as usable",
+  accountView({ ...base, plan_type: "claude_max", limits, probe_failed_at: t - 60 }, t).kind, "dead");
+check("and is never offered as the best next account",
+  accountView({ ...base, plan_type: "claude_max", limits, probe_failed_at: t - 60 }, t).room, -1);
+check("an account whose last check answered is usable",
+  accountView({ ...base, plan_type: "claude_max", limits, probe_failed_at: null }, t).kind, "ok");
 
 process.exit(fails ? 1 : 0);

@@ -49,12 +49,13 @@ class AccountsProvider:
     def use(self, name: str) -> str:
         """Switch every session to `name`, returning the tool's own message.
 
-        Slow at worst rather than instant: the tool may renew the active login
-        first, or wait for a limits check holding its lock.
+        Slow at worst rather than instant: the tool sends the target a reply
+        first to prove its saved login still answers, may renew the active
+        login too, and may wait for a limits check holding its lock.
         """
         if not NAME.match(name):
             raise ValueError(f"{name!r} is not an account name")
-        out = run([str(self.cfg.command), "use", name], timeout=150)
+        out = run([str(self.cfg.command), "use", name], timeout=240)
         return out.strip().splitlines()[-1] if out.strip() else f"switched to {name}"
 
     def refresh(self) -> bool:

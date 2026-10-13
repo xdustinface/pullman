@@ -4466,7 +4466,7 @@ EXTRACT
     then
         if OUT=$(node "$AP_JS" 2>&1); then
             echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "an account says when it renews, and when its plan has ended"
+            pass "an account says when it renews, when its plan has ended, and when its login has died"
         else
             fail "account plan: $(echo "$OUT" | grep -A2 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
         fi
