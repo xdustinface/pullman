@@ -75,8 +75,8 @@ grep -q 'process.environment = ' "$SWIFT" ||
 # written one line past the signing block and produced exactly that: a permission
 # dialog every few seconds, saying nothing about why.
 BUILD="scripts/board/shell/build.sh"
-stamp_at=$(grep -n '>"\$stamp_file"' "$BUILD" | cut -d: -f1 | head -1)
-sign_at=$(grep -n 'codesign --force' "$BUILD" | cut -d: -f1 | head -1)
+stamp_at=$(grep -n '>"\$stamp_file"' "$BUILD" | cut -d: -f1 | head -1 || true)
+sign_at=$(grep -n 'codesign --force' "$BUILD" | cut -d: -f1 | head -1 || true)
 if [ -z "$stamp_at" ] || [ -z "$sign_at" ]; then
 	fail "the build no longer stamps or no longer signs, so this guard is reading the wrong file"
 elif [ "$stamp_at" -gt "$sign_at" ]; then
