@@ -188,6 +188,10 @@ HELD_MODE_GRACE = 1.0
 # otherwise hold a tmux client attached for ever — which is visible as a phantom
 # client resizing the session for a window nobody is looking at.
 IDLE_TIMEOUT = 90.0
+# How long a closed terminal's program gets to exit before it is killed. Closing
+# the pty hangs it up, which ends it in milliseconds; this only bounds one that
+# ignores both the hangup and the SIGTERM.
+REAP_GRACE = 2.0
 
 
 def _clamped(rows: int, cols: int) -> tuple[int, int]:
@@ -309,6 +313,8 @@ class Terminal:
         # reconnect re-announcing the same numbers is applied rather than
         # skipped, which is exactly the case that must not be deduplicated.
         self.size: tuple[int, int] | None = None
+        self.reaped = False
+        self._reap_lock = threading.RLock()
         self.pid, self.fd = pty.fork()
         if self.pid == 0:  # pragma: no cover - the child never returns
             try:
@@ -483,20 +489,47 @@ class Terminal:
         self.closed = True
         with contextlib.suppress(OSError):
             os.close(self.fd)
-        with contextlib.suppress(OSError, ProcessLookupError):
-            os.kill(self.pid, signal.SIGTERM)
-        with contextlib.suppress(OSError, ChildProcessError):
-            os.waitpid(self.pid, os.WNOHANG)
+        self._signal(signal.SIGTERM)
+        # Waited on from a thread because the program is still on its way out
+        # when the signal returns, so a wait here finds nothing to collect, and
+        # an uncollected child stays in the process table as a zombie for the
+        # life of the board. Blocking here instead would hold the `Terminals`
+        # lock that `sweep` and `open` call this under.
+        threading.Thread(target=self._reap_after_close, daemon=True).start()
+
+    def _reap_after_close(self) -> None:
+        deadline = time.monotonic() + REAP_GRACE
+        while not self._reap(os.WNOHANG):
+            if time.monotonic() >= deadline:
+                self._signal(signal.SIGKILL)
+                self._reap(0)
+                return
+            time.sleep(0.05)
+
+    def _reap(self, flags: int) -> bool:
+        """Collect the program's exit status. True once it has been collected."""
+        with self._reap_lock:
+            if not self.reaped:
+                try:
+                    pid, _ = os.waitpid(self.pid, flags)
+                except OSError:
+                    pid = self.pid
+                self.reaped = pid != 0
+            return self.reaped
+
+    def _signal(self, sig: int) -> None:
+        # Only while uncollected: until then the pid is still this child's, and
+        # once collected it is free for the system to hand to any process.
+        with self._reap_lock:
+            if not self._reap(os.WNOHANG):
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(self.pid, sig)
 
     @property
     def alive(self) -> bool:
         if self.closed:
             return False
-        try:
-            pid, _ = os.waitpid(self.pid, os.WNOHANG)
-        except (OSError, ChildProcessError):
-            return False
-        return pid == 0
+        return not self._reap(os.WNOHANG)
 
     # -- io ----------------------------------------------------------------
 

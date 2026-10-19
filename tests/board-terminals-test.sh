@@ -1116,6 +1116,53 @@ terms = terminals.Terminals()
 t = terms.open("probe-alt-silent", ["/bin/sh", "-c", "sleep 3"])
 print("ok" if not t.on_alternate_screen(wait=0.2) else "silence read as fullscreen")'
 
+section "a closed terminal leaves no zombie behind"
+
+# The leak this closes: `close` collected the program's exit status the instant
+# after signalling it, before it had exited, and nothing asked again. Every idle
+# sweep left one zombie on the board server, which grew past fifteen hundred.
+REAP_PROBE_HELPERS='
+import os, subprocess, time, terminals
+
+def uncollected(terms):
+    """The terminals whose program is still in the process table as our child."""
+    out = subprocess.run(["ps", "-Ao", "pid=,ppid=,stat="], capture_output=True, text=True).stdout
+    pids = {str(t.pid) for t in terms}
+    return [row for row in out.splitlines() if row.split()[0] in pids and row.split()[1] == str(os.getpid())]
+
+def collected(terms, within):
+    deadline = time.time() + within
+    while uncollected(terms):
+        if time.time() >= deadline:
+            return False
+        time.sleep(0.05)
+    return True
+'
+
+probe "closing running terminals collects every program" "$REAP_PROBE_HELPERS"'
+terms = [terminals.Terminal("probe-reap", ["sleep", "60"]) for _ in range(5)]
+time.sleep(0.3)
+for t in terms:
+    t.close()
+print("ok" if collected(terms, 3.0) else f"left {uncollected(terms)}")'
+
+probe "closing a terminal whose program already ended collects it" "$REAP_PROBE_HELPERS"'
+term = terminals.Terminal("probe-reap-done", ["true"])
+deadline = time.time() + 3
+while term.alive and time.time() < deadline:
+    time.sleep(0.05)
+if term.alive:
+    raise SystemExit("an ended program still read as alive")
+term.close()
+print("ok" if collected([term], 1.0) else f"left {uncollected([term])}")'
+
+probe "a program that ignores the hangup is killed and collected" "$REAP_PROBE_HELPERS"'
+terminals.REAP_GRACE = 0.5
+term = terminals.Terminal("probe-reap-stubborn", ["/bin/sh", "-c", "trap \"\" HUP TERM; exec sleep 60"])
+time.sleep(0.3)
+term.close()
+print("ok" if collected([term], 3.0) else f"left {uncollected([term])}")'
+
 echo
 if [ "$FAILURES" -eq 0 ]; then
     echo "board-terminals-test: all checks passed"
