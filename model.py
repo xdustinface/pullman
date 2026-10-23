@@ -296,6 +296,11 @@ class LaneActivity:
     # rather than in a separate map so a lane's activity and the verdict drawn
     # from it can never disagree.
     wedged: bool = False
+    # A compile client in the tree is waiting on an sccache server that is busy
+    # compiling. Under load the server queues requests, so a client can wait
+    # with nothing of its own running yet, and that is a queue, not a wedge: a
+    # dead or jammed server compiles nothing for anyone.
+    served: bool = False
 
 
 @dataclass(frozen=True)

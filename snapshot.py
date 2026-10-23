@@ -746,7 +746,10 @@ class Board:
             detached = any(marker in label for marker in cfg.gradle_markers)
             out[str(slot.n)] = dataclasses.replace(
                 found,
-                wedged=past_mark and not detached and found.cpu_percent <= cfg.wedge_cpu_percent,
+                wedged=past_mark
+                and not detached
+                and not found.served
+                and found.cpu_percent <= cfg.wedge_cpu_percent,
             )
         return out
 

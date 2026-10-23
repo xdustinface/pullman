@@ -1565,7 +1565,8 @@ SERVED=$(live_pid)
 printf '%s\n%s\nios-xcframework\n/repo/wt/w\nfeat/w\n' "$WEDGED" "$(($(date +%s) - 4000))" >"$SLOTS/slot-1"
 printf '%s\n%s\ncargo-test\n/repo/wt/b\nfeat/b\n' "$BUSY" "$(($(date +%s) - 4000))" >"$SLOTS/slot-2"
 printf '%s\n%s\nios-ffi ios-dev\n/repo/wt/s\nfeat/s\n' "$SERVED" "$(($(date +%s) - 4000))" >"$SLOTS/slot-3"
-rm -f "$SLOTS/slot-4"
+QUEUED=$(live_pid)
+printf '%s\n%s\nios-ffi ios-dev\n/repo/wt/q\nfeat/q\n' "$QUEUED" "$(($(date +%s) - 4000))" >"$SLOTS/slot-4"
 
 cat >"$WORK/ps-wedge.txt" <<EOF
   PID  PPID  %CPU     ELAPSED      TIME    RSS COMMAND
@@ -1583,6 +1584,9 @@ $SERVED     1   0.0    01:06:40   0:00.40  20000 bash scripts/build-slot.sh run 
  8100  8000 185.0    00:01:09   2:10.00 900000 /Users/dev/.rustup/bin/rustc --crate-name patchly_core -C metadata=aaa111 --out-dir /repo/wt/s/target/ios/deps
  8110  8100  40.0    00:00:05   0:02.00 100000 /usr/bin/ld -o /repo/wt/s/target/ios/x
  8200  8000  90.0    00:00:30   0:30.00 400000 /Users/dev/.rustup/bin/rustc --crate-name patchly_store -C metadata=bbb222 --out-dir /repo/wt/other/target/debug/deps
+$QUEUED     1   0.0    01:06:40   0:00.40  20000 bash scripts/build-slot.sh run --label ios-ffi ios-dev -- scripts/build-ios-xcframework.sh
+ 9100 $QUEUED   0.0    01:06:39   0:20.00  80000 /Users/dev/.cargo/bin/cargo build --target aarch64-apple-ios -p patchly-ffi
+ 9200  9100   0.0    00:00:40   0:00.01  30000 /opt/homebrew/bin/sccache /Users/dev/.rustup/bin/rustc --crate-name patchly_core -C metadata=ccc333 --out-dir /repo/wt/q/target/ios/deps
 EOF
 
 cat >"$WORK/bin/ps" <<EOF
@@ -1620,6 +1624,10 @@ if dump "$WORK/wedge.toml" "$WORK/wedge.out"; then
         "a lane whose compile the sccache server runs for it is not wedged"
     check "$WORK/wedge.out" "$ACT['3']['cpu_percent'] == 225.0 and $ACT['3']['processes'] == 5" \
         "and is credited that compile and its linker, but not another build's"
+    check "$WORK/wedge.out" "'4' not in $W and $ACT['4']['served']" \
+        "a lane whose compile is queued at a busy sccache server is waiting, not wedged"
+    check "$WORK/wedge.out" "not $ACT['1']['served']" \
+        "while a client naming no unit is not taken to be served"
     A="$ACT"
     check "$WORK/wedge.out" "'2' in $A and $A['2']['cpu_percent'] > 100" \
         "every held lane is measured, so a busy one reports what it is burning"
@@ -1657,7 +1665,7 @@ if dump "$WORK/wedge-off.toml" "$WORK/wedge-off.out"; then
         "[i for i in d['items'] if i['key'] == 'lane-1-long'][0]['severity'] == 'attention'" \
         "with no process provider a long-held lane claims nothing about being wedged"
 fi
-rm -f "$WORK/bin/ps" "$SLOTS/slot-1" "$SLOTS/slot-2" "$SLOTS/slot-3"
+rm -f "$WORK/bin/ps" "$SLOTS/slot-1" "$SLOTS/slot-2" "$SLOTS/slot-3" "$SLOTS/slot-4"
 
 # ---------------------------------------------------------------------------
 section "how long a lane's label typically takes"

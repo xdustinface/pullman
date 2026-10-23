@@ -862,9 +862,18 @@ def lane_activity(rows: list[dict], holder_pid: int | None) -> LaneActivity:
             seen_cpu_seconds = True
         delegated.extend(children.get(pid, []))
 
+    served = bool(wanted) and any(
+        compile_unit(row["command"]) is not None
+        and (parent := by_pid.get(row["ppid"])) is not None
+        and exe_name(parent["command"]) == "sccache"
+        and " " not in parent["command"].strip()
+        for row in rows
+    )
+
     idle = deepest[1] if deepest else None
     return LaneActivity(
         found=True,
+        served=served,
         processes=count,
         cpu_percent=round(cpu_percent, 1),
         cpu_seconds=round(cpu_seconds, 2) if seen_cpu_seconds else None,
