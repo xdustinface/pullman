@@ -766,8 +766,28 @@ def interactive_builds(
     return found
 
 
+_UNIT_METADATA = re.compile(r"metadata=(\S+)")
+_UNIT_OUT_DIR = re.compile(r"--out-dir[ =](\S+)")
+
+
+def compile_unit(command: str) -> tuple[str, str] | None:
+    """The compile unit a rustc command line builds, as (metadata, out-dir).
+
+    The metadata hash names the unit within a target dir and the out-dir names
+    the target dir, so the pair is unique on the machine: cargo locks a target
+    dir, so no two builds compile into one at once. The same key
+    `build-slot.sh`'s wedge watchdog matches on.
+    """
+    metadata = _UNIT_METADATA.search(command)
+    out_dir = _UNIT_OUT_DIR.search(command)
+    if metadata is None or out_dir is None:
+        return None
+    return metadata.group(1), out_dir.group(1)
+
+
 def lane_activity(rows: list[dict], holder_pid: int | None) -> LaneActivity:
-    """Sum what the lane holder's whole process tree is doing.
+    """Sum what the lane holder's whole process tree is doing, plus the
+    compiles the shared sccache server runs on its behalf.
 
     `found` false means the holder is not in the process table at all, so
     nothing can be said about it. That is not the same as an idle tree, and the
@@ -810,6 +830,37 @@ def lane_activity(rows: list[dict], holder_pid: int | None) -> LaneActivity:
         ):
             deepest = (depth, row)
         queue.extend((child, depth + 1) for child in children.get(pid, []))
+
+    # The compile an sccache client in the tree waits on runs as a rustc child of
+    # the machine-wide server, outside every build tree, so the client sits at
+    # no CPU for the whole compile and the tree alone reads as idle while it
+    # works. Its unit finds that child among the server's, and the child's own
+    # descendants (the linker) ride along. A server that is dead or jammed has
+    # no such child, so a build blocked on it still reads as idle.
+    wanted = {
+        unit
+        for pid in visited
+        if (row := by_pid.get(pid)) is not None
+        and exe_name(row["command"]) == "sccache"
+        and (unit := compile_unit(row["command"])) is not None
+    }
+    delegated = [
+        row["pid"]
+        for row in rows
+        if wanted and row["pid"] not in visited and compile_unit(row["command"]) in wanted
+    ]
+    while delegated:
+        pid = delegated.pop()
+        if pid in visited:
+            continue
+        visited.add(pid)
+        row = by_pid[pid]
+        count += 1
+        cpu_percent += row["cpu"]
+        if row.get("cpu_seconds") is not None:
+            cpu_seconds += row["cpu_seconds"]
+            seen_cpu_seconds = True
+        delegated.extend(children.get(pid, []))
 
     idle = deepest[1] if deepest else None
     return LaneActivity(
