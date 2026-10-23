@@ -230,11 +230,8 @@ def sweep_converges(board: object, open_ids: list[str], woken: dict) -> dict:
     `woken` maps a pull request to the stamp of the stop it was restarted for,
     and is updated in place. Returns what each card is doing, for the panel.
     """
-    pulls = [
-        p
-        for p in board.snapshot().get("pulls") or []
-        if str(p.get("state") or "OPEN") == "OPEN" and waiting_on_dev(p)
-    ]
+    every = board.snapshot().get("pulls") or []
+    pulls = [p for p in every if str(p.get("state") or "OPEN") == "OPEN" and waiting_on_dev(p)]
     waiting: dict[str, list[str]] = {}
     restarted: list[str] = []
     refused: dict[str, str] = {}
@@ -255,6 +252,7 @@ def sweep_converges(board: object, open_ids: list[str], woken: dict) -> dict:
                 board.cfg.repo_root,
                 {"pr": pr, "action": "converge"},
                 cwd=Path(tree) if tree else None,
+                pulls=every,
             )
         except actions.ActionError as exc:
             # Nothing was restarted, so trying again next sweep is not a loop.

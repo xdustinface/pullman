@@ -688,6 +688,23 @@ print('nothing-live', act(Fake(), 'converge'))
 # and holds nothing in this tree. One whose directory cannot be read still counts.
 print('main-elsewhere', act(Fake(kinds=['main'], dirs={'patchly-pr-9': '/elsewhere'}), 'converge'))
 print('main-unknown', act(Fake(kinds=['main'], dirs={'patchly-pr-9': ''}), 'converge'))
+# A pull request whose base is another open pull request's branch is not
+# converged until it targets the trunk. Reopening a saved converge stays the
+# operator's call, and a pull request on the trunk is untouched.
+stack = [
+    {'number': 9, 'branch': 'feat/top', 'base': 'feat/below'},
+    {'number': 8, 'branch': 'feat/below', 'base': 'dev'},
+]
+def act_in(pulls, action):
+    try:
+        r = actions.session_action(Path('/main'), {'pr': '9', 'action': action}, cwd=Path('$WORK'), tmux=Fake(), pulls=pulls)
+        return 'ok:' + r.command[0]
+    except actions.ActionError as exc:
+        return 'refused:' + str(exc)
+print('stacked-converge', act_in(stack, 'converge'))
+print('stacked-review', act_in(stack, 'review'))
+print('retargeted', act_in([{'number': 9, 'branch': 'feat/top', 'base': 'dev'}, stack[1]], 'converge'))
+print('below-merged', act_in([stack[0], dict(stack[1], state='MERGED')], 'converge'))
 # With no worktree, a session opens in the main checkout, never in whatever tree
 # the board itself was started from.
 actions.todos.main_checkout = lambda root: Path('/checkout')
@@ -713,6 +730,14 @@ echo "$out" | grep -q "^main-elsewhere ok:patchly-pr-9-converge" \
 	&& pass "a session standing in another directory does not hold this worktree" || fail "elsewhere: $out"
 echo "$out" | grep -q "^main-unknown refused:#9's main session is already" \
 	&& pass "and one whose directory cannot be read is still counted" || fail "unknown: $out"
+echo "$out" | grep -q "^stacked-converge refused:#9 is stacked on #8 (feat/below)" \
+	&& pass "a stacked pull request is not converged, and the refusal names the one below" || fail "stacked: $out"
+echo "$out" | grep -q "^stacked-review ok:" \
+	&& pass "a review of a stacked pull request still opens" || fail "stacked review: $out"
+echo "$out" | grep -q "^retargeted ok:patchly-pr-9-converge" \
+	&& pass "once it targets the trunk it converges as usual" || fail "retargeted: $out"
+echo "$out" | grep -q "^below-merged ok:patchly-pr-9-converge" \
+	&& pass "and a base whose pull request is no longer open is not a stack" || fail "merged below: $out"
 echo "$out" | grep -qx "no-worktree-opens-in /checkout" \
 	&& pass "a pull request with no worktree opens its session in the main checkout, not the board's own tree" \
 	|| fail "fallback: $out"

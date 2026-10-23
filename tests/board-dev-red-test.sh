@@ -280,7 +280,7 @@ class Engine:
     def silent_for(self, name): return 0.0
 
 started, refuse = [], {"on": False}
-def fake_start(root, payload, cwd=None):
+def fake_start(root, payload, cwd=None, pulls=None):
     if refuse["on"]:
         raise actions.ActionError("#2's review session is already in that worktree", 409)
     started.append((payload["pr"], payload["action"], str(cwd)))

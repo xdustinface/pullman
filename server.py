@@ -778,11 +778,12 @@ class BoardHandler(BaseHTTPRequestHandler):
         # itself happens to be running from.
         wanted = str(payload.get("pr", "")).strip().lstrip("#")
         tree = None
-        for pull in board.snapshot().get("pulls") or []:
+        pulls = board.snapshot().get("pulls") or []
+        for pull in pulls:
             if str(pull.get("number")) == wanted and pull.get("worktree"):
                 tree = Path(pull["worktree"])
                 break
-        result = session_action(board.cfg.repo_root, payload, cwd=tree)
+        result = session_action(board.cfg.repo_root, payload, cwd=tree, pulls=pulls)
         # The live-session list is cached for ten seconds, so without this the
         # session that was just created cannot reach a card until that window
         # runs out — the board keeps answering out of the list it read before

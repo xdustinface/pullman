@@ -1055,8 +1055,36 @@ def refuse_busy_replace(pr: str, kind: str, engine: object, force: bool) -> None
     )
 
 
+def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
+    """The open pull request this one is stacked on, if its base is that one's branch.
+
+    Read off the open set rather than a trunk name: a base that is some other
+    open pull request's head is stacked whatever the repository calls its trunk,
+    and once that pull request merges, GitHub retargets this one onto the trunk
+    and it stops answering here with nothing else to update.
+    """
+    mine = next((p for p in pulls if str(p.get("number")) == pr), None)
+    base = (mine or {}).get("base")
+    if not base:
+        return None
+    return next(
+        (
+            p
+            for p in pulls
+            if p.get("branch") == base
+            and str(p.get("number")) != pr
+            and str(p.get("state") or "OPEN") == "OPEN"
+        ),
+        None,
+    )
+
+
 def session_action(
-    repo_root: Path, payload: dict, cwd: Path | None = None, tmux: object | None = None
+    repo_root: Path,
+    payload: dict,
+    cwd: Path | None = None,
+    tmux: object | None = None,
+    pulls: list[dict] | None = None,
 ) -> ActionResult:
     """Open a pull request's Claude session, or type a command into it.
 
@@ -1076,6 +1104,20 @@ def session_action(
         raise ActionError(f"action must be one of {', '.join(SESSION_ACTIONS)}")
 
     spec = SESSION_ACTIONS[action]
+    # A stacked pull request is converged once it targets the trunk, never before.
+    # Its base keeps changing under it while the pull request below is reviewed
+    # and fixed, so a verdict and a gate drawn against it go stale unnoticed, a
+    # fix can land in the wrong pull request, and the rebase onto the trunk after
+    # the one below merges voids every cycle spent here anyway. Reopening a saved
+    # converge conversation is the operator's own call and stays allowed.
+    if action == "converge" and pulls:
+        below = stacked_on(pr, pulls)
+        if below is not None:
+            raise ActionError(
+                f"#{pr} is stacked on #{below.get('number')} ({below.get('branch')}). "
+                "It is converged once it targets the trunk, after that one merges.",
+                409,
+            )
     engine = tmux if tmux is not None else backends.current()
     if not engine.available():
         raise ActionError("tmux is not installed, so the board cannot hold sessions", 409)
