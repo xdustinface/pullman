@@ -106,6 +106,23 @@ run("a converge session outranks the /pr run that started it",
     converge: { running: true, phase: "reviewing" } },
   "converge — reviewing…");
 
+// board-converge.sh refuses a second session beside the pull request's main
+// one and sends the reader into it instead, so a converge can run with no
+// session of its own. Observed on #7785: the artifact said cycle 2/5, review,
+// running, and the card showed nothing.
+run("a converge hosted in the pull request's main session still shows",
+  { converge: { stage: "converge", running: true, cycle: 2, budget: 5, phase: "review" } },
+  "converge — cycle 2/5 · review…");
+
+run("and it outranks the /pr session hosting it",
+  { work_session: "running",
+    converge: { stage: "converge", running: true, cycle: 2, budget: 5, phase: "review" } },
+  "converge — cycle 2/5 · review…");
+
+run("a live artifact from a stage other than converge is not called converge",
+  { work_session: "running", converge: { stage: "implement", running: true, phase: "implementing" } },
+  "/pr run — implementing…");
+
 // "Died" is inferred from an absent stop beside an owner_pid that no longer
 // answers, and a live session is proof that inference is wrong. Observed on a
 // run whose work had completed and pushed, reported as work lost in an unknown

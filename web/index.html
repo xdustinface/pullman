@@ -5641,7 +5641,12 @@ function wfDisplay(number) {
       : { tone: "warn", label: "converge: address the findings · session open",
           ticks, rank: 2 };
   }
-  if (cs === "running") {
+  // A converge with no session of its own is one hosted in the pull request's
+  // main session, which is where board-converge.sh sends the reader when that
+  // session already holds the worktree. `cv.running` needs a live owner pid
+  // and no stop, so it is liveness enough without a tmux session to confirm it.
+  const hostedConverge = !cs && cv && cv.running && cv.stage === "converge";
+  if (cs === "running" || hostedConverge) {
     // Detail from the artifact only while the artifact agrees the run is live;
     // a finished artifact beside a live session describes the previous run.
     const where = cv && cv.running && cv.cycle
