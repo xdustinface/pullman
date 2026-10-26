@@ -78,7 +78,7 @@ from actions import (
 from actions import (
     consume_fresh as actions_consume_fresh,
 )
-from snapshot import Board
+from snapshot import HISTORY_LIMIT, Board, branch_history
 
 TOKEN_HEADER = "X-Board-Token"
 TOKEN_PARAM = "t"
@@ -472,6 +472,8 @@ class BoardHandler(BaseHTTPRequestHandler):
             self._backlog(query)
         elif route == "/api/pr-detail":
             self._pr_detail(query)
+        elif route == "/api/pr-commits":
+            self._pr_commits(query)
         elif route == "/api/devices":
             self._json(HTTPStatus.OK, list_devices())
         elif route == "/api/adb-pair":
@@ -1676,6 +1678,26 @@ class BoardHandler(BaseHTTPRequestHandler):
         provider = self.server.board.github
         detail = provider.detail(number) if provider is not None else None
         self._json(HTTPStatus.OK, detail or {"body": "", "issues": []})
+
+    def _pr_commits(self, query: dict) -> None:
+        """A pull request's recent commits, read from local git when its drawer opens.
+
+        Never cached, unlike the description: a branch gains commits while its
+        view is open, and the read is one local `git log`, not a GitHub call.
+        """
+        number = (query.get("number") or [""])[0].strip()
+        board = self.server.board
+        pull = next(
+            (p for p in board.snapshot().get("pulls") or [] if str(p.get("number")) == number),
+            None,
+        )
+        if pull is None:
+            self._error(
+                HTTPStatus.NOT_FOUND, "that pull request is not in the board's current read"
+            )
+            return
+        commits = branch_history(board.cfg.repo_root, pull)
+        self._json(HTTPStatus.OK, {"commits": commits, "limit": HISTORY_LIMIT})
 
     def _search(self, query: dict) -> None:
         """Issues and pull requests on GitHub matching what was typed.

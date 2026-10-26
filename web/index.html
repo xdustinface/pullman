@@ -380,6 +380,11 @@ button { font: inherit; color: inherit; }
   white-space: nowrap; min-width: 0; }
 .headwhen { color: var(--faint); font-size: 11px; white-space: nowrap; }
 .headdim { color: var(--faint); font-style: italic; }
+.prheadbar { display: flex; align-items: flex-start; gap: 8px; }
+.prheadbar .prheads { flex: 1; min-width: 0; }
+.prheadbar .rbtn { margin-top: 7px; }
+.historylist { display: grid; gap: 3px; max-height: 320px; overflow: auto; padding-right: 8px; }
+.historylist a.headsha { color: var(--accent); text-decoration: none; }
 
 /* The stack panel. Indentation carries the chain, so the rows themselves stay
    plain: a pull request's depth is what says who it is based on, and drawing
@@ -3072,6 +3077,59 @@ function renderHeads(pr) {
     return;
   }
   host.innerHTML = headRow("local", local, "ahead") + headRow("remote", remote, "");
+}
+
+/* The branch's recent commits, in the drawer the History button opens. Read
+   again only when a head moves, so the poll costs nothing while the branch sits
+   still, and a commit landing while the drawer is open appears in it. */
+let PR_HISTORY_HEAD = null;
+
+async function refreshHistory(pr) {
+  const host = el("pv-history");
+  if (!host || host.hidden || !pr) return;
+  const number = String(pr.number);
+  const key = `${number}:${(pr.local_head || {}).sha || ""}:${(pr.remote_head || {}).sha || ""}`;
+  if (key === PR_HISTORY_HEAD) return;
+  PR_HISTORY_HEAD = key;
+  if (!host.innerHTML) host.innerHTML = `<div class="empty">Reading the commits…</div>`;
+  let body;
+  try {
+    const res = await fetch(`/api/pr-commits?number=${encodeURIComponent(number)}`, {
+      headers: { "X-Board-Token": TOKEN },
+    });
+    if (!res.ok) throw new Error(`the commits could not be read (${res.status})`);
+    body = await res.json();
+  } catch (err) {
+    PR_HISTORY_HEAD = null;
+    host.innerHTML = `<div class="empty">${esc(String(err.message || err))}</div>`;
+    return;
+  }
+  // The reader may have moved to another pull request while this was in flight.
+  if (String(PRVIEW) !== number || host.hidden) return;
+  const commits = body.commits;
+  if (commits == null) {
+    host.innerHTML = `<div class="empty">This branch's commits are not in this repository yet.</div>`;
+    return;
+  }
+  if (!commits.length) {
+    host.innerHTML = `<div class="empty">No commits on this branch beyond ${esc(pr.base || "its base")}.</div>`;
+    return;
+  }
+  const rows = commits.map(c => {
+    const short = esc(c.sha.slice(0, 9));
+    // An unpushed commit has no page on GitHub to link to.
+    const sha = c.unpushed || !pr.url
+      ? `<span class="headsha">${short}</span>`
+      : `<a class="headsha" href="${esc(pr.url)}/commits/${esc(c.sha)}" target="_blank" rel="noreferrer">${short}</a>`;
+    const when = c.ts ? ` · ${ageSpan(c.ts, "", true)} ago` : "";
+    return `<div class="headrow${c.unpushed ? " ahead" : ""}">
+      <span class="headlabel">${c.unpushed ? "local" : ""}</span>${sha}
+      <span class="headsubject" title="${esc(c.subject)}">${esc(c.subject)}</span><span class="headwhen">${when}</span>
+    </div>`;
+  });
+  const more = commits.length >= body.limit
+    ? `<div class="headdim">The newest ${body.limit} are shown.</div>` : "";
+  host.innerHTML = `<div class="historylist">${rows.join("")}${more}</div>`;
 }
 
 function renderStack(number) {
@@ -6618,7 +6676,11 @@ function renderPRView() {
             <button class="rbtn tiny" id="pv-backlog-toggle" style="margin-left:6px"></button>
             <button class="rbtn tiny" id="pv-past-toggle" style="margin-left:6px" hidden></button>
           </div>
-          <div class="prheads" id="pv-heads"></div>
+          <div class="prheadbar">
+            <div class="prheads" id="pv-heads"></div>
+            <button class="rbtn tiny" id="pv-history-toggle" title="This branch's recent commits">History</button>
+          </div>
+          <div class="prdesc" id="pv-history" hidden></div>
           <div class="prdesc" id="pv-desc" hidden>
             <div class="prtabs" id="pv-desc-tabs"></div>
             <div class="prpane" id="pv-desc-pane"></div>
@@ -6692,6 +6754,17 @@ function renderPRView() {
         }
       };
     }
+    const historyToggle = el("pv-history-toggle");
+    const history = el("pv-history");
+    if (historyToggle && history) {
+      PR_HISTORY_HEAD = null;
+      historyToggle.onclick = () => {
+        history.hidden = !history.hidden;
+        historyToggle.textContent = history.hidden ? "History" : "Hide history";
+        PR_HISTORY_HEAD = null;
+        if (!history.hidden) refreshHistory(prByNumber(PRVIEW));
+      };
+    }
     wireBacklog();
     const pastToggle = el("pv-past-toggle");
     const past = el("pv-past");
@@ -6716,6 +6789,7 @@ function renderPRView() {
   renderPastSessions();
   renderVitals();
   renderHeads(pr);
+  refreshHistory(pr);
   // Withheld while a session is still printing, exactly as the card's own exit
   // is: Remove ends every session this pull request has, and a merge run keeps
   // working long after the merge — rebasing stacked children, closing resolved

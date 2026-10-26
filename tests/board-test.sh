@@ -4229,6 +4229,56 @@ EXTRACT
     rm -f "$WF_JS"
 fi
 
+section "a pull request's history lists its own commits and flags the unpushed ones"
+HREPO="$WORK/history"
+mkdir -p "$HREPO"
+git -C "$HREPO" init -q -b dev
+if [ "$(cd "$(git -C "$HREPO" rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null && pwd -P)" != "$(cd "$HREPO" && pwd -P)" ]; then
+    echo "FAIL: the history fixture did not resolve to '$HREPO'. Refusing to continue." >&2
+    exit 1
+fi
+git -C "$HREPO" config user.email board@test
+git -C "$HREPO" config user.name board
+git -C "$HREPO" config core.hooksPath "$WORK/nohooks"
+git -C "$HREPO" commit -q --allow-empty -m "trunk"
+git -C "$HREPO" update-ref refs/remotes/origin/dev HEAD
+git -C "$HREPO" checkout -q -b feat
+git -C "$HREPO" commit -q --allow-empty -m "first"
+git -C "$HREPO" commit -q --allow-empty -m "second"
+H_PUSHED=$(git -C "$HREPO" rev-parse HEAD)
+git -C "$HREPO" commit -q --allow-empty -m "third, not pushed"
+H_LOCAL=$(git -C "$HREPO" rev-parse HEAD)
+if OUT=$(PYTHONPATH="$BOARD" python3 - "$HREPO" "$H_LOCAL" "$H_PUSHED" <<'PY' 2>&1
+import sys
+from snapshot import branch_history
+
+repo, local, pushed = sys.argv[1:4]
+bad = []
+pull = {"base": "dev", "local_head": {"sha": local}, "remote_head": {"sha": pushed}}
+got = branch_history(repo, pull)
+subjects = [c["subject"] for c in got or []]
+if subjects != ["third, not pushed", "second", "first"]:
+    bad.append(f"listed {subjects}, wanted the branch's own three, newest first, without the trunk")
+flags = [c["unpushed"] for c in got or []]
+if flags != [True, False, False]:
+    bad.append(f"unpushed flags were {flags}")
+# No worktree: the remote head alone, and nothing can be unpushed.
+remote_only = branch_history(repo, {"base": "dev", "remote_head": {"sha": pushed}})
+if [c["unpushed"] for c in remote_only or []] != [False, False]:
+    bad.append("a remote-only pull request did not list its two pushed commits")
+# A head this machine never fetched is unreadable, not an empty branch.
+if branch_history(repo, {"base": "dev", "remote_head": {"sha": "f" * 40}}) is not None:
+    bad.append("an unknown head read as an empty history")
+if bad:
+    sys.exit("; ".join(bad))
+print("ok")
+PY
+    ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
+    pass "a pull request's history lists its own commits, flags the unpushed one, and says when it cannot read"
+else
+    fail "branch history: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
+fi
+
 section "a work card folds into the pull request it opened, and comes back"
 
 # The fold removes a card from the work panel, so every one of its preconditions

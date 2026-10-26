@@ -1644,6 +1644,62 @@ def describe_heads(pulls: list[PullRequest], root) -> list[PullRequest]:
     ]
 
 
+HISTORY_LIMIT = 30
+
+
+def branch_history(root, pull: dict, remote: str = "origin") -> list[dict] | None:
+    """A pull request's own commits, newest first, read from the shared object store.
+
+    Walked from the local head when there is a worktree, so a commit not yet
+    pushed is listed too and flagged, which is the one thing GitHub's own list
+    cannot show. Stops at the base branch's remote ref, so a branch behind its
+    trunk lists only its own work rather than the trunk's history beneath it.
+    `None` when the head is not an object this machine has, which the page
+    reports as unreadable rather than as a branch with no commits.
+    """
+    local = (pull.get("local_head") or {}).get("sha")
+    pushed = (pull.get("remote_head") or {}).get("sha")
+    tip = local or pushed
+    if not tip:
+        return None
+    stop = [f"^{remote}/{pull['base']}"] if pull.get("base") else []
+
+    def git(*args: str) -> list[str] | None:
+        try:
+            proc = subprocess.run(  # noqa: S603 - fixed argv, shas come from the snapshot
+                ["git", "-C", str(root), *args],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return proc.stdout.splitlines() if proc.returncode == 0 else None
+
+    lines = git("log", f"-n{HISTORY_LIMIT}", "--format=%H%x09%ct%x09%s", tip, *stop, "--")
+    if lines is None:
+        return None
+    unpushed: set[str] = set()
+    if local and pushed and local != pushed:
+        # A remote head never fetched here leaves nothing to compare against,
+        # and flagging every commit as unpushed would be the wrong answer.
+        unpushed = set(git("rev-list", local, f"^{pushed}", *stop, "--") or [])
+    commits = []
+    for line in lines:
+        sha, _, rest = line.partition("\t")
+        stamp, _, subject = rest.partition("\t")
+        commits.append(
+            {
+                "sha": sha,
+                "subject": subject,
+                "ts": float(stamp) if stamp.isdigit() else None,
+                "unpushed": sha in unpushed,
+            }
+        )
+    return commits
+
+
 def attach_worktree(pull: PullRequest, worktree, cfg, now: float) -> PullRequest:
     if worktree is None:
         return dataclasses.replace(
