@@ -3821,7 +3821,9 @@ document.addEventListener("click", ev => {
   const mergeB = ev.target.closest("[data-merge]");
   if (mergeB) {
     const pr = mergeB.dataset.merge;
-    if (!mergeArmed(pr)) {
+    // The second click of a double click is the confirmation too, armed or
+    // not: it often lands before the first click's re-render has finished.
+    if (!mergeArmed(pr) && ev.detail < 2) {
       MERGE_ARMED = { pr: String(pr), until: Date.now() + 5000 };
       renderMergeQueue();
       renderPRView();
@@ -3836,13 +3838,7 @@ document.addEventListener("click", ev => {
       }, 5200);
       return;
     }
-    MERGE_ARMED = null;
-    // The confirmed click hands the pull request to the /merge skill in its
-    // own session — merge, worktree teardown, branch deletion — and opens the
-    // PR view on that session, because /merge narrates and can ask questions,
-    // and both deserve to be watched rather than fired blind.
-    if (el("prview").hidden || PRVIEW !== String(pr)) openPRView(pr);
-    prAction("merge");
+    confirmMerge(pr);
     return;
   }
   const pvGate = ev.target.closest("[data-pv-gate]");
@@ -5519,6 +5515,31 @@ function deviceLane(id) {
   return deviceLanes().find(lane => (DEVICES[lane] || []).some(d => d.id === id))
     || deviceLanes()[0] || "android";
 }
+
+/* The confirmed click hands the pull request to the /merge skill in its own
+   session — merge, worktree teardown, branch deletion — and opens the PR view
+   on that session, because /merge narrates and can ask questions, and both
+   deserve to be watched rather than fired blind.
+
+   A double click reaches here twice, from its second click and from the
+   `dblclick` that follows it, and in the app's web view either one can be the
+   one that is lost while the first click re-renders the button. So both call
+   this, and the later of the two within a few seconds is dropped. */
+let MERGE_FIRED = null;
+
+function confirmMerge(pr) {
+  pr = String(pr);
+  MERGE_ARMED = null;
+  if (MERGE_FIRED && MERGE_FIRED.pr === pr && Date.now() - MERGE_FIRED.at < 3000) return;
+  MERGE_FIRED = { pr, at: Date.now() };
+  if (el("prview").hidden || PRVIEW !== pr) openPRView(pr);
+  prAction("merge");
+}
+
+document.addEventListener("dblclick", ev => {
+  const mergeB = ev.target instanceof Element ? ev.target.closest("[data-merge]") : null;
+  if (mergeB) confirmMerge(mergeB.dataset.merge);
+});
 
 function mergeArmed(pr) {
   return MERGE_ARMED && MERGE_ARMED.pr === String(pr) && Date.now() < MERGE_ARMED.until;
