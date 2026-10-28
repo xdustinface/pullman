@@ -34,9 +34,10 @@ probe() {
     if [ "$out" = "ok" ]; then pass "$what"; else fail "$what (got: $out)"; fi
 }
 
-# The lines below are real output captured from a simulator launch, not invented
-# shapes: bare, and as the device relays them with a timestamp and a category in
-# front. Both have to parse, or the chart is empty on one platform.
+# The lines below are real output, not invented shapes: bare, as the simulator
+# relays them with a timestamp and a category in front, and as iOS streams them
+# from a phone under `OS_ACTIVITY_DT_MODE`. All have to parse, or the chart is
+# empty on one platform.
 probe "a real vitals line parses, bare and as the device relays it" '
 from providers.appruns import parse_vitals
 
@@ -48,6 +49,11 @@ relayed = parse_vitals(
 )
 if relayed != {"cpu": 144.3, "mem": 117.8, "avail": 1840.0, "threads": 32, "thermal": "fair"}:
     raise SystemExit("relayed: " + repr(relayed))
+streamed = parse_vitals(
+    "2026-10-29 00:55:15.410307+1000 Patchly[90879:30939453] [diagnostics.vitals] vitals cpu=61.7 mem=389.3 avail=2987 threads=88 mW=828 wakes=5 thermal=serious main=262"
+)
+if streamed != {"cpu": 61.7, "mem": 389.3, "avail": 2987.0, "threads": 88, "thermal": "serious"}:
+    raise SystemExit("streamed: " + repr(streamed))
 print("ok")
 '
 
