@@ -164,7 +164,7 @@ RESTING = "────\n❯\n────\n  ⏵⏵ bypass permissions on"
 class Engine:
     def __init__(self):
         self.up, self.ended, self.view, self.quiet = False, False, "", 0.0
-        self.started, self.prompts = [], []
+        self.started, self.prompts, self.commands = [], [], []
     def available(self): return True
     def exists(self, name): return self.up and name == sessions.DEV_RED_NAME
     def exited(self, name): return self.ended
@@ -175,6 +175,7 @@ class Engine:
         fresh = not self.up or self.ended
         if fresh:
             self.started.append((name, str(cwd)))
+            self.commands.append(command)
             self.up, self.ended, self.view, self.quiet = True, False, WORKING, 0.0
         return name, fresh
     def wait_until_ready(self, name, timeout): return True
@@ -195,6 +196,7 @@ claims("ios-a")
 s = tick(t + 1)
 print("appears", len(eng.started), eng.started[0][0], eng.started[0][1] == str(board.dev_red.checkout))
 print("briefed", str(devred.BRIEF) in eng.prompts[0], "ios-a" in eng.prompts[0])
+print("priority", " PATCHLY_DEV_RED=1 " in eng.commands[0], eng.commands[0].index("PATCHLY_DEV_RED=1") < eng.commands[0].index(actions.CLAUDE_CMD))
 s = tick(t + 31)
 print("alive", len(eng.started), s["lead"])
 
@@ -241,6 +243,7 @@ PY
 expect "none 0 wait" "no lead is started while no claim is open"
 expect "appears 1 patchly-dev-red-lead True" "a claim appearing starts exactly one lead, in the main checkout"
 expect "briefed True True" "and hands it the checked-in brief and the claims"
+expect "priority True True" "and launches it as dev-red work, so its builds and devices outrank everyone else's"
 expect "alive 1 working" "a lead that is alive is never started again"
 expect "too-soon 1 backoff" "a lead that died is not restarted inside its delay"
 expect "respawn-1 2" "and is restarted once the delay has passed"

@@ -10,6 +10,10 @@ You run in the main checkout. Read `CLAUDE.md` and the "When `dev` is red" secti
 - **A background wait never wakes you.** Once your turn ends, nothing brings you back except the board, and it only nudges you every few minutes. So run every long command in the foreground: the Bash tool with `timeout: 600000`, or `run_in_background` plus the Monitor tool armed on its log until it finishes. Never end your turn while a claim is open and something of yours is still running.
 - Never start, stop or restart the board, and never kill a zmx or tmux session.
 
+## You outrank all other development
+
+The board launched you with `PATCHLY_DEV_RED=1`, and every command you run inherits it, in whichever worktree (`scripts/lib/dev-red-priority.sh`). A checkout on a `fix/dev-red-*` branch counts on its own too. Your builds rank first in the build queue, above `just gate`, on the reserved interactive lanes. Your simulator and emulator leases jump the device queue: every other waiter leaves you the next device, so a long wait means the holder is still running, not that you lost a race. Never pass `PATCHLY_DEV_RED=0`, `PATCHLY_BUILD_SLOT_INTERACTIVE=0` or a lower `--priority` to anything you run. A command started outside your environment, such as a peer's repro you take over, gets the same priority only on a `fix/dev-red-*` branch or with `PATCHLY_DEV_RED=1` in front of it.
+
 ## 1. Take over every open claim
 
 ```bash
@@ -25,7 +29,7 @@ A lead before you may have died part way. Look at each claim's `fix_branch` and 
 
 ## 2. Confirm what is only suspected
 
-A `suspected` claim is a converge's guess. Reproduce it on a clean `origin/dev`, and only narrowly:
+A `suspected` claim is a converge's guess. Reproduce it on a clean `origin/dev`, and only narrowly. Branch the repro worktree as the fix branch from the start, so even a command started outside your environment runs with dev-red priority:
 
 ```bash
 git fetch origin

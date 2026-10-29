@@ -1461,6 +1461,10 @@ def start_dev_red_lead(repo_root: Path, prompt: str, engine: object | None = Non
         raise ActionError("no session backend is installed, so the lead cannot be held", 409)
     home = todos.main_checkout(repo_root)
     command, where = _claude_command(sessions.DEV_RED_ID, sessions.DEV_RED_KIND, home, fresh=True)
+    # Marks everything the lead runs as dev-red work, in whichever worktree, so its
+    # builds and device leases outrank every other session's on the machine
+    # (scripts/lib/dev-red-priority.sh). Every branch is waiting on it.
+    command = command.replace(CLAUDE_ENV_GUARD, f"{CLAUDE_ENV_GUARD} PATCHLY_DEV_RED=1", 1)
     try:
         name, started = engine.ensure(sessions.DEV_RED_ID, where, command, sessions.DEV_RED_KIND)
         if not started:
