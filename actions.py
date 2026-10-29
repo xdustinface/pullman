@@ -1186,15 +1186,21 @@ def session_action(
         )
     command, where = _claude_command(pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid)
     try:
-        if spec["fresh"]:
+        if spec["fresh"] or wanted_cid:
             refuse_busy_replace(pr, spec["kind"], engine, bool(payload.get("force")))
             # The recorded verdict describes the review being replaced, so it
             # goes before the new one starts — a queue still coloured by the
             # old review while a new one runs would be answering the wrong
             # question.
-            workflow.clear_review(pr)
+            if spec["fresh"]:
+                workflow.clear_review(pr)
+            # Bringing an earlier conversation back replaces the session too.
+            # Ensuring it instead attached to whichever conversation was
+            # running, so the button reopened the current one every time.
             name = engine.restart(pr, where, command, spec["kind"])
             started = True
+            if wanted_cid:
+                workflow.set_claude_id(pr, spec["kind"], wanted_cid)
         else:
             # Opening an idle session relaunches it on its own conversation,
             # which is what resuming in iTerm does and the only thing that

@@ -264,13 +264,23 @@ def set_claude_id(pr: str, kind: str, cid: str) -> None:
     store by hand. Bounded, because this is a way back to the last few and not
     an archive: the transcripts themselves are Claude's and outlive it either
     way.
+
+    Bringing a replaced one back is the same write the other way round: the one
+    brought back leaves the list, so it is never offered as its own way back,
+    and the one it displaces joins it. When each was replaced is kept beside the
+    list, since an id alone gives the reader nothing to choose by.
     """
     record = _load(pr)
     held = record.setdefault("claude", {})
     previous = held.get(kind)
     if previous and previous != cid:
-        kept = [previous, *(record.get("superseded", {}).get(kind) or [])]
-        record.setdefault("superseded", {})[kind] = kept[:SUPERSEDED_MAX]
+        replaced = record.setdefault("superseded", {})
+        kept = [c for c in [previous, *(replaced.get(kind) or [])] if c != cid]
+        replaced[kind] = kept[:SUPERSEDED_MAX]
+        listed = {c for ids in replaced.values() for c in ids or []}
+        at = {c: t for c, t in (record.get("superseded_at") or {}).items() if c in listed}
+        at[previous] = time.time()
+        record["superseded_at"] = at
     held[kind] = cid
     _store(pr, record)
 
@@ -440,6 +450,10 @@ def snapshot(
         }
         if replaced:
             entry["superseded"] = replaced
+            at = record.get("superseded_at") or {}
+            entry["superseded_at"] = {
+                cid: at[cid] for ids in replaced.values() for cid in ids if cid in at
+            }
 
         session_state = converge_sessions.get(pr)
         if session_state:

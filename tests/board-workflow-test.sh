@@ -883,6 +883,61 @@ echo "$out" | grep -q "^injected refused:.*not one this session replaced" \
 echo "$out" | grep -q "^unknown refused:" \
 	&& pass "and so is one that simply is not in the list" || fail "unknown: $out"
 
+# Bringing one back has to land on it. Ensuring the session attached to the one
+# already running, which is nearly always there, so the button reopened the
+# current conversation every time.
+out=$(HOME="$WORK/bringback-home" py "
+import actions, time, workflow
+from pathlib import Path
+
+class Fake:
+    def __init__(self, view): self.view, self.calls = view, []
+    def available(self): return True
+    def live(self): return []
+    def exists(self, nm): return True
+    def screen(self, nm): return self.view
+    def ensure(self, pr, cwd, cmd, kind): self.calls.append(('ensure', cmd)); return ('patchly-pr-79-converge', False)
+    def restart(self, pr, cwd, cmd, kind): self.calls.append(('restart', cmd)); return 'patchly-pr-79-converge'
+    def send(self, name, text): pass
+    def wait_until_ready(self, name, timeout): return True
+
+tree = Path('$WORK')
+for cid in ('older', 'newer'):
+    workflow.set_claude_id('79', 'converge', cid)
+    path = actions._conversation_path(tree, cid)
+    path.parent.mkdir(parents=True, exist_ok=True); path.write_text('{}\\n')
+before = time.time()
+workflow.set_claude_id('79', 'converge', 'current')
+RESTING = '────\\n❯\\n────\\n  ⏵⏵ bypass permissions on'
+busy = Fake('⏺ working')
+try:
+    actions.session_action(Path('/main'), {'pr': '79', 'action': 'reopen-converge', 'cid': 'older'},
+                           cwd=tree, tmux=busy)
+    print('busy ACCEPTED')
+except actions.ActionError as exc:
+    print('busy refused', exc.retry, busy.calls, workflow.claude_id('79', 'converge'))
+idle = Fake(RESTING)
+actions.session_action(Path('/main'), {'pr': '79', 'action': 'reopen-converge', 'cid': 'older'},
+                       cwd=tree, tmux=idle)
+kind, cmd = idle.calls[-1]
+print('restarted', kind, '--resume older' in cmd)
+print('current', workflow.claude_id('79', 'converge'), workflow.superseded_ids('79', 'converge'))
+at = workflow._load('79').get('superseded_at') or {}
+print('when', sorted(at) == ['current', 'newer'], at['current'] >= before)
+")
+echo "$out" | grep -qx "busy refused True \[\] current" \
+	&& pass "bringing one back over a busy session asks first, and changes nothing" \
+	|| fail "busy bring-back: $out"
+echo "$out" | grep -qx "restarted restart True" \
+	&& pass "bringing one back restarts the session on that conversation, never attaches to the current one" \
+	|| fail "bring-back restart: $out"
+echo "$out" | grep -qx "current older \['current', 'newer'\]" \
+	&& pass "and it becomes the current one, with the one it displaced first in the list" \
+	|| fail "bring-back swap: $out"
+echo "$out" | grep -qx "when True True" \
+	&& pass "each listed conversation carries when it was replaced, and only listed ones do" \
+	|| fail "replaced-at: $out"
+
 echo "== a dismissal remembers the branch its restore will need =="
 
 # The kinds that need a worktree (`converge`, `rebase`) will not create one, and

@@ -6617,9 +6617,10 @@ function renderPastSessions() {
   const toggle = el("pv-past-toggle");
   const pane = el("pv-past");
   if (!toggle || !pane) return;
-  const held = (WFLOW[String(PRVIEW)] || {}).superseded || {};
-  const rows = Object.entries(held).flatMap(([kind, ids]) =>
-    (ids || []).map((cid, at) => ({ kind, cid, at })));
+  const flow = WFLOW[String(PRVIEW)] || {};
+  const replacedAt = flow.superseded_at || {};
+  const rows = Object.entries(flow.superseded || {}).flatMap(([kind, ids]) =>
+    (ids || []).map(cid => ({ kind, cid, at: replacedAt[cid] })));
   toggle.hidden = !rows.length;
   if (!rows.length) { pane.hidden = true; return; }
   toggle.textContent = pane.hidden
@@ -6630,14 +6631,15 @@ function renderPastSessions() {
   pane.innerHTML = `<div class="blhead"><b>Earlier conversations</b></div>
     ${rows.map(r => `<div class="blrow">
       <span class="blpos mono">${esc(r.kind)}</span>
-      <span class="blwhat mono" style="font-size:11px">${esc(r.cid)}</span>
+      <span class="blwhat mono" style="font-size:11px">${esc(r.cid)}${r.at
+        ? ` <span style="color:var(--mut)">· replaced ${esc(fmtShort(now() - r.at))} ago</span>` : ""}</span>
       <span class="acts">
         <button class="rbtn tiny" data-past="${esc(r.kind)}" data-cid="${esc(r.cid)}"
           title="Reopen this conversation where it stopped">Bring back</button>
       </span></div>`).join("")}
-    <div class="blwhy">Most recently replaced first. Bringing one back opens it in
-      this pull request's ${esc(rows[0].kind)} session, so park what is there first if
-      something is running.</div>`;
+    <div class="blwhy">Most recently replaced first. Bringing one back restarts this
+      pull request's ${esc(rows[0].kind)} session on it, and the conversation there now
+      moves into this list. A busy session asks first.</div>`;
 }
 
 function renderPRView() {
