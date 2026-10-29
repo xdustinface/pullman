@@ -200,6 +200,8 @@ if dump "$WORK/pools.toml" "$WORK/pools.json"; then
         "high priority ranks ahead of an earlier normal arrival"
     check "$WORK/pools.json" "[w['priority'] for w in $Q if w['pid'] == $W_DEVRED] == ['dev-red']" \
         "the dev-red rank reads back as a word, not as malformed"
+    check "$WORK/pools.json" "[w['rank'] for w in $Q if w['pid'] in ($W_NORMAL, $W_GARBLED)] == [3, 4]" \
+        "an unrecognised priority ranks with normal, as the control script reads it"
     check "$WORK/pools.json" "[w['rank'] for w in $Q if w['pid'] == $W_GONE] == [None]" \
         "a waiter whose process is gone holds no place in the queue"
     check "$WORK/pools.json" "[w['format_version'] for w in $Q if w['pid'] == $W_NORMAL] == [1]" \
@@ -256,6 +258,36 @@ case "$HIST" in
     *$'\n'None) pass "a torn log line is dropped, not guessed at" ;;
     *) fail "a torn log line is dropped, not guessed at (got: $HIST)" ;;
 esac
+DEVRED=$(python3 -c "
+import sys
+sys.path.insert(0, '$BOARD')
+from providers.slots import parse_history_line
+print(parse_history_line('2026-07-25T14:05:00 acquire pid=97 slot=3 prio=2 wait=3s label=x')['prio'],
+      parse_history_line('2026-07-25T14:05:00 acquire pid=97 slot=3 prio=dev-red wait=3s label=x')['prio'])
+" 2>&1)
+[ "$DEVRED" = "dev-red dev-red" ] && pass "a dev-red event reads as dev-red, as a rank or a word" \
+    || fail "dev-red history event (got: $DEVRED)"
+
+# Only the waiter sets dev-red, and the control script refuses it by hand, so
+# the page must not offer a Lower that would demote the build every branch waits on.
+if command -v node >/dev/null 2>&1; then
+    WC=$(python3 - "$ROOT" <<'EXTRACT' | node 2>&1
+import pathlib, sys
+page = (pathlib.Path(sys.argv[1]) / "scripts/board/web/index.html").read_text()
+start = page.index("function waiterControls(w, control, pool) {")
+fn = page[start:page.index("\n}\n", start) + 3]
+print("const esc = s => String(s);\n" + fn + """
+const base = { alive: true, arrival: 1, format_version: 2, pid: 7 };
+const c = { reprioritize: true };
+const red = waiterControls({ ...base, priority: "dev-red" }, c, "build lanes");
+const high = waiterControls({ ...base, priority: "high" }, c, "build lanes");
+console.log(!red.includes("data-prio"), high.includes("Lower"));
+""")
+EXTRACT
+)
+    [ "$WC" = "true true" ] && pass "a dev-red waiter is offered no bump or lower, a high one still is" \
+        || fail "dev-red waiter controls (got: $WC)"
+fi
 
 # ---------------------------------------------------------------------------
 section "the clean-tree hash shortcut, against the real gate_tree_hash"
