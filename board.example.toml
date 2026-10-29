@@ -288,8 +288,9 @@ wedge_cpu_percent = 1.0
 # briefed by prompts/coordinator.md as its system prompt) in the main checkout,
 # starting it again with a growing delay if it dies and resuming its
 # conversation. Each tick the board sorts the open pull requests into one line
-# each and wakes the session only when a line has changed, no more often than
-# `every_minutes`, or after `heartbeat_minutes` with nothing changed. `model`
+# each and wakes the session only when one enters a state with something to do,
+# never for a converge running or waiting on a red trunk, no more often than
+# `every_minutes`, or after `heartbeat_minutes` with nothing to do. `model`
 # runs it on another model than the board default. It writes its report to
 # `coordinator/report.json` in the state directory, which the header shows.
 # Every `health_every_minutes` the board also reads the machine: memory pressure
@@ -297,7 +298,7 @@ wedge_cpu_percent = 1.0
 # `disk_alarm_gb` shows on the button and is handed to the session once.
 # [coordinator]
 # enabled              = false
-# every_minutes        = 10
+# every_minutes        = 30
 # heartbeat_minutes    = 120
 # model                = "sonnet"
 # health_every_minutes = 60

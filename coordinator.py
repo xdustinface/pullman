@@ -9,9 +9,10 @@ merge and in which order. It never merges: that stays the operator's, and a red
 The board does the watching and the session only the judging, because a session
 asked to re-read every pull request on a timer pays for the same table over and
 over. Each tick sorts the open pull requests into one line each, from the
-snapshot the board already holds, and the session is woken only when a line has
-changed, and then with just the lines that did. A quiet night costs nothing past
-a heartbeat.
+snapshot the board already holds, and the session is woken only when one enters
+a state with something to do, and then with just the lines that moved. A
+converge running or waiting on a red trunk wakes nobody, so a quiet night costs
+nothing past a heartbeat.
 
 It also reads the machine on a slower timer: memory pressure, swap and free
 disk. A problem shows on the header button for as long as it lasts, and is
@@ -64,12 +65,22 @@ def directory() -> Path:
 # -- what each pull request is doing --------------------------------------------
 
 
+# Lines that ask nothing of the session: a converge that is running, or one the
+# board restarts by itself once the trunk is fixed. Entering one wakes nobody.
+PASSIVE = (" converging", ": the board restarts it once fixed")
+
+
+def passive(line: str) -> bool:
+    return line.endswith(PASSIVE)
+
+
 def classify(pull: dict, trunk: str, now: float) -> str | None:
     """One line saying what this pull request needs, or None when it is out of scope.
 
     The head is part of the line, so a push is a change even when the state is
     not. Distance behind the trunk is not, or every merge to it would wake the
-    session for every pull request at once.
+    session for every pull request at once. Neither is a running converge's
+    phase or head, which move on every step and every fix commit it makes.
     """
     if str(pull.get("state") or "OPEN") != "OPEN" or pull.get("draft"):
         return None
@@ -90,7 +101,7 @@ def classify(pull: dict, trunk: str, now: float) -> str | None:
     if run.get("dead"):
         return f"{tag} converge died mid-run: restart it"
     if run.get("running"):
-        return f"{tag} converging ({run.get('phase') or run.get('stage') or 'running'})"
+        return f"#{pull.get('number')} converging"
     ready = str(run.get("verdict") or "").upper() == "READY"
     pushed = (pull.get("local_head") or {}).get("sha") == (pull.get("remote_head") or {}).get("sha")
     # Ahead of the stops, so a gate re-run by hand that went green reads as
@@ -128,7 +139,11 @@ def digest(pulls: list[dict], trunk: str, now: float) -> dict[str, str]:
 
 
 def changes(told: dict[str, str], lines: dict[str, str]) -> list[str]:
-    """What moved since the session was last told, newest number first."""
+    """What moved since the session was last told, newest number first.
+
+    Passive lines are among them, so a pass tells the whole story, but only the
+    others are worth waking the session for.
+    """
     out = [lines[pr] for pr in sorted(lines, key=int, reverse=True) if told.get(pr) != lines[pr]]
     gone = sorted((pr for pr in told if pr not in lines), key=int, reverse=True)
     out += [f"#{pr} left scope: merged, closed, drafted or dormant" for pr in gone]
@@ -339,6 +354,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
     engine = engine if engine is not None else backends.current()
     told = memory.get("told") or {}
     moved = changes(told, lines)
+    actionable = [m for m in moved if not passive(m)]
     name = sessions.COORD_NAME
     state = "moving" if account_moves.is_moving(name) else devred.observe_lead(engine, name)
     action = step(
@@ -347,7 +363,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         now,
         cfg.every_minutes * 60,
         cfg.heartbeat_minutes * 60,
-        bool(moved or fresh),
+        bool(actionable or fresh),
     )
     checkout = todos.main_checkout(board.cfg.repo_root)
     if action == "spawn":
@@ -378,7 +394,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         "state": state,
         "step": action,
         "in_scope": len(lines),
-        "pending": len(moved),
+        "pending": len(actionable),
         "passed_at": memory.get("passed_at"),
         "next_spawn_at": devred.next_spawn_at(memory.get("spawns") or [], now),
         "error": memory.get("error"),

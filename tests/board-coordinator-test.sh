@@ -96,6 +96,9 @@ print("unpushed", line(pr_run={"verdict": "READY"}, bucket="green", local_head={
 print("fresh", line())
 print("behind", line(behind_trunk=1) == line(behind_trunk=40))
 print("pushed", line(head_sha="1111111111") != line())
+print("progress", line(pr_run={"running": True, "phase": "review"}, head_sha="1") == line(pr_run={"running": True, "phase": "fix"}, head_sha="2"))
+print("passive", coordinator.passive(line(pr_run={"running": True})), coordinator.passive(line(pr_run={"stop": "base-broken"})),
+      coordinator.passive(line(mergeable="CONFLICTING")), coordinator.passive(line(pr_run={"verdict": "READY"}, bucket="green")))
 told = {"3": "#3 a", "2": "#2 b", "1": "#1 c"}
 print("changes", coordinator.changes(told, {"3": "#3 a", "2": "#2 B", "4": "#4 d"}))
 PY
@@ -104,7 +107,7 @@ expect "draft None" "a draft is out of scope"
 expect "closed None" "and so is a pull request that left the open set"
 expect "no-worktree None" "and one with no worktree to work in"
 expect "dormant None" "and one that has not moved in a week"
-expect "dormant-running #1 @abcdef123 converging (review)" "unless a converge is running on it"
+expect "dormant-running #1 converging" "unless a converge is running on it"
 expect "stacked #1 @abcdef123 stacked on feat/parent: never converge it" "a stacked pull request is never converged"
 expect "conflict #1 @abcdef123 conflicts with dev: rebase it" "a conflict asks for a rebase"
 expect "died #1 @abcdef123 converge died mid-run: restart it" "a dead converge asks for a restart"
@@ -117,6 +120,8 @@ expect "unpushed #1 @abcdef123 converge READY with unpushed commits: push them" 
 expect "fresh #1 @abcdef123 not converged yet" "a pull request with no run asks for one"
 expect "behind True" "falling further behind dev changes nothing, so a merge to dev wakes nobody"
 expect "pushed True" "a push is a change"
+expect "progress True" "but a running converge's phases and fix commits are not"
+expect "passive True True False False" "running or waiting on a red dev asks nothing, a conflict or a merge-ready does"
 expect "changes ['#4 d', '#2 B', '#1 left scope: merged, closed, drafted or dormant']" "only what moved is told, and what left is named"
 
 echo "== the session =="
@@ -173,7 +178,7 @@ s = tick(now)
 name, cwd, command = eng.started[0]
 print("start", len(eng.started), name, cwd == checkout, s["step"], s["in_scope"])
 print("brief", f"--append-system-prompt-file {actions.COORD_BRIEF}" in command, coordinator.BRIEF == actions.COORD_BRIEF)
-print("launch", "#7 @aaaaaaaaa converging (review)" in eng.prompts[0], "#8 @bbbbbbbbb not converged yet" in eng.prompts[0])
+print("launch", "#7 converging" in eng.prompts[0], "#8 @bbbbbbbbb not converged yet" in eng.prompts[0])
 s = tick(now + 60)
 print("working", len(eng.started), s["step"])
 
@@ -188,8 +193,15 @@ moved = eng.prompts[-1]
 print("changed", s["step"], len(eng.prompts), "#8 @ccccccccc" in moved, "#7" not in moved, "1 other" in moved)
 s = tick(now + 1300)
 print("told", s["step"], s["pending"])
+pulls[0]["pr_run"] = {"running": True, "phase": "fix"}
+pulls[0]["head_sha"] = "a2a2a2a2a2"
+s = tick(now + 1900)
+print("converge-progress", s["step"], s["pending"])
+pulls[0]["pr_run"] = {"stop": "base-broken"}
+s = tick(now + 2000)
+print("waits-on-dev", s["step"], s["pending"])
 s = tick(now + 601 + 7200)
-print("heartbeat", s["step"], "heartbeat" in eng.prompts[-1])
+print("heartbeat", s["step"], "heartbeat" in eng.prompts[-1] or "#7" in eng.prompts[-1])
 
 pulls[1]["head_sha"] = "dddddddddd"
 eng.deliver = False
@@ -226,6 +238,8 @@ expect "resting-unchanged wait 1" "a resting coordinator with nothing changed is
 expect "changed-too-soon wait 1" "a change is held until the cadence allows a pass"
 expect "changed pass 2 True True True" "then told as only the line that moved"
 expect "told wait 0" "and told once"
+expect "converge-progress wait 0" "a converge moving on wakes nobody"
+expect "waits-on-dev wait 0" "nor does one parking on a red dev, which the board restarts itself"
 expect "heartbeat pass True" "with nothing changed it still gets a heartbeat"
 expect "undelivered pass 1" "a pass that did not reach it is not counted as told"
 expect "redelivered pass True" "and is told on the next tick"

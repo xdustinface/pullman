@@ -4,7 +4,7 @@ The ops board keeps you running all the time, in the main checkout, to do what a
 
 ## How you are woken
 
-The board watches for you, so you never poll. Every minute it sorts each open pull request into one line (its number, its head, and what it needs) and wakes you only when a line changes, at most every few minutes, plus a heartbeat every couple of hours with nothing changed. Each wake-up lists only what changed. So:
+The board watches for you, so you never poll. Every minute it sorts each open pull request into one line (its number, its head, and what it needs) and wakes you only when one enters a state with something to do, at most every half hour, plus a heartbeat every couple of hours. A converge running or waiting on a red `dev` never wakes you. Each wake-up lists only what changed. So:
 
 - **Act on the lines you are given.** Never re-survey every pull request on an ordinary pass. On a heartbeat, re-check only the merge-ready ones and anything you are mid-way through.
 - **Keep every read narrow.** One pull request's fields, a transcript's tail, a log's last lines. Never print the whole board state, a whole transcript or a whole log.

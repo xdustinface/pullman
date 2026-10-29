@@ -257,10 +257,10 @@ class CoordinatorConfig:
 
     The board does the watching and the session the judging: each tick sorts the
     open pull requests into states, and the session is woken only when one has
-    changed, no more often than `every_minutes`, or after `heartbeat_minutes`
-    with nothing changed at all. `model` is the one it runs on, the board's own
-    default when unset. Off unless the config asks, for the same reason as the
-    dev-red lead.
+    entered a state with something to do, no more often than `every_minutes`,
+    or after `heartbeat_minutes` with nothing to do at all. `model` is the one it
+    runs on, the board's own default when unset. Off unless the config asks, for
+    the same reason as the dev-red lead.
 
     Every `health_every_minutes` the board also reads the machine: memory
     pressure at warning or worse, swap past `swap_alarm_gb`, or free disk under
@@ -268,7 +268,7 @@ class CoordinatorConfig:
     """
 
     enabled: bool = False
-    every_minutes: float = 10.0
+    every_minutes: float = 30.0
     heartbeat_minutes: float = 120.0
     model: str | None = None
     health_every_minutes: float = 60.0
@@ -580,7 +580,7 @@ def _coordinator(table: object) -> CoordinatorConfig | None:
         raise ConfigError("[coordinator] model must name a model")
     numbers = {}
     for key, default in (
-        ("every_minutes", 10.0),
+        ("every_minutes", 30.0),
         ("heartbeat_minutes", 120.0),
         ("health_every_minutes", 60.0),
         ("swap_alarm_gb", 16.0),
