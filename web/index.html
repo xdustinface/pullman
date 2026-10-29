@@ -2528,6 +2528,8 @@ function waiterControls(w, control, pool) {
   if (!control.reprioritize) return "";
   if (!w.alive || w.arrival == null) return "";
   if (w.format_version < 2) return `<span class="chip">older script</span>`;
+  // Only the waiter itself sets dev-red, and either button would demote it.
+  if (w.priority === "dev-red") return "";
   const to = w.priority === "high" ? "normal" : "high";
   const label = w.priority === "high" ? "Lower" : "Bump";
   return `<button class="btn sm" data-prio="${w.pid}" data-arrival="${w.arrival}" data-to="${to}" `

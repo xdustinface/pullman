@@ -116,6 +116,7 @@ mkdir -p "$SLOTS"
 HOLDER=$(live_pid)
 OLD_HOLDER=$(live_pid)
 GONE=$(dead_pid)
+W_DEVRED=$(live_pid)
 W_HIGH=$(live_pid)
 W_NORMAL=$(live_pid)
 W_TORN=$(live_pid)
@@ -130,6 +131,7 @@ printf '%s\n%s\nios-xcframework\n/repo/wt/c\nfeat/c\n' "$GONE" "$(($(date +%s) -
 printf 'not-a-pid\n' >"$SLOTS/slot-4"
 
 printf '%s\n%s\njust gate\n1\n/repo/wt/h\nfeat/h\n3\nv=2\n' "$W_HIGH" "$(($(date +%s) - 900))" >"$SLOTS/wait-$W_HIGH"
+printf '%s\n%s\njust gate\n2\n/repo/wt/r\nfix/dev-red-r\n3\nv=2\n' "$W_DEVRED" "$(($(date +%s) - 10))" >"$SLOTS/wait-$W_DEVRED"
 printf '%s\n%s\nktlint\n0\n/repo/wt/n\nfeat/n\n3\n' "$W_NORMAL" "$(($(date +%s) - 60))" >"$SLOTS/wait-$W_NORMAL"
 printf '%s\n' "$W_TORN" >"$SLOTS/wait-$W_TORN"
 printf '%s\n%s\nsomething\nurgent\n/repo/wt/g\nfeat/g\n3\nv=2\n' "$W_GARBLED" "$(($(date +%s) - 30))" >"$SLOTS/wait-$W_GARBLED"
@@ -192,8 +194,12 @@ if dump "$WORK/pools.toml" "$WORK/pools.json"; then
     check "$WORK/pools.json" "$S[3]['reserved'] is True" "the top lane is the reserved one"
 
     Q='d["panels"]["lanes"]["data"]["waiters"]'
-    check "$WORK/pools.json" "[w['pid'] for w in $Q if w['rank'] == 1] == [$W_HIGH]" \
+    check "$WORK/pools.json" "[w['pid'] for w in $Q if w['rank'] == 1] == [$W_DEVRED]" \
+        "dev-red ranks ahead of an earlier high arrival"
+    check "$WORK/pools.json" "[w['pid'] for w in $Q if w['rank'] == 2] == [$W_HIGH]" \
         "high priority ranks ahead of an earlier normal arrival"
+    check "$WORK/pools.json" "[w['priority'] for w in $Q if w['pid'] == $W_DEVRED] == ['dev-red']" \
+        "the dev-red rank reads back as a word, not as malformed"
     check "$WORK/pools.json" "[w['rank'] for w in $Q if w['pid'] == $W_GONE] == [None]" \
         "a waiter whose process is gone holds no place in the queue"
     check "$WORK/pools.json" "[w['format_version'] for w in $Q if w['pid'] == $W_NORMAL] == [1]" \

@@ -32,11 +32,20 @@ SLOT_FIELDS = 5
 TICKET_FIELDS = 9
 TICKET_MARKER = "v=2"
 
-# The control script stores priority as a rank, not a word: 1 is high, 0 is
-# normal, and it prints the word only at its own edges. The words are accepted
-# too so a pool written by some other script still reads, and anything else is
-# `unknown` rather than quietly the default.
-PRIORITY_NAMES = {"1": "high", "0": "normal", "high": "high", "normal": "normal"}
+# The control script stores priority as a rank, not a word: 2 is dev-red, 1 is
+# high, 0 is normal, and it prints the word only at its own edges. The words are
+# accepted too so a pool written by some other script still reads, and anything
+# else is `unknown` rather than quietly the default.
+PRIORITY_NAMES = {
+    "2": "dev-red",
+    "1": "high",
+    "0": "normal",
+    "dev-red": "dev-red",
+    "high": "high",
+    "normal": "normal",
+}
+PRIORITY_RANK = {"dev-red": 0, "high": 1, "normal": 2}
+NORMAL_RANK = PRIORITY_RANK["normal"]
 
 
 class SlotPoolProvider:
@@ -153,8 +162,11 @@ class SlotPoolProvider:
         # waiter is about to be reaped and holds no place, so it is ranked last
         # and carries no number.
         live = [w for w in found if w.alive and w.arrival is not None]
+        # An unknown priority ranks as normal, which is what the control script
+        # reads a non-numeric one as.
         order = sorted(
-            live, key=lambda w: (0 if w.priority == "high" else 1, w.rank_arrival, w.pid)
+            live,
+            key=lambda w: (PRIORITY_RANK.get(w.priority, NORMAL_RANK), w.rank_arrival, w.pid),
         )
         ranks = {w.pid: i + 1 for i, w in enumerate(order)}
         ranked = [dataclasses.replace(w, rank=ranks.get(w.pid)) for w in found]
