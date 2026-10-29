@@ -3198,6 +3198,64 @@ shell_name=$(sed -n 's/^ *static let windowDragMessage = "\(.*\)"$/\1/p' "$ROOT/
     && pass "the page and the shell name the drag message the same" \
     || fail "the drag message differs between the page ('$page_name') and the shell ('$shell_name')"
 
+section "opening a pull request shows its running converge"
+
+# A main session opened after a converge, to watch it, is the newer one, and
+# newest first hid the converge that was actually running behind it.
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    OV_JS=$(mktemp -t board-openview-XXXXXX.js)
+    if python3 - "$ROOT" "$OV_JS" <<'EXTRACT'
+import pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (root / "scripts/board/web/index.html").read_text()
+start = page.index("async function openPRView(number) {")
+fn = page[start:page.index("\n}\n", start) + 3]
+out.write_text("""
+let PRVIEW = null, PRVIEW_LIVE = [], mounted = null, sessions = [], pulls = {};
+const setViewHash = () => {}, renderPRView = () => {}, showNoSession = () => {};
+const el = () => ({ hidden: true });
+const prByNumber = n => pulls[String(n)];
+const mountTerminal = name => { mounted = name; };
+const fetch = async () => ({ json: async () => ({ sessions }) });
+let fails = 0;
+const check = (name, got, want) => {
+  if (got === want) console.log("  ok  " + name);
+  else { fails++; console.log("  FAIL " + name + " - got " + got + ", want " + want); }
+};
+""" + fn + """
+(async () => {
+  sessions = [{ name: "patchly-pr-7-converge", kind: "converge", touched: 1 },
+              { name: "patchly-pr-7", kind: "main", touched: 2 }];
+  pulls = { "7": { pr_run: { running: true } } };
+  await openPRView(7);
+  check("a running converge is shown over a newer main session", mounted, "patchly-pr-7-converge");
+  pulls = { "7": { pr_run: { running: false, stop: "ready" } } };
+  await openPRView(7);
+  check("once it has stopped, the newest session is shown again", mounted, "patchly-pr-7");
+  pulls = {};
+  sessions = [{ name: "patchly-pr-7-review", kind: "review", touched: 3 },
+              { name: "patchly-pr-7", kind: "main", touched: 2 }];
+  await openPRView(7);
+  check("and a review just started still lands first", mounted, "patchly-pr-7-review");
+  process.exit(fails ? 1 : 0);
+})();
+""")
+EXTRACT
+    then
+        if OUT=$(node "$OV_JS" 2>&1); then
+            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+            pass "opening a pull request lands on what is running in it"
+        else
+            fail "open view: $(echo "$OUT" | grep FAIL | head -4 | tr '\n' ' ')"
+        fi
+    else
+        fail "could not extract openPRView() from the page"
+    fi
+    rm -f "$OV_JS"
+fi
+
 section "a reload keeps the app runner on the tab it showed"
 
 # The runner came back after a reload, but always on its first lane: the tab was

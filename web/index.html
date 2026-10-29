@@ -756,6 +756,10 @@ button { font: inherit; color: inherit; }
 .rlogwrap > header #pv-live {
   flex: 1 1 0; min-width: 8ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* Each open session in the chip switches the terminal to it, and the one on
+   screen is the one underlined solid. */
+#pv-live .pvkind { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+#pv-live .pvkind.on { text-decoration: underline solid; }
 .rlogwrap > header span.t { flex: none; font-family: var(--disp); font-size: 16px; text-transform: uppercase; letter-spacing: .05em; }
 .rlog { flex: 1; margin: 0; padding: 13px 16px; overflow: auto; font-family: var(--mono); font-size: 11.5px; line-height: 1.7; color: var(--ink2); white-space: pre-wrap; word-break: break-word; background: var(--canvas); }
 .rlog .lg-run { color: var(--accent); font-weight: 600; }
@@ -3856,6 +3860,13 @@ document.addEventListener("click", ev => {
     return;
   }
   if (ev.target.closest("[data-pv=close]")) { closePRView(); return; }
+  const viewKind = ev.target.closest("[data-view-kind]");
+  if (viewKind) {
+    const kind = viewKind.dataset.viewKind;
+    mountTerminal(`patchly-pr-${PRVIEW}${kind === "main" ? "" : "-" + kind}`, true);
+    renderPRView();
+    return;
+  }
   const past = ev.target.closest("[data-past]");
   if (past) {
     ev.stopPropagation();
@@ -6000,10 +6011,15 @@ async function openPRView(number) {
   //
   // Newest first, so coming back to a pull request lands on the review that was
   // just started rather than on the session that happens to be called "main".
+  // A converge that is running comes before all of them: it is the thing in
+  // flight, and a main session opened after it to watch it otherwise hid it.
   try {
     const res = await fetch(`/api/sessions?pr=${encodeURIComponent(number)}`);
     const body = await res.json();
-    const live = (body.sessions || []).slice().sort((a, b) => b.touched - a.touched);
+    const running = !!(((prByNumber(number) || {}).pr_run || {}).running);
+    const rank = s => (running && s.kind === "converge" ? 1 : 0);
+    const live = (body.sessions || []).slice()
+      .sort((a, b) => rank(b) - rank(a) || b.touched - a.touched);
     PRVIEW_LIVE = live.map(s => s.kind);
     renderPRView();
     if (live.length && PRVIEW === String(number)) mountTerminal(live[0].name, true);
@@ -6930,7 +6946,11 @@ function renderPRView() {
     // actually in flight is the workflow label appended after it.
     const bits = [PRVIEW_LIVE.length ? `${PRVIEW_LIVE.join(" + ")} open` : "no session"];
     if (d) bits.push(d.label);
-    live.textContent = bits.join(" · ");
+    const shown = openSessionKind(PRVIEW);
+    const kinds = PRVIEW_LIVE.map(k =>
+      `<span class="pvkind${k === shown ? " on" : ""}" data-view-kind="${esc(k)}">${esc(k)}</span>`);
+    live.innerHTML = (kinds.length ? `${kinds.join(" + ")} open` : "no session")
+      + (d ? ` · ${esc(d.label)}` : "");
     // The workflow label is a whole sentence and this chip shares its row with
     // every control, so it is the thing that gives way when the row is tight.
     // Carrying the full text as the title is what keeps a truncated warning
