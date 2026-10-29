@@ -1751,8 +1751,9 @@ function devRedLine(p, pulls, now) {
   return { tone: claims.length ? "" : "waiting", text: bits.join(" · "), title };
 }
 /* The coordinator in the band: what it last reported as ready to merge and as
-   waiting on the operator, and whether it is alive. Hidden on a board whose
-   config has not enabled it. */
+   waiting on the operator, whether it is alive, and what the board's own hourly
+   read found wrong with the machine. Hidden on a board whose config has not
+   enabled it. */
 const COORD_SESSION = "patchly-coordinator";
 const COORD_STATE = {
   asking: "has a menu open", ended: "stopped", absent: "not running", moving: "moving accounts",
@@ -1763,7 +1764,8 @@ function coordLine(c, now) {
   const report = c.report || {};
   const needs = report.needs_you || [];
   const ready = report.merge_ready || [];
-  const bits = ["Coordinator"];
+  const machine = (sup.machine || {}).problems || [];
+  const bits = ["Coordinator", ...machine.map(p => p.text)];
   if (ready.length) bits.push(`${ready.length} ready`);
   if (needs.length) bits.push(`${needs.length} need${needs.length === 1 ? "s" : ""} you`);
   let state = COORD_STATE[sup.state];
@@ -1771,14 +1773,15 @@ function coordLine(c, now) {
     state = `restarts in ${fmtShort(sup.next_spawn_at - now)}`;
   if (state) bits.push(state);
   const order = report.merge_order || [];
-  const lines = [];
+  const lines = machine.map(p => `Machine: ${p.text}.`);
   if (report.summary) lines.push(report.summary);
   if (order.length) lines.push("Merge order: " + order.map(n => `#${n}`).join(" → "));
   for (const n of needs) lines.push((n.pr ? `#${n.pr}: ` : "") + n.question);
   if (sup.error) lines.push(`Last start failed: ${sup.error}`);
   if (sup.passed_at) lines.push(`Last pass ${fmtShort(now - sup.passed_at)} ago.`);
   lines.push("Click to open the coordinator.");
-  const tone = needs.length || sup.state === "asking" || sup.state === "ended" ? "needs" : "";
+  const tone = needs.length || machine.length || sup.state === "asking" || sup.state === "ended"
+    ? "needs" : "";
   return { tone, text: bits.join(" · "), title: lines.join("\n") };
 }
 function renderCoordinator() {

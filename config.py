@@ -261,12 +261,19 @@ class CoordinatorConfig:
     with nothing changed at all. `model` is the one it runs on, the board's own
     default when unset. Off unless the config asks, for the same reason as the
     dev-red lead.
+
+    Every `health_every_minutes` the board also reads the machine: memory
+    pressure at warning or worse, swap past `swap_alarm_gb`, or free disk under
+    `disk_alarm_gb` is shown on the button and handed to the session once.
     """
 
     enabled: bool = False
     every_minutes: float = 10.0
     heartbeat_minutes: float = 120.0
     model: str | None = None
+    health_every_minutes: float = 60.0
+    swap_alarm_gb: float = 16.0
+    disk_alarm_gb: float = 50.0
 
 
 @dataclass(frozen=True)
@@ -571,19 +578,23 @@ def _coordinator(table: object) -> CoordinatorConfig | None:
     model = table.get("model")
     if model is not None and (not isinstance(model, str) or not model):
         raise ConfigError("[coordinator] model must name a model")
-    try:
-        every = float(table.get("every_minutes", 10.0))
-        heartbeat = float(table.get("heartbeat_minutes", 120.0))
-    except (TypeError, ValueError) as exc:
-        raise ConfigError("[coordinator] every_minutes and heartbeat_minutes are minutes") from exc
-    if every <= 0 or heartbeat < every:
-        raise ConfigError("[coordinator] needs 0 < every_minutes <= heartbeat_minutes")
-    return CoordinatorConfig(
-        enabled=bool(table.get("enabled", False)),
-        every_minutes=every,
-        heartbeat_minutes=heartbeat,
-        model=model,
-    )
+    numbers = {}
+    for key, default in (
+        ("every_minutes", 10.0),
+        ("heartbeat_minutes", 120.0),
+        ("health_every_minutes", 60.0),
+        ("swap_alarm_gb", 16.0),
+        ("disk_alarm_gb", 50.0),
+    ):
+        try:
+            numbers[key] = float(table.get(key, default))
+        except (TypeError, ValueError) as exc:
+            raise ConfigError(f"[coordinator] {key} must be a number") from exc
+        if numbers[key] <= 0:
+            raise ConfigError(f"[coordinator] {key} must be above zero")
+    if numbers["heartbeat_minutes"] < numbers["every_minutes"]:
+        raise ConfigError("[coordinator] needs every_minutes <= heartbeat_minutes")
+    return CoordinatorConfig(enabled=bool(table.get("enabled", False)), model=model, **numbers)
 
 
 def _processes(table: object) -> ProcessConfig | None:

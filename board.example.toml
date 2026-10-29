@@ -292,11 +292,17 @@ wedge_cpu_percent = 1.0
 # `every_minutes`, or after `heartbeat_minutes` with nothing changed. `model`
 # runs it on another model than the board default. It writes its report to
 # `coordinator/report.json` in the state directory, which the header shows.
+# Every `health_every_minutes` the board also reads the machine: memory pressure
+# at warning or worse, swap past `swap_alarm_gb` or free disk under
+# `disk_alarm_gb` shows on the button and is handed to the session once.
 # [coordinator]
-# enabled           = false
-# every_minutes     = 10
-# heartbeat_minutes = 120
-# model             = "sonnet"
+# enabled              = false
+# every_minutes        = 10
+# heartbeat_minutes    = 120
+# model                = "sonnet"
+# health_every_minutes = 60
+# swap_alarm_gb        = 16
+# disk_alarm_gb        = 50
 
 # ---------------------------------------------------------------------------
 # App runs: what the Run button last put on each device, and its live log.

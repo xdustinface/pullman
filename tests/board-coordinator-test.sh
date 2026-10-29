@@ -50,7 +50,8 @@ work = pathlib.Path(sys.argv[1])
 print("absent", config.load(str(work / "board.toml")).coordinator)
 for extra, label in (("[coordinator]\nevery_minutes = 0", "zero"),
                      ("[coordinator]\nevery_minutes = 30\nheartbeat_minutes = 10", "inverted"),
-                     ("[coordinator]\nmodel = 3", "model")):
+                     ("[coordinator]\nmodel = 3", "model"),
+                     ("[coordinator]\ndisk_alarm_gb = 0", "health")):
     (work / "board.toml").write_text((work / "board.toml").read_text().split("[coordinator]")[0] + extra)
     try:
         config.load(str(work / "board.toml"))
@@ -63,6 +64,7 @@ expect "absent None" "a board whose config never asked has no coordinator"
 expect "zero refused" "a cadence of nothing is refused"
 expect "inverted refused" "and so is a heartbeat shorter than the cadence"
 expect "model refused" "and a model that names nothing"
+expect "health refused" "and a machine threshold of nothing"
 
 echo "== one line per pull request =="
 OUT=$(py <<'PY'
@@ -135,6 +137,9 @@ pulls = [{"number": 7, "state": "OPEN", "base": "dev", "worktree": "/wt", "updat
          {"number": 8, "state": "OPEN", "base": "dev", "worktree": "/wt", "updated_ts": now,
           "head_sha": "bbbbbbbbbb"}]
 board.snapshot = lambda **_: {"panels": {"github": gh}, "pulls": pulls}
+# A healthy machine, so these wake-ups are about pull requests alone and never
+# about whatever the machine running the test has free.
+coordinator.read_machine = lambda: {"pressure": "normal", "swap_gb": 1.0, "disk_free_gb": 500.0}
 
 WORKING = "────\n❯\n────\n  ⏵⏵ bypass permissions on\n⏺ Running"
 RESTING = "────\n❯\n────\n  ⏵⏵ bypass permissions on"
@@ -228,6 +233,73 @@ expect "asking asking wait" "a coordinator showing a menu is left for a person"
 expect "unreadable None gh failed" "a failed GitHub read is never taken for every pull request leaving"
 expect "respawn 2 spawn" "a coordinator that died is started again"
 expect "backoff 2 backoff" "after a delay, so a crash loop cannot fork a session per tick"
+
+echo "== the machine =="
+OUT=$(py <<'PY'
+import pathlib, sys
+import config, coordinator, sessions, state
+from snapshot import Board
+work = pathlib.Path(sys.argv[1])
+state.adopt(work / "state-machine")
+board = Board(config.load(str(work / "board.toml")))
+now = 20_000_000.0
+gh = {"present": True, "ok": True}
+pulls = [{"number": 7, "state": "OPEN", "base": "dev", "worktree": "/wt", "updated_ts": now, "head_sha": "a" * 10}]
+board.snapshot = lambda **_: {"panels": {"github": gh}, "pulls": pulls}
+reading = {"pressure": "normal", "swap_gb": 1.0, "disk_free_gb": 500.0}
+reads = []
+def read():
+    reads.append(1)
+    return dict(reading)
+coordinator.read_machine = read
+
+class Engine:
+    def __init__(self): self.prompts = []
+    def available(self): return True
+    def exists(self, name): return True
+    def exited(self, name): return False
+    def screen(self, name): return "────\n❯\n────\n  ⏵⏵ bypass permissions on"
+    def silent_for(self, name): return 999.0
+    def send_prompt(self, name, text, prefix=""): self.prompts.append(text); return True
+eng = Engine()
+def tick(at): return coordinator.supervise(board, engine=eng, now=at)
+
+s = tick(now)
+print("first", s["step"], s["machine"]["problems"], len(reads), "needs attention" in eng.prompts[-1])
+reading["disk_free_gb"] = 12.0
+s = tick(now + 1200)
+print("cached", s["step"], len(reads), s["machine"]["problems"])
+s = tick(now + 3600)
+print("disk", s["step"], "only 12 GB free on disk" in eng.prompts[-1], "machine pass" in eng.prompts[-1])
+s = tick(now + 7200)
+print("once", s["step"], [p["text"] for p in s["machine"]["problems"]])
+reading.update(pressure="critical", swap_gb=30.0)
+s = tick(now + 10800)
+told = eng.prompts[-1]
+print("worse", s["step"], "memory pressure is critical" in told, "swap holds 30.0 GB" in told, "12 GB" in told)
+reading.update(pressure="normal", swap_gb=1.0, disk_free_gb=500.0)
+s = tick(now + 14400)
+print("cleared", s["step"], s["machine"]["problems"])
+reading["disk_free_gb"] = 9.0
+s = tick(now + 18000)
+print("again", s["step"], "only 9 GB free on disk" in eng.prompts[-1])
+gh = {"present": True, "ok": False, "error": "gh failed"}
+reading["swap_gb"] = 40.0
+s = tick(now + 21600)
+print("github-down", s["error"], [p["key"] for p in s["machine"]["problems"]])
+print("swap", coordinator.swap_gb("total = 2048.00M  used = 1012.50M  free = 1035.50M  (encrypted)"),
+      coordinator.swap_gb("used = 3.50G"), coordinator.swap_gb("nothing"))
+PY
+)
+expect "first pass [] 1 False" "a healthy machine adds nothing to a pass"
+expect "cached wait 1 []" "and is read once an hour, not every tick"
+expect "disk pass True True" "low disk wakes the coordinator with the problem, though no pull request changed"
+expect "once wait ['only 12 GB free on disk']" "and is told once while it lasts, the button carrying it meanwhile"
+expect "worse pass True True False" "pressure turning critical and swap filling are told, and only they"
+expect "cleared wait []" "a problem that clears leaves the button"
+expect "again pass True" "and is told again if it comes back"
+expect "github-down gh failed ['swap', 'disk']" "a failed GitHub read never stops the machine check"
+expect "swap 0.98876953125 3.5 None" "swap is read in GB from either unit sysctl prints"
 
 echo "== starting it from the button =="
 OUT=$(py <<'PY'

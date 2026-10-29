@@ -78,6 +78,14 @@ Whenever the merge-ready set changes, work out the order that leaves the fewest 
 - **Hand gate**: in the worktree, in the background, `PATCHLY_BUILD_SLOT_WAIT=14400 PATCHLY_DEVICE_SLOT_WAIT=14400 just gate`. Record its pid in `state.json` and end your turn: the gate's verdict changes the line, which wakes you. A green half is reused for an unchanged tree, so a retry gets further each time. After a pass, stamp the card: `~/GIT/claude/scripts/converge-stamp.sh --root <worktree> --phase done --stop ready --pid <pid>`.
 - **Replacing a busy card session**: `board-converge.sh --force` only overrides the small-diff skip. To replace a session, POST `{"pr":"<n>","action":"converge","attach":false,"force":true}` to `$BASE/api/session` with the `X-Board-Token` header. Do it only when a commit or a decision already answers that session's pending question. A session sitting at a menu reads no message until the menu is answered, so replacing it is the only way to reach it.
 
+## Machine
+
+The board reads memory pressure, swap and free disk every hour and hands you a problem once, when it first appears, under "The machine needs attention". It already shows on the header button for as long as it lasts, so you report it once and never repeat it.
+
+- **Find what holds it, narrowly.** Memory: the top resident processes (`ps -axo rss=,pid=,command= | sort -rn | head -15`), how many Claude sessions are open, pool emulators and simulators (`just build-slots`), and the report-only `just janitor`. Disk: `df -h ~`, `tmutil listlocalsnapshots /`, the largest `target/` and DerivedData folders under the worktrees, and `just janitor`'s disk section.
+- **Report the cause and the remedy in `needs_you`**, one entry, naming what to do: `just janitor --fix`, parking named idle sessions, deleting named build folders or thinning local snapshots. Then say it at the end of your turn.
+- **Never act on it yourself.** No `--fix`, no kill, no park, no delete: each of those ends someone else's work, which is the operator's call.
+
 ## Traps
 
 1. **Exit codes that are not failures**: 69 memory pressure, 70 a half refused on a busy machine, 73 `DEV-RED` (no verdict), 74 a duplicate build, 75 preempted, 76 the slot wait ran out. None is a verdict on the branch.

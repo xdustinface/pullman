@@ -13,6 +13,13 @@ snapshot the board already holds, and the session is woken only when a line has
 changed, and then with just the lines that did. A quiet night costs nothing past
 a heartbeat.
 
+It also reads the machine on a slower timer: memory pressure, swap and free
+disk. A problem shows on the header button for as long as it lasts, and is
+handed to the session once, when it first appears, to find what holds the
+memory or the disk and tell the operator. Never every hour it persists: the
+button already says so, and a session re-woken to repeat itself is the cost
+this design exists to avoid.
+
 A session that dies is started again with the dev-red lead's backoff, resuming
 its conversation so whatever the operator was discussing with it survives. It
 is keyed by no card, so no teardown or reap reaches it. The supervision runs on
@@ -24,6 +31,8 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
+import shutil
 import time
 from pathlib import Path
 
@@ -34,6 +43,8 @@ import devred
 import sessions
 import todos
 import workflow
+from providers import run
+from providers.processes import PRESSURE_ARGV, pressure_name, pressure_rank
 
 TICK_SECONDS = 60.0
 # Older than this a pull request is dormant, and left alone unless it moves.
@@ -124,6 +135,57 @@ def changes(told: dict[str, str], lines: dict[str, str]) -> list[str]:
     return out
 
 
+# -- the machine ----------------------------------------------------------------
+
+SWAP_ARGV = ("sysctl", "-n", "vm.swapusage")
+SWAP_USED_RE = re.compile(r"used = ([\d.]+)([MG])")
+GB = 1024**3
+
+
+def swap_gb(raw: str | None) -> float | None:
+    """Swap in use from `sysctl vm.swapusage`, in GB, or None where it says nothing."""
+    found = SWAP_USED_RE.search(raw or "")
+    if not found:
+        return None
+    used = float(found.group(1))
+    return used / 1024 if found.group(2) == "M" else used
+
+
+def read_machine() -> dict:
+    """Memory pressure, swap and free disk, each None where it could not be read.
+
+    Free disk is what `df` reports for the home volume, never Finder's figure,
+    which counts the space Time Machine's local snapshots hold as available.
+    """
+    reading: dict = {"pressure": None, "swap_gb": None, "disk_free_gb": None}
+    with contextlib.suppress(RuntimeError):
+        reading["pressure"] = pressure_name(run(list(PRESSURE_ARGV), timeout=10))
+    with contextlib.suppress(RuntimeError):
+        reading["swap_gb"] = swap_gb(run(list(SWAP_ARGV), timeout=10))
+    with contextlib.suppress(OSError):
+        reading["disk_free_gb"] = shutil.disk_usage(Path.home()).free / GB
+    return reading
+
+
+def machine_problems(reading: dict, cfg: object) -> list[dict]:
+    """What is wrong with the machine, each with the key it is told once under.
+
+    The pressure key carries its level, so a warning that turns critical is
+    told again. The others are told once until they clear.
+    """
+    problems = []
+    pressure = reading.get("pressure")
+    if pressure_rank(pressure) >= 2:
+        problems.append({"key": f"pressure:{pressure}", "text": f"memory pressure is {pressure}"})
+    swap = reading.get("swap_gb")
+    if swap is not None and swap >= cfg.swap_alarm_gb:
+        problems.append({"key": "swap", "text": f"swap holds {swap:.1f} GB"})
+    free = reading.get("disk_free_gb")
+    if free is not None and free < cfg.disk_alarm_gb:
+        problems.append({"key": "disk", "text": f"only {free:.0f} GB free on disk"})
+    return problems
+
+
 # -- what the board remembers between ticks -------------------------------------
 
 
@@ -203,16 +265,29 @@ def _lines(lines: dict[str, str]) -> str:
     return "\n".join(f"- {line}" for line in lines) if lines else "- none"
 
 
-def launch_message(lines: dict[str, str], checkout: Path) -> str:
+def _machine(problems: list[str]) -> str:
+    if not problems:
+        return ""
+    return "\nThe machine needs attention (see Machine in your brief):\n" + _lines(problems)
+
+
+def launch_message(lines: dict[str, str], checkout: Path, machine: list[str] = ()) -> str:
     ordered = [lines[pr] for pr in sorted(lines, key=int, reverse=True)]
     return (
         f"You are the board's coordinator. Your brief is your system prompt ({BRIEF}). "
         f"Main checkout: {checkout}. Your directory: {directory()}. "
-        "Run a pass now. The board read every pull request in scope as:\n" + _lines(ordered)
+        "Run a pass now. The board read every pull request in scope as:\n"
+        + _lines(ordered)
+        + _machine(list(machine))
     )
 
 
-def pass_message(moved: list[str], total: int) -> str:
+def pass_message(moved: list[str], total: int, machine: list[str] = ()) -> str:
+    if not moved and machine:
+        return (
+            f"Coordinator machine pass.{_machine(list(machine))}\nNo pull request changed. "
+            f"Report it, refresh {directory() / REPORT}, then end your turn."
+        )
     unchanged = total - len([m for m in moved if "left scope" not in m])
     head = (
         "Coordinator pass. Changed since your last pass:"
@@ -221,7 +296,8 @@ def pass_message(moved: list[str], total: int) -> str:
     )
     return (
         f"{head}\n{_lines(moved)}\n{max(unchanged, 0)} other pull requests are as you last saw "
-        f"them. Act on what changed, refresh {directory() / REPORT}, then end your turn."
+        f"them.{_machine(list(machine))}\nAct on what changed, refresh {directory() / REPORT}, "
+        "then end your turn."
     )
 
 
@@ -234,33 +310,58 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
     """
     now = time.time() if now is None else now
     cfg = board.cfg.coordinator
+    memory = load()
+    # Read before the pull requests, so a failed GitHub read never stops it.
+    machine = memory.get("machine") or {}
+    if now - (machine.get("at") or 0.0) >= cfg.health_every_minutes * 60:
+        reading = read_machine()
+        machine = {**reading, "at": now, "problems": machine_problems(reading, cfg)}
+        memory["machine"] = machine
+        store(memory)
+    problems = machine.get("problems") or []
+    keys = [p["key"] for p in problems]
+    # A problem that cleared is forgotten, so its return is told again.
+    told_machine = [k for k in memory.get("machine_told") or [] if k in keys]
+    memory["machine_told"] = told_machine
+    fresh = [p["text"] for p in problems if p["key"] not in told_machine]
     snap = board.snapshot()
     gh = (snap.get("panels") or {}).get("github") or {}
     if not gh.get("present") or not gh.get("ok"):
-        status = {"checked_at": now, "error": gh.get("error") or "pull requests not readable"}
+        status = {
+            "checked_at": now,
+            "error": gh.get("error") or "pull requests not readable",
+            "machine": machine,
+        }
         board.coordinator_status = status
         return status
     trunk = board.cfg.github.trunk if board.cfg.github else "main"
     lines = digest(snap.get("pulls") or [], trunk, now)
     engine = engine if engine is not None else backends.current()
-    memory = load()
     told = memory.get("told") or {}
     moved = changes(told, lines)
     name = sessions.COORD_NAME
     state = "moving" if account_moves.is_moving(name) else devred.observe_lead(engine, name)
     action = step(
-        state, memory, now, cfg.every_minutes * 60, cfg.heartbeat_minutes * 60, bool(moved)
+        state,
+        memory,
+        now,
+        cfg.every_minutes * 60,
+        cfg.heartbeat_minutes * 60,
+        bool(moved or fresh),
     )
     checkout = todos.main_checkout(board.cfg.repo_root)
     if action == "spawn":
         spawns = [t for t in memory.get("spawns") or [] if now - t < devred.RESPAWN_WINDOW_SECONDS]
-        memory.update(spawns=[*spawns, now], told=lines, passed_at=now)
+        memory.update(spawns=[*spawns, now], told=lines, passed_at=now, machine_told=keys)
         # Counted before it is attempted, as the lead's is, so a start that
         # hangs or fails still pushes the next one back.
         store(memory)
         try:
             actions.start_coordinator(
-                board.cfg.repo_root, launch_message(lines, checkout), model=cfg.model, engine=engine
+                board.cfg.repo_root,
+                launch_message(lines, checkout, [p["text"] for p in problems]),
+                model=cfg.model,
+                engine=engine,
             )
             memory.pop("error", None)
             state = "working"
@@ -269,8 +370,8 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
             memory["error"] = str(exc)
     elif action == "pass":
         with contextlib.suppress(sessions.SessionError):
-            if engine.send_prompt(name, pass_message(moved, len(lines))):
-                memory.update(told=lines, passed_at=now)
+            if engine.send_prompt(name, pass_message(moved, len(lines), fresh)):
+                memory.update(told=lines, passed_at=now, machine_told=keys)
     store(memory)
     status = {
         "checked_at": now,
@@ -281,6 +382,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         "passed_at": memory.get("passed_at"),
         "next_spawn_at": devred.next_spawn_at(memory.get("spawns") or [], now),
         "error": memory.get("error"),
+        "machine": machine,
     }
     board.coordinator_status = status
     return status
