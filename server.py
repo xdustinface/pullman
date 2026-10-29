@@ -42,6 +42,7 @@ import attention
 import backends
 import backlog
 import conversations
+import coordinator
 import devred
 import labels
 import sessions
@@ -70,6 +71,7 @@ from actions import (
     set_clipboard,
     settings_action,
     start_ask,
+    start_coordinator,
     start_gate,
     start_run,
     stop_run,
@@ -556,6 +558,8 @@ class BoardHandler(BaseHTTPRequestHandler):
                 self._session(payload)
             elif route == "/api/ask":
                 self._ask(payload)
+            elif route == "/api/coordinator":
+                self._coordinator(payload)
             elif route == "/api/term/input":
                 self._term_input(payload)
             elif route == "/api/term/note":
@@ -816,6 +820,29 @@ class BoardHandler(BaseHTTPRequestHandler):
         """Open the ask session, starting it, or a fresh chat in it, as asked."""
         result = start_ask(self.server.board.cfg.repo_root, fresh=bool(payload.get("fresh")))
         self.server.board.forget_sessions()
+        self._json(
+            HTTPStatus.OK,
+            {"ok": result.ok, "message": result.message, "session": result.command[0]},
+        )
+
+    def _coordinator(self, payload: dict) -> None:
+        """Open the coordinator, starting it, or a fresh conversation in it, as asked.
+
+        A session this starts is handed a pass at once, read from the same
+        snapshot the supervisor uses, so pressing the button never opens one
+        sitting idle until its next tick.
+        """
+        board = self.server.board
+        cfg = board.cfg.coordinator
+        if cfg is None or not cfg.enabled:
+            raise ActionError("this board's config has no [coordinator] enabled", 409)
+        trunk = board.cfg.github.trunk if board.cfg.github else "main"
+        lines = coordinator.digest(board.snapshot().get("pulls") or [], trunk, time.time())
+        prompt = coordinator.launch_message(lines, todos.main_checkout(board.cfg.repo_root))
+        result = start_coordinator(
+            board.cfg.repo_root, prompt, fresh=bool(payload.get("fresh")), model=cfg.model
+        )
+        board.forget_sessions()
         self._json(
             HTTPStatus.OK,
             {"ok": result.ok, "message": result.message, "session": result.command[0]},
@@ -2265,6 +2292,10 @@ def serve(board: Board, port: int, *, once: bool = False, token: str | None = No
         threading.Thread(
             target=_keep_dev_red, args=(httpd,), name="board-dev-red", daemon=True
         ).start()
+    if board.cfg.coordinator is not None and board.cfg.coordinator.enabled:
+        threading.Thread(
+            target=_keep_coordinator, args=(httpd,), name="board-coordinator", daemon=True
+        ).start()
     return httpd
 
 
@@ -2292,3 +2323,12 @@ def _keep_dev_red(httpd: BoardServer) -> None:
             devred.supervise(httpd.board)
         except Exception as exc:  # noqa: BLE001 - a dead supervisor stops fixing dev for good
             print(f"board: dev-red supervision failed: {type(exc).__name__}: {exc}", flush=True)
+
+
+def _keep_coordinator(httpd: BoardServer) -> None:
+    """Keep the coordinator alive, and wake it when a pull request moves."""
+    while not httpd.closed.wait(coordinator.TICK_SECONDS):
+        try:
+            coordinator.supervise(httpd.board)
+        except Exception as exc:  # noqa: BLE001 - a dead supervisor stops coordinating for good
+            print(f"board: coordinator supervision failed: {type(exc).__name__}: {exc}", flush=True)

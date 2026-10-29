@@ -1,0 +1,307 @@
+#!/usr/bin/env bash
+# The board's coordinator: each open pull request sorted into one line, the one
+# session kept alive with backoff, and woken only when a line has changed or a
+# heartbeat is due, with just the lines that did.
+#
+# The session backend is a fake and the snapshot a hand-built one: what matters
+# here is when the board decides to start or wake the session and what it tells
+# it, and a real Claude would only make that slow and costly.
+set -uo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+BOARD="$ROOT/scripts/board"
+WORK=$(mktemp -d)
+FAILED=0
+
+cleanup() { rm -rf "$WORK"; }
+trap cleanup EXIT
+
+pass() { printf '  ok  %s\n' "$1"; }
+fail() {
+	printf '  NOT OK  %s\n' "$1"
+	FAILED=$((FAILED + 1))
+}
+expect() {
+	if printf '%s\n' "$OUT" | grep -qxF "$1"; then pass "$2"; else fail "$2 (wanted '$1' in: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
+}
+
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX \
+	GIT_NAMESPACE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+
+CHECKOUT="$WORK/checkout"
+mkdir -p "$CHECKOUT"
+git -C "$CHECKOUT" init -q
+
+config() {
+	printf 'name = "coord-test-%s"\nrepo_root = "%s"\n[github]\nrepo = "o/r"\ntrunk = "dev"\n%s\n' \
+		"$$" "$CHECKOUT" "$1" >"$WORK/board.toml"
+}
+
+py() {
+	HOME="$WORK/home" PYTHONPATH="$BOARD" python3 - "$WORK" "$@" 2>&1
+}
+
+echo "== the config =="
+config ''
+OUT=$(py <<'PY'
+import pathlib, sys
+import config
+work = pathlib.Path(sys.argv[1])
+print("absent", config.load(str(work / "board.toml")).coordinator)
+for extra, label in (("[coordinator]\nevery_minutes = 0", "zero"),
+                     ("[coordinator]\nevery_minutes = 30\nheartbeat_minutes = 10", "inverted"),
+                     ("[coordinator]\nmodel = 3", "model")):
+    (work / "board.toml").write_text((work / "board.toml").read_text().split("[coordinator]")[0] + extra)
+    try:
+        config.load(str(work / "board.toml"))
+        print(label, "accepted")
+    except config.ConfigError:
+        print(label, "refused")
+PY
+)
+expect "absent None" "a board whose config never asked has no coordinator"
+expect "zero refused" "a cadence of nothing is refused"
+expect "inverted refused" "and so is a heartbeat shorter than the cadence"
+expect "model refused" "and a model that names nothing"
+
+echo "== one line per pull request =="
+OUT=$(py <<'PY'
+import coordinator
+now = 10_000_000.0
+def pull(n, **kw):
+    base = {"number": n, "state": "OPEN", "draft": False, "base": "dev", "worktree": "/wt",
+            "updated_ts": now - 60, "mergeable": "MERGEABLE", "head_sha": "abcdef1234567",
+            "bucket": "active", "verdict": "unverified",
+            "local_head": {"sha": "abcdef1234567"}, "remote_head": {"sha": "abcdef1234567"}}
+    base.update(kw)
+    return base
+def line(**kw):
+    return coordinator.classify(pull(1, **kw), "dev", now)
+print("draft", line(draft=True))
+print("closed", line(state="MERGED"))
+print("no-worktree", line(worktree=None))
+print("dormant", line(updated_ts=now - 8 * 86400))
+print("dormant-running", line(updated_ts=now - 8 * 86400, pr_run={"running": True, "phase": "review"}))
+print("stacked", line(base="feat/parent"))
+print("conflict", line(mergeable="CONFLICTING"))
+print("died", line(pr_run={"dead": True}))
+print("asks", line(pr_run={"stop": "needs-input", "questions": ["Widen it?"]}))
+print("red", line(pr_run={"stop": "base-broken"}))
+print("blocked", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, verdict="blocked"))
+print("regated", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green"))
+print("ready", line(pr_run={"verdict": "READY"}, bucket="green"))
+print("unpushed", line(pr_run={"verdict": "READY"}, bucket="green", local_head={"sha": "fff"}))
+print("fresh", line())
+print("behind", line(behind_trunk=1) == line(behind_trunk=40))
+print("pushed", line(head_sha="1111111111") != line())
+told = {"3": "#3 a", "2": "#2 b", "1": "#1 c"}
+print("changes", coordinator.changes(told, {"3": "#3 a", "2": "#2 B", "4": "#4 d"}))
+PY
+)
+expect "draft None" "a draft is out of scope"
+expect "closed None" "and so is a pull request that left the open set"
+expect "no-worktree None" "and one with no worktree to work in"
+expect "dormant None" "and one that has not moved in a week"
+expect "dormant-running #1 @abcdef123 converging (review)" "unless a converge is running on it"
+expect "stacked #1 @abcdef123 stacked on feat/parent: never converge it" "a stacked pull request is never converged"
+expect "conflict #1 @abcdef123 conflicts with dev: rebase it" "a conflict asks for a rebase"
+expect "died #1 @abcdef123 converge died mid-run: restart it" "a dead converge asks for a restart"
+expect "asks #1 @abcdef123 converge asks: Widen it?" "a converge's question is carried in its line"
+expect "red #1 @abcdef123 converge waits on a red dev: the board restarts it once fixed" "a converge waiting on dev is left to the board"
+expect "blocked #1 @abcdef123 converge READY but its gate is blocked (blocked): re-gate it" "a blocked gate asks for a re-gate"
+expect "regated #1 @abcdef123 merge-ready" "and once the re-gate is green it reads merge-ready over the stale stop"
+expect "ready #1 @abcdef123 merge-ready" "READY on a green, pushed head is merge-ready"
+expect "unpushed #1 @abcdef123 converge READY with unpushed commits: push them" "but never with commits only on the disk"
+expect "fresh #1 @abcdef123 not converged yet" "a pull request with no run asks for one"
+expect "behind True" "falling further behind dev changes nothing, so a merge to dev wakes nobody"
+expect "pushed True" "a push is a change"
+expect "changes ['#4 d', '#2 B', '#1 left scope: merged, closed, drafted or dormant']" "only what moved is told, and what left is named"
+
+echo "== the session =="
+config $'[coordinator]\nenabled = true\nevery_minutes = 10\nheartbeat_minutes = 120'
+OUT=$(py <<'PY'
+import json, pathlib, sys
+import actions, config, coordinator, sessions, state, todos, workflow
+from snapshot import Board
+work = pathlib.Path(sys.argv[1])
+state.adopt(work / "state")
+board = Board(config.load(str(work / "board.toml")))
+checkout = pathlib.Path(board.cfg.repo_root)
+todos._CHECKOUTS[str(checkout)] = checkout
+now = 10_000_000.0
+gh = {"present": True, "ok": True}
+pulls = [{"number": 7, "state": "OPEN", "base": "dev", "worktree": "/wt", "updated_ts": now,
+          "head_sha": "aaaaaaaaaa", "pr_run": {"running": True, "phase": "review"}},
+         {"number": 8, "state": "OPEN", "base": "dev", "worktree": "/wt", "updated_ts": now,
+          "head_sha": "bbbbbbbbbb"}]
+board.snapshot = lambda **_: {"panels": {"github": gh}, "pulls": pulls}
+
+WORKING = "────\n❯\n────\n  ⏵⏵ bypass permissions on\n⏺ Running"
+RESTING = "────\n❯\n────\n  ⏵⏵ bypass permissions on"
+
+class Engine:
+    def __init__(self):
+        self.up, self.ended, self.view, self.quiet = False, False, "", 0.0
+        self.started, self.prompts, self.deliver = [], [], True
+    def available(self): return True
+    def exists(self, name): return self.up and name == sessions.COORD_NAME
+    def exited(self, name): return self.ended
+    def screen(self, name): return self.view
+    def silent_for(self, name): return self.quiet
+    def ensure(self, pr, cwd, command, kind):
+        name = sessions.session_name(pr, kind)
+        fresh = not self.up or self.ended
+        if fresh:
+            self.started.append((name, cwd, command))
+            self.up, self.ended, self.view, self.quiet = True, False, WORKING, 0.0
+        return name, fresh
+    def wait_until_ready(self, name, timeout): return True
+    def send_prompt(self, name, text, prefix=""):
+        self.prompts.append(text)
+        return self.deliver
+
+eng = Engine()
+def tick(at):
+    return coordinator.supervise(board, engine=eng, now=at)
+
+s = tick(now)
+name, cwd, command = eng.started[0]
+print("start", len(eng.started), name, cwd == checkout, s["step"], s["in_scope"])
+print("brief", f"--append-system-prompt-file {actions.COORD_BRIEF}" in command, coordinator.BRIEF == actions.COORD_BRIEF)
+print("launch", "#7 @aaaaaaaaa converging (review)" in eng.prompts[0], "#8 @bbbbbbbbb not converged yet" in eng.prompts[0])
+s = tick(now + 60)
+print("working", len(eng.started), s["step"])
+
+eng.view, eng.quiet = RESTING, 300.0
+s = tick(now + 120)
+print("resting-unchanged", s["step"], len(eng.prompts))
+pulls[1]["head_sha"] = "cccccccccc"
+s = tick(now + 180)
+print("changed-too-soon", s["step"], s["pending"])
+s = tick(now + 601)
+moved = eng.prompts[-1]
+print("changed", s["step"], len(eng.prompts), "#8 @ccccccccc" in moved, "#7" not in moved, "1 other" in moved)
+s = tick(now + 1300)
+print("told", s["step"], s["pending"])
+s = tick(now + 601 + 7200)
+print("heartbeat", s["step"], "heartbeat" in eng.prompts[-1])
+
+pulls[1]["head_sha"] = "dddddddddd"
+eng.deliver = False
+s = tick(now + 601 + 7200 + 700)
+print("undelivered", s["step"], s["pending"])
+eng.deliver = True
+s = tick(now + 601 + 7200 + 760)
+print("redelivered", s["step"], "#8 @ddddddddd" in eng.prompts[-1])
+
+eng.view = "  ❯ 1. Yes\n    2. No\nEnter to select · Esc to cancel"
+pulls[1]["head_sha"] = "eeeeeeeeee"
+s = tick(now + 20000)
+print("asking", s["state"], s["step"])
+
+gh = {"present": True, "ok": False, "error": "gh failed"}
+eng.view = RESTING
+s = tick(now + 30000)
+print("unreadable", s.get("step"), s["error"])
+gh = {"present": True, "ok": True}
+
+eng.ended = True
+s = tick(now + 40000)
+print("respawn", len(eng.started), s["step"])
+eng.ended = True
+s = tick(now + 40030)
+print("backoff", len(eng.started), s["step"])
+PY
+)
+expect "start 1 patchly-coordinator True spawn 2" "the coordinator starts in the main checkout on the first tick"
+expect "brief True True" "briefed by its file as a system prompt, so a compaction keeps it"
+expect "launch True True" "and its first pass carries every line the board read"
+expect "working 1 wait" "a working coordinator is never started again or interrupted"
+expect "resting-unchanged wait 1" "a resting coordinator with nothing changed is left alone"
+expect "changed-too-soon wait 1" "a change is held until the cadence allows a pass"
+expect "changed pass 2 True True True" "then told as only the line that moved"
+expect "told wait 0" "and told once"
+expect "heartbeat pass True" "with nothing changed it still gets a heartbeat"
+expect "undelivered pass 1" "a pass that did not reach it is not counted as told"
+expect "redelivered pass True" "and is told on the next tick"
+expect "asking asking wait" "a coordinator showing a menu is left for a person"
+expect "unreadable None gh failed" "a failed GitHub read is never taken for every pull request leaving"
+expect "respawn 2 spawn" "a coordinator that died is started again"
+expect "backoff 2 backoff" "after a delay, so a crash loop cannot fork a session per tick"
+
+echo "== starting it from the button =="
+OUT=$(py <<'PY'
+import pathlib, sys
+import actions, sessions, state, todos, workflow
+work = pathlib.Path(sys.argv[1])
+state.adopt(work / "state-button")
+home = work / "home-checkout"; home.mkdir(parents=True, exist_ok=True)
+todos._CHECKOUTS[str(home)] = home
+class Engine:
+    def __init__(self): self.calls, self.up, self.prompts = [], set(), []
+    def available(self): return True
+    def ensure(self, pr, cwd, command, kind):
+        name = sessions.session_name(pr, kind); started = name not in self.up
+        self.up.add(name); self.calls.append(("ensure", command)); return name, started
+    def restart(self, pr, cwd, command, kind):
+        name = sessions.session_name(pr, kind); self.up.add(name)
+        self.calls.append(("restart", command)); return name
+    def wait_until_ready(self, name, timeout): return True
+    def send_prompt(self, name, text, prefix=""): self.prompts.append(text); return True
+e = Engine()
+first = actions.start_coordinator(home, "go", model="sonnet", engine=e)
+cid = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
+print("first", first.message, e.prompts, "--model sonnet" in e.calls[-1][1])
+path = actions._conversation_path(home, cid)
+path.parent.mkdir(parents=True, exist_ok=True); path.write_text("{}\n")
+e.up.clear()
+again = actions.start_coordinator(home, "go again", engine=e)
+print("resumed", f"--resume {cid}" in e.calls[-1][1], e.prompts[-1])
+print("open", actions.start_coordinator(home, "never typed", engine=e).message, len(e.prompts))
+fresh = actions.start_coordinator(home, "fresh go", fresh=True, engine=e)
+print("fresh", e.calls[-1][0], cid in workflow.superseded_ids(sessions.COORD_ID, sessions.COORD_KIND), e.prompts[-1])
+print("name", sessions.parse_name(sessions.COORD_NAME), sessions.parse_name("patchly-pr-7-coordinator"))
+PY
+)
+expect "first coordinator started, running a pass ['go'] True" "the button starts it with a pass, on the configured model"
+expect "resumed True go again" "brought back after it stopped, it resumes its conversation"
+expect "open coordinator open 2" "pressing it while it runs only opens it, and types nothing"
+expect "fresh restart True fresh go" "a fresh conversation replaces it, and the old one stays recorded"
+expect "name ('coordinator', 'coordinator') None" "its name is its own, outside every pull request's namespace"
+
+echo "== its report =="
+OUT=$(py <<'PY'
+import json, pathlib, sys
+import coordinator, state
+work = pathlib.Path(sys.argv[1])
+state.adopt(work / "state-report")
+print("none", coordinator.read_report())
+coordinator.directory().mkdir(parents=True, exist_ok=True)
+(coordinator.directory() / coordinator.REPORT).write_text(json.dumps({
+    "at": 5, "merge_ready": [8002, "x", True, 7990], "merge_order": [7990, 8002],
+    "needs_you": [{"pr": 8011, "question": "Widen it?"}, {"question": "Lane cap?"}, {"pr": 1}, "junk"],
+    "summary": 3}))
+r = coordinator.read_report()
+print("report", r["at"], r["merge_ready"], r["merge_order"], r["needs_you"], repr(r["summary"]))
+(coordinator.directory() / coordinator.REPORT).write_text("[1, 2]")
+print("not-a-report", coordinator.read_report())
+PY
+)
+expect "none None" "no report yet reads as none"
+expect "report 5.0 [8002, 7990] [7990, 8002] [{'pr': 8011, 'question': 'Widen it?'}, {'pr': None, 'question': 'Lane cap?'}] ''" "a report keeps only fields of the right shape"
+expect "not-a-report None" "and a file that is not one is no report"
+
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, re, sessions
+page = pathlib.Path('$BOARD/web/index.html').read_text()
+print(re.search(r'const COORD_SESSION = \"([^\"]+)\"', page).group(1) == sessions.COORD_NAME)
+" 2>&1)
+[ "$OUT" = True ] && pass "the page names the coordinator session the board does" || fail "coordinator name on page: $OUT"
+
+echo
+if [ "$FAILED" -eq 0 ]; then
+	echo "board-coordinator-test: all checks passed"
+	exit 0
+fi
+echo "board-coordinator-test: $FAILED check(s) failed" >&2
+exit 1

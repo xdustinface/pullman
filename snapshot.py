@@ -24,6 +24,7 @@ from pathlib import Path
 import backends
 import backlog
 import conversations
+import coordinator
 import devred
 import lanes
 import sessions
@@ -132,6 +133,8 @@ class Board:
         # What the dev-red supervisor last saw and did, written by its own
         # thread and only read here. Empty until its first tick.
         self.dev_red_status: dict = {}
+        # The coordinator's, the same way.
+        self.coordinator_status: dict = {}
         self.execs = tuple(ExecProvider(p) for p in cfg.providers)
 
     def close(self) -> None:
@@ -520,6 +523,7 @@ class Board:
                 # is exactly when a pin still has to be readable.
                 "pins": [str(p.number) for p in pulls if workflow.pinned(str(p.number))],
                 "todos": self._todos_view(),
+                "coordinator": self._coordinator_view(),
                 # How many prompts each session has queued behind it, so the
                 # drawer's own toggle can say so without being opened. Counts
                 # only: the prompts themselves are read when the drawer opens,
@@ -1069,6 +1073,16 @@ class Board:
         names the path rather than rendering a blank board that looks live.
         """
         return {"dir": str(todos.state_dir()), "empty": state.is_empty()}
+
+    def _coordinator_view(self) -> dict | None:
+        """The coordinator for the header: whether it is on, what it is doing, what it said."""
+        if self.cfg.coordinator is None or not self.cfg.coordinator.enabled:
+            return None
+        return {
+            "session": sessions.COORD_NAME,
+            "supervisor": self.coordinator_status,
+            "report": coordinator.read_report(),
+        }
 
     def _todos_view(self) -> list[dict]:
         """The saved prompts, each stamped with whether its session is live."""

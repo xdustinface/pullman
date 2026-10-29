@@ -282,6 +282,23 @@ wedge_cpu_percent = 1.0
 # ttl    = 15
 
 # ---------------------------------------------------------------------------
+# The coordinator: one session steering every open pull request towards merge.
+# ---------------------------------------------------------------------------
+# `enabled = true` has the board keep one Claude session (`patchly-coordinator`,
+# briefed by prompts/coordinator.md as its system prompt) in the main checkout,
+# starting it again with a growing delay if it dies and resuming its
+# conversation. Each tick the board sorts the open pull requests into one line
+# each and wakes the session only when a line has changed, no more often than
+# `every_minutes`, or after `heartbeat_minutes` with nothing changed. `model`
+# runs it on another model than the board default. It writes its report to
+# `coordinator/report.json` in the state directory, which the header shows.
+# [coordinator]
+# enabled           = false
+# every_minutes     = 10
+# heartbeat_minutes = 120
+# model             = "sonnet"
+
+# ---------------------------------------------------------------------------
 # App runs: what the Run button last put on each device, and its live log.
 # ---------------------------------------------------------------------------
 # Written by the runner through scripts/lib/app-run-status.sh, so it keeps

@@ -252,6 +252,24 @@ class DevRedConfig:
 
 
 @dataclass(frozen=True)
+class CoordinatorConfig:
+    """The always-running session that steers every open pull request towards merge.
+
+    The board does the watching and the session the judging: each tick sorts the
+    open pull requests into states, and the session is woken only when one has
+    changed, no more often than `every_minutes`, or after `heartbeat_minutes`
+    with nothing changed at all. `model` is the one it runs on, the board's own
+    default when unset. Off unless the config asks, for the same reason as the
+    dev-red lead.
+    """
+
+    enabled: bool = False
+    every_minutes: float = 10.0
+    heartbeat_minutes: float = 120.0
+    model: str | None = None
+
+
+@dataclass(frozen=True)
 class BoardConfig:
     name: str
     repo_root: Path
@@ -269,6 +287,7 @@ class BoardConfig:
     appruns: AppRunConfig | None = None
     accounts: AccountsConfig | None = None
     dev_red: DevRedConfig | None = None
+    coordinator: CoordinatorConfig | None = None
     providers: tuple[ExecProviderConfig, ...] = field(default_factory=tuple)
     # How many sessions stay warm, and how long one must be silent before
     # eviction may treat it as idle. Config rather than environment because the
@@ -384,6 +403,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
     appruns = _appruns(table.get("appruns"), repo_root)
     accounts = _accounts(table.get("accounts"), repo_root)
     dev_red = _dev_red(table.get("dev_red"))
+    coordinator = _coordinator(table.get("coordinator"))
     providers = tuple(
         _exec_provider(entry, i, source) for i, entry in enumerate(table.get("providers", []))
     )
@@ -408,6 +428,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         appruns=appruns,
         accounts=accounts,
         dev_red=dev_red,
+        coordinator=coordinator,
         providers=providers,
     )
 
@@ -539,6 +560,29 @@ def _dev_red(table: object) -> DevRedConfig | None:
         script=script,
         lead=bool(table.get("lead", False)),
         ttl=float(table.get("ttl", 15.0)),
+    )
+
+
+def _coordinator(table: object) -> CoordinatorConfig | None:
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise ConfigError("[coordinator] must be a table")
+    model = table.get("model")
+    if model is not None and (not isinstance(model, str) or not model):
+        raise ConfigError("[coordinator] model must name a model")
+    try:
+        every = float(table.get("every_minutes", 10.0))
+        heartbeat = float(table.get("heartbeat_minutes", 120.0))
+    except (TypeError, ValueError) as exc:
+        raise ConfigError("[coordinator] every_minutes and heartbeat_minutes are minutes") from exc
+    if every <= 0 or heartbeat < every:
+        raise ConfigError("[coordinator] needs 0 < every_minutes <= heartbeat_minutes")
+    return CoordinatorConfig(
+        enabled=bool(table.get("enabled", False)),
+        every_minutes=every,
+        heartbeat_minutes=heartbeat,
+        model=model,
     )
 
 

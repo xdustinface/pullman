@@ -3212,8 +3212,9 @@ root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 page = (root / "scripts/board/web/index.html").read_text()
 i = page.index("const RUNNER_HASH =")
 hash_line = page[i:page.index("\n", i) + 1]
-i = page.index("const ASK_SESSION =")
-hash_line += page[i:page.index("\n", i) + 1]
+for name in ("const ASK_SESSION =", "const COORD_SESSION ="):
+    i = page.index(name)
+    hash_line += page[i:page.index("\n", i) + 1]
 start = page.index("function openViewForHash(h) {")
 fn = page[start:page.index("\n}\n", start) + 3]
 out.write_text("""
@@ -3221,6 +3222,7 @@ let RUNNER_DEV = null, opened = [], hash = null;
 const openPRView = n => opened.push("pr " + n);
 const openWorkSession = id => opened.push("work " + id);
 const openAsk = fresh => opened.push("ask " + fresh);
+const openCoordinator = fresh => opened.push("coordinator " + fresh);
 const openRunner = () => opened.push("runner " + RUNNER_DEV);
 const setViewHash = h => { hash = h; };
 let fails = 0;
@@ -3238,6 +3240,8 @@ openViewForHash("pr=6812");
 check("a pull request hash still opens that pull request", opened.pop(), "pr 6812");
 openViewForHash("work=patchly-ask");
 check("a reload on the ask session asks the board for it, which brings it back if it is gone", opened.pop(), "ask false");
+openViewForHash("work=patchly-coordinator");
+check("and so does a reload on the coordinator", opened.pop(), "coordinator false");
 openViewForHash("work=patchly-work-a26aeb60a56e");
 check("a work session's hash still opens that session", opened.pop(), "work patchly-work-a26aeb60a56e");
 openViewForHash("runner=mac; alert(1)");

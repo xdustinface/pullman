@@ -1,0 +1,286 @@
+"""The coordinator: one always-running session that steers pull requests to merge.
+
+The board keeps one Claude session, `patchly-coordinator`, in the main checkout,
+briefed by `prompts/coordinator.md` to rebase, restart and unstick every open
+pull request, answer what a standing ruling decides, and report what is ready to
+merge and in which order. It never merges: that stays the operator's, and a red
+`dev` stays the dev-red lead's.
+
+The board does the watching and the session only the judging, because a session
+asked to re-read every pull request on a timer pays for the same table over and
+over. Each tick sorts the open pull requests into one line each, from the
+snapshot the board already holds, and the session is woken only when a line has
+changed, and then with just the lines that did. A quiet night costs nothing past
+a heartbeat.
+
+A session that dies is started again with the dev-red lead's backoff, resuming
+its conversation so whatever the operator was discussing with it survives. It
+is keyed by no card, so no teardown or reap reaches it. The supervision runs on
+its own timer in the server, never on the page's poll, for the dev-red lead's
+reason: the night is when nobody has the page open.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import time
+from pathlib import Path
+
+import account_moves
+import actions
+import backends
+import devred
+import sessions
+import todos
+import workflow
+
+TICK_SECONDS = 60.0
+# Older than this a pull request is dormant, and left alone unless it moves.
+DORMANT_SECONDS = 7 * 86400
+
+BRIEF = Path(__file__).resolve().parent / "prompts" / "coordinator.md"
+DIR = "coordinator"
+RECORD = "supervisor.json"
+# Written by the session, read by the board for the header.
+REPORT = "report.json"
+
+
+def directory() -> Path:
+    return workflow.directory() / DIR
+
+
+# -- what each pull request is doing --------------------------------------------
+
+
+def classify(pull: dict, trunk: str, now: float) -> str | None:
+    """One line saying what this pull request needs, or None when it is out of scope.
+
+    The head is part of the line, so a push is a change even when the state is
+    not. Distance behind the trunk is not, or every merge to it would wake the
+    session for every pull request at once.
+    """
+    if str(pull.get("state") or "OPEN") != "OPEN" or pull.get("draft"):
+        return None
+    if not pull.get("worktree"):
+        return None
+    run = pull.get("pr_run") or {}
+    updated = pull.get("updated_ts") or 0.0
+    if now - updated > DORMANT_SECONDS and not run.get("running"):
+        return None
+    head = str(pull.get("head_sha") or "")[:9] or "?"
+    tag = f"#{pull.get('number')} @{head}"
+    base = pull.get("base") or trunk
+    if base != trunk:
+        return f"{tag} stacked on {base}: never converge it"
+    if pull.get("mergeable") == "CONFLICTING":
+        return f"{tag} conflicts with {trunk}: rebase it"
+    stop = run.get("stop")
+    if run.get("dead"):
+        return f"{tag} converge died mid-run: restart it"
+    if run.get("running"):
+        return f"{tag} converging ({run.get('phase') or run.get('stage') or 'running'})"
+    ready = str(run.get("verdict") or "").upper() == "READY"
+    pushed = (pull.get("local_head") or {}).get("sha") == (pull.get("remote_head") or {}).get("sha")
+    # Ahead of the stops, so a gate re-run by hand that went green reads as
+    # ready even while the card still carries the stop it was blocked on.
+    if ready and pull.get("bucket") == "green" and pushed:
+        return f"{tag} merge-ready"
+    if stop == "base-broken":
+        return f"{tag} converge waits on a red {trunk}: the board restarts it once fixed"
+    if stop == "needs-input":
+        question = (run.get("questions") or ["a decision"])[0]
+        return f"{tag} converge asks: {question}"
+    if stop == "needs-approval":
+        return f"{tag} converge spent its cycle budget short of ready"
+    if stop == "not-converging":
+        return f"{tag} converge is contested: a blocker came back unchanged"
+    if stop == "gate-blocked":
+        return f"{tag} converge READY but its gate is blocked ({pull.get('verdict')}): re-gate it"
+    if ready:
+        if not pushed:
+            return f"{tag} converge READY with unpushed commits: push them"
+        return f"{tag} converge READY, gate {pull.get('verdict')}"
+    if stop:
+        return f"{tag} converge stopped {stop}"
+    return f"{tag} not converged yet"
+
+
+def digest(pulls: list[dict], trunk: str, now: float) -> dict[str, str]:
+    """Each in-scope pull request's line, by number."""
+    lines = {}
+    for pull in pulls:
+        line = classify(pull, trunk, now)
+        if line is not None:
+            lines[str(pull.get("number"))] = line
+    return lines
+
+
+def changes(told: dict[str, str], lines: dict[str, str]) -> list[str]:
+    """What moved since the session was last told, newest number first."""
+    out = [lines[pr] for pr in sorted(lines, key=int, reverse=True) if told.get(pr) != lines[pr]]
+    gone = sorted((pr for pr in told if pr not in lines), key=int, reverse=True)
+    out += [f"#{pr} left scope: merged, closed, drafted or dormant" for pr in gone]
+    return out
+
+
+# -- what the board remembers between ticks -------------------------------------
+
+
+def load() -> dict:
+    try:
+        held = json.loads((directory() / RECORD).read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return held if isinstance(held, dict) else {}
+
+
+def store(record: dict) -> None:
+    with contextlib.suppress(OSError):
+        path = directory() / RECORD
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(record), "utf-8")
+        tmp.replace(path)
+
+
+def read_report() -> dict | None:
+    """What the session last reported, kept to the shape the page draws.
+
+    Written by a model, so every field is checked rather than trusted, and a
+    field that is not what it should be is dropped rather than failing the rest.
+    """
+    try:
+        raw = json.loads((directory() / REPORT).read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+
+    def numbers(key: str) -> list[int]:
+        value = raw.get(key)
+        if not isinstance(value, list):
+            return []
+        return [int(n) for n in value if isinstance(n, int) and not isinstance(n, bool)]
+
+    needs = []
+    for entry in raw.get("needs_you") or []:
+        if isinstance(entry, dict) and isinstance(entry.get("question"), str):
+            pr = entry.get("pr")
+            needs.append({"pr": pr if isinstance(pr, int) else None, "question": entry["question"]})
+    at = raw.get("at")
+    summary = raw.get("summary")
+    return {
+        "at": float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else None,
+        "merge_ready": numbers("merge_ready"),
+        "merge_order": numbers("merge_order"),
+        "needs_you": needs,
+        "summary": summary if isinstance(summary, str) else "",
+    }
+
+
+# -- the session ----------------------------------------------------------------
+
+
+def step(state: str, memory: dict, now: float, every: float, heartbeat: float, moved: bool) -> str:
+    """spawn, backoff, pass or wait: what to do about the coordinator this tick.
+
+    `asking` and `moving` wait: a prompt typed at a menu answers it, and a
+    session moving accounts is about to be brought back by the move itself.
+    """
+    spawns = memory.get("spawns") or []
+    if state in ("absent", "ended"):
+        return "spawn" if now >= devred.next_spawn_at(spawns, now) else "backoff"
+    if state != "resting":
+        return "wait"
+    gap = now - max([memory.get("passed_at") or 0.0, *spawns])
+    if gap >= heartbeat or (moved and gap >= every):
+        return "pass"
+    return "wait"
+
+
+def _lines(lines: dict[str, str]) -> str:
+    return "\n".join(f"- {line}" for line in lines) if lines else "- none"
+
+
+def launch_message(lines: dict[str, str], checkout: Path) -> str:
+    ordered = [lines[pr] for pr in sorted(lines, key=int, reverse=True)]
+    return (
+        f"You are the board's coordinator. Your brief is your system prompt ({BRIEF}). "
+        f"Main checkout: {checkout}. Your directory: {directory()}. "
+        "Run a pass now. The board read every pull request in scope as:\n" + _lines(ordered)
+    )
+
+
+def pass_message(moved: list[str], total: int) -> str:
+    unchanged = total - len([m for m in moved if "left scope" not in m])
+    head = (
+        "Coordinator pass. Changed since your last pass:"
+        if moved
+        else ("Coordinator heartbeat pass. Nothing changed since your last pass:")
+    )
+    return (
+        f"{head}\n{_lines(moved)}\n{max(unchanged, 0)} other pull requests are as you last saw "
+        f"them. Act on what changed, refresh {directory() / REPORT}, then end your turn."
+    )
+
+
+def supervise(board: object, engine: object | None = None, now: float | None = None) -> dict:
+    """Read the pull requests, keep the coordinator alive, and wake it on a change.
+
+    Acts only on a GitHub read that worked: an empty list from a failed read is
+    not every pull request merging at once, and telling the session so would
+    have it forget the lot.
+    """
+    now = time.time() if now is None else now
+    cfg = board.cfg.coordinator
+    snap = board.snapshot()
+    gh = (snap.get("panels") or {}).get("github") or {}
+    if not gh.get("present") or not gh.get("ok"):
+        status = {"checked_at": now, "error": gh.get("error") or "pull requests not readable"}
+        board.coordinator_status = status
+        return status
+    trunk = board.cfg.github.trunk if board.cfg.github else "main"
+    lines = digest(snap.get("pulls") or [], trunk, now)
+    engine = engine if engine is not None else backends.current()
+    memory = load()
+    told = memory.get("told") or {}
+    moved = changes(told, lines)
+    name = sessions.COORD_NAME
+    state = "moving" if account_moves.is_moving(name) else devred.observe_lead(engine, name)
+    action = step(
+        state, memory, now, cfg.every_minutes * 60, cfg.heartbeat_minutes * 60, bool(moved)
+    )
+    checkout = todos.main_checkout(board.cfg.repo_root)
+    if action == "spawn":
+        spawns = [t for t in memory.get("spawns") or [] if now - t < devred.RESPAWN_WINDOW_SECONDS]
+        memory.update(spawns=[*spawns, now], told=lines, passed_at=now)
+        # Counted before it is attempted, as the lead's is, so a start that
+        # hangs or fails still pushes the next one back.
+        store(memory)
+        try:
+            actions.start_coordinator(
+                board.cfg.repo_root, launch_message(lines, checkout), model=cfg.model, engine=engine
+            )
+            memory.pop("error", None)
+            state = "working"
+            print("board: started the coordinator", flush=True)
+        except actions.ActionError as exc:
+            memory["error"] = str(exc)
+    elif action == "pass":
+        with contextlib.suppress(sessions.SessionError):
+            if engine.send_prompt(name, pass_message(moved, len(lines))):
+                memory.update(told=lines, passed_at=now)
+    store(memory)
+    status = {
+        "checked_at": now,
+        "state": state,
+        "step": action,
+        "in_scope": len(lines),
+        "pending": len(moved),
+        "passed_at": memory.get("passed_at"),
+        "next_spawn_at": devred.next_spawn_at(memory.get("spawns") or [], now),
+        "error": memory.get("error"),
+    }
+    board.coordinator_status = status
+    return status

@@ -1469,11 +1469,17 @@ def start_dev_red_lead(repo_root: Path, prompt: str, engine: object | None = Non
 
 
 ASK_BRIEF = Path(__file__).resolve().parent / "prompts" / "ask.md"
+COORD_BRIEF = Path(__file__).resolve().parent / "prompts" / "coordinator.md"
 
 
 def _brief(kind: str) -> Path | None:
-    """The file of the system prompt a session of this kind launches with, or None."""
-    return ASK_BRIEF if kind == sessions.ASK_KIND else None
+    """The file of the system prompt a session of this kind launches with, or None.
+
+    A system prompt rather than a first message for the sessions that live for
+    days, because a conversation that long is compacted, and a brief typed into
+    it would be summarised away with everything else.
+    """
+    return {sessions.ASK_KIND: ASK_BRIEF, sessions.COORD_KIND: COORD_BRIEF}.get(kind)
 
 
 def start_ask(repo_root: Path, fresh: bool = False, engine: object | None = None) -> ActionResult:
@@ -1511,6 +1517,59 @@ def start_ask(repo_root: Path, fresh: bool = False, engine: object | None = None
         message = "ask session started"
     else:
         message = "ask session open"
+    return ActionResult(True, 0, message, [name])
+
+
+def start_coordinator(
+    repo_root: Path,
+    prompt: str,
+    fresh: bool = False,
+    model: str | None = None,
+    engine: object | None = None,
+) -> ActionResult:
+    """Open the coordinator, starting it when it is not running, with a pass to run.
+
+    Resumed rather than fresh, unlike the dev-red lead: the operator answers its
+    questions in this conversation, and a restart that dropped it would lose the
+    answers. What it acts on is rebuilt from the board each pass, so resuming
+    carries no stale state. `prompt` is typed only into a session this started,
+    since one already running is mid-pass or resting with its own context.
+    """
+    engine = engine if engine is not None else backends.current()
+    if not engine.available():
+        raise ActionError("no session backend is installed, so the board cannot hold sessions", 409)
+    if account_moves.is_moving(sessions.COORD_NAME):
+        raise ActionError(
+            "the coordinator is restarting on the new account, try again shortly", 409
+        )
+    home = todos.main_checkout(repo_root)
+    command, where = _claude_command(
+        sessions.COORD_ID,
+        sessions.COORD_KIND,
+        home,
+        fresh=fresh,
+        model=model,
+        brief=_brief(sessions.COORD_KIND),
+    )
+    try:
+        if fresh:
+            name = engine.restart(sessions.COORD_ID, where, command, sessions.COORD_KIND)
+            started = True
+        else:
+            name, started = engine.ensure(sessions.COORD_ID, where, command, sessions.COORD_KIND)
+        if not started:
+            return ActionResult(True, 0, "coordinator open", [name])
+        mark_fresh(name)
+        engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
+        if not engine.send_prompt(name, prompt):
+            raise ActionError("the coordinator started, but its first pass did not reach it", 409)
+    except sessions.SessionError as exc:
+        raise ActionError(f"the coordinator could not be started: {exc}", 409) from exc
+    message = (
+        "fresh coordinator started, /resume brings back the last one"
+        if fresh
+        else ("coordinator started, running a pass")
+    )
     return ActionResult(True, 0, message, [name])
 
 

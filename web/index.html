@@ -468,6 +468,9 @@ button { font: inherit; color: inherit; }
 .runnerbtn.devred.waiting { border-color: color-mix(in srgb, var(--warn) 45%, transparent);
   background: var(--warn-wash); color: var(--warn); }
 .runnerbtn.devred.absent { border-color: var(--line2); background: var(--surf2); color: var(--mut); }
+/* The coordinator, when it has a question or has stopped. */
+.runnerbtn.coord.needs { border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: var(--warn-wash); color: var(--warn); }
 
 /* `hidden` must beat the layout display below. A bare `display: flex` on a
    fixed, full-cover element outranks the UA stylesheet's `[hidden]` rule, which
@@ -1181,6 +1184,7 @@ button { font: inherit; color: inherit; }
          which is what an operator asking for their machine back means. Hidden
          on a board whose config has no build-lane pool to resize. -->
     <select class="rbtn tiny" id="boardlanes" hidden></select>
+    <button class="runnerbtn coord" id="coordbtn" hidden>Coordinator</button>
     <button class="runnerbtn" id="askbtn" title="Ask anything, in one session kept open for it (⌘K)">Ask</button>
     <button class="runnerbtn" id="todobtn" data-todo="open" title="Write a new work prompt (⌘N)">New</button>
     <div class="link" id="link"></div>
@@ -1658,6 +1662,7 @@ function renderBand() {
 
   renderAccounts();
   renderDevRed();
+  renderCoordinator();
 
   renderModels();
   renderLanes();
@@ -1745,6 +1750,47 @@ function devRedLine(p, pulls, now) {
     + (data.lead_enabled ? "Click to open the lead session." : "");
   return { tone: claims.length ? "" : "waiting", text: bits.join(" · "), title };
 }
+/* The coordinator in the band: what it last reported as ready to merge and as
+   waiting on the operator, and whether it is alive. Hidden on a board whose
+   config has not enabled it. */
+const COORD_SESSION = "patchly-coordinator";
+const COORD_STATE = {
+  asking: "has a menu open", ended: "stopped", absent: "not running", moving: "moving accounts",
+};
+function coordLine(c, now) {
+  if (!c) return null;
+  const sup = c.supervisor || {};
+  const report = c.report || {};
+  const needs = report.needs_you || [];
+  const ready = report.merge_ready || [];
+  const bits = ["Coordinator"];
+  if (ready.length) bits.push(`${ready.length} ready`);
+  if (needs.length) bits.push(`${needs.length} need${needs.length === 1 ? "s" : ""} you`);
+  let state = COORD_STATE[sup.state];
+  if ((sup.state === "ended" || sup.state === "absent") && sup.next_spawn_at > now)
+    state = `restarts in ${fmtShort(sup.next_spawn_at - now)}`;
+  if (state) bits.push(state);
+  const order = report.merge_order || [];
+  const lines = [];
+  if (report.summary) lines.push(report.summary);
+  if (order.length) lines.push("Merge order: " + order.map(n => `#${n}`).join(" → "));
+  for (const n of needs) lines.push((n.pr ? `#${n.pr}: ` : "") + n.question);
+  if (sup.error) lines.push(`Last start failed: ${sup.error}`);
+  if (sup.passed_at) lines.push(`Last pass ${fmtShort(now - sup.passed_at)} ago.`);
+  lines.push("Click to open the coordinator.");
+  const tone = needs.length || sup.state === "asking" || sup.state === "ended" ? "needs" : "";
+  return { tone, text: bits.join(" · "), title: lines.join("\n") };
+}
+function renderCoordinator() {
+  const node = el("coordbtn");
+  const line = coordLine(STATE && STATE.coordinator, now());
+  node.hidden = !line;
+  if (!line) return;
+  node.className = `runnerbtn coord ${line.tone}`;
+  node.textContent = line.text;
+  node.title = line.title;
+}
+
 function renderDevRed() {
   const node = el("devred");
   if (!node) return;
@@ -3746,7 +3792,11 @@ document.addEventListener("click", ev => {
   if (ev.target.closest("[data-stacked]")) { toggleStacked(); return; }
   if (ev.target.closest("[data-stale]")) { toggleStale(); return; }
   if (ev.target.closest("#askbtn")) { openAsk(false); return; }
-  if (ev.target.closest("#pv-fresh")) { openAsk(true); return; }
+  if (ev.target.closest("#coordbtn")) { openCoordinator(false); return; }
+  if (ev.target.closest("#pv-fresh")) {
+    if (PRVIEW === `work:${COORD_SESSION}`) openCoordinator(true); else openAsk(true);
+    return;
+  }
   if (ev.target.closest("#devred")) {
     const data = panel("dev_red").data || {};
     const lead = (data.supervisor || {}).lead;
@@ -4811,9 +4861,12 @@ function renderTrash() {
 // or a board restart never leaves the view on a session that is gone.
 const ASK_SESSION = "patchly-ask";
 
-async function openAsk(fresh) {
+function openAsk(fresh) { return openBoardSession("/api/ask", "ask session", fresh); }
+function openCoordinator(fresh) { return openBoardSession("/api/coordinator", "coordinator", fresh); }
+
+async function openBoardSession(route, what, fresh) {
   try {
-    const res = await fetch("/api/ask", {
+    const res = await fetch(route, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
       body: JSON.stringify({ fresh: !!fresh }),
@@ -4826,7 +4879,7 @@ async function openAsk(fresh) {
     if (fresh) toast(body.message);
     openWorkSession(body.session);
   } catch (err) {
-    toast(`the ask session could not be opened: ${err.message || err}`, null, true);
+    toast(`the ${what} could not be opened: ${err.message || err}`, null, true);
   }
 }
 
@@ -5922,6 +5975,7 @@ function openViewForHash(h) {
   const runner = h.match(RUNNER_HASH);
   if (pr) openPRView(pr[1]);
   else if (work && work[1] === ASK_SESSION) openAsk(false);
+  else if (work && work[1] === COORD_SESSION) openCoordinator(false);
   else if (work) openWorkSession(work[1]);
   else if (runner) { if (runner[1]) RUNNER_DEV = runner[1]; openRunner(); }
   else if (h === "todo") { composeReset(); el("compose").hidden = false; el("todo-prompt").focus(); }
@@ -6591,8 +6645,10 @@ function renderPRView() {
   const work = String(PRVIEW).startsWith("work:") ? String(PRVIEW).slice(5) : null;
   const lead = work && work === (panel("dev_red").data || {}).lead_session;
   const ask = work === ASK_SESSION;
+  const coord = work === COORD_SESSION;
+  const own = lead || ask || coord;
   if (work) {
-    el("pv-num").textContent = lead ? "dev red" : ask ? "ask" : "new work";
+    el("pv-num").textContent = lead ? "dev red" : ask ? "ask" : coord ? "coordinator" : "new work";
     el("pv-gh").hidden = true;
     // Removing goes through the same handler the list row uses, so the prompt
     // is named in the confirmation and the removal still offers its undo. The
@@ -6608,8 +6664,8 @@ function renderPRView() {
       const card = ((STATE && STATE.todos) || []).find(t => t.session === work);
       // The lead has no card to remove, and the board brings it back while
       // dev is red, so a Remove here could only ever say it did nothing. The
-      // ask session has no card either.
-      rm.hidden = lead || ask;
+      // ask session and the coordinator have no card either.
+      rm.hidden = own;
       rm.onclick = () => {
         if (!card) { toast("this session has no saved prompt to remove", null, true); return; }
         const id = card.id;
@@ -6621,7 +6677,7 @@ function renderPRView() {
       el("prviewbody").innerHTML = `
       <div class="rmain">
         <div class="rhero">
-          <div class="rk">${lead || ask ? "the board's own session, no pull request" : "/pr — no pull request yet"}</div>
+          <div class="rk">${own ? "the board's own session, no pull request" : "/pr — no pull request yet"}</div>
           <h3 id="pv-title"></h3>
           <!-- The state line carries the backlog toggle beside it, so the id
                moves onto a span of its own: the container is now a row of
@@ -6643,7 +6699,13 @@ function renderPRView() {
       wireBacklog();
     }
     const item = ((STATE && STATE.todos) || []).find(t => t.session === work);
-    el("pv-fresh").hidden = !ask;
+    el("pv-fresh").hidden = !ask && !coord;
+    if (coord) {
+      el("pv-title").textContent = "Coordinator";
+      el("pv-backlog-toggle").hidden = true;
+      el("pv-state").textContent = "steers every open pull request towards merge, woken by the board when one changes. It lists what is ready and in which order, and never merges.";
+      return;
+    }
     if (ask) {
       el("pv-title").textContent = "Ask anything";
       el("pv-backlog-toggle").hidden = true;
