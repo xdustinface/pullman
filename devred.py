@@ -146,13 +146,12 @@ def store(record: dict) -> None:
 # -- the lead -------------------------------------------------------------------
 
 
-def observe_lead(engine: object) -> str:
-    """absent, ended, working, asking or resting: what the lead session is doing.
+def observe_lead(engine: object, name: str = sessions.DEV_RED_NAME) -> str:
+    """absent, ended, working, asking or resting: what a board-kept session is doing.
 
     `asking` is a menu on its screen. The brief forbids asking, but a prompt
     typed at a menu answers it, so a lead showing one is left for a person.
     """
-    name = sessions.DEV_RED_NAME
     if not engine.exists(name):
         return "absent"
     if engine.exited(name):
