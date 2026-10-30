@@ -4925,7 +4925,7 @@ function composeReset() {
   if (save) save.textContent = "Save";
 }
 
-async function todoAction(kind, id) {
+async function todoAction(kind, id, confirmed = null) {
   if (kind === "open") {
     // New always means new, whatever the sheet was last used for. Every close
     // path resets it already; this is the one that must hold even when the
@@ -5051,6 +5051,7 @@ async function todoAction(kind, id) {
     const what = item ? `\n\n“${item.prompt.slice(0, 160)}${item.prompt.length > 160 ? "…" : ""}”` : "";
     const live = item && item.running ? "\n\nIts /pr session keeps running — this only removes the card." : "";
     if (!confirm(`Remove this saved prompt?${what}${live}`)) return;
+    if (confirmed) confirmed();
     payload = { action: "remove", id };
   }
   if (!payload) return;
@@ -6691,9 +6692,9 @@ function renderPRView() {
       rm.hidden = own;
       rm.onclick = () => {
         if (!card) { toast("this session has no saved prompt to remove", null, true); return; }
-        const id = card.id;
-        closePRView();
-        todoAction("remove", id);
+        // Left only once the removal is confirmed: a cancel keeps the reader
+        // in the card they were looking at.
+        todoAction("remove", card.id, closePRView);
       };
     }
     if (PRVIEW_BUILT !== PRVIEW) {

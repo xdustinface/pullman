@@ -289,6 +289,36 @@ EXTRACT
         || fail "dev-red waiter controls (got: $WC)"
 fi
 
+# Remove inside a card leaves the card only once the removal is confirmed, so a
+# cancel keeps the reader where they were.
+if command -v node >/dev/null 2>&1; then
+    RM=$(python3 - "$ROOT" <<'EXTRACT' | node 2>&1
+import pathlib, sys
+page = (pathlib.Path(sys.argv[1]) / "scripts/board/web/index.html").read_text()
+start = page.index("async function todoAction(kind, id, confirmed = null) {")
+fn = page[start:page.index("\n}\n", start) + 3]
+print(fn + """
+let STATE = { todos: [{ id: "a1", prompt: "the prompt", running: false }] };
+let TOKEN = "t", ETAG = null, answer = false, left = 0, posted = 0;
+const confirm = () => answer;
+const toast = () => {};
+const poll = async () => {};
+const render = () => {};
+const fetch = async () => { posted++; return { ok: true, json: async () => ({ ok: true }) }; };
+(async () => {
+  await todoAction("remove", "a1", () => left++);
+  const cancelled = [left, posted].join(",");
+  answer = true;
+  await todoAction("remove", "a1", () => left++);
+  console.log(cancelled, [left, posted].join(","));
+})();
+""")
+EXTRACT
+)
+    [ "$RM" = "0,0 1,1" ] && pass "a cancelled Remove keeps the card open, a confirmed one leaves it" \
+        || fail "remove inside a card (got: $RM)"
+fi
+
 # ---------------------------------------------------------------------------
 section "the clean-tree hash shortcut, against the real gate_tree_hash"
 # ---------------------------------------------------------------------------
