@@ -3706,8 +3706,9 @@ section "a card knows when its session is waiting on a person"
 
 # Silence is not the signal and must not become one: a Claude prints nothing at
 # all while it waits on a build or a subagent, which is why the pool's own idle
-# floor is 900 seconds. The screen is read instead — a running turn lists its
-# tasks under the status row, and a finished one does not.
+# floor is 900 seconds. The screen is read instead — a running turn draws a
+# spinner above its input box and lists its tasks under the status row, and a
+# finished one does neither.
 #
 # The clock is how long it has been classified as waiting, so that *looking* at
 # a session leaves it alone. Attaching repaints the pane, and a repaint is
@@ -3730,6 +3731,31 @@ IDLE = """  Some output from the last turn.
 WORKING = IDLE + """  ⏺ main
   ◯ architect  You are a Systems Architect...
 """
+# A turn thinking or running a command in the foreground lists nothing under
+# the status row. Its spinner, straight above the box, is what says so.
+FOREGROUND = """  ⏺ Bash(git rebase origin/dev && cargo check -p patchly-ffi)
+    ⎿  Running… (4s)
+     (ctrl+b to run in background)
+· Ionizing… (8m 31s · ↓ 15.4k tokens)
+                                     ✘ 1 feedback draft
+────────────────────────────────
+❯
+────────────────────────────────
+  Model: Opus 5 | Ctx Used: 9.0% | ⎇ dev
+  ⏵⏵ bypass permissions on · 1 shell · ← 3 agents
+"""
+# The turn's summary stays on screen once it ends, and the transcript above it
+# is full of ellipses and brackets, so neither reads as a turn still running.
+FINISHED = """  ⏺ Bash(sleep 4)
+    ⎿  Running… (4s)
+✻ Worked for 8m 40s
+
+────────────────────────────────
+❯
+────────────────────────────────
+  Model: Opus 5 | Ctx Used: 9.0% | ⎇ dev
+  ⏵⏵ bypass permissions on (shift+tab to cycle)
+"""
 MENU = """  4. Type something.
   5. Chat about this
 Enter to select · ↑/↓ to navigate · Esc to cancel
@@ -3739,6 +3765,13 @@ if not attention.waiting_for_a_human(IDLE):
     raise SystemExit("a session sitting at its prompt must read as waiting")
 if attention.waiting_for_a_human(WORKING):
     raise SystemExit("a running turn must never read as waiting — the caret is drawn either way")
+if attention.waiting_for_a_human(FOREGROUND):
+    raise SystemExit("a turn running a command in the foreground must never read as waiting")
+ok, why = attention.ready_for_a_prompt(FOREGROUND)
+if ok or why != "it is working":
+    raise SystemExit("a session mid-command must refuse a prompt or a replacement as working")
+if not attention.waiting_for_a_human(FINISHED):
+    raise SystemExit("a finished turn's summary and transcript must not read as a spinner")
 if not attention.waiting_for_a_human(MENU):
     raise SystemExit("a menu awaiting a choice is the most urgent waiting state there is")
 if attention.waiting_for_a_human(""):

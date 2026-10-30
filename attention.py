@@ -12,11 +12,15 @@ reason, after a 45-second floor called 13 of 20 sessions idle with most of them
 plainly mid-task. A silence-driven marker fires on working sessions, and a
 marker that fires on working sessions means nothing.
 
-**The screen is the signal.** While a turn is running, Claude lists what it is
-running underneath its status row: `⏺` for the main task and `◯` per subagent.
-When the turn ends that list goes, and the row is the last thing on the pane. A
-selection menu is the other waiting state and the most urgent one, since a run
-has stopped dead until somebody picks.
+**The screen is the signal.** While a turn is running, Claude draws a spinner
+row straight above its input box, `· Ionizing… (8m 31s · ↓ 15.4k tokens)`, and
+lists background work underneath its status row: `⏺` for the main task and `◯`
+per subagent or workflow. When the turn ends the spinner goes, so the box and
+the rows under it are the last thing on the pane. The task list alone is not
+enough: a turn thinking or running a command in the foreground lists nothing
+under the status row, and read as waiting. A selection menu is the other
+waiting state and the most urgent one, since a run has stopped dead until
+somebody picks.
 
 *Not* the input caret, which is what this was first built on and is wrong: the
 box is drawn while a turn runs too, so messages can be queued into it. Checked
@@ -36,6 +40,8 @@ a list of exceptions.
 
 from __future__ import annotations
 
+import re
+
 # How long a session must sit waiting before it is worth flagging. Long enough
 # that the gap between two tool calls never trips it, short enough to be the
 # answer to "is anything waiting on me" rather than a summary of the last hour.
@@ -44,8 +50,13 @@ IDLE_SECONDS = 60.0
 # status block and therefore the boundary the task list appears below.
 STATUS_ROW = "⏵⏵"
 # What a running turn puts under that row: the main task, and one per subagent.
-# Their presence is the whole discriminator, so both are named.
+# Both are named, since either one alone means a turn is running.
 TASK_MARKERS = ("⏺", "◯")
+# The input box's caret, and the spinner a running turn draws above the box at
+# the left edge: a glyph, its verb trailing off, then the elapsed time in
+# brackets. A finished turn's summary (`✻ Worked for 3m 2s`) has no ellipsis.
+CARET = "❯"
+SPINNER = re.compile(r"^\S \S.*…\s*\(")
 # A menu awaiting a choice. Both halves are required, so a session that merely
 # prints the words is not mistaken for one showing the menu.
 SELECT_MARKERS = ("Enter to select", "Esc to cancel")
@@ -70,7 +81,25 @@ def waiting_for_a_human(screen: str) -> bool:
         # a shell, a pager, something starting up. Not something to claim is
         # waiting on anybody.
         return False
-    return not any(row.strip().startswith(TASK_MARKERS) for row in rows[status + 1 :])
+    if any(row.strip().startswith(TASK_MARKERS) for row in rows[status + 1 :]):
+        return False
+    return not _spinning(rows[:status])
+
+
+def _spinning(rows: list[str]) -> bool:
+    """Whether the first row above the input box is a running turn's spinner.
+
+    Only that one row is read, since a transcript also prints ellipses and
+    brackets. Indented rows are passed over on the way up: a notice drawn at the
+    right edge can sit between the spinner and the box, and a tool's own
+    progress line (`⎿  Running… (4s)`) is indented too.
+    """
+    caret = max((i for i, row in enumerate(rows) if row.strip().startswith(CARET)), default=None)
+    if caret is None:
+        return False
+    # Above the caret is the box's top rule, then whatever the box sits under.
+    above = next((row for row in reversed(rows[: max(caret - 1, 0)]) if not row[:1].isspace()), "")
+    return bool(SPINNER.match(above))
 
 
 def ready_for_a_prompt(screen: str) -> tuple[bool, str]:
