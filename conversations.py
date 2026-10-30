@@ -172,6 +172,48 @@ def _transcript(cid: str | None) -> Path | None:
     return path
 
 
+# How far back from the end of a transcript to look for its last reply. One
+# entry can run to hundreds of kilobytes when a tool printed a lot, and the
+# whole file can run to gigabytes, so it is never read from the start.
+CONTEXT_TAIL_BYTES = 4 * 1024 * 1024
+
+
+def context_tokens(cid: str | None) -> int | None:
+    """How much context this conversation's last reply was sent, or None.
+
+    The same figure the status line shows: the reply's input plus what it read
+    from and wrote to the prompt cache. A compaction shrinks it with no special
+    handling, since the next reply is sent the summary instead.
+    """
+    path = _transcript(cid)
+    if path is None:
+        return None
+    try:
+        with path.open("rb") as fh:
+            fh.seek(0, 2)
+            fh.seek(max(fh.tell() - CONTEXT_TAIL_BYTES, 0))
+            tail = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in reversed(tail.splitlines()):
+        if '"usage"' not in line:
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict) or entry.get("isSidechain"):
+            continue
+        if entry.get("type") != "assistant":
+            continue
+        usage = (entry.get("message") or {}).get("usage")
+        if not isinstance(usage, dict):
+            continue
+        keys = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+        return sum(int(usage.get(k) or 0) for k in keys)
+    return None
+
+
 def last_written(cid: str | None) -> float | None:
     """When this conversation, or any agent it started, last wrote its transcript.
 

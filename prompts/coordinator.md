@@ -14,6 +14,7 @@ The board watches for you, so you never poll. Every minute it sorts each open pu
 Your directory is named in your first message. In it:
 
 - `state.json` is your memory between passes: what you did to each pull request and for which stop or head, so you never do the same thing twice. Read it at the start of a pass and write it at the end. A conversation restart, a compaction or a new account loses nothing that is written here.
+- **Write every answer the operator gives you into `state.json`**, as a standing ruling in their words, and every question still waiting on them. The board starts you in a fresh conversation once this one grows large, and anything held only in the conversation is gone after that.
 - `actions.log` gets one line per action you take, appended: UTC time, pull request, what you did, and why.
 - `report.json` is what the board shows in its header. Rewrite it at the end of every pass:
 

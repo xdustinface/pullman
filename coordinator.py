@@ -22,7 +22,11 @@ button already says so, and a session re-woken to repeat itself is the cost
 this design exists to avoid.
 
 A session that dies is started again with the dev-red lead's backoff, resuming
-its conversation so whatever the operator was discussing with it survives. It
+its conversation so whatever the operator was discussing with it survives. One
+whose conversation has grown past `fresh_above_tokens` is started fresh at its
+next wake instead, since every reply re-reads the whole of it and almost none
+is still needed: what it acts on is rebuilt from the board, and what it must
+remember, the operator's rulings among it, it keeps in its `state.json`. It
 is keyed by no card, so no teardown or reap reaches it. The supervision runs on
 its own timer in the server, never on the page's poll, for the dev-red lead's
 reason: the night is when nobody has the page open.
@@ -40,6 +44,7 @@ from pathlib import Path
 import account_moves
 import actions
 import backends
+import conversations
 import devred
 import sessions
 import todos
@@ -316,6 +321,16 @@ def pass_message(moved: list[str], total: int, machine: list[str] = ()) -> str:
     )
 
 
+def context_full(cfg: object) -> bool:
+    """Whether the coordinator's conversation has grown past `fresh_above_tokens`.
+
+    A conversation that cannot be read is not full: starting fresh on no
+    evidence would drop one the operator may be mid-way through.
+    """
+    used = conversations.context_tokens(workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND))
+    return used is not None and used >= cfg.fresh_above_tokens
+
+
 def supervise(board: object, engine: object | None = None, now: float | None = None) -> dict:
     """Read the pull requests, keep the coordinator alive, and wake it on a change.
 
@@ -382,6 +397,23 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
             memory.pop("error", None)
             state = "working"
             print("board: started the coordinator", flush=True)
+        except actions.ActionError as exc:
+            memory["error"] = str(exc)
+    elif action == "pass" and context_full(cfg):
+        # Not counted as a spawn: nothing died, so no backoff is owed.
+        memory.update(told=lines, passed_at=now, machine_told=keys)
+        store(memory)
+        try:
+            actions.start_coordinator(
+                board.cfg.repo_root,
+                launch_message(lines, checkout, [p["text"] for p in problems]),
+                fresh=True,
+                model=cfg.model,
+                engine=engine,
+            )
+            memory.pop("error", None)
+            state = "working"
+            print("board: started the coordinator in a fresh conversation", flush=True)
         except actions.ActionError as exc:
             memory["error"] = str(exc)
     elif action == "pass":

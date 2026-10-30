@@ -295,7 +295,9 @@ wedge_cpu_percent = 1.0
 # `coordinator/report.json` in the state directory, which the header shows.
 # Every `health_every_minutes` the board also reads the machine: memory pressure
 # at warning or worse, swap past `swap_alarm_gb` or free disk under
-# `disk_alarm_gb` shows on the button and is handed to the session once.
+# `disk_alarm_gb` shows on the button and is handed to the session once. Once
+# its conversation holds `fresh_above_tokens` of context, its next wake starts
+# it in a fresh conversation, carrying over only what it keeps in `state.json`.
 # [coordinator]
 # enabled              = false
 # every_minutes        = 30
@@ -304,6 +306,7 @@ wedge_cpu_percent = 1.0
 # health_every_minutes = 60
 # swap_alarm_gb        = 16
 # disk_alarm_gb        = 50
+# fresh_above_tokens   = 200000
 
 # ---------------------------------------------------------------------------
 # App runs: what the Run button last put on each device, and its live log.

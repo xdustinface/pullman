@@ -51,7 +51,8 @@ print("absent", config.load(str(work / "board.toml")).coordinator)
 for extra, label in (("[coordinator]\nevery_minutes = 0", "zero"),
                      ("[coordinator]\nevery_minutes = 30\nheartbeat_minutes = 10", "inverted"),
                      ("[coordinator]\nmodel = 3", "model"),
-                     ("[coordinator]\ndisk_alarm_gb = 0", "health")):
+                     ("[coordinator]\ndisk_alarm_gb = 0", "health"),
+                     ("[coordinator]\nfresh_above_tokens = 0", "fresh")):
     (work / "board.toml").write_text((work / "board.toml").read_text().split("[coordinator]")[0] + extra)
     try:
         config.load(str(work / "board.toml"))
@@ -65,6 +66,7 @@ expect "zero refused" "a cadence of nothing is refused"
 expect "inverted refused" "and so is a heartbeat shorter than the cadence"
 expect "model refused" "and a model that names nothing"
 expect "health refused" "and a machine threshold of nothing"
+expect "fresh refused" "and a context limit of nothing"
 
 echo "== one line per pull request =="
 OUT=$(py <<'PY'
@@ -354,6 +356,78 @@ expect "resumed True go again" "brought back after it stopped, it resumes its co
 expect "open coordinator open 2" "pressing it while it runs only opens it, and types nothing"
 expect "fresh restart True fresh go" "a fresh conversation replaces it, and the old one stays recorded"
 expect "name ('coordinator', 'coordinator') None" "its name is its own, outside every pull request's namespace"
+
+echo "== a full conversation starts fresh =="
+config '[coordinator]
+enabled = true
+fresh_above_tokens = 1000'
+OUT=$(py <<'PY'
+import json, pathlib, sys
+import config, conversations, coordinator, sessions, state, workflow
+from snapshot import Board
+work = pathlib.Path(sys.argv[1])
+state.adopt(work / "state-fresh")
+board = Board(config.load(str(work / "board.toml")))
+now = 30_000_000.0
+pulls = [{"number": 8, "state": "OPEN", "base": "dev", "worktree": "/wt", "updated_ts": now, "head_sha": "a" * 10}]
+board.snapshot = lambda **_: {"panels": {"github": {"present": True, "ok": True}}, "pulls": pulls}
+coordinator.read_machine = lambda: {"pressure": "normal", "swap_gb": 1.0, "disk_free_gb": 500.0}
+
+class Engine:
+    def __init__(self): self.calls, self.prompts, self.up = [], [], False
+    def available(self): return True
+    def exists(self, name): return self.up
+    def exited(self, name): return False
+    def screen(self, name): return "────\n❯\n────\n  ⏵⏵ bypass permissions on"
+    def silent_for(self, name): return 999.0
+    def ensure(self, pr, cwd, command, kind):
+        started = not self.up
+        self.up = True
+        self.calls.append("ensure")
+        return sessions.session_name(pr, kind), started
+    def restart(self, pr, cwd, command, kind):
+        self.calls.append("restart")
+        return sessions.session_name(pr, kind)
+    def wait_until_ready(self, name, timeout): return True
+    def send_prompt(self, name, text, prefix=""): self.prompts.append(text); return True
+eng = Engine()
+
+def holds(tokens, *, sidechain=None):
+    cid = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
+    path = conversations.PROJECTS_DIR / "-checkout" / f"{cid}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    reply = {"type": "assistant", "message": {"usage": {
+        "input_tokens": 10, "cache_read_input_tokens": tokens - 10, "cache_creation_input_tokens": 0}}}
+    rows = [{"type": "user", "message": {"content": "go"}}, reply]
+    if sidechain is not None:
+        rows.append({"type": "assistant", "isSidechain": True,
+                     "message": {"usage": {"input_tokens": sidechain}}})
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return cid
+
+coordinator.supervise(board, engine=eng, now=now)
+first = holds(600)
+print("measured", conversations.context_tokens(first), conversations.context_tokens("no-such-id"))
+pulls[0]["head_sha"] = "b" * 10
+s = coordinator.supervise(board, engine=eng, now=now + 1900)
+print("small", s["step"], eng.calls, len(eng.prompts))
+holds(1500, sidechain=5)
+pulls[0]["head_sha"] = "c" * 10
+s = coordinator.supervise(board, engine=eng, now=now + 3800)
+second = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
+print("full", s["step"], eng.calls[-1], second != first,
+      first in workflow.superseded_ids(sessions.COORD_ID, sessions.COORD_KIND),
+      "#8 @ccccccccc" in eng.prompts[-1], "Run a pass now" in eng.prompts[-1])
+print("not-a-spawn", len(coordinator.load().get("spawns") or []))
+s = coordinator.supervise(board, engine=eng, now=now + 3860)
+print("told", s["step"], s["pending"])
+PY
+)
+expect "measured 600 None" "the context is read from the last reply, and a missing conversation says nothing"
+expect "small pass ['ensure'] 2" "a conversation under the limit is woken in place"
+expect "full pass restart True True True True" "past the limit the next wake starts a fresh conversation, with every line"
+expect "not-a-spawn 1" "a fresh start owes no backoff, since nothing died"
+expect "told wait 0" "and the fresh session is not told the same lines again"
 
 echo "== its report =="
 OUT=$(py <<'PY'

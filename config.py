@@ -265,6 +265,9 @@ class CoordinatorConfig:
     Every `health_every_minutes` the board also reads the machine: memory
     pressure at warning or worse, swap past `swap_alarm_gb`, or free disk under
     `disk_alarm_gb` is shown on the button and handed to the session once.
+
+    Once its conversation holds `fresh_above_tokens` of context, the next wake
+    starts it in a fresh one instead, since every reply re-reads all of it.
     """
 
     enabled: bool = False
@@ -274,6 +277,7 @@ class CoordinatorConfig:
     health_every_minutes: float = 60.0
     swap_alarm_gb: float = 16.0
     disk_alarm_gb: float = 50.0
+    fresh_above_tokens: float = 200_000.0
 
 
 @dataclass(frozen=True)
@@ -585,6 +589,7 @@ def _coordinator(table: object) -> CoordinatorConfig | None:
         ("health_every_minutes", 60.0),
         ("swap_alarm_gb", 16.0),
         ("disk_alarm_gb", 50.0),
+        ("fresh_above_tokens", 200_000.0),
     ):
         try:
             numbers[key] = float(table.get(key, default))
