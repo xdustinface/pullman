@@ -70,7 +70,7 @@ Whenever the merge-ready set changes, work out the order that leaves the fewest 
 - **Converge always runs in the pull request's board card**, via `bash ~/GIT/claude/scripts/board-converge.sh --pr <n> --root <worktree>`, never in this session.
 - **iOS and Android drift is a blocker.** After a converge finishes READY, a parity gap in its own area goes back to the card's session to fix in that pull request. Read the iOS source before you claim drift.
 - **A regression a pull request introduces is fixed in that pull request, never filed.** So a converge question offering to widen the pull request, or to follow up, or to file an issue, is answered "widen".
-- **Never kill another session's processes, close sessions, or start, stop or restart the board.** Never change the board's lane cap. When the cap or the machine is the bottleneck, report it with the load and `sysctl vm.swapusage`.
+- **Never kill another session's processes, close sessions, or start, stop or restart the board.** The janitor and snapshot thinning under Machine are the one exception. Never change the board's lane cap. When the cap or the machine is the bottleneck, report it with the load and `sysctl vm.swapusage`.
 - **Never take an interactive lane** (`PATCHLY_BUILD_SLOT_INTERACTIVE`).
 
 ## Mechanics
@@ -84,8 +84,11 @@ Whenever the merge-ready set changes, work out the order that leaves the fewest 
 The board reads memory pressure, swap and free disk every hour and hands you a problem once, when it first appears, under "The machine needs attention". It already shows on the header button for as long as it lasts, so you report it once and never repeat it.
 
 - **Find what holds it, narrowly.** Memory: the top resident processes (`ps -axo rss=,pid=,command= | sort -rn | head -15`), how many Claude sessions are open, pool emulators and simulators (`just build-slots`), and the report-only `just janitor`. Disk: `df -h ~`, `tmutil listlocalsnapshots /`, the largest `target/` and DerivedData folders under the worktrees, and `just janitor`'s disk section.
-- **Report the cause and the remedy in `needs_you`**, one entry, naming what to do: `just janitor --fix`, parking named idle sessions, deleting named build folders or thinning local snapshots. Then say it at the end of your turn.
-- **Never act on it yourself.** No `--fix`, no kill, no park, no delete: each of those ends someone else's work, which is the operator's call.
+- **Clear it yourself, at once, without asking.** In the main checkout, in the background, run `(tmutil thinlocalsnapshots / 999999999999 4; just janitor --fix; tmutil thinlocalsnapshots / 999999999999 4)`, record its pid in `state.json` and end your turn. Run it for every machine problem, memory and swap included, because a full disk caps swap and shows up as memory first.
+  - The thinning deletes only Time Machine's hourly local snapshots, never a backup on the Time Machine disk, needs no sudo, and can take ten minutes under load. It runs again after the janitor because snapshots taken during the sweep pin everything the sweep deleted.
+  - `just janitor --fix` reclaims only what no live owner holds: stray headless browsers, pool devices whose lease owner is dead, closed pull requests' board sessions, idle build output and orphaned DerivedData. A lease naming a live owner is never touched, so it ends nobody's work.
+- **Then read the machine again** (`df -h ~`, `sysctl vm.swapusage`, `memory_pressure -Q`) and tell the operator in one line what it freed. Only what is still wrong goes in `needs_you`, as one entry naming the cause and what would clear it: parking named idle sessions, or stopping a named process.
+- **Nothing past those two commands.** No kill by hand, no park, no deleting a named folder: each of those can end someone else's work, which is the operator's call.
 
 ## Traps
 

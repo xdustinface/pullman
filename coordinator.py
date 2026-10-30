@@ -17,7 +17,8 @@ nothing past a heartbeat.
 It also reads the machine on a slower timer: memory pressure, swap and free
 disk. A problem shows on the header button for as long as it lasts, and is
 handed to the session once, when it first appears, to find what holds the
-memory or the disk and tell the operator. Never every hour it persists: the
+memory or the disk, clear what the janitor and snapshot thinning can, and tell
+the operator the rest. Never every hour it persists: the
 button already says so, and a session re-woken to repeat itself is the cost
 this design exists to avoid.
 
