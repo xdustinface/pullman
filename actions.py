@@ -931,10 +931,13 @@ def _claude_command(
     # The line outlives its first run. A session whose Claude exits, by a crash
     # or a stop, leaves a shell holding this line in its history, and Up and
     # Enter there replayed `--session-id` on an id Claude by then held, which it
-    # refuses. Guarded, a replay resumes the conversation instead.
+    # refuses. Guarded, a replay resumes the conversation instead. Only the flags
+    # sit in the branches, because the line is typed into a shell whose terminal
+    # cuts it past 1024 bytes, and the whole launch written twice crossed that.
     path = shlex.quote(str(_conversation_path(cwd, cid)))
     return (
-        f"if [ -e {path} ]; then {cmd} --resume {cid}; else {cmd} --session-id {cid}; fi",
+        f'if [ -e {path} ]; then flags="--resume {cid}"; '
+        f'else flags="--session-id {cid}"; fi; {cmd} $flags',
         cwd,
     )
 

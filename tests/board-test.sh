@@ -4801,12 +4801,19 @@ pool = Pool(); pool.reap(open_prs=set(), ttl=1.0, now=10_000.0)
 print('reaped', pool.killed)
 print('named', '--name patchly-ask' in fresh_cmd, '--name patchly-ask' in moved[0],
       '--name' not in actions._claude_command('7', 'main', home, fresh=True)[0])
+z = backends.ZmxBackend()
+print('fits', all(z._check_typed_length(actions._claude_command(
+    sessions.FIXED[k][0], k, home, fresh=True, model='opus', brief=actions._brief(k))[0]) is None
+    for k in sessions.FIXED))
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "first patchly-ask ask session started True" ] \
     && pass "Ask starts its session in the main checkout" || fail "ask start: $OUT"
 echo "$OUT" | grep -qx "named True True True" \
     && pass "Ask starts and moves under the name its replies are addressed to, a pull request's session under none" \
     || fail "ask name: $OUT"
+echo "$OUT" | grep -qx "fits True" \
+    && pass "every board-kept session's launch line fits in what a terminal keeps of a typed line" \
+    || fail "launch line length: $OUT"
 [ "$(echo "$OUT" | sed -n 2p)" = "briefed True True" ] \
     && pass "briefed from its file, on a conversation id the board remembers" || fail "ask brief: $OUT"
 [ "$(echo "$OUT" | sed -n 3p)" = "again ask session started True True True" ] \

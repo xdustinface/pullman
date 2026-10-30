@@ -32,6 +32,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import threading
@@ -698,6 +699,7 @@ class ZmxBackend(PoolPolicy):
         # line replayed — which is how a converge session came back as
         # `--session-id <id>` on an id that already had a conversation, was
         # refused by Claude, and left the reader at a bash prompt.
+        self._check_typed_length(command)
         if self.exists(name):
             raise sessions.SessionError(
                 f"the session {name} still exists, so starting it would type into it instead"
@@ -736,6 +738,7 @@ class ZmxBackend(PoolPolicy):
                 f"{cwd} is gone, so {name} was left running rather than killed with nowhere "
                 "to start it again"
             )
+        self._check_typed_length(command)
         self._kill_and_wait(name)
         self.create(name, cwd, command)
 
@@ -743,9 +746,26 @@ class ZmxBackend(PoolPolicy):
         # The daemon can hold the name for a moment after the kill, and `create`
         # refuses a name that still exists, so a bare kill-then-create fails at random.
         name = sessions.session_name(pr, kind)
+        self._check_typed_length(command)
         self._kill_and_wait(name)
         self.create(name, cwd, command)
         return name
+
+    # `zmx run` types the command into a login shell, followed by this marker,
+    # usually before the shell's line editor is up. Until then the terminal keeps
+    # at most 1024 bytes of a line, Enter included, and drops the rest without a
+    # word: the command never runs and the shell sits there looking started.
+    TASK_MARKER = "; echo ZMX_TASK_COMPLETED:$?"
+    TYPED_LINE_LIMIT = 1024
+
+    def _check_typed_length(self, command: str) -> None:
+        line = shlex.join(self._argv(command)) + self.TASK_MARKER + "\n"
+        if len(line.encode()) > self.TYPED_LINE_LIMIT:
+            raise sessions.SessionError(
+                f"the launch line is {len(line.encode())} bytes, past the "
+                f"{self.TYPED_LINE_LIMIT} a terminal keeps of a typed line, so it would be cut "
+                "and never run"
+            )
 
     def _kill_and_wait(self, name: str) -> None:
         self.kill(name)

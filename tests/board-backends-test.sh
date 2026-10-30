@@ -561,6 +561,44 @@ if b.remember_size(192, 42):
 print("ok")
 '
 
+section "a zmx launch line a terminal would cut is refused"
+
+# zmx types the command into a login shell before its line editor is up, and
+# the terminal keeps only 1024 bytes of that line. The coordinator's launch
+# crossed it, lost its Enter, and sat at a bash prompt the board read as a
+# working session for hours.
+probe "an over-long launch is refused before the session it replaces is killed" '
+from pathlib import Path
+import backends, sessions
+
+class Recorder(backends.ZmxBackend):
+    def __init__(self):
+        super().__init__()
+        self.calls = []
+    def _run(self, *args, **kwargs):
+        self.calls.append(args[0])
+        return ""
+    def exists(self, name):
+        return False
+
+b = Recorder()
+for start in (lambda c: b.restart("1", Path("/tmp"), c, "main"),
+              lambda c: b.relaunch("patchly-pr-1", Path("/tmp"), c),
+              lambda c: b.create("patchly-pr-1", Path("/tmp"), c)):
+    try:
+        start("claude " + "x" * 1000)
+    except sessions.SessionError:
+        pass
+    else:
+        raise SystemExit("an over-long launch line was typed")
+if b.calls:
+    raise SystemExit("zmx was asked to act on a refused launch: " + repr(b.calls))
+b.create("patchly-pr-1", Path("/tmp"), "claude " + "x" * 900)
+if b.calls[0] != "run":
+    raise SystemExit("a launch line that fits was refused: " + repr(b.calls))
+print("ok")
+'
+
 section "zmx brings an ended session back for real"
 
 if ! command -v zmx >/dev/null 2>&1; then
