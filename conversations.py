@@ -160,6 +160,18 @@ def _has_transcript(cid: str) -> bool:
 _TRANSCRIPTS: dict[str, Path] = {}
 
 
+def _transcript(cid: str | None) -> Path | None:
+    if not cid:
+        return None
+    path = _TRANSCRIPTS.get(cid)
+    if path is None:
+        path = next(iter(PROJECTS_DIR.glob(f"*/{cid}.jsonl")), None)
+        if path is None:
+            return None
+        _TRANSCRIPTS[cid] = path
+    return path
+
+
 def last_written(cid: str | None) -> float | None:
     """When this conversation, or any agent it started, last wrote its transcript.
 
@@ -169,14 +181,9 @@ def last_written(cid: str | None) -> float | None:
     written on every reply and tool result. None when no transcript is found,
     which is no evidence either way.
     """
-    if not cid:
-        return None
-    path = _TRANSCRIPTS.get(cid)
+    path = _transcript(cid)
     if path is None:
-        path = next(iter(PROJECTS_DIR.glob(f"*/{cid}.jsonl")), None)
-        if path is None:
-            return None
-        _TRANSCRIPTS[cid] = path
+        return None
     files = [path, *(f for f in (path.parent / cid / "subagents").rglob("*") if f.is_file())]
     stamps = []
     for f in files:
