@@ -4787,6 +4787,7 @@ fresh = actions.start_ask(home, fresh=True, engine=e)
 now = workflow.claude_id(sessions.ASK_ID, sessions.ASK_KIND)
 print('fresh', e.calls[-1][0], now != cid, cid in workflow.superseded_ids(sessions.ASK_ID, sessions.ASK_KIND))
 transcript(now)
+fresh_cmd = e.calls[-1][2]
 moved = actions.move_command(sessions.Session('patchly-ask', 'ask', 'ask', 1.0), home, home, None)
 print('moved', f'--resume {now}' in moved[0], '--append-system-prompt-file' in moved[0])
 class Pool(backends.PoolPolicy):
@@ -4798,9 +4799,14 @@ class Pool(backends.PoolPolicy):
     def kill(self, name): self.killed.append(name)
 pool = Pool(); pool.reap(open_prs=set(), ttl=1.0, now=10_000.0)
 print('reaped', pool.killed)
+print('named', '--name patchly-ask' in fresh_cmd, '--name patchly-ask' in moved[0],
+      '--name' not in actions._claude_command('7', 'main', home, fresh=True)[0])
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "first patchly-ask ask session started True" ] \
     && pass "Ask starts its session in the main checkout" || fail "ask start: $OUT"
+echo "$OUT" | grep -qx "named True True True" \
+    && pass "Ask starts and moves under the name its replies are addressed to, a pull request's session under none" \
+    || fail "ask name: $OUT"
 [ "$(echo "$OUT" | sed -n 2p)" = "briefed True True" ] \
     && pass "briefed from its file, on a conversation id the board remembers" || fail "ask brief: $OUT"
 [ "$(echo "$OUT" | sed -n 3p)" = "again ask session started True True True" ] \

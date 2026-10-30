@@ -852,7 +852,7 @@ def _model_flag(model: object) -> str:
     return f" --model {chosen}" if chosen else ""
 
 
-def _claude_launch(model: object = None, brief: Path | None = None) -> str:
+def _claude_launch(model: object = None, brief: Path | None = None, name: str | None = None) -> str:
     """Claude as every board session starts it, before any conversation flag.
 
     A `brief` rides along as an appended system prompt on every launch, a resume
@@ -860,9 +860,20 @@ def _claude_launch(model: object = None, brief: Path | None = None) -> str:
     Named by its file, never inlined: the line is typed into a shell, whose
     terminal cuts a line past 1024 bytes, and a brief inlined there was cut
     mid-word, leaving an unclosed quote and no Claude.
+
+    A `name` is what other sessions message this one by. Without it Claude
+    derives one from the directory, a different one on every start, so a reply
+    addressed to the name a brief hands out reached nobody.
     """
     extra = f" --append-system-prompt-file {shlex.quote(str(brief))}" if brief else ""
+    if name:
+        extra += f" --name {shlex.quote(name)}"
     return f"{CLAUDE_ENV_GUARD} {CLAUDE_CMD}{_model_flag(model)}{extra}"
+
+
+def _fixed_name(kind: str) -> str | None:
+    """The name one of the board's own sessions answers to, which its brief hands out."""
+    return sessions.FIXED[kind][1] if kind in sessions.FIXED else None
 
 
 def _claude_command(
@@ -890,7 +901,8 @@ def _claude_command(
     instead. Resuming where it lives also reproduces the `/pr` run's own layout,
     which launched in the main checkout and worked in the worktree from there.
     """
-    cmd = _claude_launch(model, brief)
+    name = _fixed_name(kind)
+    cmd = _claude_launch(model, brief, name)
     # A caller may name one of the conversations this kind has replaced, to
     # reach it rather than the current one. Never trusted from the payload: the
     # id reaches a shell command, so the caller's is checked against the list the
@@ -905,7 +917,7 @@ def _claude_command(
             # and the board default are for starting one, and applying either
             # here changed the model of a conversation under the operator.
             kept = account_moves.conversation_model(_conversation_path(found, cid))
-            return f"{_claude_launch(kept or model, brief)} --resume {cid}", found
+            return f"{_claude_launch(kept or model, brief, name)} --resume {cid}", found
     # A brand new conversation, or one whose id cannot be resumed from anywhere.
     # Never the remembered id once Claude holds a conversation under it: it
     # refuses `--session-id` for an id it already knows, and the session is left
@@ -1822,7 +1834,8 @@ def move_command(
     if found is None:
         return None
     cid, where = found
-    return f"{_claude_launch(model, _brief(sess.kind))} --resume {cid}", where
+    launch = _claude_launch(model, _brief(sess.kind), _fixed_name(sess.kind))
+    return f"{launch} --resume {cid}", where
 
 
 def conversation_file(sess: sessions.Session, launched_in: Path, repo_root: Path) -> Path | None:

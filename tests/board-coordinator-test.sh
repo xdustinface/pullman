@@ -180,6 +180,7 @@ s = tick(now)
 name, cwd, command = eng.started[0]
 print("start", len(eng.started), name, cwd == checkout, s["step"], s["in_scope"])
 print("brief", f"--append-system-prompt-file {actions.COORD_BRIEF}" in command, coordinator.BRIEF == actions.COORD_BRIEF)
+print("named", f"--name {sessions.COORD_NAME}" in command)
 print("launch", "#7 converging" in eng.prompts[0], "#8 @bbbbbbbbb not converged yet" in eng.prompts[0])
 s = tick(now + 60)
 print("working", len(eng.started), s["step"])
@@ -234,6 +235,7 @@ PY
 )
 expect "start 1 patchly-coordinator True spawn 2" "the coordinator starts in the main checkout on the first tick"
 expect "brief True True" "briefed by its file as a system prompt, so a compaction keeps it"
+expect "named True" "under the name other sessions reply to, never one Claude derives per start"
 expect "launch True True" "and its first pass carries every line the board read"
 expect "working 1 wait" "a working coordinator is never started again or interrupted"
 expect "resting-unchanged wait 1" "a resting coordinator with nothing changed is left alone"
