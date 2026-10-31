@@ -1462,6 +1462,24 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
         raise ActionError(f"the work session could not be prepared: {exc}", 409) from exc
 
 
+def _brief_kept_session(engine: object, name: str, prompt: str, what: str) -> None:
+    """Hand a session the board keeps alive its first prompt, or end it.
+
+    One left standing without it is ended rather than reported and kept: a
+    Claude that never came up leaves a shell, which its supervisor reads as a
+    session at work and so never starts again. Ended, the next tick finds it
+    absent and starts it again under the respawn backoff.
+    """
+    mark_fresh(name)
+    engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
+    if not engine.send_prompt(name, prompt):
+        engine.kill(name)
+        raise ActionError(
+            f"{what} started, but its first prompt did not reach it, so it was ended to retry",
+            409,
+        )
+
+
 def start_dev_red_lead(repo_root: Path, prompt: str, engine: object | None = None) -> str:
     """Start the dev-red lead on a fresh conversation and hand it its brief.
 
@@ -1484,10 +1502,7 @@ def start_dev_red_lead(repo_root: Path, prompt: str, engine: object | None = Non
         name, started = engine.ensure(sessions.DEV_RED_ID, where, command, sessions.DEV_RED_KIND)
         if not started:
             return name
-        mark_fresh(name)
-        engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
-        if not engine.send_prompt(name, prompt):
-            raise ActionError("the dev-red lead started, but its brief did not reach it", 409)
+        _brief_kept_session(engine, name, prompt, "the dev-red lead")
     except sessions.SessionError as exc:
         raise ActionError(f"the dev-red lead could not be started: {exc}", 409) from exc
     return name
@@ -1584,10 +1599,7 @@ def start_coordinator(
             name, started = engine.ensure(sessions.COORD_ID, where, command, sessions.COORD_KIND)
         if not started:
             return ActionResult(True, 0, "coordinator open", [name])
-        mark_fresh(name)
-        engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
-        if not engine.send_prompt(name, prompt):
-            raise ActionError("the coordinator started, but its first pass did not reach it", 409)
+        _brief_kept_session(engine, name, prompt, "the coordinator")
     except sessions.SessionError as exc:
         raise ActionError(f"the coordinator could not be started: {exc}", 409) from exc
     message = (

@@ -328,7 +328,7 @@ state.adopt(work / "state-button")
 home = work / "home-checkout"; home.mkdir(parents=True, exist_ok=True)
 todos._CHECKOUTS[str(home)] = home
 class Engine:
-    def __init__(self): self.calls, self.up, self.prompts = [], set(), []
+    def __init__(self): self.calls, self.up, self.prompts, self.killed, self.lands = [], set(), [], [], True
     def available(self): return True
     def ensure(self, pr, cwd, command, kind):
         name = sessions.session_name(pr, kind); started = name not in self.up
@@ -337,7 +337,8 @@ class Engine:
         name = sessions.session_name(pr, kind); self.up.add(name)
         self.calls.append(("restart", command)); return name
     def wait_until_ready(self, name, timeout): return True
-    def send_prompt(self, name, text, prefix=""): self.prompts.append(text); return True
+    def send_prompt(self, name, text, prefix=""): self.prompts.append(text); return self.lands
+    def kill(self, name): self.killed.append(name); self.up.discard(name)
 e = Engine()
 first = actions.start_coordinator(home, "go", model="sonnet", engine=e)
 cid = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
@@ -351,6 +352,12 @@ print("open", actions.start_coordinator(home, "never typed", engine=e).message, 
 fresh = actions.start_coordinator(home, "fresh go", fresh=True, engine=e)
 print("fresh", e.calls[-1][0], cid in workflow.superseded_ids(sessions.COORD_ID, sessions.COORD_KIND), e.prompts[-1])
 print("name", sessions.parse_name(sessions.COORD_NAME), sessions.parse_name("patchly-pr-7-coordinator"))
+e.up.clear(); e.lands = False
+try:
+    actions.start_coordinator(home, "lost", engine=e)
+    print("lost", "no error")
+except actions.ActionError:
+    print("lost", e.killed == [sessions.COORD_NAME], sessions.COORD_NAME not in e.up)
 PY
 )
 expect "first coordinator started, running a pass ['go'] True" "the button starts it with a pass, on the configured model"
@@ -358,6 +365,7 @@ expect "resumed True go again" "brought back after it stopped, it resumes its co
 expect "open coordinator open 2" "pressing it while it runs only opens it, and types nothing"
 expect "fresh restart True fresh go" "a fresh conversation replaces it, and the old one stays recorded"
 expect "name ('coordinator', 'coordinator') None" "its name is its own, outside every pull request's namespace"
+expect "lost True True" "a start whose first pass never lands is ended, so the next tick starts it again rather than reading a bare shell as at work"
 
 echo "== a full conversation starts fresh =="
 config '[coordinator]
