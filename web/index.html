@@ -224,8 +224,8 @@ button { font: inherit; color: inherit; }
 .acct-chip .met .bar { width: 22px; flex: none; }
 .acct-chip .met .pct.warn { color: var(--warn); }
 .acct-chip .met .pct.bad { color: var(--bad); font-weight: 600; }
-/* The two windows are one reading, so they sit closer to each other than to
-   the name, with a hairline rather than a gap between them. */
+/* A second reading, such as the move counter, sits closer to the first than
+   to the name, with a hairline rather than a gap between them. */
 .acct-chip .met + .met { padding-left: 9px; border-left: 1px solid var(--line2); }
 .acct-chip .caret { font-size: 10px; line-height: 1; color: var(--faint); }
 .acct-chip.open { border-color: color-mix(in srgb, var(--accent) 50%, var(--line2)); background: var(--accent-wash); }
@@ -1871,13 +1871,12 @@ function accountView(a, t) {
   // numbers are from before then, so they are not shown as if it could work.
   if (a.probe_failed_at) return Object.assign(v, { kind: "dead", room: -1 });
   const l = a.limits;
-  if (!l || !l.five_hour || !l.seven_day) return Object.assign(v, { kind: "never", room: -1 });
-  const s = accountWindow(l.five_hour, t), w = accountWindow(l.seven_day, t);
-  const blocked = w.pct >= 100 ? "week" : s.pct >= 100 ? "session" : null;
+  if (!l || !l.seven_day) return Object.assign(v, { kind: "never", room: -1 });
+  const w = accountWindow(l.seven_day, t);
+  const blocked = w.pct >= 100;
   return Object.assign(v, {
-    kind: "ok", updated: l.updated_at, stale: t - l.updated_at > ACCOUNT_STALE, s, w, blocked,
-    until: blocked === "week" ? w.at : blocked === "session" ? s.at : null,
-    room: blocked ? 0 : Math.min(100 - s.pct, 100 - w.pct),
+    kind: "ok", updated: l.updated_at, stale: t - l.updated_at > ACCOUNT_STALE, w, blocked,
+    until: blocked ? w.at : null, room: blocked ? 0 : 100 - w.pct,
   });
 }
 
@@ -1887,9 +1886,6 @@ const accountDay = ts => `${ACCOUNT_DAYS[new Date(ts * 1000).getDay()]} ${fmtClo
 // insertion, so the markup is the same from one poll to the next and a redraw
 // does not steal focus from a row every two seconds.
 const untilSpan = ts => `<span class="until-live" data-until="${ts}"></span>`;
-// Whichever window is closer to its limit: the one that decides whether this
-// account can do any work, and so the one the chip shows.
-const accountTight = v => (v.w.pct >= v.s.pct ? v.w : v.s);
 
 // Within a day a countdown, further out the weekday and time it resets.
 function resetText(w, t) {
@@ -1910,7 +1906,7 @@ function accountTitle(v, failed) {
   let title = [v.email, v.plan].filter(Boolean).join(", ");
   if (v.renews) title += `. Renews ${v.renews}, counted monthly from when the subscription began`;
   if (v.lapsed) title += ". Its plan is no longer a paid one, so the subscription has ended";
-  if (v.blocked) title += `. Out of ${v.blocked === "week" ? "weekly" : "session"} usage until ${accountDay(v.until)}: switching is allowed, but sessions stall until then`;
+  if (v.blocked) title += `. Out of weekly usage until ${accountDay(v.until)}: switching is allowed, but sessions stall until then`;
   if (v.stale) title += ". These numbers are over 35 minutes old";
   if (v.kind === "dead") title += ". The last check could not get a reply through its saved login";
   if (failed) title += `. Switch failed: ${ACCOUNT_SWITCH.failed}`;
@@ -1945,7 +1941,7 @@ function accountRow(v, t, busy) {
       ? `<span class="why">Its login stopped working. Run <code>/login</code> in any session, then <button data-act="refresh">Check now</button></span>`
       : `<span class="why">Its saved login stopped working. Run <code>claude-${esc(v.name)}</code> in a terminal and <code>/login</code>, then <button data-act="refresh">Check now</button></span>`;
   } else {
-    body = accountMeter("5h", v.s, v, t) + accountMeter("wk", v.w, v, t);
+    body = accountMeter("wk", v.w, v, t);
   }
   return `<div class="${cls}" role="radio" aria-checked="${v.active}" tabindex="${v.kind === "nologin" ? -1 : 0}"`
     + ` data-k="${esc(v.name)}"${can ? ` data-to="${esc(v.name)}"` : ""}${busy && !v.active ? ` aria-disabled="true"` : ""}`
@@ -1956,8 +1952,8 @@ const chipMeter = (key, w) => `<span class="met"><em>${key}</em>`
   + `<span class="bar"><i class="${accountTone(w.pct)}" style="width:${w.pct}%"></i></span>`
   + `<span class="pct ${accountTone(w.pct)}">${w.pct}%</span></span>`;
 
-// The chip: who every session is on, and how close each of that account's two
-// windows is to the limit that would stall them.
+// The chip: who every session is on, and how close that account's week is to
+// the limit that would stall them.
 /* What the move of running sessions has done, in words.
 
    A switch only reaches a Claude started after it, so the board restarts each
@@ -2016,13 +2012,10 @@ function accountChip(vs, refreshing) {
     met = `<span class="met">none in use</span>`;
     title = "No account is in use. Pick one for every session to run on.";
   } else if (v.kind === "ok") {
-    met = chipMeter("5h", v.s) + chipMeter("wk", v.w);
-    const tight = accountTight(v);
-    const which = tight === v.w ? "weekly" : "session";
+    met = chipMeter("wk", v.w);
     const rest = accountTitle(v, false);
-    title = `Every session runs on ${v.name}. Session ${v.s.pct}% used, weekly ${v.w.pct}%`
-      + `; the ${which} window is the tighter one`
-      + (tight.at ? `, resetting ${accountDay(tight.at)}` : "") + (rest ? `. ${rest}` : "");
+    title = `Every session runs on ${v.name}. Weekly ${v.w.pct}% used`
+      + (v.w.at ? `, resetting ${accountDay(v.w.at)}` : "") + (rest ? `. ${rest}` : "");
   } else if (v.kind === "dead") {
     met = `<span class="met">needs login</span>`;
     title = `Every session runs on ${v.name}, and its login stopped working. Run /login in any session.`;
@@ -2056,7 +2049,7 @@ function renderAccounts() {
   }
   const t = now();
   const vs = data.accounts.map(a => accountView(a, t));
-  // The suggestion is the idle account with the most room in its tighter window.
+  // The suggestion is the idle account with the most weekly room.
   const best = vs.filter(v => !v.active && v.kind === "ok" && !v.blocked).sort((x, y) => y.room - x.room)[0];
   if (best) best.suggested = true;
   const busy = !!(ACCOUNT_SWITCH && !ACCOUNT_SWITCH.failed);
@@ -2146,7 +2139,7 @@ async function switchAccount(to) {
     data.active = to;
     for (const a of data.accounts) a.active = a.name === to;
     const out = view && view.blocked
-      ? ` ${to} is out of ${view.blocked === "week" ? "weekly" : "session"} usage until ${accountDay(view.until)}, so sessions stall until then.`
+      ? ` ${to} is out of weekly usage until ${accountDay(view.until)}, so sessions stall until then.`
       : "";
     toast(result.message + out, from ? () => switchAccount(from) : null, !!out, from ? `Back to ${from}` : null);
   } else {
@@ -9264,14 +9257,11 @@ function makeFixture(calm) {
       accounts: panelOf("accounts", "Claude accounts", {
         active: "one", refreshing: false, accounts: [
           { name: "one", logged_in: true, active: true, email: "one@example.com", plan: "Max 20x",
-            limits: { updated_at: ago(m(2)), five_hour: { used_percentage: 62, resets_at: NOW + h(1) + m(12) },
-              seven_day: { used_percentage: 40, resets_at: NOW + d(4) + h(3) } } },
+            limits: { updated_at: ago(m(2)), seven_day: { used_percentage: 40, resets_at: NOW + d(4) + h(3) } } },
           { name: "two", logged_in: true, active: false, email: "two@example.com", plan: "Max 5x",
-            limits: { updated_at: ago(m(6)), five_hour: { used_percentage: 5, resets_at: NOW + h(4) + m(31) },
-              seven_day: { used_percentage: 22, resets_at: NOW + d(3) + h(20) } } },
+            limits: { updated_at: ago(m(6)), seven_day: { used_percentage: 22, resets_at: NOW + d(3) + h(20) } } },
           { name: "three", logged_in: true, active: false, email: "three@example.com", plan: "Pro",
-            limits: { updated_at: ago(m(48)), five_hour: { used_percentage: 97, resets_at: NOW - m(9) },
-              seven_day: { used_percentage: 71, resets_at: NOW + d(1) + h(2) } } },
+            limits: { updated_at: ago(m(48)), seven_day: { used_percentage: 71, resets_at: NOW + d(1) + h(2) } } },
           { name: "four", logged_in: false, active: false, email: "", plan: "", limits: null },
         ],
       }),

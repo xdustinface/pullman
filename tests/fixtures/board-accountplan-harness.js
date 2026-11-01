@@ -41,12 +41,20 @@ check("a profile never read is not called ended",
 check("an account logged out is not called ended",
   accountView({ ...base, logged_in: false, plan_type: "claude_free" }, t).lapsed, false);
 
-const limits = { updated_at: t, five_hour: { used_percentage: 10 }, seven_day: { used_percentage: 20 } };
+const limits = { updated_at: t, seven_day: { used_percentage: 20 } };
 check("a saved login that stopped answering reads as needing a login, not as usable",
   accountView({ ...base, plan_type: "claude_max", limits, probe_failed_at: t - 60 }, t).kind, "dead");
 check("and is never offered as the best next account",
   accountView({ ...base, plan_type: "claude_max", limits, probe_failed_at: t - 60 }, t).room, -1);
 check("an account whose last check answered is usable",
   accountView({ ...base, plan_type: "claude_max", limits, probe_failed_at: null }, t).kind, "ok");
+check("its room is what is left of its week",
+  accountView({ ...base, plan_type: "claude_max", limits }, t).room, 80);
+check("a used up week holds it",
+  accountView({ ...base, plan_type: "claude_max",
+    limits: { updated_at: t, seven_day: { used_percentage: 100, resets_at: t + 3600 } } }, t).blocked, true);
+check("a five hour window in an old snapshot never holds it",
+  accountView({ ...base, plan_type: "claude_max",
+    limits: { ...limits, five_hour: { used_percentage: 100, resets_at: t + 3600 } } }, t).blocked, false);
 
 process.exit(fails ? 1 : 0);

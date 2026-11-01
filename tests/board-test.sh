@@ -4566,8 +4566,7 @@ chmod +x "$ACCT/tool"
 cat >"$ACCT/status.json" <<'EOF'
 {"active": "one", "accounts": [
   {"name": "one", "logged_in": true, "active": true, "email": "a@example.com", "plan": "Max 20x",
-   "limits": {"updated_at": 1789000000, "five_hour": {"used_percentage": 61, "resets_at": 1789280400},
-              "seven_day": {"used_percentage": 60, "resets_at": 1789747200}}},
+   "limits": {"updated_at": 1789000000, "seven_day": {"used_percentage": 60, "resets_at": 1789747200}}},
   {"name": "two", "logged_in": true, "active": false, "email": "b@example.com", "plan": "Max 20x", "limits": null},
   {"name": "four", "logged_in": false, "active": false, "email": "", "plan": "", "limits": null}]}
 EOF
