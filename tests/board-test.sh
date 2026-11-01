@@ -3061,6 +3061,24 @@ grep -q 'mountPathTarget(el("todo-prompt"), text => insertAtCaret(el("todo-promp
     && pass "the new work prompt box takes pasted and dropped files" \
     || fail "the new work prompt box no longer takes pasted files"
 
+section "text boxes undo and edit as in any Mac app"
+
+# A text box in a WKWebView undoes only when a menu item sends it `undo:`.
+SHELL_SRC="$ROOT/scripts/board/shell/BoardShell.swift"
+for item in 'Selector(("undo:")), keyEquivalent: "z"' 'Selector(("redo:")), keyEquivalent: "Z"' \
+    'NSTextView.pasteAsPlainText(_:)' 'NSText.delete(_:)'; do
+    grep -qF "$item" "$SHELL_SRC" && pass "the Edit menu carries $item" \
+        || fail "the Edit menu lost $item"
+done
+# A dropped path assigned to `value` would wipe the prompt's undo history.
+awk '/^function insertAtCaret/,/^\}/' "$ROOT/scripts/board/web/index.html" | grep -qF 'execCommand("insertText"' \
+    && pass "a dropped path is inserted on the prompt's undo stack" \
+    || fail "insertAtCaret no longer inserts through insertText, so a drop wipes the prompt's undo history"
+# The terminal holds ⌘Z back, or the menu's Undo edits xterm's input box and types into Claude.
+grep -A 5 -F '⌘Z and ⇧⌘Z do nothing here' "$ROOT/scripts/board/web/index.html" | grep -qF 'return false' \
+    && pass "the terminal holds ⌘Z back from the menu's Undo" \
+    || fail "the terminal lets ⌘Z through to the menu's Undo"
+
 section "the desktop app's Mac lane reads apart from the iPhone app's"
 
 # Both Mac lanes are labelled "Mac". In the grouped picker that is right, since

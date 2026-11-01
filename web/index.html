@@ -4546,15 +4546,14 @@ document.addEventListener("keydown", ev => {
   // inside a session the keystroke belongs to whatever is running there, and
   // undoing a card from on top of a terminal would be acting on something the
   // reader cannot even see. Left alone entirely while typing, so it still means
-  // undo in a text box.
-  if (ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey
+  // undo in a text box. Claimed even with nothing to take back, and ⇧⌘Z with it,
+  // or the app's Undo menu reaches into a text box the reader has already left.
+  if (ev.metaKey && !ev.ctrlKey && !ev.altKey
       && ev.key.toLowerCase() === "z"
       && el("prview").hidden && el("runner").hidden && el("compose").hidden
       && !isTyping(ev.target)) {
-    if (PENDING_DISMISS.size) {
-      ev.preventDefault();
-      undoLastDismiss();
-    }
+    ev.preventDefault();
+    if (!ev.shiftKey && PENDING_DISMISS.size) undoLastDismiss();
     return;
   }
   // ⌘W closes what is open, the way it closes a window everywhere else on a
@@ -7647,6 +7646,12 @@ function mountTerminal(session, force) {
       ev.preventDefault();
       return false;
     }
+    // ⌘Z and ⇧⌘Z do nothing here, as in any terminal. Let through, the app's
+    // Undo would edit xterm's hidden input box and send the change to Claude.
+    if (ev.metaKey && !ev.ctrlKey && !ev.altKey && ev.key.toLowerCase() === "z") {
+      ev.preventDefault();
+      return false;
+    }
     // Cmd+V is deliberately NOT intercepted. Reading the clipboard from script
     // needs a permission Safari will not grant this far from a gesture, so the
     // page listens for the browser's own paste event instead — that carries the
@@ -8296,11 +8301,12 @@ function uriListPaths(dt) {
    selected is replaced, and the caret lands after what was inserted so they can
    keep writing. */
 function insertAtCaret(box, text) {
-  const at = box.selectionStart ?? box.value.length;
-  const to = box.selectionEnd ?? at;
-  box.value = box.value.slice(0, at) + text + box.value.slice(to);
-  box.selectionStart = box.selectionEnd = at + text.length;
   box.focus();
+  // `insertText` puts the edit on the box's undo stack. Assigning `value` would
+  // wipe that stack, so ⌘Z could no longer take back what was typed before.
+  if (document.execCommand("insertText", false, text)) return;
+  const at = box.selectionStart ?? box.value.length;
+  box.setRangeText(text, at, box.selectionEnd ?? at, "end");
 }
 
 function shellQuote(path) {
