@@ -1163,6 +1163,30 @@ time.sleep(0.3)
 term.close()
 print("ok" if collected([term], 3.0) else f"left {uncollected([term])}")'
 
+section "a terminal opens while another thread holds a lock"
+
+# The board forks each pty from a server whose other threads hold locks at any
+# moment. A child that ran code needing the warnings lock, as `os.execvp` does,
+# waited for good and left the session's pane empty. The holder lets go after a
+# second, because Python's own fork warning waits on the same lock in the parent.
+probe "the program starts while another thread holds the warnings lock" '
+import threading, time, warnings, terminals
+held = threading.Event()
+def hold():
+    warnings._acquire_lock()
+    held.set()
+    time.sleep(1)
+    warnings._release_lock()
+threading.Thread(target=hold, daemon=True).start()
+held.wait()
+term = terminals.Terminal("probe-locked", ["sh", "-c", "printf started; sleep 5"])
+deadline = time.time() + 5
+while b"started" not in term.buffer and time.time() < deadline:
+    time.sleep(0.05)
+started = b"started" in term.buffer
+term.close()
+print("ok" if started else "the program never started")'
+
 echo
 if [ "$FAILURES" -eq 0 ]; then
     echo "board-terminals-test: all checks passed"

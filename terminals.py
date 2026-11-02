@@ -26,6 +26,7 @@ import os
 import pty
 import re
 import select
+import shutil
 import signal
 import struct
 import termios
@@ -315,6 +316,16 @@ class Terminal:
         self.size: tuple[int, int] | None = None
         self.reaped = False
         self._reap_lock = threading.RLock()
+        # Everything the child needs is worked out here, since the child may run
+        # nothing that takes a lock. A lock another server thread held at the fork
+        # stays held in the child for good. `os.execvp` takes one: it searches PATH
+        # inside `warnings.catch_warnings()`, as every `subprocess` call does, so a
+        # fork beside one left the child stuck and the session's pane empty.
+        program = shutil.which(argv[0]) or argv[0]
+        # A terminal-shaped TERM, or Claude's rendering falls back to something
+        # far plainer than what xterm.js can display.
+        env = {**os.environ, "TERM": "xterm-256color"}
+        winsize = struct.pack("HHHH", *_clamped(*size), 0, 0)
         self.pid, self.fd = pty.fork()
         if self.pid == 0:  # pragma: no cover - the child never returns
             try:
@@ -336,13 +347,9 @@ class Terminal:
                 #
                 # Here there is no race at all: this runs before `execvp`, so
                 # there is no program yet to read the wrong answer.
-                rows, cols = _clamped(*size)
                 with contextlib.suppress(OSError):
-                    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-                # A terminal-shaped TERM, or Claude's rendering falls back to
-                # something far plainer than what xterm.js can display.
-                os.environ["TERM"] = "xterm-256color"
-                os.execvp(argv[0], argv)
+                    fcntl.ioctl(0, termios.TIOCSWINSZ, winsize)
+                os.execve(program, argv, env)
             finally:
                 os._exit(1)
         # Recorded rather than re-applied: the child already set exactly this, so
