@@ -852,7 +852,7 @@ def _model_flag(model: object) -> str:
     return f" --model {chosen}" if chosen else ""
 
 
-def _claude_launch(model: object = None, brief: Path | None = None, name: str | None = None) -> str:
+def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -> str:
     """Claude as every board session starts it, before any conversation flag.
 
     A `brief` rides along as an appended system prompt on every launch, a resume
@@ -866,9 +866,15 @@ def _claude_launch(model: object = None, brief: Path | None = None, name: str | 
     addressed to the name a brief hands out reached nobody.
     """
     extra = f" --append-system-prompt-file {shlex.quote(str(brief))}" if brief else ""
+    name = _fixed_name(kind)
     if name:
         extra += f" --name {shlex.quote(name)}"
-    return f"{CLAUDE_ENV_GUARD} {CLAUDE_CMD}{_model_flag(model)}{extra}"
+    # Marks everything the dev-red lead runs as dev-red work, in whichever worktree,
+    # so its builds and device leases outrank every other session's on the machine
+    # (scripts/lib/dev-red-priority.sh). Here rather than at its first start, since
+    # an account switch relaunches it through this line too.
+    env = " PATCHLY_DEV_RED=1" if kind == sessions.DEV_RED_KIND else ""
+    return f"{CLAUDE_ENV_GUARD}{env} {CLAUDE_CMD}{_model_flag(model)}{extra}"
 
 
 def _fixed_name(kind: str) -> str | None:
@@ -901,8 +907,7 @@ def _claude_command(
     instead. Resuming where it lives also reproduces the `/pr` run's own layout,
     which launched in the main checkout and worked in the worktree from there.
     """
-    name = _fixed_name(kind)
-    cmd = _claude_launch(model, brief, name)
+    cmd = _claude_launch(kind, model, brief)
     # A caller may name one of the conversations this kind has replaced, to
     # reach it rather than the current one. Never trusted from the payload: the
     # id reaches a shell command, so the caller's is checked against the list the
@@ -917,7 +922,7 @@ def _claude_command(
             # and the board default are for starting one, and applying either
             # here changed the model of a conversation under the operator.
             kept = account_moves.conversation_model(_conversation_path(found, cid))
-            return f"{_claude_launch(kept or model, brief, name)} --resume {cid}", found
+            return f"{_claude_launch(kind, kept or model, brief)} --resume {cid}", found
     # A brand new conversation, or one whose id cannot be resumed from anywhere.
     # Never the remembered id once Claude holds a conversation under it: it
     # refuses `--session-id` for an id it already knows, and the session is left
@@ -1494,10 +1499,6 @@ def start_dev_red_lead(repo_root: Path, prompt: str, engine: object | None = Non
         raise ActionError("no session backend is installed, so the lead cannot be held", 409)
     home = todos.main_checkout(repo_root)
     command, where = _claude_command(sessions.DEV_RED_ID, sessions.DEV_RED_KIND, home, fresh=True)
-    # Marks everything the lead runs as dev-red work, in whichever worktree, so its
-    # builds and device leases outrank every other session's on the machine
-    # (scripts/lib/dev-red-priority.sh). Every branch is waiting on it.
-    command = command.replace(CLAUDE_ENV_GUARD, f"{CLAUDE_ENV_GUARD} PATCHLY_DEV_RED=1", 1)
     try:
         name, started = engine.ensure(sessions.DEV_RED_ID, where, command, sessions.DEV_RED_KIND)
         if not started:
@@ -1849,7 +1850,7 @@ def move_command(
     if found is None:
         return None
     cid, where = found
-    launch = _claude_launch(model, _brief(sess.kind), _fixed_name(sess.kind))
+    launch = _claude_launch(sess.kind, model, _brief(sess.kind))
     return f"{launch} --resume {cid}", where
 
 

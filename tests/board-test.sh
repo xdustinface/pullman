@@ -4822,12 +4822,22 @@ z = backends.ZmxBackend()
 print('fits', all(z._check_typed_length(actions._claude_command(
     sessions.FIXED[k][0], k, home, fresh=True, model='opus', brief=actions._brief(k))[0]) is None
     for k in sessions.FIXED))
+lead = '0b7e2a51-6c1d-4f3e-9a80-2d5c7e1f4b39'
+workflow.set_claude_id(sessions.DEV_RED_ID, sessions.DEV_RED_KIND, lead)
+transcript(lead)
+led = actions.move_command(sessions.Session(sessions.DEV_RED_NAME, sessions.DEV_RED_ID,
+                                            sessions.DEV_RED_KIND, 1.0), home, home, None)
+print('devred', ' PATCHLY_DEV_RED=1 ' in led[0], f'--resume {lead}' in led[0],
+      'PATCHLY_DEV_RED' not in moved[0])
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "first patchly-ask ask session started True" ] \
     && pass "Ask starts its session in the main checkout" || fail "ask start: $OUT"
 echo "$OUT" | grep -qx "named True True True" \
     && pass "Ask starts and moves under the name its replies are addressed to, a pull request's session under none" \
     || fail "ask name: $OUT"
+echo "$OUT" | grep -qx "devred True True True" \
+    && pass "an account switch relaunches the dev-red lead still marked as dev-red work, and no other session" \
+    || fail "dev-red relaunch: $OUT"
 echo "$OUT" | grep -qx "fits True" \
     && pass "every board-kept session's launch line fits in what a terminal keeps of a typed line" \
     || fail "launch line length: $OUT"
