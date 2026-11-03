@@ -392,7 +392,7 @@ def clipboard_files() -> list[str]:
                 continue
             data = out.read_bytes()
         stamp = time.strftime("%Y-%m-%d-%H%M%S")
-        return [str(state.store_drop(f"pasted-{stamp}.{suffix}", data))]
+        return [str(state.store_drop(f"pasted-{stamp}.{suffix}", [data]))]
     return []
 
 

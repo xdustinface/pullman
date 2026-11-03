@@ -42,6 +42,7 @@ import re
 import secrets
 import shutil
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -155,7 +156,7 @@ def adopt(state_dir: Path, legacy_root: Path | None = None) -> StateReport:
     return StateReport(dir=state_dir, created=created, carried=carried)
 
 
-def store_drop(name: str, data: bytes) -> Path:
+def store_drop(name: str, chunks: Iterable[bytes]) -> Path:
     """Put a dropped or pasted file on disk, and answer where it went.
 
     A file only reaches a Claude session as a path it can open, and the page
@@ -167,6 +168,9 @@ def store_drop(name: str, data: bytes) -> Path:
     Each drop takes its own directory so the reported name can be kept as-is,
     which is what makes the path read as the thing it is rather than as a hash.
     Older drops are swept on the way past, since nothing else ever visits.
+
+    The bytes arrive as chunks and are written as they come, so a large file is
+    never held in memory whole. A failure part way removes the partial drop.
     """
     if DROPS_DIR is None:
         raise RuntimeError("no state directory has been adopted")
@@ -176,7 +180,13 @@ def store_drop(name: str, data: bytes) -> Path:
     # A name that was nothing but separators, dots or control characters leaves
     # an empty string behind, and that would write over the directory itself.
     path = home / (safe or "file")
-    path.write_bytes(data)
+    try:
+        with path.open("wb") as out:
+            for chunk in chunks:
+                out.write(chunk)
+    except BaseException:
+        shutil.rmtree(home, ignore_errors=True)
+        raise
     _sweep_drops()
     return path
 

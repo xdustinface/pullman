@@ -125,10 +125,11 @@ MAX_BODY_BYTES = 64 * 1024
 # and below the body cap so an oversized paste is refused with a sentence about
 # pasting rather than a generic request-too-large.
 MAX_PASTE_CHARS = 32 * 1024
-# What one dropped or pasted file may carry. A screenshot or a log is well
-# inside it; a video is not, and refusing that with a sentence beats writing
-# hundreds of megabytes into the state directory to name one path.
-MAX_DROP_BYTES = 25 * 1024 * 1024
+# What one dropped or pasted file may carry. The upload is written to disk as
+# it arrives and swept after `state.DROP_TTL_SECONDS`, so the cap only guards
+# the disk against something truly huge, and a large log or crash dump fits.
+MAX_DROP_BYTES = 1024 * 1024 * 1024
+DROP_CHUNK_BYTES = 1024 * 1024
 WEB = Path(__file__).resolve().parent / "web"
 PAGE = WEB / "index.html"
 
@@ -2178,12 +2179,19 @@ class BoardHandler(BaseHTTPRequestHandler):
         if length > MAX_DROP_BYTES:
             raise ActionError(
                 f"that file is {length // (1024 * 1024)}MB, "
-                f"more than the {MAX_DROP_BYTES // (1024 * 1024)}MB a drop carries"
+                f"more than the {MAX_DROP_BYTES // (1024 * 1024 * 1024)}GB a drop carries"
             )
-        data = self.rfile.read(length)
-        if len(data) != length:
-            raise ActionError("the upload ended early")
-        path = state.store_drop(name, data)
+
+        def chunks():
+            left = length
+            while left:
+                chunk = self.rfile.read(min(left, DROP_CHUNK_BYTES))
+                if not chunk:
+                    raise ActionError("the upload ended early")
+                left -= len(chunk)
+                yield chunk
+
+        path = state.store_drop(name, chunks())
         self._json(HTTPStatus.OK, {"ok": True, "path": str(path)})
 
     def _term_note(self, payload: dict) -> None:

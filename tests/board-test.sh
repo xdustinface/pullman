@@ -2243,14 +2243,14 @@ else
         && pass "an empty drop is refused" || fail "an empty drop was stored"
 
     # The cap is checked against the declared length, before a byte is read, so
-    # an oversized drop costs nothing rather than being buffered and then
-    # rejected. Declared over a raw socket for exactly that reason: sending 25MB
-    # to prove 25MB is refused would be the waste this guards against.
+    # an oversized drop costs nothing rather than being written and then
+    # rejected. Declared over a raw socket for exactly that reason: sending 1GB
+    # to prove 1GB is refused would be the waste this guards against.
     OUT=$(python3 -c "
 import socket
 body = b'POST /api/drop?name=huge.bin HTTP/1.1\r\nHost: 127.0.0.1:$PORT\r\n'
 body += b'Content-Type: application/octet-stream\r\nX-Board-Token: $TOKEN\r\n'
-body += b'Content-Length: 99999999\r\n\r\n'
+body += b'Content-Length: 1073741825\r\n\r\n'
 s = socket.create_connection(('127.0.0.1', $PORT), timeout=10)
 s.sendall(body)
 print(s.recv(64).split()[1].decode())
@@ -2258,6 +2258,38 @@ print(s.recv(64).split()[1].decode())
     [ "$OUT" = "400" ] \
         && pass "an oversized drop is refused on its declared length, unread" \
         || fail "an oversized drop was not refused (got: $OUT)"
+
+    # A drop well past a screenshot is stored whole: the cap is for the disk,
+    # and a large log is exactly what gets dropped. Over several write chunks,
+    # so the file is put back together from more than one.
+    head -c $((30 * 1024 * 1024 + 7)) /dev/urandom >"$WORK/big.bin"
+    RESP=$(body -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
+        --data-binary "@$WORK/big.bin" "$URL/api/drop?name=big.bin")
+    STORED=$(printf '%s' "$RESP" | sed -n 's/.*"path": *"\([^"]*\)".*/\1/p')
+    if [ -n "$STORED" ] && cmp -s "$WORK/big.bin" "$STORED"; then
+        pass "a 30MB drop is stored byte for byte"
+    else
+        fail "a 30MB drop was not stored whole (got: $RESP)"
+    fi
+    rm -f "$WORK/big.bin"
+
+    # An upload cut off before its declared length leaves no partial file behind
+    # for a session to be handed.
+    before=$(find "$SERVE_STATE" -path '*/drops/*' -name cut.bin | wc -l)
+    OUT=$(python3 -c "
+import socket
+body = b'POST /api/drop?name=cut.bin HTTP/1.1\r\nHost: 127.0.0.1:$PORT\r\n'
+body += b'Content-Type: application/octet-stream\r\nX-Board-Token: $TOKEN\r\n'
+body += b'Content-Length: 5000\r\n\r\n' + b'x' * 10
+s = socket.create_connection(('127.0.0.1', $PORT), timeout=10)
+s.sendall(body)
+s.shutdown(socket.SHUT_WR)
+print(s.recv(64).split()[1].decode())
+" 2>&1)
+    after=$(find "$SERVE_STATE" -path '*/drops/*' -name cut.bin | wc -l)
+    [ "$OUT" = "400" ] && [ "$before" -eq "$after" ] \
+        && pass "a drop cut off early is refused and leaves no file" \
+        || fail "a cut-off drop: status $OUT, cut.bin files $before -> $after"
 
     # The relaxed content type is scoped to this one route. Everywhere else the
     # JSON requirement is what stops a cross-origin form reaching the board.
@@ -2406,7 +2438,7 @@ import pathlib, state
 state.adopt(pathlib.Path('$STATE_HOME/drops'))
 names = ['../../etc/passwd', 'shot 1.png', '...', 'a/b/c.txt', '', 'x' * 300 + '.log']
 for name in names:
-    path = state.store_drop(name, b'body')
+    path = state.store_drop(name, [b'body'])
     assert path.read_bytes() == b'body', name
     assert path.resolve().is_relative_to(state.DROPS_DIR.resolve()), (name, path)
     assert path.name, name
@@ -2422,10 +2454,10 @@ print('ok')
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import os, pathlib, state, time
 state.adopt(pathlib.Path('$STATE_HOME/drops-ttl'))
-old = state.store_drop('old.txt', b'old')
+old = state.store_drop('old.txt', [b'old'])
 stale = time.time() - state.DROP_TTL_SECONDS - 60
 os.utime(old.parent, (stale, stale))
-state.store_drop('new.txt', b'new')
+state.store_drop('new.txt', [b'new'])
 print('swept' if not old.exists() else 'kept')
 " 2>&1)
 [ "$OUT" = "swept" ] \
