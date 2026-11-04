@@ -238,6 +238,9 @@ case "$1" in
     -B) printf 'Browsing for _adb-tls-pairing._tcp\nDATE: ---\nTimestamp     A/R    Flags  if Domain               Service Type         Instance Name\n'
         printf '13:00:00.001  Add        3  14 local.               _adb-tls-pairing._tcp. someone-else\n'
         sleep "${PAIR_STUB_DELAY:-0.3}"
+        # The test writes the name once `start` returns, which under load lands
+        # after the delay above, and a blank name never pairs.
+        for _ in $(seq 100); do [ -s "$PAIR_STUB_NAME" ] && break; sleep 0.05; done
         printf '13:00:01.002  Add        2  14 local.               _adb-tls-pairing._tcp. %s\n' "$(cat "$PAIR_STUB_NAME")" ;;
     -L) printf 'Lookup %s\n13:00:01.100  %s._adb-tls-pairing._tcp.local. can be reached at localhost.:37099 (interface 14)\n' "$2" "$2" ;;
 esac
