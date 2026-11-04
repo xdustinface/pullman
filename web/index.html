@@ -1051,8 +1051,11 @@ button { font: inherit; color: inherit; }
    glance. The full name is on the element's own title. */
 .prbranch {
   margin-top: 3px; font-family: var(--mono); font-size: 10px; color: var(--mut);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+  display: flex; gap: 6px; min-width: 0;
 }
+.prbranch .prname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* The head commit never truncates, so a long branch name gives way to it. */
+.prbranch .prsha { flex: none; color: var(--faint); }
 .bucket.stale .card .prbranch { font-size: 9.5px; color: var(--faint); }
 .card .st { margin-top: 6px; font-family: var(--mono); font-size: 11px; font-weight: 600; }
 .bucket.stale .card .st { font-size: 10px; font-weight: 400; color: var(--mut); }
@@ -2854,7 +2857,10 @@ function conflictChip(pr) {
 // so the three cannot drift on how a branch is shown or truncated.
 function branchLine(pr) {
   if (!pr.branch) return "";
-  return `<div class="prbranch" title="${esc(pr.branch)}">${esc(pr.branch)}</div>`;
+  const sha = pr.head_sha
+    ? `<span class="prsha" title="Last commit ${esc(pr.head_sha)}">${esc(pr.head_sha.slice(0, 10))}</span>`
+    : "";
+  return `<div class="prbranch"><span class="prname" title="${esc(pr.branch)}">${esc(pr.branch)}</span>${sha}</div>`;
 }
 
 /* Cards hold still while you are reading them.
@@ -9141,6 +9147,7 @@ function makeFixture(calm) {
     number, title, branch, url: "#", draft: false, author: "dev",
     updated_ts: ago(d(1)), additions: 100, deletions: 20, labels: [],
     mergeable: "MERGEABLE", behind_trunk: 0, worktree: null,
+    head_sha: `${number}a7c3e91f0b4d2e6c8a1f5b3d9e0c7a2b4f6d8e1c`.slice(0, 40),
     verdict: "unverified", verdict_detail: "no `ios` gate has been recorded",
     bucket: "active", checks: "none", checks_detail: null,
   }, over);

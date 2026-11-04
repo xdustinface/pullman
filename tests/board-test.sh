@@ -3093,6 +3093,38 @@ grep -q 'mountPathTarget(el("todo-prompt"), text => insertAtCaret(el("todo-promp
     && pass "the new work prompt box takes pasted and dropped files" \
     || fail "the new work prompt box no longer takes pasted files"
 
+section "a pull request card names its last commit"
+
+# Beside the branch, so which commit a card describes can be told at a glance
+# and matched against a gate run, a log or a phone build.
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    OUT=$(python3 - "$ROOT" <<'EXTRACT' | node 2>&1
+import pathlib, sys
+page = (pathlib.Path(sys.argv[1]) / "scripts/board/web/index.html").read_text()
+start = page.index("const esc = s =>")
+js = page[start:page.index("\n\n", start)] + "\n"
+start = page.index("function branchLine(")
+js += page[start:page.index("\n}\n", start) + 3]
+js += """
+const sha = "0123456789abcdef0123456789abcdef01234567";
+const on = branchLine({ branch: "fix/a-long-branch", head_sha: sha });
+const off = branchLine({ branch: "fix/a-long-branch", head_sha: null });
+console.log(on.includes(">0123456789<") && on.includes(sha) && on.includes(">fix/a-long-branch<")
+  && !off.includes("prsha") && off.includes(">fix/a-long-branch<") ? "ok" : on + " | " + off);
+"""
+print(js)
+EXTRACT
+)
+    [ "$OUT" = "ok" ] \
+        && pass "the card shows the branch's last commit, and only when GitHub named one" \
+        || fail "branch line: $OUT"
+fi
+grep -A 2 -F '.prbranch .prsha' "$ROOT/scripts/board/web/index.html" | grep -qF 'flex: none' \
+    && pass "and a long branch name truncates before the commit does" \
+    || fail "the commit on the card can be truncated by a long branch name"
+
 section "text boxes undo and edit as in any Mac app"
 
 # A text box in a WKWebView undoes only when a menu item sends it `undo:`.
