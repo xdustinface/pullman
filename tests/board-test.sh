@@ -3125,6 +3125,43 @@ grep -A 2 -F '.prbranch .prsha' "$ROOT/scripts/board/web/index.html" | grep -qF 
     && pass "and a long branch name truncates before the commit does" \
     || fail "the commit on the card can be truncated by a long branch name"
 
+section "accounts that need a login share one row"
+
+if ! command -v node >/dev/null 2>&1; then
+    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+else
+    OUT=$(python3 - "$ROOT" <<'EXTRACT' | node 2>&1
+import pathlib, sys
+page = (pathlib.Path(sys.argv[1]) / "scripts/board/web/index.html").read_text()
+start = page.index("const esc = s =>")
+js = page[start:page.index("\n\n", start)] + "\n"
+start = page.index("function accountLoginRow(")
+js += page[start:page.index("\n}\n", start) + 3]
+js += """
+const two = accountLoginRow([{ name: "five", kind: "dead" }, { name: "one", kind: "nologin" }]);
+const one = accountLoginRow([{ name: "four", kind: "nologin" }]);
+const checks = [
+  [accountLoginRow([]) === "", "no row when every account is logged in"],
+  [two.split("arow").length === 2, "two accounts share one row"],
+  [two.includes("Not logged in") && two.includes("five · one"), "the row names both"],
+  [two.includes("<code>claude-five</code> or <code>claude-one</code>"), "the row gives each login command"],
+  [two.includes('data-act="refresh"') && !two.includes("data-to"), "the row checks again and is never a switch target"],
+  [one.includes("Run <code>claude-four</code> in a terminal"), "a single account reads as one command"],
+];
+const bad = checks.filter(([ok]) => !ok).map(([, what]) => what);
+console.log(bad.length ? bad.join("; ") + " | " + two : "ok");
+"""
+print(js)
+EXTRACT
+)
+    [ "$OUT" = "ok" ] \
+        && pass "idle accounts with no working login collapse into one row with each login command" \
+        || fail "account login row: $OUT"
+fi
+grep -qF 'vs.filter(v => !v.active && (v.kind === "nologin" || v.kind === "dead"))' "$ROOT/scripts/board/web/index.html" \
+    && pass "and the account in use always keeps its own row" \
+    || fail "the collapsed login row no longer leaves the account in use out"
+
 section "text boxes undo and edit as in any Mac app"
 
 # A text box in a WKWebView undoes only when a menu item sends it `undo:`.

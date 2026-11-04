@@ -1951,6 +1951,19 @@ function accountRow(v, t, busy) {
     + ` title="${esc(accountTitle(v, failed))}">${head}${body}</div>`;
 }
 
+// Every idle account that cannot be picked until it is logged in again, as one
+// row, so the accounts that can take sessions stay at a glance.
+function accountLoginRow(out) {
+  if (!out.length) return "";
+  const names = out.map(v => esc(v.name)).join(" · ");
+  const cmds = out.map(v => `<code>claude-${esc(v.name)}</code>`);
+  const run = cmds.length > 1 ? `${cmds.slice(0, -1).join(", ")} or ${cmds.at(-1)}` : cmds[0];
+  const title = out.map(v => [v.name, v.email, v.plan].filter(Boolean).join(", ")).join("\n");
+  return `<div class="arow nologin" data-k="nologin" title="${esc(title)}">`
+    + `<span class="nm">Not logged in<span class="plan">${names}</span></span>`
+    + `<span class="why">Run ${run} in a terminal and <code>/login</code>, then <button data-act="refresh">Check now</button></span></div>`;
+}
+
 const chipMeter = (key, w) => `<span class="met"><em>${key}</em>`
   + `<span class="bar"><i class="${accountTone(w.pct)}" style="width:${w.pct}%"></i></span>`
   + `<span class="pct ${accountTone(w.pct)}">${w.pct}%</span></span>`;
@@ -2060,6 +2073,7 @@ function renderAccounts() {
   const label = data.refreshing ? "Checking every account's limits…" : "Check every account's limits now";
   let html = accountChip(vs, data.refreshing);
   if (ACCOUNT_OPEN) {
+    const out = vs.filter(v => !v.active && (v.kind === "nologin" || v.kind === "dead"));
     const age = checked.length
       ? `<span class="checked${vs.some(v => v.stale) ? " stale" : ""}">${ageSpan(Math.min(...checked), "", true)} ago</span>`
       : "";
@@ -2067,7 +2081,8 @@ function renderAccounts() {
       + `<button class="acct-refresh${data.refreshing ? " spin" : ""}" data-act="refresh" data-k="refresh"`
       + ` title="${label}" aria-label="${label}">${REFRESH_SVG}</button></div>`
       + `<div class="acct-rows${busy ? " locked" : ""}" role="radiogroup" aria-label="Claude account for every session">`
-      + vs.map(v => accountRow(v, t, busy)).join("") + `</div>`
+      + vs.filter(v => !out.includes(v)).map(v => accountRow(v, t, busy)).join("")
+      + accountLoginRow(out) + `</div>`
       + (() => {
         const move = accountMoveText(ACCOUNT_MOVE);
         return move
@@ -9270,6 +9285,8 @@ function makeFixture(calm) {
           { name: "three", logged_in: true, active: false, email: "three@example.com", plan: "Pro",
             limits: { updated_at: ago(m(48)), seven_day: { used_percentage: 71, resets_at: NOW + d(1) + h(2) } } },
           { name: "four", logged_in: false, active: false, email: "", plan: "", limits: null },
+          { name: "five", logged_in: true, active: false, email: "five@example.com", plan: "Max 20x",
+            probe_failed_at: ago(h(3)), limits: { updated_at: ago(h(3)), seven_day: { used_percentage: 10, resets_at: NOW + d(2) } } },
         ],
       }),
       lanes: panelOf("lanes", "build lanes", lanes, { ttl: 1 }),
