@@ -273,6 +273,9 @@ echo one >"$REPO/a.txt"
 printf '.gate-runs/\n' >"$REPO/.gitignore"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm one
 HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
+# gate-verify.sh, the oracle below, works out the tier an ios label owes from the
+# diff against origin/dev, so the fixture carries one at its first commit.
+git -C "$REPO" update-ref refs/remotes/origin/dev HEAD
 
 # shellcheck source=../lib/gate-tree.sh
 source "$ROOT/scripts/lib/gate-tree.sh"
@@ -304,10 +307,11 @@ RUNS="$REPO/.gate-runs"
 mkdir -p "$RUNS"
 
 artifact() {
-    # artifact <tree-hash> <label> <exit> <skipped> <hooks-json> <post-hash>
+    # artifact <tree-hash> <label> <exit> <skipped> <hooks-json> <post-hash> [<field line>]
     cat >"$RUNS/$1-$2.json" <<EOF
 {
   "label": "$2",
+  ${7:-}
   "command": "true",
   "tree_hash": "$1",
   "post_run_tree_hash": "$6",
@@ -444,7 +448,36 @@ case "$DETAIL" in
 esac
 git -C "$REPO" checkout -q -- a.txt
 rm -f "$RUNS"/*.json
-: "$NEW_SHA"
+
+# A fast-tier pass (#8275) is green only where the diff asks no more of it, and
+# the board works that out from the diff, never from the artifact.
+TIER_HASH=$(gate_tree_hash "$REPO")
+artifact "$TIER_HASH" ios 0 false '[]' "$TIER_HASH" '"gate_tier": "fast",'
+[ "$(verdict_of)" = "verified" ] && pass "a fast pass on a tree that requires no more is verified" \
+    || fail "a fast pass on a fast tree should be verified (got $(verdict_of))"
+check "$WORK/gates.json" "d['worktrees'][0]['gates'][0]['tier'] == 'fast' and 'passed (fast)' in d['worktrees'][0]['verdict_detail']" \
+    "and it says the pass was the fast tier"
+VERIFY=$(bounded 60 bash "$ROOT/scripts/gate-verify.sh" --dir "$REPO" ios 2>&1)
+case "$VERIFY" in
+    *"exit 0, fast, ran"*) pass "and gate-verify.sh agrees, naming the tier" ;;
+    *) fail "gate-verify.sh disagrees with a fast pass on a fast tree (got: $VERIFY)" ;;
+esac
+mkdir -p "$REPO/apps/ios/Patchly"
+echo plist >"$REPO/apps/ios/Patchly/Info.plist"
+git -C "$REPO" add -A && git -C "$REPO" commit -qm trigger
+TIER_HASH=$(gate_tree_hash "$REPO")
+artifact "$TIER_HASH" ios 0 false '[]' "$TIER_HASH" '"gate_tier": "fast",'
+[ "$(verdict_of)" = "unverified" ] && pass "a fast pass on a tree a trigger requires full is not green" \
+    || fail "a fast pass on a full-required tree should not be verified (got $(verdict_of))"
+check "$WORK/gates.json" "'requires the full tier (trigger apps/ios/Patchly/Info.plist)' in d['worktrees'][0]['verdict_detail']" \
+    "and it names the trigger"
+bounded 60 bash "$ROOT/scripts/gate-verify.sh" --dir "$REPO" ios >/dev/null 2>&1 \
+    && fail "gate-verify.sh passed a fast artifact on a full-required tree" || pass "and gate-verify.sh refuses it too"
+artifact "$TIER_HASH" ios 0 false '[]' "$TIER_HASH"
+[ "$(verdict_of)" = "verified" ] && pass "an artifact from before tiers counts as full" \
+    || fail "an artifact without a tier should count as full (got $(verdict_of))"
+git -C "$REPO" reset -q --hard "$NEW_SHA"
+rm -f "$RUNS"/*.json
 
 # ---------------------------------------------------------------------------
 section "absence is not emptiness"

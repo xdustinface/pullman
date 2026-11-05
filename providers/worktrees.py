@@ -32,6 +32,11 @@ from . import run
 
 # `git status --porcelain` prefixes an untracked path with this.
 UNTRACKED = "??"
+# The halves with a fast and a full tier (#8275), and the script that says which
+# one a worktree's diff requires. The board's own copy, so a worktree branched
+# before tiers existed is still judged by the current rule.
+TIERED_LABELS = ("ios", "android")
+GATE_TIER_SCRIPT = Path(__file__).resolve().parents[2] / "gate-tier.sh"
 MEMO_LIMIT = 512
 CLEAN_WORKERS = 8
 
@@ -50,6 +55,8 @@ class WorktreeProvider:
         # it needs the lock even though each individual dict operation is atomic.
         self._distance_lock = threading.Lock()
         self._distance: dict[tuple[str, str, str], int | None] = {}
+        self._tier_lock = threading.Lock()
+        self._tier: dict[tuple[str, str], dict[str, tuple[str | None, str]]] = {}
 
     # -- the fleet ---------------------------------------------------------
 
@@ -173,6 +180,35 @@ class WorktreeProvider:
             self._distance[key] = value
         return value
 
+    def _required_tier(self, path: str, head: str | None, label: str) -> tuple[str | None, str]:
+        """The tier this worktree's diff requires of <label>, and why, or None and the error.
+
+        Keyed on HEAD: the merge-base with trunk only moves when HEAD does, so the
+        answer for one commit never changes. Asked only of a fast pass, which is
+        the one verdict the answer can overturn.
+        """
+        key = (path, head or "")
+        with self._tier_lock:
+            answers = self._tier.get(key)
+        if answers is None:
+            answers = {}
+            try:
+                out = run(["bash", str(GATE_TIER_SCRIPT), "--dir", path], timeout=30)
+                for line in out.splitlines():
+                    half, _, rest = line.partition("\t")
+                    tier, _, reason = rest.partition("\t")
+                    if tier in ("fast", "full"):
+                        answers[half] = (tier, reason)
+            except RuntimeError as exc:
+                answers["error"] = (None, str(exc))
+            with self._tier_lock:
+                if len(self._tier) >= MEMO_LIMIT:
+                    self._tier.clear()
+                self._tier[key] = answers
+        if label in answers:
+            return answers[label]
+        return answers.get("error", (None, f"gate-tier.sh named no tier for `{label}`"))
+
     def judge(self, tree: dict, clean: dict | None) -> Worktree:
         """Attach the tree hash, the gate verdict and the distance from trunk."""
         path = tree["path"]
@@ -276,6 +312,8 @@ class WorktreeProvider:
             "exit_code": _int(art.get("exit_code")),
             "skipped": bool(art.get("skipped")),
             "skipped_hooks": hooks,
+            # An artifact from before tiers ran the full gate.
+            "tier": (str(art.get("gate_tier") or "full")) if label in TIERED_LABELS else None,
         }
         post = art.get("post_run_tree_hash")
         if post and post != tree_hash:
@@ -337,6 +375,23 @@ class WorktreeProvider:
                 detail=(
                     f"the `{label}` gate ran but had nothing in scope to check, which is not a pass"
                 ),
+                **common,
+            )
+        # A fast pass is green only where the diff asks no more, which mirrors
+        # gate-verify.sh: the requirement comes from the diff, never the artifact,
+        # and one that cannot be worked out is not assumed to be fast.
+        if common["tier"] == "fast":
+            required, why = self._required_tier(path, head, label)
+            if required != "fast":
+                passed = f"the `{label}` gate passed (fast), but"
+                if required == "full":
+                    detail = f"{passed} this tree requires the full tier ({why}); run `just gate`"
+                else:
+                    detail = f"{passed} the tier this tree requires is unknown: {why}"
+                return GateRun(verdict="unverified", detail=detail, **common)
+            return GateRun(
+                verdict="verified",
+                detail=f"the `{label}` gate passed (fast) on this exact tree",
                 **common,
             )
         # A hook that matched no file is a caveat on a pass, not a skip. Every

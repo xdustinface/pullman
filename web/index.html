@@ -1331,8 +1331,12 @@ const VERDICT_WORD = {
 // `gate: PASS` and the card read "gate skipped". So the half is lifted into
 // the word. The verdict itself does not move: a skipped half is still not a
 // pass, per the ruling a gate that never ran is never read as one (#2594).
+//
+// A pass on `just gate`'s fast tier is green, but it is not the evidence a full
+// pass is, so the word says which (#8275).
 function verdictWord(pr) {
   const word = VERDICT_WORD[pr.verdict] || pr.verdict;
+  if (pr.verdict === "verified" && (pr.gates || []).some(g => g.tier === "fast")) return `${word} (fast)`;
   if (pr.verdict !== "skipped") return word;
   const half = /`([^`]+)`/.exec(pr.verdict_detail || "");
   return half ? `${half[1]} ${word}` : word;
@@ -1996,9 +2000,40 @@ function renderMachine() {
   // hold past its own pool's typical reads exactly as it does above.
   html += extraLanes(laneActs, prs);
   if (!loud) html += dm;
+  html += devLane();
   html += `<div class="grouph">Pool leases ${panelChip(pools)}</div>` + leaseRows(pools.data || []);
   el("machine").innerHTML = html;
   fitLabels(el("machine"));
+}
+
+// The continuous dev lane (scripts/dev-lane.sh): what it last decided about
+// origin/dev, and the dev-red claims every gate reads. Nothing when the board
+// is not configured for it.
+const LANE_TONE = { green: "ok", flake: "ok", red: "bad", blocked: "warn" };
+function devLane() {
+  const p = panel("exec:dev-lane");
+  if (!p.present) return "";
+  let html = `<div class="grouph">Dev lane ${panelChip(p)}</div>` + panelNotes(p);
+  const d = (p.data && p.data.payload) || null;
+  if (!d) return html;
+  const run = d.running;
+  html += run
+    ? `<div class="note">Running ${esc(run.doing || "")} at <code>${esc((run.sha || "").slice(0, 10))}</code>`
+      + `${run.since ? ` for ${fmtAge(now() - run.since)}` : ""}.</div>`
+    : `<div class="note">Idle until origin/dev moves.</div>`;
+  for (const [half, info] of Object.entries(d.halves || {})) {
+    const last = info.last;
+    const word = last ? last.verdict : "never run";
+    const where = last ? ` at <code>${esc(last.sha.slice(0, 10))}</code>, ${fmtAge(now() - last.ts)} ago` : "";
+    const detail = last && last.detail ? ` · ${esc(last.detail)}` : "";
+    html += `<div class="note"><b>${esc(half)}</b> <span class="chip ${LANE_TONE[word] || ""}">${esc(word)}</span>${where}${detail}</div>`;
+  }
+  const claims = (d.claims || []).filter(c => c.status !== "fixed");
+  html += claims.length
+    ? claims.map(c => `<div class="note"><span class="chip ${c.status === "confirmed" ? "bad" : "warn"}">dev-red ${esc(c.status)}</span> `
+      + `<code>${esc(c.id)}</code> (${esc(c.half)})${c.note ? ` · ${esc(c.note)}` : ""}</div>`).join("")
+    : `<div class="note">No dev-red claim is open.</div>`;
+  return html;
 }
 
 // ---------------------------------------------------------------------------

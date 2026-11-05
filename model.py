@@ -142,6 +142,9 @@ class GateRun:
     skipped: bool = False
     skipped_hooks: tuple[str, ...] = ()
     behind_commits: int | None = None
+    # `fast` or `full` for the ios and android halves (#8275), None for a label
+    # that runs the same checks under either tier.
+    tier: str | None = None
 
 
 @dataclass(frozen=True)
