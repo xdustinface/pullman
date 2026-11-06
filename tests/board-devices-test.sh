@@ -173,6 +173,53 @@ else
     fail "app-run.sh no longer explains a retired emu-* pick"
 fi
 
+echo "== a phone whose wireless name gained a ' (2)' is still offered, and still runs =="
+
+# Toggling wireless debugging can leave the phone's old mDNS record behind, and
+# adb then names it `adb-<serial>-<suffix> (2)._adb-tls-connect._tcp`. Both the
+# picker and the runner split that at the space and dropped the phone, so it
+# vanished from the board until the stale record expired.
+ADB_STUB_DIR=$(mktemp -d)
+trap 'rm -rf "$ADB_STUB_DIR" "${PAIR_DIR:-}"' EXIT
+cat >"$ADB_STUB_DIR/adb" <<'STUB'
+#!/usr/bin/env bash
+if [ "${2:-}" = "-l" ]; then
+    printf 'List of devices attached\n'
+    printf 'adb-10fc422d89ca-ajqUCh (2)._adb-tls-connect._tcp device product:laurel_sprout model:Mi_A3 device:laurel_sprout transport_id:1\n'
+    printf '192.168.1.123:41707    device product:laurel_sprout model:Mi_A3 device:laurel_sprout transport_id:3\n'
+    printf 'R5CT10XYZ              unauthorized usb:1-1 transport_id:4\n'
+else
+    printf 'List of devices attached\n'
+    printf 'adb-10fc422d89ca-ajqUCh (2)._adb-tls-connect._tcp\tdevice\n'
+    printf '192.168.1.123:41707\tdevice\n'
+    printf 'R5CT10XYZ\tunauthorized\n'
+fi
+STUB
+printf '#!/usr/bin/env bash\n' >"$ADB_STUB_DIR/emulator"
+chmod +x "$ADB_STUB_DIR/adb" "$ADB_STUB_DIR/emulator"
+
+out=$(PATH="$ADB_STUB_DIR:$PATH" PYTHONPATH="$BOARD" python3 -c "
+import actions
+print([(d['id'], d['label']) for d in actions.list_devices()['android']])
+" 2>&1)
+[ "$out" = "[('10fc422d89ca', 'Mi_A3 (10fc422d89ca)')]" ] &&
+    pass "the phone is offered once, by its hardware serial, and an unauthorized one is not" ||
+    fail "the picker misread a wireless name with a space: $out"
+
+resolve() {
+    PATH="$ADB_STUB_DIR:$PATH" bash -c "$(sed -n '/^attached_phone() {/,/^}/p' "$ROOT/scripts/app-run.sh"); attached_phone \"\$1\"" _ "$1"
+}
+live='adb-10fc422d89ca-ajqUCh (2)._adb-tls-connect._tcp'
+[ "$(resolve 10fc422d89ca)" = "$live" ] &&
+    pass "the runner resolves the hardware serial to the live wireless name" ||
+    fail "the runner could not find the picked phone: '$(resolve 10fc422d89ca)'"
+[ "$(resolve "")" = "$live" ] &&
+    pass "and finds it with no pick, rather than reading no phone attached" ||
+    fail "with no pick the runner found '$(resolve "")'"
+[ -z "$(resolve 10fc)$(resolve R5CT10XYZ)" ] &&
+    pass "a partial serial or an unauthorized phone resolves to nothing" ||
+    fail "a partial or unauthorized pick resolved to '$(resolve 10fc)$(resolve R5CT10XYZ)'"
+
 echo
 echo "== the desktop app has a Mac lane of its own, beside the iPhone app's =="
 

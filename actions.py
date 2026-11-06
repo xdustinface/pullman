@@ -131,6 +131,40 @@ def resolve_lane(named: str, device: str = "") -> str:
     return "ios-device" if device in ("", "phone") else "ios-sim"
 
 
+# A ready device in `adb devices -l`: its serial, then `device`, then its tags.
+# The serial is matched up to that state rather than split off at the first
+# space, because adb names a phone whose old mDNS record is still around
+# `adb-<serial>-<suffix> (2)._adb-tls-connect._tcp`, with a space in it.
+_ADB_READY_ROW = re.compile(r"^(?P<serial>\S.*?)\s+device(?:\s+(?P<tags>.*))?$")
+# A wireless debugging serial, holding the phone's own hardware serial.
+_ADB_MDNS_SERIAL = re.compile(r"^adb-(?P<hw>[A-Za-z0-9]+)-\S+?( \(\d+\))?\._adb-tls-connect\._tcp$")
+
+
+def ready_devices(listing: str) -> list[dict]:
+    """The ready devices in `adb devices -l` output, as `{"serial", "tags"}`."""
+    rows = []
+    for line in listing.splitlines()[1:]:
+        match = _ADB_READY_ROW.match(line.strip())
+        if match is None:
+            continue
+        tags = (match["tags"] or "").split()
+        rows.append(
+            {"serial": match["serial"], "tags": dict(p.split(":", 1) for p in tags if ":" in p)}
+        )
+    return rows
+
+
+def phone_id(serial: str) -> str:
+    """The id a run picks a phone by: its hardware serial when it is wireless.
+
+    The rest of a wireless serial changes each time wireless debugging is
+    turned on again, so a pick holding it would miss the same phone a minute
+    later. `app-run.sh` resolves the hardware serial back to the live one.
+    """
+    match = _ADB_MDNS_SERIAL.match(serial)
+    return match["hw"] if match else serial
+
+
 def one_row_per_phone(attached: list[dict]) -> list[dict]:
     """Fold the several adb transports one phone answers on into a single row.
 
@@ -294,20 +328,20 @@ def list_devices() -> dict:
         proc = subprocess.run(  # noqa: S603 - fixed argv
             [adb_binary(), "devices", "-l"], capture_output=True, text=True, timeout=10
         )
-        attached = []
-        for line in proc.stdout.splitlines()[1:]:
-            parts = line.split()
-            if len(parts) < 2 or parts[1] != "device":
-                continue
-            serial = parts[0]
-            if serial.startswith("emulator-") or not ANDROID_SERIAL_RE.match(serial):
-                continue
-            tagged = {p.split(":", 1)[0]: p.split(":", 1)[1] for p in parts[2:] if ":" in p}
-            attached.append({"serial": serial, "tags": tagged})
+        attached = [
+            row
+            for row in ready_devices(proc.stdout)
+            if not row["serial"].startswith("emulator-")
+            and ANDROID_SERIAL_RE.match(phone_id(row["serial"]))
+        ]
+        seen = set()
         for phone in one_row_per_phone(attached):
-            serial = phone["serial"]
+            pick = phone_id(phone["serial"])
+            if pick in seen:
+                continue
+            seen.add(pick)
             model = phone["tags"].get("model", "")
-            android.append({"id": serial, "label": f"{model or 'phone'} ({serial[:24]})"})
+            android.append({"id": pick, "label": f"{model or 'phone'} ({pick[:24]})"})
     except (OSError, subprocess.TimeoutExpired):
         pass
     # Keyed by lane, so each picker offers only what its own lane can run. The
