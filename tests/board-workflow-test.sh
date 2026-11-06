@@ -992,28 +992,60 @@ class Board(Snap):
         super().__init__(pulls, trees)
         self.github = gh
 
-resolve = server.BoardHandler._restore_worktree
+resolve = server.BoardHandler._pull_worktree
 trees = [{'branch': 'feat/vic-goldfield-bundle-packs', 'path': '/tmp/vic-packs'},
          {'branch': 'other', 'path': '/tmp/other'}]
 
 # 1. the open list still wins, and costs no GitHub call
 gh = Gh('feat/vic-goldfield-bundle-packs')
 open_list = [{'number': 4948, 'worktree': '/tmp/from-open-list'}]
-print('open', resolve(None, Board(open_list, trees, gh), '4948', {}), gh.asked)
+print('open', resolve(None, Board(open_list, trees, gh), '4948'), gh.asked)
 
 # 2. the remembered branch, with no open entry
 gh = Gh(None)
 print('remembered', resolve(None, Board([], trees, gh), '4948',
-                            {'branch': 'feat/vic-goldfield-bundle-packs'}), gh.asked)
+                            'feat/vic-goldfield-bundle-packs'), gh.asked)
 
 # 3. no remembered branch: GitHub's own record heals it
 gh = Gh('feat/vic-goldfield-bundle-packs')
-print('healed', resolve(None, Board([], trees, gh), '4948', {}), gh.asked)
+print('healed', resolve(None, Board([], trees, gh), '4948'), gh.asked)
 
 # nothing anywhere is None, never a guess at a neighbouring tree
 gh = Gh('feat/branch-with-no-tree')
-print('none', resolve(None, Board([], trees, gh), '4948', {}))
-print('nogh', resolve(None, Board([], trees, None), '4948', {}))
+print('none', resolve(None, Board([], trees, gh), '4948'))
+print('nogh', resolve(None, Board([], trees, None), '4948'))
+
+# 4. a pull opened after the snapshot: in neither cached list, so its branch
+# comes from GitHub and its worktree from git itself
+class Git:
+    def __init__(self, trees, fail=False):
+        self.trees, self.fail, self.asked = trees, fail, 0
+    def path_of(self, branch):
+        self.asked += 1
+        if self.fail:
+            raise RuntimeError('git could not be read')
+        return self.trees.get(branch)
+fresh = Board([], trees, Gh('fix/share-take-in'))
+fresh.worktrees = Git({'fix/share-take-in': '/tmp/share-take-in'})
+print('fresh', resolve(None, fresh, '8431'), fresh.worktrees.asked)
+listed = Board([{'number': 8431, 'branch': 'fix/share-take-in'}], [], Gh(None))
+listed.worktrees = Git({'fix/share-take-in': '/tmp/share-take-in'})
+print('listed', resolve(None, listed, '8431'), listed.github.asked)
+broken = Board([], trees, Gh('fix/share-take-in'))
+broken.worktrees = Git({}, fail=True)
+print('broken', resolve(None, broken, '8431'))
+
+# and opening its session hands that worktree to the action, not None
+seen = []
+server.session_action = lambda root, payload, cwd=None, pulls=None: (
+    seen.append(cwd) or types.SimpleNamespace(ok=True, message='', command=['pr-8431-converge']))
+fresh.cfg = types.SimpleNamespace(repo_root=pathlib.Path('/tmp'))
+fresh.forget_sessions = lambda: None
+handler = types.SimpleNamespace(server=types.SimpleNamespace(board=fresh))
+handler._pull_worktree = lambda *a: server.BoardHandler._pull_worktree(handler, *a)
+handler._json = lambda status, body: None
+server.BoardHandler._session(handler, {'pr': '#8431', 'action': 'converge'})
+print('session', seen)
 " 2>&1)
 echo "$out" | grep -q "^open /tmp/from-open-list 0" \
 	&& pass "an open pull request still resolves from the open list, with no GitHub call" \
@@ -1030,6 +1062,40 @@ echo "$out" | grep -q "^none None" \
 echo "$out" | grep -q "^nogh None" \
 	&& pass "and a board with no GitHub provider answers rather than raising" \
 	|| fail "no-provider route: $out"
+echo "$out" | grep -q "^fresh /tmp/share-take-in 1" \
+	&& pass "a pull opened after the snapshot resolves its worktree from GitHub's branch and git's own list" \
+	|| fail "fresh pull route: $out"
+echo "$out" | grep -q "^listed /tmp/share-take-in 0" \
+	&& pass "a listed pull whose worktree is newer than the snapshot is found without asking GitHub" \
+	|| fail "listed pull route: $out"
+echo "$out" | grep -q "^broken None" \
+	&& pass "a failed git read answers nothing rather than raising" \
+	|| fail "git failure route: $out"
+echo "$out" | grep -q "^session \[PosixPath('/tmp/share-take-in')\]" \
+	&& pass "and converge on a pull opened a moment ago gets its worktree" \
+	|| fail "session route: $out"
+
+# path_of reads git's own list, so a worktree made after the snapshot is found.
+# The fixture's git runs with every GIT_* variable dropped, since a hook running
+# this test sets them and git would otherwise act on the real repository.
+out=$(PYTHONPATH="$BOARD" python3 -c "
+import os, pathlib, shutil, subprocess
+from providers.worktrees import WorktreeProvider
+env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+root = pathlib.Path('$WORK/wt-real'); fresh = pathlib.Path('$WORK/wt-real-fresh')
+shutil.rmtree(root, ignore_errors=True); shutil.rmtree(fresh, ignore_errors=True); root.mkdir(parents=True)
+git = lambda *a: subprocess.run(['git', '-C', str(root), *a], env=env, check=True, capture_output=True)
+git('init', '-q', '-b', 'main')
+git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
+git('worktree', 'add', '-q', '-b', 'fix/fresh', str(fresh))
+for k in [k for k in os.environ if k.startswith('GIT_')]:
+    del os.environ[k]
+p = WorktreeProvider(root, None, 'main')
+print(p.path_of('fix/fresh') == str(fresh.resolve()), p.path_of('fix/none'))
+" 2>&1)
+[ "$out" = "True None" ] \
+	&& pass "path_of finds a branch's worktree in git's own list, and nothing for a branch without one" \
+	|| fail "path_of: $out"
 
 echo "== a merged pull request is put back even though its worktree is gone =="
 # #5842 merged, the merge tore its worktree down, and "put back" then refused:
@@ -1071,7 +1137,7 @@ class Board:
 replies = []
 handler = types.SimpleNamespace(server=types.SimpleNamespace(board=Board()))
 handler._RESTORE_ACTIONS = server.BoardHandler._RESTORE_ACTIONS
-handler._restore_worktree = lambda *a: server.BoardHandler._restore_worktree(handler, *a)
+handler._pull_worktree = lambda *a: server.BoardHandler._pull_worktree(handler, *a)
 handler._recreate_conversation_folder = server.BoardHandler._recreate_conversation_folder
 handler._json = lambda status, body: replies.append(body)
 try:

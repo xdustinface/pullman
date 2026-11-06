@@ -60,6 +60,12 @@ class WorktreeProvider:
 
     # -- the fleet ---------------------------------------------------------
 
+    def path_of(self, branch: str) -> str | None:
+        """The worktree checked out on `branch`, read from git now rather than the cache."""
+        raw = run(["git", "-C", str(self.root), "worktree", "list", "--porcelain"], timeout=30)
+        trees = parse_worktree_list(raw)
+        return next((t["path"] for t in trees if t.get("branch") == branch), None)
+
     def read(self) -> dict:
         raw = run(["git", "-C", str(self.root), "worktree", "list", "--porcelain"], timeout=30)
         trees = parse_worktree_list(raw)

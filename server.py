@@ -784,12 +784,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         # and `/check` act on that branch rather than on whatever tree the board
         # itself happens to be running from.
         wanted = str(payload.get("pr", "")).strip().lstrip("#")
-        tree = None
+        tree = self._pull_worktree(board, wanted) if wanted.isdigit() else None
         pulls = board.snapshot().get("pulls") or []
-        for pull in pulls:
-            if str(pull.get("number")) == wanted and pull.get("worktree"):
-                tree = Path(pull["worktree"])
-                break
         result = session_action(board.cfg.repo_root, payload, cwd=tree, pulls=pulls)
         # The live-session list is cached for ten seconds, so without this the
         # session that was just created cannot reach a card until that window
@@ -1041,7 +1037,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             raise ActionError(f"#{number} is not in the list of removed pull requests", 404)
 
         board = self.server.board
-        tree = self._restore_worktree(board, number, entry)
+        tree = self._pull_worktree(board, number, str(entry.get("branch") or "").strip())
         recreated = None
         if tree is None:
             tree = recreated = self._recreate_conversation_folder(number, entry)
@@ -1105,36 +1101,39 @@ class BoardHandler(BaseHTTPRequestHandler):
             return where
         return None
 
-    def _restore_worktree(self, board, number: str, entry: dict) -> Path | None:
-        """The worktree a restore should reopen this pull request's sessions in.
+    def _pull_worktree(self, board, number: str, branch: str = "") -> Path | None:
+        """The worktree a pull request's sessions run in, or None when it has none.
 
-        Three routes, because the obvious one cannot work here. A pull request
-        carries its worktree only while it is in the board's open list, and a
-        dismissed pull request is merged or closed — so by the time anything is
-        being put back, the pull has already left that list and the sessions
-        that would have kept it renderable are the ones the dismissal ended.
-        Resolving from there alone therefore found nothing every time, and
-        `converge` and `rebase`, which need a branch's worktree and will not
-        create one, refused the restore outright while the tree sat on disk.
-
-        So the open list is tried first and is still the cheapest answer, then
-        the branch recorded at dismissal, then GitHub's own record of the pull —
-        which is cached for the process and exists for exactly this, rendering
-        pulls outside the open list. The last one is what heals an entry
-        dismissed before the branch was being written down.
+        The snapshot's open list is the cheapest answer, but it only holds pulls
+        as of its last read. A pull opened a moment ago is not in it yet, and a
+        dismissed one has already left it, so `converge` and `rebase`, which need
+        the branch's worktree, would refuse while the tree sat on disk. The
+        branch then comes from the caller (a dismissal records it), the open
+        list, or GitHub's own record of the pull, and is matched first against
+        the snapshot's worktrees and then against git's, since a worktree made
+        with the pull is newer than the snapshot too.
         """
-        for pull in board.snapshot().get("pulls") or []:
-            if str(pull.get("number")) == number and pull.get("worktree"):
-                return Path(pull["worktree"])
-        branch = str(entry.get("branch") or "").strip()
+        snap = board.snapshot()
+        for pull in snap.get("pulls") or []:
+            if str(pull.get("number")) == number:
+                if pull.get("worktree"):
+                    return Path(pull["worktree"])
+                branch = branch or str(pull.get("branch") or "").strip()
         if not branch and board.github is not None:
             branch = str((board.github.lookup(number) or {}).get("headRefName") or "").strip()
         if not branch:
             return None
-        for tree in board.snapshot().get("worktrees") or []:
+        for tree in snap.get("worktrees") or []:
             if tree.get("branch") == branch and tree.get("path"):
                 return Path(tree["path"])
-        return None
+        provider = getattr(board, "worktrees", None)
+        if provider is None:
+            return None
+        try:
+            path = provider.path_of(branch)
+        except RuntimeError:
+            return None
+        return Path(path) if path else None
 
     def _maintain(self) -> None:
         """Reap what nobody can still want, on the poll the page already does.
