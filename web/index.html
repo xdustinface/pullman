@@ -1936,13 +1936,13 @@ function accountRow(v, t, busy) {
   const head = `<span class="nm">${esc(v.name)}${plan}</span>${tag}${go}`;
   let body;
   if (v.kind === "nologin") {
-    body = `<span class="why">Not logged in. Run <code>claude-${esc(v.name)}</code> in a terminal.</span>`;
+    body = `<span class="why">Not logged in. Run <code>claude-account ${esc(v.name)}</code> in a terminal.</span>`;
   } else if (v.kind === "never") {
     body = `<span class="why">Logged in, no numbers yet. <button data-act="refresh">Check now</button></span>`;
   } else if (v.kind === "dead") {
     body = v.active
       ? `<span class="why">Its login stopped working. Run <code>/login</code> in any session, then <button data-act="refresh">Check now</button></span>`
-      : `<span class="why">Its saved login stopped working. Run <code>claude-${esc(v.name)}</code> in a terminal and <code>/login</code>, then <button data-act="refresh">Check now</button></span>`;
+      : `<span class="why">Its saved login stopped working. Run <code>claude-account ${esc(v.name)}</code> in a terminal and <code>/login</code>, then <button data-act="refresh">Check now</button></span>`;
   } else {
     body = accountMeter("wk", v.w, v, t);
   }
@@ -1955,12 +1955,11 @@ function accountRow(v, t, busy) {
 // row, so the accounts that can take sessions stay at a glance.
 function accountLoginRow(out) {
   if (!out.length) return "";
-  const names = out.map(v => esc(v.name)).join(" · ");
-  const cmds = out.map(v => `<code>claude-${esc(v.name)}</code>`);
+  const cmds = out.map(v => `<code>claude-account ${esc(v.name)}</code>`);
   const run = cmds.length > 1 ? `${cmds.slice(0, -1).join(", ")} or ${cmds.at(-1)}` : cmds[0];
-  const title = out.map(v => [v.name, v.email, v.plan].filter(Boolean).join(", ")).join("\n");
+  const title = out.map(v => [v.name, v.plan].filter(Boolean).join(", ")).join("\n");
   return `<div class="arow nologin" data-k="nologin" title="${esc(title)}">`
-    + `<span class="nm">Not logged in<span class="plan">${names}</span></span>`
+    + `<span class="nm">Not logged in</span>`
     + `<span class="why">Run ${run} in a terminal and <code>/login</code>, then <button data-act="refresh">Check now</button></span></div>`;
 }
 
@@ -2038,7 +2037,7 @@ function accountChip(vs, refreshing) {
   } else {
     met = `<span class="met">${v.kind === "nologin" ? "not logged in" : "no numbers yet"}</span>`;
     title = `Every session runs on ${v.name}. ${v.kind === "nologin"
-      ? `It is not logged in — run claude-${v.name} in a terminal.` : "Its limits have not been checked yet."}`;
+      ? `It is not logged in — run claude-account ${v.name} in a terminal.` : "Its limits have not been checked yet."}`;
   }
   const move = accountMoveText(ACCOUNT_MOVE);
   if (move && move.remaining && !pending) {
@@ -2048,7 +2047,7 @@ function accountChip(vs, refreshing) {
   const tail = refreshing ? `<span class="spin" aria-hidden="true">${REFRESH_SVG}</span>`
     : `<span class="caret" aria-hidden="true">▾</span>`;
   return `<button class="${cls}" id="acct-chip" data-k="chip" aria-expanded="${ACCOUNT_OPEN}" title="${esc(title)}">`
-    + `<span class="who">${esc(v ? v.name : "Claude")}</span>${met}${tail}</button>`;
+    + `<span class="who">${esc(v ? v.name.split("@")[0] : "Claude")}</span>${met}${tail}</button>`;
 }
 
 // Draws the chip, and the panel behind it while it is open. A board with no

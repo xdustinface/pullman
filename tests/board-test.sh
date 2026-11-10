@@ -3143,10 +3143,10 @@ const one = accountLoginRow([{ name: "four", kind: "nologin" }]);
 const checks = [
   [accountLoginRow([]) === "", "no row when every account is logged in"],
   [two.split("arow").length === 2, "two accounts share one row"],
-  [two.includes("Not logged in") && two.includes("five · one"), "the row names both"],
-  [two.includes("<code>claude-five</code> or <code>claude-one</code>"), "the row gives each login command"],
+  [two.includes("Not logged in"), "the row says why"],
+  [two.includes("<code>claude-account five</code> or <code>claude-account one</code>"), "the row gives each login command"],
   [two.includes('data-act="refresh"') && !two.includes("data-to"), "the row checks again and is never a switch target"],
-  [one.includes("Run <code>claude-four</code> in a terminal"), "a single account reads as one command"],
+  [one.includes("Run <code>claude-account four</code> in a terminal"), "a single account reads as one command"],
 ];
 const bad = checks.filter(([ok]) => !ok).map(([, what]) => what);
 console.log(bad.length ? bad.join("; ") + " | " + two : "ok");
@@ -4763,6 +4763,14 @@ except actions.ActionError as exc:
 [ "$OUT" = "garbage 409" ] && [ "$(grep -c '^use' "$ACCT/log")" = "1" ] \
     && pass "a tool that answers garbage refuses every switch rather than guessing" \
     || fail "garbage status: $OUT"
+
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+from providers.accounts import NAME
+print([bool(NAME.match(n)) for n in ('first.last+x@dash.org', 'two', '../x', 'a/b', 'A@b.org', '')])
+" 2>&1)
+[ "$OUT" = "[True, True, False, False, False, False]" ] \
+    && pass "the board takes an email as an account name and still refuses a path" \
+    || fail "account name rule: $OUT"
 
 # The click that opens the account panel also redraws the box the chip lives in,
 # which detaches the node that was clicked. A detached node reports no ancestor,

@@ -1837,7 +1837,7 @@ def account_action(provider, payload: dict) -> ActionResult:
         raise ActionError(f"{name!r} is not an account the board knows")
     if not account.get("logged_in"):
         raise ActionError(
-            f"{name} is not logged in yet, run claude-{name} in a terminal first", 409
+            f"{name} is not logged in yet, run claude-account {name} in a terminal first", 409
         )
     if account.get("active"):
         return ActionResult(True, 0, f"{name} is already the active account", [])

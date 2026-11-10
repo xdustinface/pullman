@@ -21,7 +21,7 @@ from . import run
 
 # The tool's own rule for an account name, repeated so a name from the page is
 # refused before anything is run with it.
-NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+NAME = re.compile(r"^[a-z0-9][a-z0-9._+@-]*$")
 
 
 class AccountsProvider:
