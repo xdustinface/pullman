@@ -2006,7 +2006,7 @@ function renderMachine() {
   fitLabels(el("machine"));
 }
 
-// The continuous dev lane (scripts/dev-lane.sh): what it last decided about
+// The daily dev lane (scripts/dev-lane.sh): what it last decided about
 // origin/dev, and the dev-red claims every gate reads. Nothing when the board
 // is not configured for it.
 const LANE_TONE = { green: "ok", flake: "ok", red: "bad", blocked: "warn" };
@@ -2020,7 +2020,7 @@ function devLane() {
   html += run
     ? `<div class="note">Running ${esc(run.doing || "")} at <code>${esc((run.sha || "").slice(0, 10))}</code>`
       + `${run.since ? ` for ${fmtAge(now() - run.since)}` : ""}.</div>`
-    : `<div class="note">Idle until origin/dev moves.</div>`;
+    : `<div class="note">Idle until the next 05:00 pass.</div>`;
   for (const [half, info] of Object.entries(d.halves || {})) {
     const last = info.last;
     const word = last ? last.verdict : "never run";
