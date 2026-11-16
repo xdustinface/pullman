@@ -5740,6 +5740,17 @@ function wfStampAge(run) {
   return age < WF_STAMP_FLOOR_SECONDS ? "" : ` · ${fmtShort(age)} ago`;
 }
 
+/* The claims a `base-broken` stop still waits on, read as the dev-red
+   supervisor's `held_by` reads them. A claim fixed since the stop is dropped.
+   A stop that named none waits on every open claim. Null while the dev-red
+   record is unreadable, since the page cannot tell open from fixed then. */
+function heldDevRedClaims(named) {
+  const p = panel("dev_red");
+  if (!p.present || !p.ok) return null;
+  const open = ((p.data || {}).claims || []).map(c => String(c.id));
+  return named.length ? named.filter(id => open.includes(id)) : open;
+}
+
 function wfDisplay(number) {
   const wf = WFLOW[String(number)];
   if (!wf) return null;
@@ -5774,7 +5785,11 @@ function wfDisplay(number) {
   // fixes dev, and the board restarts this converge once its claims are fixed.
   // So it is never drawn as waiting on the reader, stale tree or not.
   if (cv && cv.stop === "base-broken" && !cv.running) {
-    const claims = (cv.dev_red_claims || []).join(", ");
+    const named = cv.dev_red_claims || [];
+    const held = heldDevRedClaims(named);
+    if (held && !held.length)
+      return { tone: "idle", label: "dev is fixed, converge restarts shortly", ticks, rank: 3 };
+    const claims = (held || named).join(", ");
     return { tone: "idle", label: `waiting on dev${claims ? ` (${claims})` : ""}, restarts once it is fixed`,
       ticks, rank: 3 };
   }

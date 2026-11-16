@@ -15,6 +15,10 @@ function fmtShort(sec) {
   return Math.floor(sec / 3600) + "h";
 }
 let WFLOW = {};
+// The dev-red panel as the page reads it. Unreadable unless a check sets it.
+let DEVRED = { present: false };
+function panel(name) { return name === "dev_red" ? DEVRED : { present: false }; }
+const devRedOpen = ids => ({ present: true, ok: true, data: { claims: ids.map(id => ({ id })) } });
 let fails = 0;
 function run(name, wf, expect) {
   WFLOW = { "1": wf };
@@ -243,6 +247,26 @@ run("and still does once the tree has moved under it",
     converge: { stage: "converge", running: false, stop: "base-broken", stale: true,
                 stale_reason: "the tree has moved since this run finished", dev_red_claims: [] } },
   "waiting on dev, restarts once it is fixed");
+
+// The stop records every claim open at the time. Once some are fixed, the card
+// names only the ones still open, or it lists claims nobody is working on.
+DEVRED = devRedOpen(["hooks-ktlint", "android-b"]);
+run("a base-broken stop names only the claims still open",
+  { converge: { stage: "converge", running: false, stop: "base-broken", stale: false,
+                dev_red_claims: ["ios-a", "hooks-ktlint"] } },
+  "waiting on dev (hooks-ktlint), restarts once it is fixed");
+
+run("a stop that named no claim waits on every open one",
+  { converge: { stage: "converge", running: false, stop: "base-broken", stale: false,
+                dev_red_claims: [] } },
+  "waiting on dev (hooks-ktlint, android-b), restarts once it is fixed");
+
+DEVRED = devRedOpen(["android-b"]);
+run("once every named claim is fixed it reads as restarting, not waiting",
+  { converge: { stage: "converge", running: false, stop: "base-broken", stale: false,
+                dev_red_claims: ["ios-a", "hooks-ktlint"] } },
+  "dev is fixed, converge restarts shortly");
+DEVRED = { present: false };
 
 console.log(fails ? "\n" + fails + " failed" : "\nall workflow-strip checks passed");
 process.exit(fails ? 1 : 0);
