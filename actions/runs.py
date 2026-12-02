@@ -268,7 +268,7 @@ def list_devices() -> dict:
 def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict) -> ActionResult:
     """Build a pull request, or a bare ref, and put it on the user's own device.
 
-    Unlike the queue rewrite above this cannot be awaited: a build runs for
+    Unlike a queue rewrite (`actions.queue`) this cannot be awaited: a build runs for
     minutes, so the child is detached and the caller is told it started, not
     how it went. Progress is reported the same way it is for a run started from
     the command line — through the run-status files the board already reads —

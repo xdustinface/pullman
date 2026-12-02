@@ -1,10 +1,9 @@
-"""The board's only write.
+"""Reordering the build queue.
 
-Everything else the board does is a read. Reordering the build queue is the one
-exception, and it is deliberately narrow: a fixed argv, no shell, every argument
-validated against a pattern or a literal set before the process is created, and
-the control script itself doing the compare-and-swap that decides whether the
-call names the waiter the caller thought it did.
+Deliberately narrow: a fixed argv, no shell, every argument validated against a
+pattern or a literal set before the process is created, and the control script
+itself doing the compare-and-swap that decides whether the call names the
+waiter the caller thought it did.
 
 A pid that fails validation never reaches `subprocess`, so a malformed request
 cannot become an argument at all, let alone a command.
