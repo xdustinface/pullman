@@ -2481,6 +2481,23 @@ print('kept', json.loads(path.read_text())['i'])
 [ "$(echo "$OUT" | sed -n 4,6p | tr '\n' ' ')" = "refused left ['store.json'] kept 199 " ] \
     && pass "a value that will not serialise leaves the old file and no temp behind" || fail "bad value: $OUT"
 
+section "a pull request number is ASCII digits and nothing else"
+
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+from actions import ActionError, pr_number
+for value in ['12', ' #4467 ', 1234]:
+    print(repr(pr_number(value)))
+for value in ['²', '١٢', '', '#', '12a', '-3', '12345678', None]:
+    try:
+        print('accepted', repr(pr_number(value)))
+    except ActionError as exc:
+        print('refused', exc.status)
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1,3p | tr '\n' ' ')" = "'12' '4467' '1234' " ] \
+    && pass "a number, with or without its #, comes back as its digits" || fail "accepted: $OUT"
+[ "$(echo "$OUT" | sed -n '4,$p' | sort -u)" = "refused 400" ] \
+    && pass "other Unicode digits, signs, blanks and over-long numbers are refused" || fail "refused: $OUT"
+
 section "removing a saved prompt"
 
 # Remove is keyed by the prompt's own id, and the pull-request view is keyed by

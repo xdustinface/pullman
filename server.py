@@ -64,6 +64,7 @@ from actions import (
     move_command,
     move_session,
     park_sessions,
+    pr_number,
     reap_detached,
     reprioritize,
     reveal_path,
@@ -755,8 +756,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         # The pull request's own worktree when the board knows one, so `/rebase`
         # and `/check` act on that branch rather than on whatever tree the board
         # itself happens to be running from.
-        wanted = str(payload.get("pr", "")).strip().lstrip("#")
-        tree = self._pull_worktree(board, wanted) if wanted.isdigit() else None
+        tree = self._pull_worktree(board, pr_number(payload.get("pr")))
         pulls = board.snapshot().get("pulls") or []
         result = session_action(board.cfg.repo_root, payload, cwd=tree, pulls=pulls)
         # The live-session list is cached for ten seconds, so without this the
@@ -880,9 +880,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         note about it and lives in the per-PR record beside the verdict and the
         gate rather than on the pull itself.
         """
-        number = str(payload.get("pr", "")).strip()
-        if not number.isdigit():
-            raise ActionError("pr must be a pull request number")
+        number = pr_number(payload.get("pr"))
         workflow.set_pinned(number, bool(payload.get("pinned")))
         self._json(HTTPStatus.OK, {"ok": True, "pinned": workflow.pinned(number)})
 
@@ -894,9 +892,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         conversations survive eviction (each session's minted id resumes), so
         this loses a screen entry, never history.
         """
-        number = str(payload.get("pr", "")).strip()
-        if not number.isdigit():
-            raise ActionError("pr must be a pull request number")
+        number = pr_number(payload.get("pr"))
         board = self.server.board
         engine = backends.current()
         held = [s for s in engine.live() if s.pr == number]
@@ -956,9 +952,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         which is the exit, not a park, and it reaps rather than resumes. Saying
         so is better than doing something the button does not claim to do.
         """
-        number = str(payload.get("pr", "")).strip()
-        if not number.isdigit():
-            raise ActionError("pr must be a pull request number")
+        number = pr_number(payload.get("pr"))
         board = self.server.board
         pull = next(
             (p for p in board.snapshot().get("pulls") or [] if str(p.get("number")) == number),
@@ -996,9 +990,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         sessions and failing on the third would otherwise leave the pull request
         half restored and still in the list offering to do it again.
         """
-        number = str(payload.get("pr", "")).strip()
-        if not number.isdigit():
-            raise ActionError("pr must be a pull request number")
+        number = pr_number(payload.get("pr"))
         entry = next((e for e in workflow.recently_dismissed() if str(e.get("pr")) == number), None)
         if entry is None:
             raise ActionError(f"#{number} is not in the list of removed pull requests", 404)
@@ -1555,10 +1547,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         The review's session is reclaimed when it goes idle, so the findings
         outlive it here — a verdict with nothing behind it is half an answer.
         """
-        pr = str((query.get("pr") or [""])[0]).strip().lstrip("#")
-        if not pr.isdigit():
-            self._error(HTTPStatus.BAD_REQUEST, "pr must be a pull request number")
-            return
+        pr = pr_number((query.get("pr") or [""])[0])
         record = workflow._load(pr)  # noqa: SLF001 - same package, shared store
         # Which conversations behind that output can still be reopened, so the
         # page only offers to bring back something that is really there.
@@ -1603,7 +1592,7 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     def _gate(self, payload: dict) -> None:
         board = self.server.board
-        wanted = str(payload.get("pr", "")).strip().lstrip("#")
+        wanted = pr_number(payload.get("pr"))
         tree = None
         sha = ""
         for pull in board.snapshot().get("pulls") or []:
@@ -1673,11 +1662,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         read fails, because an unreachable GitHub is a drawer that says it has
         nothing to show, not a broken board.
         """
-        number = (query.get("number") or [""])[0].strip()
         # It reaches a `gh` argument, so it is a number or it is refused.
-        if not number.isdigit():
-            self._error(HTTPStatus.BAD_REQUEST, "that is not a pull request number")
-            return
+        number = pr_number((query.get("number") or [""])[0])
         provider = self.server.board.github
         detail = provider.detail(number) if provider is not None else None
         self._json(HTTPStatus.OK, detail or {"body": "", "issues": []})

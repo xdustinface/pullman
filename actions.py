@@ -212,6 +212,20 @@ def one_row_per_phone(attached: list[dict]) -> list[dict]:
 
 
 PR_RE = re.compile(r"^[0-9]{1,7}$")
+
+
+def pr_number(value: object) -> str:
+    """`value` as a pull request number, or an `ActionError` refusing it.
+
+    A regex rather than `str.isdigit`, which also accepts digits such as `²`
+    that would then reach a file name or a `gh` argument.
+    """
+    pr = str(value if value is not None else "").strip().lstrip("#")
+    if not PR_RE.match(pr):
+        raise ActionError("pr must be a pull request number")
+    return pr
+
+
 # What a git ref may be built from. Deliberately the same set `app-run.sh`
 # already refuses anything outside, so a ref the runner would reject is refused
 # here with something to read rather than dying inside a detached build.
@@ -536,8 +550,8 @@ def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict
         raise ActionError("a run names either a pull request or a ref, not both")
     if not pr and not ref:
         raise ActionError("a run must name a pull request or a ref")
-    if pr and not PR_RE.match(pr):
-        raise ActionError("pr must be a pull request number")
+    if pr:
+        pr = pr_number(pr)
     if ref and not REF_RE.match(ref):
         raise ActionError("ref must be a branch name or commit")
     device = str(payload.get("device", "")).strip()
@@ -1147,10 +1161,8 @@ def session_action(
     work. Never `repo_root` itself, which is wherever the board was started: run
     from a feature worktree, that is exactly a different branch's work.
     """
-    pr = str(payload.get("pr", "")).strip().lstrip("#")
+    pr = pr_number(payload.get("pr"))
     action = str(payload.get("action", "open")).strip()
-    if not PR_RE.match(pr):
-        raise ActionError("pr must be a pull request number")
     if action not in SESSION_ACTIONS:
         raise ActionError(f"action must be one of {', '.join(SESSION_ACTIONS)}")
 
@@ -1970,10 +1982,8 @@ def start_gate(payload: dict, cwd: Path | None = None) -> ActionResult:
     button is pressed. It runs in the pull request's own worktree for the same
     reason the sessions do: a gate in the wrong tree attests the wrong branch.
     """
-    pr = str(payload.get("pr", "")).strip().lstrip("#")
+    pr = pr_number(payload.get("pr"))
     sha = str(payload.get("sha", "")).strip()
-    if not PR_RE.match(pr):
-        raise ActionError("pr must be a pull request number")
     where = cwd if cwd and cwd.is_dir() else None
     if where is None:
         raise ActionError(
