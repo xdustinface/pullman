@@ -140,6 +140,13 @@ ASSET_TYPES = {
 }
 # The directories under `web/` the page loads its assets from.
 ASSET_DIRS = ("", "js", "vendor")
+# Where the page's script may load from and talk to. Inline style stays allowed:
+# the page and xterm.js both set `style` attributes and xterm injects `<style>`.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+    "form-action 'none'; frame-ancestors 'none'"
+)
 
 
 def page_version() -> str:
@@ -630,7 +637,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         # Re-issued on every page load so a cookie that has aged out is renewed
         # by opening the board, rather than sending the reader back to find the
         # token again.
-        self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", self._session_header())
+        headers = {"Content-Security-Policy": CONTENT_SECURITY_POLICY, **self._session_header()}
+        self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", headers)
 
     def _state(self) -> None:
         """Serve the snapshot, with an ETag over everything but the clock.

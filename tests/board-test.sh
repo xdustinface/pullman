@@ -1947,7 +1947,15 @@ else
     [ "$(code -H "X-Board-Token: $TOKEN" "$URL/")" = "200" ] \
         && pass "the page itself is served" || fail "the page is not served"
 
-    # The page's own scripts and stylesheets, and nothing else under it.
+    # The page loads only scripts from this board, so script a pull request's
+    # text smuggles into the markup never runs.
+    PAGE_HEADERS=$(bounded 30 curl -s -D - -o /dev/null -H "X-Board-Token: $TOKEN" "$URL/" | tr -d '\r')
+    CSP=$(printf '%s\n' "$PAGE_HEADERS" | sed -n 's/^[Cc]ontent-[Ss]ecurity-[Pp]olicy: //p')
+    case "; $CSP;" in
+        *"; script-src 'self';"*"; object-src 'none';"*"; frame-ancestors 'none';"*)
+            pass "the page carries a Content-Security-Policy that allows only its own scripts" ;;
+        *) fail "the page's Content-Security-Policy is missing or loose (got: $CSP)" ;;
+    esac
     ASSETS=$(body -H "X-Board-Token: $TOKEN" "$URL/" | sed -nE 's/^ *<(script src|link rel="stylesheet" href)="([^"]*)".*/\2/p')
     ASSET_BAD=""
     for asset in $ASSETS; do
