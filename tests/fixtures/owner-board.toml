@@ -2,7 +2,9 @@
 # `[worktrees]` gate keys replaced by the block below. The block gives it the
 # buttons, commands and gate verdicts the board had before every feature was
 # optional, and is the one the PR moving the owner to Pullman pastes in, so keep
-# the two the same. Paths resolve against the test's own checkout.
+# the two the same. `[processes]`, `[appruns]` and the dev-lane provider are in
+# the form that reproduces what the board used to hard-code, and the same file
+# carries them as replacements. Paths resolve against the test's own checkout.
 name      = "rocket"
 repo_root = "."
 
@@ -73,7 +75,18 @@ release_command = ["bash", "scripts/emu-pool.sh", "release", "--slot", "{key}"]
 
 [processes]
 enabled = true
-extra_patterns = ["java kotlin-lint/ktlint", "java kotlin-lint/detekt"]
+extra_patterns = ["java kotlin-lint/ktlint", "java kotlin-lint/detekt", "tippecanoe"]
+gradle_markers = ["gradle", "android-build"]
+
+[[processes.interactive_apps]]
+name  = "Android Studio"
+match = ["Android Studio.app/Contents/MacOS/studio"]
+label = "Android Studio is running Gradle work"
+
+[[processes.interactive_apps]]
+name     = "Xcode"
+match    = ["Xcode.app/Contents/MacOS/Xcode"]
+services = ["XCBBuildService", "SWBBuildService"]
 
 [appruns]
 enabled   = true

@@ -1134,16 +1134,30 @@ EOF
 HUMAN=$(python3 - <<PYEOF 2>&1
 import json, sys
 sys.path.insert(0, "$BOARD")
-from config import DEFAULT_PATTERNS, ProcessConfig
+from config import DEFAULT_PATTERNS, InteractiveApp, ProcessConfig
 from providers.processes import classify, interactive_builds, parse_ps
 rows = parse_ps(open("$WORK/ps-human.txt").read())
-cfg = ProcessConfig(patterns=DEFAULT_PATTERNS)
+APPS = (
+    InteractiveApp("Android Studio", ("Android Studio.app/Contents/MacOS/studio",),
+                   "Android Studio is running Gradle work"),
+    InteractiveApp("Xcode", ("Xcode.app/Contents/MacOS/Xcode",), "Xcode build",
+                   ("XCBBuildService", "SWBBuildService")),
+)
+cfg = ProcessConfig(patterns=DEFAULT_PATTERNS, interactive_apps=APPS)
 found = interactive_builds(rows, classify(rows, cfg, {}), cfg)
 print(json.dumps([{"kind": b.kind, "pid": b.pid, "cpu": b.cpu, "label": b.label,
                    "pids": list(b.pids), "processes": b.processes} for b in found]))
+bare = ProcessConfig(patterns=DEFAULT_PATTERNS)
+print(json.dumps(sorted(b.kind for b in interactive_builds(rows, classify(rows, bare, {}), bare))))
 PYEOF
 )
+UNCONFIGURED=$(tail -n 1 <<<"$HUMAN")
+HUMAN=$(head -n 1 <<<"$HUMAN")
 echo "$HUMAN" >"$WORK/human.json"
+# No app is built in: with none configured, only a terminal build is claimed.
+[ "$UNCONFIGURED" = '["terminal"]' ] &&
+    pass "with no interactive app configured, only the terminal build is the user's" ||
+    fail "a board with no interactive app still claims an IDE build: $UNCONFIGURED"
 if ! python3 -c "import json;json.load(open('$WORK/human.json'))" 2>/dev/null; then
     fail "detecting interactive builds failed: $HUMAN"
 else
@@ -1156,10 +1170,10 @@ by = {b["pid"]: b for b in d}
 print(eval(sys.argv[2]))' "$WORK/human.json" "$expr" 2>&1)
         if [ "$got" = "True" ]; then pass "$what"; else fail "$what (got: $got)"; fi
     }
-    hcheck "3100 in by and by[3100]['kind'] == 'studio'" \
+    hcheck "3100 in by and by[3100]['kind'] == 'Android Studio'" \
         "a busy Gradle daemon whose ancestry reaches Studio is the user's"
     hcheck "by[3100]['label'] == 'Android Studio is running Gradle work'" \
-        "and says what is known, since Studio runs Gradle for a sync nobody clicked"
+        "and carries its app's configured label"
     # The live false positive: an agent used Studio's bundled JBR as its
     # JAVA_HOME while Studio was not running at all, and the board claimed two
     # Studio builds. The JVM a process runs on says nothing about who asked.
@@ -1169,8 +1183,8 @@ print(eval(sys.argv[2]))' "$WORK/human.json" "$expr" 2>&1)
         "the agents' daemon on the toolchain JVM is not the user's either, though it is busier"
     hcheck "3200 not in by" \
         "and an idle Studio daemon is not work in progress: idle is its resting state"
-    hcheck "5100 in by and by[5100]['kind'] == 'xcode'" \
-        "a build service whose ancestry reaches Xcode itself is the user's"
+    hcheck "5100 in by and by[5100]['kind'] == 'Xcode'" \
+        "a service the app names, whose ancestry reaches Xcode itself, is the user's"
     hcheck "6100 not in by" \
         "while the same service under an agent's xcodebuild is not, though the name matches"
     hcheck "7000 not in by" \
@@ -1214,10 +1228,16 @@ EOF
 TWO=$(python3 - <<PYEOF 2>&1
 import json, sys
 sys.path.insert(0, "$BOARD")
-from config import DEFAULT_PATTERNS, ProcessConfig
+from config import DEFAULT_PATTERNS, InteractiveApp, ProcessConfig
 from providers.processes import classify, interactive_builds, parse_ps
 rows = parse_ps(open("$WORK/ps-two-xcodes.txt").read())
-cfg = ProcessConfig(patterns=DEFAULT_PATTERNS)
+APPS = (
+    InteractiveApp("Android Studio", ("Android Studio.app/Contents/MacOS/studio",),
+                   "Android Studio is running Gradle work"),
+    InteractiveApp("Xcode", ("Xcode.app/Contents/MacOS/Xcode",), "Xcode build",
+                   ("XCBBuildService", "SWBBuildService")),
+)
+cfg = ProcessConfig(patterns=DEFAULT_PATTERNS, interactive_apps=APPS)
 found = interactive_builds(rows, classify(rows, cfg, {}), cfg)
 print(json.dumps([{"pid": b.pid, "cpu": b.cpu, "pids": sorted(b.pids)} for b in found]))
 PYEOF
@@ -1270,11 +1290,21 @@ reserve = 1
 [processes]
 enabled = true
 alert_unslotted = 99
+
+[[processes.interactive_apps]]
+name  = "Android Studio"
+match = ["Android Studio.app/Contents/MacOS/studio"]
+label = "Android Studio is running Gradle work"
+
+[[processes.interactive_apps]]
+name     = "Xcode"
+match    = ["Xcode.app/Contents/MacOS/Xcode"]
+services = ["XCBBuildService", "SWBBuildService"]
 EOF
 
 if dump "$WORK/human.toml" "$WORK/human.out"; then
     I="d['panels']['processes']['data']['interactive']"
-    check "$WORK/human.out" "len($I) == 1 and ${I}[0]['kind'] == 'studio'" \
+    check "$WORK/human.out" "len($I) == 1 and ${I}[0]['kind'] == 'Android Studio'" \
         "one free reserved lane takes one interactive build"
     check "$WORK/human.out" "d['panels']['processes']['data']['interactive_unshown'] == 2" \
         "and the ones with no lane left to appear in are counted as unshown"
@@ -1427,9 +1457,13 @@ reserve = 1
 [processes]
 enabled = true
 alert_unslotted = 99
+${3:-}
 EOF
 }
-serving_config gradle "$GSLOTS"
+# The holder runs Gradle through a recipe named `android-build`, which only the
+# configured marker says is Gradle work.
+serving_config gradle "$GSLOTS" 'gradle_markers = ["gradle", "android-build"]'
+serving_config unmarked "$GSLOTS"
 serving_config cargo "$CSLOTS2"
 
 if dump "$WORK/serving-gradle.toml" "$WORK/serving-gradle.out"; then
@@ -1449,6 +1483,12 @@ if dump "$WORK/serving-gradle.toml" "$WORK/serving-gradle.out"; then
     check "$WORK/serving-gradle.out" \
         "[h['activity'] for h in ${D}['unslotted'] if h['pid'] == 9930] == ['active']" \
         "and a bare cargo is uncapped work whatever holds the lane"
+fi
+
+if dump "$WORK/serving-unmarked.toml" "$WORK/serving-unmarked.out"; then
+    check "$WORK/serving-unmarked.out" \
+        "[h['activity'] for h in d['panels']['processes']['data']['unslotted'] if h['pid'] == 9910] == ['active']" \
+        "without the recipe in gradle_markers, the default markers do not presume it is Gradle"
 fi
 
 if dump "$WORK/serving-cargo.toml" "$WORK/serving-cargo.out"; then

@@ -1213,7 +1213,7 @@ class Board:
             "lanes": total,
             "lanes_max": pool.total,
             "lanes_min": lanes.MIN_LANES,
-            "lanes_agents": lanes.agent_cap(total),
+            "lanes_agents": lanes.agent_cap(total, pool.reserve),
         }
 
     def apply_lane_cap(self, stop_lanes: object = ()) -> dict | None:
@@ -1235,6 +1235,7 @@ class Board:
             Path(pool.dir),
             lambda: settings.lane_total(pool.total),
             pool.total,
+            pool.reserve,
             stop_lanes=stop_lanes,
         )
 

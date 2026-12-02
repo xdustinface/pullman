@@ -558,12 +558,13 @@ function makeFixture(calm) {
           outside(61989, "rustc", 0.0, 388, null, 1,
             "rustc --crate-name rocket_core --edition=2024", "remnant", m(41)),
         ],
-        // The user's own Studio build, shown in the reserved lane rather than
-        // counted here. It is not in `unslotted` at all, by construction.
+        // The user's own build from a configured interactive app, shown in the
+        // reserved lane rather than counted here. It is not in `unslotted` at
+        // all, by construction.
         interactive: [
-          { kind: "studio", label: "Android Studio is running Gradle work", pid: 39322, cpu: 512.0,
+          { kind: "Workbench", label: "Workbench is building", pid: 39322, cpu: 512.0,
             rss_mb: 2870, processes: 6, pids: [39322, 39410],
-            command: "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java ... GradleDaemon 8.14" },
+            command: "/opt/workbench/bin/java ... GradleDaemon 8.14" },
         ],
         interactive_unshown: 0,
         unslotted_count: 10, unslotted_cpu: 568.4, unslotted_rss_mb: 10263,

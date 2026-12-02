@@ -291,8 +291,8 @@ check_noise_seconds = 5.0
 # extra_patterns = []
 # Replaces the built-in set outright. Leave it out to keep the defaults, which
 # cover rustc, clippy-driver, cargo, the Swift and Kotlin compilers,
-# xcodebuild, tippecanoe, the Gradle and Kotlin daemons, and Cargo's own
-# test/bench binaries.
+# xcodebuild, the Gradle and Kotlin daemons, and Cargo's own test/bench
+# binaries.
 # patterns = ["rustc", "cargo"]
 # What a matched process is actually doing, which is a different question from
 # what it is. Five things outside the cap read as five problems, and when two of
@@ -345,20 +345,19 @@ check_noise_seconds = 5.0
 # sysctl does not exist nothing is claimed about pressure at all.
 # alarm_pressure_level = 4
 # Whose build a process is, so the user's own can be shown in a reserved lane
-# rather than appearing nowhere. Answered from **ancestry**, never from the
-# toolchain a process runs on: a live false positive claimed two Android Studio
-# builds while Studio was not running, because an agent had used its bundled JVM
-# as a JAVA_HOME. These markers are the running applications themselves.
-#
-# A chain containing an agent process is checked first and wins, because an
-# agent's shell hangs off it and that shell hangs off the user's terminal, so a
-# terminal ancestor is true of agent builds as well.
+# rather than appearing nowhere. Answered from **ancestry**: an agent's, one of
+# the `interactive_apps` below, or a terminal's. A chain containing an agent
+# process is checked first and wins, because an agent's shell hangs off it and
+# that shell hangs off the user's terminal, so a terminal ancestor is true of
+# agent builds as well.
 # agent_process    = "claude"
-# studio_app_marker = "Android Studio.app/Contents/MacOS/studio"
-# xcode_app_marker  = "Xcode.app/Contents/MacOS/Xcode"
 # How a login shell reaches a terminal on this platform. `/usr/bin/login` covers
 # most of them; the app names cover terminals that do not use it.
 # terminal_markers = ["/usr/bin/login", "iTerm.app", "Terminal.app"]
+# What a lane holder's process tree has to mention for a busy Gradle daemon to
+# be presumed to be working for it, lowercase. Add the name of a build recipe
+# that runs Gradle under another name.
+# gradle_markers = ["gradle"]
 # Rows shown. The counts and totals always cover everything.
 # top = 8
 # A lane past its pool's `long_hold_seconds` whose entire process tree is under
@@ -366,6 +365,18 @@ check_noise_seconds = 5.0
 # doing nothing at all, which liveness cannot see: a compiler client blocked
 # forever on a socket whose server died holds its lane until someone notices.
 # wedge_cpu_percent = 1.0
+#
+# An app a person builds from, one entry each, checked in this order. A busy
+# build whose ancestry reaches a process matching `match` is that person's and
+# is shown in a reserved lane under `label` (default "<name> build"). Match the
+# running application itself, never a toolchain it bundles: an agent using an
+# IDE's bundled JVM as its JAVA_HOME is not the IDE building. `services` are
+# processes the app builds through that match no build pattern, so they are
+# looked at too. None are configured by default.
+# [[processes.interactive_apps]]
+# name     = "Xcode"
+# match    = ["Xcode.app/Contents/MacOS/Xcode"]
+# services = ["XCBBuildService", "SWBBuildService"]
 
 # ---------------------------------------------------------------------------
 # Claude accounts: which one every session uses, and each one's limits.

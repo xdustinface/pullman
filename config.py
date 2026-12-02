@@ -32,7 +32,6 @@ DEFAULT_PATTERNS = (
     "swiftc",
     "xcodebuild",
     "kotlinc",
-    "tippecanoe",
     "java GradleDaemon",
     "java KotlinCompileDaemon",
     # Catches a compiled test or benchmark binary run directly, which carries no
@@ -189,6 +188,22 @@ class GateConfig:
 
 
 @dataclass(frozen=True)
+class InteractiveApp:
+    """An app a person builds from, so a build hanging off it is theirs.
+
+    `match` is matched against each ancestor's whole command line, and should
+    name the running application itself, never a toolchain it bundles.
+    `services` are process names the app builds through that match no build
+    pattern of their own, so they are looked at as well.
+    """
+
+    name: str
+    match: tuple[str, ...]
+    label: str
+    services: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class ProcessConfig:
     ttl: float = 10.0
     patterns: tuple[str, ...] = ()
@@ -227,19 +242,15 @@ class ProcessConfig:
     # What a lane holder's process tree has to mention for a busy build daemon
     # to be presumed to be working for it. Lowercase; matched against the
     # lowercased command.
-    gradle_markers: tuple[str, ...] = ("gradle", "android-build")
-    # Whose build a process is, answered from its ancestry. The app markers are
-    # the running application itself, never the JVM or toolchain a process was
-    # launched with: a live false positive claimed two Studio builds while
-    # Studio was not running, because an agent had used its bundled JBR as a
-    # JAVA_HOME. `terminal_markers` are how a login shell reaches a terminal:
-    # `/usr/bin/login` covers most on macOS, and a Linux terminal's shell hangs
-    # directly off the emulator.
+    gradle_markers: tuple[str, ...] = ("gradle",)
+    # Whose build a process is, answered from its ancestry: an agent's, one of
+    # the `interactive_apps`, or a terminal's. `terminal_markers` are how a login
+    # shell reaches a terminal: `/usr/bin/login` covers most on macOS, and a
+    # Linux terminal's shell hangs directly off the emulator.
     # The agent's own process name. Checked first and decisive, because an
     # agent's shell hangs off it and that shell hangs off the user's terminal.
     agent_process: str = "claude"
-    studio_app_marker: str = "Android Studio.app/Contents/MacOS/studio"
-    xcode_app_marker: str = "Xcode.app/Contents/MacOS/Xcode"
+    interactive_apps: tuple[InteractiveApp, ...] = ()
     terminal_markers: tuple[str, ...] = (
         "/usr/bin/login",
         "iTerm.app",
@@ -1065,6 +1076,15 @@ def _processes(table: object) -> ProcessConfig | None:
         daemons = tuple(daemon_patterns)
     else:
         raise ConfigError("[processes] daemon_patterns must be a list of strings")
+    moved = [key for key in ("studio_app_marker", "xcode_app_marker") if key in table]
+    if moved:
+        raise ConfigError(
+            f"[processes] {' and '.join(moved)} moved to [[processes.interactive_apps]], "
+            "one entry per app with its name and match patterns"
+        )
+    markers = table.get("gradle_markers", list(ProcessConfig.gradle_markers))
+    if not isinstance(markers, list) or not all(isinstance(x, str) and x for x in markers):
+        raise ConfigError("[processes] gradle_markers must be a list of strings")
     return ProcessConfig(
         ttl=float(table.get("cache_seconds", 10)),
         patterns=base + tuple(extra),
@@ -1080,14 +1100,49 @@ def _processes(table: object) -> ProcessConfig | None:
         remnant_idle_seconds=float(table.get("remnant_idle_seconds", 600)),
         daemon_patterns=daemons,
         agent_process=str(table.get("agent_process", "claude")),
-        studio_app_marker=str(
-            table.get("studio_app_marker", "Android Studio.app/Contents/MacOS/studio")
-        ),
-        xcode_app_marker=str(table.get("xcode_app_marker", "Xcode.app/Contents/MacOS/Xcode")),
+        gradle_markers=tuple(m.lower() for m in markers),
+        interactive_apps=_interactive_apps(table.get("interactive_apps", [])),
         terminal_markers=tuple(str(m) for m in table["terminal_markers"])
         if isinstance(table.get("terminal_markers"), list)
         else ProcessConfig.terminal_markers,
     )
+
+
+def _strings(value: object, where: str, *, required: bool = False) -> tuple[str, ...]:
+    """A list of non-empty strings, or a ConfigError naming `where`."""
+    if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value):
+        raise ConfigError(f"{where} must be a list of strings")
+    if required and not value:
+        raise ConfigError(f"{where} must name at least one")
+    return tuple(value)
+
+
+def _interactive_apps(entries: object) -> tuple[InteractiveApp, ...]:
+    if not isinstance(entries, list):
+        raise ConfigError("[[processes.interactive_apps]] must be a list of tables")
+    apps = []
+    for i, entry in enumerate(entries):
+        where = f"[[processes.interactive_apps]] #{i + 1}"
+        if not isinstance(entry, dict):
+            raise ConfigError(f"{where} must be a table")
+        name = entry.get("name")
+        # "terminal" is the kind a build from a terminal is reported under.
+        if not isinstance(name, str) or not name or name == "terminal":
+            raise ConfigError(f"{where} needs a name, other than 'terminal'")
+        label = entry.get("label", f"{name} build")
+        if not isinstance(label, str) or not label:
+            raise ConfigError(f"{where} label must be a string")
+        apps.append(
+            InteractiveApp(
+                name=name,
+                match=_strings(entry.get("match"), f"{where} match", required=True),
+                label=label,
+                services=_strings(entry.get("services", []), f"{where} services"),
+            )
+        )
+    if len({app.name for app in apps}) != len(apps):
+        raise ConfigError("[[processes.interactive_apps]] names two apps the same")
+    return tuple(apps)
 
 
 def _exec_provider(table: object, index: int, source: Path | None) -> ExecProviderConfig:
