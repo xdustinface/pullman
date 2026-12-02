@@ -372,6 +372,13 @@ echo "== a run's device is validated before anything runs =="
 out=$(py "
 import actions.common, actions.runs
 from pathlib import Path
+from config import AppRunConfig, AppRunDevice, AppRunLane
+LANES = (
+    AppRunLane('ios-device', 'iPhone', 'ios', devices=(AppRunDevice('phone', 'iPhone'),)),
+    AppRunLane('ios-sim', 'Simulator', 'ios', devices=(AppRunDevice('se', 'iPhone SE', True),)),
+    AppRunLane('android', 'Android', 'android', source='adb'),
+)
+cfg = AppRunConfig(lanes=LANES, dir=Path('$WORK'))
 cases = [
     # A run names its lane, and a bare platform is not one.
     ({'platform': 'ios', 'pr': '9', 'device': 'phone'}, 'platform must be one of'),
@@ -382,12 +389,12 @@ cases = [
     ({'platform': 'ios-device', 'pr': '9', 'device': 'se'}, 'lane runs on'),
     ({'platform': 'ios-sim', 'pr': '9', 'device': 'phone'}, 'lane runs on'),
     ({'platform': 'ios-device', 'pr': '9', 'device': 'emulator-5554'}, 'lane runs on'),
-    ({'platform': 'android', 'pr': '9', 'device': 'serial; rm -rf /'}, 'adb serial'),
+    ({'platform': 'android', 'pr': '9', 'device': 'serial; rm -rf /'}, 'a device id is'),
     ({'platform': 'android', 'pr': '9', 'device': 'adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp'}, 'no runner script is configured'),
 ]
 for payload, want in cases:
     try:
-        actions.runs.start_run(None, Path('$WORK'), Path('$WORK'), payload); print('NO-ERROR')
+        actions.runs.start_run(cfg, Path('$WORK'), payload); print('NO-ERROR')
     except actions.common.ActionError as e:
         print('ok' if want in str(e) else f'WRONG: {e}')
 ")
@@ -411,10 +418,16 @@ chmod +x "$WORK/fake-runner.sh"
 out=$(py "
 import actions.runs, time, backends
 from pathlib import Path
+from config import AppRunConfig, AppRunDevice, AppRunLane
+LANES = (
+    AppRunLane('ios-device', 'iPhone', 'ios', devices=(AppRunDevice('phone', 'iPhone'),)),
+    AppRunLane('ios-sim', 'Simulator', 'ios', devices=(AppRunDevice('se', 'iPhone SE', True),)),
+    AppRunLane('android', 'Android', 'android', source='adb'),
+)
 runs = Path('$RUNS')
+cfg = AppRunConfig(lanes=LANES, dir=runs, runner=Path('$WORK/fake-runner.sh'))
 for lane, device in (('ios-device', 'phone'), ('ios-sim', 'se'), ('android', 'emulator-5554')):
-    actions.runs.start_run(Path('$WORK/fake-runner.sh'), Path('$WORK'), runs,
-                      {'platform': lane, 'pr': '9', 'device': device})
+    actions.runs.start_run(cfg, Path('$WORK'), {'platform': lane, 'pr': '9', 'device': device})
     log = runs / f'run-{lane}.log'
     deadline = time.time() + 10
     while time.time() < deadline and 'runner-output-marker' not in (log.read_text() if log.exists() else ''):

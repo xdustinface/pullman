@@ -45,7 +45,7 @@ owner = config.load(str(fixtures / "owner-board.toml"), cwd=work / "repo")
 print("owner", on(owner))
 ')
 expect "minimal ['check_verdicts', 'github']" "a config with only a name and [github] turns on the merge queue, judged by its GitHub checks"
-expect "owner ['accounts', 'app_run', 'appruns', 'converge', 'coordinator', 'fix', 'gate', 'gate_verdicts', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'trunk_red', 'work_prefix', 'worktrees']" \
+expect "owner ['accounts', 'app_pair', 'app_run', 'appruns', 'converge', 'coordinator', 'fix', 'gate', 'gate_verdicts', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'trunk_red', 'work_prefix', 'worktrees']" \
 	"a full config turns on every section it names"
 
 OUT=$(py '
@@ -53,7 +53,7 @@ for section, body in (
     ("github", "repo = \"acme/rocket\""),
     ("worktrees", ""),
     ("processes", ""),
-    ("appruns", "dir = \"runs\""),
+    ("appruns", "dir = \"runs\"\n[appruns.lanes.web]"),
     ("accounts", "command = \"acct.sh\""),
     ("trunk_red", "script = \"red.py\""),
     ("coordinator", ""),

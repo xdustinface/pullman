@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 import shutil
@@ -14,26 +15,7 @@ from pathlib import Path
 
 import platforms
 from actions.common import ActionError, ActionResult, _detach, pr_number
-
-# A lane is a thing that can be running on its own: its own build worktree, its
-# own status, its own log. iOS is two of them, because the phone and a simulator
-# are independent work and are wanted together — one for how it really feels,
-# the other for an old OS beside it.
-#
-# The lane is what the board shows and what a run is keyed by; the platform is
-# only what the build is. Keeping them separate is what lets a second iOS lane
-# exist at all, since everything that collided did so on the platform.
-# `mac` is the desktop app (apps/desktop), a build of its own.
-LANE_PLATFORM = {
-    "ios-device": "ios",
-    "mac": "mac",
-    "ios-sim": "ios",
-    "android": "android",
-}
-
-
-LANES = tuple(LANE_PLATFORM)
-
+from config import DEVICE_ID_RE, AppRunConfig, AppRunLane
 
 # A ready device in `adb devices -l`: its serial, then `device`, then its tags.
 # The serial is matched up to that state rather than split off at the first
@@ -65,7 +47,7 @@ def phone_id(serial: str) -> str:
 
     The rest of a wireless serial changes each time wireless debugging is
     turned on again, so a pick holding it would miss the same phone a minute
-    later. `app-run.sh` resolves the hardware serial back to the live one.
+    later. The runner resolves the hardware serial back to the live one.
     """
     match = _ADB_MDNS_SERIAL.match(serial)
     return match["hw"] if match else serial
@@ -117,44 +99,33 @@ def one_row_per_phone(attached: list[dict]) -> list[dict]:
     return sorted(kept, key=lambda r: order[id(r)])
 
 
-# What a git ref may be built from. Deliberately the same set `app-run.sh`
-# already refuses anything outside, so a ref the runner would reject is refused
-# here with something to read rather than dying inside a detached build.
+# What a git ref may be built from. A ref outside it is refused here with
+# something to read, rather than dying inside a detached build.
 REF_RE = re.compile(r"^[A-Za-z0-9._/-]{1,120}$")
 
 
-# iOS runs target the phone or one of the pinned simulator profiles; Android
-# targets an adb serial, whose alphabet includes a wireless serial's dots,
-# colons and dashes.
-# Which targets belong to which lane, and what `start_run` validates a pick
-# against, so every target `list_devices` offers must appear here. The split is
-# the whole point: a lane that could start a run on the other's device would put
-# its status in the other's file and the two would overwrite each other again.
-LANE_DEVICES = {
-    "ios-device": ("phone",),
-    "ios-sim": ("latest", "ipad", "se", "ios18", "ios17", "ios16", "ios15"),
-    "mac": ("desktop",),
-}
+# The device states a lane can report. A device in no other state is unknown,
+# which the page never calls away.
+DEVICE_STATES = ("available", "unavailable", "unknown")
+# How long the runner may take to list its devices. The page asks again every
+# few seconds while the runner is open, so a slow answer is a broken one.
+RUNNER_DEVICES_TIMEOUT = 10.0
 
 
-ANDROID_SERIAL_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
+def devicectl_available(listing: str, name: str) -> bool:
+    """Whether `devicectl list devices` shows the device called `name` ready for a run.
 
-
-# The phone `app-run.sh` runs on, matched by its name in `devicectl`.
-IPHONE_NAME = "None"
-
-
-def iphone_available(listing: str, name: str = IPHONE_NAME) -> bool:
-    """Whether `devicectl list devices` shows the phone ready for a run.
-
-    The same reading `app-run.sh` makes before a phone run: the row whose name is
-    this phone, not marked unavailable. A usable phone reads "available (paired)"
-    or "connected", so neither of those can be the test.
+    The row whose name is this device, not marked unavailable. A usable device
+    reads "available (paired)" or "connected", so neither of those can be the
+    test. The name is matched as a whole column, so a name with spaces in it
+    works and a name that only starts another device's does not.
     """
     for line in listing.splitlines():
-        parts = line.split()
-        if parts and parts[0] == name:
-            return "unavailable" not in parts
+        if not line.startswith(name):
+            continue
+        rest = line[len(name) :]
+        if rest[:2] == "  " or rest.startswith("\t"):
+            return "unavailable" not in rest.split()
     return False
 
 
@@ -163,62 +134,23 @@ def adb_binary() -> str:
     return platforms.android_tool("platform-tools/adb") or "adb"
 
 
-def list_devices() -> dict:
-    """What a run can target, per platform.
+def _device(device_id: str, name: str, platform: str, state: str, virtual: bool) -> dict:
+    """One device in the shape every source answers in: the runner's own contract."""
+    return {"id": device_id, "name": name, "platform": platform, "state": state, "virtual": virtual}
 
-    The iOS side is the pinned set — the phone plus the simulator profiles —
-    because those are the only targets the runner accepts, and each resolves to
-    one of the operator's own simulators rather than a pooled one.
 
-    The Android side is read live on both halves: the physical phones from adb,
-    and the emulators from the AVDs that actually exist. Neither is pinned, so
-    the picker cannot offer a device that is not there.
+def adb_devices(lane: AppRunLane) -> list[dict]:
+    """The operator's own AVDs and the phones adb has attached, for an adb lane.
 
-    Emulators here are the operator's own AVDs, never the pool's. The pool is
-    the agent fleet: headless, on a private adb server so its devices appear in
-    nobody's device list including Android Studio's, and reclaimed the moment an
-    agent needs the slot. A run exists to be looked at, so all three of those are
-    wrong for it — the same reason the iOS side has always skipped the simulator
-    pool. The pool pins `ANDROID_AVD_HOME` at its own directory, so reading the
-    default home excludes it by construction.
+    Both halves are read live, so the picker cannot offer a device that is not
+    there. An AVD named with one of the lane's `hide_avd_prefixes` is left out:
+    those belong to an agent pool, headless and reclaimable, and a run exists
+    to be looked at. A pool that pins `ANDROID_AVD_HOME` at its own directory
+    is excluded by reading the default home instead.
     """
-    phone = {"id": "phone", "label": f"iPhone ({IPHONE_NAME})"}
-    # Asked on every read rather than assumed: the phone is the one iOS target
-    # that can be away, and a run started against an absent one fails only after
-    # its build. Left unset when `devicectl` cannot answer, which the page reads
-    # as unknown rather than as gone.
-    try:
-        proc = subprocess.run(
-            ["xcrun", "devicectl", "list", "devices"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        if proc.returncode == 0:
-            phone["available"] = iphone_available(proc.stdout)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
-    ios = [
-        phone,
-        # Resolved at run time rather than pinned, so this row keeps naming the
-        # current OS after the next one ships.
-        {"id": "latest", "label": "iPhone · newest iOS · simulator"},
-        {"id": "ipad", "label": "iPad · iOS 26 · simulator"},
-        {"id": "se", "label": "iPhone SE · iOS 26 · simulator"},
-        {"id": "ios18", "label": "iPhone Xs · iOS 18 · simulator"},
-        # Unpinned, and labelled as such: the deployment floor is iOS 17, so any
-        # iPhone on it is the point rather than one particular handset.
-        {"id": "ios17", "label": "iPhone · iOS 17 · simulator"},
-        {"id": "ios16", "label": "iPhone Xs · iOS 16 · simulator"},
-        {"id": "ios15", "label": "iPhone 7 · iOS 15 · simulator"},
-    ]
-    android: list[dict] = []
+    found: list[dict] = []
     emulator = platforms.android_tool("emulator/emulator") or "emulator"
     try:
-        # Without the pool's `ANDROID_AVD_HOME`, which the board may have
-        # inherited from whatever started it. Leaving it set would list the
-        # agent fleet as though it were the operator's own devices.
         env = {k: v for k, v in os.environ.items() if k != "ANDROID_AVD_HOME"}
         proc = subprocess.run(  # noqa: S603 - fixed argv
             [emulator, "-list-avds"],
@@ -229,9 +161,11 @@ def list_devices() -> dict:
             check=False,
         )
         for name in proc.stdout.split():
-            if name.startswith(("patchly-pool", "patchly-ci")):
+            if name.startswith(lane.hide_avd_prefixes) or not DEVICE_ID_RE.match(f"avd-{name}"):
                 continue
-            android.append({"id": f"avd-{name}", "label": f"{name} · emulator"})
+            found.append(
+                _device(f"avd-{name}", f"{name} · emulator", lane.platform, "available", True)
+            )
     except (OSError, subprocess.TimeoutExpired):
         pass
     try:
@@ -242,7 +176,7 @@ def list_devices() -> dict:
             row
             for row in ready_devices(proc.stdout)
             if not row["serial"].startswith("emulator-")
-            and ANDROID_SERIAL_RE.match(phone_id(row["serial"]))
+            and DEVICE_ID_RE.match(phone_id(row["serial"]))
         ]
         seen = set()
         for phone in one_row_per_phone(attached):
@@ -251,21 +185,180 @@ def list_devices() -> dict:
                 continue
             seen.add(pick)
             model = phone["tags"].get("model", "")
-            android.append({"id": pick, "label": f"{model or 'phone'} ({pick[:24]})"})
+            name = f"{model or 'phone'} ({pick[:24]})"
+            found.append(_device(pick, name, lane.platform, "available", False))
     except (OSError, subprocess.TimeoutExpired):
         pass
-    # Keyed by lane, so each picker offers only what its own lane can run. The
-    # phone and the simulators are separate lists for the same reason they are
-    # separate lanes: a lane that could be pointed at the other's device would
-    # write its status into the other's file.
-    desktop = [{"id": "desktop", "label": "This Mac · Desktop app", "tag": "desktop"}]
-    by_id = {d["id"]: d for d in ios + desktop}
-    return {lane: [by_id[i] for i in ids if i in by_id] for lane, ids in LANE_DEVICES.items()} | {
-        "android": android
+    return found
+
+
+def listed_devices(lane: AppRunLane) -> list[dict]:
+    """The devices the config names for `lane`, each with its state.
+
+    A device naming a `devicectl` entry is asked about on every read, since it
+    is the one kind that can be away, and a run started against an absent one
+    fails only after its build. It reads unknown when `devicectl` cannot answer.
+    """
+    listing = None
+    if any(device.devicectl for device in lane.devices):
+        try:
+            proc = subprocess.run(
+                ["xcrun", "devicectl", "list", "devices"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            listing = proc.stdout if proc.returncode == 0 else None
+        except (OSError, subprocess.TimeoutExpired):
+            listing = None
+    found = []
+    for device in lane.devices:
+        state = "available"
+        if device.devicectl:
+            state = (
+                "unknown"
+                if listing is None
+                else "available"
+                if devicectl_available(listing, device.devicectl)
+                else "unavailable"
+            )
+        found.append(_device(device.id, device.name, lane.platform, state, device.virtual))
+    return found
+
+
+def parse_runner_devices(text: str) -> list[dict]:
+    """The devices a runner's `devices --json` printed, or ValueError naming the fault.
+
+    The answer is a JSON array of objects. Each needs an `id` of 1 to 64
+    letters, digits or `. _ : -`, and may carry `name` (default the id),
+    `platform`, `state` (available, unavailable or unknown, default unknown),
+    `virtual` (true for an emulator or simulator) and `lane`, the lane it
+    belongs to when several lanes share its platform.
+    """
+    try:
+        payload = json.loads(text)
+    except ValueError as exc:
+        raise ValueError(f"the runner's device list is not JSON: {exc}") from exc
+    if not isinstance(payload, list):
+        raise ValueError("the runner's device list is not a JSON array")
+    devices = []
+    for i, entry in enumerate(payload):
+        where = f"device #{i + 1}"
+        if not isinstance(entry, dict):
+            raise ValueError(f"{where} is not an object")
+        device_id = entry.get("id")
+        if not isinstance(device_id, str) or not DEVICE_ID_RE.match(device_id):
+            raise ValueError(f"{where} has no usable id")
+        for key in ("name", "platform", "lane", "state"):
+            if key in entry and not isinstance(entry[key], str):
+                raise ValueError(f"{where} {key} is not a string")
+        if not isinstance(entry.get("virtual", False), bool):
+            raise ValueError(f"{where} virtual is not true or false")
+        state = entry.get("state", "unknown")
+        devices.append(
+            {
+                "id": device_id,
+                "name": entry.get("name") or device_id,
+                "platform": entry.get("platform", ""),
+                "state": state if state in DEVICE_STATES else "unknown",
+                "virtual": entry.get("virtual", False),
+                "lane": entry.get("lane"),
+            }
+        )
+    return devices
+
+
+def runner_env(cfg: AppRunConfig, runner: Path, lane: str | None = None) -> dict[str, str]:
+    """What the runner is told about where it runs, on top of the board's own env.
+
+    `PULLMAN_RUN_DIR` is where it records each lane's status, history and log,
+    and `PULLMAN_RUN_LANE` the lane a run is for, since two lanes can share a
+    platform. The runner is started from a copy outside the repo, so
+    `PULLMAN_RUN_HOME` is the directory it really lives in. Its stdout is the
+    run's log, so `PULLMAN_RUN_LOG_ATTACHED` tells it not to tee into that file.
+    The `PATCHLY_APP_RUN_*` names are the same two values, for a runner that
+    still reads the names it was written against.
+    """
+    env = {
+        "PULLMAN_RUN_DIR": str(cfg.dir),
+        "PULLMAN_RUN_HOME": str(runner.parent),
+        "PULLMAN_RUN_LOG_ATTACHED": "1",
+        "PATCHLY_APP_RUN_HOME": str(runner.parent),
+        "PATCHLY_APP_RUN_LOG_ATTACHED": "1",
     }
+    if lane is not None:
+        env["PULLMAN_RUN_LANE"] = lane
+    return env
 
 
-def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict) -> ActionResult:
+def runner_devices(cfg: AppRunConfig, runner: Path, repo_root: Path) -> list[dict]:
+    """Ask the runner for its devices, raising ValueError with what went wrong."""
+    try:
+        proc = subprocess.run(  # noqa: S603 - the configured runner, fixed arguments
+            ["/bin/bash", str(runner), "devices", "--json"],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            timeout=RUNNER_DEVICES_TIMEOUT,
+            env={**os.environ, **runner_env(cfg, runner)},
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(
+            f"the runner took longer than {RUNNER_DEVICES_TIMEOUT:g}s to list its devices"
+        ) from exc
+    except OSError as exc:
+        raise ValueError(f"the runner could not be started: {exc}") from exc
+    if proc.returncode != 0:
+        said = (proc.stderr or proc.stdout or "").strip().splitlines()
+        raise ValueError(
+            f"the runner's devices --json exited {proc.returncode}"
+            + (f": {said[-1]}" if said else "")
+        )
+    return parse_runner_devices(proc.stdout)
+
+
+def list_devices(cfg: AppRunConfig, repo_root: Path) -> dict:
+    """What each configured lane can run on, and why a lane's list could not be read.
+
+    Keyed by lane, so each picker offers only what its own lane can run: a lane
+    that could be pointed at another's device would write its status into the
+    other's file. Only the sources a lane names are asked, so a board with no
+    adb lane never runs adb. The runner is asked once for every lane reading
+    from it. One of its devices goes to the lane it names, or else to every
+    runner lane sharing its platform.
+    """
+    devices: dict[str, list[dict]] = {}
+    errors: dict[str, str] = {}
+    from_runner: list[dict] | None = None
+    runner_error = None
+    if cfg.runner is not None and any(lane.source == "runner" for lane in cfg.lanes):
+        try:
+            from_runner = runner_devices(cfg, cfg.runner, repo_root)
+        except ValueError as exc:
+            runner_error = str(exc)
+    for lane in cfg.lanes:
+        found = listed_devices(lane)
+        if lane.source == "adb":
+            found += adb_devices(lane)
+        elif lane.source == "runner":
+            if runner_error:
+                errors[lane.id] = runner_error
+            for device in from_runner or ():
+                named = device["lane"]
+                if named == lane.id or (named is None and device["platform"] == lane.platform):
+                    shown = {k: v for k, v in device.items() if k != "lane"}
+                    found.append({**shown, "platform": lane.platform})
+        # A device listed twice is the first one: the config's own over a tool's.
+        unique: dict[str, dict] = {}
+        for device in found:
+            unique.setdefault(device["id"], device)
+        devices[lane.id] = list(unique.values())
+    return {"devices": devices, "errors": errors}
+
+
+def start_run(cfg: AppRunConfig, repo_root: Path, payload: dict) -> ActionResult:
     """Build a pull request, or a bare ref, and put it on the user's own device.
 
     Unlike a queue rewrite (`actions.queue`) this cannot be awaited: a build runs for
@@ -276,14 +369,15 @@ def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict
     """
     # The board names a lane; the script is told a platform. `platform` on the
     # wire keeps its name because that is what the page has always sent.
-    lane = str(payload.get("platform", "")).strip()
+    lane_id = str(payload.get("platform", "")).strip()
     pr = str(payload.get("pr", "")).strip()
     ref = str(payload.get("ref", "")).strip()
 
-    if lane not in LANES:
-        raise ActionError(f"platform must be one of {', '.join(LANES)}")
-    platform = LANE_PLATFORM[lane]
-    # A run names a pull request or a ref, never both: `app-run.sh` takes one or
+    lane = cfg.lane(lane_id)
+    if lane is None:
+        raise ActionError(f"platform must be one of {', '.join(cfg.lane_ids)}")
+    platform = lane.platform
+    # A run names a pull request or a ref, never both: a runner takes one or
     # the other and silently prefers one if handed two, so the ambiguity is
     # refused here rather than resolved by whichever the script happens to read.
     if pr and ref:
@@ -295,17 +389,19 @@ def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict
     if ref and not REF_RE.match(ref):
         raise ActionError("ref must be a branch name or commit")
     device = str(payload.get("device", "")).strip()
-    if device:
-        # Checked against the lane rather than the platform. `app-run.sh` picks
-        # its lane from the device it was handed, so a phone started under the
-        # simulator lane would write its status into the other lane's files and
-        # the board would show one run in two places and the wrong one in each.
-        if platform != "android" and device not in LANE_DEVICES[lane]:
-            raise ActionError(
-                f"the {lane} lane runs on {', '.join(LANE_DEVICES[lane])}, not {device}"
-            )
-        if platform == "android" and not ANDROID_SERIAL_RE.match(device):
-            raise ActionError("an android device must be an adb serial")
+    if device and not DEVICE_ID_RE.match(device):
+        raise ActionError("a device id is 1 to 64 letters, digits or . _ : -")
+    # A lane whose devices are all named in the config takes only those. A
+    # runner may pick its lane from the device it is handed, so a device of the
+    # simulator lane started under the phone lane would write its status into
+    # the other lane's files. A lane read live is checked for shape alone,
+    # since its list can change between the pick and the click.
+    listed = [d.id for d in lane.devices]
+    if device and lane.source is None and device not in listed:
+        raise ActionError(
+            f"the {lane.id} lane runs on {', '.join(listed) or 'no device'}, not {device}"
+        )
+    runner = cfg.runner
     if runner is None:
         raise ActionError("no runner script is configured", 409)
     if not runner.is_file():
@@ -316,12 +412,13 @@ def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict
     # shifts it underneath and the running instance dies on a syntax error it
     # never had. Copying costs nothing and makes that impossible.
     try:
-        snapshot = Path(tempfile.mkdtemp(prefix="patchly-app-run-")) / runner.name
+        snapshot = Path(tempfile.mkdtemp(prefix="pullman-run-")) / runner.name
         shutil.copy2(runner, snapshot)
     except OSError as exc:
         raise ActionError(f"the runner could not be staged: {exc}", 409) from exc
 
-    _end_previous_run(run_dir, lane)
+    run_dir = cfg.dir
+    _end_previous_run(run_dir, lane.id)
 
     argv = [str(snapshot), "--platform", platform, *(["--pr", pr] if pr else ["--ref", ref])]
     if device:
@@ -330,12 +427,7 @@ def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict
     # runner is told where its real home is. Without this it cannot source its
     # status helpers, and the run dies before it can name — let alone write —
     # the log that would have said so.
-    env = {
-        **os.environ,
-        "PATCHLY_APP_RUN_HOME": str(runner.parent),
-        # Its stdout is this run's log, so it must not tee into the same file.
-        "PATCHLY_APP_RUN_LOG_ATTACHED": "1",
-    }
+    env = {**os.environ, **runner_env(cfg, runner, lane.id)}
 
     # Anything the runner says before it redirects its own output belongs in the
     # run log too. Sending it to DEVNULL instead is what turned a broken start
@@ -344,7 +436,7 @@ def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict
     # board reads back. The runner is told this is its log and so never tees
     # into the lane's own; named for the platform, both iOS lanes poured their
     # output into one shared file nobody displays while the lane log sat empty.
-    log_path = run_dir / f"run-{lane}.log"
+    log_path = run_dir / f"run-{lane.id}.log"
     try:
         run_dir.mkdir(parents=True, exist_ok=True)
         # Appended, never truncated: the runner truncates this log itself once it

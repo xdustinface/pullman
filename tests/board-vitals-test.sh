@@ -94,7 +94,7 @@ log = tmp / "run-ios-device.log"
 class Cfg:
     name = "app runs"
     dir = str(tmp)
-    platforms = ("ios-device",)
+    lane_ids = ("ios-device",)
     ttl = 1
 
 p = appruns.AppRunProvider(Cfg())
@@ -127,7 +127,7 @@ log = tmp / "run-ios-device.log"
 class Cfg:
     name = "app runs"
     dir = str(tmp)
-    platforms = ("ios-device",)
+    lane_ids = ("ios-device",)
     ttl = 1
 
 p = appruns.AppRunProvider(Cfg())
@@ -168,7 +168,7 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 class Cfg:
     name = "app runs"
     dir = str(tmp)
-    platforms = ("ios-device",)
+    lane_ids = ("ios-device",)
     ttl = 1
 
 data = appruns.AppRunProvider(Cfg()).read()
@@ -228,7 +228,7 @@ log = tmp / "run-ios-sim.log"
 class Cfg:
     name = "app runs"
     dir = str(tmp)
-    platforms = ("ios-sim",)
+    lane_ids = ("ios-sim",)
     ttl = 1
 
 line = "2026-10-05 01:58:42.562 Df Rocket[86883:2c6fed46] [com.example.rocket:diagnostics] line %d\n"

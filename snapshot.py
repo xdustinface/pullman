@@ -553,12 +553,9 @@ class Board:
                 "items": items,
                 "worktrees": worktrees,
                 "pulls": pulls,
-                # What to call each device family on the runner's tabs. Config,
-                # not code: "ios" is the key the run scripts write, "iPhone" is
-                # what the person holding it calls the thing.
-                "appRunLabels": dict(self.appruns.cfg.labels) if self.appruns else {},
-                # Which device each lane offers first, by part of its id.
-                "appRunPreferred": dict(self.appruns.cfg.preferred) if self.appruns else {},
+                # The configured app-run lanes, in order: what each is called,
+                # which pull requests it suits and what its runner page offers.
+                "appRunLanes": self._app_run_lanes(),
                 # Which pull requests are held at the top of their column. A
                 # list of its own rather than a field on each pull, because a
                 # pull is what GitHub said it is and a pin is this board's own
@@ -1203,6 +1200,23 @@ class Board:
             "prompts": "off" if mode == actions.claude.PROMPTS_OFF_MODE else "on",
             "permission_mode": mode,
         }
+
+    def _app_run_lanes(self) -> list[dict]:
+        if self.appruns is None:
+            return []
+        return [
+            {
+                "id": lane.id,
+                "label": lane.label,
+                "platform": lane.platform,
+                "pr_labels": list(lane.pr_labels),
+                "default": lane.default,
+                "pair": lane.pair,
+                "preferred": lane.preferred,
+                "empty_log_note": lane.empty_log_note,
+            }
+            for lane in self.appruns.cfg.lanes
+        ]
 
     def _lane_settings(self) -> dict:
         pool = self.lane_pool()

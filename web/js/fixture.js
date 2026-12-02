@@ -25,7 +25,7 @@ function makeFixture(calm) {
   // Every feature is on, so the demo draws every surface. `?features=a,b`
   // turns on only those, to look at a board configured with less.
   const ALL_FEATURES = ["github", "worktrees", "lanes", "leases", "processes", "providers", "appruns",
-    "app_run", "accounts", "trunk_red", "coordinator", "gate", "gate_verdicts", "work_prefix", "machine",
+    "app_run", "app_pair", "accounts", "trunk_red", "coordinator", "gate", "gate_verdicts", "work_prefix", "machine",
     "review", "fix", "converge", "rebase", "merge"];
   const only = qs("features");
   const wanted = only === null ? ALL_FEATURES : only.split(",").filter(Boolean);
@@ -46,6 +46,7 @@ function makeFixture(calm) {
       if (!features[f] && snap.panels[name]) snap.panels[name] = { name, title: name, present: false, reason: null };
     }
     if (!features.coordinator) delete snap.coordinator;
+    if (!features.appruns) { snap.appRunLanes = []; snap.devices = {}; }
     if (!features.lanes) snap.capabilities = {};
     for (const key of Object.keys(project.actions)) if (!features[key]) delete project.actions[key];
     if (!features.work_prefix) project.work_prefix = null;
@@ -56,8 +57,24 @@ function makeFixture(calm) {
   // app run, a coordinator and a trunk-red claim.
   const extras = () => ({
     features,
-    // What `/api/devices` would answer, since the demo has no server.
-    devices: { web: [{ id: "chrome", label: "Chrome" }, { id: "safari", label: "Safari" }] },
+    // The configured lanes, and what `/api/devices` would answer for them,
+    // since the demo has no server.
+    appRunLanes: [
+      { id: "web", label: "Browser", platform: "web", pr_labels: ["web"], default: true, pair: false,
+        preferred: null, empty_log_note: "The page has not logged anything yet." },
+      { id: "phone", label: "Phone", platform: "android", pr_labels: ["android"], default: false, pair: true,
+        preferred: null, empty_log_note: null },
+    ],
+    devices: {
+      web: [
+        { id: "chrome", name: "Chrome", platform: "web", state: "available", virtual: false },
+        { id: "safari", name: "Safari", platform: "web", state: "available", virtual: false },
+      ],
+      phone: [
+        { id: "TESTSERIAL01", name: "Test Phone (TESTSERIAL01)", platform: "android", state: "available", virtual: false },
+        { id: "avd-Test_Device", name: "Test_Device · emulator", platform: "android", state: "available", virtual: true },
+      ],
+    },
     settings: { prompts: "off", permission_mode: "bypassPermissions" },
     coordinator: {
       supervisor: { state: "running", passed_at: ago(m(4)) },
@@ -68,6 +85,8 @@ function makeFixture(calm) {
     appruns: panelOf("appruns", "app runs", { runs: [
       { platform: "web", pr: 412, branch: "feat/api-search-pagination", sha: "a1b2c3d", phase: "done",
         step: "running", live: false, since: ago(m(9)), notes: [], history: [], log: ["build ok", "serving on :8080"] },
+      { platform: "phone", pr: null, branch: null, sha: null, phase: "idle",
+        step: "", live: false, since: null, notes: [], history: [], log: [] },
     ] }),
     trunk_red: panelOf("trunk_red", "main red", {
       trunk: "main", lead_enabled: true, supervisor: { lead: "working" },

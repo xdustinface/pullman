@@ -89,19 +89,48 @@ match    = ["Xcode.app/Contents/MacOS/Xcode"]
 services = ["XCBBuildService", "SWBBuildService"]
 
 [appruns]
-enabled   = true
-dir       = "runs"
-platforms = ["ios-device", "mac", "ios-sim", "android"]
-runner    = "scripts/app-run.sh"
+enabled = true
+dir     = "runs"
+runner  = "scripts/app-run.sh"
 
-[appruns.labels]
-ios-device = "iPhone"
-mac        = "Mac"
-ios-sim    = "Simulator"
-android    = "Android"
+[appruns.lanes.ios-device]
+label     = "iPhone"
+platform  = "ios"
+pr_labels = ["ios"]
+default   = true
+devices   = [{ id = "phone", name = "iPhone (Test iPhone)", devicectl = "Test iPhone" }]
+empty_log_note = "The app has not written anything yet.\n\nOn a simulator both the app's stdout and its Logger (os_log) output arrive here. On the iPhone only stdout arrives, because the console the phone relays carries nothing else — so a phone run stays sparse even when the app is running normally, and a quiet log says nothing about whether it is working.\n\nTo read the app's own logging, pick a simulator in the device menu and run it again."
 
-[appruns.preferred]
-android = "SERIAL0001"
+[appruns.lanes.mac]
+label     = "Mac"
+platform  = "mac"
+pr_labels = ["desktop"]
+devices   = [{ id = "desktop", name = "This Mac · Desktop app" }]
+empty_log_note = "The desktop app has not written anything yet.\n\nIts unified log (os_log) arrives here. Its stdout does not, because macOS keeps that for an app started with `open`, so a quiet log says nothing about whether it is working."
+
+[appruns.lanes.ios-sim]
+label    = "Simulator"
+platform = "ios"
+devices  = [
+    { id = "latest", name = "iPhone · newest iOS · simulator", virtual = true },
+    { id = "ipad", name = "iPad · iOS 26 · simulator", virtual = true },
+    { id = "se", name = "iPhone SE · iOS 26 · simulator", virtual = true },
+    { id = "ios18", name = "iPhone Xs · iOS 18 · simulator", virtual = true },
+    { id = "ios17", name = "iPhone · iOS 17 · simulator", virtual = true },
+    { id = "ios16", name = "iPhone Xs · iOS 16 · simulator", virtual = true },
+    { id = "ios15", name = "iPhone 7 · iOS 15 · simulator", virtual = true },
+]
+empty_log_note = "The app has not written anything yet.\n\nOn a simulator both the app's stdout and its Logger (os_log) output arrive here. On the iPhone only stdout arrives, because the console the phone relays carries nothing else — so a phone run stays sparse even when the app is running normally, and a quiet log says nothing about whether it is working.\n\nTo read the app's own logging, pick a simulator in the device menu and run it again."
+
+[appruns.lanes.android]
+label     = "Android"
+platform  = "android"
+source    = "adb"
+pr_labels = ["android"]
+pair      = true
+preferred = "SERIAL0001"
+hide_avd_prefixes = ["rocket-pool", "rocket-ci"]
+empty_log_note = "The app has not written anything yet.\n\nThe whole logcat for the app's process arrives here, so this fills up as soon as the app logs anything."
 
 [[providers]]
 name    = "dev-lane"
