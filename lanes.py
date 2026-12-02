@@ -1,26 +1,8 @@
-"""How many build lanes this machine offers, set from the board.
+"""Caps how many build lanes agents may use, by holding lanes from the board.
 
-`scripts/build-slot.sh` caps concurrent builds, and its total is a constant in
-the script with an env override. Neither reaches the fleet: every worktree runs
-its *own* checkout of that script, and most sit on branches cut before any
-given change, so a new config knob would be read by almost none of them. What
-they do share is the pool directory, because that is one path on the machine.
-
-So the cap is applied by holding lanes rather than by configuring them. The
-board writes ordinary slot files of its own, and a lane holding one is a lane
-nothing else can take — whatever version of the script asks, and whichever
-worktree asks from. Lowering the number therefore binds instantly and
-everywhere, which a constant never could.
-
-Which lanes to hold follows from how the pool is filled. Builds take the lowest
-free lane, and an agent counts free lanes only within its own cap of
-`total - reserve`, the pool's configured `reserve`, so the top lanes are the
-operator's interactive reserve without being marked. Holding from the top of
-the *agent* range down therefore takes lanes away from agents first and leaves
-that reserve intact.
-
-Writes go through a temporary file and a rename: a half-written slot file reads
-as a free lane, which is the one failure this pool must never have.
+The cap is applied by writing ordinary slot files into the shared pool directory, so it binds
+every worktree's copy of the slot script at once. Builds take the lowest free lane and the top
+`reserve` lanes are the operator's, so holds go from the top of the agent range down.
 """
 
 from __future__ import annotations
@@ -35,22 +17,15 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-# The smallest cap worth offering. Below this the machine cannot run the
-# operator's own build and an agent's at the same time, which is the pool's
-# whole purpose.
+# Below this the operator's own build and an agent's cannot run at once.
 MIN_LANES = 2
-# How a held lane names itself, so `just build-slots` and the board agree about
-# who is holding it and why. `build-slot.sh` also reads it to leave holds out of
-# its compile-job share. A copy of that script on a branch cut before it learned
-# to does not, and divides its jobs by every hold as if it were a build: under a
-# lowered cap such a build runs slower than the cap alone would make it.
+# How a held lane names itself in its slot file. The slot script also reads it to leave holds
+# out of its compile-job share.
 HOLD_LABEL = "board: lane cap"
-# The pool's mutex, the directory `scripts/lib/pool-lock.sh` takes around every
-# claim. An acquirer checks a lane is free and writes its slot file inside it,
-# so a hold written outside it can land between the two and be overwritten.
+# The pool's mutex directory. A claim checks a lane is free and writes its slot file inside it,
+# so a hold written outside it could be overwritten.
 LOCK_NAME = ".lock"
-# How long a hold waits for that mutex before leaving the lane to the next pass.
-# A claim's section is a few file reads, so this only runs out on a wedge.
+# A claim holds the mutex for a few file reads, so this only runs out on a wedge.
 LOCK_WAIT_SECONDS = 1.0
 # The pool's own age for a lock that never published a holder.
 LOCK_STALE_SECONDS = 120
@@ -60,12 +35,7 @@ _APPLY_LOCK = threading.Lock()
 
 
 def agent_cap(total: int, reserve: int) -> int:
-    """How many lanes an agent may fill at a total of `total`, holding `reserve` back.
-
-    The pool's own clamp, repeated rather than inferred: an agent always sees at
-    least one lane however low the total goes, or lowering the cap would stop
-    every agent build instead of slowing it.
-    """
+    """Returns how many lanes agents may fill, never fewer than one, matching the pool's clamp."""
     return max(1, total - reserve)
 
 
@@ -88,7 +58,7 @@ def _stamp(text: str) -> float:
 
 
 def holder(pool_dir: Path, n: int) -> dict | None:
-    """Who holds lane `n`: its pid, when it started, and what it is doing."""
+    """Returns who holds lane `n`: its pid, when it started, and what it is doing."""
     lines = _read(_slot(pool_dir, n))
     if not lines or not lines[0].strip().isdigit():
         return None
@@ -134,14 +104,11 @@ def _lock_age(lock: Path) -> float:
 
 @contextlib.contextmanager
 def _pool_lock(pool_dir: Path) -> Iterator[bool]:
-    """Hold the pool's mutex by its own protocol. Yields whether to go ahead.
+    """Holds the pool's mutex by the slot script's protocol. Yields whether to go ahead.
 
-    The writes follow `global_lock`: timestamp and nonce before the pid, since
-    the pid is what marks the lock published, then the pid read back to settle
-    a race for it. A lock whose holder is gone is not stolen here, because the
-    pool's waiters reap it by a protocol of their own; the hold goes ahead
-    without it, as it did before there was a lock to take. A live holder past
-    the wait leaves the lane to the next pass.
+    The pid is written last, since it marks the lock published, then read back to settle a race.
+    A dead holder's lock is left for the pool's waiters to reap, and the caller goes ahead
+    without it. A live holder past the wait yields False.
     """
     lock = pool_dir / LOCK_NAME
     me = str(os.getpid())
@@ -179,14 +146,10 @@ def _pool_lock(pool_dir: Path) -> Iterator[bool]:
 
 
 def hold(pool_dir: Path, n: int, total: int) -> bool:
-    """Take lane `n` for the board. False when something else already has it.
+    """Takes lane `n` for the board. False when something else already has it.
 
-    A hold left by an earlier board process is reclaimed rather than counted as
-    held: it carries the pid of a board that has since gone, and `build-slot.sh`
-    reaps a dead owner's lane and claims it in the same step, so leaving it
-    would let an agent fill a capped lane after every board restart. A build
-    whose owner is gone is reclaimed the same way, and only here, under the
-    pool's mutex: unlinked outside it, the file could already be a new build's.
+    A hold from an earlier board process, or a dead build's lane, is reclaimed under the pool's
+    mutex, since the slot script would otherwise hand that lane to an agent.
     """
     with contextlib.suppress(OSError):
         pool_dir.mkdir(parents=True, exist_ok=True)
@@ -217,8 +180,8 @@ def _hold_locked(pool_dir: Path, n: int, total: int) -> bool:
     tmp = path.with_suffix(f".tmp-{os.getpid()}-{n}")
     try:
         tmp.write_text(body + "\n", "utf-8")
-        # `link` rather than `replace`: it fails when the target exists, so two
-        # writers racing for one lane cannot both believe they took it.
+        # `link` fails when the target exists, so two writers racing for one lane cannot both win.
+        # A half-written slot file would read as a free lane, hence the temporary file.
         os.link(tmp, path)
         return True
     except OSError:
@@ -229,7 +192,7 @@ def _hold_locked(pool_dir: Path, n: int, total: int) -> bool:
 
 
 def release(pool_dir: Path, n: int) -> bool:
-    """Give back a lane the board is holding. Never one somebody else took."""
+    """Gives back a lane the board is holding, never one somebody else took."""
     with _pool_lock(pool_dir) as go:
         if not go:
             return False
@@ -243,12 +206,10 @@ def release(pool_dir: Path, n: int) -> bool:
 
 
 def plan(pool_dir: Path, total: int, pool_total: int, reserve: int) -> dict:
-    """What has to change for the agent range to be `agent_cap(total, reserve)` wide.
+    """Returns what has to change for the agent range to be `agent_cap(total, reserve)` wide.
 
-    Returns the lanes to hold, the lanes to give back, and the builds that are
-    standing where a held lane needs to be — newest first, because a build that
-    started a minute ago has the least to lose and is the one the operator means
-    when they say to make room now.
+    That is the lanes to hold, the lanes to give back, and the builds standing where a hold must
+    go, newest first, since the newest build has the least to lose.
     """
     wanted = agent_cap(total, reserve)
     agent_lanes = list(range(1, agent_cap(pool_total, reserve) + 1))
@@ -274,16 +235,10 @@ def plan(pool_dir: Path, total: int, pool_total: int, reserve: int) -> dict:
     return {"wanted": wanted, "hold": to_hold, "release": to_release, "evict": standing}
 
 
-# How long a build gets to die politely before it is killed outright, and how
-# long its lane may take to come back after that. The pool's own teardown uses
-# the same two-pass shape: TERM the subtree deepest-first, pause, then KILL only
-# what is still there *and* still the same command, so a pid recycled onto a
-# stranger in between is never signalled.
+# How long a build gets after TERM before KILL, and how long its lane may take to come back.
 TERM_GRACE_SECONDS = 2.0
 RELEASE_WAIT_SECONDS = 5.0
-# How often a stopped build's lane is looked at while it dies. A queued build
-# polls every two seconds and takes the lowest free lane, which is the one just
-# freed, so a lane taken only once the grace is over is usually a waiter's.
+# Short, since a queued build takes a freed lane within its own poll.
 LANE_POLL_SECONDS = 0.05
 
 
@@ -307,10 +262,10 @@ def _subtree_deepest_first(rows: list[dict], root: int) -> list[tuple[int, str]]
 
 
 def evict(rows: list[dict], pid: int, sleep=time.sleep, poll=lambda: None) -> int:
-    """End the build holding a lane, children first. Returns how many it signalled.
+    """Ends the build holding a lane, children first. Returns how many it signalled.
 
-    `poll` runs throughout the grace, so a caller can act on the build's exit
-    the moment it happens rather than once the grace is over.
+    KILL reaches only processes still running the same command, so a recycled pid is never hit.
+    `poll` runs throughout the grace, so a caller can act the moment the build exits.
     """
     targets = _subtree_deepest_first(rows, pid)
     if not targets:
@@ -332,11 +287,7 @@ def evict(rows: list[dict], pid: int, sleep=time.sleep, poll=lambda: None) -> in
 
 
 def _process_table() -> list[dict] | None:
-    """Every process's pid, parent and command, or None when it could not be read.
-
-    An empty answer would read as a build with nothing left to stop, and the
-    operator would be told it was stopped while it kept its lane.
-    """
+    """Returns every process's pid, parent and command, or None when it could not be read."""
     try:
         out = subprocess.run(
             ["ps", "-Ao", "pid=,ppid=,command="],
@@ -352,8 +303,7 @@ def _process_table() -> list[dict] | None:
         parts = line.split(None, 2)
         if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
             rows.append({"pid": int(parts[0]), "ppid": int(parts[1]), "command": parts[2]})
-    # The board itself is always running, so a table with nothing in it is a
-    # failed read rather than an empty machine.
+    # The board itself is always running, so an empty table is a failed read.
     return rows or None
 
 
@@ -365,22 +315,10 @@ def apply(
     sleep=time.sleep,
     stop_lanes: object = (),
 ) -> dict:
-    """Make the lanes match `total`, stopping only the builds named in `stop_lanes`.
+    """Makes the lanes match `total`, stopping only the builds named in `stop_lanes`.
 
-    Nothing is killed unless it was asked for by lane number. A build left
-    running keeps its lane, and the lane is taken the moment it finishes, so the
-    cap arrives either at once or by attrition depending on what the operator
-    chose to end. That is also what makes a board restart safe: it re-applies
-    with nothing named, so a build older than this board is never its business.
-
-    Order matters: a lane is given back before any is taken, so raising the
-    number never passes through a moment of holding more than it should.
-
-    A caller applying the stored total rather than one it was just handed passes
-    a function, read only once the lock is held. Read before it, the total can
-    be one the dialog has since replaced and applied: re-held after a raise to
-    the whole pool, those lanes are never given back, since no later pass runs
-    once nothing is capped.
+    Any other build keeps its lane until it finishes. Lanes are given back before any is taken.
+    `total` may be a function, read under the lock, so a stored total is never applied stale.
     """
     with _APPLY_LOCK:
         wanted = total() if callable(total) else total
@@ -395,10 +333,6 @@ def _apply(
     for lane in steps["release"]:
         release(pool_dir, lane)
     killed, unstopped = [], []
-    # A board coming back up applies the cap it was left with, and a build that
-    # has been running since before it restarted is not what the operator was
-    # asking to stop when they set that number. So a restart takes the free
-    # lanes and waits for the rest.
     for held in [h for h in steps["evict"] if h["lane"] in wanted_stops]:
         if _stop_and_take(pool_dir, held, total, sleep):
             killed.append(held)
@@ -409,25 +343,21 @@ def _apply(
     return {
         "total": total,
         "agents": steps["wanted"],
-        # The lanes still carrying a build the operator chose to let finish.
-        # They are taken as each one ends, which is why the board re-applies the
-        # cap on a timer rather than only when the number is changed.
+        # Lanes taken as each build ends, which is why the board re-applies the cap on a timer.
         "waiting": [h["lane"] for h in steps["evict"] if h["lane"] not in wanted_stops],
         "held": sorted(
             n for n in range(1, pool_total + 1) if (holder(pool_dir, n) or {}).get("ours")
         ),
         "killed": killed,
-        # Named, but nothing could be signalled. Each keeps its lane until it
-        # ends, like a build in `waiting`.
+        # Named, but nothing could be signalled, so each keeps its lane until it ends.
         "unstopped": unstopped,
     }
 
 
 def _take_freed_lane(pool_dir: Path, held: dict, total: int) -> bool | None:
-    """Hold a stopped build's lane once it is free. None while it is still the build's.
+    """Holds a stopped build's lane once it is free. None while it is still the build's.
 
-    False once another build has it: the pool hands a freed lane to the next
-    waiter within one poll, so the file seen here may already be a new build's.
+    False once another build has taken the freed lane.
     """
     lane = held["lane"]
     current = holder(pool_dir, lane)
@@ -435,16 +365,14 @@ def _take_freed_lane(pool_dir: Path, held: dict, total: int) -> bool | None:
         return current["ours"] and current["pid"] == os.getpid()
     if current is not None and alive(held["pid"]):
         return None
-    # A build gone without its own release leaves its file behind, which `hold`
-    # reclaims under the pool's mutex.
+    # A build that died without releasing leaves its file, which `hold` reclaims.
     return True if hold(pool_dir, lane, total) else None
 
 
 def _stop_and_take(pool_dir: Path, held: dict, total: int, sleep) -> bool:
-    """Stop the build in a lane and hold the lane the instant it frees.
+    """Stops the build in a lane and holds the lane the instant it frees.
 
-    False when nothing was signalled and the lane is still the build's, so a
-    build left running is never reported as stopped.
+    False when nothing was signalled and the lane is still the build's.
     """
     taken: bool | None = None
 
@@ -462,6 +390,4 @@ def _stop_and_take(pool_dir: Path, held: dict, total: int, sleep) -> bool:
         if taken is not None:
             break
         sleep(LANE_POLL_SECONDS)
-    # A build already gone by the time the table was read leaves nothing to
-    # signal, and its lane is the board's once it is held.
     return signalled > 0 or taken is True

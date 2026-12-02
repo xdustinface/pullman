@@ -1,36 +1,10 @@
-"""The coordinator: one always-running session that steers pull requests to merge.
+"""The coordinator: one always-running session that steers pull requests toward merge.
 
-The board keeps one Claude session, `<board>-coordinator`, in the main checkout,
-briefed by `prompts/coordinator.md` to rebase, restart and unstick every open
-pull request, answer what a standing ruling decides, and report what is ready to
-merge and in which order. It never merges: that stays the operator's, and a red
-trunk stays the trunk-red lead's.
-
-The board does the watching and the session only the judging, because a session
-asked to re-read every pull request on a timer pays for the same table over and
-over. Each tick sorts the open pull requests into one line each, from the
-snapshot the board already holds, and the session is woken only when one enters
-a state with something to do, and then with just the lines that moved. A
-converge running or waiting on a red trunk wakes nobody, so a quiet night costs
-nothing past a heartbeat.
-
-It also reads the machine on a slower timer: memory pressure, swap and free
-disk. A problem shows on the header button for as long as it lasts, and is
-handed to the session once, when it first appears, to find what holds the
-memory or the disk, clear what the janitor and snapshot thinning can, and tell
-the operator the rest. Never every hour it persists: the
-button already says so, and a session re-woken to repeat itself is the cost
-this design exists to avoid.
-
-A session that dies is started again with the trunk-red lead's backoff, resuming
-its conversation so whatever the operator was discussing with it survives. One
-whose conversation has grown past `fresh_above_tokens` is started fresh at its
-next wake instead, since every reply re-reads the whole of it and almost none
-is still needed: what it acts on is rebuilt from the board, and what it must
-remember, the operator's rulings among it, it keeps in its `state.json`. It
-is keyed by no card, so no teardown or reap reaches it. The supervision runs on
-its own timer in the server, never on the page's poll, for the trunk-red lead's
-reason: the night is when nobody has the page open.
+The board does the watching and the session only the judging, so it is woken only
+with the pull request lines that changed into a state needing action. A machine
+problem (memory pressure, swap, low disk) is told once, when it appears. A dead
+session is resumed with the trunk-red lead's backoff, and one past
+`fresh_above_tokens` starts a fresh conversation at its next pass.
 """
 
 from __future__ import annotations
@@ -166,8 +140,8 @@ def changes(told: dict[str, str], lines: dict[str, str]) -> list[str]:
 def read_machine() -> dict:
     """Memory pressure, swap and free disk, each None where it could not be read.
 
-    Free disk is what `df` reports for the home volume, never Finder's figure,
-    which counts the space Time Machine's local snapshots hold as available.
+    Free disk is the home volume's as `df` reports it, not Finder's figure, which
+    counts space held by local snapshots as available.
     """
     reading: dict = {
         "pressure": PRESSURE_NAMES.get(platforms.memory_pressure()),

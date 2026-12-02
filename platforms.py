@@ -1,12 +1,7 @@
-"""Every call that depends on the operating system, in one place.
+"""Every call that depends on the operating system, implemented for macOS and Linux.
 
-macOS and Linux are implemented. A reading this system cannot give answers
-None, and an action it cannot take raises `NotSupported`. `capabilities` tells
-the page which controls to draw, so a control the machine cannot serve is
-hidden rather than shown and answered with an error.
-
-Named `platforms` rather than `platform`, which would shadow the standard
-library module of that name for everything the board imports.
+A reading this system cannot give returns None, and an action it cannot take raises
+`NotSupported`. Named `platforms` so it does not shadow the standard library's `platform`.
 """
 
 from __future__ import annotations
@@ -28,10 +23,8 @@ PROC = Path("/proc")
 # Darwin's `kern.memorystatus_vm_pressure_level` values, which the Linux reading
 # is mapped onto so both answer in the same three levels.
 NORMAL, WARNING, CRITICAL = 1, 2, 4
-# Linux pressure stall information: the share of the last ten seconds in which
-# some task (`some`) or every runnable task (`full`) waited on memory. A tenth of
-# the time is a machine visibly slowed by reclaim; two fifths, or any sustained
-# full stall, is one that has stopped keeping up.
+# Linux pressure stall percentages: the share of the last ten seconds in which some
+# task (`some`) or every runnable task (`full`) waited on memory.
 PSI_WARNING_SOME = 10.0
 PSI_CRITICAL_SOME = 40.0
 PSI_CRITICAL_FULL = 10.0
@@ -41,8 +34,8 @@ SWAP_USED_RE = re.compile(r"used = ([\d.]+)([MG])")
 MEMINFO_KB_RE = re.compile(r"^(SwapTotal|SwapFree):\s+(\d+)\s+kB", re.MULTILINE)
 GB = 1024**3
 
-# What the operator's macOS login session runs as. Its start is when the
-# current login began, since it is replaced when the login is.
+# The macOS login session process. It is replaced on each login, so its start time
+# is when the current login began.
 LOGIN_WINDOW = "/loginwindow.app/Contents/MacOS/loginwindow"
 
 HOMEBREW_ANDROID = Path("/opt/homebrew/share/android-commandlinetools")
@@ -53,17 +46,11 @@ NO_TERMINAL = "none"
 # The element of an argv template that the session's command is spliced into.
 COMMAND = "{command}"
 
-# What the macOS pasteboard is asked for, best first. A file reference wins
-# outright: it names the user's own file, so nothing is copied and the path reads
-# as the thing itself. The image flavours are for a capture that never was a
-# file, a screenshot taken straight to the clipboard or a photo arriving from a
-# phone. PNG before JPEG before TIFF, because the first two are what an image is
-# actually stored as and the third is the uncompressed fallback, routinely eighty
-# times the size.
+# Pasteboard flavours, best first. A file reference names the user's own file, so
+# nothing is copied. TIFF comes last because it is uncompressed and far larger.
 _CLIPBOARD_FILE_URL = "«class furl»"
 _CLIPBOARD_IMAGES = (("«class PNGf»", "png"), ("JPEG picture", "jpg"), ("TIFF picture", "tiff"))
-# Long enough for a phone photo to arrive over Universal Clipboard, which is
-# fetched on demand and so is a network round trip rather than a memory read.
+# Universal Clipboard fetches a photo from another device on demand, over the network.
 _CLIPBOARD_TIMEOUT = 20
 
 
@@ -204,11 +191,7 @@ def orphan_parents(rows: Iterable[dict]) -> frozenset[int]:
 
 
 def login_started(rows: Iterable[dict]) -> float | None:
-    """When the operator's current macOS login began, or None if it cannot be told.
-
-    Only macOS runs a login session process to read this from, so elsewhere
-    nothing matches and the answer is None.
-    """
+    """When the operator's current macOS login began, or None (always None off macOS)."""
     uid = os.getuid()
     starts = [
         row["started"]
@@ -224,9 +207,8 @@ def login_started(rows: Iterable[dict]) -> float | None:
 def android_tool(relative: str) -> str | None:
     """An Android SDK binary such as `platform-tools/adb`, or None if none is installed.
 
-    The SDK the environment names comes first, since that is the one the user
-    configured. Then PATH, then the Homebrew command-line tools on macOS, which a
-    GUI-launched board's minimal PATH does not reach.
+    Looks in the SDK the environment names, then PATH, then on macOS Homebrew's
+    command-line tools, which a GUI-launched board's minimal PATH does not reach.
     """
     for root in (os.environ.get(key) for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT")):
         if root:
@@ -376,11 +358,7 @@ def can_open_terminal(terminal: str | tuple[str, ...]) -> bool:
 
 
 def open_terminal(terminal: str | tuple[str, ...], command: list[str]) -> None:
-    """Open a terminal window running `command`.
-
-    The window outlives this call, so the emulator is started on its own and
-    never waited for.
-    """
+    """Opens a terminal window running `command`, without waiting for it to close."""
     if not can_open_terminal(terminal):
         raise NotSupported("the board is configured to open no terminal window")
     if terminal == ITERM:

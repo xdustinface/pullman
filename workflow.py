@@ -1,28 +1,7 @@
-"""Where each pull request stands on the way to a merge.
+"""Where each pull request stands on the way to a merge: review verdicts and gate runs.
 
-The board holds a review session per pull request and can start a gate run.
-This module is the memory between those events: which pull requests are being
-reviewed right now, what the finished reviews concluded, and how the gate run
-the operator chose to start is going. The merge queue draws its colours from
-this — orange while something is running, red when a review said address
-first, green when the review said ready, and both ticks once the gate has
-passed too.
-
-Two sources, deliberately different in kind:
-
-* **Review verdicts are read from the review session's own screen.** `/check`
-  always leads its summary with a line-anchored `READY TO MERGE` or
-  `ADDRESS FIRST: …` and always prints a `**Verification:**` line under it, so
-  the pane is parseable without teaching the review command anything about
-  this board. The parse requires both markers and takes the last match, so the
-  command restating its own mandate mid-review does not read as a verdict.
-* **Gate runs are records this module writes itself**, because the board is
-  what starts them: a pid, a log, and an exit file, the same shape as the app
-  runner's status.
-
-Everything is keyed to the pull request's head commit. A verdict for a commit
-that is no longer the head is reported stale rather than silently reused —
-new commits mean the thing that was judged no longer exists.
+Review verdicts are parsed from the review session's screen. Gate runs are records this module
+writes when the board starts one. Both are keyed to the head commit, and go stale when it moves.
 """
 
 from __future__ import annotations
@@ -36,16 +15,9 @@ from pathlib import Path
 
 from providers import write_json
 
-# Where the board keeps what it must not lose across a reboot: each session's
-# Claude conversation id, the review verdicts and the gate logs. The
-# conversation *transcripts* live under ~/.claude and survive anything, but the
-# id is the only thing linking a pull request to its transcript — lose the id
-# and reopening the pull request starts an empty conversation while the real
-# one is orphaned on disk.
-#
-# Set once by `state.adopt` at startup, and `None` until then so a record
-# written before the board has been told where its state lives fails loudly
-# rather than landing somewhere nobody will look for it.
+# Holds conversation ids, review verdicts and gate logs across reboots. A lost conversation id
+# orphans that pull request's transcript. Set by `state.adopt` at startup, and `None` until then
+# so an early write fails loudly instead of landing in the wrong place.
 WORKFLOW_DIR: Path | None = None
 
 
@@ -57,33 +29,20 @@ def directory() -> Path:
     return WORKFLOW_DIR
 
 
-# The verdict line as /check prints it, allowing the CLI's own decoration
-# (bullets, indentation, bold markers) before it on the line, and the optional
-# `Verdict:` label it now prints in front of the words themselves.
-#
-# That label is why #3064 sat at "review session open, not running" over a
-# review that had said READY TO MERGE: the pane held `  Verdict: READY TO
-# MERGE`, and a prefix class of `[^A-Za-z0-9]*` cannot cross the letters in
-# `Verdict`, so the match failed and no verdict was ever recorded. Decoration
-# and a label are different things and the pattern only allowed for the first.
-#
-# The verdict words stay case-sensitive on purpose. Only the label is allowed to
-# vary, because lowercasing the verdict itself would let a sentence discussing
-# the review ("...so this is ready to merge") count as one.
+# The verdict line as the review command prints it, after optional decoration (bullets, indent,
+# bold) and an optional `Verdict:` label. The verdict words stay case-sensitive, so prose saying
+# "ready to merge" never counts as one.
 _VERDICT_LABEL = r"(?:[Vv]erdict\s*:\s*)?"
 READY_RE = re.compile(rf"^[^A-Za-z0-9]*{_VERDICT_LABEL}READY TO MERGE\b", re.MULTILINE)
 ADDRESS_RE = re.compile(rf"^[^A-Za-z0-9]*{_VERDICT_LABEL}ADDRESS FIRST\b", re.MULTILINE)
-# Printed directly under every verdict, which is what separates a real printed
-# review from the command talking about verdicts while it works.
+# Printed under every real verdict, unlike the command discussing verdicts while it works.
 VERIFICATION_RE = re.compile(r"\*?\*?Verification:", re.IGNORECASE)
 
 
 def parse_verdict(text: str) -> str | None:
-    """The review's verdict from its screen, or None while there is not one.
+    """Returns `ready` or `address` from the review's screen, or None while there is none.
 
-    The last match wins: the summary leads with the verdict, but the review
-    also discusses the words on the way there, and anything the operator
-    scrolled past stays in the pane.
+    The last match wins, since the review may mention the verdict words before its summary.
     """
     if not text or not VERIFICATION_RE.search(text):
         return None
@@ -118,14 +77,9 @@ def _store(pr: str, record: dict) -> None:
         write_json(_record_path(pr), record)
 
 
-# How many dismissed pull requests the board offers to put back. Bounded like
-# the todo trash, and for the same reason: a permanent list of removals would
-# compete with the live work for the reader's attention.
+# How many dismissed pull requests the board offers to put back.
 DISMISSED_MAX = 50
-# How many replaced conversations one session kind keeps a pointer to. A way
-# back to the last few, not an archive — the transcripts are Claude's own and
-# survive regardless, so what is bounded here is only how far back the board
-# offers to look.
+# How many replaced conversation ids one session kind keeps. The transcripts outlive this.
 SUPERSEDED_MAX = 5
 
 
@@ -142,22 +96,11 @@ def _dismissed() -> list[dict]:
 
 
 def remember_dismissed(pr: str, title: str, kinds: list[str], branch: str | None = None) -> None:
-    """Record a dismissal so the card can be put back later.
+    """Records a dismissal so the card can be put back later.
 
-    A merged pull request's card exists only while a board session for it is
-    alive, so dismissing it destroys the thing the card was drawn from and there
-    is no hidden record to unhide. What survives is each session's conversation,
-    filed under the id this module already keeps, so the kinds are what has to be
-    remembered: restoring reopens them, and the conversations come back with
-    them. Storing the title too, because a put-back list that can only say
-    "#4467" is asking the reader to remember what that was.
-
-    The branch is remembered for the one kind that cannot be reopened without
-    it. `converge` and `rebase` need the branch's worktree and will not create
-    one, and the worktree can only be found by branch — but a dismissed pull
-    request is merged or closed, so it has already left the open list the board
-    resolves worktrees from. Recording it here is what lets the restore find the
-    tree without asking GitHub again.
+    Dismissing destroys the sessions the card was drawn from, so the session kinds are kept for
+    a restore to reopen. The branch is kept because `converge` and `rebase` need its worktree,
+    and a closed pull request is no longer in the open list worktrees are resolved from.
     """
     held = [e for e in _dismissed() if str(e.get("pr")) != str(pr)]
     held.insert(
@@ -194,12 +137,7 @@ def pinned(pr: str) -> bool:
 
 
 def set_pinned(pr: str, value: bool) -> None:
-    """Hold a pull request at the top of its column, or let it fall back.
-
-    Kept in the per-PR record this module already writes rather than in a list
-    of its own: the pin belongs to the pull request, and a separate store would
-    be a second thing to keep in step with the same lifecycle.
-    """
+    """Holds a pull request at the top of its column, or lets it fall back."""
     record = _load(pr)
     if value:
         record["pinned"] = True
@@ -212,10 +150,7 @@ def record_review(pr: str, verdict: str, sha: str, text: str | None = None) -> N
     record = _load(pr)
     record["review"] = {"verdict": verdict, "sha": sha, "at": time.time()}
     _store(pr, record)
-    # The verdict without the findings is half an answer: "address first" is
-    # only actionable while the list of what to address can still be read, and
-    # the session that printed it is reclaimed when it goes idle. So the
-    # review's own screen is kept beside the verdict.
+    # Keeps the findings readable after the idle review session is reclaimed.
     if text is not None:
         with contextlib.suppress(OSError):
             _review_text_path(pr).write_text(text, "utf-8")
@@ -232,7 +167,7 @@ def review_text(pr: str) -> str:
 
 
 def clear_review(pr: str) -> None:
-    """A fresh review supersedes the recorded verdict the moment it starts."""
+    """Drops the recorded verdict and its saved output, as a fresh review starts."""
     record = _load(pr)
     record.pop("review", None)
     _store(pr, record)
@@ -246,25 +181,10 @@ def claude_id(pr: str, kind: str) -> str | None:
 
 
 def set_claude_id(pr: str, kind: str, cid: str) -> None:
-    """Remember the conversation id, so an evicted session can be resumed.
+    """Records the conversation id, so an evicted session can be resumed.
 
-    The zmx session and its Claude process are what the keep-warm bound
-    reclaims; the conversation itself lives on disk under the id. Holding the
-    id here is what turns eviction from losing a conversation into closing a
-    window on it.
-
-    The id being replaced is kept rather than dropped. A fresh review or
-    converge mints a new id and lands here, and the conversation it displaces is
-    still on disk — but nothing pointed at it any more, so to the operator it
-    was simply gone, and the only way back was reading the id out of a transcript
-    store by hand. Bounded, because this is a way back to the last few and not
-    an archive: the transcripts themselves are Claude's and outlive it either
-    way.
-
-    Bringing a replaced one back is the same write the other way round: the one
-    brought back leaves the list, so it is never offered as its own way back,
-    and the one it displaces joins it. When each was replaced is kept beside the
-    list, since an id alone gives the reader nothing to choose by.
+    The id it replaces moves to the front of `superseded`, with when it was replaced, and `cid`
+    leaves that list, so restoring an old id swaps the two.
     """
     record = _load(pr)
     held = record.setdefault("claude", {})
@@ -296,8 +216,7 @@ def record_gate(
     blocked_exit: int | None = None,
     superseded_exit: int | None = None,
 ) -> None:
-    """Note a gate run started. The exit codes say how to read its exit, so a
-    run is judged by the config it started under."""
+    """Records a started gate run, with the exit codes of the config it started under."""
     record = _load(pr)
     record["gate"] = {
         "pid": pid,
@@ -312,10 +231,7 @@ def record_gate(
 
 
 def _pid_alive(pid: int) -> bool:
-    # A child of this board that has exited but never been waited on is still
-    # in the process table and still answers the probe below. Waiting on it
-    # here is what makes the answer honest. A pid that is not this board's
-    # child — a gate an earlier board started — is left to the probe.
+    # Reaps an exited child first, since a zombie still answers `kill(pid, 0)`.
     if pid > 0:
         with contextlib.suppress(OSError):
             if os.waitpid(pid, os.WNOHANG)[0] == pid:
@@ -330,17 +246,9 @@ def _pid_alive(pid: int) -> bool:
 
 
 def _gate_state(gate: dict) -> str:
-    """running, passed, blocked, superseded or failed — from the exit file, then the pid.
+    """Returns running, passed, blocked, superseded or failed, from the exit file, then the pid.
 
-    The exit file is written by the wrapper as its last act, so it is the
-    authority; a missing exit file with a dead pid means the run was killed,
-    which is a failure and not something to wait on.
-
-    A blocked run, one leaving with the `[gate] blocked_exit` it started
-    under, is its own state, not a red: nothing was compiled or tested, so it is
-    neither a pass nor a verdict on the branch. A superseded one is the same
-    shape, for the revision that overtook it. Without those codes every
-    non-zero exit is a failure.
+    The exit file is written last, so a dead pid without one means the run was killed.
     """
     exit_file = gate.get("exit_file") or ""
     try:
@@ -365,19 +273,11 @@ def snapshot(
     work_sessions: dict[str, str] | None = None,
     attention_since: dict[str, float] | None = None,
 ) -> dict:
-    """Workflow state per pull request number, for the page.
+    """Returns workflow state per pull request number, for the page.
 
-    `pulls` carries each PR's number and head sha; `live_reviews` maps a PR
-    number to its review pane's current text, for the ones with a review
-    session running; `converge_sessions` maps a PR number to `running`, `idle`,
-    `stalled` or `ended` for the ones with a converge session, which is the liveness signal
-    that needs no artifact. A PR with nothing going on is simply absent, so the
-    page never has to filter out empty entries.
-
-    `work_sessions` is the same signal for the `/pr` run that opened the pull
-    request, which is keyed by a todo id rather than by a number and so had no
-    way to reach a card at all — the caller resolves that, and what arrives
-    here is already keyed by pull request like everything else.
+    `live_reviews` maps a number to its running review pane's text. `converge_sessions` and
+    `work_sessions` map a number to its session's state (`running`, `idle`, `stalled` or
+    `ended`). A pull request with nothing going on is absent.
     """
     converge_sessions = converge_sessions or {}
     idle_reviews = idle_reviews or set()
@@ -392,16 +292,7 @@ def snapshot(
         record = _load(pr)
         entry: dict = {}
 
-        # Carried on the entry rather than gathered by a second pass over the
-        # records: this loop has the record open already, and the pin was
-        # reaching the page through no path at all — the button wrote it and
-        # nothing ever read it back, so the card could not draw itself pinned,
-        # the column could not order by it, and the toggle recomputed "want" from
-        # an always-empty set and so only ever re-pinned.
-        #
-        # It is also why a pinned pull request is the one thing that keeps an
-        # otherwise idle entry alive below: absent from the snapshot, it would be
-        # absent from the pin list built off it, which is the same silence again.
+        # A pin alone keeps an entry, since the page builds its pin list from this snapshot.
         if record.get("pinned"):
             entry["pinned"] = True
 
@@ -415,15 +306,12 @@ def snapshot(
                 entry["review"] = verdict
                 entry["review_sha"] = head
             else:
-                # No verdict on screen: either it is still working, or it is a
-                # session sitting at its prompt that will never produce one.
+                # An idle session at its prompt will never print a verdict.
                 entry["review"] = "idle" if pr in idle_reviews else "running"
         elif review:
             entry["review"] = review.get("verdict")
             entry["review_sha"] = review.get("sha")
             if review.get("sha") and head and review["sha"] != head:
-                # Judged a commit that is no longer the head: say so rather
-                # than colouring the queue with a verdict about the past.
                 entry["review_stale"] = True
 
         gate = record.get("gate") or {}
@@ -434,14 +322,7 @@ def snapshot(
             if gate.get("sha") and head and gate["sha"] != head:
                 entry["gate_stale"] = True
 
-        # The conversations a fresh review or converge has replaced, by kind, so
-        # the view can offer a way back to one. The ids themselves rather than a
-        # count, because a row with no id has nothing to reopen — five per kind
-        # at most, and only for a pull request that has actually replaced one,
-        # so it costs less than the round trip it saves. Written only where
-        # there are any, following every other key here: an entry is absent for
-        # a pull request with nothing going on, and a key carrying an empty map
-        # would make every quiet one look like it had something.
+        # Set only when non-empty, so a quiet pull request stays absent from the snapshot.
         replaced = {
             kind: [str(cid) for cid in ids if cid]
             for kind, ids in (record.get("superseded") or {}).items()
@@ -462,10 +343,8 @@ def snapshot(
         if work_state:
             entry["work_session"] = work_state
 
-        # When this pull request started waiting on a person, absent while it is
-        # not. Sent as the moment rather than a duration so the page renders a
-        # live age from it, and so the payload is identical between polls while
-        # nothing changes — which is what lets the page skip a redraw.
+        # A timestamp, not a duration, so the payload stays identical between polls and the
+        # page can skip a redraw.
         stalled = attention_since.get(pr)
         if stalled:
             entry["attention"] = stalled
@@ -490,22 +369,13 @@ def snapshot(
                     "skipped_areas",
                     "scope",
                     "classified",
-                    # When the run last said anything. Carried because the
-                    # artifact is stamped at phase boundaries and nowhere in
-                    # between, so "implementing" is a claim about the moment it
-                    # was written and not about now. Dropping it left a phase
-                    # from an hour ago rendering identically to one from five
-                    # seconds ago, which is most of what "the card does not
-                    # match the session" looks like from the outside.
+                    # Stamped only at phase boundaries, so the page can show how old a phase is.
                     "at",
                     "trunk_red_claims",
                 )
             }
-            # A settled, still-fresh converge verdict is a second review-verdict
-            # source. The board's own review sessions keep precedence; converge
-            # fills in when there is no review verdict, or only a stale one —
-            # which is also the common case after converge fixed anything, since
-            # its commits move the head out from under the old review.
+            # A settled, fresh converge verdict fills in when the review has none or only a stale
+            # one, which is common after converge commits fixes.
             verdict = run.get("verdict")
             if (
                 run.get("stop")

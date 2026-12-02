@@ -1,13 +1,7 @@
-"""Records the providers emit, and the derived state the board renders.
+"""Frozen, JSON-serialisable records the providers emit and the board renders.
 
-Everything here is a frozen dataclass so a snapshot cannot be mutated after a
-provider hands it over, and everything is JSON-serialisable through `jsonable`
-so `--dump-state` and `/api/state` emit the same bytes.
-
-The one rule the whole file exists to serve: an absent provider is not an empty
-provider. A pool nobody configured renders as "not configured", never as "no
-slots held", and a cache that could not refresh renders its last good value with
-an age and the error that stopped it, never as nothing.
+An absent provider is never an empty one: an unconfigured pool renders as "not
+configured", and a failed refresh keeps its last good value with its age and error.
 """
 
 from __future__ import annotations
@@ -18,9 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-# Gate verdicts, worst first. Combining a PR's required labels takes the first
-# verdict in this order that any label produced, so one SKIPPED label is never
-# swallowed by a VERIFIED one beside it.
+# Gate verdicts, worst first. Combining labels takes the worst verdict, so one
+# skipped label is never hidden by a verified one beside it.
 VERDICT_ORDER = (
     "mutated",
     "failed",
@@ -35,7 +28,7 @@ VERDICT_ORDER = (
 
 
 def jsonable(value: Any) -> Any:
-    """Convert a record tree to JSON-native types."""
+    """Converts a record tree to JSON-native types."""
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return {f.name: jsonable(getattr(value, f.name)) for f in dataclasses.fields(value)}
     if isinstance(value, dict):
@@ -50,17 +43,15 @@ def jsonable(value: Any) -> Any:
 
 
 def find_pull(pulls: list[dict], number: str) -> dict | None:
-    """The pull request numbered `number` in a snapshot's `pulls`, or None."""
+    """Returns the pull request numbered `number` in `pulls`, or None."""
     return next((p for p in pulls if str(p.get("number")) == str(number)), None)
 
 
 @dataclass(frozen=True)
 class Panel:
-    """One provider's contribution to the snapshot, with its own honesty flags.
+    """One provider's panel. `present` false means unconfigured; `ok` false means failed.
 
-    `present` false means nothing was configured to fill this panel. `ok` false
-    with `present` true means the provider was configured and failed, in which
-    case `data` may still hold the last good value and `stale` says so.
+    A failed panel's `data` may still hold its last good value, flagged `stale`.
     """
 
     name: str
@@ -79,9 +70,8 @@ class Panel:
 class Slot:
     """One build lane.
 
-    `occupied` is whether a lane file exists, which is a different question from
-    whether its holder pid could be read. A lane whose file is half-written is
-    held by something the board cannot name, and must never render as free.
+    `occupied` is whether a lane file exists, even when its holder pid is unreadable:
+    a half-written lane file must never render as free.
     """
 
     n: int
@@ -94,21 +84,18 @@ class Slot:
     alive: bool | None = None
     reserved: bool = False
     malformed: str | None = None
-    # A lane the board took to cap this machine, rather than a build. Nothing
-    # runs in one, so every judgment drawn from a holder's process tree - the
-    # wedge verdict, the long-hold item, the budget bar - measures something
-    # that was never going to happen.
+    # A lane the board holds to lower the machine's cap. Nothing runs in it, so no
+    # process-tree judgment (wedge, long hold, budget) applies.
     held: bool = False
 
 
 @dataclass(frozen=True)
 class Waiter:
-    """One queued ticket. `rank` is the position the control script would admit."""
+    """One queued ticket. `rank` is its admission position in the control script."""
 
     pid: int
     arrival: float | None = None
-    # What the control script ranks this waiter by, earlier than `arrival` when
-    # its caller carried the arrival of the work it belongs to.
+    # Earlier than `arrival` when the caller carried over its parent work's arrival.
     rank_arrival: float | None = None
     label: str | None = None
     priority: str = "unknown"
@@ -119,9 +106,8 @@ class Waiter:
     format_version: int = 1
     rank: int | None = None
     malformed: str | None = None
-    # Why this ticket is waiting while lanes sit free, when that is the case.
-    # A waiter's cap is what its own copy of the control script computed, and a
-    # smaller one cannot see the lanes above it however idle they are.
+    # Why this ticket waits while lanes sit free. Each waiter computes its own cap,
+    # and a smaller cap cannot use the lanes above it.
     cap_note: str | None = None
 
 
@@ -152,8 +138,7 @@ class GateRun:
     skipped: bool = False
     skipped_hooks: tuple[str, ...] = ()
     behind_commits: int | None = None
-    # `fast` or `full` for the ios and android halves (#8275), None for a label
-    # that runs the same checks under either tier.
+    # `fast` or `full`, or None for a label that runs the same checks in either tier.
     tier: str | None = None
 
 
@@ -202,41 +187,27 @@ class PullRequest:
     checks_detail: str | None = None
     # The names of the checks that failed, when `checks` is `failed`.
     checks_failing: tuple[str, ...] = ()
-    # GitHub's review decision: APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or
-    # None where the base branch asks for no review.
+    # APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or None when no review is required.
     review: str | None = None
-    # Whether the head branch lives in a fork, where a local branch of the same
-    # name is somebody else's.
+    # A fork's head branch is not the local branch of the same name.
     fork: bool = False
-    # OPEN for everything the list endpoint returns; MERGED/CLOSED for a pull
-    # that left the open set but still has live board sessions, which keeps its
-    # card on the board until the user dismisses it.
+    # MERGED or CLOSED keeps a pull with live board sessions on the board until
+    # the user dismisses it.
     state: str = "OPEN"
-    # The /pr pipeline's run artifact for this branch (providers/prruns.py),
-    # when its worktree carries one. Advisory: verdicts and blocked-on-a-human
-    # states, never an attestation.
+    # The branch's pipeline run artifact. Advisory only, never an attestation.
     pr_run: dict | None = None
-    # The newest commit on this branch, in the worktree and on the remote, each
-    # `{sha, subject, ts}` where they could be described. Kept as two rather than
-    # one plus a flag, because the useful reading is what each side is *at* —
-    # "pushed" is the answer only when they agree, and when they do not the two
-    # subjects say which way round it is.
+    # The newest commit locally and on the remote, each `{sha, subject, ts}`. Two
+    # subjects show which side is ahead when they differ.
     local_head: dict | None = None
     remote_head: dict | None = None
 
 
 @dataclass(frozen=True)
 class HeavyProcess:
-    """One matched process tree, rolled up from its root.
+    """One matched process tree, reported once at its root with its subtree's cost.
 
-    It is reported once, at that root, with its whole subtree's cost folded in.
-    Reporting every process would drown the panel: one `cargo test` is hundreds
-    of `rustc`, and the number that matters is how many independent builds are
-    running, not how many processes they forked.
-
-    `slotted` is whether the root's ancestry reaches a process that currently
-    holds a build lane. False means this work is outside the cap entirely, which
-    is the whole reason the panel exists.
+    `slotted` is whether the root descends from a build lane holder. False means the
+    work runs outside the cap.
     """
 
     pid: int
@@ -249,10 +220,8 @@ class HeavyProcess:
     processes: int = 1
     slotted: bool = False
     slot: int | None = None
-    # What the tree is doing, not what it is: `active`, `daemon` (a build daemon
-    # parked between builds) or `remnant` (idle and orphaned, or idle for long
-    # enough that nobody is waiting on it). The distinction is the difference
-    # between five problems and one.
+    # `active`, `serving` (a daemon doing an admitted build's work), `daemon`
+    # (parked between builds) or `remnant` (idle and orphaned, or idle too long).
     activity: str = "active"
     age_seconds: float | None = None
     worktree: str | None = None
@@ -261,17 +230,10 @@ class HeavyProcess:
 
 @dataclass(frozen=True)
 class InteractiveBuild:
-    """A build a person started in an IDE, which the lane cap never sees.
+    """A build started in an IDE, outside the lane cap, shown in the reserved lane row.
 
-    Interactive builds bypass admission by design: only the FFI subtask of a
-    Studio build takes the interactive slot, so the reserved lanes read idle
-    while the user's own build burns cores in a daemon. This is what the board
-    puts in the reserved lane row so the human's work is visible where they
-    look for it. It is not a lane holder and claims none of a lane's semantics.
-
-    One build owns as many process trees as the IDE gave it, so `pid` is the
-    busiest of them and `pids` is all of them. Everything measured is summed
-    across the set: a build drawn once must account for itself once.
+    It is not a lane holder. `pid` is its busiest process tree, `pids` all of them,
+    and every measurement is summed across `pids`.
     """
 
     kind: str
@@ -286,33 +248,21 @@ class InteractiveBuild:
 
 @dataclass(frozen=True)
 class LaneActivity:
-    """What a lane holder's process tree is actually doing.
-
-    A lane can be held by a process that is alive and doing nothing: an sccache
-    client blocked forever on a socket whose server died, or a `cargo` left
-    sleeping with no children. `alive` cannot tell those apart from a build that
-    is simply slow, and CPU can.
-    """
+    """What a lane holder's process tree is doing. CPU tells a stuck holder from a slow one."""
 
     found: bool
     processes: int = 0
     cpu_percent: float = 0.0
     cpu_seconds: float | None = None
-    # The deepest process in the tree that is doing nothing. It is the one worth
-    # killing: the standing rule is to kill the wedged grandchild, never the
-    # wrapper holding the lane, which would leave the lane leaked instead.
+    # The deepest idle process: the one to kill. Killing the wrapper that holds
+    # the lane would leak the lane.
     idle_pid: int | None = None
     idle_name: str | None = None
     idle_command: str | None = None
     idle_depth: int = 0
-    # Past its pool's long-hold mark with nothing in the tree running. Held here
-    # rather than in a separate map so a lane's activity and the verdict drawn
-    # from it can never disagree.
     wedged: bool = False
-    # A compile client in the tree is waiting on an sccache server that is busy
-    # compiling. Under load the server queues requests, so a client can wait
-    # with nothing of its own running yet, and that is a queue, not a wedge: a
-    # dead or jammed server compiles nothing for anyone.
+    # A compile client waits on a busy sccache server. That is a queue, not a
+    # wedge: a dead server compiles nothing for anyone.
     served: bool = False
 
 
@@ -320,9 +270,7 @@ class LaneActivity:
 class Item:
     """A computed thing a human has to decide about.
 
-    `command` is the exact shell the board would run if it ran anything. It runs
-    nothing: the board's only write is reprioritize, so every other item offers
-    the command to copy rather than a button that pretends.
+    `command` is a shell command offered for the user to copy. The board never runs it.
     """
 
     key: str
@@ -331,9 +279,8 @@ class Item:
     rank: int
     title: str
     why: str
-    # An absolute epoch, never an age. The page recomputes every age from `now`
-    # each second, so a payload that carried ages would differ on every request
-    # and the ETag would never match.
+    # An absolute epoch, never an age, so the payload and its ETag stay stable
+    # while the page recomputes ages each second.
     since: float | None = None
     meta: str | None = None
     command: str | None = None

@@ -1,28 +1,10 @@
-"""A breakage claimed on the trunk itself: what the board shows, and who fixes it.
+"""Breakages claimed on the trunk: the stuck items the board shows, and the lead that fixes them.
 
-When the trunk is red every branch whose gate reaches the broken check is held
-up by it, so it outranks anything about one branch. The record is the repo's own
-`[trunk_red] script`, read through `providers.trunkred`, and a board without it
-shows nothing.
-
-The board also acts on it, when the config asks (`[trunk_red] lead = true`):
-
-* **One lead session owns a red trunk.** While any claim is open the board keeps
-  one Claude session, `<board>-dev-red-lead`, in the main checkout, briefed by
-  `prompts/trunk-red-lead.md` to take over every claim, fix it and merge the fix.
-  It is keyed by no card, so no merge teardown or reap reaches it. A lead that
-  dies is started again, after a delay that doubles with each recent start so a
-  lead that crashes on launch cannot fork a session every tick. A lead that has
-  ended its turn with claims still open is nudged rather than restarted, since
-  nothing else would ever wake it.
-* **A converge that stopped `base-broken` is restarted once its claims are
-  fixed.** Through the same action the Converge button takes, whose prologue
-  rebases a branch that is behind its base, so the restarted run starts on the
-  fix. Once per stop: the stop's own stamp is remembered, so a restart that
-  fails before it stamps anything can never be repeated into a loop.
-
-The supervision runs on its own timer in the server, never on the page's poll,
-because a red trunk overnight is exactly when nobody has the page open.
+Claims come from the repo's `[trunk_red] script`, read through `providers.trunkred`.
+With `[trunk_red] lead = true` the board keeps one lead session alive while any claim
+is open, and restarts each `base-broken` converge once its claims are fixed. This
+runs on the server's own timer rather than the page's poll, so it works with no
+page open.
 """
 
 from __future__ import annotations
@@ -48,9 +30,8 @@ from providers import write_json
 CONFIRMED_TTL_SECONDS = 48 * 3600
 
 TICK_SECONDS = 30.0
-# How long the lead must sit silent at its prompt before it counts as resting.
-# The screen says the turn is over, and this keeps the gap between two tool
-# calls from reading as one.
+# Silence at the prompt needed before the lead counts as resting, so a pause
+# between two tool calls does not.
 REST_SECONDS = 90.0
 # How often a resting lead is reminded of claims it already knows about. A new
 # claim it was never told of is said at once.
@@ -62,8 +43,7 @@ RESPAWN_WINDOW_SECONDS = 3600.0
 # can stop `base-broken` after its claims were fixed, and only a sweep finds it.
 SWEEP_EVERY_SECONDS = 300.0
 
-# Named as it was under `[dev_red]`, so a running board keeps its lead's spawns
-# and the converges it already restarted.
+# Renaming this file drops the lead's spawn history and the converges already restarted.
 RECORD = "dev-red.json"
 
 
@@ -170,7 +150,11 @@ def observe_lead(engine: object, name: str) -> str:
 
 
 def next_spawn_at(spawns: list[float], now: float) -> float:
-    """When the lead may next be started, given when it was started before."""
+    """When the lead may next be started, given when it was started before.
+
+    The delay doubles with each recent start, so a lead that crashes on launch is
+    not restarted every tick.
+    """
     recent = [t for t in spawns if now - t < RESPAWN_WINDOW_SECONDS]
     if not recent:
         return now

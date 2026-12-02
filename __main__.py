@@ -1,8 +1,6 @@
-"""Entry point for `python3 scripts/board`.
+"""Entry point for running the board directory with `python3`.
 
-Running the directory puts it on `sys.path`, so the modules import each other by
-plain name and the whole board copies to another project as one directory with
-no packaging, no virtualenv and no lock file.
+Running the directory puts it on `sys.path`, so the modules import each other by plain name.
 """
 
 from __future__ import annotations

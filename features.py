@@ -1,10 +1,7 @@
-"""Which of the board's features this config turns on.
+"""Which of the board's features the config turns on.
 
-One map, built once from the config, answers that question everywhere: the
-snapshot sends it so the page draws only what is configured, and the server
-checks it before any route acts. A section's presence turns its feature on, and
-`enabled = false` turns it off without deleting the section, which `config.py`
-applies by leaving that section `None`.
+A config section's presence turns its feature on. `config.py` leaves a section with
+`enabled = false` as `None`, so it reads as off here.
 """
 
 from __future__ import annotations
@@ -28,8 +25,7 @@ def of(cfg: BoardConfig) -> dict[str, bool]:
         "trunk_red": cfg.trunk_red is not None,
         "coordinator": cfg.coordinator is not None,
         "gate": cfg.gate is not None and cfg.gate.run is not None,
-        # Where a pull request's verdict comes from: local gate artifacts, its
-        # GitHub checks, or, with neither on, nothing but its review state.
+        # With neither verdict on, a pull request shows only its review state.
         "gate_verdicts": cfg.verdict == "artifacts",
         "check_verdicts": cfg.verdict == "checks",
         "work_prefix": cfg.work.prefix is not None,

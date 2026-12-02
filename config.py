@@ -1,10 +1,7 @@
 """`.board.toml` loading.
 
-The board is meant to be copied into another repo, so nothing about a project
-is compiled in: the pools, their file layouts, the trunk branch and the required
-gate labels are all config. A key the file does not set falls back to a default
-that is safe rather than convenient, and a pool the file does not mention is
-absent, never empty.
+Nothing about a project is compiled in. An unset key falls back to a safe default, and a pool
+the file does not mention is absent, never empty.
 """
 
 from __future__ import annotations
@@ -35,17 +32,14 @@ DEFAULT_PATTERNS = (
     "kotlinc",
     "java GradleDaemon",
     "java KotlinCompileDaemon",
-    # Catches a compiled test or benchmark binary run directly, which carries no
-    # toolchain name of its own.
+    # A test or benchmark binary run directly carries no toolchain name.
     "/target/release/deps/",
     "/target/debug/deps/",
 )
 
 
-# The build daemons that live between builds by design. Matched as substrings on
-# the whole command line, because what marks one is a distinctive argument or
-# main class rather than the executable, which is a bare `java`. `--start-server`
-# is what separates the sccache server from an `sccache rustc ...` client.
+# Build daemons that idle between builds by design. Matched as substrings of the command line,
+# since the executable is often a bare `java`. `--start-server` excludes `sccache rustc` clients.
 DEFAULT_DAEMON_PATTERNS = (
     "GradleDaemon",
     "KotlinCompileDaemon",
@@ -58,8 +52,7 @@ ACCENT_DAY = "#2659b8"
 ACCENT_NIGHT = "#79aaf2"
 # `[theme]` font keys and the stylesheet token each one sets.
 FONT_TOKENS = {"font_ui": "ui", "font_mono": "mono", "font_display": "disp"}
-# A key of `[theme.day]` or `[theme.night]`: a custom property of the page's
-# stylesheet, without its leading `--`.
+# A `[theme.day]` or `[theme.night]` key: a stylesheet custom property without its `--`.
 THEME_TOKEN_RE = re.compile(r"[a-z][a-z0-9-]*")
 
 DEFAULT_FILENAME = ".board.toml"
@@ -85,7 +78,7 @@ class GitHubConfig:
     trunk_patterns: tuple[str, ...] = ()
     # `gh pr list --author`, such as "@me". None lists every author's.
     author: str | None = None
-    # One of `VERDICTS`. `parse` resolves it, so it is never left unset.
+    # One of `VERDICTS`.
     verdict: str = "checks"
     # With `verdict = "checks"`, the check names that must pass. Empty means
     # every check on the head commit counts.
@@ -116,35 +109,23 @@ class PoolConfig:
     name: str
     dir: Path
     total: int = 0
-    # Lanes held back for interactive builds. The control script reserves by
-    # count and fills from the lowest lane, so the reserve is the top `reserve`
-    # lanes by construction. No lane file marks itself.
+    # Lanes held back for interactive builds. The control script fills from the lowest lane,
+    # so the reserve is always the top `reserve` lanes.
     reserve: int = 0
     control: Path | None = None
-    # How this pool is named to the control script, for a machine that runs more
-    # than one. `None` means the script has no way to name it, in which case the
-    # board offers no queue controls for the pool rather than shelling a command
-    # whose form it is guessing at.
+    # How the control script names this pool. `None` means it cannot, and the board offers
+    # no queue controls for the pool.
     control_pool: str | None = None
     key: str = "key"
     fields: tuple[str, ...] = ()
-    # How an operator releases one lease of this pool. `{key}` is the lease's
-    # key. The board never runs it: it is offered to copy, because reclaiming a
-    # device is a decision, not a refresh.
+    # How an operator releases one lease, with `{key}` as the lease's key. Offered to copy,
+    # never run.
     release_command: tuple[str, ...] = ()
     long_hold_seconds: float = 1800.0
     slow_wait_seconds: float = 600.0
-    # How many recent holds of a label make up its typical duration, and how
-    # much of the log to read looking for them. The window is a line count
-    # rather than a span, so how far back it reaches depends on how busy the
-    # pool has been: on a machine running the lanes hard, 1000 lines was a
-    # single day. A label that does not run daily then has no samples in the
-    # window and its bar falls back to `long_hold_seconds`, which is a
-    # flag-this-as-long threshold and says nothing about that label. Reaching
-    # back about a week costs one parse per `history_ttl` and never displaces a
-    # label's newest records: the events are read newest-first, so a label
-    # already holding `typical_samples` of them is untouched and a label short of
-    # that is topped up with older ones rather than swapped onto them.
+    # How many recent holds of a label make up its typical duration, and how many log lines
+    # to search for them. The window is a line count, not a span, so on a busy pool it must
+    # be deep enough for a label that does not run daily to have samples.
     typical_samples: int = 8
     history_lines: int = 5000
     ttl: float = 1.0
@@ -162,23 +143,19 @@ class WorktreeConfig:
 class GateConfig:
     """The project's gate: the command that runs it and the artifacts it records.
 
-    A worktree is gated when it holds a passing artifact under `dir` for every
-    one of `labels`. `run` is what the Run gate button runs in the pull
-    request's worktree. Unset, the button is not drawn.
+    A worktree is gated when it holds a passing artifact under `dir` for every one of
+    `labels`. `run` is what the Run gate button runs, and the button is hidden when unset.
 
-    The rest describe a richer gate, and each is off when unset. A label in
-    `tiered_labels` may pass on a fast tier, which counts only when
-    `tier_script` says the worktree's diff asks no more. An artifact under
-    `push_subset_label` recorded by a push vouches only for the push hooks. A
-    run leaving with `blocked_exit` never got to test anything, and one leaving
-    with `superseded_exit` stood down for a newer revision. Neither is a red.
+    The rest are off when unset. A label in `tiered_labels` may pass on a fast tier, which
+    counts only when `tier_script` says the diff asks no more. A push-recorded artifact under
+    `push_subset_label` vouches only for the push hooks. A run exiting `blocked_exit` tested
+    nothing and one exiting `superseded_exit` stood down for a newer revision: neither is a red.
     """
 
     run: str | None = None
     dir: str = ".gate-runs"
     labels: tuple[str, ...] = ()
-    # Offered to copy, never run. `{worktree}` is the worktree's path. Unset
-    # means a card names the problem without claiming to know the fix.
+    # Offered to copy, never run. `{worktree}` is the worktree's path.
     copy_command: str | None = None
     verify_command: str | None = None
     tier_script: Path | None = None
@@ -208,50 +185,40 @@ class InteractiveApp:
 class ProcessConfig:
     ttl: float = 10.0
     patterns: tuple[str, ...] = ()
-    # How many unslotted builds it takes before the board calls it a problem.
-    # Some uncapped work is deliberate, a developer's own terminal build for
-    # instance, so one is not news. Nine at once is what ate the machine.
+    # How many unslotted builds it takes before the board calls it a problem. One is often
+    # deliberate, such as a developer's own terminal build.
     alert_unslotted: int = 3
     # Rows shown in the panel. The counts and totals cover everything.
     top: int = 8
-    # A lane past its long-hold mark whose whole process tree is under this much
-    # CPU is reported wedged rather than slow. `%CPU` is a decaying average, so
-    # a tree beneath it has been quiet for a while, not merely between bursts.
+    # A lane past its long-hold mark whose process tree is under this CPU is reported wedged.
+    # `%CPU` is a decaying average, so this means quiet for a while, not between bursts.
     wedge_cpu_percent: float = 1.0
-    # What turns unslotted work from a fact into an alarm. Count alone never
-    # does: seventeen small incremental compiles on an idle machine are not the
-    # same event as nine cross-compiles in a swap storm, and colouring them the
-    # same teaches the reader to ignore the colour.
+    # What turns unslotted work from a fact into an alarm. Count alone never does, since many
+    # small compiles on an idle machine are no emergency.
     alarm_load_per_core: float = 4.0
     alarm_cpu_percent: float = 400.0
     alarm_rss_gb: float = 8.0
     # macOS reports 2 (warning) readily under ordinary load, so the default
     # alarms only on 4 (critical). Set it to 2 to include warning.
     alarm_pressure_level: int = 4
-    # Where a matched process stops being a build that is running. Deliberately
-    # low: a compile between two source files still shows several percent, while
-    # a parked daemon sits near zero.
+    # Where a matched process stops counting as a running build. Low, since a parked daemon
+    # sits near zero while a compile between files still shows several percent.
     active_cpu_percent: float = 5.0
-    # How long anything is too new to judge by its CPU at all. A build that has
-    # just started is resolving dependencies, not burning cores, and calling it
-    # a leftover the moment its parent shell exits would be wrong.
+    # How long a process is too new to judge by its CPU. A build that has just started is
+    # resolving dependencies, not compiling.
     young_seconds: float = 180.0
-    # How long a quiet process with a living parent keeps the benefit of the
-    # doubt before it is called a leftover.
+    # How long a quiet process with a living parent may idle before it is called a leftover.
     remnant_idle_seconds: float = 600.0
     daemon_patterns: tuple[str, ...] = DEFAULT_DAEMON_PATTERNS
-    # What a lane holder's process tree has to mention for a busy build daemon
-    # to be presumed to be working for it. Lowercase; matched against the
-    # lowercased command.
+    # What a lane holder's process tree must mention for a busy build daemon to count as
+    # working for it. Matched lowercase against the lowercased command.
     gradle_markers: tuple[str, ...] = ("gradle",)
-    # Whose build a process is, answered from its ancestry: an agent's, one of
-    # the `interactive_apps`, or a terminal's. `terminal_markers` are how a login
-    # shell reaches a terminal: `/usr/bin/login` covers most on macOS, and a
-    # Linux terminal's shell hangs directly off the emulator.
-    # The agent's own process name. Checked first and decisive, because an
-    # agent's shell hangs off it and that shell hangs off the user's terminal.
+    # Whose build a process is comes from its ancestry: an agent's, an `interactive_apps`
+    # entry's, or a terminal's. The agent is checked first, since its shell hangs off a terminal.
     agent_process: str = "claude"
     interactive_apps: tuple[InteractiveApp, ...] = ()
+    # How a login shell reaches a terminal: `/usr/bin/login` on most of macOS, the emulator
+    # itself on Linux.
     terminal_markers: tuple[str, ...] = (
         "/usr/bin/login",
         "iTerm.app",
@@ -281,8 +248,7 @@ class ExecProviderConfig:
 # Where a lane's devices come from, beside the ones it lists itself: the runner
 # answering `devices --json`, or adb's attached phones and this machine's AVDs.
 DEVICE_SOURCES = ("runner", "adb")
-# What a device id may hold. It reaches the runner as an argument and names no
-# file, so this is the alphabet of an adb serial, an AVD and a simulator name.
+# The alphabet of an adb serial, an AVD and a simulator name. It reaches the runner as an argv.
 DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 # A lane id names the run's status, history and log files.
 LANE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
@@ -325,18 +291,13 @@ class AppRunLane:
 
 @dataclass(frozen=True)
 class AppRunConfig:
-    """The lanes a run can go to, and where the runner records each one.
-
-    The lanes are the project's business: a repo with one app names one, and
-    the board draws exactly the lanes it is told about.
-    """
+    """The lanes a run can go to, and where the runner records each one."""
 
     lanes: tuple[AppRunLane, ...]
     # Where the runner writes each lane's status, history and log.
     dir: Path
     ttl: float = 3.0
-    # The script the Run button starts. Absent means the board shows the runner
-    # read-only and refuses the endpoint, rather than shelling a guess.
+    # The script the Run button starts. Unset, runs are shown read-only and cannot start.
     runner: Path | None = None
 
     @property
@@ -349,12 +310,10 @@ class AppRunConfig:
 
 @dataclass(frozen=True)
 class AccountsConfig:
-    """The Claude accounts shown in the header, and the tool that switches them.
+    """The Claude accounts shown in the header, and the external tool that switches them.
 
-    `command` answers `status --json`, `use <name>` and `refresh`. The board
-    keeps no account logic of its own: which login every session reads, and how
-    a switch keeps each login alive, belong to that tool. So an operator with
-    one account leaves the section out and the header draws no chip.
+    `command` answers `status --json`, `use <name>` and `refresh`. All account logic lives in
+    that tool, not the board.
     """
 
     command: Path
@@ -363,16 +322,12 @@ class AccountsConfig:
 
 @dataclass(frozen=True)
 class TrunkRedConfig:
-    """The repo's record of a breakage on the trunk itself, and the session that fixes it.
+    """The repo's record of breakages on the trunk itself, and the session that fixes them.
 
-    `script` answers `list --json` and lives in the main checkout, never in the
-    tree the board runs from, so a board on an older branch still reads the
-    current record. `lead` is what lets the board act on it: spawn the session
-    that owns every open claim, and restart each converge that stopped waiting
-    on one once its claims are fixed. Off unless the config asks, because a
-    board started by a test against this repo must never spawn a real session.
-    `session_env` is set on the lead's launch line, so everything it runs
-    inherits it.
+    `script` answers `list --json` and is read from the main checkout, so a board on an older
+    branch still sees the current record. `lead` lets the board spawn the session owning every
+    open claim and restart converges that waited on one. It is off by default, so a board a
+    test starts never spawns a real session. `session_env` is set on the lead's launch line.
     """
 
     script: str
@@ -385,18 +340,13 @@ class TrunkRedConfig:
 class CoordinatorConfig:
     """The always-running session that steers every open pull request towards merge.
 
-    The board does the watching and the session the judging: each tick sorts the
-    open pull requests into states, and the session is woken only when one has
-    entered a state with something to do, no more often than `every_minutes`,
-    or after `heartbeat_minutes` with nothing to do at all. `model` is the one it
-    runs on, the board's own default when unset.
+    The session is woken when a pull request enters a state with something to do, at most
+    every `every_minutes`, or after `heartbeat_minutes` with nothing to do. `model` defaults
+    to the board's own.
 
-    Every `health_every_minutes` the board also reads the machine: memory
-    pressure at warning or worse, swap past `swap_alarm_gb`, or free disk under
-    `disk_alarm_gb` is shown on the button and handed to the session once.
-
-    Once its conversation holds `fresh_above_tokens` of context, the next wake
-    starts it in a fresh one instead, since every reply re-reads all of it.
+    Every `health_every_minutes` the board checks memory pressure, swap past `swap_alarm_gb`
+    and free disk under `disk_alarm_gb`, and hands an alarm to the session once. A wake after
+    the conversation passes `fresh_above_tokens` starts a fresh one.
     """
 
     every_minutes: float = 30.0
@@ -498,9 +448,8 @@ class ThemeConfig:
 class BoardConfig:
     name: str
     repo_root: Path
-    # Everything the board must not lose, in one named directory rather than
-    # derived from wherever the board was started. See `state.py` for why that
-    # derivation had to go.
+    # Everything the board must not lose, in one named directory independent of where the
+    # board was started.
     state_dir: Path = Path()
     source: Path | None = None
     accent_day: str = ACCENT_DAY
@@ -546,13 +495,7 @@ class BoardConfig:
         return None
 
     def pools_of(self, kind: str) -> tuple[PoolConfig, ...]:
-        """Every pool of a kind, in config order.
-
-        A machine can run more than one semaphore: compile lanes and the
-        analyzer lanes ktlint and detekt take, which are separate resources with
-        their own sizes and their own queues. Reading only the first would
-        report half the machine while looking complete.
-        """
+        """Returns every pool of a kind, in config order, since a machine can run several."""
         return tuple(pool for pool in self.pools if pool.kind == kind)
 
 
@@ -628,8 +571,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
     base = source.parent.resolve() if source else cwd
     repo_root = _resolve(str(table.get("repo_root", ".")), base).resolve()
     name = str(table.get("name") or repo_root.name)
-    # Every session this board starts is named after it, and zmx shows every
-    # board's sessions, so the name has to be safe in one and unique per board.
+    # Session names carry the board's name, and the session backend lists every board's sessions.
     if not sessions.BOARD_NAME_RE.fullmatch(name):
         raise ConfigError(
             f"{source or '<config>'}: name '{name}' must be 1 to 32 lowercase letters, "
@@ -637,9 +579,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         )
 
     theme = table.get("theme") or {}
-    # Resolved against the user's home rather than `repo_root`, because a
-    # relative state directory would put it back inside a checkout, which is
-    # the coupling the explicit directory exists to break.
+    # Not resolved against `repo_root`, so the state directory never lands inside a checkout.
     stored = table.get("state") or {}
     if not isinstance(stored, dict):
         raise ConfigError(f"{source or '<config>'}: [state] must be a table")
@@ -861,8 +801,7 @@ def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitH
         return tuple(value)
 
     patterns = names("trunk_patterns")
-    # The page matches them too, with `*` and `?` alone, so a `[` class that
-    # only Python would honour is refused rather than read two ways.
+    # The page matches these too, with only `*` and `?`, so a `[` class would read two ways.
     if any("[" in pattern for pattern in patterns):
         raise ConfigError(f"{where}: trunk_patterns take only * and ? as wildcards")
     labelled = gate is not None and bool(gate.labels)
@@ -946,8 +885,7 @@ def _worktrees(table: object, source: Path | None) -> WorktreeConfig | None:
     )
 
 
-# The gate keys `[worktrees]` held before `[gate]` existed, by their new names.
-# Refused rather than ignored, since ignoring them would silently drop the gate.
+# Old `[worktrees]` gate keys and their `[gate]` names. Refused, so the gate is never dropped.
 _WORKTREE_GATE_KEYS = {
     "gate_dir": "dir",
     "gates": "labels",

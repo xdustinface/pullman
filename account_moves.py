@@ -1,32 +1,7 @@
-"""Moving running sessions onto the Claude account the operator switched to.
+"""Decides when a running session may be restarted onto a newly switched Claude account.
 
-`claude-account.sh use` swaps the login in the Keychain and `~/.claude.json` at
-once, and a Claude started afterwards reads the new one. A Claude already
-running does not. It holds the access token it logged in with, and that token
-was measured at a six-hour life, so the old account went on being billed for
-most of a day after a switch that looked finished. Starting the Claude again is
-what makes it read the login, and the board can do that without losing anything:
-kill the session and launch Claude with `--resume` on the conversation it was in.
-
-Doing that to a session in the middle of something is what must never happen.
-So a switch records every session live at that moment, and each is moved only
-once it is provably at rest: its Claude drawn back to an empty prompt with
-nothing running beneath it, for long enough that it has not merely paused
-between two steps, and with nobody reading it in the board. Silence is not one
-of the signals and must not become one (see `attention`): a Claude waiting on a
-build prints nothing for minutes.
-
-The same restart cures a session that outlived the operator's macOS login. A
-process started before a login ended keeps that login's bootstrap namespace,
-which is torn down with it: from then on it cannot resolve a host, read the
-keychain, trust a certificate or find its cache folder, so git and gh cannot
-reach GitHub and xcodebuild aborts. Nothing it can do repairs that, and a
-process started in the new login is fine, so those sessions are added to the
-same move and restarted the same careful way.
-
-Everything here is the decision and its bookkeeping. The relaunch itself is
-`actions.accounts.move_session`, and the pass that asks is `account_mover`, on
-the workflow poll.
+A running Claude keeps its old login until relaunched, so a session is relaunched with
+`--resume` only once provably at rest. Silence is not rest: a build prints nothing for minutes.
 """
 
 from __future__ import annotations
@@ -45,43 +20,34 @@ import todos
 from providers import write_json
 from providers.processes import subtree_pids
 
-# What a session is, for the move: relaunch it now, leave it until it settles,
-# nothing to do because no Claude is running in it, or never movable.
+# Verdicts: relaunch now, wait, nothing to do (no Claude running), or never movable.
 MOVE = "move"
 WAIT = "wait"
 DONE = "done"
 LEAVE = "leave"
 
-# Why a move was started: onto a newly switched account, or off a macOS login
-# that has since ended. The page words the two differently.
+# Why a move started: an account switch, or a macOS login that has since ended.
 ACCOUNT = "account"
 LOGIN = "login"
 
-# How long a session cut off by an ended login may leave its conversation
-# untouched before it counts as stuck rather than busy. Without the network its
-# turn can never finish and what runs under it is hung on a lookup, so waiting
-# for it to come to rest waits for ever: on the fleet that ended a login, 16
-# sessions sat mid-turn for up to sixteen hours.
+# How long a session cut off by an ended login may leave its transcript untouched
+# before it counts as stuck. Without the network its turn can never finish.
 LOGIN_STUCK_SECONDS = 900.0
 
-# How long a finished move stays readable, so the operator can see what it did
-# and which sessions it could not take. After that it is history, not news.
 SHOWN_AFTER_FINISH_SECONDS = 600.0
 
-# Sessions being restarted this instant, in this process. Anything that types
-# into a session asks first: a prompt sent while its Claude is being replaced
-# lands in nothing and is reported sent.
+# Sessions being restarted right now. Anything that types into a session checks
+# this first, since a prompt sent mid-restart is lost yet reported as sent.
 _moving: set[str] = set()
 _moving_lock = threading.Lock()
 
-# The move record is read, changed and written back by the account switch, by
-# every workflow poll and by the move thread, all at once. A writer that read
-# before a switch would otherwise put the old record back over the new one.
+# The account switch, the workflow poll and the move thread all read-modify-write
+# the record. Without the lock a stale writer would restore the old record.
 _record_lock = threading.Lock()
 
 
 def claim(name: str) -> bool:
-    """Mark a session as being moved. False if something already is moving it."""
+    """Marks a session as being moved. Returns False if it already is."""
     with _moving_lock:
         if name in _moving:
             return False
@@ -119,13 +85,7 @@ def _read() -> dict | None:
 
 
 def begin(account: str, names: list[str], now: float | None = None) -> None:
-    """Start moving every one of `names` onto `account`.
-
-    A second switch replaces the first outright rather than merging with it.
-    Every session live at that moment is on some account other than the new
-    one, including those the previous move already relaunched, so the whole
-    set is owed a move again.
-    """
+    """Starts moving every one of `names` onto `account`, replacing any earlier move."""
     with _record_lock:
         _write(
             {
@@ -143,19 +103,15 @@ def begin(account: str, names: list[str], now: float | None = None) -> None:
 
 
 def owe_restart(names: list[str], login_at: float, now: float | None = None) -> list[str]:
-    """Owe a restart to every one of `names` left over from an earlier login.
+    """Owes a restart to each of `names` left over from an earlier login. Returns those added.
 
-    Returns the ones added. Joins a move still in progress rather than replacing
-    it, since an account move restarts its sessions in exactly the same way. A
-    session this login already settled is not added again: one that could not
-    be restarted would otherwise be retried on every pass, and one with no
-    Claude running in it stays from the earlier login until it is opened.
+    Joins a move in progress. A session this login already settled is not added again,
+    or a restart that failed would be retried on every pass.
     """
     with _record_lock:
         record = _read()
         running = record is not None and not record.get("finished_at")
-        # Carried from one record to the next, since a finished move is replaced
-        # by the next one and its own lists go with it.
+        # Carried over, since the next move replaces a finished record and its lists.
         settled: set[str] = set()
         if record is not None and record.get("login_at") == login_at:
             settled |= set(record.get("login_settled", []))
@@ -191,7 +147,7 @@ def owe_restart(names: list[str], login_at: float, now: float | None = None) -> 
 
 
 def pending() -> dict | None:
-    """The move in progress, or one that finished recently enough to report."""
+    """Returns the move in progress, or one that finished recently enough to report."""
     record = _read()
     if record is None:
         return None
@@ -202,7 +158,7 @@ def pending() -> dict | None:
 
 
 def settle(moved: list[str] = (), done: list[str] = (), left: dict[str, str] | None = None) -> None:
-    """Take sessions off the move, recording how each one ended."""
+    """Takes sessions off the move, recording how each one ended."""
     with _record_lock:
         _settle(moved, done, left or {})
 
@@ -228,19 +184,15 @@ def _settle(moved: list[str], done: list[str], left: dict[str, str]) -> None:
     _write(record)
 
 
-# A transcript can run to tens of megabytes and only its last few entries are
-# needed, so only the end is read. Sized to hold the largest single entry seen
-# (a tool result carrying a whole file); when it does not, the answer is "cannot
-# tell", which leaves the session alone.
+# Only the transcript's tail is read. An entry larger than this yields "cannot tell",
+# which leaves the session alone.
 TRANSCRIPT_TAIL_BYTES = 1 << 20
 
-# How an assistant entry closes a turn: `end_turn` for an answer, and
-# `stop_sequence` for the entry Claude writes itself when it closes a turn left
-# dangling. Any other stop reason, a missing one included, is a turn still going.
+# `stop_sequence` marks a dangling turn Claude closed itself. Any other stop reason,
+# or none, is a turn still going.
 _TURN_CLOSED = frozenset({"end_turn", "stop_sequence"})
 
-# What a local slash command such as `/model` or `/login` files: a caveat, the
-# command and its output, all as user entries the model never answers.
+# User entries a local slash command such as `/model` files. The model never answers them.
 _LOCAL_COMMAND_PREFIXES = (
     "<command-name>",
     "<local-command-stdout>",
@@ -248,13 +200,13 @@ _LOCAL_COMMAND_PREFIXES = (
     "<local-command-caveat>",
 )
 
-# The user entry Claude files when the operator presses Esc, which ends the turn
-# it lands in. Both "... by user]" and "... by user for tool use]" start so.
+# The user entry filed on Esc. It closes the turn it lands in, and covers both the
+# "by user]" and "by user for tool use]" forms.
 _INTERRUPTED = "[Request interrupted by user"
 
 
 def _user_text(message: dict) -> str:
-    """The text a user entry opens with, empty when it opens with something else."""
+    """Returns the text a user entry opens with, or "" when it opens with something else."""
     content = message.get("content")
     if isinstance(content, str):
         return content
@@ -265,17 +217,13 @@ def _user_text(message: dict) -> str:
 
 
 def _entries_from_end(path: Path):
-    """The main conversation's entries at the end of a transcript, newest first.
-
-    Lazy, so a caller that finds its answer in the last few entries parses only
-    those. Raises `OSError` when the transcript cannot be read.
-    """
+    """Yields main-conversation entries from a transcript's tail, newest first. Raises `OSError`."""
     with path.open("rb") as fh:
         size = fh.seek(0, os.SEEK_END)
         fh.seek(max(0, size - TRANSCRIPT_TAIL_BYTES))
         lines = fh.read().split(b"\n")
     if size > TRANSCRIPT_TAIL_BYTES:
-        # The first line of a tail read starts wherever the seek landed.
+        # The first line starts wherever the seek landed.
         lines = lines[1:]
     for raw in reversed(lines):
         try:
@@ -288,23 +236,11 @@ def _entries_from_end(path: Path):
 
 
 def turn_open(path: Path) -> bool | None:
-    """Whether the conversation is in the middle of a turn, or None if unreadable.
+    """Whether the conversation is mid-turn, or None if the transcript is unreadable.
 
-    The screen and the process table can only guess at this, and both guessed
-    wrong: between a tool result and the next tool call Claude is waiting on the
-    model with no child process, and a session woken by a background task's
-    notification goes from an empty prompt to five tool calls inside one poll.
-    Moves killed sessions in exactly those windows. The transcript does not
-    guess: Claude files every tool result and every answer as it happens, so
-    whether its last turn entry closed the turn is the fact itself.
-
-    A notification is queued before it becomes a turn, so a trailing `enqueue`
-    the transcript has not yet dequeued or removed counts as a turn starting.
-
-    Not every user entry starts a turn. A local slash command's entries are
-    passed over, so the entry before them decides, and an interrupt closes the
-    turn it lands in: the entry before one is always a turn left open, a tool
-    result or a half-written answer.
+    Only the transcript knows: the screen and process table cannot see Claude waiting on
+    the model between tool calls. A trailing `enqueue` not yet dequeued counts as a turn
+    starting. Local slash command entries are skipped, and an interrupt closes its turn.
     """
     queued = 0
     try:
@@ -330,14 +266,9 @@ def turn_open(path: Path) -> bool | None:
 
 
 def conversation_model(path: Path) -> str | None:
-    """The exact model the conversation last answered with, or None.
+    """Returns the exact model the conversation last answered with, or None.
 
-    What a relaunch must keep. The `--model` on the old command line is only the
-    model at launch, so a session switched with `/model` since came back on the
-    one it started with; and the board's default is whatever it is today. The
-    transcript names the model on every answer, in full (`claude-opus-5-5`),
-    which also keeps a conversation on an older model from being moved onto the
-    newest one an alias would pick.
+    The launch `--model` misses `/model` switches, and an alias would pick the newest model.
     """
     try:
         for entry in _entries_from_end(path):
@@ -355,10 +286,7 @@ def conversation_model(path: Path) -> str | None:
 def still_at_rest(path: Path, size: int, stuck: bool = False) -> bool:
     """Whether a conversation judged at rest at `size` bytes has stayed that way.
 
-    Asked in the thread that kills the session, immediately before the kill. The
-    verdict came from a poll that may be seconds old, and a session woken since
-    has written to its transcript, so any growth at all refuses the move. A
-    stuck session was judged with its turn open, so only the growth is asked.
+    Any growth refuses the move. A stuck session was judged mid-turn, so only growth counts.
     """
     try:
         now = path.stat().st_size
@@ -368,11 +296,7 @@ def still_at_rest(path: Path, size: int, stuck: bool = False) -> bool:
 
 
 def stuck(record: dict, name: str, transcript: Path | None, now: float | None = None) -> bool:
-    """Whether a session owed a restart for an ended login has stopped for good.
-
-    Only a session the login left behind: one owed an account move alone is
-    working normally, and waits to come to rest however long that takes.
-    """
+    """Whether a session owed a restart for an ended login has stopped for good."""
     if name not in record.get("login_owed", []) or transcript is None:
         return False
     try:
@@ -389,10 +313,9 @@ def typed_but_not_sent(screen: str) -> bool:
 
 
 def process_table() -> list[dict] | None:
-    """Every process's pid, parent, owner, start and command, read once for a pass.
+    """Returns every process's pid, parent, uid, start time and command.
 
-    None when the table could not be read. An empty answer would read as no
-    Claude running anywhere, which settles every owed session as moved.
+    None when unreadable, since an empty table would settle every owed session as done.
     """
     try:
         out = subprocess.run(
@@ -401,8 +324,7 @@ def process_table() -> list[dict] | None:
             text=True,
             timeout=15,
             check=False,
-            # `lstart` is spelled in the locale's words, and only the C one is
-            # what the parse below expects.
+            # `lstart` is localised, and the parse below expects the C locale.
             env={**os.environ, "LC_ALL": "C"},
         ).stdout
     except (OSError, subprocess.SubprocessError):
@@ -425,17 +347,12 @@ def process_table() -> list[dict] | None:
                 "command": parts[8],
             }
         )
-    # The board itself is always running, so a table with nothing in it is a
-    # failed read rather than an empty machine.
+    # The board itself is always running, so an empty table is a failed read.
     return rows or None
 
 
-# Children a Claude keeps for its own sake rather than for a task. A language
-# server lives exactly as long as its Claude and comes back with it, and
-# `caffeinate` holds off sleep for a few minutes and then exits. A restart loses
-# neither, and counting them as work would leave a session at rest owed a move
-# for ever: on the live fleet a `rust-analyzer` was the only child of a session
-# an hour into sitting at its prompt. Anything not named here is work.
+# Children a Claude keeps for itself rather than for a task. A language server comes
+# back with a restart and `caffeinate` exits on its own. Any other child counts as work.
 HELPERS = frozenset(
     {
         "caffeinate",
@@ -461,11 +378,7 @@ def _is_claude(command: str) -> bool:
 
 
 def outlived_login(rows: list[dict], roots: dict[str, int | None], login_at: float) -> list[str]:
-    """The sessions whose process started before the login that began at `login_at`.
-
-    A session whose start cannot be read is not counted: restarting it is only
-    safe to promise for one known to be broken.
-    """
+    """Returns the sessions whose root process is known to have started before `login_at`."""
     started = {row["pid"]: row.get("started") for row in rows}
     return sorted(
         name
@@ -475,20 +388,15 @@ def outlived_login(rows: list[dict], roots: dict[str, int | None], login_at: flo
 
 
 def claude_under(rows: list[dict], root: int | None) -> tuple[dict | None, bool]:
-    """The Claude running under `root`, and whether anything runs beneath it.
+    """Returns the outermost Claude under `root`, and whether a non-`HELPERS` child runs under it.
 
-    At rest a board session is a shell holding one Claude and nothing else.
-    Anything under that Claude — a backgrounded build, a shell it is waiting on
-    — is work the screen does not show, since the prompt is drawn while it runs,
-    and it dies with the session. The helpers a Claude keeps for itself are the
-    exception (`HELPERS`).
+    Such a child, like a background build, is unseen work that dies with the session.
     """
     if root is None:
         return None, False
     tree = subtree_pids(rows, root)
     by_pid = {r["pid"]: r for r in rows}
     claudes = [by_pid[p] for p in tree if p in by_pid and _is_claude(by_pid[p]["command"])]
-    # The outermost one: a Claude whose own parent is not a Claude.
     outer = next(
         (c for c in claudes if not _is_claude(by_pid.get(c["ppid"], {}).get("command", ""))),
         None,
@@ -523,11 +431,9 @@ def decide(
     at_rest: bool,
     stuck: bool = False,
 ) -> tuple[str, str]:
-    """What to do with one session still owed a move, and why, in plain words.
+    """Returns the verdict for one session still owed a move, and why in plain words.
 
-    Ordered so the reason given is the one that matters: a session that cannot
-    be moved at all is said to be so rather than reported as merely busy, which
-    would promise a move that never comes.
+    Ordered so a session that can never move is reported as such, never as merely busy.
     """
     if ended or not running_claude:
         return DONE, "no Claude is running in it, so it starts afresh when opened"

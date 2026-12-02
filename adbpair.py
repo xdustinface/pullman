@@ -1,17 +1,8 @@
-"""Pairing an Android phone for wireless debugging by QR code, from the board.
+"""Pairs an Android phone for wireless debugging by QR code.
 
-The QR carries a service name and a password. A phone that scans it advertises
-`_adb-tls-pairing._tcp` under that name, so the board waits for the name over
-Bonjour, resolves it and hands the password to `adb pair`. Once paired, the phone
-connects itself over mDNS and appears in the device list on its own.
-
-The pairing traffic is the adb server's, never this process's: `adb pair` only
-asks the server to do it. A server started by something macOS has not granted
-Local Network access can reach no phone at all, and says so as "No route to
-host", which is the one failure worth explaining rather than relaying.
-
-One pairing at a time: a new one cancels the last, since two codes on screen
-would be a guess about which one the phone scanned.
+The phone that scans the code advertises `_adb-tls-pairing._tcp` under the code's
+service name, so the board waits for that name over Bonjour and runs `adb pair`.
+Only one pairing runs at a time: a new one cancels the last.
 """
 
 from __future__ import annotations
@@ -76,7 +67,7 @@ def qr_payload(name: str, password: str) -> str:
 
 
 def qr_svg(payload: str) -> str:
-    """The code as an SVG element, from `qrencode`, without its XML prolog."""
+    """Returns the code as an SVG element from `qrencode`, without its XML prolog."""
     binary = shutil.which("qrencode") or "/opt/homebrew/bin/qrencode"
     try:
         proc = subprocess.run(  # noqa: S603 - fixed argv
@@ -95,7 +86,7 @@ def qr_svg(payload: str) -> str:
 
 
 def instance_of(line: str) -> str | None:
-    """The instance a `dns-sd -B` line announces, or None for anything else."""
+    """Returns the instance a `dns-sd -B` line announces, or None."""
     parts = line.split()
     if len(parts) < 7 or parts[1] != "Add":
         return None
@@ -103,13 +94,13 @@ def instance_of(line: str) -> str | None:
 
 
 def reached_at(line: str) -> tuple[str, int] | None:
-    """`(host, port)` from a `dns-sd -L` answer, or None."""
+    """Returns `(host, port)` from a `dns-sd -L` answer, or None."""
     found = _REACHED.search(line)
     return (found.group(1), int(found.group(2))) if found else None
 
 
 def outcome(returncode: int, output: str) -> tuple[str, str]:
-    """`(state, message)` for what `adb pair` printed."""
+    """Returns `(state, message)` for what `adb pair` printed."""
     if returncode == 0 and "Successfully paired" in output:
         return "paired", "Paired. The phone joins the device list on its own within a few seconds."
     if "No route to host" in output:
@@ -118,11 +109,10 @@ def outcome(returncode: int, output: str) -> tuple[str, str]:
 
 
 def _watch(argv: list[str], accept, seconds: float, cancelled: threading.Event):
-    """Run `argv`, feed each line to `accept` until it returns something, then stop it.
+    """Returns the first truthy `accept(line)` from `argv`'s output, then kills it.
 
-    `dns-sd` never exits on its own, so it is read with a deadline and killed.
-    Read as raw bytes and split here: a buffered reader behind `select` holds
-    lines that arrived together where `select` cannot see them.
+    `dns-sd` never exits on its own, hence the deadline. Output is read as raw bytes
+    because a buffered reader would hide already-arrived lines from `select`.
     """
     proc = subprocess.Popen(  # noqa: S603 - fixed argv
         argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
@@ -195,7 +185,7 @@ def _run(pairing: Pairing) -> None:
 
 
 def start() -> Pairing:
-    """A fresh code, with the wait for the phone already running behind it."""
+    """Starts a new pairing and its background wait for the phone."""
     global _current
     name = f"patchly-board-{secrets.token_hex(4)}"
     password = secrets.token_hex(8)
