@@ -495,6 +495,9 @@ class Board:
                     "config": str(self.cfg.source) if self.cfg.source else None,
                     "repo": self.cfg.github.repo if self.cfg.github else None,
                     "trunk": self.cfg.github.trunk if self.cfg.github else None,
+                    "trunk_patterns": list(self.cfg.github.trunk_patterns)
+                    if self.cfg.github
+                    else [],
                     "accent": {"day": self.cfg.accent_day, "night": self.cfg.accent_night},
                     "theme": {"day": dict(self.cfg.theme.day), "night": dict(self.cfg.theme.night)},
                     # What the buttons type, so each one can say so.
@@ -515,7 +518,6 @@ class Board:
                     # the others rather than offering a button that only errors.
                     "desktop": platforms.capabilities(self.cfg.terminal),
                     "reprioritize": (lanes_data.get("control") or {}),
-                    "checks_are_authoritative": False,
                     # Per pool, because a control script can know how to reorder
                     # one queue and have no way to name another.
                     "queues": [
@@ -933,7 +935,11 @@ class Board:
             pull = to_pull_request(record, cfg)
             if pull is None:
                 continue
-            worktree = by_branch.get(pull.branch) or by_head.get(pull.head_sha)
+            # A fork's branch name says nothing about a local branch of the same
+            # name, so a fork's pull request is matched by its head commit alone.
+            worktree = (None if pull.fork else by_branch.get(pull.branch)) or by_head.get(
+                pull.head_sha
+            )
             pull = attach_worktree(pull, worktree, cfg, now)
             if worktree is not None and pull.branch:
                 run = prruns.load(worktree.path, pull.branch, worktree.tree_hash)
@@ -960,6 +966,9 @@ class Board:
             data={
                 "repo": cfg.repo,
                 "trunk": cfg.trunk,
+                "trunk_patterns": list(cfg.trunk_patterns),
+                "verdict": cfg.verdict,
+                "required_checks": list(cfg.required_checks),
                 "count": len(pulls),
                 "loading": entry.loading and entry.value is None,
                 "stale_days": cfg.stale_days,
@@ -1547,10 +1556,17 @@ class Board:
                     )
                 )
 
+        # What earned a green pull request its place, said in the item about it.
+        passed, after = {
+            "artifacts": ("passed its gate", "the gate has to run again after that"),
+            "checks": ("passed its checks", "its checks run again on the rebased branch"),
+            "none": ("is up for review", "it needs a fresh look after that"),
+        }[self.cfg.verdict]
         for pull in pulls:
             if pull.bucket != "green":
                 continue
             worktree = by_path.get(pull.worktree) if pull.worktree else None
+            base = pull.base or self.cfg.github.trunk
             if pull.mergeable == "CONFLICTING":
                 items.append(
                     Item(
@@ -1558,26 +1574,24 @@ class Board:
                         severity="stuck",
                         kind="pr",
                         rank=3,
-                        title=(
-                            f"#{pull.number} passed its gate but conflicts "
-                            f"with {self.cfg.github.trunk}"
-                        ),
+                        title=f"#{pull.number} {passed} but conflicts with {base}",
                         why=(
-                            "the gate ran and passed, then trunk moved underneath it. It "
-                            "cannot be merged until the conflict is resolved, and the gate "
-                            "has to run again after that."
+                            f"{base} moved underneath it. It cannot be merged until the "
+                            f"conflict is resolved, and {after}."
                         ),
                         since=pull.updated_ts,
                         meta=pull.title,
                         url=pull.url,
                         command=(
-                            f"git -C {worktree.path} rebase origin/{self.cfg.github.trunk}"
-                            if worktree
-                            else None
+                            f"git -C {worktree.path} rebase origin/{base}" if worktree else None
                         ),
                     )
                 )
-            elif pull.behind_trunk is not None and pull.behind_trunk >= self.cfg.github.behind_warn:
+            elif (
+                self.cfg.verdict == "artifacts"
+                and pull.behind_trunk is not None
+                and pull.behind_trunk >= self.cfg.github.behind_warn
+            ):
                 items.append(
                     Item(
                         key=f"pr-{pull.number}",
@@ -1762,24 +1776,50 @@ def branch_history(root, pull: dict, remote: str = "origin") -> list[dict] | Non
     return commits
 
 
+# The verdicts that put a pull request in the green bucket.
+PASSING = ("verified", "checks_passed")
+
+
+def check_detail(pull: PullRequest, cfg) -> str:
+    """Why a pull request's checks give the verdict they do, in one sentence."""
+    which = (
+        f"the required checks ({', '.join(cfg.required_checks)})"
+        if cfg.required_checks
+        else "every check"
+    )
+    detail = {
+        "passed": f"{which} passed on the head commit",
+        "failed": f"failing on the head commit: {', '.join(pull.checks_failing)}",
+        "running": "a check is still running, or has not reported, on the head commit",
+        "none": "GitHub reports no checks on the head commit, so nothing has verified it",
+    }[pull.checks]
+    return f"{detail}. {pull.checks_detail}" if pull.checks_detail else detail
+
+
 def attach_worktree(pull: PullRequest, worktree, cfg, now: float) -> PullRequest:
-    if worktree is None:
-        return dataclasses.replace(
-            pull,
-            bucket=bucket_for(pull, "no_worktree", cfg, now),
-            verdict="no_worktree",
-            verdict_detail=(
-                "there is no local worktree on this branch, so its gate state is unknown"
-            ),
+    if cfg.verdict == "checks":
+        # `checks_passed`, `checks_failed`, `checks_running` or `checks_none`.
+        verdict, detail = f"checks_{pull.checks}", check_detail(pull, cfg)
+    elif cfg.verdict == "none":
+        verdict, detail = (
+            "none",
+            "this board has no verdict source, so only the review state counts",
         )
-    verdict = worktree.verdict
+    elif worktree is None:
+        verdict = "no_worktree"
+        detail = "there is no local worktree on this branch, so its gate state is unknown"
+    else:
+        verdict, detail = worktree.verdict, worktree.verdict_detail
+    found = (
+        {"worktree": worktree.path, "behind_trunk": worktree.behind, "gates": worktree.gates}
+        if worktree is not None
+        else {}
+    )
     return dataclasses.replace(
         pull,
-        worktree=worktree.path,
-        behind_trunk=worktree.behind,
+        **found,
         verdict=verdict,
-        verdict_detail=worktree.verdict_detail,
-        gates=worktree.gates,
+        verdict_detail=detail,
         bucket=bucket_for(pull, verdict, cfg, now),
     )
 
@@ -1790,11 +1830,27 @@ def idle_days(pull: PullRequest, now: float) -> float:
     return max(0.0, (now - pull.updated_ts) / 86400.0)
 
 
+def on_author(pull: PullRequest, cfg) -> bool:
+    """Whether GitHub's review sent the pull request back to its author.
+
+    Read only where GitHub decides the verdict, so the gate-artifact board
+    sorts exactly as it always has.
+    """
+    return cfg.verdict != "artifacts" and pull.review == "CHANGES_REQUESTED"
+
+
 def bucket_for(pull: PullRequest, verdict: str, cfg, now: float) -> str:
-    if verdict == "verified":
+    """green, stale or active: which column a pull request's verdict earns it.
+
+    With no verdict source, an open pull request is green once it is up for
+    review: neither a draft nor sent back with changes requested.
+    """
+    if verdict in PASSING and not on_author(pull, cfg):
         return "green"
     if idle_days(pull, now) >= cfg.stale_days:
         return "stale"
+    if verdict == "none" and not pull.draft and not on_author(pull, cfg):
+        return "green"
     return "active"
 
 
@@ -1811,14 +1867,19 @@ def is_ready(pull: PullRequest, cfg: BoardConfig) -> bool:
     Trunk unknown (no GitHub config) means every pull request is judged on its
     own merits as before, rather than every one being demoted by a comparison
     that cannot be made.
+
+    Where GitHub decides the verdict, a review GitHub still requires holds a
+    pull request back, and its distance from trunk does not: the checks ran on
+    what GitHub would merge, and a gate artifact's age is what that rule judges.
     """
     if pull.bucket != "green" or pull.draft:
         return False
-    trunk = cfg.github.trunk if cfg.github else None
-    if trunk and pull.base and pull.base != trunk:
+    if cfg.github and pull.base and not cfg.github.is_trunk(pull.base):
         return False
     if pull.mergeable != "MERGEABLE":
         return False
+    if cfg.verdict != "artifacts":
+        return pull.review != "REVIEW_REQUIRED"
     behind = pull.behind_trunk
     return behind is not None and behind < (cfg.github.behind_warn if cfg.github else 25)
 

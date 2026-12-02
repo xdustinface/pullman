@@ -12,10 +12,10 @@ Two GitHub fields need judgement rather than display.
 `mergeable` is real, but UNKNOWN is not a state: GitHub computes it lazily, so
 UNKNOWN means "ask again in a moment", and it renders as "computing".
 
-`statusCheckRollup` is not real here. With Actions minutes exhausted the checks
-that appear are workflows that failed to start, which complete in under a
-second. Any failure that fast is dropped as infrastructure noise, and the panel
-says checks are not the source of truth.
+`statusCheckRollup` is the verdict only on a board whose `[github] verdict` is
+`checks`. A failure that completes in under `check_noise_seconds` is a workflow
+that could not start, such as one with no Actions minutes left, and is dropped
+as infrastructure noise rather than read as a test result.
 """
 
 from __future__ import annotations
@@ -31,7 +31,8 @@ from . import run
 
 FIELDS = (
     "number,title,url,headRefName,headRefOid,baseRefName,isDraft,author,createdAt,updatedAt,"
-    "mergeable,mergeStateStatus,labels,additions,deletions,statusCheckRollup,state"
+    "mergeable,mergeStateStatus,labels,additions,deletions,statusCheckRollup,state,"
+    "reviewDecision,isCrossRepository"
 )
 # What a search hit needs to draw as a row and then as an overview, in one call.
 SEARCH_FIELDS = "number,title,state,isPullRequest,author,labels,updatedAt,commentsCount,url,body"
@@ -177,6 +178,7 @@ class GitHubPRProvider:
         }
 
     def read(self) -> dict:
+        author = ["--author", self.cfg.author] if self.cfg.author else []
         raw = run(
             [
                 "gh",
@@ -186,6 +188,7 @@ class GitHubPRProvider:
                 self.cfg.repo,
                 "--state",
                 "open",
+                *author,
                 "--limit",
                 str(self.cfg.limit),
                 "--json",
@@ -297,21 +300,30 @@ def parse_ts(value: object) -> float | None:
         return None
 
 
-def summarise_checks(rollup: object, noise_seconds: float) -> tuple[str, str | None]:
+def check_name(check: dict) -> str:
+    """What GitHub calls a check: a check run's name, a commit status's context."""
+    return str(check.get("name") or check.get("context") or "")
+
+
+def summarise_checks(
+    rollup: object, noise_seconds: float, required: tuple[str, ...] = ()
+) -> tuple[str, str | None, tuple[str, ...]]:
     """Reduce a check rollup to one word, after dropping the noise.
 
-    Returns `none` when there is nothing to report, which is the honest answer
-    on a repo whose CI is switched off: it is not `passing`.
+    Returns the word, a note on what was dropped, and the names of the checks
+    that failed. With `required` only those checks count, and one GitHub has not
+    reported yet is still running. The word is `none` when nothing counted,
+    which is the honest answer on a repo whose CI is switched off: it is not
+    `passed`.
     """
-    if not isinstance(rollup, list) or not rollup:
-        return "none", None
-    running = 0
-    failed = 0
+    checks = [c for c in rollup if isinstance(c, dict)] if isinstance(rollup, list) else []
+    if required:
+        checks = [c for c in checks if check_name(c) in required]
+    running = len(set(required) - {check_name(c) for c in checks})
+    failed: list[str] = []
     passed = 0
     dropped = 0
-    for check in rollup:
-        if not isinstance(check, dict):
-            continue
+    for check in checks:
         state = str(check.get("conclusion") or check.get("state") or "").upper()
         status = str(check.get("status") or "").upper()
         if status in ("IN_PROGRESS", "QUEUED", "PENDING", "WAITING") or state == "PENDING":
@@ -327,7 +339,7 @@ def summarise_checks(rollup: object, noise_seconds: float) -> tuple[str, str | N
             ):
                 dropped += 1
                 continue
-            failed += 1
+            failed.append(check_name(check) or "unnamed")
             continue
         if state in ("SUCCESS", "NEUTRAL", "SKIPPED"):
             passed += 1
@@ -335,12 +347,12 @@ def summarise_checks(rollup: object, noise_seconds: float) -> tuple[str, str | N
     if dropped:
         note = f"{dropped} check(s) dropped as noise: they failed in under {noise_seconds:g}s"
     if failed:
-        return "failed", note
+        return "failed", note, tuple(failed)
     if running:
-        return "running", note
+        return "running", note, ()
     if passed:
-        return "passed", note
-    return "none", note
+        return "passed", note, ()
+    return "none", note, ()
 
 
 def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
@@ -351,7 +363,9 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     updated = parse_ts(raw.get("updatedAt"))
     author = raw.get("author")
     labels = raw.get("labels")
-    checks, checks_detail = summarise_checks(raw.get("statusCheckRollup"), cfg.check_noise_seconds)
+    checks, checks_detail, failing = summarise_checks(
+        raw.get("statusCheckRollup"), cfg.check_noise_seconds, cfg.required_checks
+    )
     return PullRequest(
         number=number,
         title=str(raw.get("title") or ""),
@@ -379,4 +393,7 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         head_sha=str(raw.get("headRefOid") or "") or None,
         checks=checks,
         checks_detail=checks_detail,
+        checks_failing=failing,
+        review=str(raw.get("reviewDecision") or "") or None,
+        fork=bool(raw.get("isCrossRepository")),
     )

@@ -69,6 +69,28 @@ name = "my-project"
 repo = "owner/name"
 # The branch a pull request's distance is measured against.
 trunk = "main"
+# Further branches a pull request may target without counting as stacked, such
+# as release branches. `*` and `?` are the only wildcards.
+# trunk_patterns = ["v*-dev"]
+# Only this author's pull requests, such as "@me" on a shared repo. Default:
+# every author's.
+# author = "@me"
+# Where a pull request's verdict comes from, which decides the Review and In
+# progress columns:
+#   "checks"    its GitHub checks on the head commit. Passing is green, failing
+#               is red, and a pull request with no checks is never green. The
+#               default when [gate] names no labels.
+#   "artifacts" the local gate artifacts [gate] labels name. The default when it
+#               names some, and refused without them.
+#   "none"      no verdict: a pull request up for review sits in Review, a draft
+#               or one with changes requested stays in progress.
+# With "checks" or "none", GitHub's review decision counts too: a review GitHub
+# still requires holds a pull request back from ready to merge, and changes
+# requested keep it in progress.
+# verdict = "artifacts"
+# With "checks", only these checks have to pass, and one GitHub has not reported
+# yet is still running. Default: every check on the head commit.
+# required_checks = ["test", "lint"]
 # `gh pr list` is the one slow read (seconds, not milliseconds), so it is always
 # refreshed in the background and served from cache with its age shown.
 cache_seconds = 120

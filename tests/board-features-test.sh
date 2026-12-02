@@ -44,7 +44,7 @@ print("minimal", on(minimal))
 owner = config.load(str(fixtures / "owner-board.toml"), cwd=work / "repo")
 print("owner", on(owner))
 ')
-expect "minimal ['github']" "a config with only a name and [github] turns on the merge queue and nothing else"
+expect "minimal ['check_verdicts', 'github']" "a config with only a name and [github] turns on the merge queue, judged by its GitHub checks"
 expect "owner ['accounts', 'app_run', 'appruns', 'converge', 'coordinator', 'dev_red', 'fix', 'gate', 'gate_verdicts', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'work_prefix', 'worktrees']" \
 	"a full config turns on every section it names"
 
@@ -408,11 +408,11 @@ print("as shipped", " ".join(on(cfg)))
 # Uncommenting every documented section and key turns every feature on.
 full = re.sub(r"(?m)^# (?=\[|[a-z_]+ *=)", "", text)
 cfg = config.parse(full.encode(), None, work / "repo")
-print("uncommented", sorted(k for k, v in features.of(cfg).items() if not v) or "all on")
+print("uncommented", sorted(k for k, v in features.of(cfg).items() if not v) or "all on", cfg.github.verdict)
 print("enabled lines", len(re.findall(r"(?m)^#? *enabled *= *true", text)))
 ')
-expect "as shipped github" "as shipped, the example turns on the merge queue and nothing else"
-expect "uncommented all on" "and every commented section in it is valid config that turns its feature on"
+expect "as shipped check_verdicts github" "as shipped, the example turns on the merge queue, judged by its checks, and nothing else"
+expect "uncommented ['check_verdicts'] artifacts" "and every commented section in it is valid config that turns its feature on, the one verdict source it names among them"
 expect "enabled lines 0" "it never needs enabled = true, since a section turns its feature on"
 
 section "the owner's block reproduces the board as it was"
@@ -495,6 +495,185 @@ expect "today gate_dir is now [gate] dir, gates is now [gate] labels, gate_comma
 	"the same file with its gate keys still under [worktrees] is refused, naming where each moved"
 expect "codes 70 71" "and a run exiting 70 reads as blocked and 71 as superseded, as before"
 
+section "[github] verdict: where a pull request's verdict comes from"
+
+OUT=$(py '
+gate = "[gate]\nlabels = [\"test\"]\n"
+def verdict(text):
+    try:
+        cfg = load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n" + text)
+        f = features.of(cfg)
+        return cfg.github.verdict, f["gate_verdicts"], f["check_verdicts"]
+    except config.ConfigError as exc:
+        return "refused: " + str(exc).split(": ", 1)[1]
+print("default", verdict(""))
+print("labelled", verdict(gate))
+print("unlabelled gate", verdict("[gate]\nrun = \"x\"\n"))
+print("checks over gate", verdict("verdict = \"checks\"\n" + gate))
+print("none", verdict("verdict = \"none\"\n" + gate))
+print("artifacts bare", verdict("verdict = \"artifacts\"\n"))
+print("unknown", verdict("verdict = \"ci\"\n"))
+cfg = load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\ntrunk = \"dev\"\ntrunk_patterns = [\"v*-dev\"]\nauthor = \"@me\"\nrequired_checks = [\"lint\"]\n")
+gh = cfg.github
+print("keys", gh.author, gh.required_checks, [b for b in ("dev", "v2-dev", "v2-dev-x", "main", "feat/v2-dev", None) if gh.is_trunk(b)])
+print("bracket", verdict("trunk_patterns = [\"v[0-9]-dev\"]\n"))
+print("no github", load("name = \"rocket\"\n" + gate).verdict, load("name = \"rocket\"\n").verdict)
+')
+expect "default ('checks', False, True)" "with no gate labels, GitHub checks decide the verdict"
+expect "labelled ('artifacts', True, False)" "with gate labels, local gate artifacts do"
+expect "unlabelled gate ('checks', False, True)" "a gate that names no labels leaves it to the checks"
+expect "checks over gate ('checks', False, True)" "verdict = \"checks\" wins over gate labels"
+expect "none ('none', False, False)" "verdict = \"none\" turns both off"
+expect 'artifacts bare refused: verdict = "artifacts" needs [gate] labels, the artifacts that make the verdict' \
+	"an artifact verdict with no gate labels to read is refused"
+expect "unknown refused: verdict must be one of artifacts, checks, none (got 'ci')" "an unknown verdict source is refused"
+expect "keys @me ('lint',) ['dev', 'v2-dev']" "author, required checks and trunk patterns are read, a pattern matching whole branch names"
+expect "bracket refused: trunk_patterns take only * and ? as wildcards" "a bracket pattern the page could not match is refused"
+expect "no github artifacts none" "without [github], gate labels still judge worktrees"
+
+# A fake `gh` answers the list with one pull request per case, all based on
+# main unless named. It records its arguments, so the author filter is visible.
+mkdir -p "$WORK/bin"
+cat >"$WORK/bin/gh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$GH_ARGS"
+cat "$GH_PULLS"
+SH
+chmod +x "$WORK/bin/gh"
+python3 - "$WORK/pulls.json" <<'PY'
+import json, sys
+def run(name, conclusion="SUCCESS", status="COMPLETED"):
+    return {"__typename": "CheckRun", "name": name, "conclusion": conclusion, "status": status,
+            "startedAt": "2026-07-20T00:00:00Z", "completedAt": "2026-07-20T00:10:00Z"}
+def pull(number, checks, **kw):
+    return {"number": number, "title": f"pull {number}", "url": f"https://example.invalid/{number}",
+            "headRefName": f"feat/{number}", "headRefOid": f"{number:040d}", "baseRefName": "main",
+            "isDraft": False, "author": {"login": "dev"}, "createdAt": "2026-07-01T00:00:00Z",
+            "updatedAt": "2099-07-20T00:00:00Z", "mergeable": "MERGEABLE", "labels": [],
+            "additions": 1, "deletions": 0, "statusCheckRollup": checks, "state": "OPEN", **kw}
+json.dump([
+    pull(21, [run("unit")], reviewDecision="APPROVED"),
+    pull(22, [run("unit", "FAILURE"), run("lint")]),
+    pull(23, [run("unit", None, "IN_PROGRESS")]),
+    pull(24, []),
+    pull(25, [run("unit")], reviewDecision="CHANGES_REQUESTED"),
+    pull(26, [run("unit")], reviewDecision="REVIEW_REQUIRED"),
+    pull(27, [run("unit")], isDraft=True),
+    pull(28, [run("unit")], baseRefName="v2-dev"),
+    pull(29, [run("unit")], mergeable="CONFLICTING"),
+    pull(30, [{"__typename": "StatusContext", "context": "ci/legacy", "state": "FAILURE"}],
+         updatedAt="2020-01-01T00:00:00Z"),
+], open(sys.argv[1], "w"))
+PY
+
+board_of() {
+	EXTRA="$1" GH_PULLS="$WORK/pulls.json" GH_ARGS="$WORK/gh-args" PATH="$WORK/bin:$PATH" TMPDIR="$WORK" py '
+import os, snapshot
+extra = os.environ["EXTRA"]
+board = snapshot.Board(load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\ncache_seconds = 0\n" + extra))
+snap = board.snapshot(blocking=True)
+for p in snap["pulls"]:
+    print(p["number"], p["verdict"], p["bucket"], ",".join(p["checks_failing"]) or "-", p["number"] in snap["summary"]["ready"])
+data = snap["panels"]["github"]["data"]
+print("panel", data["verdict"], data["required_checks"], snap["project"]["trunk_patterns"])
+print("features", snap["features"]["gate_verdicts"], snap["features"]["check_verdicts"])
+print("items", [i["title"] for i in snap["items"] if "conflicts" in i["title"]])
+board.close()
+'
+}
+OUT=$(board_of 'author = "@me"')
+expect "21 checks_passed green - True" "checks: a pull request whose checks pass is green and ready"
+expect "22 checks_failed active unit False" "a failing check is red, in progress, and named"
+expect "23 checks_running active - False" "a pending check is still running"
+expect "24 checks_none active - False" "a pull request with no checks is never green"
+expect "25 checks_passed active - False" "changes requested keep a passing pull request in progress"
+expect "26 checks_passed green - False" "a review GitHub still requires holds it back from ready"
+expect "27 checks_passed green - False" "a draft is never ready"
+expect "28 checks_passed green - False" "a base that is not the trunk is stacked, never ready"
+expect "29 checks_passed green - False" "a conflict is never ready"
+expect "30 checks_failed stale ci/legacy False" "a commit status counts as a check, and a quiet pull request without a pass goes stale"
+expect "panel checks [] []" "the merge queue panel says where its verdict comes from"
+expect "features False True" "and the snapshot turns on the check verdicts alone"
+expect "items ['#29 passed its checks but conflicts with main']" "a conflicting green pull request is named for its checks, not a gate"
+if grep -q -- "--author @me" "$WORK/gh-args"; then pass "author is passed to gh pr list in the one call"; else fail "gh never got --author: $(cat "$WORK/gh-args")"; fi
+: >"$WORK/gh-args"
+
+OUT=$(board_of $'required_checks = ["lint", "ci/legacy"]\ntrunk_patterns = ["v*-dev"]')
+expect "22 checks_running active - False" "with required checks, only they count, and one not reported yet is still running"
+expect "21 checks_running active - False" "so a pull request missing a required check is not green"
+expect "panel checks ['lint', 'ci/legacy'] ['v*-dev']" "and the panel names them"
+if grep -q -- "--author" "$WORK/gh-args"; then fail "gh got --author with no author configured"; else pass "with no author, gh lists every author's pull requests"; fi
+
+OUT=$(board_of $'trunk_patterns = ["v*-dev"]')
+expect "28 checks_passed green - True" "a base matching a trunk pattern is not stacked, and can be ready"
+
+OUT=$(py '
+import time, types, snapshot
+from model import Worktree
+board = snapshot.Board(load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n"))
+raw = lambda n, fork: {"number": n, "title": "t", "url": "u", "headRefName": "feat/x", "headRefOid": f"{n:040d}",
+                      "baseRefName": "main", "isCrossRepository": fork, "mergeable": "MERGEABLE"}
+entry = types.SimpleNamespace(value={"pulls": [raw(1, False), raw(2, True), raw(3, True)]}, error=None, ts=0.0, stale=False, loading=False)
+trees = [Worktree(path="/w/x", name="x", head="0" * 40, branch="feat/x"), Worktree(path="/w/y", name="y", head=f"{3:040d}", branch="other")]
+pulls, _ = board._github_panel(entry, trees, time.time())
+print("fork", [(p.number, p.worktree) for p in sorted(pulls, key=lambda p: p.number)])
+board.close()
+')
+expect "fork [(1, '/w/x'), (2, None), (3, '/w/y')]" "a fork's pull request is never joined to a local branch of the same name, only to its head commit"
+
+OUT=$(board_of 'verdict = "none"')
+expect "21 none green - True" "none: an approved pull request is up for review and ready"
+expect "22 none green unit True" "a failing check means nothing on a board with no verdict source"
+expect "25 none active - False" "changes requested keep it in progress"
+expect "26 none green - False" "a review GitHub still requires holds it back"
+expect "27 none active - False" "a draft stays in progress"
+expect "features False False" "and both verdict features are off"
+expect "items ['#29 is up for review but conflicts with main']" "a conflict is named for the review it awaits"
+
+OUT=$(board_of $'verdict = "artifacts"\n[gate]\nlabels = ["test"]')
+expect "21 no_worktree active - False" "artifacts: GitHub checks are not the verdict, and no worktree means no gate state"
+expect "features True False" "and the gate verdicts are on"
+
+if have node "the verdict cannot be drawn"; then
+	draw_verdict() {
+		page_js - --search "$1" 2>&1 <<'JS'
+STATE = makeFixture(false);
+renderQueueColumns();
+const cards = id => [...el(id).innerHTML.matchAll(/prnum">#(\d+)<\/span>[\s\S]*?(?:<div class="st t-(\w+)">([^<]*)<\/div>)?\s*<div class="foot"/g)]
+  .map(m => `#${m[1]} ${m[2] || "-"} ${(m[3] || "").split(" · ").filter(w => !/behind|computing/.test(w)).join(" · ") || "-"}`);
+console.log("review|" + cards("b-ready").join("|"));
+console.log("active|" + cards("b-active").join("|"));
+console.log("sum", JSON.stringify(el("mq-sum").textContent), el("mq-caveat").hidden, el("mq-caveat").textContent);
+JS
+	}
+	OUT=$(draw_verdict '?fixture=1&verdict=checks')
+	expect "review|#412 ok checks passing · approved|#409 ok checks passing|#401 ok checks passing|#410 ok checks passing · review required" \
+		"checks: passing pull requests wait in Review, worded with their checks and review"
+	expect "active|#405 bad checks failing (unit (node 20)) · changes requested|#415 warn checks running|#407 idle no checks" \
+		"failing, running and missing checks sit in progress, a failure naming its check"
+	expect 'sum "2 passing — none reviewed yet" false Green here means every GitHub check passed on the head commit. A pull request with no checks is never green.' \
+		"and the banner says the checks decide"
+	OUT=$(draw_verdict '?fixture=1&verdict=none')
+	expect "review|#412 idle approved|#409 idle -|#401 idle -|#415 idle -|#410 idle review required|#407 - -" \
+		"none: every pull request up for review waits in Review"
+	expect "active|#405 idle changes requested" "and one with changes requested stays in progress"
+	expect 'sum "" false Nothing verifies a pull request on this board: one up for review waits in Review, and a draft or one with changes requested stays in progress.' \
+		"and the banner says nothing verifies one"
+	OUT=$(draw_verdict '?fixture=1')
+	expect "review|#412 ok gated|#409 ok gated" "artifacts: only gated pull requests wait in Review, as before"
+	expect 'sum "2 gated — none reviewed yet" false Green here means a local gate artifact matches this exact tree. GitHub checks are shown but are not the source of truth.' \
+		"and the banner speaks of the gate"
+	OUT=$(page_js - 2>&1 <<'JS'
+STATE = { project: { trunk: "dev", trunk_patterns: ["v*-dev", "release-?"] } };
+console.log("trunk", ["dev", "v2-dev", "release-3", "release-30", "v2.dev", "feat/x"].map(isTrunk).join(" "));
+STATE = { project: {} };
+console.log("unknown", isStacked({ base: "anything" }));
+JS
+)
+	expect "trunk true true true false false false" "the page matches trunk patterns as the server does, a dot being a dot"
+	expect "unknown false" "and calls nothing stacked while the trunk is unknown"
+fi
+
 section "a board with no gate words no gate"
 
 if have node "the queue cannot be drawn"; then
@@ -516,7 +695,7 @@ JS
 	expect 'header "2 gated — none reviewed yet" false' "and the header and caveat speak of the gate"
 	OUT=$(draw_queue '?fixture=1&features=github')
 	expect "cards none true" "without one, a card says how far behind it is and nothing about a gate"
-	expect 'header "" true' "and the header and caveat drop their gate clauses"
+	expect 'header "" false' "and the header drops its gate clause, the caveat saying nothing verifies a pull request"
 fi
 
 finish

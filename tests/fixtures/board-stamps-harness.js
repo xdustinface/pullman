@@ -71,6 +71,7 @@ check("the deck is redrawn on a change, and on the floor even without one", () =
 });
 
 check("the ready column says why nothing can land, and only when nothing can", () => {
+  STATE = { features: { gate_verdicts: true } };
   const gated = [{ number: 1 }];
   eq(cannotLandReason([], [], gated).includes("rebase"), true,
      "gated cards that all need a rebase say so, which the old test could never reach");
@@ -78,6 +79,12 @@ check("the ready column says why nothing can land, and only when nothing can", (
      "no gated card at all says there is no artifact");
   eq(cannotLandReason([], gated, gated), "", "one ready to merge means something can land");
   eq(cannotLandReason([{ number: 2 }], [], []), "", "and so does one whose work is done");
+  STATE = { features: { check_verdicts: true } };
+  eq(cannotLandReason([], [], gated).includes("passing checks"), true, "with checks, a passing card is named for them");
+  eq(cannotLandReason([], [], []), "No open pull request has its checks passing.", "and none passing says so");
+  STATE = { features: {} };
+  eq(cannotLandReason([], [], gated).includes("up for review"), true, "with no verdict source, the review is what is owed");
+  eq(/gate|check/.test(cannotLandReason([], [], [])), false, "and nothing speaks of a gate or a check");
 });
 
 check("every panel is found by name, the nested ones included", () => {

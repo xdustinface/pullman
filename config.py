@@ -9,6 +9,7 @@ absent, never empty.
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import subprocess
@@ -69,10 +70,26 @@ class ConfigError(Exception):
     """A config file that is missing, unreadable, or internally inconsistent."""
 
 
+# Where a pull request's verdict comes from. `artifacts` reads the local gate
+# artifacts `[gate] labels` name, `checks` reads the pull request's GitHub checks,
+# and `none` gives no verdict, so the board sorts by review state alone.
+VERDICTS = ("artifacts", "checks", "none")
+
+
 @dataclass(frozen=True)
 class GitHubConfig:
     repo: str
     trunk: str = "main"
+    # Further branches a pull request may target without counting as stacked,
+    # as globs such as `v*-dev`, with `*` and `?` as the only wildcards.
+    trunk_patterns: tuple[str, ...] = ()
+    # `gh pr list --author`, such as "@me". None lists every author's.
+    author: str | None = None
+    # One of `VERDICTS`. `parse` resolves it, so it is never left unset.
+    verdict: str = "checks"
+    # With `verdict = "checks"`, the check names that must pass. Empty means
+    # every check on the head commit counts.
+    required_checks: tuple[str, ...] = ()
     cache_seconds: int = 120
     stale_days: int = 30
     behind_warn: int = 25
@@ -80,6 +97,17 @@ class GitHubConfig:
     # A GitHub check that fails in under this many seconds is infrastructure
     # noise (a workflow that could not start), not a test result.
     check_noise_seconds: float = 5.0
+
+    def is_trunk(self, branch: str | None) -> bool:
+        """Whether `branch` is the trunk or matches one of `trunk_patterns`."""
+        return on_trunk(branch, self.trunk, self.trunk_patterns)
+
+
+def on_trunk(branch: str | None, trunk: str, patterns: tuple[str, ...] = ()) -> bool:
+    """Whether `branch` is `trunk` or matches one of `patterns`."""
+    if not branch:
+        return False
+    return branch == trunk or any(fnmatch.fnmatchcase(branch, p) for p in patterns)
 
 
 @dataclass(frozen=True)
@@ -436,6 +464,17 @@ class BoardConfig:
     work: WorkConfig = field(default_factory=WorkConfig)
     claude: ClaudeConfig = field(default_factory=ClaudeConfig)
 
+    @property
+    def verdict(self) -> str:
+        """Where a pull request's verdict comes from, one of `VERDICTS`.
+
+        Without `[github]` there are no pull requests, and a worktree is judged
+        by its gate artifacts whenever `[gate]` names labels.
+        """
+        if self.github is not None:
+            return self.github.verdict
+        return "artifacts" if self.gate is not None and self.gate.labels else "none"
+
     def pool(self, kind: str) -> PoolConfig | None:
         for pool in self.pools:
             if pool.kind == kind:
@@ -542,14 +581,14 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         raise ConfigError(f"{source or '<config>'}: [state] must be a table")
     state_dir = Path(_expand(str(stored["dir"]))) if stored.get("dir") else state.default_dir(name)
     on = {key: _switched(table.get(key), key, source) for key in SECTIONS}
-    github = _github(on["github"], source)
+    gate = _gate(on["gate"], repo_root, source)
+    github = _github(on["github"], gate, source)
     pools = tuple(
         _pool(entry, repo_root, i, source)
         for i, entry in enumerate(table.get("pools", []))
         if _switched(entry, f"[[pools]] #{i + 1}", source) is not None
     )
     worktrees = _worktrees(on["worktrees"], source)
-    gate = _gate(on["gate"], repo_root, source)
     processes = _processes(on["processes"])
     appruns = _appruns(on["appruns"], repo_root)
     accounts = _accounts(on["accounts"], repo_root)
@@ -738,15 +777,45 @@ def _work(table: object, source: Path | None) -> WorkConfig:
     return WorkConfig(prefix=prefix or None)
 
 
-def _github(table: object, source: Path | None) -> GitHubConfig | None:
+def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitHubConfig | None:
     if table is None:
         return None
     if not isinstance(table, dict):
         raise ConfigError(f"{source or '<config>'}: [github] must be a table")
     where = f"{source or '<config>'} [github]"
+
+    def names(key: str) -> tuple[str, ...]:
+        value = table.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value):
+            raise ConfigError(f"{where}: {key} must be a list of names")
+        return tuple(value)
+
+    patterns = names("trunk_patterns")
+    # The page matches them too, with `*` and `?` alone, so a `[` class that
+    # only Python would honour is refused rather than read two ways.
+    if any("[" in pattern for pattern in patterns):
+        raise ConfigError(f"{where}: trunk_patterns take only * and ? as wildcards")
+    labelled = gate is not None and bool(gate.labels)
+    verdict = table.get("verdict", "artifacts" if labelled else "checks")
+    if verdict not in VERDICTS:
+        raise ConfigError(
+            f"{where}: verdict must be one of {', '.join(VERDICTS)} (got {verdict!r})"
+        )
+    if verdict == "artifacts" and not labelled:
+        raise ConfigError(
+            f'{where}: verdict = "artifacts" needs [gate] labels, '
+            "the artifacts that make the verdict"
+        )
+    author = table.get("author")
+    if author is not None and (not isinstance(author, str) or not author.strip()):
+        raise ConfigError(f'{where}: author must name a GitHub login, such as "@me"')
     return GitHubConfig(
         repo=str(_require(table, "repo", where)),
         trunk=str(table.get("trunk", "main")),
+        trunk_patterns=patterns,
+        author=author.strip() if author else None,
+        verdict=verdict,
+        required_checks=names("required_checks"),
         cache_seconds=int(table.get("cache_seconds", 120)),
         stale_days=int(table.get("stale_days", 30)),
         behind_warn=int(table.get("behind_warn", 25)),

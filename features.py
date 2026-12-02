@@ -27,9 +27,10 @@ def of(cfg: BoardConfig) -> dict[str, bool]:
         "dev_red": cfg.dev_red is not None,
         "coordinator": cfg.coordinator is not None,
         "gate": cfg.gate is not None and cfg.gate.run is not None,
-        # Whether a pull request has a gate verdict to show at all: only a board
-        # that names gate labels ever calls one gated.
-        "gate_verdicts": cfg.gate is not None and bool(cfg.gate.labels),
+        # Where a pull request's verdict comes from: local gate artifacts, its
+        # GitHub checks, or, with neither on, nothing but its review state.
+        "gate_verdicts": cfg.verdict == "artifacts",
+        "check_verdicts": cfg.verdict == "checks",
         "work_prefix": cfg.work.prefix is not None,
     }
     on["machine"] = on["lanes"] or on["leases"] or on["processes"] or on["providers"]

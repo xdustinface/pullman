@@ -13,7 +13,7 @@ function makeFixture(calm) {
 
   const project = {
     name: "rocket", root: "/Users/dev/repo", config: "/Users/dev/repo/.board.toml",
-    repo: "acme/rocket", trunk: "main",
+    repo: "acme/rocket", trunk: "main", trunk_patterns: [],
     accent: { day: "#2659b8", night: "#79aaf2" },
     theme: { day: {}, night: {} },
     sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" },
@@ -35,7 +35,13 @@ function makeFixture(calm) {
     lanes: "lanes", lanes_extra: "lanes", history: "lanes", pools: "leases", processes: "processes",
     worktrees: "worktrees", github: "github", accounts: "accounts", appruns: "appruns", dev_red: "dev_red",
   };
+  // `?verdict=checks` or `?verdict=none` shows the board whose pull requests
+  // GitHub's checks judge, or nothing at all, rather than local gate artifacts.
+  const verdict = qs("verdict") || "artifacts";
+  features.check_verdicts = verdict === "checks";
+  if (verdict !== "artifacts") features.gate_verdicts = false;
   const configured = snap => {
+    if (verdict !== "artifacts") judgeByGitHub(snap, verdict);
     for (const [name, f] of Object.entries(PANEL_FEATURE)) {
       if (!features[f] && snap.panels[name]) snap.panels[name] = { name, title: name, present: false, reason: null };
     }
@@ -72,6 +78,42 @@ function makeFixture(calm) {
   const panelOf = (name, title, data, extra) => Object.assign(
     { name, title, present: true, ok: true, ts: ago(3), stale: false, error: null, reason: null, ttl: 15, data },
     extra || {});
+  // The verdict, bucket and ready set the server gives when GitHub decides
+  // them, from each pull request's `checks` and `review`.
+  const CHECK_DETAIL = {
+    passed: "every check passed on the head commit",
+    running: "a check is still running, or has not reported, on the head commit",
+    none: "GitHub reports no checks on the head commit, so nothing has verified it",
+  };
+  const judgeByGitHub = (snap, mode) => {
+    snap.pulls = snap.pulls.map(p => {
+      const onAuthor = p.review === "CHANGES_REQUESTED";
+      const v = mode === "checks" ? `checks_${p.checks}` : "none";
+      const detail = mode !== "checks"
+        ? "this board has no verdict source, so only the review state counts"
+        : p.checks === "failed" ? `failing on the head commit: ${(p.checks_failing || []).join(", ")}`
+        : CHECK_DETAIL[p.checks];
+      const bucket = v === "checks_passed" && !onAuthor ? "green"
+        : p.bucket === "stale" ? "stale"
+        : v === "none" && !p.draft && !onAuthor ? "green" : "active";
+      return Object.assign({}, p, { verdict: v, verdict_detail: detail, bucket });
+    });
+    const ready = snap.pulls.filter(p => p.bucket === "green" && !p.draft && p.base === project.trunk
+      && p.mergeable === "MERGEABLE" && p.review !== "REVIEW_REQUIRED").map(p => p.number);
+    snap.summary.ready = ready;
+    snap.summary.verdict = snap.summary.verdict.map(seg =>
+      seg.label === "ready to merge" ? Object.assign({}, seg, { n: ready.length, tone: ready.length ? "ok" : "idle" }) : seg);
+    Object.assign(snap.panels.github.data, { verdict: mode, required_checks: [] });
+    const passed = mode === "checks" ? "passed its checks" : "is up for review";
+    const after = mode === "checks" ? "its checks run again on the rebased branch" : "it needs a fresh look after that";
+    snap.items = snap.items.filter(i => i.kind !== "pr" || !/conflicts/.test(i.title));
+    for (const p of snap.pulls.filter(p => p.bucket === "green" && p.mergeable === "CONFLICTING")) {
+      snap.items.unshift({ key: `pr-${p.number}`, severity: "stuck", kind: "pr", rank: 3,
+        title: `#${p.number} ${passed} but conflicts with ${p.base}`,
+        why: `${p.base} moved underneath it. It cannot be merged until the conflict is resolved, and ${after}.`,
+        since: p.updated_ts, meta: p.title, command: null, url: p.url });
+    }
+  };
 
   if (calm) {
     const lanes = {
@@ -99,21 +141,21 @@ function makeFixture(calm) {
       { number: 412, title: "feat(api): paginate the search endpoint", branch: "feat/api-search-pagination", base: "main",
         url: "#", draft: false, updated_ts: ago(h(3)), additions: 212, deletions: 48, labels: ["backend"],
         mergeable: "MERGEABLE", behind_trunk: 0, worktree: wt("search-pagination"), verdict: "verified",
-        verdict_detail: "the `test` gate passed on this exact tree", bucket: "green", checks: "none" },
+        verdict_detail: "the `test` gate passed on this exact tree", bucket: "green", checks: "passed" },
       { number: 409, title: "fix(ui): keep the sidebar width on reload", branch: "fix/ui-sidebar-width", base: "main",
         url: "#", draft: false, updated_ts: ago(h(9)), additions: 640, deletions: 121, labels: ["web", "backend"],
         mergeable: "MERGEABLE", behind_trunk: 1, worktree: wt("sidebar-width"), verdict: "verified",
-        verdict_detail: "the `test` gate passed on this exact tree", bucket: "green", checks: "none" },
+        verdict_detail: "the `test` gate passed on this exact tree", bucket: "green", checks: "passed" },
       { number: 415, title: "feat(web): invoice export — part 2, CSV rows", branch: "feat/web-invoice-export", base: "main",
         url: "#", draft: false, updated_ts: ago(m(40)), additions: 770, deletions: 33, labels: ["web"],
         mergeable: "MERGEABLE", behind_trunk: 0, worktree: null, verdict: "no_worktree",
         verdict_detail: "there is no local worktree on this branch, so its gate state is unknown",
-        bucket: "active", checks: "none" },
+        bucket: "active", checks: "running" },
     ];
     const snap = {
       now: NOW, project,
       capabilities: {
-      reprioritize: lanes.control, checks_are_authoritative: false,
+      reprioritize: lanes.control,
       // Per queue: the control script knows its default pool and has no way to
       // name the analyzer one, so that queue is offered no buttons at all.
       queues: [
@@ -320,20 +362,21 @@ function makeFixture(calm) {
     pr(412, "feat(api): paginate the search endpoint", "feat/api-search-pagination", {
       updated_ts: ago(h(5)), additions: 212, deletions: 48, labels: ["backend"], behind_trunk: 0,
       worktree: wt("search-pagination"), verdict: "verified",
-      verdict_detail: "the `test` gate passed on this exact tree", bucket: "green" }),
+      verdict_detail: "the `test` gate passed on this exact tree", bucket: "green",
+      checks: "passed", review: "APPROVED" }),
     pr(409, "fix(ui): keep the sidebar width on reload", "fix/ui-sidebar-width", {
       updated_ts: ago(d(2)), additions: 640, deletions: 121, labels: ["web", "backend"], behind_trunk: 6,
       worktree: wt("sidebar-width"), verdict: "verified",
-      verdict_detail: "the `test` gate passed on this exact tree", bucket: "green" }),
+      verdict_detail: "the `test` gate passed on this exact tree", bucket: "green", checks: "passed" }),
     pr(405, "feat(web): rebuild the settings page", "feat/web-settings-page", {
       updated_ts: ago(d(4)), additions: 1880, deletions: 96, labels: ["web"], behind_trunk: 41,
       worktree: wt("settings-page"), verdict: "skipped",
       verdict_detail: "the `lint` gate passed but skipped 3 hook(s): cargo clippy, cargo test, eslint",
-      bucket: "active" }),
+      bucket: "active", checks: "failed", checks_failing: ["unit (node 20)"], review: "CHANGES_REQUESTED" }),
     pr(401, "feat(core): scope every account to a tenant", "feat/tenant-accounts", {
       updated_ts: ago(d(6)), additions: 930, deletions: 402, labels: ["backend", "web", "api"],
       behind_trunk: 19, mergeable: "CONFLICTING", worktree: wt("tenant-accounts"), verdict: "stale",
-      verdict_detail: "the `test` gate is stale: it ran 19 commits ago", bucket: "active" }),
+      verdict_detail: "the `test` gate is stale: it ran 19 commits ago", bucket: "active", checks: "passed" }),
     pr(415, "feat(web): invoice export — part 2, CSV rows", "feat/web-invoice-export", {
       updated_ts: ago(m(6)), additions: 770, deletions: 33, labels: ["web"], behind_trunk: 2,
       worktree: wt("invoice-export-pt2"), verdict: "unverified",
@@ -341,12 +384,13 @@ function makeFixture(calm) {
       bucket: "active", checks: "running" }),
     pr(410, "refactor(api): share one database connection pool", "refactor/shared-db-pool", {
       updated_ts: ago(d(1)), additions: 304, deletions: 288, labels: ["backend"], behind_trunk: 9,
-      mergeable: "UNKNOWN", bucket: "active" }),
+      mergeable: "UNKNOWN", bucket: "active", checks: "passed", review: "REVIEW_REQUIRED" }),
     pr(407, "feat(jobs): retry failed webhook deliveries with backoff", "feat/webhook-retry", {
       updated_ts: ago(d(3)), additions: 412, deletions: 60, behind_trunk: null, bucket: "active" }),
     pr(356, "feat(search): typo-tolerant search", "feat/fuzzy-search", {
       updated_ts: ago(d(38)), additions: 2140, deletions: 310, labels: ["backend", "web"], behind_trunk: 74,
-      mergeable: "CONFLICTING", worktree: wt("fuzzy-search"), bucket: "stale" }),
+      mergeable: "CONFLICTING", worktree: wt("fuzzy-search"), bucket: "stale", checks: "failed",
+      checks_failing: ["build"] }),
     pr(348, "fix(web): narrow screens — width caps + modal cleanup", "fix/web-narrow-layout", {
       updated_ts: ago(d(44)), additions: 880, deletions: 240, labels: ["web"], behind_trunk: 190,
       mergeable: "CONFLICTING", worktree: wt("narrow-layout"), bucket: "stale" }),
@@ -384,7 +428,7 @@ function makeFixture(calm) {
       command: "bash scripts/db-pool.sh release --slot 3", url: null },
     { key: "pr-356", severity: "stuck", kind: "pr", rank: 3,
       title: "#356 passed its gate but conflicts with main",
-      why: "the gate ran and passed, then trunk moved underneath it. It cannot be merged until the conflict is resolved, and the gate has to run again after that.",
+      why: "main moved underneath it. It cannot be merged until the conflict is resolved, and the gate has to run again after that.",
       since: ago(d(38)), meta: "feat(search): typo-tolerant search",
       command: "git -C " + wt("fuzzy-search") + " rebase origin/main", url: "#" },
     { key: "lane-3", severity: "attention", kind: "lane", rank: 10,
@@ -413,7 +457,7 @@ function makeFixture(calm) {
   const snap = {
     now: NOW, project,
     capabilities: {
-      reprioritize: lanes.control, checks_are_authoritative: false,
+      reprioritize: lanes.control,
       // Per queue: the control script knows its default pool and has no way to
       // name the analyzer one, so that queue is offered no buttons at all.
       queues: [

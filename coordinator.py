@@ -46,6 +46,7 @@ import actions.claude
 import actions.common
 import actions.work
 import backends
+import config
 import conversations
 import devred
 import platforms
@@ -81,7 +82,7 @@ def passive(line: str) -> bool:
     return line.endswith(PASSIVE)
 
 
-def classify(pull: dict, trunk: str, now: float) -> str | None:
+def classify(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] = ()) -> str | None:
     """One line saying what this pull request needs, or None when it is out of scope.
 
     The head is part of the line, so a push is a change even when the state is
@@ -100,7 +101,7 @@ def classify(pull: dict, trunk: str, now: float) -> str | None:
     head = str(pull.get("head_sha") or "")[:9] or "?"
     tag = f"#{pull.get('number')} @{head}"
     base = pull.get("base") or trunk
-    if base != trunk:
+    if not config.on_trunk(base, trunk, patterns):
         return f"{tag} stacked on {base}: never converge it"
     if pull.get("mergeable") == "CONFLICTING":
         return f"{tag} conflicts with {trunk}: rebase it"
@@ -135,11 +136,13 @@ def classify(pull: dict, trunk: str, now: float) -> str | None:
     return f"{tag} not converged yet"
 
 
-def digest(pulls: list[dict], trunk: str, now: float) -> dict[str, str]:
+def digest(
+    pulls: list[dict], trunk: str, now: float, patterns: tuple[str, ...] = ()
+) -> dict[str, str]:
     """Each in-scope pull request's line, by number."""
     lines = {}
     for pull in pulls:
-        line = classify(pull, trunk, now)
+        line = classify(pull, trunk, now, patterns)
         if line is not None:
             lines[str(pull.get("number"))] = line
     return lines
@@ -353,8 +356,13 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         }
         board.coordinator_status = status
         return status
-    trunk = board.cfg.github.trunk if board.cfg.github else "main"
-    lines = digest(snap.get("pulls") or [], trunk, now)
+    repo = board.cfg.github
+    lines = digest(
+        snap.get("pulls") or [],
+        repo.trunk if repo else "main",
+        now,
+        repo.trunk_patterns if repo else (),
+    )
     engine = engine if engine is not None else backends.current()
     told = memory.get("told") or {}
     moved = changes(told, lines)

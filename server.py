@@ -653,8 +653,13 @@ class BoardHandler(BaseHTTPRequestHandler):
         cfg = board.cfg.coordinator
         if cfg is None:
             raise ActionError("this board's config has no [coordinator] enabled", 409)
-        trunk = board.cfg.github.trunk if board.cfg.github else "main"
-        lines = coordinator.digest(board.snapshot().get("pulls") or [], trunk, time.time())
+        gh = board.cfg.github
+        lines = coordinator.digest(
+            board.snapshot().get("pulls") or [],
+            gh.trunk if gh else "main",
+            time.time(),
+            gh.trunk_patterns if gh else (),
+        )
         prompt = coordinator.launch_message(lines, todos.main_checkout(board.cfg.repo_root))
         result = start_coordinator(
             board.cfg.repo_root, prompt, fresh=bool(payload.get("fresh")), model=cfg.model
