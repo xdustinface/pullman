@@ -7,14 +7,13 @@ operator was told the prompt is saved.
 
 from __future__ import annotations
 
-import json
 import re
 import time
 import uuid
 from pathlib import Path
 
 import todos
-from providers import write_json
+from providers import UnreadableState, read_state, write_json
 
 MAX_ITEMS = 50
 MAX_SENT = 25
@@ -57,14 +56,9 @@ def _path(subject: str) -> Path:
 
 
 def load(subject: str) -> dict:
-    """Returns this subject's queue and fired prompts. An unreadable file reads as empty."""
+    """Returns this subject's queue and fired prompts, or raises `UnreadableState`."""
     subject = clean_subject(subject)
-    try:
-        raw = json.loads(_path(subject).read_text("utf-8"))
-    except (OSError, ValueError):
-        return {"items": [], "sent": []}
-    if not isinstance(raw, dict):
-        return {"items": [], "sent": []}
+    raw = read_state(_path(subject), dict)
     return {
         "items": _rows(raw.get("items"), MAX_ITEMS),
         "sent": _rows(raw.get("sent"), MAX_SENT, sent=True),
@@ -205,7 +199,10 @@ def counts() -> dict[str, int]:
         subject = path.stem
         if not SUBJECT_RE.match(subject):
             continue
-        pending = len(load(subject)["items"])
+        try:
+            pending = len(load(subject)["items"])
+        except UnreadableState:
+            continue
         if pending:
             found[subject] = pending
     return found

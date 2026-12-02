@@ -55,6 +55,7 @@ from actions.preferences import settings_action
 from actions.queue import reprioritize
 from actions.runs import list_devices, start_run, stop_run
 from actions.work import backlog_action, start_ask, start_coordinator, todo_action
+from providers import UnreadableState
 from snapshot import HISTORY_LIMIT, Board, branch_history
 
 TOKEN_HEADER = "X-Board-Token"  # noqa: S105 - a header name, not a secret
@@ -322,7 +323,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             self._get_route(route, query)
         except ActionError as exc:
             self._error(exc.status, str(exc), exc.retry)
-        except sessions.SessionError as exc:
+        except (sessions.SessionError, UnreadableState) as exc:
             self._error(HTTPStatus.CONFLICT, str(exc))
         except Exception as exc:  # noqa: BLE001 - see the POST handler
             traceback.print_exc()
@@ -379,8 +380,8 @@ class BoardHandler(BaseHTTPRequestHandler):
                 handler(self, payload)
         except ActionError as exc:
             self._error(exc.status, str(exc), exc.retry)
-        except sessions.SessionError as exc:
-            # zmx refusing or not answering is an ordinary outcome, not a board bug.
+        except (sessions.SessionError, UnreadableState) as exc:
+            # zmx refusing or an unreadable state file is an ordinary outcome, not a board bug.
             self._error(HTTPStatus.CONFLICT, str(exc))
         except Exception as exc:  # noqa: BLE001 - the alternative is no reply at all
             # Without a reply the browser reports a network error, as if the board were down.
