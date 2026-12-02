@@ -5,8 +5,8 @@
 // top of whichever group it happens to sit in. The ready column is assembled
 // from four groups in a fixed order (merged, ready to land, gated, being
 // judged), and pinning each group on its own meant an unpinned card in an
-// earlier group still drew above a pinned one in a later group: #4936, ready
-// to land and unpinned, sat above pinned #5398, which was still being judged.
+// earlier group still drew above a pinned one in a later group: one ready
+// to land and unpinned sat above a pinned one that was still being judged.
 let fails = 0;
 function check(name, cond, detail) {
   if (cond) { console.log("  ok  " + name); return; }

@@ -67,7 +67,7 @@ esac
 
 echo "== a Claude that refused to start is not followed =="
 # A launch whose id is already in use is refused, but the refused Claude has
-# already written a pid file naming a fresh id. Following it left #6212's
+# already written a pid file naming a fresh id. Following it left one PR's
 # converge pointing at a conversation that never existed.
 out=$(py "
 workflow.set_claude_id('abc123', 'work', OLD)
@@ -273,13 +273,13 @@ record = chr(10).join([
     'the earlier question that scrolled away long before this screen',
     '',
     'Here is **the plan**, in the order the steps have to happen:',
-    '1. \`#3288\` is the only remaining blocker and everything waits on it',
+    '1. \`#288\` is the only remaining blocker and everything waits on it',
     '2. Ship builds to both stores and wait for adoption before flipping',
 ])
 # What the session shows: the tail of that answer, then its input box.
 screen = chr(10).join([
     'Here is the plan, in the order the steps have to happen:',
-    '1. #3288 is the only remaining blocker and everything waits on it',
+    '1. #288 is the only remaining blocker and everything waits on it',
     '2. Ship builds to both stores and wait for adoption before flipping',
     '',
     '> ',
@@ -310,18 +310,18 @@ done
 out=$(PYTHONPATH="$BOARD" python3 -c "
 import conversations as c
 
-para = ('Question answered, no branch or PR created: hint pacing is fully '
+para = ('Question answered, no branch or PR created: retry backoff is fully '
         'shared in core, and the behaviour you saw is explained by fresh '
         'install state plus relaunch-heavy testing of the same build.')
-linked = 'One more thing worth knowing: PR [#3939](https://example.test/3939) adds a dev-gated pacing toggle for the catalogue.'
+linked = 'One more thing worth knowing: PR [#391](https://example.test/391) adds a dev-gated backoff toggle for the scheduler.'
 record = chr(10).join(['the earlier question that scrolled away long before', '', linked, '', para])
 # The screen wraps at its own width and draws the link as its label alone,
 # wrapped in OSC 8 hyperlink escapes.
-osc = chr(27)+']8;;https://example.test/3939'+chr(27)+chr(92)
+osc = chr(27)+']8;;https://example.test/391'+chr(27)+chr(92)
 osc_off = chr(27)+']8;;'+chr(27)+chr(92)
 screen = chr(10).join([
-    'One more thing worth knowing: PR '+osc+'#3939'+osc_off+' adds a dev-gated pacing',
-    '  toggle for the catalogue.',
+    'One more thing worth knowing: PR '+osc+'#391'+osc_off+' adds a dev-gated backoff',
+    '  toggle for the scheduler.',
     '',
     para[:80],
     '  ' + para[80:],
@@ -349,19 +349,19 @@ print('heading_dropped:', 'Also unfinished' not in cut and 'earlier question' in
 # above the divider and repeat below it. It is split at the word the screen
 # picks up from instead.
 long = ('The milestone is at **14 work items** and every line of launch engineering is now merged, '
-        'including the entire server-side money chain code: [#3876](https://x/3876) landed the Play '
-        'entitlement resolver, so **#3288 code is done** and what remains on it is configuration only. '
+        'including the entire server-side billing code: [#376](https://x/376) landed the invoice '
+        'tax resolver, so **#288 code is done** and what remains on it is configuration only. '
         'The trunk is healthy and other sessions keep landing polish.')
 partial = chr(10).join(['the earlier question that scrolled away long before', '', '## Where it stands', '', long])
 mid = chr(10).join([
-    'resolver, so #3288 code is done and what remains on it is configuration only. The trunk',
+    'resolver, so #288 code is done and what remains on it is configuration only. The trunk',
     '  is healthy and other sessions keep landing polish.',
     '',
     'The consequence: the critical path has left the codebase and now runs elsewhere entirely.',
     '> ',
 ])
 cut = c._drop_live_screen(partial, mid)
-print('split_at_repaint:', cut.rstrip().endswith('landed the Play entitlement') and 'Where it stands' in cut)
+print('split_at_repaint:', cut.rstrip().endswith('landed the invoice tax') and 'Where it stands' in cut)
 bold = 'the earlier question that scrolled away long before' + chr(10) + chr(10) + 'Some **bold words carry across the cut and continue on the screen below** here.'
 midbold = chr(10).join(['across the cut and continue on the screen below here.', 'and a second row of unrelated tool output words here', '> '])
 print('split_closes_bold:', c._drop_live_screen(bold, midbold).rstrip().endswith('**bold words carry**'))
@@ -389,7 +389,7 @@ import conversations as c
 src = chr(10).join([
     '## Verified',
     '',
-    '**Bold text here.** Uses \`BundlePack\` and links to [#3801](https://example.test/3801).',
+    '**Bold text here.** Uses \`RetryQueue\` and links to [#381](https://example.test/381).',
     '- **Item one** wraps onto a second line when it is longer than the width allows.',
     '',
     '\`\`\`',
@@ -400,8 +400,8 @@ out = c.render_markdown(src, 60)
 lines = out.split(chr(10))
 print('heading_drawn:', 'Verified' in out and not any(l.startswith('#') for l in lines))
 print('bold_drawn:', chr(27)+'[1m' in out)
-print('link_label_only:', '#3801' in out and 'example.test' not in out)
-print('code_span_coloured:', 'BundlePack' in out and chr(96) not in out.replace(chr(96)*3, ''))
+print('link_label_only:', '#381' in out and 'example.test' not in out)
+print('code_span_coloured:', 'RetryQueue' in out and chr(96) not in out.replace(chr(96)*3, ''))
 print('wrapped_to_width:', max(c._visible_width(l) for l in lines) <= 60)
 print('hanging_indent:', any(l.startswith('  ') and l.strip() for l in lines))
 print('fence_left_alone:', '**stars**' in out)")

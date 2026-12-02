@@ -106,7 +106,7 @@ run("a converge session outranks the /pr run that started it",
 
 // board-converge.sh refuses a second session beside the pull request's main
 // one and sends the reader into it instead, so a converge can run with no
-// session of its own. Observed on #7785: the artifact said cycle 2/5, review,
+// session of its own. Observed once: the artifact said cycle 2/5, review,
 // running, and the card showed nothing.
 run("a converge hosted in the pull request's main session still shows",
   { converge: { stage: "converge", running: true, cycle: 2, budget: 5, phase: "review" } },
@@ -147,7 +147,7 @@ run("a parked /pr session never hides a settled review",
 // --- a session that outlives the run it belonged to ------------------------
 //
 // Converge leaves its session open so the findings can be read, and that
-// session goes on printing long after the verdict is in. Measured on #4422:
+// session goes on printing long after the verdict is in. In one measured case
 // the run finished READY and its session printed again 105 minutes later,
 // while the card read "converge running…" throughout and the pull request sat
 // in review instead of Ready. The artifact says whether the run is over; the

@@ -46,7 +46,7 @@ relayed = parse_vitals(
 if relayed != {"cpu": 144.3, "mem": 117.8, "avail": 1840.0, "threads": 32, "thermal": "fair"}:
     raise SystemExit("relayed: " + repr(relayed))
 streamed = parse_vitals(
-    "2026-10-29 00:55:15.410307+1000 Patchly[90879:30939453] [diagnostics.vitals] vitals cpu=61.7 mem=389.3 avail=2987 threads=88 mW=828 wakes=5 thermal=serious main=262"
+    "2026-10-29 00:55:15.410307+1000 Rocket[90879:30939453] [diagnostics.vitals] vitals cpu=61.7 mem=389.3 avail=2987 threads=88 mW=828 wakes=5 thermal=serious main=262"
 )
 if streamed != {"cpu": 61.7, "mem": 389.3, "avail": 2987.0, "threads": 88, "thermal": "serious"}:
     raise SystemExit("streamed: " + repr(streamed))
@@ -57,7 +57,7 @@ probe "an ordinary log line is not read as a sample" '
 from providers.appruns import parse_vitals
 
 for line in [
-    "2026-08-12T12:58:25.201Z [layers.update] refresh done: 0 layer",
+    "2026-08-12T12:58:25.201Z [sync.update] refresh done: 0 item",
     "app-run: streaming the app own log",
     "",
     "vitals",
@@ -104,7 +104,7 @@ log.write_text("vitals cpu=1.0 mem=100.0 threads=10 thermal=nominal\n", "utf-8")
 p._tail(log)
 with log.open("a", encoding="utf-8") as fh:
     for i in range(appruns.MAX_LINES * 2):
-        fh.write("2026-08-12T12:58:25.201Z [layers.update] line %d\n" % i)
+        fh.write("2026-08-12T12:58:25.201Z [sync.update] line %d\n" % i)
 lines, _ = p._tail(log)
 
 held = p._vitals[str(log)]
@@ -231,7 +231,7 @@ class Cfg:
     platforms = ("ios-sim",)
     ttl = 1
 
-line = "2026-10-05 01:58:42.562 Df Patchly[86883:2c6fed46] [gold.patchly.app:diagnostics] line %d\n"
+line = "2026-10-05 01:58:42.562 Df Rocket[86883:2c6fed46] [com.example.rocket:diagnostics] line %d\n"
 with log.open("w", encoding="utf-8") as fh:
     fh.write("app-run: building\n")
     fh.write(appruns.APP_LOG_MARKER + " the app own log\n")

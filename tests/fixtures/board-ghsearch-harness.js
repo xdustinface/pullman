@@ -14,13 +14,13 @@ function check(name, ok, detail) {
   console.log("  FAIL " + name + (detail ? " — " + detail : ""));
 }
 
-// Real shape, from `gh search issues --repo patchly-gold/patchly "launch panel"`.
+// The shape `gh search issues --repo acme/rocket "launch panel"` returns.
 const REAL = {
-  number: 3724, title: "feat(scripts): ops board Launch panel — what is left",
+  number: 57, title: "feat(web): a release checklist panel — what is left",
   state: "open", pull: false, author: "octocat",
   labels: ["board", "epic"], updated: "2026-08-18T04:11:52Z", comments: 14,
-  url: "https://github.com/patchly-gold/patchly/issues/3724",
-  body: "## Why\n\nThere is no way to see **what is left** before a release without leaving the board.\n\n- [x] Decide the panel's home\n- [ ] Read the build from `history-ios`\n\nSee [the epic](https://github.com/patchly-gold/patchly/issues/3722).",
+  url: "https://github.com/acme/rocket/issues/57",
+  body: "## Why\n\nThere is no way to see **what is left** before a release without leaving the board.\n\n- [x] Decide the panel's home\n- [ ] Read the build from `release-notes`\n\nSee [the epic](https://github.com/acme/rocket/issues/52).",
   truncated: false,
 };
 
@@ -30,9 +30,9 @@ const drawn = ghBody(REAL.body);
 check("a heading is drawn rather than printed with its hashes",
   drawn.includes("<strong>Why</strong>") && !drawn.includes("## Why"), drawn.slice(0, 60));
 check("bold is drawn", drawn.includes("<strong>what is left</strong>"));
-check("a code span is drawn", drawn.includes("<code>history-ios</code>"));
+check("a code span is drawn", drawn.includes("<code>release-notes</code>"));
 check("a link keeps its label and its target",
-  drawn.includes('href="https://github.com/patchly-gold/patchly/issues/3722"') && drawn.includes(">the epic</a>"));
+  drawn.includes('href="https://github.com/acme/rocket/issues/52"') && drawn.includes(">the epic</a>"));
 check("task boxes are drawn", drawn.includes("☑ Decide") && drawn.includes("☐ Read"));
 
 // Somebody else's text, in a page that builds HTML by concatenation.
@@ -51,11 +51,11 @@ check("a javascript: link is left as text rather than built into an anchor",
 GH_SEARCH = { query: "launch panel", state: "done", results: [REAL], open: null };
 const closed = ghRowHTML(REAL);
 check("a closed row carries the number, kind, state and author",
-  closed.includes("#3724") && closed.includes("issue · open") && closed.includes("octocat"));
+  closed.includes("#57") && closed.includes("issue · open") && closed.includes("octocat"));
 check("a closed row shows no overview", !closed.includes("ghopen"));
-check("the row is marked for opening", closed.includes('data-gh-open="3724"'));
+check("the row is marked for opening", closed.includes('data-gh-open="57"'));
 
-GH_SEARCH.open = 3724;
+GH_SEARCH.open = 57;
 const open = ghRowHTML(REAL);
 check("an open row draws the overview", open.includes("ghopen") && open.includes("<strong>Why</strong>"));
 // Counted rather than pattern-matched: the overview is a sibling exactly when
@@ -66,7 +66,7 @@ const depth = (before.match(/<div\b/g) || []).length - (before.match(/<\/div>/g)
 check("the overview is the row's sibling, never its child", depth === 0,
   "div depth at the overview is " + depth);
 check("the overview offers GitHub and the number, and no board action",
-  open.includes(REAL.url) && open.includes('data-copy="#3724"')
+  open.includes(REAL.url) && open.includes('data-copy="#57"')
   && !open.toLowerCase().includes("converge") && !open.toLowerCase().includes("start work"));
 
 const long = ghRowHTML(Object.assign({}, REAL, { truncated: true }));
@@ -88,14 +88,14 @@ check("a genuine miss says so once, for both places",
 
 GH_SEARCH = { query: "launch panel", state: "done", results: [REAL], open: null };
 const list = ghResultsHTML("launch panel");
-check("a hit is counted and listed", list.includes("<b>1</b> on GitHub") && list.includes("#3724"));
+check("a hit is counted and listed", list.includes("<b>1</b> on GitHub") && list.includes("#57"));
 
 // The reply that landed late. The state object carries the query it belongs to
 // precisely so this cannot be drawn under words that did not ask for it.
 GH_SEARCH = { query: "an older question", state: "done", results: [REAL], open: null };
 const stale = ghResultsHTML("launch panel");
 check("an answer to an older question is never drawn under the new one",
-  !stale.includes("#3724") && stale.includes("asking GitHub"), stale.slice(0, 90));
+  !stale.includes("#57") && stale.includes("asking GitHub"), stale.slice(0, 90));
 
 // A query with markup in it is echoed back into the note.
 GH_SEARCH = { query: "<b>x</b>", state: "done", results: [], open: null };

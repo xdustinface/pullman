@@ -30,7 +30,7 @@ function run(name, lines, viewportY, row, expect) {
   console.log("      got:      " + JSON.stringify(paths));
 }
 
-const P = "/Users/dev/GIT/patchly-vicmap-var/docs/lidar/vic-unstuck-plan.md";
+const P = "/Users/dev/src/rocket-search-var/docs/api/search-unstuck-plan.md";
 // A buffer with the path on absolute line 501 (row 501, 1-based), scrolled so
 // the viewport starts at 480 — the ordinary case in a long session.
 const lines = [];
@@ -44,19 +44,19 @@ run("a row past the end of the buffer is not an error", lines, 480, 9999, []);
 
 // The citation form this repo uses, so the suffix is stripped for `open`.
 const cited = [];
-cited[10] = "see /Users/dev/GIT/patchly/scripts/board/server.py:107 for it";
+cited[10] = "see /Users/dev/src/rocket/scripts/deploy/server.py:107 for it";
 run("a cited line number is stripped from the revealed path", cited, 5, 11,
-  ["/Users/dev/GIT/patchly/scripts/board/server.py"]);
+  ["/Users/dev/src/rocket/scripts/deploy/server.py"]);
 
 // Claude writes a path under the home folder as `~/…` as often as in full, and
 // matching only a leading `/` left every one of those as plain text.
 const home = [];
-home[0] = "the video is at ~/patchly/release-1-2-clean/patchly-1-2-lidar-clean-shell-1080x1920.mp4, and I can open it";
+home[0] = "the video is at ~/rocket/release-1-2-clean/rocket-1-2-demo-clean-shell-1080x1920.mp4, and I can open it";
 run("a path under the home folder written with a tilde is offered", home, 0, 1,
-  ["~/patchly/release-1-2-clean/patchly-1-2-lidar-clean-shell-1080x1920.mp4"]);
+  ["~/rocket/release-1-2-clean/rocket-1-2-demo-clean-shell-1080x1920.mp4"]);
 home[1] = "saved to ~/notes.md.";
 run("and one straight under it, since no slash command starts with a tilde", home, 0, 2, ["~/notes.md"]);
-home[2] = "run /ios-run and then /converge to review it";
+home[2] = "run /deploy and then /converge to review it";
 run("slash commands are still not offered", home, 0, 3, []);
 home[3] = "a tilde inside a word~/is/not/a/path";
 run("a tilde glued to a word is not the start of a path", home, 0, 4, []);

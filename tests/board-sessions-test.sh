@@ -14,19 +14,19 @@ py() { PYTHONPATH="$BOARD" python3 -c "$1" 2>&1; }
 echo "== names =="
 out=$(py "
 import sessions
-print(sessions.session_name(3049))
-print(sessions.session_name(3049, 'review'))
-print(sessions.parse_name('patchly-pr-3049'))
-print(sessions.parse_name('patchly-pr-3049-review'))
+print(sessions.session_name(349))
+print(sessions.session_name(349, 'review'))
+print(sessions.parse_name('patchly-pr-349'))
+print(sessions.parse_name('patchly-pr-349-review'))
 print(sessions.parse_name('some-unrelated-session'))
 ")
-[ "$(echo "$out" | sed -n 1p)" = "patchly-pr-3049" ] &&
+[ "$(echo "$out" | sed -n 1p)" = "patchly-pr-349" ] &&
 	pass "a main session is named for its PR" || fail "main name wrong: $out"
-[ "$(echo "$out" | sed -n 2p)" = "patchly-pr-3049-review" ] &&
+[ "$(echo "$out" | sed -n 2p)" = "patchly-pr-349-review" ] &&
 	pass "a review session carries its kind" || fail "review name wrong: $out"
-[ "$(echo "$out" | sed -n 3p)" = "('3049', 'main')" ] &&
+[ "$(echo "$out" | sed -n 3p)" = "('349', 'main')" ] &&
 	pass "a main name parses back" || fail "main parse wrong: $out"
-[ "$(echo "$out" | sed -n 4p)" = "('3049', 'review')" ] &&
+[ "$(echo "$out" | sed -n 4p)" = "('349', 'review')" ] &&
 	pass "a review name parses back" || fail "review parse wrong: $out"
 [ "$(echo "$out" | sed -n 5p)" = "None" ] &&
 	pass "someone else's session is not ours to touch" || fail "foreign parse wrong: $out"
@@ -38,11 +38,11 @@ print(sessions.parse_name('some-unrelated-session'))
 # handed, so that is a request for one session served from another.
 out=$(py "
 import sessions
-print(sessions.parse_name('patchly-pr-3343-work'))
+print(sessions.parse_name('patchly-pr-343-work'))
 print(sessions.session_name('a26aeb60a56e', 'work'))
 print(sessions.parse_name('patchly-work-a26aeb60a56e'))
 crossed = []
-for name in ['patchly-pr-3049', 'patchly-pr-3049-review', 'patchly-work-a26aeb60a56e',
+for name in ['patchly-pr-349', 'patchly-pr-349-review', 'patchly-work-a26aeb60a56e',
              'patchly-ask', 'patchly-dev-red-lead']:
     pr, kind = sessions.parse_name(name)
     if sessions.session_name(pr, kind) != name:
@@ -81,7 +81,7 @@ except sessions.SessionError: print('refused')
 
 out=$(py "
 import sessions
-for bad in ['not-a-number', '', '3049; rm -rf /']:
+for bad in ['not-a-number', '', '349; rm -rf /']:
     try:
         sessions.session_name(bad); print('ACCEPTED', repr(bad))
     except sessions.SessionError: print('refused')
