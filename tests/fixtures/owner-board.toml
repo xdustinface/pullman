@@ -1,0 +1,68 @@
+# The owner's board config in neutral names, with the block below that gives it
+# the buttons, commands and gate verdicts the board had before every feature was
+# optional. The block is the one the PR moving the owner to Pullman pastes in,
+# so keep the two the same. Paths resolve against the test's own checkout.
+name      = "rocket"
+repo_root = "."
+
+[github]
+repo          = "acme/rocket"
+trunk         = "dev"
+cache_seconds = 45
+
+[worktrees]
+
+# -- the block that reproduces the board before features were optional --------
+[actions]
+preset = "claude-toolbox"
+
+[work]
+prefix = "/pr "
+
+[gate]
+run               = "just gate"
+dir               = ".gate-runs"
+labels            = ["ios", "hooks", "android"]
+copy_command      = "just gate   # in {worktree}"
+verify_command    = "bash scripts/gate-verify.sh --dir {worktree} ios hooks android"
+tier_script       = "scripts/gate-tier.sh"
+tiered_labels     = ["ios", "android"]
+push_subset_label = "hooks"
+blocked_exit      = 70
+superseded_exit   = 71
+# -- end of the block -----------------------------------------------------------
+
+[[pools]]
+kind    = "slots"
+name    = "build lanes"
+dir     = "slots"
+total   = 6
+reserve = 2
+control = "scripts/build-slot.sh"
+
+[[pools]]
+kind    = "leases"
+name    = "simulators"
+dir     = "sims"
+key     = "udid"
+fields  = ["pid", "epoch", "worktree"]
+
+[processes]
+
+[appruns]
+dir       = "runs"
+platforms = ["ios-device", "android"]
+runner    = "scripts/app-run.sh"
+
+[[providers]]
+name    = "dev-lane"
+title   = "Dev lane"
+command = ["true"]
+
+[accounts]
+command = "scripts/account.sh"
+
+[dev_red]
+lead = true
+
+[coordinator]

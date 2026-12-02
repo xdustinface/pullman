@@ -542,15 +542,14 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         raise ConfigError(f"{source or '<config>'}: [state] must be a table")
     state_dir = Path(_expand(str(stored["dir"]))) if stored.get("dir") else state.default_dir(name)
     on = {key: _switched(table.get(key), key, source) for key in SECTIONS}
-    legacy = _legacy_defaults(table)
     github = _github(on["github"], source)
     pools = tuple(
         _pool(entry, repo_root, i, source)
         for i, entry in enumerate(table.get("pools", []))
         if _switched(entry, f"[[pools]] #{i + 1}", source) is not None
     )
-    worktrees = _worktrees(on["worktrees"])
-    gate = _gate(on["gate"], table, legacy, repo_root, source)
+    worktrees = _worktrees(on["worktrees"], source)
+    gate = _gate(on["gate"], repo_root, source)
     processes = _processes(on["processes"])
     appruns = _appruns(on["appruns"], repo_root)
     accounts = _accounts(on["accounts"], repo_root)
@@ -587,8 +586,8 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         dev_red=dev_red,
         coordinator=coordinator,
         providers=providers,
-        actions=_actions(table.get("actions", legacy.get("actions")), source),
-        work=_work(table.get("work", legacy.get("work")), source),
+        actions=_actions(table.get("actions"), source),
+        work=_work(table.get("work"), source),
         claude=_claude(table.get("claude"), repo_root, source),
     )
 
@@ -665,34 +664,6 @@ def _switched(value: object, key: str, source: Path | None) -> object:
         name = key if key.startswith("[") else f"[{key}]"
         raise ConfigError(f"{source or '<config>'} {name}: enabled must be true or false")
     return value if value["enabled"] else None
-
-
-def _legacy_defaults(table: dict) -> dict:
-    """What a config written before these sections existed gets in their place.
-
-    Such a config keeps its gate keys under `[worktrees]` and names none of
-    `[gate]`, `[actions]` or `[work]`. It was written against a board that typed
-    the Claude toolbox commands and `/pr`, so it keeps doing that rather than
-    losing its buttons. Any of the new sections opts a config out entirely.
-    """
-    worktrees = table.get("worktrees")
-    old_gate_keys = ("gates", "gate_command", "verify_command", "gate_dir")
-    if not isinstance(worktrees, dict) or not any(k in worktrees for k in old_gate_keys):
-        return {}
-    if any(k in table for k in ("gate", "actions", "work")):
-        return {}
-    return {
-        "actions": {"preset": "claude-toolbox"},
-        "work": {"prefix": "/pr "},
-        "gate": {
-            "run": "just gate",
-            "tier_script": "scripts/gate-tier.sh",
-            "tiered_labels": ["ios", "android"],
-            "push_subset_label": "hooks",
-            "blocked_exit": 70,
-            "superseded_exit": 71,
-        },
-    }
 
 
 def _actions(table: object, source: Path | None) -> ActionsConfig:
@@ -816,11 +787,16 @@ def _pool(table: object, repo_root: Path, index: int, source: Path | None) -> Po
     )
 
 
-def _worktrees(table: object) -> WorktreeConfig | None:
+def _worktrees(table: object, source: Path | None) -> WorktreeConfig | None:
     if table is None:
         return None
     if not isinstance(table, dict):
         raise ConfigError("[worktrees] must be a table")
+    moved = [
+        f"{key} is now [gate] {new}" for key, new in _WORKTREE_GATE_KEYS.items() if key in table
+    ]
+    if moved:
+        raise ConfigError(f"{source or '<config>'} [worktrees]: " + ", ".join(moved))
     dirty_check = str(table.get("dirty_check", "background"))
     if dirty_check not in ("background", "off"):
         raise ConfigError("[worktrees] dirty_check must be 'background' or 'off'")
@@ -832,7 +808,7 @@ def _worktrees(table: object) -> WorktreeConfig | None:
 
 
 # The gate keys `[worktrees]` held before `[gate]` existed, by their new names.
-# Still read when there is no `[gate]`, so an older config keeps its gate.
+# Refused rather than ignored, since ignoring them would silently drop the gate.
 _WORKTREE_GATE_KEYS = {
     "gate_dir": "dir",
     "gates": "labels",
@@ -841,18 +817,10 @@ _WORKTREE_GATE_KEYS = {
 }
 
 
-def _gate(
-    table: object, whole: dict, legacy: dict, repo_root: Path, source: Path | None
-) -> GateConfig | None:
+def _gate(table: object, repo_root: Path, source: Path | None) -> GateConfig | None:
     where = f"{source or '<config>'} [gate]"
-    if table is None and "gate" in whole:
-        return None
     if table is None:
-        old = whole.get("worktrees")
-        if not isinstance(old, dict) or not any(k in old for k in _WORKTREE_GATE_KEYS):
-            return None
-        table = {new: old[key] for key, new in _WORKTREE_GATE_KEYS.items() if key in old}
-        table = {**legacy.get("gate", {}), **table}
+        return None
     if not isinstance(table, dict):
         raise ConfigError(f"{where} must be a table")
 

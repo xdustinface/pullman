@@ -155,9 +155,9 @@ print(workflow.snapshot([{'number': 10, 'head_sha': 'eee555'}], {})['10']['gate'
 # The board reads a code a project's gate helper writes, so it keeps to the
 # value the stand-in for that helper uses.
 shell_blocked=$(sed -n 's/^GATE_BLOCKED_EXIT=\([0-9]*\).*/\1/p' "$FIXTURES/gate-tree.sh" | head -n 1)
-board_blocked=$(py "print(config.load('$FIXTURES/legacy-board.toml', cwd=pathlib.Path('$WORK')).gate.blocked_exit)")
+board_blocked=$(py "print(config.load('$FIXTURES/owner-board.toml', cwd=pathlib.Path('$WORK')).gate.blocked_exit)")
 [ -n "$shell_blocked" ] && [ "$shell_blocked" = "$board_blocked" ] \
-	&& pass "an older config's blocked exit code matches gate-tree.sh" \
+	&& pass "the owner's blocked exit code matches gate-tree.sh" \
 	|| fail "blocked exit pin: gate-tree.sh $shell_blocked, board $board_blocked"
 
 echo "== a detached child that has exited is not a running gate =="

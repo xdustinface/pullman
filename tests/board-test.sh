@@ -385,10 +385,15 @@ name = "board-gates"
 repo_root = "$REPO"
 
 [worktrees]
-enabled = true
-gate_dir = ".gate-runs"
-gates = ["ios"]
-gate_command = "make check   # in {worktree}"
+
+# The owner's gate rules (tests/fixtures/owner-board.toml), judged on one label.
+[gate]
+dir = ".gate-runs"
+labels = ["ios"]
+copy_command = "make check   # in {worktree}"
+tier_script = "scripts/gate-tier.sh"
+tiered_labels = ["ios", "android"]
+push_subset_label = "hooks"
 EOF
 
 verdict_of() {
@@ -439,7 +444,7 @@ cat >"$RUNS/$REAL_HASH-hooks.json" <<EOF
   "machine": "test"
 }
 EOF
-sed 's/gates = \["ios"\]/gates = ["hooks"]/' "$WORK/repo.toml" >"$WORK/hooks.toml"
+sed 's/^labels = \["ios"\]/labels = ["hooks"]/' "$WORK/repo.toml" >"$WORK/hooks.toml"
 dump "$WORK/hooks.toml" "$WORK/hooks.json"
 case "$(value "$WORK/hooks.json" "d['worktrees'][0]['verdict'], d['worktrees'][0]['verdict_detail']")" in
     *unverified*"recorded by a push"*) pass "a push-recorded hooks artifact is never verified, and says why" ;;
@@ -627,10 +632,10 @@ trunk = "main"
 cache_seconds = 0
 
 [worktrees]
-enabled = true
-gate_dir = ".gate-runs"
-gates = ["ios"]
-gate_command = "make check   # in {worktree}"
+
+[gate]
+labels = ["ios"]
+copy_command = "make check   # in {worktree}"
 
 [[providers]]
 name = "extra"

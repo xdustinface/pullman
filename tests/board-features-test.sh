@@ -41,11 +41,11 @@ section "the features map follows the config"
 OUT=$(py '
 minimal = load("name = \"rocket\"\n[github]\nrepo = \"acme/rocket\"\n")
 print("minimal", on(minimal))
-legacy = config.load(str(fixtures / "legacy-board.toml"), cwd=work / "repo")
-print("legacy", on(legacy))
+owner = config.load(str(fixtures / "owner-board.toml"), cwd=work / "repo")
+print("owner", on(owner))
 ')
 expect "minimal ['github']" "a config with only a name and [github] turns on the merge queue and nothing else"
-expect "legacy ['accounts', 'app_run', 'appruns', 'converge', 'coordinator', 'dev_red', 'fix', 'gate', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'work_prefix', 'worktrees']" \
+expect "owner ['accounts', 'app_run', 'appruns', 'converge', 'coordinator', 'dev_red', 'fix', 'gate', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'work_prefix', 'worktrees']" \
 	"a full config turns on every section it names"
 
 OUT=$(py '
@@ -105,11 +105,6 @@ for bad, what in (("preset = \"nope\"", "preset"), ("review = \"/look {head}\"",
         print("accepted", what)
     except config.ConfigError as exc:
         print("refused", what)
-legacy = config.load(str(fixtures / "legacy-board.toml"), cwd=work / "repo")
-print("legacy", sorted(legacy.actions.commands.items()), repr(legacy.work.prefix))
-print("legacy on", all(features.of(legacy)[k] for k in config.ACTION_KEYS + ("work_prefix",)))
-newer = load((fixtures / "legacy-board.toml").read_text() + "\n[work]\nprefix = \"/go \"\n")
-print("opted out", newer.actions.commands, repr(newer.work.prefix))
 ')
 expect "none {} None" "with no [actions] or [work], no button types a command and no prefix is offered"
 expect "preset [('converge', '/converge'), ('fix', '/fix'), ('merge', '/merge {pr}'), ('rebase', '/rebase {base}'), ('review', '/check {pr}')]" \
@@ -120,10 +115,6 @@ expect "only ['review']" "a single command turns on a single button"
 for what in preset field type; do
 	expect "refused $what" "an [actions] $what that cannot be typed is refused"
 done
-expect "legacy [('converge', '/converge'), ('fix', '/fix'), ('merge', '/merge {pr}'), ('rebase', '/rebase {base}'), ('review', '/check {pr}')] '/pr '" \
-	"a config written before [actions] keeps the toolbox commands and the /pr prefix"
-expect "legacy on True" "so every button it drew before is still drawn"
-expect "opted out {} '/go '" "naming any of the new sections opts a config out of those defaults"
 
 OUT=$(py '
 import actions.common, actions.pr_sessions, actions.work, todos
@@ -204,13 +195,11 @@ print("plain", g.run, g.dir, g.labels, g.tier_script, g.tiered_labels, g.push_su
 print("plain on", features.of(plain)["gate"])
 print("off", load("name = \"rocket\"\n[gate]\nenabled = false\nrun = \"x\"\n").gate)
 print("absent", load("name = \"rocket\"\n[worktrees]\n").gate)
-legacy = config.load(str(fixtures / "legacy-board.toml"), cwd=work / "repo")
-g = legacy.gate
-print("legacy", g.run, g.dir, g.labels, g.copy_command, g.verify_command)
-print("legacy rules", g.tier_script == fixtures.resolve() / "scripts/gate-tier.sh", g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit)
-mixed = load((fixtures / "legacy-board.toml").read_text() + "\n[actions]\npreset = \"claude-toolbox\"\n")
-g = mixed.gate
-print("mixed", g.run, g.labels, g.tier_script, g.blocked_exit)
+try:
+    load("name = \"rocket\"\n[worktrees]\ngates = [\"ios\"]\ngate_dir = \".g\"\n")
+    print("moved accepted")
+except config.ConfigError as exc:
+    print("moved", str(exc).split(": ", 1)[1])
 for bad in ("blocked_exit = 0", "blocked_exit = \"70\"", "labels = \"unit\"", "run = 3"):
     try:
         load("name = \"rocket\"\n[gate]\n" + bad + "\n")
@@ -224,10 +213,8 @@ expect "plain None .gate-runs ('test',) None () None None None" "unset tier and 
 expect "plain on False" "and a gate with no run command draws no Run gate button"
 expect "off None" "[gate] enabled = false turns the gate off"
 expect "absent None" "a board with worktrees but no gate requires no labels"
-expect "legacy just gate .gate-runs ('ios', 'hooks', 'android') just gate   # in {worktree} bash scripts/gate-verify.sh --dir {worktree} ios hooks android" \
-	"an older config's [worktrees] gate keys are still read, and it keeps running the gate it ran"
-expect "legacy rules True ('ios', 'android') hooks 70 71" "and it keeps the tier, push and exit rules it was judged by, the tier script under the repo"
-expect "mixed None ('ios', 'hooks', 'android') None None" "a config that opts into the new sections reads the old keys without those defaults"
+expect "moved gate_dir is now [gate] dir, gates is now [gate] labels" \
+	"a gate key still under [worktrees] is refused with where it moved, rather than the gate silently going"
 [ "$(printf '%s\n' "$OUT" | grep -c '^refused$')" = 4 ] && pass "a [gate] value of the wrong kind is refused" || fail "gate refusals: $OUT"
 
 OUT=$(py '
@@ -425,5 +412,73 @@ print("enabled lines", len(re.findall(r"(?m)^#? *enabled *= *true", text)))
 expect "as shipped github" "as shipped, the example turns on the merge queue and nothing else"
 expect "uncommented all on" "and every commented section in it is valid config that turns its feature on"
 expect "enabled lines 0" "it never needs enabled = true, since a section turns its feature on"
+
+section "the owner's block reproduces the board as it was"
+
+# tests/fixtures/owner-board.toml carries the block the PR moving the owner to
+# Pullman pastes in. With it the board offers the buttons it offered before
+# features were optional, types the same commands and reaches the same verdicts.
+OUT=$(py '
+import subprocess, shutil
+import actions.common, actions.pr_sessions, workflow
+from providers.worktrees import WorktreeProvider
+owner = config.load(str(fixtures / "owner-board.toml"), cwd=work / "repo")
+f = features.of(owner)
+print("buttons", all(f[k] for k in config.ACTION_KEYS + ("gate", "work_prefix", "app_run")))
+sessions.adopt("rocket")
+class Engine:
+    sent = None
+    def available(self): return True
+    def live(self): return []
+    def exists(self, name): return False
+    def launched(self, name): return (None, None)
+    def ensure(self, pr, cwd, cmd, kind): return (f"rocket-pr-{pr}", True)
+    def restart(self, pr, cwd, cmd, kind): return f"rocket-pr-{pr}-{kind}"
+    def wait_until_ready(self, name, timeout): return True
+    def send(self, name, text): self.sent = text
+tree = work / "repo"
+pulls = [{"number": 7, "branch": "feat/x", "base": "dev"}]
+for action in ("review", "fix", "rebase", "merge"):
+    engine = Engine()
+    actions.pr_sessions.session_action(tree, {"pr": "7", "action": action}, cwd=tree, engine=engine, pulls=pulls, actions=owner.actions)
+    print(action, engine.sent)
+print("converge", owner.actions.command("converge"))
+print("work", repr(owner.work.prefix), "gate", owner.gate.run)
+
+# Verdicts, judged in a repo carrying the tier script the owner config names.
+repo = work / "owner-repo"
+(repo / "scripts").mkdir(parents=True)
+shutil.copy(fixtures / "gate-tier.sh", repo / "scripts" / "gate-tier.sh")
+git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
+git("init", "-q", "-b", "dev")
+git("-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", "one")
+git("update-ref", "refs/remotes/origin/dev", "HEAD")
+gate = config.load(str(fixtures / "owner-board.toml"), cwd=repo).gate
+gate = config.GateConfig(**{**gate.__dict__, "tier_script": repo / "scripts" / "gate-tier.sh"})
+provider = WorktreeProvider(repo, config.WorktreeConfig(), "dev", gate)
+head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+def judge(label, **art):
+    run = provider._judge_label(str(repo), label, [{"tree_hash": "h", "exit_code": 0, "command": "just gate", **art}], "h", head)
+    return run.verdict, run.tier
+print("hooks", judge("hooks"))
+print("hooks pushed", judge("hooks", command="pre-commit run --hook-stage pre-push"))
+print("ios fast", judge("ios", gate_tier="fast"))
+print("android full", judge("android"))
+print("red", judge("ios", exit_code=1))
+print("codes", owner.gate.blocked_exit, owner.gate.superseded_exit)
+')
+expect "buttons True" "every button the board drew is drawn"
+expect "review /check 7" "Review types /check with the PR number"
+expect "fix /fix" "Fix types /fix"
+expect "rebase /rebase dev" "Rebase types /rebase onto the PR's base, dev"
+expect "merge /merge 7" "Merge types /merge with the PR number"
+expect "converge /converge" "Converge types /converge"
+expect "work '/pr ' gate just gate" "new work runs through /pr and Run gate runs just gate"
+expect "hooks ('verified', None)" "a hooks artifact from the gate verifies"
+expect "hooks pushed ('unverified', None)" "one recorded by a push does not"
+expect "ios fast ('verified', 'fast')" "a fast ios pass on a tree that needs no more verifies, as a fast tier"
+expect "android full ('verified', 'full')" "an android pass with no tier counts as full"
+expect "red ('failed', 'full')" "a non-zero exit fails"
+expect "codes 70 71" "and a run exiting 70 reads as blocked and 71 as superseded, as before"
 
 finish
