@@ -3591,8 +3591,6 @@ else
     fail "work-session attribution: $OUT"
 fi
 
-section "the workflow strip names the run it is describing"
-
 section "the poll costs the machine once, not once per request"
 # Both requests of one page poll share one snapshot build. A caller's edits never
 # reach the next caller, and expiring a panel still forces a rebuild.
