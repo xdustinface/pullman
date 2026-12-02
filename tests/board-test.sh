@@ -3783,12 +3783,12 @@ if snap["7"]["converge"].get("at") != 1234.5:
 # ever published: the fold removes a card from the work panel, so every way the
 # link can fail has to leave the card standing rather than take the session off
 # the board entirely.
-import server, sessions
+import sessions, workflow_poll
 
 by_pr = {"7": {"number": 7}}
 work = sessions.Session(name="patchly-work-a1b2c3d4e5f6", pr="a1b2c3d4e5f6",
                         kind=sessions.WORK_KIND, touched=0.0)
-attribute = server.attributed_pr
+attribute = workflow_poll.attributed_pr
 
 if attribute(work, by_pr) is not None:
     raise SystemExit("a run whose conversation is not recorded must fold nothing")

@@ -631,7 +631,7 @@ print(json.dumps({'before': before, 'after': after, 'cleared': cleared, 'entry':
 
 # The half that was actually missing. The page reads `body.pins`; if the answer
 # stops carrying it, every pin goes silent again with nothing failing anywhere.
-grep -q '"pins": sorted(' "$BOARD/server.py" \
+grep -q '"pins": sorted(' "$BOARD/workflow_poll.py" \
 	&& pass "the workflow answer carries the pin list the page reads" \
 	|| fail "the workflow answer no longer sends pins, so every pin is written and dropped"
 
@@ -1370,7 +1370,7 @@ expect "backlog True 1" "and a queued prompt is not sent into it even when force
 # with every session it leaves alone named and the reason given.
 out=$(REST="$REST" WORKING="$WORKING" py "
 import os, threading, time, types
-import json, server, sessions, account_moves as m
+import json, account_mover, sessions, account_moves as m
 from pathlib import Path
 
 moved = []
@@ -1378,15 +1378,15 @@ gate = threading.Event()
 def fake_move(engine, sess, repo_root, launched_in, claude_command):
     gate.wait(5)
     moved.append((sess.name, claude_command))
-server.move_session = fake_move
-server.move_command = lambda sess, where, root, model: ('cmd', where)
+account_mover.move_session = fake_move
+account_mover.move_command = lambda sess, where, root, model: ('cmd', where)
 closed_turn = json.dumps({'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}) + chr(10)
 def transcript_of(sess, where, root):
     path = Path('$WORK') / ('transcript-' + sess.name + '.jsonl')
     if not path.exists():
         path.write_text(closed_turn)
     return path
-server.conversation_file = transcript_of
+account_mover.conversation_file = transcript_of
 
 names = ['patchly-pr-1', 'patchly-pr-2', 'patchly-pr-3', 'patchly-pr-4']
 live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in names[:3]]
@@ -1415,8 +1415,8 @@ facts = {
 }
 waiting = {n: 1.0 for n in facts}
 m.begin('work', names)
-advance = server.advance_account_move
-server.owe_login_restarts = lambda *a: None
+advance = account_mover.advance_account_move
+account_mover.owe_login_restarts = lambda *a: None
 
 first = advance(handler.server, Engine(), live, facts, waiting)
 print('first', sorted(first['waiting'].items()))
@@ -1530,7 +1530,7 @@ expect "woke False False" "any growth since the verdict refuses the kill, and so
 # that wakes between the verdict and the kill is left running.
 out=$(REST="$REST" py "
 import json, os, threading, time, types, pathlib
-import server, sessions, account_moves as m
+import account_mover, sessions, account_moves as m
 from pathlib import Path
 
 d = pathlib.Path('$WORK/midturn'); d.mkdir(exist_ok=True)
@@ -1539,10 +1539,10 @@ end = {'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}
 result = {'type': 'user', 'message': {'content': [{'type': 'tool_result'}]}}
 (d / 'patchly-pr-1.jsonl').write_text(line(result))
 (d / 'patchly-pr-2.jsonl').write_text(line(end))
-server.conversation_file = lambda sess, where, root: d / (sess.name + '.jsonl')
-server.move_command = lambda sess, where, root, model: ('cmd', where)
+account_mover.conversation_file = lambda sess, where, root: d / (sess.name + '.jsonl')
+account_mover.move_command = lambda sess, where, root, model: ('cmd', where)
 killed = []
-server.move_session = lambda engine, sess, *a: killed.append(sess.name)
+account_mover.move_session = lambda engine, sess, *a: killed.append(sess.name)
 
 names = ['patchly-pr-1', 'patchly-pr-2']
 live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in names]
@@ -1563,10 +1563,10 @@ class Board:
     cfg = types.SimpleNamespace(repo_root=d)
     def forget_sessions(self): pass
 handler = types.SimpleNamespace(server=types.SimpleNamespace(terminals=Terms(), board=Board(), move_waiting={}))
-server.owe_login_restarts = lambda *a: None
+account_mover.owe_login_restarts = lambda *a: None
 facts = {n: (False, 0.0, os.environ['REST']) for n in names}
 m.begin('work', names)
-got = server.advance_account_move(handler.server, Engine(), live, facts, {n: 1.0 for n in names})
+got = account_mover.advance_account_move(handler.server, Engine(), live, facts, {n: 1.0 for n in names})
 print('held', got['waiting'].get('patchly-pr-1'))
 print('judged', got['waiting'].get('patchly-pr-2'))
 opened.wait(5)
@@ -1752,7 +1752,7 @@ echo "== a session that outlived the Mac login is restarted like an account move
 # afterwards was fine. The board restarts those through the account move, which
 # already waits until a session is at rest and keeps its conversation and model.
 out=$(py "
-import time, types, server, sessions, account_moves as m
+import time, types, account_mover, sessions, account_moves as m
 from pathlib import Path
 
 lines = [
@@ -1798,7 +1798,7 @@ handler = types.SimpleNamespace(server=types.SimpleNamespace(login_checked_at=0.
 m.settle(moved=['x', 'y', 'z'])
 live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in roots]
 m.process_table = lambda: rows
-owe = server.owe_login_restarts
+owe = account_mover.owe_login_restarts
 got = owe(handler.server, Engine(), live)
 rec = m.pending()
 print('poll', got is rows, rec['reason'], rec['sessions'])
