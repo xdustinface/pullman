@@ -130,9 +130,8 @@ class Board:
         # storing its answer afterwards would put a removed card back for a
         # whole cache window, so each one only stores if this has not moved.
         self._sessions_epoch = 0
-        # Whether the backend has ever answered, and how often it has not.
+        # Whether the backend has ever answered.
         self._live_read_ok = False
-        self._live_reads_failed = 0
         self.processes = (
             ProcessProvider(cfg.processes) if cfg.processes and cfg.processes.enabled else None
         )
@@ -1200,7 +1199,6 @@ class Board:
         # Whether the backend has ever answered. Until it has, an empty list is
         # "not asked yet", not "nothing is running".
         self._live_read_ok = False
-        self._live_reads_failed = 0
         with self._memo_lock:
             self._memo = None
 
@@ -1226,7 +1224,6 @@ class Board:
             # instead of retrying on the next poll two seconds later, which is
             # what turned a blink into ten seconds of a board saying the
             # machine was idle.
-            self._live_reads_failed += 1
             return cached
         # Asked here because a conversation can only be followed while its
         # process is alive: `/clear` starts a new one under a new id, and once

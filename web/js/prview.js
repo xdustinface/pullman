@@ -89,7 +89,7 @@ function deviceLanes() {
 
 async function fetchDevices(quiet) {
   try {
-    const res = await fetch("/api/devices", { headers: { "X-Board-Token": TOKEN } });
+    const res = await fetch("/api/devices");
     if (!res.ok) return;
     DEVICES = await res.json();
     // Each lane lands on its own target until something is picked, so a lane
@@ -296,7 +296,7 @@ async function refreshWorkflow(force) {
   // error escapes to the page's own reporter and says so.
   try {
     const res = await fetchWithin("/api/workflow",
-      { headers: { "X-Board-Token": TOKEN }, cache: "no-store" }, POLL_TIMEOUT_MS);
+      { cache: "no-store" }, POLL_TIMEOUT_MS);
     if (res.ok) body = await res.json();
   } catch (err) { /* the queue keeps its last colouring */ }
   // Always, including a request that threw: a flag left set would stop the
@@ -962,9 +962,7 @@ let PR_DESC_TAB = 0;
 
 async function prDetail(number) {
   if (PR_DETAIL.has(number)) return PR_DETAIL.get(number);
-  const res = await fetch(`/api/pr-detail?number=${encodeURIComponent(number)}`, {
-    headers: { "X-Board-Token": TOKEN },
-  });
+  const res = await fetch(`/api/pr-detail?number=${encodeURIComponent(number)}`);
   if (!res.ok) throw new Error(`the description could not be read (${res.status})`);
   const detail = await res.json();
   PR_DETAIL.set(number, detail);
@@ -1111,9 +1109,7 @@ async function openBacklog() {
   BACKLOG_SUBJECT = subject;
   pane.innerHTML = `<div class="empty">Reading the backlog…</div>`;
   try {
-    const res = await fetch(`/api/backlog?subject=${encodeURIComponent(subject)}`, {
-      headers: { "X-Board-Token": TOKEN },
-    });
+    const res = await fetch(`/api/backlog?subject=${encodeURIComponent(subject)}`);
     if (!res.ok) throw new Error(`the backlog could not be read (${res.status})`);
     BACKLOG_DATA = await res.json();
   } catch (err) {
@@ -1129,7 +1125,7 @@ async function backlogPost(payload) {
   try {
     const res = await fetch("/api/backlog", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ subject, ...payload }),
     });
     const body = await res.json().catch(() => ({}));

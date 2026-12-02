@@ -36,7 +36,6 @@ for name in ('pr-4789', 'work-a1b2c3d4', '../../etc/passwd', 'pr-', 'work-', '',
         print('took', backlog.clean_subject(name))
     except backlog.BacklogError:
         print('refused', repr(name))
-print('built', backlog.subject_for(pr=4789), backlog.subject_for(card='a1b2c3d4'))
 " subjects)
 [ "$(echo "$out" | sed -n 1p)" = "took pr-4789" ] \
     && pass "a pull request number is a subject" || fail "pr: $out"
@@ -44,8 +43,6 @@ print('built', backlog.subject_for(pr=4789), backlog.subject_for(card='a1b2c3d4'
     && pass "and so is a work card's id" || fail "work: $out"
 [ "$(echo "$out" | grep -c '^refused')" = "8" ] \
     && pass "every other shape is refused, traversal and near-misses alike" || fail "refuse: $out"
-[ "$(echo "$out" | sed -n '/^built/p')" = "built pr-4789 work-a1b2c3d4" ] \
-    && pass "one place builds them, so the callers cannot drift" || fail "built: $out"
 
 echo
 echo "== the queue is an order, and the newest prompt is the last to run =="

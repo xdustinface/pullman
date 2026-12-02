@@ -45,7 +45,7 @@ ios_offered=$({ offered ios-device; offered ios-sim; } | sort -u)
 
 gated=$(PYTHONPATH="$BOARD" python3 -c "
 import actions
-print('\n'.join(sorted(actions.IOS_DEVICES)))
+print('\n'.join(sorted(set(actions.LANE_DEVICES['ios-device'] + actions.LANE_DEVICES['ios-sim']))))
 " 2>/dev/null)
 
 if [ -z "$ios_offered" ] || [ -z "$gated" ]; then
@@ -127,7 +127,7 @@ from pathlib import Path
 lanes = actions.list_devices()
 ids = [d['id'] for lane in lanes.values() for d in lane]
 print('unique', len(ids) == len(set(ids)))
-print('platform', actions.LANE_PLATFORM['mac'], actions.resolve_lane('mac', 'desktop'))
+print('platform', actions.LANE_PLATFORM['mac'])
 for device in ('desktop', 'mac', 'phone'):
     try:
         actions.start_run(None, Path('.'), Path('.'), {'platform': 'mac', 'ref': 'dev', 'device': device})
@@ -137,7 +137,7 @@ for device in ('desktop', 'mac', 'phone'):
 grep -qxF "unique True" <<<"$out" &&
     pass "no target id is offered by two lanes, so a pick always finds its own lane" ||
     fail "a target id is offered by more than one lane: $out"
-grep -qxF "platform mac mac" <<<"$out" &&
+grep -qxF "platform mac" <<<"$out" &&
     pass "the Mac lane runs the runner's mac platform" ||
     fail "the Mac lane is not wired to the mac platform: $out"
 grep -qxF "desktop no runner" <<<"$out" &&

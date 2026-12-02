@@ -471,7 +471,7 @@ function closeAccounts() {
 async function accountPost(body) {
   const res = await fetch("/api/account", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   const reply = await res.json().catch(() => ({}));
@@ -568,48 +568,6 @@ document.addEventListener("click", e => {
   if (ACCOUNT_OPEN && !e.target.closest(".accts")) closeAccounts();
 }, true);
 
-// ---------------------------------------------------------------------------
-// Fit report: what this layout is actually doing, in this browser.
-// ---------------------------------------------------------------------------
-// A headless render of this same markup reported "fits" while the window on the
-// desk did not, and there is no way to tell those apart from the outside. So the
-// page measures itself where it is really running and posts the numbers back.
-// The breakpoints it reports are the point: the board folds rather than
-// overflows, so a wrong layout is silent unless the fold is named.
-const FIT_QUERIES = ["(max-width: 1320px)", "(max-width: 1240px)", "(max-width: 1040px)"];
-
-function fitReport() {
-  const d = document.documentElement;
-  const regions = [];
-  for (const sel of [".deck", ".band", ".main", ".panel", ".buckets", ".bucket .list", ".runner"]) {
-    document.querySelectorAll(sel).forEach((n, i) => {
-      const r = n.getBoundingClientRect();
-      // Both axes of both questions: a region can spill its own box (content
-      // wider than the scroller) or spill the window (its box past the edge),
-      // and only the second is what "does not fit the screen" means.
-      if (n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight
-        && r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1) return;
-      regions.push({
-        sel: sel + (i ? `[${i}]` : ""),
-        scroll: [n.scrollWidth, n.scrollHeight], client: [n.clientWidth, n.clientHeight],
-        rect: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)],
-      });
-    });
-  }
-  return {
-    view: el("runner") && !el("runner").hidden ? "runner" : "board",
-    inner: [window.innerWidth, window.innerHeight],
-    outer: [window.outerWidth, window.outerHeight],
-    screen: [screen.width, screen.height],
-    doc: [d.scrollWidth, d.scrollHeight], client: [d.clientWidth, d.clientHeight],
-    dpr: window.devicePixelRatio,
-    zoom: Math.round((window.outerWidth / window.innerWidth) * 100),
-    breakpoints: FIT_QUERIES.filter(q => matchMedia(q).matches),
-    ua: navigator.userAgent,
-    regions,
-  };
-}
-
 // The banner is `position: fixed`, so the browser lays it out against the
 // layout viewport; `visualViewport.offset*` is the gap between that origin and
 // the one the screen is actually showing, so translating by it parks the
@@ -631,24 +589,7 @@ function placeMagWarning() {
 }
 
 if (window.visualViewport) {
-  window.visualViewport.addEventListener("resize", () => { placeMagWarning(); reportFit(); });
+  window.visualViewport.addEventListener("resize", placeMagWarning);
   window.visualViewport.addEventListener("scroll", placeMagWarning);
 }
 window.addEventListener("resize", placeMagWarning);
-
-let FIT_TIMER = null;
-let FIT_REPORTED = false;
-function reportFit() {
-  clearTimeout(FIT_TIMER);
-  // Debounced past a resize drag and past the layout settling after a render,
-  // so what is posted is the state the window came to rest in.
-  FIT_TIMER = setTimeout(() => {
-    fetch("/api/viewport", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
-      body: JSON.stringify(fitReport()),
-    }).catch(() => {});
-  }, 400);
-}
-
-window.addEventListener("resize", reportFit);

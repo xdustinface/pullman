@@ -885,7 +885,7 @@ try:
         raise SystemExit("the terminal was closed under its reader")
     print("ok")
 finally:
-    pool.close_all()
+    pool.close("probe")
 '
 
 probe "a terminal nobody is reading is still swept" '
@@ -900,7 +900,7 @@ try:
         raise SystemExit("an abandoned terminal was kept: " + repr(gone))
     print("ok")
 finally:
-    pool.close_all()
+    pool.close("probe")
 '
 
 probe "a reader mid-reconnect still holds its terminal" '
@@ -920,7 +920,7 @@ try:
         raise SystemExit("swept " + repr(gone) + " while its reader was reconnecting")
     print("ok")
 finally:
-    pool.close_all()
+    pool.close("probe")
 '
 
 probe "being read counts as activity" '

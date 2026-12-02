@@ -143,7 +143,7 @@ async function startPairing() {
   try {
     const res = await fetch("/api/adb-pair", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "start" }),
     });
     const body = await res.json().catch(() => ({}));
@@ -169,7 +169,7 @@ function pollPairing(id) {
   PAIRING.timer = setTimeout(async () => {
     try {
       const res = await fetch(`/api/adb-pair?id=${encodeURIComponent(id)}`,
-        { headers: { "X-Board-Token": TOKEN }, cache: "no-store" });
+        { cache: "no-store" });
       const body = await res.json().catch(() => ({}));
       if (!PAIRING || PAIRING.id !== id) return;
       if (!res.ok) { pairStatus(body.error || `the board answered ${res.status}`, "bad"); return; }
@@ -190,7 +190,7 @@ function closePairing(keepOpen) {
     PAIRING = null;
     fetch("/api/adb-pair", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "cancel", id }),
     }).catch(() => {});
   }

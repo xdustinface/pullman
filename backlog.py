@@ -65,17 +65,6 @@ def directory() -> Path:
     return BACKLOG_DIR
 
 
-def subject_for(pr: str | int | None = None, card: str | None = None) -> str:
-    """The subject key for a pull request number or a work card's id.
-
-    One place builds these, so the page, the server and the store cannot drift
-    on what a subject is called.
-    """
-    if card:
-        return f"work-{card}"
-    return f"pr-{pr}"
-
-
 def clean_subject(value: object) -> str:
     """The subject this names, or raise.
 

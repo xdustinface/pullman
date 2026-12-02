@@ -248,12 +248,6 @@ class BoardServer(ThreadingHTTPServer):
         self.move_waiting: dict[str, str] = {}
         # When sessions were last checked for having outlived the macOS login.
         self.login_checked_at = 0.0
-        # What the page measured about itself in the browser actually showing
-        # it. A headless render of the same markup answered "fits" while the
-        # window on the desk did not, so the only trustworthy measurement is
-        # one the real tab takes and posts back. Bounded and in memory: this is
-        # a diagnostic, never board state.
-        self.viewport_reports: list[dict] = []
         # What the browser is given to hold, derived from the token rather than
         # being the token: a cookie is the one credential that leaves this
         # process, so the token itself never has to. Deriving it rather than
@@ -476,8 +470,6 @@ class BoardHandler(BaseHTTPRequestHandler):
             self._state()
         elif route == "/api/history":
             self._history(query)
-        elif route == "/api/viewport":
-            self._json(HTTPStatus.OK, {"reports": self.server.viewport_reports})
         elif route == "/api/search":
             self._search(query)
         elif route == "/api/clipboard/files":
@@ -556,8 +548,6 @@ class BoardHandler(BaseHTTPRequestHandler):
                 self._gate(payload)
             elif route == "/api/refresh":
                 self._refresh(payload)
-            elif route == "/api/viewport":
-                self._viewport(payload)
             elif route == "/api/clipboard":
                 result = set_clipboard(payload)
                 self._reply(result)
@@ -689,23 +679,6 @@ class BoardHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         self._json(HTTPStatus.OK, state, {"ETag": etag})
-
-    def _viewport(self, payload: dict) -> None:
-        """Record what the page measured about itself, in the real browser.
-
-        Kept to the last few reports so a resize sweep is legible, and stamped
-        with the page version the tab is running: a report from a stale tab
-        describes a stylesheet that is no longer on disk, and reading it as
-        current is the specific mistake this endpoint exists to prevent.
-        """
-        report = {
-            "at": time.time(),
-            "page_version": page_version(),
-            **{k: v for k, v in payload.items() if isinstance(v, (int, float, str, bool, list))},
-        }
-        self.server.viewport_reports.append(report)
-        del self.server.viewport_reports[:-8]
-        self._json(HTTPStatus.OK, {"ok": True})
 
     def _history(self, query: dict) -> None:
         try:
@@ -2078,7 +2051,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         board = self.server.board
         # A request names its queue, since a machine can run more than one. An
         # unnamed one means the default pool, which is what a single-pool board
-        # and every older page send.
+        # sends.
         wanted = str(payload.get("pool", "") or "").strip()
         providers = [board.slots, *board.extra_slots] if board.slots else []
         provider = next((p for p in providers if p.name == wanted), None) if wanted else board.slots

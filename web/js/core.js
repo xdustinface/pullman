@@ -28,7 +28,6 @@ function safeHref(url) {
   return !scheme || /^(https?|mailto)$/i.test(scheme[1]) ? raw : "";
 }
 
-const TOKEN = qs("t") || "";
 const FIXTURE = qs("fixture") === "1";
 const SCENARIO = qs("scenario") === "calm" ? "calm" : "busy";
 

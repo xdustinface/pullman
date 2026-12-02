@@ -81,7 +81,7 @@ async function poll() {
   const seq = ++POLL_SEQ;
   try {
     refreshWorkflow();
-    const headers = { "X-Board-Token": TOKEN };
+    const headers = {};
     if (ETAG) headers["If-None-Match"] = ETAG;
     const res = await fetchWithin("/api/state", { headers, cache: "no-store" }, POLL_TIMEOUT_MS);
     if (res.status === 304) { settleRemovals(seq); connection(true, "up to date", ""); return; }
@@ -136,7 +136,6 @@ async function poll() {
       LAST_FULL_RENDER = performance.now();
     }
     placeMagWarning();
-    if (!FIT_REPORTED) { FIT_REPORTED = true; reportFit(); }
   } catch (err) {
     connection(false, "the board is not answering. Is it still running?", "bad");
   }

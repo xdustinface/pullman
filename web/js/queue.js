@@ -336,9 +336,7 @@ async function refreshHistory(pr) {
   if (!host.innerHTML) host.innerHTML = `<div class="empty">Reading the commits…</div>`;
   let body;
   try {
-    const res = await fetch(`/api/pr-commits?number=${encodeURIComponent(number)}`, {
-      headers: { "X-Board-Token": TOKEN },
-    });
+    const res = await fetch(`/api/pr-commits?number=${encodeURIComponent(number)}`);
     if (!res.ok) throw new Error(`the commits could not be read (${res.status})`);
     body = await res.json();
   } catch (err) {

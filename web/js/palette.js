@@ -158,9 +158,7 @@ function ghSearchFor(query) {
   clearTimeout(GH_SEARCH_TIMER);
   GH_SEARCH_TIMER = setTimeout(async () => {
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(wanted)}`, {
-        headers: { "X-Board-Token": TOKEN },
-      });
+      const res = await fetch(`/api/search?q=${encodeURIComponent(wanted)}`);
       const body = await res.json().catch(() => ({}));
       // The box may have moved on while this was in flight.
       if (GH_SEARCH.query !== wanted) return;
@@ -290,7 +288,7 @@ async function startRun(target, label) {
   rememberDevice(platform, RUN_DEVICE[platform]);
   toast(`starting ${label} on ${runLabel(platform)}\u2026`);
   try {
-    const res = await fetch(`/api/run?t=${encodeURIComponent(TOKEN)}`, {
+    const res = await fetch("/api/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ platform, ...target,

@@ -208,7 +208,7 @@ function noteTermLoss(session, reason, bytes) {
   console.warn(note);
   fetch("/api/term/note", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session, note }),
   }).catch(() => { /* the console line still stands */ });
 }
@@ -767,7 +767,7 @@ async function copySelection(text) {
   try {
     const res = await fetch("/api/clipboard", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
     });
     const body = await res.json().catch(() => ({}));
@@ -923,30 +923,13 @@ async function termCopy() {
   if (own) await copySelection(own);
 }
 
-// Cmd+V. The clipboard is read here because only the page can read it, and the
-// text is handed to the board to deliver as one bracketed paste — sent as
-// keystrokes, every newline in a multi-line paste would submit instead of
-// continuing.
-async function termPaste(session) {
-  let text = "";
-  try {
-    text = await navigator.clipboard.readText();
-  } catch {
-    // Safari refuses a clipboard read outside a gesture it recognises, and
-    // there is no fallback that could read it another way — so say what is
-    // missing rather than pasting nothing and looking broken.
-    toast("the browser would not let the board read the clipboard", null, true);
-    return;
-  }
-  if (!text) return;
-  await sendPaste(session, text);
-}
-
+// Handed to the board to deliver as one bracketed paste. Sent as keystrokes,
+// every newline in a multi-line paste would submit instead of continuing.
 async function sendPaste(session, text) {
   try {
     const res = await fetch("/api/term/paste", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ session, text }),
     });
     const body = await res.json().catch(() => ({}));
@@ -1033,7 +1016,7 @@ async function storeFile(file) {
   try {
     const res = await fetch(`/api/drop?name=${encodeURIComponent(file.name || "file")}`, {
       method: "POST",
-      headers: { "Content-Type": "application/octet-stream", "X-Board-Token": TOKEN },
+      headers: { "Content-Type": "application/octet-stream" },
       body: file,
     });
     const body = await res.json().catch(() => ({}));
@@ -1053,7 +1036,7 @@ async function storeFile(file) {
    through. */
 async function clipboardPaths() {
   try {
-    const res = await fetch("/api/clipboard/files", { headers: { "X-Board-Token": TOKEN } });
+    const res = await fetch("/api/clipboard/files");
     const body = await res.json().catch(() => ({}));
     return res.ok && Array.isArray(body.paths) ? body.paths : [];
   } catch (err) {
@@ -1146,7 +1129,7 @@ async function revealPath(path) {
   try {
     const res = await fetch("/api/reveal", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path }),
     });
     const body = await res.json().catch(() => ({}));

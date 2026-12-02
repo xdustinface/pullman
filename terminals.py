@@ -974,10 +974,3 @@ class Terminals:
                 gone.append(name)
                 term.close()
         return gone
-
-    def close_all(self) -> None:
-        with self.lock:
-            terms = list(self.live.values())
-            self.live.clear()
-        for term in terms:
-            term.close()

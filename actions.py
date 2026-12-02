@@ -97,7 +97,6 @@ class ActionResult:
     command: list[str]
 
 
-PLATFORMS = ("ios", "android", "mac")
 # A lane is a thing that can be running on its own: its own build worktree, its
 # own status, its own log. iOS is two of them, because the phone and a simulator
 # are independent work and are wanted together — one for how it really feels,
@@ -114,22 +113,6 @@ LANE_PLATFORM = {
     "android": "android",
 }
 LANES = tuple(LANE_PLATFORM)
-
-
-def resolve_lane(named: str, device: str = "") -> str:
-    """The lane a request means, given what it named and what it targets.
-
-    A caller may name the lane outright, which is what the board does now. A
-    bare `ios` is the name the wire had before there was a second iOS lane, and
-    it is resolved the same way `app-run.sh` resolves its own: by where the build
-    lands. Mapping it to the phone unconditionally would refuse every simulator
-    run started by a page older than this change, or by anything else still
-    speaking the old shape — the request is not ambiguous, it just predates the
-    distinction.
-    """
-    if named != "ios":
-        return named
-    return "ios-device" if device in ("", "phone") else "ios-sim"
 
 
 # A ready device in `adb devices -l`: its serial, then `device`, then its tags.
@@ -234,17 +217,10 @@ REF_RE = re.compile(r"^[A-Za-z0-9._/-]{1,120}$")
 # iOS runs target the phone or one of the pinned simulator profiles; Android
 # targets an adb serial, whose alphabet includes a wireless serial's dots,
 # colons and dashes.
-# Every target `list_devices` offers for iOS has to appear here as well, because
-# this is what `start_run` validates a pick against — a target the picker shows
-# and this tuple omits is refused before the runner it was added to is ever
-# reached, and the refusal names this list, so it reads as the picker offering
-# something that does not exist. `ipad` was exactly that for the life of the
-# branch that added it.
-IOS_DEVICES = ("phone", "mac", "latest", "ipad", "se", "ios18", "ios17", "ios16", "ios15")
-# Which of those belong to which lane. The split is the whole point: a lane that
-# could start a run on the other's device would put its status in the other's
-# file and the two would overwrite each other again, which is the fault this
-# exists to remove.
+# Which targets belong to which lane, and what `start_run` validates a pick
+# against, so every target `list_devices` offers must appear here. The split is
+# the whole point: a lane that could start a run on the other's device would put
+# its status in the other's file and the two would overwrite each other again.
 LANE_DEVICES = {
     "ios-device": ("phone",),
     "ios-sim": ("latest", "ipad", "se", "ios18", "ios17", "ios16", "ios15"),
@@ -531,13 +507,8 @@ def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict
     so there is one answer to "how is it going", not two.
     """
     # The board names a lane; the script is told a platform. `platform` on the
-    # wire keeps its name because that is what the page has always sent, and a
-    # board still running the older page sends `ios`, which resolves to the
-    # device lane — the behaviour it had before there was a second one.
-    lane = resolve_lane(
-        str(payload.get("platform", "")).strip(),
-        str(payload.get("device", "")).strip(),
-    )
+    # wire keeps its name because that is what the page has always sent.
+    lane = str(payload.get("platform", "")).strip()
     pr = str(payload.get("pr", "")).strip()
     ref = str(payload.get("ref", "")).strip()
 
@@ -738,16 +709,6 @@ def _conversation_path(cwd: Path, cid: str) -> Path:
     """
     project = re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
     return Path.home() / ".claude" / "projects" / project / f"{cid}.jsonl"
-
-
-def _conversation_on_disk(cwd: Path, cid: str) -> bool:
-    """Whether Claude holds a stored conversation for this id in this tree.
-
-    Checking before resuming is what keeps the choice deterministic: a stored
-    conversation is resumed, an absent one is started fresh, and the pane never
-    opens on a resume error for a conversation the OS has since cleaned away.
-    """
-    return _conversation_path(cwd, cid).is_file()
 
 
 def conversation_home(cid: str, cwd: Path, home: Path | None = None) -> Path | None:
@@ -2075,9 +2036,8 @@ def stop_run(run_dir: Path, platforms: tuple, payload: dict) -> ActionResult:
     The pid is never taken from the request. It is read from the run this board
     itself recorded, so the endpoint can only ever stop a run it knows about.
     """
-    # A lane, under the name the wire has always used. An older page sends `ios`
-    # and means the phone, which is the lane it had before there was a second.
-    lane = resolve_lane(str(payload.get("platform", "")).strip())
+    # A lane, under the name the wire has always used.
+    lane = str(payload.get("platform", "")).strip()
     if lane not in platforms:
         raise ActionError(f"platform must be one of {', '.join(platforms)}")
 

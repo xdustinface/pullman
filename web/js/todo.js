@@ -74,7 +74,7 @@ async function setBoardModel(value) {
   try {
     const res = await fetch("/api/settings", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ model: value || null }),
     });
     const body = await res.json().catch(() => ({}));
@@ -186,7 +186,7 @@ async function setBoardLanes(value, stop = [], answered = false) {
   try {
     const res = await fetch("/api/settings", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ lanes: wanted, stop }),
     });
     const body = await res.json().catch(() => ({}));
@@ -275,7 +275,7 @@ async function openBoardSession(route, what, fresh) {
   try {
     const res = await fetch(route, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fresh: !!fresh }),
     });
     const body = await res.json().catch(() => ({}));
@@ -447,7 +447,7 @@ async function todoAction(kind, id, confirmed = null) {
   }
   if (!payload) return;
   try {
-    const res = await fetch(`/api/todo?t=${encodeURIComponent(TOKEN)}`, {
+    const res = await fetch("/api/todo", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -493,7 +493,7 @@ async function todoAction(kind, id, confirmed = null) {
    is drawn from those sessions and would go with them. */
 async function parkPR(number) {
   try {
-    const res = await fetch(`/api/pr/park?t=${encodeURIComponent(TOKEN)}`, {
+    const res = await fetch("/api/pr/park", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pr: String(number) }),
@@ -519,7 +519,7 @@ async function parkPR(number) {
    back is the work, not an empty card. */
 async function restorePR(number) {
   try {
-    const res = await fetch(`/api/pr/restore?t=${encodeURIComponent(TOKEN)}`, {
+    const res = await fetch("/api/pr/restore", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pr: String(number) }),
@@ -552,7 +552,7 @@ async function pinPR(number) {
   };
   apply(want);
   try {
-    const res = await fetch(`/api/pr/pin?t=${encodeURIComponent(TOKEN)}`, {
+    const res = await fetch("/api/pr/pin", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pr, pinned: want }),
@@ -583,7 +583,7 @@ async function refreshMergeQueue() {
   const btn = el("mq-refresh");
   if (btn) btn.disabled = true;
   try {
-    const res = await fetch(`/api/refresh?t=${encodeURIComponent(TOKEN)}`, {
+    const res = await fetch("/api/refresh", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ provider: "github" }),
@@ -698,7 +698,7 @@ function flushPendingDismissals() {
   for (const [key, pending] of PENDING_DISMISS) {
     clearTimeout(pending.timer);
     try {
-      fetch(`/api/pr/dismiss?t=${encodeURIComponent(TOKEN)}`, {
+      fetch("/api/pr/dismiss", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: dismissBody(key),
@@ -718,7 +718,7 @@ async function reallyDismissPR(key) {
   PENDING_DISMISS.delete(key);
   REMOVING.set(key, null);
   try {
-    const res = await fetch(`/api/pr/dismiss?t=${encodeURIComponent(TOKEN)}`, {
+    const res = await fetch("/api/pr/dismiss", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: dismissBody(key),
@@ -744,7 +744,7 @@ async function stopRun() {
   const platform = RUNNER_DEV;
   toast(`stopping the ${runLabel(platform)} run…`);
   try {
-    const res = await fetch(`/api/run/stop?t=${encodeURIComponent(TOKEN)}`, {
+    const res = await fetch("/api/run/stop", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ platform }),
