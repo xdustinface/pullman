@@ -62,6 +62,19 @@ finish() {
     exit 0
 }
 
+# -- the page ----------------------------------------------------------------
+
+# Runs JavaScript against the page's own scripts, loaded by
+# `fixtures/load-page.js`: `page_js <harness.js>`, or `page_js -` for stdin.
+page_js() {
+    node "$FIXTURES/load-page.js" "$@"
+}
+
+# The page's whole source as one text, for checks that read the page rather than
+# run it: markup, styles and every script, in that order. Set up further down,
+# once the sandbox exists.
+PAGE_SRC=""
+
 # -- isolation ---------------------------------------------------------------
 
 _pullman_abort() {
@@ -102,6 +115,11 @@ export PYTHONDONTWRITEBYTECODE=1
 mkdir -p "$HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" \
     "$XDG_RUNTIME_DIR" "$TMPDIR" "$PATCHLY_BOARD_STATE_ROOT"
 chmod 700 "$XDG_RUNTIME_DIR"
+
+PAGE_SRC="$PULLMAN_TEST_HOME/page-source.txt"
+cat "$BOARD/web/index.html" "$BOARD/web/board.css" "$BOARD"/web/js/*.js >"$PAGE_SRC" ||
+    _pullman_abort "could not read the page's source"
+export PAGE_SRC
 
 # Fixture repos commit, and the developer's identity and hooks stay out of them.
 export GIT_CONFIG_NOSYSTEM=1

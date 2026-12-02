@@ -254,19 +254,13 @@ print(parse_history_line('2026-07-25T14:05:00 acquire pid=97 slot=3 prio=2 wait=
 # Only the waiter sets dev-red, and the control script refuses it by hand, so
 # the page must not offer a Lower that would demote the build every branch waits on.
 if command -v node >/dev/null 2>&1; then
-    WC=$(python3 - "$BOARD" <<'EXTRACT' | node 2>&1
-import pathlib, sys
-page = (pathlib.Path(sys.argv[1]) / "web/index.html").read_text()
-start = page.index("function waiterControls(w, control, pool) {")
-fn = page[start:page.index("\n}\n", start) + 3]
-print("const esc = s => String(s);\n" + fn + """
+    WC=$(page_js - 2>&1 <<'JS'
 const base = { alive: true, arrival: 1, format_version: 2, pid: 7 };
 const c = { reprioritize: true };
 const red = waiterControls({ ...base, priority: "dev-red" }, c, "build lanes");
 const high = waiterControls({ ...base, priority: "high" }, c, "build lanes");
 console.log(!red.includes("data-prio"), high.includes("Lower"));
-""")
-EXTRACT
+JS
 )
     [ "$WC" = "true true" ] && pass "a dev-red waiter is offered no bump or lower, a high one still is" \
         || fail "dev-red waiter controls (got: $WC)"
@@ -275,19 +269,14 @@ fi
 # Remove inside a card leaves the card only once the removal is confirmed, so a
 # cancel keeps the reader where they were.
 if command -v node >/dev/null 2>&1; then
-    RM=$(python3 - "$BOARD" <<'EXTRACT' | node 2>&1
-import pathlib, sys
-page = (pathlib.Path(sys.argv[1]) / "web/index.html").read_text()
-start = page.index("async function todoAction(kind, id, confirmed = null) {")
-fn = page[start:page.index("\n}\n", start) + 3]
-print(fn + """
-let STATE = { todos: [{ id: "a1", prompt: "the prompt", running: false }] };
-let TOKEN = "t", ETAG = null, answer = false, left = 0, posted = 0;
-const confirm = () => answer;
-const toast = () => {};
-const poll = async () => {};
-const render = () => {};
-const fetch = async () => { posted++; return { ok: true, json: async () => ({ ok: true }) }; };
+    RM=$(page_js - 2>&1 <<'JS'
+STATE = { todos: [{ id: "a1", prompt: "the prompt", running: false }] };
+let answer = false, left = 0, posted = 0;
+confirm = () => answer;
+toast = () => {};
+poll = async () => {};
+render = () => {};
+fetch = async () => { posted++; return { ok: true, json: async () => ({ ok: true }) }; };
 (async () => {
   await todoAction("remove", "a1", () => left++);
   const cancelled = [left, posted].join(",");
@@ -295,8 +284,7 @@ const fetch = async () => { posted++; return { ok: true, json: async () => ({ ok
   await todoAction("remove", "a1", () => left++);
   console.log(cancelled, [left, posted].join(","));
 })();
-""")
-EXTRACT
+JS
 )
     [ "$RM" = "0,0 1,1" ] && pass "a cancelled Remove keeps the card open, a confirmed one leaves it" \
         || fail "remove inside a card (got: $RM)"
