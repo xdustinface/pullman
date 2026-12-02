@@ -297,6 +297,58 @@ class CoordinatorConfig:
     fresh_above_tokens: float = 200_000.0
 
 
+# The PR buttons that type a command into the pull request's session. A button
+# whose command is unset is not drawn and its action is refused.
+ACTION_KEYS = ("review", "fix", "converge", "rebase", "merge")
+
+# Commands named by `[actions] preset`, for a machine that has the matching Claude
+# commands installed. A key set beside the preset overrides it.
+ACTION_PRESETS = {
+    "claude-toolbox": {
+        "review": "/check {pr}",
+        "fix": "/fix",
+        "converge": "/converge",
+        "rebase": "/rebase {base}",
+        "merge": "/merge {pr}",
+    },
+}
+
+# What a command template may name: the pull request's number, its base branch
+# and its own branch.
+TEMPLATE_FIELDS = ("pr", "base", "branch")
+_TEMPLATE_RE = re.compile(r"\{([a-z_]+)\}")
+
+
+def template_fields(command: str) -> set[str]:
+    """The `{field}` names a command template uses."""
+    return set(_TEMPLATE_RE.findall(command))
+
+
+def expand(command: str, values: dict[str, str]) -> str:
+    """`command` with each known `{field}` replaced, and nothing else touched."""
+    return _TEMPLATE_RE.sub(lambda m: values.get(m.group(1), m.group(0)), command)
+
+
+@dataclass(frozen=True)
+class ActionsConfig:
+    """The command each PR button types, by `ACTION_KEYS` key."""
+
+    commands: dict[str, str] = field(default_factory=dict)
+
+    def command(self, key: str) -> str | None:
+        return self.commands.get(key)
+
+
+@dataclass(frozen=True)
+class WorkConfig:
+    """New work. `prefix` goes before a prompt typed into a new work session.
+
+    Unset, every prompt is typed verbatim and the page offers no prefix switch.
+    """
+
+    prefix: str | None = None
+
+
 @dataclass(frozen=True)
 class ThemeConfig:
     """The stylesheet tokens `[theme]` sets over the page's own, per theme.
@@ -333,6 +385,8 @@ class BoardConfig:
     dev_red: DevRedConfig | None = None
     coordinator: CoordinatorConfig | None = None
     providers: tuple[ExecProviderConfig, ...] = field(default_factory=tuple)
+    actions: ActionsConfig = field(default_factory=ActionsConfig)
+    work: WorkConfig = field(default_factory=WorkConfig)
 
     def pool(self, kind: str) -> PoolConfig | None:
         for pool in self.pools:
@@ -440,6 +494,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         raise ConfigError(f"{source or '<config>'}: [state] must be a table")
     state_dir = Path(_expand(str(stored["dir"]))) if stored.get("dir") else state.default_dir(name)
     on = {key: _switched(table.get(key), key, source) for key in SECTIONS}
+    legacy = _legacy_defaults(table)
     github = _github(on["github"], source)
     pools = tuple(
         _pool(entry, repo_root, i, source)
@@ -482,6 +537,8 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         dev_red=dev_red,
         coordinator=coordinator,
         providers=providers,
+        actions=_actions(table.get("actions", legacy.get("actions")), source),
+        work=_work(table.get("work", legacy.get("work")), source),
     )
 
 
@@ -548,6 +605,69 @@ def _switched(value: object, key: str, source: Path | None) -> object:
         name = key if key.startswith("[") else f"[{key}]"
         raise ConfigError(f"{source or '<config>'} {name}: enabled must be true or false")
     return value if value["enabled"] else None
+
+
+def _legacy_defaults(table: dict) -> dict:
+    """What a config written before these sections existed gets in their place.
+
+    Such a config keeps its gate keys under `[worktrees]` and names none of
+    `[gate]`, `[actions]` or `[work]`. It was written against a board that typed
+    the Claude toolbox commands and `/pr`, so it keeps doing that rather than
+    losing its buttons. Any of the new sections opts a config out entirely.
+    """
+    worktrees = table.get("worktrees")
+    old_gate_keys = ("gates", "gate_command", "verify_command", "gate_dir")
+    if not isinstance(worktrees, dict) or not any(k in worktrees for k in old_gate_keys):
+        return {}
+    if any(k in table for k in ("gate", "actions", "work")):
+        return {}
+    return {"actions": {"preset": "claude-toolbox"}, "work": {"prefix": "/pr "}}
+
+
+def _actions(table: object, source: Path | None) -> ActionsConfig:
+    where = f"{source or '<config>'} [actions]"
+    if table is None:
+        return ActionsConfig()
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where} must be a table")
+    commands: dict[str, str] = {}
+    preset = table.get("preset")
+    if preset is not None:
+        if preset not in ACTION_PRESETS:
+            known = ", ".join(sorted(ACTION_PRESETS))
+            raise ConfigError(f"{where}: preset must be one of {known} (got {preset!r})")
+        commands.update(ACTION_PRESETS[preset])
+    for key in ACTION_KEYS:
+        if key not in table:
+            continue
+        value = table[key]
+        if not isinstance(value, str):
+            raise ConfigError(f"{where}: {key} must be a command string")
+        # An empty string switches off a button the preset would draw.
+        if not value.strip():
+            commands.pop(key, None)
+            continue
+        unknown = template_fields(value) - set(TEMPLATE_FIELDS)
+        if unknown:
+            raise ConfigError(
+                f"{where}: {key} names {{{sorted(unknown)[0]}}}, but a command can only use "
+                + ", ".join(f"{{{f}}}" for f in TEMPLATE_FIELDS)
+            )
+        if "\n" in value or "\r" in value:
+            raise ConfigError(f"{where}: {key} must be one line")
+        commands[key] = value
+    return ActionsConfig(commands=commands)
+
+
+def _work(table: object, source: Path | None) -> WorkConfig:
+    if table is None:
+        return WorkConfig()
+    if not isinstance(table, dict):
+        raise ConfigError(f"{source or '<config>'} [work] must be a table")
+    prefix = table.get("prefix")
+    if prefix is not None and (not isinstance(prefix, str) or "\n" in prefix):
+        raise ConfigError(f"{source or '<config>'} [work] prefix must be one line of text")
+    return WorkConfig(prefix=prefix or None)
 
 
 def _github(table: object, source: Path | None) -> GitHubConfig | None:

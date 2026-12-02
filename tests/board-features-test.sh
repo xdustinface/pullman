@@ -44,7 +44,7 @@ legacy = config.load(str(fixtures / "legacy-board.toml"), cwd=work / "repo")
 print("legacy", on(legacy))
 ')
 expect "minimal ['github']" "a config with only a name and [github] turns on the merge queue and nothing else"
-expect "legacy ['accounts', 'app_run', 'appruns', 'coordinator', 'dev_red', 'github', 'lanes', 'leases', 'machine', 'processes', 'providers', 'worktrees']" \
+expect "legacy ['accounts', 'app_run', 'appruns', 'converge', 'coordinator', 'dev_red', 'fix', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'work_prefix', 'worktrees']" \
 	"a full config turns on every section it names"
 
 OUT=$(py '
@@ -85,5 +85,97 @@ board.close()
 ')
 expect "bare []" "a board with only a name has every feature off"
 expect "same True" "and the snapshot sends the map the config builds"
+
+section "[actions] and [work]: the commands the buttons type"
+
+OUT=$(py '
+minimal = load("name = \"rocket\"\n")
+print("none", minimal.actions.commands, minimal.work.prefix)
+preset = load("name = \"rocket\"\n[actions]\npreset = \"claude-toolbox\"\n")
+print("preset", sorted(preset.actions.commands.items()))
+mixed = load("name = \"rocket\"\n[actions]\npreset = \"claude-toolbox\"\nmerge = \"\"\nfix = \"/fix-all {branch}\"\n[work]\nprefix = \"/plan \"\n")
+print("mixed", sorted(mixed.actions.commands), mixed.actions.command("fix"), repr(mixed.work.prefix))
+print("mixed on", on(mixed))
+only = load("name = \"rocket\"\n[actions]\nreview = \"/look {pr}\"\n")
+print("only", on(only))
+for bad, what in (("preset = \"nope\"", "preset"), ("review = \"/look {head}\"", "field"), ("review = 3", "type")):
+    try:
+        load("name = \"rocket\"\n[actions]\n" + bad + "\n")
+        print("accepted", what)
+    except config.ConfigError as exc:
+        print("refused", what)
+legacy = config.load(str(fixtures / "legacy-board.toml"), cwd=work / "repo")
+print("legacy", sorted(legacy.actions.commands.items()), repr(legacy.work.prefix))
+print("legacy on", all(features.of(legacy)[k] for k in config.ACTION_KEYS + ("work_prefix",)))
+newer = load((fixtures / "legacy-board.toml").read_text() + "\n[work]\nprefix = \"/go \"\n")
+print("opted out", newer.actions.commands, repr(newer.work.prefix))
+')
+expect "none {} None" "with no [actions] or [work], no button types a command and no prefix is offered"
+expect "preset [('converge', '/converge'), ('fix', '/fix'), ('merge', '/merge {pr}'), ('rebase', '/rebase {base}'), ('review', '/check {pr}')]" \
+	"the claude-toolbox preset fills in the five commands, rebasing onto the PR's own base"
+expect "mixed ['converge', 'fix', 'rebase', 'review'] /fix-all {branch} '/plan '" "a key beside the preset overrides it, and an empty one removes its button"
+expect "mixed on ['converge', 'fix', 'rebase', 'review', 'work_prefix']" "and the features map follows"
+expect "only ['review']" "a single command turns on a single button"
+for what in preset field type; do
+	expect "refused $what" "an [actions] $what that cannot be typed is refused"
+done
+expect "legacy [('converge', '/converge'), ('fix', '/fix'), ('merge', '/merge {pr}'), ('rebase', '/rebase {base}'), ('review', '/check {pr}')] '/pr '" \
+	"a config written before [actions] keeps the toolbox commands and the /pr prefix"
+expect "legacy on True" "so every button it drew before is still drawn"
+expect "opted out {} '/go '" "naming any of the new sections opts a config out of those defaults"
+
+OUT=$(py '
+import actions.common, actions.pr_sessions, actions.work, todos
+from pathlib import Path
+sessions.adopt("rocket")
+class Engine:
+    sent = None
+    def available(self): return True
+    def live(self): return []
+    def exists(self, name): return False
+    def launched(self, name): return (None, None)
+    def ensure(self, pr, cwd, cmd, kind): return (f"rocket-pr-{pr}", True)
+    def restart(self, pr, cwd, cmd, kind): return f"rocket-pr-{pr}-{kind}"
+    def wait_until_ready(self, name, timeout): return True
+    def send(self, name, text): self.sent = text
+    def send_prompt(self, name, prompt, lead): self.sent = lead + prompt; return True
+pulls = [{"number": 7, "branch": "feat/x", "base": "dev"}]
+toolbox = config.ActionsConfig(config.ACTION_PRESETS["claude-toolbox"])
+tree = work / "repo"
+for action in ("review", "fix", "rebase", "merge"):
+    engine = Engine()
+    actions.pr_sessions.session_action(tree, {"pr": "7", "action": action}, cwd=tree, engine=engine, pulls=pulls, actions=toolbox)
+    print(action, engine.sent)
+branchy = config.ActionsConfig({"rebase": "/sync {branch} onto {base}"})
+engine = Engine()
+actions.pr_sessions.session_action(tree, {"pr": "7", "action": "rebase"}, cwd=tree, engine=engine, pulls=pulls, actions=branchy)
+print("branch", engine.sent)
+for label, acts, wanted in (("unset", config.ActionsConfig(), pulls), ("unknown base", toolbox, [])):
+    engine = Engine()
+    try:
+        actions.pr_sessions.session_action(tree, {"pr": "7", "action": "rebase"}, cwd=tree, engine=engine, pulls=wanted, actions=acts)
+        print(label, "ran")
+    except actions.common.ActionError as exc:
+        print(label, exc.status, engine.sent)
+engine = Engine()
+actions.pr_sessions.session_action(tree, {"pr": "7", "action": "open"}, cwd=tree, engine=engine, pulls=pulls)
+print("open", engine.sent)
+actions.work.backends.current = lambda: engine
+for prefix in ("/pr ", None):
+    item = todos.add("ship the search page")
+    engine.sent = None
+    res, _ = actions.work.todo_action(tree, {"action": "start", "id": item["id"]}, prefix=prefix)
+    print("work", repr(prefix), engine.sent, "|", res.message)
+')
+expect "review /check 7" "Review types the review command with the PR number"
+expect "fix /fix" "Fix types its command"
+expect "rebase /rebase dev" "Rebase onto {base} types the PR's own base branch"
+expect "merge /merge 7" "Merge types its command"
+expect "branch /sync feat/x onto dev" "{branch} is the PR's own branch"
+expect "unset 404 None" "an action with no command is refused before anything is typed"
+expect "unknown base 409 None" "a template naming a branch the board has not read is refused rather than typed half-filled"
+expect "open None" "the plain Claude button needs no command"
+expect "work '/pr ' /pr ship the search page | started — /pr is planning" "new work types the configured prefix before the prompt"
+expect "work None ship the search page | started — Claude has the prompt" "and with no prefix the prompt goes in verbatim"
 
 finish

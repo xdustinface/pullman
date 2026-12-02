@@ -9,7 +9,7 @@ applies by leaving that section `None`.
 
 from __future__ import annotations
 
-from config import BoardConfig
+from config import ACTION_KEYS, BoardConfig
 
 
 def of(cfg: BoardConfig) -> dict[str, bool]:
@@ -26,8 +26,11 @@ def of(cfg: BoardConfig) -> dict[str, bool]:
         "accounts": cfg.accounts is not None,
         "dev_red": cfg.dev_red is not None,
         "coordinator": cfg.coordinator is not None,
+        "work_prefix": cfg.work.prefix is not None,
     }
     on["machine"] = on["lanes"] or on["leases"] or on["processes"] or on["providers"]
+    for key in ACTION_KEYS:
+        on[key] = cfg.actions.command(key) is not None
     return on
 
 

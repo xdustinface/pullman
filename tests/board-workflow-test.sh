@@ -12,9 +12,10 @@ WORK=$(mktemp -d)
 # globals, so the tests exercise the same resolution the board does.
 py() {
     PYTHONPATH="$BOARD" python3 -c "
-import pathlib, sessions, state
+import pathlib, config, sessions, state
 state.adopt(pathlib.Path('$WORK/state'))
 sessions.adopt('rocket')
+TOOLBOX = config.ActionsConfig(config.ACTION_PRESETS['claude-toolbox'])
 $1" 2>&1
 }
 
@@ -304,7 +305,7 @@ class FakeEngine:
 def merge(engine, **extra):
     payload = {'pr': '9', 'action': 'merge'}
     payload.update(extra)
-    r = actions.pr_sessions.session_action(Path('/main-checkout'), payload, cwd=Path('$WORK'), engine=engine)
+    r = actions.pr_sessions.session_action(Path('/main-checkout'), payload, cwd=Path('$WORK'), engine=engine, actions=TOOLBOX)
     return r
 
 t = FakeEngine()
@@ -682,7 +683,7 @@ def act(engine, action, cwd=Path('$WORK'), **extra):
     payload = {'pr': '9', 'action': action}
     payload.update(extra)
     try:
-        r = actions.pr_sessions.session_action(Path('/main'), payload, cwd=cwd, engine=engine)
+        r = actions.pr_sessions.session_action(Path('/main'), payload, cwd=cwd, engine=engine, actions=TOOLBOX)
         return 'ok:' + r.command[0]
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc) + ':retry=' + str(exc.retry)
@@ -708,7 +709,7 @@ stack = [
 ]
 def act_in(pulls, action):
     try:
-        r = actions.pr_sessions.session_action(Path('/main'), {'pr': '9', 'action': action}, cwd=Path('$WORK'), engine=Fake(), pulls=pulls)
+        r = actions.pr_sessions.session_action(Path('/main'), {'pr': '9', 'action': action}, cwd=Path('$WORK'), engine=Fake(), pulls=pulls, actions=TOOLBOX)
         return 'ok:' + r.command[0]
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc)
@@ -793,7 +794,7 @@ def act(engine, **extra):
     payload = {'pr': '9', 'action': 'converge'}
     payload.update(extra)
     try:
-        actions.pr_sessions.session_action(Path('/main'), payload, cwd=Path('$WORK'), engine=engine)
+        actions.pr_sessions.session_action(Path('/main'), payload, cwd=Path('$WORK'), engine=engine, actions=TOOLBOX)
         return 'ok:' + ','.join(engine.restarted)
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc) + ':retry=' + str(exc.retry)
@@ -1049,9 +1050,9 @@ print('broken', resolve(None, broken, '431'))
 
 # and opening its session hands that worktree to the action, not None
 seen = []
-server.session_action = lambda root, payload, cwd=None, pulls=None: (
+server.session_action = lambda root, payload, cwd=None, pulls=None, **_: (
     seen.append(cwd) or types.SimpleNamespace(ok=True, message='', command=['pr-431-converge']))
-fresh.cfg = types.SimpleNamespace(repo_root=pathlib.Path('/tmp'))
+fresh.cfg = types.SimpleNamespace(repo_root=pathlib.Path('/tmp'), actions=None)
 fresh.forget_sessions = lambda: None
 handler = types.SimpleNamespace(server=types.SimpleNamespace(board=fresh))
 handler._pull_worktree = lambda *a: server.BoardHandler._pull_worktree(handler, *a)

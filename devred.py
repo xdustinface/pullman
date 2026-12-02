@@ -253,6 +253,7 @@ def sweep_converges(board: object, open_ids: list[str], woken: dict) -> dict:
                 {"pr": pr, "action": "converge"},
                 cwd=Path(tree) if tree else None,
                 pulls=every,
+                actions=board.cfg.actions,
             )
         except actions.common.ActionError as exc:
             # Nothing was restarted, so trying again next sweep is not a loop.

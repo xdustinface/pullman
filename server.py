@@ -615,7 +615,9 @@ class BoardHandler(BaseHTTPRequestHandler):
         # itself happens to be running from.
         tree = self._pull_worktree(board, pr_number(payload.get("pr")))
         pulls = board.snapshot().get("pulls") or []
-        result = session_action(board.cfg.repo_root, payload, cwd=tree, pulls=pulls)
+        result = session_action(
+            board.cfg.repo_root, payload, cwd=tree, pulls=pulls, actions=board.cfg.actions
+        )
         # The live-session list is cached for ten seconds, so without this the
         # session that was just created cannot reach a card until that window
         # runs out — the board keeps answering out of the list it read before
@@ -677,7 +679,8 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     def _todo(self, payload: dict) -> None:
         """The saved-prompt list: add, remove, or start one as a /pr session."""
-        result, session = todo_action(self.server.board.cfg.repo_root, payload)
+        cfg = self.server.board.cfg
+        result, session = todo_action(cfg.repo_root, payload, prefix=cfg.work.prefix)
         self.server.board.forget_sessions()
         extra = {}
         if session:
