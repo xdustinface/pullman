@@ -55,11 +55,11 @@ grep -qF 'function dropTermQueue(' "$HTML" ||
   fail "dropTermQueue is gone, so nothing reports discarded input"
 
 # It has to actually say something, not just clear.
-awk '/function dropTermQueue\(/,/^}/' "$HTML" | grep -qF 'toast(' ||
+awk '/function dropTermQueue\(/,/^}/' "$HTML" | contains -F 'toast(' ||
   fail "dropTermQueue no longer toasts, so a drop is silent again"
 
 # Closing a terminal reports what it strands.
-awk '/function closeTerminal\(\)/,/^}/' "$HTML" | grep -qF 'dropTermQueue(' ||
+awk '/function closeTerminal\(\)/,/^}/' "$HTML" | contains -F 'dropTermQueue(' ||
   fail "closeTerminal empties the queue without reporting it"
 
 # So does giving up mid-flush because the reader moved on.
@@ -78,10 +78,10 @@ awk '/function mountTerminal\(/,/^  closeTerminal\(\);/' "$HTML" |
 
 # And the replacement stream picks up where the last one stopped, or it repaints
 # the backlog into a terminal that already shows it.
-awk '/function attachTermStream\(/,/^}/' "$HTML" | grep -qF 'const from = TERM_CURSOR' ||
+awk '/function attachTermStream\(/,/^}/' "$HTML" | contains -F 'const from = TERM_CURSOR' ||
   fail "attachTermStream does not resume from where the last stream reached"
 
-awk '/function attachTermStream\(/,/^}/' "$HTML" | grep -qF '&from=' ||
+awk '/function attachTermStream\(/,/^}/' "$HTML" | contains -F '&from=' ||
   fail "attachTermStream never asks the server to resume, so every re-attach repaints the whole backlog"
 
 grep -qF 'if (ev.lastEventId) TERM_CURSOR = ev.lastEventId;' "$HTML" ||
@@ -89,7 +89,7 @@ grep -qF 'if (ev.lastEventId) TERM_CURSOR = ev.lastEventId;' "$HTML" ||
 
 # A session replaced behind its name is a different pty, and its predecessor's
 # output must not be left above the new one's.
-awk '/function attachTermStream\(/,/^}/' "$HTML" | grep -qF 'TERM.reset()' ||
+awk '/function attachTermStream\(/,/^}/' "$HTML" | contains -F 'TERM.reset()' ||
   fail "a stream that comes back from a different pty leaves the dead session's transcript on screen"
 
 # The same rule in the other direction. Output arriving during the opening burst
@@ -97,7 +97,7 @@ awk '/function attachTermStream\(/,/^}/' "$HTML" | grep -qF 'TERM.reset()' ||
 # collection — so a reconnect, which arms one, threw away bytes the server had
 # already sent. Flushed first instead, because they belong to the stream that
 # just ended and are the reader's history either way.
-awk '/function termOpenArm\(/,/^}/' "$HTML" | grep -qF 'termOpenFlush();' ||
+awk '/function termOpenArm\(/,/^}/' "$HTML" | contains -F 'termOpenFlush();' ||
   fail "termOpenArm empties the collected burst without writing it, so a reconnect drops output the server already sent"
 
 # Work in progress is brought back by opening the pull request, not by finding a
@@ -114,7 +114,7 @@ grep -qF 'const REVIVE_WITHIN_SECONDS' "$HTML" ||
 
 # Most recently written wins. A preferred kind would bring back last week's
 # review over the converge session running an hour ago.
-awk '/function reviveOnOpen\(/,/^}/' "$HTML" | grep -qF 'ages[a.kind] - ages[b.kind]' ||
+awk '/function reviveOnOpen\(/,/^}/' "$HTML" | contains -F 'ages[a.kind] - ages[b.kind]' ||
   fail "reviveOnOpen no longer picks the most recently written conversation"
 
 [ "$FAILURES" -eq 0 ] && pass "no path discards typed input without saying so"

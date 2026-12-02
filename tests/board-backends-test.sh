@@ -701,7 +701,7 @@ inline = Inline()
 small = 'Fix the tab bar' + chr(10) * 2 + 'Also the rail'
 print('inline', inline.send_prompt('s', small, '/pr '), inline.ran == ['/pr ' + small])
 " 2>&1)
-expect_line() { echo "$out" | grep -qxF -- "$1" && pass "$2" || fail "$2: $out"; }
+expect_line() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
 expect_line "whole True True" "a long prompt arrives once, whole, line breaks and all, after its /pr"
 expect_line "short ['/pr fix the tiny thing']" "a short one still arrives as typed"
 expect_line "lost False [] 1" "a paste that never lands is reported, never submitted and never sent twice"

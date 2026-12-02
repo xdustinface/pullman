@@ -77,7 +77,7 @@ grep -qF 'event.isARepeat' "$SRC" ||
   fail "auto-repeat is not filtered, so holding ⌘Q restarts the hold instead of continuing it"
 
 # A tap has to say why nothing happened, or ⌘Q reads as broken.
-awk '/private func warn\(\)/,/^    \}/' "$SRC" | grep -qF 'label.stringValue' ||
+awk '/private func warn\(\)/,/^    \}/' "$SRC" | contains -F 'label.stringValue' ||
   fail "a quick press no longer explains itself, so ⌘Q looks like a shortcut that does nothing"
 
 # The panel must never take focus: the key being held belongs to the window

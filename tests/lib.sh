@@ -47,6 +47,16 @@ have() {
     return 1
 }
 
+# `grep -q <args>` on stdin that reads all of it. `grep -q` stops at the first
+# match, so a writer still printing dies of SIGPIPE, which pipefail reports as
+# the pipeline failing.
+contains() {
+    grep -q "$@"
+    local rc=$?
+    cat >/dev/null
+    return "$rc"
+}
+
 # Prints the summary and exits with the verdict. Every test ends with it.
 finish() {
     echo

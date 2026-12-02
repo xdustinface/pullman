@@ -48,7 +48,7 @@ grep -qF 'ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "w"' "$HTML" &&
 # the pull request view, with the board itself deliberately absent.
 chain=$(grep -A 8 -F "$COND" "$HTML" | head -20)
 for fn in closePalette closeRunner closePRView; do
-  printf '%s' "$chain" | grep -qF "$fn" ||
+  printf '%s' "$chain" | contains -F "$fn" ||
     fail "the ⌘W chain never calls $fn, so that view cannot be closed with it"
 done
 

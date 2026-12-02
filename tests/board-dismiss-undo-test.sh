@@ -84,12 +84,12 @@ grep -qF 'if sess.name in printed_before:' "$SERVER" ||
 grep -qF 'self.server.printed_last = printing' "$SERVER" ||
   fail "the previous poll's printing set is never recorded, so the comparison always sees nothing"
 
-awk '/busy: set\[str\] = set\(\)/,/self.server.printed_last/' "$SERVER" | grep -qF 'CONVERGE_QUIET_SECONDS' &&
+awk '/busy: set\[str\] = set\(\)/,/self.server.printed_last/' "$SERVER" | contains -F 'CONVERGE_QUIET_SECONDS' &&
   fail "the dismiss gate is back on the converge threshold, which answers a different question"
 
 # Whatever is printing is work somebody is waiting on, so this must not be
 # narrowed to one kind of session.
-awk '/busy: set\[str\] = set\(\)/,/by_pr = /' "$SERVER" | grep -qF 'sess.kind' &&
+awk '/busy: set\[str\] = set\(\)/,/by_pr = /' "$SERVER" | contains -F 'sess.kind' &&
   fail "busy is judged on the kind of session; a merge run is not the only thing worth waiting for"
 
 grep -qF '"busy": sorted(busy)' "$SERVER" ||
@@ -104,7 +104,7 @@ grep -qF 'pvDismiss.hidden = !gone || WF_BUSY.has(String(PRVIEW))' "$HTML" ||
 # The busy set changing on its own has to redraw, or the button lingers.
 grep -qF 'body.busy || []' "$HTML" ||
   fail "the page does not read the busy set out of the answer"
-awk '/async function refreshWorkflow/,/^\}/' "$HTML" | grep -qF 'WFLOW_SIG' ||
+awk '/async function refreshWorkflow/,/^\}/' "$HTML" | contains -F 'WFLOW_SIG' ||
   fail "the redraw still compares the workflow alone, so a change in busy is discarded"
 pass "the exit is withheld while a session is printing"
 
@@ -116,10 +116,10 @@ grep -qF 'const DISMISS_GRACE_MS = 20000' "$HTML" ||
   fail "the grace is no longer twenty seconds"
 
 # The load-bearing one: nothing may be sent until the grace expires.
-awk '/^function dismissPR\(number\)/,/^\}/' "$HTML" | grep -qF 'fetch(' &&
+awk '/^function dismissPR\(number\)/,/^\}/' "$HTML" | contains -F 'fetch(' &&
   fail "dismissPR asks the board straight away, so the sessions are already dead and the undo has nothing to give back"
 
-awk '/^function dismissPR\(number\)/,/^\}/' "$HTML" | grep -qF 'setTimeout(() => reallyDismissPR' ||
+awk '/^function dismissPR\(number\)/,/^\}/' "$HTML" | contains -F 'setTimeout(() => reallyDismissPR' ||
   fail "the removal is not deferred, so it cannot be taken back"
 
 grep -qF 'function undoLastDismiss()' "$HTML" ||
@@ -129,9 +129,9 @@ grep -qF 'PENDING_DISMISS.has(String(p.number))' "$HTML" ||
   fail "a pending removal is not hidden from the deck, so the card stays until it really goes"
 
 # ⌘Z belongs to the deck and to text boxes, not to a session's terminal.
-awk '/⌘Z takes back a removal/,/^  \}/' "$HTML" | grep -qF 'el("prview").hidden' ||
+awk '/⌘Z takes back a removal/,/^  \}/' "$HTML" | contains -F 'el("prview").hidden' ||
   fail "⌘Z fires over a session, where the keystroke belongs to whatever is running"
-awk '/⌘Z takes back a removal/,/^  \}/' "$HTML" | grep -qF '!isTyping(ev.target)' ||
+awk '/⌘Z takes back a removal/,/^  \}/' "$HTML" | contains -F '!isTyping(ev.target)' ||
   fail "⌘Z fires inside a text box, where it already means undo the typing"
 pass "a removal waits out its grace and can be taken back"
 
@@ -195,7 +195,7 @@ fi
 
 grep -qF '&& !REMOVING.has(String(p.number)));' "$HTML" ||
   fail "a removal the board is still carrying out is not hidden from the deck"
-awk '/^async function poll\(\)/,/^\}/' "$HTML" | grep -qF 'settleRemovals(seq)' ||
+awk '/^async function poll\(\)/,/^\}/' "$HTML" | contains -F 'settleRemovals(seq)' ||
   fail "the poll never hands a confirmed removal back to the board's list, so a card started again stays hidden"
 pass "a removal stays gone while the board ends its sessions"
 
@@ -206,7 +206,7 @@ pass "a removal stays gone while the board ends its sessions"
 # after, and the trash entry is always empty and every restore opens a blank
 # session beside output the reader can still see.
 dismiss_body=$(awk '/def _dismiss\(/,/def _restore_pr\(/' "$SERVER")
-printf '%s\n' "$dismiss_body" | grep -qF 'workflow.remember_dismissed(' ||
+printf '%s\n' "$dismiss_body" | contains -F 'workflow.remember_dismissed(' ||
   fail "a dismissal records nothing, so nothing can be put back"
 
 remember_line=$(printf '%s
@@ -219,19 +219,19 @@ kill_line=$(printf '%s
 # Reopened, never started: a restore that minted fresh ids would bring the card
 # back attached to empty conversations while the old ones sat unreachable on
 # disk — the exact failure `reopen-*` exists to prevent.
-awk '/_RESTORE_ACTIONS = /,/}/' "$SERVER" | grep -qF 'reopen-review' ||
+awk '/_RESTORE_ACTIONS = /,/}/' "$SERVER" | contains -F 'reopen-review' ||
   fail "restoring a review starts a new conversation instead of resuming the old one"
-awk '/_RESTORE_ACTIONS = /,/}/' "$SERVER" | grep -qF 'reopen-converge' ||
+awk '/_RESTORE_ACTIONS = /,/}/' "$SERVER" | contains -F 'reopen-converge' ||
   fail "restoring a converge starts a new conversation instead of resuming the old one"
 
 # Every recorded kind refusing must not spend the entry: that would be the
 # removal again, with the way back gone too.
-awk '/def _restore_pr\(/,/def _maintain\(/' "$SERVER" | grep -qF 'if not opened:' ||
+awk '/def _restore_pr\(/,/def _maintain\(/' "$SERVER" | contains -F 'if not opened:' ||
   fail "a restore that reopened nothing still drops the entry, so the card is gone for good"
 
 grep -qF 'data-pr-restore' "$HTML" ||
   fail "the trash list offers no way to put a pull request back"
-awk '/list.innerHTML = items.map/,/^  }).join/' "$HTML" | grep -qF 'if (t.pr)' ||
+awk '/list.innerHTML = items.map/,/^  }).join/' "$HTML" | contains -F 'if (t.pr)' ||
   fail "a dismissed pull request is drawn as a work card, so its restore never runs"
 pass "a dismissed pull request is recorded before the kill and put back by reopening it"
 

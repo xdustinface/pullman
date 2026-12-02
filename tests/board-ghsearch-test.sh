@@ -100,18 +100,18 @@ g = gh.GitHubPRProvider(Cfg())
 print("none", g.search("backup restore"), "backup restore" in g._searches)
 PYSRC
 )
-echo "$out" | grep -q "^asked \['issues', 'prs'\]" \
+echo "$out" | contains "^asked \['issues', 'prs'\]" \
     && pass "both kinds are asked, each on its own" || fail "a kind is not asked: $out"
-echo "$out" | grep -q "^kinds 6 6" \
+echo "$out" | contains "^kinds 6 6" \
     && pass "neither kind crowds the other out of the screen" || fail "unbalanced: $out"
-echo "$out" | grep -q "^states \['closed', 'merged'\]" \
+echo "$out" | contains "^states \['closed', 'merged'\]" \
     && pass "merged and closed pull requests come back, not only open ones" || fail "states: $out"
-echo "$out" | grep -q "^newest-first True" \
+echo "$out" | contains "^newest-first True" \
     && pass "and the merged list is newest first regardless of kind" || fail "order: $out"
-echo "$out" | grep -q "^half 12 True False" \
+echo "$out" | contains "^half 12 True False" \
     && pass "a kind that fails still leaves the other's answer, and caches nothing" \
     || fail "a failed half is cached or drops the other: $out"
-echo "$out" | grep -q "^none \[\] False" \
+echo "$out" | contains "^none \[\] False" \
     && pass "and a search that fails outright caches nothing, so retyping retries it" \
     || fail "total failure: $out"
 

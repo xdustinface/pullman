@@ -45,7 +45,7 @@ else
 fi
 
 # The card draws it in the number row, beside the base it conflicts with.
-awk '/function prCard\(/,/^}/' "$HTML" | grep -qF 'conflictChip(pr)' ||
+awk '/function prCard\(/,/^}/' "$HTML" | contains -F 'conflictChip(pr)' ||
   fail "the deck card no longer badges a conflicting pull request"
 
 # The view has somewhere to put it, and writes it on every poll rather than at
@@ -72,7 +72,7 @@ grep -qF 'merge state computing' "$HTML" ||
 
 # The fixture is the only way to look at any of this without a live board in
 # exactly the right state.
-awk '/^if \(FIXTURE\) \{/,/^\}/' "$HTML" | grep -qF 'poll().then(restoreView)' ||
+awk '/^if \(FIXTURE\) \{/,/^\}/' "$HTML" | contains -F 'poll().then(restoreView)' ||
   fail "the fixture ignores the view hash again, so no view above the deck can be screenshotted"
 
 # Cards hold still while the pointer is over the deck. The deck re-sorts every
@@ -86,7 +86,7 @@ grep -qF 'deck.addEventListener("pointerleave"' "$HTML" ||
 
 # `pointerout` fires while crossing between two cards inside the deck, which
 # would release the hold mid-reach.
-if awk '/function holdDeckWhileReading\(/,/^}/' "$HTML" | grep -qF 'pointerout'; then
+if awk '/function holdDeckWhileReading\(/,/^}/' "$HTML" | contains -F 'pointerout'; then
   fail "the hold is released by pointerout, which fires between cards inside the deck"
 fi
 
@@ -97,12 +97,12 @@ fi
 # happens to fire a leave, which is why cards appeared to update only when a
 # session was opened or closed.
 for release in 'addEventListener("blur"' 'addEventListener("visibilitychange"'; do
-  awk '/function holdDeckWhileReading\(/,/^}/' "$HTML" | grep -qF "$release" ||
+  awk '/function holdDeckWhileReading\(/,/^}/' "$HTML" | contains -F "$release" ||
     fail "a missed pointerleave freezes the deck for good: no $release release"
 done
 
 # And a floor under all of it, for a way out nobody has thought of yet.
-awk '/function stableOrder\(/,/^}/' "$HTML" | grep -qF 'DECK_HOLD_MAX_MS' ||
+awk '/function stableOrder\(/,/^}/' "$HTML" | contains -F 'DECK_HOLD_MAX_MS' ||
   fail "the hold has no expiry, so one missed release freezes the order for good"
 
 # The expiry measures from the last pointer activity, so entering the deck must
@@ -122,7 +122,7 @@ fi
 
 # Two unknown cards must not compare Infinity - Infinity, which is NaN and
 # orders them arbitrarily — the churn this removes, for the newest cards.
-awk '/function stableOrder\(/,/^}/' "$HTML" | grep -qF 'remembered.length + i' ||
+awk '/function stableOrder\(/,/^}/' "$HTML" | contains -F 'remembered.length + i' ||
   fail "a new card has no finite rank, so two of them sort arbitrarily"
 
 [ "$FAILURES" -eq 0 ] && pass "a conflicting pull request is badged wherever it is drawn"

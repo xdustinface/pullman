@@ -194,12 +194,12 @@ grep -qF 'id="pv-vitals"' "$HTML" ||
     fail "the pull-request view has no element for the chart"
 
 # Drawn for this pull request's run, not whichever run happens to be first.
-awk '/function renderVitals\(/,/^}/' "$HTML" | grep -qF 'String(r.pr || "") === String(PRVIEW)' ||
+awk '/function renderVitals\(/,/^}/' "$HTML" | contains -F 'String(r.pr || "") === String(PRVIEW)' ||
     fail "renderVitals draws whatever run is around, including another pull request's"
 
 # A flat series must not divide by zero, which is silently NaN in a path and
 # renders as an empty chart rather than as an error.
-awk '/function sparkline\(/,/^}/' "$HTML" | grep -qF 'hi - lo > 0.0001' ||
+awk '/function sparkline\(/,/^}/' "$HTML" | contains -F 'hi - lo > 0.0001' ||
     fail "a flat series divides by zero and draws nothing"
 
 # And the drawing itself, driven in node the way the workflow strip is: every
