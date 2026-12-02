@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
-# Tests the ops board's app-run lanes (`[appruns.lanes.<id>]`) and the device
-# readers behind them: what each configured lane offers, what the board's own
-# gate accepts, the runner's `devices --json` contract, and how adb, dns-sd and
-# devicectl output is read.
-#
-# Every device tool is a stub, so nothing on the machine is asked. Run standalone:
-#
-#   bash tests/board-devices-test.sh
+# Tests the board's app-run lanes (`[appruns.lanes.<id>]`) and the device
+# readers behind them: what each lane offers and accepts, the runner's
+# `devices --json` contract, and how adb, dns-sd and devicectl output is read.
+# Every device tool is a stub.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -20,8 +16,7 @@ expect() {
     if printf '%s\n' "$OUT" | contains -xF -- "$1"; then pass "$2"; else fail "$2 (wanted '$1' in: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
 }
 
-# Every tool a lane could ask logs that it was asked, so a lane that is not
-# configured can be shown never to have run it.
+# Every stub logs its calls, so an unconfigured lane can be shown never to run one.
 cat >"$WORK/bin/adb" <<'STUB'
 #!/usr/bin/env bash
 echo "adb $*" >>"$TOOL_LOG"
@@ -74,10 +69,8 @@ PY
 
 section "the page reads its lanes from the board, never from a list of its own"
 
-# The failure this catches is silent and total: a lookup keyed by a lane that no
-# longer exists returns nothing, and nothing is not an error — so naming the
-# lanes in the page emptied every device picker the moment the iOS lane became
-# two, with no console line and no broken layout to notice.
+# The page names no lane itself: a lookup by a lane that does not exist silently
+# returns nothing.
 HTML="$PAGE_SRC"
 if grep -nE 'DEVICES\.(ios|android|mac)|DEVICES\["(ios|android|mac)' "$HTML" >/dev/null ||
     grep -nE '"ios-device"|"ios-sim"|"android"|=== "mac"' "$BOARD"/web/js/prview.js "$BOARD"/web/js/runner.js >/dev/null; then
@@ -88,10 +81,10 @@ fi
 if grep -qF 'function deviceLanes()' "$HTML" && grep -qF 'STATE.appRunLanes' "$HTML"; then
     pass "the lanes come from what the board answered"
 else
-    fail "deviceLanes or appRunLanes is gone, so the page has gone back to naming lanes itself"
+    fail "deviceLanes or appRunLanes is gone, so the page names lanes itself"
 fi
 
-section "the owner's lanes offer what the board used to hard-code"
+section "the owner's lanes come from its config"
 
 : >"$TOOL_LOG"
 OUT=$(py '
@@ -317,9 +310,7 @@ expect "refused defaults | [appruns] only one lane can be the default" "only one
 expect "refused device id | [appruns.lanes.web] devices #1 id must be 1 to 64 letters, digits or . _ : -" \
     "a listed device's id must be one a runner can be handed"
 
-# Pairing by QR code: the board draws a code, waits for the phone that scans it
-# to advertise itself, resolves it and runs `adb pair`. Driven end to end against
-# stand-in `dns-sd`, `adb` and `qrencode`, so no phone and no network are needed.
+# Pairing by QR code, end to end against stand-in `dns-sd`, `adb` and `qrencode`.
 PAIR_DIR=$(mktemp -d)
 cat >"$PAIR_DIR/dns-sd" <<'STUB'
 #!/bin/bash
@@ -329,8 +320,7 @@ case "$1" in
     -B) printf 'Browsing for _adb-tls-pairing._tcp\nDATE: ---\nTimestamp     A/R    Flags  if Domain               Service Type         Instance Name\n'
         printf '13:00:00.001  Add        3  14 local.               _adb-tls-pairing._tcp. someone-else\n'
         sleep "${PAIR_STUB_DELAY:-0.3}"
-        # The test writes the name once `start` returns, which under load lands
-        # after the delay above, and a blank name never pairs.
+        # Waits for the name, which the test writes once `start` returns.
         for _ in $(seq 100); do [ -s "$PAIR_STUB_NAME" ] && break; sleep 0.05; done
         printf '13:00:01.002  Add        2  14 local.               _adb-tls-pairing._tcp. %s\n' "$(cat "$PAIR_STUB_NAME")" ;;
     -L) printf 'Lookup %s\n13:00:01.100  %s._adb-tls-pairing._tcp.local. can be reached at localhost.:37099 (interface 14)\n' "$2" "$2" ;;
@@ -398,9 +388,6 @@ rm -rf "$PAIR_DIR"
 
 section "devicectl is read by the device's whole name"
 
-# A phone's state comes from `devicectl list devices` by the name the config
-# gives it. The name is a whole column, so a name with spaces is found and a
-# name that only starts another device's is not.
 OUT=$(py '
 rows = [
     "Name                     Hostname                                 Identifier                             State         Model",

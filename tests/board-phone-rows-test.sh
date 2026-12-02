@@ -1,27 +1,11 @@
 #!/usr/bin/env bash
 # Tests that one phone is offered as one row (actions/runs.py
-# `one_row_per_phone`).
-#
-# A phone with wireless debugging on is connected by adb's own mDNS discovery,
-# and an explicit `adb connect <ip>:<port>` opens a second transport to the same
-# handset. `adb devices` then lists it twice under two unrelated names, and the
-# address transport dies silently whenever wireless debugging picks a new port,
-# so the row that has gone stale looks exactly as pickable as the one that
-# works. Both were offered, and picking the wrong one fails a build for reasons
-# nothing on screen explains.
-#
-# The cases below are the real shapes, including the measured output from a
-# test phone reached both ways at once.
-#
-# Drives the real function and starts nothing. Run standalone:
-#
-#   bash tests/board-phone-rows-test.sh
+# `one_row_per_phone`). A phone reached by mDNS and by `adb connect` is listed
+# twice by adb, and the address transport goes stale when the port changes.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# The board's modules import each other flatly, so its own directory is what
-# goes on the path.
 if PYTHONPATH="$BOARD" python3 <<'PY'
 import sys
 
@@ -42,7 +26,7 @@ def check(name, attached, expected):
 def row(serial, tags=None):
     return {"serial": serial, "tags": dict(tags if tags is not None else PHONE)}
 
-# The case that prompted this: one handset, reached by mDNS and by address.
+# One handset, reached by mDNS and by address.
 check(
     "one phone on two transports collapses to the mDNS one",
     [row(MDNS), row("192.168.1.145:42011")],
@@ -61,8 +45,7 @@ check("a lone address transport is kept", [row("192.168.1.145:42011")], ["192.16
 
 check("a lone mDNS transport is kept", [row(MDNS)], [MDNS])
 
-# Two handsets of the same model, each on its own mDNS transport. Identical
-# hardware description, genuinely two phones — collapsing here would hide one.
+# Two handsets of the same model, each on its own mDNS transport.
 OTHER_MDNS = "adb-R5CT10AAAAA-Xy9abc._adb-tls-connect._tcp"
 check(
     "two phones of one model are both kept",
@@ -70,9 +53,8 @@ check(
     [MDNS, OTHER_MDNS],
 )
 
-# Ambiguous: two mDNS transports and a loose address that cannot be attributed
-# to either. Hiding a real device is worse than showing one twice, so nothing
-# is folded.
+# An address that matches two mDNS transports is not folded: hiding a real
+# device is worse than showing one twice.
 check(
     "an unattributable address is left alone",
     [row(MDNS), row(OTHER_MDNS), row("192.168.1.145:42011")],

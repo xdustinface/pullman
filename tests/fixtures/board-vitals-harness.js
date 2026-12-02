@@ -1,11 +1,5 @@
-// Drives the page's `sparkline()` and `vitalsRow()` over the samples the app
-// really emits. Run by `tests/fixtures/load-page.js`.
-//
-// The hazard being covered is that every way this fails renders as an empty or
-// wrong-shaped box rather than as an error: a flat series dividing by zero
-// produces `NaN` in the path, which a browser draws as nothing at all, and a
-// series where every point maps to the same y renders a straight line whatever
-// the data did.
+// Drives the page's `sparkline()` and `vitalsRow()` over app vitals samples.
+// Every failure here draws an empty or wrong box rather than an error.
 let fails = 0;
 
 function check(name, ok, detail) {
@@ -20,7 +14,7 @@ function pointsOf(svg) {
   return m[1].split(" ").filter(Boolean).map(p => p.split(",").map(Number));
 }
 
-// Real numbers, captured from a simulator launch: the app booting.
+// An app booting.
 const launch = [66.3, 117.8, 223.9, 217.7, 218.9];
 
 const climbing = sparkline(launch, "s-mem");
@@ -38,7 +32,7 @@ check("the peak is drawn at the top and the trough at the bottom",
   pts[peakIndex][1] === 0 && pts[lowIndex][1] === 28,
   "peak y=" + pts[peakIndex][1] + " trough y=" + pts[lowIndex][1]);
 
-// The case that silently draws nothing: an idle app whose memory does not move.
+// A flat series, which must not divide by zero.
 const flat = sparkline([150.2, 150.2, 150.2, 150.2], "s-mem");
 const flatPts = pointsOf(flat);
 check("a flat series still draws, without dividing by zero",
@@ -51,8 +45,7 @@ check("and it sits along the bottom rather than reading as a peak",
 check("a single sample draws no line at all", sparkline([12.5], "s-cpu") === "");
 check("an empty series draws no line at all", sparkline([], "s-cpu") === "");
 
-// A field the kernel refused arrives as undefined in the series, and must not
-// become a point at 0 — which would draw a cliff to the floor.
+// A missing reading is skipped, never drawn as 0.
 const holes = sparkline([100.0, undefined, 102.0, undefined, 104.0], "s-mem");
 check("a missing reading is skipped rather than plotted as zero",
   pointsOf(holes).length === 3, JSON.stringify(pointsOf(holes)));

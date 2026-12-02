@@ -1,28 +1,11 @@
 #!/usr/bin/env bash
-# Tests for the ops board's pseudo-terminals (terminals.py).
-#
-# The hazard this covers is a backlog that is a window rather than a transcript.
-# A program announces the modes it wants once, at the top of the stream — Claude
-# sends the alternate screen and mouse reporting in its first kilobyte — and the
-# backlog trims its front once it overflows. A browser attaching after that trim
-# would be handed a screenful of output and no word about the modes it belongs
-# to, which reads as a terminal that renders fine and cannot scroll.
-#
-# The bound itself is set by each probe rather than written up to. The real
-# backlog is megabytes, because on a fresh attach it is the whole of the
-# reader's scrollback — a probe that flooded past that would be testing the
-# machine's patience, not the trimming.
-#
-# Everything runs against the real module and real pseudo-terminals, with a
-# Python child standing in for the program. No zmx, no network. Run standalone:
-#
-#   bash tests/board-terminals-test.sh
+# The board's pseudo-terminals, against the real module and real ptys with a
+# Python child standing in for the program.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# Run a Python probe against the real module. Each prints one `ok`-prefixed line
-# per assertion, or anything else to fail the check that wraps it.
+# Runs a Python probe. Each assertion prints one `ok` line, and anything else fails.
 probe() {
     local what="$1" script="$2" out
     out=$(PYTHONPATH="$BOARD" python3 -c "$script" 2>&1)
@@ -31,10 +14,8 @@ probe() {
 
 section "a trimmed backlog still describes the right terminal"
 
-# The whole failure in one probe: a child that announces its modes, then floods
-# past the backlog bound so the announcement is trimmed away. What a fresh
-# reader receives has to still carry the modes, or the terminal it paints into
-# is not the one the program thinks it is talking to.
+# A reader attaching after the trim must still be told the modes the program set
+# at the top of the stream, or the terminal renders but cannot scroll.
 probe "the modes survive a trim that discards the bytes that set them" '
 import time, terminals
 terminals.BACKLOG_BYTES = 4096
@@ -63,8 +44,7 @@ try:
     if not chunk.startswith(b"\x1b[?1049h\x1b[?1006h"):
         raise SystemExit("a fresh reader got no modes: " + repr(chunk[:40]))
 
-    # And only once. A reader already in the stream was there for the real
-    # escapes, so repeating them would switch screens under a live terminal.
+    # Only once: a reader already in the stream saw the real escapes.
     again, _ = term.read_from(cursor)
     if b"\x1b[?" in again:
         raise SystemExit("a mid-stream reader was sent the modes again: " + repr(again[:40]))
@@ -73,8 +53,6 @@ finally:
     term.close()
 '
 
-# An untrimmed backlog still holds the real escapes, so synthesising a second
-# copy would be pure noise ahead of them.
 probe "an untrimmed backlog is replayed as-is" '
 import time, terminals
 terminals.BACKLOG_BYTES = 4096
@@ -94,9 +72,7 @@ finally:
 
 section "what is replayed is the current state, not the first thing seen"
 
-# A mode the program turned back off must be replayed off. Replaying the set
-# alone would leave a reader reporting mouse events at a program that stopped
-# asking for them, which is a screenful of escape gibberish typed into it.
+# A mode turned back off is replayed off, or the reader keeps sending mouse events.
 probe "a mode set and then reset is replayed as reset" '
 import time, terminals
 terminals.BACKLOG_BYTES = 4096
@@ -124,8 +100,6 @@ finally:
     term.close()
 '
 
-# One escape can carry several modes, which is how programs often send them.
-# Each is its own switch, so a reader has to be told about all of them.
 probe "every mode in a multi-parameter escape is carried" '
 import time, terminals
 terminals.BACKLOG_BYTES = 4096
@@ -152,9 +126,7 @@ finally:
     term.close()
 '
 
-# The escapes arrive as bytes off a pty, not as messages, so one can land either
-# side of a read boundary. A scan that only ever saw whole chunks would miss it
-# and the reader would be told nothing about that mode.
+# An escape can straddle a read boundary.
 probe "an escape split across two reads is still seen" '
 import time, terminals
 terminals.BACKLOG_BYTES = 4096
@@ -183,11 +155,7 @@ finally:
 
 section "a reader that falls behind never has bytes trimmed out from under it"
 
-# The loss this guards against, measured on real sessions: Claude streams a
-# message by repainting it, so a stalled browser fell behind hundreds of
-# kilobytes in seconds, the backlog crossed its bound, and the trim cut off
-# exactly the bytes the reader had not consumed — a contiguous hole in the
-# middle of the transcript, top of a message gone, tail rendering perfectly.
+# The trim never cuts bytes a registered reader has not consumed.
 probe "a lagging registered reader still receives every byte" '
 import time, terminals
 
@@ -237,10 +205,7 @@ finally:
     term.close()
 '
 
-# A reader that never consumes must not hold the buffer open without limit: a
-# wedged renderer would otherwise grow it as fast as the session prints. Past
-# the cap the trim proceeds over the reader, which is the one case the stream
-# then reports as a labelled gap.
+# Past the runaway cap the trim proceeds over a stalled reader, reported as a gap.
 probe "a reader that never consumes is overridden at the runaway cap" '
 import time, terminals
 
@@ -266,18 +231,8 @@ finally:
 
 section "the program never starts up believing it is 80x24"
 
-# The race this closes, and why it cost whole passages of transcript: the size
-# used to be applied from the parent after `pty.fork`, which returns in both
-# processes at once — so the child could reach `execvp` and the program could
-# read its window size first. A fresh pty is 80x24, so the program hydrated its
-# whole transcript into a 24-row terminal and everything that scrolled past
-# during that hydration was gone from the reader's scrollback before the real
-# size landed: a contiguous hole mid-transcript, text intact either side,
-# different every run.
-#
-# Read from the program's own first instruction, which is the only place the
-# answer matters. Repeated, because a race that is merely usually-won looks
-# exactly like a fixed one in a single pass.
+# The child must read its intended size from the first instruction, never the
+# fresh pty's 80x24. Repeated, since a race usually won passes a single run.
 probe "the very first thing a child reads is the size it was created at" '
 import time, terminals
 
@@ -310,8 +265,7 @@ if wrong:
 print("ok")
 '
 
-# And the recorded size matches what the child applied, so the first resize the
-# browser announces at that same size is deduped rather than costing a redraw.
+# The recorded size matches the child's, so a resize to that size is deduped.
 probe "the terminal records the size its child set, clamped the same way" '
 import terminals
 
@@ -333,12 +287,7 @@ finally:
 
 section "a re-attached reader carries on rather than repainting"
 
-# What the page relies on to keep a terminal across a re-attach. A stream that
-# names no position is served the whole backlog from its oldest byte, which is
-# right for a terminal being built from nothing and ruinous for one being kept:
-# it would either double what is on screen or, once the backlog has rolled,
-# replace a long transcript with a short one. Naming the position it reached has
-# to hand back nothing at all.
+# A cursor at the live edge gets nothing, so a kept terminal is never redrawn twice.
 probe "a cursor at the live edge is served nothing, while no cursor is served everything" '
 import terminals
 
@@ -362,10 +311,7 @@ finally:
     term.close()
 '
 
-# The page hands its position back in a query rather than a header, so the same
-# validation has to hold for the string it sends: honoured for this pty, refused
-# for any other, since an offset means nothing in a buffer it was not measured
-# in. Refused means a repaint, which is right — the pty is new.
+# An offset is honoured only for the pty it was measured in.
 probe "a position from another pty is refused rather than trusted" '
 import terminals
 
@@ -383,17 +329,8 @@ finally:
 
 section "history outlives the pty that produced it"
 
-# The fault this closes, and it is the one that kept coming back. A board
-# terminal is a pty attached to the session, so it can only ever replay what the
-# *session* still holds. Once that scrollback has rolled — or the pty was
-# reclaimed while the session sat idle and re-attached later — the earlier
-# transcript is gone before the board is ever asked for it. Measured on a real
-# report: 209 KB delivered over six hours, 22 KB left in the session, and the
-# terminal showed exactly that 22 KB. Nothing was lost in transit; there was
-# nothing left to replay.
-#
-# So the board keeps its own copy, and the two must meet exactly once: the
-# record ends where the live replay begins, or the reader sees the seam twice.
+# A pty replays only what the session still holds, so the board keeps its own
+# copy. The record ends where the live replay begins, so no seam shows twice.
 probe "a replaced pty keeps the history its successor cannot replay" '
 import pathlib, tempfile, time, cache, terminals
 
@@ -430,24 +367,13 @@ finally:
     second.close()
 '
 
-# The half the pty boundary does not cover, and the one that was still losing
-# history. `transcript_base` is where *this pty* opened, but the stream replays
-# `buffer`, which is trimmed to BACKLOG_BYTES as the session runs. A pty that
-# outlives its own backlog drops bytes off the front that were printed after
-# `transcript_base` — so they sit past the end of what history would hand over
-# and off the front of what the stream still holds, served by nothing, while the
-# transcript file has held them the whole time.
-#
-# Measured on a live work session before this: a 2.59 MB transcript against a
-# 2 MB backlog, so roughly 590 KB of the middle was unreachable. No pty is
-# replaced in this probe, deliberately — one long-lived session is the case.
+# Bytes trimmed off a long-lived pty's backlog are still served from the transcript.
 probe "a pty that outlives its own backlog still serves what it dropped" '
 import pathlib, tempfile, time, cache, terminals
 
 tmp = pathlib.Path(tempfile.mkdtemp())
 cache.cache_dir = lambda name: tmp
-# Small enough that a short burst overruns it; the trim is proportional, not
-# absolute, so this is the same code path a 2 MB backlog takes.
+# The trim is proportional, so a small backlog takes the same path as a large one.
 terminals.BACKLOG_BYTES = 4096
 
 burst = ("import sys\n"
@@ -472,7 +398,7 @@ try:
         raise SystemExit("the live replay still holds the oldest line; the backlog did not trim")
     if b"LINE-0000" not in hist:
         raise SystemExit("history dropped what the stream had already trimmed — the hole")
-    # And the seam still meets exactly once, which is what the boundary is for.
+    # And the seam still meets exactly once.
     if b"LINE-3999" in hist:
         raise SystemExit("history ran into the live replay and would draw it twice")
     if b"LINE-3999" not in live:
@@ -482,21 +408,11 @@ finally:
     term.close()
 '
 
-# The one that actually lost the history, and the reason every earlier fix
-# changed nothing: they were all about *which bytes to send*, and the bytes were
-# always arriving. `ESC[<n>J` erases the display, Claude's full-screen UI emits
-# it on every repaint, and writing a raw transcript into the terminal replays
-# each of those clears — wiping everything written above it.
-#
-# Measured on the live converge session in the report: 311 KB served, 1697 lines
-# in it, 10 erase-display sequences, the last at byte 175573, and 427 lines left
-# on screen. Three quarters destroyed by the replay, with the server, the
-# endpoint and the page all individually correct.
+# The replay strips erase-display sequences, which would wipe everything above them.
 probe "a replayed transcript cannot erase itself on the way in" '
 import terminals
 
-# Every spelling of erase-display, since a stripper that misses one still loses
-# everything above it.
+# Every spelling of erase-display, since a missed one still loses everything above it.
 for spelling in (b"\x1b[J", b"\x1b[0J", b"\x1b[1J", b"\x1b[2J", b"\x1b[3J"):
     raw = b"OLD-LINE\r\n" + spelling + b"NEW-LINE\r\n"
     out = terminals.Terminal._replayable(raw)
@@ -507,29 +423,20 @@ for spelling in (b"\x1b[J", b"\x1b[0J", b"\x1b[1J", b"\x1b[2J", b"\x1b[3J"):
     if b"NEW-LINE" not in out:
         raise SystemExit("the replay lost what followed the clear")
 
-# Cursor motion and colour are deliberately left alone: stripping them recovers
-# no extra line and turns the UI in-place counter updates into stray fragments.
+# Cursor motion and colour stay: stripping them recovers nothing and breaks in-place updates.
 keep = b"\x1b[31mRED\x1b[0m\r\n\x1b[2A\x1b[Hmoved\r\n"
 if terminals.Terminal._replayable(keep) != keep:
     raise SystemExit("something other than erase-display was stripped")
 
-# A `J` that is not an erase-display must not be touched, or the stripper is
-# eating ordinary text and colour.
+# A `J` that is not an erase-display is left alone.
 plain = b"a J in prose, and \x1b[38;5;9mcolour\x1b[0m\r\n"
 if terminals.Terminal._replayable(plain) != plain:
     raise SystemExit("a bare J or an SGR sequence was mangled")
 print("ok")
 '
 
-# The other half, and the one that runs last, so it was undoing the first. A
-# stream's opening chunk is everything already buffered — replayed history — and
-# attaching to a session makes it repaint, so that chunk opens with
-# `ESC[2J ESC[H` and carries more clears inside. Written into the terminal those
-# re-execute and wipe the history above them.
-#
-# Measured on the live work session in the report: a 95317-byte replay holding
-# two erase-display sequences left 17 lines on screen out of 700, and the reader
-# saw the first and last section of one message with everything between gone.
+# A stream's first chunk is the session's repaint, whose clears would wipe the
+# replayed history, so a reader can start at the live edge instead.
 probe "the live edge skips the backlog entirely, and a live read still resumes from it" '
 import pathlib, tempfile, time, cache, terminals
 
@@ -548,27 +455,22 @@ try:
         raise SystemExit("the pty never printed, so this proves nothing")
 
     edge = term.live_edge()
-    # A reader starting at the edge is handed none of what came before it. That
-    # is the point: those bytes are screen paints, and replaying them re-runs
-    # every clear and cursor move in them — which either erases the rendered
-    # scrollback written above or lands on top of it.
+    # A reader starting at the edge gets none of the earlier screen paints.
     chunk, cursor = term.read_from(edge)
     if b"BACKLOG" in chunk:
         raise SystemExit("the backlog was replayed over the history after all")
     if cursor != edge:
         raise SystemExit("a reader at the edge was moved: %d != %d" % (cursor, edge))
 
-    # And it is a real position, not a sentinel: reading from the front still
-    # hands over everything, so the fallback path is unaffected.
+    # The edge is a real position: reading from the front still hands over everything.
     whole, _ = term.read_from(None)
     if b"BACKLOG" not in whole:
         raise SystemExit("reading from the front stopped returning the backlog")
     if edge <= 0:
         raise SystemExit("the edge must be a real offset")
 
-    # A reader starting at the frame edge gets exactly the last screen paint —
-    # which is what stops an idle session rendering as a transcript over blank
-    # space, since nothing else paints the input box until the program speaks.
+    # A reader at the frame edge gets the last screen paint, so an idle session still
+    # shows its input box.
     with term.lock:
         term.buffer.extend(b"OLD-FRAME\x1b[2JCURRENT-FRAME")
     frame, _ = term.read_from(term.frame_edge())
@@ -576,8 +478,7 @@ try:
         raise SystemExit("the frame edge does not land on the last paint boundary")
     if b"CURRENT-FRAME" not in frame or b"OLD-FRAME" in frame:
         raise SystemExit("the frame edge replays the wrong frame: %r" % frame[:40])
-    # With no paint in the buffer it degrades to the live edge, never to a
-    # replay of raw history.
+    # With no paint in the buffer it degrades to the live edge.
     term2 = terminals.Terminal("edge2", ["python3", "-c", speak])
     deadline = time.time() + 15
     while b"BACKLOG" not in bytes(term2.buffer) and time.time() < deadline:
@@ -594,8 +495,7 @@ print("ok")
 
 section "the trace records nothing unless asked for"
 
-# It keeps everything a session prints, secrets included, so collecting it is a
-# choice the operator makes, never a default.
+# Tracing keeps everything a session prints, secrets included, so it is opt-in.
 probe "with no switch set nothing is traced, and the switch turns it on" '
 import os, pathlib, subprocess, sys, tempfile
 env = {k: v for k, v in os.environ.items() if k != "PATCHLY_BOARD_TRACE"}
@@ -623,16 +523,11 @@ print("ok")
 
 section "the trace can be lined up with the clock"
 
-# The trace is a byte stream with no time in it, and the page stamps its own loss
-# reports, so the two could not be read together: answering "did those bytes come
-# back afterwards" meant hunting for repeated blocks by hand. The index makes it a
-# lookup, and it is only worth having if its offsets point into the file they were
-# measured in — so it rolls with the trace rather than outliving it.
+# The stamp index maps the page's loss reports to trace offsets, so it rolls with the trace.
 probe "each stamp names a real offset in the trace beside it" '
 import pathlib, tempfile, cache, terminals
 
-# Pointed at a directory of its own, so a probe never writes into the evidence a
-# real board is collecting.
+# A directory of its own, so a probe never writes into the trace of a real board.
 with tempfile.TemporaryDirectory() as tmp:
     cache.cache_dir = lambda name: pathlib.Path(tmp)
     terminals.TRACE_ENABLED = True
@@ -684,11 +579,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
 section "mouse reporting is filtered out where nothing needs it"
 
-# What the reader loses by honouring these is text selection: with mouse
-# reporting on, a drag is delivered to the program instead of selecting, so the
-# terminal stops behaving like a terminal. Off by default, because where a
-# multiplexer sits in between the requests are its own and stripping them would
-# break its scrolling instead.
+# Mouse reporting turns a drag into input instead of a selection. Stripping is
+# opt-in, since a multiplexer in between makes the requests its own.
 probe "a mouse-enable request never reaches a reader that strips them" '
 import time, terminals
 
@@ -709,8 +601,7 @@ try:
     for mode in (b"1000", b"1002", b"1006"):
         if b"\x1b[?" + mode in chunk:
             raise SystemExit("a mouse mode got through: " + repr(chunk))
-    # The alternate screen is not this filter s business and must survive, or
-    # the reader paints a full-screen interface into its scrollback.
+    # The alternate screen must survive this filter.
     if b"\x1b[?1049h" not in chunk:
         raise SystemExit("the alternate screen was swallowed too: " + repr(chunk))
     if b"hello" not in chunk:
@@ -720,9 +611,7 @@ finally:
     term.close()
 '
 
-# The intermittent half of the bug. A request cut in half by a read boundary
-# used to be two harmless-looking fragments, neither matching, so it passed
-# straight through — which is why selection worked until suddenly it did not.
+# A request split by a read boundary is two fragments that neither match alone.
 probe "a mouse-enable request split across two reads is still filtered" '
 import time, terminals
 
@@ -747,13 +636,7 @@ finally:
     term.close()
 '
 
-# Held bytes are a guess that more is coming. When the program goes quiet
-# instead, the guess normally expires, so the tail of the stream is not
-# swallowed for as long as the session stays silent — which is most of the time.
-#
-# What is never held back is *output*. A fragment only ever begins at an ESC and
-# runs through `[`, `?`, digits and semicolons, so the visible text ahead of it
-# has already been passed on and the reader is waiting on nothing it could see.
+# Only an unfinished escape is held back, briefly. Visible output passes at once.
 probe "output is passed on immediately, with only the unfinished escape held" '
 import time, terminals
 
@@ -776,9 +659,7 @@ finally:
     term.close()
 '
 
-# And the fragment that cannot become a private-mode request is still released
-# on the same timer, because holding it buys nothing: an SGR colour reassembled
-# a second late is a colour, not a terminal the reader has lost the wheel in.
+# A fragment that cannot become a mode request is released on the same timer.
 probe "a fragment that cannot become a mode request is still released" '
 import time, terminals
 
@@ -803,12 +684,8 @@ finally:
     term.close()
 '
 
-# The regression. The two halves of a split request are each filtered on their
-# own and neither matches, so releasing the first one lets the escape reassemble
-# in the reader with its mouse parameter intact — mouse reporting switched on in
-# a terminal the board deliberately keeps it off in, costing the wheel and text
-# selection both. It needs an idle gap longer than the grace between the halves,
-# which is why the filter looked correct under every back-to-back test.
+# Holding the first half of a split request until the second arrives keeps the
+# escape from reassembling in the reader after an idle gap.
 probe "a mouse request split by a read boundary AND an idle gap is filtered" '
 import time, terminals
 
@@ -836,8 +713,7 @@ finally:
     term.close()
 '
 
-# And a terminal that has not asked for the filter is untouched, so the
-# multiplexer path keeps the scrolling this would otherwise break.
+# A terminal that has not asked for the filter is untouched.
 probe "a terminal that does not strip passes mouse reporting straight through" '
 import time, terminals
 
@@ -862,12 +738,7 @@ finally:
 
 section "a terminal somebody is reading is never swept"
 
-# The hole this closes, and the reason it was so hard to see. `touched` moves on
-# input and on a stream connecting, never on output — so a session being watched
-# rather than typed into looked idle the entire time it was busiest. The sweep
-# then closed the pty under its live reader; the browser reconnected, a fresh
-# attach replayed nothing, and everything printed in between was gone from that
-# transcript for good, with the scrollback intact either side of it.
+# A terminal that is only being read, never typed into, is not swept.
 probe "a registered reader keeps its terminal, however long since anything was typed" '
 import time, terminals
 
@@ -875,8 +746,7 @@ pool = terminals.Terminals()
 term = pool.open("probe", ["python3", "-c", "import time; time.sleep(30)"])
 try:
     term.register_reader()
-    # Older than any sweep would tolerate, which before this was the whole test:
-    # nothing about being read entered into it.
+    # Older than any sweep would tolerate.
     term.touched = time.time() - 10_000
     gone = pool.sweep(timeout=90)
     if gone:
@@ -910,9 +780,7 @@ pool = terminals.Terminals()
 term = pool.open("probe", ["python3", "-c", "import time; time.sleep(30)"])
 try:
     rid = term.register_reader()
-    # The stream has ended and the browser has not come back yet. Sweeping here
-    # is the same loss as sweeping mid-read, arriving through the one window a
-    # live-readers-only check would leave open.
+    # Between a stream ending and the browser coming back, the terminal is not swept either.
     term.drop_reader(rid)
     term.touched = time.time() - 10_000
     gone = pool.sweep(timeout=90)
@@ -941,13 +809,7 @@ finally:
 
 section "a resume cursor is only believed in the pty that issued it"
 
-# A cursor is a byte offset into one terminal's buffer and means nothing in
-# another's. A browser reconnecting across a new pty — a board restart, a
-# terminal re-created for any reason — hands back an offset from the old one,
-# far past the end of the new buffer, which reads as "already up to date": the
-# reader resumes at the live edge and everything the new terminal held is
-# skipped. On screen that is a hole, with its own earlier scrollback above it
-# and new output arriving below.
+# An offset from another pty is refused rather than read as already up to date.
 probe "two terminals do not share a cursor space" '
 import terminals
 
@@ -980,9 +842,7 @@ try:
         if term.resume_cursor(foreign) is not None:
             raise SystemExit("believed a cursor it could not vouch for: " + repr(foreign))
 
-    # And what refusing it buys: the reader is repainted from what the terminal
-    # holds, rather than fast-forwarded past all of it. Taking the stale offset
-    # at face value is what returned nothing at all.
+    # Refusing it repaints the reader from what the terminal holds.
     fresh, _ = term.read_from(term.resume_cursor("999:900000"))
     if len(fresh) < 5000:
         raise SystemExit("a refused cursor still cost the reader the backlog")
@@ -996,12 +856,7 @@ finally:
 
 section "a reader reconnecting does not lose the bytes in flight"
 
-# The hole this closes. A reader is registered per HTTP stream, so a browser
-# re-establishing its event source has none for a moment — and the trim's floor
-# applied only while a reader was registered, so that window ran over whatever
-# was in flight. The reader came back, was fast-forwarded to what survived, and
-# painted a contiguous hole into the middle of the transcript with nothing at
-# all to say so.
+# The trim's floor holds while a browser reconnects and briefly has no reader registered.
 probe "the floor survives the window between one stream and the next" '
 import time, terminals
 terminals.BACKLOG_BYTES = 4096
@@ -1015,15 +870,11 @@ child = (
 )
 term = terminals.Terminal("probe", ["python3", "-c", "import time\n" + child])
 try:
-    # Registered and then dropped before the flood, which is exactly the shape of
-    # a reconnect: the old stream has ended and the new one has not arrived.
+    # Registered and dropped before the flood, the shape of a reconnect.
     rid = term.register_reader()
     term.drop_reader(rid)
 
-    # Measured on everything ever received, never on what the buffer still
-    # holds: under the old trim the buffer stays pinned at the bound however
-    # much arrives, so waiting on its length times out and reports that instead
-    # of the loss actually under test.
+    # Measured on everything received, since the buffer length stays pinned at the bound.
     deadline = time.time() + 20
     while term.dropped + len(term.buffer) < 100000 and time.time() < deadline:
         time.sleep(0.05)
@@ -1076,8 +927,7 @@ try:
     if term.readers[rid] != 400:
         raise SystemExit("resumed at " + str(term.readers[rid]) + ", wanted 400")
 
-    # A cursor older than what survives cannot be honoured, and must not drag the
-    # floor back below the buffer the terminal actually holds.
+    # A cursor older than what survives never drags the floor below the buffer held.
     stale = term.register_reader(7)
     if term.readers[stale] != 100:
         raise SystemExit("a stale cursor registered at " + str(term.readers[stale]))
@@ -1088,11 +938,7 @@ finally:
 
 section "a filtered mouse request is still remembered"
 
-# The board takes the request out so click and drag keep selecting text in the
-# browser, and that used to throw the fact away with it — leaving the wheel
-# nothing to ask for but a page key, which scrolls half a screen at a time. The
-# request is recorded as it is filtered, so the wheel can be delivered as the
-# wheel to a program that is still listening for one.
+# A filtered mouse request is still recorded, so the wheel reaches a program that asked.
 probe "the request is recorded on the way out, and its reset taken back" '
 import terminals
 t = terminals.Terminal.__new__(terminals.Terminal)
@@ -1114,11 +960,8 @@ print("ok")'
 
 section "a fresh terminal can say whether the far side is fullscreen"
 
-# The history request decides record-or-nothing on a terminal it just opened,
-# before the reader thread has seen a byte. Waiting for the attach's first
-# bytes is what lets the first view of a fullscreen session skip the record —
-# read immediately, every first view said classic and served a record the
-# session's own redraw then duplicated.
+# History decides record-or-nothing right after opening, so it waits for the
+# attach's first bytes to see the alternate screen.
 probe "the alternate screen is seen through the wait" '
 import terminals
 terms = terminals.Terminals()
@@ -1143,9 +986,7 @@ print("ok" if not t.on_alternate_screen(wait=0.2) else "silence read as fullscre
 
 section "a closed terminal leaves no zombie behind"
 
-# The leak this closes: `close` collected the program's exit status the instant
-# after signalling it, before it had exited, and nothing asked again. Every idle
-# sweep left one zombie on the board server, which grew past fifteen hundred.
+# Closing reaps the program's exit status once it has exited, leaving no zombie.
 REAP_PROBE_HELPERS='
 import os, subprocess, time, terminals
 
@@ -1190,10 +1031,8 @@ print("ok" if collected([term], 3.0) else f"left {uncollected([term])}")'
 
 section "a terminal opens while another thread holds a lock"
 
-# The board forks each pty from a server whose other threads hold locks at any
-# moment. A child that ran code needing the warnings lock, as `os.execvp` does,
-# waited for good and left the session's pane empty. The holder lets go after a
-# second, because Python's own fork warning waits on the same lock in the parent.
+# A forked child must start while another thread holds the warnings lock. The
+# holder lets go after a second, since Python's fork warning waits on it too.
 probe "the program starts while another thread holds the warnings lock" '
 import threading, time, warnings, terminals
 held = threading.Event()

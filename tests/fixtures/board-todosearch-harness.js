@@ -1,9 +1,4 @@
-// Drives the page's `todoScores()`, loaded by load-page.js, over the
-// work cards the board actually holds.
-//
-// Work cards were not searched at all: a query narrowed every pull request
-// column and left the work panel showing everything, so the one card being
-// looked for sat in a list the search had just made harder to read.
+// Drives the page's `todoScores()` over the work cards the board holds.
 STATE = { todos: [] };
 let fails = 0;
 
@@ -39,20 +34,16 @@ run("a card with no name is found by its prompt", "paywall", CARDS, ["b2"]);
 run("two words narrow rather than widen", "work cards", CARDS, ["c3"]);
 run("and a term that hits nothing drops the card", "fire android", CARDS, []);
 
-// The id is twelve hex characters nobody types, and matching it would surface
-// cards for a query that has nothing to do with them.
+// The id is never matched, since nobody types it.
 run("the id is not searchable", "a1", CARDS, []);
 
-// Ranked, not merely filtered: a name hit outranks a prompt hit, so the card
-// called "Board search" leads for "search" over one that only mentions it.
+// A name hit outranks a prompt hit.
 (function () {
   STATE = { todos: [
     { id: "x", title: "", prompt: "something about search in passing" },
     { id: "y", title: "Search the board", prompt: "unrelated body" },
   ] };
-  // Ordered the way the panel orders it. The map is a score lookup, not a
-  // ranking — the caller sorts, exactly as `narrowed` does for the columns —
-  // so ranking is checked through that sort rather than through map order.
+  // The map is a score lookup, so ranking is checked through the panel's sort.
   const scores = todoScores("search");
   const ids = [...scores.keys()].sort((a, b) => scores.get(b) - scores.get(a));
   if (ids[0] === "y") { console.log("  ok  a name hit ranks above a prompt hit"); }

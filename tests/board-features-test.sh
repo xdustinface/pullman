@@ -379,12 +379,12 @@ JS
 fi
 
 if grep -q 'patchly-gold' "$BOARD/web/js/prview.js"; then
-	fail "the PR view still links to one hard-coded repo"
+	fail "the PR view links to one hard-coded repo"
 else
 	pass "the PR view names no repo of its own"
 fi
 if grep -q 'behind dev' "$BOARD/web/js/prview.js"; then
-	fail "the PR view still says behind dev whatever the trunk"
+	fail "the PR view says behind dev whatever the trunk"
 else
 	pass "the PR view names the configured trunk"
 fi
@@ -417,9 +417,8 @@ expect "enabled lines 0" "it never needs enabled = true, since a section turns i
 
 section "the owner's block reproduces the board as it was"
 
-# tests/fixtures/owner-board.toml carries the block the PR moving the owner to
-# Pullman pastes in. With it the board offers the buttons it offered before
-# features were optional, types the same commands and reaches the same verdicts.
+# tests/fixtures/owner-board.toml with its config block offers the same buttons,
+# types the same commands and reaches the same verdicts as the built-in defaults did.
 OUT=$(py '
 import subprocess, shutil
 import actions.common, actions.pr_sessions, workflow
@@ -471,7 +470,7 @@ print("codes", owner.gate.blocked_exit, owner.gate.superseded_exit)
 red = owner.trunk_red
 print("trunk_red", red.script, red.lead, red.session_env, owner.github.verdict)
 
-# The owner config as it is today: the gate keys still under [worktrees], no block.
+# The owner config without the block, its gate keys still under [worktrees].
 text = (fixtures / "owner-board.toml").read_text()
 today = text[:text.index("# -- the block")] + text[text.index("# -- end of the block"):]
 today = today.replace("[worktrees]\nenabled  = true\n", "[worktrees]\nenabled  = true\ngate_dir = \".gate-runs\"\ngates = [\"ios\"]\ngate_command = \"x\"\nverify_command = \"y\"\n")
@@ -680,9 +679,8 @@ fi
 
 section "the owner's config reproduces the machine panel"
 
-# What the board used to hard-code (two reserved lanes, Studio's and Xcode's
-# builds, the `android-build` Gradle recipe, `tippecanoe`) now comes from the
-# owner's config, and reads the same.
+# The owner's config supplies the reserved lanes, IDE builds and process
+# patterns that were once built in.
 OUT=$(py '
 import lanes
 from providers.processes import classify, interactive_builds, matches, parse_ps

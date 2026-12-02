@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
 # Tests the stack the board draws for a pull request (`stackAround` in
-# web/js/queue.js).
-#
-# The chain is built from `base` and `branch` alone — what GitHub says each pull
-# targets and carries — so the cases that matter are the ones where those do not
-# describe a tidy line: a chain whose bottom is a branch rather than the trunk, a
-# pull with two children rather than one, and a `base` loop, which would
-# otherwise be walked forever while the reader waits for a panel that never
-# opens.
-#
-# The page's own function is run for real rather than grepped for, because what
-# is worth asserting here is the shape it returns.
-#
-# Run standalone:
-#
-#   bash tests/board-stack-view-test.sh
+# web/js/queue.js), built from each pull's `base` and `branch` alone.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -26,8 +12,7 @@ have node "the page's own function cannot be run" || finish
 cat >"$WORK/test.js" <<'JS'
 const failures = [];
 
-// The tree as [number, [children…]], plus the root's base and how deep the pull
-// being viewed sits — which is the whole of what the panel draws.
+// The tree as [number, [children…]], the root's base and the viewed pull's depth.
 function check(name, pulls, current, expected) {
   STATE = { pulls, project: { trunk: "dev" } };
   const pull = pulls.find(p => p.number === current);
@@ -42,8 +27,6 @@ function check(name, pulls, current, expected) {
 
 const p = (number, branch, base) => ({ number, branch, base, title: `t${number}` });
 
-// The same chain draws the same tree wherever it is viewed from — only the
-// depth of the pull being looked at moves.
 const chain = [p(1, "a", "dev"), p(2, "b", "a"), p(3, "c", "b")];
 const chainTree = [1, [[2, [[3, []]]]]];
 check("a chain is drawn whole from the middle", chain, 2,
@@ -53,9 +36,7 @@ check("a chain is drawn whole from the bottom", chain, 1,
 check("a chain is drawn whole from the top", chain, 3,
   { foot: "dev", tree: chainTree, depth: 2 });
 
-// The case a view rooted at the pull itself gets wrong: a sibling based on the
-// same branch is invisible from there, and it is exactly what decides merge
-// order.
+// A sibling based on the same branch is drawn too.
 check("a sibling on the same base is shown, not hidden",
   [p(1, "a", "dev"), p(2, "b", "a"), p(3, "c", "a")],
   2, { foot: "dev", tree: [1, [[2, []], [3, []]]], depth: 1 });
@@ -64,13 +45,10 @@ check("a branching stack keeps each branch's own depth",
   [p(1, "a", "dev"), p(2, "b", "a"), p(3, "c", "b"), p(4, "d", "a")],
   3, { foot: "dev", tree: [1, [[2, [[3, []]]], [4, []]]], depth: 2 });
 
-// A pull alone on the trunk is its own whole stack.
 check("an unstacked pull stands alone", [p(1, "a", "dev")], 1,
   { foot: "dev", tree: [1, []], depth: 0 });
 
-// The bottom's base is a branch nobody in the read carries — a parent that has
-// merged, or a chain cut from something long gone. It is still the bottom, and
-// the panel names that base rather than claiming the trunk.
+// A bottom based on a branch no pull carries keeps that base, not the trunk.
 check("a stack whose base is not the trunk still terminates",
   [p(1, "a", "gone"), p(2, "b", "a")],
   2, { foot: "gone", tree: [1, [[2, []]]], depth: 1 });
@@ -80,8 +58,7 @@ check("a cycle in the bases does not hang",
   [p(1, "a", "b"), p(2, "b", "a")],
   1, { foot: "a", tree: [2, [[1, []]]], depth: 1 });
 
-// A pull with no branch cannot be placed and must not join somebody else's
-// stack by matching an empty base against an empty branch.
+// A pull with no branch never joins a stack by matching empty strings.
 check("a pull with no branch is left out",
   [p(1, "a", "dev"), { number: 2, branch: "", base: "", title: "t2" }],
   1, { foot: "dev", tree: [1, []], depth: 0 });

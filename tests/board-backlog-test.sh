@@ -1,26 +1,14 @@
 #!/usr/bin/env bash
-# The per-session prompt backlog: the queue a running session is asked from, the
-# gate that decides when a prompt may be typed into it, and the store underneath.
-#
-# Two things here are worth more than the rest. The subject key becomes a
-# filename, so a name outside its grammar has to be refused rather than
-# sanitised into a neighbouring one. And the idle gate has to separate "busy"
-# from "waiting on a choice": a prompt typed at a menu does not queue behind it,
-# it answers it, which spends the prompt and settles a question nobody read.
-#
-# Run standalone:
-#
-#   bash tests/board-backlog-test.sh
+# The per-session prompt backlog: the queue, the gate that decides when a prompt
+# may be typed in, and the store. A subject key becomes a filename, and a prompt
+# typed at a menu would answer it, so the gate tells "busy" from "at a menu".
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 WORK=$(mktemp -d)
 
-# Adopted through the real entry point rather than by poking the module global,
-# so the tests exercise the same resolution the board does. Each snippet takes
-# its own directory so nothing leaks between them, and runs as the fixture
-# board `rocket`.
+# Each snippet adopts its own state directory and runs as the fixture board `rocket`.
 py() {
     PYTHONPATH="$BOARD" python3 -c "
 import pathlib, sessions, state
@@ -127,9 +115,7 @@ except backlog.BacklogError:
 for _ in range(backlog.MAX_SENT + 6):
     backlog.pop_top(s)
 print('sent-cap', len(backlog.load(s)['sent']) == backlog.MAX_SENT)
-# The round trip a later write performs. todos.load has silently dropped a
-# field twice by rebuilding records field by field; this store rebuilds the
-# same way, so the same guard belongs here.
+# The store rebuilds records field by field, so every field must survive a save.
 s2 = 'pr-3'
 made = backlog.add(s2, 'keep every field')
 data = backlog.load(s2)
@@ -184,8 +170,7 @@ backlog.add('pr-5', 'a'); backlog.add('pr-5', 'b'); backlog.add('work-deadbeef',
 backlog.add('work-cafe', 'd')
 (backlog.directory() / 'not-a-subject.json').write_text('{}')
 print('counts', sorted(backlog.counts().items()))
-# Keyed on 'can this card come back', the same question the session pool asks —
-# so a card still in the trash keeps its queue for as long as its undo lives.
+# A card still restorable from the trash keeps its queue.
 print('dropped', backlog.prune({'deadbeef'}))
 print('after', sorted(backlog.counts().items()))
 " counts)
@@ -301,8 +286,7 @@ echo "$out" | contains "^busy refused:the session is busy: it is working" \
     && pass "and the prompt stays on the queue when it is, newline and all" || fail "kept: $out"
 echo "$out" | contains "^forced ok:" \
     && pass "the override sends into a busy session deliberately" || fail "force: $out"
-# As written, newline and all. It goes as one paste, so a newline no longer
-# submits half of it, and flattening it only threw the operator's layout away.
+# It goes as one paste, so a newline does not submit half of it.
 echo "$out" | contains -F "forced ok:sent to the session:rocket-work-abc123 [('rocket-work-abc123', 'first\\nline two')]" \
     && pass "and the prompt goes as written, newline and all" || fail "as written: $out"
 echo "$out" | contains "^lost refused:the prompt did not reach the session, so it stays queued" \

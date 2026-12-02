@@ -1,11 +1,8 @@
 // Drives the page's `transferPaths()`, loaded by load-page.js.
 //
-// The invariant: a pasted screenshot reaches the prompt as a path whether or
-// not the board can read the pasteboard itself. The browser empties a paste's
-// clipboard data as soon as its event has been dispatched, which is the first
-// `await` in the handler, so the bytes have to be taken before the board is
-// asked. Read afterwards, a capture the board could not see came back as "that
-// drop had no file in it".
+// A pasted screenshot reaches the prompt as a path. The browser empties a
+// paste's clipboard data once its event ends, at the handler's first `await`,
+// so the bytes are taken before then.
 let fails = 0;
 function check(name, cond, detail) {
   if (cond) { console.log("  ok  " + name); return; }
@@ -31,8 +28,7 @@ fetch = async (url, opts) => {
   throw new Error("unexpected fetch " + url);
 };
 
-// A clipboard whose contents vanish when the event that carried them ends,
-// the way WebKit's and Chrome's do.
+// A clipboard whose contents vanish when the event that carried them ends.
 function pasteData(files, uriList = "") {
   const dt = { live: true };
   Object.defineProperty(dt, "files", { get: () => (dt.live ? files : []) });
@@ -40,8 +36,6 @@ function pasteData(files, uriList = "") {
   return dt;
 }
 
-// Calls the page's code the way the event does: synchronously, with the event
-// over by the time the first await yields.
 async function paste(dt, pasted = true) {
   const pending = transferPaths(dt, pasted);
   dt.live = false;

@@ -19,8 +19,7 @@ import features, server
 H = server.BoardHandler
 TABLES = ("GET_ROUTES", "POST_ROUTES", "RAW_POST_ROUTES")
 
-# Every route the board answered before the table, so a route the table drops
-# fails here rather than in the page.
+# Every route the board answers, so a dropped one fails here.
 WANT = {
     "GET_ROUTES": {
         "/", "/api/sessions", "/api/workflow", "/api/review", "/api/backlog",

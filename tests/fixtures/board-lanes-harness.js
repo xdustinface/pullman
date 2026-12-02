@@ -2,10 +2,7 @@
 // page's `lanesInTheWay()` and `laneChangeNeedsAsking()`, run by
 // `tests/fixtures/load-page.js`.
 //
-// The list has to match the lanes the server would actually take, or the dialog
-// offers to end a build that is not in the way, or hides one that is. It is
-// read from the lanes panel the board already sends, so panel and dialog cannot
-// disagree about what is running where.
+// The list matches the lanes the server would take, read from the lanes panel.
 
 let failures = 0;
 function check(name, fn) {
@@ -68,8 +65,7 @@ check("a board with no lanes panel offers nothing rather than throwing", () => {
 });
 
 check("the dialog's own Apply never re-opens the dialog", () => {
-  // The fault this exists for: Apply called back into the same function, which
-  // asked again and reopened the dialog, so the button did nothing visible.
+  // Apply must not ask again and reopen the dialog.
   eq(laneChangeNeedsAsking(3, 6, false, 2), true, "lowering past running builds asks");
   eq(laneChangeNeedsAsking(3, 6, true, 2), false, "and never asks twice once answered");
   eq(laneChangeNeedsAsking(3, 6, false, 0), false, "with nothing in the way there is nothing to ask");

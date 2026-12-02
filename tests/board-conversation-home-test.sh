@@ -1,33 +1,14 @@
 #!/usr/bin/env bash
-# Guard that a pull request's conversation is found where Claude actually filed
-# it, and resumed from there.
-#
-# Claude files a conversation under the directory the session was *launched* in.
-# A `/pr` run launches in the main checkout and works in the branch's worktree
-# from there, so its conversation belongs to the checkout while the board asks
-# about the worktree.
-#
-# Looking in one place is not a near miss. The id resolves to nothing, the
-# command falls through to `--session-id`, and Claude opens an *empty*
-# conversation under that same id in the other directory — which on screen is
-# indistinguishable from a resume that found nothing. That is how a live 5.5 MB
-# session was replaced by a 2 KB blank one while it was still running, twice in
-# one evening.
-#
-# The directory matters as much as the lookup: `--resume` resolves against the
-# current directory, so finding a conversation in the checkout and then starting
-# the session in the worktree finds nothing all over again.
-#
-# Everything runs against the real module with throwaway directories. Run
-# standalone:
-#
-#   bash tests/board-conversation-home-test.sh
+# Guard that a pull request's conversation is found where Claude filed it, and
+# resumed from there. Claude files it under the directory the session was
+# launched in, which for a `/pr` run is the main checkout, not the worktree.
+# `--resume` resolves against the current directory, so the session must also
+# start there, or Claude opens an empty conversation under the same id.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# Takes a board directory so it can be run against a known-broken copy. A
-# guard nobody has watched fail is a guard that proves nothing.
+# Takes a board directory so it can be run against a known-broken copy.
 BOARD="${1:-$BOARD}"
 
 probe() {
@@ -36,8 +17,7 @@ probe() {
     if [ "$out" = "ok" ]; then pass "$what"; else fail "$what (got: $out)"; fi
 }
 
-# The harness fakes only Claude's own store, because that is the thing under
-# test: where a transcript sits and which directory finds it.
+# The harness fakes only Claude's own conversation store.
 HARNESS='
 import pathlib, re, tempfile, os
 import state
@@ -56,7 +36,6 @@ def file_conversation(directory, cid):
     d.mkdir(parents=True, exist_ok=True)
     (d / (cid + ".jsonl")).write_text("{}", "utf-8")
 
-# Point the module at the throwaway store rather than the real one.
 _real = actions.claude._conversation_path
 def _fake(cwd, cid):
     slug = re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
@@ -94,8 +73,6 @@ if actions.claude.conversation_home(CID, WORKTREE, HOME) is not None:
 print('ok')
 "
 
-# The load-bearing half: resume, and resume *there*. Starting the session in the
-# worktree would send Claude looking in the wrong store all over again.
 probe "the session is launched in the directory holding its conversation" "
 $HARNESS
 file_conversation(HOME, CID)
@@ -108,8 +85,6 @@ if where != HOME:
 print('ok')
 "
 
-# And the failure that started all this: with nothing on disk anywhere, minting
-# is correct — but it must mint, not claim to resume.
 probe "a genuinely absent conversation mints a new id rather than faking a resume" "
 $HARNESS
 workflow.set_claude_id('4243', 'main', CID)

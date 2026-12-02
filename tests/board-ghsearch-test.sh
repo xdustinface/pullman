@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
-# Guard the search that runs when the board's own search finds nothing: what it
-# asks GitHub, and how the answer is drawn.
-#
-# Three things fail silently here if they regress:
-#
-#   1. The fallback must only ever fire when *nothing* on the board matched. Ask
-#      the question per column and a pull request sitting in Stale sends the
-#      reader to GitHub for something they already have.
-#   2. A body is somebody else's text arriving in a page that builds HTML by
-#      concatenation. It has to come out as words.
-#   3. An answer that lands after the reader has typed something else must be
-#      dropped, not drawn under the new query.
-#
-# Run standalone:
-#
-#   bash tests/board-ghsearch-test.sh
+# Guard the search that asks GitHub when nothing on the board matched: it fires
+# only then, a body is drawn as text, and a late answer is dropped.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -29,35 +15,30 @@ done
 
 echo "== the fallback fires only when the board has nothing =="
 
-# The score map covers every column, so it is the only honest reading of
-# "nothing here matches". Asked of one column's list instead, a hit sitting in
-# Stale or In progress would still be answered with a trip to GitHub.
+# The score map covers every column, so it alone says that nothing matched.
 grep -qF 'scores && scores.size === 0 && query' "$HTML" ||
-    fail "the fallback no longer keys on the whole score map, so a match in another column can still trigger it"
+    fail "the fallback does not key on the whole score map, so a match in another column can trigger it"
 pass "it asks GitHub only when no column matched"
 
 grep -qF 'GH_SEARCH = { query: "", state: "idle", results: [], open: null }' "$HTML" ||
     fail "nothing resets the fallback, so its results outlive the search that asked for them"
 pass "the results are dropped once the search stops being the empty one"
 
-# Per keystroke this is a round trip per letter, none of which anybody asked.
-grep -qF 'GH_SEARCH_DEBOUNCE_MS' "$HTML" || fail "the search is no longer debounced"
+grep -qF 'GH_SEARCH_DEBOUNCE_MS' "$HTML" || fail "the search is not debounced"
 grep -qE 'if \(GH_SEARCH\.query !== wanted\) return' "$HTML" ||
-    fail "a reply is no longer checked against the query that asked for it"
+    fail "a reply is not checked against the query that asked for it"
 pass "it is debounced, and a late reply is dropped rather than drawn"
 
 echo
 echo "== what is asked of GitHub =="
 
-grep -qF 'SEARCH_TTL_SECONDS' "$PROVIDER" || fail "the search is no longer cached, so every poll re-asks"
-grep -qF 'SEARCH_BODY_MAX' "$PROVIDER" || fail "the body is no longer bounded"
-grep -qF 'SEARCH_QUERY_MIN' "$PROVIDER" || fail "a one-letter query is no longer refused before the round trip"
+grep -qF 'SEARCH_TTL_SECONDS' "$PROVIDER" || fail "the search is not cached, so every poll re-asks"
+grep -qF 'SEARCH_BODY_MAX' "$PROVIDER" || fail "the body is not bounded"
+grep -qF 'SEARCH_QUERY_MIN' "$PROVIDER" || fail "a one-letter query is not refused before the round trip"
 pass "cached briefly, bounded body, and a floor on the query"
 
-# Driven through the provider with `run` replaced, rather than read off the
-# source. The failure that matters now is half of one: a list with no pull
-# requests in it reads as "there are none" rather than "that half did not
-# answer", so caching it would hide every pull request for the whole TTL.
+# Driven through the provider with `run` replaced. A half that failed must not
+# be cached, or it would read as "none" for the whole TTL.
 out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
 import json
 import providers.github as gh
@@ -115,7 +96,6 @@ echo "$out" | contains "^none \[\] False" \
     && pass "and a search that fails outright caches nothing, so retyping retries it" \
     || fail "total failure: $out"
 
-# The balance itself, as a function, where the edges are cheap to reach.
 out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
 from providers.github import balance_search, SEARCH_LIMIT
 def rows(n, pull):

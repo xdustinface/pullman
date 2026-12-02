@@ -1,32 +1,16 @@
 #!/usr/bin/env bash
-# The board must not outlive whatever started it, even when nothing gets to run.
+# The board must not outlive whatever started it, even when the parent is
+# SIGKILLed and no cleanup code runs.
 #
-# Driven against a real server and a real SIGKILL, because the whole point of
-# this guarantee is the path where no cleanup code executes. The shell's quit
-# handler, its signal traps and `stop()` are all irrelevant on `SIGKILL`, so a
-# test that exercised them would assert the one thing that was never in doubt.
-#
-# What an orphan costs, and why this is worth a test of its own: the stray
-# server keeps serving the board on its old port and keeps holding the state
-# directory, so the next app start is refused and the user is left looking at a
-# board from hours ago, restarting an app that cannot replace it. That is far
-# worse than a stray process, because it looks like the restart worked.
-#
-# The stand-in parent is Python holding a `Popen(stdin=PIPE)`, which is exactly
-# what the Swift shell does with `Process` and its lifeline pipe. It must not be
-# a shell using `exec`, and must not pass the pipe through a process
-# substitution: `exec` makes the "parent" the board itself, so killing it proves
-# nothing, and `<(...)` leaves the write end held by a third process that
-# survives the parent, so end-of-file never arrives. Both were tried; both make
-# this test pass whether or not the guarantee holds.
+# The stand-in parent is Python holding a `Popen(stdin=PIPE)`, as the native
+# shell does. A shell `exec` or a `<(...)` pipe would make the test pass
+# whether or not the guarantee holds.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 WORK=$(mktemp -d)
 
-# lib.sh gives these boards a state root of their own, so their pool lock never
-# contends with a board already running on the machine.
 POOL_NAME="board-orphan-test"
 cat > "$WORK/board.toml" <<TOML
 name = "$POOL_NAME"
@@ -41,9 +25,6 @@ cleanup() {
 }
 on_exit cleanup
 
-# Waits for a condition rather than sleeping a guessed interval: the watchdog
-# wakes the moment the pipe closes, so a fixed sleep would be either flaky or
-# slow, and a slow test nobody runs is worth nothing.
 await_gone() {
 	local pid=$1 deadline=$((SECONDS + ${2:-15}))
 	while kill -0 "$pid" 2>/dev/null; do
@@ -81,8 +62,7 @@ board, state, flags = sys.argv[1], sys.argv[2], sys.argv[3:]
 argv = [sys.executable, board, "--no-open", "--port", "0",
         "--state-dir", state, *flags]
 with open(state + "/err.log", "wb") as err:
-    # stdin=PIPE is the whole contract: this process holds the write end, so
-    # the kernel closes it when this process dies, however it dies.
+    # The kernel closes the write end when this process dies, however it dies.
     child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=err, stderr=err)
 with open(state + "/board.pid", "w") as fh:
     fh.write(str(child.pid))
@@ -93,9 +73,7 @@ start_board() {
 	local state=$1
 	shift
 	mkdir -p "$state"
-	# Detached from this function's stdout, or the command substitution that
-	# captures the pid waits for end-of-file on a pipe the backgrounded parent
-	# holds open for its whole life, and the caller hangs instead of running.
+	# Detached from stdout, or the command substitution waits on the parent for ever.
 	python3 "$WORK/parent.py" "$BOARD" "$state" --config "$WORK/board.toml" "$@" \
 		> /dev/null 2>&1 &
 	echo $!
@@ -107,9 +85,7 @@ PARENT_PID=$(start_board "$WORK/state" --exit-with-parent)
 await_file "$WORK/state/board.pid" 25
 BOARD_PID=$(cat "$WORK/state/board.pid" 2>/dev/null)
 
-# Not `kill -0`: the pid came from `Popen`, and an exited child of a parent that
-# never reaps it stays a zombie that answers to signals. Serving is what this
-# claims, so it waits for the board to say it is serving.
+# Not `kill -0`, since an unreaped child stays a zombie that answers to signals.
 if [ -n "$BOARD_PID" ] && await_line "$WORK/state/err.log" " on http://" 25; then
 	pass "the board starts and serves"
 else
@@ -117,8 +93,6 @@ else
 	finish
 fi
 
-# The case the old design could not cover. Nothing in the parent runs after
-# this, so only the kernel closing the pipe can stop the child.
 kill -9 "$PARENT_PID" 2>/dev/null
 if await_gone "$BOARD_PID" 15; then
 	pass "and stops on its own when the parent is SIGKILLed, leaving no orphan"
@@ -126,8 +100,7 @@ else
 	fail "the board outlived a SIGKILLed parent (pid $BOARD_PID still running)"
 fi
 
-# An orphan's real damage is the lock it keeps, so prove the directory is free
-# by claiming it again. This is what was refused for hours.
+# An orphan would keep the state directory locked, so claim it again.
 if python3 "$BOARD" --config "$WORK/board.toml" \
 	--state-dir "$WORK/state" --dump-state > /dev/null 2>"$WORK/second.log"; then
 	pass "and its state directory is free for the next board to claim"
@@ -137,9 +110,7 @@ fi
 
 echo "== and the test is only meaningful because the flag is what does it =="
 
-# The control. Without the flag the same kill leaves the board running, which is
-# the bug this exists to stop coming back — and proof that the check above is
-# measuring the watchdog rather than the harness killing the board directly.
+# The control: without the flag the same kill leaves the board running.
 CTRL_PARENT=$(start_board "$WORK/control")
 await_file "$WORK/control/board.pid" 25
 CTRL_BOARD=$(cat "$WORK/control/board.pid" 2>/dev/null)
@@ -153,9 +124,7 @@ fi
 
 echo "== without the flag, nothing changes for a board run by hand =="
 
-# `just board` from a terminal must be unaffected: its parent shell exiting is
-# not a reason to stop, and a board that quit when its launching shell did
-# would be a new bug traded for the old one.
+# A board started by hand does not stop when its launching shell exits.
 OUT=$(python3 - "$BOARD" <<'PY' 2>&1
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -169,7 +138,6 @@ PY
 [ "$(echo "$OUT" | sed -n 2p)" = "flag True" ] \
 	&& pass "and on when it is" || fail "flag: $OUT"
 
-# The shell is the only caller that may rely on this, so it has to actually ask.
 SHELL_SRC="$BOARD/shell/BoardShell.swift"
 grep -q -- '--exit-with-parent' "$SHELL_SRC" \
 	&& pass "the native shell starts its board with the flag" \

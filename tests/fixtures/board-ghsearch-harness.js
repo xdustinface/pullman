@@ -1,12 +1,6 @@
 // Drives the page's `ghBody()`, `ghRowHTML()` and `ghResultsHTML()` over what
-// `gh search issues` really returns. Run by `tests/fixtures/load-page.js`.
-//
-// The hazards here are all silent. A body is somebody else's text arriving in
-// a page that builds HTML by concatenation, so anything in it that looks like
-// markup must come out as words. A result whose reply landed after the reader
-// moved on must not be drawn under the new query. And the row and its overview
-// are siblings rather than parent and child, which is what stops a click on the
-// overview folding the thing it was reading — so the shape is pinned too.
+// `gh search issues` returns: a body is escaped, a late reply is dropped, and
+// a row's overview is its sibling, not its child.
 let fails = 0;
 function check(name, ok, detail) {
   if (ok) { console.log("  ok  " + name); return; }
@@ -35,7 +29,6 @@ check("a link keeps its label and its target",
   drawn.includes('href="https://github.com/acme/rocket/issues/52"') && drawn.includes(">the epic</a>"));
 check("task boxes are drawn", drawn.includes("☑ Decide") && drawn.includes("☐ Read"));
 
-// Somebody else's text, in a page that builds HTML by concatenation.
 const hostile = ghBody('<img src=x onerror="alert(1)"> and <script>bad()</script>');
 check("markup in a body arrives as words, not as tags",
   !hostile.includes("<img") && !hostile.includes("<script") && hostile.includes("&lt;img"),
@@ -58,9 +51,8 @@ check("the row is marked for opening", closed.includes('data-gh-open="57"'));
 GH_SEARCH.open = 57;
 const open = ghRowHTML(REAL);
 check("an open row draws the overview", open.includes("ghopen") && open.includes("<strong>Why</strong>"));
-// Counted rather than pattern-matched: the overview is a sibling exactly when
-// every div opened before it has also closed. Inside the row, a click on its
-// buttons would bubble to the row and fold shut the thing being read.
+// The overview is a sibling when every div opened before it has closed.
+// Inside the row, a click on it would bubble up and fold the row.
 const before = open.slice(0, open.indexOf('<div class="ghopen"'));
 const depth = (before.match(/<div\b/g) || []).length - (before.match(/<\/div>/g) || []).length;
 check("the overview is the row's sibling, never its child", depth === 0,
@@ -90,8 +82,7 @@ GH_SEARCH = { query: "launch panel", state: "done", results: [REAL], open: null 
 const list = ghResultsHTML("launch panel");
 check("a hit is counted and listed", list.includes("<b>1</b> on GitHub") && list.includes("#57"));
 
-// The reply that landed late. The state object carries the query it belongs to
-// precisely so this cannot be drawn under words that did not ask for it.
+// A reply that landed after the query changed.
 GH_SEARCH = { query: "an older question", state: "done", results: [REAL], open: null };
 const stale = ghResultsHTML("launch panel");
 check("an answer to an older question is never drawn under the new one",

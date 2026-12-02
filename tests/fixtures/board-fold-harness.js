@@ -1,12 +1,7 @@
-// Drives the page's own fold decision: when a `/pr` run's work card collapses
-// into the card of the pull request it opened, and — the half that matters —
-// every way it comes straight back.
-//
-// The rule the board depends on is that nothing is ever removed on the absence
-// of evidence. A card folds only where the server positively resolved the run
-// to a pull request AND the queue actually drew that pull request's card
-// somewhere a reader can see it. Lose either and the work card is exactly where
-// it was, because the alternative is a running session with no surface at all.
+// Drives the page's fold decision: a `/pr` run's work card folds into its pull
+// request's card only when the server resolved that pull request and the queue
+// drew its card. Otherwise the work card stays, so a running session never
+// loses its surface.
 
 let failures = 0;
 function check(name, fn) {

@@ -3,16 +3,9 @@
 //
 //   node tests/fixtures/load-page.js <harness.js | -> [--search '?fixture=1']
 //
-// The scripts named by `web/index.html` run in page order, then
-// `web/js/fixture.js`, all except `boot.js`, which starts polling. The harness
-// then runs in the same context, so it sees every page global by its bare name,
-// and assigns to one to stub it (`toast = () => {}`, `STATE = {...}`). A
-// harness cannot redeclare a page name with `const`, `let` or `function`.
-//
-// The DOM is a stand-in: enough for the page's top-level code to run and for a
-// function under test to read and write elements. `document.getElementById`
-// hands out one fake element per id, so a harness sets one up with
-// `el("x").value = ...` and reads what the page wrote with `el("x").innerHTML`.
+// The page scripts run in order, then `web/js/fixture.js`, all but `boot.js`.
+// The harness shares their context and stubs a page global by assigning to it,
+// never by redeclaring it. The DOM is a stand-in with one fake element per id.
 "use strict";
 
 const fs = require("fs");
@@ -145,8 +138,7 @@ function makeStorage() {
   };
 }
 
-// A timer the page starts while it loads must not keep node alive once the
-// harness is done, so load-time timers are unref'd. Harness timers are real.
+// Load-time timers are unref'd so they never keep node alive. Harness timers are real.
 const unrefd = make => (...args) => {
   const t = make(...args);
   if (t && t.unref) t.unref();

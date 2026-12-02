@@ -1,15 +1,11 @@
 # shellcheck shell=bash
 # Sourced first by every test. It finds the code and seals the run off from the
-# machine: a fresh HOME, state root, temp dir and session socket dir, and a fake
-# `zmx` in place of the real one. Session names are fixed, so a test reaching the
-# real zmx would act on the developer's live sessions. It aborts if any of that
-# did not take.
-#
-# PULLMAN_TEST_STRICT=1 turns every skip into a failure.
+# machine (HOME, state root, temp dir, zmx socket dir, a fake `zmx`), and aborts
+# if that did not take. PULLMAN_TEST_STRICT=1 turns every skip into a failure.
 
 # -- where things are --------------------------------------------------------
 
-# The one place that knows the layout. ROOT is the repo, BOARD the code.
+# The one place that knows the layout.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 BOARD="$ROOT"
 TESTS="$ROOT/tests"
@@ -47,9 +43,7 @@ have() {
     return 1
 }
 
-# `grep -q <args>` on stdin that reads all of it. `grep -q` stops at the first
-# match, so a writer still printing dies of SIGPIPE, which pipefail reports as
-# the pipeline failing.
+# `grep -q` that drains stdin, so a writer still printing never dies of SIGPIPE.
 contains() {
     grep -q "$@"
     local rc=$?
@@ -57,7 +51,6 @@ contains() {
     return "$rc"
 }
 
-# Prints the summary and exits with the verdict. Every test ends with it.
 finish() {
     echo
     if [ "$FAILURES" -gt 0 ]; then
@@ -74,15 +67,12 @@ finish() {
 
 # -- the page ----------------------------------------------------------------
 
-# Runs JavaScript against the page's own scripts, loaded by
-# `fixtures/load-page.js`: `page_js <harness.js>`, or `page_js -` for stdin.
+# `page_js <harness.js>`, or `page_js -` for stdin, runs it against the page's scripts.
 page_js() {
     node "$FIXTURES/load-page.js" "$@"
 }
 
-# The page's whole source as one text, for checks that read the page rather than
-# run it: markup, styles and every script, in that order. Set up further down,
-# once the sandbox exists.
+# The page's markup, styles and scripts as one text, set once the sandbox exists.
 PAGE_SRC=""
 
 # -- isolation ---------------------------------------------------------------
@@ -94,9 +84,8 @@ _pullman_abort() {
 
 _PULLMAN_REAL_HOME="$(cd "${HOME:?}" && pwd -P)"
 
-# Anything the caller's shell says about git, GitHub, sessions or a board, so a
-# test sees only what it sets itself. A git hook hands over GIT_DIR, under which
-# `git init` would re-initialise the outer repo instead of a fixture.
+# A test sees only the environment it sets itself. A GIT_DIR inherited from a
+# hook would make `git init` re-initialise the outer repo.
 while IFS= read -r _pullman_var; do
     case "$_pullman_var" in
     PULLMAN_TEST_STRICT) ;;
@@ -109,8 +98,7 @@ unset _pullman_var PYTHONPATH TMUX
 
 PULLMAN_TEST_HOME="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/pullman-test.XXXXXX")" && pwd -P)" ||
     _pullman_abort "could not make a sandbox directory"
-# A unix socket path is capped near 104 bytes on macOS, which a session socket
-# under a deep TMPDIR can pass, so zmx gets a short directory of its own.
+# A short socket directory, since macOS caps a unix socket path near 104 bytes.
 ZMX_DIR="$(cd "$(mktemp -d /tmp/pullman-zmx.XXXXXX)" && pwd -P)" ||
     _pullman_abort "could not make a zmx socket directory"
 export PULLMAN_TEST_HOME ZMX_DIR
@@ -143,8 +131,7 @@ cat >"$HOME/.gitconfig" <<'EOF'
 	defaultBranch = main
 EOF
 
-# The fake answers `list` with no sessions and refuses everything else, so a
-# board started here sees an empty pool and can never create or kill a session.
+# The fake lists no sessions and refuses everything else.
 mkdir -p "$PULLMAN_TEST_HOME/bin"
 cat >"$PULLMAN_TEST_HOME/bin/zmx" <<'EOF'
 #!/bin/sh
@@ -155,9 +142,8 @@ echo "fake zmx: tests never reach a real session (asked: $*)" >&2
 exit 1
 EOF
 
-# The board also reads attached devices and drives the desktop. A real `adb`
-# would start a daemon with the sandbox's keys, so these answer "nothing here"
-# or refuse, and a test that needs one puts its own stub ahead of them.
+# Device and desktop tools answer "nothing here" or refuse. A test that needs
+# one puts its own stub ahead of these.
 cat >"$PULLMAN_TEST_HOME/bin/adb" <<'EOF'
 #!/bin/sh
 [ "$1" = devices ] && { echo "List of devices attached"; exit 0; }
@@ -206,8 +192,7 @@ _pullman_within() {
 }
 
 # Aborts unless everything a test could write to is inside the sandbox and
-# nothing reaches the real zmx. Run at load, and again by a test before it
-# starts a board.
+# nothing reaches the real zmx.
 assert_isolated() {
     _pullman_within "$PULLMAN_TEST_HOME" "$_PULLMAN_REAL_HOME" &&
         _pullman_abort "the sandbox $PULLMAN_TEST_HOME is inside the real home"
@@ -231,10 +216,8 @@ assert_isolated() {
 }
 assert_isolated
 
-# Puts the real zmx on PATH for a check that needs it, and returns non-zero
-# (after a skip) when it cannot be isolated. It is used only when its own
-# `version` reports the sandbox's socket and log dirs, so its sessions are
-# invisible to, and cannot touch, the developer's.
+# Puts the real zmx on PATH, or skips and returns non-zero unless its own
+# `version` reports the sandbox's socket and log dirs.
 use_real_zmx() {
     [ -n "$_PULLMAN_REAL_ZMX" ] || {
         skip "zmx is not installed, so $1"
@@ -267,8 +250,6 @@ _pullman_exit() {
     for hook in ${_PULLMAN_EXIT_HOOKS[@]+"${_PULLMAN_EXIT_HOOKS[@]}"}; do
         eval "$hook" || true
     done
-    # Only sessions in the sandbox's own socket dir, named explicitly here
-    # rather than inherited, can be listed or ended.
     if [ "${_PULLMAN_REAL_ZMX_ON:-}" = 1 ] && [ -d "$ZMX_DIR" ]; then
         for name in $(ZMX_DIR="$ZMX_DIR" "$_PULLMAN_REAL_ZMX" list --short 2>/dev/null); do
             ZMX_DIR="$ZMX_DIR" "$_PULLMAN_REAL_ZMX" kill "$name" >/dev/null 2>&1 || true

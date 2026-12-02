@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 # Every `[[providers]]` entry is drawn by one generic renderer from the panel
-# shape its command prints (providers/exec_provider.py): a title, a status, a
-# summary, rows and a link. Tests the shape the board accepts, how the page draws
-# it, that a board without providers draws none, and that the owner's dev lane
-# reads as it did through the same path.
-#
-# Every command is a stub run in a throwaway directory. Nothing starts a server.
+# shape its command prints (providers/exec_provider.py). Tests the shape the
+# board accepts, how the page draws it, and the owner config's provider.
+# Every command is a stub.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -144,7 +141,7 @@ JS
 	expect 'none ""' "a board with no providers draws nothing for them"
 fi
 grep -qF 'panel("exec:dev-lane")' "$PAGE_SRC" &&
-	fail "the page still draws one provider by its name" ||
+	fail "the page draws one provider by its name" ||
 	pass "no provider is drawn by its name"
 
 section "the owner's dev lane reads as it did, through the generic path"

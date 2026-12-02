@@ -1,23 +1,7 @@
 #!/usr/bin/env bash
 # Guard the app-vitals chart: the parse, the accumulation, and the page that
-# draws it.
-#
-# The app logs `vitals cpu=… mem=…` every couple of seconds in a Debug build and
-# the runner already relays its output, so this is a chart of something the
-# board was handed all along. Two properties make it worth anything:
-#
-#   1. The series outlives the page's bounded log tail. The tail is 400 lines
-#      and a launching app writes that in seconds, so a chart built from what
-#      the page holds would lose its history almost immediately. Samples are
-#      accumulated where the log is read incrementally, and each line is seen
-#      exactly once there.
-#   2. A reading the kernel refused is absent, never zero. A simulator reports
-#      no memory headroom at all, and charting that as 0 would draw a cliff to
-#      the floor and read as the app having lost its memory.
-#
-# Run standalone:
-#
-#   bash tests/board-vitals-test.sh
+# draws it. Samples outlive the bounded log tail, and a missing reading is
+# absent, never zero.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -30,10 +14,7 @@ probe() {
     if [ "$out" = "ok" ]; then pass "$what"; else fail "$what (got: $out)"; fi
 }
 
-# The lines below are real output, not invented shapes: bare, as the simulator
-# relays them with a timestamp and a category in front, and as iOS streams them
-# from a phone under `OS_ACTIVITY_DT_MODE`. All have to parse, or the chart is
-# empty on one platform.
+# A line parses bare and with each prefix a device log puts in front of it.
 probe "a real vitals line parses, bare and as the device relays it" '
 from providers.appruns import parse_vitals
 
@@ -70,20 +51,17 @@ print("ok")
 probe "a reading the kernel refused is absent rather than zero" '
 from providers.appruns import parse_vitals
 
-# The simulator answers no memory headroom, so the app omits the field.
 sample = parse_vitals("vitals cpu=0.1 threads=12 thermal=nominal")
 if "mem" in sample or "avail" in sample:
     raise SystemExit("invented a memory reading: " + repr(sample))
 if sample["cpu"] != 0.1:
     raise SystemExit("lost the fields that were there: " + repr(sample))
-# And one unparseable field does not take the rest of the sample with it.
 mixed = parse_vitals("vitals cpu=notanumber mem=12.0 threads=9")
 if mixed != {"mem": 12.0, "threads": 9}:
     raise SystemExit("a bad field cost the good ones: " + repr(mixed))
 print("ok")
 '
 
-# The property the whole design rests on.
 probe "the series survives the log tail scrolling past it" '
 import pathlib, tempfile
 from providers import appruns
@@ -99,7 +77,6 @@ class Cfg:
 
 p = appruns.AppRunProvider(Cfg())
 
-# One sample, then far more ordinary lines than the tail can hold.
 log.write_text("vitals cpu=1.0 mem=100.0 threads=10 thermal=nominal\n", "utf-8")
 p._tail(log)
 with log.open("a", encoding="utf-8") as fh:
@@ -139,9 +116,7 @@ held = p._vitals[str(log)]
 if len(held) != appruns.MAX_VITALS:
     raise SystemExit("kept %d samples, expected the cap" % len(held))
 
-# A new run truncates the log in place. Its numbers are not a continuation of
-# those of the last run, and charting them as one would draw a step where a relaunch
-# was.
+# A new run truncates the log in place and starts a new series.
 log.write_text("vitals cpu=2.0 mem=70.0 threads=9 thermal=nominal\n", "utf-8")
 p._tail(log)
 held = p._vitals[str(log)]
@@ -158,8 +133,7 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 (tmp / "run-ios-device.log").write_text(
     "vitals cpu=5.0 mem=120.0 threads=11 thermal=nominal\n", "utf-8"
 )
-# A status file too: without one the run is idle and never reaches its log,
-# which is the shape the payload is actually read in.
+# Without a status file the run is idle and its log is never read.
 (tmp / "run-ios-device").write_text(
     "\n".join(["1", "1786500000", "3725", "abc1234", "fix/x", "phone", str(tmp), "Debug", "running", ""]) + "\n",
     "utf-8",
@@ -180,8 +154,6 @@ if not run["vitals"] or run["vitals"][0]["mem"] != 120.0:
 print("ok")
 '
 
-# The page half. Static, in the house style, but each of these is a way the
-# chart silently renders nothing.
 [[ -f $HTML ]] || { fail "$HTML is missing"; exit 1; }
 
 grep -qF 'function renderVitals()' "$HTML" ||
@@ -193,17 +165,12 @@ grep -qF 'renderVitals();' "$HTML" ||
 grep -qF 'id="pv-vitals"' "$HTML" ||
     fail "the pull-request view has no element for the chart"
 
-# Drawn for this pull request's run, not whichever run happens to be first.
 awk '/function renderVitals\(/,/^}/' "$HTML" | contains -F 'String(r.pr || "") === String(PRVIEW)' ||
     fail "renderVitals draws whatever run is around, including another pull request's"
 
-# A flat series must not divide by zero, which is silently NaN in a path and
-# renders as an empty chart rather than as an error.
 awk '/function sparkline\(/,/^}/' "$HTML" | contains -F 'hi - lo > 0.0001' ||
     fail "a flat series divides by zero and draws nothing"
 
-# And the drawing itself, driven in node the way the workflow strip is: every
-# way this fails renders as an empty or wrong-shaped box rather than an error.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the chart cannot be driven"
 else
@@ -214,10 +181,8 @@ else
     fi
 fi
 
-# The read is bounded however far behind the log the board is. A board starting
-# against a log a day-long run had grown to 3 GB read all of it into lines,
-# which peaked at 60 GB of memory. The marker still has to be found in what was
-# skipped, or the whole tail would be classed as build output.
+# The read is bounded however far behind the board is, and still finds the app
+# log marker in what it skipped.
 probe "a cold start against a huge log reads a bounded tail and still finds the marker" '
 import pathlib, tempfile, tracemalloc
 from providers import appruns
@@ -256,7 +221,6 @@ held = p._vitals[str(log)]
 if held != [{"cpu": 2.0, "mem": 200.0, "threads": 10, "thermal": "nominal"}]:
     raise SystemExit("the vitals in the read window were not kept: " + repr(held))
 
-# A later poll that is only a little behind reads just what was appended.
 with log.open("a", encoding="utf-8") as fh:
     fh.write("after\n")
 lines, app_from = p._tail(log)

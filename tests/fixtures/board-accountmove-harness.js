@@ -1,10 +1,7 @@
 // Drives the page's `accountMoveText()`, loaded by load-page.js.
 //
-// The invariant: a session the move settled as done (it exited, or ran no
-// Claude) is no longer owed anything, so it never reads as still moving. The
-// record puts such a session in neither `moved` nor `left`, and counting what
-// remains as `total - moved - left` left the chip on "moving" and the footer
-// short of every session for the whole move.
+// A session the move settled as done (it exited, or ran no Claude) never reads
+// as still moving, though the record puts it in neither `moved` nor `left`.
 let fails = 0;
 function check(name, cond, detail) {
   if (cond) { console.log("  ok  " + name); return; }

@@ -1,21 +1,7 @@
 #!/usr/bin/env bash
-# Guard that every full-cover board overlay can actually be hidden.
-#
-# The UA stylesheet's `[hidden] { display: none }` is a bare attribute selector,
-# so any class rule carrying its own `display:` outranks it. A `position: fixed;
-# inset: 0` overlay written that way is painted over the whole board forever:
-# the JS sets `hidden = true` and nothing moves, so Cancel, Save and Escape all
-# look dead and every click lands on the dim instead of the deck. The board is
-# unusable and the console is clean, which is the worst pairing to debug from.
-#
-# The file has carried a comment about this since the runner and the palette hit
-# it. A comment did not survive the next overlay, so this is the guard: any rule
-# that is `position: fixed` with a viewport inset AND its own `display:` must
-# appear in a `[hidden]` override that turns it off.
-#
-# Run standalone:
-#
-#   bash tests/board-overlay-hidden-test.sh
+# Guard that every full-cover board overlay can be hidden. A class rule with its
+# own `display:` outranks the UA's `[hidden] { display: none }`, so each fixed,
+# viewport-inset overlay needs a `[hidden]` override that turns it off.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -24,26 +10,18 @@ HTML="$PAGE_SRC"
 
 [[ -f $HTML ]] || { fail "$HTML is missing"; finish; }
 
-# The selectors that switch an overlay off. Collected whole so a rule may be
-# listed in any of several `[hidden]` lines, which is how the file already
-# writes them (one shared line for the runner and the palette, another for the
-# toast).
-# Kept to plain fixed-string and simple-class matching on purpose: a script gets
-# BSD grep, not whatever the interactive shell resolves, and a bracket
-# expression carrying escaped brackets silently matches nothing under it.
+# Every `[hidden]` line that switches something off. Plain matching only, since
+# BSD grep silently mismatches escaped bracket expressions.
 hidden_rules=$(grep 'hidden]' "$HTML" | grep 'display: none' || true)
 
-# Candidate overlays: a class rule that pins itself to the viewport and sets a
-# display of its own. `inset: 0` is the form the file uses; the long-hand
-# top/left pairing is matched too so a rewrite does not slip past.
+# Candidate overlays: a class rule fixed to the viewport with a display of its own.
 while IFS= read -r line; do
   [[ $line == *"position: fixed"* ]] || continue
   [[ $line == *"inset: 0"* || $line == *"top: 0"* ]] || continue
   [[ $line == *"display:"* ]] || continue
 
   [[ $line == *"{"* ]] || continue
-  # Leading `.name` of the rule, which is what a `[hidden]` override has to
-  # name. Taken by trimming rather than by a pattern, for the grep reason above.
+  # The rule's leading `.name`, taken by trimming rather than by a pattern.
   cls=${line%%\{*}
   cls=${cls%%[![:alnum:]._-]*}
   cls=${cls%%,*}
@@ -54,11 +32,10 @@ while IFS= read -r line; do
   fi
 done < <(grep '^\.' "$HTML")
 
-# The overlays that exist today, named so deleting one of their guards is a
-# failure rather than a silent pass of a loop that found nothing.
+# Named, so a loop that finds nothing cannot pass silently.
 for cls in .runner .palette .composedim; do
   grep -qF "$cls {" "$HTML" \
-    || fail "$cls is gone from $HTML — if the overlay was renamed, rename it here too so it stays guarded."
+    || fail "$cls is gone from $HTML. If the overlay was renamed, rename it here too so it stays guarded."
 done
 
 [ "$FAILURES" -eq 0 ] && pass "every full-cover board overlay has a [hidden] override"

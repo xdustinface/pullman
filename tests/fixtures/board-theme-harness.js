@@ -1,9 +1,7 @@
 // Drives the page's `applyThemeTokens()`, loaded by load-page.js.
 //
-// The project's `[theme]` is set inline on the root element, so it wins over
-// both palette blocks. That also means a token one theme sets stays in force
-// after a flip unless it is taken off again, and the night page would keep the
-// day ground.
+// The project's `[theme]` is set inline on the root element, so a flip must
+// remove the tokens the other theme set.
 let fails = 0;
 function check(name, ok, got) {
   if (ok) { console.log("  ok  " + name); return; }
