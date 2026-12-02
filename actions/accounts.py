@@ -15,14 +15,10 @@ from actions.common import ActionError, ActionResult
 
 
 def account_action(provider, payload: dict) -> ActionResult:
-    """Switch the Claude account every session uses, or check every account's limits.
+    """Switches the Claude account every session uses, or checks every account's limits.
 
-    The switch swaps the login a newly started Claude reads, and nothing more: a
-    Claude already running keeps the token it holds, for hours. So every session
-    live at the moment of the switch is recorded as owed a move, and the
-    workflow poll restarts each one on its own conversation once it is at rest
-    (`account_moves`). Only a name the account tool itself just listed, and has
-    a login for, is passed on.
+    A running Claude keeps the token it holds, so each session live at the switch
+    is recorded as owed a move and restarted once at rest (`account_moves`).
     """
     op = payload.get("op")
     if op == "refresh":
@@ -53,8 +49,7 @@ def account_action(provider, payload: dict) -> ActionResult:
         provider.use(name)
     except (RuntimeError, ValueError) as exc:
         raise ActionError(str(exc), 409) from exc
-    # Read after the switch rather than before, so a session opened while the
-    # tool was renewing a login is owed a move too.
+    # Read after the switch, so a session opened during it is owed a move too.
     try:
         live = [s.name for s in backends.current().live()]
     except (sessions.SessionError, subprocess.SubprocessError, OSError):
@@ -81,12 +76,10 @@ def account_action(provider, payload: dict) -> ActionResult:
 def move_command(
     sess: sessions.Session, launched_in: Path, repo_root: Path, model: str | None
 ) -> tuple[str, Path] | None:
-    """How to restart a live session on its own conversation, or None if it has none.
+    """Returns the command and folder that resume a session's conversation, or None.
 
-    Never `_claude_command`, whose answer to a conversation it cannot find is a
-    fresh, empty one under the same id. That is right for opening a session and
-    the worst possible outcome for moving one: the session would come back on
-    the new account with nothing in it.
+    Never `_claude_command`, which starts an empty conversation when it cannot
+    find the saved one, so a moved session would come back empty.
     """
     found = _move_conversation(sess, launched_in, repo_root)
     if found is None:
@@ -97,7 +90,7 @@ def move_command(
 
 
 def conversation_file(sess: sessions.Session, launched_in: Path, repo_root: Path) -> Path | None:
-    """The transcript of the conversation a move would resume, or None."""
+    """Returns the transcript a move would resume, or None."""
     found = _move_conversation(sess, launched_in, repo_root)
     return None if found is None else _conversation_path(found[1], found[0])
 
@@ -105,7 +98,7 @@ def conversation_file(sess: sessions.Session, launched_in: Path, repo_root: Path
 def _move_conversation(
     sess: sessions.Session, launched_in: Path, repo_root: Path
 ) -> tuple[str, Path] | None:
-    """The conversation id a session speaks under, and where Claude filed it."""
+    """Returns a session's conversation id and the folder Claude filed it under."""
     cid = workflow.claude_id(sess.pr, sess.kind)
     if not cid:
         return None
@@ -116,11 +109,10 @@ def _move_conversation(
 def move_session(
     engine, sess: sessions.Session, repo_root: Path, launched_in: Path, claude_command: str
 ) -> None:
-    """Restart a session's Claude on its conversation, so it reads the active login.
+    """Restarts a session's Claude on its conversation, so it reads the active login.
 
-    The model is the one the conversation last answered with, read from its
-    transcript. The command line is only the fallback: it records the model at
-    launch, so a session switched with `/model` since came back on the old one.
+    The model comes from the transcript first, since the launch command misses a
+    later `/model` switch.
     """
     transcript = conversation_file(sess, launched_in, repo_root)
     model = (transcript and account_moves.conversation_model(transcript)) or account_moves.model_of(
@@ -130,12 +122,8 @@ def move_session(
     if command is None:
         raise ActionError("it has no saved conversation to resume", 409)
     line, where = command
-    # Checked here rather than left to the relaunch, which kills the session
-    # before it creates the new one: a worktree removed under a live session
-    # would otherwise cost the session and bring nothing back.
+    # Checked first, because the relaunch kills the session before creating the new one.
     if not where.is_dir():
         raise ActionError(f"the folder it ran in, {where}, is gone", 409)
     engine.relaunch(sess.name, where, line)
-    # The relaunched Claude reprints its conversation into the new pane, so the
-    # next attach must not also be handed a rendered transcript beside it.
     mark_fresh(sess.name)

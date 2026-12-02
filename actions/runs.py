@@ -17,10 +17,8 @@ import platforms
 from actions.common import ActionError, ActionResult, _detach, pr_number
 from config import DEVICE_ID_RE, AppRunConfig, AppRunLane
 
-# A ready device in `adb devices -l`: its serial, then `device`, then its tags.
-# The serial is matched up to that state rather than split off at the first
-# space, because adb names a phone whose old mDNS record is still around
-# `adb-<serial>-<suffix> (2)._adb-tls-connect._tcp`, with a space in it.
+# A ready row in `adb devices -l`. The serial can contain a space, as in
+# `adb-<serial>-<suffix> (2)._adb-tls-connect._tcp`, so it is matched up to the state.
 _ADB_READY_ROW = re.compile(r"^(?P<serial>\S.*?)\s+device(?:\s+(?P<tags>.*))?$")
 
 
@@ -29,7 +27,7 @@ _ADB_MDNS_SERIAL = re.compile(r"^adb-(?P<hw>[A-Za-z0-9]+)-\S+?( \(\d+\))?\._adb-
 
 
 def ready_devices(listing: str) -> list[dict]:
-    """The ready devices in `adb devices -l` output, as `{"serial", "tags"}`."""
+    """Returns the ready devices in `adb devices -l` output, as `{"serial", "tags"}`."""
     rows = []
     for line in listing.splitlines()[1:]:
         match = _ADB_READY_ROW.match(line.strip())
@@ -43,44 +41,24 @@ def ready_devices(listing: str) -> list[dict]:
 
 
 def phone_id(serial: str) -> str:
-    """The id a run picks a phone by: its hardware serial when it is wireless.
-
-    The rest of a wireless serial changes each time wireless debugging is
-    turned on again, so a pick holding it would miss the same phone a minute
-    later. The runner resolves the hardware serial back to the live one.
-    """
+    """Returns a wireless phone's hardware serial, which survives a reconnect, else `serial`."""
     match = _ADB_MDNS_SERIAL.match(serial)
     return match["hw"] if match else serial
 
 
 def one_row_per_phone(attached: list[dict]) -> list[dict]:
-    """Fold the several adb transports one phone answers on into a single row.
+    """Folds the adb transports of one phone into its single mDNS row.
 
-    A phone with wireless debugging on is connected by adb's own mDNS discovery
-    as `adb-<hardware serial>-<suffix>._adb-tls-connect._tcp`, and an explicit
-    `adb connect <ip>:<port>` opens a *second* transport to the same handset.
-    `adb devices` then lists one phone twice under two unrelated names, and the
-    address one dies silently the next time wireless debugging picks a new port
-    — so the row that goes stale is exactly as pickable as the one that works.
-
-    Only address transports are folded, and only into a single mDNS transport
-    describing the same hardware. That serial carries the phone's own hardware
-    serial, so it is the name that survives a reconnect; an address does not
-    even identify the handset.
-
-    A group holding no mDNS transport, or more than one, is left completely
-    alone: an address says nothing about which phone it reaches, and guessing
-    would hide a real device, which is far worse than listing one twice. That is
-    also the safe direction in practice, because adb connects every phone
-    advertising wireless debugging — so a second handset of the same model
-    arrives carrying an mDNS transport of its own, and its group is untouched.
+    A phone reached both by mDNS and by `adb connect <ip>:<port>` is listed
+    twice, and the address row goes stale when the port changes. Rows fold only
+    when their hardware group holds exactly one mDNS transport. Any other group
+    is left alone, since hiding a real device is worse than listing one twice.
     """
 
     def is_mdns(serial: str) -> bool:
         return serial.startswith("adb-") and "_adb-tls-connect._tcp" in serial
 
-    # Model alone is far too coarse — two of the same phone share it — so the
-    # whole hardware description adb already reported is the key.
+    # Model alone is too coarse, so the whole hardware description is the key.
     def described(row: dict) -> tuple:
         tags = row.get("tags", {})
         return (tags.get("product", ""), tags.get("model", ""), tags.get("device", ""))
@@ -93,32 +71,24 @@ def one_row_per_phone(attached: list[dict]) -> list[dict]:
     for rows in groups.values():
         mdns = [r for r in rows if is_mdns(r["serial"])]
         kept.extend([mdns[0]] if len(mdns) == 1 and len(rows) > 1 else rows)
-    # Back into the order adb reported, so the picker does not reshuffle itself
-    # between polls as transports come and go.
+    # Keep adb's order so the picker does not reshuffle between polls.
     order = {id(r): i for i, r in enumerate(attached)}
     return sorted(kept, key=lambda r: order[id(r)])
 
 
-# What a git ref may be built from. A ref outside it is refused here with
-# something to read, rather than dying inside a detached build.
 REF_RE = re.compile(r"^[A-Za-z0-9._/-]{1,120}$")
 
 
-# The device states a lane can report. A device in no other state is unknown,
-# which the page never calls away.
 DEVICE_STATES = ("available", "unavailable", "unknown")
-# How long the runner may take to list its devices. The page asks again every
-# few seconds while the runner is open, so a slow answer is a broken one.
+# The page polls every few seconds, so a slower answer counts as broken.
 RUNNER_DEVICES_TIMEOUT = 10.0
 
 
 def devicectl_available(listing: str, name: str) -> bool:
-    """Whether `devicectl list devices` shows the device called `name` ready for a run.
+    """Whether `devicectl list devices` shows the device called `name` as not unavailable.
 
-    The row whose name is this device, not marked unavailable. A usable device
-    reads "available (paired)" or "connected", so neither of those can be the
-    test. The name is matched as a whole column, so a name with spaces in it
-    works and a name that only starts another device's does not.
+    A usable device reads "available (paired)" or "connected", so the test is
+    the absence of "unavailable". The name is matched as a whole column.
     """
     for line in listing.splitlines():
         if not line.startswith(name):
@@ -130,23 +100,20 @@ def devicectl_available(listing: str, name: str) -> bool:
 
 
 def adb_binary() -> str:
-    # The bare name when no SDK has one, so the failure names what is missing.
     return platforms.android_tool("platform-tools/adb") or "adb"
 
 
 def _device(device_id: str, name: str, platform: str, state: str, virtual: bool) -> dict:
-    """One device in the shape every source answers in: the runner's own contract."""
+    """Returns a device in the runner's contract shape."""
     return {"id": device_id, "name": name, "platform": platform, "state": state, "virtual": virtual}
 
 
 def adb_devices(lane: AppRunLane) -> list[dict]:
-    """The operator's own AVDs and the phones adb has attached, for an adb lane.
+    """Returns the AVDs and attached phones for an adb lane, read live.
 
-    Both halves are read live, so the picker cannot offer a device that is not
-    there. An AVD named with one of the lane's `hide_avd_prefixes` is left out:
-    those belong to an agent pool, headless and reclaimable, and a run exists
-    to be looked at. A pool that pins `ANDROID_AVD_HOME` at its own directory
-    is excluded by reading the default home instead.
+    AVDs matching `hide_avd_prefixes` are left out, since they belong to
+    automated pools. `ANDROID_AVD_HOME` is unset so a pool's own AVD folder is
+    not listed.
     """
     found: list[dict] = []
     emulator = platforms.android_tool("emulator/emulator") or "emulator"
@@ -193,12 +160,7 @@ def adb_devices(lane: AppRunLane) -> list[dict]:
 
 
 def listed_devices(lane: AppRunLane) -> list[dict]:
-    """The devices the config names for `lane`, each with its state.
-
-    A device naming a `devicectl` entry is asked about on every read, since it
-    is the one kind that can be away, and a run started against an absent one
-    fails only after its build. It reads unknown when `devicectl` cannot answer.
-    """
+    """Returns the devices the config names for `lane`, each with its `devicectl` state."""
     listing = None
     if any(device.devicectl for device in lane.devices):
         try:
@@ -228,7 +190,7 @@ def listed_devices(lane: AppRunLane) -> list[dict]:
 
 
 def parse_runner_devices(text: str) -> list[dict]:
-    """The devices a runner's `devices --json` printed, or ValueError naming the fault.
+    """Returns the devices a runner's `devices --json` printed, or raises ValueError.
 
     The answer is a JSON array of objects. Each needs an `id` of 1 to 64
     letters, digits or `. _ : -`, and may carry `name` (default the id),
@@ -270,15 +232,13 @@ def parse_runner_devices(text: str) -> list[dict]:
 
 
 def runner_env(cfg: AppRunConfig, runner: Path, lane: str | None = None) -> dict[str, str]:
-    """What the runner is told about where it runs, on top of the board's own env.
+    """Returns the environment the runner gets on top of the board's own.
 
-    `PULLMAN_RUN_DIR` is where it records each lane's status, history and log,
-    and `PULLMAN_RUN_LANE` the lane a run is for, since two lanes can share a
-    platform. The runner is started from a copy outside the repo, so
-    `PULLMAN_RUN_HOME` is the directory it really lives in. Its stdout is the
-    run's log, so `PULLMAN_RUN_LOG_ATTACHED` tells it not to tee into that file.
-    The `PATCHLY_APP_RUN_*` names are the same two values, for a runner that
-    still reads the names it was written against.
+    `PULLMAN_RUN_DIR` holds each lane's status, history and log.
+    `PULLMAN_RUN_LANE` names the lane, since two lanes can share a platform.
+    `PULLMAN_RUN_HOME` is the runner's real folder, since it runs from a copy.
+    `PULLMAN_RUN_LOG_ATTACHED` says stdout already is the log. The
+    `PATCHLY_APP_RUN_*` pair repeats two of these under other names.
     """
     env = {
         "PULLMAN_RUN_DIR": str(cfg.dir),
@@ -293,7 +253,7 @@ def runner_env(cfg: AppRunConfig, runner: Path, lane: str | None = None) -> dict
 
 
 def runner_devices(cfg: AppRunConfig, runner: Path, repo_root: Path) -> list[dict]:
-    """Ask the runner for its devices, raising ValueError with what went wrong."""
+    """Asks the runner for its devices, raising ValueError with what went wrong."""
     try:
         proc = subprocess.run(  # noqa: S603 - the configured runner, fixed arguments
             ["/bin/bash", str(runner), "devices", "--json"],
@@ -320,14 +280,11 @@ def runner_devices(cfg: AppRunConfig, runner: Path, repo_root: Path) -> list[dic
 
 
 def list_devices(cfg: AppRunConfig, repo_root: Path) -> dict:
-    """What each configured lane can run on, and why a lane's list could not be read.
+    """Returns each lane's devices, and why a lane's list could not be read.
 
-    Keyed by lane, so each picker offers only what its own lane can run: a lane
-    that could be pointed at another's device would write its status into the
-    other's file. Only the sources a lane names are asked, so a board with no
-    adb lane never runs adb. The runner is asked once for every lane reading
-    from it. One of its devices goes to the lane it names, or else to every
-    runner lane sharing its platform.
+    Keyed by lane, because a run on another lane's device would write into that
+    lane's status file. Only the sources a lane names are asked. A runner device
+    goes to the lane it names, or else to every runner lane on its platform.
     """
     devices: dict[str, list[dict]] = {}
     errors: dict[str, str] = {}
@@ -350,7 +307,7 @@ def list_devices(cfg: AppRunConfig, repo_root: Path) -> dict:
                 if named == lane.id or (named is None and device["platform"] == lane.platform):
                     shown = {k: v for k, v in device.items() if k != "lane"}
                     found.append({**shown, "platform": lane.platform})
-        # A device listed twice is the first one: the config's own over a tool's.
+        # The config's own entry wins over a tool's.
         unique: dict[str, dict] = {}
         for device in found:
             unique.setdefault(device["id"], device)
@@ -359,16 +316,11 @@ def list_devices(cfg: AppRunConfig, repo_root: Path) -> dict:
 
 
 def start_run(cfg: AppRunConfig, repo_root: Path, payload: dict) -> ActionResult:
-    """Build a pull request, or a bare ref, and put it on the user's own device.
+    """Starts a detached build of a pull request or ref onto a device.
 
-    Unlike a queue rewrite (`actions.queue`) this cannot be awaited: a build runs for
-    minutes, so the child is detached and the caller is told it started, not
-    how it went. Progress is reported the same way it is for a run started from
-    the command line — through the run-status files the board already reads —
-    so there is one answer to "how is it going", not two.
+    Progress is read from the run-status files, as for a run started by hand.
     """
-    # The board names a lane; the script is told a platform. `platform` on the
-    # wire keeps its name because that is what the page has always sent.
+    # The request's `platform` field names a lane. The runner is told the lane's platform.
     lane_id = str(payload.get("platform", "")).strip()
     pr = str(payload.get("pr", "")).strip()
     ref = str(payload.get("ref", "")).strip()
@@ -377,9 +329,6 @@ def start_run(cfg: AppRunConfig, repo_root: Path, payload: dict) -> ActionResult
     if lane is None:
         raise ActionError(f"platform must be one of {', '.join(cfg.lane_ids)}")
     platform = lane.platform
-    # A run names a pull request or a ref, never both: a runner takes one or
-    # the other and silently prefers one if handed two, so the ambiguity is
-    # refused here rather than resolved by whichever the script happens to read.
     if pr and ref:
         raise ActionError("a run names either a pull request or a ref, not both")
     if not pr and not ref:
@@ -391,11 +340,8 @@ def start_run(cfg: AppRunConfig, repo_root: Path, payload: dict) -> ActionResult
     device = str(payload.get("device", "")).strip()
     if device and not DEVICE_ID_RE.match(device):
         raise ActionError("a device id is 1 to 64 letters, digits or . _ : -")
-    # A lane whose devices are all named in the config takes only those. A
-    # runner may pick its lane from the device it is handed, so a device of the
-    # simulator lane started under the phone lane would write its status into
-    # the other lane's files. A lane read live is checked for shape alone,
-    # since its list can change between the pick and the click.
+    # A config-listed lane takes only its own devices, since a runner may pick
+    # its lane from the device. A live-read lane is checked for shape alone.
     listed = [d.id for d in lane.devices]
     if device and lane.source is None and device not in listed:
         raise ActionError(
@@ -407,10 +353,7 @@ def start_run(cfg: AppRunConfig, repo_root: Path, payload: dict) -> ActionResult
     if not runner.is_file():
         raise ActionError(f"the runner script {runner} does not exist", 409)
 
-    # Run a snapshot, not the script in the tree. Bash reads a script
-    # incrementally as it executes, so editing the file while a run is in flight
-    # shifts it underneath and the running instance dies on a syntax error it
-    # never had. Copying costs nothing and makes that impossible.
+    # Bash reads a script as it runs, so an edit mid-run would break it. Run a copy.
     try:
         snapshot = Path(tempfile.mkdtemp(prefix="pullman-run-")) / runner.name
         shutil.copy2(runner, snapshot)
@@ -423,33 +366,21 @@ def start_run(cfg: AppRunConfig, repo_root: Path, payload: dict) -> ActionResult
     argv = [str(snapshot), "--platform", platform, *(["--pr", pr] if pr else ["--ref", ref])]
     if device:
         argv += ["--device", device]
-    # The snapshot is not beside its `lib/` and is not inside the repo, so the
-    # runner is told where its real home is. Without this it cannot source its
-    # status helpers, and the run dies before it can name — let alone write —
-    # the log that would have said so.
     env = {**os.environ, **runner_env(cfg, runner, lane.id)}
 
-    # Anything the runner says before it redirects its own output belongs in the
-    # run log too. Sending it to DEVNULL instead is what turned a broken start
-    # into a button that reported success and did nothing.
-    # Named for the lane, like every other file a run writes and the one the
-    # board reads back. The runner is told this is its log and so never tees
-    # into the lane's own; named for the platform, both iOS lanes poured their
-    # output into one shared file nobody displays while the lane log sat empty.
+    # Named for the lane, not the platform, since two lanes can share a platform.
     log_path = run_dir / f"run-{lane.id}.log"
     try:
         run_dir.mkdir(parents=True, exist_ok=True)
-        # Appended, never truncated: the runner truncates this log itself once it
-        # is far enough along to own it, and O_APPEND keeps both writers honest.
+        # Appended: the runner truncates it itself, and O_APPEND keeps both writers safe.
         log = log_path.open("ab")
     except OSError as exc:
         raise ActionError(f"the run log could not be opened: {exc}", 409) from exc
 
     try:
-        # Detached into its own session so it outlives this request.
         with log:
             _detach(
-                subprocess.Popen(  # noqa: S603 - fixed argv, both arguments pattern-checked above
+                subprocess.Popen(  # noqa: S603 - arguments pattern-checked above
                     ["/bin/bash", *argv],
                     cwd=str(repo_root),
                     stdin=subprocess.DEVNULL,
@@ -471,7 +402,7 @@ def start_run(cfg: AppRunConfig, repo_root: Path, payload: dict) -> ActionResult
 
 
 def _recorded_owner(run_dir: Path, platform: str) -> int | None:
-    """The pid a run recorded for itself, or None when no run file is readable."""
+    """Returns the pid a run recorded for itself, or None when no run file is readable."""
     try:
         text = (run_dir / f"run-{platform}").read_text("utf-8", errors="replace")
         return int(text.split("\n", 1)[0].strip())
@@ -480,14 +411,10 @@ def _recorded_owner(run_dir: Path, platform: str) -> int | None:
 
 
 def _end_previous_run(run_dir: Path, platform: str) -> None:
-    """Stop whatever still holds this device before a new run takes it.
+    """Stops the lane's previous run before a new one starts.
 
-    A run outlives its own build: the log stream stays attached until the app is
-    closed. It writes the same per-platform status file and log as its
-    replacement, so left running it sees the incoming install terminate the old
-    app, calls that the end of *its* run, and stamps a terminal phase over the
-    run that has just started. The new build then reads as finished while it is
-    still going.
+    A run's log stream outlives its build. Left running, it would see the new
+    install close the app and mark the new run as finished.
     """
     owner = _recorded_owner(run_dir, platform)
     if owner is None:
@@ -508,16 +435,8 @@ def _end_previous_run(run_dir: Path, platform: str) -> None:
 
 
 def stop_run(run_dir: Path, platforms: tuple, payload: dict) -> ActionResult:
-    """Stop a run: its build, its install, and its log stream.
-
-    The runner is started in its own session, so signalling the group reaches
-    every child it spawned — the compiler and the attached log alike. Killing
-    only the script would leave a build running with nothing watching it.
-
-    The pid is never taken from the request. It is read from the run this board
-    itself recorded, so the endpoint can only ever stop a run it knows about.
-    """
-    # A lane, under the name the wire has always used.
+    """Stops the recorded run's whole process group: its build, install and log stream."""
+    # The request's `platform` field names a lane.
     lane = str(payload.get("platform", "")).strip()
     if lane not in platforms:
         raise ActionError(f"platform must be one of {', '.join(platforms)}")
@@ -536,10 +455,8 @@ def stop_run(run_dir: Path, platforms: tuple, payload: dict) -> ActionResult:
     except OSError as exc:
         raise ActionError(f"the run could not be stopped: {exc}", 409) from exc
 
-    # Record the outcome here rather than leaving it to the runner's signal
-    # handler. Bash defers a trap until the current child returns, and the same
-    # signal killed that child, so the handler is not dependable — and a stopped
-    # run that still reads "running" is worse than no Stop button.
+    # Recorded here because Bash defers the runner's trap until its child
+    # returns, so the runner may never record it.
     try:
         lines = status.read_text("utf-8", errors="replace").split("\n")
         while len(lines) < 10:
@@ -547,9 +464,7 @@ def stop_run(run_dir: Path, platforms: tuple, payload: dict) -> ActionResult:
         lines[8], lines[9] = "stopped", "stopped from the board"
         status.write_text("\n".join(lines[:10]) + "\n", encoding="utf-8")
     except OSError:
-        # The signal landed, which is the part that matters. A status file that
-        # could not be rewritten is reported by the next poll as an abandoned
-        # run, which is not wrong.
+        # The next poll reports the run as abandoned, which is accurate.
         pass
 
     return ActionResult(ok=True, exit_code=0, message=f"stopped the {lane} run", command=[])

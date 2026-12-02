@@ -1,12 +1,6 @@
-"""Reordering the build queue.
+"""Reordering the build queue through the pool's control script.
 
-Deliberately narrow: a fixed argv, no shell, every argument validated against a
-pattern or a literal set before the process is created, and the control script
-itself doing the compare-and-swap that decides whether the call names the
-waiter the caller thought it did.
-
-A pid that fails validation never reaches `subprocess`, so a malformed request
-cannot become an argument at all, let alone a command.
+Fixed argv, no shell, and every argument validated before a process starts.
 """
 
 from __future__ import annotations
@@ -26,8 +20,7 @@ ARRIVAL_RE = re.compile(r"^[0-9]{1,12}$")
 PRIORITIES = ("high", "normal")
 
 
-# A pool name reaches argv, so it is held to the same standard as every other
-# argument even though it comes from the operator's own config file.
+# Validated like any argument, even though it comes from the operator's config.
 POOL_ARG_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
 
 
@@ -37,12 +30,10 @@ TIMEOUT_SECONDS = 20.0
 def reprioritize_capability(
     control: Path | None, pool_arg: str | None = None, *, needs_pool_arg: bool = False
 ) -> str | None:
-    """None when this control script can reorder the queue, else why it cannot.
+    """Returns None when the control script can reorder the queue, else why it cannot.
 
-    Detected by reading the resolved script rather than assumed from the config,
-    so a checkout that predates the subcommand hides the control and refuses the
-    call rather than shelling a command that does not exist. One helper answers
-    for both, so what the page offers and what the endpoint accepts cannot drift.
+    Read from the script itself, so an older script without the subcommand hides
+    the control. The page and the endpoint share this answer.
     """
     if control is None:
         return "no control script is configured for this pool"
@@ -57,10 +48,8 @@ def reprioritize_capability(
             "this control script has no `reprioritize` subcommand, "
             "so queue order cannot be changed from here"
         )
-    # A machine with one pool needs no selector: the script's own default is the
-    # pool. With more than one, a rewrite that cannot name its queue would land
-    # in whichever pool the script defaults to, which is the wrong one by
-    # definition, so the control is withheld rather than aimed at a guess.
+    # Without a pool selector the script would reorder its default pool, which
+    # is the wrong one here, so the control is withheld.
     if needs_pool_arg:
         if not pool_arg:
             return (
@@ -78,14 +67,11 @@ def reprioritize_capability(
 def reprioritize(
     control: Path | None, repo_root: Path, payload: dict, pool_arg: str | None = None
 ) -> ActionResult:
-    """Move one queued build up or down the queue.
+    """Moves one queued build up or down the queue.
 
-    `arrival` is a compare-and-swap, not a convenience: pids are recycled, so a
-    board acting on a queue it read two seconds ago could otherwise reorder a
-    waiter that no longer exists.
+    `arrival` is a compare-and-swap: pids are recycled, so the pid alone could
+    name a different waiter than the one the page showed.
     """
-    # Input first, capability second: a malformed request is rejected on its own
-    # terms whether or not the machine could have carried it out.
     pid = str(payload.get("pid", "")).strip()
     arrival = str(payload.get("arrival", "")).strip()
     priority = str(payload.get("priority", "")).strip()
@@ -102,8 +88,7 @@ def reprioritize(
         raise ActionError(refused, 409)
 
     argv = [str(control), "reprioritize"]
-    # The pool comes from the board's own config, never from the request, so a
-    # caller cannot aim a rewrite at a queue the operator never configured.
+    # The pool comes from the config, never the request.
     if pool_arg:
         if not POOL_ARG_RE.match(pool_arg):
             raise ActionError("the configured control_pool is not a plain name", 500)

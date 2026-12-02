@@ -14,13 +14,7 @@ from config import GateConfig
 def start_gate(
     payload: dict, cwd: Path | None = None, gate: GateConfig | None = None
 ) -> ActionResult:
-    """Start `[gate] run` for a pull request, detached, with a status record.
-
-    The gate is the expensive half of the workflow and the whole point is that
-    the operator chooses when to pay it, so this only ever runs when the
-    button is pressed. It runs in the pull request's own worktree for the same
-    reason the sessions do: a gate in the wrong tree attests the wrong branch.
-    """
+    """Starts `[gate] run` detached in the pull request's worktree, with a status record."""
     pr = pr_number(payload.get("pr"))
     if gate is None or gate.run is None:
         raise ActionError("this board's config gives the gate no run command", 404)
@@ -41,14 +35,12 @@ def start_gate(
     with contextlib.suppress(OSError):
         exit_file.unlink()
 
-    # The exit file is written as the wrapper's last act, so "file exists" is
-    # exactly "the run finished", with the code saying how. The paths go in as
-    # arguments, since a quote or `$(` in a worktree path would run as shell.
-    # The command is the config's own shell text, so it is evaluated as such.
+    # The exit file is the wrapper's last write, so its existence means the run
+    # finished. Paths go in as arguments so a quote in a path never runs as shell.
     script = 'cd "$1" && eval "$3"; echo $? > "$2"'
     try:
         with log.open("wb") as sink:
-            proc = subprocess.Popen(  # noqa: S603 - fixed script, values passed as arguments
+            proc = subprocess.Popen(  # noqa: S603 - values passed as arguments
                 ["/bin/bash", "-lc", script, "gate", str(where), str(exit_file), gate.run],
                 stdin=subprocess.DEVNULL,
                 stdout=sink,

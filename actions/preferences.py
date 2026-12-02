@@ -10,16 +10,11 @@ from actions.common import ActionError, ActionResult
 
 
 def settings_action(payload: dict, pool: object = None) -> ActionResult:
-    """Change a board-wide preference: the session model, or the build lanes.
+    """Changes a board-wide preference: the session model, the prompt mode or the build lanes.
 
-    A model takes effect on the next session the board starts, never on one
-    already running — a model is chosen when Claude is launched, so a live pane
-    keeps the one it was started with until it is restarted.
-
-    A lane count takes effect at once, and downwards that means ending builds:
-    the operator lowering it is asking for the machine back now, so the lanes
-    above the new cap are taken and whatever was building in them is stopped,
-    newest first. Nothing touches the lanes reserved for interactive builds.
+    A model or prompt mode reaches only sessions started afterwards. A lower
+    lane count stops only the builds the request names by lane. Any other busy
+    lane is taken once its build finishes.
     """
     if "lanes" in payload:
         return _lanes_action(payload, pool)
@@ -28,9 +23,7 @@ def settings_action(payload: dict, pool: object = None) -> ActionResult:
     if "model" not in payload:
         raise ActionError("nothing to set")
     wanted = payload.get("model")
-    # Empty is the real "no preference" answer, so only a value that was meant
-    # to name a model and does not is an error. Silently storing it as "no
-    # preference" would read as the board accepting a model it will not launch.
+    # Empty means "no preference". Any other unknown value is refused, not stored as empty.
     if wanted and not settings.clean_model(wanted):
         raise ActionError(f"{wanted!r} is not a model the board can launch")
     chosen = settings.set_model(wanted)
@@ -39,11 +32,7 @@ def settings_action(payload: dict, pool: object = None) -> ActionResult:
 
 
 def _prompts_action(payload: dict) -> ActionResult:
-    """Switch whether the board's sessions ask before acting.
-
-    It reaches sessions started after the switch. A running session keeps the
-    mode it was launched with until it is restarted.
-    """
+    """Switches whether sessions started from now on ask before acting."""
     try:
         chosen = settings.set_prompts(payload.get("prompts"))
     except ValueError as exc:
@@ -58,10 +47,7 @@ def _lanes_action(payload: dict, pool: object) -> ActionResult:
     wanted = settings.clean_lanes(payload.get("lanes"), pool.total)
     if wanted is None:
         raise ActionError(f"lanes must be a number between {lanes.MIN_LANES} and {pool.total}")
-    # Which builds to end, named by lane. Only a lane the plan would actually
-    # take can be named: a number from the page is checked against what is in
-    # the way rather than trusted, so this can never become a way to kill an
-    # arbitrary build by asking the board to.
+    # Only a lane the plan would take can be stopped, so the page cannot kill an arbitrary build.
     asked = {int(n) for n in (payload.get("stop") or []) if str(n).strip().lstrip("-").isdigit()}
     in_the_way = {
         h["lane"] for h in lanes.plan(Path(pool.dir), wanted, pool.total, pool.reserve)["evict"]
