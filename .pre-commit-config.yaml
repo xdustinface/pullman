@@ -1,0 +1,27 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+        args: [--check]
+
+  # Warnings and errors only: `A && pass || fail` is the tests' idiom, and
+  # shellcheck reports it as info. The native shell's scripts are not yet clean.
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+        args: [-x, --severity=warning]
+        exclude: ^shell/
+
+  # The suite starts real boards and takes minutes, so it runs on push.
+  - repo: local
+    hooks:
+      - id: tests
+        name: tests (tests/run.sh, strict)
+        entry: env PULLMAN_TEST_STRICT=1 bash tests/run.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
