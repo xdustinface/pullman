@@ -53,6 +53,7 @@ import workflow
 from actions import (
     RESUMABLE_KINDS,
     ActionError,
+    ActionResult,
     account_action,
     attach_terminal,
     backlog_action,
@@ -309,6 +310,12 @@ class BoardHandler(BaseHTTPRequestHandler):
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         self._send(status, body, "application/json; charset=utf-8", extra)
 
+    def _reply(
+        self, result: ActionResult, extra: dict | None = None, status: int = HTTPStatus.OK
+    ) -> None:
+        """Answer with an action's outcome, plus whatever fields that action adds."""
+        self._json(status, {"ok": result.ok, "message": result.message, **(extra or {})})
+
     def _error(self, status: int, message: str, retry: bool = False) -> None:
         body = {"error": message}
         if retry:
@@ -530,7 +537,7 @@ class BoardHandler(BaseHTTPRequestHandler):
                 self._adb_pair(payload)
             elif route == "/api/settings":
                 result = settings_action(payload, self.server.board.lane_pool())
-                self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
+                self._reply(result)
             elif route == "/api/session":
                 self._session(payload)
             elif route == "/api/ask":
@@ -553,10 +560,10 @@ class BoardHandler(BaseHTTPRequestHandler):
                 self._viewport(payload)
             elif route == "/api/clipboard":
                 result = set_clipboard(payload)
-                self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
+                self._reply(result)
             elif route == "/api/reveal":
                 result = reveal_path(payload)
-                self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
+                self._reply(result)
             else:
                 self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
         except ActionError as exc:
@@ -725,9 +732,10 @@ class BoardHandler(BaseHTTPRequestHandler):
         # the cached panel and the next poll shows the slot as starting rather
         # than as whatever it held before.
         board.cache.expire("appruns")
-        self._json(
+        self._reply(
+            result,
+            {"command": result.command},
             HTTPStatus.OK if result.ok else HTTPStatus.CONFLICT,
-            {"ok": result.ok, "message": result.message, "command": result.command},
         )
 
     def _account(self, payload: dict) -> None:
@@ -739,7 +747,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         # The next poll must show the account that is active now, not the one
         # cached before the click.
         board.cache.expire("accounts")
-        self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
+        self._reply(result)
 
     def _stop_run(self, payload: dict) -> None:
         board = self.server.board
@@ -748,7 +756,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             raise ActionError("the app runner is not configured", 409)
         result = stop_run(cfg.dir, cfg.platforms, payload)
         board.cache.expire("appruns")
-        self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
+        self._reply(result)
 
     def _session(self, payload: dict) -> None:
         """Open a PR's session, or type one of its commands into it."""
@@ -775,19 +783,13 @@ class BoardHandler(BaseHTTPRequestHandler):
         # the field never gets an iTerm window raised over their screen.
         if payload.get("attach", False):
             attach_terminal(result.command[0])
-        self._json(
-            HTTPStatus.OK,
-            {"ok": result.ok, "message": result.message, "session": result.command[0]},
-        )
+        self._reply(result, {"session": result.command[0]})
 
     def _ask(self, payload: dict) -> None:
         """Open the ask session, starting it, or a fresh chat in it, as asked."""
         result = start_ask(self.server.board.cfg.repo_root, fresh=bool(payload.get("fresh")))
         self.server.board.forget_sessions()
-        self._json(
-            HTTPStatus.OK,
-            {"ok": result.ok, "message": result.message, "session": result.command[0]},
-        )
+        self._reply(result, {"session": result.command[0]})
 
     def _coordinator(self, payload: dict) -> None:
         """Open the coordinator, starting it, or a fresh conversation in it, as asked.
@@ -807,10 +809,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             board.cfg.repo_root, prompt, fresh=bool(payload.get("fresh")), model=cfg.model
         )
         board.forget_sessions()
-        self._json(
-            HTTPStatus.OK,
-            {"ok": result.ok, "message": result.message, "session": result.command[0]},
-        )
+        self._reply(result, {"session": result.command[0]})
 
     def _sessions_list(self, query: dict) -> None:
         """Which sessions exist, optionally for one pull request.
@@ -831,12 +830,12 @@ class BoardHandler(BaseHTTPRequestHandler):
         """The saved-prompt list: add, remove, or start one as a /pr session."""
         result, session = todo_action(self.server.board.cfg.repo_root, payload)
         self.server.board.forget_sessions()
-        body = {"ok": result.ok, "message": result.message}
+        extra = {}
         if session:
-            body["session"] = session
+            extra["session"] = session
         if str(payload.get("action", "")) == "remove" and result.command:
-            body["removed"] = result.command[0]
-        self._json(HTTPStatus.OK, body)
+            extra["removed"] = result.command[0]
+        self._reply(result, extra)
 
     def _backlog(self, query: dict) -> None:
         """One session's queued prompts, read when its drawer is opened.
@@ -869,9 +868,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             self.server.attention.rearm(result.command[0], time.time())
         # Answered from the store rather than from what the page believed, so a
         # drawer never renders an order the disk disagrees with.
-        body = {"ok": result.ok, "message": result.message}
-        body.update(backlog.load(subject))
-        self._json(HTTPStatus.OK, body)
+        self._reply(result, backlog.load(subject))
 
     def _pin(self, payload: dict) -> None:
         """Hold a pull request at the top of its column, or let it fall back.
@@ -1585,7 +1582,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         tree = Path(pull["worktree"]) if pull.get("worktree") else None
         payload = {**payload, "sha": str(pull.get("head_sha") or "")}
         result = start_gate(payload, cwd=tree)
-        self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
+        self._reply(result)
 
     # -- terminal ----------------------------------------------------------
 
@@ -2096,14 +2093,10 @@ class BoardHandler(BaseHTTPRequestHandler):
         )
         board.cache.expire("pool:lanes")
         board.cache.expire("history")
-        self._json(
+        self._reply(
+            result,
+            {"exit_code": result.exit_code, "command": result.command},
             HTTPStatus.OK if result.ok else HTTPStatus.CONFLICT,
-            {
-                "ok": result.ok,
-                "exit_code": result.exit_code,
-                "message": result.message,
-                "command": result.command,
-            },
         )
 
     def _refresh(self, payload: dict) -> None:

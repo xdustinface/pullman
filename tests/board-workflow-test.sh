@@ -1062,6 +1062,7 @@ fresh.forget_sessions = lambda: None
 handler = types.SimpleNamespace(server=types.SimpleNamespace(board=fresh))
 handler._pull_worktree = lambda *a: server.BoardHandler._pull_worktree(handler, *a)
 handler._json = lambda status, body: None
+handler._reply = lambda *a: server.BoardHandler._reply(handler, *a)
 server.BoardHandler._session(handler, {'pr': '#8431', 'action': 'converge'})
 print('session', seen)
 " 2>&1)
