@@ -145,11 +145,11 @@ document.addEventListener("click", ev => {
     if (PRVIEW === `work:${sessionNames().coordinator}`) openCoordinator(true); else openAsk(true);
     return;
   }
-  if (ev.target.closest("#devred")) {
-    const data = panel("dev_red").data || {};
+  if (ev.target.closest("#trunkred")) {
+    const data = panel("trunk_red").data || {};
     const lead = (data.supervisor || {}).lead;
     if (data.lead_session && lead && lead !== "absent") openWorkSession(data.lead_session);
-    else toast("no dev-red lead session is running", null, true);
+    else toast(`no ${trunkRedName()}-red lead session is running`, null, true);
     return;
   }
   if (ev.target.closest("#mq-refresh")) { refreshMergeQueue(); return; }

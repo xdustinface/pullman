@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# A red `dev`, as the board reads it and acts on it: the claim record read through
+# A red trunk, as the board reads it and acts on it: the claim record read through
 # the repo's own script, one lead session kept alive while a claim is open, and
 # each converge parked `base-broken` restarted once, when its claims are fixed.
 #
-# The record is a stand-in `scripts/dev-red.py` in a throwaway checkout, run for
+# The record is a stand-in `scripts/trunk-red.py` in a throwaway checkout, run for
 # real through the provider, so what is asserted is the board's reading of that
 # script's output rather than a hand-built list. The session backend and the
 # converge action are fakes: what matters here is when the board decides to start
@@ -28,7 +28,7 @@ done
 mkdir -p "$CHECKOUT/scripts"
 # Prints whatever claims the test last wrote, and refuses anything but the one
 # call the board is meant to make, so a drift in that call fails here.
-cat >"$CHECKOUT/scripts/dev-red.py" <<'PY'
+cat >"$CHECKOUT/scripts/trunk-red.py" <<'PY'
 import os, sys
 args = sys.argv[1:]
 if args[2:] != ["list", "--json"] or args[0] != "--repo" or (
@@ -41,9 +41,13 @@ export FAKE_CHECKOUT="$CHECKOUT"
 export FAKE_CLAIMS="$WORK/claims.json"
 echo '[]' >"$FAKE_CLAIMS"
 
+# The trunk is `main`, so every word the board says about it is checked to name
+# the configured trunk rather than `dev`.
+RED='[trunk_red]
+script = "scripts/trunk-red.py"'
 config() {
 	# $1 = checkout, $2 = extra TOML
-	printf 'name = "rocket"\nrepo_root = "%s"\n%s\n' "$1" "$2" >"$WORK/board.toml"
+	printf 'name = "rocket"\nrepo_root = "%s"\n[github]\nrepo = "acme/rocket"\ntrunk = "main"\n%s\n' "$1" "$2" >"$WORK/board.toml"
 }
 
 # As the fixture board `rocket`, which a snippet building a `Board` adopts again.
@@ -60,13 +64,37 @@ from snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-a")
 board = Board(config.load(str(work / "board.toml")))
-p = board._dev_red_panel(blocking=True)
-print("unconfigured", p.present, "[dev_red]" in p.reason)
+import features
+p = board._trunk_red_panel(blocking=True)
+print("unconfigured", p.present, "[trunk_red]" in p.reason, features.of(board.cfg)["trunk_red"])
 PY
 )
-expect "unconfigured False True" "a board whose config never asked shows the panel as not configured"
+expect "unconfigured False True False" "a board whose config never asked has the feature off and the panel absent"
 
-config "$BARE" '[dev_red]'
+for bad in '[dev_red]
+lead = true' '[trunk_red]
+lead = true' "$RED
+session_env = { \"1X\" = \"1\" }"; do
+	config "$BARE" "$bad"
+	OUT=$(py <<'PY'
+import pathlib, sys
+import config
+try:
+    config.load(str(pathlib.Path(sys.argv[1]) / "board.toml"))
+    print("accepted")
+except config.ConfigError as exc:
+    print("refused", str(exc).split(": ", 1)[1])
+PY
+)
+	case "$bad" in
+	"[dev_red]"*) expect 'refused [dev_red] is now [trunk_red], and it names its script, which was scripts/dev-red.py when unset: script = "scripts/dev-red.py"' \
+		"the old [dev_red] section is refused, naming its new name and the script it used to default to" ;;
+	*session_env*) expect 'refused session_env must be a table of NAME = "value"' "a session_env name that is no shell variable is refused" ;;
+	*) expect "refused script is required, the record's script that answers \`list --json\`" "[trunk_red] with no script is refused: there is no default" ;;
+	esac
+done
+
+config "$BARE" "$RED"
 OUT=$(py <<'PY'
 import pathlib, sys
 import config, state
@@ -74,36 +102,38 @@ from snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-a")
 board = Board(config.load(str(work / "board.toml")))
-p = board._dev_red_panel(blocking=True)
-print("missing", p.present, p.ok, "scripts/dev-red.py" in p.error, p.data)
-print("entry", board.dev_red_entry(blocking=True))
+p = board._trunk_red_panel(blocking=True)
+print("missing", p.present, p.ok, "scripts/trunk-red.py" in p.error, "whether main is red" in p.error, p.data)
+print("entry", board.trunk_red_entry(blocking=True))
 PY
 )
-expect "missing True False True None" "a checkout without scripts/dev-red.py is a configured fault, never an empty record"
+expect "missing True False True True None" "a checkout without its script is a configured fault naming the trunk, never an empty record"
 expect "entry None" "and the supervisor gets nothing to act on from it"
 
 printf '[{"id":"ios-a","status":"confirmed","half":"ios","owner_alive":true,"fix_pr":77,"targets":[{"kind":"test","target":"T/testA"}]},{"id":"old","status":"fixed","targets":[]},{"status":"confirmed"}]' >"$FAKE_CLAIMS"
-config "$CHECKOUT" '[dev_red]'
+config "$CHECKOUT" "$RED"
 OUT=$(py <<'PY'
 import pathlib, sys, time
-import config, devred, state
+import config, state, trunkred
 from snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-a")
 board = Board(config.load(str(work / "board.toml")))
-p = board._dev_red_panel(blocking=True)
-print("present", p.present, p.ok, [c["id"] for c in p.data["claims"]], p.data["lead_enabled"])
-items = devred.items(time.time(), p.data["claims"])
-print("item", items[0].title, "alive" in items[0].why, "#77" in items[0].why)
+p = board._trunk_red_panel(blocking=True)
+print("present", p.present, p.ok, p.title, p.data["trunk"], [c["id"] for c in p.data["claims"]], p.data["lead_enabled"])
+items = trunkred.items(time.time(), p.data["claims"], board.cfg.trunk, board.cfg.trunk_red.script)
+print("item", items[0].title, "alive" in items[0].why, "#77" in items[0].why, "on main" in items[0].why)
+print("command", items[0].key, items[0].command)
 PY
 )
-expect "present True True ['ios-a'] False" "open claims come through the script, a fixed or malformed one never does"
-expect "item dev is red: ios: T/testA True True" "and each open claim is still an item at the top of the board"
+expect "present True True main red main ['ios-a'] False" "open claims come through the script, a fixed or malformed one never does"
+expect "item main is red: ios: T/testA True True True" "and each open claim is an item at the top of the board, naming the trunk"
+expect "command trunk-red-ios-a python3 scripts/trunk-red.py show ios-a" "offering the configured script's own show command"
 
 echo "== which claims a base-broken stop waits on =="
 OUT=$(py <<'PY'
 import json, pathlib, sys
-import devred
+import trunkred
 from providers import prruns
 work = pathlib.Path(sys.argv[1])
 tree = work / "wt"
@@ -115,14 +145,14 @@ def stamp(**extra):
     (tree / ".converge-runs" / "feat__x.json").write_text(json.dumps(raw))
     return prruns.load(str(tree), "feat/x", None)
 run = stamp(pending=["claimed as ios-a, hooks-ktlint: ios: DEV-RED, exit 73"])
-print("pending", run["dev_red_claims"])
+print("pending", run["trunk_red_claims"])
 run = stamp(pending=["claimed as ios-a: x"], gate={"devRedClaims": ["android-b"]})
-print("gate", run["dev_red_claims"])
+print("gate", run["trunk_red_claims"])
 run = stamp(pending=["claim not named: x"])
-print("unnamed", run["dev_red_claims"])
-print("held", devred.held_by({"pr_run": run}, ["z", "y"]))
+print("unnamed", run["trunk_red_claims"])
+print("held", trunkred.held_by({"pr_run": run}, ["z", "y"]))
 run = stamp(stop="ready", pending=["claimed as ios-a: x"])
-print("ready", run["dev_red_claims"], devred.waiting_on_dev({"pr_run": run}))
+print("ready", run["trunk_red_claims"], trunkred.waiting_on_trunk({"pr_run": run}))
 PY
 )
 expect "pending ['ios-a', 'hooks-ktlint']" "the claim ids are read from the stop's pending line"
@@ -132,10 +162,10 @@ expect "held ['z', 'y']" "and then waits on every open claim rather than on noth
 expect "ready [] False" "a run that did not stop base-broken waits on nothing"
 
 echo "== the lead session =="
-config "$CHECKOUT" $'[dev_red]\nlead = true\nttl = 0'
+config "$CHECKOUT" "$RED"$'\nlead = true\nttl = 0\nsession_env = { ROCKET_DEV_RED = "1", NOTE = "a b" }'
 OUT=$(py <<'PY'
 import json, os, pathlib, sys
-import actions.claude, config, devred, sessions, state
+import actions.claude, config, sessions, state, trunkred
 from snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-b")
@@ -155,7 +185,7 @@ class Engine:
         self.up, self.ended, self.view, self.quiet = False, False, "", 0.0
         self.started, self.prompts, self.commands = [], [], []
     def available(self): return True
-    def exists(self, name): return self.up and name == sessions.fixed_name(sessions.DEV_RED_KIND)
+    def exists(self, name): return self.up and name == sessions.fixed_name(sessions.TRUNK_RED_KIND)
     def exited(self, name): return self.ended
     def screen(self, name): return self.view
     def silent_for(self, name): return self.quiet
@@ -175,7 +205,7 @@ class Engine:
 eng = Engine()
 t = 1_000_000.0
 def tick(at):
-    return devred.supervise(board, engine=eng, now=at)
+    return trunkred.supervise(board, engine=eng, now=at)
 
 claims()
 s = tick(t)
@@ -183,9 +213,10 @@ print("none", len(eng.started), s["step"])
 
 claims("ios-a")
 s = tick(t + 1)
-print("appears", len(eng.started), eng.started[0][0], eng.started[0][1] == str(board.dev_red.checkout))
-print("briefed", str(devred.brief()) in eng.prompts[0], "ios-a" in eng.prompts[0])
-print("priority", " PATCHLY_DEV_RED=1 " in eng.commands[0], eng.commands[0].index("PATCHLY_DEV_RED=1") < eng.commands[0].index(" " + actions.claude.claude_cmd() + " "))
+print("appears", len(eng.started), eng.started[0][0], eng.started[0][1] == str(board.trunk_red.checkout))
+print("briefed", str(trunkred.brief()) in eng.prompts[0], "ios-a" in eng.prompts[0], "red main" in eng.prompts[0])
+print("env", " ROCKET_DEV_RED=1 NOTE='a b' " in eng.commands[0], eng.commands[0].index("ROCKET_DEV_RED=1") < eng.commands[0].index(" " + actions.claude.claude_cmd() + " "))
+print("ask env", "ROCKET_DEV_RED" in actions.claude._claude_launch(sessions.ASK_KIND))
 s = tick(t + 31)
 print("alive", len(eng.started), s["lead"])
 
@@ -231,8 +262,9 @@ PY
 )
 expect "none 0 wait" "no lead is started while no claim is open"
 expect "appears 1 rocket-dev-red-lead True" "a claim appearing starts exactly one lead, in the main checkout"
-expect "briefed True True" "and hands it the checked-in brief and the claims"
-expect "priority True True" "and launches it as dev-red work, so its builds and devices outrank everyone else's"
+expect "briefed True True True" "and hands it the checked-in brief, the claims and the trunk"
+expect "env True True" "and launches Claude with session_env set, each value quoted, so everything it runs inherits it"
+expect "ask env False" "no other session gets it"
 expect "alive 1 working" "a lead that is alive is never started again"
 expect "too-soon 1 backoff" "a lead that died is not restarted inside its delay"
 expect "respawn-1 2" "and is restarted once the delay has passed"
@@ -245,10 +277,10 @@ expect "rest-told wait" "and is said once"
 expect "fixed 3 wait" "no lead is started once every claim is fixed"
 expect "unreadable 3 True" "an unreadable record starts nothing and says why"
 
-echo "== converges waiting on dev =="
+echo "== converges waiting on the trunk =="
 OUT=$(py <<'PY'
 import json, os, pathlib, sys
-import actions.common, actions.pr_sessions, config, devred, sessions, state
+import actions.common, actions.pr_sessions, config, sessions, state, trunkred
 from snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-c")
@@ -259,7 +291,7 @@ def claims(*ids):
 
 def pull(n, stop, named, at):
     return {"number": n, "state": "OPEN", "worktree": str(work),
-            "pr_run": {"stop": stop, "running": False, "dev_red_claims": named, "at": at}}
+            "pr_run": {"stop": stop, "running": False, "trunk_red_claims": named, "at": at}}
 pulls = [pull(1, "base-broken", ["ios-a"], 100.0), pull(2, "base-broken", [], 200.0),
          pull(3, "ready", [], 300.0)]
 board.snapshot = lambda **_: {"pulls": pulls}
@@ -280,28 +312,28 @@ actions.pr_sessions.session_action = fake_start
 
 t = 2_000_000.0
 claims("ios-a", "ios-b")
-s = devred.supervise(board, engine=Engine(), now=t)
+s = trunkred.supervise(board, engine=Engine(), now=t)
 print("held", started, sorted(s["cards"]["waiting"]))
 
 claims("ios-b")
-s = devred.supervise(board, engine=Engine(), now=t + 30)
+s = trunkred.supervise(board, engine=Engine(), now=t + 30)
 print("named-fixed", started, sorted(s["cards"]["waiting"]))
 
 refuse["on"] = True
 claims()
-s = devred.supervise(board, engine=Engine(), now=t + 60)
+s = trunkred.supervise(board, engine=Engine(), now=t + 60)
 print("refused", started, sorted(s["cards"]["refused"]))
 refuse["on"] = False
-s = devred.supervise(board, engine=Engine(), now=t + 400)
+s = trunkred.supervise(board, engine=Engine(), now=t + 400)
 print("retried", started)
 
-s = devred.supervise(board, engine=Engine(), now=t + 800)
-s = devred.supervise(board, engine=Engine(), now=t + 1200)
+s = trunkred.supervise(board, engine=Engine(), now=t + 800)
+s = trunkred.supervise(board, engine=Engine(), now=t + 1200)
 print("once", started)
 
 # A fresh base-broken stop on the same card is a new transition.
 pulls[0] = pull(1, "base-broken", ["ios-c"], 900.0)
-s = devred.supervise(board, engine=Engine(), now=t + 1600)
+s = trunkred.supervise(board, engine=Engine(), now=t + 1600)
 print("again", started)
 PY
 )
@@ -317,7 +349,7 @@ OUT=$(py <<'PY'
 import pathlib, sys
 import backends, sessions, state
 state.adopt(pathlib.Path(sys.argv[1]) / "state-d")
-print("name", sessions.session_name(sessions.DEV_RED_ID, sessions.DEV_RED_KIND))
+print("name", sessions.session_name(sessions.TRUNK_RED_ID, sessions.TRUNK_RED_KIND))
 print("parse", sessions.parse_name("rocket-dev-red-lead"))
 class Pool(backends.PoolPolicy):
     def __init__(self):
@@ -331,32 +363,38 @@ pool.reap(open_prs=set(), ttl=1.0, now=10_000.0)
 print("reaped", pool.killed)
 PY
 )
-expect "name rocket-dev-red-lead" "the lead has one fixed name"
+expect "name rocket-dev-red-lead" "the lead has one fixed name, the one it had as the dev-red lead, so a running lead is still found"
 expect "parse ('dev-red-lead', 'devred')" "which parses back as the board's own, so its terminal can be opened"
 expect "reaped ['rocket-pr-7']" "a closed-PR or idle reap never takes the lead"
 
 if command -v node >/dev/null 2>&1; then
 	echo "== the band line =="
-	JS="$WORK/devred.js"
+	JS="$WORK/trunkred.js"
 	cat >"$JS" <<'PAGEJS'
 fmtShort = s => Math.round(s) + "s";
-const show = (p, pulls) => { const l = devRedLine(p, pulls || [], 1000); console.log(l ? `${l.tone}|${l.text}` : "hidden"); };
-show({ present: false, reason: "no [dev_red] in the board config" });
-show({ present: true, ok: false, error: "there is no scripts/dev-red.py in /x" });
-show({ present: true, data: { claims: [], lead_enabled: true, supervisor: {} } });
-show({ present: true, data: { lead_enabled: true, supervisor: { lead: "working" },
+STATE = { project: { trunk: "main" } };
+const show = (p, pulls) => { const l = trunkRedLine(p, pulls || [], 1000); console.log(l ? `${l.tone}|${l.text}` : "hidden"); };
+show({ present: false, reason: "no [trunk_red] in the board config" });
+show({ present: true, ok: false, error: "there is no scripts/trunk-red.py in /x" });
+show({ present: true, data: { trunk: "main", claims: [], lead_enabled: true, supervisor: {} } });
+show({ present: true, data: { trunk: "main", lead_enabled: true, supervisor: { lead: "working" },
   claims: [{ id: "a", status: "confirmed", fix_pr: 77 }, { id: "b", status: "suspected" }] } },
   [{ pr_run: { stop: "base-broken" } }]);
-show({ present: true, data: { lead_enabled: true, supervisor: { lead: "ended", next_spawn_at: 1060 },
+show({ present: true, data: { trunk: "main", lead_enabled: true, supervisor: { lead: "ended", next_spawn_at: 1060 },
   claims: [{ id: "a", status: "confirmed" }] } });
-show({ present: true, data: { claims: [], lead_enabled: true, supervisor: {} } }, [{ pr_run: { stop: "base-broken" } }]);
+show({ present: true, data: { trunk: "main", claims: [], lead_enabled: true, supervisor: {} } }, [{ pr_run: { stop: "base-broken" } }]);
+// The page with no [trunk_red] at all: no band button, and no word about it.
+STATE = { project: { trunk: "main" }, features: {}, panels: {}, pulls: [] };
+renderTrunkRed();
+console.log("absent button", el("trunkred").hidden);
 PAGEJS
 	OUT=$(page_js "$JS" 2>&1)
 	expect "hidden" "a board never configured for it says nothing in the band"
-	expect "absent|dev-red record not readable" "a configured record that cannot be read says so, never reads as green"
-	expect "|dev red · 2 claims (1 suspected) · lead working · fix #77 · 1 converge waiting" "a red dev is one line: claims, lead, fix PRs, waiting converges"
-	expect "|dev red · 1 claim · lead restarts in 60s" "a dead lead says when it comes back"
-	expect "waiting|dev fixed · 1 converge waiting" "a fixed dev with converges still to restart says so"
+	expect "absent|main-red record not readable" "a configured record that cannot be read says so, never reads as green"
+	expect "|main red · 2 claims (1 suspected) · lead working · fix #77 · 1 converge waiting" "a red trunk is one line naming it: claims, lead, fix PRs, waiting converges"
+	expect "|main red · 1 claim · lead restarts in 60s" "a dead lead says when it comes back"
+	expect "waiting|main fixed · 1 converge waiting" "a fixed trunk with converges still to restart says so"
+	expect "absent button true" "and without [trunk_red] the band draws no button"
 else
 	skip "node is not installed, so the band line cannot be driven"
 fi

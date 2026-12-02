@@ -498,7 +498,7 @@ def snapshot(
                     # seconds ago, which is most of what "the card does not
                     # match the session" looks like from the outside.
                     "at",
-                    "dev_red_claims",
+                    "trunk_red_claims",
                 )
             }
             # A settled, still-fresh converge verdict is a second review-verdict

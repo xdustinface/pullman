@@ -45,7 +45,7 @@ owner = config.load(str(fixtures / "owner-board.toml"), cwd=work / "repo")
 print("owner", on(owner))
 ')
 expect "minimal ['check_verdicts', 'github']" "a config with only a name and [github] turns on the merge queue, judged by its GitHub checks"
-expect "owner ['accounts', 'app_run', 'appruns', 'converge', 'coordinator', 'dev_red', 'fix', 'gate', 'gate_verdicts', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'work_prefix', 'worktrees']" \
+expect "owner ['accounts', 'app_run', 'appruns', 'converge', 'coordinator', 'fix', 'gate', 'gate_verdicts', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'trunk_red', 'work_prefix', 'worktrees']" \
 	"a full config turns on every section it names"
 
 OUT=$(py '
@@ -55,7 +55,7 @@ for section, body in (
     ("processes", ""),
     ("appruns", "dir = \"runs\""),
     ("accounts", "command = \"acct.sh\""),
-    ("dev_red", ""),
+    ("trunk_red", "script = \"red.py\""),
     ("coordinator", ""),
 ):
     present = on(load(f"name = \"rocket\"\n[{section}]\n{body}\n"))
@@ -68,7 +68,7 @@ try:
 except config.ConfigError as exc:
     print("bad enabled", "enabled must be true or false" in str(exc))
 ')
-for section in github worktrees processes appruns accounts dev_red coordinator; do
+for section in github worktrees processes appruns accounts trunk_red coordinator; do
 	expect "$section True False" "[$section] is on when present and off with enabled = false"
 done
 expect "pool ['lanes', 'machine'] []" "a pool entry follows the same rule, and the machine panel with it"
@@ -468,6 +468,8 @@ print("ios fast", judge("ios", gate_tier="fast"))
 print("android full", judge("android"))
 print("red", judge("ios", exit_code=1))
 print("codes", owner.gate.blocked_exit, owner.gate.superseded_exit)
+red = owner.trunk_red
+print("trunk_red", red.script, red.lead, red.session_env, owner.github.verdict)
 
 # The owner config as it is today: the gate keys still under [worktrees], no block.
 text = (fixtures / "owner-board.toml").read_text()
@@ -494,6 +496,8 @@ expect "red ('failed', 'full')" "a non-zero exit fails"
 expect "today gate_dir is now [gate] dir, gates is now [gate] labels, gate_command is now [gate] copy_command, verify_command is now [gate] verify_command" \
 	"the same file with its gate keys still under [worktrees] is refused, naming where each moved"
 expect "codes 70 71" "and a run exiting 70 reads as blocked and 71 as superseded, as before"
+expect "trunk_red scripts/dev-red.py True (('ROCKET_DEV_RED', '1'),) artifacts" \
+	"the red trunk keeps its old script, its lead and the variable marking the lead's work, and the gate artifacts stay the verdict"
 
 section "[github] verdict: where a pull request's verdict comes from"
 

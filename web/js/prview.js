@@ -361,12 +361,12 @@ function wfStampAge(run) {
   return age < WF_STAMP_FLOOR_SECONDS ? "" : ` · ${fmtShort(age)} ago`;
 }
 
-/* The claims a `base-broken` stop still waits on, read as the dev-red
+/* The claims a `base-broken` stop still waits on, read as the trunk-red
    supervisor's `held_by` reads them. A claim fixed since the stop is dropped.
-   A stop that named none waits on every open claim. Null while the dev-red
+   A stop that named none waits on every open claim. Null while the trunk-red
    record is unreadable, since the page cannot tell open from fixed then. */
-function heldDevRedClaims(named) {
-  const p = panel("dev_red");
+function heldTrunkRedClaims(named) {
+  const p = panel("trunk_red");
   if (!p.present || !p.ok) return null;
   const open = ((p.data || {}).claims || []).map(c => String(c.id));
   return named.length ? named.filter(id => open.includes(id)) : open;
@@ -402,16 +402,17 @@ function wfDisplay(number) {
   // the one thing that can contradict an artifact claiming the run died.
   const workAlive = ws === "running" || ws === "idle";
   const parked = cv && !cv.stale ? cv.stop : null;
-  // Not the branch's to fix and nothing to answer: the board's dev-red lead
-  // fixes dev, and the board restarts this converge once its claims are fixed.
-  // So it is never drawn as waiting on the reader, stale tree or not.
+  // Not the branch's to fix and nothing to answer: the board's trunk-red lead
+  // fixes the trunk, and the board restarts this converge once its claims are
+  // fixed. So it is never drawn as waiting on the reader, stale tree or not.
   if (cv && cv.stop === "base-broken" && !cv.running) {
-    const named = cv.dev_red_claims || [];
-    const held = heldDevRedClaims(named);
+    const named = cv.trunk_red_claims || [];
+    const held = heldTrunkRedClaims(named);
+    const trunk = trunkRedName();
     if (held && !held.length)
-      return { tone: "idle", label: "dev is fixed, converge restarts shortly", ticks, rank: 3 };
+      return { tone: "idle", label: `${trunk} is fixed, converge restarts shortly`, ticks, rank: 3 };
     const claims = (held || named).join(", ");
-    return { tone: "idle", label: `waiting on dev${claims ? ` (${claims})` : ""}, restarts once it is fixed`,
+    return { tone: "idle", label: `waiting on ${trunk}${claims ? ` (${claims})` : ""}, restarts once it is fixed`,
       ticks, rank: 3 };
   }
   if (parked === "not-converging")
@@ -1319,12 +1320,12 @@ function renderPastSessions() {
 function renderPRView() {
   if (el("prview").hidden || !PRVIEW) return;
   const work = String(PRVIEW).startsWith("work:") ? String(PRVIEW).slice(5) : null;
-  const lead = work && work === (panel("dev_red").data || {}).lead_session;
+  const lead = work && work === (panel("trunk_red").data || {}).lead_session;
   const ask = !!work && work === sessionNames().ask;
   const coord = !!work && work === sessionNames().coordinator;
   const own = lead || ask || coord;
   if (work) {
-    el("pv-num").textContent = lead ? "dev red" : ask ? "ask" : coord ? "coordinator" : "new work";
+    el("pv-num").textContent = lead ? `${trunkRedName()} red` : ask ? "ask" : coord ? "coordinator" : "new work";
     el("pv-gh").hidden = true;
     // Removing goes through the same handler the list row uses, so the prompt
     // is named in the confirmation and the removal still offers its undo. The
@@ -1389,9 +1390,9 @@ function renderPRView() {
       return;
     }
     if (lead) {
-      el("pv-title").textContent = "dev-red lead";
+      el("pv-title").textContent = `${trunkRedName()}-red lead`;
       el("pv-backlog-toggle").hidden = true;
-      el("pv-state").textContent = "fixes every open claim on dev and merges its own fix. It never asks.";
+      el("pv-state").textContent = `fixes every open claim on ${trunkRedName()} and merges its own fix. It never asks.`;
       return;
     }
     el("pv-title").textContent = item ? (item.title || item.prompt.slice(0, 140)) : work;

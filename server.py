@@ -42,12 +42,12 @@ import backends
 import backlog
 import conversations
 import coordinator
-import devred
 import features
 import sessions
 import state
 import terminals
 import todos
+import trunkred
 import workflow
 import workflow_poll
 from actions.accounts import account_action
@@ -1641,9 +1641,9 @@ def serve(board: Board, port: int, *, once: bool = False, token: str | None = No
     threading.Thread(
         target=_keep_lane_cap, args=(httpd,), name="board-lane-cap", daemon=True
     ).start()
-    if board.dev_red is not None and board.dev_red.cfg.lead:
+    if board.trunk_red is not None and board.trunk_red.cfg.lead:
         threading.Thread(
-            target=_keep_dev_red, args=(httpd,), name="board-dev-red", daemon=True
+            target=_keep_trunk_red, args=(httpd,), name="board-trunk-red", daemon=True
         ).start()
     if board.cfg.coordinator is not None:
         threading.Thread(
@@ -1665,17 +1665,17 @@ def _keep_lane_cap(httpd: BoardServer) -> None:
             httpd.board.apply_lane_cap()
 
 
-def _keep_dev_red(httpd: BoardServer) -> None:
-    """Keep one lead on a red `dev`, and wake the converges waiting on it.
+def _keep_trunk_red(httpd: BoardServer) -> None:
+    """Keep one lead on a red trunk, and wake the converges waiting on it.
 
-    On a timer of its own rather than on the page's poll, because a red `dev`
+    On a timer of its own rather than on the page's poll, because a red trunk
     overnight is exactly when no page is open to drive one.
     """
-    while not httpd.closed.wait(devred.TICK_SECONDS):
+    while not httpd.closed.wait(trunkred.TICK_SECONDS):
         try:
-            devred.supervise(httpd.board)
-        except Exception as exc:  # noqa: BLE001 - a dead supervisor stops fixing dev for good
-            print(f"board: dev-red supervision failed: {type(exc).__name__}: {exc}", flush=True)
+            trunkred.supervise(httpd.board)
+        except Exception as exc:  # noqa: BLE001 - a dead supervisor stops fixing the trunk for good
+            print(f"board: trunk-red supervision failed: {type(exc).__name__}: {exc}", flush=True)
 
 
 def _keep_coordinator(httpd: BoardServer) -> None:

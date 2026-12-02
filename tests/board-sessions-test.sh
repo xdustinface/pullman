@@ -96,7 +96,7 @@ out=$(py "
 sessions.adopt('patchly')
 print(sessions.session_name(349), sessions.session_name(349, 'converge'),
       sessions.session_name('a26aeb60a56e', 'work'),
-      *(sessions.fixed_name(k) for k in (sessions.ASK_KIND, sessions.COORD_KIND, sessions.DEV_RED_KIND)))
+      *(sessions.fixed_name(k) for k in (sessions.ASK_KIND, sessions.COORD_KIND, sessions.TRUNK_RED_KIND)))
 ")
 [ "$out" = "patchly-pr-349 patchly-pr-349-converge patchly-work-a26aeb60a56e patchly-ask patchly-coordinator patchly-dev-red-lead" ] &&
 	pass "a board named patchly keeps exactly today's session names" || fail "patchly names moved: $out"

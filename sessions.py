@@ -25,18 +25,22 @@ WORK_ID_RE = re.compile(r"[a-z0-9]{4,32}")
 # cannot also be a PR sub-kind. Named so both halves of the naming agree on it.
 WORK_KIND = "work"
 # The board's sessions that belong to no card at all: the lead that fixes a red
-# `dev`, the one kept open for asking anything, and the coordinator that steers
+# trunk, the one kept open for asking anything, and the coordinator that steers
 # every pull request towards merge. Each has one fixed name, `<board>-<id>`,
 # outside both namespaces, so no pull request's teardown, no closed-PR reap and
 # no forgotten-card reap can ever match it.
-DEV_RED_KIND = "devred"
-DEV_RED_ID = "dev-red-lead"
+#
+# The trunk-red lead keeps the id and kind it had as the dev-red lead. Its
+# conversation is stored under them, so a new name would orphan a running lead
+# and start a second one beside it.
+TRUNK_RED_KIND = "devred"
+TRUNK_RED_ID = "dev-red-lead"
 ASK_KIND = "ask"
 ASK_ID = "ask"
 COORD_KIND = "coordinator"
 COORD_ID = "coordinator"
 FIXED = {
-    DEV_RED_KIND: DEV_RED_ID,
+    TRUNK_RED_KIND: TRUNK_RED_ID,
     ASK_KIND: ASK_ID,
     COORD_KIND: COORD_ID,
 }

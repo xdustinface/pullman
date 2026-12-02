@@ -28,8 +28,8 @@ MAX_QUESTIONS = 4
 CLAIMED_AS = re.compile(r"^claimed as ([a-z0-9][a-z0-9-]*(?:, [a-z0-9][a-z0-9-]*)*):")
 
 
-def dev_red_claims(raw: dict) -> list[str]:
-    """The dev-red claim ids a `base-broken` stop is waiting on, or none named.
+def trunk_red_claims(raw: dict) -> list[str]:
+    """The trunk-red claim ids a `base-broken` stop is waiting on, or none named.
 
     The gate's own `devRedClaims` when the stamp kept it, else the ids the stop
     wrote into `pending`. Empty means the run named none, which a reader must
@@ -159,5 +159,5 @@ def load(worktree_path: str, branch: str, worktree_tree_hash: str | None) -> dic
         "scope": str(raw.get("review_scope") or "") or None,
         "classified": classified,
         "at": _epoch(raw.get("updated_at")) or _epoch(raw.get("started_at")),
-        "dev_red_claims": dev_red_claims(raw) if stop == "base-broken" else [],
+        "trunk_red_claims": trunk_red_claims(raw) if stop == "base-broken" else [],
     }

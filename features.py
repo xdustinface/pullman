@@ -24,7 +24,7 @@ def of(cfg: BoardConfig) -> dict[str, bool]:
         "appruns": cfg.appruns is not None,
         "app_run": cfg.appruns is not None and cfg.appruns.runner is not None,
         "accounts": cfg.accounts is not None,
-        "dev_red": cfg.dev_red is not None,
+        "trunk_red": cfg.trunk_red is not None,
         "coordinator": cfg.coordinator is not None,
         "gate": cfg.gate is not None and cfg.gate.run is not None,
         # Where a pull request's verdict comes from: local gate artifacts, its

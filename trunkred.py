@@ -1,15 +1,15 @@
 """A breakage claimed on the trunk itself: what the board shows, and who fixes it.
 
-When `dev` is red every branch whose gate reaches the broken check is held up by
-it, so it outranks anything about one branch. The record is the repo's own
-`scripts/dev-red.py`, read through `providers.devred`, and a board without it
+When the trunk is red every branch whose gate reaches the broken check is held
+up by it, so it outranks anything about one branch. The record is the repo's own
+`[trunk_red] script`, read through `providers.trunkred`, and a board without it
 shows nothing.
 
-The board also acts on it, when the config asks (`[dev_red] lead = true`):
+The board also acts on it, when the config asks (`[trunk_red] lead = true`):
 
-* **One lead session owns a red `dev`.** While any claim is open the board keeps
+* **One lead session owns a red trunk.** While any claim is open the board keeps
   one Claude session, `<board>-dev-red-lead`, in the main checkout, briefed by
-  `prompts/dev-red-lead.md` to take over every claim, fix it and merge the fix.
+  `prompts/trunk-red-lead.md` to take over every claim, fix it and merge the fix.
   It is keyed by no card, so no merge teardown or reap reaches it. A lead that
   dies is started again, after a delay that doubles with each recent start so a
   lead that crashes on launch cannot fork a session every tick. A lead that has
@@ -22,7 +22,7 @@ The board also acts on it, when the config asks (`[dev_red] lead = true`):
   fails before it stamps anything can never be repeated into a loop.
 
 The supervision runs on its own timer in the server, never on the page's poll,
-because a red `dev` overnight is exactly when nobody has the page open.
+because a red trunk overnight is exactly when nobody has the page open.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ import workflow
 from model import Item
 from providers import write_json
 
-# Mirrors scripts/dev-red.py: past this a confirmed claim stops waiving anything.
+# Mirrors the record's script: past this a confirmed claim stops waiving anything.
 CONFIRMED_TTL_SECONDS = 48 * 3600
 
 TICK_SECONDS = 30.0
@@ -62,6 +62,8 @@ RESPAWN_WINDOW_SECONDS = 3600.0
 # can stop `base-broken` after its claims were fixed, and only a sweep finds it.
 SWEEP_EVERY_SECONDS = 300.0
 
+# Named as it was under `[dev_red]`, so a running board keeps its lead's spawns
+# and the converges it already restarted.
 RECORD = "dev-red.json"
 
 
@@ -76,7 +78,8 @@ def _checks(claim: dict) -> str:
     return f"{claim.get('half')}: " + ", ".join(names)
 
 
-def items(now: float, claims: list[dict]) -> list[Item]:
+def items(now: float, claims: list[dict], trunk: str, script: str) -> list[Item]:
+    """One stuck item per open claim on `trunk`, each offering `script show <id>`."""
     out = []
     for claim in claims:
         alive = bool(claim.get("owner_alive"))
@@ -84,39 +87,39 @@ def items(now: float, claims: list[dict]) -> list[Item]:
         fix = f"Fix PR #{claim['fix_pr']}. " if claim.get("fix_pr") else ""
         checks = _checks(claim)
         if claim.get("status") == "suspected":
-            title = f"dev may be red: {checks}"
+            title = f"{trunk} may be red: {checks}"
             why = (
-                f"Claimed, not yet reproduced on dev, and {owner}. Other branches are not "
+                f"Claimed, not yet reproduced on {trunk}, and {owner}. Other branches are not "
                 "to fix it, and no gate waives it until it is confirmed."
             )
             if not alive:
                 why += " A claim whose owner is gone is free for the next session to take."
         elif now - (claim.get("confirmed_at") or now) > CONFIRMED_TTL_SECONDS:
-            title = f"dev is red and its fix is overdue: {checks}"
+            title = f"{trunk} is red and its fix is overdue: {checks}"
             why = (
                 f"{fix}Confirmed over {CONFIRMED_TTL_SECONDS // 3600}h ago and still unfixed, "
                 "so gates no longer waive it and every branch reaching it fails again. "
                 f"{owner.capitalize()}."
             )
         else:
-            title = f"dev is red: {checks}"
+            title = f"{trunk} is red: {checks}"
             why = (
-                f"{fix}Confirmed on dev. Gates waive a claimed test or hook and pause a half "
+                f"{fix}Confirmed on {trunk}. Gates waive a claimed test or hook and pause a half "
                 f"that cannot compile, so nobody fixes it on their own branch. "
                 f"{owner.capitalize()}."
             )
         issue = f" · issue #{claim['issue']}" if claim.get("issue") else ""
         out.append(
             Item(
-                key=f"dev-red-{claim['id']}",
+                key=f"trunk-red-{claim['id']}",
                 severity="stuck",
-                kind="dev-red",
+                kind="trunk-red",
                 rank=0,
                 title=title,
                 why=why,
                 since=claim.get("created_at"),
                 meta=claim["id"] + issue,
-                command=f"python3 scripts/dev-red.py show {claim['id']}",
+                command=f"python3 {script} show {claim['id']}",
             )
         )
     return out
@@ -192,28 +195,28 @@ def lead_step(open_ids: list[str], lead: str, memory: dict, now: float) -> str:
 
 def brief() -> Path:
     """The lead's brief, which `[claude] brief_dir` can supply."""
-    return actions.claude.brief_file(actions.claude.DEV_RED_BRIEF)
+    return actions.claude.brief_file(actions.claude.TRUNK_RED_BRIEF)
 
 
-def launch_message(open_ids: list[str], checkout: Path) -> str:
+def launch_message(open_ids: list[str], checkout: Path, trunk: str) -> str:
     return (
-        f"You are the dev-red lead. Read {brief()} and follow it to the end. "
+        f"You are the lead fixing a red {trunk}. Read {brief()} and follow it to the end. "
         f"Open claims right now: {', '.join(open_ids)}. Main checkout: {checkout}."
     )
 
 
-def nudge_message(open_ids: list[str]) -> str:
+def nudge_message(open_ids: list[str], trunk: str) -> str:
     return (
-        f"dev-red: claims still open: {', '.join(open_ids)}, and your turn has ended. "
+        f"{trunk} is red: claims still open: {', '.join(open_ids)}, and your turn has ended. "
         f"Carry on with your brief ({brief()}) from step 1. Never ask, and never stop "
         "while a claim is open."
     )
 
 
-# -- converges waiting on dev ---------------------------------------------------
+# -- converges waiting on the trunk ---------------------------------------------
 
 
-def waiting_on_dev(pull: dict | None) -> bool:
+def waiting_on_trunk(pull: dict | None) -> bool:
     """Whether this pull request's converge stopped because the base is broken."""
     run = (pull or {}).get("pr_run") or {}
     return run.get("stop") == "base-broken" and not run.get("running")
@@ -225,7 +228,7 @@ def held_by(pull: dict, open_ids: list[str]) -> list[str]:
     A stop that named no claim waits on every open one, because the alternative
     reading, that it waits on nothing, would restart it into the same red gate.
     """
-    named = (pull.get("pr_run") or {}).get("dev_red_claims") or []
+    named = (pull.get("pr_run") or {}).get("trunk_red_claims") or []
     return [c for c in named if c in open_ids] if named else list(open_ids)
 
 
@@ -236,7 +239,7 @@ def sweep_converges(board: object, open_ids: list[str], woken: dict) -> dict:
     and is updated in place. Returns what each card is doing, for the panel.
     """
     every = board.snapshot().get("pulls") or []
-    pulls = [p for p in every if str(p.get("state") or "OPEN") == "OPEN" and waiting_on_dev(p)]
+    pulls = [p for p in every if str(p.get("state") or "OPEN") == "OPEN" and waiting_on_trunk(p)]
     waiting: dict[str, list[str]] = {}
     restarted: list[str] = []
     refused: dict[str, str] = {}
@@ -271,7 +274,10 @@ def sweep_converges(board: object, open_ids: list[str], woken: dict) -> dict:
         del woken[pr]
     if restarted:
         board.forget_sessions()
-        print(f"board: dev is fixed, restarted converge on #{', #'.join(restarted)}", flush=True)
+        print(
+            f"board: {board.cfg.trunk} is fixed, restarted converge on #{', #'.join(restarted)}",
+            flush=True,
+        )
     return {"waiting": waiting, "restarted": restarted, "refused": refused}
 
 
@@ -286,18 +292,19 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
     waiting converge into the same red gate.
     """
     now = time.time() if now is None else now
-    entry = board.dev_red_entry(blocking=True)
+    entry = board.trunk_red_entry(blocking=True)
     # The cache serves the last good value beside a failed refresh, which is
     # right for the page and wrong here: it would act on claims as they were.
     if entry is None or entry.value is None or entry.error:
         status = {"checked_at": now, "error": getattr(entry, "error", None)}
-        board.dev_red_status = status
+        board.trunk_red_status = status
         return status
     open_ids = sorted(str(c["id"]) for c in entry.value.get("claims") or [])
+    trunk = board.cfg.trunk
     engine = engine if engine is not None else backends.current()
     record = load()
     memory = record.setdefault("lead", {})
-    name = sessions.fixed_name(sessions.DEV_RED_KIND)
+    name = sessions.fixed_name(sessions.TRUNK_RED_KIND)
     lead = "moving" if account_moves.is_moving(name) else observe_lead(engine, name)
     step = lead_step(open_ids, lead, memory, now)
     if step == "spawn":
@@ -307,21 +314,23 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         # pushes the next one back rather than retrying every tick.
         store(record)
         try:
-            actions.work.start_dev_red_lead(
-                board.cfg.repo_root, launch_message(open_ids, board.dev_red.checkout), engine
+            actions.work.start_trunk_red_lead(
+                board.cfg.repo_root,
+                launch_message(open_ids, board.trunk_red.checkout, trunk),
+                engine,
             )
             memory.pop("error", None)
             lead = "working"
-            print(f"board: dev is red ({', '.join(open_ids)}), started its lead", flush=True)
+            print(f"board: {trunk} is red ({', '.join(open_ids)}), started its lead", flush=True)
         except actions.common.ActionError as exc:
             memory["error"] = str(exc)
     elif step == "nudge":
         memory.update(told=open_ids, told_at=now)
         with contextlib.suppress(sessions.SessionError):
-            engine.send_prompt(name, nudge_message(open_ids))
+            engine.send_prompt(name, nudge_message(open_ids, trunk))
 
     sweep = record.get("sweep") or {}
-    cards = (getattr(board, "dev_red_status", None) or {}).get("cards") or {}
+    cards = (getattr(board, "trunk_red_status", None) or {}).get("cards") or {}
     if sweep.get("open") != open_ids or now - (sweep.get("at") or 0.0) >= SWEEP_EVERY_SECONDS:
         cards = sweep_converges(board, open_ids, record.setdefault("woken", {}))
         record["sweep"] = {"open": open_ids, "at": now}
@@ -335,5 +344,5 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         "error": memory.get("error"),
         "cards": cards,
     }
-    board.dev_red_status = status
+    board.trunk_red_status = status
     return status

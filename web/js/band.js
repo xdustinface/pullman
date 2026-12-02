@@ -17,7 +17,7 @@ function renderBand() {
   document.documentElement.classList.toggle("no-copy", !desktopCan("clipboard"));
 
   renderAccounts();
-  renderDevRed();
+  renderTrunkRed();
   renderCoordinator();
 
   renderModels();
@@ -64,21 +64,22 @@ function renderBand() {
 }
 
 // ---------------------------------------------------------------------------
-// A red dev
+// A red trunk
 // ---------------------------------------------------------------------------
-/* One line in the band while `dev` is red: how many claims are open, whether the
+/* One line in the band while the trunk is red: how many claims are open, whether the
    lead session fixing them is alive, their fix PRs, and how many converges are
-   parked waiting on them. Silent while `dev` is green, since a chip that is
+   parked waiting on them. Silent while the trunk is green, since a chip that is
    always there is one the reader stops seeing. A record that cannot be read
    says so, rather than reading as green. A board whose config never asked for
    it draws nothing. */
-const DEVRED_LEAD = {
+const TRUNK_RED_LEAD = {
   working: "lead working", resting: "lead resting", asking: "lead is asking, open it",
   moving: "lead moving accounts", ended: "lead died", absent: "no lead",
 };
-function devRedLine(p, pulls, now) {
+function trunkRedLine(p, pulls, now) {
   if (!p.present) return null;
-  if (!p.data) return { tone: "absent", text: "dev-red record not readable", title: p.error || "" };
+  const trunk = trunkRedName(p);
+  if (!p.data) return { tone: "absent", text: `${trunk}-red record not readable`, title: p.error || "" };
   const data = p.data || {};
   const claims = data.claims || [];
   const waiting = pulls.filter(pr => ((pr.pr_run || {}).stop === "base-broken"));
@@ -87,13 +88,13 @@ function devRedLine(p, pulls, now) {
   const bits = [];
   if (claims.length) {
     const suspected = claims.filter(c => c.status === "suspected").length;
-    bits.push(`dev red · ${claims.length} claim${claims.length === 1 ? "" : "s"}`
+    bits.push(`${trunk} red · ${claims.length} claim${claims.length === 1 ? "" : "s"}`
       + (suspected ? ` (${suspected} suspected)` : ""));
   } else {
-    bits.push("dev fixed");
+    bits.push(`${trunk} fixed`);
   }
   if (data.lead_enabled && claims.length) {
-    let lead = DEVRED_LEAD[sup.lead] || "lead starting";
+    let lead = TRUNK_RED_LEAD[sup.lead] || "lead starting";
     if ((sup.lead === "ended" || sup.lead === "absent") && sup.next_spawn_at > now)
       lead = `lead restarts in ${fmtShort(sup.next_spawn_at - now)}`;
     bits.push(lead);
@@ -150,13 +151,13 @@ function renderCoordinator() {
   node.title = line.title;
 }
 
-function renderDevRed() {
-  const node = el("devred");
+function renderTrunkRed() {
+  const node = el("trunkred");
   if (!node) return;
-  const line = devRedLine(panel("dev_red"), (STATE && STATE.pulls) || [], now());
+  const line = trunkRedLine(panel("trunk_red"), (STATE && STATE.pulls) || [], now());
   node.hidden = !line;
   if (!line) return;
-  node.className = `runnerbtn devred ${line.tone}`;
+  node.className = `runnerbtn trunkred ${line.tone}`;
   node.textContent = line.text;
   node.title = line.title;
 }

@@ -25,7 +25,7 @@ function makeFixture(calm) {
   // Every feature is on, so the demo draws every surface. `?features=a,b`
   // turns on only those, to look at a board configured with less.
   const ALL_FEATURES = ["github", "worktrees", "lanes", "leases", "processes", "providers", "appruns",
-    "app_run", "accounts", "dev_red", "coordinator", "gate", "gate_verdicts", "work_prefix", "machine",
+    "app_run", "accounts", "trunk_red", "coordinator", "gate", "gate_verdicts", "work_prefix", "machine",
     "review", "fix", "converge", "rebase", "merge"];
   const only = qs("features");
   const wanted = only === null ? ALL_FEATURES : only.split(",").filter(Boolean);
@@ -33,7 +33,7 @@ function makeFixture(calm) {
   // A panel whose feature is off is reported absent, as the server reports it.
   const PANEL_FEATURE = {
     lanes: "lanes", lanes_extra: "lanes", history: "lanes", pools: "leases", processes: "processes",
-    worktrees: "worktrees", github: "github", accounts: "accounts", appruns: "appruns", dev_red: "dev_red",
+    worktrees: "worktrees", github: "github", accounts: "accounts", appruns: "appruns", trunk_red: "trunk_red",
   };
   // `?verdict=checks` or `?verdict=none` shows the board whose pull requests
   // GitHub's checks judge, or nothing at all, rather than local gate artifacts.
@@ -53,7 +53,7 @@ function makeFixture(calm) {
     return snap;
   };
   // What every configured board shares: the features, the prompts switch, an
-  // app run, a coordinator and a dev-red claim.
+  // app run, a coordinator and a trunk-red claim.
   const extras = () => ({
     features,
     // What `/api/devices` would answer, since the demo has no server.
@@ -69,8 +69,8 @@ function makeFixture(calm) {
       { platform: "web", pr: 412, branch: "feat/api-search-pagination", sha: "a1b2c3d", phase: "done",
         step: "running", live: false, since: ago(m(9)), notes: [], history: [], log: ["build ok", "serving on :8080"] },
     ] }),
-    dev_red: panelOf("dev_red", "dev red", {
-      lead_enabled: true, supervisor: { lead: "working" },
+    trunk_red: panelOf("trunk_red", "main red", {
+      trunk: "main", lead_enabled: true, supervisor: { lead: "working" },
       // The calm board has trunk green, so its chip draws nothing.
       claims: calm ? [] : [{ id: "web-unit", status: "confirmed", owner_alive: true, fix_pr: 418 }],
     }),

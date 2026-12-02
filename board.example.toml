@@ -181,7 +181,7 @@ check_noise_seconds = 5.0
 # switches that for this board, stored in its state directory over this value,
 # for the sessions started afterwards. `model` is the default when neither a
 # card nor the board's model dropdown names one. `brief_dir` holds your own
-# ask.md, coordinator.md or dev-red-lead.md, used before the board's own
+# ask.md, coordinator.md or trunk-red-lead.md, used before the board's own
 # prompts/.
 # [claude]
 # command         = "claude"
@@ -383,16 +383,19 @@ check_noise_seconds = 5.0
 # A red trunk: the repo's claim record, and the session that fixes it.
 # ---------------------------------------------------------------------------
 # `script` answers `--repo <checkout> list --json` with the open claims, and is
-# run in the main checkout, never in the tree the board runs from. The band then
-# says when the trunk is red. `lead = true` has the board keep one Claude session
-# (`<name>-dev-red-lead`, briefed by prompts/dev-red-lead.md) fixing every open
-# claim, starting it again with a growing delay if it dies, and restart each
-# converge that stopped `base-broken` once its claims are fixed. Leave `lead` off
-# for a board that should only show the record.
-# [dev_red]
-# script = "scripts/dev-red.py"
-# lead   = false
-# ttl    = 15
+# run in the main checkout, never in the tree the board runs from. It has no
+# default: the section needs it. The band then says when the trunk is red.
+# `lead = true` has the board keep one Claude session (`<name>-dev-red-lead`,
+# briefed by prompts/trunk-red-lead.md) fixing every open claim, starting it
+# again with a growing delay if it dies, and restart each converge that stopped
+# `base-broken` once its claims are fixed. Leave `lead` off for a board that
+# should only show the record. `session_env` is set on the lead's launch line,
+# so everything it runs inherits it, for the repo's own tools to recognise.
+# [trunk_red]
+# script      = "scripts/trunk-red.py"
+# lead        = false
+# ttl         = 15
+# session_env = { MY_PROJECT_TRUNK_RED = "1" }
 
 # ---------------------------------------------------------------------------
 # The coordinator: one session steering every open pull request towards merge.

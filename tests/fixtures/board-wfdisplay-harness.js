@@ -9,10 +9,11 @@ reviewScopeSuffix = () => "";
 const NOW = 1_000_000;
 Date.now = () => NOW * 1000;
 FETCHED_AT = NOW;
-// The dev-red panel as the page reads it. Unreadable unless a check sets it.
-let DEVRED = { present: false };
-STATE = { now: NOW, features: { gate: true }, panels: { get dev_red() { return DEVRED; } } };
-const devRedOpen = ids => ({ present: true, ok: true, data: { claims: ids.map(id => ({ id })) } });
+// The trunk-red panel as the page reads it. Unreadable unless a check sets it.
+let TRUNKRED = { present: false };
+STATE = { now: NOW, project: { trunk: "dev" }, features: { gate: true },
+  panels: { get trunk_red() { return TRUNKRED; } } };
+const trunkRedOpen = ids => ({ present: true, ok: true, data: { trunk: "dev", claims: ids.map(id => ({ id })) } });
 let fails = 0;
 function run(name, wf, expect) {
   WFLOW = { "1": wf };
@@ -234,39 +235,39 @@ run("a stale verdict beside an open session never reads as ready",
   "converge session open, not running");
 
 // A converge that stopped because dev itself is broken is waiting on the board's
-// dev-red lead, not on the reader. Its session sits idle at its prompt and its
+// trunk-red lead, not on the reader. Its session sits idle at its prompt and its
 // tree may have moved, and neither may turn it into "open, not running".
 run("a base-broken stop reads as waiting on dev, naming its claims",
   { converge_session: "idle",
     converge: { stage: "converge", running: false, stop: "base-broken", stale: false,
-                dev_red_claims: ["ios-a", "hooks-ktlint"] } },
+                trunk_red_claims: ["ios-a", "hooks-ktlint"] } },
   "waiting on dev (ios-a, hooks-ktlint), restarts once it is fixed");
 
 run("and still does once the tree has moved under it",
   { converge_session: "idle",
     converge: { stage: "converge", running: false, stop: "base-broken", stale: true,
-                stale_reason: "the tree has moved since this run finished", dev_red_claims: [] } },
+                stale_reason: "the tree has moved since this run finished", trunk_red_claims: [] } },
   "waiting on dev, restarts once it is fixed");
 
 // The stop records every claim open at the time. Once some are fixed, the card
 // names only the ones still open, or it lists claims nobody is working on.
-DEVRED = devRedOpen(["hooks-ktlint", "android-b"]);
+TRUNKRED = trunkRedOpen(["hooks-ktlint", "android-b"]);
 run("a base-broken stop names only the claims still open",
   { converge: { stage: "converge", running: false, stop: "base-broken", stale: false,
-                dev_red_claims: ["ios-a", "hooks-ktlint"] } },
+                trunk_red_claims: ["ios-a", "hooks-ktlint"] } },
   "waiting on dev (hooks-ktlint), restarts once it is fixed");
 
 run("a stop that named no claim waits on every open one",
   { converge: { stage: "converge", running: false, stop: "base-broken", stale: false,
-                dev_red_claims: [] } },
+                trunk_red_claims: [] } },
   "waiting on dev (hooks-ktlint, android-b), restarts once it is fixed");
 
-DEVRED = devRedOpen(["android-b"]);
+TRUNKRED = trunkRedOpen(["android-b"]);
 run("once every named claim is fixed it reads as restarting, not waiting",
   { converge: { stage: "converge", running: false, stop: "base-broken", stale: false,
-                dev_red_claims: ["ios-a", "hooks-ktlint"] } },
+                trunk_red_claims: ["ios-a", "hooks-ktlint"] } },
   "dev is fixed, converge restarts shortly");
-DEVRED = { present: false };
+TRUNKRED = { present: false };
 
 console.log(fails ? "\n" + fails + " failed" : "\nall workflow-strip checks passed");
 process.exit(fails ? 1 : 0);

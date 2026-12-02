@@ -4,7 +4,7 @@ The board keeps one Claude session, `<board>-coordinator`, in the main checkout,
 briefed by `prompts/coordinator.md` to rebase, restart and unstick every open
 pull request, answer what a standing ruling decides, and report what is ready to
 merge and in which order. It never merges: that stays the operator's, and a red
-`dev` stays the dev-red lead's.
+trunk stays the trunk-red lead's.
 
 The board does the watching and the session only the judging, because a session
 asked to re-read every pull request on a timer pays for the same table over and
@@ -22,14 +22,14 @@ the operator the rest. Never every hour it persists: the
 button already says so, and a session re-woken to repeat itself is the cost
 this design exists to avoid.
 
-A session that dies is started again with the dev-red lead's backoff, resuming
+A session that dies is started again with the trunk-red lead's backoff, resuming
 its conversation so whatever the operator was discussing with it survives. One
 whose conversation has grown past `fresh_above_tokens` is started fresh at its
 next wake instead, since every reply re-reads the whole of it and almost none
 is still needed: what it acts on is rebuilt from the board, and what it must
 remember, the operator's rulings among it, it keeps in its `state.json`. It
 is keyed by no card, so no teardown or reap reaches it. The supervision runs on
-its own timer in the server, never on the page's poll, for the dev-red lead's
+its own timer in the server, never on the page's poll, for the trunk-red lead's
 reason: the night is when nobody has the page open.
 """
 
@@ -48,10 +48,10 @@ import actions.work
 import backends
 import config
 import conversations
-import devred
 import platforms
 import sessions
 import todos
+import trunkred
 import workflow
 from providers import write_json
 from providers.processes import PRESSURE_NAMES, pressure_rank
@@ -262,7 +262,7 @@ def step(state: str, memory: dict, now: float, every: float, heartbeat: float, m
     """
     spawns = memory.get("spawns") or []
     if state in ("absent", "ended"):
-        return "spawn" if now >= devred.next_spawn_at(spawns, now) else "backoff"
+        return "spawn" if now >= trunkred.next_spawn_at(spawns, now) else "backoff"
     if state != "resting":
         return "wait"
     gap = now - max([memory.get("passed_at") or 0.0, *spawns])
@@ -368,7 +368,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
     moved = changes(told, lines)
     actionable = [m for m in moved if not passive(m)]
     name = sessions.fixed_name(sessions.COORD_KIND)
-    state = "moving" if account_moves.is_moving(name) else devred.observe_lead(engine, name)
+    state = "moving" if account_moves.is_moving(name) else trunkred.observe_lead(engine, name)
     action = step(
         state,
         memory,
@@ -379,7 +379,9 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
     )
     checkout = todos.main_checkout(board.cfg.repo_root)
     if action == "spawn":
-        spawns = [t for t in memory.get("spawns") or [] if now - t < devred.RESPAWN_WINDOW_SECONDS]
+        spawns = [
+            t for t in memory.get("spawns") or [] if now - t < trunkred.RESPAWN_WINDOW_SECONDS
+        ]
         memory.update(spawns=[*spawns, now], told=lines, passed_at=now, machine_told=keys)
         # Counted before it is attempted, as the lead's is, so a start that
         # hangs or fails still pushes the next one back.
@@ -425,7 +427,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         "in_scope": len(lines),
         "pending": len(actionable),
         "passed_at": memory.get("passed_at"),
-        "next_spawn_at": devred.next_spawn_at(memory.get("spawns") or [], now),
+        "next_spawn_at": trunkred.next_spawn_at(memory.get("spawns") or [], now),
         "error": memory.get("error"),
         "machine": machine,
     }
