@@ -975,452 +975,8 @@ class BoardHandler(BaseHTTPRequestHandler):
             return None
         return Path(path) if path else None
 
-    def _maintain(self) -> None:
-        """Reap what nobody can still want, on the poll the page already does.
-
-        It rides the workflow poll because that is the one request guaranteed
-        to keep arriving while anyone is looking at the board, throttled so
-        the steady state stays one zmx list every few minutes. What it reaps:
-        anything past the keep-warm count, abandoned terminal bridges, and the
-        detached runs and gates that have exited since the last pass.
-        Idle age is not on that list — an idle session for an open pull
-        request is held state. Neither is a closed pull request's session: a
-        merge session keeps working after the merge (rebasing stacked
-        children), so its pull stays on the board as a merged card and only
-        the card's dismiss button reaps it.
-        """
-        now = time.time()
-        if now - self.server.last_maintenance < MAINTENANCE_INTERVAL:
-            return
-        self.server.last_maintenance = now
-        engine = backends.current()
-        killed = engine.reap(ttl=SESSION_TTL)
-        gone = self.server.terminals.sweep()
-        exited = reap_detached()
-        # Backlogs whose card can no longer be put back. Keyed on the same
-        # question the session pool asks, so a card in the trash keeps its
-        # queue for exactly as long as the undo that would want it.
-        dropped = backlog.prune(todos.remembered_ids())
-        if killed or gone or exited or dropped:
-            ended = killed + gone + [f"pid {pid}" for pid in exited] + dropped
-            print(f"board: reaped {', '.join(ended)}", flush=True)
-
-    def _session_facts(
-        self, engine, live_sessions: list
-    ) -> dict[str, tuple[bool, float | None, str]]:
-        """`(exited, silent_for, screen)` per session, read concurrently.
-
-        The work is a backend round trip per answer, so it is nearly all waiting
-        and a small pool collapses it. Bounded rather than one thread per
-        session: a fleet of sixty would otherwise launch sixty subprocesses at
-        once on a machine already under the load that makes this slow.
-        """
-        if not live_sessions:
-            return {}
-
-        def read(sess) -> tuple[str, tuple[bool, float | None, str]]:
-            return sess.name, (
-                engine.exited(sess.name),
-                engine.silent_for(sess.name),
-                engine.screen(sess.name),
-            )
-
-        workers = min(SESSION_FACT_WORKERS, len(live_sessions))
-        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="board-session") as pool:
-            return dict(pool.map(read, live_sessions))
-
     def _workflow(self, _query: dict) -> None:
-        """Where each pull request stands: reviews running, verdicts, gates.
-
-        Pane text is only captured for review sessions that have not settled a
-        verdict for the current head yet, so the steady state costs one zmx
-        list per poll rather than a capture per session.
-        """
-        self._maintain()
-        pulls = self.server.board.snapshot().get("pulls") or []
-        engine = backends.current()
-        live: dict[str, str] = {}
-        converge: dict[str, str] = {}
-        idle: set[str] = set()
-        # Pull requests with a session still printing, whatever kind it is. A
-        # merged card's only exit kills its sessions, and the session that
-        # matters there is the merge run — which keeps working long after the
-        # merge itself, rebasing stacked children and closing resolved issues.
-        # Offering that exit mid-rebase is offering to kill the work, so the
-        # button waits for silence. Deliberately not asked of the kind: whatever
-        # is printing is work somebody is waiting on.
-        #
-        # "Printing" means on this poll *and* the one before, not "printed at
-        # some point in the last threshold". A session that prints once is not
-        # working, and one thing that prints once is opening it: attaching
-        # repaints the screen, the resize announces itself, and Claude redraws
-        # its prompt. Read as "printed recently" that made looking at an idle
-        # session mark it busy for the whole window — so checking whether a
-        # session was safe to remove was what took the button away. A working
-        # Claude prints continuously, its own spinner included, so it satisfies
-        # both polls and stays protected.
-        busy: set[str] = set()
-        printing: set[str] = set()
-        work: dict[str, str] = {}
-        # Todo id -> the pull request its `/pr` run opened, for the work cards
-        # the page may fold into that pull request's card. Positive attribution
-        # only: every way the link can fail leaves the id out of here, and the
-        # page reads an absent id as "keep the work card where it is".
-        folded: dict[str, str] = {}
-        printed_before = self.server.printed_last
-        by_pr = {str(p.get("number")): p for p in pulls}
-        # Who is waiting on a person, gathered over every session the board owns
-        # rather than only the ones that reach a card. A work session's card is
-        # its todo, and the pull request it may also be attributed to is a
-        # different card; both are answered from this one pass.
-        watch = self.server.attention
-        now = time.time()
-        live_sessions = engine.live()
-        # Every per-session fact this poll needs, read exactly once each.
-        #
-        # `exited` and `silent_for` were asked twice per session — once here and
-        # again inside the state helper — and on this backend neither is a cheap
-        # lookup: `exited` reads the whole session table and `silent_for` dumps
-        # the session's entire scrollback to measure how much of it is new. At 29
-        # sessions that was well over a hundred processes and a full history dump
-        # per session on every poll, which is what made the board slow to answer
-        # and slow to list its sessions at all.
-        #
-        # Gathered inside one batch and on a small pool. Each of these answers
-        # costs a round trip to the backend, and on zmx two of them are answered
-        # by dumping the session's scrollback — so the fleet was walked serially
-        # at two dumps a session. The batch collapses that to one dump each and
-        # the pool overlaps the waiting, which is nearly all of it. At 66
-        # sessions the pair went from about 1.3s to under 0.2s, on a poll the
-        # page repeats every two seconds.
-        with engine.batch():
-            facts = self._session_facts(engine, live_sessions)
-        ended = {name: f[0] for name, f in facts.items()}
-        quiet_for = {name: f[1] for name, f in facts.items()}
-        waiting: dict[str, float | None] = {}
-        for sess in live_sessions:
-            watch.observe(sess.name, facts[sess.name][2], now)
-            waiting[sess.name] = watch.waiting_since(sess.name, now)
-        watch.forget({s.name for s in live_sessions})
-        account_move = self._advance_account_move(engine, live_sessions, facts, waiting)
-        work_attention = {
-            s.pr: waiting[s.name]
-            for s in live_sessions
-            if s.kind == sessions.WORK_KIND and waiting[s.name] is not None
-        }
-        pr_waiting: dict[str, list[float | None]] = {}
-        for sess in live_sessions:
-            # Which pull request this session is really about, which for a `/pr`
-            # run started from the todo list is not what it is keyed by. Resolved
-            # before anything else in the loop so every answer below — busy,
-            # liveness, the card's session state — is about the same pull
-            # request rather than about a todo id nothing on the board matches.
-            pr = self._attributed_pr(sess, by_pr)
-            if pr is None:
-                continue
-            # A pull request may hold several sessions — its own, a converge, a
-            # review — and it is only waiting on somebody when none of them is
-            # working. One session still going is the pull request progressing,
-            # whatever the others are parked on.
-            pr_waiting.setdefault(pr, []).append(waiting[sess.name])
-            quiet = quiet_for[sess.name]
-            # Zero means the output grew since this was last asked, which is the
-            # only reading that says anything happened *between* polls.
-            if not ended[sess.name] and quiet == 0.0:
-                printing.add(sess.name)
-                if sess.name in printed_before:
-                    busy.add(pr)
-            if sess.kind == sessions.WORK_KIND:
-                work[pr] = self._session_state(ended[sess.name], quiet)
-                folded[sess.pr] = pr
-                continue
-            if sess.kind == "converge":
-                state_now = self._session_state(ended[sess.name], quiet)
-                if state_now == "idle" and (by_pr[pr].get("pr_run") or {}).get("running"):
-                    state_now = self._quiet_run_state(workflow.claude_id(pr, "converge"), now)
-                converge[pr] = state_now
-                continue
-            if not sess.is_review:
-                continue
-            record = workflow._load(pr)
-            review = record.get("review") or {}
-            head = str(by_pr[pr].get("head_sha") or "")
-            if review.get("verdict") and review.get("sha") == head:
-                # Settled for this head: report the record, skip the capture.
-                continue
-            # A session whose Claude has exited is not a review in progress.
-            # Reporting one as running is how a card sat on "review running…"
-            # for hours after the review had actually finished or died.
-            if ended[sess.name]:
-                continue
-            live[pr] = engine.text(sess.name)
-            # Same rule as converge: a review whose pane has stopped printing
-            # is a session sitting at its prompt, not a review in progress.
-            if quiet is not None and quiet >= CONVERGE_QUIET_SECONDS:
-                idle.add(pr)
-        # Recorded after the whole pass, so every session is compared against the
-        # same previous poll rather than against a set being rewritten under it.
-        self.server.printed_last = printing
-        # Only where every one of the pull request's sessions is waiting, and
-        # timed from the one that has waited longest, since that is how long the
-        # pull request as a whole has been stalled.
-        # Never a card whose converge stopped `base-broken`: its session sits at
-        # its prompt because the board restarts it once dev is fixed, so there
-        # is nothing for a person to answer there.
-        attention_by_pr = {
-            pr: min(held)
-            for pr, held in pr_waiting.items()
-            if held
-            and all(h is not None for h in held)
-            and not devred.waiting_on_dev(by_pr.get(pr))
-        }
-        snapshot = workflow.snapshot(pulls, live, converge, idle, work, attention_by_pr)
-        self._json(
-            HTTPStatus.OK,
-            {
-                "workflow": snapshot,
-                # Read off the snapshot rather than re-opening every record: it
-                # was just built from them. The page has always consumed this
-                # key; nothing ever sent it, so every pin was written and then
-                # dropped on the floor.
-                "pins": sorted(pr for pr, entry in snapshot.items() if entry.get("pinned")),
-                "busy": sorted(busy),
-                "work_attention": work_attention,
-                "work_folded": folded,
-                "account_move": account_move,
-            },
-        )
-
-    def _advance_account_move(
-        self, engine, live_sessions: list, facts: dict, waiting: dict
-    ) -> dict | None:
-        """Move the next session that is at rest onto the account switched to.
-
-        Rides the workflow poll because it already holds every fact the decision
-        needs, read once: whether each Claude has exited, what is on its screen,
-        and how long it has been at rest. One session is restarted at a time, off
-        the request thread. Restarting a Claude costs a boot and a replay of its
-        whole conversation, and sixty of those at once on a machine already busy
-        enough to be switching accounts is exactly the load this board exists to
-        warn about. One at a time, a poll apart, spreads them out.
-        """
-        rows = self._owe_login_restarts(engine, live_sessions)
-        record = account_moves.pending()
-        if record is None:
-            self.server.move_waiting = {}
-            return None
-        owed = record["sessions"]
-        if owed:
-            by_name = {s.name: s for s in live_sessions}
-            rows = rows or account_moves.process_table()
-            repo_root = self.server.board.cfg.repo_root
-            done: list[str] = []
-            left: dict[str, str] = {}
-            held: dict[str, str] = {}
-            ready = None
-            for name in owed:
-                # First, because a relaunch kills the session before it starts
-                # it again, and a poll in that gap finds no session at all.
-                if account_moves.is_moving(name):
-                    held[name] = "restarting now"
-                    continue
-                sess = by_name.get(name)
-                if sess is None or name not in facts:
-                    # Ended somewhere the board did not watch. Whatever reopens
-                    # it starts a Claude, which reads the new login.
-                    done.append(name)
-                    continue
-                launched_in, root = engine.launched(name)
-                ended = facts[name][0]
-                # Only a Claude positively seen to be gone is settled. A table or
-                # a root that could not be read says nothing either way.
-                if not ended and (rows is None or root is None):
-                    held[name] = "what is running in it could not be read"
-                    continue
-                claude, busy_below = account_moves.claude_under(rows or [], root)
-                term = self.server.terminals.get(name)
-                command = launched_in and move_command(sess, launched_in, repo_root, None)
-                transcript = command and conversation_file(sess, launched_in, repo_root)
-                stuck = account_moves.stuck(record, name, transcript or None)
-                verdict, why = account_moves.decide(
-                    ended=ended,
-                    running_claude=claude is not None,
-                    conversation=bool(command),
-                    tree=bool(command) and command[1].is_dir(),
-                    reader=bool(term and term.has_readers),
-                    busy_below=busy_below,
-                    turn_open=account_moves.turn_open(transcript) if transcript else None,
-                    screen=facts[name][2],
-                    at_rest=waiting.get(name) is not None,
-                    stuck=stuck,
-                )
-                if verdict == account_moves.DONE:
-                    done.append(name)
-                elif verdict == account_moves.LEAVE:
-                    left[name] = why
-                elif verdict == account_moves.MOVE and ready is None:
-                    # The size it was judged at rest at, so the thread that
-                    # kills it can tell whether it has woken since.
-                    size = transcript.stat().st_size if transcript.exists() else -1
-                    ready = (sess, launched_in, claude["command"], transcript, size, stuck)
-                else:
-                    held[name] = why or "waiting for another session to finish moving"
-            account_moves.settle(done=done, left=left)
-            if ready is not None and not any(account_moves.is_moving(n) for n in owed):
-                self._move_in_background(*ready[:5], repo_root, ready[5])
-                held[ready[0].name] = "restarting now"
-            self.server.move_waiting = held
-            record = account_moves.pending() or record
-        return {
-            "reason": record.get("reason", account_moves.ACCOUNT),
-            "account": record.get("account"),
-            "at": record.get("at"),
-            "total": record.get("total", 0),
-            "moved": len(record.get("moved", [])),
-            "left": record.get("left", []),
-            # Counted rather than derived from the rest: a session settled as
-            # done (it exited, or ran no Claude) is in neither `moved` nor `left`.
-            "owed": len(record.get("sessions", [])),
-            "waiting": dict(self.server.move_waiting),
-            "finished_at": record.get("finished_at"),
-        }
-
-    def _owe_login_restarts(self, engine, live_sessions: list) -> list[dict] | None:
-        """Owe a restart to every session started before the current macOS login.
-
-        Returns the process table when it was read, so the move that follows
-        reuses it rather than reading it again.
-        """
-        now = time.time()
-        if now - self.server.login_checked_at < LOGIN_CHECK_SECONDS:
-            return None
-        self.server.login_checked_at = now
-        rows = account_moves.process_table()
-        login_at = rows and account_moves.login_started(rows)
-        if not login_at:
-            return rows
-        roots = {s.name: engine.launched(s.name)[1] for s in live_sessions}
-        account_moves.owe_restart(account_moves.outlived_login(rows, roots, login_at), login_at)
-        return rows
-
-    def _move_in_background(
-        self,
-        sess,
-        launched_in: Path,
-        claude_command: str,
-        transcript: Path,
-        judged_size: int,
-        repo_root: Path,
-        stuck: bool = False,
-    ) -> None:
-        if not account_moves.claim(sess.name):
-            return
-        board = self.server.board
-        term_manager = self.server.terminals
-
-        def run() -> None:
-            try:
-                # Checked again at the last moment: somebody may have opened it
-                # in the poll since it was judged at rest.
-                term = term_manager.get(sess.name)
-                if term and term.has_readers:
-                    return
-                # And whether it has woken. The verdict is a poll old, and a
-                # background task's notification can start a turn inside that
-                # gap; killing it then cuts the turn off mid-call, which is what
-                # every interrupted move had in common. It stays owed, and the
-                # next poll judges it afresh.
-                if not account_moves.still_at_rest(transcript, judged_size, stuck):
-                    return
-                # A bridge nobody is reading still holds the old pane open.
-                term_manager.close(sess.name)
-                move_session(backends.current(), sess, repo_root, launched_in, claude_command)
-                account_moves.settle(moved=[sess.name])
-            except (ActionError, sessions.SessionError, OSError) as exc:
-                account_moves.settle(left={sess.name: f"the restart failed: {exc}"})
-            finally:
-                account_moves.release(sess.name)
-                board.forget_sessions()
-
-        threading.Thread(target=run, name="board-account-move", daemon=True).start()
-
-    @staticmethod
-    def _session_state(ended: bool, quiet: float | None) -> str:
-        """`running`, `idle` or `ended`, from facts the caller already has.
-
-        The distinction the card depends on: a session existing is NOT its
-        command running. Stopping converge leaves its Claude sitting at a
-        prompt, which reported "running" for ever. A working Claude prints
-        continuously — its spinner is output — so silence past the threshold is
-        a session at its prompt.
-
-        Takes the two readings rather than the backend, because asking for them
-        here meant asking twice per session for facts the poll had already
-        gathered, and on this backend neither is cheap.
-        """
-        if ended:
-            return "ended"
-        return "running" if quiet is not None and quiet < CONVERGE_QUIET_SECONDS else "idle"
-
-    @staticmethod
-    def _quiet_run_state(cid: str | None, now: float) -> str:
-        """`running` or `stalled`, for a live run whose session has gone quiet.
-
-        Only an hour of nothing written is called stalled. A transcript that
-        cannot be found is no evidence, and calling a working run stuck is the
-        worse error of the two.
-        """
-        written = conversations.last_written(cid)
-        if written is not None and now - written >= CONVERGE_STALL_SECONDS:
-            return "stalled"
-        return "running"
-
-    @staticmethod
-    def _attributed_pr(sess: sessions.Session, by_pr: dict[str, dict]) -> str | None:
-        """The pull request on the board this session belongs to, or None.
-
-        For every kind but one that is what the session is keyed by. The
-        exception is a `/pr` run started from the todo list: it is keyed by the
-        todo id because no pull request existed when it began, and nothing
-        re-keys it when the run opens one. So its own Claude is asked instead —
-        `/pr` labels its session with the number the moment `gh pr create`
-        returns, and the board already remembers which conversation that is.
-
-        The branch is the fallback, and it is a fact rather than a guess. That
-        second label is written when the worktree is made and the pull request
-        one only once `gh pr create` returns, so a run that drops the later call
-        leaves a session and a pull request that both name the same branch and
-        nothing joining them — which is exactly what happened to the card this
-        was written for. Matched only when *one* open pull request has that head
-        branch: two would make it a choice, and choosing is the guessing this
-        refuses to do.
-
-        A work session naming no pull request and no branch on the board is
-        attributed to nothing rather than guessed at: the card saying less is
-        the state it was already in, and the card saying the wrong thing is the
-        fault being fixed. Nothing is inferred from a title, a topic or a
-        timestamp — a session claiming the wrong pull request is worse than one
-        claiming none.
-
-        Failing is safe because nothing is ever removed on the strength of a
-        failure. The page folds a work card into a pull request's card only on
-        a positive answer here, so every way this can return None — no label
-        written yet, a pull request the board has not polled, a conversation id
-        that no longer resolves — leaves both cards exactly where they are.
-        """
-        if sess.kind != sessions.WORK_KIND:
-            return sess.pr if sess.pr in by_pr else None
-        cid = workflow.claude_id(sess.pr, sessions.WORK_KIND)
-        if not cid:
-            return None
-        named = next((pr for pr in labels.pull_requests(cid) if pr in by_pr), None)
-        if named is not None:
-            return named
-        wanted = labels.branch(cid)
-        if not wanted:
-            return None
-        on_branch = [pr for pr, pull in by_pr.items() if str(pull.get("branch") or "") == wanted]
-        return on_branch[0] if len(on_branch) == 1 else None
+        self._json(HTTPStatus.OK, poll(self.server))
 
     def _review(self, query: dict) -> None:
         """The saved output of a pull request's finished review.
@@ -2093,6 +1649,452 @@ class BoardHandler(BaseHTTPRequestHandler):
     RAW_POST_ROUTES: ClassVar[dict[str, Callable[[BoardHandler, dict], None]]] = {
         "/api/drop": _drop,
     }
+
+
+def maintain(server) -> None:
+    """Reap what nobody can still want, on the poll the page already does.
+
+    It rides the workflow poll because that is the one request guaranteed
+    to keep arriving while anyone is looking at the board, throttled so
+    the steady state stays one zmx list every few minutes. What it reaps:
+    anything past the keep-warm count, abandoned terminal bridges, and the
+    detached runs and gates that have exited since the last pass.
+    Idle age is not on that list — an idle session for an open pull
+    request is held state. Neither is a closed pull request's session: a
+    merge session keeps working after the merge (rebasing stacked
+    children), so its pull stays on the board as a merged card and only
+    the card's dismiss button reaps it.
+    """
+    now = time.time()
+    if now - server.last_maintenance < MAINTENANCE_INTERVAL:
+        return
+    server.last_maintenance = now
+    engine = backends.current()
+    killed = engine.reap(ttl=SESSION_TTL)
+    gone = server.terminals.sweep()
+    exited = reap_detached()
+    # Backlogs whose card can no longer be put back. Keyed on the same
+    # question the session pool asks, so a card in the trash keeps its
+    # queue for exactly as long as the undo that would want it.
+    dropped = backlog.prune(todos.remembered_ids())
+    if killed or gone or exited or dropped:
+        ended = killed + gone + [f"pid {pid}" for pid in exited] + dropped
+        print(f"board: reaped {', '.join(ended)}", flush=True)
+
+
+def session_facts(engine, live_sessions: list) -> dict[str, tuple[bool, float | None, str]]:
+    """`(exited, silent_for, screen)` per session, read concurrently.
+
+    The work is a backend round trip per answer, so it is nearly all waiting
+    and a small pool collapses it. Bounded rather than one thread per
+    session: a fleet of sixty would otherwise launch sixty subprocesses at
+    once on a machine already under the load that makes this slow.
+    """
+    if not live_sessions:
+        return {}
+
+    def read(sess) -> tuple[str, tuple[bool, float | None, str]]:
+        return sess.name, (
+            engine.exited(sess.name),
+            engine.silent_for(sess.name),
+            engine.screen(sess.name),
+        )
+
+    workers = min(SESSION_FACT_WORKERS, len(live_sessions))
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="board-session") as pool:
+        return dict(pool.map(read, live_sessions))
+
+
+def poll(server) -> dict:
+    """Where each pull request stands: reviews running, verdicts, gates.
+
+    Pane text is only captured for review sessions that have not settled a
+    verdict for the current head yet, so the steady state costs one zmx
+    list per poll rather than a capture per session.
+    """
+    maintain(server)
+    pulls = server.board.snapshot().get("pulls") or []
+    engine = backends.current()
+    live: dict[str, str] = {}
+    converge: dict[str, str] = {}
+    idle: set[str] = set()
+    # Pull requests with a session still printing, whatever kind it is. A
+    # merged card's only exit kills its sessions, and the session that
+    # matters there is the merge run — which keeps working long after the
+    # merge itself, rebasing stacked children and closing resolved issues.
+    # Offering that exit mid-rebase is offering to kill the work, so the
+    # button waits for silence. Deliberately not asked of the kind: whatever
+    # is printing is work somebody is waiting on.
+    #
+    # "Printing" means on this poll *and* the one before, not "printed at
+    # some point in the last threshold". A session that prints once is not
+    # working, and one thing that prints once is opening it: attaching
+    # repaints the screen, the resize announces itself, and Claude redraws
+    # its prompt. Read as "printed recently" that made looking at an idle
+    # session mark it busy for the whole window — so checking whether a
+    # session was safe to remove was what took the button away. A working
+    # Claude prints continuously, its own spinner included, so it satisfies
+    # both polls and stays protected.
+    busy: set[str] = set()
+    printing: set[str] = set()
+    work: dict[str, str] = {}
+    # Todo id -> the pull request its `/pr` run opened, for the work cards
+    # the page may fold into that pull request's card. Positive attribution
+    # only: every way the link can fail leaves the id out of here, and the
+    # page reads an absent id as "keep the work card where it is".
+    folded: dict[str, str] = {}
+    printed_before = server.printed_last
+    by_pr = {str(p.get("number")): p for p in pulls}
+    # Who is waiting on a person, gathered over every session the board owns
+    # rather than only the ones that reach a card. A work session's card is
+    # its todo, and the pull request it may also be attributed to is a
+    # different card; both are answered from this one pass.
+    watch = server.attention
+    now = time.time()
+    live_sessions = engine.live()
+    # Every per-session fact this poll needs, read exactly once each.
+    #
+    # `exited` and `silent_for` were asked twice per session — once here and
+    # again inside the state helper — and on this backend neither is a cheap
+    # lookup: `exited` reads the whole session table and `silent_for` dumps
+    # the session's entire scrollback to measure how much of it is new. At 29
+    # sessions that was well over a hundred processes and a full history dump
+    # per session on every poll, which is what made the board slow to answer
+    # and slow to list its sessions at all.
+    #
+    # Gathered inside one batch and on a small pool. Each of these answers
+    # costs a round trip to the backend, and on zmx two of them are answered
+    # by dumping the session's scrollback — so the fleet was walked serially
+    # at two dumps a session. The batch collapses that to one dump each and
+    # the pool overlaps the waiting, which is nearly all of it. At 66
+    # sessions the pair went from about 1.3s to under 0.2s, on a poll the
+    # page repeats every two seconds.
+    with engine.batch():
+        facts = session_facts(engine, live_sessions)
+    ended = {name: f[0] for name, f in facts.items()}
+    quiet_for = {name: f[1] for name, f in facts.items()}
+    waiting: dict[str, float | None] = {}
+    for sess in live_sessions:
+        watch.observe(sess.name, facts[sess.name][2], now)
+        waiting[sess.name] = watch.waiting_since(sess.name, now)
+    watch.forget({s.name for s in live_sessions})
+    account_move = advance_account_move(server, engine, live_sessions, facts, waiting)
+    work_attention = {
+        s.pr: waiting[s.name]
+        for s in live_sessions
+        if s.kind == sessions.WORK_KIND and waiting[s.name] is not None
+    }
+    pr_waiting: dict[str, list[float | None]] = {}
+    for sess in live_sessions:
+        # Which pull request this session is really about, which for a `/pr`
+        # run started from the todo list is not what it is keyed by. Resolved
+        # before anything else in the loop so every answer below — busy,
+        # liveness, the card's session state — is about the same pull
+        # request rather than about a todo id nothing on the board matches.
+        pr = attributed_pr(sess, by_pr)
+        if pr is None:
+            continue
+        # A pull request may hold several sessions — its own, a converge, a
+        # review — and it is only waiting on somebody when none of them is
+        # working. One session still going is the pull request progressing,
+        # whatever the others are parked on.
+        pr_waiting.setdefault(pr, []).append(waiting[sess.name])
+        quiet = quiet_for[sess.name]
+        # Zero means the output grew since this was last asked, which is the
+        # only reading that says anything happened *between* polls.
+        if not ended[sess.name] and quiet == 0.0:
+            printing.add(sess.name)
+            if sess.name in printed_before:
+                busy.add(pr)
+        if sess.kind == sessions.WORK_KIND:
+            work[pr] = session_state(ended[sess.name], quiet)
+            folded[sess.pr] = pr
+            continue
+        if sess.kind == "converge":
+            state_now = session_state(ended[sess.name], quiet)
+            if state_now == "idle" and (by_pr[pr].get("pr_run") or {}).get("running"):
+                state_now = quiet_run_state(workflow.claude_id(pr, "converge"), now)
+            converge[pr] = state_now
+            continue
+        if not sess.is_review:
+            continue
+        record = workflow._load(pr)
+        review = record.get("review") or {}
+        head = str(by_pr[pr].get("head_sha") or "")
+        if review.get("verdict") and review.get("sha") == head:
+            # Settled for this head: report the record, skip the capture.
+            continue
+        # A session whose Claude has exited is not a review in progress.
+        # Reporting one as running is how a card sat on "review running…"
+        # for hours after the review had actually finished or died.
+        if ended[sess.name]:
+            continue
+        live[pr] = engine.text(sess.name)
+        # Same rule as converge: a review whose pane has stopped printing
+        # is a session sitting at its prompt, not a review in progress.
+        if quiet is not None and quiet >= CONVERGE_QUIET_SECONDS:
+            idle.add(pr)
+    # Recorded after the whole pass, so every session is compared against the
+    # same previous poll rather than against a set being rewritten under it.
+    server.printed_last = printing
+    # Only where every one of the pull request's sessions is waiting, and
+    # timed from the one that has waited longest, since that is how long the
+    # pull request as a whole has been stalled.
+    # Never a card whose converge stopped `base-broken`: its session sits at
+    # its prompt because the board restarts it once dev is fixed, so there
+    # is nothing for a person to answer there.
+    attention_by_pr = {
+        pr: min(held)
+        for pr, held in pr_waiting.items()
+        if held and all(h is not None for h in held) and not devred.waiting_on_dev(by_pr.get(pr))
+    }
+    snapshot = workflow.snapshot(pulls, live, converge, idle, work, attention_by_pr)
+    return {
+        "workflow": snapshot,
+        # Read off the snapshot rather than re-opening every record: it
+        # was just built from them. The page has always consumed this
+        # key; nothing ever sent it, so every pin was written and then
+        # dropped on the floor.
+        "pins": sorted(pr for pr, entry in snapshot.items() if entry.get("pinned")),
+        "busy": sorted(busy),
+        "work_attention": work_attention,
+        "work_folded": folded,
+        "account_move": account_move,
+    }
+
+
+def advance_account_move(
+    server, engine, live_sessions: list, facts: dict, waiting: dict
+) -> dict | None:
+    """Move the next session that is at rest onto the account switched to.
+
+    Rides the workflow poll because it already holds every fact the decision
+    needs, read once: whether each Claude has exited, what is on its screen,
+    and how long it has been at rest. One session is restarted at a time, off
+    the request thread. Restarting a Claude costs a boot and a replay of its
+    whole conversation, and sixty of those at once on a machine already busy
+    enough to be switching accounts is exactly the load this board exists to
+    warn about. One at a time, a poll apart, spreads them out.
+    """
+    rows = owe_login_restarts(server, engine, live_sessions)
+    record = account_moves.pending()
+    if record is None:
+        server.move_waiting = {}
+        return None
+    owed = record["sessions"]
+    if owed:
+        by_name = {s.name: s for s in live_sessions}
+        rows = rows or account_moves.process_table()
+        repo_root = server.board.cfg.repo_root
+        done: list[str] = []
+        left: dict[str, str] = {}
+        held: dict[str, str] = {}
+        ready = None
+        for name in owed:
+            # First, because a relaunch kills the session before it starts
+            # it again, and a poll in that gap finds no session at all.
+            if account_moves.is_moving(name):
+                held[name] = "restarting now"
+                continue
+            sess = by_name.get(name)
+            if sess is None or name not in facts:
+                # Ended somewhere the board did not watch. Whatever reopens
+                # it starts a Claude, which reads the new login.
+                done.append(name)
+                continue
+            launched_in, root = engine.launched(name)
+            ended = facts[name][0]
+            # Only a Claude positively seen to be gone is settled. A table or
+            # a root that could not be read says nothing either way.
+            if not ended and (rows is None or root is None):
+                held[name] = "what is running in it could not be read"
+                continue
+            claude, busy_below = account_moves.claude_under(rows or [], root)
+            term = server.terminals.get(name)
+            command = launched_in and move_command(sess, launched_in, repo_root, None)
+            transcript = command and conversation_file(sess, launched_in, repo_root)
+            stuck = account_moves.stuck(record, name, transcript or None)
+            verdict, why = account_moves.decide(
+                ended=ended,
+                running_claude=claude is not None,
+                conversation=bool(command),
+                tree=bool(command) and command[1].is_dir(),
+                reader=bool(term and term.has_readers),
+                busy_below=busy_below,
+                turn_open=account_moves.turn_open(transcript) if transcript else None,
+                screen=facts[name][2],
+                at_rest=waiting.get(name) is not None,
+                stuck=stuck,
+            )
+            if verdict == account_moves.DONE:
+                done.append(name)
+            elif verdict == account_moves.LEAVE:
+                left[name] = why
+            elif verdict == account_moves.MOVE and ready is None:
+                # The size it was judged at rest at, so the thread that
+                # kills it can tell whether it has woken since.
+                size = transcript.stat().st_size if transcript.exists() else -1
+                ready = (sess, launched_in, claude["command"], transcript, size, stuck)
+            else:
+                held[name] = why or "waiting for another session to finish moving"
+        account_moves.settle(done=done, left=left)
+        if ready is not None and not any(account_moves.is_moving(n) for n in owed):
+            move_in_background(server, *ready[:5], repo_root, ready[5])
+            held[ready[0].name] = "restarting now"
+        server.move_waiting = held
+        record = account_moves.pending() or record
+    return {
+        "reason": record.get("reason", account_moves.ACCOUNT),
+        "account": record.get("account"),
+        "at": record.get("at"),
+        "total": record.get("total", 0),
+        "moved": len(record.get("moved", [])),
+        "left": record.get("left", []),
+        # Counted rather than derived from the rest: a session settled as
+        # done (it exited, or ran no Claude) is in neither `moved` nor `left`.
+        "owed": len(record.get("sessions", [])),
+        "waiting": dict(server.move_waiting),
+        "finished_at": record.get("finished_at"),
+    }
+
+
+def owe_login_restarts(server, engine, live_sessions: list) -> list[dict] | None:
+    """Owe a restart to every session started before the current macOS login.
+
+    Returns the process table when it was read, so the move that follows
+    reuses it rather than reading it again.
+    """
+    now = time.time()
+    if now - server.login_checked_at < LOGIN_CHECK_SECONDS:
+        return None
+    server.login_checked_at = now
+    rows = account_moves.process_table()
+    login_at = rows and account_moves.login_started(rows)
+    if not login_at:
+        return rows
+    roots = {s.name: engine.launched(s.name)[1] for s in live_sessions}
+    account_moves.owe_restart(account_moves.outlived_login(rows, roots, login_at), login_at)
+    return rows
+
+
+def move_in_background(
+    server,
+    sess,
+    launched_in: Path,
+    claude_command: str,
+    transcript: Path,
+    judged_size: int,
+    repo_root: Path,
+    stuck: bool = False,
+) -> None:
+    if not account_moves.claim(sess.name):
+        return
+    board = server.board
+    term_manager = server.terminals
+
+    def run() -> None:
+        try:
+            # Checked again at the last moment: somebody may have opened it
+            # in the poll since it was judged at rest.
+            term = term_manager.get(sess.name)
+            if term and term.has_readers:
+                return
+            # And whether it has woken. The verdict is a poll old, and a
+            # background task's notification can start a turn inside that
+            # gap; killing it then cuts the turn off mid-call, which is what
+            # every interrupted move had in common. It stays owed, and the
+            # next poll judges it afresh.
+            if not account_moves.still_at_rest(transcript, judged_size, stuck):
+                return
+            # A bridge nobody is reading still holds the old pane open.
+            term_manager.close(sess.name)
+            move_session(backends.current(), sess, repo_root, launched_in, claude_command)
+            account_moves.settle(moved=[sess.name])
+        except (ActionError, sessions.SessionError, OSError) as exc:
+            account_moves.settle(left={sess.name: f"the restart failed: {exc}"})
+        finally:
+            account_moves.release(sess.name)
+            board.forget_sessions()
+
+    threading.Thread(target=run, name="board-account-move", daemon=True).start()
+
+
+def session_state(ended: bool, quiet: float | None) -> str:
+    """`running`, `idle` or `ended`, from facts the caller already has.
+
+    The distinction the card depends on: a session existing is NOT its
+    command running. Stopping converge leaves its Claude sitting at a
+    prompt, which reported "running" for ever. A working Claude prints
+    continuously — its spinner is output — so silence past the threshold is
+    a session at its prompt.
+
+    Takes the two readings rather than the backend, because asking for them
+    here meant asking twice per session for facts the poll had already
+    gathered, and on this backend neither is cheap.
+    """
+    if ended:
+        return "ended"
+    return "running" if quiet is not None and quiet < CONVERGE_QUIET_SECONDS else "idle"
+
+
+def quiet_run_state(cid: str | None, now: float) -> str:
+    """`running` or `stalled`, for a live run whose session has gone quiet.
+
+    Only an hour of nothing written is called stalled. A transcript that
+    cannot be found is no evidence, and calling a working run stuck is the
+    worse error of the two.
+    """
+    written = conversations.last_written(cid)
+    if written is not None and now - written >= CONVERGE_STALL_SECONDS:
+        return "stalled"
+    return "running"
+
+
+def attributed_pr(sess: sessions.Session, by_pr: dict[str, dict]) -> str | None:
+    """The pull request on the board this session belongs to, or None.
+
+    For every kind but one that is what the session is keyed by. The
+    exception is a `/pr` run started from the todo list: it is keyed by the
+    todo id because no pull request existed when it began, and nothing
+    re-keys it when the run opens one. So its own Claude is asked instead —
+    `/pr` labels its session with the number the moment `gh pr create`
+    returns, and the board already remembers which conversation that is.
+
+    The branch is the fallback, and it is a fact rather than a guess. That
+    second label is written when the worktree is made and the pull request
+    one only once `gh pr create` returns, so a run that drops the later call
+    leaves a session and a pull request that both name the same branch and
+    nothing joining them — which is exactly what happened to the card this
+    was written for. Matched only when *one* open pull request has that head
+    branch: two would make it a choice, and choosing is the guessing this
+    refuses to do.
+
+    A work session naming no pull request and no branch on the board is
+    attributed to nothing rather than guessed at: the card saying less is
+    the state it was already in, and the card saying the wrong thing is the
+    fault being fixed. Nothing is inferred from a title, a topic or a
+    timestamp — a session claiming the wrong pull request is worse than one
+    claiming none.
+
+    Failing is safe because nothing is ever removed on the strength of a
+    failure. The page folds a work card into a pull request's card only on
+    a positive answer here, so every way this can return None — no label
+    written yet, a pull request the board has not polled, a conversation id
+    that no longer resolves — leaves both cards exactly where they are.
+    """
+    if sess.kind != sessions.WORK_KIND:
+        return sess.pr if sess.pr in by_pr else None
+    cid = workflow.claude_id(sess.pr, sessions.WORK_KIND)
+    if not cid:
+        return None
+    named = next((pr for pr in labels.pull_requests(cid) if pr in by_pr), None)
+    if named is not None:
+        return named
+    wanted = labels.branch(cid)
+    if not wanted:
+        return None
+    on_branch = [pr for pr, pull in by_pr.items() if str(pull.get("branch") or "") == wanted]
+    return on_branch[0] if len(on_branch) == 1 else None
 
 
 def mint_token() -> str:

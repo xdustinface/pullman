@@ -81,10 +81,10 @@ grep -qF 'busy: set[str] = set()' "$SERVER" ||
 grep -qF 'if sess.name in printed_before:' "$SERVER" ||
   fail "busy is decided from a single poll again, so merely opening a session marks it as working"
 
-grep -qF 'self.server.printed_last = printing' "$SERVER" ||
+grep -qF 'server.printed_last = printing' "$SERVER" ||
   fail "the previous poll's printing set is never recorded, so the comparison always sees nothing"
 
-awk '/busy: set\[str\] = set\(\)/,/self.server.printed_last/' "$SERVER" | contains -F 'CONVERGE_QUIET_SECONDS' &&
+awk '/busy: set\[str\] = set\(\)/,/server.printed_last/' "$SERVER" | contains -F 'CONVERGE_QUIET_SECONDS' &&
   fail "the dismiss gate is back on the converge threshold, which answers a different question"
 
 # Whatever is printing is work somebody is waiting on, so this must not be
@@ -226,7 +226,7 @@ awk '/_RESTORE_ACTIONS = /,/}/' "$SERVER" | contains -F 'reopen-converge' ||
 
 # Every recorded kind refusing must not spend the entry: that would be the
 # removal again, with the way back gone too.
-awk '/def _restore_pr\(/,/def _maintain\(/' "$SERVER" | contains -F 'if not opened:' ||
+awk '/def _restore_pr\(/,/def _workflow\(/' "$SERVER" | contains -F 'if not opened:' ||
   fail "a restore that reopened nothing still drops the entry, so the card is gone for good"
 
 grep -qF 'data-pr-restore' "$HTML" ||

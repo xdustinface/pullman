@@ -1415,21 +1415,20 @@ facts = {
 }
 waiting = {n: 1.0 for n in facts}
 m.begin('work', names)
-advance = server.BoardHandler._advance_account_move
-handler._move_in_background = lambda *a: server.BoardHandler._move_in_background(handler, *a)
-handler._owe_login_restarts = lambda *a: None
+advance = server.advance_account_move
+server.owe_login_restarts = lambda *a: None
 
-first = advance(handler, Engine(), live, facts, waiting)
+first = advance(handler.server, Engine(), live, facts, waiting)
 print('first', sorted(first['waiting'].items()))
 print('gone', 'patchly-pr-4' not in m.pending()['sessions'])
-second = advance(handler, Engine(), live, facts, waiting)
+second = advance(handler.server, Engine(), live, facts, waiting)
 print('overlap', len([v for v in second['waiting'].values() if v == 'restarting now']))
 gate.set()
 deadline = time.time() + 5
 while time.time() < deadline and not (moved and not m.is_moving(moved[0][0])):
     time.sleep(0.02)
 print('moved', moved, m.pending()['moved'])
-third = advance(handler, Engine(), live, facts, waiting)
+third = advance(handler.server, Engine(), live, facts, waiting)
 gate.set()
 deadline = time.time() + 5
 while time.time() < deadline and len(moved) < 2:
@@ -1439,12 +1438,12 @@ print('next', [n for n, _ in moved], sorted(m.pending()['sessions']))
 # A process table that could not be read, or a session whose root could not
 # be, is no evidence that its Claude has gone, so nothing is settled.
 m.process_table = lambda: None
-blind = advance(handler, Engine(), live, facts, waiting)
+blind = advance(handler.server, Engine(), live, facts, waiting)
 print('blind', sorted(m.pending()['sessions']), blind['waiting'].get('patchly-pr-3'))
 m.process_table = lambda: rows
 class Rootless:
     def launched(self, name): return (Path('$WORK'), None)
-rootless = advance(handler, Rootless(), live, facts, waiting)
+rootless = advance(handler.server, Rootless(), live, facts, waiting)
 print('rootless', sorted(m.pending()['sessions']), rootless['waiting'].get('patchly-pr-3'))
 ")
 expect "first [('patchly-pr-1', 'restarting now'), ('patchly-pr-2', 'waiting for another session to finish moving'), ('patchly-pr-3', 'it is still running something in the background')]" \
@@ -1564,11 +1563,10 @@ class Board:
     cfg = types.SimpleNamespace(repo_root=d)
     def forget_sessions(self): pass
 handler = types.SimpleNamespace(server=types.SimpleNamespace(terminals=Terms(), board=Board(), move_waiting={}))
-handler._move_in_background = lambda *a: server.BoardHandler._move_in_background(handler, *a)
-handler._owe_login_restarts = lambda *a: None
+server.owe_login_restarts = lambda *a: None
 facts = {n: (False, 0.0, os.environ['REST']) for n in names}
 m.begin('work', names)
-got = server.BoardHandler._advance_account_move(handler, Engine(), live, facts, {n: 1.0 for n in names})
+got = server.advance_account_move(handler.server, Engine(), live, facts, {n: 1.0 for n in names})
 print('held', got['waiting'].get('patchly-pr-1'))
 print('judged', got['waiting'].get('patchly-pr-2'))
 opened.wait(5)
@@ -1800,18 +1798,18 @@ handler = types.SimpleNamespace(server=types.SimpleNamespace(login_checked_at=0.
 m.settle(moved=['x', 'y', 'z'])
 live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in roots]
 m.process_table = lambda: rows
-owe = server.BoardHandler._owe_login_restarts
-got = owe(handler, Engine(), live)
+owe = server.owe_login_restarts
+got = owe(handler.server, Engine(), live)
 rec = m.pending()
 print('poll', got is rows, rec['reason'], rec['sessions'])
 roots['patchly-pr-2'] = 203
-print('throttled', owe(handler, Engine(), live), m.pending()['sessions'])
+print('throttled', owe(handler.server, Engine(), live), m.pending()['sessions'])
 handler.server.login_checked_at = 0.0
-owe(handler, Engine(), live)
+owe(handler.server, Engine(), live)
 print('rechecked', m.pending()['sessions'])
 m.process_table = lambda: None
 handler.server.login_checked_at = 0.0
-print('blind', owe(handler, Engine(), live), m.pending()['sessions'])
+print('blind', owe(handler.server, Engine(), live), m.pending()['sessions'])
 ")
 expect "rows 5 202 1 501 zmx run patchly-pr-1 -d bash -lc claude" "the process table carries each process's owner and start, and skips a line it cannot read"
 expect "login 04 14:25:15" "the login is the operator's own login window, not another user's newer one"

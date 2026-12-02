@@ -3788,7 +3788,7 @@ import server, sessions
 by_pr = {"7": {"number": 7}}
 work = sessions.Session(name="patchly-work-a1b2c3d4e5f6", pr="a1b2c3d4e5f6",
                         kind=sessions.WORK_KIND, touched=0.0)
-attribute = server.BoardHandler._attributed_pr
+attribute = server.attributed_pr
 
 if attribute(work, by_pr) is not None:
     raise SystemExit("a run whose conversation is not recorded must fold nothing")
