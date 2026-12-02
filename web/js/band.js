@@ -21,6 +21,7 @@ function renderBand() {
   renderCoordinator();
 
   renderModels();
+  renderPrompts();
   renderLanes();
   // Chrome like the model pickers, and drawn from the same place for the same
   // reason: the work panel is rebuilt from the merge queue's own pass, and a
@@ -158,6 +159,57 @@ function renderDevRed() {
   node.textContent = line.text;
   node.title = line.title;
 }
+
+// ---------------------------------------------------------------------------
+// Permission prompts
+// ---------------------------------------------------------------------------
+/* The chip names whether new sessions ask before acting, and opens the panel
+   that switches it. The board's answer is what is drawn, never this tab's. */
+function renderPrompts() {
+  const node = el("promptsbtn");
+  const on = ((STATE && STATE.settings) || {}).prompts !== "off";
+  node.hidden = !STATE;
+  node.textContent = on ? "Prompts on" : "Prompts off";
+  node.title = on
+    ? "New sessions ask before running a command or changing a file. Click to change."
+    : "New sessions act without asking. Click to change.";
+  el("prompts-head").textContent = on ? "Prompts are on" : "Prompts are off";
+  el("prompts-switch").textContent = on ? "Turn prompts off" : "Turn prompts on";
+}
+
+async function setPrompts(value) {
+  try {
+    const res = await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompts: value }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.ok) {
+      if (STATE && STATE.settings) STATE.settings.prompts = value;
+      toast(body.message || "saved");
+    } else {
+      toast(body.message || body.error || `the board refused this (${res.status})`, null, true);
+    }
+  } catch (err) {
+    toast(`the board could not save that: ${err}`, null, true);
+  }
+  renderPrompts();
+  ETAG = null;
+  poll();
+}
+
+document.addEventListener("click", e => {
+  const act = e.target instanceof Element ? e.target.closest("[data-prompts]") : null;
+  if (!act) return;
+  const kind = act.dataset.prompts;
+  if (kind === "open") el("promptsdim").hidden = false;
+  else if (kind === "close") el("promptsdim").hidden = true;
+  else if (kind === "switch") {
+    el("promptsdim").hidden = true;
+    setPrompts(((STATE && STATE.settings) || {}).prompts === "off" ? "on" : "off");
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Claude accounts

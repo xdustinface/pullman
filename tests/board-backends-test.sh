@@ -240,8 +240,8 @@ for fresh in (True, False):
     cmd, _ = actions.claude._claude_command("7", "main", pathlib.Path("/tmp"), fresh)
     # Counted per launch, since a fresh command carries two: the one that
     # starts the conversation and the one that resumes it when run again.
-    launches = cmd.count("claude --permission-mode")
-    if not launches or cmd.count(actions.claude.CLAUDE_ENV_GUARD + " claude --permission-mode") != launches:
+    launches = cmd.count(" claude ")
+    if not launches or cmd.count(actions.claude.CLAUDE_ENV_GUARD + " claude ") != launches:
         raise SystemExit("a board-launched Claude is missing the env scrub: " + cmd[:80])
 if "-u CLAUDE_CODE_CHILD_SESSION" not in actions.claude.CLAUDE_ENV_GUARD:
     raise SystemExit("the guard no longer strips the child marker")

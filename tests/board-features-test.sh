@@ -22,6 +22,7 @@ py() {
 	PYTHONPATH="$BOARD" python3 - "$WORK" "$FIXTURES" 2>&1 <<PY
 import pathlib, sys
 import config, features, sessions, state
+import actions.common
 work = pathlib.Path(sys.argv[1])
 fixtures = pathlib.Path(sys.argv[2])
 state.adopt(work / "state")
@@ -246,5 +247,85 @@ print("tiered", judge(tiered, "ios"))
 expect "plain ('verified', None)" "without tier or push keys, a passing artifact is a plain pass"
 expect "push ('unverified', None) True" "a push_subset_label artifact from a push vouches for nothing, and the detail names the run command"
 expect "tiered ('unverified', 'fast')" "a fast pass on a tiered label with no tier script is not taken as enough"
+
+section "[claude]: how sessions launch, and the prompts switch"
+
+OUT=$(py '
+import actions.claude, actions.preferences, settings, snapshot
+def launch(model=None):
+    return actions.claude._claude_launch("main", model)
+bare = load("name = \"rocket\"\n")
+actions.claude.adopt(bare.claude)
+print("bare", actions.claude.claude_cmd(), "--permission-mode" in launch(), "--model" in launch())
+board = snapshot.Board(bare)
+print("chip", board.snapshot(blocking=True)["settings"]["prompts"])
+print("switch", actions.preferences.settings_action({"prompts": "off"}).message)
+print("after", actions.claude.claude_cmd(), board.snapshot(blocking=True)["settings"]["prompts"])
+board.close()
+try:
+    actions.preferences.settings_action({"prompts": "maybe"})
+except actions.common.ActionError:
+    print("refused junk")
+cfg = load("name = \"rocket\"\n[claude]\ncommand = \"/opt/claude\"\npermission_mode = \"acceptEdits\"\nmodel = \"sonnet\"\nbrief_dir = \"briefs\"\n")
+actions.claude.adopt(cfg.claude)
+settings.save({})
+print("config", actions.claude.claude_cmd(), "--model sonnet" in launch(), "--model opus" in launch("opus"))
+settings.set_model("haiku")
+print("board model", "--model haiku" in launch())
+settings.set_prompts("on")
+print("on keeps", actions.claude.claude_cmd())
+settings.set_prompts("off")
+print("off", actions.claude.claude_cmd())
+bypass = load("name = \"rocket\"\n[claude]\npermission_mode = \"bypassPermissions\"\n")
+actions.claude.adopt(bypass.claude)
+settings.save({})
+print("bypass", actions.claude.claude_cmd())
+settings.set_prompts("on")
+print("on drops", actions.claude.claude_cmd())
+actions.claude.adopt(cfg.claude)
+print("brief fallback", actions.claude.brief_file("ask.md") == actions.claude.PROMPTS_DIR / "ask.md")
+(work / "repo" / "briefs").mkdir()
+(work / "repo" / "briefs" / "ask.md").write_text("brief")
+print("brief own", actions.claude.brief_file("ask.md") == (work / "repo").resolve() / "briefs" / "ask.md")
+for bad in ("permission_mode = \"yolo\"", "model = \"gpt\"", "command = \"\""):
+    try:
+        load("name = \"rocket\"\n[claude]\n" + bad + "\n")
+        print("accepted", bad)
+    except config.ConfigError:
+        print("refused claude")
+')
+expect "bare claude False False" "with no [claude], sessions launch plain claude with Claude's normal prompting and no model flag"
+expect "chip on" "and the header chip says prompts are on"
+expect "switch sessions started from now on will act without asking" "switching prompts off says it applies to sessions started from now on"
+expect "after claude --permission-mode bypassPermissions off" "and from then on sessions start without prompts, with the chip saying so"
+expect "refused junk" "a prompts value that is neither on nor off is refused"
+expect "config /opt/claude --permission-mode acceptEdits True True" "[claude] names the command, the mode and a default model a card still overrides"
+expect "board model True" "the board's own model dropdown beats the config's default"
+expect "on keeps /opt/claude --permission-mode acceptEdits" "prompts on keeps a configured mode that asks"
+expect "off /opt/claude --permission-mode bypassPermissions" "prompts off overrides the config"
+expect "bypass claude --permission-mode bypassPermissions" "a config can ask for no prompts itself"
+expect "on drops claude" "and prompts on removes that mode, leaving Claude's normal prompting"
+expect "brief fallback True" "a brief brief_dir does not hold comes from the board's own prompts"
+expect "brief own True" "one it holds is used first"
+[ "$(printf '%s\n' "$OUT" | grep -c '^refused claude$')" = 3 ] && pass "a [claude] value that cannot be launched is refused" || fail "claude refusals: $OUT"
+
+if have node "the prompts chip cannot be drawn"; then
+	OUT=$(page_js - <<'JS'
+STATE = { settings: { prompts: "on" } };
+renderPrompts();
+console.log("on", el("promptsbtn").hidden, el("promptsbtn").textContent, "|", el("prompts-switch").textContent);
+STATE.settings.prompts = "off";
+renderPrompts();
+console.log("off", el("promptsbtn").textContent, "|", el("prompts-switch").textContent);
+JS
+)
+	expect "on false Prompts on | Turn prompts off" "the header chip names the current mode and the panel offers the other"
+	expect "off Prompts off | Turn prompts on" "and follows the board when prompts are off"
+	if grep -q "applies to sessions started after it" "$BOARD/web/index.html"; then
+		pass "the panel says the switch reaches sessions started afterwards"
+	else
+		fail "the prompts panel does not say when the switch applies"
+	fi
+fi
 
 finish

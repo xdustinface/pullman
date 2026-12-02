@@ -35,6 +35,9 @@
          which is what an operator asking for their machine back means. Hidden
          on a board whose config has no build-lane pool to resize. -->
     <select class="rbtn tiny" id="boardlanes" hidden></select>
+    <!-- Whether the sessions this board starts ask before acting. Opens a small
+         panel saying what each choice means, since the choice is a trade. -->
+    <button class="runnerbtn" id="promptsbtn" hidden data-prompts="open"></button>
     <button class="runnerbtn coord" id="coordbtn" hidden>Coordinator</button>
     <button class="runnerbtn" id="askbtn" title="Ask anything, in one session kept open for it (⌘K)">Ask</button>
     <button class="runnerbtn" id="todobtn" data-todo="open" title="Write a new work prompt (⌘N)">New</button>
@@ -107,6 +110,23 @@
         <span class="sp"></span>
         <button class="rbtn" data-lane="cancel">Cancel</button>
         <button class="rbtn primary" data-lane="apply" id="lane-apply">Apply</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Switching permission prompts for the sessions this board starts. -->
+  <div class="composedim" id="promptsdim" hidden>
+    <div class="composecard" role="dialog" aria-modal="true" aria-label="Permission prompts">
+      <div class="composehead" id="prompts-head"></div>
+      <div class="composenote">With prompts on, each session asks before it runs a command or
+        changes a file, so nothing happens without your approval. With prompts off, sessions act
+        without asking, which is faster but lets them run anything on this machine.</div>
+      <div class="composenote">The switch applies to sessions started after it. A running session
+        keeps the mode it started with.</div>
+      <div class="composeacts">
+        <span class="sp"></span>
+        <button class="rbtn" data-prompts="close">Cancel</button>
+        <button class="rbtn go" id="prompts-switch" data-prompts="switch"></button>
       </div>
     </div>
   </div>

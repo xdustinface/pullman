@@ -18,6 +18,7 @@ from pathlib import Path
 
 import platforms
 import sessions
+import settings
 import state
 
 # Patterns are matched against the whole command line, so these are chosen to be
@@ -372,6 +373,28 @@ class WorkConfig:
     prefix: str | None = None
 
 
+# The `--permission-mode` values Claude takes. An allow-list, because the value
+# reaches the shell line a session is launched with.
+PERMISSION_MODES = ("default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions")
+
+
+@dataclass(frozen=True)
+class ClaudeConfig:
+    """How the board launches Claude.
+
+    `permission_mode` unset passes no flag, so Claude prompts as it normally
+    does. The board's own settings can switch prompts off or on over it.
+    `model` is the default when neither a card nor the board's dropdown picks
+    one. `brief_dir` is where the ask, coordinator and dev-red lead briefs are
+    looked for first, before the board's own `prompts/`.
+    """
+
+    command: str = "claude"
+    permission_mode: str | None = None
+    model: str | None = None
+    brief_dir: Path | None = None
+
+
 @dataclass(frozen=True)
 class ThemeConfig:
     """The stylesheet tokens `[theme]` sets over the page's own, per theme.
@@ -411,6 +434,7 @@ class BoardConfig:
     providers: tuple[ExecProviderConfig, ...] = field(default_factory=tuple)
     actions: ActionsConfig = field(default_factory=ActionsConfig)
     work: WorkConfig = field(default_factory=WorkConfig)
+    claude: ClaudeConfig = field(default_factory=ClaudeConfig)
 
     def pool(self, kind: str) -> PoolConfig | None:
         for pool in self.pools:
@@ -565,6 +589,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         providers=providers,
         actions=_actions(table.get("actions", legacy.get("actions")), source),
         work=_work(table.get("work", legacy.get("work")), source),
+        claude=_claude(table.get("claude"), repo_root, source),
     )
 
 
@@ -703,6 +728,32 @@ def _actions(table: object, source: Path | None) -> ActionsConfig:
             raise ConfigError(f"{where}: {key} must be one line")
         commands[key] = value
     return ActionsConfig(commands=commands)
+
+
+def _claude(table: object, repo_root: Path, source: Path | None) -> ClaudeConfig:
+    where = f"{source or '<config>'} [claude]"
+    if table is None:
+        return ClaudeConfig()
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where} must be a table")
+    command = table.get("command", "claude")
+    if not isinstance(command, str) or not command.strip() or "\n" in command:
+        raise ConfigError(f"{where}: command must be one line naming Claude")
+    mode = table.get("permission_mode")
+    if mode is not None and mode not in PERMISSION_MODES:
+        raise ConfigError(f"{where}: permission_mode must be one of {', '.join(PERMISSION_MODES)}")
+    model = table.get("model")
+    if model is not None and not settings.clean_model(model):
+        raise ConfigError(f"{where}: model {model!r} is not one the board can launch")
+    brief_dir = table.get("brief_dir")
+    if brief_dir is not None and (not isinstance(brief_dir, str) or not brief_dir):
+        raise ConfigError(f"{where}: brief_dir must name a directory")
+    return ClaudeConfig(
+        command=command.strip(),
+        permission_mode=mode,
+        model=settings.clean_model(model) if model else None,
+        brief_dir=_resolve(brief_dir, repo_root) if brief_dir else None,
+    )
 
 
 def _work(table: object, source: Path | None) -> WorkConfig:

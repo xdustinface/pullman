@@ -13,11 +13,40 @@ import account_moves
 import sessions
 import settings
 import workflow
+from config import ClaudeConfig
 
-# Bypass rather than auto: the classifier's per-command round trip is a token
-# cost on sessions that are almost entirely shell, and deny rules still apply in
-# this mode, which is where the guardrails live.
-CLAUDE_CMD = "claude --permission-mode bypassPermissions"
+# How this board launches Claude, from its `[claude]` section. Adopted by the
+# board at start, like the session names, because every launch path reads it.
+_CLAUDE = ClaudeConfig()
+
+# What the board's prompts switch puts in place of the configured mode.
+PROMPTS_OFF_MODE = "bypassPermissions"
+
+
+def adopt(claude: ClaudeConfig) -> None:
+    """Launch every session from now on as `claude` says."""
+    global _CLAUDE
+    _CLAUDE = claude
+
+
+def permission_mode() -> str | None:
+    """The `--permission-mode` sessions start with, or None for Claude's own prompting.
+
+    The operator's switch beats the config. Switching prompts on drops only a
+    configured mode that never asks, and keeps any other one.
+    """
+    chosen = settings.prompts()
+    if chosen == "off":
+        return PROMPTS_OFF_MODE
+    if chosen == "on" and _CLAUDE.permission_mode == PROMPTS_OFF_MODE:
+        return None
+    return _CLAUDE.permission_mode
+
+
+def claude_cmd() -> str:
+    """Claude and its permission flag, as a session's launch line starts it."""
+    mode = permission_mode()
+    return f"{_CLAUDE.command} --permission-mode {mode}" if mode else _CLAUDE.command
 
 
 # Scrubbed onto the front of every Claude the board launches. The sessions run
@@ -205,9 +234,9 @@ def conversation_age(
 def _model_flag(model: object) -> str:
     """The `--model` this session launches with, or nothing at all.
 
-    Resolution order is the card, then the board's default, then no flag —
-    which leaves the operator's own Claude configuration to choose, and is what
-    every session did before this existed. A card is asked first so that
+    Resolution order is the card, then the board's default, then `[claude]
+    model`, then no flag, which leaves the operator's own Claude configuration
+    to choose. A card is asked first so that
     picking a model for one prompt does not become a standing change, and the
     board default is read *here*, at launch, rather than copied onto the card
     when it was written: changing the default is meant to reach the prompts
@@ -218,7 +247,7 @@ def _model_flag(model: object) -> str:
     Anything not on the list leaves the flag off rather than raising, so a
     retired alias on an old card costs the default, never the session.
     """
-    chosen = settings.clean_model(model) or settings.model()
+    chosen = settings.clean_model(model) or settings.model() or _CLAUDE.model
     return f" --model {chosen}" if chosen else ""
 
 
@@ -244,7 +273,7 @@ def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -
     # (scripts/lib/dev-red-priority.sh). Here rather than at its first start, since
     # an account switch relaunches it through this line too.
     env = " PATCHLY_DEV_RED=1" if kind == sessions.DEV_RED_KIND else ""
-    return f"{CLAUDE_ENV_GUARD}{env} {CLAUDE_CMD}{_model_flag(model)}{extra}"
+    return f"{CLAUDE_ENV_GUARD}{env} {claude_cmd()}{_model_flag(model)}{extra}"
 
 
 def _fixed_name(kind: str) -> str | None:
@@ -352,10 +381,19 @@ def consume_fresh(name: str) -> bool:
     return FRESH_REPLAY.pop(name, None) is not None
 
 
-ASK_BRIEF = Path(__file__).resolve().parent.parent / "prompts" / "ask.md"
+PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 
 
-COORD_BRIEF = Path(__file__).resolve().parent.parent / "prompts" / "coordinator.md"
+def brief_file(name: str) -> Path:
+    """The brief called `name`: from `[claude] brief_dir` when it has one, else the board's."""
+    if _CLAUDE.brief_dir is not None and (_CLAUDE.brief_dir / name).is_file():
+        return _CLAUDE.brief_dir / name
+    return PROMPTS_DIR / name
+
+
+ASK_BRIEF = "ask.md"
+COORD_BRIEF = "coordinator.md"
+DEV_RED_BRIEF = "dev-red-lead.md"
 
 
 def _brief(kind: str) -> Path | None:
@@ -365,4 +403,5 @@ def _brief(kind: str) -> Path | None:
     days, because a conversation that long is compacted, and a brief typed into
     it would be summarised away with everything else.
     """
-    return {sessions.ASK_KIND: ASK_BRIEF, sessions.COORD_KIND: COORD_BRIEF}.get(kind)
+    name = {sessions.ASK_KIND: ASK_BRIEF, sessions.COORD_KIND: COORD_BRIEF}.get(kind)
+    return brief_file(name) if name else None

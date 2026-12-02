@@ -169,7 +169,8 @@ def tick(at):
 s = tick(now)
 name, cwd, command = eng.started[0]
 print("start", len(eng.started), name, cwd == checkout, s["step"], s["in_scope"])
-print("brief", f"--append-system-prompt-file {actions.claude.COORD_BRIEF}" in command, coordinator.BRIEF == actions.claude.COORD_BRIEF)
+brief = actions.claude.brief_file(actions.claude.COORD_BRIEF)
+print("brief", f"--append-system-prompt-file {brief}" in command, str(brief) in eng.prompts[0])
 print("named", f"--name {sessions.fixed_name(sessions.COORD_KIND)}" in command)
 print("launch", "#7 converging" in eng.prompts[0], "#8 @bbbbbbbbb not converged yet" in eng.prompts[0])
 s = tick(now + 60)

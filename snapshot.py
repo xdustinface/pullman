@@ -21,6 +21,7 @@ import threading
 import time
 from pathlib import Path
 
+import actions.claude
 import backends
 import backlog
 import conversations
@@ -106,6 +107,7 @@ class Board:
         self.features = features.of(cfg)
         # Before anything names a session: the names are this board's alone.
         sessions.adopt(cfg.name)
+        actions.claude.adopt(cfg.claude)
         self.cache = Cache(name=cfg.name, workers=BACKGROUND_WORKERS)
         # The last assembled snapshot, reused for a beat. See `snapshot`.
         self._memo: tuple[float, int, dict] | None = None
@@ -582,6 +584,9 @@ class Board:
                     "models": [
                         {"id": m, "label": settings.MODEL_LABELS.get(m, m)} for m in settings.MODELS
                     ],
+                    # Whether sessions started now ask before acting: the
+                    # operator's switch over `[claude] permission_mode`.
+                    **self._prompt_settings(),
                     # How wide the machine is open for builds. The agent figure
                     # rides along because it is what the number actually costs
                     # an agent, and deriving it on the page would put the pool's
@@ -1174,6 +1179,13 @@ class Board:
         """The build-lane pool this board can resize, or None if it has none."""
         pools = self.cfg.pools_of("slots")
         return pools[0] if pools else None
+
+    def _prompt_settings(self) -> dict:
+        mode = actions.claude.permission_mode()
+        return {
+            "prompts": "off" if mode == actions.claude.PROMPTS_OFF_MODE else "on",
+            "permission_mode": mode,
+        }
 
     def _lane_settings(self) -> dict:
         pool = self.lane_pool()

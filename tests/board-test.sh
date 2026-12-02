@@ -2815,8 +2815,8 @@ print('board', flag(actions.claude._claude_command('3', 'main', here, False)[0])
 print('override', flag(actions.claude._claude_command('4', 'main', here, False, model='haiku')[0]))
 cmd = actions.claude._claude_command('5', 'main', here, False, model='x; rm -rf /')[0]
 print('junk', flag(cmd), 'rm -rf' not in cmd)
-launches = cmd.count('claude --permission-mode')
-print('guard', launches > 0 and cmd.count(actions.claude.CLAUDE_ENV_GUARD + ' claude --permission-mode') == launches)
+launches = cmd.count(' claude ')
+print('guard', launches > 0 and cmd.count(actions.claude.CLAUDE_ENV_GUARD + ' claude ') == launches)
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "bare none" ] \
     && pass "a board with no model set launches exactly the command it always did" || fail "bare: $OUT"
@@ -4495,7 +4495,7 @@ first = actions.work.start_ask(home, engine=e)
 cid = workflow.claude_id(sessions.ASK_ID, sessions.ASK_KIND)
 print('first', first.command[0], first.message, e.calls[-1][1] == home)
 cmd = e.calls[-1][2]
-print('briefed', f'--append-system-prompt-file {actions.claude.ASK_BRIEF}' in cmd, cid in cmd)
+print('briefed', f'--append-system-prompt-file {actions.claude.brief_file(actions.claude.ASK_BRIEF)}' in cmd, cid in cmd)
 transcript(cid)
 e.up.clear()
 again = actions.work.start_ask(home, engine=e)

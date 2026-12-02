@@ -33,6 +33,7 @@ import time
 from pathlib import Path
 
 import account_moves
+import actions.claude
 import actions.common
 import actions.pr_sessions
 import actions.work
@@ -61,7 +62,6 @@ RESPAWN_WINDOW_SECONDS = 3600.0
 # can stop `base-broken` after its claims were fixed, and only a sweep finds it.
 SWEEP_EVERY_SECONDS = 300.0
 
-BRIEF = Path(__file__).resolve().parent / "prompts" / "dev-red-lead.md"
 RECORD = "dev-red.json"
 
 
@@ -190,9 +190,14 @@ def lead_step(open_ids: list[str], lead: str, memory: dict, now: float) -> str:
     return "wait"
 
 
+def brief() -> Path:
+    """The lead's brief, which `[claude] brief_dir` can supply."""
+    return actions.claude.brief_file(actions.claude.DEV_RED_BRIEF)
+
+
 def launch_message(open_ids: list[str], checkout: Path) -> str:
     return (
-        f"You are the dev-red lead. Read {BRIEF} and follow it to the end. "
+        f"You are the dev-red lead. Read {brief()} and follow it to the end. "
         f"Open claims right now: {', '.join(open_ids)}. Main checkout: {checkout}."
     )
 
@@ -200,7 +205,7 @@ def launch_message(open_ids: list[str], checkout: Path) -> str:
 def nudge_message(open_ids: list[str]) -> str:
     return (
         f"dev-red: claims still open: {', '.join(open_ids)}, and your turn has ended. "
-        f"Carry on with your brief ({BRIEF}) from step 1. Never ask, and never stop "
+        f"Carry on with your brief ({brief()}) from step 1. Never ask, and never stop "
         "while a claim is open."
     )
 

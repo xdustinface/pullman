@@ -42,6 +42,7 @@ import time
 from pathlib import Path
 
 import account_moves
+import actions.claude
 import actions.common
 import actions.work
 import backends
@@ -58,7 +59,6 @@ TICK_SECONDS = 60.0
 # Older than this a pull request is dormant, and left alone unless it moves.
 DORMANT_SECONDS = 7 * 86400
 
-BRIEF = Path(__file__).resolve().parent / "prompts" / "coordinator.md"
 DIR = "coordinator"
 RECORD = "supervisor.json"
 # Written by the session, read by the board for the header.
@@ -281,7 +281,8 @@ def _machine(problems: list[str]) -> str:
 def launch_message(lines: dict[str, str], checkout: Path, machine: list[str] = ()) -> str:
     ordered = [lines[pr] for pr in sorted(lines, key=int, reverse=True)]
     return (
-        f"You are the board's coordinator. Your brief is your system prompt ({BRIEF}). "
+        "You are the board's coordinator. Your brief is your system prompt "
+        f"({actions.claude.brief_file(actions.claude.COORD_BRIEF)}). "
         f"Main checkout: {checkout}. Your directory: {directory()}. "
         f"Your session name: {sessions.fixed_name(sessions.COORD_KIND)}. "
         "Run a pass now. The board read every pull request in scope as:\n"
