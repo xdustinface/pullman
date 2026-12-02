@@ -642,7 +642,7 @@ grep -q '"pins": sorted(' "$BOARD/server.py" \
 	&& pass "the workflow answer carries the pin list the page reads" \
 	|| fail "the workflow answer no longer sends pins, so every pin is written and dropped"
 
-grep -q 'body.pins' "$BOARD/web/index.html" \
+grep -q 'body.pins' "$PAGE_SRC" \
 	&& pass "and the page still reads it from there" \
 	|| fail "the page no longer reads body.pins"
 

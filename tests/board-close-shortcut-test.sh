@@ -26,7 +26,7 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-HTML="$BOARD/web/index.html"
+HTML="$PAGE_SRC"
 SHELL_SRC="$BOARD/shell/BoardShell.swift"
 
 for f in "$HTML" "$SHELL_SRC"; do

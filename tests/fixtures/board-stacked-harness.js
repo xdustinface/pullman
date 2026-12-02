@@ -1,10 +1,9 @@
-// Drives `isStacked()` (extracted from web/index.html).
+// Drives the page's `isStacked()`, loaded by load-page.js.
 //
 // A stacked pull request targets another branch rather than the trunk. Merging
 // one lands it in its parent rather than in the trunk, so it must never reach
 // the ready column however green it is. `base` is what GitHub says it targets,
 // so this needs no local branch and no guessing.
-let STATE;
 let fails = 0;
 function run(name, trunk, base, expect) {
   STATE = { project: { trunk } };

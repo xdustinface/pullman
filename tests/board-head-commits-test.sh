@@ -21,7 +21,7 @@ set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-HTML="$BOARD/web/index.html"
+HTML="$PAGE_SRC"
 
 if PYTHONPATH="$BOARD" python3 <<'PY'
 import os

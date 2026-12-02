@@ -1,4 +1,4 @@
-// Drives `transferPaths()` (extracted from web/index.html).
+// Drives the page's `transferPaths()`, loaded by load-page.js.
 //
 // The invariant: a pasted screenshot reaches the prompt as a path whether or
 // not the board can read the pasteboard itself. The browser empties a paste's
@@ -13,14 +13,13 @@ function check(name, cond, detail) {
   console.log("  FAIL " + name + (detail ? " — " + detail : ""));
 }
 
-const TOKEN = "t";
 let toasts = [];
 let uploads = [];
 let boardPaths = [];
-function toast(msg) { toasts.push(msg); }
+toast = msg => { toasts.push(msg); };
 const later = () => new Promise(r => setTimeout(r, 5));
 
-async function fetch(url, opts) {
+fetch = async (url, opts) => {
   await later();
   if (url.startsWith("/api/clipboard/files")) {
     return { ok: true, json: async () => ({ paths: boardPaths }) };
@@ -30,7 +29,7 @@ async function fetch(url, opts) {
     return { ok: true, json: async () => ({ path: "/drops/" + opts.body.name }) };
   }
   throw new Error("unexpected fetch " + url);
-}
+};
 
 // A clipboard whose contents vanish when the event that carried them ends,
 // the way WebKit's and Chrome's do.

@@ -23,12 +23,12 @@
 #
 # Run standalone, optionally against a known-broken copy of the page:
 #
-#   bash tests/board-conflict-badge-test.sh [path/to/index.html]
+#   bash tests/board-conflict-badge-test.sh [path/to/page-source]
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-HTML="${1:-$BOARD/web/index.html}"
+HTML="${1:-$PAGE_SRC}"
 
 [[ -f $HTML ]] || { fail "$HTML is missing"; finish; }
 

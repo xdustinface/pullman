@@ -1,4 +1,4 @@
-// Drives `partitionPulls()` (extracted from web/index.html).
+// Drives the page's `partitionPulls()`, loaded by load-page.js.
 //
 // The invariant: every open pull request lands in exactly one column, and a
 // stacked one lands only in progress. Both halves were broken in the first

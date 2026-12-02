@@ -1328,7 +1328,7 @@ section "the theme is remembered"
 # contract the browser check relies on: the theme is resolved in the head,
 # before the body paints, and it is stored. A day frame that flips to night on
 # every load is the fault being prevented.
-PAGE="$BOARD/web/index.html"
+PAGE="$PAGE_SRC"
 # The check below, held in a variable so its `if` needs no nested heredoc.
 DISMISS_PY='
 import os, sys
@@ -1338,9 +1338,12 @@ tail = src[i:i + 400].split("closeAccounts();", 1) if i >= 0 else []
 sys.exit(0 if len(tail) > 1 and tail[1].lstrip().startswith("}, true)") else 1)
 '
 HEAD=$(python3 - <<PYEOF
-import pathlib
+import pathlib, re
+web = pathlib.Path("$BOARD/web")
 text = pathlib.Path("$PAGE").read_text()
-head = text[: text.index("</head>")]
+# The head as the browser runs it: its markup and the scripts it loads.
+head = (web / "index.html").read_text().split("</head>")[0]
+head += "".join((web / src).read_text() for src in re.findall(r'<script src="(js/[^"]+)"', head))
 print("stored" if 'localStorage.getItem("board.theme")' in head else "missing")
 print("system" if "prefers-color-scheme: dark" in head else "missing")
 print("applied" if 'setAttribute("data-theme"' in head else "missing")
@@ -2771,7 +2774,7 @@ print('guard', launches > 0 and cmd.count(actions.CLAUDE_ENV_GUARD + ' claude --
 # that the snapshot is the only list.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import re, pathlib, settings
-page = pathlib.Path('$BOARD/web/index.html').read_text()
+page = pathlib.Path('$PAGE_SRC').read_text()
 # A model literal hard-coded into an option would be a second list.
 literals = set(re.findall(r'<option value=\"(fable|opus|sonnet|haiku)\"', page))
 print('hardcoded', sorted(literals) or 'none')
@@ -2917,32 +2920,12 @@ section "a copied selection is text, not the grid it was drawn on"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    SEL_JS=$(mktemp -t board-selection-XXXXXX.js)
-    if python3 - "$BOARD" "$SEL_JS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-pieces = []
-for anchor in ("function selectionAsText() {", "function reflowScreenRows("):
-    start = page.index(anchor)
-    pieces.append(page[start:page.index("\n}\n", start) + 3])
-i = page.index("const SCREEN_ITEM_START =")
-pieces.append(page[i:page.index("\n", i) + 1])
-harness = (fixtures / "board-selection-harness.js").read_text()
-out.write_text("\n".join(pieces) + "\nlet TERM;\n" + harness)
-EXTRACT
-    then
-        if OUT=$(node "$SEL_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^/  /' | sed 's/^    ok/  ok /'
-            pass "every selection case round-trips as written text"
-        else
-            fail "selection copy: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-selection-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^/  /' | sed 's/^    ok/  ok /'
+        pass "every selection case round-trips as written text"
     else
-        fail "could not extract selectionAsText() from the page — has it been renamed?"
+        fail "selection copy: $(echo "$OUT" | grep -A2 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$SEL_JS"
 fi
 
 section "a path in the terminal is clickable wherever it is scrolled to"
@@ -2950,32 +2933,12 @@ section "a path in the terminal is clickable wherever it is scrolled to"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    PL_JS=$(mktemp -t board-pathlinks-XXXXXX.js)
-    if python3 - "$BOARD" "$PL_JS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-pieces = []
-for anchor in ("const PATH_RE =", "const PATH_TRAILING =", "const PATH_LINE_SUFFIX ="):
-    i = page.index(anchor)
-    pieces.append(page[i:page.index("\n", i) + 1])
-start = page.index("function pathLinks(row) {")
-end = page.index("\n}\n", start) + 3
-harness = (fixtures / "board-pathlinks-harness.js").read_text()
-out.write_text("".join(pieces) + "\n" + harness + "\n" + page[start:end])
-EXTRACT
-    then
-        if OUT=$(node "$PL_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "a path resolves from the line it is actually on"
-        else
-            fail "path links: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-pathlinks-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "a path resolves from the line it is actually on"
     else
-        fail "could not extract pathLinks() from the page — has it been renamed?"
+        fail "path links: $(echo "$OUT" | grep -A2 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$PL_JS"
 fi
 
 section "a pin lifts a card over the whole column, not over its own group"
@@ -2983,30 +2946,12 @@ section "a pin lifts a card over the whole column, not over its own group"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    PN_JS=$(mktemp -t board-pins-XXXXXX.js)
-    if python3 - "$BOARD" "$PN_JS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-fn = ""
-for name in ("function isPinned(", "function pinnedPRs(", "function pinnedCards(", "function readyColumn("):
-    start = page.index(name)
-    fn += page[start:page.index("\n}\n", start) + 3] + "\n"
-harness = (fixtures / "board-pins-harness.js").read_text()
-out.write_text("let PINS;\n" + fn + "\n" + harness)
-EXTRACT
-    then
-        if OUT=$(node "$PN_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "a pinned card leads the column whichever group it came from"
-        else
-            fail "pins: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-pins-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "a pinned card leads the column whichever group it came from"
     else
-        fail "could not extract the pin helpers from the page — have they been renamed?"
+        fail "pins: $(echo "$OUT" | grep -A2 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$PN_JS"
 fi
 
 section "a pasted screenshot becomes a path in the prompt"
@@ -3014,33 +2959,14 @@ section "a pasted screenshot becomes a path in the prompt"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    PS_JS=$(mktemp -t board-paste-XXXXXX.js)
-    if python3 - "$BOARD" "$PS_JS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-fn = ""
-for name in ("async function transferPaths(", "async function storeFile(",
-             "async function clipboardPaths(", "function uriListPaths("):
-    start = page.index(name)
-    fn += page[start:page.index("\n}\n", start) + 3] + "\n"
-harness = (fixtures / "board-paste-harness.js").read_text()
-out.write_text(harness.replace("(async () => {", fn + "\n(async () => {", 1))
-EXTRACT
-    then
-        if OUT=$(node "$PS_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "a paste keeps its bytes for the board, whether or not the pasteboard could be read"
-        else
-            fail "paste: $(echo "$OUT" | grep -A2 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-paste-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "a paste keeps its bytes for the board, whether or not the pasteboard could be read"
     else
-        fail "could not extract the paste helpers from the page — have they been renamed?"
+        fail "paste: $(echo "$OUT" | grep -A2 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$PS_JS"
 fi
-grep -q 'mountPathTarget(el("todo-prompt"), text => insertAtCaret(el("todo-prompt"), text));' "$BOARD/web/index.html" \
+grep -q 'mountPathTarget(el("todo-prompt"), text => insertAtCaret(el("todo-prompt"), text));' "$PAGE_SRC" \
     && pass "the new work prompt box takes pasted and dropped files" \
     || fail "the new work prompt box no longer takes pasted files"
 
@@ -3051,28 +2977,19 @@ section "a pull request card names its last commit"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    OUT=$(python3 - "$BOARD" <<'EXTRACT' | node 2>&1
-import pathlib, sys
-page = (pathlib.Path(sys.argv[1]) / "web/index.html").read_text()
-start = page.index("const esc = s =>")
-js = page[start:page.index("\n\n", start)] + "\n"
-start = page.index("function branchLine(")
-js += page[start:page.index("\n}\n", start) + 3]
-js += """
+    OUT=$(page_js - 2>&1 <<'JS'
 const sha = "0123456789abcdef0123456789abcdef01234567";
 const on = branchLine({ branch: "fix/a-long-branch", head_sha: sha });
 const off = branchLine({ branch: "fix/a-long-branch", head_sha: null });
 console.log(on.includes(">0123456789<") && on.includes(sha) && on.includes(">fix/a-long-branch<")
   && !off.includes("prsha") && off.includes(">fix/a-long-branch<") ? "ok" : on + " | " + off);
-"""
-print(js)
-EXTRACT
+JS
 )
     [ "$OUT" = "ok" ] \
         && pass "the card shows the branch's last commit, and only when GitHub named one" \
         || fail "branch line: $OUT"
 fi
-grep -A 2 -F '.prbranch .prsha' "$BOARD/web/index.html" | grep -qF 'flex: none' \
+grep -A 2 -F '.prbranch .prsha' "$PAGE_SRC" | grep -qF 'flex: none' \
     && pass "and a long branch name truncates before the commit does" \
     || fail "the commit on the card can be truncated by a long branch name"
 
@@ -3081,14 +2998,7 @@ section "accounts that need a login share one row"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    OUT=$(python3 - "$BOARD" <<'EXTRACT' | node 2>&1
-import pathlib, sys
-page = (pathlib.Path(sys.argv[1]) / "web/index.html").read_text()
-start = page.index("const esc = s =>")
-js = page[start:page.index("\n\n", start)] + "\n"
-start = page.index("function accountLoginRow(")
-js += page[start:page.index("\n}\n", start) + 3]
-js += """
+    OUT=$(page_js - 2>&1 <<'JS'
 const two = accountLoginRow([{ name: "five", kind: "dead" }, { name: "one", kind: "nologin" }]);
 const one = accountLoginRow([{ name: "four", kind: "nologin" }]);
 const checks = [
@@ -3101,15 +3011,13 @@ const checks = [
 ];
 const bad = checks.filter(([ok]) => !ok).map(([, what]) => what);
 console.log(bad.length ? bad.join("; ") + " | " + two : "ok");
-"""
-print(js)
-EXTRACT
+JS
 )
     [ "$OUT" = "ok" ] \
         && pass "idle accounts with no working login collapse into one row with each login command" \
         || fail "account login row: $OUT"
 fi
-grep -qF 'vs.filter(v => !v.active && (v.kind === "nologin" || v.kind === "dead"))' "$BOARD/web/index.html" \
+grep -qF 'vs.filter(v => !v.active && (v.kind === "nologin" || v.kind === "dead"))' "$PAGE_SRC" \
     && pass "and the account in use always keeps its own row" \
     || fail "the collapsed login row no longer leaves the account in use out"
 
@@ -3123,11 +3031,11 @@ for item in 'Selector(("undo:")), keyEquivalent: "z"' 'Selector(("redo:")), keyE
         || fail "the Edit menu lost $item"
 done
 # A dropped path assigned to `value` would wipe the prompt's undo history.
-awk '/^function insertAtCaret/,/^\}/' "$BOARD/web/index.html" | grep -qF 'execCommand("insertText"' \
+awk '/^function insertAtCaret/,/^\}/' "$PAGE_SRC" | grep -qF 'execCommand("insertText"' \
     && pass "a dropped path is inserted on the prompt's undo stack" \
     || fail "insertAtCaret no longer inserts through insertText, so a drop wipes the prompt's undo history"
 # The terminal holds ⌘Z back, or the menu's Undo edits xterm's input box and types into Claude.
-grep -A 5 -F '⌘Z and ⇧⌘Z do nothing here' "$BOARD/web/index.html" | grep -qF 'return false' \
+grep -A 5 -F '⌘Z and ⇧⌘Z do nothing here' "$PAGE_SRC" | grep -qF 'return false' \
     && pass "the terminal holds ⌘Z back from the menu's Undo" \
     || fail "the terminal lets ⌘Z through to the menu's Undo"
 
@@ -3139,18 +3047,9 @@ section "the desktop app's Mac lane reads apart from the iPhone app's"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    ML_JS=$(mktemp -t board-maclane-XXXXXX.js)
-    if python3 - "$BOARD" "$ML_JS" <<'EXTRACT'
-import pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (board / "web/index.html").read_text()
-fn = ""
-for name in ("function runLabel(", "function deviceLanes(", "function laneTabLabel(", "function emptyAppLogNote("):
-    start = page.index(name)
-    fn += page[start:page.index("\n}\n", start) + 3] + "\n"
-harness = r"""
-const STATE = { appRunLabels: { "ios-device": "iPhone", "mac": "Mac", "other-mac": "Mac", "ios-sim": "Simulator" } };
-const DEVICES = {
+    if OUT=$(page_js - 2>&1 <<'JS'
+STATE = { appRunLabels: { "ios-device": "iPhone", "mac": "Mac", "other-mac": "Mac", "ios-sim": "Simulator" } };
+DEVICES = {
   "ios-device": [{ id: "phone", label: "iPhone (None)" }],
   "other-mac": [{ id: "other", label: "This Mac · something else", tag: "other" }],
   "mac": [{ id: "desktop", label: "This Mac · Desktop app", tag: "desktop" }],
@@ -3169,20 +3068,13 @@ eq("Simulator|", tab("ios-sim"), "however its device is described");
 eq(true, emptyAppLogNote("mac").includes("unified log"), "an empty desktop log says what arrives there");
 eq(true, emptyAppLogNote("ios-sim").includes("simulator"), "and every iOS lane gets the iOS note, not the generic one");
 process.exit(fails ? 1 : 0);
-"""
-out.write_text(fn + harness)
-EXTRACT
-    then
-        if OUT=$(node "$ML_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok'
-            pass "the two Mac lanes read apart on the runner page"
-        else
-            fail "mac lane: $(echo "$OUT" | grep FAIL | head -6 | tr '\n' ' ')"
-        fi
+JS
+    ); then
+        echo "$OUT" | grep '^  ok'
+        pass "the two Mac lanes read apart on the runner page"
     else
-        fail "could not extract the lane helpers from the page — have they been renamed?"
+        fail "mac lane: $(echo "$OUT" | grep -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$ML_JS"
 fi
 grep -q '^#runner > \.runnerbar > \* { flex-shrink: 0; white-space: nowrap; }' "$PAGE" &&
     grep -q '<div class="racts">' "$PAGE" &&
@@ -3206,23 +3098,11 @@ section "a pull request opens on the device its labels point at"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    DT_JS=$(mktemp -t board-defaulttarget-XXXXXX.js)
-    if python3 - "$BOARD" "$DT_JS" <<'EXTRACT'
-import pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (board / "web/index.html").read_text()
-fn = ""
-i = page.index("const LAST_DEVICE_KEY =")
-fn += page[i:page.index("\n", i) + 1]
-for name in ("function lastDevices(", "function rememberDevice(", "function phoneKey(", "function findDevice(",
-             "function laneTarget(", "function defaultRunTarget("):
-    start = page.index(name)
-    fn += page[start:page.index("\n}\n", start) + 3] + "\n"
-harness = r"""
+    if OUT=$(page_js - 2>&1 <<'JS'
 const store = {};
-let localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
-let STATE = { appRunPreferred: { android: "RFCT40LLLGB" } };
-let DEVICES = {
+localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+STATE = { appRunPreferred: { android: "RFCT40LLLGB" } };
+DEVICES = {
   "ios-device": [{ id: "phone" }],
   "mac": [{ id: "desktop" }],
   "android": [
@@ -3263,20 +3143,13 @@ eq("avd-Pixel_9", defaultRunTarget(["android"]), "and an emulator only when noth
 DEVICES.mac = [];
 eq("phone", defaultRunTarget(["desktop"]), "a lane offering nothing falls back to the iPhone");
 process.exit(fails ? 1 : 0);
-"""
-out.write_text(fn + harness)
-EXTRACT
-    then
-        if OUT=$(node "$DT_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok'
-            pass "the PR view's picker starts on the target the labels name"
-        else
-            fail "default target: $(echo "$OUT" | grep FAIL | head -6 | tr '\n' ' ')"
-        fi
+JS
+    ); then
+        echo "$OUT" | grep '^  ok'
+        pass "the PR view's picker starts on the target the labels name"
     else
-        fail "could not extract the default-target helpers from the page — have they been renamed?"
+        fail "default target: $(echo "$OUT" | grep -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$DT_JS"
 fi
 grep -q 'ev.target.dataset.picked = "1";' "$PAGE" &&
     grep -q 'if (!pvSel.dataset.picked || !offered(pvSel.value)) {' "$PAGE" &&
@@ -3304,34 +3177,14 @@ section "the board's own bars move the native window"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    WD_JS=$(mktemp -t board-windowdrag-XXXXXX.js)
-    if python3 - "$BOARD" "$WD_JS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-pieces = []
-for anchor in ("const WINDOW_DRAG_BARS =", "const WINDOW_DRAG_KEEPS =", "const WINDOW_DRAG_SURFACES ="):
-    i = page.index(anchor)
-    pieces.append(page[i:page.index("\n", i) + 1])
-start = page.index("function startsWindowDrag(")
-pieces.append(page[start:page.index("\n}\n", start) + 3])
-harness = (fixtures / "board-windowdrag-harness.js").read_text()
-out.write_text(harness.split("let fails")[0] + "".join(pieces) + "\nlet fails" + harness.split("let fails", 1)[1])
-EXTRACT
-    then
-        if OUT=$(node "$WD_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "a press in a bar moves the window, and a control in it keeps its click"
-        else
-            fail "window drag: $(echo "$OUT" | grep -A1 FAIL | head -6 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-windowdrag-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "a press in a bar moves the window, and a control in it keeps its click"
     else
-        fail "could not extract startsWindowDrag() from the page — has it been renamed?"
+        fail "window drag: $(echo "$OUT" | grep -A1 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$WD_JS"
 fi
-page_name=$(sed -n 's/^const WINDOW_DRAG_MESSAGE = "\(.*\)";$/\1/p' "$BOARD/web/index.html")
+page_name=$(sed -n 's/^const WINDOW_DRAG_MESSAGE = "\(.*\)";$/\1/p' "$PAGE_SRC")
 shell_name=$(sed -n 's/^ *static let windowDragMessage = "\(.*\)"$/\1/p' "$BOARD/shell/BoardShell.swift")
 [ -n "$page_name" ] && [ "$page_name" = "$shell_name" ] \
     && pass "the page and the shell name the drag message the same" \
@@ -3344,26 +3197,19 @@ section "opening a pull request shows its running converge"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    OV_JS=$(mktemp -t board-openview-XXXXXX.js)
-    if python3 - "$BOARD" "$OV_JS" <<'EXTRACT'
-import pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (board / "web/index.html").read_text()
-start = page.index("async function openPRView(number) {")
-fn = page[start:page.index("\n}\n", start) + 3]
-out.write_text("""
-let PRVIEW = null, PRVIEW_LIVE = [], mounted = null, sessions = [], pulls = {};
-const setViewHash = () => {}, renderPRView = () => {}, showNoSession = () => {};
-const el = () => ({ hidden: true });
-const prByNumber = n => pulls[String(n)];
-const mountTerminal = name => { mounted = name; };
-const fetch = async () => ({ json: async () => ({ sessions }) });
+    if OUT=$(page_js - 2>&1 <<'JS'
+let mounted = null, sessions = [], pulls = {};
+setViewHash = () => {};
+renderPRView = () => {};
+showNoSession = () => {};
+prByNumber = n => pulls[String(n)];
+mountTerminal = name => { mounted = name; };
+fetch = async () => ({ json: async () => ({ sessions }) });
 let fails = 0;
 const check = (name, got, want) => {
   if (got === want) console.log("  ok  " + name);
   else { fails++; console.log("  FAIL " + name + " - got " + got + ", want " + want); }
 };
-""" + fn + """
 (async () => {
   sessions = [{ name: "patchly-pr-7-converge", kind: "converge", touched: 1 },
               { name: "patchly-pr-7", kind: "main", touched: 2 }];
@@ -3380,19 +3226,13 @@ const check = (name, got, want) => {
   check("and a review just started still lands first", mounted, "patchly-pr-7-review");
   process.exit(fails ? 1 : 0);
 })();
-""")
-EXTRACT
-    then
-        if OUT=$(node "$OV_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "opening a pull request lands on what is running in it"
-        else
-            fail "open view: $(echo "$OUT" | grep FAIL | head -4 | tr '\n' ' ')"
-        fi
+JS
+    ); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "opening a pull request lands on what is running in it"
     else
-        fail "could not extract openPRView() from the page"
+        fail "open view: $(echo "$OUT" | grep -E 'FAIL|Error' | head -4 | tr '\n' ' ')"
     fi
-    rm -f "$OV_JS"
 fi
 
 section "a reload keeps the app runner on the tab it showed"
@@ -3402,32 +3242,19 @@ section "a reload keeps the app runner on the tab it showed"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    RH_JS=$(mktemp -t board-runnerhash-XXXXXX.js)
-    if python3 - "$BOARD" "$RH_JS" <<'EXTRACT'
-import pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (board / "web/index.html").read_text()
-i = page.index("const RUNNER_HASH =")
-hash_line = page[i:page.index("\n", i) + 1]
-for name in ("const ASK_SESSION =", "const COORD_SESSION ="):
-    i = page.index(name)
-    hash_line += page[i:page.index("\n", i) + 1]
-start = page.index("function openViewForHash(h) {")
-fn = page[start:page.index("\n}\n", start) + 3]
-out.write_text("""
-let RUNNER_DEV = null, opened = [], hash = null;
-const openPRView = n => opened.push("pr " + n);
-const openWorkSession = id => opened.push("work " + id);
-const openAsk = fresh => opened.push("ask " + fresh);
-const openCoordinator = fresh => opened.push("coordinator " + fresh);
-const openRunner = () => opened.push("runner " + RUNNER_DEV);
-const setViewHash = h => { hash = h; };
+    if OUT=$(page_js - 2>&1 <<'JS'
+let opened = [], hash = null;
+openPRView = n => opened.push("pr " + n);
+openWorkSession = id => opened.push("work " + id);
+openAsk = fresh => opened.push("ask " + fresh);
+openCoordinator = fresh => opened.push("coordinator " + fresh);
+openRunner = () => opened.push("runner " + RUNNER_DEV);
+setViewHash = h => { hash = h; };
 let fails = 0;
 const check = (name, got, want) => {
   if (got === want) console.log("  ok  " + name);
   else { fails++; console.log("  FAIL " + name + " - got " + got + ", want " + want); }
 };
-""" + hash_line + fn + """
 openViewForHash("runner=mac");
 check("a reload on the Mac tab opens the runner on the Mac tab", opened.pop(), "runner mac");
 RUNNER_DEV = "ios-device";
@@ -3444,21 +3271,15 @@ check("a work session's hash still opens that session", opened.pop(), "work patc
 openViewForHash("runner=mac; alert(1)");
 check("a hash that is not a lane name opens nothing", opened.length + "/" + hash, "0/");
 process.exit(fails ? 1 : 0);
-""")
-EXTRACT
-    then
-        if OUT=$(node "$RH_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "the runner's hash names its tab, and a reload opens that tab"
-        else
-            fail "runner hash: $(echo "$OUT" | grep FAIL | head -4 | tr '\n' ' ')"
-        fi
+JS
+    ); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "the runner's hash names its tab, and a reload opens that tab"
     else
-        fail "could not extract openViewForHash() from the page"
+        fail "runner hash: $(echo "$OUT" | grep -E 'FAIL|Error' | head -4 | tr '\n' ' ')"
     fi
-    rm -f "$RH_JS"
 fi
-PAGE_JS="$BOARD/web/index.html"
+PAGE_JS="$PAGE_SRC"
 [ "$(grep -c 'setViewHash(`runner=${RUNNER_DEV}`);' "$PAGE_JS")" = 2 ] \
     && pass "opening the runner and switching its tab both record the tab" \
     || fail "the runner does not record its tab on open and on every switch"
@@ -3479,28 +3300,14 @@ section "the runner warns when the phone it would run on is not there"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    DW_JS=$(mktemp -t board-devicewarn-XXXXXX.js)
-    if python3 - "$BOARD" "$DW_JS" <<'EXTRACT'
-import pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (board / "web/index.html").read_text()
-i = page.index("const LAST_DEVICE_KEY =")
-fn = page[i:page.index("\n", i) + 1]
-for name in ("function lastDevices(", "function rememberDevice(", "function phoneKey(",
-             "function findDevice(", "function deviceWarning("):
-    start = page.index(name)
-    fn += page[start:page.index("\n}\n", start) + 3] + "\n"
-harness = r"""
-const esc = s => String(s);
-const store = {};
-const localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+    if OUT=$(page_js - 2>&1 <<'JS'
 const XIAOMI = "adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp";
 const SAMSUNG = "adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp";
-let DEVICES = {
+DEVICES = {
   "ios-device": [{ id: "phone", label: "iPhone (None)", available: true }],
   android: [{ id: "avd-Pixel_9", label: "Pixel_9 · emulator" }, { id: XIAOMI, label: "Mi A3" }, { id: SAMSUNG, label: "SM-A336E" }],
 };
-let RUN_DEVICE = { android: XIAOMI };
+RUN_DEVICE = { android: XIAOMI };
 let fails = 0;
 const eq = (want, got, what) => {
   if (want === got) console.log("  ok  " + what);
@@ -3525,23 +3332,16 @@ eq("", deviceWarning("android"), "the same phone back under a new pairing suffix
 rememberDevice("android", "avd-Pixel_9");
 DEVICES.android = [{ id: "avd-Pixel_9", label: "Pixel_9 · emulator" }];
 eq("", deviceWarning("android"), "a lane last run on an emulator never nags about phones");
-for (const k of Object.keys(store)) delete store[k];
+localStorage.clear();
 eq(true, says("android", "No phone is connected"), "and with nothing remembered and no phone attached, pairing one is offered");
 process.exit(fails ? 1 : 0);
-"""
-out.write_text(fn + harness)
-EXTRACT
-    then
-        if OUT=$(node "$DW_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "the runner says when its phone is away, and offers pairing only for Android"
-        else
-            fail "device warning: $(echo "$OUT" | grep FAIL | head -6 | tr '\n' ' ')"
-        fi
+JS
+    ); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "the runner says when its phone is away, and offers pairing only for Android"
     else
-        fail "could not extract the device warning from the page"
+        fail "device warning: $(echo "$OUT" | grep FAIL | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$DW_JS"
 fi
 [ "$(grep -c 'fetchDevices(true)' "$PAGE_JS")" = 2 ] \
     && pass "the runner re-reads its devices when it opens and while it stays open" \
@@ -3556,24 +3356,14 @@ section "a pin lands the moment it is pressed, and stays"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    PN_JS=$(mktemp -t board-pins-XXXXXX.js)
-    if python3 - "$BOARD" "$PN_JS" <<'EXTRACT'
-import pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (board / "web/index.html").read_text()
-a = page.index("const PIN_PENDING = new Map();")
-b = page.index("\n}\n", page.index("function withPendingPins(")) + 3
-start = page.index("async function pinPR(")
-fn = page[a:b] + page[start:page.index("\n}\n", start) + 3]
-out.write_text(r"""
-let PINS = new Set(), drawn = 0, refreshed = 0, answer = { ok: true, status: 200 };
-const TOKEN = "t";
-const renderMergeQueue = () => { drawn++; };
-const renderPRView = () => {};
-const refreshWorkflow = () => { refreshed++; };
-const toast = () => {};
-let fetch = async () => ({ ok: answer.ok, status: answer.status, json: async () => ({ ok: answer.ok }) });
-""" + fn + r"""
+    if OUT=$(page_js - 2>&1 <<'JS'
+PINS = new Set();
+let drawn = 0, refreshed = 0, answer = { ok: true, status: 200 };
+renderMergeQueue = () => { drawn++; };
+renderPRView = () => {};
+refreshWorkflow = () => { refreshed++; };
+toast = () => {};
+fetch = async () => ({ ok: answer.ok, status: answer.status, json: async () => ({ ok: answer.ok }) });
 let fails = 0;
 const eq = (want, got, what) => {
   if (want === got) console.log("  ok  " + what);
@@ -3594,19 +3384,13 @@ const eq = (want, got, what) => {
   eq(false, PINS.has("6999"), "a pin the board refused is taken back off the card");
   process.exit(fails ? 1 : 0);
 })();
-""")
-EXTRACT
-    then
-        if OUT=$(node "$PN_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "pinning is drawn at once, held against a stale refresh, and undone when refused"
-        else
-            fail "pins: $(echo "$OUT" | grep FAIL | head -6 | tr '\n' ' ')"
-        fi
+JS
+    ); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "pinning is drawn at once, held against a stale refresh, and undone when refused"
     else
-        fail "could not extract the pin code from the page"
+        fail "pins: $(echo "$OUT" | grep FAIL | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$PN_JS"
 fi
 grep -q '<div class="n"><button' "$PAGE_JS" \
     && pass "a pinned card shows one pin, the lit button, not a mark beside it as well" \
@@ -3648,31 +3432,12 @@ section "a pull-request body renders as text, never as markup"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    MD_JS=$(mktemp -t board-prmarkdown-XXXXXX.js)
-    if python3 - "$BOARD" "$MD_JS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-def cut(first, last):
-    start = page.index(first)
-    return page[start:page.index("\n}\n", page.index(last, start)) + 3]
-harness = (fixtures / "board-prmarkdown-harness.js").read_text()
-helpers = cut("const esc = ", "function safeHref(url) {")
-out.write_text(helpers + "\n" + cut("function prMarkdown(src) {", "function prMarkdown(src) {")
-               + "\n" + harness)
-EXTRACT
-    then
-        if OUT=$(node "$MD_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "every construct renders, and nothing in a body becomes markup"
-        else
-            fail "pr markdown: $(echo "$OUT" | grep -A1 FAIL | head -6 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-prmarkdown-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "every construct renders, and nothing in a body becomes markup"
     else
-        fail "could not extract prMarkdown() from the page — has it been renamed?"
+        fail "pr markdown: $(echo "$OUT" | grep -A1 FAIL | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$MD_JS"
 fi
 
 section "a run that died is judged stale like one that stopped"
@@ -3728,28 +3493,12 @@ section "every pull request lands in exactly one column"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    PT_JS=$(mktemp -t board-partition-XXXXXX.js)
-    if python3 - "$BOARD" "$PT_JS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-start = page.index("function partitionPulls(pulls, inFlow, stackedTest) {")
-end = page.index("\n}\n", start) + 3
-harness = (fixtures / "board-partition-harness.js").read_text()
-out.write_text(harness + "\n" + page[start:end])
-EXTRACT
-    then
-        if OUT=$(node "$PT_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "stacked lands only in progress, and nothing is drawn twice"
-        else
-            fail "partition: $(echo "$OUT" | grep -A1 FAIL | head -8 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-partition-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "stacked lands only in progress, and nothing is drawn twice"
     else
-        fail "could not extract partitionPulls() from the page — has it been renamed?"
+        fail "partition: $(echo "$OUT" | grep -A1 FAIL | head -8 | tr '\n' ' ')"
     fi
-    rm -f "$PT_JS"
 fi
 
 section "a stacked pull request is never offered as ready"
@@ -3757,28 +3506,12 @@ section "a stacked pull request is never offered as ready"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    SK_JS=$(mktemp -t board-stacked-XXXXXX.js)
-    if python3 - "$BOARD" "$SK_JS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-start = page.index("function isStacked(p) {")
-end = page.index("\n}\n", start) + 3
-harness = (fixtures / "board-stacked-harness.js").read_text()
-out.write_text(harness + "\n" + page[start:end])
-EXTRACT
-    then
-        if OUT=$(node "$SK_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "the page and the server agree on what stacked means"
-        else
-            fail "stacked: $(echo "$OUT" | grep -A1 FAIL | head -6 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-stacked-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "the page and the server agree on what stacked means"
     else
-        fail "could not extract isStacked() from the page — has it been renamed?"
+        fail "stacked: $(echo "$OUT" | grep -A1 FAIL | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$SK_JS"
 fi
 
 section "a card knows when its session is waiting on a person"
@@ -3920,27 +3653,22 @@ section "the page's own JavaScript parses"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be parsed"
 else
-    # A directory with a fixed name inside it, not `mktemp -t …js`: macOS puts
-    # its random suffix on the *end*, so the file would not be named `.js` at
-    # all and `node --check` refuses it by extension — a guard that fails
-    # identically whether or not the page is broken.
-    PAGE_JS="$(mktemp -d -t board-page)/page.js"
-    python3 - "$BOARD" "$PAGE_JS" <<'EXTRACT'
-import pathlib, re, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (board / "web/index.html").read_text()
-# Every script block, concatenated the way the browser sees them.
-blocks = re.findall(r"<script[^>]*>(.*?)</script>", page, re.S)
-if not blocks:
-    raise SystemExit("no <script> blocks found — has the page been restructured?")
-out.write_text("\n".join(blocks))
-EXTRACT
-    if ERR=$(node --check "$PAGE_JS" 2>&1); then
-        pass "every script block in the page parses"
+    ERR=""
+    for script in "$BOARD"/web/js/*.js; do
+        ERR="$ERR$(node --check "$script" 2>&1)"
+    done
+    if [ -z "$ERR" ]; then
+        pass "every script of the page parses"
     else
         fail "the page's JavaScript does not parse, so the board renders nothing: $(echo "$ERR" | head -3 | tr '\n' ' ')"
     fi
-    rm -f "$PAGE_JS"
+    # Parsing one at a time misses a name declared twice across scripts, which
+    # the browser refuses in the later one. Loading them all together finds it.
+    if ERR=$(echo 'console.log("loaded")' | page_js - 2>&1) && [ "$ERR" = loaded ]; then
+        pass "the page's scripts load together, with no name declared twice"
+    else
+        fail "the page's scripts do not load together: $(echo "$ERR" | head -3 | tr '\n' ' ')"
+    fi
 fi
 
 section "a /pr run reaches the card of the pull request it opened"
@@ -4349,99 +4077,35 @@ echo "== the freshness chips can be repainted without the deck =="
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    ST_JS=$(mktemp -t board-stamps-XXXXXX.js)
-    if python3 - "$BOARD" "$ST_JS" <<'EXTRACT'
-import os, pathlib, re, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-parts = []
-for fn in ("function panelChip(", "function panelsByName(", "function repaintNeeded(",
-           "function cannotLandReason("):
-    start = page.index(fn)
-    parts.append(page[start:page.index("\n}\n", start) + 3])
-harness = (fixtures / "board-stamps-harness.js").read_text()
-floor = re.search(r"^const RENDER_FLOOR_MS = .*$", page, re.M).group(0)
-out.write_text(floor + "\n" + "\n".join(parts) + "\n" + harness)
-EXTRACT
-    then
-        if OUT=$(node "$ST_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "a chip names its panel, and every panel is reachable by that name"
-        else
-            fail "freshness chips: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-stamps-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "a chip names its panel, and every panel is reachable by that name"
     else
-        fail "could not extract panelChip() from the page — has it been renamed?"
+        fail "freshness chips: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$ST_JS"
 fi
 
 echo "== work cards answer the same search the columns do =="
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    TS_JS=$(mktemp -t board-todosearch-XXXXXX.js)
-    if python3 - "$BOARD" "$TS_JS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-# `todoScores` scores through the same `fieldScore` a pull request title uses,
-# and names cards through `cardName`, so both come along rather than being
-# stubbed into agreeing with whatever the checks expect.
-parts = []
-for fn in ("function subsequenceSpan(", "function fieldScore(", "function cardName(",
-           "function todoScores("):
-    start = page.index(fn)
-    parts.append(page[start:page.index("\n}\n", start) + 3])
-harness = (fixtures / "board-todosearch-harness.js").read_text()
-out.write_text("\n".join(parts) + "\n" + harness)
-EXTRACT
-    then
-        if OUT=$(node "$TS_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "a query narrows the work panel, ranked, and never by card id"
-        else
-            fail "work-card search: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-todosearch-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "a query narrows the work panel, ranked, and never by card id"
     else
-        fail "could not extract todoScores() from the page — has it been renamed?"
+        fail "work-card search: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$TS_JS"
 fi
 
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    WF_JS=$(mktemp -t board-wfdisplay-XXXXXX.js)
-    if python3 - "$BOARD" "$WF_JS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-# From the stamp-age helper rather than from `wfDisplay` itself, so the age the
-# strip reports is driven here too rather than stubbed into always agreeing.
-page.index("function wfDisplay(number) {")
-start = page.index("const WF_STAMP_FLOOR_SECONDS")
-end = page.index("\n}\n", page.index("function wfDisplay(number) {")) + 3
-harness = (fixtures / "board-wfdisplay-harness.js").read_text()
-# Page first. The harness runs its checks as it is read, and the extracted block
-# opens with a `const` — appended after them, every check reading it died in the
-# temporal dead zone instead of reporting anything.
-out.write_text(page[start:end] + "\n" + harness)
-EXTRACT
-    then
-        if OUT=$(node "$WF_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "every workflow strip names its own stage, and stays quiet with no verdict"
-        else
-            fail "workflow strip: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-wfdisplay-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "every workflow strip names its own stage, and stays quiet with no verdict"
     else
-        fail "could not extract wfDisplay() from the page — has it been renamed?"
+        fail "workflow strip: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$WF_JS"
 fi
 
 section "a pull request's history lists its own commits and flags the unpushed ones"
@@ -4504,48 +4168,12 @@ section "a work card folds into the pull request it opened, and comes back"
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    FOLD_JS=$(mktemp -t board-fold-XXXXXX.js)
-    if python3 - "$BOARD" "$FOLD_JS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-
-def span(first: str, last: str) -> str:
-    """The page from one anchor to the end of the declaration the other opens."""
-    start = page.index(first)
-    end = page.index("\n}\n", page.index(last, start)) + 3 if last.startswith("function ") \
-        else page.index(last, start) + len(last)
-    return page[start:end]
-
-# The globals the fold is decided from, the work panel that spends them, and the
-# row the pull request's card draws — taken from the page so a rename here fails
-# the suite instead of testing a copy that no longer exists.
-blocks = [
-    span("let WFLOW = {};", "let FOLD_HOSTS = new Set();"),
-    # The search scorers, because the work panel narrows to the same query the
-    # columns do and so calls into them. Contiguous in the page, from the
-    # subsequence matcher through the work-card scorer.
-    span("function subsequenceSpan(hay, term) {", "function todoScores(query) {"),
-    span("function pinnedFirst(rows) {", "function renderWork() {"),
-    span("function foldedState(t) {", "function foldedRows(number) {"),
-]
-harness = (fixtures / "board-fold-harness.js").read_text()
-# Page first: the harness runs its checks as it is read, and the extracted
-# blocks open with `let` declarations every one of those checks reads.
-out.write_text("\n".join(blocks) + "\n" + harness)
-EXTRACT
-    then
-        if OUT=$(node "$FOLD_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "a work card folds only into a card that is really there, and returns otherwise"
-        else
-            fail "work-card fold: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-fold-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "a work card folds only into a card that is really there, and returns otherwise"
     else
-        fail "could not extract the fold functions from the page — have they been renamed?"
+        fail "work-card fold: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$FOLD_JS"
 fi
 
 section "the page takes every colour from the palette"
@@ -4556,11 +4184,7 @@ section "the page takes every colour from the palette"
 # invisible over a light one, so that panel simply could not be read in day.
 # Both `:root` blocks are where colour is allowed to be a literal; everywhere
 # else in the stylesheet it has to be a `var()`.
-PAGE="$BOARD/web/index.html"
 STRAY=$(awk '
-    /^<style>/ { in_style = 1; next }
-    /^<\/style>/ { in_style = 0 }
-    !in_style { next }
     # The palette blocks themselves, which is the one place a hex belongs.
     /^:root/ { in_root = 1 }
     in_root && /^}/ { in_root = 0; next }
@@ -4569,7 +4193,7 @@ STRAY=$(awk '
     # rather than silently tolerated by the pattern.
     /color: #fff; }$/ { next }
     /#[0-9a-fA-F]{3,8}\b/ { print NR ": " $0 }
-' "$PAGE")
+' "$BOARD/web/board.css")
 
 if [ -z "$STRAY" ]; then
     pass "no rule outside the palette blocks pins a colour of its own"
@@ -4710,7 +4334,7 @@ print([bool(NAME.match(n)) for n in ('first.last+x@dash.org', 'two', '../x', 'a/
 # phase calls that very click an outside one and closes the panel again in the
 # same gesture: the chip looks dead, and nothing reaches the console. Reading it
 # in the capture phase, before any redraw, is what keeps it open.
-if PAGE="$PAGE" python3 -c "$DISMISS_PY"; then
+if PAGE="$PAGE_SRC" python3 -c "$DISMISS_PY"; then
     pass "the click that opens the account panel cannot close it again"
 else
     fail "the accounts dismiss-on-outside-click handler is missing or not registered with capture"
@@ -4719,60 +4343,23 @@ fi
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    AM_JS=$(mktemp -t board-accountmove-XXXXXX.js)
-    if python3 - "$BOARD" "$AM_JS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-start = page.index("function accountMoveText(")
-fn = page[start:page.index("\n}\n", start) + 3]
-harness = (fixtures / "board-accountmove-harness.js").read_text()
-out.write_text(fn + "\n" + harness)
-EXTRACT
-    then
-        if OUT=$(node "$AM_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "a session settled as done is never counted as still moving"
-        else
-            fail "account move: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-accountmove-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "a session settled as done is never counted as still moving"
     else
-        fail "could not extract accountMoveText() from the page — has it been renamed?"
+        fail "account move: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$AM_JS"
 fi
 
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    AP_JS=$(mktemp -t board-accountplan-XXXXXX.js)
-    if python3 - "$BOARD" "$AP_JS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-code = ""
-for name in ("const ACCOUNT_STALE =", "const ACCOUNT_MONTHS =", "const ACCOUNT_PAID_TYPES ="):
-    start = page.index(name)
-    code += page[start:page.index(";\n", start) + 2]
-for name in ("function accountWindow(", "function accountRenewal(", "function accountView("):
-    start = page.index(name)
-    code += page[start:page.index("\n}\n", start) + 3] + "\n"
-harness = (fixtures / "board-accountplan-harness.js").read_text()
-out.write_text(code + "\n" + harness)
-EXTRACT
-    then
-        if OUT=$(node "$AP_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "an account says when it renews, when its plan has ended, and when its login has died"
-        else
-            fail "account plan: $(echo "$OUT" | grep -A2 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-accountplan-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "an account says when it renews, when its plan has ended, and when its login has died"
     else
-        fail "could not extract the account plan helpers from the page — have they been renamed?"
+        fail "account plan: $(echo "$OUT" | grep -A2 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$AP_JS"
 fi
 
 # ---------------------------------------------------------------------------
@@ -4910,11 +4497,9 @@ print(len(shlex.join(backends.ZmxBackend._argv(cmd)).encode()) < 1024)
 " 2>&1)
 [ "$OUT" = True ] && pass "and its launch line fits what a terminal will take" || fail "ask line too long: $OUT"
 
-OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, re, sessions
-page = pathlib.Path('$BOARD/web/index.html').read_text()
-print(re.search(r'const ASK_SESSION = \"([^\"]+)\"', page).group(1) == sessions.ASK_NAME)
-" 2>&1)
-[ "$OUT" = True ] && pass "the page names the ask session the board does" || fail "ask name on page: $OUT"
+PAGE_ASK=$(echo 'console.log(ASK_SESSION)' | page_js - 2>&1)
+OUT=$(PYTHONPATH="$BOARD" python3 -c "import sessions; print(sessions.ASK_NAME)" 2>&1)
+[ -n "$OUT" ] && [ "$PAGE_ASK" = "$OUT" ] && pass "the page names the ask session the board does" \
+    || fail "ask name on page: $PAGE_ASK, board: $OUT"
 
 finish

@@ -25,7 +25,7 @@ echo "== the page reads its lanes from the board, never from a list of its own =
 # longer exists returns nothing, and nothing is not an error — so naming the
 # lanes in the page emptied every device picker the moment the iOS lane became
 # two, with no console line and no broken layout to notice.
-HTML="$BOARD/web/index.html"
+HTML="$PAGE_SRC"
 if grep -nF 'DEVICES.ios' "$HTML" >/dev/null || grep -nF 'DEVICES.android' "$HTML" >/dev/null; then
     fail "the page reaches into DEVICES by a lane name of its own"
 else

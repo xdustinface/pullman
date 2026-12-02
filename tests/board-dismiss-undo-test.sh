@@ -31,7 +31,7 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-HTML="$BOARD/web/index.html"
+HTML="$PAGE_SRC"
 SERVER="$BOARD/server.py"
 
 # A section's "ok" is printed only when that section had no failure, so it
@@ -146,30 +146,22 @@ begin
 if ! command -v node >/dev/null 2>&1; then
   skip "node is not installed, so the page's JS cannot be driven"
 else
-  RM_JS=$(mktemp -t board-removing-XXXXXX.js)
-  python3 - "$HTML" "$RM_JS" <<'EXTRACT'
-import pathlib, sys
-page = pathlib.Path(sys.argv[1]).read_text()
-start = page.index("let REMOVING = new Map();")
-state = page[start:page.index("\n}\n", page.index("function settleRemovals(", start)) + 3]
-start = page.index("async function reallyDismissPR(key) {")
-fn = page[start:page.index("\n}\n", start) + 3]
-pathlib.Path(sys.argv[2]).write_text("""
-let PENDING_DISMISS = new Map(), ETAG = "x", TOKEN = "t", toasts = [];
+  if OUT=$(page_js - 2>&1 <<'JS'
+let toasts = [];
 let answer = null;
-const fetch = () => new Promise((resolve, reject) => { answer = { resolve, reject }; });
+ETAG = "x";
+fetch = () => new Promise((resolve, reject) => { answer = { resolve, reject }; });
 const reply = ok => answer.resolve({ ok, status: ok ? 200 : 409, json: async () => ({ ok }) });
-const toast = m => toasts.push(m);
-const render = () => {};
-const dismissBody = key => key;
-const poll = () => { POLL_SEQ++; };
+toast = m => toasts.push(m);
+render = () => {};
+dismissBody = key => key;
+poll = () => { POLL_SEQ++; };
 const tick = () => new Promise(r => setTimeout(r, 0));
 let fails = 0;
 const check = (name, got, want) => {
   if (got === want) console.log("  ok  " + name);
   else { fails++; console.log("  FAIL " + name + " - got " + got + ", want " + want); }
 };
-""" + state + fn + """
 (async () => {
   reallyDismissPR("42");
   settleRemovals(++POLL_SEQ);
@@ -193,14 +185,12 @@ const check = (name, got, want) => {
   check("a removal the board never answered shows the card again at once", REMOVING.has("44"), false);
   process.exit(fails ? 1 : 0);
 })();
-""")
-EXTRACT
-  if OUT=$(node "$RM_JS" 2>&1); then
+JS
+  ); then
     echo "$OUT" | grep '^  ok'
   else
     fail "removing: $(echo "$OUT" | grep -E 'FAIL|Error' | head -4 | tr '\n' ' ')"
   fi
-  rm -f "$RM_JS"
 fi
 
 grep -qF '&& !REMOVING.has(String(p.number)));' "$HTML" ||

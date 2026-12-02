@@ -450,8 +450,8 @@ expect "report 5.0 [8002, 7990] [7990, 8002] [{'pr': 8011, 'question': 'Widen it
 expect "not-a-report None" "and a file that is not one is no report"
 
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, re, sessions
-page = pathlib.Path('$BOARD/web/index.html').read_text()
+import os, pathlib, re, sessions
+page = pathlib.Path(os.environ['PAGE_SRC']).read_text()
 print(re.search(r'const COORD_SESSION = \"([^\"]+)\"', page).group(1) == sessions.COORD_NAME)
 " 2>&1)
 [ "$OUT" = True ] && pass "the page names the coordinator session the board does" || fail "coordinator name on page: $OUT"

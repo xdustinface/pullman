@@ -1,10 +1,10 @@
-// Drives `todoScores()` (extracted from web/index.html) over the
+// Drives the page's `todoScores()`, loaded by load-page.js, over the
 // work cards the board actually holds.
 //
 // Work cards were not searched at all: a query narrowed every pull request
 // column and left the work panel showing everything, so the one card being
 // looked for sat in a list the search had just made harder to read.
-let STATE = { todos: [] };
+STATE = { todos: [] };
 let fails = 0;
 
 function run(name, query, todos, expect) {

@@ -28,10 +28,10 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# The page to check. Takes a path so the guard itself can be checked against a
-# copy of a version known to be broken, which is the only way to know it catches
-# anything rather than passing everything.
-HTML="${1:-$BOARD/web/index.html}"
+# The page's source to check, every file as one text. Takes a path so the guard
+# itself can be checked against a copy of a version known to be broken, which is
+# the only way to know it catches anything rather than passing everything.
+HTML="${1:-$PAGE_SRC}"
 
 [[ -f $HTML ]] || { fail "$HTML is missing"; finish; }
 

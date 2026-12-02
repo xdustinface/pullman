@@ -1,12 +1,11 @@
-// Drives `sparkline()` and `vitalsRow()` (extracted from
-// web/index.html) over the samples the app really emits.
+// Drives the page's `sparkline()` and `vitalsRow()` over the samples the app
+// really emits. Run by `tests/fixtures/load-page.js`.
 //
 // The hazard being covered is that every way this fails renders as an empty or
 // wrong-shaped box rather than as an error: a flat series dividing by zero
 // produces `NaN` in the path, which a browser draws as nothing at all, and a
 // series where every point maps to the same y renders a straight line whatever
 // the data did.
-function esc(s) { return String(s); }
 let fails = 0;
 
 function check(name, ok, detail) {

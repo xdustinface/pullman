@@ -1,5 +1,5 @@
-// Drives `isPinned()` / `pinnedPRs()` / `pinnedCards()` (extracted from
-// web/index.html).
+// Drives the page's `isPinned()` / `pinnedPRs()` / `pinnedCards()`, loaded by
+// load-page.js.
 //
 // The invariant: a pin lifts a card to the top of its whole column, not to the
 // top of whichever group it happens to sit in. The ready column is assembled
