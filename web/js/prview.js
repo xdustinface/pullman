@@ -985,8 +985,7 @@ function renderPRDesc(number, detail) {
         `<button data-pv-jump="${i}">§ ${esc(h)}</button>`).join("")}</div>`]] : []),
     ["Links", () => {
       const rows = (detail.issues || []).map(i =>
-        `<p><a class="chip mono" href="${esc(safeHref(i.url))}" target="_blank" rel="noopener"
-          >closes #${esc(i.number)}</a> ${esc(i.title || "")}</p>`);
+        `<p>${extLink(i.url, `class="chip mono"`, `closes #${esc(i.number)}`)} ${esc(i.title || "")}</p>`);
       if (!rows.length) rows.push(`<p class="t-mut">No linked issues.</p>`);
       return `<div class="md">${rows.join("")}</div>`;
     }],
@@ -1396,11 +1395,12 @@ function renderPRView() {
   }
   const pr = prByNumber(PRVIEW);
   el("pv-num").textContent = `#${PRVIEW}`;
-  el("pv-gh").hidden = false;
   // Remove is a saved prompt's action; a pull request is not the board's to
   // delete, so the button never appears on one.
   if (el("pv-remove")) el("pv-remove").hidden = true;
-  el("pv-gh").href = pr ? safeHref(pr.url) : `https://github.com/patchly-gold/patchly/pull/${PRVIEW}`;
+  const gh = pr ? safeHref(pr.url) : `https://github.com/patchly-gold/patchly/pull/${PRVIEW}`;
+  el("pv-gh").hidden = !gh;
+  el("pv-gh").href = gh || "#";
   const behind = pr && pr.behind_trunk != null ? `${pr.behind_trunk} behind dev` : "";
   const gone = pr && pr.state && pr.state !== "OPEN";
   const state = pr

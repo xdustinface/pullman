@@ -14,10 +14,14 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c =>
 const LINK_ENTITIES = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", colon: ":", tab: "\t", newline: "\n",
 };
+// Each pass decodes one layer of entities. Bounded so a long `&amp;amp;…` chain
+// costs linear time, and a URL still encoded past the bound is refused.
+const LINK_DECODE_PASSES = 4;
 function safeHref(url) {
   const raw = String(url == null ? "" : url);
-  let seen = raw, prev;
+  let seen = raw, prev, passes = 0;
   do {
+    if (passes++ === LINK_DECODE_PASSES) return "";
     prev = seen;
     seen = seen.replace(/&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));?/gi, (m, hex, dec, name) => {
       if (hex || dec) return String.fromCodePoint(Math.min(parseInt(hex || dec, hex ? 16 : 10), 0x10ffff));
@@ -26,6 +30,13 @@ function safeHref(url) {
   } while (seen !== prev);
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(seen.replace(/[\u0000-\u0020\u007f]/g, ""));
   return !scheme || /^(https?|mailto)$/i.test(scheme[1]) ? raw : "";
+}
+
+// `inner` as a link to `url` in a new tab, or `otherwise` when `safeHref` refuses
+// the URL. An empty href would open the board's own page instead.
+function extLink(url, attrs, inner, otherwise = `<span ${attrs}>${inner}</span>`) {
+  const href = safeHref(url);
+  return href ? `<a ${attrs} href="${esc(href)}" target="_blank" rel="noreferrer">${inner}</a>` : otherwise;
 }
 
 const FIXTURE = qs("fixture") === "1";

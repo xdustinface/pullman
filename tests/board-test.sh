@@ -3500,6 +3500,11 @@ else
         fail "pr markdown: $(echo "$OUT" | grep -A1 FAIL | head -6 | tr '\n' ' ')"
     fi
 fi
+# `safeHref` answers "" for a refused URL, and `href=""` opens the board itself.
+# Links from data go through `extLink`, which renders no anchor in that case.
+grep -qF 'href="${esc(safeHref(' "$PAGE_SRC" \
+    && fail "a link still puts safeHref's answer straight into an href" \
+    || pass "no link puts a refused URL into an href"
 
 section "a run that died is judged stale like one that stopped"
 

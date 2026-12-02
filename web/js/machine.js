@@ -13,8 +13,7 @@
 function prChip(branch, prs) {
   const pr = branch ? prs[branch] : null;
   if (!pr) return "";
-  return `<a class="chip prchip" href="${esc(safeHref(pr.url))}" target="_blank" rel="noreferrer" `
-    + `title="${esc(pr.title)}">#${pr.number}</a>`;
+  return extLink(pr.url, `class="chip prchip" title="${esc(pr.title)}"`, `#${esc(pr.number)}`);
 }
 
 // A last resort, past the point two wrapped lines can hold. The informative

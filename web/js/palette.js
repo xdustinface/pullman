@@ -217,7 +217,7 @@ function ghOverviewHTML(r) {
     <div class="obody">${body ? ghBody(body) : "<em>No description.</em>"}</div>
     ${r.truncated ? `<div class="omore">The description is longer — open it on GitHub for the rest.</div>` : ""}
     <div class="oacts">
-      <a class="rbtn tiny" href="${esc(safeHref(r.url))}" target="_blank" rel="noreferrer">Open on GitHub ↗</a>
+      ${extLink(r.url, `class="rbtn tiny"`, "Open on GitHub ↗", "")}
       <button class="rbtn tiny" data-copy="#${r.number}">Copy #${r.number}</button>
     </div></div>`;
 }
