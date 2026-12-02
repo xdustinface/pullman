@@ -372,7 +372,7 @@ cases = [
     ({'platform': 'ios-sim', 'pr': '9', 'device': 'phone'}, 'lane runs on'),
     ({'platform': 'ios-device', 'pr': '9', 'device': 'emulator-5554'}, 'lane runs on'),
     ({'platform': 'android', 'pr': '9', 'device': 'serial; rm -rf /'}, 'adb serial'),
-    ({'platform': 'android', 'pr': '9', 'device': 'adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp'}, 'no runner script is configured'),
+    ({'platform': 'android', 'pr': '9', 'device': 'adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp'}, 'no runner script is configured'),
 ]
 for payload, want in cases:
     try:

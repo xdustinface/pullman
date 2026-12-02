@@ -17,7 +17,7 @@ function check(name, ok, detail) {
 // Real shape, from `gh search issues --repo patchly-gold/patchly "launch panel"`.
 const REAL = {
   number: 3724, title: "feat(scripts): ops board Launch panel — what is left",
-  state: "open", pull: false, author: "xdustinface",
+  state: "open", pull: false, author: "octocat",
   labels: ["board", "epic"], updated: "2026-08-18T04:11:52Z", comments: 14,
   url: "https://github.com/patchly-gold/patchly/issues/3724",
   body: "## Why\n\nThere is no way to see **what is left** before a release without leaving the board.\n\n- [x] Decide the panel's home\n- [ ] Read the build from `history-ios`\n\nSee [the epic](https://github.com/patchly-gold/patchly/issues/3722).",
@@ -51,7 +51,7 @@ check("a javascript: link is left as text rather than built into an anchor",
 GH_SEARCH = { query: "launch panel", state: "done", results: [REAL], open: null };
 const closed = ghRowHTML(REAL);
 check("a closed row carries the number, kind, state and author",
-  closed.includes("#3724") && closed.includes("issue · open") && closed.includes("xdustinface"));
+  closed.includes("#3724") && closed.includes("issue · open") && closed.includes("octocat"));
 check("a closed row shows no overview", !closed.includes("ghopen"));
 check("the row is marked for opening", closed.includes('data-gh-open="3724"'));
 

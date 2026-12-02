@@ -205,7 +205,7 @@ Would you like to proceed with this plan?
 Enter to select · Esc to cancel'''
 resting = '''⏵⏵ accept edits on
 > '''
-shell = 'kevin@mac ~ %'
+shell = 'dev@mac ~ %'
 transcript = '''⏺ Did the thing earlier
 ⏵⏵ accept edits on
 > '''

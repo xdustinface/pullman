@@ -11,7 +11,7 @@
 # nothing on screen explains.
 #
 # The cases below are the real shapes, including the measured output from a
-# Galaxy A33 reached both ways at once.
+# test phone reached both ways at once.
 #
 # Drives the real function and starts nothing. Run standalone:
 #
@@ -27,8 +27,8 @@ import sys
 
 from actions import one_row_per_phone
 
-A33 = {"product": "a33xnsdxx", "model": "SM_A336E", "device": "a33x"}
-MDNS = "adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp"
+PHONE = {"product": "test_product", "model": "Test_Phone_B", "device": "test_device"}
+MDNS = "adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp"
 
 failures = []
 
@@ -40,7 +40,7 @@ def check(name, attached, expected):
         print(f"  ok  {name}")
 
 def row(serial, tags=None):
-    return {"serial": serial, "tags": dict(tags if tags is not None else A33)}
+    return {"serial": serial, "tags": dict(tags if tags is not None else PHONE)}
 
 # The case that prompted this: one handset, reached by mDNS and by address.
 check(

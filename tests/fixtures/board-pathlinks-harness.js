@@ -30,7 +30,7 @@ function run(name, lines, viewportY, row, expect) {
   console.log("      got:      " + JSON.stringify(paths));
 }
 
-const P = "/Users/kevin/GIT/patchly-vicmap-var/docs/lidar/vic-unstuck-plan.md";
+const P = "/Users/dev/GIT/patchly-vicmap-var/docs/lidar/vic-unstuck-plan.md";
 // A buffer with the path on absolute line 501 (row 501, 1-based), scrolled so
 // the viewport starts at 480 — the ordinary case in a long session.
 const lines = [];
@@ -44,9 +44,9 @@ run("a row past the end of the buffer is not an error", lines, 480, 9999, []);
 
 // The citation form this repo uses, so the suffix is stripped for `open`.
 const cited = [];
-cited[10] = "see /Users/kevin/GIT/patchly/scripts/board/server.py:107 for it";
+cited[10] = "see /Users/dev/GIT/patchly/scripts/board/server.py:107 for it";
 run("a cited line number is stripped from the revealed path", cited, 5, 11,
-  ["/Users/kevin/GIT/patchly/scripts/board/server.py"]);
+  ["/Users/dev/GIT/patchly/scripts/board/server.py"]);
 
 // Claude writes a path under the home folder as `~/…` as often as in full, and
 // matching only a leading `/` left every one of those as plain text.

@@ -3111,7 +3111,7 @@ else
     if OUT=$(page_js - 2>&1 <<'JS'
 STATE = { appRunLabels: { "ios-device": "iPhone", "mac": "Mac", "other-mac": "Mac", "ios-sim": "Simulator" } };
 DEVICES = {
-  "ios-device": [{ id: "phone", label: "iPhone (None)" }],
+  "ios-device": [{ id: "phone", label: "iPhone (Test Phone)" }],
   "other-mac": [{ id: "other", label: "This Mac · something else", tag: "other" }],
   "mac": [{ id: "desktop", label: "This Mac · Desktop app", tag: "desktop" }],
   "ios-sim": [{ id: "latest", label: "iPhone · newest iOS · simulator" }],
@@ -3162,14 +3162,14 @@ else
     if OUT=$(page_js - 2>&1 <<'JS'
 const store = {};
 localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
-STATE = { appRunPreferred: { android: "RFCT40LLLGB" } };
+STATE = { appRunPreferred: { android: "TESTSERIAL01" } };
 DEVICES = {
   "ios-device": [{ id: "phone" }],
   "mac": [{ id: "desktop" }],
   "android": [
     { id: "avd-Pixel_9" },
-    { id: "adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp" },
-    { id: "adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp" },
+    { id: "adb-0123456789ab-ajqUCh._adb-tls-connect._tcp" },
+    { id: "adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp" },
   ],
 };
 let fails = 0;
@@ -3178,7 +3178,7 @@ const eq = (want, got, what) => {
   else { console.log("FAIL " + what + ": want " + JSON.stringify(want) + ", got " + JSON.stringify(got)); fails++; }
 };
 eq("desktop", defaultRunTarget(["desktop"]), "a desktop-only pull request opens on this Mac's desktop app");
-eq("adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android", "enhancement"]),
+eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android", "enhancement"]),
    "an Android-only one opens on the preferred phone, past an emulator and another phone listed first");
 eq("phone", defaultRunTarget(["ios"]), "an iOS one opens on the iPhone");
 eq("phone", defaultRunTarget(["ios", "android", "core"]), "a mixed one prefers the iPhone");
@@ -3186,18 +3186,18 @@ eq("phone", defaultRunTarget(["android", "desktop"]), "even a mix without iOS");
 eq("phone", defaultRunTarget(["core", "ffi"]), "the shared crates alone open on the iPhone");
 eq("phone", defaultRunTarget([]), "and so does a pull request with no labels yet");
 eq("phone", defaultRunTarget(undefined), "or none read at all");
-rememberDevice("android", "adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp");
-eq("adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+rememberDevice("android", "adb-0123456789ab-ajqUCh._adb-tls-connect._tcp");
+eq("adb-0123456789ab-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
    "the phone a lane last ran on wins over its preferred one");
 rememberDevice("android", "adb-gone-phone._adb-tls-connect._tcp");
-eq("adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android"]),
    "and a remembered phone that is not attached falls back to the preferred one");
 localStorage = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
-rememberDevice("android", "adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp");
-eq("adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+rememberDevice("android", "adb-0123456789ab-ajqUCh._adb-tls-connect._tcp");
+eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android"]),
    "as does storage this browser will not give the page");
-DEVICES.android = DEVICES.android.filter(d => !d.id.includes("RFCT40LLLGB"));
-eq("adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+DEVICES.android = DEVICES.android.filter(d => !d.id.includes("TESTSERIAL01"));
+eq("adb-0123456789ab-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
    "with the preferred phone away, the first real phone, never the emulator");
 DEVICES.android = [{ id: "avd-Pixel_9" }];
 eq("avd-Pixel_9", defaultRunTarget(["android"]), "and an emulator only when nothing else is attached");
@@ -3362,13 +3362,13 @@ if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
     if OUT=$(page_js - 2>&1 <<'JS'
-const XIAOMI = "adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp";
-const SAMSUNG = "adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp";
+const PHONE_A = "adb-0123456789ab-ajqUCh._adb-tls-connect._tcp";
+const PHONE_B = "adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp";
 DEVICES = {
-  "ios-device": [{ id: "phone", label: "iPhone (None)", available: true }],
-  android: [{ id: "avd-Pixel_9", label: "Pixel_9 · emulator" }, { id: XIAOMI, label: "Mi A3" }, { id: SAMSUNG, label: "SM-A336E" }],
+  "ios-device": [{ id: "phone", label: "iPhone (Test Phone)", available: true }],
+  android: [{ id: "avd-Pixel_9", label: "Pixel_9 · emulator" }, { id: PHONE_A, label: "Test Phone A" }, { id: PHONE_B, label: "Test Phone B" }],
 };
-RUN_DEVICE = { android: XIAOMI };
+RUN_DEVICE = { android: PHONE_A };
 let fails = 0;
 const eq = (want, got, what) => {
   if (want === got) console.log("  ok  " + what);
@@ -3377,18 +3377,18 @@ const eq = (want, got, what) => {
 const says = (lane, text) => deviceWarning(lane).includes(text);
 eq("", deviceWarning("ios-device"), "an available iPhone says nothing");
 DEVICES["ios-device"][0].available = false;
-eq(true, says("ios-device", "iPhone (None) is not available"), "an iPhone that is away is reported");
+eq(true, says("ios-device", "iPhone (Test Phone) is not available"), "an iPhone that is away is reported");
 eq(false, says("ios-device", "Pair phone"), "with no pairing offered, since the iPhone has none");
 delete DEVICES["ios-device"][0].available;
 eq("", deviceWarning("ios-device"), "and one devicectl could not ask about is not called away");
-rememberDevice("android", XIAOMI);
+rememberDevice("android", PHONE_A);
 eq("", deviceWarning("android"), "a remembered phone that is attached says nothing");
-DEVICES.android = DEVICES.android.filter(d => d.id !== XIAOMI);
-RUN_DEVICE.android = SAMSUNG;
-eq(true, says("android", "Mi A3 is not connected"), "a remembered phone that is gone is named, by the label it was remembered with");
-eq(true, says("android", "Pair phone") && says("android", "Until then a run goes to SM-A336E"),
+DEVICES.android = DEVICES.android.filter(d => d.id !== PHONE_A);
+RUN_DEVICE.android = PHONE_B;
+eq(true, says("android", "Test Phone A is not connected"), "a remembered phone that is gone is named, by the label it was remembered with");
+eq(true, says("android", "Pair phone") && says("android", "Until then a run goes to Test Phone B"),
    "with pairing offered, and where a run goes meanwhile");
-DEVICES.android.push({ id: "adb-10fc422d89ca-NEWsfx._adb-tls-connect._tcp", label: "Mi A3" });
+DEVICES.android.push({ id: "adb-0123456789ab-NEWsfx._adb-tls-connect._tcp", label: "Test Phone A" });
 eq("", deviceWarning("android"), "the same phone back under a new pairing suffix counts as back");
 rememberDevice("android", "avd-Pixel_9");
 DEVICES.android = [{ id: "avd-Pixel_9", label: "Pixel_9 · emulator" }];
@@ -4388,7 +4388,7 @@ except actions.ActionError as exc:
 
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 from providers.accounts import NAME
-print([bool(NAME.match(n)) for n in ('first.last+x@dash.org', 'two', '../x', 'a/b', 'A@b.org', '')])
+print([bool(NAME.match(n)) for n in ('first.last+x@example.org', 'two', '../x', 'a/b', 'A@b.org', '')])
 " 2>&1)
 [ "$OUT" = "[True, True, False, False, False, False]" ] \
     && pass "the board takes an email as an account name and still refuses a path" \
