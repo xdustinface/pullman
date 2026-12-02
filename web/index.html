@@ -35,6 +35,9 @@
          which is what an operator asking for their machine back means. Hidden
          on a board whose config has no build-lane pool to resize. -->
     <select class="rbtn tiny" id="boardlanes" hidden></select>
+    <!-- Whether the sessions this board starts ask before acting. Opens a small
+         panel saying what each choice means, since the choice is a trade. -->
+    <button class="runnerbtn" id="promptsbtn" hidden data-prompts="open"></button>
     <button class="runnerbtn coord" id="coordbtn" hidden>Coordinator</button>
     <button class="runnerbtn" id="askbtn" title="Ask anything, in one session kept open for it (⌘K)">Ask</button>
     <button class="runnerbtn" id="todobtn" data-todo="open" title="Write a new work prompt (⌘N)">New</button>
@@ -53,18 +56,19 @@
   <div class="composedim" id="compose" hidden>
     <div class="composecard" role="dialog" aria-modal="true" aria-label="New work prompt">
       <div class="composehead" id="compose-head">New work prompt<span class="mono">⌘N</span></div>
-      <textarea id="todo-prompt" placeholder="Describe the work — this becomes the /pr prompt."></textarea>
+      <textarea id="todo-prompt" placeholder="Describe the work."></textarea>
       <!-- Only while editing a card whose session already exists, to say what the
            edit does and does not reach. Hidden the rest of the time rather than
            always present and empty. -->
       <div class="composenote" id="compose-note" hidden></div>
       <div class="composeacts">
         <button class="rbtn" data-todo="close">Cancel</button>
-        <!-- Ticked, the prompt runs through /pr (plan, worktree, pull request).
-             Unticked, it is typed into a plain Claude session verbatim — for
-             a question or a task that should not become a branch. -->
-        <label class="composeplain" title="Ticked: the prompt runs as /pr — plan first, then a worktree and a pull request. Unticked: it is typed into a plain Claude session as-is.">
-          <input type="checkbox" id="todo-pr" checked> <span class="mono">/pr</span>
+        <!-- Ticked, the prompt is typed after `[work] prefix`, such as /pr.
+             Unticked, it is typed into a plain Claude session verbatim, for a
+             question or a task that should not become a branch. Not drawn on a
+             board whose config names no prefix. -->
+        <label class="composeplain" id="todo-pr-label" hidden>
+          <input type="checkbox" id="todo-pr" checked> <span class="mono" id="todo-pr-prefix"></span>
         </label>
         <!-- This card's model, overriding the board's default for this prompt
              alone, so it opens on the board default every time. The standing
@@ -107,6 +111,23 @@
         <span class="sp"></span>
         <button class="rbtn" data-lane="cancel">Cancel</button>
         <button class="rbtn primary" data-lane="apply" id="lane-apply">Apply</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Switching permission prompts for the sessions this board starts. -->
+  <div class="composedim" id="promptsdim" hidden>
+    <div class="composecard" role="dialog" aria-modal="true" aria-label="Permission prompts">
+      <div class="composehead" id="prompts-head"></div>
+      <div class="composenote">With prompts on, each session asks before it runs a command or
+        changes a file, so nothing happens without your approval. With prompts off, sessions act
+        without asking, which is faster but lets them run anything on this machine.</div>
+      <div class="composenote">The switch applies to sessions started after it. A running session
+        keeps the mode it started with.</div>
+      <div class="composeacts">
+        <span class="sp"></span>
+        <button class="rbtn" data-prompts="close">Cancel</button>
+        <button class="rbtn go" id="prompts-switch" data-prompts="switch"></button>
       </div>
     </div>
   </div>
@@ -180,13 +201,13 @@
     </div>
   </div>
 
-  <div class="main">
+  <div class="main" id="deckmain">
     <section class="panel" id="panel-machine">
       <header><h2>Machine</h2><span class="sp"></span><span class="chip mono" id="machine-chip"></span></header>
       <div class="pbody" id="machine"></div>
     </section>
 
-    <section class="mq">
+    <section class="mq" id="panel-mq">
       <header>
         <h2>Merge queue</h2>
         <span class="sum" id="mq-sum"></span>

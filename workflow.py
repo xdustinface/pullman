@@ -287,7 +287,17 @@ def superseded_ids(pr: str, kind: str) -> list[str]:
     return [str(cid) for cid in held if cid]
 
 
-def record_gate(pr: str, pid: int, sha: str, log: str, exit_file: str) -> None:
+def record_gate(
+    pr: str,
+    pid: int,
+    sha: str,
+    log: str,
+    exit_file: str,
+    blocked_exit: int | None = None,
+    superseded_exit: int | None = None,
+) -> None:
+    """Note a gate run started. The exit codes say how to read its exit, so a
+    run is judged by the config it started under."""
     record = _load(pr)
     record["gate"] = {
         "pid": pid,
@@ -295,6 +305,8 @@ def record_gate(pr: str, pid: int, sha: str, log: str, exit_file: str) -> None:
         "log": log,
         "exit_file": exit_file,
         "at": time.time(),
+        "blocked_exit": blocked_exit,
+        "superseded_exit": superseded_exit,
     }
     _store(pr, record)
 
@@ -317,16 +329,6 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
-# `just gate` leaves with this when the only non-zero halves never got a device.
-# Mirrors GATE_BLOCKED_EXIT in scripts/lib/gate-tree.sh.
-GATE_BLOCKED_EXIT = "70"
-
-# And with this when the only non-zero halves stood down because a newer
-# revision arrived for the same work. Mirrors GATE_SUPERSEDED_EXIT in
-# scripts/lib/gate-supersede.sh.
-GATE_SUPERSEDED_EXIT = "71"
-
-
 def _gate_state(gate: dict) -> str:
     """running, passed, blocked, superseded or failed — from the exit file, then the pid.
 
@@ -334,19 +336,20 @@ def _gate_state(gate: dict) -> str:
     authority; a missing exit file with a dead pid means the run was killed,
     which is a failure and not something to wait on.
 
-    A blocked run is its own state, not a red: nothing was compiled or tested,
-    so it is neither a pass nor a verdict on the branch. Collapsing it into
-    `failed` would have the queue contradict the recipe's own summary. A
-    superseded one is the same shape, for the revision that overtook it.
+    A blocked run, one leaving with the `[gate] blocked_exit` it started
+    under, is its own state, not a red: nothing was compiled or tested, so it is
+    neither a pass nor a verdict on the branch. A superseded one is the same
+    shape, for the revision that overtook it. Without those codes every
+    non-zero exit is a failure.
     """
     exit_file = gate.get("exit_file") or ""
     try:
         code = Path(exit_file).read_text("utf-8").strip()
         if code == "0":
             return "passed"
-        if code == GATE_BLOCKED_EXIT:
+        if gate.get("blocked_exit") is not None and code == str(gate["blocked_exit"]):
             return "blocked"
-        if code == GATE_SUPERSEDED_EXIT:
+        if gate.get("superseded_exit") is not None and code == str(gate["superseded_exit"]):
             return "superseded"
         return "failed"
     except (OSError, ValueError):

@@ -12,39 +12,41 @@ import todos
 import workflow
 from actions.claude import CLAUDE_BOOT_TIMEOUT, _claude_command, mark_fresh, resumable_conversation
 from actions.common import ActionError, ActionResult, pr_number
+from config import ActionsConfig, expand, template_fields
 from model import find_pull
 
-# What each button sends into the pull request's session. `open` sends nothing:
-# it is the session itself that was asked for.
+# What each button does in the pull request's session. A `typed` action types
+# the command `[actions]` names for it, and is refused when there is none.
+# `open` types nothing: it is the session itself that was asked for.
 #
 # `review` is the one that replaces rather than resumes. A second review has to
 # judge the current diff, and it cannot do that from a conversation that already
 # holds the last review's findings. `fix` then lands in that same review session
-# on purpose, because `/fix` acts on what `/check` found earlier in the
+# on purpose, because a fix acts on what the review found earlier in the
 # conversation — put it anywhere else and it has nothing to work from.
 SESSION_ACTIONS = {
-    "open": {"kind": "main", "send": None, "fresh": False},
-    "review": {"kind": "review", "send": "/check {pr}", "fresh": True},
-    "fix": {"kind": "review", "send": "/fix", "fresh": False},
+    "open": {"kind": "main", "fresh": False},
+    "review": {"kind": "review", "typed": True, "fresh": True},
+    "fix": {"kind": "review", "typed": True, "fresh": False},
     # The review-and-fix loop. It runs in its own session (interaction happens
     # there — escalations ask real questions), always in the branch's worktree:
     # /converge will not create one, and running it in the main checkout would
     # converge whatever branch happens to be checked out there.
-    "converge": {"kind": "converge", "send": "/converge", "fresh": True, "needs_worktree": True},
-    "rebase": {"kind": "main", "send": "/rebase dev", "fresh": False},
+    "converge": {"kind": "converge", "typed": True, "fresh": True, "needs_worktree": True},
+    "rebase": {"kind": "main", "typed": True, "fresh": False},
     # Merge runs the /merge skill — merge, worktree teardown, branch deletion —
     # not a bare `gh pr merge`. Its session lives in the main checkout rather
     # than the pull request's worktree, because tearing down the directory you
     # are standing in is exactly the kind of thing /merge does.
-    "merge": {"kind": "merge", "send": "/merge {pr}", "fresh": True, "home": "repo"},
+    "merge": {"kind": "merge", "typed": True, "fresh": True, "home": "repo"},
     # Bringing a reclaimed session back: `open`, but for a kind other than
     # `main`. Nothing is sent and no id is minted, so the conversation reopens
     # where it stopped instead of being replaced. `review` and `converge` are
     # exactly the two whose own buttons mint a fresh id, which is what otherwise
     # leaves a finished conversation on disk with no way back to it — its output
     # is kept and readable, but there is no way to ask it anything.
-    "reopen-review": {"kind": "review", "send": None, "fresh": False},
-    "reopen-converge": {"kind": "converge", "send": None, "fresh": False, "needs_worktree": True},
+    "reopen-review": {"kind": "review", "fresh": False},
+    "reopen-converge": {"kind": "converge", "fresh": False, "needs_worktree": True},
 }
 
 
@@ -182,12 +184,38 @@ def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
     )
 
 
+def typed_command(action: str, pr: str, actions: ActionsConfig, pulls: list[dict]) -> str | None:
+    """The text a typed action sends for this pull request, or None for an untyped one.
+
+    Refused when `[actions]` names no command for it, before anything runs, and
+    when the command names a branch the board has not read for this pull request.
+    """
+    if not SESSION_ACTIONS[action].get("typed"):
+        return None
+    command = actions.command(action)
+    if command is None:
+        raise ActionError(f"this board's config gives {action} no command", 404)
+    pull = find_pull(pulls, pr) or {}
+    values = {
+        "pr": pr,
+        "base": str(pull.get("base") or ""),
+        "branch": str(pull.get("branch") or ""),
+    }
+    missing = sorted(f for f in template_fields(command) if not values.get(f))
+    if missing:
+        raise ActionError(
+            f"#{pr}'s {missing[0]} branch is not known yet, so {action} cannot name it", 409
+        )
+    return expand(command, values)
+
+
 def session_action(
     repo_root: Path,
     payload: dict,
     cwd: Path | None = None,
     engine: object | None = None,
     pulls: list[dict] | None = None,
+    actions: ActionsConfig | None = None,
 ) -> ActionResult:
     """Open a pull request's Claude session, or type a command into it.
 
@@ -205,6 +233,7 @@ def session_action(
         raise ActionError(f"action must be one of {', '.join(SESSION_ACTIONS)}")
 
     spec = SESSION_ACTIONS[action]
+    send = typed_command(action, pr, actions or ActionsConfig(), pulls or [])
     # A stacked pull request is converged once it targets the trunk, never before.
     # Its base keeps changing under it while the pull request below is reviewed
     # and fixed, so a verdict and a gate drawn against it go stale unnoticed, a
@@ -240,7 +269,7 @@ def session_action(
         # a converge one and every merge opened a third session next to it.
         chosen = merge_host_kind(pr, str(payload.get("in_kind", "")).strip(), engine)
         if chosen:
-            spec = {"kind": chosen, "send": spec["send"], "fresh": False}
+            spec = {"kind": chosen, "fresh": False}
     at_home = spec.get("home") == "repo"
     where = home if at_home or not (cwd and cwd.is_dir()) else cwd
     if action != "merge":
@@ -313,13 +342,13 @@ def session_action(
             # A just-launched pane reprints its conversation from the top, so
             # the terminal must not also be handed a rendered transcript.
             mark_fresh(name)
-        if spec["send"]:
+        if send:
             # Claude has to have drawn its prompt before it can be typed into.
             # Keystrokes sent to a program still starting up are dropped, which
             # showed up as a command sitting in the input with its Enter lost.
             if started:
                 engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
-            engine.send(name, spec["send"].format(pr=pr))
+            engine.send(name, send)
     except sessions.SessionError as exc:
         raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
 
@@ -327,7 +356,7 @@ def session_action(
         ok=True,
         exit_code=0,
         message=f"{action} on #{pr}",
-        command=[name, spec["send"].format(pr=pr) if spec["send"] else "(attach only)"],
+        command=[name, send or "(attach only)"],
     )
 
 

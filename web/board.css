@@ -465,6 +465,8 @@ button { font: inherit; color: inherit; }
    fixed, full-cover element outranks the UA stylesheet's `[hidden]` rule, which
    paints this over the whole board permanently. */
 .runner[hidden], .palette[hidden], .composedim[hidden] { display: none !important; }
+/* The same for a panel, a control or the demo switch this board's config leaves out. */
+.panel[hidden], .mq[hidden], .mq .caveat[hidden], .chrome button[hidden], .composeplain[hidden] { display: none !important; }
 /* `inset: 0` alone sizes this to the *layout* viewport, which is not always
    the viewport you can see — a measured run had the overlay 1001px tall in an
    877px window, putting the bottom of the terminal (and so the prompt) off
@@ -778,6 +780,10 @@ button { font: inherit; color: inherit; }
    than a narrow window, which then clipped the right-hand one entirely. */
 .main { display: grid; grid-template-columns: minmax(0, 372px) minmax(0, 1fr) minmax(0, 300px);
   gap: 10px; min-height: 0; min-width: 0; }
+/* A panel the config leaves out gives its width to the ones that are left. */
+.main.no-mq { grid-template-columns: minmax(0, 372px) minmax(0, 1fr); }
+.main.no-machine { grid-template-columns: minmax(0, 1fr) minmax(0, 300px); }
+.main.no-mq.no-machine { grid-template-columns: minmax(0, 1fr); }
 .panel {
   display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0;
   border: 1px solid var(--line); border-radius: var(--r-lg);
@@ -971,6 +977,11 @@ button { font: inherit; color: inherit; }
   .main > .mq { grid-column: 1; grid-row: 1; }
   #panel-work { grid-column: 2; grid-row: 1 / span 2; }
   #panel-machine { grid-column: 1; grid-row: 2; }
+  .main.no-machine > .mq { grid-row: 1 / span 2; }
+  .main.no-mq { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .main.no-mq #panel-machine { grid-row: 1 / span 2; }
+  .main.no-mq.no-machine { grid-template-columns: minmax(0, 1fr); }
+  .main.no-mq.no-machine #panel-work { grid-column: 1; }
 }
 @media (max-width: 1040px) {
   /* One column. Each panel keeps a height it can actually be read at and the
@@ -983,6 +994,8 @@ button { font: inherit; color: inherit; }
   .main > .mq { grid-column: 1; grid-row: auto; order: 1; }
   #panel-work { grid-column: 1; grid-row: auto; order: 2; }
   #panel-machine { grid-column: 1; grid-row: auto; order: 3; }
+  .main.no-mq, .main.no-machine { grid-template-columns: minmax(0, 1fr); }
+  .main.no-mq #panel-machine, .main.no-machine > .mq, .main.no-mq.no-machine #panel-work { grid-row: auto; }
 }
 @media (max-width: 1240px) {
   /* The three buckets stop dividing the width and become a scrolling row of

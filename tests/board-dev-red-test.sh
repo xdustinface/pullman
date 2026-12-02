@@ -75,11 +75,11 @@ work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-a")
 board = Board(config.load(str(work / "board.toml")))
 p = board._dev_red_panel(blocking=True)
-print("missing", p.present, "scripts/dev-red.py" in p.reason, p.data)
+print("missing", p.present, p.ok, "scripts/dev-red.py" in p.error, p.data)
 print("entry", board.dev_red_entry(blocking=True))
 PY
 )
-expect "missing False True None" "a checkout without scripts/dev-red.py reads as absent, never as an empty record"
+expect "missing True False True None" "a checkout without scripts/dev-red.py is a configured fault, never an empty record"
 expect "entry None" "and the supervisor gets nothing to act on from it"
 
 printf '[{"id":"ios-a","status":"confirmed","half":"ios","owner_alive":true,"fix_pr":77,"targets":[{"kind":"test","target":"T/testA"}]},{"id":"old","status":"fixed","targets":[]},{"status":"confirmed"}]' >"$FAKE_CLAIMS"
@@ -184,8 +184,8 @@ print("none", len(eng.started), s["step"])
 claims("ios-a")
 s = tick(t + 1)
 print("appears", len(eng.started), eng.started[0][0], eng.started[0][1] == str(board.dev_red.checkout))
-print("briefed", str(devred.BRIEF) in eng.prompts[0], "ios-a" in eng.prompts[0])
-print("priority", " PATCHLY_DEV_RED=1 " in eng.commands[0], eng.commands[0].index("PATCHLY_DEV_RED=1") < eng.commands[0].index(actions.claude.CLAUDE_CMD))
+print("briefed", str(devred.brief()) in eng.prompts[0], "ios-a" in eng.prompts[0])
+print("priority", " PATCHLY_DEV_RED=1 " in eng.commands[0], eng.commands[0].index("PATCHLY_DEV_RED=1") < eng.commands[0].index(" " + actions.claude.claude_cmd() + " "))
 s = tick(t + 31)
 print("alive", len(eng.started), s["lead"])
 
@@ -272,7 +272,7 @@ class Engine:
     def silent_for(self, name): return 0.0
 
 started, refuse = [], {"on": False}
-def fake_start(root, payload, cwd=None, pulls=None):
+def fake_start(root, payload, cwd=None, pulls=None, **_):
     if refuse["on"]:
         raise actions.common.ActionError("#2's review session is already in that worktree", 409)
     started.append((payload["pr"], payload["action"], str(cwd)))
@@ -342,7 +342,7 @@ if command -v node >/dev/null 2>&1; then
 fmtShort = s => Math.round(s) + "s";
 const show = (p, pulls) => { const l = devRedLine(p, pulls || [], 1000); console.log(l ? `${l.tone}|${l.text}` : "hidden"); };
 show({ present: false, reason: "no [dev_red] in the board config" });
-show({ present: false, reason: "there is no scripts/dev-red.py in /x" });
+show({ present: true, ok: false, error: "there is no scripts/dev-red.py in /x" });
 show({ present: true, data: { claims: [], lead_enabled: true, supervisor: {} } });
 show({ present: true, data: { lead_enabled: true, supervisor: { lead: "working" },
   claims: [{ id: "a", status: "confirmed", fix_pr: 77 }, { id: "b", status: "suspected" }] } },

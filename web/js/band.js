@@ -21,6 +21,8 @@ function renderBand() {
   renderCoordinator();
 
   renderModels();
+  renderPrompts();
+  renderWorkPrefix();
   renderLanes();
   // Chrome like the model pickers, and drawn from the same place for the same
   // reason: the work panel is rebuilt from the merge queue's own pass, and a
@@ -67,17 +69,16 @@ function renderBand() {
 /* One line in the band while `dev` is red: how many claims are open, whether the
    lead session fixing them is alive, their fix PRs, and how many converges are
    parked waiting on them. Silent while `dev` is green, since a chip that is
-   always there is one the reader stops seeing. Absent says so, rather than
-   reading as green, except on a board whose config never asked for it. */
+   always there is one the reader stops seeing. A record that cannot be read
+   says so, rather than reading as green. A board whose config never asked for
+   it draws nothing. */
 const DEVRED_LEAD = {
   working: "lead working", resting: "lead resting", asking: "lead is asking, open it",
   moving: "lead moving accounts", ended: "lead died", absent: "no lead",
 };
 function devRedLine(p, pulls, now) {
-  if (!p.present) {
-    if (/\[dev_red\]/.test(p.reason || "")) return null;
-    return { tone: "absent", text: "dev-red record not readable", title: p.reason || "" };
-  }
+  if (!p.present) return null;
+  if (!p.data) return { tone: "absent", text: "dev-red record not readable", title: p.error || "" };
   const data = p.data || {};
   const claims = data.claims || [];
   const waiting = pulls.filter(pr => ((pr.pr_run || {}).stop === "base-broken"));
@@ -159,6 +160,67 @@ function renderDevRed() {
   node.textContent = line.text;
   node.title = line.title;
 }
+
+// ---------------------------------------------------------------------------
+// Permission prompts
+// ---------------------------------------------------------------------------
+/* The chip names whether new sessions ask before acting, and opens the panel
+   that switches it. The board's answer is what is drawn, never this tab's. */
+function renderPrompts() {
+  const node = el("promptsbtn");
+  const on = ((STATE && STATE.settings) || {}).prompts !== "off";
+  node.hidden = !STATE;
+  node.textContent = on ? "Prompts on" : "Prompts off";
+  node.title = on
+    ? "New sessions ask before running a command or changing a file. Click to change."
+    : "New sessions act without asking. Click to change.";
+  el("prompts-head").textContent = on ? "Prompts are on" : "Prompts are off";
+  el("prompts-switch").textContent = on ? "Turn prompts off" : "Turn prompts on";
+}
+
+// The prefix switch on a new work prompt, drawn only when the config names one.
+function renderWorkPrefix() {
+  const prefix = ((STATE && STATE.project) || {}).work_prefix || "";
+  const label = el("todo-pr-label");
+  label.hidden = !feature("work_prefix");
+  el("todo-pr-prefix").textContent = prefix.trim();
+  label.title = `Ticked: the prompt is typed after ${prefix.trim()}. `
+    + "Unticked: it is typed into a plain Claude session as it is.";
+}
+
+async function setPrompts(value) {
+  try {
+    const res = await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompts: value }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.ok) {
+      if (STATE && STATE.settings) STATE.settings.prompts = value;
+      toast(body.message || "saved");
+    } else {
+      toast(body.message || body.error || `the board refused this (${res.status})`, null, true);
+    }
+  } catch (err) {
+    toast(`the board could not save that: ${err}`, null, true);
+  }
+  renderPrompts();
+  ETAG = null;
+  poll();
+}
+
+document.addEventListener("click", e => {
+  const act = e.target instanceof Element ? e.target.closest("[data-prompts]") : null;
+  if (!act) return;
+  const kind = act.dataset.prompts;
+  if (kind === "open") el("promptsdim").hidden = false;
+  else if (kind === "close") el("promptsdim").hidden = true;
+  else if (kind === "switch") {
+    el("promptsdim").hidden = true;
+    setPrompts(((STATE && STATE.settings) || {}).prompts === "off" ? "on" : "off");
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Claude accounts

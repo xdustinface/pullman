@@ -35,8 +35,8 @@ check("a chip names the panel it speaks for, whatever it has to say", () => {
      "a panel with a reading");
   eq(stampOf(panelChip({ name: "lanes", present: true, ts: null })), "lanes",
      "a panel still loading");
-  eq(stampOf(panelChip({ name: "lanes", present: false })), "lanes",
-     "a panel that is not configured");
+  // A panel the config leaves out draws no chip at all, not a "not configured" one.
+  eq(panelChip({ name: "lanes", present: false }), "", "a panel that is not configured");
 });
 
 check("a panel with no name is drawn rather than refused", () => {

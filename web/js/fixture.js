@@ -17,7 +17,58 @@ function makeFixture(calm) {
     accent: { day: "#2659b8", night: "#79aaf2" },
     theme: { day: {}, night: {} },
     sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" },
+    actions: {
+      review: "/check {pr}", fix: "/fix", converge: "/converge {pr}", rebase: "/rebase {base}", merge: "/merge {pr}",
+    },
+    work_prefix: "/pr ", gate_run: "make gate",
   };
+  // Every feature is on, so the demo draws every surface. `?features=a,b`
+  // turns on only those, to look at a board configured with less.
+  const ALL_FEATURES = ["github", "worktrees", "lanes", "leases", "processes", "providers", "appruns",
+    "app_run", "accounts", "dev_red", "coordinator", "gate", "gate_verdicts", "work_prefix", "machine",
+    "review", "fix", "converge", "rebase", "merge"];
+  const only = qs("features");
+  const wanted = only === null ? ALL_FEATURES : only.split(",").filter(Boolean);
+  const features = Object.fromEntries(ALL_FEATURES.map(f => [f, wanted.includes(f)]));
+  // A panel whose feature is off is reported absent, as the server reports it.
+  const PANEL_FEATURE = {
+    lanes: "lanes", lanes_extra: "lanes", history: "lanes", pools: "leases", processes: "processes",
+    worktrees: "worktrees", github: "github", accounts: "accounts", appruns: "appruns", dev_red: "dev_red",
+  };
+  const configured = snap => {
+    for (const [name, f] of Object.entries(PANEL_FEATURE)) {
+      if (!features[f] && snap.panels[name]) snap.panels[name] = { name, title: name, present: false, reason: null };
+    }
+    if (!features.coordinator) delete snap.coordinator;
+    if (!features.lanes) snap.capabilities = {};
+    for (const key of Object.keys(project.actions)) if (!features[key]) delete project.actions[key];
+    if (!features.work_prefix) project.work_prefix = null;
+    if (!features.gate) project.gate_run = null;
+    return snap;
+  };
+  // What every configured board shares: the features, the prompts switch, an
+  // app run, a coordinator and a dev-red claim.
+  const extras = () => ({
+    features,
+    // What `/api/devices` would answer, since the demo has no server.
+    devices: { web: [{ id: "chrome", label: "Chrome" }, { id: "safari", label: "Safari" }] },
+    settings: { prompts: "off", permission_mode: "bypassPermissions" },
+    coordinator: {
+      supervisor: { state: "running", passed_at: ago(m(4)) },
+      report: calm ? {} : { merge_ready: [412], needs_you: [], summary: "#412 is ready to merge.", merge_order: [412] },
+    },
+  });
+  const extraPanels = () => ({
+    appruns: panelOf("appruns", "app runs", { runs: [
+      { platform: "web", pr: 412, branch: "feat/api-search-pagination", sha: "a1b2c3d", phase: "done",
+        step: "running", live: false, since: ago(m(9)), notes: [], history: [], log: ["build ok", "serving on :8080"] },
+    ] }),
+    dev_red: panelOf("dev_red", "dev red", {
+      lead_enabled: true, supervisor: { lead: "working" },
+      // The calm board has trunk green, so its chip draws nothing.
+      claims: calm ? [] : [{ id: "web-unit", status: "confirmed", owner_alive: true, fix_pr: 418 }],
+    }),
+  });
   const panelOf = (name, title, data, extra) => Object.assign(
     { name, title, present: true, ok: true, ts: ago(3), stale: false, error: null, reason: null, ttl: 15, data },
     extra || {});
@@ -45,21 +96,21 @@ function makeFixture(calm) {
         verdict: "verified", verdict_detail: "the `test` gate passed on this exact tree" },
     ];
     const pulls = [
-      { number: 412, title: "feat(api): paginate the search endpoint", branch: "feat/api-search-pagination",
+      { number: 412, title: "feat(api): paginate the search endpoint", branch: "feat/api-search-pagination", base: "main",
         url: "#", draft: false, updated_ts: ago(h(3)), additions: 212, deletions: 48, labels: ["backend"],
         mergeable: "MERGEABLE", behind_trunk: 0, worktree: wt("search-pagination"), verdict: "verified",
         verdict_detail: "the `test` gate passed on this exact tree", bucket: "green", checks: "none" },
-      { number: 409, title: "fix(ui): keep the sidebar width on reload", branch: "fix/ui-sidebar-width",
+      { number: 409, title: "fix(ui): keep the sidebar width on reload", branch: "fix/ui-sidebar-width", base: "main",
         url: "#", draft: false, updated_ts: ago(h(9)), additions: 640, deletions: 121, labels: ["web", "backend"],
         mergeable: "MERGEABLE", behind_trunk: 1, worktree: wt("sidebar-width"), verdict: "verified",
         verdict_detail: "the `test` gate passed on this exact tree", bucket: "green", checks: "none" },
-      { number: 415, title: "feat(web): invoice export — part 2, CSV rows", branch: "feat/web-invoice-export",
+      { number: 415, title: "feat(web): invoice export — part 2, CSV rows", branch: "feat/web-invoice-export", base: "main",
         url: "#", draft: false, updated_ts: ago(m(40)), additions: 770, deletions: 33, labels: ["web"],
         mergeable: "MERGEABLE", behind_trunk: 0, worktree: null, verdict: "no_worktree",
         verdict_detail: "there is no local worktree on this branch, so its gate state is unknown",
         bucket: "active", checks: "none" },
     ];
-    return {
+    const snap = {
       now: NOW, project,
       capabilities: {
       reprioritize: lanes.control, checks_are_authoritative: false,
@@ -188,6 +239,7 @@ function makeFixture(calm) {
       worktrees, pulls,
       branch_prs: Object.fromEntries(pulls.filter(p => p.branch).map(p => [p.branch, { number: p.number, url: p.url, title: p.title }])),
     };
+    return configured(Object.assign(snap, extras(), { panels: Object.assign(snap.panels, extraPanels()) }));
   }
 
   const lanes = {
@@ -256,7 +308,7 @@ function makeFixture(calm) {
   });
 
   const pr = (number, title, branch, over) => Object.assign({
-    number, title, branch, url: "#", draft: false, author: "dev",
+    number, title, branch, base: "main", url: "#", draft: false, author: "dev",
     updated_ts: ago(d(1)), additions: 100, deletions: 20, labels: [],
     mergeable: "MERGEABLE", behind_trunk: 0, worktree: null,
     head_sha: `${number}a7c3e91f0b4d2e6c8a1f5b3d9e0c7a2b4f6d8e1c`.slice(0, 40),
@@ -358,7 +410,7 @@ function makeFixture(calm) {
       meta: "fix(web): narrow screens — width caps + modal cleanup", command: null, url: "#" },
   ];
 
-  return {
+  const snap = {
     now: NOW, project,
     capabilities: {
       reprioritize: lanes.control, checks_are_authoritative: false,
@@ -555,4 +607,5 @@ function makeFixture(calm) {
     // from the real shape.
     branch_prs: Object.fromEntries(pulls.filter(p => p.branch).map(p => [p.branch, { number: p.number, url: p.url, title: p.title }])),
   };
+  return configured(Object.assign(snap, extras(), { panels: Object.assign(snap.panels, extraPanels()) }));
 }

@@ -114,7 +114,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 def start(name):
-    board = types.SimpleNamespace(cfg=types.SimpleNamespace(name=name))
+    board = types.SimpleNamespace(cfg=types.SimpleNamespace(name=name), features={})
     httpd = server.BoardServer(('127.0.0.1', 0), board, 'token-' + name, False)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd

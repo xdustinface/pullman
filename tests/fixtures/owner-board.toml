@@ -1,0 +1,106 @@
+# The owner's board config, key for key, in neutral names and with its old
+# `[worktrees]` gate keys replaced by the block below. The block gives it the
+# buttons, commands and gate verdicts the board had before every feature was
+# optional, and is the one the PR moving the owner to Pullman pastes in, so keep
+# the two the same. Paths resolve against the test's own checkout.
+name      = "rocket"
+repo_root = "."
+
+[github]
+repo          = "acme/rocket"
+trunk         = "dev"
+cache_seconds = 45
+stale_days    = 30
+behind_warn   = 25
+
+[worktrees]
+enabled  = true
+
+# -- the block that reproduces the board before features were optional --------
+[actions]
+preset = "claude-toolbox"
+
+[work]
+prefix = "/pr "
+
+[gate]
+run               = "just gate"
+dir               = ".gate-runs"
+labels            = ["ios", "hooks", "android"]
+copy_command      = "just gate   # in {worktree}"
+verify_command    = "bash scripts/gate-verify.sh --dir {worktree} ios hooks android"
+tier_script       = "scripts/gate-tier.sh"
+tiered_labels     = ["ios", "android"]
+push_subset_label = "hooks"
+blocked_exit      = 70
+superseded_exit   = 71
+# -- end of the block -----------------------------------------------------------
+
+[[pools]]
+kind    = "slots"
+name    = "build lanes"
+dir     = "slots"
+total   = 6
+reserve = 2
+control = "scripts/build-slot.sh"
+
+[[pools]]
+kind    = "slots"
+name    = "analyzer lanes"
+dir     = "slots-analyzer"
+total   = 2
+reserve = 0
+control = "scripts/build-slot.sh"
+long_hold_seconds = 180
+slow_wait_seconds = 60
+control_pool = "analyzer"
+
+[[pools]]
+kind   = "leases"
+name   = "simulators"
+dir    = "sims"
+key    = "udid"
+fields = ["pid", "epoch", "worktree"]
+release_command = ["bash", "scripts/sim-pool.sh", "release", "--udid", "{key}"]
+
+[[pools]]
+kind   = "leases"
+name   = "emulators"
+dir    = "emus"
+key    = "slot"
+fields = ["pid", "epoch"]
+release_command = ["bash", "scripts/emu-pool.sh", "release", "--slot", "{key}"]
+
+[processes]
+enabled = true
+extra_patterns = ["java kotlin-lint/ktlint", "java kotlin-lint/detekt"]
+
+[appruns]
+enabled   = true
+dir       = "runs"
+platforms = ["ios-device", "mac", "ios-sim", "android"]
+runner    = "scripts/app-run.sh"
+
+[appruns.labels]
+ios-device = "iPhone"
+mac        = "Mac"
+ios-sim    = "Simulator"
+android    = "Android"
+
+[appruns.preferred]
+android = "SERIAL0001"
+
+[[providers]]
+name    = "dev-lane"
+title   = "Dev lane"
+command = ["bash", "scripts/dev-lane.sh", "status", "--json"]
+ttl     = 60
+
+[accounts]
+command = "scripts/account.sh"
+
+[dev_red]
+lead = true
+
+[coordinator]
+enabled = true

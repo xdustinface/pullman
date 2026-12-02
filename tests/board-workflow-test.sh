@@ -12,9 +12,10 @@ WORK=$(mktemp -d)
 # globals, so the tests exercise the same resolution the board does.
 py() {
     PYTHONPATH="$BOARD" python3 -c "
-import pathlib, sessions, state
+import pathlib, config, sessions, state
 state.adopt(pathlib.Path('$WORK/state'))
 sessions.adopt('rocket')
+TOOLBOX = config.ActionsConfig(config.ACTION_PRESETS['claude-toolbox'])
 $1" 2>&1
 }
 
@@ -124,15 +125,19 @@ out=$(py "
 import workflow, os
 from pathlib import Path
 exit_file = Path('$WORK/state/workflow/gate-9.exit')
-workflow.record_gate('9', os.getpid(), 'ddd444', '$WORK/state/workflow/gate-9.log', str(exit_file))
+workflow.record_gate('9', os.getpid(), 'ddd444', '$WORK/state/workflow/gate-9.log', str(exit_file), 70, 71)
 snap = workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})
 print(snap['9']['gate'])
 exit_file.write_text('0')
 print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})['9']['gate'])
 exit_file.write_text('1')
 print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})['9']['gate'])
-exit_file.write_text(workflow.GATE_BLOCKED_EXIT)
+exit_file.write_text('70')
 print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})['9']['gate'])
+exit_file.write_text('71')
+print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})['9']['gate'])
+workflow.record_gate('9', os.getpid(), 'ddd444', '$WORK/state/workflow/gate-9.log', str(exit_file))
+print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})['9']['gate'], '(no codes)')
 workflow.record_gate('10', 999999, 'eee555', '$WORK/state/workflow/gate-10.log', '$WORK/state/workflow/gate-10.exit')
 print(workflow.snapshot([{'number': 10, 'head_sha': 'eee555'}], {})['10']['gate'], '(killed run)')
 ")
@@ -141,15 +146,18 @@ print(workflow.snapshot([{'number': 10, 'head_sha': 'eee555'}], {})['10']['gate'
 [ "$(echo "$out" | sed -n 3p)" = "failed" ] && pass "a non-zero exit is a failure" || fail "gate fail: $out"
 [ "$(echo "$out" | sed -n 4p)" = "blocked" ] \
 	&& pass "the blocked exit is its own state, not a failure" || fail "gate blocked: $out"
-[ "$(echo "$out" | sed -n 5p)" = "failed (killed run)" ] \
+[ "$(echo "$out" | sed -n 5p)" = "superseded" ] \
+	&& pass "and so is the superseded exit" || fail "gate superseded: $out"
+[ "$(echo "$out" | sed -n 6p)" = "failed (no codes)" ] \
+	&& pass "a run started without those codes reads any non-zero exit as a failure" || fail "gate plain: $out"
+[ "$(echo "$out" | sed -n 7p)" = "failed (killed run)" ] \
 	&& pass "a dead pid with no exit file is a failure, not something to wait on" || fail "gate killed: $out"
 # The board reads a code a project's gate helper writes, so it keeps to the
 # value the stand-in for that helper uses.
 shell_blocked=$(sed -n 's/^GATE_BLOCKED_EXIT=\([0-9]*\).*/\1/p' "$FIXTURES/gate-tree.sh" | head -n 1)
-board_blocked=$(py "import workflow
-print(workflow.GATE_BLOCKED_EXIT)")
+board_blocked=$(py "print(config.load('$FIXTURES/owner-board.toml', cwd=pathlib.Path('$WORK')).gate.blocked_exit)")
 [ -n "$shell_blocked" ] && [ "$shell_blocked" = "$board_blocked" ] \
-	&& pass "the board's blocked exit code matches gate-tree.sh" \
+	&& pass "the owner's blocked exit code matches gate-tree.sh" \
 	|| fail "blocked exit pin: gate-tree.sh $shell_blocked, board $board_blocked"
 
 echo "== a detached child that has exited is not a running gate =="
@@ -203,13 +211,15 @@ echo "== the gate starter refuses what it must =="
 out=$(py "
 import actions.common, actions.gate
 from pathlib import Path
-for payload, cwd in [({'pr': '9; rm -rf /'}, Path('$WORK')), ({'pr': '9'}, None)]:
+gate = config.GateConfig(run='true')
+for payload, cwd, g in [({'pr': '9; rm -rf /'}, Path('$WORK'), gate), ({'pr': '9'}, None, gate),
+                        ({'pr': '9'}, Path('$WORK'), config.GateConfig()), ({'pr': '9'}, Path('$WORK'), None)]:
     try:
-        actions.gate.start_gate(payload, cwd=cwd); print('ACCEPTED')
-    except actions.common.ActionError as e: print('refused:', str(e)[:40])
+        actions.gate.start_gate(payload, cwd=cwd, gate=g); print('ACCEPTED')
+    except actions.common.ActionError as e: print('refused:', e.status, str(e)[:40])
 ")
-[ "$(echo "$out" | grep -c '^refused')" = "2" ] \
-	&& pass "a bad pr number and a missing worktree are both refused" || fail "refusals: $out"
+[ "$(echo "$out" | grep -c '^refused')" = "4" ] \
+	&& pass "a bad pr number, a missing worktree and a gate with no run command are all refused" || fail "refusals: $out"
 
 # A worktree path is text from disk, so shell syntax in it must stay a name.
 # HOME points at an empty directory so the login shell reads no real profile.
@@ -221,7 +231,7 @@ os.chdir('$WORK')
 name = 'wt' + chr(34) + '; touch QUOTED; ' + chr(34) + chr(36) + '(touch SUBST)'
 tree = Path('$WORK') / name
 tree.mkdir()
-actions.gate.start_gate({'pr': '77'}, cwd=tree)
+actions.gate.start_gate({'pr': '77'}, cwd=tree, gate=config.GateConfig(run='true'))
 exit_file = workflow.directory() / 'gate-77.exit'
 deadline = time.time() + 20
 while not exit_file.exists() and time.time() < deadline:
@@ -304,7 +314,7 @@ class FakeEngine:
 def merge(engine, **extra):
     payload = {'pr': '9', 'action': 'merge'}
     payload.update(extra)
-    r = actions.pr_sessions.session_action(Path('/main-checkout'), payload, cwd=Path('$WORK'), engine=engine)
+    r = actions.pr_sessions.session_action(Path('/main-checkout'), payload, cwd=Path('$WORK'), engine=engine, actions=TOOLBOX)
     return r
 
 t = FakeEngine()
@@ -682,7 +692,7 @@ def act(engine, action, cwd=Path('$WORK'), **extra):
     payload = {'pr': '9', 'action': action}
     payload.update(extra)
     try:
-        r = actions.pr_sessions.session_action(Path('/main'), payload, cwd=cwd, engine=engine)
+        r = actions.pr_sessions.session_action(Path('/main'), payload, cwd=cwd, engine=engine, actions=TOOLBOX)
         return 'ok:' + r.command[0]
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc) + ':retry=' + str(exc.retry)
@@ -708,7 +718,7 @@ stack = [
 ]
 def act_in(pulls, action):
     try:
-        r = actions.pr_sessions.session_action(Path('/main'), {'pr': '9', 'action': action}, cwd=Path('$WORK'), engine=Fake(), pulls=pulls)
+        r = actions.pr_sessions.session_action(Path('/main'), {'pr': '9', 'action': action}, cwd=Path('$WORK'), engine=Fake(), pulls=pulls, actions=TOOLBOX)
         return 'ok:' + r.command[0]
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc)
@@ -793,7 +803,7 @@ def act(engine, **extra):
     payload = {'pr': '9', 'action': 'converge'}
     payload.update(extra)
     try:
-        actions.pr_sessions.session_action(Path('/main'), payload, cwd=Path('$WORK'), engine=engine)
+        actions.pr_sessions.session_action(Path('/main'), payload, cwd=Path('$WORK'), engine=engine, actions=TOOLBOX)
         return 'ok:' + ','.join(engine.restarted)
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc) + ':retry=' + str(exc.retry)
@@ -1049,9 +1059,9 @@ print('broken', resolve(None, broken, '431'))
 
 # and opening its session hands that worktree to the action, not None
 seen = []
-server.session_action = lambda root, payload, cwd=None, pulls=None: (
+server.session_action = lambda root, payload, cwd=None, pulls=None, **_: (
     seen.append(cwd) or types.SimpleNamespace(ok=True, message='', command=['pr-431-converge']))
-fresh.cfg = types.SimpleNamespace(repo_root=pathlib.Path('/tmp'))
+fresh.cfg = types.SimpleNamespace(repo_root=pathlib.Path('/tmp'), actions=None)
 fresh.forget_sessions = lambda: None
 handler = types.SimpleNamespace(server=types.SimpleNamespace(board=fresh))
 handler._pull_worktree = lambda *a: server.BoardHandler._pull_worktree(handler, *a)

@@ -118,7 +118,7 @@ function renderWork() {
             <button class="rbtn tiny" data-todo="rename" data-id="${esc(t.id)}"
               title="Give this card a name of its own. The prompt is unchanged.">Name</button>
             <button class="rbtn tiny" data-todo="edit" data-id="${esc(t.id)}"
-              title="Change the prompt itself, the /pr switch and the model.">Edit</button>
+              title="Change the prompt and the settings it starts with.">Edit</button>
             ${t.session
               ? `<button class="rbtn tiny" data-todo="opensession" data-id="${esc(t.id)}">Open</button>`
               : `<button class="rbtn tiny" data-todo="start" data-id="${esc(t.id)}">Start</button>`}
@@ -137,11 +137,13 @@ function renderWork() {
   };
 
   let html = "";
-  // A plain card runs its prompt in an ordinary session, so its label must not
-  // claim /pr is driving it.
-  html += running.map(t => row(t, "attention", t.plain
+  // The command a card's prompt is typed after, such as /pr, or "" on a board
+  // whose config names none. A plain card, or any card on such a board, runs
+  // its prompt in an ordinary session, so its label must not claim one drives it.
+  const lead = esc((((STATE && STATE.project) || {}).work_prefix || "").trim());
+  html += running.map(t => row(t, "attention", t.plain || !lead
     ? "<span style='color:var(--ok)'>running</span> — open it to follow along"
-    : "<span style='color:var(--ok)'>/pr running</span> — open it to answer its questions")).join("");
+    : `<span style='color:var(--ok)'>${lead} running</span> — open it to answer its questions`)).join("");
   html += started.map(t => row(t, "", "its session has ended — bring it back to resume that conversation")).join("");
   html += saved.map(t => row(t, "", "saved, not started")).join("");
   if (!todos.length && wscores) {
@@ -155,7 +157,8 @@ function renderWork() {
     /* Empty because every card is being carried elsewhere, which is a different
        thing to say than no work in flight — and saying the second over a running
        `/pr` run is the panel calling live work absent. */
-    html += `<div class="empty">${folded === 1 ? "The one /pr run in flight is" : `All ${folded} /pr runs in flight are`}
+    const runs = lead ? `${lead} run` : "session";
+    html += `<div class="empty">${folded === 1 ? `The one ${runs} in flight is` : `All ${folded} ${runs}s in flight are`}
        shown on the pull request${folded === 1 ? " it" : "s they"} opened.
        <br>Press <b>New…</b> to write another prompt.</div>`;
   } else if (!todos.length) {
@@ -171,7 +174,8 @@ function renderWork() {
          <br>If saved prompts and sessions were expected here, this board is pointed
          <br>somewhere else — set <span class="mono">[state] dir</span> in
          <span class="mono">.board.toml</span>, or pass <span class="mono">--state-dir</span>.</div>`
-      : `<div class="empty">No work in flight.<br>Press <b>New…</b> to write a prompt<br>and start it as a <span class="mono">/pr</span>.</div>`;
+      : `<div class="empty">No work in flight.<br>Press <b>New…</b> to write a prompt${
+        lead ? `<br>and start it as a <span class="mono">${lead}</span>` : ""}.</div>`;
   }
   el("work").innerHTML = html;
   tickAges();

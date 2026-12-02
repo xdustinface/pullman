@@ -37,15 +37,18 @@ def _refuse_long_prompt(prompt: str) -> None:
         )
 
 
-def todo_action(repo_root: Path, payload: dict) -> tuple[ActionResult, str | None]:
+def todo_action(
+    repo_root: Path, payload: dict, prefix: str | None = None
+) -> tuple[ActionResult, str | None]:
     """The board's saved-prompt list: add, remove, start.
 
     Returns the result plus the work session's name when one was started, so
     the page can open its terminal straight away. Starting spawns a fresh
-    session in the main checkout running `/pr <prompt>`: /create makes its own
-    worktree off the trunk, so the main checkout is the right place to stand,
-    and the session is interactive so the plan approval happens in the page's
-    terminal like every other session.
+    session in the main checkout typing `<prefix><prompt>`, `[work] prefix`
+    being a command such as `/pr ` that makes its own worktree off the trunk,
+    so the main checkout is the right place to stand. The session is
+    interactive so a plan approval happens in the page's terminal like every
+    other session.
     """
     action = str(payload.get("action", "")).strip()
     if action == "add":
@@ -59,7 +62,7 @@ def todo_action(repo_root: Path, payload: dict) -> tuple[ActionResult, str | Non
             model=settings.clean_model(payload.get("model")),
         )
         if payload.get("start"):
-            return _todo_start(repo_root, item)
+            return _todo_start(repo_root, item, prefix)
         return ActionResult(True, 0, "saved", []), None
     if action == "remove":
         removed = todos.remove(str(payload.get("id", "")))
@@ -119,7 +122,7 @@ def todo_action(repo_root: Path, payload: dict) -> tuple[ActionResult, str | Non
         item = next((i for i in todos.load() if i["id"] == wanted), None)
         if item is None:
             raise ActionError("no saved prompt with that id")
-        return _todo_start(repo_root, item)
+        return _todo_start(repo_root, item, prefix)
     if action == "park":
         wanted = str(payload.get("id", ""))
         item = next((i for i in todos.load() if i["id"] == wanted), None)
@@ -136,8 +139,8 @@ def todo_action(repo_root: Path, payload: dict) -> tuple[ActionResult, str | Non
     raise ActionError("action must be add, edit, remove, rename, pin, restore, start or park")
 
 
-def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
-    """Start this prompt's `/pr` session, or bring an existing one back.
+def _todo_start(repo_root: Path, item: dict, prefix: str | None) -> tuple[ActionResult, str]:
+    """Start this prompt's session, or bring an existing one back.
 
     Never `fresh`: the conversation id is remembered, so a work session whose
     Claude has exited resumes where it stopped rather than starting the same
@@ -184,15 +187,14 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
         # the session looked brought back and could do nothing.
         typed = True
         delivered = True
+        # A card saved with the prefix switch off goes in verbatim, as does
+        # every card on a board whose config names no prefix.
+        lead = "" if item.get("plain") or not prefix else prefix
         if started and (first_time or not resuming):
             typed = engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
-            # A plain card's prompt goes in verbatim — it was saved with the
-            # /pr switch off, for a question or a task that should not become
-            # a branch. As written, line breaks and all: it goes as one paste,
-            # so a newline no longer submits half of it.
-            delivered = engine.send_prompt(
-                name, item["prompt"], "" if item.get("plain") else "/pr "
-            )
+            # As written, line breaks and all: it goes as one paste, so a
+            # newline no longer submits half of it.
+            delivered = engine.send_prompt(name, item["prompt"], lead)
         todos.mark_started(item["id"], name)
         if started and not delivered:
             # The card still holds the prompt, so saying so is the whole remedy.
@@ -205,10 +207,10 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
             # made the empty session so puzzling to find.
             message = "started, but Claude was slow to wake — check the prompt landed"
         elif started and first_time:
-            if item.get("plain"):
-                message = "started — Claude has the prompt"
+            if lead:
+                message = f"started — {lead.strip()} is planning"
             else:
-                message = "started — /pr is planning"
+                message = "started — Claude has the prompt"
         elif started and resuming:
             message = "brought back — its conversation resumed"
         elif started:

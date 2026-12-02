@@ -1,9 +1,9 @@
 """Board-wide preferences, durable beside the work prompts.
 
 One file, in the board's own state directory, for the choices that belong to
-the board rather than to a single card or a single browser tab. Today that is
-the model its Claude sessions run on, and how many build lanes the machine
-offers.
+the board rather than to a single card or a single browser tab: the model its
+Claude sessions run on, whether they ask before acting, and how many build lanes
+the machine offers.
 
 Deliberately not `localStorage`: the page is not the only reader. The command a
 session launches with is built server-side, the native shell and a browser tab
@@ -99,6 +99,26 @@ def set_model(value: object) -> str | None:
         values.pop("model", None)
     save(values)
     return chosen
+
+
+# Whether the board's sessions ask before acting. Stored as the operator's
+# choice over `[claude] permission_mode`, and absent until one is made.
+PROMPTS = ("on", "off")
+
+
+def prompts() -> str | None:
+    """The operator's choice of prompts, `on` or `off`, or None for the config's."""
+    value = load().get("prompts")
+    return value if value in PROMPTS else None
+
+
+def set_prompts(value: object) -> str:
+    if value not in PROMPTS:
+        raise ValueError(f"prompts must be one of {', '.join(PROMPTS)}")
+    values = load()
+    values["prompts"] = value
+    save(values)
+    return value
 
 
 def clean_lanes(value: object, pool_total: int) -> int | None:

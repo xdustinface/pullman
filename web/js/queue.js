@@ -178,7 +178,7 @@ function prCard(pr, extraClass) {
   // card asks for something there is nothing left to do about.
   const stalled = (WFLOW[String(pr.number)] || {}).attention || null;
   return `<div class="card ${extraClass || ""} ${stalled ? "waiting" : ""} ${gone ? goneClass : wf ? "wf-" + wf.tone : ""}" data-pr-open="${pr.number}"
-      style="cursor:pointer" title="${esc(pr.verdict_detail)}">
+      style="cursor:pointer" title="${esc(feature("gate_verdicts") ? pr.verdict_detail : pr.title)}">
     <div class="n"><button
       class="pinbtn${pinned ? " on" : ""}" data-pr-pin="${pr.number}"
       title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_GLYPH}</button>${prNumber(pr.number)}${pr.draft ? " · draft" : ""}${baseChip(pr)}${conflictChip(pr)}${
@@ -474,13 +474,18 @@ function renderMergeQueue() {
 
 function renderQueueColumns() {
   const gh = panel("github");
-  el("mq-caveat").textContent = gh.present
+  // Gate wording only on a board with a gate to word: without one, nothing is
+  // ever green here and the caveat would explain a colour that never shows.
+  const gated = feature("gate_verdicts");
+  el("mq-caveat").textContent = gh.present && gated
     ? "Green here means a local gate artifact matches this exact tree. GitHub checks are shown but are not the source of truth."
     : "";
+  el("mq-caveat").hidden = !el("mq-caveat").textContent;
   if (!gh.present) {
+    // The whole column is hidden on a board with no merge queue configured.
     el("mq-sum").textContent = "";
     el("mq-total").textContent = "";
-    el("b-ready").innerHTML = absent(gh);
+    el("b-ready").innerHTML = "";
     el("b-active").innerHTML = "";
     el("b-stale").innerHTML = "";
     el("c-ready").textContent = el("c-active").textContent = el("c-stale").textContent = "";
@@ -569,12 +574,14 @@ function renderQueueColumns() {
   el("mq-sum").textContent = data.loading
     ? "asking GitHub…"
     : cleared
-      ? `${cleared} reviewed and gated — ready to merge`
+      ? `${cleared} reviewed${gated ? " and gated" : ""} — ready to merge`
       : flowActive.length
-        ? `${flowActive.length} being worked on · ${ready.length} gated awaiting review`
-        : green.length
-          ? `${ready.length} gated — none reviewed yet`
-          : "nothing has a matching gate artifact";
+        ? `${flowActive.length} being worked on${gated ? ` · ${ready.length} gated awaiting review` : ""}`
+        : !gated
+          ? ""
+          : green.length
+            ? `${ready.length} gated — none reviewed yet`
+            : "nothing has a matching gate artifact";
   // The column shows the workflow cards too, so its count must count them.
   el("c-ready").textContent = flowReady.length + green.length + merged.length + flowJudging.length;
   el("c-active").textContent = active.length;

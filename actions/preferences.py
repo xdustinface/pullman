@@ -23,6 +23,8 @@ def settings_action(payload: dict, pool: object = None) -> ActionResult:
     """
     if "lanes" in payload:
         return _lanes_action(payload, pool)
+    if "prompts" in payload:
+        return _prompts_action(payload)
     if "model" not in payload:
         raise ActionError("nothing to set")
     wanted = payload.get("model")
@@ -34,6 +36,20 @@ def settings_action(payload: dict, pool: object = None) -> ActionResult:
     chosen = settings.set_model(wanted)
     label = settings.MODEL_LABELS.get(chosen, "your Claude default")
     return ActionResult(True, 0, f"new sessions will run on {label}", [])
+
+
+def _prompts_action(payload: dict) -> ActionResult:
+    """Switch whether the board's sessions ask before acting.
+
+    It reaches sessions started after the switch. A running session keeps the
+    mode it was launched with until it is restarted.
+    """
+    try:
+        chosen = settings.set_prompts(payload.get("prompts"))
+    except ValueError as exc:
+        raise ActionError(str(exc)) from exc
+    said = "ask before acting" if chosen == "on" else "act without asking"
+    return ActionResult(True, 0, f"sessions started from now on will {said}", [])
 
 
 def _lanes_action(payload: dict, pool: object) -> ActionResult:

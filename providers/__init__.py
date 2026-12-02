@@ -1,9 +1,9 @@
 """State providers, plus the few helpers they and the rest of the board share.
 
 Every provider is independently optional. The board asks for the ones the config
-names and renders an explicit "not configured" panel for the ones it does not,
-so a project that has build lanes but no device pools shows a board missing a
-pool panel rather than a pool panel claiming every device is free.
+names and reports the rest absent, which the page draws as nothing at all. A
+project that has build lanes but no device pools shows a board without a pool
+section, rather than one claiming every device is free.
 """
 
 from __future__ import annotations

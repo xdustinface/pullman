@@ -43,6 +43,7 @@ import backlog
 import conversations
 import coordinator
 import devred
+import features
 import sessions
 import state
 import terminals
@@ -385,10 +386,18 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
+    def _refused_feature(self, route: str) -> bool:
+        """Answer 404 for a route whose feature this board's config leaves off."""
+        why = features.refusal(route, self.server.board.features)
+        if why:
+            self._error(HTTPStatus.NOT_FOUND, why)
+        return why is not None
+
     def _get_route(self, route: str, query: dict) -> None:
         handler = self.GET_ROUTES.get(route)
         if handler is not None:
-            handler(self, query)
+            if not self._refused_feature(route):
+                handler(self, query)
         elif route.endswith(tuple(ASSET_TYPES)):
             self._asset(route)
         else:
@@ -412,6 +421,8 @@ class BoardHandler(BaseHTTPRequestHandler):
             # Ahead of `_body`, which is JSON under a small cap. A dropped file
             # is neither: it arrives as its own bytes, and a photo is orders of
             # magnitude past what a control message is allowed to be.
+            if self._refused_feature(route):
+                return
             raw = self.RAW_POST_ROUTES.get(route)
             if raw is not None:
                 raw(self, query)
@@ -604,7 +615,9 @@ class BoardHandler(BaseHTTPRequestHandler):
         # itself happens to be running from.
         tree = self._pull_worktree(board, pr_number(payload.get("pr")))
         pulls = board.snapshot().get("pulls") or []
-        result = session_action(board.cfg.repo_root, payload, cwd=tree, pulls=pulls)
+        result = session_action(
+            board.cfg.repo_root, payload, cwd=tree, pulls=pulls, actions=board.cfg.actions
+        )
         # The live-session list is cached for ten seconds, so without this the
         # session that was just created cannot reach a card until that window
         # runs out — the board keeps answering out of the list it read before
@@ -638,7 +651,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         """
         board = self.server.board
         cfg = board.cfg.coordinator
-        if cfg is None or not cfg.enabled:
+        if cfg is None:
             raise ActionError("this board's config has no [coordinator] enabled", 409)
         trunk = board.cfg.github.trunk if board.cfg.github else "main"
         lines = coordinator.digest(board.snapshot().get("pulls") or [], trunk, time.time())
@@ -666,7 +679,8 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     def _todo(self, payload: dict) -> None:
         """The saved-prompt list: add, remove, or start one as a /pr session."""
-        result, session = todo_action(self.server.board.cfg.repo_root, payload)
+        cfg = self.server.board.cfg
+        result, session = todo_action(cfg.repo_root, payload, prefix=cfg.work.prefix)
         self.server.board.forget_sessions()
         extra = {}
         if session:
@@ -975,7 +989,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         pull = board.pull(wanted) or {}
         tree = Path(pull["worktree"]) if pull.get("worktree") else None
         payload = {**payload, "sha": str(pull.get("head_sha") or "")}
-        result = start_gate(payload, cwd=tree)
+        result = start_gate(payload, cwd=tree, gate=board.cfg.gate)
         self._reply(result)
 
     # -- terminal ----------------------------------------------------------
@@ -1626,7 +1640,7 @@ def serve(board: Board, port: int, *, once: bool = False, token: str | None = No
         threading.Thread(
             target=_keep_dev_red, args=(httpd,), name="board-dev-red", daemon=True
         ).start()
-    if board.cfg.coordinator is not None and board.cfg.coordinator.enabled:
+    if board.cfg.coordinator is not None:
         threading.Thread(
             target=_keep_coordinator, args=(httpd,), name="board-coordinator", daemon=True
         ).start()

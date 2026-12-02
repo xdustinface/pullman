@@ -542,7 +542,7 @@ function wfDisplay(number) {
   if (ticks.length === 2)
     return { tone: "ok", label: `${ticks[0]} · gate ✓ — ready to merge`, ticks, rank: 0 };
   if (wf.review === "ready")
-    return { tone: "ok", label: "review ✓ — run the gate?", ticks, rank: 1 };
+    return { tone: "ok", label: feature("gate") ? "review ✓ — run the gate?" : "review ✓", ticks, rank: 1 };
   if (wf.gate === "passed") return { tone: "ok", label: "gate ✓ — review?", ticks, rank: 1 };
   return null;
 }
@@ -600,13 +600,21 @@ let RUNNER_FROM_PR = null;
 // The view-hash the runner was opened over, so Close lands back on it.
 let RUNNER_RETURN = null;
 
+// Every button but Claude types the command `[actions]` gives it, and is not
+// drawn on a board whose config gives it none.
 const PR_ACTIONS = [
   { id: "open", label: "Claude", hint: "Open this PR's session" },
-  { id: "review", label: "Review", hint: "Fresh review session, runs /check" },
-  { id: "fix", label: "Fix", hint: "Runs /fix on the review's findings" },
-  { id: "converge", label: "Converge", hint: "Review-and-fix loop until the verdict is ready — runs /converge in the branch's worktree" },
-  { id: "rebase", label: "Rebase", hint: "Runs /rebase onto dev" },
+  { id: "review", label: "Review", hint: "Fresh review session" },
+  { id: "fix", label: "Fix", hint: "Fix the review's findings, in the review session" },
+  { id: "converge", label: "Converge", hint: "Review-and-fix loop until the verdict is ready, in the branch's worktree" },
+  { id: "rebase", label: "Rebase", hint: "Rebase onto the base branch" },
 ];
+
+// What a PR button's tooltip says, naming the command it types.
+function prActionHint(spec, pr) {
+  const typed = spec.id === "open" ? "" : actionCommand(spec.id, pr);
+  return typed ? `${spec.hint}. Types ${typed}` : spec.hint;
+}
 
 function prByNumber(number) {
   return ((STATE && STATE.pulls) || []).find(p => String(p.number) === String(number)) || null;
@@ -1398,10 +1406,14 @@ function renderPRView() {
   // Remove is a saved prompt's action; a pull request is not the board's to
   // delete, so the button never appears on one.
   if (el("pv-remove")) el("pv-remove").hidden = true;
-  const gh = pr ? safeHref(pr.url) : `https://github.com/patchly-gold/patchly/pull/${PRVIEW}`;
+  // A pull request the board has not read links by the configured repo, and
+  // a board with no repo draws no link.
+  const repo = ((STATE && STATE.project) || {}).repo;
+  const gh = pr ? safeHref(pr.url) : repo ? safeHref(`https://github.com/${repo}/pull/${PRVIEW}`) : "";
   el("pv-gh").hidden = !gh;
   el("pv-gh").href = gh || "#";
-  const behind = pr && pr.behind_trunk != null ? `${pr.behind_trunk} behind dev` : "";
+  const trunk = ((STATE && STATE.project) || {}).trunk || "trunk";
+  const behind = pr && pr.behind_trunk != null ? `${pr.behind_trunk} behind ${trunk}` : "";
   const gone = pr && pr.state && pr.state !== "OPEN";
   const state = pr
     ? gone
@@ -1445,12 +1457,12 @@ function renderPRView() {
           <header><span class="t">Session</span>
             <span class="chip mono" id="pv-live"></span>
             ${PR_ACTIONS.map(a => `
-              <button class="rbtn tiny" id="pv-act-${a.id}" data-pv-act="${a.id}" title="${esc(a.hint)}">${a.label}</button>
+              <button class="rbtn tiny" id="pv-act-${a.id}" data-pv-act="${a.id}" title="${esc(prActionHint(a, pr))}">${a.label}</button>
             `).join("")}
             <span class="sp"></span>
             <select class="rbtn tiny" id="pv-device" title="Which device to run this PR on"></select>
-            <button class="rbtn tiny" data-pv-devrun>Run</button>
-            <button class="rbtn tiny" data-pv-gate>Run gate</button>
+            <button class="rbtn tiny" id="pv-devrun" data-pv-devrun>Run</button>
+            <button class="rbtn tiny" id="pv-gate" data-pv-gate>Run gate</button>
             <button class="rbtn tiny" id="pv-merge" data-merge="${PRVIEW}">Merge…</button>
             <button class="rbtn tiny" id="pv-park" data-pr-park="${PRVIEW}"
               title="Close this pull request's sessions and free their memory. The card stays, and opening it resumes each conversation where it stopped.">Park</button>
@@ -1548,10 +1560,19 @@ function renderPRView() {
   // issues. The two must agree, or the view offers what the deck refuses.
   const pvDismiss = el("pv-dismiss");
   if (pvDismiss) pvDismiss.hidden = !gone || WF_BUSY.has(String(PRVIEW));
-  // Converge needs the branch's worktree and will not create one, so the
-  // button is withheld rather than offered and refused.
-  const pvConverge = el("pv-act-converge");
-  if (pvConverge) pvConverge.hidden = !(pr && pr.worktree);
+  // A button the config gives no command is not drawn. Converge also needs
+  // the branch's worktree and will not create one, so it is withheld rather
+  // than offered and refused.
+  for (const a of PR_ACTIONS) {
+    const b = el(`pv-act-${a.id}`);
+    if (b && a.id !== "open") b.hidden = !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree));
+  }
+  if (el("pv-device")) el("pv-device").hidden = !feature("app_run");
+  if (el("pv-devrun")) el("pv-devrun").hidden = !feature("app_run");
+  if (el("pv-gate")) {
+    el("pv-gate").hidden = !feature("gate");
+    el("pv-gate").title = feature("gate") ? `Runs ${STATE.project.gate_run} in the branch's worktree` : "";
+  }
   const pvSel = el("pv-device");
   if (pvSel) {
     const labels = (STATE && STATE.appRunLabels) || {};
@@ -1583,6 +1604,8 @@ function renderPRView() {
   }
   const mergeB = el("pv-merge");
   if (mergeB) {
+    mergeB.hidden = !feature("merge");
+    mergeB.title = feature("merge") ? `Types ${actionCommand("merge", pr)}` : "";
     mergeB.textContent = mergeArmed(PRVIEW) ? `Really merge #${PRVIEW}?` : "Merge…";
     mergeB.classList.toggle("armed", !!mergeArmed(PRVIEW));
   }
@@ -1656,7 +1679,7 @@ function applyPrActionBusy() {
       b.textContent = armed ? `${spec.label} anyway?` : spec.label;
       b.title = armed
         ? "Press again to replace the session that is busy"
-        : spec.hint;
+        : prActionHint(spec, prByNumber(PRVIEW));
     }
   });
 }

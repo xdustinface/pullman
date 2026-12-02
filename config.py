@@ -18,6 +18,7 @@ from pathlib import Path
 
 import platforms
 import sessions
+import settings
 import state
 
 # Patterns are matched against the whole command line, so these are chosen to be
@@ -124,22 +125,43 @@ class PoolConfig:
 
 @dataclass(frozen=True)
 class WorktreeConfig:
-    enabled: bool = True
-    gate_dir: str = ".gate-runs"
-    gates: tuple[str, ...] = ()
     dirty_check: str = "background"
     ttl: float = 15.0
     dirty_ttl: float = 60.0
-    # Project-specific commands the board offers to copy, never runs. `{worktree}`
-    # is the worktree path. Unset means the card names the problem without
-    # claiming to know how this project fixes it.
-    gate_command: str | None = None
+
+
+@dataclass(frozen=True)
+class GateConfig:
+    """The project's gate: the command that runs it and the artifacts it records.
+
+    A worktree is gated when it holds a passing artifact under `dir` for every
+    one of `labels`. `run` is what the Run gate button runs in the pull
+    request's worktree. Unset, the button is not drawn.
+
+    The rest describe a richer gate, and each is off when unset. A label in
+    `tiered_labels` may pass on a fast tier, which counts only when
+    `tier_script` says the worktree's diff asks no more. An artifact under
+    `push_subset_label` recorded by a push vouches only for the push hooks. A
+    run leaving with `blocked_exit` never got to test anything, and one leaving
+    with `superseded_exit` stood down for a newer revision. Neither is a red.
+    """
+
+    run: str | None = None
+    dir: str = ".gate-runs"
+    labels: tuple[str, ...] = ()
+    # Offered to copy, never run. `{worktree}` is the worktree's path. Unset
+    # means a card names the problem without claiming to know the fix.
+    copy_command: str | None = None
     verify_command: str | None = None
+    tier_script: Path | None = None
+    tiered_labels: tuple[str, ...] = ()
+    push_subset_label: str | None = None
+    blocked_exit: int | None = None
+    superseded_exit: int | None = None
 
 
 @dataclass(frozen=True)
 class ProcessConfig:
-    enabled: bool = True
     ttl: float = 10.0
     patterns: tuple[str, ...] = ()
     # How many unslotted builds it takes before the board calls it a problem.
@@ -226,7 +248,6 @@ class AppRunConfig:
     repo's iOS-and-Android pair.
     """
 
-    enabled: bool = True
     ttl: float = 3.0
     # Where the runner script writes too, so it moves only together with it.
     dir: Path = Path("/tmp/patchly-app-runs")  # noqa: S108
@@ -281,8 +302,7 @@ class CoordinatorConfig:
     open pull requests into states, and the session is woken only when one has
     entered a state with something to do, no more often than `every_minutes`,
     or after `heartbeat_minutes` with nothing to do at all. `model` is the one it
-    runs on, the board's own default when unset. Off unless the config asks, for
-    the same reason as the dev-red lead.
+    runs on, the board's own default when unset.
 
     Every `health_every_minutes` the board also reads the machine: memory
     pressure at warning or worse, swap past `swap_alarm_gb`, or free disk under
@@ -292,7 +312,6 @@ class CoordinatorConfig:
     starts it in a fresh one instead, since every reply re-reads all of it.
     """
 
-    enabled: bool = False
     every_minutes: float = 30.0
     heartbeat_minutes: float = 120.0
     model: str | None = None
@@ -300,6 +319,80 @@ class CoordinatorConfig:
     swap_alarm_gb: float = 16.0
     disk_alarm_gb: float = 50.0
     fresh_above_tokens: float = 200_000.0
+
+
+# The PR buttons that type a command into the pull request's session. A button
+# whose command is unset is not drawn and its action is refused.
+ACTION_KEYS = ("review", "fix", "converge", "rebase", "merge")
+
+# Commands named by `[actions] preset`, for a machine that has the matching Claude
+# commands installed. A key set beside the preset overrides it.
+ACTION_PRESETS = {
+    "claude-toolbox": {
+        "review": "/check {pr}",
+        "fix": "/fix",
+        "converge": "/converge",
+        "rebase": "/rebase {base}",
+        "merge": "/merge {pr}",
+    },
+}
+
+# What a command template may name: the pull request's number, its base branch
+# and its own branch.
+TEMPLATE_FIELDS = ("pr", "base", "branch")
+_TEMPLATE_RE = re.compile(r"\{([a-z_]+)\}")
+
+
+def template_fields(command: str) -> set[str]:
+    """The `{field}` names a command template uses."""
+    return set(_TEMPLATE_RE.findall(command))
+
+
+def expand(command: str, values: dict[str, str]) -> str:
+    """`command` with each known `{field}` replaced, and nothing else touched."""
+    return _TEMPLATE_RE.sub(lambda m: values.get(m.group(1), m.group(0)), command)
+
+
+@dataclass(frozen=True)
+class ActionsConfig:
+    """The command each PR button types, by `ACTION_KEYS` key."""
+
+    commands: dict[str, str] = field(default_factory=dict)
+
+    def command(self, key: str) -> str | None:
+        return self.commands.get(key)
+
+
+@dataclass(frozen=True)
+class WorkConfig:
+    """New work. `prefix` goes before a prompt typed into a new work session.
+
+    Unset, every prompt is typed verbatim and the page offers no prefix switch.
+    """
+
+    prefix: str | None = None
+
+
+# The `--permission-mode` values Claude takes. An allow-list, because the value
+# reaches the shell line a session is launched with.
+PERMISSION_MODES = ("default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions")
+
+
+@dataclass(frozen=True)
+class ClaudeConfig:
+    """How the board launches Claude.
+
+    `permission_mode` unset passes no flag, so Claude prompts as it normally
+    does. The board's own settings can switch prompts off or on over it.
+    `model` is the default when neither a card nor the board's dropdown picks
+    one. `brief_dir` is where the ask, coordinator and dev-red lead briefs are
+    looked for first, before the board's own `prompts/`.
+    """
+
+    command: str = "claude"
+    permission_mode: str | None = None
+    model: str | None = None
+    brief_dir: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -332,12 +425,16 @@ class BoardConfig:
     github: GitHubConfig | None = None
     pools: tuple[PoolConfig, ...] = ()
     worktrees: WorktreeConfig | None = None
+    gate: GateConfig | None = None
     processes: ProcessConfig | None = None
     appruns: AppRunConfig | None = None
     accounts: AccountsConfig | None = None
     dev_red: DevRedConfig | None = None
     coordinator: CoordinatorConfig | None = None
     providers: tuple[ExecProviderConfig, ...] = field(default_factory=tuple)
+    actions: ActionsConfig = field(default_factory=ActionsConfig)
+    work: WorkConfig = field(default_factory=WorkConfig)
+    claude: ClaudeConfig = field(default_factory=ClaudeConfig)
 
     def pool(self, kind: str) -> PoolConfig | None:
         for pool in self.pools:
@@ -414,8 +511,8 @@ def load(explicit: str | None = None, cwd: Path | None = None) -> BoardConfig:
     raise ConfigError(
         "no board config found. Tried:\n  "
         + listed
-        + "\n\nCopy scripts/board/board.example.toml to the repo root as .board.toml "
-        "and edit it, or point at one with --config."
+        + f"\n\nCopy {Path(__file__).resolve().parent / 'board.example.toml'} to the repo "
+        "root as .board.toml and edit it, or point at one with --config."
     )
 
 
@@ -444,18 +541,24 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
     if not isinstance(stored, dict):
         raise ConfigError(f"{source or '<config>'}: [state] must be a table")
     state_dir = Path(_expand(str(stored["dir"]))) if stored.get("dir") else state.default_dir(name)
-    github = _github(table.get("github"), source)
+    on = {key: _switched(table.get(key), key, source) for key in SECTIONS}
+    github = _github(on["github"], source)
     pools = tuple(
-        _pool(entry, repo_root, i, source) for i, entry in enumerate(table.get("pools", []))
+        _pool(entry, repo_root, i, source)
+        for i, entry in enumerate(table.get("pools", []))
+        if _switched(entry, f"[[pools]] #{i + 1}", source) is not None
     )
-    worktrees = _worktrees(table.get("worktrees"))
-    processes = _processes(table.get("processes"))
-    appruns = _appruns(table.get("appruns"), repo_root)
-    accounts = _accounts(table.get("accounts"), repo_root)
-    dev_red = _dev_red(table.get("dev_red"))
-    coordinator = _coordinator(table.get("coordinator"))
+    worktrees = _worktrees(on["worktrees"], source)
+    gate = _gate(on["gate"], repo_root, source)
+    processes = _processes(on["processes"])
+    appruns = _appruns(on["appruns"], repo_root)
+    accounts = _accounts(on["accounts"], repo_root)
+    dev_red = _dev_red(on["dev_red"])
+    coordinator = _coordinator(on["coordinator"])
     providers = tuple(
-        _exec_provider(entry, i, source) for i, entry in enumerate(table.get("providers", []))
+        _exec_provider(entry, i, source)
+        for i, entry in enumerate(table.get("providers", []))
+        if _switched(entry, f"[[providers]] #{i + 1}", source) is not None
     )
 
     seen: set[str] = set()
@@ -476,12 +579,16 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         github=github,
         pools=pools,
         worktrees=worktrees,
+        gate=gate,
         processes=processes,
         appruns=appruns,
         accounts=accounts,
         dev_red=dev_red,
         coordinator=coordinator,
         providers=providers,
+        actions=_actions(table.get("actions"), source),
+        work=_work(table.get("work"), source),
+        claude=_claude(table.get("claude"), repo_root, source),
     )
 
 
@@ -535,6 +642,102 @@ def _terminal(table: object, source: Path | None) -> str | tuple[str, ...]:
     )
 
 
+# The sections a board reads as features. Each is on when present and off when
+# absent or `enabled = false`, so switching one off never means deleting it.
+SECTIONS = (
+    "github",
+    "worktrees",
+    "gate",
+    "processes",
+    "appruns",
+    "accounts",
+    "dev_red",
+    "coordinator",
+)
+
+
+def _switched(value: object, key: str, source: Path | None) -> object:
+    """`value`, or None when it is a table that says `enabled = false`."""
+    if not isinstance(value, dict) or "enabled" not in value:
+        return value
+    if not isinstance(value["enabled"], bool):
+        name = key if key.startswith("[") else f"[{key}]"
+        raise ConfigError(f"{source or '<config>'} {name}: enabled must be true or false")
+    return value if value["enabled"] else None
+
+
+def _actions(table: object, source: Path | None) -> ActionsConfig:
+    where = f"{source or '<config>'} [actions]"
+    if table is None:
+        return ActionsConfig()
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where} must be a table")
+    commands: dict[str, str] = {}
+    preset = table.get("preset")
+    if preset is not None:
+        if preset not in ACTION_PRESETS:
+            known = ", ".join(sorted(ACTION_PRESETS))
+            raise ConfigError(f"{where}: preset must be one of {known} (got {preset!r})")
+        commands.update(ACTION_PRESETS[preset])
+    for key in ACTION_KEYS:
+        if key not in table:
+            continue
+        value = table[key]
+        if not isinstance(value, str):
+            raise ConfigError(f"{where}: {key} must be a command string")
+        # An empty string switches off a button the preset would draw.
+        if not value.strip():
+            commands.pop(key, None)
+            continue
+        unknown = template_fields(value) - set(TEMPLATE_FIELDS)
+        if unknown:
+            raise ConfigError(
+                f"{where}: {key} names {{{sorted(unknown)[0]}}}, but a command can only use "
+                + ", ".join(f"{{{f}}}" for f in TEMPLATE_FIELDS)
+            )
+        if "\n" in value or "\r" in value:
+            raise ConfigError(f"{where}: {key} must be one line")
+        commands[key] = value
+    return ActionsConfig(commands=commands)
+
+
+def _claude(table: object, repo_root: Path, source: Path | None) -> ClaudeConfig:
+    where = f"{source or '<config>'} [claude]"
+    if table is None:
+        return ClaudeConfig()
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where} must be a table")
+    command = table.get("command", "claude")
+    if not isinstance(command, str) or not command.strip() or "\n" in command:
+        raise ConfigError(f"{where}: command must be one line naming Claude")
+    mode = table.get("permission_mode")
+    if mode is not None and mode not in PERMISSION_MODES:
+        raise ConfigError(f"{where}: permission_mode must be one of {', '.join(PERMISSION_MODES)}")
+    model = table.get("model")
+    if model is not None and not settings.clean_model(model):
+        raise ConfigError(f"{where}: model {model!r} is not one the board can launch")
+    brief_dir = table.get("brief_dir")
+    if brief_dir is not None and (not isinstance(brief_dir, str) or not brief_dir):
+        raise ConfigError(f"{where}: brief_dir must name a directory")
+    return ClaudeConfig(
+        command=command.strip(),
+        permission_mode=mode,
+        model=settings.clean_model(model) if model else None,
+        brief_dir=_resolve(brief_dir, repo_root) if brief_dir else None,
+    )
+
+
+def _work(table: object, source: Path | None) -> WorkConfig:
+    if table is None:
+        return WorkConfig()
+    if not isinstance(table, dict):
+        raise ConfigError(f"{source or '<config>'} [work] must be a table")
+    prefix = table.get("prefix")
+    if prefix is not None and (not isinstance(prefix, str) or "\n" in prefix):
+        raise ConfigError(f"{source or '<config>'} [work] prefix must be one line of text")
+    return WorkConfig(prefix=prefix or None)
+
+
 def _github(table: object, source: Path | None) -> GitHubConfig | None:
     if table is None:
         return None
@@ -584,23 +787,77 @@ def _pool(table: object, repo_root: Path, index: int, source: Path | None) -> Po
     )
 
 
-def _worktrees(table: object) -> WorktreeConfig | None:
+def _worktrees(table: object, source: Path | None) -> WorktreeConfig | None:
     if table is None:
         return None
     if not isinstance(table, dict):
         raise ConfigError("[worktrees] must be a table")
+    moved = [
+        f"{key} is now [gate] {new}" for key, new in _WORKTREE_GATE_KEYS.items() if key in table
+    ]
+    if moved:
+        raise ConfigError(f"{source or '<config>'} [worktrees]: " + ", ".join(moved))
     dirty_check = str(table.get("dirty_check", "background"))
     if dirty_check not in ("background", "off"):
         raise ConfigError("[worktrees] dirty_check must be 'background' or 'off'")
     return WorktreeConfig(
-        enabled=bool(table.get("enabled", True)),
-        gate_dir=str(table.get("gate_dir", ".gate-runs")),
-        gates=tuple(str(g) for g in table.get("gates", [])),
         dirty_check=dirty_check,
         ttl=float(table.get("cache_seconds", 15)),
         dirty_ttl=float(table.get("dirty_cache_seconds", 60)),
-        gate_command=str(table["gate_command"]) if table.get("gate_command") else None,
-        verify_command=str(table["verify_command"]) if table.get("verify_command") else None,
+    )
+
+
+# The gate keys `[worktrees]` held before `[gate]` existed, by their new names.
+# Refused rather than ignored, since ignoring them would silently drop the gate.
+_WORKTREE_GATE_KEYS = {
+    "gate_dir": "dir",
+    "gates": "labels",
+    "gate_command": "copy_command",
+    "verify_command": "verify_command",
+}
+
+
+def _gate(table: object, repo_root: Path, source: Path | None) -> GateConfig | None:
+    where = f"{source or '<config>'} [gate]"
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where} must be a table")
+
+    def text(key: str) -> str | None:
+        value = table.get(key)
+        if value is None or value == "":
+            return None
+        if not isinstance(value, str) or "\n" in value:
+            raise ConfigError(f"{where}: {key} must be one line of text")
+        return value
+
+    def labels(key: str) -> tuple[str, ...]:
+        value = table.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+            raise ConfigError(f"{where}: {key} must be a list of labels")
+        return tuple(value)
+
+    def code(key: str) -> int | None:
+        value = table.get(key)
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 255:
+            raise ConfigError(f"{where}: {key} must be an exit code from 1 to 255")
+        return value
+
+    tier_script = text("tier_script")
+    return GateConfig(
+        run=text("run"),
+        dir=text("dir") or ".gate-runs",
+        labels=labels("labels"),
+        copy_command=text("copy_command"),
+        verify_command=text("verify_command"),
+        tier_script=_resolve(tier_script, repo_root) if tier_script else None,
+        tiered_labels=labels("tiered_labels"),
+        push_subset_label=text("push_subset_label"),
+        blocked_exit=code("blocked_exit"),
+        superseded_exit=code("superseded_exit"),
     )
 
 
@@ -624,7 +881,6 @@ def _appruns(table: object, repo_root: Path) -> AppRunConfig | None:
     if directory is None:
         raise ConfigError("[appruns] needs dir, the run-status directory")
     return AppRunConfig(
-        enabled=bool(table.get("enabled", True)),
         ttl=float(table.get("ttl", 3.0)),
         dir=_resolve(str(directory), repo_root),
         platforms=tuple(platforms),
@@ -642,8 +898,6 @@ def _accounts(table: object, repo_root: Path) -> AccountsConfig | None:
     command = table.get("command")
     if not isinstance(command, str) or not command:
         raise ConfigError("[accounts] needs command, the account tool")
-    if not table.get("enabled", True):
-        return None
     return AccountsConfig(
         command=_resolve(command, repo_root),
         ttl=float(table.get("ttl", 5.0)),
@@ -690,7 +944,7 @@ def _coordinator(table: object) -> CoordinatorConfig | None:
             raise ConfigError(f"[coordinator] {key} must be above zero")
     if numbers["heartbeat_minutes"] < numbers["every_minutes"]:
         raise ConfigError("[coordinator] needs every_minutes <= heartbeat_minutes")
-    return CoordinatorConfig(enabled=bool(table.get("enabled", False)), model=model, **numbers)
+    return CoordinatorConfig(model=model, **numbers)
 
 
 def _processes(table: object) -> ProcessConfig | None:
@@ -716,7 +970,6 @@ def _processes(table: object) -> ProcessConfig | None:
     else:
         raise ConfigError("[processes] daemon_patterns must be a list of strings")
     return ProcessConfig(
-        enabled=bool(table.get("enabled", True)),
         ttl=float(table.get("cache_seconds", 10)),
         patterns=base + tuple(extra),
         alert_unslotted=int(table.get("alert_unslotted", 3)),

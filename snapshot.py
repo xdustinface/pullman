@@ -21,11 +21,13 @@ import threading
 import time
 from pathlib import Path
 
+import actions.claude
 import backends
 import backlog
 import conversations
 import coordinator
 import devred
+import features
 import lanes
 import platforms
 import sessions
@@ -102,8 +104,10 @@ class Board:
 
     def __init__(self, cfg: BoardConfig) -> None:
         self.cfg = cfg
+        self.features = features.of(cfg)
         # Before anything names a session: the names are this board's alone.
         sessions.adopt(cfg.name)
+        actions.claude.adopt(cfg.claude)
         self.cache = Cache(name=cfg.name, workers=BACKGROUND_WORKERS)
         # The last assembled snapshot, reused for a beat. See `snapshot`.
         self._memo: tuple[float, int, dict] | None = None
@@ -119,9 +123,9 @@ class Board:
         self.leases = tuple(LeasePoolProvider(pool) for pool in cfg.pools if pool.kind == "leases")
         self.worktrees = (
             WorktreeProvider(
-                cfg.repo_root, cfg.worktrees, cfg.github.trunk if cfg.github else "main"
+                cfg.repo_root, cfg.worktrees, cfg.github.trunk if cfg.github else "main", cfg.gate
             )
-            if cfg.worktrees and cfg.worktrees.enabled
+            if cfg.worktrees
             else None
         )
         self.github = GitHubPRProvider(cfg.github) if cfg.github else None
@@ -135,10 +139,8 @@ class Board:
         self._sessions_epoch = 0
         # Whether the backend has ever answered.
         self._live_read_ok = False
-        self.processes = (
-            ProcessProvider(cfg.processes) if cfg.processes and cfg.processes.enabled else None
-        )
-        self.appruns = AppRunProvider(cfg.appruns) if cfg.appruns and cfg.appruns.enabled else None
+        self.processes = ProcessProvider(cfg.processes) if cfg.processes else None
+        self.appruns = AppRunProvider(cfg.appruns) if cfg.appruns else None
         self.accounts = AccountsProvider(cfg.accounts) if cfg.accounts else None
         self.dev_red = (
             DevRedProvider(cfg.dev_red, todos.main_checkout(cfg.repo_root)) if cfg.dev_red else None
@@ -269,10 +271,13 @@ class Board:
         if self.dev_red is None:
             return self._absent("dev_red", title, "no [dev_red] in the board config")
         if not self.dev_red.available():
-            return self._absent(
-                "dev_red",
-                title,
-                f"there is no {self.dev_red.cfg.script} in {self.dev_red.checkout}, "
+            # Configured but failing: a fault to show, never the hidden state.
+            return Panel(
+                name="dev_red",
+                title=title,
+                present=True,
+                ok=False,
+                error=f"there is no {self.dev_red.cfg.script} in {self.dev_red.checkout}, "
                 "so whether dev is red cannot be read",
             )
         entry = self.dev_red_entry(blocking=blocking)
@@ -492,12 +497,19 @@ class Board:
                     "trunk": self.cfg.github.trunk if self.cfg.github else None,
                     "accent": {"day": self.cfg.accent_day, "night": self.cfg.accent_night},
                     "theme": {"day": dict(self.cfg.theme.day), "night": dict(self.cfg.theme.night)},
+                    # What the buttons type, so each one can say so.
+                    "actions": dict(self.cfg.actions.commands),
+                    "work_prefix": self.cfg.work.prefix,
+                    "gate_run": self.cfg.gate.run if self.cfg.gate else None,
                     "sessions": {
                         "pr_prefix": sessions.pr_prefix(),
                         "ask": sessions.fixed_name(sessions.ASK_KIND),
                         "coordinator": sessions.fixed_name(sessions.COORD_KIND),
                     },
                 },
+                # What this board's config turns on. The page draws nothing for a
+                # feature that is off, and the server refuses its routes.
+                "features": self.features,
                 "capabilities": {
                     # The desktop controls this machine can serve. The page hides
                     # the others rather than offering a button that only errors.
@@ -576,6 +588,9 @@ class Board:
                     "models": [
                         {"id": m, "label": settings.MODEL_LABELS.get(m, m)} for m in settings.MODELS
                     ],
+                    # Whether sessions started now ask before acting: the
+                    # operator's switch over `[claude] permission_mode`.
+                    **self._prompt_settings(),
                     # How wide the machine is open for builds. The agent figure
                     # rides along because it is what the number actually costs
                     # an agent, and deriving it on the page would put the pool's
@@ -829,8 +844,8 @@ class Board:
             ttl=cfg.ttl,
             data={
                 "count": len(judged),
-                "gates": list(cfg.gates),
-                "gate_dir": cfg.gate_dir,
+                "gates": list(self.worktrees.gate.labels),
+                "gate_dir": self.worktrees.gate.dir,
                 "fetch_age": raw.get("fetch_age"),
                 "trunk_ref": raw.get("trunk_ref"),
                 "ahead_behind_error": raw.get("ahead_behind_error"),
@@ -1102,7 +1117,7 @@ class Board:
 
     def _coordinator_view(self) -> dict | None:
         """The coordinator for the header: whether it is on, what it is doing, what it said."""
-        if self.cfg.coordinator is None or not self.cfg.coordinator.enabled:
+        if self.cfg.coordinator is None:
             return None
         return {
             "session": sessions.fixed_name(sessions.COORD_KIND),
@@ -1168,6 +1183,13 @@ class Board:
         """The build-lane pool this board can resize, or None if it has none."""
         pools = self.cfg.pools_of("slots")
         return pools[0] if pools else None
+
+    def _prompt_settings(self) -> dict:
+        mode = actions.claude.permission_mode()
+        return {
+            "prompts": "off" if mode == actions.claude.PROMPTS_OFF_MODE else "on",
+            "permission_mode": mode,
+        }
 
     def _lane_settings(self) -> dict:
         pool = self.lane_pool()
@@ -1409,7 +1431,7 @@ class Board:
         items: list[Item] = devred.items(now, (panels["dev_red"].data or {}).get("claims") or [])
         processes = panels["processes"].data or {}
         activity = processes.get("lane_activity") or {}
-        wt_cfg = self.cfg.worktrees
+        gate_cfg = self.cfg.gate
         by_path = {w.path: w for w in worktrees}
 
         # Every pool's lanes and queue, each judged against its own marks. A
@@ -1519,7 +1541,9 @@ class Board:
                         title=f"The gate in {worktree.name} is red",
                         why=worktree.verdict_detail,
                         meta=worktree.branch,
-                        command=template(wt_cfg.verify_command if wt_cfg else None, worktree.path),
+                        command=template(
+                            gate_cfg.verify_command if gate_cfg else None, worktree.path
+                        ),
                     )
                 )
 
@@ -1569,7 +1593,7 @@ class Board:
                         since=pull.updated_ts,
                         meta=pull.title,
                         url=pull.url,
-                        command=template(wt_cfg.gate_command if wt_cfg else None, worktree.path)
+                        command=template(gate_cfg.copy_command if gate_cfg else None, worktree.path)
                         if worktree
                         else None,
                     )
@@ -1591,7 +1615,7 @@ class Board:
                     why=worktree.verdict_detail + ". A stale artifact is not a pass.",
                     meta=worktree.branch,
                     url=pull.url,
-                    command=template(wt_cfg.gate_command if wt_cfg else None, worktree.path),
+                    command=template(gate_cfg.copy_command if gate_cfg else None, worktree.path),
                 )
             )
 
