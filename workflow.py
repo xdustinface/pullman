@@ -7,13 +7,12 @@ writes when the board starts one. Both are keyed to the head commit, and go stal
 from __future__ import annotations
 
 import contextlib
-import json
 import os
 import re
 import time
 from pathlib import Path
 
-from providers import write_json
+from providers import UnreadableState, read_state, write_json
 
 # Holds conversation ids, review verdicts and gate logs across reboots. A lost conversation id
 # orphans that pull request's transcript. Set by `state.adopt` at startup, and `None` until then
@@ -65,10 +64,8 @@ def _review_text_path(pr: str) -> Path:
 
 
 def _load(pr: str) -> dict:
-    try:
-        return json.loads(_record_path(pr).read_text("utf-8"))
-    except (OSError, ValueError):
-        return {}
+    """Returns this pull request's record, or raises `UnreadableState`."""
+    return read_state(_record_path(pr), dict)
 
 
 def _store(pr: str, record: dict) -> None:
@@ -88,10 +85,8 @@ def _dismissed_path() -> Path:
 
 
 def _dismissed() -> list[dict]:
-    try:
-        held = json.loads(_dismissed_path().read_text("utf-8"))
-    except (OSError, ValueError):
-        return []
+    """Returns the dismissed pull requests, newest first, or raises `UnreadableState`."""
+    held = read_state(_dismissed_path(), list)
     return [e for e in held if isinstance(e, dict) and str(e.get("pr", "")).isdigit()]
 
 
@@ -132,8 +127,11 @@ def forget_dismissed(pr: str) -> None:
 
 
 def pinned(pr: str) -> bool:
-    """Whether this pull request is held at the top of its column."""
-    return bool(_load(pr).get("pinned"))
+    """Whether this pull request is held at the top of its column. An unreadable record is not."""
+    try:
+        return bool(_load(pr).get("pinned"))
+    except UnreadableState:
+        return False
 
 
 def set_pinned(pr: str, value: bool) -> None:
@@ -289,7 +287,11 @@ def snapshot(
         head = str(pull.get("head_sha") or "")
         if not pr:
             continue
-        record = _load(pr)
+        try:
+            record = _load(pr)
+        except UnreadableState:
+            # Left out: its state is unknown, and `record_review` would refuse to write it.
+            continue
         entry: dict = {}
 
         # A pin alone keeps an entry, since the page builds its pin list from this snapshot.

@@ -137,12 +137,20 @@ def poll(server) -> dict:
         if sess.kind == "converge":
             state_now = session_state(ended[sess.name], quiet)
             if state_now == "idle" and (by_pr[pr].get("pr_run") or {}).get("running"):
-                state_now = quiet_run_state(workflow.claude_id(pr, "converge"), now)
+                try:
+                    cid = workflow.claude_id(pr, "converge")
+                except UnreadableState:
+                    cid = None
+                state_now = quiet_run_state(cid, now)
             converge[pr] = state_now
             continue
         if not sess.is_review:
             continue
-        record = workflow._load(pr)
+        try:
+            record = workflow._load(pr)
+        except UnreadableState:
+            # `workflow.snapshot` leaves this pull request out, so its pane is not needed.
+            continue
         review = record.get("review") or {}
         head = str(by_pr[pr].get("head_sha") or "")
         if review.get("verdict") and review.get("sha") == head:
@@ -204,7 +212,10 @@ def attributed_pr(sess: sessions.Session, by_pr: dict[str, dict]) -> str | None:
     """
     if sess.kind != sessions.WORK_KIND:
         return sess.pr if sess.pr in by_pr else None
-    cid = workflow.claude_id(sess.pr, sessions.WORK_KIND)
+    try:
+        cid = workflow.claude_id(sess.pr, sessions.WORK_KIND)
+    except UnreadableState:
+        return None
     if not cid:
         return None
     named = next((pr for pr in labels.pull_requests(cid) if pr in by_pr), None)

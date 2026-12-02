@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 import workflow
+from providers import UnreadableState
 
 # Claude's per-process conversation records. Module globals so tests can repoint them.
 SESSIONS_DIR = Path.home() / ".claude" / "sessions"
@@ -171,13 +172,16 @@ def follow(live) -> dict[str, str]:
     running = _scan()
     moved: dict[str, str] = {}
     for session in live:
-        remembered = workflow.claude_id(session.pr, session.kind)
-        if not remembered:
+        try:
+            remembered = workflow.claude_id(session.pr, session.kind)
+            if not remembered:
+                continue
+            current = _current_id(running.get(remembered, []))
+            if current is None or current == remembered or not _has_transcript(current):
+                continue
+            workflow.set_claude_id(session.pr, session.kind, current)
+        except UnreadableState:
             continue
-        current = _current_id(running.get(remembered, []))
-        if current is None or current == remembered or not _has_transcript(current):
-            continue
-        workflow.set_claude_id(session.pr, session.kind, current)
         moved[session.name] = current
     return moved
 

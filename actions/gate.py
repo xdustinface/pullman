@@ -9,6 +9,7 @@ from pathlib import Path
 import workflow
 from actions.common import ActionError, ActionResult, _detach, pr_number
 from config import GateConfig
+from providers import UnreadableState
 
 
 def start_gate(
@@ -25,7 +26,13 @@ def start_gate(
             "this pull request has no local worktree, so there is nowhere to run its gate", 409
         )
 
-    running = workflow._load(pr).get("gate") or {}
+    try:
+        running = workflow._load(pr).get("gate") or {}
+    except UnreadableState as exc:
+        raise ActionError(
+            f"{exc} A gate may already be running for this pull request, so none is started.",
+            409,
+        ) from exc
     if running and workflow._gate_state(running) == "running":
         raise ActionError("a gate is already running for this pull request", 409)
 

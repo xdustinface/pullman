@@ -12,6 +12,7 @@ import platforms
 import sessions
 from actions.accounts import conversation_file, move_command, move_session
 from actions.common import ActionError
+from providers import UnreadableState
 
 # A login ends rarely, so the process table is not read for it on every poll.
 LOGIN_CHECK_SECONDS = 30.0
@@ -57,8 +58,12 @@ def advance_account_move(
                 continue
             claude, busy_below = account_moves.claude_under(rows or [], root)
             term = server.terminals.get(name)
-            command = launched_in and move_command(sess, launched_in, repo_root, None)
-            transcript = command and conversation_file(sess, launched_in, repo_root)
+            try:
+                command = launched_in and move_command(sess, launched_in, repo_root, None)
+                transcript = command and conversation_file(sess, launched_in, repo_root)
+            except UnreadableState as exc:
+                held[name] = str(exc)
+                continue
             stuck = account_moves.stuck(record, name, transcript or None)
             verdict, why = account_moves.decide(
                 ended=ended,

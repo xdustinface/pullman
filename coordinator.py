@@ -27,7 +27,7 @@ import sessions
 import todos
 import trunkred
 import workflow
-from providers import write_json
+from providers import UnreadableState, write_json
 from providers.processes import PRESSURE_NAMES, pressure_rank
 
 TICK_SECONDS = 60.0
@@ -293,7 +293,11 @@ def context_full(cfg: object) -> bool:
     A conversation that cannot be read is not full: starting fresh on no
     evidence would drop one the operator may be mid-way through.
     """
-    used = conversations.context_tokens(workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND))
+    try:
+        cid = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
+    except UnreadableState:
+        return False
+    used = conversations.context_tokens(cid)
     return used is not None and used >= cfg.fresh_above_tokens
 
 
