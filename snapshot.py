@@ -114,14 +114,17 @@ class Board:
             else None
         )
         self.github = GitHubPRProvider(cfg.github) if cfg.github else None
-        # A short-lived cache of the live tmux sessions, shared by every state
-        # poll so the merged-pull join does not add a tmux list per request.
+        # A short-lived cache of the live zmx sessions, shared by every state
+        # poll so the merged-pull join does not add a zmx list per request.
         self._live_sessions: tuple[float, list] = (0.0, [])
         # Bumped by `forget_sessions`. A read or a build already under way on
         # another request thread saw the sessions from before the forget, and
         # storing its answer afterwards would put a removed card back for a
         # whole cache window, so each one only stores if this has not moved.
         self._sessions_epoch = 0
+        # Whether the backend has ever answered, and how often it has not.
+        self._live_read_ok = False
+        self._live_reads_failed = 0
         self.processes = (
             ProcessProvider(cfg.processes) if cfg.processes and cfg.processes.enabled else None
         )
