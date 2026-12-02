@@ -1,5 +1,5 @@
 // Drives `isPinned()` / `pinnedPRs()` / `pinnedCards()` (extracted from
-// scripts/board/web/index.html).
+// web/index.html).
 //
 // The invariant: a pin lifts a card to the top of its whole column, not to the
 // top of whichever group it happens to sit in. The ready column is assembled

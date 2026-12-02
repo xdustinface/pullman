@@ -1,20 +1,12 @@
 #!/usr/bin/env bash
-# How the board names its sessions (scripts/board/sessions.py).
+# How the board names its sessions (sessions.py).
 #
 # A session name reaches a zmx argument and is the only key from a card to its
 # session, so every name the board builds must parse back to the same name, and
 # nothing else may parse as one of ours. Needs nothing installed.
 set -uo pipefail
-
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-BOARD="$ROOT/scripts/board"
-FAILED=0
-
-pass() { printf '  ok  %s\n' "$1"; }
-fail() {
-	printf '  NOT OK  %s\n' "$1"
-	FAILED=$((FAILED + 1))
-}
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # Every case drives the module the way the board does, through python.
 py() { PYTHONPATH="$BOARD" python3 -c "$1" 2>&1; }
@@ -98,9 +90,4 @@ for bad in ['not-a-number', '', '3049; rm -rf /']:
 	pass "a PR number that is not a number is refused before it reaches zmx" ||
 	fail "bad PR accepted: $out"
 
-if [ "$FAILED" -eq 0 ]; then
-	echo "board-sessions: all checks passed"
-else
-	echo "board-sessions: $FAILED check(s) failed"
-fi
-exit "$((FAILED > 0))"
+finish

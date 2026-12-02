@@ -21,22 +21,16 @@
 #
 # Run standalone:
 #
-#   bash scripts/tests/board-close-shortcut-test.sh
+#   bash tests/board-close-shortcut-test.sh
 set -euo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-cd "$(git rev-parse --show-toplevel)"
-
-HTML="scripts/board/web/index.html"
-SHELL_SRC="scripts/board/shell/BoardShell.swift"
-
-status=0
-fail() {
-  printf 'FAIL: %s\n' "$1" >&2
-  status=1
-}
+HTML="$BOARD/web/index.html"
+SHELL_SRC="$BOARD/shell/BoardShell.swift"
 
 for f in "$HTML" "$SHELL_SRC"; do
-  [[ -f $f ]] || { fail "$f is missing"; exit 1; }
+  [[ -f $f ]] || { fail "$f is missing"; finish; }
 done
 
 # Fixed strings throughout: a script gets BSD grep, which has no -P.
@@ -69,7 +63,5 @@ grep -qF 'keyEquivalent: "w"' "$SHELL_SRC" &&
 grep -qF 'performClose' "$SHELL_SRC" &&
   fail "$SHELL_SRC gained a Close item; the board window is meant to be closed by quitting, not by ⌘W"
 
-if [[ $status -eq 0 ]]; then
-  echo "OK: ⌘W closes the innermost view, never the board"
-fi
-exit "$status"
+[ "$FAILURES" -eq 0 ] && pass "⌘W closes the innermost view, never the board"
+finish

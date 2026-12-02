@@ -15,20 +15,14 @@
 #
 # Run standalone:
 #
-#   bash scripts/tests/board-overlay-hidden-test.sh
+#   bash tests/board-overlay-hidden-test.sh
 set -euo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-cd "$(git rev-parse --show-toplevel)"
+HTML="$BOARD/web/index.html"
 
-HTML="scripts/board/web/index.html"
-
-status=0
-fail() {
-  printf 'FAIL: %s\n' "$1" >&2
-  status=1
-}
-
-[[ -f $HTML ]] || { fail "$HTML is missing"; exit 1; }
+[[ -f $HTML ]] || { fail "$HTML is missing"; finish; }
 
 # The selectors that switch an overlay off. Collected whole so a rule may be
 # listed in any of several `[hidden]` lines, which is how the file already
@@ -67,7 +61,5 @@ for cls in .runner .palette .composedim; do
     || fail "$cls is gone from $HTML — if the overlay was renamed, rename it here too so it stays guarded."
 done
 
-if [[ $status -eq 0 ]]; then
-  echo "OK: every full-cover board overlay has a [hidden] override"
-fi
-exit $status
+[ "$FAILURES" -eq 0 ] && pass "every full-cover board overlay has a [hidden] override"
+finish

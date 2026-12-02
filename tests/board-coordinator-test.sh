@@ -7,26 +7,14 @@
 # here is when the board decides to start or wake the session and what it tells
 # it, and a real Claude would only make that slow and costly.
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-BOARD="$ROOT/scripts/board"
 WORK=$(mktemp -d)
-FAILED=0
 
-cleanup() { rm -rf "$WORK"; }
-trap cleanup EXIT
-
-pass() { printf '  ok  %s\n' "$1"; }
-fail() {
-	printf '  NOT OK  %s\n' "$1"
-	FAILED=$((FAILED + 1))
-}
 expect() {
 	if printf '%s\n' "$OUT" | grep -qxF "$1"; then pass "$2"; else fail "$2 (wanted '$1' in: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
 }
-
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX \
-	GIT_NAMESPACE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 CHECKOUT="$WORK/checkout"
 mkdir -p "$CHECKOUT"
@@ -38,7 +26,7 @@ config() {
 }
 
 py() {
-	HOME="$WORK/home" PYTHONPATH="$BOARD" python3 - "$WORK" "$@" 2>&1
+	HOME="$WORK/home" PYTHONPATH="$BOARD" python3 - "$WORK" 2>&1
 }
 
 echo "== the config =="
@@ -468,10 +456,4 @@ print(re.search(r'const COORD_SESSION = \"([^\"]+)\"', page).group(1) == session
 " 2>&1)
 [ "$OUT" = True ] && pass "the page names the coordinator session the board does" || fail "coordinator name on page: $OUT"
 
-echo
-if [ "$FAILED" -eq 0 ]; then
-	echo "board-coordinator-test: all checks passed"
-	exit 0
-fi
-echo "board-coordinator-test: $FAILED check(s) failed" >&2
-exit 1
+finish

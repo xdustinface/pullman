@@ -23,22 +23,16 @@
 #
 # Run standalone:
 #
-#   bash scripts/tests/board-input-loss-test.sh
+#   bash tests/board-input-loss-test.sh
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # Takes a path so it can be pointed at a known-broken copy of the page. A guard
 # that has never been seen to fail is a guard nobody has checked.
-HTML="${1:-$ROOT/scripts/board/web/index.html}"
+HTML="${1:-$BOARD/web/index.html}"
 
-status=0
-fail() {
-  printf 'FAIL: %s\n' "$1" >&2
-  status=1
-}
-pass() { printf '  ok  %s\n' "$1"; }
-
-[[ -f $HTML ]] || { fail "$HTML is missing"; exit 1; }
+[[ -f $HTML ]] || { fail "$HTML is missing"; finish; }
 
 # The two sanctioned places the queue is emptied, both accounted for:
 #   - inside `dropTermQueue`, which toasts whenever there was anything to lose
@@ -123,7 +117,5 @@ grep -qF 'const REVIVE_WITHIN_SECONDS' "$HTML" ||
 awk '/function reviveOnOpen\(/,/^}/' "$HTML" | grep -qF 'ages[a.kind] - ages[b.kind]' ||
   fail "reviveOnOpen no longer picks the most recently written conversation"
 
-if [[ $status -eq 0 ]]; then
-  echo "OK: no path discards typed input without saying so"
-fi
-exit "$status"
+[ "$FAILURES" -eq 0 ] && pass "no path discards typed input without saying so"
+finish

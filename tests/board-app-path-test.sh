@@ -18,19 +18,13 @@
 #
 # Run standalone:
 #
-#   bash scripts/tests/board-app-path-test.sh
+#   bash tests/board-app-path-test.sh
 set -euo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-cd "$(git rev-parse --show-toplevel)"
-
-SWIFT="scripts/board/shell/BoardShell.swift"
-BUILD="scripts/board/shell/build.sh"
-
-status=0
-fail() {
-	echo "board-app-path: $1" >&2
-	status=1
-}
+SWIFT="$BOARD/shell/BoardShell.swift"
+BUILD="$BOARD/shell/build.sh"
 
 # The Swift side declares its keys as `static let <name>Key = "PatchlyBoard..."`.
 # Only the `Key`-suffixed ones are Info.plist keys; `windowAutosaveName` shares
@@ -74,7 +68,7 @@ grep -q 'process.environment = ' "$SWIFT" ||
 # again, and the board polls those every couple of seconds. The build stamp was
 # written one line past the signing block and produced exactly that: a permission
 # dialog every few seconds, saying nothing about why.
-BUILD="scripts/board/shell/build.sh"
+BUILD="$BOARD/shell/build.sh"
 stamp_at=$(grep -n '>"\$stamp_file"' "$BUILD" | cut -d: -f1 | head -1 || true)
 sign_at=$(grep -n 'codesign --force' "$BUILD" | cut -d: -f1 | head -1 || true)
 if [ -z "$stamp_at" ] || [ -z "$sign_at" ]; then
@@ -87,7 +81,5 @@ fi
 grep -q 'codesign --verify --strict "$app"' "$BUILD" ||
 	fail "the build never verifies the signature it just made, so a broken seal is silent"
 
-if [ "$status" -eq 0 ]; then
-	echo "board-app-path: shell bakes its env, and signs a bundle nothing is added to after ($(tr '\n' ' ' <<<"$swift_keys"))"
-fi
-exit "$status"
+[ "$FAILURES" -eq 0 ] && pass "shell bakes its env, and signs a bundle nothing is added to after ($(tr '\n' ' ' <<<"$swift_keys"))"
+finish

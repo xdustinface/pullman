@@ -1,5 +1,5 @@
 // Drives `sparkline()` and `vitalsRow()` (extracted from
-// scripts/board/web/index.html) over the samples the app really emits.
+// web/index.html) over the samples the app really emits.
 //
 // The hazard being covered is that every way this fails renders as an empty or
 // wrong-shaped box rather than as an error: a flat series dividing by zero

@@ -1,4 +1,4 @@
-// Drives `todoScores()` (extracted from scripts/board/web/index.html) over the
+// Drives `todoScores()` (extracted from web/index.html) over the
 // work cards the board actually holds.
 //
 // Work cards were not searched at all: a query narrowed every pull request

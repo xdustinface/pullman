@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests the stack the board draws for a pull request (`stackAround` in
-# scripts/board/web/index.html).
+# web/index.html).
 #
 # The chain is built from `base` and `branch` alone — what GitHub says each pull
 # targets and carries — so the cases that matter are the ones where those do not
@@ -14,20 +14,20 @@
 #
 # Run standalone:
 #
-#   bash scripts/tests/board-stack-view-test.sh
+#   bash tests/board-stack-view-test.sh
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-HTML="$ROOT/scripts/board/web/index.html"
+HTML="$BOARD/web/index.html"
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
 
-command -v node >/dev/null || { echo "FAIL: node is needed to run the page's own function" >&2; exit 1; }
+have node "the page's own function cannot be run" || finish
 
 # From the function's opening line to the first `}` in the first column, which is
 # how every top-level function in that file ends.
 awk '/^function stackAround\(pull\) \{/,/^\}/' "$HTML" > "$WORK/fn.js"
-[[ -s "$WORK/fn.js" ]] || { echo "FAIL: stackAround was not found in $HTML" >&2; exit 1; }
+[[ -s "$WORK/fn.js" ]] || { fail "stackAround was not found in $HTML"; finish; }
 
 cat "$WORK/fn.js" > "$WORK/test.js"
 cat >> "$WORK/test.js" <<'JS'
@@ -100,7 +100,12 @@ if (failures.length) {
   for (const line of failures) console.error(`FAIL: ${line}`);
   process.exit(1);
 }
-console.log("OK: the stack is walked in both directions");
 JS
 
-node "$WORK/test.js"
+if node "$WORK/test.js"; then
+    pass "the stack is walked in both directions"
+else
+    fail "the stack is not walked as drawn"
+fi
+
+finish

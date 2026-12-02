@@ -9,26 +9,14 @@
 # converge action are fakes: what matters here is when the board decides to start
 # or restart something, and a real Claude would only make that slow and costly.
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-BOARD="$ROOT/scripts/board"
 WORK=$(mktemp -d)
-FAILED=0
 
-cleanup() { rm -rf "$WORK"; }
-trap cleanup EXIT
-
-pass() { printf '  ok  %s\n' "$1"; }
-fail() {
-	printf '  NOT OK  %s\n' "$1"
-	FAILED=$((FAILED + 1))
-}
 expect() {
 	if printf '%s\n' "$OUT" | grep -qxF "$1"; then pass "$2"; else fail "$2 (wanted '$1' in: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
 }
-
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX \
-	GIT_NAMESPACE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 # A checkout with a record, and one without.
 CHECKOUT="$WORK/checkout"
@@ -59,7 +47,7 @@ config() {
 }
 
 py() {
-	PYTHONPATH="$BOARD" python3 - "$WORK" "$@" 2>&1
+	PYTHONPATH="$BOARD" python3 - "$WORK" 2>&1
 }
 
 echo "== the record, read through its own script =="
@@ -349,10 +337,10 @@ expect "reaped ['patchly-pr-7']" "a closed-PR or idle reap never takes the lead"
 if command -v node >/dev/null 2>&1; then
 	echo "== the band line =="
 	JS="$WORK/devred.js"
-	python3 - "$ROOT" "$JS" <<'EXTRACT'
+	python3 - "$BOARD" "$JS" <<'EXTRACT'
 import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (board / "web/index.html").read_text()
 start = page.index("const DEVRED_LEAD")
 end = page.index("\n}\n", page.index("function devRedLine(")) + 3
 out.write_text(
@@ -376,13 +364,7 @@ EXTRACT
 	expect "|dev red · 1 claim · lead restarts in 60s" "a dead lead says when it comes back"
 	expect "waiting|dev fixed · 1 converge waiting" "a fixed dev with converges still to restart says so"
 else
-	echo "  --  skipped: node is not installed, so the band line cannot be driven"
+	skip "node is not installed, so the band line cannot be driven"
 fi
 
-echo
-if [ "$FAILED" -eq 0 ]; then
-	echo "board-dev-red: all checks passed"
-	exit 0
-fi
-echo "board-dev-red: $FAILED check(s) failed" >&2
-exit 1
+finish

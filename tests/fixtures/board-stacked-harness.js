@@ -1,4 +1,4 @@
-// Drives `isStacked()` (extracted from scripts/board/web/index.html).
+// Drives `isStacked()` (extracted from web/index.html).
 //
 // A stacked pull request targets another branch rather than the trunk. Merging
 // one lands it in its parent rather than in the trunk, so it must never reach

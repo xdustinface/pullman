@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for the ops board's pseudo-terminals (scripts/board/terminals.py).
+# Tests for the ops board's pseudo-terminals (terminals.py).
 #
 # The hazard this covers is a backlog that is a window rather than a transcript.
 # A program announces the modes it wants once, at the top of the stream — Claude
@@ -16,16 +16,10 @@
 # Everything runs against the real module and real pseudo-terminals, with a
 # Python child standing in for the program. No zmx, no network. Run standalone:
 #
-#   bash scripts/tests/board-terminals-test.sh
+#   bash tests/board-terminals-test.sh
 set -uo pipefail
-
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BOARD="$ROOT/scripts/board"
-FAILURES=0
-
-fail() { echo "FAIL: $*" >&2; FAILURES=$((FAILURES + 1)); }
-pass() { echo "  ok  $*"; }
-section() { echo; echo "== $* =="; }
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # Run a Python probe against the real module. Each prints one `ok`-prefixed line
 # per assertion, or anything else to fail the check that wraps it.
@@ -1218,10 +1212,4 @@ started = b"started" in term.buffer
 term.close()
 print("ok" if started else "the program never started")'
 
-echo
-if [ "$FAILURES" -eq 0 ]; then
-    echo "board-terminals-test: all checks passed"
-    exit 0
-fi
-echo "board-terminals-test: $FAILURES check(s) failed" >&2
-exit 1
+finish

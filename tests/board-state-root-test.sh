@@ -21,14 +21,16 @@
 # it is defined and documented, and never from a test, so the mistake has no path
 # to the real data rather than a rule against making it.
 set -uo pipefail
-
-cd "$(git rev-parse --show-toplevel)"
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # Python rather than grep: the literals below contain `.` and `-`, and `grep` on
 # this machine may be ugrep, whose defaults have silently broken literal guards
 # before. This needs no regex at all.
-python3 - <<'PY'
+if python3 - <<'PY'
+import os
 import pathlib
+import subprocess
 import sys
 
 ROOT_LITERAL = ".local/state/ops-board"
@@ -38,22 +40,31 @@ ENV_KNOB = "PATCHLY_BOARD_STATE_ROOT"
 # text, the documented example, and this guard, which cannot search for a
 # literal without holding one. Every other occurrence is a script acting on the
 # path rather than a string a reader sees, which is the thing being forbidden.
+root = pathlib.Path(os.environ["ROOT"])
+board = pathlib.Path(os.environ["BOARD"]).relative_to(root)
 ALLOWED = {
-    "scripts/board/state.py",
-    "scripts/board/cli.py",
-    "scripts/board/board.example.toml",
-    "scripts/tests/board-state-root-test.sh",
+    (board / "state.py").as_posix(),
+    (board / "cli.py").as_posix(),
+    (board / "board.example.toml").as_posix(),
+    "tests/board-state-root-test.sh",
 }
 
+# Tracked files only, and prose excluded: a document naming the root is telling
+# a reader where it is, not acting on it.
+tracked = subprocess.run(
+    ["git", "-C", str(root), "ls-files"], capture_output=True, text=True, check=True
+).stdout.split()
+files = [root / f for f in tracked if not f.endswith(".md")]
+
 failures = []
-for path in sorted(pathlib.Path("scripts").rglob("*")):
+for path in files:
     if not path.is_file() or path.suffix in (".png", ".jpg", ".ico"):
         continue
     try:
         text = path.read_text()
     except (OSError, UnicodeDecodeError):
         continue
-    rel = path.as_posix()
+    rel = path.relative_to(root).as_posix()
     for n, line in enumerate(text.splitlines(), 1):
         if ROOT_LITERAL not in line:
             continue
@@ -67,7 +78,9 @@ for path in sorted(pathlib.Path("scripts").rglob("*")):
 # A recursive delete aimed at a board state root, wherever it got the path from.
 # The rule above already keeps the literal out of tests, so this catches the
 # variable-built form that has no literal to match on.
-for path in sorted(pathlib.Path("scripts").rglob("*.sh")):
+for path in files:
+    if path.suffix != ".sh":
+        continue
     try:
         text = path.read_text()
     except (OSError, UnicodeDecodeError):
@@ -83,21 +96,19 @@ for path in sorted(pathlib.Path("scripts").rglob("*.sh")):
         recursive = any(w.startswith("-") and "r" in w.lower() for w in after)
         if recursive and "ops-board" in stripped:
             failures.append(
-                f"{path.as_posix()}:{n} removes a path under a board state root. "
+                f"{path.relative_to(root).as_posix()}:{n} removes a path under a board state root. "
                 f"Point {ENV_KNOB} at a work directory and delete that instead:"
                 f"\n      {stripped[:110]}"
             )
 
-if failures:
-    for f in failures:
-        print(f"board-state-root: {f}", file=sys.stderr)
-    sys.exit(1)
+for f in failures:
+    print(f"  {f}", file=sys.stderr)
+sys.exit(1 if failures else 0)
 PY
-status=$?
-
-if [ "$status" -ne 0 ]; then
-	echo "board-state-root: 1 check(s) failed" >&2
-	exit 1
+then
+	pass "no script names or deletes the developer's real state root"
+else
+	fail "a script names or deletes the developer's real state root"
 fi
 
 # The guard is only worth having if the knob it points people at actually moves
@@ -105,25 +116,19 @@ fi
 # tests naming a dead variable would otherwise pass here and isolate nothing.
 probe=$(
 	PATCHLY_BOARD_STATE_ROOT="/tmp/board-state-root-probe" python3 - <<'PY' 2>&1
-import pathlib
+import os
 import sys
 
-sys.path.insert(0, "scripts/board")
+sys.path.insert(0, os.environ["BOARD"])
 import state
 
 print(state.default_dir("probe"))
 PY
 )
-case "$probe" in
-/tmp/board-state-root-probe/probe)
-	echo "  ok  the state root follows PATCHLY_BOARD_STATE_ROOT"
-	;;
-*)
-	echo "board-state-root: PATCHLY_BOARD_STATE_ROOT did not move the root (got: $probe)" >&2
-	echo "board-state-root: 1 check(s) failed" >&2
-	exit 1
-	;;
-esac
+if [ "$probe" = /tmp/board-state-root-probe/probe ]; then
+	pass "the state root follows PATCHLY_BOARD_STATE_ROOT"
+else
+	fail "PATCHLY_BOARD_STATE_ROOT did not move the root (got: $probe)"
+fi
 
-echo "  ok  no script names or deletes the developer's real state root"
-echo "board-state-root: all checks passed"
+finish

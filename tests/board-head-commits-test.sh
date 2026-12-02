@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests the branch heads a pull request card reports (`describe_heads` in
-# scripts/board/snapshot.py, and the rows the page draws from them).
+# snapshot.py, and the rows the page draws from them).
 #
 # The point of the pair is to make an unpushed commit visible. A branch whose
 # worktree is ahead of the remote is invisible everywhere else on this board, and
@@ -16,16 +16,14 @@
 #
 # Run standalone:
 #
-#   bash scripts/tests/board-head-commits-test.sh
+#   bash tests/board-head-commits-test.sh
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-HTML="$ROOT/scripts/board/web/index.html"
-FAILURES=0
+HTML="$BOARD/web/index.html"
 
-fail() { echo "FAIL: $*" >&2; FAILURES=$((FAILURES + 1)); }
-
-ROOT="$ROOT" PYTHONPATH="$ROOT/scripts/board" python3 <<'PY'
+if PYTHONPATH="$BOARD" python3 <<'PY'
 import os
 import subprocess
 import sys
@@ -42,14 +40,12 @@ missing = "0" * 40
 
 failures = []
 
-
 def pull(number, local, remote):
     return model.PullRequest(
         number=number, title="t", branch=f"b{number}", base="dev", url="u",
         local_head={"sha": local} if local else None,
         remote_head={"sha": remote} if remote else None,
     )
-
 
 # A sha the repository has is described.
 out = snapshot.describe_heads([pull(1, real, real)], root)[0]
@@ -95,7 +91,11 @@ for line in failures:
     print(f"FAIL: {line}", file=sys.stderr)
 sys.exit(1 if failures else 0)
 PY
-[ $? -eq 0 ] || FAILURES=$((FAILURES + 1))
+then
+    pass "every pull request carries its head commits"
+else
+    fail "a pull request is missing or misreports its head commits"
+fi
 
 # The page draws them, and draws one row rather than two when the sides agree.
 grep -qF 'function renderHeads(pr)' "$HTML" || fail "renderHeads is gone"
@@ -105,9 +105,4 @@ awk '/function renderHeads\(pr\)/,/^\}/' "$HTML" | grep -qF 'local.sha === remot
 awk '/function renderHeads\(pr\)/,/^\}/' "$HTML" | grep -qF '"ahead"' ||
     fail "a local head ahead of the remote is no longer marked"
 
-if [ "$FAILURES" -eq 0 ]; then
-    echo "board-head-commits-test: all checks passed"
-    exit 0
-fi
-echo "board-head-commits-test: $FAILURES check(s) failed" >&2
-exit 1
+finish

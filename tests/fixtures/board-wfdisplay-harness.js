@@ -1,4 +1,4 @@
-// Drives `wfDisplay()` (extracted from scripts/board/web/index.html) over the
+// Drives `wfDisplay()` (extracted from web/index.html) over the
 // workflow records the board actually builds. The hazard is that the artifact
 // it reads covers a whole `/pr` run — plan, implement, converge, publish — and
 // naming any of them "converge" sends the reader to a session never started.

@@ -1,4 +1,4 @@
-// Drives `accountMoveText()` (extracted from scripts/board/web/index.html).
+// Drives `accountMoveText()` (extracted from web/index.html).
 //
 // The invariant: a session the move settled as done (it exited, or ran no
 // Claude) is no longer owed anything, so it never reads as still moving. The

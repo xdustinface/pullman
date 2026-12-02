@@ -1,4 +1,4 @@
-// Drives `pathLinks()` (extracted from scripts/board/web/index.html) against a
+// Drives `pathLinks()` (extracted from web/index.html) against a
 // stand-in for xterm's buffer.
 //
 // The argument xterm hands a link provider is an absolute, 1-based buffer line

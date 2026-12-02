@@ -1,5 +1,5 @@
 // Drives `ghBody()`, `ghRowHTML()` and `ghResultsHTML()` (extracted from
-// scripts/board/web/index.html) over what `gh search issues` really returns.
+// web/index.html) over what `gh search issues` really returns.
 //
 // The hazards here are all silent. A body is somebody else's text arriving in
 // a page that builds HTML by concatenation, so anything in it that looks like

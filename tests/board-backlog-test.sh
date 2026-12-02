@@ -10,19 +10,12 @@
 #
 # Run standalone:
 #
-#   bash scripts/tests/board-backlog-test.sh
+#   bash tests/board-backlog-test.sh
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-BOARD="$ROOT/scripts/board"
 WORK=$(mktemp -d)
-FAILED=0
-
-cleanup() { rm -rf "$WORK"; }
-trap cleanup EXIT
-
-pass() { printf '  ok  %s\n' "$1"; }
-fail() { printf '  NOT OK  %s\n' "$1"; FAILED=$((FAILED + 1)); }
 
 # Adopted through the real entry point rather than by poking the module global,
 # so the tests exercise the same resolution the board does. Each snippet takes
@@ -325,10 +318,4 @@ echo "$out" | grep -q "^names patchly-work-abc123 patchly-pr-77" \
     && pass "a work card fires into its own session and a pull into its main one" \
     || fail "names: $out"
 
-echo
-if [ "$FAILED" -eq 0 ]; then
-    echo "board-backlog-test: all checks passed"
-else
-    echo "board-backlog-test: $FAILED check(s) failed" >&2
-fi
-exit $((FAILED > 0))
+finish

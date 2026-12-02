@@ -21,17 +21,14 @@
 # Everything runs against the real module with throwaway directories. Run
 # standalone:
 #
-#   bash scripts/tests/board-conversation-home-test.sh
+#   bash tests/board-conversation-home-test.sh
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # Takes a board directory so it can be run against a known-broken copy. A
 # guard nobody has watched fail is a guard that proves nothing.
-BOARD="${1:-$ROOT/scripts/board}"
-FAILURES=0
-
-fail() { echo "FAIL: $*" >&2; FAILURES=$((FAILURES + 1)); }
-pass() { echo "  ok  $*"; }
+BOARD="${1:-$BOARD}"
 
 probe() {
     local what="$1" script="$2" out
@@ -137,10 +134,4 @@ if actions.conversation_age('4244', 'main', WORKTREE, HOME) is None:
 print('ok')
 "
 
-echo
-if [ "$FAILURES" -eq 0 ]; then
-    echo "board-conversation-home-test: all checks passed"
-    exit 0
-fi
-echo "board-conversation-home-test: $FAILURES check(s) failed" >&2
-exit 1
+finish

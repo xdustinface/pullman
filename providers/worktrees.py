@@ -33,10 +33,10 @@ from . import run
 # `git status --porcelain` prefixes an untracked path with this.
 UNTRACKED = "??"
 # The halves with a fast and a full tier (#8275), and the script that says which
-# one a worktree's diff requires. The board's own copy, so a worktree branched
-# before tiers existed is still judged by the current rule.
+# one a worktree's diff requires. Run from the main checkout, so a worktree
+# branched before tiers existed is still judged by the current rule.
 TIERED_LABELS = ("ios", "android")
-GATE_TIER_SCRIPT = Path(__file__).resolve().parents[2] / "gate-tier.sh"
+GATE_TIER_SCRIPT = Path("scripts") / "gate-tier.sh"
 MEMO_LIMIT = 512
 CLEAN_WORKERS = 8
 
@@ -199,7 +199,7 @@ class WorktreeProvider:
         if answers is None:
             answers = {}
             try:
-                out = run(["bash", str(GATE_TIER_SCRIPT), "--dir", path], timeout=30)
+                out = run(["bash", str(self.root / GATE_TIER_SCRIPT), "--dir", path], timeout=30)
                 for line in out.splitlines():
                     half, _, rest = line.partition("\t")
                     tier, _, reason = rest.partition("\t")
