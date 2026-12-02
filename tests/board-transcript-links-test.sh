@@ -51,6 +51,10 @@ grep -qF 'linkHandler: { activate: (ev, uri) => openTranscriptLink(uri) }' "$HTM
 grep -qF 'new window.WebLinksAddon.WebLinksAddon((ev, uri) => openTranscriptLink(uri))' "$HTML" ||
   fail "the web-links addon does not route through the shared opener"
 
+# A program can print any URL, and a `javascript:` one would run in the board.
+awk '/function openTranscriptLink\(/,/^}/' "$HTML" | grep -qF 'if (safeHref(uri))' ||
+  fail "the opener does not check the link's scheme, so a printed javascript: URL could run"
+
 # Nothing may ask first: the modal is what spends the gesture.
 awk '/function openTranscriptLink\(/,/^}/' "$HTML" | grep -qF 'confirm(' &&
   fail "the opener confirms before opening, which spends the user gesture and gets the open refused"
