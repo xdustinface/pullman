@@ -4261,10 +4261,10 @@ STRAY=$(awk '
     /^:root/ { in_root = 1 }
     in_root && /^}/ { in_root = 0; next }
     in_root { next }
-    # `#fff` on a solid status fill is a deliberate literal, and named as such
-    # rather than silently tolerated by the pattern.
-    /color: #fff; }$/ { next }
-    /#[0-9a-fA-F]{3,8}\b/ { print NR ": " $0 }
+    # Three or more hex digits that end the word, spelled out rather than with
+    # `{3,8}` and `\b`, which macOS awk and mawk do not both read as a regex.
+    # The end is checked so an id selector such as `#deck` never matches.
+    /#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]*([^0-9a-zA-Z_-]|$)/ { print NR ": " $0 }
 ' "$BOARD/web/board.css")
 
 if [ -z "$STRAY" ]; then

@@ -59,14 +59,37 @@ function desktopCan(name) {
   return (((STATE && STATE.capabilities) || {}).desktop || {})[name] !== false;
 }
 
+// The tokens the config set over the stylesheet's own last time, so a theme
+// that sets fewer of them clears the rest instead of keeping the other theme's.
+let THEME_TOKENS = [];
+// The project they came from, kept here because `setTheme` first runs while
+// `STATE` is still in its dead zone.
+let THEME_PROJECT = {};
+
+// The project's `[theme]`, set on the root element over the stylesheet's own
+// values. Inline, so it wins over both palette blocks, which is why it is
+// re-applied whenever the theme flips.
+function applyThemeTokens(project) {
+  if (project) THEME_PROJECT = project;
+  project = THEME_PROJECT;
+  const theme = document.documentElement.getAttribute("data-theme") === "night" ? "night" : "day";
+  const tokens = Object.assign({}, (project.theme || {})[theme]);
+  const accent = (project.accent || {})[theme];
+  if (accent) tokens.accent = accent;
+  const style = document.documentElement.style;
+  for (const name of THEME_TOKENS) if (!(name in tokens)) style.removeProperty(`--${name}`);
+  for (const [name, value] of Object.entries(tokens)) style.setProperty(`--${name}`, value);
+  THEME_TOKENS = Object.keys(tokens);
+}
+
 function termTheme() {
   const css = getComputedStyle(document.documentElement);
   const read = (name, fallback) => css.getPropertyValue(name).trim() || fallback;
   return {
-    background: read("--term-bg", "#141a0e"),
-    foreground: read("--term-fg", "#d7e0c4"),
-    cursor: read("--term-cursor", "#85aa5d"),
-    selectionBackground: read("--term-sel", "#2b3a1c"),
+    background: read("--term-bg", "#13161a"),
+    foreground: read("--term-fg", "#d9dde2"),
+    cursor: read("--term-cursor", "#79aaf2"),
+    selectionBackground: read("--term-sel", "#2a3a52"),
   };
 }
 
@@ -79,6 +102,7 @@ function setTheme(theme) {
   url.searchParams.set("theme", theme);
   history.replaceState(null, "", url);
   el("chrome-theme").textContent = theme;
+  applyThemeTokens();
   // The attribute above is what the new values hang off, so this is read after
   // it is set. A no-op until the terminal exists, which builds with the same
   // colours itself.

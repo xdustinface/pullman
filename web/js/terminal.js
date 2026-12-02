@@ -290,9 +290,11 @@ function mountTerminal(session, force) {
     // call answers null, and xterm gives up with a line in the console. On
     // screen it was a dialog that asked, was answered, and did nothing.
     linkHandler: { activate: (ev, uri) => openTranscriptLink(uri) },
-    // A literal stack, not `var(--mono)`: xterm measures the font itself and a
-    // CSS custom property does not resolve in that measurement.
-    fontFamily: '"Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+    // The page's `--mono` read out as a literal stack, not `var(--mono)`: xterm
+    // measures the font itself and a CSS custom property does not resolve in
+    // that measurement.
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--mono").trim()
+      || "ui-monospace, SFMono-Regular, Menlo, monospace",
     fontSize: 12,
     // Matched to what the session backend keeps, because this is now the only
     // scrollback there is: the wheel scrolls this buffer rather than asking the

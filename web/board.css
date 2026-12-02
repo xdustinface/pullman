@@ -1,47 +1,45 @@
-/* The palette is Patchly's "Eucalypt Field", named token by token against
-   `design/tokens.json` — the same source the app's own colours are generated
-   from. It is written here rather than pulled from `design/build/`, which is
-   generated and gitignored, so the page still renders on its own; each line
-   names the token it came from, and the few that name none are steps between
-   two of them that the app has no use for and this denser layout does. */
+/* Pullman's own palette: cool neutral greys, one accent, and a status ramp.
+   Every text colour holds WCAG AA (4.5:1) on every ground and wash it sits on,
+   in both themes. A project restyles any of these through `[theme.day]` and
+   `[theme.night]` in its config, which the page sets over these values. */
 :root {
-  --bg:      #eef1e6;   /* bg */
-  --canvas:  #e4ebd7;   /* canvas */
-  --surf:    #ffffff;   /* surf */
-  --surf2:   #f6f8ef;   /* between surf and canvas */
-  --surf3:   #ecefe2;   /* between surf2 and canvas */
-  --ink:     #1f2a18;   /* ink */
-  --ink2:    #3e4c33;   /* between ink and mut */
-  --mut:     #7c8a6b;   /* mut */
-  --faint:   #849077;   /* mut, lightened — held at 3:1 on both grounds */
-  --line:    #dde2cd;   /* line */
-  --line2:   #c6cfb2;   /* line, strengthened */
-  --shadow:  0 10px 26px -18px rgba(31, 42, 24, .5);
-  --shadow-lg: 0 24px 60px -28px rgba(31, 42, 24, .65);
+  --bg:      #f3f4f6;
+  --canvas:  #e9ecf0;
+  --surf:    #ffffff;
+  --surf2:   #f8f9fa;
+  --surf3:   #eef0f3;
+  --ink:     #1a1e24;
+  --ink2:    #3b424b;
+  --mut:     #525a64;
+  --faint:   #626a74;
+  --line:    #e0e3e8;
+  --line2:   #c9ced6;
+  --shadow:  0 10px 26px -18px rgba(26, 30, 36, .5);
+  --shadow-lg: 0 24px 60px -28px rgba(26, 30, 36, .65);
 
   /* Project identity and "running". Never status. Overwritten from /api/state,
-     which carries this same sage as its default. */
-  --accent:  #506b3d;   /* sage */
-  --accent-ink: #eef1e6; /* pri-ink */
+     which carries `[theme] accent_day` and `accent_night`. */
+  --accent:  #2659b8;
+  --accent-ink: #ffffff;
 
-  /* The semantic ramp. `bad` and `idle` are the palette's own `danger` and
-     `mut`; the other three are the hues meaning requires, taken from the
-     nearest thing the palette has. `warn` is the chart ochre `c3` rather than
-     `rec`, whose reservation for record/live is an app rule about a state the
-     board does not have — but it is still not spent on ordinary chrome. */
-  --warn-ink: #12170c;  /* ink, darkened — constant across both themes */
-  --ok:      #3f9b5a;   /* pin-green */
-  --warn:    #a98432;   /* c3 */
-  --bad:     #b04a39;   /* danger */
-  --merged:  #8a5fce;   /* pin-violet */
-  --idle:    #7c8a6b;   /* mut */
+  /* The semantic ramp, and what is written on a fill of it. */
+  --ok:      #1a7335;
+  --warn:    #855900;
+  --warn-ink: #ffffff;
+  --bad:     #b42b2b;
+  --bad-ink: #ffffff;
+  --merged:  #7342c8;
+  --idle:    #525a64;
+
+  /* A QR code needs a light quiet zone to scan, whatever the theme. */
+  --qr-bg:   #ffffff;
 
   /* The terminal, read back out of here by the page so there is one palette
      rather than a second one hidden in a script. */
-  --term-bg:     #f7f9f0;
-  --term-fg:     #1f2a18; /* ink */
-  --term-cursor: #506b3d; /* sage */
-  --term-sel:    #dde4cd; /* sage-soft */
+  --term-bg:     #f8f9fa;
+  --term-fg:     #1a1e24;
+  --term-cursor: var(--accent);
+  --term-sel:    #d5e0f2;
 
   --ok-wash:   color-mix(in srgb, var(--ok) 12%, transparent);
   --warn-wash: color-mix(in srgb, var(--warn) 14%, transparent);
@@ -53,38 +51,42 @@
   --r:    10px;
   --r-lg: 14px;
 
-  --ui:   "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, sans-serif;
-  --mono: "Spline Sans Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --disp: "Darker Grotesque", "Instrument Sans", "Avenir Next Condensed", sans-serif;
+  /* The system's own faces. `[theme] font_ui`, `font_mono` and `font_display`
+     replace them. */
+  --ui:   system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --disp: var(--ui);
 }
 
 :root[data-theme="night"] {
-  --bg:      #11160d;   /* bg */
-  --canvas:  #0e130b;   /* canvas */
-  --surf:    #19200f;   /* surf */
-  --surf2:   #202810;   /* between surf and line */
-  --surf3:   #283117;   /* between surf2 and line2 */
-  --ink:     #e8eed7;   /* ink */
-  --ink2:    #bdc9a8;   /* between ink and mut */
-  --mut:     #7e8c6c;   /* mut */
-  --faint:   #6d7b5c;   /* mut, darkened — held at 3:1 on both grounds */
-  --line:    #26301b;   /* line */
-  --line2:   #364227;   /* line, strengthened */
+  --bg:      #0f1115;
+  --canvas:  #0b0d10;
+  --surf:    #171a1f;
+  --surf2:   #1d2127;
+  --surf3:   #242930;
+  --ink:     #e7e9ec;
+  --ink2:    #c3c8cf;
+  --mut:     #a2a9b2;
+  --faint:   #8f96a0;
+  --line:    #272c33;
+  --line2:   #363c45;
   --shadow:  0 12px 30px -18px rgba(0, 0, 0, .9);
   --shadow-lg: 0 30px 70px -30px rgba(0, 0, 0, .95);
-  /* Night's accent is the light sage, so what sits on it is the dark end. */
-  --accent-ink: #0e130b; /* canvas */
-  --ok:      #57bd7c;   /* pin-green, lightened for a dark ground */
-  --warn:    #cfa544;   /* c3 */
-  --bad:     #e06a4f;   /* danger */
-  --merged:  #a882e0;   /* pin-violet, lightened for a dark ground */
-  --idle:    #7e8c6c;   /* mut */
+  /* Night's accent and status colours are light, so what sits on them is dark. */
+  --accent:  #79aaf2;
+  --accent-ink: #0b0d10;
+  --ok:      #5cc27a;
+  --warn:    #d8a63c;
+  --warn-ink: #0b0d10;
+  --bad:     #f27d71;
+  --bad-ink: #0b0d10;
+  --merged:  #b293ef;
+  --idle:    #a2a9b2;
   /* Lifted off pure black so the terminal is a surface rather than a hole, and
      kept under `surf` so it still reads as recessed into the page. */
-  --term-bg:     #141a0e;
-  --term-fg:     #d7e0c4; /* ink, softened off full brightness */
-  --term-cursor: #85aa5d; /* sage */
-  --term-sel:    #2b3a1c;
+  --term-bg:     #13161a;
+  --term-fg:     #d9dde2;
+  --term-sel:    #2a3a52;
   --ok-wash:   color-mix(in srgb, var(--ok) 15%, transparent);
   --warn-wash: color-mix(in srgb, var(--warn) 16%, transparent);
   --bad-wash:  color-mix(in srgb, var(--bad) 17%, transparent);
@@ -416,7 +418,7 @@ button { font: inherit; color: inherit; }
 .runwarn .note .rbtn { margin-left: auto; flex-shrink: 0; }
 /* White behind the code whatever the theme: a phone camera reads dark modules on
    a light field, and an inverted code is one many scanners refuse. */
-.pairqr { justify-self: center; width: 260px; height: 260px; background: #fff; border-radius: var(--r-sm); }
+.pairqr { justify-self: center; width: 260px; height: 260px; background: var(--qr-bg); border-radius: var(--r-sm); }
 .pairqr svg { width: 100%; height: 100%; display: block; }
 .pairhow { font-size: 13px; line-height: 1.5; color: var(--mut); }
 #pair-status.bad { color: var(--bad); border-left-color: var(--bad); }
@@ -672,7 +674,7 @@ button { font: inherit; color: inherit; }
    and the button takes its place. */
 .stillworking { margin-left: auto; color: var(--mut); font-size: 11px; line-height: 1;
   padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; }
-[data-merge].armed { background: var(--bad); border-color: var(--bad); color: #fff; }
+[data-merge].armed { background: var(--bad); border-color: var(--bad); color: var(--bad-ink); }
 /* The prompt backlog drawer. Rows borrow the trash list's shape rather than the
    work card's: this is a list read top to bottom to know what happens next, not
    a set of cards to pick one out of. */
@@ -700,8 +702,8 @@ button { font: inherit; color: inherit; }
   padding: 6px 8px; box-sizing: border-box; }
 .bladd textarea:focus { border-color: var(--accent); outline: none; }
 .blsent { margin-top: 10px; }
-[data-bl="run"].armed { background: var(--bad); border-color: var(--bad); color: #fff; }
-[data-pv-act].armed { background: var(--bad); border-color: var(--bad); color: #fff; }
+[data-bl="run"].armed { background: var(--bad); border-color: var(--bad); color: var(--bad-ink); }
+[data-pv-act].armed { background: var(--bad); border-color: var(--bad); color: var(--bad-ink); }
 .rmain { display: flex; flex-direction: column; min-height: 0; gap: 12px; overflow: hidden; }
 .rhero { background: var(--surf); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 18px; box-shadow: var(--shadow); }
 .rhero .rk { font-family: var(--mono); font-size: 12px; color: var(--accent); font-weight: 600; }
@@ -826,7 +828,7 @@ button { font: inherit; color: inherit; }
 }
 .lane.dead { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); background: var(--warn-wash); }
 .lane.wedged { border-color: color-mix(in srgb, var(--bad) 55%, var(--line)); background: var(--bad-wash); }
-.lane.wedged .n { background: var(--bad); color: #fff; }
+.lane.wedged .n { background: var(--bad); color: var(--bad-ink); }
 .lane.free { border-style: dashed; background: transparent; }
 /* A lane the board is holding. Deliberate, so it reads like a free lane rather
    than like a build in trouble. */

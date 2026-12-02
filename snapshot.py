@@ -491,6 +491,7 @@ class Board:
                     "repo": self.cfg.github.repo if self.cfg.github else None,
                     "trunk": self.cfg.github.trunk if self.cfg.github else None,
                     "accent": {"day": self.cfg.accent_day, "night": self.cfg.accent_night},
+                    "theme": {"day": dict(self.cfg.theme.day), "night": dict(self.cfg.theme.night)},
                     "sessions": {
                         "pr_prefix": sessions.pr_prefix(),
                         "ask": sessions.fixed_name(sessions.ASK_KIND),

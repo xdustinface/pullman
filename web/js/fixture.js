@@ -14,7 +14,8 @@ function makeFixture(calm) {
   const project = {
     name: "rocket", root: "/Users/dev/repo", config: "/Users/dev/repo/.board.toml",
     repo: "acme/rocket", trunk: "main",
-    accent: { day: "#506b3d", night: "#85aa5d" },
+    accent: { day: "#2659b8", night: "#79aaf2" },
+    theme: { day: {}, night: {} },
     sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" },
   };
   const panelOf = (name, title, data, extra) => Object.assign(
