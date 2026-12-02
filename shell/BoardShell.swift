@@ -38,7 +38,7 @@ private enum Shell {
     static let pathKey = "PatchlyBoardPath"
     static let windowAutosaveName = "PatchlyBoardWindow"
     /// What the page posts to move the window from one of its own bars.
-    /// `index.html` names it too, as `WINDOW_DRAG_MESSAGE`.
+    /// `web/js/terminal.js` names it too, as `WINDOW_DRAG_MESSAGE`.
     static let windowDragMessage = "windowDrag"
     /// How old a press may be and still start a drag, in seconds. The page's
     /// request lands a few milliseconds after the press, never this late.

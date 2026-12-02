@@ -160,8 +160,7 @@ document.addEventListener("click", ev => {
     return;
   }
   // The runner's controls route through here for the same reason everything
-  // else does: this whole script is an IIFE, so nothing in it is global and an
-  // inline handler could never resolve the function it names.
+  // else does: the page's Content-Security-Policy refuses inline handlers.
   const act = ev.target.closest("[data-runner]");
   if (act) {
     runnerAction(act.dataset.runner);

@@ -503,9 +503,9 @@ function renderRunner(force) {
   tickAges();
 }
 
-// Real listeners rather than inline attributes, for the same IIFE reason as the
-// click delegation above. Registered once at load, not per render, so a redraw
-// of the results never stacks a second one.
+// Real listeners rather than inline attributes, which the page's
+// Content-Security-Policy refuses. Registered once at load, not per render, so a
+// redraw of the results never stacks a second one.
 el("pq").addEventListener("input", () => { PAL_ACTIVE = 0; renderPalette(); });
 
 // The filter box is rebuilt with the panel, so the handler is delegated rather
