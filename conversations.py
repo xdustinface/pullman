@@ -92,7 +92,7 @@ def _scan() -> dict[str, list[int]]:
     worse than the fault this module fixes.
     """
     try:
-        proc = subprocess.run(  # noqa: S603 - fixed argv
+        proc = subprocess.run(
             ["ps", "-axww", "-o", "pid=,command="],
             capture_output=True,
             text=True,

@@ -398,7 +398,7 @@ def process_table() -> list[dict] | None:
     Claude running anywhere, which settles every owed session as moved.
     """
     try:
-        out = subprocess.run(  # noqa: S603 - fixed argv
+        out = subprocess.run(
             ["ps", "-Ao", "pid=,ppid=,uid=,lstart=,command="],
             capture_output=True,
             text=True,

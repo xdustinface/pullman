@@ -207,7 +207,8 @@ class AppRunConfig:
 
     enabled: bool = True
     ttl: float = 3.0
-    dir: Path = Path("/tmp/patchly-app-runs")
+    # Where the runner script writes too, so it moves only together with it.
+    dir: Path = Path("/tmp/patchly-app-runs")  # noqa: S108
     platforms: tuple[str, ...] = ("ios", "android")
     # Shown on each slot so an operator knows what the platform key means.
     labels: dict[str, str] = field(default_factory=dict)
@@ -336,7 +337,7 @@ def _require(table: dict, key: str, where: str) -> object:
 def git_root(start: Path) -> Path:
     """The repo `start` sits in, or `start` itself when it is not a checkout."""
     try:
-        out = subprocess.run(
+        out = subprocess.run(  # noqa: S603 - fixed argv
             ["git", "-C", str(start), "rev-parse", "--show-toplevel"],
             capture_output=True,
             text=True,

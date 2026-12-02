@@ -78,6 +78,7 @@ def main_checkout(repo_root: Path) -> Path:
             capture_output=True,
             text=True,
             timeout=10,
+            check=False,
         )
         common = proc.stdout.strip()
         if proc.returncode == 0 and common:

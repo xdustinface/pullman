@@ -6,4 +6,13 @@ line-length = 100
 target-version = "py312"
 
 [lint]
-select = ["E", "F", "I", "B", "UP", "ARG", "SIM"]
+select = ["E", "F", "I", "B", "UP", "ARG", "SIM", "S", "BLE", "PLW1510", "RUF100", "C901"]
+# The board runs its tools (git, gh, zmx, adb, xcrun) by name from PATH, so a
+# partial executable path is the design rather than a finding.
+ignore = ["S607"]
+
+[lint.mccabe]
+max-complexity = 32
+
+[lint.per-file-ignores]
+"tests/**" = ["S101", "S603"]

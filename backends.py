@@ -502,6 +502,7 @@ class ZmxBackend(PoolPolicy):
                 # that is nothing of the sort. Named here rather than left to
                 # chance because it decides what colour the session renders in.
                 env={**os.environ, "TERM": "xterm-256color", "COLORTERM": "truecolor"},
+                check=False,
             )
         except subprocess.TimeoutExpired as exc:
             raise sessions.SessionError(

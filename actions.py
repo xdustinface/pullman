@@ -276,8 +276,12 @@ def list_devices() -> dict:
     # its build. Left unset when `devicectl` cannot answer, which the page reads
     # as unknown rather than as gone.
     try:
-        proc = subprocess.run(  # noqa: S603 - fixed argv
-            ["xcrun", "devicectl", "list", "devices"], capture_output=True, text=True, timeout=10
+        proc = subprocess.run(
+            ["xcrun", "devicectl", "list", "devices"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
         )
         if proc.returncode == 0:
             phone["available"] = iphone_available(proc.stdout)
@@ -307,7 +311,12 @@ def list_devices() -> dict:
         # agent fleet as though it were the operator's own devices.
         env = {k: v for k, v in os.environ.items() if k != "ANDROID_AVD_HOME"}
         proc = subprocess.run(  # noqa: S603 - fixed argv
-            [emulator, "-list-avds"], capture_output=True, text=True, timeout=10, env=env
+            [emulator, "-list-avds"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env=env,
+            check=False,
         )
         for name in proc.stdout.split():
             if name.startswith(("patchly-pool", "patchly-ci")):
@@ -317,7 +326,7 @@ def list_devices() -> dict:
         pass
     try:
         proc = subprocess.run(  # noqa: S603 - fixed argv
-            [adb_binary(), "devices", "-l"], capture_output=True, text=True, timeout=10
+            [adb_binary(), "devices", "-l"], capture_output=True, text=True, timeout=10, check=False
         )
         attached = [
             row
@@ -369,7 +378,7 @@ def _osascript(*lines: str, timeout: int = 10) -> str | None:
     for line in lines:
         argv += ["-e", line]
     try:
-        proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)  # noqa: S603
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)  # noqa: S603
     except (OSError, subprocess.TimeoutExpired):
         return None
     return proc.stdout.strip() if proc.returncode == 0 else None
@@ -442,7 +451,7 @@ def set_clipboard(payload: dict) -> ActionResult:
         raise ActionError("this machine has no pbcopy, so the board cannot set the clipboard", 409)
     try:
         proc = subprocess.run(  # noqa: S603 - fixed argv, text on stdin
-            [copier], input=text, text=True, capture_output=True, timeout=10
+            [copier], input=text, text=True, capture_output=True, timeout=10, check=False
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ActionError(f"the clipboard could not be set: {exc}", 409) from exc
@@ -488,7 +497,7 @@ def reveal_path(payload: dict) -> ActionResult:
         raise ActionError("this machine has no `open`, so the board cannot show a path", 409)
     try:
         proc = subprocess.run(  # noqa: S603 - fixed argv, -R can only reveal, never launch
-            [opener, "-R", str(resolved)], capture_output=True, text=True, timeout=10
+            [opener, "-R", str(resolved)], capture_output=True, text=True, timeout=10, check=False
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ActionError(f"that path could not be shown: {exc}", 409) from exc
@@ -1952,9 +1961,9 @@ def start_gate(payload: dict, cwd: Path | None = None) -> ActionResult:
             "this pull request has no local worktree, so there is nowhere to run its gate", 409
         )
 
-    record = workflow._load(pr)  # noqa: SLF001 - same package, shared store
+    record = workflow._load(pr)
     gate = record.get("gate") or {}
-    if gate and workflow._gate_state(gate) == "running":  # noqa: SLF001
+    if gate and workflow._gate_state(gate) == "running":
         raise ActionError("a gate is already running for this pull request", 409)
 
     workflow.directory().mkdir(parents=True, exist_ok=True)
@@ -2150,7 +2159,7 @@ def reprioritize(
         argv += ["--pool", pool_arg]
     argv += ["--pid", pid, "--arrival", arrival, "--priority", priority]
     try:
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: S603 - configured script, arguments validated above
             argv,
             cwd=str(repo_root),
             capture_output=True,

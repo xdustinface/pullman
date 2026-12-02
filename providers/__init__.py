@@ -90,7 +90,7 @@ def as_float(value: str) -> float | None:
 def run(argv: list[str], *, cwd: Path | None = None, timeout: float = 30.0) -> str:
     """Run a command and return stdout, raising a readable error on failure."""
     try:
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: S603 - an argv list, never a shell
             argv,
             cwd=str(cwd) if cwd else None,
             capture_output=True,

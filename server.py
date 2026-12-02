@@ -84,8 +84,8 @@ from actions import (
 )
 from snapshot import HISTORY_LIMIT, Board, branch_history
 
-TOKEN_HEADER = "X-Board-Token"
-TOKEN_PARAM = "t"
+TOKEN_HEADER = "X-Board-Token"  # noqa: S105 - a header name, not a secret
+TOKEN_PARAM = "t"  # noqa: S105 - a query parameter name, not a secret
 # How often the board tidies after itself. The reaping itself lives in
 # sessions.py and terminals.py; this is only the cadence.
 #
@@ -284,7 +284,7 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     # -- plumbing ----------------------------------------------------------
 
-    def log_message(self, fmt: str, *args) -> None:  # noqa: ARG002 - quiet by design
+    def log_message(self, fmt: str, *args) -> None:
         """Stay quiet. A status board that narrates every 2s poll is unreadable."""
 
     def _send(self, status: int, body: bytes, content_type: str, extra: dict | None = None) -> None:
@@ -405,7 +405,7 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     # -- routes ------------------------------------------------------------
 
-    def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler's contract
+    def do_GET(self) -> None:
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query)
         if not self._host_ok():
@@ -483,7 +483,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         else:
             self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
 
-    def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler's contract
+    def do_POST(self) -> None:
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query)
         if not self._host_ok():
@@ -1223,7 +1223,7 @@ class BoardHandler(BaseHTTPRequestHandler):
                 continue
             if not sess.is_review:
                 continue
-            record = workflow._load(pr)  # noqa: SLF001 - same package, shared store
+            record = workflow._load(pr)
             review = record.get("review") or {}
             head = str(by_pr[pr].get("head_sha") or "")
             if review.get("verdict") and review.get("sha") == head:
@@ -1510,7 +1510,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         outlive it here — a verdict with nothing behind it is half an answer.
         """
         pr = pr_number((query.get("pr") or [""])[0])
-        record = workflow._load(pr)  # noqa: SLF001 - same package, shared store
+        record = workflow._load(pr)
         # Which conversations behind that output can still be reopened, so the
         # page only offers to bring back something that is really there.
         # Resolved against the pull request's own worktree, since that is where
