@@ -1,15 +1,8 @@
-"""The /pr pipeline's per-branch run artifact, read from a branch's worktree.
+"""Reads the PR workflow's per-branch run artifact, `.pr-runs/<branch-slug>.json`.
 
-`converge.js` stamps `.pr-runs/<branch-slug>.json` (schema 1) at start and on
-every phase boundary, so the board can see a run's in-flight phase, its settled
-verdict, and the states parked on a human — without running anything. The
-artifact is advisory input, never an attestation: the gate artifact keeps that
-role, and a run whose tree has moved since it finished reads as stale with the
-reason rather than being believed.
-
-Liveness follows the rule every other provider uses: `stop` absent with a live
-`owner_pid` is a run in flight, `stop` absent with a dead one is a run that
-died where it stood.
+The artifact is advisory, never an attestation, and a settled run whose tree has
+moved reads as stale. Without a `stop`, a live `owner_pid` means the run is in
+flight and a dead one means it died.
 """
 
 from __future__ import annotations
@@ -29,11 +22,10 @@ CLAIMED_AS = re.compile(r"^claimed as ([a-z0-9][a-z0-9-]*(?:, [a-z0-9][a-z0-9-]*
 
 
 def trunk_red_claims(raw: dict) -> list[str]:
-    """The trunk-red claim ids a `base-broken` stop is waiting on, or none named.
+    """Returns the trunk-red claim ids a `base-broken` stop waits on.
 
-    The gate's own `devRedClaims` when the stamp kept it, else the ids the stop
-    wrote into `pending`. Empty means the run named none, which a reader must
-    take as "every open claim", never as "nothing to wait for".
+    Taken from the gate's `devRedClaims`, else from `pending`. Empty means the run
+    named none, which a reader must take as every open claim, never as none.
     """
     gate = raw.get("gate") if isinstance(raw.get("gate"), dict) else {}
     named = [str(c) for c in (gate.get("devRedClaims") or []) if isinstance(c, str) and c]
@@ -56,15 +48,10 @@ def _epoch(value: object) -> float | None:
 
 
 def load(worktree_path: str, branch: str, worktree_tree_hash: str | None) -> dict | None:
-    """The normalised run view for one branch, or None when there is nothing.
+    """Returns the normalised run view for one branch, or None when it has no artifact.
 
-    `worktree_tree_hash` is the worktree provider's already-computed digest
-    (None for a dirty tree), so staleness costs no extra hashing here.
-
-    Both directory names are read. `.pr-runs` is the agreed name (the artifact
-    covers the whole /pr run, not just converge), and accepting the older
-    `.converge-runs` costs one `stat` and means the rename on the writer's side
-    is never a flag day where the board goes blind.
+    `worktree_tree_hash` is None for a dirty tree. `.converge-runs` is read as a
+    fallback directory name for the same artifact.
     """
     slug = branch.replace("/", "__")
     raw = None
@@ -88,15 +75,8 @@ def load(worktree_path: str, branch: str, worktree_tree_hash: str | None) -> dic
     running = stop is None and bool(alive)
     dead = stop is None and alive is False
 
-    # Staleness judges any run that is not still going. A run in flight rewrites
-    # the tree on every fix commit, so comparing digests mid-run would call every
-    # live run stale — but a run that stopped and one that died are both settled,
-    # and only the first used to be judged. A dead run has no `stop` by
-    # definition, so it was never compared and stayed fresh for ever: a converge
-    # abandoned four days and several commits ago still announced "died mid-run
-    # — worktree state unknown" over the top of the review that had happened
-    # since. That warning is worth shouting while it is about *this* tree, and
-    # says nothing once the tree has moved on.
+    # Only a settled run, stopped or dead, is judged. A live run moves the tree on
+    # every fix commit, so comparing it would always read as stale.
     stale = False
     stale_reason = None
     if stop is not None or dead:
@@ -124,12 +104,8 @@ def load(worktree_path: str, branch: str, worktree_tree_hash: str | None) -> dic
         if isinstance(q, dict)
     ][:MAX_QUESTIONS]
 
-    # What the review actually covered. `/converge` classifies the diff once
-    # and reviews only the areas with subject matter in it, so a verdict of
-    # READY can mean two areas or six — and a card that says only "READY"
-    # implies the second. `source` is the honest-absence axis: "classifier"
-    # means a decision was made, anything else means the run fell open to
-    # reviewing everything with nobody deciding, which is not the same claim.
+    # A verdict covers only the areas reviewed. A `source` other than "classifier"
+    # means no classifier chose them and the run reviewed everything by default.
     classification = raw.get("classification")
     classification = classification if isinstance(classification, dict) else {}
     areas = [str(a) for a in (raw.get("areas_reviewed") or []) if a]

@@ -1,15 +1,8 @@
 """TTL cache with single-flight refresh, background refresh and disk fallback.
 
-Two costs shape this. Reading the pool directories is free (single-digit
-milliseconds) so those refresh inline. Asking GitHub for the open PRs takes
-about four seconds, so a request must never wait on it: the first read starts a
-background refresh and every read until it lands is served from the last good
-value, marked with its age and with whatever error stopped the refresh.
-
-The last good GitHub payload is also written to a per-user temp directory, so a
-board started while offline or with a broken `gh` auth still renders yesterday's
-PR list, clearly labelled, instead of an empty panel that reads like "no open
-PRs".
+A slow producer refreshes in the background while reads get the last good value, marked with its
+age and any error. A persisted value survives a restart, so a board started offline or with
+broken `gh` auth shows the last result, labelled stale, rather than an empty panel.
 """
 
 from __future__ import annotations
@@ -49,7 +42,7 @@ class Entry:
 
 
 def cache_dir(name: str) -> Path:
-    """A per-user cache directory, created 0700.
+    """Returns a per-user cache directory, created 0700.
 
     Raises `PermissionError` when the root is not a private directory of this
     user. On a shared temp folder another user can create it first, and would
@@ -80,8 +73,8 @@ class Cache:
     def __init__(self, name: str = "board", workers: int = 4) -> None:
         self._lock = threading.Lock()
         self._entries: dict[str, Entry] = {}
-        # Bumped by `expire`, so a caller holding an assembled view of this
-        # cache can tell whether anything under it was dropped since.
+        # Bumped by `expire`, so a caller holding a view assembled from this cache can tell
+        # whether anything under it was expired since.
         self._generation = 0
         self._inflight: set[str] = set()
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="board-refresh")
@@ -117,12 +110,12 @@ class Cache:
 
     @property
     def generation(self) -> int:
-        """Changes whenever a key was expired. Never whenever one refreshed."""
+        """Changes whenever a key is expired, never on a refresh."""
         with self._lock:
             return self._generation
 
     def expire(self, key: str) -> bool:
-        """Force the next read to refresh. Returns whether anything was cached."""
+        """Forces the next read to refresh. Returns whether anything was cached."""
         with self._lock:
             entry = self._entries.get(key)
             if entry is None:
@@ -141,7 +134,7 @@ class Cache:
         blocking: bool = False,
         persist: bool = False,
     ) -> Entry:
-        """Return the cached value, refreshing it when it has aged past `ttl`.
+        """Returns the cached value, refreshing it when it has aged past `ttl`.
 
         `background` serves the stale value immediately and refreshes off the
         request thread. `blocking` overrides that for one-shot callers such as

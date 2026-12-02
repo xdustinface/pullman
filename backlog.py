@@ -1,21 +1,8 @@
-"""Per-session prompt backlogs: what to ask a session next, in order.
+"""Per-session prompt backlogs: prompts queued behind a running session, fired in order.
 
-A work card is a prompt that has not started yet. This is the other half: a
-session that is already running, and the prompts queued behind whatever it is
-doing now. The operator writes them while the thought is fresh and fires them
-one at a time, rather than having to be at the keyboard at the moment each one
-becomes the next thing.
-
-Stored beside the work cards in the board's named state directory, for the same
-reason `todos` is: these are the user's own words about work not yet done, and
-losing them costs real thought. One file per subject rather than one shared
-list, following `workflow`'s per-pull-request records — two subjects then can
-never contend on a single write, and a file that will not parse costs one
-session's backlog instead of every one.
-
-Writes are atomic (tmp + rename) and, unlike `workflow`'s, are *not* swallowed:
-the operator has been told their prompt is saved, so a write that failed has to
-be reported rather than suppressed.
+One file per subject in the board's state directory, so a file that will not parse
+costs one backlog rather than all of them. Write errors propagate, because the
+operator was told the prompt is saved.
 """
 
 from __future__ import annotations
@@ -29,27 +16,15 @@ from pathlib import Path
 import todos
 from providers import write_json
 
-# How many prompts one subject may queue. A backlog is a plan for the next hour
-# of a session, not a project tracker — past this the list is no longer
-# something anybody reads to the bottom, and the work cards are the place for
-# work that has not been scoped to a session yet.
 MAX_ITEMS = 50
-# How many fired prompts are kept behind it. Enough to see what this session was
-# already asked and to put back one fired by mistake, and no more: the pane's
-# own scrollback is the real record of what was sent.
 MAX_SENT = 25
 
-# The subjects a backlog may belong to, and the whole grammar of them. This
-# becomes a filename, so anything outside it is refused rather than sanitised
-# into something adjacent: a sanitiser turns `../../etc/x` into a legal name and
-# writes it, which is the failure worth not having. `pr-<number>` mirrors
-# `workflow`'s own records; `work-<id>` is a saved card's hex id.
+# A subject becomes a filename, so anything else is refused rather than sanitised.
+# A sanitiser would turn `../../etc/x` into a legal name and write it.
 SUBJECT_RE = re.compile(r"^(pr-[0-9]{1,12}|work-[0-9a-f]{1,32})$")
 
-# Set once by `state.adopt` before anything reads or writes, exactly as
-# `todos.STATE_DIR` and `workflow.WORKFLOW_DIR` are. `None` until then, so a
-# store used before the board has been told where its state lives fails loudly
-# rather than materialising a second backlog somewhere nobody will look.
+# Set by `state.adopt` at startup. `None` until then, so an early use fails loudly
+# instead of writing a backlog somewhere nobody looks.
 BACKLOG_DIR: Path | None = None
 
 
@@ -66,11 +41,10 @@ def directory() -> Path:
 
 
 def clean_subject(value: object) -> str:
-    """The subject this names, or raise.
+    """Returns the validated subject, or raises `BacklogError`.
 
-    Raising rather than returning `None`: every caller must have a real subject
-    before it touches the disk, and a caller that forgets to check would
-    otherwise write one backlog over another's file.
+    Raising rather than returning `None` means a caller cannot skip the check and
+    write over another subject's file.
     """
     text = str(value or "").strip()
     if not SUBJECT_RE.match(text):
@@ -83,12 +57,7 @@ def _path(subject: str) -> Path:
 
 
 def load(subject: str) -> dict:
-    """This subject's backlog: the queue, and what has already been fired.
-
-    Unreadable or malformed reads as empty, which is the safe direction here:
-    an empty drawer the operator can refill, never a queue rebuilt out of
-    something that would not parse.
-    """
+    """Returns this subject's queue and fired prompts. An unreadable file reads as empty."""
     subject = clean_subject(subject)
     try:
         raw = json.loads(_path(subject).read_text("utf-8"))
@@ -103,12 +72,7 @@ def load(subject: str) -> dict:
 
 
 def _rows(raw: object, cap: int, sent: bool = False) -> list[dict]:
-    """A stored list reduced to the rows a caller can rely on.
-
-    Rebuilt field by field like `todos.load`, and carrying the same warning: a
-    field missing from here is a field silently dropped on the next save, which
-    has already cost that store two of them.
-    """
+    """Rebuilds stored rows field by field. A field missing here is dropped on the next save."""
     rows = []
     for entry in raw if isinstance(raw, list) else []:
         if not (isinstance(entry, dict) and entry.get("id") and entry.get("prompt")):
@@ -133,12 +97,7 @@ def _save(subject: str, data: dict) -> None:
 
 
 def add(subject: str, prompt: str) -> dict:
-    """Put a prompt at the back of the queue.
-
-    Appended, not inserted at the front the way a work card is: a work card
-    list is a pile of things to pick from, and this is an order to run in, so
-    the newest is the last to fire rather than the next.
-    """
+    """Appends a prompt to the back of the queue, so the newest fires last."""
     subject = clean_subject(subject)
     text = prompt.strip()[: todos.MAX_PROMPT]
     if not text:
@@ -170,12 +129,7 @@ def edit(subject: str, item_id: str, prompt: str) -> dict | None:
 
 
 def remove(subject: str, item_id: str) -> dict | None:
-    """Drop a queued prompt.
-
-    No trash of its own: `sent` is for prompts that ran, and a backlog row is
-    reachable in the drawer it was typed into, seconds after typing it. The
-    page confirms instead.
-    """
+    """Drops a queued prompt. There is no trash, so the page confirms first."""
     subject = clean_subject(subject)
     data = load(subject)
     gone = next((i for i in data["items"] if i["id"] == item_id), None)
@@ -187,11 +141,10 @@ def remove(subject: str, item_id: str) -> dict | None:
 
 
 def move(subject: str, item_id: str, delta: int) -> list[dict] | None:
-    """Shift a queued prompt up or down, clamped at both ends.
+    """Shifts a queued prompt by `delta`, clamped at both ends.
 
-    Clamped rather than wrapping: the buttons are held down, and a prompt that
-    jumps from the top of the queue to the bottom because the press repeated
-    once too often is the opposite of what pressing "up" asked for.
+    Clamped rather than wrapped, so a repeated press never jumps a prompt from the
+    top of the queue to the bottom.
     """
     subject = clean_subject(subject)
     data = load(subject)
@@ -207,11 +160,9 @@ def move(subject: str, item_id: str, delta: int) -> list[dict] | None:
 
 
 def pop_top(subject: str) -> dict | None:
-    """Take the next prompt off the queue and record that it was fired.
+    """Takes the next prompt off the queue and records it as fired.
 
-    Called *after* the send has returned, never before: a prompt taken off the
-    queue by a send that then failed is one the operator has to reconstruct
-    from memory, which is the whole thing this store exists to prevent.
+    Call it only after the send succeeded, or a failed send loses the prompt.
     """
     subject = clean_subject(subject)
     data = load(subject)
@@ -225,12 +176,7 @@ def pop_top(subject: str) -> dict | None:
 
 
 def restore_sent(subject: str, item_id: str) -> dict | None:
-    """Put a fired prompt back at the top of the queue.
-
-    Back at the top rather than where it was: what makes somebody press this is
-    firing the wrong one, and the answer to that is for the right one to be
-    next.
-    """
+    """Puts a fired prompt back at the top of the queue, so it fires next."""
     subject = clean_subject(subject)
     data = load(subject)
     item = next((i for i in data["sent"] if i["id"] == item_id), None)
@@ -245,11 +191,10 @@ def restore_sent(subject: str, item_id: str) -> dict | None:
 
 
 def counts() -> dict[str, int]:
-    """How many prompts each subject has queued, for the drawer's own label.
+    """Returns the number of queued prompts for each subject that has any.
 
-    Read from the directory rather than from a cache, because the page uses it
-    to decide whether to say anything at all — and a count that lags is a
-    drawer that reads empty over a queue somebody just filled.
+    Read from disk on every call: a lagging count would show an empty drawer over
+    a queue that was just filled.
     """
     found: dict[str, int] = {}
     try:
@@ -267,19 +212,11 @@ def counts() -> dict[str, int]:
 
 
 def prune(reachable_cards: set[str]) -> list[str]:
-    """Drop the backlogs of work cards that can no longer come back.
+    """Deletes the backlogs of work cards not in `reachable_cards`, returning their subjects.
 
-    Keyed on `todos.remembered_ids`, which answers "can this card be put in
-    front of the operator again" rather than "is this card live" — so a backlog
-    survives its card sitting in the trash, and goes only once the undo that
-    would need it has expired too. That is the same question the session pool
-    asks before reclaiming a session, and asking a different one here would
-    strand a restored card beside a backlog that had already been swept.
-
-    Pull request backlogs are deliberately left alone. A number is permanent
-    and its file is a few hundred bytes, so the count is bounded by how many
-    pull requests were ever queued against, which is small — and the reader who
-    reopens one months later finds what they wrote.
+    Pass every card that can still be restored (`todos.remembered_ids`), not only
+    the live ones, or a card restored from the trash comes back without its
+    backlog. Pull request backlogs are never pruned.
     """
     dropped = []
     try:

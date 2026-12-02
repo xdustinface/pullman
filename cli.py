@@ -1,8 +1,7 @@
-"""Command line: `python3 scripts/board [options]`.
+"""Command line for the board.
 
-Two modes. `--dump-state` prints one snapshot as JSON and exits, which is what
-the tests assert against and what any other tool should read. Everything else
-starts the server, prints the tokenised URL, and opens it.
+`--dump-state` prints one snapshot as JSON and exits. Otherwise the board starts
+the server, prints the tokenised URL and opens it.
 """
 
 from __future__ import annotations
@@ -68,10 +67,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"board: {exc}", file=sys.stderr)
         return 2
 
-    # Before anything reads or writes, so no store resolves its own root and
-    # none of them can disagree about where the board's memory lives. The
-    # legacy root is the main checkout, where every store used to sit; its
-    # contents are carried in once, on the first run against a new directory.
+    # Before anything reads or writes, so every store resolves the same root. Old
+    # stores in the main checkout are carried in once, on the first run.
     try:
         report = state.adopt(
             Path(os.path.expanduser(args.state_dir)) if args.state_dir else cfg.state_dir,
@@ -100,18 +97,14 @@ def main(argv: list[str] | None = None) -> int:
         board.close()
 
 
-# A stable token means one bookmarkable URL that survives a restart, instead of
-# a fresh one to go and find every time the board comes back.
+# A stable token keeps one bookmarkable URL across restarts.
 TOKEN_ENV = "PATCHLY_BOARD_TOKEN"  # noqa: S105 - a variable name, not a secret
-# The token is what stands between a page in this browser and a surface that can
-# reorder builds and put a build on a phone, so a short one is refused outright
-# rather than quietly accepted: a stable secret is guessable for as long as it
-# lives, which is exactly the trade a per-launch token was avoiding.
+# A stable token is guessable for as long as it lives, so a short one is refused.
 TOKEN_MIN_LENGTH = 16
 
 
 def _configured_token() -> str | None:
-    """The operator's own token, or None to mint a fresh one for this launch."""
+    """Returns the operator's own token, or None to mint a fresh one for this launch."""
     token = os.environ.get(TOKEN_ENV, "").strip()
     if not token:
         return None
@@ -125,37 +118,21 @@ def _configured_token() -> str | None:
     return token
 
 
-# How often the parent check runs when there is no pipe to block on. Only the
-# fallback path pays it, and a stray board living a second longer than its app
-# costs nothing, so this is deliberately unhurried.
+# Parent poll interval when stdin is not a pipe to block on.
 PARENT_POLL_SECONDS = 2.0
-# The parent at launch, read on import rather than when the watch starts, so a
-# parent that dies while the board is still starting up reads as a change.
+# Read on import, so a parent that dies during startup still reads as a change.
 LAUNCH_PARENT = os.getppid()
 
 
 def _watch_parent(httpd) -> None:
-    """Stop the board when whatever launched it goes away.
+    """Stops the board when the process that launched it goes away.
 
-    The native shell terminates this process on quit, and traps `SIGTERM` and
-    `SIGINT` so a `kill` from a terminal cleans up the same way. None of that
-    can run on `SIGKILL`, a force quit, or a crash — and the orphan that leaves
-    behind is worse than a stray process. It keeps serving the board on its old
-    port and keeps holding the state directory, so the next app start is
-    refused and the user is left looking at a server from hours ago, restarting
-    an app that cannot replace it.
+    The native shell passes a pipe as stdin and holds its write end, so the kernel
+    signals end-of-file even when the shell dies by `SIGKILL` or a crash. An orphaned
+    board would keep the port and the state lock and refuse the next launch.
 
-    So the tie is made by the kernel instead of by cleanup code. The shell hands
-    this process the read end of a pipe as its stdin and holds the write end for
-    as long as it lives; when it dies for any reason at all, the kernel closes
-    that end and the read below returns end-of-file. Nothing has to run in the
-    parent for this to fire.
-
-    The parent-pid poll is the fallback for a launch whose stdin is not that
-    pipe (a terminal, or `/dev/null`), where end-of-file either never comes or
-    comes at once. Being re-parented is the same orphaning seen from this
-    side. The new parent is launchd or init, or on a Linux desktop the user's
-    `systemd --user`, so any change of parent counts rather than one pid.
+    Without that pipe, any change of parent pid counts, since the new parent may be
+    launchd, init or a `systemd --user`.
     """
     stdin = sys.stdin
     try:
@@ -165,9 +142,7 @@ def _watch_parent(httpd) -> None:
 
     if piped:
         try:
-            # Blocks with no wakeups until the parent's end closes. The board
-            # never reads stdin for anything else, so a byte arriving is not
-            # meaningful and end-of-file is the only signal.
+            # Any byte means stdin is not the shell's pipe, so the watch ends quietly.
             if stdin.buffer.read(1) != b"":
                 return
         except (OSError, ValueError):
@@ -177,8 +152,7 @@ def _watch_parent(httpd) -> None:
             time.sleep(PARENT_POLL_SECONDS)
 
     print("board: the app that started this board is gone, stopping", file=sys.stderr, flush=True)
-    # `shutdown` rather than an exit, so the serving loop unwinds through its own
-    # `finally` and the socket and state lock are released the ordinary way.
+    # Not an exit, so the serving loop's `finally` releases the socket and state lock.
     httpd.shutdown()
 
 
@@ -189,16 +163,10 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
         print(f"board: {exc}", file=sys.stderr)
         return 2
 
-    # Claimed here rather than beside `state.adopt`, so `--dump-state` stays a
-    # read-only one-shot that a running board never blocks. Only a board that
-    # serves — and therefore reaps sessions and writes records — needs to be
-    # the only one.
-    # The adopted directory, not `cfg.state_dir`: `--state-dir` overrides the
-    # config, and locking the one the config named would guard a directory this
-    # board is not using.
-    # The sessions first, then the records. The pool is the one that cannot be
-    # moved out of the way by `--state-dir`, and it is the one whose loss is
-    # not recoverable by restarting: a reaped session's process is gone.
+    # Claimed only when serving, so `--dump-state` is never blocked by a running board.
+    # Locks the adopted directory, which `--state-dir` may have moved from `cfg.state_dir`.
+    # The session pool is locked first: `--state-dir` cannot move it, and a reaped
+    # session cannot be recovered.
     try:
         state.hold_pool(board.cfg.name)
         state.hold(todos.state_dir())
@@ -233,11 +201,9 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
     if not args.no_open:
-        # Opening blocks on some platforms, and a browser that takes two seconds
-        # to start must not delay the first poll.
+        # Opening blocks on some platforms, and must not delay the first poll.
         threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
     if args.exit_with_parent:
-        # Daemon, so it can never be what keeps a stopping board alive.
         threading.Thread(target=_watch_parent, args=(httpd,), daemon=True).start()
     try:
         httpd.serve_forever(poll_interval=0.2)

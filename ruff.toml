@@ -1,14 +1,9 @@
-# Mirrors pipeline/pyproject.toml's ruff settings so the two Python trees in this
-# repo are linted and formatted identically. It lives here rather than in a
-# shared root config because the board is meant to be copied whole into another
-# project, and it has to carry its own lint contract with it.
 line-length = 100
 target-version = "py312"
 
 [lint]
 select = ["E", "F", "I", "B", "UP", "ARG", "SIM", "S", "BLE", "PLW1510", "RUF100", "C901"]
-# The board runs its tools (git, gh, zmx, adb, xcrun) by name from PATH, so a
-# partial executable path is the design rather than a finding.
+# The board runs its tools (git, gh, zmx, adb, xcrun) by name from PATH.
 ignore = ["S607"]
 
 [lint.mccabe]

@@ -23,12 +23,7 @@ from actions.pr_sessions import park_sessions
 
 
 def _refuse_long_prompt(prompt: str) -> None:
-    """Refuse a prompt past the cap, saying by how much.
-
-    The bare "too long to save" said neither what the limit was nor how far over
-    the prompt sat, so the only way to find out was to delete words and press
-    the button again.
-    """
+    """Refuses a prompt longer than `todos.MAX_PROMPT`, naming its length and the limit."""
     if len(prompt) > todos.MAX_PROMPT:
         raise ActionError(
             f"that prompt is {len(prompt)} characters and the limit is "
@@ -40,15 +35,10 @@ def _refuse_long_prompt(prompt: str) -> None:
 def todo_action(
     repo_root: Path, payload: dict, prefix: str | None = None
 ) -> tuple[ActionResult, str | None]:
-    """The board's saved-prompt list: add, remove, start.
+    """Applies an action to the saved-prompt list, returning the result and any started session.
 
-    Returns the result plus the work session's name when one was started, so
-    the page can open its terminal straight away. Starting spawns a fresh
-    session in the main checkout typing `<prefix><prompt>`, `[work] prefix`
-    being a command such as `/pr ` that makes its own worktree off the trunk,
-    so the main checkout is the right place to stand. The session is
-    interactive so a plan approval happens in the page's terminal like every
-    other session.
+    A session starts in the main checkout, since `[work] prefix` is expected to
+    create its own worktree.
     """
     action = str(payload.get("action", "")).strip()
     if action == "add":
@@ -66,15 +56,9 @@ def todo_action(
         return ActionResult(True, 0, "saved", []), None
     if action == "remove":
         removed = todos.remove(str(payload.get("id", "")))
-        # The id rides back so the page can offer an undo, and the message
-        # names the prompt: "removed" alone gives a misclick nothing to
-        # recognise, which is how one went missing without being noticed.
+        # The id comes back so the page can offer an undo.
         if removed is None:
-            # "Already gone" is the truth for a second press of Remove, and a
-            # lie for a call that never named a saved prompt: it reported a
-            # removal that could not have happened, which is how a caller
-            # passing the wrong key stayed hidden. The trash is what tells the
-            # two apart.
+            # The trash tells a second press of Remove from an unknown id.
             if todos.was_removed(str(payload.get("id", ""))):
                 return ActionResult(True, 0, "already gone", []), None
             raise ActionError("no saved prompt with that id")
@@ -93,17 +77,12 @@ def todo_action(
         )
         if item is None:
             raise ActionError("no saved prompt with that id")
-        # Said plainly rather than left to be discovered. The card is what a
-        # start types, so editing one that has already run changes the next
-        # start and reaches nothing in the conversation already holding the old
-        # words — which is not what "saved" implies on its own.
+        # An edit after a start does not reach the running conversation.
         if item.get("started_at"):
             return ActionResult(True, 0, "saved — its session still has the old prompt", []), None
         return ActionResult(True, 0, "saved", []), None
     if action == "rename":
-        # A title is display only: the prompt is still what gets typed into the
-        # session, and clearing the title puts it back as the name. So this can
-        # never lose what the user wrote, which is why it needs no confirmation.
+        # A title is display only. Clearing it shows the prompt as the name again.
         item = todos.rename(str(payload.get("id", "")), str(payload.get("title", "")))
         if item is None:
             raise ActionError("no saved prompt with that id")
@@ -132,43 +111,25 @@ def todo_action(
         if not engine.available():
             raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
         ended = park_sessions(engine, lambda s: s.name == item.get("session"))
-        # Kept exactly as it was, `started_at` included: that is what tells the
-        # next start to resume rather than to type the prompt again, so a parked
-        # card must not look like one that was never started.
+        # The card keeps `started_at`, so the next start resumes instead of retyping the prompt.
         return ActionResult(True, 0, "parked" if ended else "nothing to park", []), None
     raise ActionError("action must be add, edit, remove, rename, pin, restore, start or park")
 
 
 def _todo_start(repo_root: Path, item: dict, prefix: str | None) -> tuple[ActionResult, str]:
-    """Start this prompt's session, or bring an existing one back.
+    """Starts this prompt's session, or resumes its conversation.
 
-    Never `fresh`: the conversation id is remembered, so a work session whose
-    Claude has exited resumes where it stopped rather than starting the same
-    work over from an empty context. The prompt is typed only the first time
-    for the same reason — a resumed conversation already has it.
+    The prompt is typed only when the conversation is new or could not be found.
     """
     engine = backends.current()
     if not engine.available():
         raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
     first_time = not item.get("started_at")
-    # Whether there is really a conversation to come back to, asked before the
-    # session is made. `_claude_command` falls back to a fresh id when there is
-    # not, which is right — resuming a conversation the OS has cleaned away
-    # would leave a dead pane — but it is silent, and "its conversation resumed"
-    # was reported either way. A conversation goes missing under a remembered id
-    # more easily than it looks: they are filed by the directory Claude ran in,
-    # so moving the board to a different checkout strands every earlier one.
-    # Anchored on the main checkout, never on whichever tree this board happens
-    # to run from. A work session has no worktree of its own — unlike a pull
-    # request's, which must run in its branch — so there is nothing to gain from
-    # the board's own root and a great deal to lose: a session started from a
-    # worktree files its transcript under that directory, and every other board
-    # then looks in the right place, finds nothing, and starts an empty
-    # conversation under the same id. The work survives on disk and is
-    # unreachable, which to the person looking at it is indistinguishable from
-    # destroyed.
     if account_moves.is_moving(sessions.session_name(item["id"], "work")):
         raise ActionError("that session is restarting on the new account — try again shortly", 409)
+    # Work sessions run in the main checkout, never the board's own root, so
+    # their transcripts are filed where every board looks. `resuming` is read
+    # first because `_claude_command` silently starts fresh when nothing is found.
     home = todos.main_checkout(repo_root)
     resuming = resumable_conversation(item["id"], "work", home)
     try:
@@ -177,34 +138,19 @@ def _todo_start(repo_root: Path, item: dict, prefix: str | None) -> tuple[Action
         )
         name, started = engine.ensure(item["id"], work_home, work_command, "work")
         if started:
-            # A just-launched pane resumes its conversation and reprints it
-            # from the top, so the terminal must not also be handed a rendered
-            # transcript beside the replay.
             mark_fresh(name)
-        # Typed whenever the conversation behind the session is empty, not only
-        # the very first time. A prompt whose conversation could not be found
-        # otherwise opened a blank Claude that was never told what to work on —
-        # the session looked brought back and could do nothing.
         typed = True
         delivered = True
-        # A card saved with the prefix switch off goes in verbatim, as does
-        # every card on a board whose config names no prefix.
         lead = "" if item.get("plain") or not prefix else prefix
         if started and (first_time or not resuming):
             typed = engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
-            # As written, line breaks and all: it goes as one paste, so a
-            # newline no longer submits half of it.
+            # One paste, so a newline in the prompt does not submit part of it.
             delivered = engine.send_prompt(name, item["prompt"], lead)
         todos.mark_started(item["id"], name)
         if started and not delivered:
-            # The card still holds the prompt, so saying so is the whole remedy.
             message = "started, but the prompt did not reach Claude — paste it in from the card"
         elif started and first_time and not typed:
-            # Typed anyway — a prompt a second from being drawn is worth the
-            # attempt — but never reported as started when the board could not
-            # confirm Claude was listening. A session that silently swallowed
-            # its prompt looks identical to one working on it, which is what
-            # made the empty session so puzzling to find.
+            # `wait_until_ready` timed out, but the prompt was still sent.
             message = "started, but Claude was slow to wake — check the prompt landed"
         elif started and first_time:
             if lead:
@@ -223,12 +169,10 @@ def _todo_start(repo_root: Path, item: dict, prefix: str | None) -> tuple[Action
 
 
 def _brief_kept_session(engine: object, name: str, prompt: str, what: str) -> None:
-    """Hand a session the board keeps alive its first prompt, or end it.
+    """Sends a kept-alive session its first prompt, or ends it.
 
-    One left standing without it is ended rather than reported and kept: a
-    Claude that never came up leaves a shell, which its supervisor reads as a
-    session at work and so never starts again. Ended, the next tick finds it
-    absent and starts it again under the respawn backoff.
+    A session left without its prompt would look alive to its supervisor and
+    never be restarted. Ended, it is respawned on the next tick.
     """
     mark_fresh(name)
     engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
@@ -241,13 +185,10 @@ def _brief_kept_session(engine: object, name: str, prompt: str, what: str) -> No
 
 
 def start_trunk_red_lead(repo_root: Path, prompt: str, engine: object | None = None) -> str:
-    """Start the trunk-red lead on a fresh conversation and hand it its brief.
+    """Starts the trunk-red lead in the main checkout on a fresh conversation, with its brief.
 
-    In the main checkout, like a work session, so its transcript is filed where
-    every board looks and it stands in no branch's worktree. Fresh every time:
-    the brief has it rebuild what it owns from the claim record and the fix
-    branches, so a lead that died mid-fix is taken over by the next one rather
-    than resumed into whatever killed it.
+    Always fresh: the brief rebuilds its state from the claim record, so a lead
+    that died is replaced rather than resumed into whatever killed it.
     """
     engine = engine if engine is not None else backends.current()
     if not engine.available():
@@ -269,13 +210,10 @@ def start_trunk_red_lead(repo_root: Path, prompt: str, engine: object | None = N
 
 
 def start_ask(repo_root: Path, fresh: bool = False, engine: object | None = None) -> ActionResult:
-    """Open the session for asking anything, starting it when it is not running.
+    """Opens the ask session in the main checkout, starting it when it is not running.
 
-    One conversation for every question, resumed each time, so a question needs
-    no card and no branch. `fresh` replaces it with an empty one, and the one it
-    replaces stays recorded as superseded, as a fresh review's does. In the main
-    checkout, so it can read the code it is asked about, and so its transcript
-    is filed where every board looks.
+    One conversation is resumed for every question. `fresh` replaces it, and the
+    old one stays recorded as superseded.
     """
     engine = engine if engine is not None else backends.current()
     if not engine.available():
@@ -313,13 +251,10 @@ def start_coordinator(
     model: str | None = None,
     engine: object | None = None,
 ) -> ActionResult:
-    """Open the coordinator, starting it when it is not running, with a pass to run.
+    """Opens the coordinator, starting it with `prompt` when it is not running.
 
-    Resumed rather than fresh, unlike the trunk-red lead: the operator answers its
-    questions in this conversation, and a restart that dropped it would lose the
-    answers. What it acts on is rebuilt from the board each pass, so resuming
-    carries no stale state. `prompt` is typed only into a session this started,
-    since one already running is mid-pass or resting with its own context.
+    Resumed by default, because the operator answers its questions in this
+    conversation. `prompt` is typed only into a session started here.
     """
     engine = engine if engine is not None else backends.current()
     if not engine.available():
@@ -360,13 +295,9 @@ BACKLOG_ACTIONS = ("add", "edit", "remove", "move", "run", "restore")
 
 
 def backlog_session(subject: str) -> str:
-    """The session a subject's backlog fires into.
+    """Returns the session a subject's backlog sends into.
 
-    A pull request has several sessions and this names `main` alone. The others
-    are each driving something of their own — a review is answering its own
-    findings, a converge run is mid-cycle — and a prompt from a list written
-    about the branch is not an answer to any of them. A work card has exactly
-    one session, so there is nothing to choose.
+    For a pull request that is always `main`, since the other kinds each run their own loop.
     """
     subject = backlog.clean_subject(subject)
     if subject.startswith("work-"):
@@ -375,7 +306,7 @@ def backlog_session(subject: str) -> str:
 
 
 def backlog_action(payload: dict) -> ActionResult:
-    """A session's queue of prompts: add, edit, remove, reorder, fire, put back."""
+    """Applies an action to a session's prompt queue: add, edit, remove, move, run or restore."""
     action = str(payload.get("action", "")).strip()
     if action not in BACKLOG_ACTIONS:
         raise ActionError(f"action must be one of {', '.join(BACKLOG_ACTIONS)}")
@@ -411,12 +342,9 @@ def backlog_action(payload: dict) -> ActionResult:
 
 
 def _backlog_run(subject: str, force: bool) -> ActionResult:
-    """Type the top prompt into the session and take it off the queue.
+    """Types the top prompt into the session, then takes it off the queue.
 
-    The order matters and is the whole safety of it: the prompt is read first,
-    sent second, and only removed once the send has returned. A queue emptied
-    by a send that then failed is a prompt the operator has to reconstruct from
-    memory, which is the thing this store exists to prevent.
+    The prompt is removed only after the send succeeds, so a failed send loses nothing.
     """
     queued = backlog.load(subject)["items"]
     if not queued:
@@ -426,12 +354,9 @@ def _backlog_run(subject: str, force: bool) -> ActionResult:
     if not engine.available():
         raise ActionError("zmx is not installed, so the board cannot reach the session", 409)
     if not any(s.name == name for s in engine.live()):
-        # Never started as a side effect. Opening a session is a bigger action
-        # than this button offers, and one started here would be handed the
-        # prompt before anybody had seen what it opened into.
+        # Never started as a side effect of sending a prompt.
         raise ActionError("that session is not open — open it first, then run this", 409)
-    # Not overridable: a prompt typed while the Claude behind it is being
-    # replaced is lost whatever the operator meant, and then taken off the queue.
+    # Not overridable by `force`: a prompt sent during a restart is lost.
     if account_moves.is_moving(name):
         raise ActionError("that session is restarting on the new account — try again shortly", 409)
     if not force:
@@ -439,8 +364,6 @@ def _backlog_run(subject: str, force: bool) -> ActionResult:
         if not ok:
             raise ActionError(f"the session is busy: {why}", 409)
     item = queued[0]
-    # As one paste, for the reason `send_prompt` gives. Left on the queue when it
-    # did not land, since the queue is the only copy the operator has.
     if not engine.send_prompt(name, item["prompt"]):
         raise ActionError("the prompt did not reach the session, so it stays queued", 409)
     backlog.pop_top(subject)

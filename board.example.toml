@@ -21,12 +21,8 @@ name = "my-project"
 # their trash, each session's Claude conversation id, the review verdicts and the
 # gate logs. Default `~/.local/state/ops-board/<name>`.
 #
-# Named rather than derived, and deliberately outside any checkout. When it was
-# resolved from wherever the board ran, a board started in a worktree looked for
-# its conversations in the wrong folder, found none, and started empty ones under
-# ids that already pointed at real transcripts — the work still on disk and
-# unreachable. One directory per board, so a project's board state is movable and
-# deletable as a unit. Overridden per launch by `--state-dir`.
+# It sits outside any checkout, so a board started from a worktree finds the same
+# state. Overridden per launch by `--state-dir`.
 # [state]
 # dir = "~/.local/state/ops-board/my-project"
 
@@ -124,7 +120,7 @@ check_noise_seconds = 5.0
 # still reads the artifacts a gate run elsewhere left.
 # [gate]
 # The command Run gate starts in the PR's worktree, in a login shell.
-# run = "just gate"
+# run = "make test"
 # Where a gate run records itself, relative to each worktree.
 # dir = ".gate-runs"
 # The labels a worktree must have a green artifact for before the board calls
@@ -133,8 +129,8 @@ check_noise_seconds = 5.0
 # Commands the board offers to copy. It never runs them. `{worktree}` expands to
 # the worktree's path. Leave them out and the board names the problem without
 # claiming to know how your project fixes it.
-# copy_command   = "just gate   # in {worktree}"
-# verify_command = "bash scripts/gate-verify.sh --dir {worktree} test"
+# copy_command   = "make test   # in {worktree}"
+# verify_command = "bash scripts/verify-gate.sh --dir {worktree} test"
 # A gate that runs a fast or a full tier: the script answers whether a fast pass
 # is enough for a worktree, and only `tiered_labels` are judged by it. Leave
 # both out and every pass is a plain pass.
@@ -153,8 +149,8 @@ check_noise_seconds = 5.0
 # ---------------------------------------------------------------------------
 # A button with no command is not drawn, so with no section the PR view offers
 # only the plain Claude button. `{pr}` is the pull request's number, `{base}` the
-# branch it targets and `{branch}` its own branch. The claude-toolbox preset
-# fills all five with the toolbox's commands, and a key set beside it replaces
+# branch it targets and `{branch}` its own branch. The `claude-toolbox` preset
+# fills all five with a set of Claude slash commands, and a key set beside it replaces
 # that one. An empty string removes it.
 # [actions]
 # preset   = "claude-toolbox"
@@ -203,41 +199,26 @@ check_noise_seconds = 5.0
 # Lanes held back for interactive builds. The control script reserves by count
 # and fills from the lowest lane, so the reserve is the top `reserve` lanes.
 # reserve = 1
-# Presence of a `reprioritize` subcommand in this script is what enables the
-# queue controls. The board detects it by reading the script, so a checkout that
-# predates the subcommand hides the control and explains why.
-# control = "scripts/build-slot.sh"
+# The queue controls appear only when this script has a `reprioritize`
+# subcommand, which the board finds by reading the script.
+# control = "scripts/build-lanes.sh"
 # A lane held longer than this is flagged. It is a reporting threshold, not a
 # limit: nothing kills a build.
 # long_hold_seconds = 1800
 # A waiter queued longer than this is flagged.
 # slow_wait_seconds = 600
-# How many recent holds of a label make up its typical duration, and how much of
-# the log to read looking for them. A held lane's bar runs against what its label
-# typically takes when there is history for it, falling back to `long_hold_seconds`
-# when there is not. Only `release` records carry a hold, so a waiter that gave up
-# never enters the figure, and the control script does not record whether a build
-# passed, which is why the board says "typically" and shows the range beside it
-# rather than claiming an expected duration. A label whose own samples are more
-# than a few times apart end to end claims no duration at all and states its
-# range instead: that far apart, one label is covering more than one kind of
-# build and their middle describes neither.
+# How many recent holds of a label make up its typical duration, and how many log
+# lines to search for them. A held lane's bar runs against that typical duration,
+# or against `long_hold_seconds` while the label has no history. A label whose
+# samples are far apart shows its range instead of a duration.
 #
-# `history_lines` is a line count, not a span, so how far back it reaches falls
-# as the pool gets busier: 1000 lines was a day on a machine running the lanes
-# hard, which left every label that does not run daily with no samples and a bar
-# measured against `long_hold_seconds`, a threshold that says nothing about that
-# label. Widening it never displaces a label's newest records: the events are read
-# newest-first, so a label already holding `typical_samples` of them is untouched
-# and a label short of that is topped up with older ones rather than swapped onto
-# them. The whole file is read either way, so the cost is parsing, not IO.
+# `history_lines` is a line count, not a span, so on a busy pool it must reach
+# back far enough for a label that does not run daily to have samples.
 # typical_samples = 8
 # history_lines = 5000
-# A machine can run more than one semaphore. Every `kind = "slots"` pool is read:
-# the first is the primary and keeps the main lanes panel, and each further one
-# draws beneath it as a compact strip with its own lanes, queue, typicals and
-# marks. The verdict keeps the primary pool as its headline and gives another
-# pool one muted chip, only while it is busy or has someone queued.
+# Every `kind = "slots"` pool is read. The first keeps the main lanes panel, and
+# each further one draws beneath it as a compact strip. The headline names the
+# first pool, and another pool gets a muted chip only while it is busy or queued.
 #
 # [[pools]]
 # kind    = "slots"
@@ -245,43 +226,38 @@ check_noise_seconds = 5.0
 # dir     = "$TMPDIR/my-build-slots-analyzer"
 # total   = 2
 # reserve = 0
-# control = "scripts/build-slot.sh"
+# control = "scripts/build-lanes.sh"
 # long_hold_seconds = 180
 # slow_wait_seconds = 60
-# # How this pool is named to the control script. Without it the board shows the
-# # queue and says it cannot reorder it, rather than posting a command whose form
-# # it is guessing at: a rewrite that cannot name its queue lands in whichever
-# # pool the script defaults to, which is the wrong one by definition. The script
-# # must also take a `--pool` argument, which the board checks by reading it.
+# # How the control script names this pool, passed as `--pool`. Without it the
+# # board shows the queue read-only, since a reorder would land in the script's
+# # default pool.
 # control_pool = "analyzer"
 
 # [[pools]]
 # kind = "leases"
 # name = "simulators"
-# dir = "$TMPDIR/my-sim-pool"
+# dir = "$TMPDIR/my-simulators"
 # What the part after `lease-` means, used as the label on each row.
 # key = "udid"
-# The lease file's lines, in order. Line one is always the owner pid, and that
-# pid's liveness is what decides whether a lease is real or leaked. Name the
-# rest whatever the file holds. Anything past `pid` and `epoch` is shown as-is.
+# The lease file's lines, in order. Line one is always the owner pid, whose
+# liveness decides whether a lease is real or leaked. Anything past `pid` and
+# `epoch` is shown as-is.
 # fields = ["pid", "epoch", "worktree"]
 # Offered for the operator to copy when a lease is found leaked. `{key}` is the
 # lease key. The board never runs it.
-# release_command = ["bash", "scripts/sim-pool.sh", "release", "--udid", "{key}"]
+# release_command = ["bash", "scripts/simulators.sh", "release", "--udid", "{key}"]
 
 # ---------------------------------------------------------------------------
 # Build work running outside the lane cap.
 #
-# The lane pool only bounds what asks it for permission. A bare compile from an
-# agent loop, a benchmark, an orphaned process whose parent died: none of them
-# hold a lane, so the lanes read calm while they drive the machine into the
-# ground. This panel reads the process table and asks of each matched process
-# whether its ancestry reaches a lane holder, and what it is actually doing.
+# The lane pool only bounds builds that ask it for a lane. This panel reads the
+# process table and reports each matched build whose ancestry reaches no lane
+# holder, with what it is doing.
 # ---------------------------------------------------------------------------
 # [processes]
-# `ps` over a couple of thousand processes takes seconds on a machine that is
-# already loaded, which is when this panel matters, so it is always refreshed
-# off the request thread.
+# `ps` is slow on a loaded machine, so it is always refreshed off the request
+# thread.
 # cache_seconds = 10
 # Added to the built-in set. A pattern's first term names the executable and
 # must equal its basename, unless it contains a `/`, in which case it matches
@@ -294,45 +270,30 @@ check_noise_seconds = 5.0
 # xcodebuild, the Gradle and Kotlin daemons, and Cargo's own test/bench
 # binaries.
 # patterns = ["rustc", "cargo"]
-# What a matched process is actually doing, which is a different question from
-# what it is. Five things outside the cap read as five problems, and when two of
-# them are daemons that live there by design and two are corpses nobody reaped,
-# the reader learns to discount the number. So each is classed, and only the
-# builds that are running are counted in the headline and weighed by the alarm.
-#
-# Measured CPU decides first, so a daemon that is genuinely compiling reads as
-# building rather than parked. Below this it is judged by what it is and how
-# long it has sat there.
+# Each matched process is classed as building, a parked daemon or a leftover,
+# and only running builds count in the headline and the alarm. CPU decides
+# first, so a daemon that is compiling reads as building. Below this it is
+# judged by what it is and how long it has sat there.
 # active_cpu_percent = 5.0
 # Too new to judge by CPU at all: a build that just started is resolving
 # dependencies, not burning cores.
 # young_seconds = 180
-# How long a quiet process keeps the benefit of the doubt before it is called a
-# leftover. A process reparented to launchd is one as soon as it goes idle,
-# since the caller that wanted its output is gone.
+# How long a quiet process may idle before it is called a leftover. An orphaned
+# process is one as soon as it goes idle.
 # remnant_idle_seconds = 600
-# The build daemons that live between builds by design, matched as substrings on
-# the whole command line: what marks one is a distinctive argument or main class
-# rather than the executable, which is a bare `java`. Replaces the built-in set.
+# Build daemons that idle between builds by design, matched as substrings of the
+# command line, since the executable is often a bare `java`. Replaces the
+# built-in set.
 # daemon_patterns = ["GradleDaemon", "KotlinCompileDaemon", "sccache --start-server"]
 
-# What turns the builds that are running outside the cap from a fact into an
-# alarm. Parked daemons and idle leftovers never weigh on this: a daemon is
-# supposed to be there, and a leftover is worth reaping without being worth
-# shouting at, so it raises a nudge with the command to clear it instead.
-#
-# Count alone never does. Seventeen small incremental compiles on an idle
-# machine and nine cross-compiles in a swap storm are not the same event, and
-# colouring them alike is how a reader learns to ignore the colour. So the panel
-# has three states: quiet (nothing outside the cap), informational (work outside
-# it on a machine that is coping, shown but not shouted), and alarm (work
-# outside it while the machine is actually in trouble).
+# When running builds outside the cap raise an alarm. Parked daemons and idle
+# leftovers never do: a leftover gets a nudge with the command to clear it.
+# Count alone never alarms either. Work outside the cap on a machine that is
+# coping is shown, and alarms only while the machine is in trouble.
 #
 # An alarm needs one of these signals, and at least `alert_unslotted` builds.
-# One uncapped build is normal even on a struggling machine and is usually the
-# operator's own, so it never alarms whatever else is true.
 # alert_unslotted = 3
-# Load average per core. The storms measured on this machine ran past 40x.
+# Load average per core.
 # alarm_load_per_core = 4.0
 # Aggregate CPU of everything outside the cap, as a percentage. 400 is four
 # cores' worth.
@@ -344,35 +305,28 @@ check_noise_seconds = 5.0
 # so the default alarms only on 4. Set it to 2 to include warning. Where the
 # sysctl does not exist nothing is claimed about pressure at all.
 # alarm_pressure_level = 4
-# Whose build a process is, so the user's own can be shown in a reserved lane
-# rather than appearing nowhere. Answered from **ancestry**: an agent's, one of
-# the `interactive_apps` below, or a terminal's. A chain containing an agent
-# process is checked first and wins, because an agent's shell hangs off it and
-# that shell hangs off the user's terminal, so a terminal ancestor is true of
-# agent builds as well.
+# Whose build a process is comes from its ancestry: an agent's, one of the
+# `interactive_apps` below, or a terminal's. The agent is checked first, since
+# an agent's shell also hangs off a terminal.
 # agent_process    = "claude"
 # How a login shell reaches a terminal on this platform. `/usr/bin/login` covers
 # most of them; the app names cover terminals that do not use it.
 # terminal_markers = ["/usr/bin/login", "iTerm.app", "Terminal.app"]
-# What a lane holder's process tree has to mention for a busy Gradle daemon to
-# be presumed to be working for it, lowercase. Add the name of a build recipe
-# that runs Gradle under another name.
+# What a lane holder's process tree must mention, lowercase, for a busy Gradle
+# daemon to count as working for it.
 # gradle_markers = ["gradle"]
 # Rows shown. The counts and totals always cover everything.
 # top = 8
-# A lane past its pool's `long_hold_seconds` whose entire process tree is under
-# this much CPU is reported wedged rather than slow. A holder can be alive and
-# doing nothing at all, which liveness cannot see: a compiler client blocked
-# forever on a socket whose server died holds its lane until someone notices.
+# A lane past its pool's `long_hold_seconds` whose whole process tree is under
+# this CPU is reported wedged rather than slow, since a live holder can still
+# be stuck.
 # wedge_cpu_percent = 1.0
 #
-# An app a person builds from, one entry each, checked in this order. A busy
-# build whose ancestry reaches a process matching `match` is that person's and
-# is shown in a reserved lane under `label` (default "<name> build"). Match the
-# running application itself, never a toolchain it bundles: an agent using an
-# IDE's bundled JVM as its JAVA_HOME is not the IDE building. `services` are
-# processes the app builds through that match no build pattern, so they are
-# looked at too. None are configured by default.
+# An app a person builds from, checked in this order. A busy build whose
+# ancestry reaches a process matching `match` is shown in a reserved lane under
+# `label` (default "<name> build"). Match the application itself, never a
+# toolchain it bundles. `services` are processes the app builds through that
+# match no build pattern. None are configured by default.
 # [[processes.interactive_apps]]
 # name     = "Xcode"
 # match    = ["Xcode.app/Contents/MacOS/Xcode"]
@@ -383,11 +337,11 @@ check_noise_seconds = 5.0
 # ---------------------------------------------------------------------------
 # With this section the header carries a chip naming the account every session
 # is on, and the chip opens a panel listing them all with their limits; picking
-# one switches every running and new session to it. `command` must answer
-# `status --json`, `use <name>` and `refresh`, as `claude-account.sh` from the
-# Claude toolbox does. Leave the section out and the header draws no chip.
+# one switches every running and new session to it. `command` is an external
+# account tool that answers `status --json`, `use <name>` and `refresh`. Leave
+# the section out and the header draws no chip.
 # [accounts]
-# command = "~/.claude/scripts/claude-account.sh"
+# command = "~/bin/claude-accounts"
 # ttl     = 5
 
 # ---------------------------------------------------------------------------
@@ -414,10 +368,9 @@ check_noise_seconds = 5.0
 # This section has the board keep one Claude session (`<name>-coordinator`,
 # briefed by prompts/coordinator.md as its system prompt) in the main checkout,
 # starting it again with a growing delay if it dies and resuming its
-# conversation. Each tick the board sorts the open pull requests into one line
-# each and wakes the session only when one enters a state with something to do,
-# never for a converge running or waiting on a red trunk, no more often than
-# `every_minutes`, or after `heartbeat_minutes` with nothing to do. `model`
+# conversation. The board wakes the session when a pull request enters a state
+# with something to do, no more often than `every_minutes`, or after
+# `heartbeat_minutes` with nothing to do. `model`
 # runs it on another model than the board default. It writes its report to
 # `coordinator/report.json` in the state directory, which the header shows.
 # Every `health_every_minutes` the board also reads the machine: memory pressure

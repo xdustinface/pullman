@@ -1,19 +1,7 @@
 """Worktrees, their distance from trunk, and the gate artifacts recorded in them.
 
-Three rules keep this cheap enough to poll on a fleet of ninety-odd worktrees.
-
-One fork lists the whole fleet (`git worktree list --porcelain` carries path,
-HEAD, branch and detachment), and one more gets ahead/behind for every local
-branch at once, so nothing is ever asked per worktree that can be asked once.
-
-A gate artifact is keyed by the worktree's tree hash, and recomputing that hash
-properly means hashing every changed file. It never has to be: a clean worktree's
-hash is the sha256 of its HEAD sha and a newline, and a worktree that is not
-clean can never be verified anyway, because the gates refuse to run on one. So a
-clean tree costs one hash and a dirty tree costs nothing.
-
-Cleanliness itself is the one genuinely per-worktree cost, so it runs off the
-request thread and is scoped to the worktrees something else already cares about.
+The fleet and every branch's ahead/behind each take one git call. Only cleanliness
+costs a call per worktree, so it runs off the request thread.
 """
 
 from __future__ import annotations
@@ -50,8 +38,6 @@ class WorktreeProvider:
         # No gate means no labels are required, so nothing is ever called gated.
         self.gate = gate or GateConfig()
         self.trunk = trunk
-        # Read and written from whichever request thread composes a snapshot, so
-        # it needs the lock even though each individual dict operation is atomic.
         self._distance_lock = threading.Lock()
         self._distance: dict[tuple[str, str, str], int | None] = {}
         self._tier_lock = threading.Lock()
@@ -60,7 +46,7 @@ class WorktreeProvider:
     # -- the fleet ---------------------------------------------------------
 
     def path_of(self, branch: str) -> str | None:
-        """The worktree checked out on `branch`, read from git now rather than the cache."""
+        """Returns the worktree checked out on `branch`, read from git rather than the cache."""
         raw = run(["git", "-C", str(self.root), "worktree", "list", "--porcelain"], timeout=30)
         trees = parse_worktree_list(raw)
         return next((t["path"] for t in trees if t.get("branch") == branch), None)
@@ -80,7 +66,7 @@ class WorktreeProvider:
         }
 
     def _ahead_behind(self) -> tuple[dict[str, tuple[int, int]], str | None]:
-        """Ahead/behind against the trunk for every local branch, in one call."""
+        """Returns ahead/behind against the trunk for every local branch, and any error."""
         ref = f"origin/{self.trunk}"
         try:
             run(["git", "-C", str(self.root), "rev-parse", "--verify", "--quiet", ref], timeout=10)
@@ -112,10 +98,9 @@ class WorktreeProvider:
         return result, None
 
     def _fetch_age(self) -> float | None:
-        """Seconds since the last `git fetch`, read from FETCH_HEAD's mtime.
+        """Returns seconds since the last `git fetch`, from FETCH_HEAD's mtime.
 
-        The board never fetches. A behind-count is only as trustworthy as the
-        last fetch, so the age is displayed beside it rather than hidden.
+        The board never fetches, so a behind-count is only as fresh as this.
         """
         try:
             common = run(
@@ -134,13 +119,7 @@ class WorktreeProvider:
     # -- cleanliness -------------------------------------------------------
 
     def cleanliness(self, paths: list[str]) -> dict[str, dict]:
-        """Per-worktree cleanliness, one fork each, run in parallel.
-
-        This is the only unavoidably per-worktree cost on the board, and a fleet
-        of ninety worktrees serialised is half a minute. Each call is mostly
-        waiting on the filesystem, so a small pool collapses it to a second or
-        two. It runs off the request thread either way.
-        """
+        """Returns each worktree's cleanliness, one `git status` each, run in parallel."""
         if not paths:
             return {}
         workers = min(CLEAN_WORKERS, len(paths))
@@ -166,7 +145,7 @@ class WorktreeProvider:
     # -- gate artifacts ----------------------------------------------------
 
     def _commits_since(self, path: str, artifact_sha: str, head: str) -> int | None:
-        """How many commits HEAD is ahead of the commit a gate ran on."""
+        """Returns how many commits `head` is ahead of the commit a gate ran on."""
         key = (path, artifact_sha, head)
         with self._distance_lock:
             if key in self._distance:
@@ -186,13 +165,9 @@ class WorktreeProvider:
         return value
 
     def _required_tier(self, path: str, head: str | None, label: str) -> tuple[str | None, str]:
-        """The tier this worktree's diff requires of <label>, and why, or None and the error.
+        """Returns the tier this worktree's diff requires of `label` and why, or None and the error.
 
-        Keyed on HEAD: the merge-base with trunk only moves when HEAD does, so the
-        answer for one commit never changes. Asked only of a fast pass, which is
-        the one verdict the answer can overturn. The script is run from the
-        main checkout, so a worktree branched before tiers existed is still
-        judged by the current rule.
+        Cached by HEAD, since the merge-base with trunk moves only when HEAD does.
         """
         key = (path, head or "")
         with self._tier_lock:
@@ -219,11 +194,10 @@ class WorktreeProvider:
         return answers.get("error", (None, f"the tier script named no tier for `{label}`"))
 
     def _rerun(self) -> str:
-        """How a detail asks for a fresh gate run."""
         return f"run `{self.gate.run}`" if self.gate.run else "re-run the gate"
 
     def judge(self, tree: dict, clean: dict | None) -> Worktree:
-        """Attach the tree hash, the gate verdict and the distance from trunk."""
+        """Returns a `Worktree` for `tree`, with its tree hash and gate verdict."""
         path = tree["path"]
         head = tree.get("head")
         name = Path(path).name
@@ -325,7 +299,7 @@ class WorktreeProvider:
             "exit_code": _int(art.get("exit_code")),
             "skipped": bool(art.get("skipped")),
             "skipped_hooks": hooks,
-            # An artifact from before tiers ran the full gate.
+            # An artifact without `gate_tier` ran the full gate.
             "tier": (str(art.get("gate_tier") or "full"))
             if label in self.gate.tiered_labels
             else None,
@@ -340,10 +314,7 @@ class WorktreeProvider:
                 ),
                 **common,
             )
-        # Read before the exit code, the order gate-verify.sh and
-        # gate_artifact_green use: gate-run.sh leaves a blocked run's exit
-        # non-zero on purpose, so judging the code first would report a busy
-        # machine as a red branch and this state could never be reached.
+        # Checked before the exit code, which a blocked run leaves non-zero on purpose.
         if bool(art.get("could_not_run")):
             return GateRun(
                 verdict="blocked",
@@ -353,10 +324,8 @@ class WorktreeProvider:
                 ),
                 **common,
             )
-        # Beside the blocked arm and for the same reason: a superseded run left
-        # the queue because something newer arrived for the same work, so its
-        # non-zero exit is a report of what it did not do. Judging the code
-        # would paint a branch red for having been overtaken (#4845).
+        # Also checked before the exit code: a superseded run exits non-zero
+        # without having tested anything.
         if art.get("outcome") == "superseded":
             return GateRun(
                 verdict="superseded",
@@ -393,9 +362,8 @@ class WorktreeProvider:
                 ),
                 **common,
             )
-        # A fast pass is green only where the diff asks no more, which mirrors
-        # gate-verify.sh: the requirement comes from the diff, never the artifact,
-        # and one that cannot be worked out is not assumed to be fast.
+        # A fast pass is green only when the diff requires no more. The requirement
+        # comes from the diff, never the artifact, and an unknown one is not fast.
         if common["tier"] == "fast":
             required, why = self._required_tier(path, head, label)
             if required != "fast":
@@ -410,11 +378,8 @@ class WorktreeProvider:
                 detail=f"the `{label}` gate passed (fast) on this exact tree",
                 **common,
             )
-        # A hook that matched no file is a caveat on a pass, not a skip. Every
-        # real `hooks` artifact lists a dozen of them (the yaml, json and toml
-        # checks on a branch that touched none), and `gate-verify.sh` reports
-        # those as OK with the names listed. Ranking them as SKIPPED would empty
-        # the green bucket on every branch.
+        # A hook that matched no file is a caveat on a pass, not a skip. Most
+        # branches have some, so ranking them as skipped would leave nothing green.
         if hooks:
             listed = ", ".join(hooks[:3]) + (
                 f" and {len(hooks) - 3} more" if len(hooks) > 3 else ""
@@ -433,11 +398,10 @@ class WorktreeProvider:
 
 
 def clean_tree_hash(head: str) -> str:
-    """The gate tree hash of a clean worktree, without hashing the tree.
+    """Returns the gate tree hash of a clean worktree without hashing the tree.
 
-    `gate_tree_hash` digests HEAD, then the porcelain status, then the content of
-    every changed or untracked file. On a clean tree the last two contribute
-    nothing, so the whole digest is the sha256 of the HEAD sha and a newline.
+    The gate digests HEAD, the porcelain status and every changed file. On a clean
+    tree only HEAD remains, so the digest is the sha256 of the HEAD sha and a newline.
     """
     return hashlib.sha256(f"{head}\n".encode()).hexdigest()
 
@@ -466,7 +430,7 @@ def parse_worktree_list(raw: str) -> list[dict]:
 
 
 def load_artifacts(gate_dir: Path) -> dict[str, list[dict]]:
-    """Every gate artifact in a worktree, grouped by label."""
+    """Returns every gate artifact in `gate_dir`, grouped by label."""
     out: dict[str, list[dict]] = {}
     try:
         paths = sorted(gate_dir.glob("*.json"))

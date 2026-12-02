@@ -1,9 +1,6 @@
-"""Device-pool leases (simulators, emulators, anything else lease-shaped).
+"""Device-pool leases: one `lease-<key>` file per lease, its line layout set by config.
 
-The two Patchly pools do not share a file format (a simulator lease is three
-lines and an emulator lease is two), so the shape is config, not code. The one
-invariant every lease pool does share is that line 1 is the owner pid, and that
-pid's liveness is what decides whether the lease is real or leaked.
+Line 1 is always the owner pid. Its liveness decides whether a lease is held or leaked.
 """
 
 from __future__ import annotations
@@ -26,7 +23,6 @@ class LeasePoolProvider:
     def __init__(self, cfg: PoolConfig) -> None:
         self.cfg = cfg
         self.name = cfg.name
-        # Line 1 is always the owner pid. The config names the rest in order.
         self.fields = tuple(cfg.fields) or ("pid", "epoch")
 
     def _lease(self, path: Path) -> Lease:

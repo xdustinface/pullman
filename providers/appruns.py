@@ -1,14 +1,7 @@
-"""What is installed on each physical device, and how the current run is going.
+"""What was last installed on each physical device, and how the current run is going.
 
-Nothing here talks to a device. The runner records what it resolved and
-installed, one status file per lane, and this reads it back, so the answer
-survives the phone being unplugged and the app being killed: it reports what
-was last *installed*, which is the question actually being asked.
-
-Progress comes from the run's own log. The build tools already print a line per
-step; the only thing that was ever missing was somewhere discoverable to put it,
-so the log is tailed incrementally rather than re-read, keeping a poll cheap
-however long a run gets.
+Reads the status file and log the runner writes per lane, never the device, so the
+answer survives an unplugged device. Logs are tailed incrementally to keep polls cheap.
 """
 
 from __future__ import annotations
@@ -18,57 +11,32 @@ from pathlib import Path
 
 from . import as_float, as_int, pid_alive, read_lines
 
-# The run-status file's lines, in order, as the runner writes them to
-# `run-<lane>` in the run directory. Both sides address these by position, so a
-# field inserted in the middle silently reinterprets every later one.
+# The lines of the `run-<lane>` status file. Both sides read them by position, so
+# a field inserted in the middle shifts every later one.
 FIELDS = ("pid", "epoch", "pr", "sha", "branch", "device", "worktree", "config", "phase", "step")
 
-# A phase the run script sets explicitly when the run is over. Anything else is
-# shown verbatim rather than being coerced into one of these, so a new phase
-# name reaches the page instead of being swallowed. `closed` is how the device
-# reports the app being quit: the run streams the app's own log, so the stream
-# ending is the only signal that happened. `running` is deliberately NOT here:
-# the runner stays attached, streaming the app's log, until the app closes —
-# a run in that state is live (it can be stopped, its log is still moving),
-# not finished.
+# Phases that end a run. `closed` means the app's log stream ended. `running` is
+# live, not finished: the runner stays attached to the app's log until it closes.
 TERMINAL = ("failed", "closed", "stopped")
 
-# Only the tail of a log is worth holding: the page shows a scrollback, not the
-# whole build. Bounded so a runaway log cannot grow the snapshot without limit.
+# The tail the page shows, bounded so a runaway log cannot grow the snapshot.
 MAX_LINES = 400
-# The most of a log that is read in one poll. Everything kept comes from the end
-# of what is unread, so the rest is skipped rather than read: a board starting
-# against a log a day-long run had grown to 3 GB read the whole of it into one
-# string and split it into lines, which peaked at 60 GB and had to be killed.
+# The most of a log read in one poll. Older unread bytes are skipped, never
+# loaded, so a multi-gigabyte log stays cheap.
 MAX_READ_BYTES = 4 << 20
-# How much of a skipped stretch is held at once while it is scanned for the
-# marker below.
 SCAN_CHUNK_BYTES = 1 << 20
-# The line the runner prints once it stops building and starts relaying the
-# app's own output. Everything after it belongs to the app rather than the
-# build, and the page used to find it by searching the tail it was given — which
-# works only until the app has written MAX_LINES and pushed it out. Past that
-# the search failed, the whole tail was classed as build, and the App view sat
-# empty saying the app had written nothing while its output scrolled by next
-# door. So the boundary is resolved here, where the log is read incrementally
-# and the line is seen as it arrives, and survives being dropped from the tail.
+# The runner's line where build output ends and the app's own output starts.
+# It is tracked while tailing, because it soon scrolls out of the bounded tail.
 APP_LOG_MARKER = "app-run: streaming"
-# What the app's own vitals sampler prints, twice a second-ish, in a Debug build:
+# A debug build's vitals line, for example:
 #
 #   vitals cpu=75.5 mem=66.3 avail=1840 threads=27 thermal=nominal
 #
-# Read here rather than on the page because the page only ever holds the bounded
-# tail above, and a chart built from that would lose its history the moment the
-# app logged anything else — which on a busy launch is seconds. Accumulated as
-# the log is tailed, where each line is seen exactly once.
+# Samples are collected while tailing, because the bounded tail soon loses them.
 VITALS_PREFIX = "vitals "
-# How many samples to keep. At the app's two-second interval this is about ten
-# minutes, which is the span a memory climb or a leak is actually read over. A
-# run that outlives it loses the oldest end rather than growing the snapshot.
+# About ten minutes at a two-second sample interval. The oldest samples drop first.
 MAX_VITALS = 300
-# The fields worth charting, and the type each is read as. Anything else the app
-# starts emitting is ignored rather than guessed at, so adding a field there is
-# additive here rather than a break.
+# Fields kept, and the type each is read as. Other fields are ignored.
 VITALS_FIELDS = {
     "cpu": float,
     "mem": float,
@@ -79,12 +47,9 @@ VITALS_FIELDS = {
 
 
 def parse_vitals(line: str) -> dict | None:
-    """One sample from one log line, or None when the line is not one.
+    """Returns the vitals sample in `line`, or None when it holds none.
 
-    Tolerant on purpose: the app omits a field the kernel would not answer for
-    (a simulator reports no memory headroom), so a missing key is absent from
-    the sample rather than zero — the difference between "not measured" and
-    "measured as nothing", which a chart would otherwise draw as a cliff.
+    A field the app omits stays absent rather than zero, so a chart shows a gap, not a drop.
     """
     at = line.find(VITALS_PREFIX)
     if at < 0:
@@ -103,11 +68,10 @@ def parse_vitals(line: str) -> dict | None:
 
 
 def _marker_within(fh, length: int, at_line_start: bool) -> bool:
-    """Whether the next `length` bytes of `fh` hold the marker at a line start.
+    """Whether the next `length` bytes of `fh` hold APP_LOG_MARKER at a line start.
 
-    Read a bounded piece at a time, so a stretch of gigabytes costs the scan
-    and nothing else. Looks one marker past `length`, so a marker the stretch
-    cuts through is not lost to the fragment the caller drops.
+    Reads in bounded chunks. It reads one marker past `length`, so a marker cut
+    at the end of the stretch is still found.
     """
     marker = APP_LOG_MARKER.encode("utf-8")
     at_newline = b"\n" + marker
@@ -140,13 +104,11 @@ class DeviceRun:
     owner: int | None = None
     live: bool = False
     log: list[str] = field(default_factory=list)
-    # Where the app's own output starts within `log`. `None` means the runner has
-    # not reached that point, which is a different thing from an app that has run
-    # and said nothing, and the page says so differently.
+    # Index in `log` where the app's output starts. None means the runner has not
+    # reached the app yet, which differs from an app that has said nothing.
     app_from: int | None = None
     log_path: str | None = None
-    # What the app said it was costing, oldest first. Empty for a build that
-    # never reached the app, and for a Release build, which emits none.
+    # Oldest first. Empty when the run never reached the app, or for a Release build.
     vitals: list[dict] = field(default_factory=list)
     history: list[dict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -162,27 +124,16 @@ class AppRunProvider:
         self.name = getattr(cfg, "name", "app runs")
         self.dir = Path(cfg.dir).expanduser()
         self.platforms = cfg.lane_ids
-        # Tail offsets, kept per path so a poll reads only what was appended.
+        # Per log path: the (inode, size) already read.
         self._offsets: dict[str, tuple[int, int]] = {}
         self._lines: dict[str, list[str]] = {}
-        # Whether this log has reached the point where the runner hands over to
-        # the app's own output. Held per log rather than derived from the tail,
-        # which is exactly what the tail can no longer answer once it has moved
-        # past the line that says so.
         self._app_seen: dict[str, bool] = {}
-        # Samples accumulated as the log is tailed, so the series outlives the
-        # bounded tail the page is handed.
         self._vitals: dict[str, list[dict]] = {}
 
     def _tail(self, path: Path) -> tuple[list[str], int | None]:
-        """Incremental read, and where the app's own output starts within it.
+        """Reads what was appended to `path`, returning the bounded tail and `_app_from`.
 
-        Re-reads whole on truncation or a new inode.
-
-        The boundary is tracked rather than searched for. Once the marker has
-        been seen, every later line is the app's, so a marker that has since
-        been trimmed out of the tail means the whole tail is the app's — not,
-        as a search of the tail would conclude, that none of it is.
+        Starts over on truncation or a new inode.
         """
         key = str(path)
         try:
@@ -195,21 +146,15 @@ class AppRunProvider:
 
         prev_inode, prev_size = self._offsets.get(key, (0, 0))
         buffered = self._lines.get(key, [])
-        # A new run truncates the log in place, so a smaller file is a restart
-        # rather than a corruption: start over instead of reporting the tail of
-        # something that no longer exists.
+        # A new run truncates the log in place, so a smaller file is a restart.
         if st.st_ino != prev_inode or st.st_size < prev_size:
             buffered, prev_size = [], 0
             self._app_seen.pop(key, None)
-            # A new run's numbers are not a continuation of the last run's, and
-            # charting them as one would draw a step where a relaunch was.
             self._vitals.pop(key, None)
 
         if st.st_size > prev_size:
-            # Past the bound, only the end of the unread stretch becomes lines.
-            # The rest is skipped, scanned only for the marker: a board starting
-            # against a run that handed over long ago would otherwise class the
-            # whole tail as build output.
+            # Past MAX_READ_BYTES only the end becomes lines. The skipped part is
+            # still scanned for the marker.
             skipped = max(0, st.st_size - prev_size - MAX_READ_BYTES)
             try:
                 with path.open("rb") as fh:
@@ -223,7 +168,7 @@ class AppRunProvider:
             except OSError:
                 return buffered, self._app_from(key, buffered)
             if skipped:
-                # The read lands mid-line, and a fragment is not a line.
+                # The read starts mid-line, so drop the partial first line.
                 chunk = chunk.partition(b"\n")[2]
             text = chunk.decode("utf-8", errors="replace")
             fresh = [ln for ln in text.split("\n") if ln.strip()]
@@ -243,13 +188,13 @@ class AppRunProvider:
         return buffered, self._app_from(key, buffered)
 
     def _app_from(self, key: str, buffered: list[str]) -> int | None:
-        """The index the app's own output starts at, or None if it has not begun."""
+        """Returns the index in `buffered` where the app's output starts, or None before it."""
         if not self._app_seen.get(key):
             return None
         for i, line in enumerate(buffered):
             if line.startswith(APP_LOG_MARKER):
                 return i + 1
-        # Seen, but since trimmed away: the whole tail is past it.
+        # The marker was trimmed from the tail, so the whole tail is the app's.
         return 0
 
     def _history(self, platform: str) -> list[dict]:
@@ -259,10 +204,7 @@ class AppRunProvider:
         except OSError:
             return []
         out: list[dict] = []
-        # Newest last on disk, newest first on the page. One row per thing that
-        # was run: running the same PR five times says nothing five times, and
-        # crowds out what else was on the device. The newest run of each wins,
-        # so its outcome and age are the current ones.
+        # Newest last on disk, newest first here, one row per PR or sha with its newest run.
         seen: set[str] = set()
         for line in reversed([ln for ln in raw.split("\n") if ln.strip()]):
             parts = line.split("|")
@@ -290,9 +232,7 @@ class AppRunProvider:
         path = self.dir / f"run-{platform}"
         lines = read_lines(path, len(FIELDS))
         if lines is None:
-            # No status file is the normal resting state, not a fault: nothing
-            # has been run on this device since the machine last cleared /tmp.
-            # History still stands, so the slot can say what was on it last.
+            # No status file is the normal idle state. History still says what was last run.
             if run.history:
                 last = run.history[0]
                 run.pr, run.sha, run.branch = last["pr"], last["sha"], last["branch"]
@@ -310,18 +250,13 @@ class AppRunProvider:
         log_file = self.dir / f"run-{platform}.log"
         run.log, run.app_from = self._tail(log_file)
         run.vitals = list(self._vitals.get(str(log_file), ()))
-        # The whole log, not the bounded tail the page holds. Handing over the
-        # path is what makes the untruncated thing reachable at all.
         run.log_path = str(log_file)
 
         alive = pid_alive(run.owner)
         run.live = bool(alive) and run.phase not in TERMINAL
         if alive is False and run.phase not in TERMINAL and run.phase != "running":
-            # The runner died mid-build. Saying so is the point: the alternative
-            # is a slot that reads "building" forever and a person waiting on it.
-            # A dead runner in `running` is not that: the app was put on the
-            # device, only the log attachment is gone, so the run reads as done
-            # rather than abandoned.
+            # The runner died mid-build. A dead runner in `running` is not abandoned:
+            # the app is installed and only the log stream is gone.
             run.notes.append("the run exited without finishing")
             run.phase = "abandoned"
         if run.owner is None:
