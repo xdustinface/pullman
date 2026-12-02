@@ -18,15 +18,19 @@ from config import ClaudeConfig
 # How this board launches Claude, from its `[claude]` section. Adopted by the
 # board at start, like the session names, because every launch path reads it.
 _CLAUDE = ClaudeConfig()
+# What `[trunk_red] session_env` puts before the trunk-red lead's Claude, as
+# ` NAME=value` words, each value shell-quoted.
+_LEAD_ENV = ""
 
 # What the board's prompts switch puts in place of the configured mode.
 PROMPTS_OFF_MODE = "bypassPermissions"
 
 
-def adopt(claude: ClaudeConfig) -> None:
-    """Launch every session from now on as `claude` says."""
-    global _CLAUDE
+def adopt(claude: ClaudeConfig, lead_env: tuple[tuple[str, str], ...] = ()) -> None:
+    """Launch every session from now on as `claude` says, the trunk-red lead with `lead_env`."""
+    global _CLAUDE, _LEAD_ENV
     _CLAUDE = claude
+    _LEAD_ENV = "".join(f" {name}={shlex.quote(value)}" for name, value in lead_env)
 
 
 def permission_mode() -> str | None:
@@ -268,11 +272,10 @@ def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -
     name = _fixed_name(kind)
     if name:
         extra += f" --name {shlex.quote(name)}"
-    # Marks everything the dev-red lead runs as dev-red work, in whichever worktree,
-    # so its builds and device leases outrank every other session's on the machine
-    # (scripts/lib/dev-red-priority.sh). Here rather than at its first start, since
-    # an account switch relaunches it through this line too.
-    env = " PATCHLY_DEV_RED=1" if kind == sessions.DEV_RED_KIND else ""
+    # `[trunk_red] session_env` marks everything the lead runs, in whichever
+    # worktree, so a repo's own tooling can tell its work apart. Here rather than
+    # at its first start, since an account switch relaunches it through this line.
+    env = _LEAD_ENV if kind == sessions.TRUNK_RED_KIND else ""
     return f"{CLAUDE_ENV_GUARD}{env} {claude_cmd()}{_model_flag(model)}{extra}"
 
 
@@ -393,7 +396,7 @@ def brief_file(name: str) -> Path:
 
 ASK_BRIEF = "ask.md"
 COORD_BRIEF = "coordinator.md"
-DEV_RED_BRIEF = "dev-red-lead.md"
+TRUNK_RED_BRIEF = "trunk-red-lead.md"
 
 
 def _brief(kind: str) -> Path | None:

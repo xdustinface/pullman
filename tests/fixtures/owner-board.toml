@@ -99,8 +99,10 @@ ttl     = 60
 [accounts]
 command = "scripts/account.sh"
 
-[dev_red]
-lead = true
+[trunk_red]
+script      = "scripts/dev-red.py"
+lead        = true
+session_env = { ROCKET_DEV_RED = "1" }
 
 [coordinator]
 enabled = true

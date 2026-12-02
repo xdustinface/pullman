@@ -1,4 +1,4 @@
-"""Work started from a prompt: todos, the backlog, ask, the coordinator and the dev-red lead."""
+"""Work started from a prompt: todos, the backlog, ask, the coordinator and the trunk-red lead."""
 
 from __future__ import annotations
 
@@ -240,8 +240,8 @@ def _brief_kept_session(engine: object, name: str, prompt: str, what: str) -> No
         )
 
 
-def start_dev_red_lead(repo_root: Path, prompt: str, engine: object | None = None) -> str:
-    """Start the dev-red lead on a fresh conversation and hand it its brief.
+def start_trunk_red_lead(repo_root: Path, prompt: str, engine: object | None = None) -> str:
+    """Start the trunk-red lead on a fresh conversation and hand it its brief.
 
     In the main checkout, like a work session, so its transcript is filed where
     every board looks and it stands in no branch's worktree. Fresh every time:
@@ -253,14 +253,18 @@ def start_dev_red_lead(repo_root: Path, prompt: str, engine: object | None = Non
     if not engine.available():
         raise ActionError("no session backend is installed, so the lead cannot be held", 409)
     home = todos.main_checkout(repo_root)
-    command, where = _claude_command(sessions.DEV_RED_ID, sessions.DEV_RED_KIND, home, fresh=True)
+    command, where = _claude_command(
+        sessions.TRUNK_RED_ID, sessions.TRUNK_RED_KIND, home, fresh=True
+    )
     try:
-        name, started = engine.ensure(sessions.DEV_RED_ID, where, command, sessions.DEV_RED_KIND)
+        name, started = engine.ensure(
+            sessions.TRUNK_RED_ID, where, command, sessions.TRUNK_RED_KIND
+        )
         if not started:
             return name
-        _brief_kept_session(engine, name, prompt, "the dev-red lead")
+        _brief_kept_session(engine, name, prompt, "the trunk-red lead")
     except sessions.SessionError as exc:
-        raise ActionError(f"the dev-red lead could not be started: {exc}", 409) from exc
+        raise ActionError(f"the trunk-red lead could not be started: {exc}", 409) from exc
     return name
 
 
@@ -311,7 +315,7 @@ def start_coordinator(
 ) -> ActionResult:
     """Open the coordinator, starting it when it is not running, with a pass to run.
 
-    Resumed rather than fresh, unlike the dev-red lead: the operator answers its
+    Resumed rather than fresh, unlike the trunk-red lead: the operator answers its
     questions in this conversation, and a restart that dropped it would lose the
     answers. What it acts on is rebuilt from the board each pass, so resuming
     carries no stale state. `prompt` is typed only into a session this started,

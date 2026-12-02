@@ -450,13 +450,13 @@ button { font: inherit; color: inherit; }
   font-family: inherit; cursor: pointer;
 }
 .runnerbtn:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
-/* A red `dev`, in the band. The same button as the runner's, in the colour of
+/* A red trunk, in the band. The same button as the runner's, in the colour of
    what it reports, because it outranks everything else on the board. */
-.runnerbtn.devred { border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+.runnerbtn.trunkred { border-color: color-mix(in srgb, var(--bad) 45%, transparent);
   background: var(--bad-wash); color: var(--bad); font-weight: 500; }
-.runnerbtn.devred.waiting { border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+.runnerbtn.trunkred.waiting { border-color: color-mix(in srgb, var(--warn) 45%, transparent);
   background: var(--warn-wash); color: var(--warn); }
-.runnerbtn.devred.absent { border-color: var(--line2); background: var(--surf2); color: var(--mut); }
+.runnerbtn.trunkred.absent { border-color: var(--line2); background: var(--surf2); color: var(--mut); }
 /* The coordinator, when it has a question or has stopped. */
 .runnerbtn.coord.needs { border-color: color-mix(in srgb, var(--warn) 45%, transparent);
   background: var(--warn-wash); color: var(--warn); }

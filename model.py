@@ -200,6 +200,14 @@ class PullRequest:
     bucket: str = "active"
     checks: str = "none"
     checks_detail: str | None = None
+    # The names of the checks that failed, when `checks` is `failed`.
+    checks_failing: tuple[str, ...] = ()
+    # GitHub's review decision: APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or
+    # None where the base branch asks for no review.
+    review: str | None = None
+    # Whether the head branch lives in a fork, where a local branch of the same
+    # name is somebody else's.
+    fork: bool = False
     # OPEN for everything the list endpoint returns; MERGED/CLOSED for a pull
     # that left the open set but still has live board sessions, which keeps its
     # card on the board until the user dismisses it.

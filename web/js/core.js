@@ -205,15 +205,38 @@ const prSessionName = (pr, kind) => {
   return prefix ? `${prefix}${pr}${kind === "main" ? "" : "-" + kind}` : null;
 };
 
+// Whether a branch is one a pull request lands on rather than stacks on: the
+// trunk, or a branch matching one of `[github] trunk_patterns`. Unknown trunk
+// means no comparison can be made, so nothing is called stacked on its strength.
+function isTrunk(branch) {
+  const project = (STATE && STATE.project) || {};
+  if (!project.trunk || !branch) return true;
+  const glob = p => new RegExp("^" + p.replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, ".*").replace(/\?/g, ".") + "$");
+  return branch === project.trunk || (project.trunk_patterns || []).some(p => glob(p).test(branch));
+}
+
+// The trunk a red-trunk panel speaks of, as the server names it.
+function trunkRedName(p) {
+  return ((p || panel("trunk_red")).data || {}).trunk || ((STATE && STATE.project) || {}).trunk || "trunk";
+}
+
 const VERDICT_TONE = {
   mutated: "bad", failed: "bad", stale: "warn", skipped: "warn", blocked: "warn",
   superseded: "warn", unverified: "idle", no_worktree: "idle", verified: "ok",
+  checks_passed: "ok", checks_failed: "bad", checks_running: "warn", checks_none: "idle",
 };
 const VERDICT_WORD = {
   mutated: "gate mutated the tree", failed: "gate failed", stale: "gate stale",
   skipped: "gate skipped", blocked: "gate never ran — machine busy",
   superseded: "gate stood down — newer revision",
   unverified: "not gated", no_worktree: "no worktree", verified: "gated",
+  checks_passed: "checks passing", checks_failed: "checks failing", checks_running: "checks running",
+  checks_none: "no checks",
+};
+// GitHub's review decision, worded on a board where GitHub decides the verdict.
+const REVIEW_WORD = {
+  APPROVED: "approved", CHANGES_REQUESTED: "changes requested", REVIEW_REQUIRED: "review required",
 };
 
 // "gate skipped" on its own reads as a hole in the gate. It is usually the
@@ -227,9 +250,18 @@ const VERDICT_WORD = {
 //
 // A pass on `just gate`'s fast tier is green, but it is not the evidence a full
 // pass is, so the word says which (#8275).
+//
+// Where GitHub decides the verdict, the word is the checks' and the review's,
+// and a board with no verdict source words the review alone.
 function verdictWord(pr) {
-  // A board with no gate labels has no verdict to word, only "not gated" for all.
-  if (!feature("gate_verdicts")) return "";
+  if (!feature("gate_verdicts")) {
+    const review = REVIEW_WORD[pr.review] || "";
+    if (!feature("check_verdicts")) return review;
+    const failing = (pr.checks_failing || []).join(", ");
+    const word = VERDICT_WORD[pr.verdict] || "";
+    return [pr.verdict === "checks_failed" && failing ? `${word} (${failing})` : word, review]
+      .filter(Boolean).join(" · ");
+  }
   const word = VERDICT_WORD[pr.verdict] || pr.verdict;
   if (pr.verdict === "verified" && (pr.gates || []).some(g => g.tier === "fast")) return `${word} (fast)`;
   if (pr.verdict !== "skipped") return word;
@@ -296,9 +328,33 @@ function repaintNeeded(version, drawn, sinceFullRender) {
    was written for. */
 function cannotLandReason(flowReady, ready, green) {
   if (flowReady.length || ready.length) return "";
+  if (feature("gate_verdicts")) {
+    return green.length
+      ? "Every gated pull request needs a rebase or a fresh gate run first."
+      : "No open pull request has a gate artifact matching its current tree.";
+  }
+  if (feature("check_verdicts")) {
+    return green.length
+      ? "Every pull request with passing checks still needs a review, or does not merge cleanly."
+      : "No open pull request has its checks passing.";
+  }
   return green.length
-    ? "Every gated pull request needs a rebase or a fresh gate run first."
-    : "No open pull request has a gate artifact matching its current tree.";
+    ? "Every pull request up for review still needs a review, or does not merge cleanly."
+    : "No open pull request is up for review.";
+}
+
+/* The merge queue's one-sentence note on where its verdict comes from. */
+function verdictCaveat() {
+  if (feature("gate_verdicts")) {
+    return "Green here means a local gate artifact matches this exact tree. GitHub checks are shown but are not the source of truth.";
+  }
+  if (feature("check_verdicts")) {
+    const required = (panel("github").data || {}).required_checks || [];
+    return required.length
+      ? `Green here means the required GitHub checks (${required.join(", ")}) passed on the head commit.`
+      : "Green here means every GitHub check passed on the head commit. A pull request with no checks is never green.";
+  }
+  return "Nothing verifies a pull request on this board: one up for review waits in Review, and a draft or one with changes requested stays in progress.";
 }
 
 function refreshStamps() {

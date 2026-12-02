@@ -69,6 +69,28 @@ name = "my-project"
 repo = "owner/name"
 # The branch a pull request's distance is measured against.
 trunk = "main"
+# Further branches a pull request may target without counting as stacked, such
+# as release branches. `*` and `?` are the only wildcards.
+# trunk_patterns = ["v*-dev"]
+# Only this author's pull requests, such as "@me" on a shared repo. Default:
+# every author's.
+# author = "@me"
+# Where a pull request's verdict comes from, which decides the Review and In
+# progress columns:
+#   "checks"    its GitHub checks on the head commit. Passing is green, failing
+#               is red, and a pull request with no checks is never green. The
+#               default when [gate] names no labels.
+#   "artifacts" the local gate artifacts [gate] labels name. The default when it
+#               names some, and refused without them.
+#   "none"      no verdict: a pull request up for review sits in Review, a draft
+#               or one with changes requested stays in progress.
+# With "checks" or "none", GitHub's review decision counts too: a review GitHub
+# still requires holds a pull request back from ready to merge, and changes
+# requested keep it in progress.
+# verdict = "artifacts"
+# With "checks", only these checks have to pass, and one GitHub has not reported
+# yet is still running. Default: every check on the head commit.
+# required_checks = ["test", "lint"]
 # `gh pr list` is the one slow read (seconds, not milliseconds), so it is always
 # refreshed in the background and served from cache with its age shown.
 cache_seconds = 120
@@ -159,7 +181,7 @@ check_noise_seconds = 5.0
 # switches that for this board, stored in its state directory over this value,
 # for the sessions started afterwards. `model` is the default when neither a
 # card nor the board's model dropdown names one. `brief_dir` holds your own
-# ask.md, coordinator.md or dev-red-lead.md, used before the board's own
+# ask.md, coordinator.md or trunk-red-lead.md, used before the board's own
 # prompts/.
 # [claude]
 # command         = "claude"
@@ -361,16 +383,19 @@ check_noise_seconds = 5.0
 # A red trunk: the repo's claim record, and the session that fixes it.
 # ---------------------------------------------------------------------------
 # `script` answers `--repo <checkout> list --json` with the open claims, and is
-# run in the main checkout, never in the tree the board runs from. The band then
-# says when the trunk is red. `lead = true` has the board keep one Claude session
-# (`<name>-dev-red-lead`, briefed by prompts/dev-red-lead.md) fixing every open
-# claim, starting it again with a growing delay if it dies, and restart each
-# converge that stopped `base-broken` once its claims are fixed. Leave `lead` off
-# for a board that should only show the record.
-# [dev_red]
-# script = "scripts/dev-red.py"
-# lead   = false
-# ttl    = 15
+# run in the main checkout, never in the tree the board runs from. It has no
+# default: the section needs it. The band then says when the trunk is red.
+# `lead = true` has the board keep one Claude session (`<name>-dev-red-lead`,
+# briefed by prompts/trunk-red-lead.md) fixing every open claim, starting it
+# again with a growing delay if it dies, and restart each converge that stopped
+# `base-broken` once its claims are fixed. Leave `lead` off for a board that
+# should only show the record. `session_env` is set on the lead's launch line,
+# so everything it runs inherits it, for the repo's own tools to recognise.
+# [trunk_red]
+# script      = "scripts/trunk-red.py"
+# lead        = false
+# ttl         = 15
+# session_env = { MY_PROJECT_TRUNK_RED = "1" }
 
 # ---------------------------------------------------------------------------
 # The coordinator: one session steering every open pull request towards merge.

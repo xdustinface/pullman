@@ -18,8 +18,7 @@ function shortKey(k) {
    stops and warns about, so it is the case worth colouring. */
 function baseChip(pr) {
   if (!pr.base) return "";
-  const trunk = (panel("github").data || {}).trunk;
-  const stacked = trunk && pr.base !== trunk;
+  const stacked = !isTrunk(pr.base);
   return ` <span class="basechip${stacked ? " stacked" : ""}">→ ${esc(pr.base)}</span>`;
 }
 
@@ -178,7 +177,7 @@ function prCard(pr, extraClass) {
   // card asks for something there is nothing left to do about.
   const stalled = (WFLOW[String(pr.number)] || {}).attention || null;
   return `<div class="card ${extraClass || ""} ${stalled ? "waiting" : ""} ${gone ? goneClass : wf ? "wf-" + wf.tone : ""}" data-pr-open="${pr.number}"
-      style="cursor:pointer" title="${esc(feature("gate_verdicts") ? pr.verdict_detail : pr.title)}">
+      style="cursor:pointer" title="${esc(feature("gate_verdicts") || feature("check_verdicts") ? pr.verdict_detail : pr.title)}">
     <div class="n"><button
       class="pinbtn${pinned ? " on" : ""}" data-pr-pin="${pr.number}"
       title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_GLYPH}</button>${prNumber(pr.number)}${pr.draft ? " · draft" : ""}${baseChip(pr)}${conflictChip(pr)}${
@@ -218,13 +217,10 @@ let STALE_HIDDEN = true;
 // stack is deep enough to bury everything else.
 let STACKED_HIDDEN = false;
 
-// A pull request aimed at another branch rather than at the trunk. `base` is
+// A pull request aimed at another branch rather than at a trunk. `base` is
 // what GitHub says it targets, so this needs no local branch and no guessing.
-// An unknown trunk means the comparison cannot be made, and nothing is called
-// stacked on the strength of a comparison that never happened.
 function isStacked(p) {
-  const trunk = ((STATE && STATE.project) || {}).trunk;
-  return !!(trunk && p.base && p.base !== trunk);
+  return !!p.base && !isTrunk(p.base);
 }
 
 /* The whole stack a pull request belongs to, as a tree from the bottom.
@@ -474,12 +470,11 @@ function renderMergeQueue() {
 
 function renderQueueColumns() {
   const gh = panel("github");
-  // Gate wording only on a board with a gate to word: without one, nothing is
-  // ever green here and the caveat would explain a colour that never shows.
+  // What earned a card its green, in the header's words: a gate, passing
+  // checks, or nothing at all on a board with no verdict source.
   const gated = feature("gate_verdicts");
-  el("mq-caveat").textContent = gh.present && gated
-    ? "Green here means a local gate artifact matches this exact tree. GitHub checks are shown but are not the source of truth."
-    : "";
+  const checked = feature("check_verdicts");
+  el("mq-caveat").textContent = gh.present ? verdictCaveat() : "";
   el("mq-caveat").hidden = !el("mq-caveat").textContent;
   if (!gh.present) {
     // The whole column is hidden on a board with no merge queue configured.
@@ -571,17 +566,18 @@ function renderQueueColumns() {
   holdDeckWhileReading();
   el("mq-total").innerHTML = `${pulls.length} open ${panelChip(gh)}`;
   const cleared = flow.filter(p => (wfDisplay(p.number) || {}).rank === 0).length;
+  const passed = gated ? "gated" : checked ? "passing" : "";
   el("mq-sum").textContent = data.loading
     ? "asking GitHub…"
     : cleared
-      ? `${cleared} reviewed${gated ? " and gated" : ""} — ready to merge`
+      ? `${cleared} reviewed${gated ? " and gated" : checked ? " with checks passing" : ""} — ready to merge`
       : flowActive.length
-        ? `${flowActive.length} being worked on${gated ? ` · ${ready.length} gated awaiting review` : ""}`
-        : !gated
+        ? `${flowActive.length} being worked on${passed ? ` · ${ready.length} ${passed} awaiting review` : ""}`
+        : !passed
           ? ""
           : green.length
-            ? `${ready.length} gated — none reviewed yet`
-            : "nothing has a matching gate artifact";
+            ? `${ready.length} ${passed} — none reviewed yet`
+            : gated ? "nothing has a matching gate artifact" : "nothing has its checks passing";
   // The column shows the workflow cards too, so its count must count them.
   el("c-ready").textContent = flowReady.length + green.length + merged.length + flowJudging.length;
   el("c-active").textContent = active.length;

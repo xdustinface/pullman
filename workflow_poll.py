@@ -15,10 +15,10 @@ from concurrent.futures import ThreadPoolExecutor
 import backends
 import backlog
 import conversations
-import devred
 import labels
 import sessions
 import todos
+import trunkred
 import workflow
 from account_mover import advance_account_move
 from actions.common import reap_detached
@@ -241,12 +241,14 @@ def poll(server) -> dict:
     # timed from the one that has waited longest, since that is how long the
     # pull request as a whole has been stalled.
     # Never a card whose converge stopped `base-broken`: its session sits at
-    # its prompt because the board restarts it once dev is fixed, so there
+    # its prompt because the board restarts it once the trunk is fixed, so there
     # is nothing for a person to answer there.
     attention_by_pr = {
         pr: min(held)
         for pr, held in pr_waiting.items()
-        if held and all(h is not None for h in held) and not devred.waiting_on_dev(by_pr.get(pr))
+        if held
+        and all(h is not None for h in held)
+        and not trunkred.waiting_on_trunk(by_pr.get(pr))
     }
     snapshot = workflow.snapshot(pulls, live, converge, idle, work, attention_by_pr)
     return {

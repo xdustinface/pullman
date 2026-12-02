@@ -18,9 +18,6 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 WORK="$(mktemp -d)"
 SERVER_PID=""
-# The machine's record of a breakage claimed on dev feeds an item into every
-# snapshot, so a real claim would change what the endpoint checks below see.
-export PATCHLY_DEV_RED_DIR="$WORK/dev-red"
 SLEEPERS=()
 
 cleanup() {
@@ -4440,11 +4437,11 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-section "a breakage claimed on dev"
+section "a breakage claimed on the trunk"
 # ---------------------------------------------------------------------------
 OUT=$(PYTHONPATH="$BOARD" python3 -c '
 import time
-import devred
+import trunkred
 claims = [
     {"id": "ios-a", "half": "ios", "status": "confirmed", "owner_alive": True, "created_at": 1,
      "confirmed_at": time.time(), "fix_pr": 77, "issue": 6455,
@@ -4452,23 +4449,24 @@ claims = [
     {"id": "ghost", "half": "android", "status": "suspected", "owner_alive": False, "created_at": 1,
      "targets": [{"kind": "compile", "target": "compile"}]},
 ]
-items = {i.key: i for i in devred.items(time.time(), claims)}
-assert set(items) == {"dev-red-ios-a", "dev-red-ghost"}, sorted(items)
-a = items["dev-red-ios-a"]
+items = {i.key: i for i in trunkred.items(time.time(), claims, "dev", "tools/red.py")}
+assert set(items) == {"trunk-red-ios-a", "trunk-red-ghost"}, sorted(items)
+a = items["trunk-red-ios-a"]
 assert a.severity == "stuck" and a.rank == 0, a
 assert a.title == "dev is red: ios: RocketTests/A/testA", a.title
 assert "Fix PR #77" in a.why and "alive" in a.why, a.why
-g = items["dev-red-ghost"].why
-assert items["dev-red-ghost"].title == "dev may be red: android does not compile", items["dev-red-ghost"].title
+assert a.command == "python3 tools/red.py show ios-a", a.command
+g = items["trunk-red-ghost"].why
+assert items["trunk-red-ghost"].title == "dev may be red: android does not compile", items["trunk-red-ghost"].title
 assert "free for the next session" in g, g
-late = devred.items(time.time() + 49 * 3600, claims)
+late = trunkred.items(time.time() + 49 * 3600, claims, "dev", "tools/red.py")
 assert any("overdue" in i.title for i in late), [i.title for i in late]
-assert devred.items(time.time(), []) == []
+assert trunkred.items(time.time(), [], "dev", "tools/red.py") == []
 print("ok")' 2>&1)
 if [ "$OUT" = ok ]; then
     pass "open claims become the top item, and no claims shows nothing"
 else
-    fail "dev-red items: $OUT"
+    fail "trunk-red items: $OUT"
 fi
 
 # == the ask session ==
@@ -4531,21 +4529,22 @@ print('fits', all(z._check_typed_length(actions.claude._claude_command(
     sessions.FIXED[k], k, home, fresh=True, model='opus', brief=actions.claude._brief(k))[0]) is None
     for k in sessions.FIXED))
 lead = '0b7e2a51-6c1d-4f3e-9a80-2d5c7e1f4b39'
-workflow.set_claude_id(sessions.DEV_RED_ID, sessions.DEV_RED_KIND, lead)
+workflow.set_claude_id(sessions.TRUNK_RED_ID, sessions.TRUNK_RED_KIND, lead)
 transcript(lead)
-led = actions.accounts.move_command(sessions.Session(sessions.fixed_name(sessions.DEV_RED_KIND), sessions.DEV_RED_ID,
-                                            sessions.DEV_RED_KIND, 1.0), home, home, None)
-print('devred', ' PATCHLY_DEV_RED=1 ' in led[0], f'--resume {lead}' in led[0],
-      'PATCHLY_DEV_RED' not in moved[0])
+actions.claude.adopt(actions.claude._CLAUDE, (('ROCKET_DEV_RED', '1'),))
+led = actions.accounts.move_command(sessions.Session(sessions.fixed_name(sessions.TRUNK_RED_KIND), sessions.TRUNK_RED_ID,
+                                            sessions.TRUNK_RED_KIND, 1.0), home, home, None)
+print('trunkred', ' ROCKET_DEV_RED=1 ' in led[0], f'--resume {lead}' in led[0],
+      'ROCKET_DEV_RED' not in moved[0])
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "first rocket-ask ask session started True" ] \
     && pass "Ask starts its session in the main checkout" || fail "ask start: $OUT"
 echo "$OUT" | contains -x "named True True True" \
     && pass "Ask starts and moves under the name its replies are addressed to, a pull request's session under none" \
     || fail "ask name: $OUT"
-echo "$OUT" | contains -x "devred True True True" \
-    && pass "an account switch relaunches the dev-red lead still marked as dev-red work, and no other session" \
-    || fail "dev-red relaunch: $OUT"
+echo "$OUT" | contains -x "trunkred True True True" \
+    && pass "an account switch relaunches the trunk-red lead still carrying its session_env, and no other session" \
+    || fail "trunk-red relaunch: $OUT"
 echo "$OUT" | contains -x "fits True" \
     && pass "every board-kept session's launch line fits in what a terminal keeps of a typed line" \
     || fail "launch line length: $OUT"
