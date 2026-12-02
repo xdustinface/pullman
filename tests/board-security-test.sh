@@ -52,6 +52,56 @@ print('old', oct(stat.S_IMODE((old / state.LOCK_FILE).stat().st_mode)))
     && pass "and one an earlier run left 0644 is tightened before the URL is written" \
     || fail "old lock: $out"
 
+echo "== the cache folder in the shared temp folder must be this user's alone =="
+out=$(py "
+import os, pathlib, stat, tempfile, cache
+root = pathlib.Path(tempfile.gettempdir()) / f'ops-board-{os.getuid()}'
+target = cache.cache_dir('trace')
+print('fresh', target == root / 'trace', oct(stat.S_IMODE(root.stat().st_mode)))
+os.chmod(root, 0o755)
+cache.cache_dir('trace')
+print('readable', oct(stat.S_IMODE(root.stat().st_mode)))
+os.chmod(root, 0o777)
+try:
+    cache.cache_dir('trace'); print('writable ACCEPTED')
+except PermissionError:
+    print('writable refused')
+os.chmod(root, 0o700)
+")
+[ "$(echo "$out" | sed -n 1p)" = "fresh True 0o700" ] \
+    && pass "a missing folder is created 0700" || fail "fresh cache dir: $out"
+[ "$(echo "$out" | sed -n 2p)" = "readable 0o700" ] \
+    && pass "a folder of ours that others can only read is tightened" || fail "readable: $out"
+[ "$(echo "$out" | sed -n 3p)" = "writable refused" ] \
+    && pass "a folder others can write into is refused" || fail "writable: $out"
+
+# Another user's folder cannot be made without root, so this process is told it
+# runs as a different uid: the folder it finds is then owned by someone else.
+out=$(py "
+import os, pathlib, tempfile, cache
+real = os.getuid()
+(pathlib.Path(tempfile.gettempdir()) / f'ops-board-{real + 1}').mkdir(mode=0o700)
+os.getuid = lambda: real + 1
+try:
+    cache.cache_dir('trace'); print('ACCEPTED')
+except PermissionError:
+    print('refused')
+")
+[ "$out" = "refused" ] && pass "a folder another user created first is refused" || fail "foreign: $out"
+
+mkdir -p "$WORK/tmp-link"
+out=$(TMPDIR_OVERRIDE="$WORK/tmp-link" py "
+import os, pathlib, tempfile, cache
+private = pathlib.Path('$WORK/elsewhere')
+private.mkdir(mode=0o700)
+(pathlib.Path(tempfile.gettempdir()) / f'ops-board-{os.getuid()}').symlink_to(private)
+try:
+    cache.cache_dir('trace'); print('ACCEPTED')
+except PermissionError:
+    print('refused')
+")
+[ "$out" = "refused" ] && pass "and so is a symlink standing in for the folder" || fail "symlink: $out"
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "board-security: all checks passed"; else echo "board-security: $FAILED failed"; fi
 [ "$FAILED" -eq 0 ]
