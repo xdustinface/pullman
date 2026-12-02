@@ -30,7 +30,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # Takes a path so it can be pointed at a known-broken copy of the page. A guard
 # that has never been seen to fail is a guard nobody has checked.
-HTML="${1:-$BOARD/web/index.html}"
+HTML="${1:-$PAGE_SRC}"
 
 [[ -f $HTML ]] || { fail "$HTML is missing"; finish; }
 

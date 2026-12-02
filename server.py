@@ -24,7 +24,6 @@ import contextlib
 import hashlib
 import hmac
 import json
-import mimetypes
 import os
 import re
 import secrets
@@ -132,20 +131,51 @@ MAX_DROP_BYTES = 1024 * 1024 * 1024
 DROP_CHUNK_BYTES = 1024 * 1024
 WEB = Path(__file__).resolve().parent / "web"
 PAGE = WEB / "index.html"
+# What the page may load from this board, by suffix. Anything else under `web/`
+# is not served. Explicit rather than `mimetypes`, which reads the system's
+# tables, and under `nosniff` a script sent with the wrong type does not run.
+ASSET_TYPES = {
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+}
+# The directories under `web/` the page loads its assets from.
+ASSET_DIRS = ("", "js", "vendor")
+# Where the page's script may load from and talk to. Inline style stays allowed:
+# the page and xterm.js both set `style` attributes and xterm injects `<style>`.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+    "form-action 'none'; frame-ancestors 'none'"
+)
 
 
 def page_version() -> str:
-    """A cheap fingerprint of the page as it is on disk right now.
+    """A cheap fingerprint of the page and its assets as they are on disk right now.
 
     Size and mtime rather than a hash of the bytes: this is read on every state
-    poll, and the question is only "is this a different file than the one the
+    poll, and the question is only "is this a different page than the one the
     open tab was served".
     """
-    try:
-        st = PAGE.stat()
-    except OSError:
+    stamps = []
+    for path in sorted(_page_files()):
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        stamps.append(f"{path.name}:{int(st.st_mtime)}-{st.st_size}")
+    if not stamps:
         return "0"
-    return f"{int(st.st_mtime)}-{st.st_size}"
+    return hashlib.sha256("|".join(stamps).encode("utf-8")).hexdigest()[:16]
+
+
+def _page_files() -> list[Path]:
+    """The page and every asset it may load."""
+    found = [PAGE]
+    for sub in ASSET_DIRS:
+        folder = WEB / sub
+        with contextlib.suppress(OSError):
+            found += [p for p in folder.iterdir() if p.suffix in ASSET_TYPES and p.is_file()]
+    return found
 
 
 def _without_panel_stamps(value):
@@ -186,9 +216,6 @@ def content_version(state: dict) -> str:
     stripped = _without_panel_stamps(state)
     body = json.dumps(stripped, separators=(",", ":"), sort_keys=True).encode("utf-8")
     return hashlib.sha256(body).hexdigest()[:32]
-
-
-VENDOR = WEB / "vendor"
 
 
 class BoardServer(ThreadingHTTPServer):
@@ -411,8 +438,8 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _get_route(self, route: str, query: dict) -> None:
         if route == "/":
             self._page(query=query)
-        elif route.startswith("/vendor/"):
-            self._vendor(route[len("/vendor/") :])
+        elif route.endswith(tuple(ASSET_TYPES)):
+            self._asset(route)
         elif route == "/api/sessions":
             self._sessions_list(query)
         elif route == "/api/workflow":
@@ -610,7 +637,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         # Re-issued on every page load so a cookie that has aged out is renewed
         # by opening the board, rather than sending the reader back to find the
         # token again.
-        self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", self._session_header())
+        headers = {"Content-Security-Policy": CONTENT_SECURITY_POLICY, **self._session_header()}
+        self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", headers)
 
     def _state(self) -> None:
         """Serve the snapshot, with an ETag over everything but the clock.
@@ -1590,17 +1618,26 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     # -- terminal ----------------------------------------------------------
 
-    def _vendor(self, name: str) -> None:
-        """Serve a vendored asset.
+    def _asset(self, route: str) -> None:
+        """Serve a stylesheet or script the page loads, by its path under `web/`.
 
-        Resolved against the vendor directory and then checked to be inside it,
-        so a traversal cannot walk out into the filesystem.
+        Only a file directly inside one of `ASSET_DIRS`, with a suffix in
+        `ASSET_TYPES`. The path is resolved and checked against that directory,
+        so neither `..` nor a symlink can walk out into the filesystem.
         """
-        target = (VENDOR / name).resolve()
-        if not str(target).startswith(str(VENDOR.resolve()) + "/") or not target.is_file():
+        folder, _, name = route.lstrip("/").rpartition("/")
+        kind = ASSET_TYPES.get(Path(name).suffix)
+        base = (WEB / folder).resolve()
+        target = (base / name).resolve()
+        if (
+            folder not in ASSET_DIRS
+            or kind is None
+            or target.parent != base
+            or not base.is_relative_to(WEB.resolve())
+            or not target.is_file()
+        ):
             self._error(HTTPStatus.NOT_FOUND, "no such asset")
             return
-        kind = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
         self._send(HTTPStatus.OK, target.read_bytes(), kind)
 
     def _wanted_session(self, value: str) -> str:

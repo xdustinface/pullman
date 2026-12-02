@@ -1,5 +1,5 @@
-// Drives `ghBody()`, `ghRowHTML()` and `ghResultsHTML()` (extracted from
-// web/index.html) over what `gh search issues` really returns.
+// Drives the page's `ghBody()`, `ghRowHTML()` and `ghResultsHTML()` over what
+// `gh search issues` really returns. Run by `tests/fixtures/load-page.js`.
 //
 // The hazards here are all silent. A body is somebody else's text arriving in
 // a page that builds HTML by concatenation, so anything in it that looks like

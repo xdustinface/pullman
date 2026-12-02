@@ -1,5 +1,5 @@
-// Drives `pathLinks()` (extracted from web/index.html) against a
-// stand-in for xterm's buffer.
+// Drives the page's `pathLinks()`, loaded by load-page.js, against a stand-in
+// for xterm's buffer.
 //
 // The argument xterm hands a link provider is an absolute, 1-based buffer line
 // — its own `OscLinkProvider` resolves the identical value as
@@ -7,7 +7,6 @@
 // twice, so a scrolled terminal looked up the wrong line and offered no link
 // where the pointer actually was. It only looked correct at the very top of the
 // buffer.
-let TERM;
 function mkTerm(lines, viewportY) {
   return {
     buffer: { active: {

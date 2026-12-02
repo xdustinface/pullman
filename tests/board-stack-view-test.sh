@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests the stack the board draws for a pull request (`stackAround` in
-# web/index.html).
+# web/js/queue.js).
 #
 # The chain is built from `base` and `branch` alone — what GitHub says each pull
 # targets and carries — so the cases that matter are the ones where those do not
@@ -9,8 +9,8 @@
 # otherwise be walked forever while the reader waits for a panel that never
 # opens.
 #
-# The function is lifted out of the page and run for real rather than grepped
-# for, because what is worth asserting here is the shape it returns.
+# The page's own function is run for real rather than grepped for, because what
+# is worth asserting here is the shape it returns.
 #
 # Run standalone:
 #
@@ -19,27 +19,17 @@ set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-HTML="$BOARD/web/index.html"
 WORK="$(mktemp -d)"
 
 have node "the page's own function cannot be run" || finish
 
-# From the function's opening line to the first `}` in the first column, which is
-# how every top-level function in that file ends.
-awk '/^function stackAround\(pull\) \{/,/^\}/' "$HTML" > "$WORK/fn.js"
-[[ -s "$WORK/fn.js" ]] || { fail "stackAround was not found in $HTML"; finish; }
-
-cat "$WORK/fn.js" > "$WORK/test.js"
-cat >> "$WORK/test.js" <<'JS'
-
-let STATE = null;
+cat >"$WORK/test.js" <<'JS'
 const failures = [];
 
 // The tree as [number, [children…]], plus the root's base and how deep the pull
 // being viewed sits — which is the whole of what the panel draws.
 function check(name, pulls, current, expected) {
   STATE = { pulls, project: { trunk: "dev" } };
-  globalThis.STATE = STATE;
   const pull = pulls.find(p => p.number === current);
   const got = stackAround(pull);
   const flat = (n) => [n.pull.number, n.children.map(flat)];
@@ -102,7 +92,7 @@ if (failures.length) {
 }
 JS
 
-if node "$WORK/test.js"; then
+if page_js "$WORK/test.js"; then
     pass "the stack is walked in both directions"
 else
     fail "the stack is not walked as drawn"

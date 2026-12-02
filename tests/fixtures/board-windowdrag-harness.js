@@ -1,5 +1,5 @@
-// Drives `startsWindowDrag()` (extracted from web/index.html)
-// against stand-in elements, so no browser is involved.
+// Drives the page's `startsWindowDrag()`, loaded by load-page.js, against
+// stand-in elements, so no browser is involved.
 //
 // The board's bars move the native window, but only where nothing else wants
 // the press: a button, a picker or the accounts chip in the band must keep

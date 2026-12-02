@@ -21,15 +21,10 @@ function eq(actual, expected, what) {
   if (actual !== expected) throw new Error(`${what}: expected ${expected}, got ${actual}`);
 }
 
-// --- the page's surroundings, stubbed to the little these two touch ---
-let STATE = null;
-const esc = s => String(s == null ? "" : s);
-const now = () => (STATE ? STATE.now : 0);
-// The real one's shape, because the chip's age has to stay a node `tickAges`
-// can find and rewrite between polls — that is what keeps the reading honest
-// while the deck is left alone.
-const ageSpan = (since, cls, short) =>
-  `<span class="age-live" data-since="${since == null ? "" : since}" data-short="${short ? 1 : 0}"></span>`;
+// The live board's clock is the snapshot's own `now` plus the time since it was
+// fetched, so freezing the time it was fetched at makes `now()` the snapshot's.
+Date.now = () => 0;
+FETCHED_AT = 0;
 
 const stampOf = html => (/data-stamp="([^"]*)"/.exec(html) || [])[1];
 const sinceOf = html => (/data-since="([^"]*)"/.exec(html) || [])[1];

@@ -22,18 +22,6 @@ function eq(actual, expected, what) {
   if (actual !== expected) throw new Error(`${what}: expected ${expected}, got ${actual}`);
 }
 
-// --- the page's surroundings, stubbed to the little these functions touch ---
-function esc(s) { return String(s); }
-function ageSpan(ts) { return `<span class="age-live">${ts}</span>`; }
-function tickAges() {}
-const PIN_GLYPH = "\u{1F4CC}";
-let STATE = null;
-const NODES = {};
-function el(id) {
-  if (!NODES[id]) NODES[id] = { textContent: "", innerHTML: "" };
-  return NODES[id];
-}
-
 const RUN = { id: "a1b2c3d4e5f6", prompt: "fold the work card", title: "fold the work card",
               session: "patchly-work-a1b2c3d4e5f6", running: true, started_at: 100, created_at: 90 };
 const SAVED = { id: "ffffffffffff", prompt: "not started yet", session: null, running: false,
@@ -41,7 +29,7 @@ const SAVED = { id: "ffffffffffff", prompt: "not started yet", session: null, ru
 
 function panelHtml() {
   renderWork();
-  return NODES.work.innerHTML;
+  return el("work").innerHTML;
 }
 
 function setUp({ folded = {}, hosts = [], todos = [RUN, SAVED] } = {}) {

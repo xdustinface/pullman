@@ -1,0 +1,272 @@
+"use strict";
+
+// ---------------------------------------------------------------------------
+// Page chrome: theme + the fixture switch.
+// ---------------------------------------------------------------------------
+const qs = k => new URLSearchParams(location.search).get(k);
+const el = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// The URL if it may become a link, or "". A `javascript:` link would run in this
+// page, which can type into every session. The scheme is read as a browser reads
+// it: entities decoded, and the whitespace and control characters it skips removed.
+const LINK_ENTITIES = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", colon: ":", tab: "\t", newline: "\n",
+};
+function safeHref(url) {
+  const raw = String(url == null ? "" : url);
+  let seen = raw, prev;
+  do {
+    prev = seen;
+    seen = seen.replace(/&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));?/gi, (m, hex, dec, name) => {
+      if (hex || dec) return String.fromCodePoint(Math.min(parseInt(hex || dec, hex ? 16 : 10), 0x10ffff));
+      return LINK_ENTITIES[name.toLowerCase()] ?? m;
+    });
+  } while (seen !== prev);
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(seen.replace(/[\u0000-\u0020\u007f]/g, ""));
+  return !scheme || /^(https?|mailto)$/i.test(scheme[1]) ? raw : "";
+}
+
+const TOKEN = qs("t") || "";
+const FIXTURE = qs("fixture") === "1";
+const SCENARIO = qs("scenario") === "calm" ? "calm" : "busy";
+
+// The terminal's colours, read back out of the stylesheet so the palette is
+// written in exactly one place. xterm takes a plain object rather than CSS, so
+// without this the terminal is the one surface that cannot follow the theme —
+// which is how it came to be a fixed dark panel sitting in a light page.
+// Replaced by the terminal once it has been built. A hook rather than a
+// reference to the terminal itself, because that binding is declared much
+// further down and is still in its dead zone when the theme is first applied —
+// naming it here would throw before the page had drawn anything at all.
+let applyTermTheme = () => {};
+
+function termTheme() {
+  const css = getComputedStyle(document.documentElement);
+  const read = (name, fallback) => css.getPropertyValue(name).trim() || fallback;
+  return {
+    background: read("--term-bg", "#141a0e"),
+    foreground: read("--term-fg", "#d7e0c4"),
+    cursor: read("--term-cursor", "#85aa5d"),
+    selectionBackground: read("--term-sel", "#2b3a1c"),
+  };
+}
+
+function setTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  // Remembered across restarts, so a night preference survives without anyone
+  // appending a query parameter to the URL they open.
+  try { localStorage.setItem("board.theme", theme); } catch (e) {}
+  const url = new URL(location.href);
+  url.searchParams.set("theme", theme);
+  history.replaceState(null, "", url);
+  el("chrome-theme").textContent = theme;
+  // The attribute above is what the new values hang off, so this is read after
+  // it is set. A no-op until the terminal exists, which builds with the same
+  // colours itself.
+  applyTermTheme();
+}
+// Adopt whatever the head script already resolved, rather than deriving it a
+// second time and risking the two disagreeing.
+setTheme(document.documentElement.getAttribute("data-theme") === "night" ? "night" : "day");
+el("chrome-theme").addEventListener("click", () =>
+  setTheme(document.documentElement.getAttribute("data-theme") === "night" ? "day" : "night"));
+
+el("chrome-fixture").textContent = FIXTURE ? `fixture · ${SCENARIO}` : "live";
+el("chrome-fixture").addEventListener("click", () => {
+  const url = new URL(location.href);
+  if (!FIXTURE) { url.searchParams.set("fixture", "1"); url.searchParams.delete("scenario"); }
+  else if (SCENARIO === "busy") { url.searchParams.set("scenario", "calm"); }
+  else { url.searchParams.delete("fixture"); url.searchParams.delete("scenario"); }
+  location.href = url.toString();
+});
+
+// ---------------------------------------------------------------------------
+// Formatting. Every age is derived from an absolute timestamp and the clock, so
+// the payload itself never carries one and can be served from an ETag.
+// ---------------------------------------------------------------------------
+const pad = n => String(n).padStart(2, "0");
+
+function fmtAge(sec) {
+  if (sec == null) return "—";
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return `${sec}s`;
+  if (sec < 3600) return `${Math.floor(sec / 60)}m ${pad(sec % 60)}s`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)}h ${pad(Math.floor((sec % 3600) / 60))}m`;
+  return `${Math.floor(sec / 86400)}d`;
+}
+function fmtShort(sec) {
+  if (sec == null) return "—";
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return `${sec}s`;
+  if (sec < 3600) return `${Math.round(sec / 60)}m`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)}h`;
+  return `${Math.floor(sec / 86400)}d`;
+}
+function fmtClock(ts) {
+  const d = new Date(ts * 1000);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+// An age element re-renders from the clock every second without a full redraw.
+const ageSpan = (since, cls, short) =>
+  `<span class="age-live ${cls || ""}" data-since="${since == null ? "" : since}" data-short="${short ? 1 : 0}">${
+    since == null ? "—" : (short ? fmtShort(now() - since) : fmtAge(now() - since))}</span>`;
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+let STATE = null;
+let ETAG = null;
+// The board's own fingerprint of everything on it except how fresh each reading
+// is, as of the last poll that was actually drawn. Null until the first one, so
+// a page that has never rendered always renders.
+let CONTENT_VERSION = null;
+// When the deck was last drawn in full, and the longest it may go without being.
+// The floor is what makes the skip above safe to be wrong: a repaint the hash
+// did not ask for costs one render, and a repaint that never comes is a board
+// showing yesterday.
+let LAST_FULL_RENDER = 0;
+const RENDER_FLOOR_MS = 8000;
+// The page's own source version, as the server sees it on disk. Captured on the
+// first poll so a later change can be noticed and reloaded into.
+let PAGE_VERSION = null;
+let RELOADING = false;
+let FETCHED_AT = 0;
+let CONNECTION = { ok: false, message: "connecting…", tone: "" };
+let FIXTURE_STATE = null;
+
+// The fixture's clock is frozen so two screenshots of the same theme compare
+// byte for byte; the live board advances its own clock between polls.
+const now = () => {
+  if (!STATE) return Date.now() / 1000;
+  return FIXTURE ? STATE.now : STATE.now + (Date.now() / 1000 - FETCHED_AT);
+};
+const panel = name => (STATE && STATE.panels && STATE.panels[name]) || { present: false, reason: "not reported" };
+
+const VERDICT_TONE = {
+  mutated: "bad", failed: "bad", stale: "warn", skipped: "warn", blocked: "warn",
+  superseded: "warn", unverified: "idle", no_worktree: "idle", verified: "ok",
+};
+const VERDICT_WORD = {
+  mutated: "gate mutated the tree", failed: "gate failed", stale: "gate stale",
+  skipped: "gate skipped", blocked: "gate never ran — machine busy",
+  superseded: "gate stood down — newer revision",
+  unverified: "not gated", no_worktree: "no worktree", verified: "gated",
+};
+
+// "gate skipped" on its own reads as a hole in the gate. It is usually the
+// opposite: a half with nothing in scope, which on an Android-only branch is
+// the iOS half behaving exactly as it should. The detail says which half and
+// why, but a detail is a tooltip and nobody hovers a tooltip to find out
+// whether their branch is fine — measured on #4422, where the session read
+// `gate: PASS` and the card read "gate skipped". So the half is lifted into
+// the word. The verdict itself does not move: a skipped half is still not a
+// pass, per the ruling a gate that never ran is never read as one (#2594).
+//
+// A pass on `just gate`'s fast tier is green, but it is not the evidence a full
+// pass is, so the word says which (#8275).
+function verdictWord(pr) {
+  const word = VERDICT_WORD[pr.verdict] || pr.verdict;
+  if (pr.verdict === "verified" && (pr.gates || []).some(g => g.tier === "fast")) return `${word} (fast)`;
+  if (pr.verdict !== "skipped") return word;
+  const half = /`([^`]+)`/.exec(pr.verdict_detail || "");
+  return half ? `${half[1]} ${word}` : word;
+}
+
+// ---------------------------------------------------------------------------
+// Panel chrome: age, staleness and the two kinds of nothing.
+// ---------------------------------------------------------------------------
+/* Every chip carries the panel it speaks for, so `refreshStamps` can redraw it
+   on its own. A poll whose only news is how fresh each reading is must not cost
+   a rebuild of the deck, and this is the whole of what such a poll changes. */
+function panelChip(p) {
+  const key = p.name ? ` data-stamp="${esc(p.name)}"` : "";
+  if (!p.present) return `<span class="chip"${key}>not configured</span>`;
+  if (p.ts == null) return `<span class="chip warn"${key}>loading…</span>`;
+  const stale = p.stale || (p.ttl && now() - p.ts > p.ttl * 2);
+  return `<span class="chip ${stale ? "warn" : ""} mono"${key}>as of ${ageSpan(p.ts, "", true)} ago</span>`;
+}
+
+/* Every panel in the snapshot by its own name, the nested ones included: the
+   extra lane pools and the device pools are panels in their own right, each
+   with its own reading and its own chip. */
+function panelsByName() {
+  const out = {};
+  const add = p => { if (p && p.name) out[p.name] = p; };
+  const panels = (STATE && STATE.panels) || {};
+  for (const key of Object.keys(panels)) {
+    const panel = panels[key];
+    add(panel);
+    if (panel && Array.isArray(panel.data)) panel.data.forEach(add);
+  }
+  return out;
+}
+
+/* The freshness chips and the band, redrawn with the deck left alone.
+
+   This is what a poll costs when nothing the reader can see has moved, which on
+   a busy machine is most of them: the lane pool re-reads every second, so its
+   stamp changes between every pair of polls while the lanes themselves sit
+   still. Rebuilding the deck for that repainted a few hundred cards to put the
+   same pixels back, and took the reader's hover and focus with it every time.
+
+   The band is here because it is the other thing that genuinely moves on its
+   own — the clock, and whether the board is still answering. */
+/* Whether the deck has to be drawn again, given what the board says is on it.
+
+   Three answers in one place so the floor cannot be lost in a later edit of the
+   poll: a board that sends no version is drawn every time, a version that moved
+   is drawn, and a version that has not moved is drawn anyway once the floor has
+   passed. */
+function repaintNeeded(version, drawn, sinceFullRender) {
+  if (!version || version !== drawn) return true;
+  return sinceFullRender >= RENDER_FLOOR_MS;
+}
+
+/* Why nothing in the ready column can merge, or "" when something can.
+
+   Asked of what could land rather than of whether the column is empty. The
+   emptiness test this replaced also required no gated pull request at all, so
+   its own branch for gated ones could never be taken: a column of gated cards
+   that every one needed a rebase said nothing, which is the case the message
+   was written for. */
+function cannotLandReason(flowReady, ready, green) {
+  if (flowReady.length || ready.length) return "";
+  return green.length
+    ? "Every gated pull request needs a rebase or a fresh gate run first."
+    : "No open pull request has a gate artifact matching its current tree.";
+}
+
+function refreshStamps() {
+  const by = panelsByName();
+  document.querySelectorAll("[data-stamp]").forEach(node => {
+    const p = by[node.getAttribute("data-stamp")];
+    if (p) node.outerHTML = panelChip(p);
+  });
+  const lanes = (STATE.panels || {}).lanes;
+  if (lanes && el("panel-machine")) dim("panel-machine", lanes);
+  renderBand();
+}
+
+function panelNotes(p) {
+  if (!p.present) return "";
+  let html = "";
+  if (p.error && p.ts != null) {
+    html += `<div class="note warn"><b>Showing data from ${fmtAge(now() - p.ts)} ago.</b> `
+      + `The last refresh failed: ${esc(p.error)}</div>`;
+  } else if (p.error) {
+    html += `<div class="note bad"><b>This panel has no data at all.</b> ${esc(p.error)}</div>`;
+  }
+  return html;
+}
+
+function absent(p) {
+  return `<div class="absent"><b>${esc(p.title || p.name)} is not configured</b>${esc(p.reason || "")}</div>`;
+}
+
+function dim(id, p) {
+  const node = el(id);
+  const stale = p.present && (p.stale || (p.ts != null && p.ttl && now() - p.ts > p.ttl * 3));
+  node.classList.toggle("dim", !!stale);
+}

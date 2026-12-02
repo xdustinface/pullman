@@ -1,5 +1,5 @@
-// Drives `accountRenewal()` / `accountView()` (extracted from
-// web/index.html).
+// Drives the page's `accountRenewal()` / `accountView()`, loaded by
+// load-page.js.
 //
 // The invariant: an account says the day its subscription next bills, counted
 // monthly from when it began, and says plainly when its plan is no longer a

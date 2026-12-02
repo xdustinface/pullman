@@ -189,30 +189,12 @@ echo "== the dialog offers exactly the builds the server would take =="
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
-    LN_JS=$(mktemp -t board-lanes-XXXXXX.js)
-    if python3 - "$BOARD" "$LN_JS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-fn = ""
-for name in ("function lanesInTheWay(", "function laneChangeNeedsAsking("):
-    start = page.index(name)
-    fn += page[start:page.index("\n}\n", start) + 3] + "\n"
-harness = (fixtures / "board-lanes-harness.js").read_text()
-out.write_text(fn + "\n" + harness)
-EXTRACT
-    then
-        if OUT=$(node "$LN_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "the dialog lists the builds in the way, and nothing else"
-        else
-            fail "lane dialog: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-lanes-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "the dialog lists the builds in the way, and nothing else"
     else
-        fail "could not extract lanesInTheWay() from the page — has it been renamed?"
+        fail "lane dialog: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$LN_JS"
 fi
 
 echo "== a lane the board holds is not judged as a build =="

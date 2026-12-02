@@ -1,23 +1,17 @@
-// Drives `wfDisplay()` (extracted from web/index.html) over the
+// Drives the page's `wfDisplay()`, loaded by load-page.js, over the
 // workflow records the board actually builds. The hazard is that the artifact
 // it reads covers a whole `/pr` run — plan, implement, converge, publish — and
 // naming any of them "converge" sends the reader to a session never started.
-function esc(s) { return String(s); }
-function reviewScopeSuffix() { return ""; }
+reviewScopeSuffix = () => "";
 // The page reads the clock; the checks below need to know what it will say, so
-// ages are written relative to this rather than to whenever the suite runs.
+// ages are written relative to this rather than to whenever the suite runs. The
+// live board's clock is the snapshot's `now` plus the time since it was fetched.
 const NOW = 1_000_000;
-function now() { return NOW; }
-function fmtShort(sec) {
-  sec = Math.max(0, Math.round(sec));
-  if (sec < 60) return sec + "s";
-  if (sec < 3600) return Math.round(sec / 60) + "m";
-  return Math.floor(sec / 3600) + "h";
-}
-let WFLOW = {};
+Date.now = () => NOW * 1000;
+FETCHED_AT = NOW;
 // The dev-red panel as the page reads it. Unreadable unless a check sets it.
 let DEVRED = { present: false };
-function panel(name) { return name === "dev_red" ? DEVRED : { present: false }; }
+STATE = { now: NOW, panels: { get dev_red() { return DEVRED; } } };
 const devRedOpen = ids => ({ present: true, ok: true, data: { claims: ids.map(id => ({ id })) } });
 let fails = 0;
 function run(name, wf, expect) {

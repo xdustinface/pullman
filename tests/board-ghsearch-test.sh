@@ -19,7 +19,7 @@ set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-HTML="$BOARD/web/index.html"
+HTML="$PAGE_SRC"
 PROVIDER="$BOARD/providers/github.py"
 SERVER="$BOARD/server.py"
 
@@ -143,37 +143,11 @@ echo "== the answer is drawn, and never trusted =="
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the rendering cannot be driven"
 else
-    GJS=$(mktemp -t board-ghsearch-XXXXXX.js)
-    if python3 - "$BOARD" "$GJS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-chunks = [
-    "const esc = s => String(s == null ? '' : s).replace(/[&<>\"]/g,"
-    " c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));",
-    "const ageSpan = (since) => '<span>' + since + '</span>';",
-    "let GH_SEARCH = { query: '', state: 'idle', results: [], open: null };",
-]
-start = page.index("const LINK_ENTITIES = {")
-chunks.append(page[start : page.index("\n}\n", page.index("function safeHref(url) {")) + 3])
-for name in ("function ghBody(text) {", "function ghRowHTML(r) {",
-             "function ghOverviewHTML(r) {", "function ghResultsHTML(query) {"):
-    start = page.index(name)
-    chunks.append(page[start : page.index("\n}\n", start) + 3])
-harness = (fixtures / "board-ghsearch-harness.js").read_text()
-out.write_text("\n".join(chunks) + "\n" + harness)
-EXTRACT
-    then
-        if OUT=$(node "$GJS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-        else
-            fail "rendering: $(echo "$OUT" | grep -A1 FAIL | head -8 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-ghsearch-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
     else
-        fail "could not extract the search rendering from the page — renamed?"
+        fail "rendering: $(echo "$OUT" | grep -A1 FAIL | head -8 | tr '\n' ' ')"
     fi
-    rm -f "$GJS"
 fi
 
 finish

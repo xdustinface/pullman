@@ -22,7 +22,7 @@ set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-HTML="${1:-$BOARD/web/index.html}"
+HTML="${1:-$PAGE_SRC}"
 
 probe() {
     local what="$1" script="$2" out
@@ -207,29 +207,11 @@ awk '/function sparkline\(/,/^}/' "$HTML" | grep -qF 'hi - lo > 0.0001' ||
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the chart cannot be driven"
 else
-    VJS=$(mktemp -t board-vitals-XXXXXX.js)
-    if python3 - "$BOARD" "$VJS" <<'EXTRACT'
-import os, pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-fixtures = pathlib.Path(os.environ["FIXTURES"])
-page = (board / "web/index.html").read_text()
-chunks = []
-for name in ("function sparkline(values, klass) {", "function vitalsRow(label, values, unit, klass) {"):
-    start = page.index(name)
-    chunks.append(page[start : page.index("\n}\n", start) + 3])
-harness = (fixtures / "board-vitals-harness.js").read_text()
-out.write_text("\n".join(chunks) + "\n" + harness)
-EXTRACT
-    then
-        if OUT=$(node "$VJS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-        else
-            fail "chart: $(echo "$OUT" | grep -A1 FAIL | head -6 | tr '\n' ' ')"
-        fi
+    if OUT=$(page_js "$FIXTURES/board-vitals-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
     else
-        fail "could not extract the chart functions from the page — renamed?"
+        fail "chart: $(echo "$OUT" | grep -A1 FAIL | head -6 | tr '\n' ' ')"
     fi
-    rm -f "$VJS"
 fi
 
 # The read is bounded however far behind the log the board is. A board starting

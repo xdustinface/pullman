@@ -26,7 +26,7 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-HTML="$BOARD/web/index.html"
+HTML="$PAGE_SRC"
 XTERM="$BOARD/web/vendor/xterm.js"
 
 [[ -f $HTML ]] || { fail "$HTML is missing"; finish; }

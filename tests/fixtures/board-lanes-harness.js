@@ -1,4 +1,6 @@
-// Which builds the board offers to stop when the lane count is lowered.
+// Which builds the board offers to stop when the lane count is lowered: the
+// page's `lanesInTheWay()` and `laneChangeNeedsAsking()`, run by
+// `tests/fixtures/load-page.js`.
 //
 // The list has to match the lanes the server would actually take, or the dialog
 // offers to end a build that is not in the way, or hides one that is. It is
@@ -18,9 +20,6 @@ function check(name, fn) {
 function eq(actual, expected, what) {
   if (actual !== expected) throw new Error(`${what}: expected ${expected}, got ${actual}`);
 }
-
-let STATE = null;
-const panel = name => (STATE && STATE.panels && STATE.panels[name]) || { present: false };
 
 // Six lanes, agents may fill four. Lanes 1-3 carry builds, lane 4 is free.
 function board(lanes = 6) {

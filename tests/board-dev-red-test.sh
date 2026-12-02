@@ -337,14 +337,8 @@ expect "reaped ['patchly-pr-7']" "a closed-PR or idle reap never takes the lead"
 if command -v node >/dev/null 2>&1; then
 	echo "== the band line =="
 	JS="$WORK/devred.js"
-	python3 - "$BOARD" "$JS" <<'EXTRACT'
-import pathlib, sys
-board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (board / "web/index.html").read_text()
-start = page.index("const DEVRED_LEAD")
-end = page.index("\n}\n", page.index("function devRedLine(")) + 3
-out.write_text(
-    "function fmtShort(s) { return Math.round(s) + 's'; }\n" + page[start:end] + """
+	cat >"$JS" <<'PAGEJS'
+fmtShort = s => Math.round(s) + "s";
 const show = (p, pulls) => { const l = devRedLine(p, pulls || [], 1000); console.log(l ? `${l.tone}|${l.text}` : "hidden"); };
 show({ present: false, reason: "no [dev_red] in the board config" });
 show({ present: false, reason: "there is no scripts/dev-red.py in /x" });
@@ -355,9 +349,8 @@ show({ present: true, data: { lead_enabled: true, supervisor: { lead: "working" 
 show({ present: true, data: { lead_enabled: true, supervisor: { lead: "ended", next_spawn_at: 1060 },
   claims: [{ id: "a", status: "confirmed" }] } });
 show({ present: true, data: { claims: [], lead_enabled: true, supervisor: {} } }, [{ pr_run: { stop: "base-broken" } }]);
-""")
-EXTRACT
-	OUT=$(node "$JS" 2>&1)
+PAGEJS
+	OUT=$(page_js "$JS" 2>&1)
 	expect "hidden" "a board never configured for it says nothing in the band"
 	expect "absent|dev-red record not readable" "a configured record that cannot be read says so, never reads as green"
 	expect "|dev red · 2 claims (1 suspected) · lead working · fix #77 · 1 converge waiting" "a red dev is one line: claims, lead, fix PRs, waiting converges"
