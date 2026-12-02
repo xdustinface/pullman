@@ -598,6 +598,35 @@ finally:
 print("ok")
 '
 
+section "the trace records nothing unless asked for"
+
+# It keeps everything a session prints, secrets included, so collecting it is a
+# choice the operator makes, never a default.
+probe "with no switch set nothing is traced, and the switch turns it on" '
+import os, pathlib, subprocess, sys, tempfile
+env = {k: v for k, v in os.environ.items() if k != "PATCHLY_BOARD_TRACE"}
+ask = "import terminals; print(terminals.TRACE_ENABLED)"
+got = [subprocess.run([sys.executable, "-c", ask], env=dict(env, **extra), text=True,
+                      capture_output=True).stdout.strip()
+       for extra in ({}, {"PATCHLY_BOARD_TRACE": "0"}, {"PATCHLY_BOARD_TRACE": "1"})]
+if got != ["False", "False", "True"]:
+    raise SystemExit("unset, 0 and 1 gave " + repr(got))
+
+import cache, terminals
+with tempfile.TemporaryDirectory() as tmp:
+    cache.cache_dir = lambda name: pathlib.Path(tmp)
+    terminals.TRACE_ENABLED = False
+    term = terminals.Terminal("probe", ["python3", "-c", "import time; time.sleep(30)"])
+    try:
+        term.trace(b"a secret")
+        term.note("a reader note")
+        if list(pathlib.Path(tmp).iterdir()):
+            raise SystemExit("traced with the switch off: " + repr(os.listdir(tmp)))
+    finally:
+        term.close()
+print("ok")
+'
+
 section "the trace can be lined up with the clock"
 
 # The trace is a byte stream with no time in it, and the page stamps its own loss
@@ -612,6 +641,7 @@ import pathlib, tempfile, cache, terminals
 # real board is collecting.
 with tempfile.TemporaryDirectory() as tmp:
     cache.cache_dir = lambda name: pathlib.Path(tmp)
+    terminals.TRACE_ENABLED = True
     term = terminals.Terminal("probe", ["python3", "-c", "import time; time.sleep(30)"])
     try:
         term.trace(b"first chunk")
@@ -637,6 +667,7 @@ import pathlib, tempfile, cache, terminals
 
 with tempfile.TemporaryDirectory() as tmp:
     cache.cache_dir = lambda name: pathlib.Path(tmp)
+    terminals.TRACE_ENABLED = True
     terminals.TRACE_MAX_BYTES = 64
     term = terminals.Terminal("probe", ["python3", "-c", "import time; time.sleep(30)"])
     try:

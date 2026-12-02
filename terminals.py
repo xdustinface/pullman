@@ -88,7 +88,7 @@ RUNAWAY_BACKLOG_BYTES = 64 * 1024 * 1024
 # as a connected one is.
 READER_GRACE_SECONDS = 30.0
 # A byte-exact copy of everything each stream hands its reader, under
-# `<tmp>/ops-board-<uid>/trace/`. `PATCHLY_BOARD_TRACE=0` turns it off.
+# `<tmp>/ops-board-<uid>/trace/`. `PATCHLY_BOARD_TRACE=1` turns it on.
 #
 # This exists because five rounds of "the transcript is cut off" were each
 # diagnosed by reading code and reasoning about which hop could plausibly lose
@@ -99,11 +99,9 @@ READER_GRACE_SECONDS = 30.0
 # never got that far, and the session's own history says whether the board ever
 # had it to send.
 #
-# On by default, which is the whole point. It was opt-in first and answered
-# nothing at all, because evidence of an intermittent fault only exists if it was
-# already being collected when the fault happened — and nobody remembers to arm
-# anything before a bug they did not know was coming.
-TRACE_ENABLED = os.environ.get("PATCHLY_BOARD_TRACE", "1") != "0"
+# Off by default: it keeps everything a session prints, including any secret
+# echoed to a terminal, so it is only collected when someone asks for it.
+TRACE_ENABLED = os.environ.get("PATCHLY_BOARD_TRACE") == "1"
 # What one session may keep, and how long any of it lives.
 #
 # A rolling pair rather than one growing file: the reader notices a gap within
