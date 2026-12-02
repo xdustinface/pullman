@@ -1,5 +1,5 @@
 // Drives the page's `wfDisplay()` over the workflow records the board builds.
-// A `/pr` run's record covers every stage, so each label names its own stage.
+// A work run's record covers every stage, so each label names its own stage.
 reviewScopeSuffix = () => "";
 // A fixed clock, so ages in the labels are predictable.
 const NOW = 1_000_000;
@@ -21,7 +21,7 @@ function run(name, wf, expect) {
   console.log("      got:      " + JSON.stringify(got));
 }
 
-run("a finished /pr run with no verdict raises nothing",
+run("a finished work run with no verdict raises nothing",
   { converge: { stage: "publish", stop: "done", stale: true, verdict: null } },
   null);
 
@@ -54,31 +54,31 @@ run("a pull request with nothing recorded raises nothing",
 
 // --- the card versus the session it is describing --------------------------
 
-run("a live /pr run reaches the card that its run opened",
+run("a live work session reaches the card that its run opened",
   { work_session: "running" },
-  "a /pr run is working on this…");
+  "a work session is working on this…");
 
 run("and it names the stage the artifact is in",
   { work_session: "running", converge: { running: true, phase: "implementing" } },
-  "/pr run — implementing…");
+  "work session — implementing…");
 
 // The record is stamped only at phase boundaries, so the label shows its age.
 run("a stage the run stamped a while ago says how long ago",
   { work_session: "running",
     converge: { running: true, phase: "implementing", at: NOW - 2400 } },
-  "/pr run — implementing… · 40m ago");
+  "work session — implementing… · 40m ago");
 
 run("and a stamp from a moment ago adds nothing",
   { work_session: "running",
     converge: { running: true, phase: "implementing", at: NOW - 5 } },
-  "/pr run — implementing…");
+  "work session — implementing…");
 
 run("converge reports its own age the same way",
   { converge_session: "running",
     converge: { running: true, cycle: 2, budget: 5, phase: "reviewing", at: NOW - 600 } },
   "converge — cycle 2/5 · reviewing… · 10m ago");
 
-run("a converge session outranks the /pr run that started it",
+run("a converge session outranks the work session that started it",
   { work_session: "running", converge_session: "running",
     converge: { running: true, phase: "reviewing" } },
   "converge — reviewing…");
@@ -88,29 +88,29 @@ run("a converge hosted in the pull request's main session still shows",
   { converge: { stage: "converge", running: true, cycle: 2, budget: 5, phase: "review" } },
   "converge — cycle 2/5 · review…");
 
-run("and it outranks the /pr session hosting it",
+run("and it outranks the work session hosting it",
   { work_session: "running",
     converge: { stage: "converge", running: true, cycle: 2, budget: 5, phase: "review" } },
   "converge — cycle 2/5 · review…");
 
 run("a live artifact from a stage other than converge is not called converge",
   { work_session: "running", converge: { stage: "implement", running: true, phase: "implementing" } },
-  "/pr run — implementing…");
+  "work session — implementing…");
 
 // "Died" is inferred from a dead owner pid, and a live session overrules it.
-run("a live /pr session contradicts an artifact claiming the run died",
+run("a live work session contradicts an artifact claiming the run died",
   { work_session: "running", converge: { stage: "implement", dead: true } },
-  "a /pr run is working on this…");
+  "a work session is working on this…");
 
 run("and so does one merely parked at its prompt",
   { work_session: "idle", converge: { stage: "implement", dead: true } },
-  "/pr session open, not running");
+  "work session open, not running");
 
 run("an ended session leaves the died warning standing",
   { work_session: "ended", converge: { stage: "implement", dead: true } },
   "implement died mid-run — worktree state unknown");
 
-run("a parked /pr session never hides a settled review",
+run("a parked work session never hides a settled review",
   { work_session: "idle", review: "ready" },
   "review ✓ — run the gate?");
 STATE.features.gate = false;

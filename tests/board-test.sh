@@ -2457,13 +2457,13 @@ back = todos.load()[0]
 print(back['plain'], back['model'])
 " 2>&1)
 [ "$OUT" = "True haiku" ] \
-    && pass "and so do the /pr switch and the model a card was written for" \
+    && pass "and so do the prefix switch and the model a card was written for" \
     || fail "launch fields dropped on reload: $OUT"
 
 echo
 echo "== a saved card's prompt can be rewritten, and its session is left alone =="
 
-# An edit reaches the prompt, the /pr switch and the model, but never `started_at`
+# An edit reaches the prompt, the prefix switch and the model, but never `started_at`
 # or `session`, since a running conversation already has the old prompt.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, actions.common, actions.work, state, todos
@@ -2503,7 +2503,7 @@ for bad, why in (({'id': item['id'], 'prompt': '   '}, 'blank'),
 [ "$(echo "$OUT" | sed -n 1p)" = "prompt 'rework the search index entirely'" ] \
     && pass "an edit replaces the prompt, trimmed" || fail "edit: $OUT"
 [ "$(echo "$OUT" | sed -n 2p)" = "switches True haiku" ] \
-    && pass "and carries the /pr switch and the model with it" || fail "switches: $OUT"
+    && pass "and carries the prefix switch and the model with it" || fail "switches: $OUT"
 [ "$(echo "$OUT" | sed -n 3p)" = "title-kept 'Search'" ] \
     && pass "the name the card was given is not what this edits" || fail "title: $OUT"
 [ "$(echo "$OUT" | sed -n 4p)" = "session-kept True True" ] \
@@ -2549,7 +2549,7 @@ print('cap', len(todos.recently_removed()) <= todos.RECOVERABLE)
 [ "$(echo "$OUT" | sed -n 1p)" = "offered True" ] \
     && pass "a removed card is offered back, and a live one never is" || fail "offered: $OUT"
 [ "$(echo "$OUT" | sed -n 2p)" = "fields True opus" ] \
-    && pass "carrying the /pr switch and model it was written with" || fail "fields: $OUT"
+    && pass "carrying the prefix switch and model it was written with" || fail "fields: $OUT"
 [ "$(echo "$OUT" | sed -n 3p)" = "afterrestore []" ] \
     && pass "once put back it drops off the list, so no row restores nothing" \
     || fail "restored card still offered: $OUT"
@@ -3497,7 +3497,7 @@ else
     fi
 fi
 
-section "a /pr run reaches the card of the pull request it opened"
+section "a work session reaches the card of the pull request it opened"
 
 # A work card whose run opened a pull request is attributed to it through the run's
 # labels. stderr is folded in, since the probe reports a failure by raising.
@@ -3511,7 +3511,7 @@ labels.LABELS_DIR = pathlib.Path(tempfile.mkdtemp())
     "activity=pr\npr=#379\ntopic=board card status\nbranch=fix/board-card-status\n"
 )
 if labels.pull_requests("conv-1") != ["379"]:
-    raise SystemExit("the pr field a /pr run writes must be readable back")
+    raise SystemExit("the pr field a work session writes must be readable back")
 
 # The field is empty for most of a run, which is not a pull request to guess at.
 (labels.LABELS_DIR / "conv-2").write_text("activity=pr\npr=\ntopic=x\nbranch=y\n")
@@ -3586,7 +3586,7 @@ print("ok")
 PROBE
 )
 if [ "$OUT" = "ok" ]; then
-    pass "a labelled /pr run is attributed to its pull request, stamp time and all"
+    pass "a labelled work session is attributed to its pull request, stamp time and all"
 else
     fail "work-session attribution: $OUT"
 fi

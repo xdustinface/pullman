@@ -213,7 +213,7 @@ function renderTrash() {
         <div class="meta">
           ${t.removed_at ? `removed ${ageSpan(t.removed_at)}` : ""}
           ${keeps}
-          ${t.plain ? `<span class="mono" title="Saved with the /pr switch off.">plain</span>` : ""}
+          ${t.plain ? `<span class="mono" title="Saved to run in a plain Claude session.">plain</span>` : ""}
           ${t.model ? `<span class="mono">${esc(modelName(t.model))}</span>` : ""}
         </div>
       </div>
@@ -363,7 +363,7 @@ async function todoAction(kind, id, confirmed = null) {
     // Remove sits next to Open, so it confirms and warns about a live session.
     const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
     const what = item ? `\n\n“${item.prompt.slice(0, 160)}${item.prompt.length > 160 ? "…" : ""}”` : "";
-    const live = item && item.running ? "\n\nIts /pr session keeps running — this only removes the card." : "";
+    const live = item && item.running ? "\n\nIts session keeps running — this only removes the card." : "";
     if (!confirm(`Remove this saved prompt?${what}${live}`)) return;
     if (confirmed) confirmed();
     payload = { action: "remove", id };

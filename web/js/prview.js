@@ -19,7 +19,7 @@ let WFLOW = {};
 /* Todo id -> when its session started waiting. Keyed by the card, since the pull
    request a work session opened is a separate card with its own marker. */
 let WORK_ATTENTION = {};
-/* Todo id -> the pull request its `/pr` run opened, where the server knows it. The
+/* Todo id -> the pull request its work session opened, where the server knows it. The
    card folds into that pull request's card only while that card is on screen
    (FOLD_HOSTS). */
 let WORK_FOLDED = {};
@@ -323,7 +323,7 @@ function wfDisplay(number) {
   // and the artifact (the detail, and the only source for why a run stopped).
   const cv = wf.converge || null;
   const cs = wf.converge_session || null;
-  // The `/pr` run's own session, resolved by the server from the number it
+  // The work session, resolved by the server from the number it
   // labelled itself with.
   const ws = wf.work_session || null;
   // `ended` means its Claude exited. A live process is the one thing that can
@@ -371,12 +371,12 @@ function wfDisplay(number) {
     const age = cv && cv.running ? wfStampAge(cv) : "";
     return { tone: "warn", label: where ? `converge — ${where}…${age}` : "converge running…", ticks, rank: 3 };
   }
-  // The `/pr` run ranks below converge, the more specific claim, and above anything
+  // The work session ranks below converge, the more specific claim, and above anything
   // settled. The stage comes from the artifact and liveness from the session.
   if (ws === "running") {
     const stage = cv && cv.running ? (cv.phase || cv.stage) : null;
     const age = cv && cv.running ? wfStampAge(cv) : "";
-    return { tone: "warn", label: stage ? `/pr run — ${esc(stage)}…${age}` : "a /pr run is working on this…", ticks, rank: 3 };
+    return { tone: "warn", label: stage ? `work session — ${esc(stage)}…${age}` : "a work session is working on this…", ticks, rank: 3 };
   }
   // A live run whose transcripts have not been written for an hour, judged by the
   // server, since the session waits at its prompt while the workflow works.
@@ -386,16 +386,16 @@ function wfDisplay(number) {
   }
   if (cs === "idle")
     return { tone: "idle", label: "converge session open, not running", ticks, rank: 4 };
-  // Named from the artifact's stage, since most `/pr` runs never converge. Only
+  // Named from the artifact's stage, since most work sessions never converge. Only
   // while the artifact is about the current tree and no live session contradicts
   // "died", which is inferred from an owner pid that no longer answers.
   if (cv && cv.dead && !cv.stale && !workAlive)
     return { tone: "bad", label: `${esc(cv.stage || "a run")} died mid-run — worktree state unknown`, ticks, rank: 2 };
-  // A `/pr` session that is there but idle: a parked run, which is news only when
+  // A work session that is there but idle: a parked run, which is news only when
   // nothing has a verdict yet.
   if (ws === "idle" && !ticks.length && !wf.review && !wf.gate)
-    return { tone: "idle", label: "/pr session open, not running", ticks, rank: 4 };
-  // A stale verdict only. A finished `/pr` run may never have converged and have no
+    return { tone: "idle", label: "work session open, not running", ticks, rank: 4 };
+  // A stale verdict only. A finished work run may never have converged and have no
   // verdict, and then the review and gate state below is what counts.
   if (cv && cv.stale && cv.stop && cv.verdict)
     return { tone: "warn", label: `${esc(cv.stage || "a run")} judged an older tree — ${esc(cv.stale_reason || "re-run it")}`, ticks, rank: 4 };
@@ -436,7 +436,7 @@ function wfStrip(number) {
    the workflow strip shows one ranked line and may drop this session's state. */
 function foldedState(t) {
   return t.running
-    ? { tone: "ok", word: "/pr running" }
+    ? { tone: "ok", word: "session running" }
     : { tone: "idle", word: "session ended — Open resumes it" };
 }
 
@@ -453,7 +453,7 @@ function foldedRows(number) {
     return `<div class="foldwork${stalled ? " waiting" : ""}">
       <div class="fwtop"><b>${esc(cardName(t))}</b>
         <button class="rbtn tiny" data-todo="opensession" data-id="${esc(t.id)}"
-          title="Open the /pr run that opened this pull request">Open</button></div>
+          title="Open the work session that opened this pull request">Open</button></div>
       <div class="fwmeta"><span class="t-${st.tone}">${esc(st.word)}</span>
         <span class="age">${t.started_at ? ageSpan(t.started_at) : ageSpan(t.created_at)}</span>
         ${stalled ? `<span class="chip accent" title="This run's session has been sitting at its prompt this long.">waiting ${ageSpan(stalled, "waitchip", true)}</span>` : ""}</div></div>`;
@@ -1099,7 +1099,7 @@ function renderPRView() {
       el("prviewbody").innerHTML = `
       <div class="rmain">
         <div class="rhero">
-          <div class="rk">${own ? "the board's own session, no pull request" : "/pr — no pull request yet"}</div>
+          <div class="rk">${own ? "the board's own session, no pull request" : "work session, no pull request yet"}</div>
           <h3 id="pv-title"></h3>
           <!-- The state line carries the backlog toggle beside it, so the id
                moves onto a span of its own: the container is now a row of
