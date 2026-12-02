@@ -12,7 +12,7 @@ select = ["E", "F", "I", "B", "UP", "ARG", "SIM", "S", "BLE", "PLW1510", "RUF100
 ignore = ["S607"]
 
 [lint.mccabe]
-max-complexity = 32
+max-complexity = 21
 
 [lint.per-file-ignores]
 "tests/**" = ["S101", "S603"]
