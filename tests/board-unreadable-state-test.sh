@@ -36,6 +36,8 @@ def unreadable(path, how):
         path.write_text('[{ not json')
     elif how == 'a JSON object':
         path.write_text('{\"id\": \"aaa1\", \"prompt\": \"not a list\"}')
+    elif how == 'a JSON list':
+        path.write_text('[]')
     else:
         path.chmod(0)
 
@@ -199,10 +201,7 @@ for how in shapes("dict"):
     backlog.pop_top("pr-9")
     backlog.add("pr-9", "queued again")
     path = backlog.directory() / "pr-9.json"
-    if how == "a JSON list":
-        path.write_text("[]")
-    else:
-        unreadable(path, how)
+    unreadable(path, how)
     before = contents(path)
     writes = {
         "load": lambda: backlog.load("pr-9"),
@@ -265,6 +264,203 @@ httpd.shutdown()
 view = types.SimpleNamespace(_sessions_live=lambda: [], _live_read_ok=True)
 check(snapshot.Board._todos_view(view) == [], "the snapshot draws an unreadable card file as no cards")
 check(snapshot.Board._trash_view(view) == [], "and an unreadable trash as nothing to restore")
+'
+
+section "a change to an unreadable pull request record or dismissal list is refused"
+
+probe '
+import workflow
+
+for how in shapes("dict"):
+    state.adopt(ROOT / ("record-" + how.replace(" ", "-")))
+    workflow.set_claude_id("7", "main", "conv-1")
+    workflow.set_pinned("7", True)
+    path = workflow.directory() / "pr-7.json"
+    unreadable(path, how)
+    before = contents(path)
+    calls = {
+        "pin": lambda: workflow.set_pinned("7", False),
+        "review": lambda: workflow.record_review("7", "READY TO MERGE", "abc"),
+        "clear": lambda: workflow.clear_review("7"),
+        "conversation": lambda: workflow.set_claude_id("7", "main", "conv-2"),
+        "gate": lambda: workflow.record_gate("7", 1, "abc", "log", "exit"),
+        "read id": lambda: workflow.claude_id("7", "main"),
+        "read superseded": lambda: workflow.superseded_ids("7", "main"),
+    }
+    refused = [c for c, call in calls.items() if refuses(call)]
+    check(refused == list(calls), f"record as {how}: every change and id read is refused", refused)
+    check(contents(path) == before, f"record as {how}: the record is not overwritten")
+    check(workflow.pinned("7") is False, f"record as {how}: the pin, display only, reads as off")
+
+for how in shapes():
+    state.adopt(ROOT / ("dismissed-" + how.replace(" ", "-")))
+    workflow.remember_dismissed("7", "seven", ["main"])
+    path = workflow.directory() / "dismissed.json"
+    unreadable(path, how)
+    before = contents(path)
+    calls = {
+        "dismiss": lambda: workflow.remember_dismissed("8", "eight", ["main"]),
+        "forget": lambda: workflow.forget_dismissed("7"),
+        "list": lambda: workflow.recently_dismissed(),
+    }
+    refused = [c for c, call in calls.items() if refuses(call)]
+    check(refused == list(calls), f"dismissals as {how}: every change and read is refused", refused)
+    check(contents(path) == before, f"dismissals as {how}: the list is not overwritten")
+
+state.adopt(ROOT / "records-missing")
+check(workflow.claude_id("7", "main") is None and workflow.recently_dismissed() == [],
+      "missing files still read as empty")
+workflow.set_claude_id("7", "main", "conv-1")
+workflow.remember_dismissed("7", "seven", ["main"])
+check(workflow.claude_id("7", "main") == "conv-1"
+      and [e["pr"] for e in workflow.recently_dismissed()] == ["7"],
+      "and are written as before")
+'
+
+section "an unreadable gate record means a gate may be running, so none starts"
+
+probe '
+import config, workflow
+from actions.common import ActionError
+from actions.gate import start_gate
+
+for how in shapes("dict"):
+    root = ROOT / ("gate-" + how.replace(" ", "-"))
+    state.adopt(root)
+    tree = root / "tree"
+    tree.mkdir()
+    marker = root / "ran"
+    workflow.record_gate("7", os.getpid(), "abc", "log", str(root / "old.exit"))
+    exit_file = workflow.directory() / "gate-7.exit"
+    exit_file.write_text("0")
+    path = workflow.directory() / "pr-7.json"
+    unreadable(path, how)
+    before = contents(path)
+    gate = config.GateConfig(run=f"touch {marker}")
+    try:
+        start_gate({"pr": "7", "sha": "abc"}, tree, gate)
+        why = None
+    except ActionError as exc:
+        why = (exc.status, str(exc))
+    time.sleep(0.3)
+    check(why is not None and why[0] == 409 and str(path) in why[1]
+          and "may already be running" in why[1],
+          f"gate record as {how}: the start is refused, naming the file", why)
+    check(not marker.exists() and exit_file.exists() and contents(path) == before,
+          f"gate record as {how}: nothing runs, and neither the exit file nor the record is touched")
+'
+
+section "the poll, the supervisors and a session start survive an unreadable record"
+
+probe '
+import account_mover, account_moves, conversations, coordinator, workflow
+from actions.claude import _claude_command
+from actions.common import ActionError
+
+root = ROOT / "poll"
+state.adopt(root)
+workflow.set_claude_id("7", "main", "conv-7")
+workflow.record_review("8", "READY TO MERGE", "head8")
+workflow.set_claude_id(sessions.COORD_ID, sessions.COORD_KIND, "conv-coord")
+path = workflow.directory() / "pr-7.json"
+path.write_text("[{ not json")
+coord = workflow.directory() / f"pr-{sessions.COORD_ID}.json"
+coord.write_text("[]")
+
+got = workflow.snapshot([{"number": 7, "head_sha": "h"}, {"number": 8, "head_sha": "head8"}], {})
+check("7" not in got and got.get("8", {}).get("review") == "READY TO MERGE",
+      "the workflow snapshot leaves the unreadable pull request out and draws the others", got)
+
+conversations._scan = lambda: {}
+live = [sessions.Session(name="rocket-pr-7", pr="7", kind="main", touched=1.0)]
+check(conversations.follow(live) == {}, "following conversations skips the unreadable record")
+work = sessions.Session(name="rocket-work-aaa1", pr="7", kind="work", touched=1.0)
+check(workflow_poll.attributed_pr(work, {"7": {}}) is None,
+      "a work session with an unreadable record is attributed to nothing")
+cfg = types.SimpleNamespace(fresh_above_tokens=1)
+check(coordinator.context_full(cfg) is False, "an unreadable coordinator record is not full")
+
+for fresh in (False, True):
+    try:
+        _claude_command("7", "main", root, fresh)
+        why = None
+    except ActionError as exc:
+        why = (exc.status, str(exc))
+    check(why is not None and why[0] == 409 and str(path) in why[1],
+          f"starting a session (fresh={fresh}) is refused with the file named", why)
+check(contents(path) == b"[{ not json", "and the record is not overwritten")
+
+moved = []
+account_mover.move_session = lambda *a: moved.append(a)
+account_mover.owe_login_restarts = lambda *a: None
+account_moves.process_table = lambda: [{"pid": 100, "ppid": 1, "command": "bash"},
+                                       {"pid": 101, "ppid": 100, "command": "claude --resume x"}]
+class Engine:
+    def launched(self, name):
+        return (root, 100)
+server = types.SimpleNamespace(
+    terminals=types.SimpleNamespace(get=lambda name: None),
+    board=types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=root)),
+    move_waiting={},
+)
+account_moves.begin("work", ["rocket-pr-7"])
+got = account_mover.advance_account_move(server, Engine(), live, {"rocket-pr-7": (False, 0.0, "")},
+                                         {"rocket-pr-7": 1.0})
+check(str(path) in (got["waiting"].get("rocket-pr-7") or "") and not moved
+      and account_moves.pending()["sessions"] == ["rocket-pr-7"],
+      "an account move holds the session, says why, and keeps it owed", got)
+'
+
+section "the page is refused a pin or a dismissal on an unreadable file, and nothing is ended"
+
+probe '
+import threading, urllib.error, urllib.request
+import features, server, snapshot, workflow
+
+root = ROOT / "page-records"
+state.adopt(root)
+workflow.set_pinned("7", True)
+(workflow.directory() / "pr-7.json").write_text("[]")
+(workflow.directory() / "dismissed.json").write_text("{}")
+
+class Recorder:
+    killed = []
+    def live(self):
+        return [sessions.Session(name="rocket-pr-7", pr="7", kind="main", touched=1.0)]
+    def kill(self, name):
+        self.killed.append(name)
+engine = Recorder()
+backends.current = lambda: engine
+
+board = types.SimpleNamespace(
+    cfg=types.SimpleNamespace(name="page", repo_root=root),
+    features={name: True for name in features.ROUTE_FEATURES.values()},
+    pull=lambda number: None,
+)
+httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{httpd.server_address[1]}"
+
+def call(path, payload):
+    headers = {server.TOKEN_HEADER: "tok", "Content-Type": "application/json"}
+    req = urllib.request.Request(base + path, data=json.dumps(payload).encode(),
+                                 method="POST", headers=headers)
+    try:
+        with urllib.request.urlopen(req) as res:
+            return res.status, json.loads(res.read())
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read())
+
+status, body = call("/api/pr/pin", {"pr": "7", "pinned": False})
+check(status == 409 and "pr-7.json" in body.get("error", ""),
+      "unpinning answers 409 naming the record", (status, body))
+status, body = call("/api/pr/dismiss", {"pr": "7", "title": "seven"})
+check(status == 409 and "dismissed.json" in body.get("error", "") and engine.killed == [],
+      "dismissing answers 409 naming the list, and ends no session", (status, body, engine.killed))
+httpd.shutdown()
+
+view = types.SimpleNamespace(_sessions_live=lambda: [], _live_read_ok=True)
+check(snapshot.Board._trash_view(view) == [], "the snapshot draws an unreadable dismissal list as empty")
 '
 
 finish

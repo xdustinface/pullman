@@ -1003,8 +1003,12 @@ class Board:
         live = {s.name for s in self._sessions_live()}
         for item in items:
             item["running"] = bool(item.get("session")) and item["session"] in live
+        try:
+            dismissed = workflow.recently_dismissed()
+        except UnreadableState:
+            dismissed = []
         # Dismissing a pull request ends its sessions, so none is running.
-        for entry in workflow.recently_dismissed():
+        for entry in dismissed:
             items.append(
                 {
                     "pr": str(entry.get("pr")),

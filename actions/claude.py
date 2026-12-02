@@ -13,7 +13,9 @@ import account_moves
 import sessions
 import settings
 import workflow
+from actions.common import ActionError
 from config import ClaudeConfig
+from providers import UnreadableState
 
 _CLAUDE = ClaudeConfig()
 # `[trunk_red] session_env` as ` NAME=value` words, each value shell-quoted.
@@ -197,7 +199,24 @@ def _claude_command(
 
     `fresh` mints a new conversation id. The directory can differ from `cwd`,
     because Claude resumes a conversation only from the directory it ran in.
+    An unreadable record raises `ActionError`, like any other refusal.
     """
+    try:
+        return _record_conversation(pr, kind, cwd, fresh, home, model, cid, brief)
+    except UnreadableState as exc:
+        raise ActionError(str(exc), 409) from exc
+
+
+def _record_conversation(
+    pr: str,
+    kind: str,
+    cwd: Path,
+    fresh: bool,
+    home: Path | None,
+    model: object,
+    cid: str | None,
+    brief: Path | None,
+) -> tuple[str, Path]:
     cmd = _claude_launch(kind, model, brief)
     # A caller's `cid` reaches a shell, so only an id the board recorded as superseded is used.
     if cid and cid not in workflow.superseded_ids(pr, kind):
