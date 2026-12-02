@@ -54,9 +54,17 @@ print(eval(sys.argv[2]))' "$1" "$2" 2>&1
 # background child that inherits its stdout keeps that pipe open for its whole
 # life, so a bare `sleep 300 &` would hang the assignment reading it for five
 # minutes rather than returning a pid.
+#
+# A live pid is never one that a fake `ps` row below spells out. A real pid equal
+# to one would merge two fixture processes into one and fail a check at random.
+FIXTURE_PIDS=" $(grep -oE '^ *[0-9]+ ' "$0" | tr -d ' ' | sort -u | tr '\n' ' ')"
 live_pid() {
-    sleep 300 >/dev/null 2>&1 &
-    local pid=$!
+    local pid
+    while :; do
+        sleep 300 >/dev/null 2>&1 &
+        pid=$!
+        case "$FIXTURE_PIDS" in *" $pid "*) kill "$pid" ;; *) break ;; esac
+    done
     SLEEPERS+=("$pid")
     echo "$pid"
 }
