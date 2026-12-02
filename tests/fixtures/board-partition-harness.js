@@ -3,7 +3,7 @@
 // The invariant: every open pull request lands in exactly one column, and a
 // stacked one lands only in progress. Both halves were broken in the first
 // attempt — stacked ones were excluded only where they were not already in the
-// workflow, so #3300 and #3340 (both stacked, both mid-review) stayed in the
+// workflow, so two stacked pull requests, both mid-review, stayed in the
 // ready column and the Hide control never reached them; and the stale column
 // never excluded stacked at all, so one could be drawn twice.
 let fails = 0;

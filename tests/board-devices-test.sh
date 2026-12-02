@@ -88,12 +88,12 @@ cat >"$ADB_STUB_DIR/adb" <<'STUB'
 #!/usr/bin/env bash
 if [ "${2:-}" = "-l" ]; then
     printf 'List of devices attached\n'
-    printf 'adb-10fc422d89ca-ajqUCh (2)._adb-tls-connect._tcp device product:laurel_sprout model:Mi_A3 device:laurel_sprout transport_id:1\n'
-    printf '192.168.1.123:41707    device product:laurel_sprout model:Mi_A3 device:laurel_sprout transport_id:3\n'
+    printf 'adb-0123456789ab-ajqUCh (2)._adb-tls-connect._tcp device product:test_device model:Test_Phone_A device:test_device transport_id:1\n'
+    printf '192.168.1.123:41707    device product:test_device model:Test_Phone_A device:test_device transport_id:3\n'
     printf 'R5CT10XYZ              unauthorized usb:1-1 transport_id:4\n'
 else
     printf 'List of devices attached\n'
-    printf 'adb-10fc422d89ca-ajqUCh (2)._adb-tls-connect._tcp\tdevice\n'
+    printf 'adb-0123456789ab-ajqUCh (2)._adb-tls-connect._tcp\tdevice\n'
     printf '192.168.1.123:41707\tdevice\n'
     printf 'R5CT10XYZ\tunauthorized\n'
 fi
@@ -105,7 +105,7 @@ out=$(PATH="$ADB_STUB_DIR:$PATH" PYTHONPATH="$BOARD" python3 -c "
 import actions
 print([(d['id'], d['label']) for d in actions.list_devices()['android']])
 " 2>&1)
-[ "$out" = "[('10fc422d89ca', 'Mi_A3 (10fc422d89ca)')]" ] &&
+[ "$out" = "[('0123456789ab', 'Test_Phone_A (0123456789ab)')]" ] &&
     pass "the phone is offered once, by its hardware serial, and an unauthorized one is not" ||
     fail "the picker misread a wireless name with a space: $out"
 

@@ -4,7 +4,7 @@
 # The terminal produces two kinds, and they are activated by different code:
 #
 #   - bare URLs, found by pattern by the web-links addon
-#   - marked-up links such as `[#3316](https://…)`, which Claude writes as OSC 8
+#   - marked-up links such as `[#316](https://…)`, which Claude writes as OSC 8
 #     hyperlinks and xterm activates through `options.linkHandler`
 #
 # With no `linkHandler` set, xterm falls back to its own, which cannot work in

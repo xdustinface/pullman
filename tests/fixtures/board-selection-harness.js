@@ -85,9 +85,9 @@ run("a paragraph the renderer wrapped is rejoined", rows, whole(rows),
   "It's working. The run is 33 minutes in and healthy.", alt(rows[0].t.length));
 
 // Room left at the edge, but not enough for the word that moved down.
-rows = [{ t: "⏺ All six are rebuilt. It then" }, { t: "  re-signs the catalogue." }];
+rows = [{ t: "⏺ All six are rebuilt. It then" }, { t: "  re-signs the manifests." }];
 run("a row that stopped short of a word that would not fit is still a wrap", rows, whole(rows),
-  "All six are rebuilt. It then re-signs the catalogue.", alt(rows[0].t.length + 3));
+  "All six are rebuilt. It then re-signs the manifests.", alt(rows[0].t.length + 3));
 
 // A line that ended with room to spare ended on purpose.
 rows = [{ t: "⏺ Done." }, { t: "  Next sentence here." }];

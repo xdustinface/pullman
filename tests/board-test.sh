@@ -121,8 +121,8 @@ printf '%s\n%s\nios-xcframework\n/repo/wt/c\nfeat/c\n' "$GONE" "$(($(date +%s) -
 # A lane file caught mid-write: the holder cannot be named, but the lane is taken.
 printf 'not-a-pid\n' >"$SLOTS/slot-4"
 
-printf '%s\n%s\njust gate\n1\n/repo/wt/h\nfeat/h\n3\nv=2\n' "$W_HIGH" "$(($(date +%s) - 900))" >"$SLOTS/wait-$W_HIGH"
-printf '%s\n%s\njust gate\n2\n/repo/wt/r\nfix/dev-red-r\n3\nv=2\n' "$W_DEVRED" "$(($(date +%s) - 10))" >"$SLOTS/wait-$W_DEVRED"
+printf '%s\n%s\nmake check\n1\n/repo/wt/h\nfeat/h\n3\nv=2\n' "$W_HIGH" "$(($(date +%s) - 900))" >"$SLOTS/wait-$W_HIGH"
+printf '%s\n%s\nmake check\n2\n/repo/wt/r\nfix/dev-red-r\n3\nv=2\n' "$W_DEVRED" "$(($(date +%s) - 10))" >"$SLOTS/wait-$W_DEVRED"
 printf '%s\n%s\nktlint\n0\n/repo/wt/n\nfeat/n\n3\n' "$W_NORMAL" "$(($(date +%s) - 60))" >"$SLOTS/wait-$W_NORMAL"
 printf '%s\n' "$W_TORN" >"$SLOTS/wait-$W_TORN"
 printf '%s\n%s\nsomething\nurgent\n/repo/wt/g\nfeat/g\n3\nv=2\n' "$W_GARBLED" "$(($(date +%s) - 30))" >"$SLOTS/wait-$W_GARBLED"
@@ -160,7 +160,7 @@ name = "simulators"
 dir = "$LEASES_SIM"
 key = "udid"
 fields = ["pid", "epoch", "worktree"]
-release_command = ["bash", "sim-pool.sh", "release", "--udid", "{key}"]
+release_command = ["bash", "sim-lease.sh", "release", "--udid", "{key}"]
 
 [[pools]]
 kind = "leases"
@@ -168,7 +168,7 @@ name = "emulators"
 dir = "$LEASES_EMU"
 key = "slot"
 fields = ["pid", "epoch"]
-release_command = ["bash", "emu-pool.sh", "release", "--slot", "{key}"]
+release_command = ["bash", "emu-lease.sh", "release", "--slot", "{key}"]
 EOF
 
 if dump "$WORK/pools.toml" "$WORK/pools.json"; then
@@ -388,7 +388,7 @@ repo_root = "$REPO"
 enabled = true
 gate_dir = ".gate-runs"
 gates = ["ios"]
-gate_command = "just gate   # in {worktree}"
+gate_command = "make check   # in {worktree}"
 EOF
 
 verdict_of() {
@@ -484,7 +484,7 @@ esac
 git -C "$REPO" checkout -q -- a.txt
 rm -f "$RUNS"/*.json
 
-# A fast-tier pass (#8275) is green only where the diff asks no more of it, and
+# A fast-tier pass is green only where the diff asks no more of it, and
 # the board works that out from the diff, never from the artifact.
 TIER_HASH=$(gate_tree_hash "$REPO")
 artifact "$TIER_HASH" ios 0 false '[]' "$TIER_HASH" '"gate_tier": "fast",'
@@ -492,14 +492,14 @@ artifact "$TIER_HASH" ios 0 false '[]' "$TIER_HASH" '"gate_tier": "fast",'
     || fail "a fast pass on a fast tree should be verified (got $(verdict_of))"
 check "$WORK/gates.json" "d['worktrees'][0]['gates'][0]['tier'] == 'fast' and 'passed (fast)' in d['worktrees'][0]['verdict_detail']" \
     "and it says the pass was the fast tier"
-mkdir -p "$REPO/apps/ios/Patchly"
-echo plist >"$REPO/apps/ios/Patchly/Info.plist"
+mkdir -p "$REPO/apps/ios/Rocket"
+echo plist >"$REPO/apps/ios/Rocket/Info.plist"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm trigger
 TIER_HASH=$(gate_tree_hash "$REPO")
 artifact "$TIER_HASH" ios 0 false '[]' "$TIER_HASH" '"gate_tier": "fast",'
 [ "$(verdict_of)" = "unverified" ] && pass "a fast pass on a tree a trigger requires full is not green" \
     || fail "a fast pass on a full-required tree should not be verified (got $(verdict_of))"
-check "$WORK/gates.json" "'requires the full tier (trigger apps/ios/Patchly/Info.plist)' in d['worktrees'][0]['verdict_detail']" \
+check "$WORK/gates.json" "'requires the full tier (trigger apps/ios/Rocket/Info.plist)' in d['worktrees'][0]['verdict_detail']" \
     "and it names the trigger"
 artifact "$TIER_HASH" ios 0 false '[]' "$TIER_HASH"
 [ "$(verdict_of)" = "verified" ] && pass "an artifact from before tiers counts as full" \
@@ -630,7 +630,7 @@ cache_seconds = 0
 enabled = true
 gate_dir = ".gate-runs"
 gates = ["ios"]
-gate_command = "just gate   # in {worktree}"
+gate_command = "make check   # in {worktree}"
 
 [[providers]]
 name = "extra"
@@ -677,16 +677,16 @@ cat >"$WORK/ps.txt" <<EOF
     1     0   0.1 40-02:00:00  10:00.00  12000 /sbin/launchd
 $HOLDER     1   0.2    05:20.00   0:00.40  20000 bash scripts/build-slot.sh run --label cargo-test -- cargo test
  5001 $HOLDER   4.0    05:19.00   0:31.20  50000 /Users/dev/.cargo/bin/cargo test --workspace
- 5002  5001  90.0    05:10.00   4:12.00 900000 /Users/dev/.rustup/bin/rustc --crate-name patchly_store --out-dir /repo/.claude/worktrees/slotted-tree/target/debug/deps
+ 5002  5001  90.0    05:10.00   4:12.00 900000 /Users/dev/.rustup/bin/rustc --crate-name rocket_api --out-dir /repo/.claude/worktrees/slotted-tree/target/debug/deps
  6001     1  70.0    04:02.00   3:02.10 700000 /Users/dev/.cargo/bin/cargo clippy --workspace --all-targets
- 6002  6001  60.0    03:44.00   2:44.00 600000 /Users/dev/.rustup/bin/rustc --crate-name patchly_core --out-dir /repo/.claude/worktrees/orphan-tree/target/debug/deps
- 7001     1  30.0    02:10.00   1:10.00 300000 /Users/dev/.rustup/bin/rustc --crate-name uniffi_bindgen --out-dir /repo/.claude/worktrees/reparented/target/debug/deps
+ 6002  6001  60.0    03:44.00   2:44.00 600000 /Users/dev/.rustup/bin/rustc --crate-name rocket_core --out-dir /repo/.claude/worktrees/orphan-tree/target/debug/deps
+ 7001     1  30.0    02:10.00   1:10.00 300000 /Users/dev/.rustup/bin/rustc --crate-name serde_derive --out-dir /repo/.claude/worktrees/reparented/target/debug/deps
  8001     1   2.0    00:30.00   0:00.90  40000 -zsh -c cd /repo && cargo build --release
- 9001     1  25.0    09:40.00   6:40.00 250000 /repo/.claude/worktrees/bench-tree/target/release/deps/patchly_store-9ea37 --ignored bench
- 9500     1  15.0    04:15.00   2:15.00 150000 (tippecanoe)
+ 9001     1  25.0    09:40.00   6:40.00 250000 /repo/.claude/worktrees/bench-tree/target/release/deps/rocket_api-9ea37 --ignored bench
+ 9500     1  15.0    04:15.00   2:15.00 150000 (swiftc)
  9600     1   1.0 01-06:00:00 120:00.00  90000 /opt/homebrew/bin/java -cp x.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.14
  9700     1   3.0    00:05.00   0:05.00  30000 /usr/bin/vim notes-about-cargo-and-rustc.txt
- 9800     1   0.0    02:23:00   0:44.00 120000 /Users/dev/.rustup/bin/rustc --crate-name patchly_ffi --out-dir /repo/.claude/worktrees/abandoned-tree/target/debug/deps
+ 9800     1   0.0    02:23:00   0:44.00 120000 /Users/dev/.rustup/bin/rustc --crate-name rocket_ffi --out-dir /repo/.claude/worktrees/abandoned-tree/target/debug/deps
 EOF
 
 PROC=$(python3 - <<PYEOF 2>&1
@@ -732,7 +732,7 @@ print(eval(sys.argv[2]))' "$WORK/procs.json" "$expr" 2>&1)
         "an orphaned compiler is its own root"
     pcheck "9001 in by and by[9001]['slotted'] is False" \
         "a compiled benchmark run directly is matched by its target path"
-    pcheck "9500 in by and by[9500]['name'] == 'tippecanoe'" \
+    pcheck "9500 in by and by[9500]['name'] == 'swiftc'" \
         "a process ps reports as (name) is matched on the name inside the parentheses"
     pcheck "9600 in by" "the Gradle daemon is matched by its class name, not by being java"
     pcheck "8001 not in by" \
@@ -1114,7 +1114,7 @@ cat >"$WORK/ps-human.txt" <<EOF
  4000     1 290.0    06:00.00  20:00.00 700000 /opt/homebrew/Cellar/openjdk@17/17.0.19/libexec/openjdk.jdk/Contents/Home/bin/java -cp x.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.14
  5000     1   0.0 01-00:00:00   1:00.00  50000 /Applications/Xcode.app/Contents/MacOS/Xcode
  5100  5000 210.0    03:00.00  10:00.00 600000 /Applications/Xcode.app/Contents/SharedFrameworks/SwiftBuild.framework/Versions/A/PlugIns/SWBBuildService.bundle/Contents/MacOS/SWBBuildService
- 6000     1  12.0    05:00.00   2:00.00 100000 /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild build-for-testing -project /repo/.claude/worktrees/agent-tree/apps/ios/Patchly.xcodeproj
+ 6000     1  12.0    05:00.00   2:00.00 100000 /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild build-for-testing -project /repo/.claude/worktrees/agent-tree/apps/ios/Rocket.xcodeproj
  6100  6000 250.0    04:50.00   9:00.00 640000 /Applications/Xcode.app/Contents/SharedFrameworks/SwiftBuild.framework/Versions/A/PlugIns/SWBBuildService.bundle/Contents/MacOS/SWBBuildService
  7000     1  95.0    07:00.00   5:00.00 300000 /Library/Internet Plug-Ins/JavaAppletPlugin.plugin/Contents/Home/bin/java -cp /Users/dev/.gradle/wrapper/dists/x org.gradle.wrapper.GradleWrapperMain assembleDebug
  8000   620 140.0    02:30.00   4:00.00 260000 /Users/dev/.cargo/bin/cargo test --workspace
@@ -1195,7 +1195,7 @@ cat >"$WORK/ps-two-xcodes.txt" <<'EOF'
   PID  PPID  %CPU     ELAPSED      TIME    RSS COMMAND
     1     0   0.1 40-02:00:00   0:10.00  12000 /sbin/launchd
 73640     1  20.0 01-00:00:00   5:00.00 900000 /Applications/Xcode.app/Contents/MacOS/Xcode
-51535 73640   0.4    04:00.00   0:20.00  30000 /bin/sh -c bash scripts/build-ios-xcframework.sh
+51535 73640   0.4    04:00.00   0:20.00  30000 /bin/sh -c bash scripts/build-ffi.sh
 51600 51535 190.0    03:50.00   7:30.00 380000 /Users/dev/.cargo/bin/cargo build --release
 47546 73640 210.0    03:00.00   9:00.00 600000 /Applications/Xcode.app/Contents/SharedFrameworks/SwiftBuild.framework/Versions/A/PlugIns/SWBBuildService.bundle/Contents/MacOS/SWBBuildService
 80000     1  15.0 01-00:00:00   4:00.00 850000 /Applications/Xcode.app/Contents/MacOS/Xcode
@@ -1301,7 +1301,7 @@ FULL=$(live_pid)
 printf '%s\n%s\nandroid-build\n0\n/repo/wt/c\nfeat/c\n3\nv=2\n' \
     "$CAPPED" "$(($(date +%s) - 300))" >"$CSLOTS/wait-$CAPPED"
 # cap 4, the whole usable pool: nothing to explain, it is simply queued.
-printf '%s\n%s\njust gate\n1\n/repo/wt/f\nfeat/f\n4\nv=2\n' \
+printf '%s\n%s\nmake check\n1\n/repo/wt/f\nfeat/f\n4\nv=2\n' \
     "$FULL" "$(($(date +%s) - 200))" >"$CSLOTS/wait-$FULL"
 
 cat >"$WORK/cap.toml" <<EOF
@@ -1601,20 +1601,20 @@ cat >"$WORK/ps-wedge.txt" <<EOF
     1     0   0.1 40-02:00:00   0:10.00  12000 /sbin/launchd
 $WEDGED     1   0.0    01:06:40   0:00.40  20000 bash scripts/build-slot.sh run --label ios-xcframework -- cargo build
  5100 $WEDGED   0.0    01:06:39   0:31.20  90000 /Users/dev/.cargo/bin/cargo build --release
- 5200  5100   0.0    01:06:30   0:00.01  30000 /opt/homebrew/bin/sccache /Users/dev/.rustup/bin/rustc --crate-name patchly_core
+ 5200  5100   0.0    01:06:30   0:00.01  30000 /opt/homebrew/bin/sccache /Users/dev/.rustup/bin/rustc --crate-name rocket_core
 $BUSY     1   0.0    01:06:40   0:00.40  20000 bash scripts/build-slot.sh run --label cargo-test -- cargo test
  6100 $BUSY   3.5    01:06:39   9:12.10  80000 /Users/dev/.cargo/bin/cargo test --workspace
- 6200  6100  98.0    01:06:30  12:00.00 900000 /Users/dev/.rustup/bin/rustc --crate-name patchly_store
-$SERVED     1   0.0    01:06:40   0:00.40  20000 bash scripts/build-slot.sh run --label ios-ffi ios-dev -- scripts/build-ios-xcframework.sh
- 7100 $SERVED   0.0    01:06:39   0:20.00  80000 /Users/dev/.cargo/bin/cargo build --target aarch64-apple-ios-sim -p patchly-ffi
- 7200  7100   0.0    00:01:10   0:00.01  30000 /opt/homebrew/bin/sccache /Users/dev/.rustup/bin/rustc --crate-name patchly_core -C metadata=aaa111 --out-dir /repo/wt/s/target/ios/deps
+ 6200  6100  98.0    01:06:30  12:00.00 900000 /Users/dev/.rustup/bin/rustc --crate-name rocket_api
+$SERVED     1   0.0    01:06:40   0:00.40  20000 bash scripts/build-slot.sh run --label ios-ffi ios-dev -- scripts/build-ffi.sh
+ 7100 $SERVED   0.0    01:06:39   0:20.00  80000 /Users/dev/.cargo/bin/cargo build --target aarch64-apple-ios-sim -p rocket-ffi
+ 7200  7100   0.0    00:01:10   0:00.01  30000 /opt/homebrew/bin/sccache /Users/dev/.rustup/bin/rustc --crate-name rocket_core -C metadata=aaa111 --out-dir /repo/wt/s/target/ios/deps
  8000     1   0.2 2-00:00:00   1:00.00  60000 /opt/homebrew/bin/sccache
- 8100  8000 185.0    00:01:09   2:10.00 900000 /Users/dev/.rustup/bin/rustc --crate-name patchly_core -C metadata=aaa111 --out-dir /repo/wt/s/target/ios/deps
+ 8100  8000 185.0    00:01:09   2:10.00 900000 /Users/dev/.rustup/bin/rustc --crate-name rocket_core -C metadata=aaa111 --out-dir /repo/wt/s/target/ios/deps
  8110  8100  40.0    00:00:05   0:02.00 100000 /usr/bin/ld -o /repo/wt/s/target/ios/x
- 8200  8000  90.0    00:00:30   0:30.00 400000 /Users/dev/.rustup/bin/rustc --crate-name patchly_store -C metadata=bbb222 --out-dir /repo/wt/other/target/debug/deps
-$QUEUED     1   0.0    01:06:40   0:00.40  20000 bash scripts/build-slot.sh run --label ios-ffi ios-dev -- scripts/build-ios-xcframework.sh
- 9100 $QUEUED   0.0    01:06:39   0:20.00  80000 /Users/dev/.cargo/bin/cargo build --target aarch64-apple-ios -p patchly-ffi
- 9200  9100   0.0    00:00:40   0:00.01  30000 /opt/homebrew/bin/sccache /Users/dev/.rustup/bin/rustc --crate-name patchly_core -C metadata=ccc333 --out-dir /repo/wt/q/target/ios/deps
+ 8200  8000  90.0    00:00:30   0:30.00 400000 /Users/dev/.rustup/bin/rustc --crate-name rocket_api -C metadata=bbb222 --out-dir /repo/wt/other/target/debug/deps
+$QUEUED     1   0.0    01:06:40   0:00.40  20000 bash scripts/build-slot.sh run --label ios-ffi ios-dev -- scripts/build-ffi.sh
+ 9100 $QUEUED   0.0    01:06:39   0:20.00  80000 /Users/dev/.cargo/bin/cargo build --target aarch64-apple-ios -p rocket-ffi
+ 9200  9100   0.0    00:00:40   0:00.01  30000 /opt/homebrew/bin/sccache /Users/dev/.rustup/bin/rustc --crate-name rocket_core -C metadata=ccc333 --out-dir /repo/wt/q/target/ios/deps
 EOF
 
 cat >"$WORK/bin/ps" <<EOF
@@ -1798,7 +1798,7 @@ fi
 # How far back the window reaches is a line count, not a span, so a busy pool
 # shortens it. A label that runs a few times a week then falls out of it and its
 # bar is measured against `long_hold_seconds` instead, which is a flag-this-as-
-# long threshold and says nothing about that label: on Patchly `rust coverage
+# long threshold and says nothing about that label: on one project `rust coverage
 # floors` really runs 4m to 12m and was drawn against a 30m mark. The window has
 # to outlive a quiet label, so the default is pinned here against a log where
 # one exists.
@@ -2400,11 +2400,11 @@ if [ -d "$WORK/repo/.git" ]; then
     git -C "$WORK/repo" worktree add -q "$WORK/wt" -b board-state-probe >/dev/null 2>&1
     OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, state
-print(state.default_dir('patchly'))
+print(state.default_dir('rocket'))
 " 2>&1)
     OUT2=$(cd "$WORK/wt" 2>/dev/null && PYTHONPATH="$BOARD" python3 -c "
 import pathlib, state
-print(state.default_dir('patchly'))
+print(state.default_dir('rocket'))
 " 2>&1)
     [ -n "$OUT" ] && [ "$OUT" = "$OUT2" ] \
         && pass "the default directory is the same from a worktree and from its checkout" \
@@ -2485,7 +2485,7 @@ section "a pull request number is ASCII digits and nothing else"
 
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 from actions import ActionError, pr_number
-for value in ['12', ' #4467 ', 1234]:
+for value in ['12', ' #321 ', 1234]:
     print(repr(pr_number(value)))
 for value in ['²', '١٢', '', '#', '12a', '-3', '12345678', None]:
     try:
@@ -2493,7 +2493,7 @@ for value in ['²', '١٢', '', '#', '12a', '-3', '12345678', None]:
     except ActionError as exc:
         print('refused', exc.status)
 " 2>&1)
-[ "$(echo "$OUT" | sed -n 1,3p | tr '\n' ' ')" = "'12' '4467' '1234' " ] \
+[ "$(echo "$OUT" | sed -n 1,3p | tr '\n' ' ')" = "'12' '321' '1234' " ] \
     && pass "a number, with or without its #, comes back as its digits" || fail "accepted: $OUT"
 [ "$(echo "$OUT" | sed -n '4,$p' | sort -u)" = "refused 400" ] \
     && pass "other Unicode digits, signs, blanks and over-long numbers are refused" || fail "refused: $OUT"
@@ -2582,9 +2582,9 @@ OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, actions, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/cards'))
 root = pathlib.Path('$REPO')
-item = todos.add('rework the honeycomb so repeated passes stop stacking up')
+item = todos.add('rework the search index so repeated imports stop stacking up')
 
-actions.todo_action(root, {'action': 'rename', 'id': item['id'], 'title': '  Honeycomb  passes '})
+actions.todo_action(root, {'action': 'rename', 'id': item['id'], 'title': '  Search  index '})
 named = todos.load()[0]
 print('title', repr(named['title']))
 print('prompt-kept', named['prompt'] == item['prompt'])
@@ -2605,7 +2605,7 @@ for action in ('rename', 'pin'):
     except actions.ActionError:
         print(action, 'refused')
 " 2>&1)
-[ "$(echo "$OUT" | sed -n 1p)" = "title 'Honeycomb passes'" ] \
+[ "$(echo "$OUT" | sed -n 1p)" = "title 'Search index'" ] \
     && pass "a card takes a name of its own, with its whitespace collapsed" || fail "rename: $OUT"
 [ "$(echo "$OUT" | sed -n 2p)" = "prompt-kept True" ] \
     && pass "and the prompt it was started from is untouched" || fail "rename ate the prompt: $OUT"
@@ -2665,12 +2665,12 @@ OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, actions, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/cardedit'))
 root = pathlib.Path('$REPO')
-item = todos.add('recheck the honeycomb', plain=False, model='opus')
-todos.rename(item['id'], 'Honeycomb')
+item = todos.add('recheck the search index', plain=False, model='opus')
+todos.rename(item['id'], 'Search')
 todos.mark_started(item['id'], 'patchly-work-' + item['id'])
 
 res, _ = actions.todo_action(root, {'action': 'edit', 'id': item['id'],
-    'prompt': '  rework the honeycomb entirely  ', 'plain': True, 'model': 'haiku'})
+    'prompt': '  rework the search index entirely  ', 'plain': True, 'model': 'haiku'})
 back = todos.load()[0]
 print('prompt', repr(back['prompt']))
 print('switches', back['plain'], back['model'])
@@ -2696,17 +2696,17 @@ for bad, why in (({'id': item['id'], 'prompt': '   '}, 'blank'),
     except actions.ActionError as exc:
         print(why, 'refused', exc)
 " 2>&1)
-[ "$(echo "$OUT" | sed -n 1p)" = "prompt 'rework the honeycomb entirely'" ] \
+[ "$(echo "$OUT" | sed -n 1p)" = "prompt 'rework the search index entirely'" ] \
     && pass "an edit replaces the prompt, trimmed" || fail "edit: $OUT"
 [ "$(echo "$OUT" | sed -n 2p)" = "switches True haiku" ] \
     && pass "and carries the /pr switch and the model with it" || fail "switches: $OUT"
-[ "$(echo "$OUT" | sed -n 3p)" = "title-kept 'Honeycomb'" ] \
+[ "$(echo "$OUT" | sed -n 3p)" = "title-kept 'Search'" ] \
     && pass "the name the card was given is not what this edits" || fail "title: $OUT"
 [ "$(echo "$OUT" | sed -n 4p)" = "session-kept True True" ] \
     && pass "and a running session is left exactly where it was" || fail "session: $OUT"
 [ "$(echo "$OUT" | sed -n 5p)" = "message saved — its session still has the old prompt" ] \
     && pass "which the board says rather than leaving to be discovered" || fail "message: $OUT"
-[ "$(echo "$OUT" | sed -n 6p)" = "round-trip 'rework the honeycomb entirely' True haiku 'Honeycomb'" ] \
+[ "$(echo "$OUT" | sed -n 6p)" = "round-trip 'rework the search index entirely' True haiku 'Search'" ] \
     && pass "and every edited field survives the round trip a later write performs" \
     || fail "edit fields dropped on reload: $OUT"
 [ "$(echo "$OUT" | sed -n 7p)" = "unstarted-message saved" ] \
@@ -2921,7 +2921,7 @@ state.hold(pathlib.Path('$STATE_HOME/elsewhere')); print('ok')
 # and its reaper — judging a pool it had no cards for — collected fifteen live
 # work sessions the running board was holding.
 POOL_PY="import sys;sys.path.insert(0,'$BOARD');import state
-state.hold_pool('patchly-pooltest')
+state.hold_pool('rocket-pooltest')
 print('held', flush=True)
 import time; time.sleep(30)"
 HOME="$STATE_HOME/poolhome" python3 -c "$POOL_PY" >"$WORK/pool.out" 2>&1 &
@@ -2936,12 +2936,12 @@ done
 OUT=$(HOME="$STATE_HOME/poolhome" PYTHONPATH="$BOARD" python3 -c "
 import state
 try:
-    state.hold_pool('patchly-pooltest'); print('ACCEPTED')
+    state.hold_pool('rocket-pooltest'); print('ACCEPTED')
 except state.AlreadyRunning as exc: print(exc.explain())
 " 2>&1)
 case "$OUT" in
     ACCEPTED*) fail "a second board was allowed to reap a pool another board holds" ;;
-    *"holds patchly-pooltest's sessions"*) pass "a second board is refused the project's sessions" ;;
+    *"holds rocket-pooltest's sessions"*) pass "a second board is refused the project's sessions" ;;
     *) fail "unexpected pool refusal: $OUT" ;;
 esac
 case "$OUT" in
@@ -3111,7 +3111,7 @@ else
     if OUT=$(page_js - 2>&1 <<'JS'
 STATE = { appRunLabels: { "ios-device": "iPhone", "mac": "Mac", "other-mac": "Mac", "ios-sim": "Simulator" } };
 DEVICES = {
-  "ios-device": [{ id: "phone", label: "iPhone (None)" }],
+  "ios-device": [{ id: "phone", label: "iPhone (Test Phone)" }],
   "other-mac": [{ id: "other", label: "This Mac · something else", tag: "other" }],
   "mac": [{ id: "desktop", label: "This Mac · Desktop app", tag: "desktop" }],
   "ios-sim": [{ id: "latest", label: "iPhone · newest iOS · simulator" }],
@@ -3152,7 +3152,7 @@ grep -q 'groups.set(name, (groups.get(name) || "") + deviceOptions(pl, false));'
 
 section "a pull request opens on the device its labels point at"
 
-# Every pull request carries component labels (scripts/label-pr.sh), so the PR
+# Every pull request carries component labels, so the PR
 # view's picker starts on the target those name rather than on the last pick:
 # desktop alone runs on this Mac, Android alone on the preferred phone, and
 # anything else on the iPhone, a mix of apps included.
@@ -3162,14 +3162,14 @@ else
     if OUT=$(page_js - 2>&1 <<'JS'
 const store = {};
 localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
-STATE = { appRunPreferred: { android: "RFCT40LLLGB" } };
+STATE = { appRunPreferred: { android: "TESTSERIAL01" } };
 DEVICES = {
   "ios-device": [{ id: "phone" }],
   "mac": [{ id: "desktop" }],
   "android": [
     { id: "avd-Pixel_9" },
-    { id: "adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp" },
-    { id: "adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp" },
+    { id: "adb-0123456789ab-ajqUCh._adb-tls-connect._tcp" },
+    { id: "adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp" },
   ],
 };
 let fails = 0;
@@ -3178,7 +3178,7 @@ const eq = (want, got, what) => {
   else { console.log("FAIL " + what + ": want " + JSON.stringify(want) + ", got " + JSON.stringify(got)); fails++; }
 };
 eq("desktop", defaultRunTarget(["desktop"]), "a desktop-only pull request opens on this Mac's desktop app");
-eq("adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android", "enhancement"]),
+eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android", "enhancement"]),
    "an Android-only one opens on the preferred phone, past an emulator and another phone listed first");
 eq("phone", defaultRunTarget(["ios"]), "an iOS one opens on the iPhone");
 eq("phone", defaultRunTarget(["ios", "android", "core"]), "a mixed one prefers the iPhone");
@@ -3186,18 +3186,18 @@ eq("phone", defaultRunTarget(["android", "desktop"]), "even a mix without iOS");
 eq("phone", defaultRunTarget(["core", "ffi"]), "the shared crates alone open on the iPhone");
 eq("phone", defaultRunTarget([]), "and so does a pull request with no labels yet");
 eq("phone", defaultRunTarget(undefined), "or none read at all");
-rememberDevice("android", "adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp");
-eq("adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+rememberDevice("android", "adb-0123456789ab-ajqUCh._adb-tls-connect._tcp");
+eq("adb-0123456789ab-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
    "the phone a lane last ran on wins over its preferred one");
 rememberDevice("android", "adb-gone-phone._adb-tls-connect._tcp");
-eq("adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android"]),
    "and a remembered phone that is not attached falls back to the preferred one");
 localStorage = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
-rememberDevice("android", "adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp");
-eq("adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+rememberDevice("android", "adb-0123456789ab-ajqUCh._adb-tls-connect._tcp");
+eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android"]),
    "as does storage this browser will not give the page");
-DEVICES.android = DEVICES.android.filter(d => !d.id.includes("RFCT40LLLGB"));
-eq("adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+DEVICES.android = DEVICES.android.filter(d => !d.id.includes("TESTSERIAL01"));
+eq("adb-0123456789ab-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
    "with the preferred phone away, the first real phone, never the emulator");
 DEVICES.android = [{ id: "avd-Pixel_9" }];
 eq("avd-Pixel_9", defaultRunTarget(["android"]), "and an emulator only when nothing else is attached");
@@ -3362,13 +3362,13 @@ if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
     if OUT=$(page_js - 2>&1 <<'JS'
-const XIAOMI = "adb-10fc422d89ca-ajqUCh._adb-tls-connect._tcp";
-const SAMSUNG = "adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp";
+const PHONE_A = "adb-0123456789ab-ajqUCh._adb-tls-connect._tcp";
+const PHONE_B = "adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp";
 DEVICES = {
-  "ios-device": [{ id: "phone", label: "iPhone (None)", available: true }],
-  android: [{ id: "avd-Pixel_9", label: "Pixel_9 · emulator" }, { id: XIAOMI, label: "Mi A3" }, { id: SAMSUNG, label: "SM-A336E" }],
+  "ios-device": [{ id: "phone", label: "iPhone (Test Phone)", available: true }],
+  android: [{ id: "avd-Pixel_9", label: "Pixel_9 · emulator" }, { id: PHONE_A, label: "Test Phone A" }, { id: PHONE_B, label: "Test Phone B" }],
 };
-RUN_DEVICE = { android: XIAOMI };
+RUN_DEVICE = { android: PHONE_A };
 let fails = 0;
 const eq = (want, got, what) => {
   if (want === got) console.log("  ok  " + what);
@@ -3377,18 +3377,18 @@ const eq = (want, got, what) => {
 const says = (lane, text) => deviceWarning(lane).includes(text);
 eq("", deviceWarning("ios-device"), "an available iPhone says nothing");
 DEVICES["ios-device"][0].available = false;
-eq(true, says("ios-device", "iPhone (None) is not available"), "an iPhone that is away is reported");
+eq(true, says("ios-device", "iPhone (Test Phone) is not available"), "an iPhone that is away is reported");
 eq(false, says("ios-device", "Pair phone"), "with no pairing offered, since the iPhone has none");
 delete DEVICES["ios-device"][0].available;
 eq("", deviceWarning("ios-device"), "and one devicectl could not ask about is not called away");
-rememberDevice("android", XIAOMI);
+rememberDevice("android", PHONE_A);
 eq("", deviceWarning("android"), "a remembered phone that is attached says nothing");
-DEVICES.android = DEVICES.android.filter(d => d.id !== XIAOMI);
-RUN_DEVICE.android = SAMSUNG;
-eq(true, says("android", "Mi A3 is not connected"), "a remembered phone that is gone is named, by the label it was remembered with");
-eq(true, says("android", "Pair phone") && says("android", "Until then a run goes to SM-A336E"),
+DEVICES.android = DEVICES.android.filter(d => d.id !== PHONE_A);
+RUN_DEVICE.android = PHONE_B;
+eq(true, says("android", "Test Phone A is not connected"), "a remembered phone that is gone is named, by the label it was remembered with");
+eq(true, says("android", "Pair phone") && says("android", "Until then a run goes to Test Phone B"),
    "with pairing offered, and where a run goes meanwhile");
-DEVICES.android.push({ id: "adb-10fc422d89ca-NEWsfx._adb-tls-connect._tcp", label: "Mi A3" });
+DEVICES.android.push({ id: "adb-0123456789ab-NEWsfx._adb-tls-connect._tcp", label: "Test Phone A" });
 eq("", deviceWarning("android"), "the same phone back under a new pairing suffix counts as back");
 rememberDevice("android", "avd-Pixel_9");
 DEVICES.android = [{ id: "avd-Pixel_9", label: "Pixel_9 · emulator" }];
@@ -3512,7 +3512,7 @@ section "a run that died is judged stale like one that stopped"
 # for a stopped one — so a converge abandoned days and several commits ago
 # stayed "fresh" for ever and went on announcing "died mid-run — worktree state
 # unknown" over the top of the review that had happened since. Observed on
-# #3064, whose artifact was four days old.
+# a PR whose artifact was four days old.
 OUT=$(PYTHONPATH="$BOARD" python3 - "$BOARD" <<'PROBE'
 import json, pathlib, sys, tempfile
 sys.path.insert(0, sys.argv[1])
@@ -3611,7 +3611,7 @@ WORKING = IDLE + """  ⏺ main
 """
 # A turn thinking or running a command in the foreground lists nothing under
 # the status row. Its spinner, straight above the box, is what says so.
-FOREGROUND = """  ⏺ Bash(git rebase origin/dev && cargo check -p patchly-ffi)
+FOREGROUND = """  ⏺ Bash(git rebase origin/main && cargo check -p rocket-ffi)
     ⎿  Running… (4s)
      (ctrl+b to run in background)
 · Ionizing… (8m 31s · ↓ 15.4k tokens)
@@ -3754,9 +3754,9 @@ import labels, workflow
 
 labels.LABELS_DIR = pathlib.Path(tempfile.mkdtemp())
 (labels.LABELS_DIR / "conv-1").write_text(
-    "activity=pr\npr=#3790\ntopic=board card status\nbranch=fix/board-card-status\n"
+    "activity=pr\npr=#379\ntopic=board card status\nbranch=fix/board-card-status\n"
 )
-if labels.pull_requests("conv-1") != ["3790"]:
+if labels.pull_requests("conv-1") != ["379"]:
     raise SystemExit("the pr field a /pr run writes must be readable back")
 
 # The field is empty for most of a run, which is not a pull request to guess at.
@@ -4388,7 +4388,7 @@ except actions.ActionError as exc:
 
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 from providers.accounts import NAME
-print([bool(NAME.match(n)) for n in ('first.last+x@dash.org', 'two', '../x', 'a/b', 'A@b.org', '')])
+print([bool(NAME.match(n)) for n in ('first.last+x@example.org', 'two', '../x', 'a/b', 'A@b.org', '')])
 " 2>&1)
 [ "$OUT" = "[True, True, False, False, False, False]" ] \
     && pass "the board takes an email as an account name and still refuses a path" \
@@ -4437,7 +4437,7 @@ import devred
 claims = [
     {"id": "ios-a", "half": "ios", "status": "confirmed", "owner_alive": True, "created_at": 1,
      "confirmed_at": time.time(), "fix_pr": 77, "issue": 6455,
-     "targets": [{"kind": "test", "target": "PatchlyTests/A/testA"}]},
+     "targets": [{"kind": "test", "target": "RocketTests/A/testA"}]},
     {"id": "ghost", "half": "android", "status": "suspected", "owner_alive": False, "created_at": 1,
      "targets": [{"kind": "compile", "target": "compile"}]},
 ]
@@ -4445,7 +4445,7 @@ items = {i.key: i for i in devred.items(time.time(), claims)}
 assert set(items) == {"dev-red-ios-a", "dev-red-ghost"}, sorted(items)
 a = items["dev-red-ios-a"]
 assert a.severity == "stuck" and a.rank == 0, a
-assert a.title == "dev is red: ios: PatchlyTests/A/testA", a.title
+assert a.title == "dev is red: ios: RocketTests/A/testA", a.title
 assert "Fix PR #77" in a.why and "alive" in a.why, a.why
 g = items["dev-red-ghost"].why
 assert items["dev-red-ghost"].title == "dev may be red: android does not compile", items["dev-red-ghost"].title
@@ -4557,7 +4557,7 @@ OUT=$(HOME=/Users/someone PYTHONPATH="$BOARD" python3 -c "
 import pathlib, shlex, state, actions, backends, settings
 state.adopt(pathlib.Path('$STATE_HOME/askline'))
 settings.set_model('opus')
-cmd, _ = actions._claude_command('ask', 'ask', pathlib.Path('/Users/someone/GIT/patchly'), True,
+cmd, _ = actions._claude_command('ask', 'ask', pathlib.Path('/Users/someone/src/rocket'), True,
                                  brief=actions._brief('ask'))
 print(len(shlex.join(backends.ZmxBackend._argv(cmd)).encode()) < 1024)
 " 2>&1)

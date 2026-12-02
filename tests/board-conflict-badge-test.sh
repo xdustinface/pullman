@@ -19,7 +19,7 @@
 #      the badge read as a repeat of a detail rather than as the blocker.
 #   3. The fixture honours the view hash, which is what makes the badge (and
 #      every other thing layered above the deck) checkable in a screenshot at
-#      all: `?fixture=1#pr=2844` has to open that pull request's own view.
+#      all: `?fixture=1#pr=401` has to open that pull request's own view.
 #
 # Run standalone, optionally against a known-broken copy of the page:
 #

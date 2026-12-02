@@ -20,23 +20,23 @@ $1" 2>&1
 echo "== reading a verdict off the review's screen =="
 out=$(py "
 import workflow
-ready = '''PR #3089: some title
+ready = '''PR #389: some title
 READY TO MERGE
 **Verification:** not run by this review.'''
-address = '''PR #3089: some title
-ADDRESS FIRST: the tile cache is rebuilt on every frame
+address = '''PR #389: some title
+ADDRESS FIRST: the cache is rebuilt on every request
 **Verification:** not run by this review.'''
 midrun = '''I will answer READY TO MERGE or ADDRESS FIRST once I have read the diff.'''
 decorated = '''⏺ READY TO MERGE
   **Verification:** not run by this review.'''
 both = ready + chr(10) + 'ADDRESS FIRST: on a second look'
-# The shape #3064's review actually printed. A prefix class of non-alphanumerics
+# The shape one review actually printed. A prefix class of non-alphanumerics
 # cannot cross the letters in 'Verdict', so this read as no verdict at all and
 # the board sat on 'review session open, not running' over a finished review.
-labelled = '''PR #3064: some title
+labelled = '''PR #364: some title
   Verdict: READY TO MERGE
   Verification: not run by this review.'''
-labelled_addr = '''PR #3064: some title
+labelled_addr = '''PR #364: some title
   Verdict: ADDRESS FIRST
   Verification: not run by this review.'''
 # The label may vary in case; the verdict itself may not, or a sentence about
@@ -372,7 +372,7 @@ cases = [
     ({'platform': 'ios-sim', 'pr': '9', 'device': 'phone'}, 'lane runs on'),
     ({'platform': 'ios-device', 'pr': '9', 'device': 'emulator-5554'}, 'lane runs on'),
     ({'platform': 'android', 'pr': '9', 'device': 'serial; rm -rf /'}, 'adb serial'),
-    ({'platform': 'android', 'pr': '9', 'device': 'adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp'}, 'no runner script is configured'),
+    ({'platform': 'android', 'pr': '9', 'device': 'adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp'}, 'no runner script is configured'),
 ]
 for payload, want in cases:
     try:
@@ -582,18 +582,18 @@ echo "== a dismissed pull request can be put back =="
 # kinds are what the dismissal has to remember.
 out=$(py "
 import json, workflow
-workflow.remember_dismissed('4467', 'lend a second device', ['main', 'converge'])
-workflow.remember_dismissed('3316', 'ops board improvements', [])
+workflow.remember_dismissed('467', 'add a second region', ['main', 'converge'])
+workflow.remember_dismissed('316', 'dashboard polish', [])
 first = [e['pr'] for e in workflow.recently_dismissed()]
 # Removing the same pull request twice is one entry, not two, and the newer
 # record of what it held wins.
-workflow.remember_dismissed('4467', 'lend a second device', ['main'])
+workflow.remember_dismissed('467', 'add a second region', ['main'])
 again = [(e['pr'], e['kinds']) for e in workflow.recently_dismissed()]
-workflow.forget_dismissed('4467')
+workflow.forget_dismissed('467')
 left = [e['pr'] for e in workflow.recently_dismissed()]
 print(json.dumps({'first': first, 'again': again, 'left': left}))
 ")
-[ "$(echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(sorted(d["first"])==["3316","4467"] and d["again"][0]==["4467",["main"]] and len(d["again"])==2 and d["left"]==["3316"])')" = "True" ] \
+[ "$(echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(sorted(d["first"])==["316","467"] and d["again"][0]==["467",["main"]] and len(d["again"])==2 and d["left"]==["316"])')" = "True" ] \
 	&& pass "a dismissal is remembered with what it held, deduped, and dropped once put back" \
 	|| fail "dismissed store: $out"
 
@@ -957,18 +957,18 @@ echo "== a dismissal remembers the branch its restore will need =="
 # the tree sat on disk the whole while.
 out=$(py "
 import json, workflow
-workflow.remember_dismissed('4948', 'twelve Victorian goldfield bundles', ['converge'],
-                            branch='feat/vic-goldfield-bundle-packs')
+workflow.remember_dismissed('948', 'twelve regional data bundles', ['converge'],
+                            branch='feat/regional-bundle-packs')
 workflow.remember_dismissed('4467', 'older one', ['main'])
 held = {str(e['pr']): e for e in workflow.recently_dismissed()}
 print(json.dumps({
-    'branch': held['4948'].get('branch'),
-    'kinds': held['4948'].get('kinds'),
+    'branch': held['948'].get('branch'),
+    'kinds': held['948'].get('kinds'),
     'absent': held['4467'].get('branch'),
     'has_key': 'branch' in held['4467'],
 }))
 ")
-[ "$(echo "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["branch"])')" = "feat/vic-goldfield-bundle-packs" ] \
+[ "$(echo "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["branch"])')" = "feat/regional-bundle-packs" ] \
 	&& pass "the branch is recorded beside the kinds it exists for" \
 	|| fail "branch not remembered: $out"
 [ "$(echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["absent"] is None and d["has_key"])')" = "True" ] \
@@ -1004,27 +1004,27 @@ class Board(Snap):
         self.github = gh
 
 resolve = server.BoardHandler._pull_worktree
-trees = [{'branch': 'feat/vic-goldfield-bundle-packs', 'path': '/tmp/vic-packs'},
+trees = [{'branch': 'feat/regional-bundle-packs', 'path': '/tmp/regional-packs'},
          {'branch': 'other', 'path': '/tmp/other'}]
 
 # 1. the open list still wins, and costs no GitHub call
-gh = Gh('feat/vic-goldfield-bundle-packs')
-open_list = [{'number': 4948, 'worktree': '/tmp/from-open-list'}]
-print('open', resolve(None, Board(open_list, trees, gh), '4948'), gh.asked)
+gh = Gh('feat/regional-bundle-packs')
+open_list = [{'number': 948, 'worktree': '/tmp/from-open-list'}]
+print('open', resolve(None, Board(open_list, trees, gh), '948'), gh.asked)
 
 # 2. the remembered branch, with no open entry
 gh = Gh(None)
-print('remembered', resolve(None, Board([], trees, gh), '4948',
-                            'feat/vic-goldfield-bundle-packs'), gh.asked)
+print('remembered', resolve(None, Board([], trees, gh), '948',
+                            'feat/regional-bundle-packs'), gh.asked)
 
 # 3. no remembered branch: GitHub's own record heals it
-gh = Gh('feat/vic-goldfield-bundle-packs')
-print('healed', resolve(None, Board([], trees, gh), '4948'), gh.asked)
+gh = Gh('feat/regional-bundle-packs')
+print('healed', resolve(None, Board([], trees, gh), '948'), gh.asked)
 
 # nothing anywhere is None, never a guess at a neighbouring tree
 gh = Gh('feat/branch-with-no-tree')
-print('none', resolve(None, Board([], trees, gh), '4948'))
-print('nogh', resolve(None, Board([], trees, None), '4948'))
+print('none', resolve(None, Board([], trees, gh), '948'))
+print('nogh', resolve(None, Board([], trees, None), '948'))
 
 # 4. a pull opened after the snapshot: in neither cached list, so its branch
 # comes from GitHub and its worktree from git itself
@@ -1036,36 +1036,36 @@ class Git:
         if self.fail:
             raise RuntimeError('git could not be read')
         return self.trees.get(branch)
-fresh = Board([], trees, Gh('fix/share-take-in'))
-fresh.worktrees = Git({'fix/share-take-in': '/tmp/share-take-in'})
-print('fresh', resolve(None, fresh, '8431'), fresh.worktrees.asked)
-listed = Board([{'number': 8431, 'branch': 'fix/share-take-in'}], [], Gh(None))
-listed.worktrees = Git({'fix/share-take-in': '/tmp/share-take-in'})
-print('listed', resolve(None, listed, '8431'), listed.github.asked)
-broken = Board([], trees, Gh('fix/share-take-in'))
+fresh = Board([], trees, Gh('fix/retry-backoff'))
+fresh.worktrees = Git({'fix/retry-backoff': '/tmp/share-take-in'})
+print('fresh', resolve(None, fresh, '431'), fresh.worktrees.asked)
+listed = Board([{'number': 431, 'branch': 'fix/retry-backoff'}], [], Gh(None))
+listed.worktrees = Git({'fix/retry-backoff': '/tmp/share-take-in'})
+print('listed', resolve(None, listed, '431'), listed.github.asked)
+broken = Board([], trees, Gh('fix/retry-backoff'))
 broken.worktrees = Git({}, fail=True)
-print('broken', resolve(None, broken, '8431'))
+print('broken', resolve(None, broken, '431'))
 
 # and opening its session hands that worktree to the action, not None
 seen = []
 server.session_action = lambda root, payload, cwd=None, pulls=None: (
-    seen.append(cwd) or types.SimpleNamespace(ok=True, message='', command=['pr-8431-converge']))
+    seen.append(cwd) or types.SimpleNamespace(ok=True, message='', command=['pr-431-converge']))
 fresh.cfg = types.SimpleNamespace(repo_root=pathlib.Path('/tmp'))
 fresh.forget_sessions = lambda: None
 handler = types.SimpleNamespace(server=types.SimpleNamespace(board=fresh))
 handler._pull_worktree = lambda *a: server.BoardHandler._pull_worktree(handler, *a)
 handler._json = lambda status, body: None
 handler._reply = lambda *a: server.BoardHandler._reply(handler, *a)
-server.BoardHandler._session(handler, {'pr': '#8431', 'action': 'converge'})
+server.BoardHandler._session(handler, {'pr': '#431', 'action': 'converge'})
 print('session', seen)
 " 2>&1)
 echo "$out" | contains "^open /tmp/from-open-list 0" \
 	&& pass "an open pull request still resolves from the open list, with no GitHub call" \
 	|| fail "open list route: $out"
-echo "$out" | contains "^remembered /tmp/vic-packs 0" \
+echo "$out" | contains "^remembered /tmp/regional-packs 0" \
 	&& pass "a dismissed one resolves from the branch it recorded, still offline" \
 	|| fail "remembered route: $out"
-echo "$out" | contains "^healed /tmp/vic-packs 1" \
+echo "$out" | contains "^healed /tmp/regional-packs 1" \
 	&& pass "and one dismissed before branches were recorded is healed from GitHub" \
 	|| fail "heal route: $out"
 echo "$out" | contains "^none None" \
@@ -1110,7 +1110,7 @@ print(p.path_of('fix/fresh') == str(fresh.resolve()), p.path_of('fix/none'))
 	|| fail "path_of: $out"
 
 echo "== a merged pull request is put back even though its worktree is gone =="
-# #5842 merged, the merge tore its worktree down, and "put back" then refused:
+# A PR merged, the merge tore its worktree down, and "put back" then refused:
 # its card is drawn only from its converge session, converge needs the branch's
 # worktree, and Claude resumes a conversation only from the folder it ran in.
 # The folder is recreated empty, so the conversation comes back whole without
@@ -1127,8 +1127,8 @@ cid = 'merged-converge-cid'
 transcript = actions._conversation_path(gone, cid)
 transcript.parent.mkdir(parents=True, exist_ok=True)
 transcript.write_text(json.dumps({'type': 'user', 'cwd': str(gone)}) + chr(10))
-workflow.set_claude_id('5842', 'converge', cid)
-workflow.remember_dismissed('5842', 'a merged fix', ['converge'], 'fix/colocated-occurrence-rows')
+workflow.set_claude_id('542', 'converge', cid)
+workflow.remember_dismissed('542', 'a merged fix', ['converge'], 'fix/duplicate-rows')
 
 # The lookup that only ever answered for a folder still on disk is unchanged.
 print('existing', actions.conversation_cwd(cid), actions.conversation_cwd(cid, existing_only=False) == gone)
@@ -1154,7 +1154,7 @@ handler._pull_worktree = lambda *a: server.BoardHandler._pull_worktree(handler, 
 handler._recreate_conversation_folder = server.BoardHandler._recreate_conversation_folder
 handler._json = lambda status, body: replies.append(body)
 try:
-    server.BoardHandler._restore_pr(handler, {'pr': '5842'})
+    server.BoardHandler._restore_pr(handler, {'pr': '542'})
     print('restored', opened == [('reopen-converge', gone)], gone.is_dir(), list(gone.iterdir()) == [])
     print('told', 'without the branch' in replies[0]['message'], workflow.recently_dismissed() == [])
 except actions.ActionError as exc:
@@ -1249,7 +1249,7 @@ rows = [
     {'pid': 2, 'ppid': 1, 'command': 'claude --permission-mode bypassPermissions --model opus --resume abc'},
     {'pid': 10, 'ppid': 0, 'command': 'bash -lc claude'},
     {'pid': 11, 'ppid': 10, 'command': '/opt/bin/claude --resume def'},
-    {'pid': 12, 'ppid': 11, 'command': 'bash -c just gate'},
+    {'pid': 12, 'ppid': 11, 'command': 'bash -c make check'},
     {'pid': 20, 'ppid': 0, 'command': 'bash'},
     {'pid': 30, 'ppid': 0, 'command': 'bash -lc claude'},
     {'pid': 31, 'ppid': 30, 'command': 'claude --resume ghi'},
@@ -1463,7 +1463,7 @@ expect "rootless ['patchly-pr-3'] what is running in it could not be read" \
 echo "== a move never cuts a turn off =="
 # The moves that interrupted sessions all killed one in the middle of a turn:
 # a tool result filed, the next model call in flight, no child process running
-# and nothing on screen the pass read as work. PR #5648's converge was killed
+# and nothing on screen the pass read as work. One converge was killed
 # 1.7s after its `gh pr merge` result landed. The transcript is what knows a
 # turn is open, so the verdict asks it, and the thread that kills asks again.
 out=$(py "
@@ -1512,7 +1512,7 @@ with p.open('a') as fh: fh.write(json.dumps(result) + chr(10))
 print('woke', m.still_at_rest(p, size), m.still_at_rest(d / 'nope', 0))
 ")
 expect "answered False" "a conversation whose last entry answered is at rest, whatever Claude filed after it"
-expect "result True" "one with a tool result filed and the model not yet answered is mid-turn: the #5648 kill"
+expect "result True" "one with a tool result filed and the model not yet answered is mid-turn: the killed-converge case"
 expect "calling True" "one whose model has asked for a tool is mid-turn"
 expect "synthetic False" "the entry Claude writes to close a dangling turn closes it"
 expect "prompt True" "a prompt the model has not answered yet is a turn in progress"

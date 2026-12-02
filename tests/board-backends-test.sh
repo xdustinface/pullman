@@ -678,7 +678,7 @@ class Box(backends.PoolPolicy):
             sent = sent.replace('[Pasted text #%d]' % n, body)
         self.ran.append(sent); self.buf, self.store = '', {}
 
-prompt = 'we need to make few changes to the bulk logbook edit tool..' + chr(10) * 2 + chr(10).join(
+prompt = 'we need to make few changes to the bulk tag edit tool..' + chr(10) * 2 + chr(10).join(
     '- point %d about the add/remove buttons and the tool selector layout' % i for i in range(14))
 box = Box()
 ok = box.send_prompt('s', prompt, '/pr ')
