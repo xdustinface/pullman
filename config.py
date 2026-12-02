@@ -17,6 +17,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import cache
 import platforms
 import sessions
 import settings
@@ -32,7 +33,6 @@ DEFAULT_PATTERNS = (
     "swiftc",
     "xcodebuild",
     "kotlinc",
-    "tippecanoe",
     "java GradleDaemon",
     "java KotlinCompileDaemon",
     # Catches a compiled test or benchmark binary run directly, which carries no
@@ -189,6 +189,22 @@ class GateConfig:
 
 
 @dataclass(frozen=True)
+class InteractiveApp:
+    """An app a person builds from, so a build hanging off it is theirs.
+
+    `match` is matched against each ancestor's whole command line, and should
+    name the running application itself, never a toolchain it bundles.
+    `services` are process names the app builds through that match no build
+    pattern of their own, so they are looked at as well.
+    """
+
+    name: str
+    match: tuple[str, ...]
+    label: str
+    services: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class ProcessConfig:
     ttl: float = 10.0
     patterns: tuple[str, ...] = ()
@@ -227,19 +243,15 @@ class ProcessConfig:
     # What a lane holder's process tree has to mention for a busy build daemon
     # to be presumed to be working for it. Lowercase; matched against the
     # lowercased command.
-    gradle_markers: tuple[str, ...] = ("gradle", "android-build")
-    # Whose build a process is, answered from its ancestry. The app markers are
-    # the running application itself, never the JVM or toolchain a process was
-    # launched with: a live false positive claimed two Studio builds while
-    # Studio was not running, because an agent had used its bundled JBR as a
-    # JAVA_HOME. `terminal_markers` are how a login shell reaches a terminal:
-    # `/usr/bin/login` covers most on macOS, and a Linux terminal's shell hangs
-    # directly off the emulator.
+    gradle_markers: tuple[str, ...] = ("gradle",)
+    # Whose build a process is, answered from its ancestry: an agent's, one of
+    # the `interactive_apps`, or a terminal's. `terminal_markers` are how a login
+    # shell reaches a terminal: `/usr/bin/login` covers most on macOS, and a
+    # Linux terminal's shell hangs directly off the emulator.
     # The agent's own process name. Checked first and decisive, because an
     # agent's shell hangs off it and that shell hangs off the user's terminal.
     agent_process: str = "claude"
-    studio_app_marker: str = "Android Studio.app/Contents/MacOS/studio"
-    xcode_app_marker: str = "Xcode.app/Contents/MacOS/Xcode"
+    interactive_apps: tuple[InteractiveApp, ...] = ()
     terminal_markers: tuple[str, ...] = (
         "/usr/bin/login",
         "iTerm.app",
@@ -266,29 +278,73 @@ class ExecProviderConfig:
     title: str | None = None
 
 
+# Where a lane's devices come from, beside the ones it lists itself: the runner
+# answering `devices --json`, or adb's attached phones and this machine's AVDs.
+DEVICE_SOURCES = ("runner", "adb")
+# What a device id may hold. It reaches the runner as an argument and names no
+# file, so this is the alphabet of an adb serial, an AVD and a simulator name.
+DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
+# A lane id names the run's status, history and log files.
+LANE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+
+
+@dataclass(frozen=True)
+class AppRunDevice:
+    """A device a lane always offers, named in the config."""
+
+    id: str
+    name: str
+    virtual: bool = False
+    # Read this device's state from `xcrun devicectl list devices`, by the name
+    # the device has there. Unset means the board takes it as available.
+    devicectl: str | None = None
+
+
+@dataclass(frozen=True)
+class AppRunLane:
+    """One thing that can run at once, with its own status, history and log."""
+
+    id: str
+    label: str
+    # What the runner is told to build, as `--platform`. Two lanes may share one.
+    platform: str
+    source: str | None = None
+    devices: tuple[AppRunDevice, ...] = ()
+    # The pull request labels that point a run at this lane, and whether it is
+    # where a run goes when the labels point nowhere or at several lanes.
+    pr_labels: tuple[str, ...] = ()
+    default: bool = False
+    # Offer to pair a phone over wireless adb. Only an adb lane can.
+    pair: bool = False
+    # Part of a device id to offer first, before the lane has run anywhere.
+    preferred: str | None = None
+    hide_avd_prefixes: tuple[str, ...] = ()
+    # What the runner shows when the app has written nothing yet.
+    empty_log_note: str | None = None
+
+
 @dataclass(frozen=True)
 class AppRunConfig:
-    """What the run commands recorded about each physical device.
+    """The lanes a run can go to, and where the runner records each one.
 
-    `platforms` is config rather than code because the device families a project
-    ships to are the project's business: a repo with one app names one, and the
-    board renders exactly the slots it is told about instead of assuming this
-    repo's iOS-and-Android pair.
+    The lanes are the project's business: a repo with one app names one, and
+    the board draws exactly the lanes it is told about.
     """
 
+    lanes: tuple[AppRunLane, ...]
+    # Where the runner writes each lane's status, history and log.
+    dir: Path
     ttl: float = 3.0
-    # Where the runner script writes too, so it moves only together with it.
-    dir: Path = Path("/tmp/patchly-app-runs")  # noqa: S108
-    platforms: tuple[str, ...] = ("ios", "android")
-    # Shown on each slot so an operator knows what the platform key means.
-    labels: dict[str, str] = field(default_factory=dict)
-    # Per lane, part of the device id to offer first when a pull request opens
-    # on that lane: a lane whose devices are read live lists them in whatever
-    # order the tool reports, which is not the order anyone prefers.
-    preferred: dict[str, str] = field(default_factory=dict)
     # The script the Run button starts. Absent means the board shows the runner
     # read-only and refuses the endpoint, rather than shelling a guess.
     runner: Path | None = None
+
+    @property
+    def lane_ids(self) -> tuple[str, ...]:
+        return tuple(lane.id for lane in self.lanes)
+
+    def lane(self, lane_id: str) -> AppRunLane | None:
+        return next((lane for lane in self.lanes if lane.id == lane_id), None)
 
 
 @dataclass(frozen=True)
@@ -604,7 +660,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
     )
     worktrees = _worktrees(on["worktrees"], source)
     processes = _processes(on["processes"])
-    appruns = _appruns(on["appruns"], repo_root)
+    appruns = _appruns(on["appruns"], repo_root, name)
     accounts = _accounts(on["accounts"], repo_root)
     trunk_red = _trunk_red(on["trunk_red"], source)
     coordinator = _coordinator(on["coordinator"])
@@ -944,33 +1000,106 @@ def _gate(table: object, repo_root: Path, source: Path | None) -> GateConfig | N
     )
 
 
-def _appruns(table: object, repo_root: Path) -> AppRunConfig | None:
+def _appruns(table: object, repo_root: Path, name: str) -> AppRunConfig | None:
     if table is None:
         return None
     if not isinstance(table, dict):
         raise ConfigError("[appruns] must be a table")
-    platforms = table.get("platforms", ["ios", "android"])
-    if not isinstance(platforms, list) or not all(isinstance(x, str) for x in platforms):
-        raise ConfigError("[appruns] platforms must be a list of strings")
-    if not platforms:
-        raise ConfigError("[appruns] needs at least one platform")
-    labels = table.get("labels", {})
-    if not isinstance(labels, dict) or not all(isinstance(v, str) for v in labels.values()):
-        raise ConfigError("[appruns] labels must be a table of strings")
-    preferred = table.get("preferred", {})
-    if not isinstance(preferred, dict) or not all(isinstance(v, str) for v in preferred.values()):
-        raise ConfigError("[appruns] preferred must be a table of strings")
-    directory = table.get("dir")
-    if directory is None:
-        raise ConfigError("[appruns] needs dir, the run-status directory")
+    moved = [key for key in ("platforms", "labels", "preferred") if key in table]
+    if moved:
+        raise ConfigError(
+            f"[appruns] {', '.join(moved)} moved into [appruns.lanes.<id>], one table per "
+            "lane with its label, platform, devices and preferred device"
+        )
+    runner = _resolve(str(table["runner"]), repo_root) if table.get("runner") else None
+    lanes = table.get("lanes")
+    if not isinstance(lanes, dict) or not lanes:
+        raise ConfigError("[appruns] needs at least one lane, as [appruns.lanes.<id>]")
+    parsed = tuple(_apprun_lane(lane_id, entry, runner) for lane_id, entry in lanes.items())
+    if sum(lane.default for lane in parsed) > 1:
+        raise ConfigError("[appruns] only one lane can be the default")
+    if table.get("dir"):
+        directory = _resolve(str(table["dir"]), repo_root)
+    else:
+        # Private to this user and named for the board, as its cache is.
+        try:
+            directory = cache.cache_dir(name) / "app-runs"
+        except OSError as exc:
+            raise ConfigError(f"[appruns] has no dir, and the default is unusable: {exc}") from exc
     return AppRunConfig(
+        lanes=parsed,
+        dir=directory,
         ttl=float(table.get("ttl", 3.0)),
-        dir=_resolve(str(directory), repo_root),
-        platforms=tuple(platforms),
-        labels={str(k): str(v) for k, v in labels.items()},
-        preferred=dict(preferred),
-        runner=_resolve(str(table["runner"]), repo_root) if table.get("runner") else None,
+        runner=runner,
     )
+
+
+def _apprun_lane(lane_id: str, table: object, runner: Path | None) -> AppRunLane:
+    where = f"[appruns.lanes.{lane_id}]"
+    if not LANE_ID_RE.fullmatch(lane_id):
+        raise ConfigError(f"{where}: a lane id is lowercase letters, digits and hyphens")
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where} must be a table")
+
+    def text(key: str, default: str | None = None) -> str | None:
+        value = table.get(key, default)
+        if value is not None and (not isinstance(value, str) or not value):
+            raise ConfigError(f"{where} {key} must be a string")
+        return value
+
+    def flag(key: str) -> bool:
+        value = table.get(key, False)
+        if not isinstance(value, bool):
+            raise ConfigError(f"{where} {key} must be true or false")
+        return value
+
+    devices = table.get("devices", [])
+    if not isinstance(devices, list):
+        raise ConfigError(f"{where} devices must be a list of tables")
+    listed = tuple(
+        _apprun_device(entry, f"{where} devices #{i + 1}") for i, entry in enumerate(devices)
+    )
+    source = text("source", "runner" if runner is not None and not listed else None)
+    if source is not None and source not in DEVICE_SOURCES:
+        raise ConfigError(f"{where} source must be one of {', '.join(DEVICE_SOURCES)}")
+    if source == "runner" and runner is None:
+        raise ConfigError(f"{where} reads its devices from the runner, but [appruns] has no runner")
+    lane = AppRunLane(
+        id=lane_id,
+        label=text("label", lane_id),
+        platform=text("platform", lane_id),
+        source=source,
+        devices=listed,
+        pr_labels=_strings(table.get("pr_labels", []), f"{where} pr_labels"),
+        default=flag("default"),
+        pair=flag("pair"),
+        preferred=text("preferred"),
+        hide_avd_prefixes=_strings(
+            table.get("hide_avd_prefixes", []), f"{where} hide_avd_prefixes"
+        ),
+        empty_log_note=text("empty_log_note"),
+    )
+    if (lane.pair or lane.hide_avd_prefixes) and lane.source != "adb":
+        raise ConfigError(f'{where} pair and hide_avd_prefixes need source = "adb"')
+    return lane
+
+
+def _apprun_device(table: object, where: str) -> AppRunDevice:
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where} must be a table")
+    device_id = table.get("id")
+    if not isinstance(device_id, str) or not DEVICE_ID_RE.fullmatch(device_id):
+        raise ConfigError(f"{where} id must be 1 to 64 letters, digits or . _ : -")
+    name = table.get("name", device_id)
+    devicectl = table.get("devicectl")
+    virtual = table.get("virtual", False)
+    if not isinstance(name, str) or not name:
+        raise ConfigError(f"{where} name must be a string")
+    if devicectl is not None and (not isinstance(devicectl, str) or not devicectl):
+        raise ConfigError(f"{where} devicectl must name the device as devicectl lists it")
+    if not isinstance(virtual, bool):
+        raise ConfigError(f"{where} virtual must be true or false")
+    return AppRunDevice(id=device_id, name=name, virtual=virtual, devicectl=devicectl)
 
 
 def _accounts(table: object, repo_root: Path) -> AccountsConfig | None:
@@ -1065,6 +1194,15 @@ def _processes(table: object) -> ProcessConfig | None:
         daemons = tuple(daemon_patterns)
     else:
         raise ConfigError("[processes] daemon_patterns must be a list of strings")
+    moved = [key for key in ("studio_app_marker", "xcode_app_marker") if key in table]
+    if moved:
+        raise ConfigError(
+            f"[processes] {' and '.join(moved)} moved to [[processes.interactive_apps]], "
+            "one entry per app with its name and match patterns"
+        )
+    markers = table.get("gradle_markers", list(ProcessConfig.gradle_markers))
+    if not isinstance(markers, list) or not all(isinstance(x, str) and x for x in markers):
+        raise ConfigError("[processes] gradle_markers must be a list of strings")
     return ProcessConfig(
         ttl=float(table.get("cache_seconds", 10)),
         patterns=base + tuple(extra),
@@ -1080,14 +1218,49 @@ def _processes(table: object) -> ProcessConfig | None:
         remnant_idle_seconds=float(table.get("remnant_idle_seconds", 600)),
         daemon_patterns=daemons,
         agent_process=str(table.get("agent_process", "claude")),
-        studio_app_marker=str(
-            table.get("studio_app_marker", "Android Studio.app/Contents/MacOS/studio")
-        ),
-        xcode_app_marker=str(table.get("xcode_app_marker", "Xcode.app/Contents/MacOS/Xcode")),
+        gradle_markers=tuple(m.lower() for m in markers),
+        interactive_apps=_interactive_apps(table.get("interactive_apps", [])),
         terminal_markers=tuple(str(m) for m in table["terminal_markers"])
         if isinstance(table.get("terminal_markers"), list)
         else ProcessConfig.terminal_markers,
     )
+
+
+def _strings(value: object, where: str, *, required: bool = False) -> tuple[str, ...]:
+    """A list of non-empty strings, or a ConfigError naming `where`."""
+    if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value):
+        raise ConfigError(f"{where} must be a list of strings")
+    if required and not value:
+        raise ConfigError(f"{where} must name at least one")
+    return tuple(value)
+
+
+def _interactive_apps(entries: object) -> tuple[InteractiveApp, ...]:
+    if not isinstance(entries, list):
+        raise ConfigError("[[processes.interactive_apps]] must be a list of tables")
+    apps = []
+    for i, entry in enumerate(entries):
+        where = f"[[processes.interactive_apps]] #{i + 1}"
+        if not isinstance(entry, dict):
+            raise ConfigError(f"{where} must be a table")
+        name = entry.get("name")
+        # "terminal" is the kind a build from a terminal is reported under.
+        if not isinstance(name, str) or not name or name == "terminal":
+            raise ConfigError(f"{where} needs a name, other than 'terminal'")
+        label = entry.get("label", f"{name} build")
+        if not isinstance(label, str) or not label:
+            raise ConfigError(f"{where} label must be a string")
+        apps.append(
+            InteractiveApp(
+                name=name,
+                match=_strings(entry.get("match"), f"{where} match", required=True),
+                label=label,
+                services=_strings(entry.get("services", []), f"{where} services"),
+            )
+        )
+    if len({app.name for app in apps}) != len(apps):
+        raise ConfigError("[[processes.interactive_apps]] names two apps the same")
+    return tuple(apps)
 
 
 def _exec_provider(table: object, index: int, source: Path | None) -> ExecProviderConfig:

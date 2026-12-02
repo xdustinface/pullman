@@ -20,9 +20,13 @@ expect() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
 echo "== what each count leaves an agent =="
 out=$(py "
 import lanes
-print('caps', [lanes.agent_cap(n) for n in (6, 5, 4, 3, 2)])
+print('caps', [lanes.agent_cap(n, 2) for n in (6, 5, 4, 3, 2)])
+print('reserve 1', [lanes.agent_cap(n, 1) for n in (4, 2)])
+print('reserve 0', [lanes.agent_cap(n, 0) for n in (4, 1)])
 ")
 expect "caps [4, 3, 2, 1, 1]" "an agent gets the total less the reserve, and never fewer than one"
+expect "reserve 1 [3, 1]" "the reserve is the pool's own, not a constant"
+expect "reserve 0 [4, 1]" "and a pool reserving nothing gives agents every lane"
 
 echo "== which lanes to hold, and which build to stop first =="
 out=$(py "
@@ -37,14 +41,14 @@ me = os.getpid()
 slot(1, me, 1000, 'ios-test')
 slot(2, me, 1200, 'gradle')
 slot(3, me, 1900, 'cargo')
-p = lanes.plan(d, 3, 6)
+p = lanes.plan(d, 3, 6, 2)
 print('wanted', p['wanted'])
 print('hold', p['hold'])
 print('evict', [(h['lane'], h['label']) for h in p['evict']])
 # Raising it again gives back only lanes the board itself is holding.
 lanes.hold(d, 4, 3)
 print('held4', (lanes.holder(d, 4) or {}).get('ours'))
-print('release', lanes.plan(d, 6, 6)['release'])
+print('release', lanes.plan(d, 6, 6, 2)['release'])
 print('refuse-taken', lanes.hold(d, 2, 3), lanes.release(d, 2))
 ")
 expect "wanted 1" "a total of 3 leaves agents one lane"
@@ -61,7 +65,7 @@ from pathlib import Path
 d = Path('$WORK/pool2'); d.mkdir(parents=True, exist_ok=True)
 # A pid that cannot be running: the pool treats such a lane as abandoned.
 (d / 'slot-4').write_text(chr(10).join(['999999', '10', 'ghost', '/w', 'b', '4']) + chr(10))
-p = lanes.plan(d, 3, 6)
+p = lanes.plan(d, 3, 6, 2)
 print('hold', p['hold'], 'evict', len(p['evict']))
 ")
 expect "hold [2, 3, 4] evict 0" \
@@ -76,8 +80,8 @@ import lanes, os
 from pathlib import Path
 d = Path('$WORK/pool-restart'); d.mkdir(parents=True, exist_ok=True)
 (d / 'slot-4').write_text(chr(10).join(['999999', '10', lanes.HOLD_LABEL + ' 3', str(d), '-', '0']) + chr(10))
-print('hold', lanes.plan(d, 3, 6)['hold'])
-r = lanes.apply(d, 3, 6, sleep=lambda s: None)
+print('hold', lanes.plan(d, 3, 6, 2)['hold'])
+r = lanes.apply(d, 3, 6, 2, sleep=lambda s: None)
 print('held', r['held'], 'mine', (lanes.holder(d, 4) or {}).get('pid') == os.getpid())
 ")
 expect "hold [2, 3, 4]" "a stale board hold is planned as a lane to take"
@@ -90,12 +94,12 @@ from pathlib import Path
 d = Path('$WORK/pool3'); d.mkdir(parents=True, exist_ok=True)
 (d / 'slot-2').write_text(chr(10).join([str(os.getpid()), '10', 'a build', '/w', 'b', '4']) + chr(10))
 # A restart, and the poll: neither names a lane, so neither ends anything.
-r = lanes.apply(d, 3, 6, sleep=lambda s: None)
+r = lanes.apply(d, 3, 6, 2, sleep=lambda s: None)
 print('held', r['held'], 'killed', len(r['killed']), 'waiting', r['waiting'])
 print('survivor', (lanes.holder(d, 2) or {}).get('label'))
 # The build finishes on its own and releases its lane; the next pass takes it.
 (d / 'slot-2').unlink()
-r = lanes.apply(d, 3, 6, sleep=lambda s: None)
+r = lanes.apply(d, 3, 6, 2, sleep=lambda s: None)
 print('after', r['held'], 'waiting', r['waiting'])
 ")
 expect "held [3, 4] killed 0 waiting [2]" \
@@ -112,7 +116,7 @@ from pathlib import Path
 d = Path('$WORK/pool-unread'); d.mkdir(parents=True, exist_ok=True)
 (d / 'slot-2').write_text(chr(10).join([str(os.getpid()), '10', 'a build', '/w/tree', 'b', '4']) + chr(10))
 lanes._process_table = lambda: None
-r = lanes.apply(d, 3, 6, sleep=lambda s: None, stop_lanes=[2])
+r = lanes.apply(d, 3, 6, 2, sleep=lambda s: None, stop_lanes=[2])
 print('killed', len(r['killed']), 'unstopped', [h['lane'] for h in r['unstopped']])
 print('survivor', (lanes.holder(d, 2) or {}).get('label'))
 ")
@@ -153,11 +157,11 @@ import os
 def slot(n, label):
     (d / f'slot-{n}').write_text(chr(10).join([str(os.getpid()), '10', label, '/w/tree', 'b', '4']) + chr(10))
 slot(1, 'below the cap'); slot(3, 'in the way')
-pool = types.SimpleNamespace(total=6, dir=str(d))
+pool = types.SimpleNamespace(total=6, reserve=2, dir=str(d))
 # Lane 1 is inside the new agent range and lane 9 does not exist, so neither is
 # stoppable; only lane 3 is. Nothing is killed here because the stub pid is this
 # test process — what is checked is which lanes the action is willing to name.
-plan = lanes.plan(d, 3, 6)
+plan = lanes.plan(d, 3, 6, 2)
 print('inway', sorted(h['lane'] for h in plan['evict']))
 r = actions.preferences._lanes_action({'lanes': 3, 'stop': [1, 9]}, pool)
 print('refused', 'nothing to stop' in r.message, 'survives', (lanes.holder(d, 1) or {}).get('label'))

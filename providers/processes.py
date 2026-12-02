@@ -565,11 +565,6 @@ def classify(
     return heavy
 
 
-# The build services Xcode and `xcodebuild` share. Which of the two asked for
-# one is not written on the service, so the name alone proves nothing.
-XCODE_BUILD_SERVICES = ("XCBBuildService", "SWBBuildService")
-
-
 def subtree_pids(rows: list[dict], root: int) -> set[int]:
     """Every pid under `root`, inclusive. Used to keep one build from being counted twice."""
     children: dict[int, list[int]] = {}
@@ -648,17 +643,12 @@ def attribute(by_pid: dict[int, dict], pid: int, cfg: ProcessConfig) -> Attribut
 
     if any(exe_name(row["command"]) == cfg.agent_process for row in chain):
         return None
-    # A marker is decided against the whole chain before the next is tried, so
-    # the order of the two is the order they are checked in, exactly as before.
-    for marker, kind, label in (
-        # Studio runs Gradle on its own, for a sync nobody clicked, so what is
-        # known is that it is working, not that someone asked it to build.
-        (cfg.studio_app_marker, "studio", "Android Studio is running Gradle work"),
-        (cfg.xcode_app_marker, "xcode", "Xcode build"),
-    ):
+    # An app is decided against the whole chain before the next is tried, so
+    # the order they are configured in is the order they are checked in.
+    for app in cfg.interactive_apps:
         for row in chain:
-            if marker in row["command"]:
-                return Attribution(kind, label, row["pid"])
+            if any(marker in row["command"] for marker in app.match):
+                return Attribution(app.name, app.label, row["pid"])
     if any(marker in row["command"] for marker in cfg.terminal_markers for row in chain):
         return Attribution("terminal", "Your build from the terminal", None)
     return None
@@ -667,13 +657,13 @@ def attribute(by_pid: dict[int, dict], pid: int, cfg: ProcessConfig) -> Attribut
 def interactive_builds(
     rows: list[dict], heavy: list[HeavyProcess], cfg: ProcessConfig
 ) -> list[InteractiveBuild]:
-    """The builds among `heavy` that are provably a person's, plus Xcode's own.
+    """The builds among `heavy` that are provably a person's, plus the apps' services.
 
     Candidates are the same rolled-up roots the outside-the-lanes panel counts,
     so anything shown in a reserved lane is exactly something that would
     otherwise have been reported there, and the two can never disagree about
-    what a build is. Xcode's build service is added on top because it carries
-    no build-tool name of its own and so matches no pattern.
+    what a build is. Each interactive app's `services` are added on top because
+    they carry no build-tool name of their own and so match no pattern.
 
     Trees are folded by the IDE instance they hang off, because one build
     legitimately owns several of them: a live Xcode build had its FFI pre-action
@@ -703,8 +693,11 @@ def interactive_builds(
         (h.pid, h.cpu, h.rss_mb, h.processes, h.command) for h in heavy
     ]
     known = {h.pid for h in heavy}
+    # A service's name says which app it serves but not who asked for the build,
+    # so it is only a candidate: its ancestry still decides.
+    services = {name for app in cfg.interactive_apps for name in app.services}
     for row in rows:
-        if exe_name(row["command"]) in XCODE_BUILD_SERVICES and row["pid"] not in known:
+        if exe_name(row["command"]) in services and row["pid"] not in known:
             cpu, rss, count = rollup(row["pid"])
             candidates.append((row["pid"], cpu, rss, count, row["command"]))
 

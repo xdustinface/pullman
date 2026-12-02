@@ -14,9 +14,10 @@ everywhere, which a constant never could.
 
 Which lanes to hold follows from how the pool is filled. Builds take the lowest
 free lane, and an agent counts free lanes only within its own cap of
-`total - RESERVED_LANES`, so the top lanes are the operator's interactive
-reserve without being marked. Holding from the top of the *agent* range down
-therefore takes lanes away from agents first and leaves that reserve intact.
+`total - reserve`, the pool's configured `reserve`, so the top lanes are the
+operator's interactive reserve without being marked. Holding from the top of
+the *agent* range down therefore takes lanes away from agents first and leaves
+that reserve intact.
 
 Writes go through a temporary file and a rename: a half-written slot file reads
 as a free lane, which is the one failure this pool must never have.
@@ -34,9 +35,6 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-# The pool's own policy, mirrored from `build-slot.sh`. Changing it there means
-# changing it here, which `scripts/tests/board-lane-cap-test.sh` enforces.
-RESERVED_LANES = 2
 # The smallest cap worth offering. Below this the machine cannot run the
 # operator's own build and an agent's at the same time, which is the pool's
 # whole purpose.
@@ -61,14 +59,14 @@ LOCK_STALE_SECONDS = 120
 _APPLY_LOCK = threading.Lock()
 
 
-def agent_cap(total: int) -> int:
-    """How many lanes an agent may fill at a total of `total`.
+def agent_cap(total: int, reserve: int) -> int:
+    """How many lanes an agent may fill at a total of `total`, holding `reserve` back.
 
     The pool's own clamp, repeated rather than inferred: an agent always sees at
     least one lane however low the total goes, or lowering the cap would stop
     every agent build instead of slowing it.
     """
-    return max(1, total - RESERVED_LANES)
+    return max(1, total - reserve)
 
 
 def _slot(pool_dir: Path, n: int) -> Path:
@@ -244,16 +242,16 @@ def release(pool_dir: Path, n: int) -> bool:
         return False
 
 
-def plan(pool_dir: Path, total: int, pool_total: int) -> dict:
-    """What has to change for the agent range to be `agent_cap(total)` wide.
+def plan(pool_dir: Path, total: int, pool_total: int, reserve: int) -> dict:
+    """What has to change for the agent range to be `agent_cap(total, reserve)` wide.
 
     Returns the lanes to hold, the lanes to give back, and the builds that are
     standing where a held lane needs to be — newest first, because a build that
     started a minute ago has the least to lose and is the one the operator means
     when they say to make room now.
     """
-    wanted = agent_cap(total)
-    agent_lanes = list(range(1, agent_cap(pool_total) + 1))
+    wanted = agent_cap(total, reserve)
+    agent_lanes = list(range(1, agent_cap(pool_total, reserve) + 1))
     keep = agent_lanes[:wanted]
     take = agent_lanes[wanted:]
 
@@ -363,6 +361,7 @@ def apply(
     pool_dir: Path,
     total: int | Callable[[], int],
     pool_total: int,
+    reserve: int,
     sleep=time.sleep,
     stop_lanes: object = (),
 ) -> dict:
@@ -385,12 +384,14 @@ def apply(
     """
     with _APPLY_LOCK:
         wanted = total() if callable(total) else total
-        return _apply(pool_dir, wanted, pool_total, sleep, stop_lanes)
+        return _apply(pool_dir, wanted, pool_total, reserve, sleep, stop_lanes)
 
 
-def _apply(pool_dir: Path, total: int, pool_total: int, sleep, stop_lanes: object) -> dict:
+def _apply(
+    pool_dir: Path, total: int, pool_total: int, reserve: int, sleep, stop_lanes: object
+) -> dict:
     wanted_stops = {int(n) for n in (stop_lanes or ())}
-    steps = plan(pool_dir, total, pool_total)
+    steps = plan(pool_dir, total, pool_total, reserve)
     for lane in steps["release"]:
         release(pool_dir, lane)
     killed, unstopped = [], []

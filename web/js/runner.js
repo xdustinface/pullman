@@ -24,9 +24,8 @@ function appRuns() {
   return panel.data.runs;
 }
 
-function runLabel(platform) {
-  const labels = (STATE && STATE.appRunLabels) || {};
-  return labels[platform] || platform;
+function runLabel(lane) {
+  return appRunLane(lane).label || lane;
 }
 
 function runPct(run) {
@@ -217,7 +216,7 @@ function openRunner() {
   el("runner").hidden = false;
   setViewHash(`runner=${RUNNER_DEV}`);
   renderRunner(true);
-  fetchDevices(true);
+  if (!FIXTURE) fetchDevices(true);
 }
 function closeRunner() {
   el("runner").hidden = true;
@@ -281,7 +280,7 @@ function followRunPhase(run) {
    Build with the rest of the runner's output instead of sitting in the App log
    where they read as something the app did. Nothing is dropped — the App view
    is simply not where a shell parse error belongs. */
-const RUNNER_DIAGNOSTIC = /^\S*app-run\.sh: line \d+:/;
+const RUNNER_DIAGNOSTIC = /^\S+\.sh: line \d+:/;
 
 // `from` is where the board says the app's own output starts, and `null` means
 // the runner has not got there yet. It is not searched for here any more: the
@@ -335,34 +334,20 @@ function visibleLog(run) {
   return wanted.filter(l => l.toLowerCase().includes(needle));
 }
 
-/* An empty app log means something different on each platform, so one shared
-   sentence is wrong on whichever tab it was not written for. */
-function emptyAppLogNote(platform) {
-  if (platform.startsWith("ios")) {
-    return "The app has not written anything yet.\n\nOn a simulator both the app's stdout and its Logger (os_log) output arrive here. On the iPhone only stdout arrives, because the console the phone relays carries nothing else — so a phone run stays sparse even when the app is running normally, and a quiet log says nothing about whether it is working.\n\nTo read the app's own logging, pick a simulator in the device menu and run it again.";
-  }
-  if (platform === "android") {
-    return "The app has not written anything yet.\n\nThe whole logcat for the app's process arrives here, so this fills up as soon as the app logs anything.";
-  }
-  if (platform === "mac") {
-    return "The desktop app has not written anything yet.\n\nIts unified log (os_log) arrives here. Its stdout does not, because macOS keeps that for an app started with `open`, so a quiet log says nothing about whether it is working.";
-  }
-  return "The app has not written anything yet.";
+/* What an empty app log means depends on how the runner reaches the app, so
+   the lane's config says it. Without that, the plain fact. */
+function emptyAppLogNote(lane) {
+  return appRunLane(lane).empty_log_note || "The app has not written anything yet.";
 }
 
-/* Lanes whose one target is the machine itself, so a picker would offer a
-   single choice that is never a choice. */
-const PICKERLESS_LANES = new Set(["mac"]);
-
 /* A lane's label, and the short tag that tells it apart when another lane
-   shares the label. The two Mac lanes are both "Mac", which is right in the
-   grouped picker, where each option names what it runs; on a tab the label
-   stands alone, so it carries its device's tag. */
+   shares the label. Two lanes both labelled "Mac" is right in the grouped
+   picker, where each option names what it runs; on a tab the label stands
+   alone, so it carries the lane's id. */
 function laneTabLabel(lane) {
   const label = runLabel(lane);
-  const shared = deviceLanes().some(other => other !== lane && runLabel(other) === label);
-  const tag = ((DEVICES[lane] || [])[0] || {}).tag || "";
-  return { label, tag: shared ? tag : "" };
+  const shared = appRunLanes().some(other => other.id !== lane && runLabel(other.id) === label);
+  return { label, tag: shared ? lane : "" };
 }
 
 function renderRunner(force) {
@@ -404,8 +389,9 @@ function renderRunner(force) {
   // picker nor the warning touches the log a reader may be selecting in. Options
   // are rebuilt only when the set changed, so a poll never yanks an open
   // dropdown out from under the person choosing.
+  // A lane offering one device or none has no choice to make, so it draws no picker.
   const devSel = el("rundevice");
-  devSel.hidden = PICKERLESS_LANES.has(run.platform);
+  devSel.hidden = (DEVICES[run.platform] || []).length <= 1;
   const wanted = deviceOptions(run.platform);
   if (devSel.dataset.for !== run.platform || devSel.innerHTML !== wanted) {
     devSel.innerHTML = wanted;
@@ -416,7 +402,7 @@ function renderRunner(force) {
   RUNNER_SIG = sig;
 
   el("runnerstop").hidden = !run.live;
-  el("runnerpair").hidden = run.platform !== "android";
+  el("runnerpair").hidden = !appRunLane(run.platform).pair;
   // The slot remembers which pull request it last held, so a finished or
   // failed run offers to start that one again — the palette is only needed to
   // run something different.
@@ -488,8 +474,7 @@ function renderRunner(force) {
         </div>`;
       }).join("")
       : `<div class="rempty">Nothing has been run on this device yet. Use <b>Run a PR</b>${
-           trunkRef() ? ` or <b>Run ${esc(trunkRef())}</b>` : ""}, or run
-         <span class="mono">/ios-run</span> / <span class="mono">/android-run</span> and it will appear here.</div>`}
+           trunkRef() ? ` or <b>Run ${esc(trunkRef())}</b>` : ""}, or start the runner yourself and it will appear here.</div>`}
     </div>`;
 
   const log = el("rlog");

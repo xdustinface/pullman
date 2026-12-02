@@ -45,7 +45,7 @@ owner = config.load(str(fixtures / "owner-board.toml"), cwd=work / "repo")
 print("owner", on(owner))
 ')
 expect "minimal ['check_verdicts', 'github']" "a config with only a name and [github] turns on the merge queue, judged by its GitHub checks"
-expect "owner ['accounts', 'app_run', 'appruns', 'converge', 'coordinator', 'fix', 'gate', 'gate_verdicts', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'trunk_red', 'work_prefix', 'worktrees']" \
+expect "owner ['accounts', 'app_pair', 'app_run', 'appruns', 'converge', 'coordinator', 'fix', 'gate', 'gate_verdicts', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'trunk_red', 'work_prefix', 'worktrees']" \
 	"a full config turns on every section it names"
 
 OUT=$(py '
@@ -53,7 +53,7 @@ for section, body in (
     ("github", "repo = \"acme/rocket\""),
     ("worktrees", ""),
     ("processes", ""),
-    ("appruns", "dir = \"runs\""),
+    ("appruns", "dir = \"runs\"\n[appruns.lanes.web]"),
     ("accounts", "command = \"acct.sh\""),
     ("trunk_red", "script = \"red.py\""),
     ("coordinator", ""),
@@ -677,6 +677,37 @@ JS
 	expect "trunk true true true false false false" "the page matches trunk patterns as the server does, a dot being a dot"
 	expect "unknown false" "and calls nothing stacked while the trunk is unknown"
 fi
+
+section "the owner's config reproduces the machine panel"
+
+# What the board used to hard-code (two reserved lanes, Studio's and Xcode's
+# builds, the `android-build` Gradle recipe, `tippecanoe`) now comes from the
+# owner's config, and reads the same.
+OUT=$(py '
+import lanes
+from providers.processes import classify, interactive_builds, matches, parse_ps
+owner = config.load(str(fixtures / "owner-board.toml"), cwd=work / "repo")
+pool = owner.pools_of("slots")[0]
+print("agents", lanes.agent_cap(pool.total, pool.reserve), lanes.agent_cap(4, pool.reserve))
+p = owner.processes
+rows = parse_ps("""  PID  PPID  %CPU     ELAPSED      TIME    RSS COMMAND
+    1     0   0.1 40-02:00:00   0:10.00  12000 /sbin/launchd
+ 3000     1  60.7 01-04:00:00  90:00.00 900000 /Applications/Android Studio.app/Contents/MacOS/studio
+ 3100  3000 480.0    04:22.00  30:00.00 800000 /opt/jdk/bin/java -cp x.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.14
+ 5000     1   0.0 01-00:00:00   1:00.00  50000 /Applications/Xcode.app/Contents/MacOS/Xcode
+ 5100  5000 210.0    03:00.00  10:00.00 600000 /Applications/Xcode.app/Contents/SharedFrameworks/SwiftBuild.framework/Versions/A/PlugIns/SWBBuildService.bundle/Contents/MacOS/SWBBuildService
+ 7000     1 150.0    03:00.00  10:00.00 600000 tippecanoe -o out.mbtiles in.geojson
+""")
+found = interactive_builds(rows, classify(rows, p, {}), p)
+print("apps", sorted((b.kind, b.label) for b in found))
+print("tippecanoe", matches("tippecanoe -o out.mbtiles", "tippecanoe", p.patterns), matches("tippecanoe -o x", "tippecanoe", config.DEFAULT_PATTERNS))
+print("gradle", p.gradle_markers)
+')
+expect "agents 4 2" "the build lanes hold two back for interactive builds, as the constant did"
+expect "apps [('Android Studio', 'Android Studio is running Gradle work'), ('Xcode', 'Xcode build')]" \
+	"a Studio build and an Xcode build are the owner's, labelled as before"
+expect "tippecanoe tippecanoe None" "tippecanoe is still watched, from the owner's own patterns rather than the defaults"
+expect "gradle ('gradle', 'android-build')" "and the android-build recipe still marks a Gradle lane"
 
 section "a board with no gate words no gate"
 

@@ -1,9 +1,9 @@
 """What is installed on each physical device, and how the current run is going.
 
-Nothing here talks to a device. `/ios-run` and `/android-run` record what they
-resolved and installed (scripts/lib/app-run-status.sh) and this reads it back,
-so the answer survives the phone being unplugged and the app being killed: it
-reports what was last *installed*, which is the question actually being asked.
+Nothing here talks to a device. The runner records what it resolved and
+installed, one status file per lane, and this reads it back, so the answer
+survives the phone being unplugged and the app being killed: it reports what
+was last *installed*, which is the question actually being asked.
 
 Progress comes from the run's own log. The build tools already print a line per
 step; the only thing that was ever missing was somewhere discoverable to put it,
@@ -18,9 +18,9 @@ from pathlib import Path
 
 from . import as_float, as_int, pid_alive, read_lines
 
-# Line order written by patchly_app_run_begin. Keep in lockstep with that
-# function: both sides address these by position, so a field inserted in the
-# middle silently reinterprets every later one.
+# The run-status file's lines, in order, as the runner writes them to
+# `run-<lane>` in the run directory. Both sides address these by position, so a
+# field inserted in the middle silently reinterprets every later one.
 FIELDS = ("pid", "epoch", "pr", "sha", "branch", "device", "worktree", "config", "phase", "step")
 
 # A phase the run script sets explicitly when the run is over. Anything else is
@@ -153,7 +153,7 @@ class DeviceRun:
 
 
 class AppRunProvider:
-    """Reads one run-status directory: one current run + history per platform."""
+    """Reads one run-status directory: one current run + history per lane."""
 
     kind = "appruns"
 
@@ -161,7 +161,7 @@ class AppRunProvider:
         self.cfg = cfg
         self.name = getattr(cfg, "name", "app runs")
         self.dir = Path(cfg.dir).expanduser()
-        self.platforms = tuple(getattr(cfg, "platforms", ()) or ("ios", "android"))
+        self.platforms = cfg.lane_ids
         # Tail offsets, kept per path so a poll reads only what was appended.
         self._offsets: dict[str, tuple[int, int]] = {}
         self._lines: dict[str, list[str]] = {}

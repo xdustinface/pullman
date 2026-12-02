@@ -291,8 +291,8 @@ check_noise_seconds = 5.0
 # extra_patterns = []
 # Replaces the built-in set outright. Leave it out to keep the defaults, which
 # cover rustc, clippy-driver, cargo, the Swift and Kotlin compilers,
-# xcodebuild, tippecanoe, the Gradle and Kotlin daemons, and Cargo's own
-# test/bench binaries.
+# xcodebuild, the Gradle and Kotlin daemons, and Cargo's own test/bench
+# binaries.
 # patterns = ["rustc", "cargo"]
 # What a matched process is actually doing, which is a different question from
 # what it is. Five things outside the cap read as five problems, and when two of
@@ -345,20 +345,19 @@ check_noise_seconds = 5.0
 # sysctl does not exist nothing is claimed about pressure at all.
 # alarm_pressure_level = 4
 # Whose build a process is, so the user's own can be shown in a reserved lane
-# rather than appearing nowhere. Answered from **ancestry**, never from the
-# toolchain a process runs on: a live false positive claimed two Android Studio
-# builds while Studio was not running, because an agent had used its bundled JVM
-# as a JAVA_HOME. These markers are the running applications themselves.
-#
-# A chain containing an agent process is checked first and wins, because an
-# agent's shell hangs off it and that shell hangs off the user's terminal, so a
-# terminal ancestor is true of agent builds as well.
+# rather than appearing nowhere. Answered from **ancestry**: an agent's, one of
+# the `interactive_apps` below, or a terminal's. A chain containing an agent
+# process is checked first and wins, because an agent's shell hangs off it and
+# that shell hangs off the user's terminal, so a terminal ancestor is true of
+# agent builds as well.
 # agent_process    = "claude"
-# studio_app_marker = "Android Studio.app/Contents/MacOS/studio"
-# xcode_app_marker  = "Xcode.app/Contents/MacOS/Xcode"
 # How a login shell reaches a terminal on this platform. `/usr/bin/login` covers
 # most of them; the app names cover terminals that do not use it.
 # terminal_markers = ["/usr/bin/login", "iTerm.app", "Terminal.app"]
+# What a lane holder's process tree has to mention for a busy Gradle daemon to
+# be presumed to be working for it, lowercase. Add the name of a build recipe
+# that runs Gradle under another name.
+# gradle_markers = ["gradle"]
 # Rows shown. The counts and totals always cover everything.
 # top = 8
 # A lane past its pool's `long_hold_seconds` whose entire process tree is under
@@ -366,6 +365,18 @@ check_noise_seconds = 5.0
 # doing nothing at all, which liveness cannot see: a compiler client blocked
 # forever on a socket whose server died holds its lane until someone notices.
 # wedge_cpu_percent = 1.0
+#
+# An app a person builds from, one entry each, checked in this order. A busy
+# build whose ancestry reaches a process matching `match` is that person's and
+# is shown in a reserved lane under `label` (default "<name> build"). Match the
+# running application itself, never a toolchain it bundles: an agent using an
+# IDE's bundled JVM as its JAVA_HOME is not the IDE building. `services` are
+# processes the app builds through that match no build pattern, so they are
+# looked at too. None are configured by default.
+# [[processes.interactive_apps]]
+# name     = "Xcode"
+# match    = ["Xcode.app/Contents/MacOS/Xcode"]
+# services = ["XCBBuildService", "SWBBuildService"]
 
 # ---------------------------------------------------------------------------
 # Claude accounts: which one every session uses, and each one's limits.
@@ -426,33 +437,72 @@ check_noise_seconds = 5.0
 # ---------------------------------------------------------------------------
 # App runs: what the Run button last put on each device, and its live log.
 # ---------------------------------------------------------------------------
-# Written by the runner through scripts/lib/app-run-status.sh, so it keeps
-# answering while a device is away. One lane per thing that can run at once, each
-# with its own build worktree, status, history and log. Every lane the server
-# runs (`actions.runs.LANE_PLATFORM`) must be listed, or its runs have no tab to show
-# in. Leave the section out and the runner, the Run button and the device picker
-# are not drawn.
+# One lane per thing that can run at once, each with its own status, history
+# and log, written by the runner into `dir`. Only the lanes listed here are
+# drawn and only their devices are read. Leave the section out and the runner,
+# the Run button and the device picker are not drawn.
+#
+# The runner is started with `--platform <platform>`, `--pr <n>` or `--ref
+# <ref>`, and `--device <id>` when a device was picked, with PULLMAN_RUN_LANE,
+# PULLMAN_RUN_DIR and PULLMAN_RUN_HOME (the directory it lives in) set. It
+# writes `run-<lane>` (one line each: pid, start epoch, pr, sha, branch, device,
+# worktree, config, phase, step), `history-<lane>` (`epoch|pr|sha|branch|ok`
+# lines) and `run-<lane>.log` into PULLMAN_RUN_DIR. In the log, a line starting
+# `app-run: streaming` marks where the build ends and the app's own output starts.
+#
+# A lane reading its devices from the runner runs `<runner> devices --json`,
+# which prints a JSON array such as
+#   [{"id": "R5CT", "name": "Pixel 8", "platform": "android", "state": "available"}]
+# `id` is required (letters, digits and `. _ : -`). `state` is available,
+# unavailable or unknown, `virtual` is true for an emulator or simulator, and
+# `lane` names the lane a device belongs to when two lanes share a platform.
+# Otherwise a device goes to every runner lane with its platform.
 # [appruns]
-# dir       = "$TMPDIR/my-app-runs"
-# `mac` is the desktop app.
-# platforms = ["ios-device", "mac", "ios-sim", "android"]
 # The Run button starts this. Remove it and the runner goes read-only.
-# runner    = "scripts/app-run.sh"
+# runner = "scripts/run-app.sh"
+# Where the runner records each lane. Defaults to a directory private to this
+# user, named for the board, in the system temp folder.
+# dir    = "$TMPDIR/my-app-runs"
 #
-# [appruns.labels]
-# ios-device = "iPhone"
-# mac        = "Mac"
-# ios-sim    = "Simulator"
-# android    = "Android"
-#
-# Which device a pull request opens on in a lane whose devices are read live,
-# by part of the device id. Otherwise the first the tool lists.
-# [appruns.preferred]
-# android = "<part of the phone's adb serial>"
+# [appruns.lanes.phone]
+# What the runner page and the picker call the lane. Defaults to its id.
+# label     = "Phone"
+# What the runner is told to build, as `--platform`. Defaults to the lane id.
+# platform  = "android"
+# Where the lane's devices come from, beside any it lists: "runner" (the
+# default when a runner is set and no devices are listed), or "adb" for the
+# phones adb has attached and this machine's own emulators.
+# source    = "adb"
+# A pull request carrying one of these labels, and no label of another lane,
+# runs here first. Otherwise it runs on the default lane, or the first one.
+# pr_labels = ["android"]
+# default   = true
+# Offer to pair a phone by QR code for wireless debugging. adb lanes only.
+# pair      = true
+# Part of a device id to offer first, before this browser has run anywhere.
+# preferred = "<part of the phone's adb serial>"
+# AVDs to leave out, such as an agent pool's headless ones. adb lanes only.
+# hide_avd_prefixes = ["ci-"]
+# What the runner says when the app has written nothing yet.
+# empty_log_note = "The app's whole logcat arrives here once it logs anything."
+# Devices this lane always offers. `devicectl` reads one's state from `xcrun
+# devicectl list devices` by its name there. `virtual` marks a simulator.
+# devices   = [{ id = "desktop", name = "This computer" }]
 
 # ---------------------------------------------------------------------------
 # Anything else worth watching: a command that prints JSON becomes a panel.
 # ---------------------------------------------------------------------------
+# Each entry is drawn in the machine panel, in this order, from one JSON object
+# its command prints (every key optional):
+#   {"title": "Nightly", "status": "red", "tone": "bad",
+#    "summary": "Running the browser suite.",
+#    "rows": [{"label": "unit", "value": "green", "tone": "ok",
+#              "detail": "at 1a2b3c", "at": 1764000000}],
+#    "link": {"url": "https://ci.example.com/run/42", "label": "Open the run"}}
+# `tone` is ok, warn or bad. A row's `value` is a chip in its tone and `at`
+# (epoch seconds) an age. A link must be http or https. An answer in any other
+# shape is shown as a fault rather than drawn. The command runs from where the
+# board was started, every `ttl` seconds.
 # [[providers]]
 # name = "disk"
 # title = "disk headroom"

@@ -643,7 +643,7 @@ EOF
 
 cat >"$WORK/bin/extra.sh" <<'EOF'
 #!/usr/bin/env bash
-echo '{"headroom": 41}'
+echo '{"status": "41 GB free", "tone": "ok", "rows": [{"label": "disk", "value": "41 GB"}]}'
 EOF
 chmod +x "$WORK/bin/extra.sh"
 
@@ -663,8 +663,10 @@ if BOARD_TEST_GH_JOIN="$WORK/join.json" dump "$WORK/join.toml" "$WORK/join.out";
     check "$WORK/join.out" "${PR}[13]['verdict'] == 'no_worktree'" \
         "a pull request with no local worktree reports unknown gate state, not a failure"
     check "$WORK/join.out" "${PR}[13]['bucket'] != 'green'" "and is never counted as gated"
-    check "$WORK/join.out" "d['panels']['exec:extra']['data']['payload'] == {'headroom': 41}" \
+    check "$WORK/join.out" "d['panels']['exec:extra']['data']['view']['status'] == '41 GB free'" \
         "a configured command's JSON becomes a panel of its own"
+    check "$WORK/join.out" "d['panels']['exec:extra']['data']['view']['rows'][0]['value'] == '41 GB'" \
+        "with its rows"
 fi
 export TMPDIR="$OUTER_TMPDIR"
 
@@ -1134,16 +1136,30 @@ EOF
 HUMAN=$(python3 - <<PYEOF 2>&1
 import json, sys
 sys.path.insert(0, "$BOARD")
-from config import DEFAULT_PATTERNS, ProcessConfig
+from config import DEFAULT_PATTERNS, InteractiveApp, ProcessConfig
 from providers.processes import classify, interactive_builds, parse_ps
 rows = parse_ps(open("$WORK/ps-human.txt").read())
-cfg = ProcessConfig(patterns=DEFAULT_PATTERNS)
+APPS = (
+    InteractiveApp("Android Studio", ("Android Studio.app/Contents/MacOS/studio",),
+                   "Android Studio is running Gradle work"),
+    InteractiveApp("Xcode", ("Xcode.app/Contents/MacOS/Xcode",), "Xcode build",
+                   ("XCBBuildService", "SWBBuildService")),
+)
+cfg = ProcessConfig(patterns=DEFAULT_PATTERNS, interactive_apps=APPS)
 found = interactive_builds(rows, classify(rows, cfg, {}), cfg)
 print(json.dumps([{"kind": b.kind, "pid": b.pid, "cpu": b.cpu, "label": b.label,
                    "pids": list(b.pids), "processes": b.processes} for b in found]))
+bare = ProcessConfig(patterns=DEFAULT_PATTERNS)
+print(json.dumps(sorted(b.kind for b in interactive_builds(rows, classify(rows, bare, {}), bare))))
 PYEOF
 )
+UNCONFIGURED=$(tail -n 1 <<<"$HUMAN")
+HUMAN=$(head -n 1 <<<"$HUMAN")
 echo "$HUMAN" >"$WORK/human.json"
+# No app is built in: with none configured, only a terminal build is claimed.
+[ "$UNCONFIGURED" = '["terminal"]' ] &&
+    pass "with no interactive app configured, only the terminal build is the user's" ||
+    fail "a board with no interactive app still claims an IDE build: $UNCONFIGURED"
 if ! python3 -c "import json;json.load(open('$WORK/human.json'))" 2>/dev/null; then
     fail "detecting interactive builds failed: $HUMAN"
 else
@@ -1156,10 +1172,10 @@ by = {b["pid"]: b for b in d}
 print(eval(sys.argv[2]))' "$WORK/human.json" "$expr" 2>&1)
         if [ "$got" = "True" ]; then pass "$what"; else fail "$what (got: $got)"; fi
     }
-    hcheck "3100 in by and by[3100]['kind'] == 'studio'" \
+    hcheck "3100 in by and by[3100]['kind'] == 'Android Studio'" \
         "a busy Gradle daemon whose ancestry reaches Studio is the user's"
     hcheck "by[3100]['label'] == 'Android Studio is running Gradle work'" \
-        "and says what is known, since Studio runs Gradle for a sync nobody clicked"
+        "and carries its app's configured label"
     # The live false positive: an agent used Studio's bundled JBR as its
     # JAVA_HOME while Studio was not running at all, and the board claimed two
     # Studio builds. The JVM a process runs on says nothing about who asked.
@@ -1169,8 +1185,8 @@ print(eval(sys.argv[2]))' "$WORK/human.json" "$expr" 2>&1)
         "the agents' daemon on the toolchain JVM is not the user's either, though it is busier"
     hcheck "3200 not in by" \
         "and an idle Studio daemon is not work in progress: idle is its resting state"
-    hcheck "5100 in by and by[5100]['kind'] == 'xcode'" \
-        "a build service whose ancestry reaches Xcode itself is the user's"
+    hcheck "5100 in by and by[5100]['kind'] == 'Xcode'" \
+        "a service the app names, whose ancestry reaches Xcode itself, is the user's"
     hcheck "6100 not in by" \
         "while the same service under an agent's xcodebuild is not, though the name matches"
     hcheck "7000 not in by" \
@@ -1214,10 +1230,16 @@ EOF
 TWO=$(python3 - <<PYEOF 2>&1
 import json, sys
 sys.path.insert(0, "$BOARD")
-from config import DEFAULT_PATTERNS, ProcessConfig
+from config import DEFAULT_PATTERNS, InteractiveApp, ProcessConfig
 from providers.processes import classify, interactive_builds, parse_ps
 rows = parse_ps(open("$WORK/ps-two-xcodes.txt").read())
-cfg = ProcessConfig(patterns=DEFAULT_PATTERNS)
+APPS = (
+    InteractiveApp("Android Studio", ("Android Studio.app/Contents/MacOS/studio",),
+                   "Android Studio is running Gradle work"),
+    InteractiveApp("Xcode", ("Xcode.app/Contents/MacOS/Xcode",), "Xcode build",
+                   ("XCBBuildService", "SWBBuildService")),
+)
+cfg = ProcessConfig(patterns=DEFAULT_PATTERNS, interactive_apps=APPS)
 found = interactive_builds(rows, classify(rows, cfg, {}), cfg)
 print(json.dumps([{"pid": b.pid, "cpu": b.cpu, "pids": sorted(b.pids)} for b in found]))
 PYEOF
@@ -1270,11 +1292,21 @@ reserve = 1
 [processes]
 enabled = true
 alert_unslotted = 99
+
+[[processes.interactive_apps]]
+name  = "Android Studio"
+match = ["Android Studio.app/Contents/MacOS/studio"]
+label = "Android Studio is running Gradle work"
+
+[[processes.interactive_apps]]
+name     = "Xcode"
+match    = ["Xcode.app/Contents/MacOS/Xcode"]
+services = ["XCBBuildService", "SWBBuildService"]
 EOF
 
 if dump "$WORK/human.toml" "$WORK/human.out"; then
     I="d['panels']['processes']['data']['interactive']"
-    check "$WORK/human.out" "len($I) == 1 and ${I}[0]['kind'] == 'studio'" \
+    check "$WORK/human.out" "len($I) == 1 and ${I}[0]['kind'] == 'Android Studio'" \
         "one free reserved lane takes one interactive build"
     check "$WORK/human.out" "d['panels']['processes']['data']['interactive_unshown'] == 2" \
         "and the ones with no lane left to appear in are counted as unshown"
@@ -1427,9 +1459,13 @@ reserve = 1
 [processes]
 enabled = true
 alert_unslotted = 99
+${3:-}
 EOF
 }
-serving_config gradle "$GSLOTS"
+# The holder runs Gradle through a recipe named `android-build`, which only the
+# configured marker says is Gradle work.
+serving_config gradle "$GSLOTS" 'gradle_markers = ["gradle", "android-build"]'
+serving_config unmarked "$GSLOTS"
 serving_config cargo "$CSLOTS2"
 
 if dump "$WORK/serving-gradle.toml" "$WORK/serving-gradle.out"; then
@@ -1449,6 +1485,12 @@ if dump "$WORK/serving-gradle.toml" "$WORK/serving-gradle.out"; then
     check "$WORK/serving-gradle.out" \
         "[h['activity'] for h in ${D}['unslotted'] if h['pid'] == 9930] == ['active']" \
         "and a bare cargo is uncapped work whatever holds the lane"
+fi
+
+if dump "$WORK/serving-unmarked.toml" "$WORK/serving-unmarked.out"; then
+    check "$WORK/serving-unmarked.out" \
+        "[h['activity'] for h in d['panels']['processes']['data']['unslotted'] if h['pid'] == 9910] == ['active']" \
+        "without the recipe in gradle_markers, the default markers do not presume it is Gradle"
 fi
 
 if dump "$WORK/serving-cargo.toml" "$WORK/serving-cargo.out"; then
@@ -3105,41 +3147,38 @@ grep -A 5 -F '⌘Z and ⇧⌘Z do nothing here' "$PAGE_SRC" | contains -F 'retur
     && pass "the terminal holds ⌘Z back from the menu's Undo" \
     || fail "the terminal lets ⌘Z through to the menu's Undo"
 
-section "the desktop app's Mac lane reads apart from the iPhone app's"
+section "two lanes sharing a label read apart on the runner"
 
-# Both Mac lanes are labelled "Mac". In the grouped picker that is right, since
-# each option names what it runs; a tab shows the label alone, so a tab whose
-# label another lane shares carries its device's own wording.
+# Two lanes can both be labelled "Mac". In the grouped picker that is right,
+# since each option names what it runs; a tab shows the label alone, so a tab
+# whose label another lane shares carries its lane id.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
     if OUT=$(page_js - 2>&1 <<'JS'
-STATE = { appRunLabels: { "ios-device": "iPhone", "mac": "Mac", "other-mac": "Mac", "ios-sim": "Simulator" } };
-DEVICES = {
-  "ios-device": [{ id: "phone", label: "iPhone (Test Phone)" }],
-  "other-mac": [{ id: "other", label: "This Mac · something else", tag: "other" }],
-  "mac": [{ id: "desktop", label: "This Mac · Desktop app", tag: "desktop" }],
-  "ios-sim": [{ id: "latest", label: "iPhone · newest iOS · simulator" }],
-};
+STATE = { appRunLanes: [
+  { id: "ios-device", label: "iPhone", empty_log_note: "Only stdout arrives from the phone." },
+  { id: "mac", label: "Mac" }, { id: "other-mac", label: "Mac" }, { id: "ios-sim", label: "Simulator" },
+] };
 let fails = 0;
 const eq = (want, got, what) => {
   if (want === got) console.log("  ok  " + what);
   else { console.log("FAIL " + what + ": want " + JSON.stringify(want) + ", got " + JSON.stringify(got)); fails++; }
 };
 const tab = lane => [laneTabLabel(lane).label, laneTabLabel(lane).tag].join("|");
-eq("Mac|desktop", tab("mac"), "a tab whose label another lane shares carries a short tag saying what it runs");
-eq("Mac|other", tab("other-mac"), "and so does the lane it shares the label with");
+eq("Mac|mac", tab("mac"), "a tab whose label another lane shares carries its lane id");
+eq("Mac|other-mac", tab("other-mac"), "and so does the lane it shares the label with");
 eq("iPhone|", tab("ios-device"), "a label no other lane shares carries no tag");
-eq("Simulator|", tab("ios-sim"), "however its device is described");
-eq(true, emptyAppLogNote("mac").includes("unified log"), "an empty desktop log says what arrives there");
-eq(true, emptyAppLogNote("ios-sim").includes("simulator"), "and every iOS lane gets the iOS note, not the generic one");
+eq("unknown", runLabel("unknown"), "a lane the board does not name is called by its id");
+eq("Only stdout arrives from the phone.", emptyAppLogNote("ios-device"), "an empty app log says what the lane's config says");
+eq("The app has not written anything yet.", emptyAppLogNote("mac"), "and the plain fact where it says nothing");
 process.exit(fails ? 1 : 0);
 JS
     ); then
         echo "$OUT" | grep '^  ok'
-        pass "the two Mac lanes read apart on the runner page"
+        pass "lanes sharing a label read apart on the runner page"
     else
-        fail "mac lane: $(echo "$OUT" | grep -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
+        fail "lane labels: $(echo "$OUT" | grep -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
 fi
 grep -q '^#runner > \.runnerbar > \* { flex-shrink: 0; white-space: nowrap; }' "$PAGE" &&
@@ -3147,32 +3186,36 @@ grep -q '^#runner > \.runnerbar > \* { flex-shrink: 0; white-space: nowrap; }' "
     grep -q '^\.rtab { flex-shrink: 0; white-space: nowrap; }' "$PAGE" &&
     pass "the runner bar's tabs and buttons stay on one line rather than wrapping" ||
     fail "a squeezed runner bar can wrap its tabs and buttons onto two lines"
-grep -q 'devSel.hidden = PICKERLESS_LANES.has(run.platform);' "$PAGE" &&
-    grep -q 'const PICKERLESS_LANES = new Set(\["mac"\]);' "$PAGE" &&
-    pass "the Mac lane draws no device picker, since its one target is this Mac" ||
-    fail "the Mac lane offers a device picker for its single target"
+grep -q 'devSel.hidden = (DEVICES\[run.platform\] || \[\]).length <= 1;' "$PAGE" &&
+    pass "a lane offering one device or none draws no picker, since there is no choice to make" ||
+    fail "a lane with a single target offers a device picker for it"
 grep -q 'groups.set(name, (groups.get(name) || "") + deviceOptions(pl, false));' "$PAGE" &&
     pass "lanes sharing a label share one group in the pull request view's picker" ||
     fail "the pull request view's picker draws a heading per lane, so 'Mac' appears twice"
 
 section "a pull request opens on the device its labels point at"
 
-# Every pull request carries component labels, so the PR
-# view's picker starts on the target those name rather than on the last pick:
-# desktop alone runs on this Mac, Android alone on the preferred phone, and
-# anything else on the iPhone, a mix of apps included.
+# A lane names the pull request labels that point at it, so the PR view's
+# picker starts on the lane those name rather than on the last pick: one lane
+# matching alone takes it, and anything else goes to the default lane.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
     if OUT=$(page_js - 2>&1 <<'JS'
 const store = {};
 localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
-STATE = { appRunPreferred: { android: "TESTSERIAL01" } };
+STATE = { appRunLanes: [
+  { id: "ios-device", pr_labels: ["ios"], default: true },
+  { id: "mac", pr_labels: ["desktop"] },
+  { id: "ios-sim" },
+  { id: "android", pr_labels: ["android"], preferred: "TESTSERIAL01", pair: true },
+] };
 DEVICES = {
   "ios-device": [{ id: "phone" }],
   "mac": [{ id: "desktop" }],
+  "ios-sim": [{ id: "latest", virtual: true }],
   "android": [
-    { id: "avd-Pixel_9" },
+    { id: "avd-Pixel_9", virtual: true },
     { id: "adb-0123456789ab-ajqUCh._adb-tls-connect._tcp" },
     { id: "adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp" },
   ],
@@ -3182,13 +3225,13 @@ const eq = (want, got, what) => {
   if (want === got) console.log("  ok  " + what);
   else { console.log("FAIL " + what + ": want " + JSON.stringify(want) + ", got " + JSON.stringify(got)); fails++; }
 };
-eq("desktop", defaultRunTarget(["desktop"]), "a desktop-only pull request opens on this Mac's desktop app");
+eq("desktop", defaultRunTarget(["desktop"]), "a pull request whose labels match one lane alone opens there");
 eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android", "enhancement"]),
-   "an Android-only one opens on the preferred phone, past an emulator and another phone listed first");
+   "on its preferred device, past an emulator and another phone listed first");
 eq("phone", defaultRunTarget(["ios"]), "an iOS one opens on the iPhone");
-eq("phone", defaultRunTarget(["ios", "android", "core"]), "a mixed one prefers the iPhone");
-eq("phone", defaultRunTarget(["android", "desktop"]), "even a mix without iOS");
-eq("phone", defaultRunTarget(["core", "ffi"]), "the shared crates alone open on the iPhone");
+eq("phone", defaultRunTarget(["ios", "android", "core"]), "one matching several lanes opens on the default lane");
+eq("phone", defaultRunTarget(["android", "desktop"]), "even when the default lane is not among them");
+eq("phone", defaultRunTarget(["core", "ffi"]), "one matching no lane opens on the default lane");
 eq("phone", defaultRunTarget([]), "and so does a pull request with no labels yet");
 eq("phone", defaultRunTarget(undefined), "or none read at all");
 rememberDevice("android", "adb-0123456789ab-ajqUCh._adb-tls-connect._tcp");
@@ -3203,11 +3246,15 @@ eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android"]
    "as does storage this browser will not give the page");
 DEVICES.android = DEVICES.android.filter(d => !d.id.includes("TESTSERIAL01"));
 eq("adb-0123456789ab-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
-   "with the preferred phone away, the first real phone, never the emulator");
-DEVICES.android = [{ id: "avd-Pixel_9" }];
+   "with the preferred phone away, the first real device, never the emulator");
+DEVICES.android = [{ id: "avd-Pixel_9", virtual: true }];
 eq("avd-Pixel_9", defaultRunTarget(["android"]), "and an emulator only when nothing else is attached");
 DEVICES.mac = [];
-eq("phone", defaultRunTarget(["desktop"]), "a lane offering nothing falls back to the iPhone");
+eq("phone", defaultRunTarget(["desktop"]), "a lane offering nothing falls back to the default lane");
+STATE.appRunLanes = STATE.appRunLanes.map(l => ({ ...l, default: false }));
+eq("phone", defaultRunTarget(["core"]), "with no default lane, the first configured lane takes it");
+STATE.appRunLanes = [];
+eq("", defaultRunTarget(["ios"]), "and a board with no lanes names no target");
 process.exit(fails ? 1 : 0);
 JS
     ); then
@@ -3223,16 +3270,17 @@ grep -q 'ev.target.dataset.picked = "1";' "$PAGE" &&
     fail "the PR view's default overrides a device the reader picked"
 out=$(PYTHONPATH="$BOARD" python3 -c "
 import config
-print(config._appruns({'dir': '/tmp/x', 'preferred': {'android': 'RFCT'}}, __import__('pathlib').Path('.')).preferred)
+from pathlib import Path
+print(config._appruns({'dir': '/tmp/x', 'lanes': {'phone': {'preferred': 'RFCT'}}}, Path('.'), 'rocket').lanes[0].preferred)
 try:
-    config._appruns({'dir': '/tmp/x', 'preferred': {'android': 3}}, __import__('pathlib').Path('.'))
+    config._appruns({'dir': '/tmp/x', 'lanes': {'phone': {'preferred': 3}}}, Path('.'), 'rocket')
     print('accepted')
 except config.ConfigError:
     print('refused')
 " 2>&1)
-[ "$out" = "$(printf "{'android': 'RFCT'}\nrefused")" ] &&
-    pass "the preferred device per lane is read from the config, and a non-string is refused" ||
-    fail "[appruns.preferred] is not read as a table of strings: $out"
+[ "$out" = "$(printf "RFCT\nrefused")" ] &&
+    pass "the preferred device is read from each lane's config, and a non-string is refused" ||
+    fail "a lane's preferred device is not read as a string: $out"
 
 section "the board's own bars move the native window"
 
@@ -3364,17 +3412,19 @@ grep -q '<key>NSLocalNetworkUsageDescription</key>' "$BOARD/shell/build.sh" \
 
 section "the runner warns when the phone it would run on is not there"
 
-# Android can be fixed from the runner by pairing again, so its warning offers
-# that; the iPhone has no such step and is only reported.
+# A lane that pairs phones can be fixed from the runner by pairing again, so its
+# warning offers that; any other lane's device is only reported.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
     if OUT=$(page_js - 2>&1 <<'JS'
 const PHONE_A = "adb-0123456789ab-ajqUCh._adb-tls-connect._tcp";
 const PHONE_B = "adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp";
+STATE = { appRunLanes: [{ id: "ios-device" }, { id: "android", pair: true }, { id: "web" }] };
 DEVICES = {
-  "ios-device": [{ id: "phone", label: "iPhone (Test Phone)", available: true }],
-  android: [{ id: "avd-Pixel_9", label: "Pixel_9 · emulator" }, { id: PHONE_A, label: "Test Phone A" }, { id: PHONE_B, label: "Test Phone B" }],
+  "ios-device": [{ id: "phone", name: "iPhone (Test Phone)", state: "available" }],
+  android: [{ id: "avd-Pixel_9", name: "Pixel_9 · emulator", virtual: true }, { id: PHONE_A, name: "Test Phone A" }, { id: PHONE_B, name: "Test Phone B" }],
+  web: [],
 };
 RUN_DEVICE = { android: PHONE_A };
 let fails = 0;
@@ -3384,22 +3434,27 @@ const eq = (want, got, what) => {
 };
 const says = (lane, text) => deviceWarning(lane).includes(text);
 eq("", deviceWarning("ios-device"), "an available iPhone says nothing");
-DEVICES["ios-device"][0].available = false;
-eq(true, says("ios-device", "iPhone (Test Phone) is not available"), "an iPhone that is away is reported");
-eq(false, says("ios-device", "Pair phone"), "with no pairing offered, since the iPhone has none");
-delete DEVICES["ios-device"][0].available;
-eq("", deviceWarning("ios-device"), "and one devicectl could not ask about is not called away");
+DEVICES["ios-device"][0].state = "unavailable";
+eq(true, says("ios-device", "iPhone (Test Phone) is not available"), "a device that is away is reported");
+eq(false, says("ios-device", "Pair phone"), "with no pairing offered, since its lane does not pair");
+DEVICES["ios-device"][0].state = "unknown";
+eq("", deviceWarning("ios-device"), "and one whose state could not be read is not called away");
+DEVICE_ERRORS = { web: "the runner's device list is not JSON" };
+eq(true, says("web", "The devices could not be listed.") && says("web", "is not JSON"),
+   "a lane whose list could not be read says why");
+DEVICE_ERRORS = {};
+eq("", deviceWarning("web"), "and a lane that does not pair says nothing about an empty list");
 rememberDevice("android", PHONE_A);
 eq("", deviceWarning("android"), "a remembered phone that is attached says nothing");
 DEVICES.android = DEVICES.android.filter(d => d.id !== PHONE_A);
 RUN_DEVICE.android = PHONE_B;
-eq(true, says("android", "Test Phone A is not connected"), "a remembered phone that is gone is named, by the label it was remembered with");
+eq(true, says("android", "Test Phone A is not connected"), "a remembered phone that is gone is named, by the name it was remembered with");
 eq(true, says("android", "Pair phone") && says("android", "Until then a run goes to Test Phone B"),
    "with pairing offered, and where a run goes meanwhile");
-DEVICES.android.push({ id: "adb-0123456789ab-NEWsfx._adb-tls-connect._tcp", label: "Test Phone A" });
+DEVICES.android.push({ id: "adb-0123456789ab-NEWsfx._adb-tls-connect._tcp", name: "Test Phone A" });
 eq("", deviceWarning("android"), "the same phone back under a new pairing suffix counts as back");
 rememberDevice("android", "avd-Pixel_9");
-DEVICES.android = [{ id: "avd-Pixel_9", label: "Pixel_9 · emulator" }];
+DEVICES.android = [{ id: "avd-Pixel_9", name: "Pixel_9 · emulator", virtual: true }];
 eq("", deviceWarning("android"), "a lane last run on an emulator never nags about phones");
 localStorage.clear();
 eq(true, says("android", "No phone is connected"), "and with nothing remembered and no phone attached, pairing one is offered");
@@ -3407,7 +3462,7 @@ process.exit(fails ? 1 : 0);
 JS
     ); then
         echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-        pass "the runner says when its phone is away, and offers pairing only for Android"
+        pass "the runner says when its device is away, and offers pairing only on a pairing lane"
     else
         fail "device warning: $(echo "$OUT" | grep FAIL | head -6 | tr '\n' ' ')"
     fi
@@ -3480,11 +3535,12 @@ grep -q 'return `<span class="prnum">#${number}</span><button class="copybtn" da
 section "the runner pairs an Android phone by QR code"
 
 # Pairing only means anything for a phone on wireless adb, so the button lives on
-# the Android tab alone, and closing the dialog stops the server's wait for it.
-grep -q 'el("runnerpair").hidden = run.platform !== "android";' "$PAGE_JS" &&
+# a lane configured with `pair` alone, and closing the dialog stops the server's
+# wait for it.
+grep -q 'el("runnerpair").hidden = !appRunLane(run.platform).pair;' "$PAGE_JS" &&
     grep -q 'else if (kind === "pairclose") closePairing();' "$PAGE_JS" &&
     grep -q 'body: JSON.stringify({ action: "cancel", id }),' "$PAGE_JS" \
-    && pass "Pair phone shows on the Android tab only, and closing the dialog cancels the wait" \
+    && pass "Pair phone shows on a pairing lane only, and closing the dialog cancels the wait" \
     || fail "the Pair phone button or its dialog lost its wiring"
 section "a request the web view never settles cannot freeze the board"
 

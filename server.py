@@ -576,7 +576,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         cfg = board.cfg.appruns
         if cfg is None:
             raise ActionError("the app runner is not configured", 409)
-        result = start_run(cfg.runner, board.cfg.repo_root, cfg.dir, payload)
+        result = start_run(cfg, board.cfg.repo_root, payload)
         # The run writes its first status before it does anything slow, so drop
         # the cached panel and the next poll shows the slot as starting rather
         # than as whatever it held before.
@@ -603,7 +603,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         cfg = board.cfg.appruns
         if cfg is None:
             raise ActionError("the app runner is not configured", 409)
-        result = stop_run(cfg.dir, cfg.platforms, payload)
+        result = stop_run(cfg.dir, cfg.lane_ids, payload)
         board.cache.expire("appruns")
         self._reply(result)
 
@@ -1033,7 +1033,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         return sessions.session_name(parsed[0], parsed[1])
 
     def _devices(self, _query: dict) -> None:
-        self._json(HTTPStatus.OK, list_devices())
+        board = self.server.board
+        self._json(HTTPStatus.OK, list_devices(board.cfg.appruns, board.cfg.repo_root))
 
     def _adb_pair_status(self, query: dict) -> None:
         found = adbpair.status((query.get("id") or [""])[0])

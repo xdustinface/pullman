@@ -450,7 +450,7 @@ function renderMachine() {
   dim("panel-machine", lanes);
 
   if (!lanes.present) {
-    el("machine").innerHTML = darkMatter() + devLane() + leaseSection(pools);
+    el("machine").innerHTML = darkMatter() + providerPanels() + leaseSection(pools);
     return;
   }
   const data = lanes.data || {};
@@ -497,38 +497,33 @@ function renderMachine() {
   // hold past its own pool's typical reads exactly as it does above.
   html += extraLanes(laneActs, prs);
   if (!loud) html += dm;
-  html += devLane();
+  html += providerPanels();
   html += leaseSection(pools);
   el("machine").innerHTML = html;
   fitLabels(el("machine"));
 }
 
-// The daily dev lane (scripts/dev-lane.sh): what it last decided about
-// origin/dev, and the dev-red claims every gate reads. Nothing when the board
-// is not configured for it.
-const LANE_TONE = { green: "ok", flake: "ok", red: "bad", blocked: "warn" };
-function devLane() {
-  const p = panel("exec:dev-lane");
-  if (!p.present) return "";
-  let html = `<div class="grouph">Dev lane ${panelChip(p)}</div>` + panelNotes(p);
-  const d = (p.data && p.data.payload) || null;
-  if (!d) return html;
-  const run = d.running;
-  html += run
-    ? `<div class="note">Running ${esc(run.doing || "")} at <code>${esc((run.sha || "").slice(0, 10))}</code>`
-      + `${run.since ? ` for ${fmtAge(now() - run.since)}` : ""}.</div>`
-    : `<div class="note">Idle until the next 05:00 pass.</div>`;
-  for (const [half, info] of Object.entries(d.halves || {})) {
-    const last = info.last;
-    const word = last ? last.verdict : "never run";
-    const where = last ? ` at <code>${esc(last.sha.slice(0, 10))}</code>, ${fmtAge(now() - last.ts)} ago` : "";
-    const detail = last && last.detail ? ` · ${esc(last.detail)}` : "";
-    html += `<div class="note"><b>${esc(half)}</b> <span class="chip ${LANE_TONE[word] || ""}">${esc(word)}</span>${where}${detail}</div>`;
+// Every `[[providers]]` entry, in config order, each drawn the same way from the
+// panel its command printed: a title with a status chip, a summary line, rows
+// and a link. The shape is documented in providers/exec_provider.py.
+function providerPanels() {
+  const panels = (STATE && STATE.panels) || {};
+  return Object.keys(panels).filter(k => k.startsWith("exec:")).map(k => providerPanel(panels[k])).join("");
+}
+
+function providerPanel(p) {
+  if (!p || !p.present) return "";
+  const v = (p.data && p.data.view) || null;
+  const chip = (text, tone) => text ? `<span class="chip ${esc(tone || "")}">${esc(text)}</span>` : "";
+  const head = [esc((v && v.title) || p.title), v ? chip(v.status, v.tone) : "", panelChip(p)];
+  let html = `<div class="grouph">${head.filter(Boolean).join(" ")}</div>` + panelNotes(p);
+  if (!v) return html;
+  if (v.summary) html += `<div class="note">${esc(v.summary)}</div>`;
+  for (const row of v.rows || []) {
+    const bits = [row.label ? `<b>${esc(row.label)}</b>` : "", chip(row.value, row.tone),
+      row.detail ? esc(row.detail) : ""].filter(Boolean).join(" ");
+    html += `<div class="note">${bits}${row.at != null ? ` · ${fmtAge(now() - row.at)} ago` : ""}</div>`;
   }
-  const claims = (d.claims || []).filter(c => c.status !== "fixed");
-  html += claims.length
-    ? claims.map(c => `<div class="note"><span class="chip ${c.status === "confirmed" ? "bad" : "warn"}">dev-red ${esc(c.status)}</span> `
-      + `<code>${esc(c.id)}</code> (${esc(c.half)})${c.note ? ` · ${esc(c.note)}` : ""}</div>`).join("")
-    : `<div class="note">No dev-red claim is open.</div>`;
+  if (v.link) html += `<div class="note">${extLink(v.link.url, "", esc(v.link.label))}</div>`;
   return html;
 }

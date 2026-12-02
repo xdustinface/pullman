@@ -63,12 +63,14 @@ def _lanes_action(payload: dict, pool: object) -> ActionResult:
     # the way rather than trusted, so this can never become a way to kill an
     # arbitrary build by asking the board to.
     asked = {int(n) for n in (payload.get("stop") or []) if str(n).strip().lstrip("-").isdigit()}
-    in_the_way = {h["lane"] for h in lanes.plan(Path(pool.dir), wanted, pool.total)["evict"]}
+    in_the_way = {
+        h["lane"] for h in lanes.plan(Path(pool.dir), wanted, pool.total, pool.reserve)["evict"]
+    }
     stop = sorted(asked & in_the_way)
     refused = sorted(asked - in_the_way)
 
     settings.set_lane_total(wanted, pool.total)
-    report = lanes.apply(Path(pool.dir), wanted, pool.total, stop_lanes=stop)
+    report = lanes.apply(Path(pool.dir), wanted, pool.total, pool.reserve, stop_lanes=stop)
     killed, waiting, unstopped = report["killed"], report["waiting"], report["unstopped"]
     said = f"{wanted} of {pool.total} lanes, {report['agents']} for agents"
 

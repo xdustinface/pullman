@@ -73,11 +73,20 @@ function withPendingPins(fromBoard) {
    on the button, so the poll re-rendering the card cannot swallow the arming
    between the two clicks. */
 let MERGE_ARMED = null;
-/* What a run can target, per platform, and which target each platform last
-   used. The android list is read live from adb, so it only ever offers phones
-   that are actually attached. */
+/* What a run can target, per lane, and which target each lane last used. A
+   lane whose devices are read live only ever offers what is actually there.
+   `DEVICE_ERRORS` says why a lane's list could not be read. */
 let DEVICES = {};
-let RUN_DEVICE = { "ios-device": "phone" };
+let DEVICE_ERRORS = {};
+let RUN_DEVICE = {};
+
+/* The board's configured app-run lanes, in order, as the snapshot sends them. */
+function appRunLanes() {
+  return (STATE && STATE.appRunLanes) || [];
+}
+function appRunLane(id) {
+  return appRunLanes().find(l => l.id === id) || {};
+}
 
 /* The lanes the board is running, in the order the server listed them.
    Read from its answer rather than named here: the last hardcoded pair emptied
@@ -91,7 +100,9 @@ async function fetchDevices(quiet) {
   try {
     const res = await fetch("/api/devices");
     if (!res.ok) return;
-    DEVICES = await res.json();
+    const body = await res.json();
+    DEVICES = body.devices || {};
+    DEVICE_ERRORS = body.errors || {};
     // Each lane lands on its own target until something is picked, so a lane
     // whose devices are read live is never left pointing at nothing.
     // A pick whose device has since gone is replaced too, or a run would be
@@ -114,19 +125,19 @@ const LAST_DEVICE_KEY = "board.lastdevice";
 function lastDevices() {
   let held = {};
   try { held = JSON.parse(localStorage.getItem(LAST_DEVICE_KEY) || "{}") || {}; } catch (e) { return {}; }
-  // Each entry carries its label as well as its id, so a phone that has dropped
+  // Each entry carries its name as well as its id, so a phone that has dropped
   // off the list can still be named. An entry from before that is its id alone.
   const out = {};
   for (const [lane, v] of Object.entries(held)) {
-    if (typeof v === "string") out[lane] = { id: v, label: v };
-    else if (v && v.id) out[lane] = { id: v.id, label: v.label || v.id };
+    if (typeof v === "string") out[lane] = { id: v, name: v, virtual: false };
+    else if (v && v.id) out[lane] = { id: v.id, name: v.name || v.label || v.id, virtual: !!v.virtual };
   }
   return out;
 }
 function rememberDevice(lane, id) {
   if (!lane || !id) return;
   const device = (DEVICES[lane] || []).find(d => d.id === id);
-  const entry = { id, label: device ? device.label : id };
+  const entry = { id, name: device ? device.name : id, virtual: !!(device && device.virtual) };
   try { localStorage.setItem(LAST_DEVICE_KEY, JSON.stringify({ ...lastDevices(), [lane]: entry })); } catch (e) {}
 }
 
@@ -142,28 +153,29 @@ function findDevice(devices, id) {
 }
 
 /* What the runner should say about the device a lane would run on, as markup,
-   or "" when there is nothing to say. Android can be fixed from here by pairing
-   again; the iPhone has no such step, so it is only reported. */
+   or "" when there is nothing to say. A lane that pairs phones can be fixed
+   from here by pairing again; any other lane's device is only reported. */
 function deviceWarning(lane) {
-  const devices = DEVICES[lane] || [];
-  if (lane === "ios-device") {
-    const phone = devices.find(d => d.id === "phone");
-    return phone && phone.available === false
-      ? `<div class="note warn"><span><b>${esc(phone.label)} is not available.</b> `
-        + `Unlock it and keep it close to this Mac, then run again.</span></div>`
-      : "";
+  if (DEVICE_ERRORS[lane]) {
+    return `<div class="note warn"><span><b>The devices could not be listed.</b> ${esc(DEVICE_ERRORS[lane])}</span></div>`;
   }
-  if (lane !== "android") return "";
+  const devices = DEVICES[lane] || [];
+  const target = devices.find(d => d.id === RUN_DEVICE[lane]) || laneTarget(lane);
+  if (target && target.state === "unavailable") {
+    return `<div class="note warn"><span><b>${esc(target.name)} is not available.</b> `
+      + `Check it is on, unlocked and connected, then run again.</span></div>`;
+  }
+  if (!appRunLane(lane).pair) return "";
   const pair = `<button class="rbtn" data-runner="pair">Pair phone</button>`;
   const last = lastDevices()[lane];
-  if (last && last.id.startsWith("avd-")) return "";
+  if (last && last.virtual) return "";
   if (last && !findDevice(devices, last.id)) {
     const instead = devices.find(d => d.id === RUN_DEVICE[lane]);
-    return `<div class="note warn"><span><b>${esc(last.label)} is not connected.</b> `
+    return `<div class="note warn"><span><b>${esc(last.name)} is not connected.</b> `
       + `If it is on and on this Wi-Fi, it needs pairing again.`
-      + `${instead ? ` Until then a run goes to ${esc(instead.label)}.` : ""}</span>${pair}</div>`;
+      + `${instead ? ` Until then a run goes to ${esc(instead.name)}.` : ""}</span>${pair}</div>`;
   }
-  if (!last && !devices.some(d => !d.id.startsWith("avd-"))) {
+  if (!last && !devices.some(d => !d.virtual)) {
     return `<div class="note warn"><span><b>No phone is connected.</b> Pair one to run on it.</span>${pair}</div>`;
   }
   return "";
@@ -179,34 +191,35 @@ function renderDeviceWarning(lane) {
 
 /* The device a lane offers first: the one it last ran on when that is still
    attached, otherwise its preferred one, otherwise its first that is not an
-   emulator, otherwise its first. */
+   emulator or simulator, otherwise its first. */
 function laneTarget(lane) {
   const devices = DEVICES[lane] || [];
   const last = lastDevices()[lane];
-  const want = ((STATE && STATE.appRunPreferred) || {})[lane];
+  const want = appRunLane(lane).preferred;
   return (last && findDevice(devices, last.id))
     || (want && devices.find(d => d.id.includes(want)))
-    || devices.find(d => !d.id.startsWith("avd-")) || devices[0] || null;
+    || devices.find(d => !d.virtual) || devices[0] || null;
 }
 
-/* Where a pull request most likely wants to run, from the component labels
-   every pull request is stamped with (scripts/label-pr.sh). Desktop alone runs
-   on this Mac, Android alone on the phone, and everything else on the iPhone:
-   iOS, a mix of apps, the shared crates alone, or no labels yet. */
+/* Where a pull request most likely wants to run, from its labels. A lane whose
+   `pr_labels` alone match takes it. Otherwise, with several lanes matching or
+   none, it goes to the default lane, or the first one configured. */
 function defaultRunTarget(labels) {
-  const apps = ["ios", "android", "desktop"].filter(a => (labels || []).includes(a));
-  const only = apps.length === 1 ? apps[0] : "";
-  const lane = only === "desktop" ? "mac" : only === "android" ? "android" : "ios-device";
-  const target = laneTarget(lane);
-  return target ? target.id : "phone";
+  const lanes = appRunLanes();
+  if (!lanes.length) return "";
+  const hits = lanes.filter(l => (l.pr_labels || []).some(x => (labels || []).includes(x)));
+  const fallback = lanes.find(l => l.default) || lanes[0];
+  const lane = hits.length === 1 ? hits[0] : fallback;
+  const target = laneTarget(lane.id) || laneTarget(fallback.id);
+  return target ? target.id : "";
 }
 
-function deviceOptions(platform, markSelected = true) {
-  // `selected` may only appear once in a select. The grouped picker joins both
-  // platforms' options, so it must set its value itself rather than let two
+function deviceOptions(lane, markSelected = true) {
+  // `selected` may only appear once in a select. The grouped picker joins every
+  // lane's options, so it must set its value itself rather than let two
   // options both claim to be the chosen one.
-  return (DEVICES[platform] || []).map(d =>
-    `<option value="${esc(d.id)}"${markSelected && RUN_DEVICE[platform] === d.id ? " selected" : ""}>${esc(d.label)}</option>`
+  return (DEVICES[lane] || []).map(d =>
+    `<option value="${esc(d.id)}"${markSelected && RUN_DEVICE[lane] === d.id ? " selected" : ""}>${esc(d.name)}</option>`
   ).join("");
 }
 
@@ -216,7 +229,7 @@ function deviceOptions(platform, markSelected = true) {
    worktree and status — which is the collision the lanes exist to prevent. */
 function deviceLane(id) {
   return deviceLanes().find(lane => (DEVICES[lane] || []).some(d => d.id === id))
-    || deviceLanes()[0] || "android";
+    || deviceLanes()[0] || "";
 }
 
 /* The confirmed click hands the pull request to the /merge skill in its own
@@ -1576,10 +1589,9 @@ function renderPRView() {
   }
   const pvSel = el("pv-device");
   if (pvSel) {
-    const labels = (STATE && STATE.appRunLabels) || {};
     const groups = new Map();
     for (const pl of deviceLanes()) {
-      const name = labels[pl] || pl;
+      const name = runLabel(pl);
       groups.set(name, (groups.get(name) || "") + deviceOptions(pl, false));
     }
     const grouped = [...groups].map(([name, opts]) =>
@@ -1600,7 +1612,7 @@ function renderPRView() {
     }
     if (!pvSel.dataset.picked || !offered(pvSel.value)) {
       const want = defaultRunTarget(pr && pr.labels);
-      pvSel.value = offered(want) ? want : offered("phone") ? "phone" : pvSel.value;
+      if (offered(want)) pvSel.value = want;
     }
   }
   const mergeB = el("pv-merge");
