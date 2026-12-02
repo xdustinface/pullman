@@ -1,7 +1,5 @@
-/* Pullman's own palette: cool neutral greys, one accent, and a status ramp.
-   Every text colour holds WCAG AA (4.5:1) on every ground and wash it sits on,
-   in both themes. A project restyles any of these through `[theme.day]` and
-   `[theme.night]` in its config, which the page sets over these values. */
+/* Pullman's palette. Every text colour holds WCAG AA (4.5:1) on every ground
+   it sits on, in both themes. `[theme.day]` and `[theme.night]` override it. */
 :root {
   --bg:      #f3f4f6;
   --canvas:  #e9ecf0;
@@ -17,12 +15,10 @@
   --shadow:  0 10px 26px -18px rgba(26, 30, 36, .5);
   --shadow-lg: 0 24px 60px -28px rgba(26, 30, 36, .65);
 
-  /* Project identity and "running". Never status. Overwritten from /api/state,
-     which carries `[theme] accent_day` and `accent_night`. */
+  /* Identity and "running", never status. `[theme]` accents override it. */
   --accent:  #2659b8;
   --accent-ink: #ffffff;
 
-  /* The semantic ramp, and what is written on a fill of it. */
   --ok:      #1a7335;
   --warn:    #855900;
   --warn-ink: #ffffff;
@@ -34,8 +30,7 @@
   /* A QR code needs a light quiet zone to scan, whatever the theme. */
   --qr-bg:   #ffffff;
 
-  /* The terminal, read back out of here by the page so there is one palette
-     rather than a second one hidden in a script. */
+  /* Read by the page for the terminal, so there is one palette. */
   --term-bg:     #f8f9fa;
   --term-fg:     #1a1e24;
   --term-cursor: var(--accent);
@@ -51,8 +46,7 @@
   --r:    10px;
   --r-lg: 14px;
 
-  /* The system's own faces. `[theme] font_ui`, `font_mono` and `font_display`
-     replace them. */
+  /* `[theme] font_ui`, `font_mono` and `font_display` replace these. */
   --ui:   system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --disp: var(--ui);
@@ -82,8 +76,8 @@
   --bad-ink: #0b0d10;
   --merged:  #b293ef;
   --idle:    #a2a9b2;
-  /* Lifted off pure black so the terminal is a surface rather than a hole, and
-     kept under `surf` so it still reads as recessed into the page. */
+  /* Lifted off black so the terminal reads as a surface, and kept under `surf`
+     so it still reads as recessed. */
   --term-bg:     #13161a;
   --term-fg:     #d9dde2;
   --term-sel:    #2a3a52;
@@ -95,30 +89,17 @@
 }
 
 * { box-sizing: border-box; }
-/* The board is a fixed, full-viewport app: the deck is 100vh and every
-   scrollable region inside it scrolls itself. The document must therefore
-   never scroll — if anything overflows, that is a layout fault to fix, not
-   a page to scroll, and letting it scroll only hides the fault. */
+/* Every region scrolls itself and the document never does: an overflow is a
+   layout fault, and letting the page scroll only hides it. */
 html, body { height: 100%; overflow: hidden; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
   font-family: var(--ui); font-size: 13.5px; line-height: 1.45;
   -webkit-font-smoothing: antialiased; overflow: hidden;
 }
-/* How much of the top belongs to the window rather than the page.
-   Zero in a browser, where there is no title bar to sit under: `just board`
-   serves this same page to a tab, and an inset there would be a gap for
-   nothing. The native shell adds `.shell` at document start and the page paints
-   the whole window, title bar included, which is what makes that strip seamless
-   instead of a band in a colour the board did not pick.
-   The traffic lights float over that strip, so every surface that starts at the
-   top keeps clear of it — otherwise the first thing in the corner sits under
-   the close button, which is both unreadable and unclickable.
-
-   Qualified with `html.shell` rather than set through a variable each surface
-   reads, so these win over the padding those surfaces set for themselves
-   further down the sheet — a variable would have been overridden by the very
-   rules it was meant to adjust, silently, and only in the shell. */
+/* Clears the native shell's title bar, where the window controls float over the
+   page. Qualified with `html.shell` so it wins over the padding each surface sets
+   further down, which a variable would not. */
 html.shell .deck { padding-top: 38px; }
 html.shell .runner { padding-top: 28px; }
 html.shell .composedim { padding-top: 52px; }
@@ -170,20 +151,15 @@ button { font: inherit; color: inherit; }
 
 /* ---- the deck ---- */
 .deck {
-  /* One row per in-flow child: the band, then the columns. The overlays
-     (runner, pull request view, todo, palette) are positioned, so they take
-     no row. Keep this in lockstep with the children — a spare `auto` row left
-     behind when a section is removed drops the columns onto it, and they then
-     size to their content and scroll the whole page instead of fitting it. */
+  /* One row per in-flow child. The overlays are positioned and take no row. A
+     spare `auto` row would drop the columns onto it and scroll the whole page. */
   display: grid; grid-template-rows: auto minmax(0, 1fr);
   height: 100vh; height: 100dvh; padding: 10px; gap: 10px; overflow: hidden; min-width: 0;
   background: radial-gradient(1200px 400px at 50% -12%, var(--accent-wash), transparent 72%), var(--bg);
 }
 
 .band {
-  /* Wraps rather than forcing a minimum width: on a narrower window (or at
-     any page zoom) an unwrapped row makes the whole board wider than the
-     viewport and cuts the right-hand column off. */
+  /* Wraps rather than forcing a minimum width, which would cut off the right-hand column. */
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px 22px; min-width: 0;
   padding: 11px 16px 12px;
   border: 1px solid var(--line); border-radius: var(--r-lg);
@@ -194,10 +170,6 @@ button { font: inherit; color: inherit; }
 .ident span { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
 
 /* --- Claude accounts ---------------------------------------------------- */
-/* One chip in the band, carrying the account every session is on and its
-   tighter meter. Everything else — the other accounts, both windows, when each
-   one resets — lives in a panel that chip opens, so the header pays for this
-   with a chip rather than a row of tiles, and the verdict keeps its place. */
 .accts { position: relative; flex: 0 0 auto; }
 .acct-chip {
   display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 11px;
@@ -213,13 +185,10 @@ button { font: inherit; color: inherit; }
 .acct-chip .met .bar { width: 22px; flex: none; }
 .acct-chip .met .pct.warn { color: var(--warn); }
 .acct-chip .met .pct.bad { color: var(--bad); font-weight: 600; }
-/* A second reading, such as the move counter, sits closer to the first than
-   to the name, with a hairline rather than a gap between them. */
 .acct-chip .met + .met { padding-left: 9px; border-left: 1px solid var(--line2); }
 .acct-chip .caret { font-size: 10px; line-height: 1; color: var(--faint); }
 .acct-chip.open { border-color: color-mix(in srgb, var(--accent) 50%, var(--line2)); background: var(--accent-wash); }
-/* The active account being out of usage is the one state worth carrying out
-   to the chip: every session is stalled until it resets. */
+/* An exhausted active account stalls every session, so it shows on the chip. */
 .acct-chip.out { border-color: color-mix(in srgb, var(--bad) 45%, var(--line2)); background: var(--bad-wash); }
 .acct-chip.out .who { color: var(--bad); }
 .acct-chip.stale .met { color: var(--warn); }
@@ -247,8 +216,6 @@ button { font: inherit; color: inherit; }
 .acct-refresh svg { width: 12px; height: 12px; }
 .acct-refresh.spin { color: var(--accent); }
 .acct-refresh.spin svg { animation: acct-spin .9s linear infinite; }
-/* One row per build a lower lane count would displace: what it is, where, and
-   how long it has been going, with the tick that ends it. */
 .lanerow { display: flex; align-items: center; gap: 10px; padding: 7px 9px; border-radius: var(--r-sm);
   cursor: pointer; border: 1px solid transparent; }
 .lanerow:hover { background: var(--surf2); border-color: var(--line); }
@@ -296,7 +263,6 @@ button { font: inherit; color: inherit; }
   border: 1px solid var(--line2); border-radius: 4px; padding: 0 5px; user-select: all; }
 .arow .why button { color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer;
   text-decoration: underline; text-underline-offset: 2px; font-size: 11px; }
-/* In use: accent wash and a filled edge. The one row that is never a button. */
 .arow.active { background: var(--accent-wash); box-shadow: inset 2px 0 0 var(--accent); cursor: default; }
 .arow.active .nm { color: var(--accent); }
 .arow.nologin, .arow.never { cursor: default; }
@@ -319,22 +285,9 @@ button { font: inherit; color: inherit; }
 .worksep { margin: 12px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); border-top: 1px solid var(--line); padding-top: 9px; display: flex; gap: 6px; }
 
 /* --- todo list --------------------------------------------------------- */
-/* The description drawer under the pull-request hero. Bounded and internally
-   scrolled: a body here runs to ten thousand characters over ten sections, and
-   an unbounded unfold would push the session terminal off the screen — which is
-   the one thing on this view somebody is always looking at. */
-/* Out of flow, floating down over the terminal rather than above it.
-   `.rmain` is a flex column where `.rlogwrap` takes what is left, so a drawer
-   that occupied real height would shrink the terminal by exactly its own — and
-   the `ResizeObserver` on the terminal host turns any such change into an
-   announced resize, which is a full redraw written into the scrollback beside
-   the copy it replaced. That is the transcript-mangling this branch had already
-   fixed once for attach/detach; opening a panel above the terminal is the same
-   fault wearing a different hat. Absolute keeps the terminal exactly the size
-   it was, so reading a description costs the session nothing.
-
-   Clipped by `.rmain`'s own `overflow: hidden` at the bottom of the view, which
-   is the wanted bound. */
+/* Bounded and scrolled, so a long body never pushes the terminal off screen. */
+/* Out of flow, over the terminal. A drawer taking real height would resize the
+   terminal, and every resize redraws into its scrollback. */
 .rhero { position: relative; }
 .prdesc { position: absolute; z-index: 20; top: calc(100% + 2px); left: -1px; right: -1px;
   background: var(--surf); border: 1px solid var(--line2); border-radius: var(--r-lg);
@@ -355,9 +308,6 @@ button { font: inherit; color: inherit; }
 .prpane .md a { color: var(--accent); }
 .prpane .md pre { background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
   padding: 10px 12px; overflow: auto; font-family: var(--mono); font-size: 12px; }
-/* The branch's newest commit on each side. Sits under the title, because "is
-   what I am looking at what is actually pushed" is a question asked of the pull
-   request itself rather than of anything inside it. */
 .prheads { margin-top: 7px; display: grid; gap: 2px; }
 .headrow { display: flex; align-items: baseline; gap: 8px; font-size: 12px; min-width: 0; }
 .headlabel { font-family: var(--mono); font-size: 11px; color: var(--mut);
@@ -375,9 +325,6 @@ button { font: inherit; color: inherit; }
 .historylist { display: grid; gap: 3px; max-height: 320px; overflow: auto; padding-right: 8px; }
 .historylist a.headsha { color: var(--accent); text-decoration: none; }
 
-/* The stack panel. Indentation carries the chain, so the rows themselves stay
-   plain: a pull request's depth is what says who it is based on, and drawing
-   connectors as well would say it twice. */
 .stacksum { color: var(--mut); font-size: 12.5px; margin-bottom: 9px; }
 .stacktree { max-height: 320px; overflow: auto; padding-right: 8px; }
 .stackroot { font-family: var(--mono); font-size: 12px; color: var(--mut);
@@ -393,10 +340,6 @@ button { font: inherit; color: inherit; }
 .prjump button { text-align: left; background: none; border: 0; color: var(--ink2);
   font: inherit; font-size: 12.5px; padding: 4px 8px; border-radius: var(--r-sm); cursor: pointer; }
 .prjump button:hover { background: var(--surf3); color: var(--accent); }
-/* The compose overlay. A dim over the whole viewport with one card centred in
-   it: the deck behind stays visible on purpose, because the saved prompts are
-   on it and writing a new one is done in their company rather than on a screen
-   that hides them. */
 .composedim { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center;
   justify-content: center; padding: 24px; background: color-mix(in srgb, var(--canvas) 72%, transparent);
   backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
@@ -416,8 +359,8 @@ button { font: inherit; color: inherit; }
 .runwarn { margin: 12px 18px 0; }
 .runwarn .note { margin: 0; display: flex; align-items: center; gap: 12px; }
 .runwarn .note .rbtn { margin-left: auto; flex-shrink: 0; }
-/* White behind the code whatever the theme: a phone camera reads dark modules on
-   a light field, and an inverted code is one many scanners refuse. */
+/* White behind the code in both themes: scanners read dark modules on a light
+   field, and many refuse an inverted code. */
 .pairqr { justify-self: center; width: 260px; height: 260px; background: var(--qr-bg); border-radius: var(--r-sm); }
 .pairqr svg { width: 100%; height: 100%; display: block; }
 .pairhow { font-size: 13px; line-height: 1.5; color: var(--mut); }
@@ -427,9 +370,7 @@ button { font: inherit; color: inherit; }
 .composeplain { display: inline-flex; align-items: center; gap: 5px; font-size: 12px;
   color: var(--mut); cursor: pointer; user-select: none; }
 .composeplain input { accent-color: var(--accent); }
-/* Wider than the compose dialog: this one holds rows of prompts to recognise,
-   not a box to type in, and a narrow column truncates the very words the card
-   is being picked by. Bounded so it stays a dialog rather than a page. */
+/* Wider than the compose dialog, so a prompt row is not truncated. */
 .composecard.wide { width: min(760px, 100%); }
 .trashlist { display: grid; gap: 6px; max-height: min(58vh, 520px); overflow-y: auto;
   padding-right: 4px; }
@@ -450,37 +391,25 @@ button { font: inherit; color: inherit; }
   font-family: inherit; cursor: pointer;
 }
 .runnerbtn:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
-/* A red trunk, in the band. The same button as the runner's, in the colour of
-   what it reports, because it outranks everything else on the board. */
 .runnerbtn.trunkred { border-color: color-mix(in srgb, var(--bad) 45%, transparent);
   background: var(--bad-wash); color: var(--bad); font-weight: 500; }
 .runnerbtn.trunkred.waiting { border-color: color-mix(in srgb, var(--warn) 45%, transparent);
   background: var(--warn-wash); color: var(--warn); }
 .runnerbtn.trunkred.absent { border-color: var(--line2); background: var(--surf2); color: var(--mut); }
-/* The coordinator, when it has a question or has stopped. */
 .runnerbtn.coord.needs { border-color: color-mix(in srgb, var(--warn) 45%, transparent);
   background: var(--warn-wash); color: var(--warn); }
 
-/* `hidden` must beat the layout display below. A bare `display: flex` on a
-   fixed, full-cover element outranks the UA stylesheet's `[hidden]` rule, which
-   paints this over the whole board permanently. */
+/* `hidden` must beat the `display: flex` below, which outranks the UA `[hidden]` rule. */
 .runner[hidden], .palette[hidden], .composedim[hidden] { display: none !important; }
-/* The same for a panel, a control or the demo switch this board's config leaves out. */
 .panel[hidden], .mq[hidden], .mq .caveat[hidden], .chrome button[hidden], .composeplain[hidden] { display: none !important; }
-/* `inset: 0` alone sizes this to the *layout* viewport, which is not always
-   the viewport you can see — a measured run had the overlay 1001px tall in an
-   877px window, putting the bottom of the terminal (and so the prompt) off
-   screen. `100dvh` tracks the visible viewport, and the max-height keeps it
-   from ever exceeding it. */
+/* `inset: 0` alone sizes this to the layout viewport, which can be taller than the
+   visible one and push the prompt off screen. `100dvh` tracks the visible one. */
 .runner { position: fixed; inset: 0; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
 .runnerbar { display: flex; align-items: center; gap: 14px; padding: 11px 18px; background: var(--surf); border-bottom: 1px solid var(--line); }
-/* Every tab and button stays one line. A squeezed row wrapped the text inside
-   each of them and doubled the bar's height; now whole pieces move to a second
-   row instead, and only when the window is too narrow for one. */
+/* Tabs and buttons never wrap their text. Whole pieces move to a second row instead. */
 #runner > .runnerbar { flex-wrap: wrap; row-gap: 10px; }
 #runner > .runnerbar > * { flex-shrink: 0; white-space: nowrap; }
-/* The buttons move as one group, kept to the right, so a narrow window drops
-   them to a row of their own rather than splitting them across two. */
+/* The buttons move as one group, so a narrow window drops them to a row of their own. */
 .racts { display: flex; align-items: center; gap: 14px; margin-left: auto; }
 .runnerbar > b { font-family: var(--disp); font-size: 23px; font-weight: 700; }
 .rtabs { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -497,63 +426,37 @@ button { font: inherit; color: inherit; }
 .logfilter { width: 150px; padding: 3px 9px; border-radius: var(--r-sm); border: 1px solid var(--line2); background: var(--surf2); color: var(--ink); font-family: var(--mono); font-size: 11.5px; }
 .logfilter:focus { outline: none; border-color: var(--accent); }
 .rlog:focus { outline: none; }
-/* A finished run's log is indistinguishable from a live one, which is how a
-   stale failure gets read as the current state. Say so explicitly. */
+/* A finished run's log looks just like a live one, so it says so. */
 .logdone { padding: 7px 16px; font-size: 11.5px; color: var(--mut); background: var(--surf2); border-bottom: 1px solid var(--line); }
 .rbtn.go { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
-/* A pinned control reads as engaged rather than as another idle button. */
 .rbtn.tiny.on { border-color: var(--accent); }
-/* The pin on a card: a bare glyph, no button chrome, since the card around it
-   is already the click target and a second bordered thing to aim at reads as a
-   competing action rather than as a toggle on this one. */
+/* A bare glyph: the card around it is already the click target. */
 .pinbtn { background: none; border: 0; padding: 0 5px 0 0; cursor: pointer; font-size: 11px;
   opacity: 0.28; filter: grayscale(1); line-height: 1; }
 .pinbtn:hover { opacity: 0.75; filter: none; }
 .pinbtn.on { opacity: 1; filter: none; }
-/* The mark beside a name says pinned without being a control. */
 .pinmark { font-size: 10.5px; }
 
-/* `grid-auto-rows: minmax(0, 1fr)` is load-bearing: a grid row defaults to its
-   content's max-content height, and the terminal's content is as tall as its
-   scrollback, so without it the row grows past the viewport and takes the page
-   with it. Every wrapper below repeats `min-height: 0` for the same reason —
-   a flex item's default `min-height: auto` refuses to shrink below content. */
+/* `minmax(0, 1fr)` is load-bearing: a row defaults to its content's height, and the
+   terminal's content is its whole scrollback. The wrappers below repeat
+   `min-height: 0` because a flex item's default `min-height: auto` refuses to shrink. */
 .runnerbody { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 320px; grid-auto-rows: minmax(0, 1fr); gap: 16px; padding: 16px 18px; min-height: 0; overflow: hidden; }
-/* The PR view carries no side panel, so it must not reserve the column for one. */
 .runnerbody.one { grid-template-columns: minmax(0, 1fr); }
-/* The terminal is why this is a cover view, so it takes the height. */
 .rlogwrap.term { display: flex; flex-direction: column; min-height: 0; }
-/* The xterm element is taken out of flow entirely (absolute, filling this
-   box), so however many rows it holds it can never size anything above it.
-   That is the only arrangement where a terminal cannot grow the page. */
-/* The padding is declared here AND mirrored as the absolute child's inset, and
-   the two must stay equal: the fit addon sizes the terminal from this box's
-   client height minus its padding, so padding that exists only as an inset is
-   height the fit hands out as rows and the element then has nowhere to draw —
-   which cost exactly the bottom row, the one carrying the prompt. */
 .pvterm { position: relative; flex: 1 1 0; min-height: 0; margin: 0 12px 12px;
   background: var(--term-bg); border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
-/* The breathing room is the terminal element's own padding, not this box's,
-   because that is the padding the fit addon subtracts when it works out how
-   many rows fit. Padding on the box instead is height fit hands out as rows
-   the element has nowhere to draw — it cost exactly the bottom row, the one
-   with the prompt on it. `height: auto` matters for the same reason: a
-   `height: 100%` resolves against the padding box and cancels the inset. */
+/* The xterm element is absolute, so its rows never size anything above it. The
+   padding is its own because the fit addon subtracts the element's padding when it
+   counts rows. A `height: 100%` would resolve against the padding box. */
 .pvterm .xterm { position: absolute !important; inset: 0; height: auto !important;
   padding: 8px 4px 8px 10px; }
-/* Held invisible while the opening burst is collected, so the history is never
-   painted arriving. `visibility` rather than `display`, because the fit addon
-   measures this box and a `display: none` would hand it a zero and settle the
-   terminal on its 80x24 default. */
+/* Hidden while the opening burst is collected. `visibility`, not `display`, so the
+   fit addon still measures a real size rather than settling on 80x24. */
 .pvterm.loading .xterm { visibility: hidden; }
 .pvterm .xterm-viewport { height: 100% !important; }
 .pvterm .xterm-viewport::-webkit-scrollbar { width: 9px; }
 .pvterm .xterm-viewport::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 5px; }
-/* The workflow's word on a card: one line, coloured like the state it names. */
 .wfstrip { font-size: 11.5px; font-weight: 600; margin: 3px 0 1px; }
-/* A work card folded onto the card of the pull request its run opened. Inset
-   and railed so it reads as something the card is carrying rather than as
-   another line the card is saying about itself. */
 .foldwork { margin: 5px 0 1px; padding: 4px 8px; border: 1px solid var(--line);
   border-left: 2px solid var(--warn); border-radius: var(--r-sm); background: var(--surf2);
   font-size: 11px; }
@@ -561,18 +464,14 @@ button { font: inherit; color: inherit; }
   border-left-color: var(--accent); background: var(--accent-wash); }
 .foldwork .fwtop { display: flex; align-items: center; gap: 8px; }
 .foldwork .fwmeta { display: flex; align-items: center; gap: 7px; margin-top: 2px; }
-/* The name takes the width and gives it back, but only on its own line: sharing
-   one with the state and the button, it is what a narrow column squeezes out —
-   and a row that has lost its name no longer says which run it is carrying. */
+/* The name gets its own line, so a narrow column never squeezes it out. */
 .foldwork b { flex: 1 1 auto; min-width: 0; font-size: 11.5px; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
 .foldwork .fwtop .rbtn { flex: 0 0 auto; }
 .foldwork .age { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
 .basechip { font-family: var(--mono); font-size: 10.5px; color: var(--faint); font-weight: 500; }
 .basechip.stacked { color: var(--warn); font-weight: 700; }
-/* The app's own CPU / memory readings, under the controls that ran it. Sits
-   between the session header and the terminal, so it never competes with the
-   transcript for height: fixed rows, no growth as samples accumulate. */
+/* Fixed rows, so the readings never take height from the terminal. */
 .vitals { flex: none; margin: 0 12px 8px; padding: 6px 8px; border: 1px solid var(--line);
   border-radius: var(--r-sm); background: var(--surf2); }
 .vhead { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
@@ -581,8 +480,6 @@ button { font: inherit; color: inherit; }
 .vmeta { font-size: 11px; color: var(--faint); }
 .vrow { display: flex; align-items: center; gap: 8px; height: 30px; }
 .vlabel { flex: none; width: 52px; font-size: 11px; color: var(--mut); }
-/* The line takes whatever width is left, which is what makes two rows read as
-   one chart of the same window rather than two unrelated ones. */
 .spark { flex: 1 1 auto; height: 26px; min-width: 0; }
 .spark polyline { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke;
   stroke-linejoin: round; stroke-linecap: round; }
@@ -592,9 +489,6 @@ button { font: inherit; color: inherit; }
 .vpeak { flex: none; width: 92px; text-align: right; font-size: 11px; color: var(--faint); }
 
 .savednote { padding: 8px 4px 4px; color: var(--mut); font-size: 12px; }
-/* The one place a colour was pinned outside the palette, and it was a light
-   grey — legible over a dark card and very nearly invisible over a light one,
-   so a saved review could not be read in day at all. */
 .savedreview { margin: 0; padding: 6px 4px 10px; overflow: auto; max-height: calc(100% - 40px);
   font-family: var(--mono);
   font-size: 12px; line-height: 1.5; white-space: pre-wrap; color: var(--ink2); }
@@ -602,19 +496,16 @@ button { font: inherit; color: inherit; }
 .card.wf-bad { border-left: 3px solid var(--bad); }
 .card.wf-ok { border-left: 3px solid var(--ok); }
 .card.wf-idle { border-left: 3px solid var(--line2); }
-/* GitHub's merged purple: the card is done, kept only for its live sessions.
-   The wash covers the whole cell so it can never read as one of the green
-   workflow states it sat in before the merge. */
+/* GitHub's merged purple. The wash covers the whole cell so it never reads as one
+   of the green workflow states. */
 .card.merged {
   border-left: 3px solid var(--merged);
   border-color: color-mix(in srgb, var(--merged) 40%, var(--line));
   background: color-mix(in srgb, var(--merged) 9%, var(--surf2));
 }
 .card.merged .n, .card.closedpr .n { display: flex; align-items: center; gap: 5px; }
-/* What GitHub answered when the board itself had nothing. Deliberately not a
-   card: a card here is something the board is holding, and these are not —
-   they are somewhere else, offered for reading. So they are rows, and the one
-   being read opens underneath itself rather than replacing the list. */
+/* Search results the board is not holding, so rows rather than cards. The one
+   being read opens beneath itself. */
 .ghnote {
   display: flex; align-items: center; gap: 9px; margin-bottom: 9px;
   padding: 9px 12px; border-radius: var(--r-sm); font-size: 12.5px;
@@ -637,9 +528,6 @@ button { font: inherit; color: inherit; }
 .ghrow .mid { flex: 1; min-width: 0; }
 .ghrow h5 { margin: 0 0 3px; font-size: 12.5px; font-weight: 600; line-height: 1.3; }
 .ghrow .meta { display: flex; flex-wrap: wrap; gap: 4px 8px; font-family: var(--mono); font-size: 10px; color: var(--mut); }
-/* The overview, opened under the row it belongs to and framed as one piece with
-   it: its top border is the row's bottom, so the two read as something that
-   grew rather than as a second thing that appeared. */
 .ghopen {
   border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--line)); border-top: 0;
   border-radius: 0 0 var(--r-sm) var(--r-sm); background: var(--surf);
@@ -656,9 +544,7 @@ button { font: inherit; color: inherit; }
 .ghopen .oacts { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 13px; }
 .ghopen .omore { margin-top: 8px; font-size: 11px; color: var(--faint); }
 
-/* The slim form of a gone pull request: the id row, then the whole title —
-   clamping it read as a broken card, and the branch line, status and footer
-   are what the slimness actually saves. */
+/* A gone pull request keeps its whole title. Clamped, it reads as a broken card. */
 .card.gonecard { padding: 6px 9px 8px; }
 .card.gonecard .n { min-width: 0; }
 .chip.merged { color: var(--merged); border: 1px solid color-mix(in srgb, var(--merged) 45%, transparent); background: color-mix(in srgb, var(--merged) 13%, transparent); }
@@ -672,14 +558,10 @@ button { font: inherit; color: inherit; }
 .chip.closedpr { color: var(--bad); border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); background: color-mix(in srgb, var(--bad) 13%, transparent); }
 .dismiss { margin-left: auto; border: 1px solid var(--line2); background: none; color: var(--mut); border-radius: 5px; cursor: pointer; font-size: 11px; line-height: 1; padding: 2px 6px; }
 .dismiss:hover { color: var(--bad); border-color: var(--bad); }
-/* Sits where the exit would be, so the card does not reflow when the work stops
-   and the button takes its place. */
+/* Sits where the exit would be, so the card does not reflow when the work stops. */
 .stillworking { margin-left: auto; color: var(--mut); font-size: 11px; line-height: 1;
   padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; }
 [data-merge].armed { background: var(--bad); border-color: var(--bad); color: var(--bad-ink); }
-/* The prompt backlog drawer. Rows borrow the trash list's shape rather than the
-   work card's: this is a list read top to bottom to know what happens next, not
-   a set of cards to pick one out of. */
 .blhead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .blhead .sp { flex: 1; }
 .blrow { display: flex; align-items: center; gap: 9px; padding: 7px 9px; margin-bottom: 5px;
@@ -715,31 +597,19 @@ button { font: inherit; color: inherit; }
 .rbar { height: 5px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .rbar > i { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width .4s ease; }
 .rlogwrap { flex: 1; display: flex; flex-direction: column; min-height: 0; background: var(--surf); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow); overflow: hidden; }
-/* The status chip on this row carries a whole sentence, so the row has to say
-   what gives way when it does not fit. Without that the chip kept its full
-   width, the controls were squeezed until their own labels wrapped, and the
-   last of them was pushed past the edge into the wrap's `overflow: hidden` —
-   an unreachable Merge button and a two-line "Run gate". */
+/* The status chip gives way first, so the controls are never squeezed or pushed out of view. */
 .rlogwrap > header {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
   padding: 10px 15px; border-bottom: 1px solid var(--line); min-width: 0;
 }
-/* Never shrink and never wrap their own label: a control narrower than its text
-   is worse than a row one line taller. Wrapping the row is the last resort, and
-   it only happens once the chip has already given up everything it can. */
+/* Controls never shrink or wrap their label. The row wraps only once the chip
+   has given up all it can. */
 .rlogwrap > header .rbtn, .rlogwrap > header select { flex: none; white-space: nowrap; }
-/* `flex-basis: 0` is what makes the chip give way *before* the row wraps: a
-   flex line is broken on the items' natural widths, so a chip measured at its
-   full sentence pushes the controls onto a second line before shrinking is ever
-   considered. Contributing nothing to that measurement instead, it takes the
-   slack when there is some and surrenders it when there is not. The floor is
-   where it stops: below that the row wraps, which is the right answer once even
-   an abbreviated status cannot share a line with the controls. */
+/* `flex-basis: 0` makes the chip shrink before the row wraps, since a flex line
+   breaks on natural widths. Below the floor the row wraps. */
 .rlogwrap > header #pv-live {
   flex: 1 1 0; min-width: 8ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-/* Each open session in the chip switches the terminal to it, and the one on
-   screen is the one underlined solid. */
 #pv-live .pvkind { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 #pv-live .pvkind.on { text-decoration: underline solid; }
 .rlogwrap > header span.t { flex: none; font-family: var(--disp); font-size: 16px; text-transform: uppercase; letter-spacing: .05em; }
@@ -749,7 +619,6 @@ button { font: inherit; color: inherit; }
 .rlog .lg-warn { color: var(--warn); }
 .rlog .lg-ok { color: var(--ok); }
 .rlog .lg-app { color: var(--ink); }
-/* Build chatter stays readable but recedes, so the lines above carry the eye. */
 .rlog .lg-dim { color: var(--faint); }
 .rside { background: var(--surf); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow); overflow: auto; }
 .rside > header { padding: 11px 15px; border-bottom: 1px solid var(--line); font-family: var(--disp); font-size: 16px; text-transform: uppercase; letter-spacing: .05em; }
@@ -776,8 +645,7 @@ button { font: inherit; color: inherit; }
 .link.bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); background: var(--bad-wash); color: var(--bad); }
 
 /* ---- panels ---- */
-/* Every track may shrink: fixed side columns are what made the board wider
-   than a narrow window, which then clipped the right-hand one entirely. */
+/* Every track may shrink, so a narrow window never clips the right-hand panel. */
 .main { display: grid; grid-template-columns: minmax(0, 372px) minmax(0, 1fr) minmax(0, 300px);
   gap: 10px; min-height: 0; min-width: 0; }
 /* A panel the config leaves out gives its width to the ones that are left. */
@@ -823,10 +691,6 @@ button { font: inherit; color: inherit; }
 .grouph:first-child { margin-top: 1px; }
 .grouph::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 
-/* A lane card is sized by what it has to say, not the other way round. Its
-   label, what its process tree is doing and where the build came from all get
-   room to wrap; when there are more lanes than fit, the panel body scrolls and
-   the page still does not. */
 .lane {
   display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 9px; align-items: start;
   padding: 8px 9px; border-radius: 8px; border: 1px solid var(--line);
@@ -836,8 +700,7 @@ button { font: inherit; color: inherit; }
 .lane.wedged { border-color: color-mix(in srgb, var(--bad) 55%, var(--line)); background: var(--bad-wash); }
 .lane.wedged .n { background: var(--bad); color: var(--bad-ink); }
 .lane.free { border-style: dashed; background: transparent; }
-/* A lane the board is holding. Deliberate, so it reads like a free lane rather
-   than like a build in trouble. */
+/* Deliberate, so it reads like a free lane rather than a build in trouble. */
 .lane.held { border-style: dashed; background: transparent; }
 /* The user's own build. Accent means identity and "running", never status. */
 .lane.human { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-wash); }
@@ -852,9 +715,8 @@ button { font: inherit; color: inherit; }
 .lane b, .qrow .mid b {
   font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; min-width: 0;
 }
-/* The label gets two whole lines before anything is thrown away, and the chips
-   beside it wrap to their own line rather than being clipped: the `wedged` and
-   `gone` badges are the one thing on a lane row that must never go missing. */
+/* The label gets two lines, and the chips wrap rather than clip: `wedged` and
+   `gone` must never go missing. */
 .lane b .lbl, .qrow .mid b .lbl {
   min-width: 0; overflow: hidden; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
@@ -871,7 +733,6 @@ button { font: inherit; color: inherit; }
 .lane .barwrap { width: 100%; margin-top: 4px; }
 .lane .bud { font-family: var(--mono); font-size: 9.5px; line-height: 1.35; color: var(--faint); }
 
-/* A second pool's lanes: the same row, sized for holds measured in seconds. */
 .lane.compact { padding: 5px 8px; gap: 7px; margin-bottom: 4px; }
 .lane.compact .n { width: 17px; height: 17px; font-size: 9.5px; border-radius: 5px; }
 .lane.compact { grid-template-columns: 17px minmax(0, 1fr) auto; }
@@ -922,18 +783,13 @@ button { font: inherit; color: inherit; }
 .dmhead .why { flex-basis: 100%; margin-top: 4px; font-size: 10.5px; color: var(--mut); }
 .dmhead.hot .why { color: var(--bad); }
 .dmhead .aside { flex-basis: 100%; margin-top: 3px; font-size: 10.5px; color: var(--faint); }
-/* The class a row is in, in the panel's own words, beside the name rather than
-   under it. Parked and left-over rows read quieter than a running build. */
 .dm .hd { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .dm .cls { font-size: 9.5px; color: var(--faint); white-space: nowrap; flex: none; }
 .dm .cls.active { color: var(--mut); }
-/* Informational rows stay legible but stop competing with the alarm state. */
 .dm.calm .c { color: var(--mut); }
 
-/* A started session that is not running now. Deliberately "closed" rather than
-   "evicted": the board cannot tell its own keep-warm reclaim from a Claude that
-   exited on its own, and blaming the reclaim for both would be a claim nothing
-   measured. Either way Open resumes it, which is what the reader needs. */
+/* "Closed" rather than "evicted": the board cannot tell its own reclaim from a
+   Claude that exited by itself. */
 .chip.closed { color: var(--mut); border-color: var(--line2); }
 
 /* ---- merge queue ---- */
@@ -954,23 +810,17 @@ button { font: inherit; color: inherit; }
   padding: 5px 16px; border-bottom: 1px solid var(--line);
   background: var(--surf2); font-size: 10.5px; color: var(--mut);
 }
-/* Every track bottoms out at zero, because a bare `fr` still honours its
-   content's minimum: one unwrappable line in one card — a nowrap title, a
-   long token — inflates its whole column, shoves the next column out of the
-   panel and the page into a horizontal scroll. */
+/* Every track bottoms out at zero, because a bare `fr` honours its content's
+   minimum and one unwrappable line would widen its whole column. */
 .buckets { display: grid; grid-template-columns: minmax(0, 1.34fr) minmax(0, 1fr) minmax(0, 1fr);
   min-height: 0; }
-/* Hiding the stale column gives its width to the other two rather than leaving
-   a gap, which is the whole reason for hiding it. The column is removed from
-   the grid entirely, so the narrow-screen rule below reflows to two as well. */
+/* Removed from the grid, so the other columns take its width. */
 .buckets.nostale { grid-template-columns: minmax(0, 1.34fr) minmax(0, 1fr); }
 .buckets.nostale .bucket.stale { display: none; }
 
 /* --- how the board folds as it narrows ---------------------------------
-   Every column here is a scroll region of its own, so folding is about what
-   fits side by side, never about hiding anything: below each width the least
-   time-critical column moves under the queue instead of being squeezed to a
-   sliver and clipped mid-word. */
+   Below each width the least time-critical column moves under the queue rather
+   than being squeezed and clipped. */
 @media (max-width: 1320px) {
   /* Machine drops below: the queue and the work in flight are what is read. */
   .main { grid-template-columns: minmax(0, 1fr) minmax(0, 300px); grid-template-rows: minmax(0, 1fr) minmax(120px, 0.5fr); }
@@ -984,13 +834,10 @@ button { font: inherit; color: inherit; }
   .main.no-mq.no-machine #panel-work { grid-column: 1; }
 }
 @media (max-width: 1040px) {
-  /* One column. Each panel keeps a height it can actually be read at and the
-     column itself scrolls, rather than three panels sharing a short viewport
-     and all three becoming slivers. The document still never scrolls. */
+  /* One column: each panel keeps a readable height and the column scrolls. */
   .main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none;
     grid-auto-rows: minmax(300px, auto); overflow-y: auto; overflow-x: hidden; }
-  /* Reading order once stacked: the queue is what the board is for, the work
-     in flight next, the machine last — DOM order would put machine on top. */
+  /* Reading order once stacked: queue, work in flight, then machine, which DOM order puts first. */
   .main > .mq { grid-column: 1; grid-row: auto; order: 1; }
   #panel-work { grid-column: 1; grid-row: auto; order: 2; }
   #panel-machine { grid-column: 1; grid-row: auto; order: 3; }
@@ -998,9 +845,7 @@ button { font: inherit; color: inherit; }
   .main.no-mq #panel-machine, .main.no-machine > .mq, .main.no-mq.no-machine #panel-work { grid-row: auto; }
 }
 @media (max-width: 1240px) {
-  /* The three buckets stop dividing the width and become a scrolling row of
-     readable columns: a bucket narrower than this cannot show a card's title,
-     which is the only thing the queue is scanned for. */
+  /* The buckets become a scrolling row, since a narrower bucket cannot show a card's title. */
   .buckets { grid-template-columns: none; grid-auto-flow: column;
     grid-auto-columns: minmax(248px, 1fr); overflow-x: auto; overflow-y: hidden; }
 }
@@ -1028,8 +873,6 @@ button { font: inherit; color: inherit; }
   background: color-mix(in srgb, var(--bad) 12%, transparent);
 }
 .card .n { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
-/* The number is what gets read out, typed into a prompt and searched for, so it
-   stands a size up from the rest of its line and carries its own copy button. */
 .card .n .prnum { font-size: 13px; font-weight: 600; color: var(--ink); }
 .copybtn { background: none; border: 0; padding: 0 2px; margin: 0 4px 0 2px; cursor: pointer;
   color: var(--faint); vertical-align: -2px; line-height: 0; }
@@ -1040,10 +883,7 @@ button { font: inherit; color: inherit; }
 .card h5 { margin: 2px 0 0; font-weight: 600; line-height: 1.25; font-size: 12.5px; }
 .bucket.ready .card h5 { font-size: 13.5px; }
 .bucket.stale .card h5 { font-size: 11.5px; color: var(--ink2); }
-/* One line, always. A branch name is unbounded and these columns are 300px at
-   their narrowest, so it truncates rather than wrapping: two lines of branch
-   would push the chips below the fold of a card that is mostly read at a
-   glance. The full name is on the element's own title. */
+/* One line: a branch name is unbounded, so it truncates. The full name is on its title. */
 .prbranch {
   margin-top: 3px; font-family: var(--mono); font-size: 10px; color: var(--mut);
   display: flex; gap: 6px; min-width: 0;
@@ -1067,11 +907,8 @@ button { font: inherit; color: inherit; }
 .att .rail { align-self: stretch; background: var(--warn); }
 .att.stuck .rail { background: var(--bad); }
 .att.stuck { border-color: color-mix(in srgb, var(--bad) 38%, var(--line)); background: var(--bad-wash); }
-/* Waiting on a person. Accent rather than `bad`, and deliberately: a session
-   sitting at its prompt is not a fault, it is a turn that has come back to you,
-   and colouring it like a failure makes a deck of finished work read as a deck
-   of problems. The one marker that has to be findable from across the room, so
-   it is the border and the ground rather than another chip in the row. */
+/* Accent rather than `bad`: a session at its prompt is a turn come back to you,
+   not a fault. */
 .att.waiting { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-wash); }
 .att.waiting .rail { background: var(--accent); }
 .card.waiting {
@@ -1079,14 +916,10 @@ button { font: inherit; color: inherit; }
   background: var(--accent-wash);
   box-shadow: inset 3px 0 0 var(--accent);
 }
-/* The one number on the marker: how long it has been your turn. Mono so a deck
-   of them reads down the column. */
 .waitchip { font-family: var(--mono); font-size: 10.5px; color: var(--accent); }
 .att b { font-size: 12px; display: block; line-height: 1.25; }
 .att .w { margin-top: 2px; font-size: 11px; color: var(--ink2); }
-/* Wraps, and the buttons wrap as one group: in a narrow column they drop under
-   the age and chips together and run across, rather than the group being
-   squeezed to one button wide and stacking them down the card. */
+/* The buttons wrap as one group rather than stacking down a narrow card. */
 .att .row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 6px; }
 .att .row .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .att .age { font-family: var(--mono); font-size: 10.5px; color: var(--mut); white-space: nowrap; }
@@ -1121,10 +954,8 @@ button { font: inherit; color: inherit; }
 .empty { padding: 16px 8px; text-align: center; color: var(--faint); font-size: 11.5px; line-height: 1.5; }
 .boot { display: grid; place-items: center; height: 100vh; color: var(--mut); font-size: 13px; text-align: center; }
 
-/* Anchored to the visual viewport, not the layout one, because the state it
-   reports is precisely that the two have come apart. Every other warning on
-   this page sits in the band, which a magnified view scrolls off the top —
-   the one message explaining the confusion was the one message not on screen. */
+/* Anchored to the visual viewport, because a magnified view scrolls the band, and
+   every other warning with it, off the top. */
 .magwarn {
   position: fixed; z-index: 90; left: 0; top: 0; max-width: 92vw;
   display: none; align-items: center; gap: 10px;

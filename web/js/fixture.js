@@ -1,9 +1,7 @@
 "use strict";
 
 // ---------------------------------------------------------------------------
-// The bundled fixture. It exists so the page can be styled, screenshotted and
-// reviewed without a live machine, and it is the only place a scenario switch
-// exists: the live board shows whatever the machine is actually doing.
+// The bundled fixture, for styling and screenshots without a live board.
 // ---------------------------------------------------------------------------
 function makeFixture(calm) {
   const NOW = Date.parse("2026-07-26T14:32:10+10:00") / 1000;
@@ -22,8 +20,7 @@ function makeFixture(calm) {
     },
     work_prefix: "/pr ", gate_run: "make gate",
   };
-  // Every feature is on, so the demo draws every surface. `?features=a,b`
-  // turns on only those, to look at a board configured with less.
+  // Every feature is on unless `?features=a,b` names a subset.
   const ALL_FEATURES = ["github", "worktrees", "lanes", "leases", "processes", "providers", "appruns",
     "app_run", "app_pair", "accounts", "trunk_red", "coordinator", "gate", "gate_verdicts", "work_prefix", "machine",
     "review", "fix", "converge", "rebase", "merge"];
@@ -35,8 +32,7 @@ function makeFixture(calm) {
     lanes: "lanes", lanes_extra: "lanes", history: "lanes", pools: "leases", processes: "processes",
     worktrees: "worktrees", github: "github", accounts: "accounts", appruns: "appruns", trunk_red: "trunk_red",
   };
-  // `?verdict=checks` or `?verdict=none` shows the board whose pull requests
-  // GitHub's checks judge, or nothing at all, rather than local gate artifacts.
+  // `?verdict=checks` or `?verdict=none` swaps the local gate verdict source.
   const verdict = qs("verdict") || "artifacts";
   features.check_verdicts = verdict === "checks";
   if (verdict !== "artifacts") features.gate_verdicts = false;
@@ -54,12 +50,9 @@ function makeFixture(calm) {
     if (!features.gate) project.gate_run = null;
     return snap;
   };
-  // What every configured board shares: the features, the prompts switch, an
-  // app run, a coordinator and a trunk-red claim.
   const extras = () => ({
     features,
-    // The configured lanes, and what `/api/devices` would answer for them,
-    // since the demo has no server.
+    // What `/api/devices` would answer, since the demo has no server.
     appRunLanes: [
       { id: "web", label: "Browser", platform: "web", pr_labels: ["web"], default: true, pair: false,
         preferred: null, empty_log_note: "The page has not logged anything yet." },
@@ -109,8 +102,7 @@ function makeFixture(calm) {
   const panelOf = (name, title, data, extra) => Object.assign(
     { name, title, present: true, ok: true, ts: ago(3), stale: false, error: null, reason: null, ttl: 15, data },
     extra || {});
-  // The verdict, bucket and ready set the server gives when GitHub decides
-  // them, from each pull request's `checks` and `review`.
+  // What the server derives when GitHub decides the verdict.
   const CHECK_DETAIL = {
     passed: "every check passed on the head commit",
     running: "a check is still running, or has not reported, on the head commit",
@@ -187,8 +179,7 @@ function makeFixture(calm) {
       now: NOW, project,
       capabilities: {
       reprioritize: lanes.control,
-      // Per queue: the control script knows its default pool and has no way to
-      // name the analyzer one, so that queue is offered no buttons at all.
+      // The control script cannot name the analyzer pool, so it gets no buttons.
       queues: [
         { name: "build lanes", control: lanes.control },
         { name: "analyzer lanes", control: {
@@ -302,8 +293,6 @@ function makeFixture(calm) {
         stuck: [], ready: [412, 409], lanes_running: 1, lanes_total: 4, waiting: 0, unslotted: 2,
       },
       items: [
-        // Even a calm machine leaves the odd corpse behind. It is worth a nudge
-        // with the command to clear it, and nothing louder.
         { key: "processes-remnants", severity: "attention", kind: "process", rank: 16,
           title: "1 idle leftover is holding 382 MB",
           why: "Each one is idle and has lost the caller that was waiting on it, so nothing will collect its output. Killing them frees the memory and affects nothing else.",
@@ -319,8 +308,7 @@ function makeFixture(calm) {
     dir: "/tmp/build-slots", exists: true, total: 4, reserve: 1,
     long_hold_seconds: 1800, slow_wait_seconds: 600,
     slots: [
-      // A label as long as the ones real builds carry, so the fixture exercises
-      // a lane row that has more to say than one line holds.
+      // A long label, to exercise a row that overflows one line.
       { n: 1, occupied: true, pid: 38104, since: ago(m(14) + 22),
         label: "vite build and vitest run --coverage --reporter=dot", worktree: wt("invoice-export-pt2"),
         branch: "feat/web-invoice-export", alive: true, reserved: false, malformed: null },
@@ -338,8 +326,7 @@ function makeFixture(calm) {
       { pid: 40355, arrival: ago(m(1) + 55), label: "web-build", priority: "normal", worktree: wt("ci-cache-keys"),
         branch: "fix/ci-cache-keys", cap: 3, alive: true, format_version: 1, rank: 3, malformed: null,
         cap_note: "sees only 3 of 4 lanes (its own cap)" },
-      // A ticket caught mid-write: it has a pid and nothing else to say about
-      // where the build came from, which the row states rather than leaves blank.
+      // A ticket caught mid-write, with a pid and no origin.
       { pid: 40402, arrival: ago(m(1) + 10), label: "vite build and vitest run --coverage --reporter=dot",
         priority: "normal", worktree: null, branch: null, cap: 3, alive: true,
         format_version: 2, rank: 4, malformed: null },
@@ -489,8 +476,7 @@ function makeFixture(calm) {
     now: NOW, project,
     capabilities: {
       reprioritize: lanes.control,
-      // Per queue: the control script knows its default pool and has no way to
-      // name the analyzer one, so that queue is offered no buttons at all.
+      // The control script cannot name the analyzer pool, so it gets no buttons.
       queues: [
         { name: "build lanes", control: lanes.control },
         { name: "analyzer lanes", control: {
@@ -521,8 +507,7 @@ function makeFixture(calm) {
             dir: "/tmp/build-slots-analyzer", exists: true, total: 2, reserve: 0,
             long_hold_seconds: 180, slow_wait_seconds: 60, name: "analyzer lanes",
             slots: [
-              // A lint that finished its work and never released: alive, idle,
-              // and past a mark measured in minutes rather than half an hour.
+              // Finished but never released: alive, idle and past its pool's mark.
               { n: 1, occupied: true, pid: 44120, since: ago(m(6) + 12), label: "eslint",
                 worktree: wt("settings-page"), branch: "feat/web-settings-page",
                 alive: true, reserved: false, malformed: null },
@@ -535,8 +520,6 @@ function makeFixture(calm) {
                 worktree: wt("cache-warmup"), branch: "fix/cache-warmup", cap: 2, alive: true,
                 format_version: 2, rank: 1, malformed: null },
             ],
-            // The control script has no way to name this pool, so the board
-            // offers no buttons and says why rather than posting a guess.
             control: {
               reprioritize: false,
               reason: "this pool is not the control script's default and the board has not been told how to name it (`control_pool`)",
@@ -552,10 +535,9 @@ function makeFixture(calm) {
           // Lane 1 is running well past what its label usually takes.
           "vite build and vitest run --coverage --reporter=dot":
             { median: m(9), low: m(6), high: m(21), count: 8, broad: false },
-          // cargo-release's holds are more than 4x apart, so it claims no single
-          // number. Lane 2 is wedged anyway, so that row leads on the wedge.
+          // Too spread for one number, and lane 2 leads on its wedge anyway.
           "cargo-release": { median: m(20), low: m(11), high: m(72), count: 6, broad: true },
-          // cargo-test has only one recorded hold, so its lane makes no typical claim.
+          // cargo-test has one recorded hold, so its lane makes no typical claim.
         },
       }),
       processes: panelOf("processes", "outside the lanes", {
@@ -564,9 +546,7 @@ function makeFixture(calm) {
         level: "alarm",
         level_reason: "Machine overloaded: load 499 on 12 cores and memory pressure is critical. Uncapped builds are using about 4 of the 12 cores and holding 7.0 GB.",
         alert_unslotted: 3,
-        // Five builds actually running, one daemon that lives here by design,
-        // and two corpses nobody reaped: the three classes the headline has to
-        // keep apart.
+        // Running builds, a daemon and leftovers: the classes the headline keeps apart.
         unslotted: [
           outside(42711, "cargo", 118, 1840, "cache-warmup", 14,
             "cargo clippy --workspace --all-targets -- -D warnings"),
@@ -580,8 +560,7 @@ function makeFixture(calm) {
             "rustc --crate-name serde_derive --edition=2021"),
           outside(48431, "node", 0.4, 207, null, 1,
             "node ... node_modules/typescript/lib/tsserver.js", "daemon", h(31)),
-          // A watcher burning two cores for the build holding lane 1, in a
-          // process tree no ancestry connects to it.
+          // A watcher working for lane 1's build from an unrelated process tree.
           outside(51204, "node", 176.0, 1980, null, 4,
             "node ... node_modules/.bin/vite build --watch", "serving", h(4)),
           outside(61880, "rustc", 0.0, 512, "health-check", 1,
@@ -589,9 +568,7 @@ function makeFixture(calm) {
           outside(61989, "rustc", 0.0, 388, null, 1,
             "rustc --crate-name rocket_core --edition=2024", "remnant", m(41)),
         ],
-        // The user's own build from a configured interactive app, shown in the
-        // reserved lane rather than counted here. It is not in `unslotted` at
-        // all, by construction.
+        // Shown in the reserved lane, never counted in `unslotted`.
         interactive: [
           { kind: "Workbench", label: "Workbench is building", pid: 39322, cpu: 512.0,
             rss_mb: 2870, processes: 6, pids: [39322, 39410],
@@ -604,10 +581,8 @@ function makeFixture(calm) {
         serving_count: 1, serving_cpu: 176,
         remnant_count: 2, remnant_rss_mb: 900, remnant_pids: [61880, 61989],
         slotted_count: 3, patterns: [],
-        // Lane 1 is working hard and past what its label usually takes. Lane 2
-        // is alive and doing nothing: the sccache server died under memory
-        // pressure and its client is blocked on a socket that never answers.
-        // Keyed by pool: lane 1 exists in both, and they are different lanes.
+        // Lane 2 is wedged: alive and doing nothing. Keyed by pool, since each
+        // pool has its own lane 1.
         lane_activity: {
           "build lanes": {
             "1": {
@@ -621,8 +596,7 @@ function makeFixture(calm) {
               wedged: true,
             },
           },
-          // An analyzer lane wedges the same way and is judged against its own
-          // pool's three-minute mark, not the compile pool's half hour.
+          // Judged against its own pool's mark, not the compile pool's.
           "analyzer lanes": {
             "1": {
               found: true, processes: 2, cpu_percent: 0.0, cpu_seconds: 4.1,
@@ -679,8 +653,7 @@ function makeFixture(calm) {
       ready: [412, 409], lanes_running: 2, lanes_total: 3, waiting: 3, unslotted: 9,
     },
     items, worktrees, pulls,
-    // Built the same way the snapshot builds it, so the fixture cannot drift
-    // from the real shape.
+    // Built as the snapshot builds it, so the shape cannot drift.
     branch_prs: Object.fromEntries(pulls.filter(p => p.branch).map(p => [p.branch, { number: p.number, url: p.url, title: p.title }])),
   };
   return configured(Object.assign(snap, extras(), { panels: Object.assign(snap.panels, extraPanels()) }));

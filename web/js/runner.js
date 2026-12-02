@@ -1,19 +1,12 @@
 "use strict";
 
 // ---------------------------------------------------------------------------
-// Render + poll
-// ---------------------------------------------------------------------------
+// Render and poll
 /* --- app runner ---------------------------------------------------------
-   Device-first: one tab per device, and the selected device gets the whole
-   screen. The log is the reason this is a cover view rather than a panel, so
-   it is what the layout spends its height on.
-
-   Progress is deliberately phase-based, not a percentage: the run scripts
-   report which step they are in, and inventing a percentage from that would be
-   a number the board made up. */
+   Progress is phase-based rather than a percentage, because the run scripts
+   report only which step they are in. */
 const RUN_PHASES = ["starting", "building", "installing", "running"];
-// How near the bottom still counts as being at it. A few pixels of slack,
-// because a wrapped last line rarely lands exactly on the boundary.
+// A wrapped last line rarely lands exactly on the bottom, so this much counts as at it.
 const LOG_STICK_SLACK = 24;
 let RUNNER_DEV = null;
 let PAL_ACTIVE = 0;
@@ -34,18 +27,14 @@ function runPct(run) {
   return i < 0 ? 0 : Math.round(((i + 1) / (RUN_PHASES.length + 1)) * 100);
 }
 
-/* The build tools emit one enormous line per compiled file — full absolute
-   paths, every source in the module — and a raw dump of that buries the handful
-   of lines a reader is looking for. Each line is classed instead: what the run
-   itself said, what failed, what warned, and the rest, which is dimmed rather
-   than hidden so nothing is lost. */
+/* Each line is classed rather than dumped raw, so the few that matter stand out
+   among the build's long lines. The rest is dimmed, never hidden. */
 function logClass(line) {
   if (/^app-run:/.test(line)) return "lg-run";
   if (/\b(error|failed|FAILURE|fatal|Traceback|\*\* BUILD FAILED)/i.test(line)) return "lg-bad";
   if (/\bwarning\b/i.test(line)) return "lg-warn";
   if (/(BUILD SUCCEEDED|Launched application|App installed|BUILD SUCCESSFUL)/.test(line)) return "lg-ok";
-  // An app log line carries the process name and a pid, which is what tells it
-  // apart from the build output around it.
+  // A process name and a pid mark an app line among the build output.
   if (/\w+\[\d+:\d+\]/.test(line)) return "lg-app";
   if (/^\s|^(cd |\/usr\/bin\/|\/Applications\/Xcode)/.test(line)) return "lg-dim";
   return "";
@@ -65,11 +54,8 @@ function runTone(run) {
   return "run";
 }
 
-/* The number alone does not say what is on the device. The PR list the board
-   already holds carries the title and branch, so they are joined here rather
-   than recorded a second time in the run status, which would go stale the
-   moment a PR is retitled. A closed PR has left that list, so the join can
-   come up empty — the row then stands on what the run itself recorded. */
+/* The PR's title and branch are joined from the board's list rather than stored
+   with the run, so a retitle shows. A closed PR has left the list. */
 function pullByNumber(number) {
   if (!number) return null;
   const pulls = (STATE && STATE.pulls) || [];
@@ -81,8 +67,7 @@ function runTitle(run) {
   return hit ? hit.title : null;
 }
 
-/* Runs recorded before the branch fixup existed hold a `pr-<N>` placeholder
-   where the branch belongs; treat it as absent and let the PR join fill it. */
+/* A `pr-<N>` branch is a placeholder, filled from the PR instead. */
 function runBranch(entry) {
   const stale = !entry.branch || entry.branch === "pr-" + entry.pr;
   if (!stale) return entry.branch;
@@ -105,8 +90,7 @@ function runnerAction(kind) {
   else if (kind === "pairclose") closePairing();
 }
 
-/* The pairing on screen: its id, and the timer polling it. Cleared on close, so
-   a poll still in flight for a closed dialog draws nothing. */
+/* Cleared on close, so a poll in flight for a closed dialog draws nothing. */
 let PAIRING = null;
 const PAIR_POLL_MS = 1000;
 const PAIR_WAITING = new Set(["waiting", "pairing"]);
@@ -126,8 +110,7 @@ function showPairing(p) {
   pairStatus(words[p.state] || p.message || p.state, tone);
   el("pair-again").hidden = PAIR_WAITING.has(p.state);
   if (p.state === "paired") {
-    // The phone connects itself over mDNS a moment after pairing, so the list
-    // is read now and again once that has had time to happen.
+    // The phone connects over mDNS shortly after pairing, so read the list again then.
     fetchDevices();
     setTimeout(fetchDevices, 4000);
   }
@@ -151,8 +134,7 @@ async function startPairing() {
       el("pair-again").hidden = false;
       return;
     }
-    // Drawn by `qrencode` on the server from a payload the server made, so this
-    // is the board's own markup rather than anything a person typed.
+    // The server's own markup, drawn from a payload it made.
     el("pair-qr").innerHTML = body.svg;
     PAIRING = { id: body.id, timer: null };
     showPairing(body);
@@ -180,8 +162,7 @@ function pollPairing(id) {
   }, PAIR_POLL_MS);
 }
 
-// Leaving the dialog stops the wait on the server too, so a code nobody can see
-// any more is not left open for the full two minutes.
+// Leaving the dialog ends the wait on the server too.
 function closePairing(keepOpen) {
   if (PAIRING) {
     clearTimeout(PAIRING.timer);
@@ -200,18 +181,11 @@ function openRunner() {
   const runs = appRuns();
   if (!runs.length) return;
   if (!RUNNER_DEV || !runs.some(r => r.platform === RUNNER_DEV)) RUNNER_DEV = runs[0].platform;
-  // Where Close goes back to, captured before anything below replaces the hash.
-  // Only a real other view counts: opening the runner from the runner (a reload
-  // on its own hash) must not record itself as somewhere to return to.
+  // Where Close goes back to. A reload on the runner's own hash records nothing.
   const from = location.hash.replace(/^#/, "");
   RUNNER_RETURN = from && !RUNNER_HASH.test(from) ? from : null;
-  // Stand the session view down first. Both are full-cover siblings and this one
-  // is later in the document, so it paints over the runner: opening the runner
-  // from a session put it *behind* the screen the button was on, and it only
-  // appeared once that screen was closed. Through `closePRView` rather than by
-  // hiding it, so its terminal stream is closed too — otherwise a pty stays
-  // attached to a session nobody is looking at until the idle sweep notices.
-  // Returning re-opens it exactly as a reload on that hash would.
+  // Close the session view first: it is later in the document and would paint over
+  // the runner. `closePRView` also closes its terminal stream.
   if (!el("prview").hidden) closePRView();
   el("runner").hidden = false;
   setViewHash(`runner=${RUNNER_DEV}`);
@@ -220,20 +194,15 @@ function openRunner() {
 }
 function closeRunner() {
   el("runner").hidden = true;
-  // Back to whatever it was opened over — a pull request, a work session, or the
-  // board. `RUNNER_FROM_PR` is the older, narrower version of this and still
-  // covers the run-started-from-a-pull-request path, where the runner is never
-  // opened at all and the pull request's own window stays up.
+  // Back to whatever it was opened over. `RUNNER_FROM_PR` covers a run started from
+  // a pull request, where the runner itself never opened.
   if (RUNNER_RETURN) { const h = RUNNER_RETURN; RUNNER_RETURN = null; openViewForHash(h); }
   else if (RUNNER_FROM_PR) { const pr = RUNNER_FROM_PR; RUNNER_FROM_PR = null; openPRView(pr); }
   else setViewHash(!el("prview").hidden && PRVIEW ? `pr=${PRVIEW}` : "");
 }
 
-/* A redraw replaces the runner's markup, which destroys any selection inside it
-   — so a poll landing mid-drag pulls the text out from under the reader, which
-   is what makes selecting anything here feel broken. Two guards: nothing is
-   redrawn while a selection is held inside the runner, and nothing is redrawn
-   when the content has not changed, which is most polls. */
+/* A redraw destroys any selection in the runner, so nothing is redrawn while one
+   is held there, or when nothing changed. */
 function selectionInsideRunner() {
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
@@ -243,20 +212,14 @@ function selectionInsideRunner() {
 }
 
 let RUNNER_SIG = "";
-// Which half of the log to show. A build buries the app's own output under
-// thousands of compiler lines, and once a build is on the phone the app is the
-// half worth reading — so that is the default, falling back to the build when
-// the app has not started talking yet.
+// Which half of the log to show. The app half is the default once the build is on the device.
 let LOG_VIEW = "app";
 let LOG_FILTER = "";
 let LOG_VIEW_PINNED = false;
 let LOG_VIEW_RUN = null;
 
-/* A reader watching a run wants the build while it builds and the app once it is
-   up, and switching by hand at exactly the right moment is the sort of chore the
-   board exists to remove. So the view follows the phase on its own — until the
-   reader picks a view, which pins it. A different run un-pins, so the next build
-   is followed again rather than being stuck on whatever was last chosen. */
+/* The view follows the run's phase until the reader picks one, which pins it. A
+   new run unpins it. */
 const BUILDING_PHASES = ["starting", "building", "installing"];
 
 function followRunPhase(run) {
@@ -266,30 +229,18 @@ function followRunPhase(run) {
     LOG_VIEW_PINNED = false;
   }
   if (LOG_VIEW_PINNED) return;
-  // Any terminal phase leaves the view alone: the run is over, so there is no
-  // longer a "current" half to follow and the reader keeps whatever they have.
+  // A finished run leaves the view as the reader has it.
   if (run.phase === "running") LOG_VIEW = "app";
   else if (BUILDING_PHASES.includes(run.phase)) LOG_VIEW = "build";
 }
 
-/* The run marks where the build ended and the app began. Splitting on that is
-   what makes "show me the app log" possible at all: the two are one stream. */
-
-/* bash prefixes its own diagnostics with the script's path and a line number.
-   Those are the runner failing, never the app talking, so they are filed under
-   Build with the rest of the runner's output instead of sitting in the App log
-   where they read as something the app did. Nothing is dropped — the App view
-   is simply not where a shell parse error belongs. */
+/* The shell's own diagnostics are the runner failing, not the app, so they are
+   filed under Build. */
 const RUNNER_DIAGNOSTIC = /^\S+\.sh: line \d+:/;
 
-// `from` is where the board says the app's own output starts, and `null` means
-// the runner has not got there yet. It is not searched for here any more: the
-// line that marks it is printed once, near the top, and the page is handed only
-// the last few hundred lines — so an app that had written more than that pushed
-// it out, the search found nothing, the whole tail was classed as build, and the
-// App view reported that the app had written nothing while its output scrolled
-// past in the other view. The board tracks the boundary as it reads the log, so
-// it still knows once the line itself is long gone.
+// `from` is where the board says the app's output starts, or `null` before then.
+// The board tracks it as it reads the log, because the marking line soon falls out
+// of the tail the page is sent.
 function splitLog(lines, from) {
   if (from == null) return { build: lines, app: [] };
   const build = lines.slice(0, from);
@@ -301,12 +252,8 @@ function splitLog(lines, from) {
   return { build, app };
 }
 
-/* `devicectl` narrates its own teardown as an error: a normally-quitting app
-   drops the console XPC connection, and the block it prints for that classes as
-   a failure, so a clean shutdown reads as a crash. `app-run.sh` drops the block
-   as it writes, but a log written before it did still holds one, and a finished
-   run's file never changes again — so the same block is dropped on the way to
-   the screen too. Kept in step with the awk filter in `app-run.sh`. */
+/* Some device tools print a normal app exit as an error block, which would read as
+   a crash. A finished run's log still holds it, so it is dropped here too. */
 const TEARDOWN_HEAD = /com\.apple\.dt\.CoreDeviceError error 3/;
 const TEARDOWN_TAIL = /com\.apple\.Mercury\.error error 1001|The connection was invalidated|XPCConnectionDescription = |^\s*-+\s*$|^\s*$/;
 
@@ -321,29 +268,22 @@ function dropTeardownNoise(lines) {
 }
 
 function visibleLog(run) {
-  // Split first, then denoise each half. The boundary is an index into the log
-  // as the board read it, and dropping lines ahead of time would shift it.
+  // Split first, then denoise: `from` indexes the log as the board read it.
   const raw = splitLog(run.log || [], run.app_from);
   const parts = { build: dropTeardownNoise(raw.build), app: dropTeardownNoise(raw.app) };
-  // Falling back to the build log when the app half is empty made both buttons
-  // render the same thing, which reads as neither of them working. An empty app
-  // half is a real answer and says so instead.
+  // An empty app half stays empty rather than repeating the build log.
   const wanted = LOG_VIEW === "build" ? parts.build : parts.app;
   if (!LOG_FILTER) return wanted;
   const needle = LOG_FILTER.toLowerCase();
   return wanted.filter(l => l.toLowerCase().includes(needle));
 }
 
-/* What an empty app log means depends on how the runner reaches the app, so
-   the lane's config says it. Without that, the plain fact. */
 function emptyAppLogNote(lane) {
   return appRunLane(lane).empty_log_note || "The app has not written anything yet.";
 }
 
-/* A lane's label, and the short tag that tells it apart when another lane
-   shares the label. Two lanes both labelled "Mac" is right in the grouped
-   picker, where each option names what it runs; on a tab the label stands
-   alone, so it carries the lane's id. */
+/* A lane's label, with its id as a tag when another lane shares the label. Only
+   the tabs need it: the grouped picker names what each option runs. */
 function laneTabLabel(lane) {
   const label = runLabel(lane);
   const shared = appRunLanes().some(other => other.id !== lane && runLabel(other.id) === label);
@@ -357,8 +297,7 @@ function renderRunner(force) {
   const run = runs.find(r => r.platform === RUNNER_DEV) || runs[0];
   if (!run) return;
 
-  // Before the signature below, which reads LOG_VIEW: a phase-driven switch has
-  // to be part of the identity or the redraw it needs is skipped as unchanged.
+  // Ahead of the signature, which reads `LOG_VIEW`, or a phase switch is skipped as unchanged.
   followRunPhase(run);
 
   el("rtabs").innerHTML = runs.map(r => `
@@ -368,28 +307,18 @@ function renderRunner(force) {
       ${r.pr ? `<span class="mono" style="opacity:.7">#${esc(r.pr)}</span>` : ""}
     </button>`).join("");
 
-  // Read the outgoing log's position before the rebuild: `renderRunner` replaces
-  // the element, so there is nothing to ask afterwards.
-  //
-  // The position is kept as a distance from the *bottom*, never as a scrollTop.
-  // The log is a bounded tail, so a poll both appends lines and drops them off
-  // the front: an offset measured from the top then points at different text
-  // every time the buffer is full, which is the jumping. Measured from the
-  // bottom, appended lines move nothing the reader is looking at.
+  // Read the old log's position before the rebuild replaces it. Kept as a distance
+  // from the bottom, because the bounded tail drops lines off the front.
   const prev = el("rlog");
   const stick = !prev || prev.scrollHeight - prev.scrollTop - prev.clientHeight <= LOG_STICK_SLACK;
   const keepFromBottom = prev ? prev.scrollHeight - prev.scrollTop : 0;
 
-  // Cheap identity for everything the panel draws. Unchanged means nothing to
-  // redraw, which keeps the DOM — and anything the reader is doing to it — alive.
+  // Unchanged means no redraw, which keeps the DOM and the reader's selection alive.
   const sig = JSON.stringify([run.platform, run.pr, run.sha, run.branch, run.phase, run.step, run.live,
     run.since, run.notes, run.history.length, run.log.length, run.log[run.log.length - 1] || "",
     LOG_VIEW, LOG_FILTER]);
-  // Ahead of the signature: the device list changes on its own, and neither the
-  // picker nor the warning touches the log a reader may be selecting in. Options
-  // are rebuilt only when the set changed, so a poll never yanks an open
-  // dropdown out from under the person choosing.
-  // A lane offering one device or none has no choice to make, so it draws no picker.
+  // Ahead of the signature: the device list changes on its own. Options are rebuilt
+  // only when the set changed, so a poll never shuts an open dropdown.
   const devSel = el("rundevice");
   devSel.hidden = (DEVICES[run.platform] || []).length <= 1;
   const wanted = deviceOptions(run.platform);
@@ -403,18 +332,14 @@ function renderRunner(force) {
 
   el("runnerstop").hidden = !run.live;
   el("runnerpair").hidden = !appRunLane(run.platform).pair;
-  // The slot remembers which pull request it last held, so a finished or
-  // failed run offers to start that one again — the palette is only needed to
-  // run something different.
+  // A finished or failed run offers to start the same pull request again.
   const startB = el("runnerstart");
   startB.hidden = run.live || !run.pr;
   if (!startB.hidden) {
     startB.textContent = `Run #${run.pr} again`;
     startB.title = `Build #${run.pr} again and put it on ${runLabel(run.platform)}`;
   }
-  // Named from the board's own trunk rather than a literal, and hidden outright
-  // when it has no name to use: a button that cannot say what it would build is
-  // worse than no button.
+  // Hidden when the board has no trunk to name.
   const trunkB = el("runnertrunk");
   const trunk = trunkRef();
   trunkB.hidden = run.live || !trunk;
@@ -479,25 +404,18 @@ function renderRunner(force) {
 
   const log = el("rlog");
   if (log) {
-    // Following the tail is only wanted while the reader is already at it.
-    // Scrolling up is a deliberate act — yanking them back to the bottom on the
-    // next poll makes the log unreadable while anything is still writing to it.
+    // Follow the tail only while the reader is already at it.
     if (stick) log.scrollTop = log.scrollHeight;
     else log.scrollTop = Math.max(0, log.scrollHeight - keepFromBottom);
   }
   tickAges();
 }
 
-// Real listeners rather than inline attributes, which the page's
-// Content-Security-Policy refuses. Registered once at load, not per render, so a
-// redraw of the results never stacks a second one.
+// Real listeners, because the Content-Security-Policy refuses inline ones.
 el("pq").addEventListener("input", () => { PAL_ACTIVE = 0; renderPalette(); });
 
-// The filter box is rebuilt with the panel, so the handler is delegated rather
-// than bound to an element that will not be the same one next poll.
+// Delegated, because the filter box is rebuilt with the panel.
 document.addEventListener("input", ev => {
-  // The queue's search box is static markup, so unlike the runner's filter it
-  // survives the re-render and keeps its own focus — narrowing is enough.
   if (ev.target && ev.target.id === "mqq") { renderMergeQueue(); return; }
   if (ev.target && ev.target.id === "rundevice") {
     const lane = ev.target.dataset.for || RUNNER_DEV;
@@ -528,20 +446,17 @@ document.addEventListener("input", ev => {
   if (ev.target && ev.target.id === "logfilter") {
     LOG_FILTER = ev.target.value;
     renderRunner(true);
-    // The rebuild replaces the box, so focus and caret have to be put back or
-    // typing a second character goes nowhere.
+    // The rebuild replaces the box, so focus and caret are put back.
     const box = el("logfilter");
     if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
   }
 });
 document.addEventListener("keydown", ev => {
-  // Escape in the queue's search box clears it, the way search boxes do.
   if (ev.key === "Escape" && ev.target && ev.target.id === "mqq" && ev.target.value) {
     ev.target.value = "";
     renderMergeQueue();
     return;
   }
-  // Select-all inside the log means the log, not the entire page around it.
   if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "a" && !el("runner").hidden) {
     const log = el("rlog");
     const within = log && (log === document.activeElement || log.contains(ev.target) ||
@@ -561,28 +476,20 @@ document.addEventListener("keydown", ev => {
     openPalette();
     return;
   }
-  // Ask, from anywhere the runner's palette does not already own the key.
   if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k" && !ev.shiftKey && !ev.altKey) {
     ev.preventDefault();
     openAsk(false);
     return;
   }
-  // Compose, from anywhere. Unlike ⌘K in the runner this is not gated on a view, because the
-  // thing it writes is not about whatever is on screen — the whole point is
-  // catching a thought while looking at something else. The native shell binds
-  // no ⌘N, so nothing upstream swallows it, but the default is still refused:
-  // in a browser it would open a window over the board.
+  // Compose works from any view: a thought is often caught while looking at
+  // something else. The default is refused, since a browser would open a window.
   if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "n" && !ev.shiftKey && !ev.altKey) {
     ev.preventDefault();
     if (el("compose").hidden) todoAction("open");
     return;
   }
-  // ⌘Z takes back a removal, for as long as its grace lasts. Only on the deck:
-  // inside a session the keystroke belongs to whatever is running there, and
-  // undoing a card from on top of a terminal would be acting on something the
-  // reader cannot even see. Left alone entirely while typing, so it still means
-  // undo in a text box. Claimed even with nothing to take back, and ⇧⌘Z with it,
-  // or the app's Undo menu reaches into a text box the reader has already left.
+  // ⌘Z takes back a removal, only on the deck and never while typing. Claimed even
+  // with nothing to undo, or the app's Undo menu reaches a text box already left.
   if (ev.metaKey && !ev.ctrlKey && !ev.altKey
       && ev.key.toLowerCase() === "z"
       && el("prview").hidden && el("runner").hidden && el("compose").hidden
@@ -591,17 +498,8 @@ document.addEventListener("keydown", ev => {
     if (!ev.shiftKey && PENDING_DISMISS.size) undoLastDismiss();
     return;
   }
-  // ⌘W closes what is open, the way it closes a window everywhere else on a
-  // Mac. Innermost first, so it always means the thing in front.
-  //
-  // Meta only, unlike the shortcuts above which take either modifier: Ctrl-W is
-  // delete-word-backwards in every readline prompt, so claiming it here would
-  // break editing inside the very terminals this board exists to drive.
-  //
-  // The board itself is not in the chain and needs no guard to stay out of it:
-  // once the deck is what is showing there is nothing left to close, so the key
-  // does nothing. The native shell binds no ⌘W either — it has no Close item at
-  // all — so nothing upstream swallows this or shuts the window behind it.
+  // ⌘W closes the innermost open view. Meta only: Ctrl-W deletes a word in a
+  // readline prompt, inside the very terminals the board drives.
   if (ev.metaKey && !ev.ctrlKey && !ev.altKey && ev.key.toLowerCase() === "w") {
     ev.preventDefault();
     if (!el("compose").hidden) todoAction("close");
@@ -612,8 +510,6 @@ document.addEventListener("keydown", ev => {
     return;
   }
   if (ev.key === "Escape") {
-    // Innermost first: the compose card sits over everything, so it is what
-    // Escape means while it is up.
     if (!el("compose").hidden) todoAction("close");
     else if (!el("trashdim").hidden) todoAction("trashclose");
     else if (!el("palette").hidden) closePalette();
@@ -621,9 +517,6 @@ document.addEventListener("keydown", ev => {
     else if (ACCOUNT_OPEN) closeAccounts();
     return;
   }
-  // ⌘Enter submits from inside the box, which is where the cursor already is —
-  // reaching for the mouse to start work you have just finished describing is
-  // the one gesture this overlay exists to remove.
   if (!el("compose").hidden && (ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
     ev.preventDefault();
     todoAction(ev.shiftKey ? "add" : "addstart");
@@ -639,7 +532,3 @@ document.addEventListener("keydown", ev => {
     choosePR(rows[PAL_ACTIVE].number);
   }
 });
-
-/* Stops the build and the attached log together: the runner owns a process
-   group, so the whole thing goes. Offered only while something is actually
-   running, because a Stop that does nothing is worse than no Stop. */

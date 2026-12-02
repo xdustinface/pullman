@@ -7,9 +7,8 @@ const SUBSEQUENCE_SPREAD = 3;
 function openPalette() { el("palette").hidden = false; PAL_ACTIVE = 0; el("pq").value = ""; el("pq").focus(); renderPalette(); }
 function closePalette() { el("palette").hidden = true; }
 
-/* The span of the first greedy subsequence match, or -1. The span is what says
-   how much of a match it really is: the same letters found inside one word mean
-   something, the same letters smeared across a whole sentence do not. */
+/* The span of the first greedy subsequence match, or -1. A narrow span means
+   the letters sit inside one word rather than across a sentence. */
 function subsequenceSpan(hay, term) {
   let i = 0;
   let start = -1;
@@ -21,10 +20,8 @@ function subsequenceSpan(hay, term) {
   return -1;
 }
 
-/* How well one term matches one field, and whether that match is a strong one.
-   Position matters — a hit at the start of a title is a better answer than one
-   buried at the end — and a hit that starts a word beats one that lands in the
-   middle of a longer one. */
+/* How well one term matches one field, and whether the match is strong. An
+   early hit, and one at a word start, scores higher. */
 function fieldScore(hay, term, weight) {
   if (!hay) return { score: 0, strong: false };
   const at = hay.indexOf(term);
@@ -33,23 +30,16 @@ function fieldScore(hay, term, weight) {
     const startsWord = !/[a-z0-9]/.test(hay[at - 1]);
     return { score: weight + (startsWord ? 25 : 0) - Math.min(at / 8, 12), strong: true };
   }
-  // Subsequence is the last resort, and deliberately a weak one. Two characters
-  // appear in order in almost any sentence, so a short term is not allowed to
-  // match this way at all, and a wide span barely scores.
+  // Subsequence is a weak last resort: a short term never matches this way.
   if (term.length < 3) return { score: 0, strong: false };
   const span = subsequenceSpan(hay, term);
   if (span < 0) return { score: 0, strong: false };
-  // And it has to stay near one word to count. "stkedit" landing inside "Stack
-  // editor" is the abbreviation this is for; the same seven letters collected
-  // one-per-word across a whole sentence is a coincidence, not a match.
+  // It must stay near one word, as an abbreviation does.
   if (span > term.length * SUBSEQUENCE_SPREAD) return { score: 0, strong: false };
   return { score: Math.max(1, 22 - Math.round((span - term.length) / 3)), strong: false };
 }
 
-/* Scored per field rather than against one concatenated haystack. Joining the
-   number, title and branch into a single string let a subsequence take a letter
-   from each and call that a match, which is most of what made the results look
-   unrelated. */
+/* Scored per field, so a subsequence never takes letters from several fields. */
 function scoreTerm(p, term) {
   if (/^\d+$/.test(term)) {
     const num = String(p.number);
@@ -62,18 +52,9 @@ function scoreTerm(p, term) {
   return title.score >= branch.score ? title : branch;
 }
 
-/* Ranked, not merely filtered. Every open PR is a candidate, so matching
-   without ordering put dozens of incidental hits above the one being looked
-   for. Each term is scored by *how* it matched and the rows are ordered by the
-   total; a row only survives if every term hit it, so a second word narrows
-   rather than widens. */
-/* One ranking for every place pull requests are searched, so the queue and the
-   run picker agree on what a query means. Returns a Map of number → score for
-   the matches, or null for an empty query, which callers read as "show all".
-
-   "#3049" is how a PR is written everywhere else on this page, so it has to
-   work here: the haystack holds the bare number, and a literal "#" in the
-   query matched nothing at all. */
+/* Ranks pull requests for a query, shared by every search on the page. Returns
+   a Map of number to score, or null for an empty query. Every term must match,
+   so a second word narrows. A "#" is dropped, since the number is stored bare. */
 function searchScores(query) {
   const q = (query || "").replace(/#/g, "").toLowerCase().split(/\s+/).filter(Boolean);
   if (!q.length) return null;
@@ -90,23 +71,13 @@ function searchScores(query) {
     }
     if (total) hits.push({ p, score: total, strong });
   }
-  // A real match anywhere means the guesses are noise: once something matched
-  // properly, subsequence-only rows are dropped rather than padding the list.
+  // Once anything matched properly, subsequence-only rows are dropped.
   const solid = hits.filter(h => h.strong);
   const shown = solid.length ? solid : hits;
   return new Map(shown.map(h => [h.p.number, h.score]));
 }
 
-/* The same ranking, for the cards that carry a prompt instead of a number.
-
-   Work cards were not searched at all: a query narrowed every pull request
-   column and left the work panel showing everything, so the one card being
-   looked for sat in a list the search had just made harder to read.
-
-   A card's searchable text is what the reader can see or wrote — its name and
-   its prompt — never its id, which is twelve hex characters nobody types.
-   Scored through the same `fieldScore` as a pull request title so a word means
-   the same thing in both halves of the board, and returned keyed by id. */
+/* The same ranking for work cards, over their name and prompt, keyed by id. */
 function todoScores(query) {
   const q = (query || "").replace(/#/g, "").toLowerCase().split(/\s+/).filter(Boolean);
   if (!q.length) return null;
@@ -129,17 +100,8 @@ function todoScores(query) {
   return new Map(shown.map(h => [h.t.id, h.score]));
 }
 
-/* Asking GitHub what the board could not answer.
-
-   Only ever reached when a query is typed and *nothing* on the board matched
-   it, which is what keeps this off the poll path: the board re-renders every
-   couple of seconds and none of those are new questions. One state object,
-   keyed by the query it belongs to, so a stale answer can never be drawn under
-   a newer query — the reply is dropped unless the box still holds the words
-   that asked for it.
-
-   Debounced rather than per-keystroke, because a query is typed a letter at a
-   time and every letter until the last one is a question nobody asked. */
+/* Asks GitHub only when nothing on the board matched the query, debounced. The
+   state is keyed by its query, so a reply to an older query is dropped. */
 const GH_SEARCH_DEBOUNCE_MS = 420;
 const GH_SEARCH_MIN = 3;
 let GH_SEARCH = { query: "", state: "idle", results: [], open: null };
@@ -152,8 +114,6 @@ function ghSearchFor(query) {
     return;
   }
   if (GH_SEARCH.query === wanted) return;
-  // The previous answer is dropped the moment the question changes, so the old
-  // results never sit under new words while the new ones are still coming.
   GH_SEARCH = { query: wanted, state: "loading", results: [], open: null };
   clearTimeout(GH_SEARCH_TIMER);
   GH_SEARCH_TIMER = setTimeout(async () => {
@@ -171,11 +131,7 @@ function ghSearchFor(query) {
   }, GH_SEARCH_DEBOUNCE_MS);
 }
 
-/* A GitHub body, drawn rather than printed. Deliberately a short list — the
-   same judgement the saved-conversation renderer makes: what is worth drawing
-   in a description is emphasis, code, links and list markers, and anything
-   cleverer mangles text that was never markup. Escaped first, so a body that
-   contains HTML is read rather than run. */
+/* Draws emphasis, code, links and list markers only, after escaping the body. */
 function ghBody(text) {
   return esc(text || "")
     .replace(/^#{1,6}\s+(.*)$/gm, "<strong>$1</strong>")
@@ -195,9 +151,7 @@ function ghRowHTML(r) {
     `#${r.number}`, `${kind} · ${r.state}`, r.author,
     r.comments ? `${r.comments} comment${r.comments === 1 ? "" : "s"}` : "",
   ].filter(Boolean);
-  // GitHub answers in ISO and every age on this board is unix seconds, so it is
-  // converted here rather than formatted a second way: `ageSpan` is what keeps
-  // an age ticking without a redraw.
+  // Converted to unix seconds, so `ageSpan` keeps the age ticking.
   const ts = r.updated ? Math.floor(Date.parse(r.updated) / 1000) : null;
   return `<div class="ghrow ${open ? "on" : ""}" data-gh-open="${r.number}">
       <div class="ic ${esc(r.state)}">${glyph}</div>
@@ -208,9 +162,7 @@ function ghRowHTML(r) {
     </div>${open ? ghOverviewHTML(r) : ""}`;
 }
 
-/* The overview: what the thing actually says, plus the two ways out of it.
-   No board actions here — nothing on GitHub is on the board, and offering to
-   act on it would be offering something this cannot do. */
+/* No board actions here: a GitHub-only result is not on the board. */
 function ghOverviewHTML(r) {
   const body = (r.body || "").trim();
   return `<div class="ghopen">
@@ -260,25 +212,12 @@ function renderPalette() {
     : `<div class="phint" style="padding:16px 18px">No open PR matches that.</div>`;
 }
 
-/* Layer 2 lands the real trigger. Until the shared run script exists, this
-   hands over the exact command rather than pretending to start a build: a
-   button that silently did nothing would be worse than one that says so. */
-/* Layer 2 lands the real trigger. Until the shared run script exists this hands
-   the command over, which the toast has to say plainly: the palette closing on
-   its own reads as "it started", and a slot that never changes then reads as a
-   failure rather than as a step the user still has to take.
-
-   Feedback goes through `toast`, not into the runner's own markup: the poll
-   re-renders that markup every couple of seconds and would wipe the message
-   before it had been read. */
+/* Feedback goes through `toast`, because the poll re-renders the runner's markup. */
 function choosePR(number) {
   closePalette();
   return startRun({ pr: String(number) }, `#${number}`);
 }
 
-// The trunk, named by the board rather than by this page: which branch is trunk
-// is the repo's business, and a hardcoded one here would be wrong for any other
-// project this board is pointed at.
 function trunkRef() {
   return (STATE && STATE.project && STATE.project.trunk) || null;
 }
@@ -297,9 +236,7 @@ async function startRun(target, label) {
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.ok) {
       toast(body.message || `started ${label} on ${runLabel(platform)}`);
-      // The run writes its status before it does anything slow, so pull the
-      // next poll forward rather than leaving the slot on its old build for a
-      // full interval after the user pressed the button.
+      // The run writes its status first, so poll now rather than next interval.
       ETAG = null;
       poll();
     } else {

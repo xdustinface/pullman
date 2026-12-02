@@ -3,23 +3,13 @@
 // ---------------------------------------------------------------------------
 // Machine: lanes, the queue, pool leases.
 // ---------------------------------------------------------------------------
-// A lane's honest progress. Percent-complete is not observable from outside a
-// build, but how long this label's recent holds took is, so the bar runs against
-// that and says so. A label with too little history, or with history too spread
-// to point at one number, keeps the budget bar and claims no typical duration.
-// A build's origin: which worktree and branch it came from, and the open pull
-// request that branch belongs to. Without it a queued row is a pid and a label,
-// which does not tell anyone whose work is waiting.
 function prChip(branch, prs) {
   const pr = branch ? prs[branch] : null;
   if (!pr) return "";
   return extLink(pr.url, `class="chip prchip" title="${esc(pr.title)}"`, `#${esc(pr.number)}`);
 }
 
-// A last resort, past the point two wrapped lines can hold. The informative
-// half of a label is often its tail ("… lintDebug"), which a plain end-ellipsis
-// throws away, so keep both ends and drop the middle. The whole thing is in the
-// row's title either way.
+// Keeps both ends, because the informative half of a label is often its tail.
 function midEllipsis(text, budget) {
   const s = String(text || "");
   if (s.length <= budget) return s;
@@ -28,12 +18,8 @@ function midEllipsis(text, budget) {
   return s.slice(0, head) + "…" + s.slice(s.length - tail);
 }
 
-// Two wrapped lines are a label's budget, and only a label that overflows them
-// loses anything. How much it has to lose is measured, not guessed from a
-// character count: the same 45 characters fit or do not depending on where the
-// words happen to break, and a guess either shortens labels that fit or leaves
-// the CSS clamp to cut the tail this exists to save. The rows that need this at
-// all are the few long ones, so the reflow it costs is bounded.
+// Shortens a label past two wrapped lines, measured rather than guessed from a
+// character count, since where words break decides what fits.
 function fitLabels(root) {
   root.querySelectorAll(".lbl[data-full]").forEach(node => {
     const full = node.getAttribute("data-full");
@@ -48,9 +34,7 @@ function fitLabels(root) {
   });
 }
 
-// Where a build came from, on its own line under the row's meta: the worktree
-// it was started in and the branch it is building. Absent fields are named as
-// absent, because a blank line reads as "this build came from nowhere".
+// Absent fields are named, since a blank line reads as a build from nowhere.
 function originRow(record) {
   const bits = [];
   if (record.worktree) bits.push(esc(shortPath(record.worktree)));
@@ -60,18 +44,13 @@ function originRow(record) {
     : `<span class="t-faint">no worktree or branch recorded</span>`}</div>`;
 }
 
+// The bar runs against this label's typical hold, or the pool's budget when its
+// history is too short or too spread to name one.
 function laneProgress(lane, data, typical) {
   const budget = data.long_hold_seconds || 1800;
   const age = lane.since == null ? null : now() - lane.since;
   const recorded = typical && typical.median > 0 ? typical : null;
-  // `broad` is the provider saying this label's own samples are too far apart
-  // for their middle to be a point estimate (see TYPICAL_MAX_SPREAD in
-  // providers/slots.py). The threshold lives there rather than here because it
-  // is a judgement about the data, not about wording. What the row then says
-  // about it is this function's business. Nothing is measured against that
-  // middle: the bar falls back to the pool's budget exactly as it does with no
-  // history at all, and the row never goes warn on a delta the samples cannot
-  // support. The range is still worth stating, so it is stated in its place.
+  // `broad` samples are too spread for a middle, so only their range is stated.
   const known = recorded && !recorded.broad ? recorded : null;
   const against = known ? known.median : budget;
   const pct = age == null ? 0 : Math.min(100, (age / against) * 100);
@@ -103,9 +82,7 @@ function laneProgress(lane, data, typical) {
   return { pct, note, title, over: known != null && age != null && age > known.median };
 }
 
-// What the lane's process tree is burning right now, in the same unit the
-// outside-the-lanes panel uses. This is the readout the wedge verdict is drawn
-// from, so a lane reading "tree idle" explains itself before it goes red.
+// The readout the wedge verdict is drawn from, so an idle tree explains itself.
 function laneBurn(activity) {
   if (!activity) return null;
   const cores = activity.cpu_percent / 100;
@@ -122,12 +99,8 @@ function laneRow(lane, data, wedge, typical, activity, prs, compact, human) {
       <div class="r"><span class="chip warn">taken</span></div></div>`;
   }
   if (!lane.occupied) {
-    // A build the user started in an IDE never asks the cap for permission, so
-    // the lane it is "in" is still free. It is shown here because this is where
-    // someone looks for their own build, and the row says both things at once.
+    // A build started by hand bypasses the cap, so its lane is still free.
     if (human) return humanLaneRow(lane, human, compact);
-    // One line: a free lane has nothing to report, so it takes one row rather
-    // than a card's worth of column — six idle cards were most of the panel.
     if (compact) {
       return `<div class="lane compact free"><div class="n">${lane.n}</div>
         <div class="mid"><b><span class="lbl t-mut">${lane.reserved ? "reserved" : "free"}</span>
@@ -139,11 +112,7 @@ function laneRow(lane, data, wedge, typical, activity, prs, compact, human) {
         <div class="sub">${lane.reserved ? "interactive builds only" : "no holder"}</div></div>
       <div class="r"><span class="chip">idle</span></div></div>`;
   }
-  // A lane the board holds to cap this machine carries no build, so it says
-  // what it is and stops there. It used to draw as an ordinary holder: a
-  // runtime counting the hours since the setting was made, a full budget bar
-  // and, once past the pool's mark, a red `wedged` badge telling the reader to
-  // kill the board.
+  // A lane the board holds to cap the machine carries no build, so no runtime or bar.
   if (lane.held) {
     return `<div class="lane ${compact ? "compact " : ""}held"><div class="n">${lane.n}</div>
       <div class="mid"><b><span class="lbl t-mut">${esc(lane.label || "held by the board")}</span></b>
@@ -153,8 +122,7 @@ function laneRow(lane, data, wedge, typical, activity, prs, compact, human) {
   const dead = lane.alive === false;
   const progress = laneProgress(lane, data, typical);
   const burn = laneBurn(activity);
-  // A wedged lane is held by a process that is alive and doing nothing, which
-  // is a different failure from a slow build and is drawn as one.
+  // Wedged: held by a live process doing nothing, unlike a slow build.
   const badge = dead
     ? ' <span class="chip warn">gone</span>'
     : wedge
@@ -179,15 +147,13 @@ function laneRow(lane, data, wedge, typical, activity, prs, compact, human) {
       <div class="bud ${progress.over && !dead && !wedge ? "t-warn" : ""}">${esc(note)}</div></div></div>`;
 }
 
-// The human's own build, drawn in the reserved lane it is not holding. Accent,
-// never a status colour: this is the user working, and it is never a problem.
+// The user's own build, in accent rather than a status colour: it is never a problem.
 function humanLaneRow(lane, build, compact) {
   const cores = build.cpu / 100;
   const burning = cores < 0.1
     ? "starting up"
     : `burning ~${cores < 1 ? cores.toFixed(1) : Math.round(cores)} core${cores >= 1.5 ? "s" : ""}`;
-  // One IDE build can own several process trees, and they are summed into this
-  // one row. Saying how many keeps the pid honest: it names one of them.
+  // Several process trees are summed here, and the pid names only one.
   const groups = (build.pids || []).length;
   const meta = [`pid ${build.pid}`, burning,
     build.processes > 1 ? `${build.processes} processes` : null,
@@ -279,17 +245,14 @@ function leaseRows(pools) {
   }).join("");
 }
 
-// The panel the live incident asked for: compiles the lane cap never saw.
-// Three lanes can read calm while nine uncapped builds drive the load average
-// into the hundreds, and that state has to be visible somewhere.
+// Builds the lane cap never saw, which can load the machine while the lanes look calm.
 function darkMatter() {
   const p = panel("processes");
   if (!p.present) return "";
   const d = p.data || {};
   let html = `<div class="grouph">Outside the lanes ${panelChip(p)}</div>` + panelNotes(p);
   if (p.ts == null) {
-    // Never render the zero before the first read lands: "nothing is running
-    // outside the cap" and "nobody has looked yet" are different answers.
+    // No zero before the first read: "nothing" and "not looked yet" differ.
     return html + `<div class="note">Reading the process table. `
       + `<code>ps</code> takes a few seconds on a machine that is already loaded, `
       + `which is exactly when this matters.</div>`;
@@ -300,20 +263,14 @@ function darkMatter() {
       + `The build lanes are not being read, so there is nothing to compare `
       + `${d.heavy_count || 0} matched process(es) against.</div>`;
   }
-  // The headline counts only what is measurably running. A parked daemon and an
-  // idle leftover are both real and neither is a build in progress, so each gets
-  // its own line rather than inflating one number that then means nothing.
+  // The headline counts only what is running. Daemons and leftovers get their own line.
   const running = d.active_count || 0;
   const parked = d.daemon_count || 0;
   const left = d.remnant_count || 0;
   const total = d.unslotted_count || 0;
-  // Three states, because there are three different things to say: nothing
-  // outside the cap, work outside it on a machine that is coping, and work
-  // outside it while the machine is in trouble. Only the last one shouts.
   const hot = d.level === "alarm";
   const load = (d.load || [])[0];
-  // The running set's CPU is shown in cores, the same unit as the load average
-  // beside it, so the two can be compared without the reader doing arithmetic.
+  // In cores, the load average's unit.
   const cores = d.active_cpu != null && d.cores ? d.active_cpu / 100 : null;
   const meta = [
     cores != null && running
@@ -327,8 +284,6 @@ function darkMatter() {
   ].filter(Boolean).join(" · ");
   const serving = d.serving_count || 0;
   const aside = [
-    // A daemon doing an admitted build's work is neither idle nor uncapped, so
-    // it is said separately from both.
     serving ? `${serving} daemon${serving === 1 ? "" : "s"} working for a slotted build` : null,
     parked ? `${parked} build daemon${parked === 1 ? "" : "s"} parked` : null,
     left ? `${left} idle leftover${left === 1 ? "" : "s"} worth reaping` : null,
@@ -364,9 +319,6 @@ function darkMatter() {
   return html;
 }
 
-// What a row is doing, in the words the panel's own headline uses. A leftover
-// says how long it has been sitting there, because that is the evidence for
-// calling it one.
 function classWord(h) {
   if (h.activity === "serving") return "daemon, building for a slotted gradle";
   if (h.activity === "daemon") return "daemon, parked";
@@ -381,18 +333,14 @@ function fmtMb(mb) {
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
 }
 
-// A queue's own control capability. A control script can know how to reorder
-// the default pool and have no way to name another, and the page must offer
-// only what the endpoint will actually accept.
+// A queue's own control capability, since a script may reorder only its default pool.
 function control(poolName) {
   const queues = ((STATE.capabilities || {}).queues) || [];
   const found = queues.find(q => q.name === poolName);
   return found ? found.control : ((STATE.capabilities || {}).reprioritize || {});
 }
 
-// Every slots pool after the primary, drawn beneath it: same rows, same wedge
-// and over-typical treatments, smaller. A pool with nothing in it still draws,
-// because "no lint is running" is an answer and a missing strip is not.
+// Every slots pool after the primary, compact. An empty pool still draws.
 function extraLanes(laneActs, prs) {
   const extra = panel("lanes_extra");
   if (!extra.present) return "";
@@ -411,8 +359,6 @@ function extraLanes(laneActs, prs) {
       const act = acts[String(s.n)];
       return laneRow(s, d, act && act.wedged ? act : null, typicals[s.label], act, prs, true);
     }).join("");
-    // Its queue only when someone is in it: an empty queue for a pool whose
-    // holds are seconds is noise, not news.
     if ((d.waiters || []).length) {
       out += `<div class="qhead">Waiting for ${esc(pool.title)}</div>`
         + queueRows(d, control(pool.title));
@@ -421,9 +367,7 @@ function extraLanes(laneActs, prs) {
   }).join("");
 }
 
-/* Lays the deck out around the panels this board has. A board with no machine
-   to watch or no merge queue gives their width to what is left, rather than
-   drawing an empty column. */
+/* Gives a missing panel's width to the rest, rather than an empty column. */
 function layoutDeck() {
   const machine = feature("machine"), queue = feature("github");
   el("panel-machine").hidden = !machine;
@@ -432,7 +376,6 @@ function layoutDeck() {
   el("deckmain").classList.toggle("no-mq", !queue);
 }
 
-// The device pools, under their heading, or nothing on a board that has none.
 function leaseSection(pools) {
   if (!pools.present) return "";
   return `<div class="grouph">Pool leases ${panelChip(pools)}</div>` + leaseRows(pools.data || []);
@@ -467,12 +410,8 @@ function renderMachine() {
   const human = ((panel("processes").data || {}).interactive || []).slice();
   html += (data.slots || []).map(s => {
     const act = acts[String(s.n)];
-    // Same order the snapshot used when it decided which of these to take out
-    // of the outside-the-lanes panel, so the two can never disagree.
+    // The snapshot's order, so this agrees with the outside-the-lanes panel.
     const mine = (s.reserved && !s.occupied) ? human.shift() : null;
-    // A free lane draws slim and a working one draws the full card, so the
-    // panel is dense when the machine is idle and grows exactly where there is
-    // something to read.
     return laneRow(s, data, act && act.wedged ? act : null, typicals[s.label], act, prs,
       !s.occupied && !mine, mine);
   }).join("");
@@ -480,21 +419,12 @@ function renderMachine() {
     html += `<div class="note">${data.reserve} of ${data.total} lanes is held back for interactive builds. `
       + `Agents fill from the lowest lane, so the top one is what they never reach.</div>`;
   }
-  // The queue always sits immediately under the lanes, because the two are one
-  // question — what is running, and what is waiting to. Splitting them pushed the
-  // queue off the bottom of the panel exactly when the machine was busy enough
-  // for it to matter, which is when someone is looking for it.
-  //
-  // Loudness still buys the outside-the-lanes panel its position, just one place
-  // later: directly under the queue rather than above it, so it is still the
-  // first thing after the lane story rather than sitting below every pool.
+  // The queue sits right under the lanes. An alarming outside-the-lanes panel
+  // comes next, above the other pools.
   const dm = darkMatter();
   const loud = (panel("processes").data || {}).level === "alarm";
   html += `<div class="grouph">Waiting for a lane</div>` + queueRows(data, control(data.name));
   if (loud) html += dm;
-  // Every further pool, in the same idiom at a smaller size. Its holds are
-  // seconds rather than half an hour, so the rows are compact, but a wedge or a
-  // hold past its own pool's typical reads exactly as it does above.
   html += extraLanes(laneActs, prs);
   if (!loud) html += dm;
   html += providerPanels();
@@ -503,9 +433,7 @@ function renderMachine() {
   fitLabels(el("machine"));
 }
 
-// Every `[[providers]]` entry, in config order, each drawn the same way from the
-// panel its command printed: a title with a status chip, a summary line, rows
-// and a link. The shape is documented in providers/exec_provider.py.
+// Every `[[providers]]` panel, in config order. Shape: providers/exec_provider.py.
 function providerPanels() {
   const panels = (STATE && STATE.panels) || {};
   return Object.keys(panels).filter(k => k.startsWith("exec:")).map(k => providerPanel(panels[k])).join("");
