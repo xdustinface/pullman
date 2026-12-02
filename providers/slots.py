@@ -14,7 +14,7 @@ import datetime as dt
 import statistics
 from pathlib import Path
 
-from actions import reprioritize_capability
+from actions.queue import reprioritize_capability
 from config import PoolConfig
 from lanes import HOLD_LABEL
 from model import Slot, Waiter

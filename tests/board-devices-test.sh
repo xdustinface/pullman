@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the ops board's device picker (actions.py `list_devices`) and the
+# Tests the ops board's device picker (actions/runs.py `list_devices`) and the
 # device readers behind it: what each lane offers, what the board's own gate
 # accepts, and how adb, dns-sd and devicectl output is read.
 #
@@ -13,8 +13,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # What the picker offers, asked of the real function.
 offered() {
     PYTHONPATH="$BOARD" python3 -c "
-import actions
-for entry in actions.list_devices()['$1']:
+import actions.runs
+for entry in actions.runs.list_devices()['$1']:
     print(entry['id'])
 " 2>/dev/null | sort -u
 }
@@ -44,8 +44,8 @@ echo "== the board's own gate accepts every iOS target its picker offers =="
 ios_offered=$({ offered ios-device; offered ios-sim; } | sort -u)
 
 gated=$(PYTHONPATH="$BOARD" python3 -c "
-import actions
-print('\n'.join(sorted(set(actions.LANE_DEVICES['ios-device'] + actions.LANE_DEVICES['ios-sim']))))
+import actions.runs
+print('\n'.join(sorted(set(actions.runs.LANE_DEVICES['ios-device'] + actions.runs.LANE_DEVICES['ios-sim']))))
 " 2>/dev/null)
 
 if [ -z "$ios_offered" ] || [ -z "$gated" ]; then
@@ -102,8 +102,8 @@ printf '#!/usr/bin/env bash\n' >"$ADB_STUB_DIR/emulator"
 chmod +x "$ADB_STUB_DIR/adb" "$ADB_STUB_DIR/emulator"
 
 out=$(PATH="$ADB_STUB_DIR:$PATH" PYTHONPATH="$BOARD" python3 -c "
-import actions
-print([(d['id'], d['label']) for d in actions.list_devices()['android']])
+import actions.runs
+print([(d['id'], d['label']) for d in actions.runs.list_devices()['android']])
 " 2>&1)
 [ "$out" = "[('0123456789ab', 'Test_Phone_A (0123456789ab)')]" ] &&
     pass "the phone is offered once, by its hardware serial, and an unauthorized one is not" ||
@@ -122,16 +122,16 @@ else
 fi
 
 out=$(PYTHONPATH="$BOARD" python3 -c "
-import actions
+import actions.common, actions.runs
 from pathlib import Path
-lanes = actions.list_devices()
+lanes = actions.runs.list_devices()
 ids = [d['id'] for lane in lanes.values() for d in lane]
 print('unique', len(ids) == len(set(ids)))
-print('platform', actions.LANE_PLATFORM['mac'])
+print('platform', actions.runs.LANE_PLATFORM['mac'])
 for device in ('desktop', 'mac', 'phone'):
     try:
-        actions.start_run(None, Path('.'), Path('.'), {'platform': 'mac', 'ref': 'dev', 'device': device})
-    except actions.ActionError as exc:
+        actions.runs.start_run(None, Path('.'), Path('.'), {'platform': 'mac', 'ref': 'dev', 'device': device})
+    except actions.common.ActionError as exc:
         print(device, 'no runner' if 'no runner' in str(exc) else str(exc))
 " 2>&1)
 grep -qxF "unique True" <<<"$out" &&
@@ -183,8 +183,8 @@ chmod +x "$PAIR_DIR"/*
 pair_run() {
     PATH="$PAIR_DIR:$PATH" PAIR_STUB_NAME="$PAIR_DIR/name" PAIR_STUB_LOG="$PAIR_DIR/adb.log" \
         PYTHONPATH="$BOARD" python3 -c "
-import time, adbpair, actions
-actions.adb_binary = lambda: '$PAIR_DIR/adb'
+import time, adbpair, actions.runs
+actions.runs.adb_binary = lambda: '$PAIR_DIR/adb'
 adbpair.WAIT_SECONDS = float('${PAIR_WAIT:-5}')
 p = adbpair.start()
 open('$PAIR_DIR/name', 'w').write(p.name)
@@ -231,17 +231,17 @@ rm -rf "$PAIR_DIR"
 # The iPhone is the one iOS target that can be away, so the board reads
 # `devicectl` before a phone run.
 out=$(PYTHONPATH="$BOARD" python3 - <<'PY'
-import actions
+import actions.runs
 rows = [
     "Name                     Hostname                                 Identifier                             State         Model",
     "Someone Else             Someone.coredevice.local                 0E553D27-5011-5FA8-9DED-FCF8D18250C5   unavailable   iPhone 14 (iPhone14,7)",
     "None                     None.coredevice.local                    182828B6-4FE0-59E7-BD2E-89C64C2A769C   connected     iPhone 15 Pro (iPhone16,1)",
 ]
 listing = "\n".join(rows)
-print("connected", actions.iphone_available(listing))
-print("paired", actions.iphone_available(listing.replace("connected  ", "available (paired)")))
-print("away", actions.iphone_available(listing.replace("connected    ", "unavailable  ")))
-print("absent", actions.iphone_available("\n".join(rows[:2])))
+print("connected", actions.runs.iphone_available(listing))
+print("paired", actions.runs.iphone_available(listing.replace("connected  ", "available (paired)")))
+print("away", actions.runs.iphone_available(listing.replace("connected    ", "unavailable  ")))
+print("absent", actions.runs.iphone_available("\n".join(rows[:2])))
 PY
 )
 [ "$out" = $'connected True\npaired True\naway False\nabsent False' ] \

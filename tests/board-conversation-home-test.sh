@@ -44,10 +44,10 @@ import state
 
 tmp = pathlib.Path(tempfile.mkdtemp())
 state.adopt(tmp / "state")
-import actions, workflow
+import actions.claude, workflow
 
 projects = tmp / "projects"
-actions.Path = pathlib.Path
+actions.claude.Path = pathlib.Path
 
 def file_conversation(directory, cid):
     """Put a transcript where Claude would put it for that launch directory."""
@@ -57,11 +57,11 @@ def file_conversation(directory, cid):
     (d / (cid + ".jsonl")).write_text("{}", "utf-8")
 
 # Point the module at the throwaway store rather than the real one.
-_real = actions._conversation_path
+_real = actions.claude._conversation_path
 def _fake(cwd, cid):
     slug = re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
     return projects / slug / (cid + ".jsonl")
-actions._conversation_path = _fake
+actions.claude._conversation_path = _fake
 
 CID = "1dca4d65-daec-4348-bd9b-cd13f7587a3b"
 WORKTREE = pathlib.Path("/tmp/probe-worktree")
@@ -71,10 +71,10 @@ HOME = pathlib.Path("/tmp/probe-checkout")
 probe "a conversation filed under the main checkout is found from the worktree" "
 $HARNESS
 file_conversation(HOME, CID)
-found = actions.conversation_home(CID, WORKTREE, HOME)
+found = actions.claude.conversation_home(CID, WORKTREE, HOME)
 if found != HOME:
     raise SystemExit('found ' + repr(found) + ', wanted the checkout')
-if actions.conversation_home(CID, WORKTREE, None) is not None:
+if actions.claude.conversation_home(CID, WORKTREE, None) is not None:
     raise SystemExit('the worktree answered for a conversation it does not hold')
 print('ok')
 "
@@ -82,14 +82,14 @@ print('ok')
 probe "the worktree still wins when it holds the conversation" "
 $HARNESS
 file_conversation(WORKTREE, CID)
-if actions.conversation_home(CID, WORKTREE, HOME) != WORKTREE:
+if actions.claude.conversation_home(CID, WORKTREE, HOME) != WORKTREE:
     raise SystemExit('the checkout answered over the worktree that holds it')
 print('ok')
 "
 
 probe "a conversation nobody holds is not invented" "
 $HARNESS
-if actions.conversation_home(CID, WORKTREE, HOME) is not None:
+if actions.claude.conversation_home(CID, WORKTREE, HOME) is not None:
     raise SystemExit('answered for a conversation that is on no disk')
 print('ok')
 "
@@ -100,7 +100,7 @@ probe "the session is launched in the directory holding its conversation" "
 $HARNESS
 file_conversation(HOME, CID)
 workflow.set_claude_id('4242', 'main', CID)
-command, where = actions._claude_command('4242', 'main', WORKTREE, fresh=False, home=HOME)
+command, where = actions.claude._claude_command('4242', 'main', WORKTREE, fresh=False, home=HOME)
 if '--resume' not in command:
     raise SystemExit('did not resume: ' + command)
 if where != HOME:
@@ -113,7 +113,7 @@ print('ok')
 probe "a genuinely absent conversation mints a new id rather than faking a resume" "
 $HARNESS
 workflow.set_claude_id('4243', 'main', CID)
-command, where = actions._claude_command('4243', 'main', WORKTREE, fresh=False, home=HOME)
+command, where = actions.claude._claude_command('4243', 'main', WORKTREE, fresh=False, home=HOME)
 if '--session-id' not in command:
     raise SystemExit('claimed to resume something absent: ' + command)
 if where != WORKTREE:
@@ -125,11 +125,11 @@ probe "resumability and age both consult the checkout" "
 $HARNESS
 file_conversation(HOME, CID)
 workflow.set_claude_id('4244', 'main', CID)
-if actions.resumable_conversation('4244', 'main', WORKTREE, HOME) is not True:
+if actions.claude.resumable_conversation('4244', 'main', WORKTREE, HOME) is not True:
     raise SystemExit('reported nothing to bring back over a real conversation')
-if actions.resumable_conversation('4244', 'main', WORKTREE, None) is not False:
+if actions.claude.resumable_conversation('4244', 'main', WORKTREE, None) is not False:
     raise SystemExit('the worktree-only answer changed, so the guard proves nothing')
-if actions.conversation_age('4244', 'main', WORKTREE, HOME) is None:
+if actions.claude.conversation_age('4244', 'main', WORKTREE, HOME) is None:
     raise SystemExit('no age for a conversation that is right there')
 print('ok')
 "

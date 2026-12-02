@@ -157,7 +157,7 @@ echo "== a detached child that has exited is not a running gate =="
 # probe: a gate killed before it wrote its exit file read as running for ever.
 out=$(py "
 import os, subprocess, time
-import actions, workflow
+import workflow
 child = subprocess.Popen(['true'])
 for _ in range(50):
     if os.waitpid(child.pid, os.WNOHANG) != (0, 0):
@@ -171,16 +171,16 @@ print('reaped' if not workflow._pid_alive(child.pid) else 'alive')
 
 out=$(py "
 import os, subprocess, time
-import actions
+import actions.common
 running = subprocess.Popen(['sleep', '30'])
 done = subprocess.Popen(['true'])
 try:
     # The running one first: registering a child reaps what is already held,
     # so the other order collects the exited one before the check can see it.
-    actions._detach(running)
-    actions._detach(done)
+    actions.common._detach(running)
+    actions.common._detach(done)
     time.sleep(0.2)
-    gone = actions.reap_detached()
+    gone = actions.common.reap_detached()
     if gone != [done.pid]:
         raise SystemExit('reaped the wrong set: ' + repr(gone))
     try:
@@ -189,7 +189,7 @@ try:
         pass
     else:
         raise SystemExit('the exited child was still waitable, so it was not reaped')
-    if running.poll() is not None or actions.reap_detached():
+    if running.poll() is not None or actions.common.reap_detached():
         raise SystemExit('the running child was disturbed')
     print('ok')
 finally:
@@ -200,12 +200,12 @@ finally:
 
 echo "== the gate starter refuses what it must =="
 out=$(py "
-import actions
+import actions.common, actions.gate
 from pathlib import Path
 for payload, cwd in [({'pr': '9; rm -rf /'}, Path('$WORK')), ({'pr': '9'}, None)]:
     try:
-        actions.start_gate(payload, cwd=cwd); print('ACCEPTED')
-    except actions.ActionError as e: print('refused:', str(e)[:40])
+        actions.gate.start_gate(payload, cwd=cwd); print('ACCEPTED')
+    except actions.common.ActionError as e: print('refused:', str(e)[:40])
 ")
 [ "$(echo "$out" | grep -c '^refused')" = "2" ] \
 	&& pass "a bad pr number and a missing worktree are both refused" || fail "refusals: $out"
@@ -213,14 +213,14 @@ for payload, cwd in [({'pr': '9; rm -rf /'}, Path('$WORK')), ({'pr': '9'}, None)
 # A worktree path is text from disk, so shell syntax in it must stay a name.
 # HOME points at an empty directory so the login shell reads no real profile.
 out=$(py "
-import os, time, actions, workflow
+import os, time, actions.gate, workflow
 from pathlib import Path
 os.environ['HOME'] = '$WORK/gate-home'
 os.chdir('$WORK')
 name = 'wt' + chr(34) + '; touch QUOTED; ' + chr(34) + chr(36) + '(touch SUBST)'
 tree = Path('$WORK') / name
 tree.mkdir()
-actions.start_gate({'pr': '77'}, cwd=tree)
+actions.gate.start_gate({'pr': '77'}, cwd=tree)
 exit_file = workflow.directory() / 'gate-77.exit'
 deadline = time.time() + 20
 while not exit_file.exists() and time.time() < deadline:
@@ -235,27 +235,27 @@ print('injected', sorted(p.name for p in Path('$WORK').iterdir() if p.name in ('
 
 echo "== eviction closes a window on a conversation, never loses it =="
 out=$(py "
-import actions, workflow, re
+import actions.claude, workflow, re
 from pathlib import Path
 Path.home = lambda: Path('$WORK/home')
 
 # The command comes back with the directory to run it in, because a
 # conversation filed under the main checkout can only be resumed from there.
-first, _ = actions._claude_command('55', 'main', Path('/some/worktree'), fresh=False)
+first, _ = actions.claude._claude_command('55', 'main', Path('/some/worktree'), fresh=False)
 cid = re.search(r'--session-id ([0-9a-f-]+)', first).group(1)
 print('fresh-form', '--session-id' in first, len(cid) == 36)
-again, _ = actions._claude_command('55', 'main', Path('/some/worktree'), fresh=False)
+again, _ = actions.claude._claude_command('55', 'main', Path('/some/worktree'), fresh=False)
 print('same-id-no-store', re.search(r'--session-id ([0-9a-f-]+)', again).group(1) == cid, '--session-id' in again)
 
 project = re.sub(r'[^A-Za-z0-9]', '-', '/some/worktree')
 store = Path('$WORK/home/.claude/projects') / project
 store.mkdir(parents=True)
 (store / f'{cid}.jsonl').write_text('x')
-resumed, where = actions._claude_command('55', 'main', Path('/some/worktree'), fresh=False)
+resumed, where = actions.claude._claude_command('55', 'main', Path('/some/worktree'), fresh=False)
 print('resumes', '--resume ' + cid in resumed, where == Path('/some/worktree'))
 
-replaced, _ = actions._claude_command('55', 'review', Path('/some/worktree'), fresh=True)
-replaced2, _ = actions._claude_command('55', 'review', Path('/some/worktree'), fresh=True)
+replaced, _ = actions.claude._claude_command('55', 'review', Path('/some/worktree'), fresh=True)
+replaced2, _ = actions.claude._claude_command('55', 'review', Path('/some/worktree'), fresh=True)
 minted = lambda c: re.search(r'--session-id ([0-9a-f-]+)', c).group(1)
 print('fresh-mints-new', minted(replaced) != minted(replaced2))
 ")
@@ -270,7 +270,7 @@ print('fresh-mints-new', minted(replaced) != minted(replaced2))
 
 echo "== the merge button's action =="
 out=$(py "
-import actions
+import actions.pr_sessions
 from pathlib import Path
 
 class Sess:
@@ -303,7 +303,7 @@ class FakeEngine:
 def merge(engine, **extra):
     payload = {'pr': '9', 'action': 'merge'}
     payload.update(extra)
-    r = actions.session_action(Path('/main-checkout'), payload, cwd=Path('$WORK'), engine=engine)
+    r = actions.pr_sessions.session_action(Path('/main-checkout'), payload, cwd=Path('$WORK'), engine=engine)
     return r
 
 t = FakeEngine()
@@ -359,7 +359,7 @@ print('work-ignored', merge(t).command[0])
 
 echo "== a run's device is validated before anything runs =="
 out=$(py "
-import actions
+import actions.common, actions.runs
 from pathlib import Path
 cases = [
     # A run names its lane, and a bare platform is not one.
@@ -376,8 +376,8 @@ cases = [
 ]
 for payload, want in cases:
     try:
-        actions.start_run(None, Path('$WORK'), Path('$WORK'), payload); print('NO-ERROR')
-    except actions.ActionError as e:
+        actions.runs.start_run(None, Path('$WORK'), Path('$WORK'), payload); print('NO-ERROR')
+    except actions.common.ActionError as e:
         print('ok' if want in str(e) else f'WRONG: {e}')
 ")
 [ "$(echo "$out" | grep -c '^ok$')" = "8" ] \
@@ -398,11 +398,11 @@ echo "runner-output-marker"
 RUNNER
 chmod +x "$WORK/fake-runner.sh"
 out=$(py "
-import actions, time
+import actions.runs, time, backends
 from pathlib import Path
 runs = Path('$RUNS')
 for lane, device in (('ios-device', 'phone'), ('ios-sim', 'se'), ('android', 'emulator-5554')):
-    actions.start_run(Path('$WORK/fake-runner.sh'), Path('$WORK'), runs,
+    actions.runs.start_run(Path('$WORK/fake-runner.sh'), Path('$WORK'), runs,
                       {'platform': lane, 'pr': '9', 'device': device})
     log = runs / f'run-{lane}.log'
     deadline = time.time() + 10
@@ -528,7 +528,7 @@ echo "== parking closes the session and keeps the card =="
 # the record survives untouched — `started_at` in particular, which is what tells
 # the next start not to type the prompt a second time.
 out=$(py "
-import json, pathlib, actions, todos
+import json, pathlib, actions.work, todos, backends
 
 class Sess:
     def __init__(s, name, pr, kind): s.name, s.pr, s.kind = name, pr, kind
@@ -546,8 +546,8 @@ todos.mark_started(item['id'], 'patchly-work-abc123def456')
 before = next(i for i in todos.load() if i['id'] == item['id'])
 
 eng = Fake([Sess('patchly-work-abc123def456', 'abc123def456', 'work')])
-actions.backends.current = lambda: eng
-res, _ = actions.todo_action(pathlib.Path('/repo'), {'action': 'park', 'id': item['id']})
+backends.current = lambda: eng
+res, _ = actions.work.todo_action(pathlib.Path('/repo'), {'action': 'park', 'id': item['id']})
 after = next((i for i in todos.load() if i['id'] == item['id']), None)
 print(json.dumps({
     'message': res.message,
@@ -559,8 +559,8 @@ print(json.dumps({
 }))
 # Nothing running is said rather than done.
 eng2 = Fake([])
-actions.backends.current = lambda: eng2
-res2, _ = actions.todo_action(pathlib.Path('/repo'), {'action': 'park', 'id': item['id']})
+backends.current = lambda: eng2
+res2, _ = actions.work.todo_action(pathlib.Path('/repo'), {'action': 'park', 'id': item['id']})
 print(json.dumps({'idle': res2.message, 'killed': eng2.killed}))
 ")
 [ "$(echo "$out" | sed -n 1p | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["message"]=="parked" and d["killed"]==["patchly-work-abc123def456"] and d["kept"] and d["started_at"] and d["session"] and d["prompt"])')" = "True" ] \
@@ -646,7 +646,7 @@ echo "== a second writer is refused, and the session on screen is named =="
 # rebases and force-pushes. Measured once at three sessions writing or waiting in
 # one tree inside nine hours.
 out=$(py "
-import actions
+import actions.common, actions.pr_sessions, todos
 from pathlib import Path
 
 class Sess:
@@ -681,9 +681,9 @@ def act(engine, action, cwd=Path('$WORK'), **extra):
     payload = {'pr': '9', 'action': action}
     payload.update(extra)
     try:
-        r = actions.session_action(Path('/main'), payload, cwd=cwd, engine=engine)
+        r = actions.pr_sessions.session_action(Path('/main'), payload, cwd=cwd, engine=engine)
         return 'ok:' + r.command[0]
-    except actions.ActionError as exc:
+    except actions.common.ActionError as exc:
         return 'refused:' + str(exc) + ':retry=' + str(exc.retry)
 
 print('converge-on-review', act(Fake(kinds=['review']), 'converge'))
@@ -707,9 +707,9 @@ stack = [
 ]
 def act_in(pulls, action):
     try:
-        r = actions.session_action(Path('/main'), {'pr': '9', 'action': action}, cwd=Path('$WORK'), engine=Fake(), pulls=pulls)
+        r = actions.pr_sessions.session_action(Path('/main'), {'pr': '9', 'action': action}, cwd=Path('$WORK'), engine=Fake(), pulls=pulls)
         return 'ok:' + r.command[0]
-    except actions.ActionError as exc:
+    except actions.common.ActionError as exc:
         return 'refused:' + str(exc)
 print('stacked-converge', act_in(stack, 'converge'))
 print('stacked-review', act_in(stack, 'review'))
@@ -717,7 +717,7 @@ print('retargeted', act_in([{'number': 9, 'branch': 'feat/top', 'base': 'dev'}, 
 print('below-merged', act_in([stack[0], dict(stack[1], state='MERGED')], 'converge'))
 # With no worktree, a session opens in the main checkout, never in whatever tree
 # the board itself was started from.
-actions.todos.main_checkout = lambda root: Path('/checkout')
+todos.main_checkout = lambda root: Path('/checkout')
 fake = Fake()
 act(fake, 'open', cwd=None)
 print('no-worktree-opens-in', fake.ensured_in)
@@ -760,7 +760,7 @@ echo "== replacing a busy session is refused, and can be insisted past =="
 # a run working for forty minutes ended by a second press of the button that
 # started it, with its conversation orphaned under an overwritten id.
 out=$(py "
-import actions
+import actions.common, actions.pr_sessions
 from pathlib import Path
 
 class Sess:
@@ -792,9 +792,9 @@ def act(engine, **extra):
     payload = {'pr': '9', 'action': 'converge'}
     payload.update(extra)
     try:
-        actions.session_action(Path('/main'), payload, cwd=Path('$WORK'), engine=engine)
+        actions.pr_sessions.session_action(Path('/main'), payload, cwd=Path('$WORK'), engine=engine)
         return 'ok:' + ','.join(engine.restarted)
-    except actions.ActionError as exc:
+    except actions.common.ActionError as exc:
         return 'refused:' + str(exc) + ':retry=' + str(exc.retry)
 
 print('busy', act(Fake(kinds=['converge'], screen=working)))
@@ -860,7 +860,7 @@ print(json.dumps({
 # The id reaches a shell command, so a caller naming one is checked against the
 # list the board itself wrote rather than trusted.
 out=$(py "
-import actions, workflow
+import actions.common, actions.pr_sessions, workflow
 from pathlib import Path
 
 class Sess:
@@ -880,11 +880,11 @@ workflow.set_claude_id('78', 'converge', 'first')
 workflow.set_claude_id('78', 'converge', 'second')
 for cid, label in (('; rm -rf /', 'injected'), ('never-existed', 'unknown')):
     try:
-        actions.session_action(Path('/main'),
+        actions.pr_sessions.session_action(Path('/main'),
             {'pr': '78', 'action': 'reopen-converge', 'cid': cid},
             cwd=Path('$WORK'), engine=Fake())
         print(label + ' ACCEPTED')
-    except actions.ActionError as exc:
+    except actions.common.ActionError as exc:
         print(label + ' refused:' + str(exc))
 ")
 echo "$out" | contains "^injected refused:.*not one this session replaced" \
@@ -897,7 +897,7 @@ echo "$out" | contains "^unknown refused:" \
 # already running, which is nearly always there, so the button reopened the
 # current conversation every time.
 out=$(HOME="$WORK/bringback-home" py "
-import actions, time, workflow
+import actions.claude, actions.common, actions.pr_sessions, time, workflow
 from pathlib import Path
 
 class Fake:
@@ -914,20 +914,20 @@ class Fake:
 tree = Path('$WORK')
 for cid in ('older', 'newer'):
     workflow.set_claude_id('79', 'converge', cid)
-    path = actions._conversation_path(tree, cid)
+    path = actions.claude._conversation_path(tree, cid)
     path.parent.mkdir(parents=True, exist_ok=True); path.write_text('{}\\n')
 before = time.time()
 workflow.set_claude_id('79', 'converge', 'current')
 RESTING = '────\\n❯\\n────\\n  ⏵⏵ bypass permissions on'
 busy = Fake('⏺ working')
 try:
-    actions.session_action(Path('/main'), {'pr': '79', 'action': 'reopen-converge', 'cid': 'older'},
+    actions.pr_sessions.session_action(Path('/main'), {'pr': '79', 'action': 'reopen-converge', 'cid': 'older'},
                            cwd=tree, engine=busy)
     print('busy ACCEPTED')
-except actions.ActionError as exc:
+except actions.common.ActionError as exc:
     print('busy refused', exc.retry, busy.calls, workflow.claude_id('79', 'converge'))
 idle = Fake(RESTING)
-actions.session_action(Path('/main'), {'pr': '79', 'action': 'reopen-converge', 'cid': 'older'},
+actions.pr_sessions.session_action(Path('/main'), {'pr': '79', 'action': 'reopen-converge', 'cid': 'older'},
                        cwd=tree, engine=idle)
 kind, cmd = idle.calls[-1]
 print('restarted', kind, '--resume older' in cmd)
@@ -1120,24 +1120,24 @@ mkdir -p "$WORK/h5"
 out=$(HOME="$WORK/h5" PYTHONPATH="$BOARD" python3 -c "
 import json, pathlib, sys, types
 sys.argv = ['board']
-import actions, server, state, workflow
+import actions.claude, actions.common, server, state, workflow
 state.adopt(pathlib.Path('$WORK/h5/state'))
 gone = pathlib.Path('$WORK/h5/wt/colocated-occurrence-rows')
 cid = 'merged-converge-cid'
-transcript = actions._conversation_path(gone, cid)
+transcript = actions.claude._conversation_path(gone, cid)
 transcript.parent.mkdir(parents=True, exist_ok=True)
 transcript.write_text(json.dumps({'type': 'user', 'cwd': str(gone)}) + chr(10))
 workflow.set_claude_id('542', 'converge', cid)
 workflow.remember_dismissed('542', 'a merged fix', ['converge'], 'fix/duplicate-rows')
 
 # The lookup that only ever answered for a folder still on disk is unchanged.
-print('existing', actions.conversation_cwd(cid), actions.conversation_cwd(cid, existing_only=False) == gone)
+print('existing', actions.claude.conversation_cwd(cid), actions.claude.conversation_cwd(cid, existing_only=False) == gone)
 
 opened = []
 def fake_session_action(root, payload, cwd=None):
     # converge refuses exactly as the real one does without a worktree
     if not (cwd and cwd.is_dir()):
-        raise actions.ActionError('converge needs the branch' + chr(39) + 's worktree and this pull request has none')
+        raise actions.common.ActionError('converge needs the branch' + chr(39) + 's worktree and this pull request has none')
     opened.append((payload['action'], cwd))
 server.session_action = fake_session_action
 
@@ -1157,13 +1157,13 @@ try:
     server.BoardHandler._restore_pr(handler, {'pr': '542'})
     print('restored', opened == [('reopen-converge', gone)], gone.is_dir(), list(gone.iterdir()) == [])
     print('told', 'without the branch' in replies[0]['message'], workflow.recently_dismissed() == [])
-except actions.ActionError as exc:
+except actions.common.ActionError as exc:
     print('refused', exc)
 
 # A folder that is already there is used as it is, never emptied.
 kept = pathlib.Path('$WORK/h5/kept'); kept.mkdir(); (kept / 'note.txt').write_text('mine')
 cid2 = 'kept-cid'
-t2 = actions._conversation_path(kept, cid2); t2.parent.mkdir(parents=True, exist_ok=True)
+t2 = actions.claude._conversation_path(kept, cid2); t2.parent.mkdir(parents=True, exist_ok=True)
 t2.write_text(json.dumps({'type': 'user', 'cwd': str(kept)}) + chr(10))
 workflow.set_claude_id('77', 'converge', cid2)
 got = server.BoardHandler._recreate_conversation_folder('77', {'kinds': ['converge']})
@@ -1293,17 +1293,17 @@ expect "replaced home ['a', 'd'] []" "a second switch replaces the move, since e
 # Never `--session-id`: an absent conversation must refuse, not become an empty one.
 mkdir -p "$WORK/home"
 out=$(HOME="$WORK/home" py "
-import actions, sessions, workflow
+import actions.accounts, actions.claude, sessions, workflow
 from pathlib import Path
 tree = Path('$WORK/tree'); tree.mkdir(exist_ok=True)
 s = sessions.Session(name='patchly-pr-77', pr='77', kind='main', touched=0.0)
-print('nocid', actions.move_command(s, tree, tree, 'opus'))
+print('nocid', actions.accounts.move_command(s, tree, tree, 'opus'))
 workflow.set_claude_id('77', 'main', 'cid-77')
-print('nofile', actions.move_command(s, tree, tree, 'opus'))
-path = actions._conversation_path(tree, 'cid-77'); path.parent.mkdir(parents=True); path.write_text('{}')
-cmd, where = actions.move_command(s, tree, tree, 'opus')
+print('nofile', actions.accounts.move_command(s, tree, tree, 'opus'))
+path = actions.claude._conversation_path(tree, 'cid-77'); path.parent.mkdir(parents=True); path.write_text('{}')
+cmd, where = actions.accounts.move_command(s, tree, tree, 'opus')
 print('resume', '--resume cid-77' in cmd, '--session-id' in cmd, '--model opus' in cmd, where == tree)
-print('badmodel', ';' in actions.move_command(s, tree, tree, 'opus; rm -rf /')[0])
+print('badmodel', ';' in actions.accounts.move_command(s, tree, tree, 'opus; rm -rf /')[0])
 ")
 expect "nocid None" "a session with no remembered conversation cannot be moved"
 expect "nofile None" "nor one whose conversation is not on disk, rather than being emptied"
@@ -1313,7 +1313,7 @@ expect "badmodel False" "a model read off a command line never reaches the shell
 # The switch itself: every live session is owed a move, and a switch to the
 # account already in use moves nothing.
 out=$(py "
-import actions, backends, sessions, account_moves as m
+import actions.accounts, backends, sessions, account_moves as m
 class Provider:
     def __init__(self): self.used = []
     def read(self):
@@ -1325,10 +1325,10 @@ class Engine:
         return [sessions.Session(name=n, pr='1', kind='main', touched=0.0) for n in ('patchly-pr-1', 'patchly-work-abcd')]
 backends.current = lambda: Engine()
 p = Provider()
-r = actions.account_action(p, {'op': 'use', 'name': 'work'})
+r = actions.accounts.account_action(p, {'op': 'use', 'name': 'work'})
 print('switch', p.used, m.pending()['account'], m.pending()['sessions'], '2 running sessions' in r.message)
 p.used.clear()
-r = actions.account_action(p, {'op': 'use', 'name': 'home'})
+r = actions.accounts.account_action(p, {'op': 'use', 'name': 'home'})
 print('same', p.used, 'already' in r.message, m.pending()['account'])
 ")
 expect "switch ['work'] work ['patchly-pr-1', 'patchly-work-abcd'] True" \
@@ -1337,7 +1337,7 @@ expect "same [] True work" "switching to the account already in use changes noth
 
 # While a session restarts, nothing may be typed into it or open a second one.
 out=$(py "
-import actions, backends, backlog, sessions, account_moves as m
+import actions.common, actions.pr_sessions, actions.work, backends, backlog, sessions, account_moves as m
 from pathlib import Path
 class Engine:
     def available(self): return True
@@ -1350,16 +1350,16 @@ class Engine:
 backends.current = lambda: Engine()
 m.claim('patchly-pr-5')
 try:
-    actions.session_action(Path('$WORK'), {'pr': '5', 'action': 'open'})
+    actions.pr_sessions.session_action(Path('$WORK'), {'pr': '5', 'action': 'open'})
     print('session NO-ERROR')
-except actions.ActionError as e:
+except actions.common.ActionError as e:
     print('session', 'restarting' in str(e))
 subject = 'pr-5'
 backlog.add(subject, 'queued prompt')
 try:
-    actions._backlog_run(subject, True)
+    actions.work._backlog_run(subject, True)
     print('backlog NO-ERROR')
-except actions.ActionError as e:
+except actions.common.ActionError as e:
     print('backlog', 'restarting' in str(e), len(backlog.load(subject)['items']))
 m.release('patchly-pr-5')
 ")
@@ -1589,7 +1589,7 @@ echo "== a relaunch keeps the model the conversation is on =="
 # come back on a different model with nothing on screen saying so.
 mkdir -p "$WORK/h4"
 out=$(HOME="$WORK/h4" py "
-import json, pathlib, actions, account_moves as m, sessions, settings, state, workflow
+import json, pathlib, actions.accounts, actions.claude, account_moves as m, sessions, settings, state, workflow
 state.adopt(pathlib.Path('$WORK/h4/state'))
 tree = pathlib.Path('$WORK/h4/tree'); tree.mkdir(parents=True, exist_ok=True)
 line = lambda e: json.dumps(e) + chr(10)
@@ -1598,7 +1598,7 @@ synthetic = {'type': 'assistant', 'message': {'model': '<synthetic>', 'stop_reas
 sub = dict(answer('claude-haiku-4-5-20251001'), isSidechain=True)
 
 cid = 'model-kept-cid'
-path = actions._conversation_path(tree, cid); path.parent.mkdir(parents=True, exist_ok=True)
+path = actions.claude._conversation_path(tree, cid); path.parent.mkdir(parents=True, exist_ok=True)
 path.write_text(line(answer('claude-fable-5-1')) + line(answer('claude-opus-5')) + line(synthetic) + line(sub))
 print('read', m.conversation_model(path), m.conversation_model(tree / 'none.jsonl'))
 
@@ -1609,12 +1609,12 @@ print('ids', settings.clean_model('claude-opus-5-5'), settings.clean_model('clau
 
 # Bringing a session back: the card asks for sonnet, the conversation is on opus 5.
 workflow.set_claude_id('91', 'converge', cid)
-cmd, _ = actions._claude_command('91', 'converge', tree, False, tree, model='sonnet')
+cmd, _ = actions.claude._claude_command('91', 'converge', tree, False, tree, model='sonnet')
 print('resume', '--model claude-opus-5 ' in cmd, 'sonnet' in cmd)
 # A conversation with no answer yet takes the card's model as before.
 workflow.set_claude_id('92', 'converge', 'model-new-cid')
-bare = actions._conversation_path(tree, 'model-new-cid'); bare.write_text(line({'type': 'user', 'message': {'content': 'go'}}))
-cmd, _ = actions._claude_command('92', 'converge', tree, False, tree, model='sonnet')
+bare = actions.claude._conversation_path(tree, 'model-new-cid'); bare.write_text(line({'type': 'user', 'message': {'content': 'go'}}))
+cmd, _ = actions.claude._claude_command('92', 'converge', tree, False, tree, model='sonnet')
 print('unanswered', '--model sonnet ' in cmd)
 
 # A move: launched with --model opus, since switched with /model to fable 5.1.
@@ -1623,7 +1623,7 @@ class Engine:
     def relaunch(self, name, where, command): self.command = command
 e = Engine()
 sess = sessions.Session(name='patchly-pr-91-converge', pr='91', kind='converge', touched=0.0)
-actions.move_session(e, sess, tree, tree, 'claude --permission-mode bypassPermissions --model opus --resume ' + cid)
+actions.accounts.move_session(e, sess, tree, tree, 'claude --permission-mode bypassPermissions --model opus --resume ' + cid)
 print('move', '--model claude-fable-5-1 ' in e.command, '--model opus ' in e.command)
 ")
 expect "read claude-opus-5 None" "the model is the last real answer's, never Claude's own stand-in or a subagent's"
@@ -1639,26 +1639,26 @@ echo "== a conversation Claude already holds is never launched as a new one =="
 # conversation on disk and no way into it from the card.
 mkdir -p "$WORK/h2"
 out=$(HOME="$WORK/h2" py "
-import json, actions, workflow
+import json, actions.claude, workflow
 from pathlib import Path
 real = Path('$WORK/h2/tree'); real.mkdir(parents=True, exist_ok=True)
 elsewhere = Path('$WORK/h2/elsewhere'); elsewhere.mkdir(parents=True, exist_ok=True)
 cid = 'dead-beef-cafe'
 # A transcript filed under the directory it ran in, recording that directory,
 # exactly as Claude writes one.
-path = actions._conversation_path(real, cid); path.parent.mkdir(parents=True, exist_ok=True)
+path = actions.claude._conversation_path(real, cid); path.parent.mkdir(parents=True, exist_ok=True)
 path.write_text(json.dumps({'type': 'summary', 'sessionId': cid}) + chr(10)
                 + json.dumps({'type': 'user', 'cwd': str(real)}) + chr(10))
-print('anywhere', actions.conversation_exists(cid), actions.conversation_exists('no-such-id'))
-print('fallback', actions.conversation_home(cid, elsewhere, elsewhere) == real)
+print('anywhere', actions.claude.conversation_exists(cid), actions.claude.conversation_exists('no-such-id'))
+print('fallback', actions.claude.conversation_home(cid, elsewhere, elsewhere) == real)
 workflow.set_claude_id('88', 'converge', cid)
-cmd, where = actions._claude_command('88', 'converge', elsewhere, False, elsewhere)
+cmd, where = actions.claude._claude_command('88', 'converge', elsewhere, False, elsewhere)
 print('asked-elsewhere', '--resume ' + cid in cmd, where == real)
 # And when the directory it names is gone, a fresh id rather than the one
 # Claude would refuse.
-import shutil; shutil.rmtree(real); actions._conversation_path(elsewhere, cid).parent.mkdir(parents=True, exist_ok=True)
-actions._conversation_path(elsewhere, cid).write_text(json.dumps({'type': 'user'}) + chr(10))
-cmd, _ = actions._claude_command('88', 'converge', Path('$WORK/h2/gone'), False, Path('$WORK/h2/gone'))
+import shutil; shutil.rmtree(real); actions.claude._conversation_path(elsewhere, cid).parent.mkdir(parents=True, exist_ok=True)
+actions.claude._conversation_path(elsewhere, cid).write_text(json.dumps({'type': 'user'}) + chr(10))
+cmd, _ = actions.claude._claude_command('88', 'converge', Path('$WORK/h2/gone'), False, Path('$WORK/h2/gone'))
 print('unresumable', '--session-id' in cmd, cid not in cmd, workflow.claude_id('88', 'converge') != cid)
 ")
 expect "anywhere True False" "the board can tell whether Claude already holds a conversation under an id"
@@ -1725,20 +1725,20 @@ echo "== a session whose folder is gone is never killed by a move =="
 # so it looks movable, and the restart killed it before failing to start one.
 mkdir -p "$WORK/h3"
 out=$(HOME="$WORK/h3" py "
-import json, actions, sessions, workflow
+import json, actions.accounts, actions.claude, actions.common, sessions, workflow
 from pathlib import Path
 gone = Path('$WORK/h3/gone-tree')
 s = sessions.Session(name='patchly-pr-91-converge', pr='91', kind='converge', touched=0.0)
 workflow.set_claude_id('91', 'converge', 'cid-91')
-path = actions._conversation_path(gone, 'cid-91'); path.parent.mkdir(parents=True)
+path = actions.claude._conversation_path(gone, 'cid-91'); path.parent.mkdir(parents=True)
 path.write_text(json.dumps({'type': 'user', 'cwd': str(gone)}) + chr(10))
 class Engine:
     calls = []
     def relaunch(self, *a): Engine.calls.append(a)
 try:
-    actions.move_session(Engine(), s, gone, gone, 'claude --model opus')
+    actions.accounts.move_session(Engine(), s, gone, gone, 'claude --model opus')
     print('move NO-ERROR')
-except actions.ActionError:
+except actions.common.ActionError:
     print('move refused')
 print('relaunched', len(Engine.calls))
 ")
@@ -1881,16 +1881,16 @@ echo "claude $*"
 STUB
 chmod +x "$WORK/replay/bin/claude"
 out=$(HOME="$WORK/replay/home" py "
-import actions, re, subprocess, os
+import actions.claude, re, subprocess, os
 from pathlib import Path
-actions.CLAUDE_ENV_GUARD = ''
+actions.claude.CLAUDE_ENV_GUARD = ''
 tree = Path('$WORK/replay/tree'); tree.mkdir(exist_ok=True)
-line, where = actions._claude_command('66', 'converge', tree, fresh=False)
+line, where = actions.claude._claude_command('66', 'converge', tree, fresh=False)
 cid = re.search(r'--session-id ([0-9a-f-]+)', line).group(1)
 env = dict(os.environ, PATH='$WORK/replay/bin:' + os.environ['PATH'])
 run = lambda: subprocess.run(['bash', '-c', line], capture_output=True, text=True, env=env, cwd=where).stdout.strip()
 print('first', run().endswith('--session-id ' + cid))
-transcript = actions._conversation_path(tree, cid); transcript.parent.mkdir(parents=True); transcript.write_text('{}')
+transcript = actions.claude._conversation_path(tree, cid); transcript.parent.mkdir(parents=True); transcript.write_text('{}')
 print('replayed', run().endswith('--resume ' + cid))
 ")
 expect "first True" "the first run of a launch line starts the conversation it names"

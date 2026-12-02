@@ -21,7 +21,7 @@ import sessions
 import todos
 import workflow
 from account_mover import advance_account_move
-from actions import reap_detached
+from actions.common import reap_detached
 
 # How often the board tidies after itself. The reaping itself lives in
 # sessions.py and terminals.py; this is only the cadence.

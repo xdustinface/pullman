@@ -118,7 +118,7 @@ echo "== the session =="
 config $'[coordinator]\nenabled = true\nevery_minutes = 10\nheartbeat_minutes = 120'
 OUT=$(py <<'PY'
 import json, pathlib, sys
-import actions, config, coordinator, sessions, state, todos, workflow
+import actions.claude, config, coordinator, sessions, state, todos, workflow
 from snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state")
@@ -167,7 +167,7 @@ def tick(at):
 s = tick(now)
 name, cwd, command = eng.started[0]
 print("start", len(eng.started), name, cwd == checkout, s["step"], s["in_scope"])
-print("brief", f"--append-system-prompt-file {actions.COORD_BRIEF}" in command, coordinator.BRIEF == actions.COORD_BRIEF)
+print("brief", f"--append-system-prompt-file {actions.claude.COORD_BRIEF}" in command, coordinator.BRIEF == actions.claude.COORD_BRIEF)
 print("named", f"--name {sessions.COORD_NAME}" in command)
 print("launch", "#7 converging" in eng.prompts[0], "#8 @bbbbbbbbb not converged yet" in eng.prompts[0])
 s = tick(now + 60)
@@ -310,7 +310,7 @@ expect "swap 0.98876953125 3.5 None" "swap is read in GB from either unit sysctl
 echo "== starting it from the button =="
 OUT=$(py <<'PY'
 import pathlib, sys
-import actions, sessions, state, todos, workflow
+import actions.claude, actions.common, actions.work, sessions, state, todos, workflow
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-button")
 home = work / "home-checkout"; home.mkdir(parents=True, exist_ok=True)
@@ -328,23 +328,23 @@ class Engine:
     def send_prompt(self, name, text, prefix=""): self.prompts.append(text); return self.lands
     def kill(self, name): self.killed.append(name); self.up.discard(name)
 e = Engine()
-first = actions.start_coordinator(home, "go", model="sonnet", engine=e)
+first = actions.work.start_coordinator(home, "go", model="sonnet", engine=e)
 cid = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
 print("first", first.message, e.prompts, "--model sonnet" in e.calls[-1][1])
-path = actions._conversation_path(home, cid)
+path = actions.claude._conversation_path(home, cid)
 path.parent.mkdir(parents=True, exist_ok=True); path.write_text("{}\n")
 e.up.clear()
-again = actions.start_coordinator(home, "go again", engine=e)
+again = actions.work.start_coordinator(home, "go again", engine=e)
 print("resumed", f"--resume {cid}" in e.calls[-1][1], e.prompts[-1])
-print("open", actions.start_coordinator(home, "never typed", engine=e).message, len(e.prompts))
-fresh = actions.start_coordinator(home, "fresh go", fresh=True, engine=e)
+print("open", actions.work.start_coordinator(home, "never typed", engine=e).message, len(e.prompts))
+fresh = actions.work.start_coordinator(home, "fresh go", fresh=True, engine=e)
 print("fresh", e.calls[-1][0], cid in workflow.superseded_ids(sessions.COORD_ID, sessions.COORD_KIND), e.prompts[-1])
 print("name", sessions.parse_name(sessions.COORD_NAME), sessions.parse_name("patchly-pr-7-coordinator"))
 e.up.clear(); e.lands = False
 try:
-    actions.start_coordinator(home, "lost", engine=e)
+    actions.work.start_coordinator(home, "lost", engine=e)
     print("lost", "no error")
-except actions.ActionError:
+except actions.common.ActionError:
     print("lost", e.killed == [sessions.COORD_NAME], sessions.COORD_NAME not in e.up)
 PY
 )

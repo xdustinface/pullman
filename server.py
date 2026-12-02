@@ -49,34 +49,17 @@ import terminals
 import todos
 import workflow
 import workflow_poll
-from actions import (
-    RESUMABLE_KINDS,
-    ActionError,
-    ActionResult,
-    account_action,
-    attach_terminal,
-    backlog_action,
-    clipboard_files,
-    conversation_age,
-    conversation_cwd,
-    list_devices,
-    park_sessions,
-    pr_number,
-    reprioritize,
-    reveal_path,
-    session_action,
-    set_clipboard,
-    settings_action,
-    start_ask,
-    start_coordinator,
-    start_gate,
-    start_run,
-    stop_run,
-    todo_action,
-)
-from actions import (
-    consume_fresh as actions_consume_fresh,
-)
+from actions.accounts import account_action
+from actions.claude import consume_fresh as actions_consume_fresh
+from actions.claude import conversation_age, conversation_cwd
+from actions.common import ActionError, ActionResult, pr_number
+from actions.gate import start_gate
+from actions.macos import attach_terminal, clipboard_files, reveal_path, set_clipboard
+from actions.pr_sessions import RESUMABLE_KINDS, park_sessions, session_action
+from actions.preferences import settings_action
+from actions.queue import reprioritize
+from actions.runs import list_devices, start_run, stop_run
+from actions.work import backlog_action, start_ask, start_coordinator, todo_action
 from snapshot import HISTORY_LIMIT, Board, branch_history
 
 TOKEN_HEADER = "X-Board-Token"  # noqa: S105 - a header name, not a secret

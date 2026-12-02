@@ -43,7 +43,8 @@ import time
 from pathlib import Path
 
 import account_moves
-import actions
+import actions.common
+import actions.work
 import backends
 import conversations
 import devred
@@ -387,7 +388,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         # hangs or fails still pushes the next one back.
         store(memory)
         try:
-            actions.start_coordinator(
+            actions.work.start_coordinator(
                 board.cfg.repo_root,
                 launch_message(lines, checkout, [p["text"] for p in problems]),
                 model=cfg.model,
@@ -396,14 +397,14 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
             memory.pop("error", None)
             state = "working"
             print("board: started the coordinator", flush=True)
-        except actions.ActionError as exc:
+        except actions.common.ActionError as exc:
             memory["error"] = str(exc)
     elif action == "pass" and context_full(cfg):
         # Not counted as a spawn: nothing died, so no backoff is owed.
         memory.update(told=lines, passed_at=now, machine_told=keys)
         store(memory)
         try:
-            actions.start_coordinator(
+            actions.work.start_coordinator(
                 board.cfg.repo_root,
                 launch_message(lines, checkout, [p["text"] for p in problems]),
                 fresh=True,
@@ -413,7 +414,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
             memory.pop("error", None)
             state = "working"
             print("board: started the coordinator in a fresh conversation", flush=True)
-        except actions.ActionError as exc:
+        except actions.common.ActionError as exc:
             memory["error"] = str(exc)
     elif action == "pass":
         with contextlib.suppress(sessions.SessionError):

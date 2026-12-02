@@ -233,7 +233,7 @@ echo "$out" | sed -n 2p | contains "False, 'it is waiting on a choice" \
 echo
 echo "== running a prompt through the session engine =="
 out=$(py "
-import actions, backends, backlog, sessions
+import actions.common, actions.work, backends, backlog, sessions
 
 class Fake(backends.PoolPolicy):
     def __init__(self, screen, live=True, fail=False, lands=True):
@@ -264,9 +264,9 @@ backlog.add(s, 'second')
 def run(engine, force=False):
     backends.current = lambda: engine
     try:
-        r = actions.backlog_action({'action': 'run', 'subject': s, 'force': force})
+        r = actions.work.backlog_action({'action': 'run', 'subject': s, 'force': force})
         return 'ok:' + r.message + ':' + ','.join(r.command)
-    except actions.ActionError as exc:
+    except actions.common.ActionError as exc:
         return 'refused:' + str(exc)
 
 busy = Fake(working)
@@ -288,7 +288,7 @@ print('kept-after-lost', [i['prompt'] for i in backlog.load(s)['items']][:1])
 good = Fake(resting)
 print('sent', run(good), good.sent)
 print('queue', [i['prompt'] for i in backlog.load(s)['items']])
-print('names', actions.backlog_session('work-abc123'), actions.backlog_session('pr-77'))
+print('names', actions.work.backlog_session('work-abc123'), actions.work.backlog_session('pr-77'))
 " running)
 echo "$out" | contains "^busy refused:the session is busy: it is working" \
     && pass "Run is refused while the session is working" || fail "busy: $out"

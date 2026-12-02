@@ -2484,7 +2484,7 @@ print('kept', json.loads(path.read_text())['i'])
 section "a pull request number is ASCII digits and nothing else"
 
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-from actions import ActionError, pr_number
+from actions.common import ActionError, pr_number
 for value in ['12', ' #321 ', 1234]:
     print(repr(pr_number(value)))
 for value in ['²', '١٢', '', '#', '12a', '-3', '12345678', None]:
@@ -2506,25 +2506,25 @@ section "removing a saved prompt"
 # still there afterwards. What makes that impossible to hide is the board
 # telling a second press of Remove apart from a call that never named a prompt.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, actions, state, todos
+import pathlib, actions.common, actions.work, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/removing'))
 item = todos.add('the prompt that gets removed')
 root = pathlib.Path('$REPO')
 
-result, _ = actions.todo_action(root, {'action': 'remove', 'id': item['id']})
+result, _ = actions.work.todo_action(root, {'action': 'remove', 'id': item['id']})
 print('removed', result.ok, result.command == [item['id']])
 print('gone', not any(i['id'] == item['id'] for i in todos.load()))
 
 # A second press: the trash remembers it, so this really is already gone.
-again, _ = actions.todo_action(root, {'action': 'remove', 'id': item['id']})
+again, _ = actions.work.todo_action(root, {'action': 'remove', 'id': item['id']})
 print('again', again.ok, again.message)
 
 # A key that was never a prompt id — a session name, say — is refused rather
 # than reported as a removal that happened.
 try:
-    actions.todo_action(root, {'action': 'remove', 'id': item.get('session') or 'patchly-work-deadbeef'})
+    actions.work.todo_action(root, {'action': 'remove', 'id': item.get('session') or 'patchly-work-deadbeef'})
     print('wrongkey', 'ACCEPTED')
-except actions.ActionError as exc:
+except actions.common.ActionError as exc:
     print('wrongkey', 'refused', exc)
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "removed True True" ] \
@@ -2547,19 +2547,19 @@ section "a prompt the cap refuses says how long it was"
 # limit nor the length, so the only way to find either was to cut words and
 # press the button again.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, actions, state, todos
+import pathlib, actions.common, actions.work, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/longprompt'))
 root = pathlib.Path('$REPO')
 print('cap', todos.MAX_PROMPT >= 32000)
 
 # A prompt of the size someone really pastes in is saved, not refused.
 long_one = 'work through this spec. ' * 400
-print('paste', len(long_one) > 4000, actions.todo_action(root, {'action': 'add', 'prompt': long_one})[0].ok)
+print('paste', len(long_one) > 4000, actions.work.todo_action(root, {'action': 'add', 'prompt': long_one})[0].ok)
 
 try:
-    actions.todo_action(root, {'action': 'add', 'prompt': 'x' * (todos.MAX_PROMPT + 1)})
+    actions.work.todo_action(root, {'action': 'add', 'prompt': 'x' * (todos.MAX_PROMPT + 1)})
     print('over', 'ACCEPTED')
-except actions.ActionError as exc:
+except actions.common.ActionError as exc:
     said = str(exc)
     print('over', str(todos.MAX_PROMPT + 1) in said, str(todos.MAX_PROMPT) in said)
 " 2>&1)
@@ -2579,30 +2579,30 @@ section "naming and pinning cards"
 # typed into the session, and clearing the title puts it back as the name, so
 # renaming can never lose what the user wrote.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, actions, state, todos
+import pathlib, actions.common, actions.work, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/cards'))
 root = pathlib.Path('$REPO')
 item = todos.add('rework the search index so repeated imports stop stacking up')
 
-actions.todo_action(root, {'action': 'rename', 'id': item['id'], 'title': '  Search  index '})
+actions.work.todo_action(root, {'action': 'rename', 'id': item['id'], 'title': '  Search  index '})
 named = todos.load()[0]
 print('title', repr(named['title']))
 print('prompt-kept', named['prompt'] == item['prompt'])
 
-actions.todo_action(root, {'action': 'rename', 'id': item['id'], 'title': '   '})
+actions.work.todo_action(root, {'action': 'rename', 'id': item['id'], 'title': '   '})
 print('cleared', todos.load()[0]['title'])
 
-actions.todo_action(root, {'action': 'pin', 'id': item['id'], 'pinned': True})
+actions.work.todo_action(root, {'action': 'pin', 'id': item['id'], 'pinned': True})
 print('pinned', todos.load()[0]['pinned'])
-actions.todo_action(root, {'action': 'pin', 'id': item['id'], 'pinned': False})
+actions.work.todo_action(root, {'action': 'pin', 'id': item['id'], 'pinned': False})
 print('unpinned', todos.load()[0]['pinned'])
 
 # Both are refused on an id that names nothing, rather than reported as done.
 for action in ('rename', 'pin'):
     try:
-        actions.todo_action(root, {'action': action, 'id': 'patchly-work-nope', 'title': 'x'})
+        actions.work.todo_action(root, {'action': action, 'id': 'patchly-work-nope', 'title': 'x'})
         print(action, 'ACCEPTED')
-    except actions.ActionError:
+    except actions.common.ActionError:
         print(action, 'refused')
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "title 'Search index'" ] \
@@ -2662,14 +2662,14 @@ echo "== a saved card's prompt can be rewritten, and its session is left alone =
 # is already running keeps it, because that conversation was handed the old
 # prompt and no edit can reach back into it.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, actions, state, todos
+import pathlib, actions.common, actions.work, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/cardedit'))
 root = pathlib.Path('$REPO')
 item = todos.add('recheck the search index', plain=False, model='opus')
 todos.rename(item['id'], 'Search')
 todos.mark_started(item['id'], 'patchly-work-' + item['id'])
 
-res, _ = actions.todo_action(root, {'action': 'edit', 'id': item['id'],
+res, _ = actions.work.todo_action(root, {'action': 'edit', 'id': item['id'],
     'prompt': '  rework the search index entirely  ', 'plain': True, 'model': 'haiku'})
 back = todos.load()[0]
 print('prompt', repr(back['prompt']))
@@ -2684,16 +2684,16 @@ after = todos.load()[0]
 print('round-trip', repr(after['prompt']), after['plain'], after['model'], repr(after['title']))
 
 fresh = todos.add('never started')
-res2, _ = actions.todo_action(root, {'action': 'edit', 'id': fresh['id'],
+res2, _ = actions.work.todo_action(root, {'action': 'edit', 'id': fresh['id'],
     'prompt': 'still not started', 'plain': False, 'model': ''})
 print('unstarted-message', res2.message)
 
 for bad, why in (({'id': item['id'], 'prompt': '   '}, 'blank'),
                  ({'id': 'patchly-work-nope', 'prompt': 'x'}, 'missing')):
     try:
-        actions.todo_action(root, dict(bad, action='edit'))
+        actions.work.todo_action(root, dict(bad, action='edit'))
         print(why, 'ACCEPTED')
-    except actions.ActionError as exc:
+    except actions.common.ActionError as exc:
         print(why, 'refused', exc)
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "prompt 'rework the search index entirely'" ] \
@@ -2774,16 +2774,16 @@ echo "== the model a session is launched on is chosen, stored and bounded =="
 # is refused where it is set and ignored where it is read: loud at the door,
 # quiet at the launch, so a retired alias costs the default and not the session.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state, settings, actions
+import pathlib, state, settings, actions.common, actions.preferences
 state.adopt(pathlib.Path('$STATE_HOME/models'))
 print('cold', settings.model())
 settings.set_model('opus'); print('set', settings.model())
 try:
-    actions.settings_action({'model': 'gpt-9; rm -rf /'})
+    actions.preferences.settings_action({'model': 'gpt-9; rm -rf /'})
     print('refused no')
-except actions.ActionError:
+except actions.common.ActionError:
     print('refused yes', settings.model())
-actions.settings_action({'model': None}); print('cleared', settings.model())
+actions.preferences.settings_action({'model': None}); print('cleared', settings.model())
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "cold None" ] \
     && pass "a board that has never chosen one reads as unset, not as a guess" || fail "cold: $OUT"
@@ -2799,21 +2799,21 @@ actions.settings_action({'model': None}); print('cleared', settings.model())
 # launch rather than copied onto the card, so changing it reaches the prompts
 # still sitting in the list.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state, settings, actions
+import pathlib, state, settings, actions.claude
 state.adopt(pathlib.Path('$STATE_HOME/modelcmd'))
 here = pathlib.Path('/tmp')
 def flag(cmd):
     bits = cmd.split()
     return bits[bits.index('--model') + 1] if '--model' in bits else 'none'
-print('bare', flag(actions._claude_command('1', 'main', here, False)[0]))
-print('card', flag(actions._claude_command('2', 'main', here, False, model='sonnet')[0]))
+print('bare', flag(actions.claude._claude_command('1', 'main', here, False)[0]))
+print('card', flag(actions.claude._claude_command('2', 'main', here, False, model='sonnet')[0]))
 settings.set_model('opus')
-print('board', flag(actions._claude_command('3', 'main', here, False)[0]))
-print('override', flag(actions._claude_command('4', 'main', here, False, model='haiku')[0]))
-cmd = actions._claude_command('5', 'main', here, False, model='x; rm -rf /')[0]
+print('board', flag(actions.claude._claude_command('3', 'main', here, False)[0]))
+print('override', flag(actions.claude._claude_command('4', 'main', here, False, model='haiku')[0]))
+cmd = actions.claude._claude_command('5', 'main', here, False, model='x; rm -rf /')[0]
 print('junk', flag(cmd), 'rm -rf' not in cmd)
 launches = cmd.count('claude --permission-mode')
-print('guard', launches > 0 and cmd.count(actions.CLAUDE_ENV_GUARD + ' claude --permission-mode') == launches)
+print('guard', launches > 0 and cmd.count(actions.claude.CLAUDE_ENV_GUARD + ' claude --permission-mode') == launches)
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "bare none" ] \
     && pass "a board with no model set launches exactly the command it always did" || fail "bare: $OUT"
@@ -4318,7 +4318,7 @@ fi
 # Only a name the tool itself just listed, with a login, reaches `use`. The
 # page is not trusted with the name, and a refused switch must run nothing.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, time, account_moves, actions, backends, sessions, state
+import pathlib, time, account_moves, actions.accounts, actions.common, backends, sessions, state
 from config import AccountsConfig
 from providers.accounts import AccountsProvider
 # A throwaway state directory and a fake session list, so a switch here never
@@ -4330,16 +4330,16 @@ class Engine:
                 for n in ('patchly-pr-1', 'patchly-pr-2')]
 backends.current = lambda: Engine()
 p = AccountsProvider(AccountsConfig(command=pathlib.Path('$ACCT/tool')))
-print('use', actions.account_action(p, {'op': 'use', 'name': 'two'}).message)
+print('use', actions.accounts.account_action(p, {'op': 'use', 'name': 'two'}).message)
 print('owed', account_moves.pending()['sessions'])
 for bad in ('nobody', 'four', 'two; rm -rf /', ''):
     try:
-        actions.account_action(p, {'op': 'use', 'name': bad})
+        actions.accounts.account_action(p, {'op': 'use', 'name': bad})
         print('refused no', bad)
-    except actions.ActionError as exc:
+    except actions.common.ActionError as exc:
         print('refused', exc.status)
-print('first', actions.account_action(p, {'op': 'refresh'}).message)
-print('second', actions.account_action(p, {'op': 'refresh'}).message)
+print('first', actions.accounts.account_action(p, {'op': 'refresh'}).message)
+print('second', actions.accounts.account_action(p, {'op': 'refresh'}).message)
 print('running', p.read()['refreshing'])
 for _ in range(50):
     if not p.refreshing():
@@ -4347,9 +4347,9 @@ for _ in range(50):
     time.sleep(0.1)
 print('done', p.read()['refreshing'])
 try:
-    actions.account_action(p, {'op': 'delete'})
+    actions.accounts.account_action(p, {'op': 'delete'})
     print('op no')
-except actions.ActionError:
+except actions.common.ActionError:
     print('op refused')
 " 2>&1)
 # The tool's own line promised running sessions would follow within 30 s, and
@@ -4372,14 +4372,14 @@ except actions.ActionError:
 
 echo 'not json' >"$ACCT/status.json"
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, actions
+import pathlib, actions.accounts, actions.common
 from config import AccountsConfig
 from providers.accounts import AccountsProvider
 p = AccountsProvider(AccountsConfig(command=pathlib.Path('$ACCT/tool')))
 try:
-    actions.account_action(p, {'op': 'use', 'name': 'two'})
+    actions.accounts.account_action(p, {'op': 'use', 'name': 'two'})
     print('garbage no')
-except actions.ActionError as exc:
+except actions.common.ActionError as exc:
     print('garbage', exc.status)
 " 2>&1)
 [ "$OUT" = "garbage 409" ] && [ "$(grep -c '^use' "$ACCT/log")" = "1" ] \
@@ -4467,10 +4467,10 @@ echo "== the ask session is one conversation, kept, briefed and never reaped =="
 # A stand-in engine, because what matters is what the board asks of it: which
 # directory, which command, and whether it resumes or replaces.
 OUT=$(HOME="$STATE_HOME/ask-user" PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state, actions, backends, sessions, todos, workflow
+import pathlib, state, actions.accounts, actions.claude, actions.work, backends, sessions, todos, workflow
 state.adopt(pathlib.Path('$STATE_HOME/ask'))
 def transcript(cid):
-    path = actions._conversation_path(home, cid)
+    path = actions.claude._conversation_path(home, cid)
     path.parent.mkdir(parents=True, exist_ok=True); path.write_text('{}\\n')
 home = pathlib.Path('$STATE_HOME/ask-home'); home.mkdir(parents=True, exist_ok=True)
 todos._CHECKOUTS[str(home)] = home
@@ -4484,24 +4484,24 @@ class Engine:
         name = sessions.session_name(pr, kind); self.up.add(name)
         self.calls.append(('restart', cwd, command)); return name
 e = Engine()
-first = actions.start_ask(home, engine=e)
+first = actions.work.start_ask(home, engine=e)
 cid = workflow.claude_id(sessions.ASK_ID, sessions.ASK_KIND)
 print('first', first.command[0], first.message, e.calls[-1][1] == home)
 cmd = e.calls[-1][2]
-print('briefed', f'--append-system-prompt-file {actions.ASK_BRIEF}' in cmd, cid in cmd)
+print('briefed', f'--append-system-prompt-file {actions.claude.ASK_BRIEF}' in cmd, cid in cmd)
 transcript(cid)
 e.up.clear()
-again = actions.start_ask(home, engine=e)
+again = actions.work.start_ask(home, engine=e)
 cmd = e.calls[-1][2]
 print('again', again.message, workflow.claude_id(sessions.ASK_ID, sessions.ASK_KIND) == cid,
       f'--resume {cid}' in cmd, '--append-system-prompt-file' in cmd)
-print('open', actions.start_ask(home, engine=e).message)
-fresh = actions.start_ask(home, fresh=True, engine=e)
+print('open', actions.work.start_ask(home, engine=e).message)
+fresh = actions.work.start_ask(home, fresh=True, engine=e)
 now = workflow.claude_id(sessions.ASK_ID, sessions.ASK_KIND)
 print('fresh', e.calls[-1][0], now != cid, cid in workflow.superseded_ids(sessions.ASK_ID, sessions.ASK_KIND))
 transcript(now)
 fresh_cmd = e.calls[-1][2]
-moved = actions.move_command(sessions.Session('patchly-ask', 'ask', 'ask', 1.0), home, home, None)
+moved = actions.accounts.move_command(sessions.Session('patchly-ask', 'ask', 'ask', 1.0), home, home, None)
 print('moved', f'--resume {now}' in moved[0], '--append-system-prompt-file' in moved[0])
 class Pool(backends.PoolPolicy):
     def __init__(self):
@@ -4513,15 +4513,15 @@ class Pool(backends.PoolPolicy):
 pool = Pool(); pool.reap(open_prs=set(), ttl=1.0, now=10_000.0)
 print('reaped', pool.killed)
 print('named', '--name patchly-ask' in fresh_cmd, '--name patchly-ask' in moved[0],
-      '--name' not in actions._claude_command('7', 'main', home, fresh=True)[0])
+      '--name' not in actions.claude._claude_command('7', 'main', home, fresh=True)[0])
 z = backends.ZmxBackend()
-print('fits', all(z._check_typed_length(actions._claude_command(
-    sessions.FIXED[k][0], k, home, fresh=True, model='opus', brief=actions._brief(k))[0]) is None
+print('fits', all(z._check_typed_length(actions.claude._claude_command(
+    sessions.FIXED[k][0], k, home, fresh=True, model='opus', brief=actions.claude._brief(k))[0]) is None
     for k in sessions.FIXED))
 lead = '0b7e2a51-6c1d-4f3e-9a80-2d5c7e1f4b39'
 workflow.set_claude_id(sessions.DEV_RED_ID, sessions.DEV_RED_KIND, lead)
 transcript(lead)
-led = actions.move_command(sessions.Session(sessions.DEV_RED_NAME, sessions.DEV_RED_ID,
+led = actions.accounts.move_command(sessions.Session(sessions.DEV_RED_NAME, sessions.DEV_RED_ID,
                                             sessions.DEV_RED_KIND, 1.0), home, home, None)
 print('devred', ' PATCHLY_DEV_RED=1 ' in led[0], f'--resume {lead}' in led[0],
       'PATCHLY_DEV_RED' not in moved[0])
@@ -4554,11 +4554,11 @@ echo "$OUT" | contains -x "fits True" \
 # 1024 bytes, so a brief inlined into it left an unclosed quote and no Claude.
 # Measured as the line is typed, for a home of an ordinary length on a model.
 OUT=$(HOME=/Users/someone PYTHONPATH="$BOARD" python3 -c "
-import pathlib, shlex, state, actions, backends, settings
+import pathlib, shlex, state, actions.claude, backends, settings
 state.adopt(pathlib.Path('$STATE_HOME/askline'))
 settings.set_model('opus')
-cmd, _ = actions._claude_command('ask', 'ask', pathlib.Path('/Users/someone/src/rocket'), True,
-                                 brief=actions._brief('ask'))
+cmd, _ = actions.claude._claude_command('ask', 'ask', pathlib.Path('/Users/someone/src/rocket'), True,
+                                 brief=actions.claude._brief('ask'))
 print(len(shlex.join(backends.ZmxBackend._argv(cmd)).encode()) < 1024)
 " 2>&1)
 [ "$OUT" = True ] && pass "and its launch line fits what a terminal will take" || fail "ask line too long: $OUT"

@@ -14,7 +14,8 @@ from pathlib import Path
 import account_moves
 import backends
 import sessions
-from actions import ActionError, conversation_file, move_command, move_session
+from actions.accounts import conversation_file, move_command, move_session
+from actions.common import ActionError
 
 # How often sessions are checked for having outlived the macOS login. A login
 # ends a few times a month, so checking on every poll would read the whole
