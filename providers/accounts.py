@@ -1,12 +1,7 @@
-"""The operator's Claude accounts: which one every session uses, and their limits.
+"""The operator's Claude accounts, as the configured account tool reports them.
 
-Everything here is the configured account tool's answer, carried as-is. The
-tool owns the logins, so the board only reads `status --json`, asks for `use
-<name>`, and starts a `refresh`. That keeps the one piece of this with real
-consequences, swapping the login a newly started Claude reads, in a single place
-with its own tests, rather than half of it here. Moving the sessions already
-running onto it is the board's job, since only the board holds them
-(`account_moves`).
+The tool owns the logins. The board only runs its `status --json`, `use` and
+`refresh` commands. Moving running sessions to an account lives in `account_moves`.
 """
 
 from __future__ import annotations
@@ -19,8 +14,7 @@ from config import AccountsConfig
 
 from . import run
 
-# The tool's own rule for an account name, repeated so a name from the page is
-# refused before anything is run with it.
+# The account tool's name rule, checked before a name from the page reaches a command.
 NAME = re.compile(r"^[a-z0-9][a-z0-9._+@-]*$")
 
 
@@ -47,11 +41,9 @@ class AccountsProvider:
         }
 
     def use(self, name: str) -> str:
-        """Switch every session to `name`, returning the tool's own message.
+        """Switches every session to `name` and returns the tool's last line of output.
 
-        Slow at worst rather than instant: the tool sends the target a reply
-        first to prove its saved login still answers, may renew the active
-        login too, and may wait for a limits check holding its lock.
+        Can take minutes: the tool verifies the login and may wait on its own lock.
         """
         if not NAME.match(name):
             raise ValueError(f"{name!r} is not an account name")
@@ -59,11 +51,7 @@ class AccountsProvider:
         return out.strip().splitlines()[-1] if out.strip() else f"switched to {name}"
 
     def refresh(self) -> bool:
-        """Start a limits check of every account, or report one already running.
-
-        Detached, because it asks each account for a reply and takes tens of
-        seconds. The panel reports it as running until the process exits.
-        """
+        """Starts a detached limits check of every account. False when one is already running."""
         if self.refreshing():
             return False
         self._refresh = subprocess.Popen(  # noqa: S603 - the command is the board's config

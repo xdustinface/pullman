@@ -1,10 +1,7 @@
-"""The open claims on a red trunk, as the repo's own record lists them.
+"""The open claims on a red trunk, as the repo's claims script lists them.
 
-Read by running the record's script rather than its files, because `list` is
-also what settles a claim whose fix PR has merged: reading the directory would
-show a claim as open for as long as nobody else happened to run the script.
-The script and the git questions it asks both belong to the main checkout, so a
-board running from an older branch still reads the record as the trunk has it.
+The script runs instead of its files being read, because `list` also settles a
+claim whose fix has merged. It runs in the main checkout to see the trunk's record.
 """
 
 from __future__ import annotations

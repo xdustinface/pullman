@@ -1,9 +1,7 @@
 """State providers, plus the few helpers they and the rest of the board share.
 
-Every provider is independently optional. The board asks for the ones the config
-names and reports the rest absent, which the page draws as nothing at all. A
-project that has build lanes but no device pools shows a board without a pool
-section, rather than one claiming every device is free.
+Each provider is optional. One the config does not name is reported absent and
+drawn as nothing, never as an empty section.
 """
 
 from __future__ import annotations
@@ -16,10 +14,9 @@ from pathlib import Path
 
 
 def pid_alive(pid: int | None) -> bool | None:
-    """Whether `pid` names a live process, or None when there is no pid to ask about.
+    """Whether `pid` names a live process, or None when there is no pid.
 
-    A pid owned by another user answers `PermissionError`, which is still proof
-    the process exists. Only `ProcessLookupError` means gone.
+    `PermissionError` means another user's process, which is still alive.
     """
     if pid is None:
         return None
@@ -37,11 +34,9 @@ def pid_alive(pid: int | None) -> bool | None:
 
 
 def read_lines(path: Path, count: int) -> list[str] | None:
-    """Read up to `count` lines, padded with empties. None when unreadable.
+    """Returns up to `count` stripped lines, padded with empties, or None when unreadable.
 
-    Files here are written by shell scripts under a lock but read without one, so
-    a half-written file is normal rather than exceptional: it must parse into a
-    short list, never raise.
+    Readers skip the writers' lock, so a half-written file must parse, never raise.
     """
     try:
         text = path.read_text("utf-8", errors="replace")
@@ -54,11 +49,9 @@ def read_lines(path: Path, count: int) -> list[str] | None:
 
 
 def write_json(path: Path, value: object, *, pretty: bool = False) -> None:
-    """Replace `path` with `value` as JSON, so a reader sees the old file or the new one.
+    """Atomically replaces `path` with `value` as JSON, indented when `pretty`.
 
-    The temp name is unique because two threads can write one store at once, and
-    a shared name lets one rename the other's half-written file into place.
-    `pretty` indents for the stores a person is expected to read by hand.
+    The temp name is unique because two threads can write one store at once.
     """
     text = json.dumps(value, indent=2) + "\n" if pretty else json.dumps(value)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")

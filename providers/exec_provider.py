@@ -1,8 +1,7 @@
-"""An escape hatch: any command that prints JSON in the shape below becomes a panel.
+"""Turns any command that prints JSON in the shape below into a panel.
 
-Projects differ in what else is worth watching, and the board should not need a
-new provider module for each one. A `[[providers]]` entry names a command whose
-stdout is one JSON object, drawn in the machine panel by one generic renderer:
+A `[[providers]]` entry names the command. Its stdout is one JSON object, drawn
+in the machine panel by one generic renderer:
 
     {
       "title":   "Nightly",                  optional, replaces the configured title
@@ -18,8 +17,8 @@ stdout is one JSON object, drawn in the machine panel by one generic renderer:
 
 Every row key is optional, but a row needs one of `label`, `value` or `detail`.
 `value` is drawn as a chip coloured by the row's `tone`, and `at` (epoch
-seconds) as an age. A `link` must be http or https. Anything else makes the
-panel say what is wrong with the answer, rather than draw a guess.
+seconds) as an age. A `link` must be http or https. Any other answer makes the
+panel say what is wrong with it.
 """
 
 from __future__ import annotations
@@ -31,8 +30,7 @@ from config import ExecProviderConfig
 from . import run
 
 TONES = ("ok", "warn", "bad")
-# Enough for a status list, and a bound on what a runaway command can put on
-# the page.
+# Bounds what a runaway command can put on the page.
 MAX_ROWS = 50
 
 
@@ -63,7 +61,7 @@ def _row(entry: object, where: str) -> dict:
 
 
 def view(payload: object) -> dict:
-    """The panel a provider's answer describes, or ValueError naming what is wrong."""
+    """Returns the panel a command's answer describes, or raises ValueError naming what is wrong."""
     if not isinstance(payload, dict):
         raise ValueError("the answer must be a JSON object")
     rows = payload.get("rows", [])

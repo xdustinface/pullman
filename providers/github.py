@@ -1,21 +1,8 @@
 """Open pull requests, read through `gh`.
 
-This is the one expensive read on the board (about four seconds against a repo
-with forty open PRs), so it is always served from cache and refreshed off the
-request thread. When the refresh fails, whether offline, unauthenticated or rate
-limited, the last good payload is served with its age and the error attached,
-because a board that renders an empty PR list while GitHub is unreachable is
-worse than no board at all.
-
-Two GitHub fields need judgement rather than display.
-
-`mergeable` is real, but UNKNOWN is not a state: GitHub computes it lazily, so
-UNKNOWN means "ask again in a moment", and it renders as "computing".
-
-`statusCheckRollup` is the verdict only on a board whose `[github] verdict` is
-`checks`. A failure that completes in under `check_noise_seconds` is a workflow
-that could not start, such as one with no Actions minutes left, and is dropped
-as infrastructure noise rather than read as a test result.
+`mergeable` UNKNOWN means GitHub has not computed it yet, so it renders as "computing".
+A check failing in under `check_noise_seconds` is a workflow that could not start
+(such as one out of Actions minutes) and is dropped as noise, not read as a result.
 """
 
 from __future__ import annotations
@@ -34,37 +21,22 @@ FIELDS = (
     "mergeable,mergeStateStatus,labels,additions,deletions,statusCheckRollup,state,"
     "reviewDecision,isCrossRepository"
 )
-# What a search hit needs to draw as a row and then as an overview, in one call.
 SEARCH_FIELDS = "number,title,state,isPullRequest,author,labels,updatedAt,commentsCount,url,body"
-# A screenful and a bit. Past this the reader is not scanning a list any more,
-# they are searching again with better words.
 SEARCH_LIMIT = 12
-# `gh` keeps issues and pull requests behind separate commands, and each kind is
-# asked for on its own so neither can crowd the other out. `issues` alone drops
-# every pull request unless it is also passed `--include-prs` — and with that
-# flag the two share one ranking, where pull requests win on recency every time
-# because each push bumps them. Measured on one query: 11 of 12 slots.
+# Searched separately, because with `--include-prs` pull requests win every
+# recency ranking: each push bumps them.
 SEARCH_KINDS = ("issues", "prs")
-# Long enough that a body reads as a description, short enough that a dozen of
-# them are not a megabyte of JSON on a keystroke.
 SEARCH_BODY_MAX = 6000
-# Two words before anything is asked of GitHub: one letter matches half the
-# repository and costs a round trip to say so.
+# Shorter queries match most of the repository and are not sent.
 SEARCH_QUERY_MIN = 3
 SEARCH_QUERY_MAX = 120
-# The board re-renders on every poll and every keystroke, and none of those are
-# new questions. Short enough that a freshly filed issue is findable.
 SEARCH_TTL_SECONDS = 120
 
 
 def balance_search(issues: list[dict], pulls: list[dict]) -> list[dict]:
-    """Merge the two kinds into one screenful, neither crowding the other out.
+    """Merges issues and pulls into one list of SEARCH_LIMIT, newest first.
 
-    Each kind is guaranteed half the screen, and whatever one leaves unused goes
-    to the other, so a query matching only pull requests still fills the list.
-    Both inputs arrive newest first, so taking a prefix of each keeps the most
-    recent of that kind. The merged list is ordered by recency again, since
-    that is what "newest first" means to the reader regardless of kind.
+    Each kind gets half, and any half one leaves unused goes to the other.
     """
     half = SEARCH_LIMIT // 2
     take_issues = min(len(issues), max(half, SEARCH_LIMIT - len(pulls)))
@@ -86,27 +58,10 @@ class GitHubPRProvider:
         self._searches: dict[str, tuple[float, list]] = {}
 
     def search(self, query: str) -> list[dict]:
-        """Issues and pull requests matching free text, newest first.
+        """Returns issues and pull requests in any state matching free text, newest first.
 
-        Only ever asked when the board's own search found nothing, so this is
-        the answer to "it is not here — is it anywhere". Both kinds, because
-        the reader searching for a thing they half-remember does not know
-        which one it was, and closed and merged ones too, because "we already
-        did that, here is where" is the most useful answer this can give. The
-        board's own list only ever holds open pull requests, so a merged one
-        is exactly what this is for.
-
-        The body comes back in the same call. It is the one field that makes
-        the result readable rather than a title to go and look up elsewhere,
-        and asking per result would be a round trip each on a list nobody may
-        open. Bounded, because a design doc pasted into an issue runs to tens
-        of thousands of characters and the overview shows a description, not a
-        document.
-
-        Cached briefly by query: the page re-renders on every poll and on
-        every keystroke, and none of those are new questions. A failure caches
-        nothing, so the next keystroke tries again rather than repeating an
-        empty answer for two minutes.
+        Cached by query for SEARCH_TTL_SECONDS, since the page re-renders on every
+        poll and keystroke. A failure caches nothing, so the next keystroke retries.
         """
         wanted = " ".join(query.split())[:SEARCH_QUERY_MAX]
         if len(wanted) < SEARCH_QUERY_MIN:
@@ -115,8 +70,6 @@ class GitHubPRProvider:
         now = dt.datetime.now(dt.UTC).timestamp()
         if hit is not None and now - hit[0] < SEARCH_TTL_SECONDS:
             return hit[1]
-        # Asked together rather than one after the other: each is a round trip
-        # of well over a second, and the reader is waiting on a keystroke.
         with ThreadPoolExecutor(
             max_workers=len(SEARCH_KINDS), thread_name_prefix="board-search"
         ) as pool:
@@ -124,16 +77,13 @@ class GitHubPRProvider:
         if issues is None and pulls is None:
             return []
         found = balance_search(issues or [], pulls or [])
-        # Cached only when both halves answered. A kind that failed would
-        # otherwise be missing from this query for two minutes, and a list with
-        # no pull requests in it reads as "there are none" rather than as "that
-        # half did not answer".
+        # Cached only when both kinds answered, or a failed kind would stay missing.
         if issues is not None and pulls is not None:
             self._searches[wanted] = (now, found)
         return found
 
     def _search_kind(self, kind: str, wanted: str) -> list[dict] | None:
-        """One kind's matches, newest first, or `None` if GitHub did not answer."""
+        """Returns one kind's matches, newest first, or None if GitHub did not answer."""
         try:
             raw = run(
                 [
@@ -161,7 +111,6 @@ class GitHubPRProvider:
 
     @staticmethod
     def _search_row(row: dict) -> dict:
-        """One search hit, reduced to what the row and its overview draw."""
         body = str(row.get("body") or "")
         return {
             "number": row.get("number"),
@@ -205,12 +154,10 @@ class GitHubPRProvider:
         return {"repo": self.cfg.repo, "pulls": payload}
 
     def lookup(self, number: str) -> dict | None:
-        """One pull request by number, for pulls outside the open list.
+        """Returns one pull request by number, for pulls outside the open list.
 
-        Cached for the process lifetime: this exists to render merged pulls
-        whose sessions are still alive, and a merged pull's record is final for
-        every field the board shows. A reopened pull re-enters the open list,
-        which always wins over this cache.
+        Cached for the process lifetime, since a merged pull's fields are final.
+        A reopened pull returns to the open list, which wins over this cache.
         """
         cached = self._lookups.get(number)
         if cached is not None:
@@ -229,19 +176,11 @@ class GitHubPRProvider:
         return payload
 
     def detail(self, number: str) -> dict | None:
-        """The body and linked issues for one pull request, fetched on demand.
+        """Returns the body and closing issues of one pull request, fetched on demand.
 
-        Deliberately not in `FIELDS`. That field set is fetched for every open
-        pull request on the list poll — around forty of them, every 45 seconds —
-        and a body runs to ten thousand characters, so carrying it there would
-        pay for forty descriptions a minute to render at most one. This is asked
-        for only when somebody opens the drawer.
-
-        Issue titles need their own call each: `closingIssuesReferences` carries
-        a number and a URL and no title, and "closes #3335" alone tells the
-        reader nothing they did not already have. A pull request links none or
-        one in practice, so the cost is bounded; a failed title is dropped
-        rather than failing the whole read, since the number still links out.
+        Kept out of `FIELDS` because the list poll fetches those for every open pull.
+        Each issue title costs its own call, since `closingIssuesReferences` has none.
+        A failed title is left empty, since the number still links out.
         """
         cached = self._details.get(number)
         if cached is not None:
@@ -283,10 +222,7 @@ class GitHubPRProvider:
                 pass
             issues.append(entry)
         out = {"body": str(payload.get("body") or ""), "issues": issues}
-        # Cached for the process lifetime, like `lookup`. A description does
-        # change, so the board is restarted to see an edit — which it is,
-        # constantly. Re-reading it every open would spend a `gh` call on a
-        # string that is the same one it showed a moment ago.
+        # Cached for the process lifetime: an edited description shows after a restart.
         self._details[number] = out
         return out
 
@@ -301,20 +237,17 @@ def parse_ts(value: object) -> float | None:
 
 
 def check_name(check: dict) -> str:
-    """What GitHub calls a check: a check run's name, a commit status's context."""
+    """Returns a check run's name or a commit status's context."""
     return str(check.get("name") or check.get("context") or "")
 
 
 def summarise_checks(
     rollup: object, noise_seconds: float, required: tuple[str, ...] = ()
 ) -> tuple[str, str | None, tuple[str, ...]]:
-    """Reduce a check rollup to one word, after dropping the noise.
+    """Reduces a check rollup to a word, a note on dropped noise, and the failed check names.
 
-    Returns the word, a note on what was dropped, and the names of the checks
-    that failed. With `required` only those checks count, and one GitHub has not
-    reported yet is still running. The word is `none` when nothing counted,
-    which is the honest answer on a repo whose CI is switched off: it is not
-    `passed`.
+    With `required`, only those checks count, and one not reported yet is running.
+    The word is `none`, never `passed`, when no check counted.
     """
     checks = [c for c in rollup if isinstance(c, dict)] if isinstance(rollup, list) else []
     if required:
