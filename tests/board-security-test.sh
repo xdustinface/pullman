@@ -102,6 +102,61 @@ except PermissionError:
 ")
 [ "$out" = "refused" ] && pass "and so is a symlink standing in for the folder" || fail "symlink: $out"
 
+echo "== each board's session cookie has its own name =="
+out=$(py "
+import server
+for name in ('my-project', 'Two Words.v2', 'board_test'):
+    print(server.session_cookie_name(name))
+")
+[ "$out" = "$(printf 'pullman_my_project\npullman_two_words_v2\npullman_board_test')" ] \
+    && pass "the name is the board's, reduced to [a-z0-9_]" || fail "cookie names: $out"
+
+# Two boards on loopback share one cookie jar, since cookies are scoped by host
+# and not by port. The browser sends both cookies to each board.
+out=$(py "
+import threading, types, urllib.request, urllib.error, server
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+def start(name):
+    board = types.SimpleNamespace(cfg=types.SimpleNamespace(name=name))
+    httpd = server.BoardServer(('127.0.0.1', 0), board, 'token-' + name, False)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd
+
+def cookie_of(httpd, name):
+    opener = urllib.request.build_opener(NoRedirect)
+    try:
+        opener.open(f'http://127.0.0.1:{httpd.server_address[1]}/?t=token-{name}')
+    except urllib.error.HTTPError as exc:
+        return exc.headers['Set-Cookie'].split(';')[0]
+
+def status(httpd, cookie):
+    req = urllib.request.Request(f'http://127.0.0.1:{httpd.server_address[1]}/api/healthz',
+                                 headers={'Cookie': cookie})
+    try:
+        return urllib.request.urlopen(req).status
+    except urllib.error.HTTPError as exc:
+        return exc.code
+
+alpha, beta = start('alpha'), start('beta')
+try:
+    a, b = cookie_of(alpha, 'alpha'), cookie_of(beta, 'beta')
+    print('names', a.split('=')[0], b.split('=')[0])
+    print('both', status(alpha, a + '; ' + b), status(beta, a + '; ' + b))
+    print('other', status(alpha, b))
+finally:
+    alpha.shutdown(); beta.shutdown()
+")
+[ "$(echo "$out" | sed -n 1p)" = "names pullman_alpha pullman_beta" ] \
+    && pass "each board sets a cookie named after itself" || fail "set-cookie: $out"
+[ "$(echo "$out" | sed -n 2p)" = "both 200 200" ] \
+    && pass "so two boards on one host keep each other signed in" || fail "shared jar: $out"
+[ "$(echo "$out" | sed -n 3p)" = "other 401" ] \
+    && pass "and one board's cookie does not open the other" || fail "cross cookie: $out"
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "board-security: all checks passed"; else echo "board-security: $FAILED failed"; fi
 [ "$FAILED" -eq 0 ]

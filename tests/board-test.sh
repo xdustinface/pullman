@@ -2016,7 +2016,7 @@ else
     [ "$(code -b "$JAR" "$URL/api/state")" = "200" ] \
         && pass "the cookie alone authenticates, with no token in the URL" \
         || fail "the session cookie was not accepted"
-    [ "$(code -H "Cookie: patchly_board=not-the-session" "$URL/api/state")" = "401" ] \
+    [ "$(code -H "Cookie: pullman_board_test=not-the-session" "$URL/api/state")" = "401" ] \
         && pass "a forged session cookie is refused" || fail "a wrong cookie was accepted"
     [ "$(code -H "Host: attacker.example" -H "X-Board-Token: $TOKEN" "$URL/api/state")" = "403" ] \
         && pass "a foreign Host is refused, which is what closes DNS rebinding" \

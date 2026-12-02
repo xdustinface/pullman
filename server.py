@@ -26,6 +26,7 @@ import hmac
 import json
 import mimetypes
 import os
+import re
 import secrets
 import threading
 import time
@@ -84,7 +85,6 @@ from snapshot import HISTORY_LIMIT, Board, branch_history
 
 TOKEN_HEADER = "X-Board-Token"
 TOKEN_PARAM = "t"
-SESSION_COOKIE = "patchly_board"
 # How often the board tidies after itself. The reaping itself lives in
 # sessions.py and terminals.py; this is only the cadence.
 #
@@ -286,6 +286,7 @@ class BoardServer(ThreadingHTTPServer):
         self.session = hmac.new(
             token.encode("utf-8"), b"patchly-board-session", hashlib.sha256
         ).hexdigest()
+        self.cookie = session_cookie_name(board.cfg.name)
 
     @property
     def hosts(self) -> tuple[str, ...]:
@@ -355,7 +356,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         raw = self.headers.get("Cookie") or ""
         for part in raw.split(";"):
             name, _, value = part.strip().partition("=")
-            if name == SESSION_COOKIE:
+            if name == self.server.cookie:
                 return value
         return ""
 
@@ -370,7 +371,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         """
         return {
             "Set-Cookie": (
-                f"{SESSION_COOKIE}={self.server.session}; "
+                f"{self.server.cookie}={self.server.session}; "
                 "HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000"
             )
         }
@@ -2281,6 +2282,15 @@ class BoardHandler(BaseHTTPRequestHandler):
 
 def mint_token() -> str:
     return secrets.token_urlsafe(24)
+
+
+def session_cookie_name(board: str) -> str:
+    """The session cookie's name for the board called `board`.
+
+    Cookies are scoped by host and not by port, so two boards on loopback
+    sharing one name would overwrite each other's and log each other out.
+    """
+    return "pullman_" + re.sub(r"[^a-z0-9_]", "_", board.lower())
 
 
 def serve(board: Board, port: int, *, once: bool = False, token: str | None = None) -> BoardServer:
