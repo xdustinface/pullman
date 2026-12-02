@@ -43,6 +43,7 @@ import backlog
 import conversations
 import coordinator
 import devred
+import features
 import sessions
 import state
 import terminals
@@ -385,10 +386,18 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
+    def _refused_feature(self, route: str) -> bool:
+        """Answer 404 for a route whose feature this board's config leaves off."""
+        why = features.refusal(route, self.server.board.features)
+        if why:
+            self._error(HTTPStatus.NOT_FOUND, why)
+        return why is not None
+
     def _get_route(self, route: str, query: dict) -> None:
         handler = self.GET_ROUTES.get(route)
         if handler is not None:
-            handler(self, query)
+            if not self._refused_feature(route):
+                handler(self, query)
         elif route.endswith(tuple(ASSET_TYPES)):
             self._asset(route)
         else:
@@ -412,6 +421,8 @@ class BoardHandler(BaseHTTPRequestHandler):
             # Ahead of `_body`, which is JSON under a small cap. A dropped file
             # is neither: it arrives as its own bytes, and a photo is orders of
             # magnitude past what a control message is allowed to be.
+            if self._refused_feature(route):
+                return
             raw = self.RAW_POST_ROUTES.get(route)
             if raw is not None:
                 raw(self, query)
@@ -638,7 +649,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         """
         board = self.server.board
         cfg = board.cfg.coordinator
-        if cfg is None or not cfg.enabled:
+        if cfg is None:
             raise ActionError("this board's config has no [coordinator] enabled", 409)
         trunk = board.cfg.github.trunk if board.cfg.github else "main"
         lines = coordinator.digest(board.snapshot().get("pulls") or [], trunk, time.time())
@@ -1626,7 +1637,7 @@ def serve(board: Board, port: int, *, once: bool = False, token: str | None = No
         threading.Thread(
             target=_keep_dev_red, args=(httpd,), name="board-dev-red", daemon=True
         ).start()
-    if board.cfg.coordinator is not None and board.cfg.coordinator.enabled:
+    if board.cfg.coordinator is not None:
         threading.Thread(
             target=_keep_coordinator, args=(httpd,), name="board-coordinator", daemon=True
         ).start()

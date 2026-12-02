@@ -124,7 +124,6 @@ class PoolConfig:
 
 @dataclass(frozen=True)
 class WorktreeConfig:
-    enabled: bool = True
     gate_dir: str = ".gate-runs"
     gates: tuple[str, ...] = ()
     dirty_check: str = "background"
@@ -139,7 +138,6 @@ class WorktreeConfig:
 
 @dataclass(frozen=True)
 class ProcessConfig:
-    enabled: bool = True
     ttl: float = 10.0
     patterns: tuple[str, ...] = ()
     # How many unslotted builds it takes before the board calls it a problem.
@@ -226,7 +224,6 @@ class AppRunConfig:
     repo's iOS-and-Android pair.
     """
 
-    enabled: bool = True
     ttl: float = 3.0
     # Where the runner script writes too, so it moves only together with it.
     dir: Path = Path("/tmp/patchly-app-runs")  # noqa: S108
@@ -281,8 +278,7 @@ class CoordinatorConfig:
     open pull requests into states, and the session is woken only when one has
     entered a state with something to do, no more often than `every_minutes`,
     or after `heartbeat_minutes` with nothing to do at all. `model` is the one it
-    runs on, the board's own default when unset. Off unless the config asks, for
-    the same reason as the dev-red lead.
+    runs on, the board's own default when unset.
 
     Every `health_every_minutes` the board also reads the machine: memory
     pressure at warning or worse, swap past `swap_alarm_gb`, or free disk under
@@ -292,7 +288,6 @@ class CoordinatorConfig:
     starts it in a fresh one instead, since every reply re-reads all of it.
     """
 
-    enabled: bool = False
     every_minutes: float = 30.0
     heartbeat_minutes: float = 120.0
     model: str | None = None
@@ -444,18 +439,23 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
     if not isinstance(stored, dict):
         raise ConfigError(f"{source or '<config>'}: [state] must be a table")
     state_dir = Path(_expand(str(stored["dir"]))) if stored.get("dir") else state.default_dir(name)
-    github = _github(table.get("github"), source)
+    on = {key: _switched(table.get(key), key, source) for key in SECTIONS}
+    github = _github(on["github"], source)
     pools = tuple(
-        _pool(entry, repo_root, i, source) for i, entry in enumerate(table.get("pools", []))
+        _pool(entry, repo_root, i, source)
+        for i, entry in enumerate(table.get("pools", []))
+        if _switched(entry, f"[[pools]] #{i + 1}", source) is not None
     )
-    worktrees = _worktrees(table.get("worktrees"))
-    processes = _processes(table.get("processes"))
-    appruns = _appruns(table.get("appruns"), repo_root)
-    accounts = _accounts(table.get("accounts"), repo_root)
-    dev_red = _dev_red(table.get("dev_red"))
-    coordinator = _coordinator(table.get("coordinator"))
+    worktrees = _worktrees(on["worktrees"])
+    processes = _processes(on["processes"])
+    appruns = _appruns(on["appruns"], repo_root)
+    accounts = _accounts(on["accounts"], repo_root)
+    dev_red = _dev_red(on["dev_red"])
+    coordinator = _coordinator(on["coordinator"])
     providers = tuple(
-        _exec_provider(entry, i, source) for i, entry in enumerate(table.get("providers", []))
+        _exec_provider(entry, i, source)
+        for i, entry in enumerate(table.get("providers", []))
+        if _switched(entry, f"[[providers]] #{i + 1}", source) is not None
     )
 
     seen: set[str] = set()
@@ -535,6 +535,21 @@ def _terminal(table: object, source: Path | None) -> str | tuple[str, ...]:
     )
 
 
+# The sections a board reads as features. Each is on when present and off when
+# absent or `enabled = false`, so switching one off never means deleting it.
+SECTIONS = ("github", "worktrees", "processes", "appruns", "accounts", "dev_red", "coordinator")
+
+
+def _switched(value: object, key: str, source: Path | None) -> object:
+    """`value`, or None when it is a table that says `enabled = false`."""
+    if not isinstance(value, dict) or "enabled" not in value:
+        return value
+    if not isinstance(value["enabled"], bool):
+        name = key if key.startswith("[") else f"[{key}]"
+        raise ConfigError(f"{source or '<config>'} {name}: enabled must be true or false")
+    return value if value["enabled"] else None
+
+
 def _github(table: object, source: Path | None) -> GitHubConfig | None:
     if table is None:
         return None
@@ -593,7 +608,6 @@ def _worktrees(table: object) -> WorktreeConfig | None:
     if dirty_check not in ("background", "off"):
         raise ConfigError("[worktrees] dirty_check must be 'background' or 'off'")
     return WorktreeConfig(
-        enabled=bool(table.get("enabled", True)),
         gate_dir=str(table.get("gate_dir", ".gate-runs")),
         gates=tuple(str(g) for g in table.get("gates", [])),
         dirty_check=dirty_check,
@@ -624,7 +638,6 @@ def _appruns(table: object, repo_root: Path) -> AppRunConfig | None:
     if directory is None:
         raise ConfigError("[appruns] needs dir, the run-status directory")
     return AppRunConfig(
-        enabled=bool(table.get("enabled", True)),
         ttl=float(table.get("ttl", 3.0)),
         dir=_resolve(str(directory), repo_root),
         platforms=tuple(platforms),
@@ -642,8 +655,6 @@ def _accounts(table: object, repo_root: Path) -> AccountsConfig | None:
     command = table.get("command")
     if not isinstance(command, str) or not command:
         raise ConfigError("[accounts] needs command, the account tool")
-    if not table.get("enabled", True):
-        return None
     return AccountsConfig(
         command=_resolve(command, repo_root),
         ttl=float(table.get("ttl", 5.0)),
@@ -690,7 +701,7 @@ def _coordinator(table: object) -> CoordinatorConfig | None:
             raise ConfigError(f"[coordinator] {key} must be above zero")
     if numbers["heartbeat_minutes"] < numbers["every_minutes"]:
         raise ConfigError("[coordinator] needs every_minutes <= heartbeat_minutes")
-    return CoordinatorConfig(enabled=bool(table.get("enabled", False)), model=model, **numbers)
+    return CoordinatorConfig(model=model, **numbers)
 
 
 def _processes(table: object) -> ProcessConfig | None:
@@ -716,7 +727,6 @@ def _processes(table: object) -> ProcessConfig | None:
     else:
         raise ConfigError("[processes] daemon_patterns must be a list of strings")
     return ProcessConfig(
-        enabled=bool(table.get("enabled", True)),
         ttl=float(table.get("cache_seconds", 10)),
         patterns=base + tuple(extra),
         alert_unslotted=int(table.get("alert_unslotted", 3)),

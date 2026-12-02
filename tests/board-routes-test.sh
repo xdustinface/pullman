@@ -14,7 +14,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
 import json, threading, types, urllib.error, urllib.request
-import server
+import features, server
 
 H = server.BoardHandler
 TABLES = ("GET_ROUTES", "POST_ROUTES", "RAW_POST_ROUTES")
@@ -53,7 +53,8 @@ def recorder(table, route):
 for table in TABLES:
     setattr(H, table, {r: recorder(table, r) for r in getattr(H, table)})
 
-board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="routes"))
+ALL_ON = {name: True for name in features.ROUTE_FEATURES.values()}
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="routes"), features=ALL_ON)
 httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{httpd.server_address[1]}"
@@ -102,6 +103,20 @@ print("form", call("POST", "/api/run", b"a=1", "application/x-www-form-urlencode
 print("no token", call("GET", "/api/state", token="")[0], call("POST", "/api/run", b"{}", token="")[0])
 print("missing asset", *call("GET", "/js/nope.js"))
 print("asset", call("GET", "/board.css")[0])
+
+# Every feature off: each route that needs one answers 404 and its handler never
+# runs, while a core route still answers.
+board.features = {}
+ran = []
+for route, wanted in sorted(features.ROUTE_FEATURES.items()):
+    for table, method in (("GET_ROUTES", "GET"), ("POST_ROUTES", "POST")):
+        if route not in WANT[table]:
+            continue
+        status, got = call(method, route, None if method == "GET" else b"{}")
+        if status != 404 or wanted not in str(got.get("error")):
+            ran.append((method, route, status, got))
+print("feature off", ran or "every gated route refused")
+print("core still", call("GET", "/api/state")[0])
 httpd.shutdown()
 PY
 )
@@ -131,5 +146,7 @@ expect "form 403" "a form post is refused before any route"
 expect "no token 401 401" "and so is a request without the token"
 expect 'missing asset 404 {'"'"'error'"'"': '"'"'no such asset'"'"'}' "a script path is served as an asset, not an endpoint"
 expect "asset 200" "and a real one is served"
+expect "feature off every gated route refused" "a route whose feature is off answers 404 and never reaches its handler"
+expect "core still 200" "while a core route answers on the same board"
 
 finish

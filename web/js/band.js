@@ -67,17 +67,16 @@ function renderBand() {
 /* One line in the band while `dev` is red: how many claims are open, whether the
    lead session fixing them is alive, their fix PRs, and how many converges are
    parked waiting on them. Silent while `dev` is green, since a chip that is
-   always there is one the reader stops seeing. Absent says so, rather than
-   reading as green, except on a board whose config never asked for it. */
+   always there is one the reader stops seeing. A record that cannot be read
+   says so, rather than reading as green. A board whose config never asked for
+   it draws nothing. */
 const DEVRED_LEAD = {
   working: "lead working", resting: "lead resting", asking: "lead is asking, open it",
   moving: "lead moving accounts", ended: "lead died", absent: "no lead",
 };
 function devRedLine(p, pulls, now) {
-  if (!p.present) {
-    if (/\[dev_red\]/.test(p.reason || "")) return null;
-    return { tone: "absent", text: "dev-red record not readable", title: p.reason || "" };
-  }
+  if (!p.present) return null;
+  if (!p.data) return { tone: "absent", text: "dev-red record not readable", title: p.error || "" };
   const data = p.data || {};
   const claims = data.claims || [];
   const waiting = pulls.filter(pr => ((pr.pr_run || {}).stop === "base-broken"));

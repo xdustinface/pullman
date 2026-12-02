@@ -26,6 +26,7 @@ import backlog
 import conversations
 import coordinator
 import devred
+import features
 import lanes
 import platforms
 import sessions
@@ -102,6 +103,7 @@ class Board:
 
     def __init__(self, cfg: BoardConfig) -> None:
         self.cfg = cfg
+        self.features = features.of(cfg)
         # Before anything names a session: the names are this board's alone.
         sessions.adopt(cfg.name)
         self.cache = Cache(name=cfg.name, workers=BACKGROUND_WORKERS)
@@ -121,7 +123,7 @@ class Board:
             WorktreeProvider(
                 cfg.repo_root, cfg.worktrees, cfg.github.trunk if cfg.github else "main"
             )
-            if cfg.worktrees and cfg.worktrees.enabled
+            if cfg.worktrees
             else None
         )
         self.github = GitHubPRProvider(cfg.github) if cfg.github else None
@@ -135,10 +137,8 @@ class Board:
         self._sessions_epoch = 0
         # Whether the backend has ever answered.
         self._live_read_ok = False
-        self.processes = (
-            ProcessProvider(cfg.processes) if cfg.processes and cfg.processes.enabled else None
-        )
-        self.appruns = AppRunProvider(cfg.appruns) if cfg.appruns and cfg.appruns.enabled else None
+        self.processes = ProcessProvider(cfg.processes) if cfg.processes else None
+        self.appruns = AppRunProvider(cfg.appruns) if cfg.appruns else None
         self.accounts = AccountsProvider(cfg.accounts) if cfg.accounts else None
         self.dev_red = (
             DevRedProvider(cfg.dev_red, todos.main_checkout(cfg.repo_root)) if cfg.dev_red else None
@@ -269,10 +269,13 @@ class Board:
         if self.dev_red is None:
             return self._absent("dev_red", title, "no [dev_red] in the board config")
         if not self.dev_red.available():
-            return self._absent(
-                "dev_red",
-                title,
-                f"there is no {self.dev_red.cfg.script} in {self.dev_red.checkout}, "
+            # Configured but failing: a fault to show, never the hidden state.
+            return Panel(
+                name="dev_red",
+                title=title,
+                present=True,
+                ok=False,
+                error=f"there is no {self.dev_red.cfg.script} in {self.dev_red.checkout}, "
                 "so whether dev is red cannot be read",
             )
         entry = self.dev_red_entry(blocking=blocking)
@@ -498,6 +501,9 @@ class Board:
                         "coordinator": sessions.fixed_name(sessions.COORD_KIND),
                     },
                 },
+                # What this board's config turns on. The page draws nothing for a
+                # feature that is off, and the server refuses its routes.
+                "features": self.features,
                 "capabilities": {
                     # The desktop controls this machine can serve. The page hides
                     # the others rather than offering a button that only errors.
@@ -1102,7 +1108,7 @@ class Board:
 
     def _coordinator_view(self) -> dict | None:
         """The coordinator for the header: whether it is on, what it is doing, what it said."""
-        if self.cfg.coordinator is None or not self.cfg.coordinator.enabled:
+        if self.cfg.coordinator is None:
             return None
         return {
             "session": sessions.fixed_name(sessions.COORD_KIND),
