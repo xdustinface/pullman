@@ -216,6 +216,29 @@ for payload, cwd in [({'pr': '9; rm -rf /'}, Path('$WORK')), ({'pr': '9'}, None)
 [ "$(echo "$out" | grep -c '^refused')" = "2" ] \
 	&& pass "a bad pr number and a missing worktree are both refused" || fail "refusals: $out"
 
+# A worktree path is text from disk, so shell syntax in it must stay a name.
+# HOME points at an empty directory so the login shell reads no real profile.
+out=$(py "
+import os, time, actions, workflow
+from pathlib import Path
+os.environ['HOME'] = '$WORK/gate-home'
+os.chdir('$WORK')
+name = 'wt' + chr(34) + '; touch QUOTED; ' + chr(34) + chr(36) + '(touch SUBST)'
+tree = Path('$WORK') / name
+tree.mkdir()
+actions.start_gate({'pr': '77'}, cwd=tree)
+exit_file = workflow.directory() / 'gate-77.exit'
+deadline = time.time() + 20
+while not exit_file.exists() and time.time() < deadline:
+    time.sleep(0.05)
+print('finished', exit_file.exists())
+print('ran-in', 'No such file or directory' not in (workflow.directory() / 'gate-77.log').read_text())
+print('injected', sorted(p.name for p in Path('$WORK').iterdir() if p.name in ('QUOTED', 'SUBST')))
+")
+[ "$out" = "$(printf 'finished True\nran-in True\ninjected []')" ] \
+	&& pass "a quote or command substitution in the worktree path is never run" \
+	|| fail "gate path injection: $out"
+
 echo "== eviction closes a window on a conversation, never loses it =="
 out=$(py "
 import actions, workflow, re

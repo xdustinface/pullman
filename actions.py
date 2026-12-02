@@ -1995,12 +1995,13 @@ def start_gate(payload: dict, cwd: Path | None = None) -> ActionResult:
         exit_file.unlink()
 
     # The exit file is written as the wrapper's last act, so "file exists" is
-    # exactly "the run finished", with the code saying how.
-    script = f'cd "{where}" && just gate; echo $? > "{exit_file}"'
+    # exactly "the run finished", with the code saying how. The paths go in as
+    # arguments, since a quote or `$(` in a worktree path would run as shell.
+    script = 'cd "$1" && just gate; echo $? > "$2"'
     try:
         with log.open("wb") as sink:
-            proc = subprocess.Popen(  # noqa: S603 - fixed template, pr/paths validated above
-                ["/bin/bash", "-lc", script],
+            proc = subprocess.Popen(  # noqa: S603 - fixed script, paths passed as arguments
+                ["/bin/bash", "-lc", script, "gate", str(where), str(exit_file)],
                 stdin=subprocess.DEVNULL,
                 stdout=sink,
                 stderr=subprocess.STDOUT,
