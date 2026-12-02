@@ -22,6 +22,7 @@ function renderBand() {
 
   renderModels();
   renderPrompts();
+  renderWorkPrefix();
   renderLanes();
   // Chrome like the model pickers, and drawn from the same place for the same
   // reason: the work panel is rebuilt from the merge queue's own pass, and a
@@ -175,6 +176,16 @@ function renderPrompts() {
     : "New sessions act without asking. Click to change.";
   el("prompts-head").textContent = on ? "Prompts are on" : "Prompts are off";
   el("prompts-switch").textContent = on ? "Turn prompts off" : "Turn prompts on";
+}
+
+// The prefix switch on a new work prompt, drawn only when the config names one.
+function renderWorkPrefix() {
+  const prefix = ((STATE && STATE.project) || {}).work_prefix || "";
+  const label = el("todo-pr-label");
+  label.hidden = !feature("work_prefix");
+  el("todo-pr-prefix").textContent = prefix.trim();
+  label.title = `Ticked: the prompt is typed after ${prefix.trim()}. `
+    + "Unticked: it is typed into a plain Claude session as it is.";
 }
 
 async function setPrompts(value) {

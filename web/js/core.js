@@ -114,11 +114,13 @@ setTheme(document.documentElement.getAttribute("data-theme") === "night" ? "nigh
 el("chrome-theme").addEventListener("click", () =>
   setTheme(document.documentElement.getAttribute("data-theme") === "night" ? "day" : "night"));
 
-el("chrome-fixture").textContent = FIXTURE ? `fixture · ${SCENARIO}` : "live";
+// The demo board is a development aid, so its switch shows only on a page that
+// was opened as the demo. There it cycles busy, calm, then back to live.
+el("chrome-fixture").hidden = !FIXTURE;
+el("chrome-fixture").textContent = `fixture · ${SCENARIO}`;
 el("chrome-fixture").addEventListener("click", () => {
   const url = new URL(location.href);
-  if (!FIXTURE) { url.searchParams.set("fixture", "1"); url.searchParams.delete("scenario"); }
-  else if (SCENARIO === "busy") { url.searchParams.set("scenario", "calm"); }
+  if (SCENARIO === "busy") { url.searchParams.set("scenario", "calm"); }
   else { url.searchParams.delete("fixture"); url.searchParams.delete("scenario"); }
   location.href = url.toString();
 });
@@ -184,6 +186,17 @@ const now = () => {
   return FIXTURE ? STATE.now : STATE.now + (Date.now() / 1000 - FETCHED_AT);
 };
 const panel = name => (STATE && STATE.panels && STATE.panels[name]) || { present: false, reason: "not reported" };
+// Whether this board's config turns a feature on. Off until the board says so,
+// so nothing unconfigured is drawn, not even for a moment.
+const feature = name => !!(STATE && STATE.features && STATE.features[name]);
+// The command a PR button types, filled in for `pr` as the server fills it in,
+// or "" when the config gives it none.
+function actionCommand(id, pr) {
+  const command = (((STATE && STATE.project) || {}).actions || {})[id];
+  if (!command) return "";
+  const fill = { pr: pr ? pr.number : "", base: pr ? pr.base : "", branch: pr ? pr.branch : "" };
+  return command.replace(/\{(pr|base|branch)\}/g, (m, k) => (fill[k] != null && fill[k] !== "" ? String(fill[k]) : m));
+}
 // This board's session names, as the board spells them. They start with the
 // board's own name, so another board on the machine never shares one.
 const sessionNames = () => (STATE && STATE.project && STATE.project.sessions) || {};
@@ -230,7 +243,7 @@ function verdictWord(pr) {
    a rebuild of the deck, and this is the whole of what such a poll changes. */
 function panelChip(p) {
   const key = p.name ? ` data-stamp="${esc(p.name)}"` : "";
-  if (!p.present) return `<span class="chip"${key}>not configured</span>`;
+  if (!p.present) return "";
   if (p.ts == null) return `<span class="chip warn"${key}>loading…</span>`;
   const stale = p.stale || (p.ttl && now() - p.ts > p.ttl * 2);
   return `<span class="chip ${stale ? "warn" : ""} mono"${key}>as of ${ageSpan(p.ts, "", true)} ago</span>`;
@@ -307,10 +320,6 @@ function panelNotes(p) {
     html += `<div class="note bad"><b>This panel has no data at all.</b> ${esc(p.error)}</div>`;
   }
   return html;
-}
-
-function absent(p) {
-  return `<div class="absent"><b>${esc(p.title || p.name)} is not configured</b>${esc(p.reason || "")}</div>`;
 }
 
 function dim(id, p) {

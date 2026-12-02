@@ -56,18 +56,19 @@
   <div class="composedim" id="compose" hidden>
     <div class="composecard" role="dialog" aria-modal="true" aria-label="New work prompt">
       <div class="composehead" id="compose-head">New work prompt<span class="mono">⌘N</span></div>
-      <textarea id="todo-prompt" placeholder="Describe the work — this becomes the /pr prompt."></textarea>
+      <textarea id="todo-prompt" placeholder="Describe the work."></textarea>
       <!-- Only while editing a card whose session already exists, to say what the
            edit does and does not reach. Hidden the rest of the time rather than
            always present and empty. -->
       <div class="composenote" id="compose-note" hidden></div>
       <div class="composeacts">
         <button class="rbtn" data-todo="close">Cancel</button>
-        <!-- Ticked, the prompt runs through /pr (plan, worktree, pull request).
-             Unticked, it is typed into a plain Claude session verbatim — for
-             a question or a task that should not become a branch. -->
-        <label class="composeplain" title="Ticked: the prompt runs as /pr — plan first, then a worktree and a pull request. Unticked: it is typed into a plain Claude session as-is.">
-          <input type="checkbox" id="todo-pr" checked> <span class="mono">/pr</span>
+        <!-- Ticked, the prompt is typed after `[work] prefix`, such as /pr.
+             Unticked, it is typed into a plain Claude session verbatim, for a
+             question or a task that should not become a branch. Not drawn on a
+             board whose config names no prefix. -->
+        <label class="composeplain" id="todo-pr-label" hidden>
+          <input type="checkbox" id="todo-pr" checked> <span class="mono" id="todo-pr-prefix"></span>
         </label>
         <!-- This card's model, overriding the board's default for this prompt
              alone, so it opens on the board default every time. The standing
@@ -200,13 +201,13 @@
     </div>
   </div>
 
-  <div class="main">
+  <div class="main" id="deckmain">
     <section class="panel" id="panel-machine">
       <header><h2>Machine</h2><span class="sp"></span><span class="chip mono" id="machine-chip"></span></header>
       <div class="pbody" id="machine"></div>
     </section>
 
-    <section class="mq">
+    <section class="mq" id="panel-mq">
       <header>
         <h2>Merge queue</h2>
         <span class="sum" id="mq-sum"></span>

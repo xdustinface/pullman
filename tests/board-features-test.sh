@@ -328,4 +328,85 @@ JS
 	fi
 fi
 
+section "the page draws only what the config turns on"
+
+if have node "the page cannot be drawn"; then
+	draw_pr_view() {
+		page_js - --search "$1" 2>&1 <<'JS'
+STATE = makeFixture(false);
+PRVIEW = 412; el("pv-device").options = [];
+renderPRView();
+const ids = ["pv-act-review", "pv-act-fix", "pv-act-converge", "pv-act-rebase", "pv-merge", "pv-gate", "pv-devrun", "pv-device"];
+console.log("pr", ids.filter(i => !el(i).hidden).join(" ") || "none");
+const body = el("prviewbody").innerHTML;
+console.log("typed", body.includes("Types /check 412"), body.includes("Types /rebase main"), el("pv-merge").title, "|", el("pv-gate").title);
+renderMachine(); renderWorkPrefix();
+console.log("deck", el("panel-machine").hidden, el("panel-mq").hidden, String(el("deckmain").classList) || "none",
+  el("todo-pr-label").hidden, el("todo-pr-prefix").textContent || "none", el("chrome-fixture").hidden);
+console.log("machine", /not configured/.test(el("machine").innerHTML), el("machine").innerHTML.length > 0);
+JS
+	}
+	OUT=$(draw_pr_view '?fixture=1')
+	expect "pr pv-act-review pv-act-fix pv-act-converge pv-act-rebase pv-merge pv-gate pv-devrun pv-device" \
+		"with every feature on, the PR view draws every button and the device picker"
+	expect "typed true true Types /merge 412 | Runs make gate in the branch's worktree" "and each one says the command it types or runs"
+	expect "deck false false none false /pr false" "the machine panel, merge queue, prefix switch and demo switch are all drawn"
+	expect "machine false true" "and the machine panel says nothing about what is not configured"
+
+	OUT=$(draw_pr_view '?fixture=1&features=github')
+	expect "pr none" "with none configured, the PR view draws no Review, Fix, Converge, Rebase, Merge, gate or run controls"
+	expect "deck true false no-machine true none false" "the machine panel and prefix switch are not drawn, and the queue takes the width"
+	OUT=$(draw_pr_view '?fixture=1&features=machine,lanes')
+	expect "deck false true no-mq true none false" "a board with no merge queue gives its column to the others"
+
+	draw_unread() {
+		page_js - 2>&1 <<'JS'
+STATE = { project: { repo: "acme/rocket", trunk: "dev" }, features: {}, pulls: [] };
+PRVIEW = 77; el("pv-device").options = [];
+renderPRView();
+console.log("unread", el("pv-gh").hidden, el("pv-gh").href);
+STATE.project.repo = null;
+renderPRView();
+console.log("norepo", el("pv-gh").hidden);
+console.log("fixture", el("chrome-fixture").hidden);
+JS
+	}
+	OUT=$(draw_unread)
+	expect "unread false https://github.com/acme/rocket/pull/77" "a pull request the board has not read links through the configured repo"
+	expect "norepo true" "and a board with no repo draws no link"
+	expect "fixture true" "the demo switch is not drawn on a page that is not the demo"
+
+	OUT=$(page_js - 2>&1 <<'JS'
+STATE = { project: { work_prefix: null }, features: {}, todos: [], state: {}, pulls: [] };
+renderWork();
+console.log("plain", el("work").innerHTML.includes("/pr"));
+STATE.project.work_prefix = "/pr ";
+renderWork();
+console.log("prefixed", el("work").innerHTML.includes("start it as a"));
+JS
+)
+	expect "plain false" "the work panel names no /pr on a board whose config names no prefix"
+	expect "prefixed true" "and names the configured prefix on one that does"
+fi
+
+if grep -q 'patchly-gold' "$BOARD/web/js/prview.js"; then
+	fail "the PR view still links to one hard-coded repo"
+else
+	pass "the PR view names no repo of its own"
+fi
+if grep -q 'behind dev' "$BOARD/web/js/prview.js"; then
+	fail "the PR view still says behind dev whatever the trunk"
+else
+	pass "the PR view names the configured trunk"
+fi
+# Boot's only device read is in bootViews, behind the feature check.
+BOOT_READS=$(grep -v '^ *//' "$BOARD/web/js/boot.js" | grep -c 'fetchDevices(' || true)
+BOOT_VIEWS=$(awk '/^function bootViews\(\) \{/,/^\}/' "$BOARD/web/js/boot.js")
+if [ "$BOOT_READS" != 2 ] || ! printf '%s\n' "$BOOT_VIEWS" | grep -qF 'if (!FIXTURE && feature("appruns")) fetchDevices();' ||
+	! grep -q 'feature("appruns") && !el("runner").hidden' "$BOARD/web/js/boot.js"; then
+	fail "boot reads devices on a board without [appruns]"
+else
+	pass "boot reads devices only on a board with [appruns]"
+fi
+
 finish

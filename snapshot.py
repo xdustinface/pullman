@@ -497,6 +497,10 @@ class Board:
                     "trunk": self.cfg.github.trunk if self.cfg.github else None,
                     "accent": {"day": self.cfg.accent_day, "night": self.cfg.accent_night},
                     "theme": {"day": dict(self.cfg.theme.day), "night": dict(self.cfg.theme.night)},
+                    # What the buttons type, so each one can say so.
+                    "actions": dict(self.cfg.actions.commands),
+                    "work_prefix": self.cfg.work.prefix,
+                    "gate_run": self.cfg.gate.run if self.cfg.gate else None,
                     "sessions": {
                         "pr_prefix": sessions.pr_prefix(),
                         "ask": sessions.fixed_name(sessions.ASK_KIND),

@@ -72,7 +72,8 @@ grep -qF 'merge state computing' "$HTML" ||
 
 # The fixture is the only way to look at any of this without a live board in
 # exactly the right state.
-awk '/^if \(FIXTURE\) \{/,/^\}/' "$HTML" | contains -F 'poll().then(restoreView)' ||
+{ awk '/^if \(FIXTURE\) \{/,/^\}/' "$HTML" | contains -F 'poll().then(bootViews)' &&
+  awk '/^function bootViews\(\) \{/,/^\}/' "$HTML" | contains -F 'restoreView()'; } ||
   fail "the fixture ignores the view hash again, so no view above the deck can be screenshotted"
 
 # Cards hold still while the pointer is over the deck. The deck re-sorts every

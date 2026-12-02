@@ -255,9 +255,8 @@ function queueNote(waiters, control) {
 }
 
 function leaseRows(pools) {
-  if (!pools.length) return `<div class="empty">No device pools are configured.</div>`;
   return pools.map(p => {
-    if (!p.present) return `<div class="note">${esc(p.title)}: ${esc(p.reason || "not configured")}</div>`;
+    if (!p.present) return "";
     const data = p.data || {};
     if (!data.exists) {
       return `<div class="note"><b>${esc(p.title)}</b> has never been used on this machine `
@@ -285,10 +284,7 @@ function leaseRows(pools) {
 // into the hundreds, and that state has to be visible somewhere.
 function darkMatter() {
   const p = panel("processes");
-  if (!p.present) {
-    return `<div class="grouph">Outside the lanes</div>`
-      + `<div class="note">${esc(p.reason || "not configured")}</div>`;
-  }
+  if (!p.present) return "";
   const d = p.data || {};
   let html = `<div class="grouph">Outside the lanes ${panelChip(p)}</div>` + panelNotes(p);
   if (p.ts == null) {
@@ -402,10 +398,7 @@ function extraLanes(laneActs, prs) {
   if (!extra.present) return "";
   return (extra.data || []).map(pool => {
     const d = pool.data || {};
-    if (!pool.present) {
-      return `<div class="grouph">${esc(pool.title)}</div>`
-        + `<div class="note">${esc(pool.reason || "not configured")}</div>`;
-    }
+    if (!pool.present) return "";
     const acts = laneActs[pool.title] || {};
     const typicals = d.typical || {};
     let out = `<div class="grouph">${esc(pool.title)} ${panelChip(pool)}</div>` + panelNotes(pool);
@@ -428,7 +421,26 @@ function extraLanes(laneActs, prs) {
   }).join("");
 }
 
+/* Lays the deck out around the panels this board has. A board with no machine
+   to watch or no merge queue gives their width to what is left, rather than
+   drawing an empty column. */
+function layoutDeck() {
+  const machine = feature("machine"), queue = feature("github");
+  el("panel-machine").hidden = !machine;
+  el("panel-mq").hidden = !queue;
+  el("deckmain").classList.toggle("no-machine", !machine);
+  el("deckmain").classList.toggle("no-mq", !queue);
+}
+
+// The device pools, under their heading, or nothing on a board that has none.
+function leaseSection(pools) {
+  if (!pools.present) return "";
+  return `<div class="grouph">Pool leases ${panelChip(pools)}</div>` + leaseRows(pools.data || []);
+}
+
 function renderMachine() {
+  layoutDeck();
+  if (!feature("machine")) return;
   const lanes = panel("lanes");
   const pools = panel("pools");
   el("machine-chip").innerHTML = lanes.present && lanes.data
@@ -438,8 +450,7 @@ function renderMachine() {
   dim("panel-machine", lanes);
 
   if (!lanes.present) {
-    el("machine").innerHTML = absent(lanes) + darkMatter()
-      + `<div class="grouph">Pool leases</div>` + leaseRows(pools.data || []);
+    el("machine").innerHTML = darkMatter() + devLane() + leaseSection(pools);
     return;
   }
   const data = lanes.data || {};
@@ -487,7 +498,7 @@ function renderMachine() {
   html += extraLanes(laneActs, prs);
   if (!loud) html += dm;
   html += devLane();
-  html += `<div class="grouph">Pool leases ${panelChip(pools)}</div>` + leaseRows(pools.data || []);
+  html += leaseSection(pools);
   el("machine").innerHTML = html;
   fitLabels(el("machine"));
 }

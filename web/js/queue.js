@@ -478,9 +478,10 @@ function renderQueueColumns() {
     ? "Green here means a local gate artifact matches this exact tree. GitHub checks are shown but are not the source of truth."
     : "";
   if (!gh.present) {
+    // The whole column is hidden on a board with no merge queue configured.
     el("mq-sum").textContent = "";
     el("mq-total").textContent = "";
-    el("b-ready").innerHTML = absent(gh);
+    el("b-ready").innerHTML = "";
     el("b-active").innerHTML = "";
     el("b-stale").innerHTML = "";
     el("c-ready").textContent = el("c-active").textContent = el("c-stale").textContent = "";
