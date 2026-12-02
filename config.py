@@ -300,12 +300,6 @@ class BoardConfig:
     dev_red: DevRedConfig | None = None
     coordinator: CoordinatorConfig | None = None
     providers: tuple[ExecProviderConfig, ...] = field(default_factory=tuple)
-    # How many sessions stay warm, and how long one must be silent before
-    # eviction may treat it as idle. Config rather than environment because the
-    # board is usually started by the native shell from Finder, which inherits
-    # no environment at all — an env-only knob is unreachable exactly where it
-    # is needed. `cli` applies both to the sessions module at startup, so every
-    # Tmux() sees them however the board was launched.
 
     def pool(self, kind: str) -> PoolConfig | None:
         for pool in self.pools:

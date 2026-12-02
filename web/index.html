@@ -521,15 +521,6 @@ button { font: inherit; color: inherit; }
 .pinbtn.on { opacity: 1; filter: none; }
 /* The mark beside a name says pinned without being a control. */
 .pinmark { font-size: 10.5px; }
-/* A pane scrolled up is frozen at that position: tmux stops following output,
-   so the terminal looks live and simply stops changing. Say so, and offer the
-   way back, rather than leaving it to be discovered by typing into it. */
-.tpaused { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4;
-  display: flex; align-items: center; gap: 10px; padding: 6px 12px;
-  background: var(--warn); color: var(--warn-ink); font-size: 11.5px; font-weight: 600; }
-.tpaused button { background: rgba(0,0,0,0.22); color: inherit; border: 0; cursor: pointer;
-  border-radius: var(--r-sm); padding: 3px 10px; font: inherit; }
-.tpaused button:hover { background: rgba(0,0,0,0.36); }
 
 /* `grid-auto-rows: minmax(0, 1fr)` is load-bearing: a grid row defaults to its
    content's max-content height, and the terminal's content is as tall as its
@@ -5764,7 +5755,7 @@ function wfDisplay(number) {
   if (wf.review === "ready" && !wf.review_stale) ticks.push(`review ✓${reviewScopeSuffix(wf)}`);
   if (wf.gate === "passed" && !wf.gate_stale) ticks.push("gate ✓");
   // Converge state, in the order that answers "what is happening to this
-  // branch". Two independent sources: the session (read from tmux on every
+  // branch". Two independent sources: the session (read from zmx on every
   // poll, so never stale, but only says running/ended) and the artifact (the
   // detail, and the only thing that can say *why* a run stopped). A settled
   // READY/ADDRESS_FIRST verdict needs no case here — the server already folds
@@ -5820,7 +5811,7 @@ function wfDisplay(number) {
   // A converge with no session of its own is one hosted in the pull request's
   // main session, which is where board-converge.sh sends the reader when that
   // session already holds the worktree. `cv.running` needs a live owner pid
-  // and no stop, so it is liveness enough without a tmux session to confirm it.
+  // and no stop, so it is liveness enough without a zmx session to confirm it.
   const hostedConverge = !cs && cv && cv.running && cv.stage === "converge";
   if (cs === "running" || hostedConverge) {
     // Detail from the artifact only while the artifact agrees the run is live;
@@ -6707,7 +6698,7 @@ function renderPRView() {
     // how you end up pressing Bring back on nothing.
     //
     // What that handler takes is the saved prompt's id, and what this view is
-    // keyed by is its tmux session name. Handing over the name removed nothing
+    // keyed by is its zmx session name. Handing over the name removed nothing
     // and said "already gone" while doing it, so the card was still there
     // afterwards and the button read as broken. The card is resolved here.
     const rm = el("pv-remove");
@@ -6995,7 +6986,7 @@ function renderPRView() {
 
 // One session action at a time, per pull request.
 //
-// These take seconds — the board creates a tmux session, waits for Claude to
+// These take seconds — the board creates a zmx session, waits for Claude to
 // draw its prompt, then types the command — and the buttons stayed live
 // throughout, so a second press landed while the first was still working.
 //
@@ -7131,7 +7122,7 @@ async function prAction(action, cid) {
 
 
 /* --- the terminal in the page --------------------------------------------
-   xterm.js over a pseudo-terminal the board opens on `tmux attach`. tmux still
+   xterm.js over a pseudo-terminal the board opens on `zmx attach`. zmx still
    owns the session, so closing this view detaches a client and changes nothing
    about the work going on inside it.
 
@@ -7163,13 +7154,10 @@ const WHEEL_INTERVAL_MS = 45;
 // hundred lines the reader then has to come back from.
 const WHEEL_LINE_CAP = 12;
 // Whether the session asked to be sent mouse events. The board filters that
-// request out on the backend that owns its own scrollback, to keep click and
-// drag selecting text in the browser rather than inside the program — but the
-// program is still listening for the wheel, and this is what says so.
+// request out, to keep click and drag selecting text in the browser rather than
+// inside the program — but the program is still listening for the wheel, and
+// this is what says so.
 let TERM_WANTS_MOUSE = false;
-// Which backend is holding the sessions, as the stream announces on connect.
-// Null until it has, and the tmux behaviour is the default until then.
-let TERM_BACKEND = null;
 let TERM_SESSION = null;
 let TERM_OBSERVER = null;
 // The last size actually announced, so an unchanged one is not re-sent. Cleared
@@ -7238,55 +7226,6 @@ if (!FONTS_READY) {
   // is a far worse failure than the mis-measure the wait is avoiding. Waiting is
   // the optimisation here; running is the requirement.
   setTimeout(fontsAreReady, 3000);
-}
-
-/* Tell this terminal to report the wheel, rather than hoping to have been told.
-
-   tmux announces mouse reporting once, in the first kilobyte of a session's
-   life, and everything downstream of that — a bounded backlog, a page reload,
-   a remount — is a chance for the announcement not to reach the terminal that
-   needs it. When it does not, the wheel does not stop working: it silently
-   becomes something else. A terminal on the alternate screen with no mouse
-   request turns wheel events into cursor keys (the "alternate scroll" every
-   terminal implements), so scrolling walks Claude's prompt history instead,
-   and Claude says so with a warning nothing on this page explains.
-
-   The board knows what the far side wants — it is the thing that turns tmux's
-   mouse mode on — so it asserts it here instead of depending on a copy of the
-   announcement surviving the trip. Written into the terminal, not to the pty:
-   this is what the *application* would have said, and it never leaves the
-   browser.
-
-   `1007l` is the belt to that brace. With reporting on it changes nothing,
-   because the wheel goes to tmux. With reporting somehow off, the wheel does
-   nothing at all rather than typing arrow keys into a session — a scroll that
-   does not work is a small annoyance, and one that edits your prompt is not. */
-function assertInputModes() {
-  if (!TERM) return;
-  // Only for a backend that owns the scrollback itself. Forcing mouse reporting
-  // on hands every wheel and drag to the program, which is what makes the wheel
-  // reach tmux's history — and is exactly wrong when the browser holds the
-  // scrollback, because then the same assertion takes scrolling and selecting
-  // away from the reader and gives them to Claude. What the application asks
-  // for is left alone in that case, which is how a terminal normally works.
-  //
-  // Asserted only for a backend positively known to be tmux, never for one not
-  // yet announced. This used to treat "not announced" as tmux, and both callers
-  // run before the announcement can arrive: `settle` is one animation frame
-  // after mount and `onopen` fires when the connection opens, while `kind` is
-  // the first thing written into the stream after the headers. So the first
-  // session opened on a fresh page asserted tmux's modes at a zmx session and
-  // took the wheel away from the reader — and every session opened after it
-  // worked, because `TERM_BACKEND` still held the answer the previous stream
-  // had eventually given. That is exactly the shape it was reported in: broken
-  // on the first open after a restart, fine on every one since.
-  //
-  // Doing nothing is the safe default of the two. An unasserted tmux session
-  // recovers the moment its backend lands, because the announcement calls this;
-  // a zmx session wrongly asserted stays broken, because nothing takes a mode
-  // back off once the reader's terminal has been told.
-  if (TERM_BACKEND !== "tmux") return;
-  TERM.write("\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[?1007l");
 }
 
 /* Put the caret in the session, and say whether it went.
@@ -7489,18 +7428,14 @@ function mountTerminal(session, force) {
   applyTermTheme = () => { TERM.options.theme = termTheme(); };
   if (window.FitAddon) { TERM_FIT = new window.FitAddon.FitAddon(); TERM.loadAddon(TERM_FIT); }
   // URLs in the output are clickable, iTerm-style: plain click or Cmd+click
-  // both open in a new tab. tmux's mouse reporting still receives the click,
-  // which is harmless — a single left click is not bound to anything there.
+  // both open in a new tab.
   if (window.WebLinksAddon) {
     TERM.loadAddon(new window.WebLinksAddon.WebLinksAddon((ev, uri) => openTranscriptLink(uri)));
   }
   TERM.registerLinkProvider({ provideLinks: (row, callback) => callback(pathLinks(row)) });
-  // tmux owns drag-selection (mouse mode), and on release it clears its
-  // highlight — so releasing a drag looks like the selection vanishing unless
-  // the copy actually lands somewhere. tmux is configured to publish every
-  // copy as an OSC 52 escape (sessions.py enable_scrolling), and this is the
-  // receiving half: decode it into the real clipboard. A "?" payload is the
-  // application asking to read the clipboard, which the page never answers.
+  // A program in the session can publish a copy as an OSC 52 escape, and this
+  // is the receiving half: decode it into the real clipboard. A "?" payload is
+  // the application asking to read the clipboard, which the page never answers.
   TERM.parser.registerOscHandler(52, data => {
     const payload = data.slice(data.indexOf(";") + 1);
     if (!payload || payload === "?") return true;
@@ -7619,7 +7554,6 @@ function mountTerminal(session, force) {
     if (!host.clientWidth || !host.clientHeight) { requestAnimationFrame(settle); return; }
     fitTerminal();
     if (!focused && TERM_SESSION === session) focused = focusTerminal();
-    assertInputModes();
   };
   requestAnimationFrame(settle);
   // Re-settle once the font is in, for the ordering where it lands after the
@@ -7652,18 +7586,12 @@ function mountTerminal(session, force) {
   TERM.attachCustomKeyEventHandler(ev => {
     if (ev.type !== "keydown") return true;
     // Cmd+C and Cmd+V, as they behave in every other Mac application. The drag
-    // now only selects (tmux's MouseDragEnd1Pane is `stop-selection`), so
-    // copying is deliberate rather than a side effect of letting go — which
-    // means a selection made to *read* something no longer overwrites whatever
-    // was on the clipboard.
-    //
-    // Both are handled server-side through tmux rather than in the browser:
-    // the selection belongs to tmux, not to xterm, so the page cannot read it;
-    // and a paste has to arrive as one bracketed event, not as a burst of
-    // keystrokes whose newlines would each submit.
+    // only selects, so copying is deliberate rather than a side effect of
+    // letting go — which means a selection made to *read* something never
+    // overwrites whatever was on the clipboard.
     if (ev.metaKey && !ev.ctrlKey && !ev.altKey && ev.key === "c") {
       ev.preventDefault();
-      termCopy(session);
+      termCopy();
       return false;
     }
     // ⌘W belongs to the page, which closes the view with it. Held back from the
@@ -7756,9 +7684,6 @@ async function fillTermHistory(session) {
    holding. */
 function attachTermStream(session, host) {
   if (TERM_STREAM) { TERM_STREAM.close(); TERM_STREAM = null; }
-  // Forgotten with the stream that answered it, so it always describes the one
-  // now open rather than a previous one.
-  TERM_BACKEND = null;
   // Where the last stream got to, so this one carries on from the same byte
   // instead of repainting everything the terminal already shows. Empty on a
   // terminal built from nothing, which is exactly when a full repaint is right.
@@ -7769,7 +7694,6 @@ function attachTermStream(session, host) {
     if (TERM_SESSION !== session) return;
     let info = {};
     try { info = JSON.parse(ev.data) || {}; } catch (err) { info = {}; }
-    TERM_BACKEND = info.kind || null;
     TERM_WANTS_MOUSE = !!info.mouse;
     // The session was replaced behind its name, so this is a different pty and
     // what is on screen belongs to one that no longer exists. The server has
@@ -7780,17 +7704,11 @@ function attachTermStream(session, host) {
       TERM_CURSOR = null;
       if (TERM) TERM.reset();
     }
-    // Here rather than only at mount, because this is the first moment the
-    // answer exists. Both earlier callers run before it arrives, so without
-    // this a tmux session would never be asserted at all now that an unknown
-    // backend asserts nothing.
-    assertInputModes();
   });
   // Re-announce the size on every (re)connect, not just on layout changes: a
   // reconnect means the server opened a fresh pty, and a fresh pty is 80x24
-  // until told otherwise — with `window-size latest`, that dragged the whole
-  // tmux window down to a small band in the corner after every board restart
-  // or idle sweep, and nothing else would ever send the size again.
+  // until told otherwise — and after a board restart or idle sweep nothing
+  // else would ever send the size again.
   TERM_STREAM.onopen = () => {
     if (TERM_SESSION !== session) return;
     // A reconnect is a fresh pty at its own default size, so the size it was
@@ -7800,7 +7718,6 @@ function attachTermStream(session, host) {
     // arrive is collected rather than painted as it lands.
     termOpenArm(host);
     fitTerminal();
-    assertInputModes();
   };
   // Every handler checks the terminal is still the one this stream was opened
   // for. `closeTerminal` closes the stream, so a remount should stop these on
@@ -7834,15 +7751,6 @@ function attachTermStream(session, host) {
         "\r\n\x1b[2m— the view fell too far behind and some output could not be kept; " +
         "this session's transcript has a gap here —\x1b[0m\r\n"));
     }
-  });
-  // The pane's own view state, which is not in the byte stream: a pane frozen
-  // at a scroll position simply stops producing output, so silence is the only
-  // symptom and it is indistinguishable from work having finished.
-  TERM_STREAM.addEventListener("paused", ev => {
-    if (TERM_SESSION !== session) return;
-    let paused = false;
-    try { paused = !!JSON.parse(ev.data).paused; } catch { return; }
-    showTermPaused(host, session, paused);
   });
   TERM_STREAM.onerror = () => {
     if (TERM_SESSION !== session) return;
@@ -7946,14 +7854,14 @@ function fitTerminal() {
   // Character width comes from the font, so a fit measured before the webfont
   // has loaded reads the fallback and lands on the wrong column count. Fitting
   // again afterwards puts the screen right but cannot put the history right:
-  // tmux never reflows, so the width it was told first is baked into the
-  // scrollback for good, and scrolling up lands in a block of text wrapped
-  // half as wide as the pane around it. So the size is not sent at all until
-  // the measurement can be trusted, rather than sent wrong and corrected.
+  // Claude wraps what it prints to the width it was told, so scrolling up
+  // lands in a block of text wrapped half as wide as the pane around it. So
+  // the size is not sent at all until the measurement can be trusted, rather
+  // than sent wrong and corrected.
   if (!FONTS_READY) return;
   try { if (TERM_FIT) TERM_FIT.fit(); } catch (e) { /* not laid out yet */ }
   if (!TERM_SESSION) return;
-  // Same reasoning for a repeat: every announced size is a tmux resize and a
+  // Same reasoning for a repeat: every announced size is a pty resize and a
   // full redraw from whatever is running, and a redraw is what gets written to
   // the history. Re-announcing a size the far side already has buys nothing and
   // costs a duplicated screen in the scrollback.
@@ -8128,34 +8036,18 @@ function reflowScreenRows(rows, width) {
   return out;
 }
 
-// Cmd+C. tmux owns the selection, so the page cannot read it — it asks tmux to
-// copy what is highlighted, keeping the highlight, and tmux's own OSC 52 comes
-// back through the stream and raises the "Copied" toast. Silent when nothing is
-// selected: Cmd+C with an empty selection is ordinary, not a failure.
-async function termCopy(session) {
-  // The selection belongs to whoever owns the scrollback. With the terminal
-  // owning it the page can simply read it, which also makes this work when the
-  // backend has no notion of a selection at all.
+// Cmd+C. The terminal owns the selection, so the page reads it directly. Silent
+// when nothing is selected: Cmd+C with an empty selection is ordinary, not a
+// failure.
+async function termCopy() {
   const own = selectionAsText();
-  if (own) { await copySelection(own); return; }
-  try {
-    const res = await fetch("/api/term/copy", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
-      body: JSON.stringify({ session }),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      toast(body.error || `the copy did not run (${res.status})`, null, true);
-    }
-  } catch (err) {
-    toast(`the copy did not reach the board: ${err}`, null, true);
-  }
+  if (own) await copySelection(own);
 }
 
 // Cmd+V. The clipboard is read here because only the page can read it, and the
-// text is handed to tmux to deliver as one bracketed paste — sent as keystrokes,
-// every newline in a multi-line paste would submit instead of continuing.
+// text is handed to the board to deliver as one bracketed paste — sent as
+// keystrokes, every newline in a multi-line paste would submit instead of
+// continuing.
 async function termPaste(session) {
   let text = "";
   try {
@@ -8254,30 +8146,6 @@ async function transferPaths(dt, pasted) {
   return stored;
 }
 
-/* The bar that says this terminal is not following its output, and the way
-   back. Drawn into the terminal's own box so it cannot be mistaken for a
-   message about the board rather than about this session. */
-function showTermPaused(host, session, paused) {
-  const existing = host.querySelector(".tpaused");
-  if (!paused) { if (existing) existing.remove(); return; }
-  if (existing) return;
-  const bar = document.createElement("div");
-  bar.className = "tpaused";
-  bar.innerHTML = `<span>Scrolled up — this view is paused and not showing new output.</span>
-    <span class="sp" style="flex:1"></span><button type="button">Jump to latest</button>`;
-  bar.querySelector("button").addEventListener("click", async ev => {
-    ev.stopPropagation();
-    try {
-      await fetch("/api/term/resume", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
-        body: JSON.stringify({ session }),
-      });
-    } catch { toast("the board did not answer", null, true); }
-  });
-  host.appendChild(bar);
-}
-
 /* Hand one file's bytes to the board and take back the path it wrote them to.
    Sent as its own body rather than encoded into a JSON field: a photo is
    megabytes, and base64 inside a control message would be a third larger again
@@ -8372,10 +8240,7 @@ function pathLinks(row) {
   // `OscLinkProvider` resolves the identical argument as `lines.get(e - 1)`.
   // Adding `viewportY` counted the scroll offset twice, so every lookup landed
   // on a different line than the one under the pointer and no link was ever
-  // offered where the mouse was. It only ever looked right at the very top of
-  // the buffer, which is where tmux kept it: tmux owned the scrollback, so
-  // xterm's own buffer stayed near-empty and `viewportY` was ~0. Once the
-  // browser took the scrollback over, the offset grew and the paths went dead.
+  // offered where the mouse was.
   const line = buf.getLine(row - 1);
   if (!line) return undefined;
   const text = line.translateToString(true);
@@ -8448,11 +8313,6 @@ function closeTerminal() {
   // Meaningless to the next terminal, which starts empty and must be filled
   // from the oldest byte the server still holds rather than resumed into.
   TERM_CURSOR = null;
-  // Forgotten with the stream that answered it, so it always describes the one
-  // now open rather than a previous one. Carrying it over is what hid the bug
-  // above: the wrong default only ever bit the first session of a page, because
-  // every one after it read an answer it had not been given.
-  TERM_BACKEND = null;
   const host = el("pv-term");
   if (host) host.classList.remove("loading");
 }

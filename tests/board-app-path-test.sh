@@ -2,9 +2,9 @@
 # Guard what the board's native shell hands its server.
 #
 # A double-clicked .app gets launchd's PATH (/usr/bin:/bin:/usr/sbin:/sbin), and
-# the board shells out to tmux, gh and just, none of which are on it. The board
+# the board shells out to zmx, gh and just, none of which are on it. The board
 # does not fail to start without them: it renders, refuses every session with
-# "tmux is not installed", and reports a machine with nothing running on it. So
+# "zmx is not installed", and reports a machine with nothing running on it. So
 # the failure looks like a quiet machine rather than a broken app, which is why
 # it stood for a day and why it is worth a guard rather than a comment.
 #

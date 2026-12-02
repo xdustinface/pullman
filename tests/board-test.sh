@@ -2466,7 +2466,7 @@ print('swept' if not old.exists() else 'kept')
 section "removing a saved prompt"
 
 # Remove is keyed by the prompt's own id, and the pull-request view is keyed by
-# its tmux session name. Handing the name over removed nothing and reported
+# its session name. Handing the name over removed nothing and reported
 # "already gone" while doing it, so the button read as broken and the card was
 # still there afterwards. What makes that impossible to hide is the board
 # telling a second press of Remove apart from a call that never named a prompt.
@@ -2536,32 +2536,6 @@ except actions.ActionError as exc:
 [ "$(echo "$OUT" | sed -n 3p)" = "over True True" ] \
     && pass "and one past the cap is refused with its own length and the limit" \
     || fail "refusal message: $OUT"
-
-section "copy-mode before input reaches a pane"
-
-# Only a wheel or an arrow key puts a pane into copy-mode, and those are exactly
-# the input the board never checks before. So it watched the one event that
-# makes its cached answer wrong go past and kept trusting the answer anyway —
-# scroll, then type inside the window, and the keystrokes went to copy-mode,
-# where a slash opens a search prompt and everything after it vanishes into it.
-OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import server
-now = 100.0
-typing, wheel = b'/pr do the thing', b'\x1b[<64;10;10M'
-print('cold', server._copy_mode_stance(typing, 0.0, now))
-print('warm', server._copy_mode_stance(typing, now - 0.1, now))
-print('stale', server._copy_mode_stance(typing, now - 5.0, now))
-print('scroll', server._copy_mode_stance(wheel, now - 0.1, now))
-" 2>&1)
-[ "$(echo "$OUT" | sed -n 1p)" = "cold check" ] \
-    && pass "the first thing typed asks tmux whether the pane is in a mode" || fail "cold: $OUT"
-[ "$(echo "$OUT" | sed -n 2p)" = "warm skip" ] \
-    && pass "and a burst behind it rides the answer instead of asking per key" || fail "warm: $OUT"
-[ "$(echo "$OUT" | sed -n 3p)" = "stale check" ] \
-    && pass "an answer old enough to have gone stale is asked again" || fail "stale: $OUT"
-[ "$(echo "$OUT" | sed -n 4p)" = "scroll forget" ] \
-    && pass "and a scroll throws the answer away, since scrolling is what makes it wrong" \
-    || fail "scroll did not invalidate the cached answer: $OUT"
 
 section "naming and pinning cards"
 
@@ -3717,34 +3691,6 @@ EXTRACT
         fail "could not extract prMarkdown() from the page — has it been renamed?"
     fi
     rm -f "$MD_JS"
-fi
-
-section "the wheel is only taken from the reader for a backend that wants it"
-
-if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
-else
-    IM_JS=$(mktemp -t board-inputmodes-XXXXXX.js)
-    if python3 - "$ROOT" "$IM_JS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
-start = page.index("function assertInputModes() {")
-end = page.index("\n}\n", start) + 3
-harness = (root / "scripts/tests/fixtures/board-inputmodes-harness.js").read_text()
-out.write_text(harness + "\n" + page[start:end])
-EXTRACT
-    then
-        if OUT=$(node "$IM_JS" 2>&1); then
-            echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-            pass "an unannounced backend asserts nothing, and only tmux gets the mouse modes"
-        else
-            fail "input modes: $(echo "$OUT" | grep -A1 FAIL | head -6 | tr '\n' ' ')"
-        fi
-    else
-        fail "could not extract assertInputModes() from the page — has it been renamed?"
-    fi
-    rm -f "$IM_JS"
 fi
 
 section "a run that died is judged stale like one that stopped"

@@ -2,7 +2,7 @@
 # Tests for the ops board's pseudo-terminals (scripts/board/terminals.py).
 #
 # The hazard this covers is a backlog that is a window rather than a transcript.
-# A program announces the modes it wants once, at the top of the stream — tmux
+# A program announces the modes it wants once, at the top of the stream — Claude
 # sends the alternate screen and mouse reporting in its first kilobyte — and the
 # backlog trims its front once it overflows. A browser attaching after that trim
 # would be handed a screenful of output and no word about the modes it belongs
@@ -14,7 +14,7 @@
 # machine's patience, not the trimming.
 #
 # Everything runs against the real module and real pseudo-terminals, with a
-# Python child standing in for the program. No tmux, no network. Run standalone:
+# Python child standing in for the program. No zmx, no network. Run standalone:
 #
 #   bash scripts/tests/board-terminals-test.sh
 set -uo pipefail
@@ -130,8 +130,8 @@ finally:
     term.close()
 '
 
-# One escape can carry several modes, which is how tmux sends them. Each is its
-# own switch, so a reader has to be told about all of them.
+# One escape can carry several modes, which is how programs often send them.
+# Each is its own switch, so a reader has to be told about all of them.
 probe "every mode in a multi-parameter escape is carried" '
 import time, terminals
 terminals.BACKLOG_BYTES = 4096
