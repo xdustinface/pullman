@@ -336,21 +336,21 @@ def hold(state_dir: Path, url: str | None = None) -> None:
 
 
 def hold_pool(name: str) -> None:
-    """Claim this project's *sessions* for this process, or refuse to start.
+    """Claim the sessions named after `name` for this process, or refuse to start.
 
     The directory lock above guards the records. This guards the thing those
-    records are about, and it is the one that matters: the sessions are named
-    per project and live in one daemon, so every board for a project reaps the
-    same pool however its own state directory was chosen. `--state-dir` moves
-    the directory lock and moved the protection with it, so a second board
-    started that way was admitted beside the first — and its reaper, judging a
-    pool it had no cards for, collected fifteen live work sessions the running
-    board was holding.
+    records are about, and it is the one that matters: every session a board
+    starts is named after its config's `name` (`sessions.adopt`), so two boards
+    with the same name reap the same pool however their state directories were
+    chosen. `--state-dir` moves the directory lock and moved the protection
+    with it, so a second board started that way was admitted beside the first,
+    and its reaper, judging a pool it had no cards for, collected fifteen live
+    work sessions the running board was holding.
 
     So this one is deliberately *not* under the adopted directory. It sits at
-    the default root under the project's name, which is what the sessions are
-    named after, so it is the same file for every board of this project no
-    matter where its records go.
+    the default root under the board's name, which is what the sessions are
+    named after, so it is the same file for every board of that name no matter
+    where its records go. Boards with different names hold different pools.
     """
     path = state_root() / name / POOL_LOCK_FILE
     path.parent.mkdir(parents=True, exist_ok=True)

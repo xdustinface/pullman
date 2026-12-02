@@ -15,6 +15,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import sessions
 import state
 
 # Patterns are matched against the whole command line, so these are chosen to be
@@ -391,6 +392,13 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
     base = source.parent.resolve() if source else cwd
     repo_root = _resolve(str(table.get("repo_root", ".")), base).resolve()
     name = str(table.get("name") or repo_root.name)
+    # Every session this board starts is named after it, and zmx shows every
+    # board's sessions, so the name has to be safe in one and unique per board.
+    if not sessions.BOARD_NAME_RE.fullmatch(name):
+        raise ConfigError(
+            f"{source or '<config>'}: name '{name}' must be 1 to 32 lowercase letters, "
+            "digits or hyphens, starting with a letter or digit. Set `name` to one."
+        )
 
     theme = table.get("theme") or {}
     # Resolved against the user's home rather than `repo_root`, because a

@@ -142,7 +142,7 @@ document.addEventListener("click", ev => {
   if (ev.target.closest("#askbtn")) { openAsk(false); return; }
   if (ev.target.closest("#coordbtn")) { openCoordinator(false); return; }
   if (ev.target.closest("#pv-fresh")) {
-    if (PRVIEW === `work:${COORD_SESSION}`) openCoordinator(true); else openAsk(true);
+    if (PRVIEW === `work:${sessionNames().coordinator}`) openCoordinator(true); else openAsk(true);
     return;
   }
   if (ev.target.closest("#devred")) {
@@ -203,7 +203,8 @@ document.addEventListener("click", ev => {
   const viewKind = ev.target.closest("[data-view-kind]");
   if (viewKind) {
     const kind = viewKind.dataset.viewKind;
-    mountTerminal(`patchly-pr-${PRVIEW}${kind === "main" ? "" : "-" + kind}`, true);
+    const name = prSessionName(PRVIEW, kind);
+    if (name) mountTerminal(name, true);
     renderPRView();
     return;
   }

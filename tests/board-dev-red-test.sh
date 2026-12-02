@@ -43,11 +43,12 @@ echo '[]' >"$FAKE_CLAIMS"
 
 config() {
 	# $1 = checkout, $2 = extra TOML
-	printf 'name = "dev-red-test-%s"\nrepo_root = "%s"\n%s\n' "$$" "$1" "$2" >"$WORK/board.toml"
+	printf 'name = "rocket"\nrepo_root = "%s"\n%s\n' "$1" "$2" >"$WORK/board.toml"
 }
 
+# As the fixture board `rocket`, which a snippet building a `Board` adopts again.
 py() {
-	PYTHONPATH="$BOARD" python3 - "$WORK" 2>&1
+	{ echo "import sessions; sessions.adopt('rocket')"; cat; } | PYTHONPATH="$BOARD" python3 - "$WORK" 2>&1
 }
 
 echo "== the record, read through its own script =="
@@ -154,7 +155,7 @@ class Engine:
         self.up, self.ended, self.view, self.quiet = False, False, "", 0.0
         self.started, self.prompts, self.commands = [], [], []
     def available(self): return True
-    def exists(self, name): return self.up and name == sessions.DEV_RED_NAME
+    def exists(self, name): return self.up and name == sessions.fixed_name(sessions.DEV_RED_KIND)
     def exited(self, name): return self.ended
     def screen(self, name): return self.view
     def silent_for(self, name): return self.quiet
@@ -229,7 +230,7 @@ print("unreadable", len(eng.started), "error" in s and s.get("open") is None)
 PY
 )
 expect "none 0 wait" "no lead is started while no claim is open"
-expect "appears 1 patchly-dev-red-lead True" "a claim appearing starts exactly one lead, in the main checkout"
+expect "appears 1 rocket-dev-red-lead True" "a claim appearing starts exactly one lead, in the main checkout"
 expect "briefed True True" "and hands it the checked-in brief and the claims"
 expect "priority True True" "and launches it as dev-red work, so its builds and devices outrank everyone else's"
 expect "alive 1 working" "a lead that is alive is never started again"
@@ -317,12 +318,12 @@ import pathlib, sys
 import backends, sessions, state
 state.adopt(pathlib.Path(sys.argv[1]) / "state-d")
 print("name", sessions.session_name(sessions.DEV_RED_ID, sessions.DEV_RED_KIND))
-print("parse", sessions.parse_name("patchly-dev-red-lead"))
+print("parse", sessions.parse_name("rocket-dev-red-lead"))
 class Pool(backends.PoolPolicy):
     def __init__(self):
         self.killed = []
-        self.held = [sessions.Session("patchly-dev-red-lead", "dev-red-lead", "devred", 1.0),
-                     sessions.Session("patchly-pr-7", "7", "main", 1.0)]
+        self.held = [sessions.Session("rocket-dev-red-lead", "dev-red-lead", "devred", 1.0),
+                     sessions.Session("rocket-pr-7", "7", "main", 1.0)]
     def live(self): return self.held
     def kill(self, name): self.killed.append(name)
 pool = Pool()
@@ -330,9 +331,9 @@ pool.reap(open_prs=set(), ttl=1.0, now=10_000.0)
 print("reaped", pool.killed)
 PY
 )
-expect "name patchly-dev-red-lead" "the lead has one fixed name"
+expect "name rocket-dev-red-lead" "the lead has one fixed name"
 expect "parse ('dev-red-lead', 'devred')" "which parses back as the board's own, so its terminal can be opened"
-expect "reaped ['patchly-pr-7']" "a closed-PR or idle reap never takes the lead"
+expect "reaped ['rocket-pr-7']" "a closed-PR or idle reap never takes the lead"
 
 if command -v node >/dev/null 2>&1; then
 	echo "== the band line =="

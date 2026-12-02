@@ -153,6 +153,13 @@ const now = () => {
   return FIXTURE ? STATE.now : STATE.now + (Date.now() / 1000 - FETCHED_AT);
 };
 const panel = name => (STATE && STATE.panels && STATE.panels[name]) || { present: false, reason: "not reported" };
+// This board's session names, as the board spells them. They start with the
+// board's own name, so another board on the machine never shares one.
+const sessionNames = () => (STATE && STATE.project && STATE.project.sessions) || {};
+const prSessionName = (pr, kind) => {
+  const prefix = sessionNames().pr_prefix;
+  return prefix ? `${prefix}${pr}${kind === "main" ? "" : "-" + kind}` : null;
+};
 
 const VERDICT_TONE = {
   mutated: "bad", failed: "bad", stale: "warn", skipped: "warn", blocked: "warn",

@@ -19,11 +19,13 @@ WORK=$(mktemp -d)
 
 # Adopted through the real entry point rather than by poking the module global,
 # so the tests exercise the same resolution the board does. Each snippet takes
-# its own directory so nothing leaks between them.
+# its own directory so nothing leaks between them, and runs as the fixture
+# board `rocket`.
 py() {
     PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state
+import pathlib, sessions, state
 state.adopt(pathlib.Path('$WORK/$2'))
+sessions.adopt('rocket')
 $1" 2>&1
 }
 
@@ -244,7 +246,7 @@ class Fake(backends.PoolPolicy):
         self.sent = []
     def available(self): return True
     def live(self):
-        return [sessions.Session(name='patchly-work-abc123', pr='abc123',
+        return [sessions.Session(name='rocket-work-abc123', pr='abc123',
                                  kind='work', touched=0.0)] if self._live else []
     def screen(self, name): return self._screen
     def send_prompt(self, name, text, prefix=''):
@@ -298,7 +300,7 @@ echo "$out" | contains "^forced ok:" \
     && pass "the override sends into a busy session deliberately" || fail "force: $out"
 # As written, newline and all. It goes as one paste, so a newline no longer
 # submits half of it, and flattening it only threw the operator's layout away.
-echo "$out" | contains -F "forced ok:sent to the session:patchly-work-abc123 [('patchly-work-abc123', 'first\\nline two')]" \
+echo "$out" | contains -F "forced ok:sent to the session:rocket-work-abc123 [('rocket-work-abc123', 'first\\nline two')]" \
     && pass "and the prompt goes as written, newline and all" || fail "as written: $out"
 echo "$out" | contains "^lost refused:the prompt did not reach the session, so it stays queued" \
     && pass "a prompt that does not land is said so" || fail "lost: $out"
@@ -309,9 +311,9 @@ echo "$out" | contains "^closed refused:that session is not open" \
 [ "$(echo "$out" | grep -c '^kept-after-failure')" = "1" ] \
     && pass "a send that raised leaves the prompt where the operator can see it" \
     || fail "failure: $out"
-echo "$out" | contains "sent ok:sent to the session:patchly-work-abc123.*'second'" \
+echo "$out" | contains "sent ok:sent to the session:rocket-work-abc123.*'second'" \
     && pass "a ready session is sent the prompt it was holding" || fail "sent: $out"
-echo "$out" | contains "^names patchly-work-abc123 patchly-pr-77" \
+echo "$out" | contains "^names rocket-work-abc123 rocket-pr-77" \
     && pass "a work card fires into its own session and a pull into its main one" \
     || fail "names: $out"
 

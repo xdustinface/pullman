@@ -35,7 +35,7 @@ URL=$(jq -r .url "<your directory>/../board.lock"); BASE=${URL%%/\?*}; TOKEN=${U
 curl -s -H "X-Board-Token: $TOKEN" "$BASE/api/state" | jq '.pulls[] | select(.number == 8002) | {number, base, draft, mergeable, behind_trunk, verdict, bucket, worktree, head_sha, pr_run, local_head, remote_head}'
 ```
 
-Never print that token. A converge's own record is `<worktree>/.converge-runs/<branch with / as __>.json`. The authoritative map from session to name is `~/.claude/sessions/<pid>.json` (`name`, `sessionId`, `cwd`, `status`). Grep those by worktree path or pull request number, then `SendMessage` the exact `name`. A transcript is `~/.claude/projects/<cwd with / and . as ->/<sessionId>.jsonl`, and you read its tail only. A message to a session starts with a one-line purpose, says it is from `Coordinator`, and asks for any reply to `patchly-coordinator`.
+Never print that token. A converge's own record is `<worktree>/.converge-runs/<branch with / as __>.json`. The authoritative map from session to name is `~/.claude/sessions/<pid>.json` (`name`, `sessionId`, `cwd`, `status`). Grep those by worktree path or pull request number, then `SendMessage` the exact `name`. A transcript is `~/.claude/projects/<cwd with / and . as ->/<sessionId>.jsonl`, and you read its tail only. A message to a session starts with a one-line purpose, says it is from `Coordinator`, and asks for any reply to your own session name, which the board's first message gives.
 
 ## What each line asks of you
 

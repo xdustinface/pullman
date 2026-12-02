@@ -23,7 +23,7 @@ function eq(actual, expected, what) {
 }
 
 const RUN = { id: "a1b2c3d4e5f6", prompt: "fold the work card", title: "fold the work card",
-              session: "patchly-work-a1b2c3d4e5f6", running: true, started_at: 100, created_at: 90 };
+              session: "rocket-work-a1b2c3d4e5f6", running: true, started_at: 100, created_at: 90 };
 const SAVED = { id: "ffffffffffff", prompt: "not started yet", session: null, running: false,
                 created_at: 90 };
 

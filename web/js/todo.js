@@ -263,11 +263,9 @@ function renderTrash() {
   }).join("");
 }
 
-// The board's session for asking anything: `sessions.ASK_NAME`. Always opened
-// through the server, which brings it back when it is not running, so a reload
-// or a board restart never leaves the view on a session that is gone.
-const ASK_SESSION = "patchly-ask";
-
+// The board's session for asking anything is always opened through the server,
+// which brings it back when it is not running, so a reload or a board restart
+// never leaves the view on a session that is gone.
 function openAsk(fresh) { return openBoardSession("/api/ask", "ask session", fresh); }
 function openCoordinator(fresh) { return openBoardSession("/api/coordinator", "coordinator", fresh); }
 

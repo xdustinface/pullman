@@ -8,7 +8,10 @@
 #
 # Paths expand `$VAR` and `~`, and a relative path resolves against `repo_root`.
 
-# Shown in the header and used to name this board's cache directory.
+# Shown in the header, and names this board's cache directory and every session
+# it starts (`<name>-pr-<n>`, `<name>-work-<id>`, `<name>-ask`, ...), so two
+# boards on one machine never touch each other's. Lowercase letters, digits and
+# hyphens, at most 32. Default: the repo directory's name.
 name = "my-project"
 # The repository the board reports on. Relative to this file. Default ".".
 repo_root = "."
@@ -272,7 +275,7 @@ wedge_cpu_percent = 1.0
 # `script` answers `--repo <checkout> list --json` with the open claims, and is
 # run in the main checkout, never in the tree the board runs from. The band then
 # says when the trunk is red. `lead = true` has the board keep one Claude session
-# (`patchly-dev-red-lead`, briefed by prompts/dev-red-lead.md) fixing every open
+# (`<name>-dev-red-lead`, briefed by prompts/dev-red-lead.md) fixing every open
 # claim, starting it again with a growing delay if it dies, and restart each
 # converge that stopped `base-broken` once its claims are fixed. Leave `lead` off
 # for a board that should only show the record.
@@ -284,7 +287,7 @@ wedge_cpu_percent = 1.0
 # ---------------------------------------------------------------------------
 # The coordinator: one session steering every open pull request towards merge.
 # ---------------------------------------------------------------------------
-# `enabled = true` has the board keep one Claude session (`patchly-coordinator`,
+# `enabled = true` has the board keep one Claude session (`<name>-coordinator`,
 # briefed by prompts/coordinator.md as its system prompt) in the main checkout,
 # starting it again with a growing delay if it dies and resuming its
 # conversation. Each tick the board sorts the open pull requests into one line

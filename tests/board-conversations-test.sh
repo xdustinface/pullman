@@ -38,7 +38,7 @@ def pidfile(pid, cid):
     (SESSIONS / f'{pid}.json').write_text(json.dumps({'pid': pid, 'sessionId': cid}), 'utf-8')
 
 def live(pr, kind='work'):
-    return [Session(name=f'patchly-{kind}-{pr}', pr=pr, kind=kind, touched=1.0)]
+    return [Session(name=f'rocket-{kind}-{pr}', pr=pr, kind=kind, touched=1.0)]
 
 def scanning(mapping):
     conversations._scan = lambda: mapping
@@ -57,7 +57,7 @@ scanning({OLD: [4242]})
 print(conversations.follow(live('abc123')))
 print(workflow.claude_id('abc123', 'work'))")
 case "$out" in
-    *"patchly-work-abc123': '71cb2d74-1e68-428a-a819-03c535f86859'"*) pass "the move is reported" ;;
+    *"rocket-work-abc123': '71cb2d74-1e68-428a-a819-03c535f86859'"*) pass "the move is reported" ;;
     *) fail "the move is reported: $out" ;;
 esac
 case "$out" in
@@ -168,7 +168,7 @@ echo "== the parse copes with both launch spellings =="
 # `--session-id` for a new conversation, `--resume` for one being brought back.
 out=$(py "
 resumed = 'claude --permission-mode bypassPermissions --resume ' + NEW
-wrapped = 'zmx run patchly-work-abc -d bash -lc claude --session-id ' + OLD
+wrapped = 'zmx run rocket-work-abc -d bash -lc claude --session-id ' + OLD
 print(conversations.CONVERSATION_RE.findall(resumed))
 print(conversations.CONVERSATION_RE.findall(wrapped))
 print('claude:', conversations._is_claude(resumed))

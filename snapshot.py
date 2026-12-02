@@ -101,6 +101,8 @@ class Board:
 
     def __init__(self, cfg: BoardConfig) -> None:
         self.cfg = cfg
+        # Before anything names a session: the names are this board's alone.
+        sessions.adopt(cfg.name)
         self.cache = Cache(name=cfg.name, workers=BACKGROUND_WORKERS)
         # The last assembled snapshot, reused for a beat. See `snapshot`.
         self._memo: tuple[float, int, dict] | None = None
@@ -285,7 +287,7 @@ class Board:
             data={
                 "claims": (entry.value or {}).get("claims") or [],
                 "lead_enabled": self.dev_red.cfg.lead,
-                "lead_session": sessions.DEV_RED_NAME,
+                "lead_session": sessions.fixed_name(sessions.DEV_RED_KIND),
                 "supervisor": self.dev_red_status,
             },
         )
@@ -488,6 +490,11 @@ class Board:
                     "repo": self.cfg.github.repo if self.cfg.github else None,
                     "trunk": self.cfg.github.trunk if self.cfg.github else None,
                     "accent": {"day": self.cfg.accent_day, "night": self.cfg.accent_night},
+                    "sessions": {
+                        "pr_prefix": sessions.pr_prefix(),
+                        "ask": sessions.fixed_name(sessions.ASK_KIND),
+                        "coordinator": sessions.fixed_name(sessions.COORD_KIND),
+                    },
                 },
                 "capabilities": {
                     "reprioritize": (lanes_data.get("control") or {}),
@@ -1093,7 +1100,7 @@ class Board:
         if self.cfg.coordinator is None or not self.cfg.coordinator.enabled:
             return None
         return {
-            "session": sessions.COORD_NAME,
+            "session": sessions.fixed_name(sessions.COORD_KIND),
             "supervisor": self.coordinator_status,
             "report": coordinator.read_report(),
         }
