@@ -1,15 +1,15 @@
 """Pseudo-terminals, so a session can be driven from the page itself.
 
-The board holds each pull request's Claude session in tmux. This is the other
-half: a real PTY per session running `tmux attach`, with its output streamed to
-the browser and keystrokes posted back. tmux stays the thing that owns the
+The board holds each pull request's Claude session in zmx. This is the other
+half: a real PTY per session running `zmx attach`, with its output streamed to
+the browser and keystrokes posted back. zmx stays the thing that owns the
 session, so a browser tab closing detaches a client and changes nothing about
 the work going on inside.
 
-Why a PTY at all, rather than piping tmux's output: Claude draws a full-screen
-interface, and a program only does that when it believes it is talking to a
-terminal. Without a PTY it switches to line-buffered plain output, there is no
-window size to report, and nothing renders.
+Why a PTY at all, rather than piping the session's output: Claude draws a
+full-screen interface, and a program only does that when it believes it is
+talking to a terminal. Without a PTY it switches to line-buffered plain output,
+there is no window size to report, and nothing renders.
 
 Transport is server-sent events out and ordinary POSTs in, which needs nothing
 outside the standard library. A WebSocket would be tidier in one direction and
@@ -41,7 +41,8 @@ import cache
 READ_BYTES = 16384
 # DECSET/DECRST: the private modes a program turns on and off in its terminal.
 # The ones that matter here are the alternate screen (1049) and mouse reporting
-# (1000/1002/1006), all of which tmux sets once, at the top of the stream.
+# (1000/1002/1006), all of which a program usually sets once, at the top of
+# the stream.
 MODE_RE = re.compile(rb"\x1b\[\?([0-9;]+)([hl])")
 # Enough of the previous chunk to re-join a mode escape that a read split down
 # the middle. The longest of them is a handful of bytes, so this is generous.
@@ -186,7 +187,7 @@ MAX_HELD_MODE = 24
 HELD_MODE_GRACE = 1.0
 # How long a terminal with no reader may sit before it is closed. A browser tab
 # that goes away stops consuming its stream, and the PTY behind it would
-# otherwise hold a tmux client attached for ever — which is visible as a phantom
+# otherwise hold a zmx client attached for ever — which is visible as a phantom
 # client resizing the session for a window nobody is looking at.
 IDLE_TIMEOUT = 90.0
 # How long a closed terminal's program gets to exit before it is killed. Closing
@@ -221,7 +222,7 @@ def _without_mouse_modes(match: re.Match[bytes]) -> bytes:
 
 
 class Terminal:
-    """One PTY attached to one tmux session.
+    """One PTY attached to one session.
 
     Output is drained by a reader thread into a bounded backlog. A client that
     connects mid-session gets the backlog first, so the screen is populated
@@ -269,12 +270,10 @@ class Terminal:
         self.transcript_base = self._transcript_size()
         # Every private terminal mode seen going past, and whether it was last
         # set or reset. Kept apart from the backlog because it has to outlive
-        # it: tmux announces the alternate screen and mouse reporting once, in
-        # the first kilobyte or so of the pty's life, and trimming eventually
-        # throws that away. A browser attaching after the trim would otherwise
-        # be a terminal nobody had told to report the mouse — and with mouse
-        # reporting off the wheel never reaches tmux, so scrolling the session's
-        # history silently stops working while typing carries on fine.
+        # it: a program announces the alternate screen and mouse reporting
+        # once, in the first kilobyte or so of the pty's life, and trimming
+        # eventually throws that away. A browser attaching after the trim would
+        # otherwise be a terminal nobody had told which modes it is in.
         self.modes: dict[bytes, bytes] = {}
         # The tail of the last chunk, re-scanned with the next one so an escape
         # split across a read is still seen. Recording a mode twice is harmless
@@ -893,10 +892,10 @@ class Terminal:
         rendering bug and is really a missing ioctl.
         """
         rows, cols = _clamped(rows, cols)
-        # A resize is not free and not invisible: tmux resizes the window, and
-        # whatever is running redraws its whole screen, which is what gets
-        # written into the scrollback. Re-announcing a size the pty already has
-        # buys nothing and leaves a duplicate screen in the history.
+        # A resize is not free and not invisible: whatever is running redraws
+        # its whole screen, which is what gets written into the scrollback.
+        # Re-announcing a size the pty already has buys nothing and leaves a
+        # duplicate screen in the history.
         if (rows, cols) == self.size:
             return
         self.size = (rows, cols)
@@ -905,7 +904,7 @@ class Terminal:
 
 
 class Terminals:
-    """Every live PTY, keyed by tmux session name."""
+    """Every live PTY, keyed by session name."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()

@@ -8,7 +8,7 @@ You run in the main checkout. Read `CLAUDE.md` and the "When `dev` is red" secti
 
 - **Never ask the user anything.** No `AskUserQuestion`, no question at the end of a turn. If a claim needs a genuine product decision, file a GitHub issue with `gh issue create` that states the decision and the options, leave the claim `confirmed` so its waiver keeps every other branch moving, and carry on with the rest.
 - **A background wait never wakes you.** Once your turn ends, nothing brings you back except the board, and it only nudges you every few minutes. So run every long command in the foreground: the Bash tool with `timeout: 600000`, or `run_in_background` plus the Monitor tool armed on its log until it finishes. Never end your turn while a claim is open and something of yours is still running.
-- Never start, stop or restart the board, and never kill a zmx or tmux session.
+- Never start, stop or restart the board, and never kill a zmx session.
 
 ## You outrank all other development
 

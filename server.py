@@ -134,52 +134,6 @@ WEB = Path(__file__).resolve().parent / "web"
 PAGE = WEB / "index.html"
 
 
-# How often an open terminal asks whether its pane's view is frozen. Slow
-# enough to cost nothing beside a stream that spins every 50ms, quick enough
-# that the answer on screen is never stale for long.
-COPY_MODE_POLL_SECONDS = 1.0
-# How long an answer of "this pane is not in a mode" is trusted for.
-#
-# Derived from the poll rather than picked, because the stream loop above is
-# what refreshes that answer: a window shorter than the interval refreshing it
-# is stale most of the time, and every stale keystroke pays two tmux round
-# trips before it reaches the pane. Typing is a queue on the page — one request
-# at a time, each awaited — so a slow keystroke stalls every key behind it, and
-# that is what "typing comes up laggy" was.
-COPY_MODE_RECHECK_SECONDS = COPY_MODE_POLL_SECONDS * 1.5
-
-
-def _copy_mode_stance(data: bytes, checked_at: float, now: float) -> str:
-    """What to do about copy-mode before letting this input through.
-
-    `check` asks tmux and cancels any mode; `skip` trusts a recent answer;
-    `forget` throws that answer away without asking.
-
-    `forget` is the case the throttle got wrong on its own. Only a wheel or an
-    arrow key puts a pane into copy-mode, and those are exactly the input this
-    never checks — so the board watched the one event that invalidates its
-    cached answer go past and kept trusting the answer anyway. Scrolling and
-    then typing inside the window left the keystrokes in copy-mode, where a
-    slash opens a search prompt and everything after it disappears into that.
-    """
-    if not _is_typing(data):
-        return "forget"
-    return "check" if now - checked_at > COPY_MODE_RECHECK_SECONDS else "skip"
-
-
-def _is_typing(data: bytes) -> bool:
-    """Whether this input is somebody typing, rather than a key tmux should get.
-
-    Wheel, arrow and function keys all arrive as escape sequences beginning
-    `ESC [`, and those are precisely what copy-mode exists to interpret, so a
-    payload that starts with one is left alone. Anything carrying a printable
-    character or a return is a person entering text.
-    """
-    if data.startswith(b"\x1b["):
-        return False
-    return any(0x20 <= b <= 0x7E or b in (0x0A, 0x0D) for b in data)
-
-
 def page_version() -> str:
     """A cheap fingerprint of the page as it is on disk right now.
 
@@ -271,13 +225,6 @@ class BoardServer(ThreadingHTTPServer):
         # one the real tab takes and posts back. Bounded and in memory: this is
         # a diagnostic, never board state.
         self.viewport_reports: list[dict] = []
-        # When each session's pane was last known to be following its output,
-        # so a burst of typing does not pay a tmux round trip per keystroke.
-        # Written by whoever learns it: the input path when it cancels a mode,
-        # and the open stream each time its poll finds the pane following. A
-        # session missing from here is one nothing can currently vouch for,
-        # which is the safe reading — the next keystroke asks tmux itself.
-        self.copy_mode_checked: dict[str, float] = {}
         # What the browser is given to hold, derived from the token rather than
         # being the token: a cookie is the one credential that leaves this
         # process, so the token itself never has to. Deriving it rather than
@@ -567,10 +514,6 @@ class BoardHandler(BaseHTTPRequestHandler):
                 self._term_note(payload)
             elif route == "/api/term/resize":
                 self._term_resize(payload)
-            elif route == "/api/term/copy":
-                self._term_copy(payload)
-            elif route == "/api/term/resume":
-                self._term_resume(payload)
             elif route == "/api/term/paste":
                 self._term_paste(payload)
             elif route == "/api/gate":
@@ -590,7 +533,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         except ActionError as exc:
             self._error(exc.status, str(exc), exc.retry)
         except sessions.SessionError as exc:
-            # tmux refusing or not answering is an ordinary outcome here, not a
+            # zmx refusing or not answering is an ordinary outcome here, not a
             # bug in the board, and it is not an `ActionError`, so before this it
             # escaped uncaught and the request got no reply at all.
             self._error(HTTPStatus.CONFLICT, str(exc))
@@ -799,13 +742,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         # operator is already looking at, so raising a second window over it
         # would be taking the screen for no reason.
         #
-        # Asked for explicitly, never by default. The page has always named it
-        # on every call, so the default only ever answered for something else —
-        # and what it answered was a window that cannot work: the wrapper it
-        # opens asks *tmux* whether the session exists, and on a backend that
-        # is not tmux the answer is always no. So a caller that simply forgot
-        # the field got an iTerm window over their screen saying the session it
-        # had just created did not exist.
+        # Asked for explicitly, never by default, so a caller that simply forgot
+        # the field never gets an iTerm window raised over their screen.
         if payload.get("attach", False):
             attach_terminal(result.command[0])
         self._json(
@@ -1005,7 +943,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             )
         engine = backends.current()
         if not engine.available():
-            raise ActionError("tmux is not installed, so the board cannot hold sessions", 409)
+            raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
         ended = park_sessions(engine, lambda s: s.pr == number and s.kind != sessions.WORK_KIND)
         board.forget_sessions()
         if not ended:
@@ -1140,7 +1078,7 @@ class BoardHandler(BaseHTTPRequestHandler):
 
         It rides the workflow poll because that is the one request guaranteed
         to keep arriving while anyone is looking at the board, throttled so
-        the steady state stays one tmux list every few minutes. What it reaps:
+        the steady state stays one zmx list every few minutes. What it reaps:
         anything past the keep-warm count, abandoned terminal bridges, and the
         detached runs and gates that have exited since the last pass.
         Idle age is not on that list — an idle session for an open pull
@@ -1193,7 +1131,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         """Where each pull request stands: reviews running, verdicts, gates.
 
         Pane text is only captured for review sessions that have not settled a
-        verdict for the current head yet, so the steady state costs one tmux
+        verdict for the current head yet, so the steady state costs one zmx
         list per poll rather than a capture per session.
         """
         self._maintain()
@@ -1667,7 +1605,7 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _wanted_session(self, value: str) -> str:
         """A session name, validated as one this board owns.
 
-        The name reaches a tmux argument, so it is rebuilt from its parts rather
+        The name reaches a zmx argument, so it is rebuilt from its parts rather
         than trusted: anything that does not parse as one of ours is refused.
         """
         parsed = sessions.parse_name(str(value or "").strip())
@@ -1757,31 +1695,19 @@ class BoardHandler(BaseHTTPRequestHandler):
         later. Opening here is what makes a first view behave like every later
         one. Idempotent, so the stream's own open returns this same terminal.
         """
-        # The tmux server outlives board restarts, so a session created before
-        # scrolling existed would otherwise stay wheel-deaf for ever. It rides
-        # every attach, which it can afford to because a server already carrying
-        # the settings is one cheap read rather than the whole set — and this
-        # runs before the response headers, so whatever it costs is time the
-        # terminal spends blank.
-        engine.prepare()
         # Attach at the size the browser last reported rather than at a default,
-        # so this attachment does not itself resize the window. tmux bakes the
-        # width a line was written at into the scrollback and never reflows it,
-        # so an attach that changes the size makes the program repaint and
-        # leaves that repaint in the history beside the differently-wrapped copy
-        # it replaced.
+        # so this attachment does not itself resize the pty. A resize makes the
+        # program repaint, and the repaint lands in the history beside the
+        # differently-wrapped copy it replaced.
         cols, rows = engine.preferred_size()
-        # Sessions made before the board pinned sizes are still on `window-size
-        # latest`, where this attach would resize the window and make whatever is
-        # running repaint its whole transcript into the scrollback. Pinning is
-        # two tmux calls and it is what stops that, so it rides the attach until
-        # every session predating it has been opened once.
-        engine.pin_size(name, cols, rows)
+        # Nothing between Claude and the reader needs its mouse events, so the
+        # requests for them are taken out and click-and-drag selects text in the
+        # browser instead.
         return self.server.terminals.open(
             name,
             engine.attach_argv(name),
             size=(rows, cols),
-            strip_mouse=not engine.needs_mouse_reporting,
+            strip_mouse=True,
         )
 
     def _term_stream(self, query: dict) -> None:
@@ -1814,17 +1740,16 @@ class BoardHandler(BaseHTTPRequestHandler):
         # Base64, because terminal output is arbitrary bytes and an event stream
         # is line-delimited text: a newline in the payload would end the event
         # early and corrupt the screen.
-        # Said before anything else, because the page behaves differently
-        # depending on who owns the scrollback and it must not guess. The epoch
-        # rides along so a page that kept its terminal across a re-attach can
-        # tell whether it is still looking at the same pty: a session replaced
-        # behind its name comes back under a new one, and what is on screen then
-        # belongs to a terminal that no longer exists.
+        # Said before anything else. The epoch lets a page that kept its
+        # terminal across a re-attach tell whether it is still looking at the
+        # same pty: a session replaced behind its name comes back under a new
+        # one, and what is on screen then belongs to a terminal that no longer
+        # exists.
         # `mouse` says the far side asked to be sent mouse events, which the
-        # board filtered out on this backend to keep click-and-drag selection
-        # in the browser. The page still needs to know, because it is what
-        # makes the wheel deliverable as the wheel rather than as a page key.
-        hello = json.dumps({"kind": engine.kind, "epoch": term.epoch, "mouse": term.wants_mouse})
+        # board filtered out to keep click-and-drag selection in the browser.
+        # The page still needs to know, because it is what makes the wheel
+        # deliverable as the wheel rather than as a page key.
+        hello = json.dumps({"epoch": term.epoch, "mouse": term.wants_mouse})
         self.wfile.write(f"event: backend\ndata: {hello}\n\n".encode())
         self.wfile.flush()
 
@@ -1858,14 +1783,6 @@ class BoardHandler(BaseHTTPRequestHandler):
         )
         rid = term.register_reader(cursor)
         try:
-            # Whether the pane's view is frozen at a scroll position, and when
-            # that was last asked. A pane in copy-mode stops following output,
-            # so the stream goes quiet and the terminal reads as stale — with
-            # nothing on screen to say the view is paused rather than the work
-            # stopped. Asked on an interval rather than per pass: it is a tmux
-            # round trip, and the loop spins every 50ms.
-            paused: bool | None = None
-            asked = 0.0
             # What the hello said, so the page is told again if it stops being
             # true. A session opened from cold has produced no output yet when
             # the hello is written, so its request to be sent mouse events
@@ -1875,43 +1792,11 @@ class BoardHandler(BaseHTTPRequestHandler):
             announced_mouse = term.wants_mouse
             while term.alive:
                 term.touched = time.time()
-                now = time.time()
                 if term.wants_mouse != announced_mouse:
                     announced_mouse = term.wants_mouse
-                    again = json.dumps(
-                        {"kind": engine.kind, "epoch": term.epoch, "mouse": announced_mouse}
-                    )
+                    again = json.dumps({"epoch": term.epoch, "mouse": announced_mouse})
                     self.wfile.write(f"event: backend\ndata: {again}\n\n".encode())
                     self.wfile.flush()
-                if now - asked > COPY_MODE_POLL_SECONDS:
-                    asked = now
-                    engine = backends.current()
-                    in_mode, scroll = engine.view_state(name)
-                    # In a mode but sitting at the bottom is not "scrolled up",
-                    # and it is also not worth being in: copy-mode stops the
-                    # pane following its output, so a pane left there by a drag
-                    # that only selected would freeze for no reason the reader
-                    # can see. Put it back rather than reporting it.
-                    if in_mode and scroll == 0:
-                        engine.focus(name)
-                        in_mode = False
-                    # This poll is a tmux read the keystroke path would
-                    # otherwise have to make for itself, so its answer is
-                    # published rather than thrown away: a pane found following
-                    # its output is vouched for, and one genuinely scrolled back
-                    # withdraws any earlier voucher, so the next thing typed
-                    # cancels the mode instead of disappearing into it.
-                    if in_mode:
-                        self.server.copy_mode_checked.pop(name, None)
-                    else:
-                        self.server.copy_mode_checked[name] = time.time()
-                    live = in_mode
-                    if live != paused:
-                        paused = live
-                        self.wfile.write(
-                            f"event: paused\ndata: {json.dumps({'paused': live})}\n\n".encode()
-                        )
-                        self.wfile.flush()
                 # A cursor behind the oldest retained byte means those bytes are
                 # genuinely gone — whether the trim ran over a lagging reader or
                 # over one that was mid-reconnect. Said out loud at the exact
@@ -1937,7 +1822,7 @@ class BoardHandler(BaseHTTPRequestHandler):
                 else:
                     # Also how an abandoned tab is noticed: this write fails as
                     # soon as the reader has gone, which ends the attachment
-                    # rather than leaving a tmux client on a window nobody reads.
+                    # rather than leaving a zmx client on a window nobody reads.
                     self.wfile.write(b": .\n\n")
                 self.wfile.flush()
                 if not chunk:
@@ -2095,54 +1980,16 @@ class BoardHandler(BaseHTTPRequestHandler):
             raise ActionError("input must be base64") from exc
         if len(data) > 4096:
             raise ActionError("that is too much input for one request")
-        # Typing into a pane left in copy-mode is swallowed as copy-mode
-        # commands, so the keystrokes never reach the program and the session
-        # reads as frozen. Cancel the mode first, but only for real typing:
-        # wheel and arrow keys arrive as escape sequences and are exactly what
-        # copy-mode is for, so cancelling on those would make scrolling
-        # impossible — they drop the cached answer instead, since they are the
-        # very thing that makes it wrong.
-        stance = _copy_mode_stance(data, self.server.copy_mode_checked.get(name, 0.0), time.time())
-        if stance == "check":
-            self.server.copy_mode_checked[name] = time.time()
-            backends.current().focus(name)
-        elif stance == "forget":
-            self.server.copy_mode_checked.pop(name, None)
         term.write(data)
-        self._json(HTTPStatus.OK, {"ok": True})
-
-    def _term_copy(self, payload: dict) -> None:
-        """Copy the pane's current selection, keeping it highlighted.
-
-        The drag only selects (tmux's `MouseDragEnd1Pane` is bound to
-        `stop-selection`), so this is the deliberate half behind Cmd+C. It
-        answers `ok` whether or not anything was selected: pressing Cmd+C with
-        no selection is ordinary, not an error, and the page decides what to
-        say from the toast tmux's own OSC 52 raises.
-        """
-        name = self._wanted_session(payload.get("session", ""))
-        backends.current().copy_selection(name)
-        self._json(HTTPStatus.OK, {"ok": True})
-
-    def _term_resume(self, payload: dict) -> None:
-        """Drop the pane out of copy-mode, so it follows its output again.
-
-        The same cancel typing into a scrolled-up pane already performs, offered
-        as a control of its own so following the output again does not require
-        putting a character into the session to get there.
-        """
-        name = self._wanted_session(payload.get("session", ""))
-        backends.current().focus(name)
-        self.server.copy_mode_checked[name] = time.time()
         self._json(HTTPStatus.OK, {"ok": True})
 
     def _term_paste(self, payload: dict) -> None:
         """Put clipboard text into the pane as one bracketed paste.
 
-        Not routed through `/api/term/input`: that path cancels copy-mode on
-        anything that looks like typing and is capped at a keystroke's worth of
-        bytes, and a paste is neither. tmux's own buffer carries it, so the
-        receiving program sees one paste event rather than a burst of keys.
+        Not routed through `/api/term/input`: that path is capped at a
+        keystroke's worth of bytes, and a paste is not one. The backend wraps it
+        in bracketed-paste markers, so the receiving program sees one paste
+        event rather than a burst of keys.
         """
         name = self._wanted_session(payload.get("session", ""))
         text = str(payload.get("text", ""))
@@ -2152,7 +1999,6 @@ class BoardHandler(BaseHTTPRequestHandler):
             raise ActionError(
                 f"that is {len(text)} characters, more than the {MAX_PASTE_CHARS} a paste carries"
             )
-        # `paste` leaves copy-mode itself, the same way `send` does.
         backends.current().paste(name, text)
         self._json(HTTPStatus.OK, {"ok": True, "chars": len(text)})
 
@@ -2219,12 +2065,11 @@ class BoardHandler(BaseHTTPRequestHandler):
             raise ActionError("rows and cols must be numbers") from exc
         term.resize(rows, cols)
         # And remember it, because this is the only place the board ever learns
-        # how wide its terminal really is. A session started while nothing is
-        # attached writes its whole history at `default-size`, so a default that
-        # disagrees with the browser means every one of those lines spills its
-        # tail onto the next row when somebody scrolls back — tmux bakes the
-        # width in and never reflows. `term.resize` already clamps, so what is
-        # recorded is a size a pty accepted rather than whatever was posted.
+        # how wide its terminal really is. A session is born at the remembered
+        # size, so one that disagrees with the browser makes the next attach
+        # resize it, and the repaint that follows lands in the history.
+        # `term.resize` already clamps, so what is recorded is a size a pty
+        # accepted rather than whatever was posted.
         if term.size:
             backends.current().remember_size(term.size[1], term.size[0])
         self._json(HTTPStatus.OK, {"ok": True, "rows": rows, "cols": cols})

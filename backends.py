@@ -3,28 +3,12 @@
 The board does not actually want a terminal multiplexer. It wants five things:
 a session that outlives the board process, a stream of bytes to put in front of
 the reader, a way to type into it, a way to read what is on it as text, and a
-way to end it. tmux provides those, and a great deal else besides — and the
-"else" is where a week of terminal faults came from, because tmux is a second
-terminal emulator sitting between Claude and the browser and it owns scrolling.
+way to end it. zmx provides exactly those, as a plain byte pipe with nothing
+between Claude and the browser that owns scrolling.
 
-So the board talks to a `SessionBackend` instead of to tmux. The vocabulary here
-is deliberately the board's, not tmux's: `focus`, not `leave copy-mode`;
-`text`, not `capture-pane`. That is what makes a replacement a second
-implementation of this file rather than a rewrite of the board.
-
-Three methods exist only because tmux needs them, and each has an honest answer
-on a backend that is a plain byte pipe:
-
-* `focus` puts a pane back where typing reaches the program. A byte pipe has
-  nowhere else for a keystroke to go, so it answers "there was nothing to undo".
-* `view_state` says whether the reader has scrolled away from the live output.
-  With the scrollback in the browser, the browser already knows, so it answers
-  "following, at the bottom".
-* `copy_selection` copies what is highlighted. In the browser the selection is
-  the browser's, so it does nothing.
-
-Those three answering trivially is not the interface being sloppy — it is the
-whole class of fault disappearing, written down.
+The board talks to a `SessionBackend` rather than to zmx directly, in the
+board's own vocabulary: `text`, not `history`. That keeps the pool rules in
+`PoolPolicy` testable against a stand-in with nothing installed.
 """
 
 from __future__ import annotations
@@ -44,35 +28,17 @@ from typing import Protocol, runtime_checkable
 import sessions
 import todos
 
-# Which backend the board uses. One name today; the point of the seam is that
-# adding the second one is a new class here and nothing else. Environment rather
-# than config file so a backend can be tried for a single board run without
-# editing anything that outlives it.
-DEFAULT_BACKEND = "tmux"
-BACKEND_ENV = "PATCHLY_BOARD_BACKEND"
-
 
 @runtime_checkable
 class SessionBackend(Protocol):
     """Everything the board asks of the thing holding its sessions."""
 
     kind: str
-    # Whether anything between the program and the reader needs the reader's
-    # terminal to report mouse events. A multiplexer does — that is how its own
-    # scrolling is driven — and where nothing sits in between, the requests
-    # reaching the browser are the program's own, asking for its click targets
-    # at the price of the reader being unable to select text. The board keeps
-    # selection, so a backend that answers False has those requests filtered
-    # out before the browser sees them.
-    needs_mouse_reporting: bool
 
     # -- is this usable at all ---------------------------------------------
 
     def available(self) -> bool:
         """Whether this backend can run here, so the board can say so plainly."""
-
-    def prepare(self) -> None:
-        """One-time setup, cheap to call again once it has been done."""
 
     # -- the pool -----------------------------------------------------------
 
@@ -147,15 +113,6 @@ class SessionBackend(Protocol):
     def attach_argv(self, name: str) -> list[str]:
         """The command a pty runs to attach to this session."""
 
-    def focus(self, name: str) -> bool:
-        """Put the session where typing reaches the program. Did it have to?"""
-
-    def view_state(self, name: str) -> tuple[bool, int]:
-        """`(reader has scrolled away, how far back)`."""
-
-    def copy_selection(self, name: str) -> None:
-        """Copy whatever is highlighted, keeping the highlight."""
-
     # -- size ---------------------------------------------------------------
 
     def preferred_size(self) -> tuple[int, int]:
@@ -164,17 +121,14 @@ class SessionBackend(Protocol):
     def remember_size(self, cols: int, rows: int) -> bool:
         """Record the browser terminal's real size. Did it change?"""
 
-    def pin_size(self, name: str, cols: int = 0, rows: int = 0) -> None:
-        """Fix this session's size, so attaching does not change it."""
-
 
 class PoolPolicy:
     """The rules the board applies on top of whatever holds the sessions.
 
     Eviction order, respawn-when-the-process-quits, type-then-check-it-landed
-    and wait-until-it-can-be-typed-into are not properties of tmux or of zmx.
-    They are what the board does, expressed only in the primitives every backend
-    provides, so both get the same behaviour rather than each growing its own.
+    and wait-until-it-can-be-typed-into are not properties of zmx. They are what
+    the board does, expressed only in the backend's primitives, so a stand-in
+    gets the same behaviour as the real thing.
     """
 
     def history_above_screen(self, name: str) -> str:
@@ -360,7 +314,6 @@ class PoolPolicy:
         the same as the line having been submitted. Both checks turn a silent
         loss into a retry.
         """
-        self.focus(name)
         self._type(name, text)
         self.submit(name)
         if not self._submitted(name, text):
@@ -391,7 +344,6 @@ class PoolPolicy:
         be seen to land is reported as `False`, since a repeat is what doubled
         it, and the caller still holds the prompt.
         """
-        self.focus(name)
         if prefix:
             self._type(name, prefix)
         self.paste(name, text)
@@ -475,92 +427,6 @@ class PoolPolicy:
         return False
 
 
-class TmuxBackend(PoolPolicy):
-    """Sessions held in tmux, on the board's own server socket.
-
-    A thin naming layer over `sessions.Tmux`, which is where the tmux verbs
-    live. Keeping the translation in one place rather than spreading the board's
-    vocabulary through that module is deliberate: `sessions.Tmux` is allowed to
-    talk about panes and copy-mode, and nothing above this line is.
-    """
-
-    kind = "tmux"
-    # tmux drives its own scrolling off the reader's mouse.
-    needs_mouse_reporting = True
-
-    def __init__(self, engine: sessions.Tmux | None = None) -> None:
-        self.engine = engine if engine is not None else sessions.Tmux()
-
-    def available(self) -> bool:
-        return self.engine.available()
-
-    def prepare(self) -> None:
-        self.engine.enable_scrolling()
-
-    def live(self) -> list[sessions.Session]:
-        return self.engine.sessions()
-
-    def exists(self, name: str) -> bool:
-        return self.engine.exists(name)
-
-    def create(self, name: str, cwd: Path, command: str, now: float | None = None) -> None:
-        self.engine.create(name, cwd, command, now)
-
-    def relaunch(self, name: str, cwd: Path, command: str) -> None:
-        self.engine.respawn(name, cwd, command)
-
-    def kill(self, name: str) -> None:
-        self.engine.kill(name)
-
-    def touch(self, name: str, now: float | None = None) -> None:
-        self.engine.touch(name, now)
-
-    def exited(self, name: str) -> bool:
-        return self.engine.dead(name)
-
-    def launched(self, name: str) -> tuple[Path | None, int | None]:
-        return self.engine.launched(name)
-
-    def silent_for(self, name: str) -> float | None:
-        return self.engine.quiet_for(name)
-
-    def write(self, name: str, text: str) -> None:
-        self.engine.write(name, text)
-
-    def submit(self, name: str) -> None:
-        self.engine.submit(name)
-
-    def paste(self, name: str, text: str) -> None:
-        self.engine.paste(name, text)
-
-    def text(self, name: str) -> str:
-        return self.engine.capture(name)
-
-    def screen(self, name: str) -> str:
-        return self.engine.screen(name)
-
-    def attach_argv(self, name: str) -> list[str]:
-        return ["tmux", "-L", self.engine.socket, "attach", "-t", name]
-
-    def focus(self, name: str) -> bool:
-        return self.engine.leave_copy_mode(name)
-
-    def view_state(self, name: str) -> tuple[bool, int]:
-        return self.engine.view_state(name)
-
-    def copy_selection(self, name: str) -> None:
-        self.engine.copy_selection(name)
-
-    def preferred_size(self) -> tuple[int, int]:
-        return self.engine.preferred_size()
-
-    def remember_size(self, cols: int, rows: int) -> bool:
-        return self.engine.remember_size(cols, rows)
-
-    def pin_size(self, name: str, cols: int = 0, rows: int = 0) -> None:
-        self.engine.pin_size(name, cols, rows)
-
-
 class ZmxBackend(PoolPolicy):
     """Sessions held in zmx: a per-session daemon and a plain byte pipe.
 
@@ -568,21 +434,18 @@ class ZmxBackend(PoolPolicy):
     the scrollback in the daemon (through ghostty's VT engine) and re-hydrates a
     reattaching client from it, so the bytes the board forwards are the
     program's own rather than a second emulator's redraws. The browser then owns
-    the scrollback natively: no copy-mode, so no mode to fall into, no keys that
-    become commands, and no second opinion about how wide a line is — which is
-    the whole of what shredded the history under tmux.
+    the scrollback natively: no mode to fall into, no keys that become commands,
+    and no second opinion about how wide a line is.
 
     `zmx history` is what makes this possible at all. The board reads a session
     as text in three places (the verdict parser, the two checks that a send
-    landed, and the readiness markers), and a byte pipe has no `capture-pane`.
+    landed, and the readiness markers), and a byte pipe has no screen to read.
     Measured against a real session: history includes the live screen, so an
     unsubmitted line is visible to the send checks, and `send` delivers text
     with a leading slash literally rather than as a key name.
     """
 
     kind = "zmx"
-    # A byte pipe reports to nothing: the requests are Claude's own.
-    needs_mouse_reporting = False
     # Where the last-seen output length is parked between calls. The backend is
     # built fresh per use, so anything remembered has to live with the session.
     SEEN_LABEL = "seen"
@@ -651,9 +514,6 @@ class ZmxBackend(PoolPolicy):
 
     def available(self) -> bool:
         return shutil.which(self.binary) is not None
-
-    def prepare(self) -> None:
-        """Nothing to set up. A byte pipe has no options to disagree about."""
 
     # -- the pool -----------------------------------------------------------
 
@@ -833,8 +693,8 @@ class ZmxBackend(PoolPolicy):
     def silent_for(self, name: str) -> float | None:
         """Seconds since this session last printed anything.
 
-        zmx has no equivalent of tmux's window-activity stamp, so it is measured
-        rather than asked for: the length of the output is compared with what it
+        zmx keeps no stamp of a session's last output, so it is measured rather
+        than asked for: the length of the output is compared with what it
         was last time, and the answer is how long it has been the same. Parked on
         the session as a label because the backend is built fresh per call and
         has nowhere else to keep it.
@@ -885,12 +745,9 @@ class ZmxBackend(PoolPolicy):
     def paste(self, name: str, text: str) -> None:
         """Deliver text as one bracketed paste rather than as typing.
 
-        The markers are written by hand because `send` is a raw pipe to the pty,
-        which is exactly what makes this simple: under tmux the same thing needed
-        a named buffer so a paste could not disturb the operator's own buffer
-        stack, and there is no such stack here. Claude reads the markers to keep
-        a multi-line paste as one message — sent as bare keystrokes, every
-        newline in it would submit.
+        The markers are written by hand because `send` is a raw pipe to the pty.
+        Claude reads them to keep a multi-line paste as one message — sent as
+        bare keystrokes, every newline in it would submit.
         """
         self._run("send", name, f"\x1b[200~{text}\x1b[201~")
 
@@ -947,25 +804,11 @@ class ZmxBackend(PoolPolicy):
     def attach_argv(self, name: str) -> list[str]:
         return [self.binary, "attach", name]
 
-    # The argument is the protocol's, and these three take it without reading
-    # it because there is genuinely nothing to do — which is the point of the
-    # replacement rather than an oversight in it.
-    def focus(self, name: str) -> bool:  # noqa: ARG002
-        """Nothing to undo: a keystroke has nowhere else to go."""
-        return False
-
-    def view_state(self, name: str) -> tuple[bool, int]:  # noqa: ARG002
-        """Always following. The browser owns the scrollback, so it knows."""
-        return (False, 0)
-
-    def copy_selection(self, name: str) -> None:
-        """The selection is the browser's, and so is copying it."""
-
     # -- size ---------------------------------------------------------------
 
-    # Where the browser's real terminal size is kept between board runs. tmux
-    # holds this in a server option; zmx has no server-wide anything, so it is a
-    # file in the board's own state directory.
+    # Where the browser's real terminal size is kept between board runs. zmx has
+    # no server-wide setting to hold it, so it is a file in the board's own state
+    # directory.
     SIZE_FILE = "zmx-size.json"
 
     def _size_path(self) -> Path | None:
@@ -992,9 +835,7 @@ class ZmxBackend(PoolPolicy):
 
         Born at the remembered size, the browser's fit matches and changes
         nothing, so the only resize left is the one that means something — the
-        reader actually changing the shape of the window. That is exactly what
-        tmux's `default-size` does, and its own comment says why: one repaint
-        when the browser really changed shape, rather than one on every attach.
+        reader actually changing the shape of the window.
         """
         path = self._size_path()
         if path is not None:
@@ -1027,73 +868,12 @@ class ZmxBackend(PoolPolicy):
             return False
         return True
 
-    def pin_size(self, name: str, cols: int = 0, rows: int = 0) -> None:
-        """Nothing to pin: a zmx session has no size of its own.
-
-        The pty the board attaches with *is* the size the program sees, and
-        `preferred_size` is what that pty is born at. There is no second size
-        living in a daemon that an attach could disagree with, which is why
-        this is genuinely empty rather than unimplemented."""
-
-
-BACKENDS: dict[str, type] = {b.kind: b for b in (TmuxBackend, ZmxBackend)}
-
 
 def current() -> SessionBackend:
     """The backend this board run is using.
 
-    Built fresh rather than held as a module global, because every one of these
-    is a handle to something outside this process and the board is threaded: a
-    shared instance would only invite state that has to be locked. They are
-    cheap, and the previous code constructed a `Tmux()` per call in exactly the
-    same way.
-
-    An unknown name falls back to the default rather than refusing to start. A
-    board that will not open is a worse answer to a typo in an environment
-    variable than a board that opens on tmux and says so.
+    Built fresh rather than held as a module global, because it is a handle to
+    something outside this process and the board is threaded: a shared instance
+    would only invite state that has to be locked. It is cheap to build.
     """
-    wanted = os.environ.get(BACKEND_ENV, "").strip() or DEFAULT_BACKEND
-    return BACKENDS.get(wanted, BACKENDS[DEFAULT_BACKEND])()
-
-
-def stranded() -> dict[str, list[sessions.Session]]:
-    """Sessions held by a backend this board is not using, by backend kind.
-
-    A board that comes up on a different backend from the one before it
-    starts with an empty pool and no view of what the previous one still
-    holds. Those sessions are not listed, cannot be attached to from the page,
-    and are never reaped, so they run on for as long as the machine does while
-    the board reports a count smaller than the one the machine carries. This
-    is the board finding out. Nothing here ends them: that is
-    `reclaim_stranded`, on an explicit ask, because the operator's ruling is
-    that the board never kills a session on its own initiative.
-
-    A backend that is not installed, or that cannot answer, holds nothing as
-    far as this board can tell, and is passed over rather than reported.
-    """
-    using = current().kind
-    found: dict[str, list[sessions.Session]] = {}
-    for kind, backend in BACKENDS.items():
-        if kind == using:
-            continue
-        engine = backend()
-        if not engine.available():
-            continue
-        try:
-            held = engine.live()
-        except (sessions.SessionError, OSError):
-            continue
-        if held:
-            found[kind] = held
-    return found
-
-
-def reclaim_stranded() -> dict[str, list[str]]:
-    """End every session `stranded` reports. Returns their names, by kind."""
-    killed: dict[str, list[str]] = {}
-    for kind, held in stranded().items():
-        engine = BACKENDS[kind]()
-        for session in held:
-            engine.kill(session.name)
-        killed[kind] = [session.name for session in held]
-    return killed
+    return ZmxBackend()

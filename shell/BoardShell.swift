@@ -29,7 +29,7 @@ private enum Shell {
     static let pythonKey = "PatchlyBoardPython"
     /// The building shell's `PATH`, baked for the reason above taken one layer
     /// out. The interpreter is only the first thing launchd's `PATH` hides: the
-    /// board shells out to `tmux` for its sessions, `gh` for the pull requests
+    /// board shells out to `zmx` for its sessions, `gh` for the pull requests
     /// and the merge queue, and `just` for the build lanes, all of them in
     /// Homebrew and none of them reachable from `/usr/bin:/bin:/usr/sbin:/sbin`.
     /// A board that cannot see them is not an app that fails to start — it is a

@@ -438,11 +438,8 @@ def set_clipboard(payload: dict) -> ActionResult:
     from a user action. The board is same-machine by design, so it hands the
     text to `pbcopy`, which needs no browser and no gesture.
 
-    tmux was already configured to pipe its own copies to `pbcopy`, but that
-    binding only fires when tmux owns the drag — and it does not when the
-    program in the pane has mouse reporting on, which Claude does. The selection
-    then belongs to that program, which publishes it as an escape sequence
-    instead, and this is what makes that route land somewhere real.
+    A program in the session can also publish a copy as an escape sequence
+    (OSC 52), and this is what makes that route land somewhere real.
     """
     text = payload.get("text")
     if not isinstance(text, str) or not text:
@@ -1137,7 +1134,7 @@ def session_action(
     repo_root: Path,
     payload: dict,
     cwd: Path | None = None,
-    tmux: object | None = None,
+    engine: object | None = None,
     pulls: list[dict] | None = None,
 ) -> ActionResult:
     """Open a pull request's Claude session, or type a command into it.
@@ -1172,9 +1169,9 @@ def session_action(
                 "It is converged once it targets the trunk, after that one merges.",
                 409,
             )
-    engine = tmux if tmux is not None else backends.current()
+    engine = engine if engine is not None else backends.current()
     if not engine.available():
-        raise ActionError("tmux is not installed, so the board cannot hold sessions", 409)
+        raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
     # The other place a conversation for this pull request can be filed. A `/pr`
     # run launches in the main checkout and works in the worktree from there, so
     # the transcript belongs to the checkout even though the work does not.
@@ -1408,7 +1405,7 @@ def todo_action(repo_root: Path, payload: dict) -> tuple[ActionResult, str | Non
             raise ActionError("no saved prompt with that id")
         engine = backends.current()
         if not engine.available():
-            raise ActionError("tmux is not installed, so the board cannot hold sessions", 409)
+            raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
         ended = park_sessions(engine, lambda s: s.name == item.get("session"))
         # Kept exactly as it was, `started_at` included: that is what tells the
         # next start to resume rather than to type the prompt again, so a parked
@@ -1427,7 +1424,7 @@ def _todo_start(repo_root: Path, item: dict) -> tuple[ActionResult, str]:
     """
     engine = backends.current()
     if not engine.available():
-        raise ActionError("tmux is not installed, so the board cannot hold sessions", 409)
+        raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
     first_time = not item.get("started_at")
     # Whether there is really a conversation to come back to, asked before the
     # session is made. `_claude_command` falls back to a fresh id when there is
@@ -1713,7 +1710,7 @@ def _backlog_run(subject: str, force: bool) -> ActionResult:
     name = backlog_session(subject)
     engine = backends.current()
     if not engine.available():
-        raise ActionError("tmux is not installed, so the board cannot reach the session", 409)
+        raise ActionError("zmx is not installed, so the board cannot reach the session", 409)
     if not any(s.name == name for s in engine.live()):
         # Never started as a side effect. Opening a session is a bigger action
         # than this button offers, and one started here would be handed the
@@ -1944,15 +1941,15 @@ def attach_terminal(name: str) -> None:
     emulator is best at, so the session gets full keyboard handling, scrollback
     and copy-paste from the first version.
 
-    The window is opened on a wrapper script rather than on `tmux attach`
+    The window is opened on a wrapper script rather than on `zmx attach`
     itself. A GUI-launched application runs its command with a minimal PATH that
-    does not include Homebrew, so naming `tmux` produced "command not found",
-    the command exited, and the terminal closed the window it had just opened —
-    a red flash and nothing else. tmux's real path is resolved here, where the
+    does not include Homebrew, so naming `zmx` produces "command not found",
+    the command exits, and the terminal closes the window it had just opened —
+    a red flash and nothing else. zmx's real path is resolved here, where the
     PATH is a real one, and handed over.
     """
-    tmux_bin = shutil.which("tmux") or ""
-    argv = f"/bin/bash {ATTACH_SCRIPT} {name} {tmux_bin}".strip()
+    zmx_bin = shutil.which("zmx") or ""
+    argv = f"/bin/bash {ATTACH_SCRIPT} {name} {zmx_bin}".strip()
     script = (
         f'tell application "iTerm"\n'
         f"  activate\n"

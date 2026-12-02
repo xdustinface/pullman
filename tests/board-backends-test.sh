@@ -185,12 +185,9 @@ print("ok")
 
 section "a window is raised only when the caller asked for one"
 
-# The window is opened by a wrapper that asks *tmux* whether the session
-# exists, so on a backend that is not tmux it can only ever fail. The page has
-# always named `attach` on every call, so a default of true answered for
-# nothing but callers who forgot the field — and what it gave them was an iTerm
-# window over their screen announcing that the session it had just created did
-# not exist.
+# The page names `attach` on every call, so a default of true would answer
+# for nothing but callers who forgot the field — and what it would give them is
+# an iTerm window raised over their screen.
 probe "attach defaults to off, so a caller that says nothing gets no window" '
 import inspect
 import server
@@ -646,66 +643,6 @@ finally:
 '
 fi
 
-section "a backend switch does not lose sight of what the last backend holds"
-
-# The board only ever lists the backend it is using, so a board that came back
-# on another one reported fewer sessions than the machine carried and had no
-# way to end the rest. Driven against stand-ins so it needs nothing installed
-# and cannot touch a real pool.
-STRANDED_SETUP='
-import os
-import backends, sessions
-
-class Held(backends.PoolPolicy):
-    kind = "held"
-    killed = []
-    def available(self):
-        return True
-    def live(self):
-        return [sessions.Session(name="patchly-pr-7", pr="7", kind="main", touched=1.0)]
-    def kill(self, name):
-        Held.killed.append(name)
-
-class Using(backends.PoolPolicy):
-    kind = "using"
-    def available(self):
-        return True
-    def live(self):
-        raise SystemExit("the backend in use was listed as stranded")
-
-class Missing(backends.PoolPolicy):
-    kind = "missing"
-    def available(self):
-        return False
-    def live(self):
-        raise SystemExit("a backend that is not installed was asked for its sessions")
-
-class Mute(backends.PoolPolicy):
-    kind = "mute"
-    def available(self):
-        return True
-    def live(self):
-        raise sessions.SessionError("no answer")
-
-backends.BACKENDS = {b.kind: b for b in (Using, Held, Missing, Mute)}
-backends.DEFAULT_BACKEND = "using"
-os.environ[backends.BACKEND_ENV] = "using"
-'
-
-probe "the sessions of the other backend are reported, and the silent ones passed over" "$STRANDED_SETUP"'
-found = backends.stranded()
-if list(found) != ["held"] or [s.name for s in found["held"]] != ["patchly-pr-7"]:
-    raise SystemExit("wrong answer: " + repr(found))
-print("ok")
-'
-
-probe "reclaiming ends exactly those, on the backend that holds them" "$STRANDED_SETUP"'
-killed = backends.reclaim_stranded()
-if killed != {"held": ["patchly-pr-7"]} or Held.killed != ["patchly-pr-7"]:
-    raise SystemExit("wrong kill: " + repr((killed, Held.killed)))
-print("ok")
-'
-
 echo
 echo "== a prompt somebody wrote reaches Claude whole, once =="
 # A long prompt typed as keystrokes was read by Claude's input box as a paste
@@ -723,7 +660,6 @@ class Box(backends.PoolPolicy):
     def __init__(self, lands=True, swallow_enter=0):
         self.buf, self.store, self.ran = '', {}, []
         self.lands, self.swallow_enter, self.pastes = lands, swallow_enter, 0
-    def focus(self, name): return True
     def screen(self, name): return 'earlier output' + chr(10) + '❯ ' + self.buf.replace(chr(10), ' ')
     def _fold(self, text):
         n = len(self.store) + 1

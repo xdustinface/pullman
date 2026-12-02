@@ -259,7 +259,7 @@ from pathlib import Path
 class Sess:
     def __init__(self, pr, kind): self.pr, self.kind = pr, kind
 
-class FakeTmux:
+class FakeEngine:
     # This is what the merge reuse reads: which sessions this pull request
     # actually has, rather than whether one particular name exists.
     def __init__(self, kinds=(), other=()):
@@ -283,40 +283,40 @@ class FakeTmux:
     # answer that too — already ready, since nothing here is really starting.
     def wait_until_ready(self, name, timeout): return True
 
-def merge(tmux, **extra):
+def merge(engine, **extra):
     payload = {'pr': '9', 'action': 'merge'}
     payload.update(extra)
-    r = actions.session_action(Path('/main-checkout'), payload, cwd=Path('$WORK'), tmux=tmux)
+    r = actions.session_action(Path('/main-checkout'), payload, cwd=Path('$WORK'), engine=engine)
     return r
 
-t = FakeTmux()
+t = FakeEngine()
 r = merge(t)
 print(t.sent)
 print(t.cwd, t.kind)
 print(r.command[0])
 
-t = FakeTmux(kinds=['review'])
+t = FakeEngine(kinds=['review'])
 r = merge(t)
 print('review-reuse', t.kind, t.cwd == '$WORK', t.sent, r.command[0])
 
 # The one that stopped matching how the board is used. Review runs under
 # /converge now, so this is the session actually on screen at merge time, and
 # every merge used to open a third Claude beside it.
-t = FakeTmux(kinds=['converge'])
+t = FakeEngine(kinds=['converge'])
 r = merge(t)
 print('converge-reuse', t.kind, r.command[0])
 
 # With several open, the one the page has on screen wins over the order.
-t = FakeTmux(kinds=['review', 'converge', 'main'])
+t = FakeEngine(kinds=['review', 'converge', 'main'])
 print('screen-wins', merge(t, in_kind='main').command[0])
 
 # A page whose idea of what is open is stale must not type /merge into a
 # session that is not there: the claim is checked against what is live.
-t = FakeTmux(kinds=['converge'])
+t = FakeEngine(kinds=['converge'])
 print('stale-hint', merge(t, in_kind='review').command[0])
 
 # A work session belongs to a todo id, not to this pull request.
-t = FakeTmux(other=[Sess('abc123def456', 'work')])
+t = FakeEngine(other=[Sess('abc123def456', 'work')])
 print('work-ignored', merge(t).command[0])
 ")
 [ "$(echo "$out" | sed -n 1p)" = "/merge 9" ] \
@@ -667,11 +667,11 @@ class Fake:
     def send(self, name, text): pass
     def wait_until_ready(self, name, timeout): return True
 
-def act(tmux, action, cwd=Path('$WORK'), **extra):
+def act(engine, action, cwd=Path('$WORK'), **extra):
     payload = {'pr': '9', 'action': action}
     payload.update(extra)
     try:
-        r = actions.session_action(Path('/main'), payload, cwd=cwd, tmux=tmux)
+        r = actions.session_action(Path('/main'), payload, cwd=cwd, engine=engine)
         return 'ok:' + r.command[0]
     except actions.ActionError as exc:
         return 'refused:' + str(exc) + ':retry=' + str(exc.retry)
@@ -697,7 +697,7 @@ stack = [
 ]
 def act_in(pulls, action):
     try:
-        r = actions.session_action(Path('/main'), {'pr': '9', 'action': action}, cwd=Path('$WORK'), tmux=Fake(), pulls=pulls)
+        r = actions.session_action(Path('/main'), {'pr': '9', 'action': action}, cwd=Path('$WORK'), engine=Fake(), pulls=pulls)
         return 'ok:' + r.command[0]
     except actions.ActionError as exc:
         return 'refused:' + str(exc)
@@ -778,12 +778,12 @@ resting = '⏵⏵ accept edits on' + chr(10) + '> '
 working = '⏵⏵ accept edits on' + chr(10) + '⏺ reading the diff'
 menu = '⏵⏵ on' + chr(10) + 'Enter to select · Esc to cancel'
 
-def act(tmux, **extra):
+def act(engine, **extra):
     payload = {'pr': '9', 'action': 'converge'}
     payload.update(extra)
     try:
-        actions.session_action(Path('/main'), payload, cwd=Path('$WORK'), tmux=tmux)
-        return 'ok:' + ','.join(tmux.restarted)
+        actions.session_action(Path('/main'), payload, cwd=Path('$WORK'), engine=engine)
+        return 'ok:' + ','.join(engine.restarted)
     except actions.ActionError as exc:
         return 'refused:' + str(exc) + ':retry=' + str(exc.retry)
 
@@ -872,7 +872,7 @@ for cid, label in (('; rm -rf /', 'injected'), ('never-existed', 'unknown')):
     try:
         actions.session_action(Path('/main'),
             {'pr': '78', 'action': 'reopen-converge', 'cid': cid},
-            cwd=Path('$WORK'), tmux=Fake())
+            cwd=Path('$WORK'), engine=Fake())
         print(label + ' ACCEPTED')
     except actions.ActionError as exc:
         print(label + ' refused:' + str(exc))
@@ -912,13 +912,13 @@ RESTING = '────\\n❯\\n────\\n  ⏵⏵ bypass permissions on'
 busy = Fake('⏺ working')
 try:
     actions.session_action(Path('/main'), {'pr': '79', 'action': 'reopen-converge', 'cid': 'older'},
-                           cwd=tree, tmux=busy)
+                           cwd=tree, engine=busy)
     print('busy ACCEPTED')
 except actions.ActionError as exc:
     print('busy refused', exc.retry, busy.calls, workflow.claude_id('79', 'converge'))
 idle = Fake(RESTING)
 actions.session_action(Path('/main'), {'pr': '79', 'action': 'reopen-converge', 'cid': 'older'},
-                       cwd=tree, tmux=idle)
+                       cwd=tree, engine=idle)
 kind, cmd = idle.calls[-1]
 print('restarted', kind, '--resume older' in cmd)
 print('current', workflow.claude_id('79', 'converge'), workflow.superseded_ids('79', 'converge'))

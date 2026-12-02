@@ -6,7 +6,7 @@
 // `lines.get(e - 1)`. Adding `viewportY` on top counted the scroll offset
 // twice, so a scrolled terminal looked up the wrong line and offered no link
 // where the pointer actually was. It only looked correct at the very top of the
-// buffer, which is where tmux happened to keep it.
+// buffer.
 let TERM;
 function mkTerm(lines, viewportY) {
   return {

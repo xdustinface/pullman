@@ -17,7 +17,6 @@ import time
 import webbrowser
 from pathlib import Path
 
-import backends
 import config
 import server
 import state
@@ -58,29 +57,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="serve a single request, then exit (for scripted one-shot fetches)",
     )
     parser.add_argument("--indent", type=int, default=2, help="--dump-state indentation")
-    parser.add_argument(
-        "--reclaim-stranded",
-        action="store_true",
-        help="end the sessions held by a backend this board is not using, then exit",
-    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    if args.reclaim_stranded:
-        return _reclaim_stranded()
     try:
         cfg = config.load(args.config)
     except config.ConfigError as exc:
         print(f"board: {exc}", file=sys.stderr)
         return 2
-
-    # Applied to the module rather than threaded through every `Tmux()`, because
-    # the sessions engine is constructed in a dozen places and none of them has
-    # the config. Done once here so it holds however the board was started —
-    # including from the native shell, which Finder launches with no
-    # environment at all, so an env-only knob never reaches it.
 
     # Before anything reads or writes, so no store resolves its own root and
     # none of them can disagree about where the board's memory lives. The
@@ -112,36 +98,6 @@ def main(argv: list[str] | None = None) -> int:
         return _serve(board, args)
     finally:
         board.close()
-
-
-def _warn_stranded() -> None:
-    """Say, at startup, what the previous backend still holds.
-
-    Startup is the one moment this can be true: sessions only end up on a
-    backend the board is not using when the board came back on another one.
-    Said once and loudly rather than on every poll, and never acted on: the
-    sessions are real work, and which of them to keep is the operator's call.
-    """
-    using = backends.current().kind
-    for kind, held in backends.stranded().items():
-        names = ", ".join(session.name for session in held)
-        print(
-            f"board: {len(held)} session(s) are held by the {kind} backend, which this "
-            f"board ({using}) cannot show or end: {names}. They run until reclaimed: "
-            "`python3 scripts/board --reclaim-stranded` ends them all.",
-            file=sys.stderr,
-        )
-
-
-def _reclaim_stranded() -> int:
-    using = backends.current().kind
-    killed = backends.reclaim_stranded()
-    if not killed:
-        print(f"board: no sessions are held outside the {using} backend", file=sys.stderr)
-        return 0
-    for kind, names in killed.items():
-        print(f"board: ended {len(names)} {kind} session(s): {', '.join(names)}", file=sys.stderr)
-    return 0
 
 
 # A stable token means one bookmarkable URL that survives a restart, instead of
@@ -261,7 +217,6 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
     url = httpd.url
     state.note_url(url)
     print(f"board: {board.cfg.name} on {url}", file=sys.stderr)
-    _warn_stranded()
     if token:
         print(
             f"board: the token comes from {TOKEN_ENV}, so this URL keeps working across restarts.",

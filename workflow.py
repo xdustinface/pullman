@@ -252,7 +252,7 @@ def claude_id(pr: str, kind: str) -> str | None:
 def set_claude_id(pr: str, kind: str, cid: str) -> None:
     """Remember the conversation id, so an evicted session can be resumed.
 
-    The tmux session and its Claude process are what the keep-warm bound
+    The zmx session and its Claude process are what the keep-warm bound
     reclaims; the conversation itself lives on disk under the id. Holding the
     id here is what turns eviction from losing a conversation into closing a
     window on it.
