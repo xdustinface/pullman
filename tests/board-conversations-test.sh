@@ -7,14 +7,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 WORK=$(mktemp -d)
 
-# Every snippet adopts a throwaway state directory through the real entry
-# point, and points the module at a pid-file directory it wrote itself, so
-# nothing here depends on what happens to be running on the machine.
-#
-# The pid files start empty each time. They are keyed by pid, and a pid left
-# behind by an earlier snippet answers for a process that snippet never meant
-# to still exist — which is a stale reading in the test rather than in the
-# thing under test.
+# Each snippet gets a throwaway state directory and empty pid and project
+# directories, so nothing depends on the machine or on an earlier snippet.
 py() {
     rm -rf "$WORK/pids" "$WORK/projects"
     PYTHONPATH="$BOARD" python3 -c "
@@ -66,9 +60,7 @@ case "$out" in
 esac
 
 echo "== a Claude that refused to start is not followed =="
-# A launch whose id is already in use is refused, but the refused Claude has
-# already written a pid file naming a fresh id. Following it left one PR's
-# converge pointing at a conversation that never existed.
+# A refused launch still writes a pid file naming a fresh id with no transcript.
 out=$(py "
 workflow.set_claude_id('abc123', 'work', OLD)
 transcript(OLD)
@@ -82,9 +74,6 @@ case "$out" in
 esac
 
 echo "== an uncleared session is left alone =="
-# The pid file agreeing with the launch is the common case by far, and it must
-# not be written back: a store rewritten on every poll is a store whose
-# timestamps say nothing about when anything actually changed.
 out=$(py "
 workflow.set_claude_id('abc123', 'work', OLD)
 pidfile(4242, OLD)
@@ -101,10 +90,7 @@ case "$out" in
 esac
 
 echo "== the wrapper carrying the same id is skipped for the process that answers =="
-# The board launches Claude through a shell, and a backend's own runner keeps
-# the whole command line in its arguments, so several pids carry one id. Only
-# Claude writes a pid file, and picking the first pid rather than the first
-# answer would follow nothing at all.
+# Several pids carry one id through the launch wrappers, and only Claude writes a pid file.
 out=$(py "
 workflow.set_claude_id('abc123', 'work', OLD)
 pidfile(4243, NEW)
@@ -118,9 +104,6 @@ case "$out" in
 esac
 
 echo "== nothing readable keeps the remembered id =="
-# Each of these is the state this module exists to improve on, so falling back
-# to the remembered id leaves the board no worse than it was. A guess here
-# would resume something nobody was working in.
 out=$(py "
 workflow.set_claude_id('abc123', 'work', OLD)
 scanning({})
@@ -149,8 +132,7 @@ for case in "no process" "no pid file" "unparseable" "not an id"; do
 done
 
 echo "== a session the board never recorded an id for is not invented one =="
-# A pull request id of its own, because the store outlives a snippet and an id
-# recorded by an earlier case would answer this one.
+# An id of its own, because the store outlives a snippet.
 out=$(py "
 pidfile(4242, NEW)
 transcript(NEW)
@@ -163,9 +145,6 @@ case "$out" in
 esac
 
 echo "== the parse copes with both launch spellings =="
-# The parse is the half that cannot be stubbed: it reads real `ps` output, and
-# the lines it must cope with are the board's two ways of starting Claude —
-# `--session-id` for a new conversation, `--resume` for one being brought back.
 out=$(py "
 resumed = 'claude --permission-mode bypassPermissions --resume ' + NEW
 wrapped = 'zmx run rocket-work-abc -d bash -lc claude --session-id ' + OLD
@@ -188,7 +167,6 @@ if printf '%s\n' "$out" | contains -x "claude: True" &&
 else
     fail "the wrapper is told apart from Claude itself: $out"
 fi
-# An absolute path is how the same launch reads once a shell has resolved it.
 if printf '%s\n' "$out" | contains -x "absolute: True"; then
     pass "an absolute path still reads as Claude"
 else
@@ -196,10 +174,8 @@ else
 fi
 
 echo "== a wrapper that inherited a dead Claude's pid does not answer first =="
-# Claude removes its pid file on exit, but the board's eviction kills it
-# outright, so a file can outlive its process and a reused pid would answer
-# with a stranger's conversation. Claude's own process is asked first, so the
-# stale file is never reached.
+# A killed Claude leaves its pid file behind, so a reused pid can name a
+# stranger's conversation. Claude's own process is asked first.
 out=$(py "
 STRANGER = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
 workflow.set_claude_id('abc123', 'work', OLD)
@@ -215,13 +191,8 @@ case "$out" in
 esac
 
 echo "== the transcript renders what the pty could never hold =="
-# The root cause of every "history is cut off" report, measured before this was
-# written: a full-screen program streams a long message by repainting its tail
-# region in place, so only what scrolls off the top enters any pty's scrollback
-# and the middle of the message never does. The session's own scrollback held
-# two section headers of a five-section message and none of their bodies, while
-# `claude --resume` in iTerm showed all of it — because resume reprints from the
-# conversation file this reads.
+# A program repainting its tail in place leaves only what scrolled off the top
+# in the scrollback, so the transcript is rendered from the conversation file.
 out=$(py "
 import conversations as c
 proj = pathlib.Path('$WORK/projects'); (proj / 'some-dir').mkdir(parents=True, exist_ok=True)
@@ -261,11 +232,8 @@ for want in "ordered: True" "machinery_hidden: True" "notification_hidden: True"
     fi
 done
 
-# The record holds the whole conversation and attaching repaints the end of that
-# same conversation, so without a seam the reader is handed the last screenful
-# twice — once as saved text, once as live output — and scrolls through the same
-# paragraphs back to back. The two sides carry the same words differently: the
-# record is markdown source, the screen is what the program rendered from it.
+# The record and the live screen overlap at the end, so the overlap is dropped
+# from the record. One is markdown source, the other what was drawn from it.
 out=$(PYTHONPATH="$BOARD" python3 -c "
 import conversations as c
 
@@ -276,7 +244,6 @@ record = chr(10).join([
     '1. \`#288\` is the only remaining blocker and everything waits on it',
     '2. Ship builds to both stores and wait for adoption before flipping',
 ])
-# What the session shows: the tail of that answer, then its input box.
 screen = chr(10).join([
     'Here is the plan, in the order the steps have to happen:',
     '1. #288 is the only remaining blocker and everything waits on it',
@@ -301,12 +268,8 @@ for want in "repaint_dropped: True" "earlier_kept: True" "no_screen_keeps_all: T
     fi
 done
 
-# The two sides wrap the same paragraph differently: the record holds it as one
-# line, the screen as several rows broken at the terminal's width with the
-# continuation indented. Row equality never matched those, so the trim gave up
-# on exactly the answers long enough to be worth trimming and the reader
-# scrolled the same paragraphs twice. Links redress further: source markup on
-# one side, drawn text inside hyperlink escapes on the other.
+# The screen wraps a paragraph the record holds as one line, and draws a link
+# as its label inside hyperlink escapes. Both must still match.
 out=$(PYTHONPATH="$BOARD" python3 -c "
 import conversations as c
 
@@ -315,8 +278,6 @@ para = ('Question answered, no branch or PR created: retry backoff is fully '
         'install state plus relaunch-heavy testing of the same build.')
 linked = 'One more thing worth knowing: PR [#391](https://example.test/391) adds a dev-gated backoff toggle for the scheduler.'
 record = chr(10).join(['the earlier question that scrolled away long before', '', linked, '', para])
-# The screen wraps at its own width and draws the link as its label alone,
-# wrapped in OSC 8 hyperlink escapes.
 osc = chr(27)+']8;;https://example.test/391'+chr(27)+chr(92)
 osc_off = chr(27)+']8;;'+chr(27)+chr(92)
 screen = chr(10).join([
@@ -332,9 +293,6 @@ trimmed = c._drop_live_screen(record, screen)
 print('wrapped_paragraph_dropped:', para[:40] not in trimmed)
 print('linked_line_dropped:', 'worth knowing' not in trimmed)
 print('earlier_kept:', 'earlier question' in trimmed)
-# A heading keeps its hashes in the record and loses them when drawn, so left
-# undressed it scored just under the word threshold and broke the walk on
-# exactly the lines section breaks sit on. Same for list markers.
 headed = chr(10).join([
     'the earlier question that scrolled away long before',
     '',
@@ -344,10 +302,7 @@ headed = chr(10).join([
 drawn = chr(10).join(['Also unfinished, deliberately or otherwise heading', '- ' + para[:70], '  ' + para[70:], '> '])
 cut = c._drop_live_screen(headed, drawn)
 print('heading_dropped:', 'Also unfinished' not in cut and 'earlier question' in cut)
-# The screen often begins partway through a paragraph, so that paragraph is
-# half on screen: no whole-line test settles it, and it used to stay whole
-# above the divider and repeat below it. It is split at the word the screen
-# picks up from instead.
+# A paragraph half on screen is split at the word the screen starts from.
 long = ('The milestone is at **14 work items** and every line of launch engineering is now merged, '
         'including the entire server-side billing code: [#376](https://x/376) landed the invoice '
         'tax resolver, so **#288 code is done** and what remains on it is configuration only. '
@@ -377,12 +332,8 @@ for want in "wrapped_paragraph_dropped: True" "linked_line_dropped: True" "earli
     fi
 done
 
-# The record is markdown source and the live session below the divider is that
-# same markdown already drawn, so served raw the two halves of one view disagreed
-# on everything: `**bold**` complete with asterisks above and bold below, `##` as
-# literal hashes, a link as its whole target. It was also handed over unwrapped,
-# so the terminal broke it mid-word at its own right edge while Claude wrapped at
-# spaces.
+# The record is drawn and wrapped as Claude draws it, so it matches the live
+# session below it.
 out=$(PYTHONPATH="$BOARD" python3 -c "
 import conversations as c
 
@@ -413,9 +364,8 @@ for want in "heading_drawn: True" "bold_drawn: True" "link_label_only: True" "co
     fi
 done
 
-# A pipe table served as raw source sat under a live view drawing real aligned
-# tables from the same words. Drawn as a grid when it fits, dimmed source when
-# it cannot, and its rows still trim against the drawn table on screen.
+# A table is drawn as a grid when it fits and left as source when not, and its
+# rows still trim against the drawn table.
 out=$(PYTHONPATH="$BOARD" python3 -c "
 import conversations as c
 
@@ -444,10 +394,8 @@ for want in "grid_drawn: True" "header_ruled: True" "cells_aligned: True" "too_w
 done
 
 echo "== a quiet converge is judged by its agents' writes, not its session =="
-# A converge hands its run to a background workflow and its session waits at
-# the prompt, so a quiet session is a run at work, gate included. The one that
-# is stuck is the run whose agents have written nothing: a workflow agent whose
-# reply stalled mid-stream left its session waiting for fifteen hours.
+# A converge session waits at its prompt while background agents work, so a
+# stall is judged by the agents' transcripts.
 out=$(py "
 import os, time, workflow_poll
 transcript(OLD)

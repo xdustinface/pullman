@@ -8,8 +8,7 @@ set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# Every case drives the module the way the board does, through python, as the
-# fixture board `rocket` unless it adopts another name itself.
+# Every case runs as the fixture board `rocket` unless it adopts another name.
 py() { PYTHONPATH="$BOARD" python3 -c "import sessions; sessions.adopt('rocket')
 $1" 2>&1; }
 
@@ -32,11 +31,8 @@ print(sessions.parse_name('some-unrelated-session'))
 [ "$(echo "$out" | sed -n 5p)" = "None" ] &&
 	pass "someone else's session is not ours to touch" || fail "foreign parse wrong: $out"
 
-# The two namespaces must not be able to name each other's sessions. A name
-# that parses is one that spells itself again, and `rocket-pr-<n>-work` broke
-# that: it parsed, and rebuilding it produced `rocket-work-<n>` — a different
-# session, in the other namespace. `_wanted_session` rebuilds every name it is
-# handed, so that is a request for one session served from another.
+# A name that parses must rebuild to itself, so the PR and work namespaces can
+# never name each other's sessions.
 out=$(py "
 print(sessions.parse_name('rocket-pr-343-work'))
 print(sessions.session_name('a26aeb60a56e', 'work'))
@@ -90,8 +86,7 @@ for bad in ['not-a-number', '', '349; rm -rf /']:
 
 
 echo "== the board's name =="
-# For `patchly` every name is exactly what that board's live sessions already
-# carry, so moving to derived names migrates nothing.
+# Pins the exact layout of every session name under one board name.
 out=$(py "
 sessions.adopt('patchly')
 print(sessions.session_name(349), sessions.session_name(349, 'converge'),
@@ -99,7 +94,7 @@ print(sessions.session_name(349), sessions.session_name(349, 'converge'),
       *(sessions.fixed_name(k) for k in (sessions.ASK_KIND, sessions.COORD_KIND, sessions.TRUNK_RED_KIND)))
 ")
 [ "$out" = "patchly-pr-349 patchly-pr-349-converge patchly-work-a26aeb60a56e patchly-ask patchly-coordinator patchly-dev-red-lead" ] &&
-	pass "a board named patchly keeps exactly today's session names" || fail "patchly names moved: $out"
+	pass "every session name is the board name plus a fixed layout" || fail "names moved: $out"
 
 out=$(PYTHONPATH="$BOARD" python3 -c "
 import sessions
@@ -132,8 +127,7 @@ for name in ['', 'Rocket', 'a' * 33, 'rocket\\n']:
 [ "$(echo "$out" | grep -c '^refused True$')" = "7" ] && ! echo "$out" | contains -E "ACCEPTED|ADOPTED" &&
 	pass "anything else is refused by the config and by adopt, saying what to set" || fail "bad names: $out"
 
-# A board directory with no `name` falls back to the directory's own name,
-# which must then pass the same check rather than slip through unvalidated.
+# A default name taken from the directory passes the same check.
 mkdir -p "$PULLMAN_TEST_HOME/Mixed.Case"
 out=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, config
@@ -146,10 +140,8 @@ except config.ConfigError as exc: print('refused', 'Mixed.Case' in str(exc))
 	pass "a default name taken from the directory is checked too" || fail "default name: $out"
 
 echo "== two boards' names =="
-# zmx lists every board's sessions, and each board ends what it reads as its
-# own. One board's name can be another's plus a suffix (`a` and `a-pr`,
-# `a-work`, `a-pr-1`), so a prefix alone would hand one board the other's
-# sessions. Every name each board can build must parse on that board alone.
+# zmx lists every board's sessions, and one board's name can extend another's
+# (`a` and `a-work`), so every name must parse on its own board alone.
 out=$(py "
 def names(board):
     sessions.adopt(board)
@@ -174,7 +166,7 @@ print('crossed', [(b, other, n) for b in boards for other in boards if other != 
 [ "$(echo "$out" | sed -n 2p)" = "crossed []" ] &&
 	pass "and none of another board's, even one whose name extends its own" || fail "crossed: $out"
 
-# The cases that a prefix match, or a looser parse, used to let through.
+# Names a prefix match or a looser parse would accept.
 out=$(py "
 sessions.adopt('a')
 for name in ['a-work-coordinator', 'a-pr-1-dev-red-lead', 'a-pr-1-pr-5', 'a-pr-1-work-abcd',

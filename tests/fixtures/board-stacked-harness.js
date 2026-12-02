@@ -1,9 +1,7 @@
 // Drives the page's `isStacked()`, loaded by load-page.js.
 //
-// A stacked pull request targets another branch rather than the trunk. Merging
-// one lands it in its parent rather than in the trunk, so it must never reach
-// the ready column however green it is. `base` is what GitHub says it targets,
-// so this needs no local branch and no guessing.
+// A stacked pull request targets another branch than the trunk, read from
+// its GitHub `base`, and never reaches the ready column.
 let fails = 0;
 function run(name, trunk, base, expect) {
   STATE = { project: { trunk } };
@@ -18,9 +16,7 @@ run("a pull request into the trunk is not stacked", "dev", "dev", false);
 run("one into another branch is stacked", "dev", "feat/parent", true);
 run("one into a release branch is stacked too", "dev", "release/1.0", true);
 
-// Nothing is called stacked on the strength of a comparison that never
-// happened: an unknown trunk or an unknown base must both read as not stacked,
-// or a board with no GitHub config would demote every pull request it has.
+// An unknown trunk or base reads as not stacked.
 run("an unknown trunk never demotes anything", null, "feat/parent", false);
 run("an empty trunk never demotes anything", "", "feat/parent", false);
 run("an unknown base never demotes anything", "dev", null, false);

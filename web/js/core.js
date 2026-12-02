@@ -8,14 +8,12 @@ const el = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-// The URL if it may become a link, or "". A `javascript:` link would run in this
-// page, which can type into every session. The scheme is read as a browser reads
-// it: entities decoded, and the whitespace and control characters it skips removed.
+// The URL if it may become a link, or "". A `javascript:` link could type into
+// every session, so the scheme is read as a browser reads it.
 const LINK_ENTITIES = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", colon: ":", tab: "\t", newline: "\n",
 };
-// Each pass decodes one layer of entities. Bounded so a long `&amp;amp;…` chain
-// costs linear time, and a URL still encoded past the bound is refused.
+// Bounded, so a URL still encoded past the last pass is refused.
 const LINK_DECODE_PASSES = 4;
 function safeHref(url) {
   const raw = String(url == null ? "" : url);
@@ -32,8 +30,7 @@ function safeHref(url) {
   return !scheme || /^(https?|mailto)$/i.test(scheme[1]) ? raw : "";
 }
 
-// `inner` as a link to `url` in a new tab, or `otherwise` when `safeHref` refuses
-// the URL. An empty href would open the board's own page instead.
+// `inner` as a link in a new tab, or `otherwise` when `safeHref` refuses the URL.
 function extLink(url, attrs, inner, otherwise = `<span ${attrs}>${inner}</span>`) {
   const href = safeHref(url);
   return href ? `<a ${attrs} href="${esc(href)}" target="_blank" rel="noreferrer">${inner}</a>` : otherwise;
@@ -42,33 +39,21 @@ function extLink(url, attrs, inner, otherwise = `<span ${attrs}>${inner}</span>`
 const FIXTURE = qs("fixture") === "1";
 const SCENARIO = qs("scenario") === "calm" ? "calm" : "busy";
 
-// The terminal's colours, read back out of the stylesheet so the palette is
-// written in exactly one place. xterm takes a plain object rather than CSS, so
-// without this the terminal is the one surface that cannot follow the theme —
-// which is how it came to be a fixed dark panel sitting in a light page.
-// Replaced by the terminal once it has been built. A hook rather than a
-// reference to the terminal itself, because that binding is declared much
-// further down and is still in its dead zone when the theme is first applied —
-// naming it here would throw before the page had drawn anything at all.
+// Replaced once the terminal is built. A hook, because the terminal's binding is
+// still in its temporal dead zone when the theme is first applied.
 let applyTermTheme = () => {};
 
-// Whether the board's machine can serve a desktop control: the clipboard, or
-// showing a path. A board that does not say is assumed able, as every board
-// was before it could say.
+// Whether the board's machine can serve a desktop control. Unsaid means able.
 function desktopCan(name) {
   return (((STATE && STATE.capabilities) || {}).desktop || {})[name] !== false;
 }
 
-// The tokens the config set over the stylesheet's own last time, so a theme
-// that sets fewer of them clears the rest instead of keeping the other theme's.
+// Set last time, so a theme that sets fewer clears the rest.
 let THEME_TOKENS = [];
-// The project they came from, kept here because `setTheme` first runs while
-// `STATE` is still in its dead zone.
+// Kept here, because `setTheme` first runs before `STATE` exists.
 let THEME_PROJECT = {};
 
-// The project's `[theme]`, set on the root element over the stylesheet's own
-// values. Inline, so it wins over both palette blocks, which is why it is
-// re-applied whenever the theme flips.
+// Inline on the root element, so it wins over both palette blocks.
 function applyThemeTokens(project) {
   if (project) THEME_PROJECT = project;
   project = THEME_PROJECT;
@@ -95,27 +80,21 @@ function termTheme() {
 
 function setTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
-  // Remembered across restarts, so a night preference survives without anyone
-  // appending a query parameter to the URL they open.
   try { localStorage.setItem("board.theme", theme); } catch (e) {}
   const url = new URL(location.href);
   url.searchParams.set("theme", theme);
   history.replaceState(null, "", url);
   el("chrome-theme").textContent = theme;
   applyThemeTokens();
-  // The attribute above is what the new values hang off, so this is read after
-  // it is set. A no-op until the terminal exists, which builds with the same
-  // colours itself.
+  // After the attribute is set, since the new values hang off it.
   applyTermTheme();
 }
-// Adopt whatever the head script already resolved, rather than deriving it a
-// second time and risking the two disagreeing.
+// Adopts what the head script resolved, so the two never disagree.
 setTheme(document.documentElement.getAttribute("data-theme") === "night" ? "night" : "day");
 el("chrome-theme").addEventListener("click", () =>
   setTheme(document.documentElement.getAttribute("data-theme") === "night" ? "day" : "night"));
 
-// The demo board is a development aid, so its switch shows only on a page that
-// was opened as the demo. There it cycles busy, calm, then back to live.
+// Cycles busy, calm, then back to live.
 el("chrome-fixture").hidden = !FIXTURE;
 el("chrome-fixture").textContent = `fixture · ${SCENARIO}`;
 el("chrome-fixture").addEventListener("click", () => {
@@ -161,53 +140,41 @@ const ageSpan = (since, cls, short) =>
 // ---------------------------------------------------------------------------
 let STATE = null;
 let ETAG = null;
-// The board's own fingerprint of everything on it except how fresh each reading
-// is, as of the last poll that was actually drawn. Null until the first one, so
-// a page that has never rendered always renders.
+// The board's fingerprint of everything but freshness, as last drawn.
 let CONTENT_VERSION = null;
-// When the deck was last drawn in full, and the longest it may go without being.
-// The floor is what makes the skip above safe to be wrong: a repaint the hash
-// did not ask for costs one render, and a repaint that never comes is a board
-// showing yesterday.
+// The floor bounds how long a wrong skip can leave the deck stale.
 let LAST_FULL_RENDER = 0;
 const RENDER_FLOOR_MS = 8000;
-// The page's own source version, as the server sees it on disk. Captured on the
-// first poll so a later change can be noticed and reloaded into.
+// The page's source version on disk, captured on the first poll.
 let PAGE_VERSION = null;
 let RELOADING = false;
 let FETCHED_AT = 0;
 let CONNECTION = { ok: false, message: "connecting…", tone: "" };
 let FIXTURE_STATE = null;
 
-// The fixture's clock is frozen so two screenshots of the same theme compare
-// byte for byte; the live board advances its own clock between polls.
+// The fixture's clock is frozen, so screenshots compare byte for byte.
 const now = () => {
   if (!STATE) return Date.now() / 1000;
   return FIXTURE ? STATE.now : STATE.now + (Date.now() / 1000 - FETCHED_AT);
 };
 const panel = name => (STATE && STATE.panels && STATE.panels[name]) || { present: false, reason: "not reported" };
-// Whether this board's config turns a feature on. Off until the board says so,
-// so nothing unconfigured is drawn, not even for a moment.
+// Off until the board says so, so nothing unconfigured is ever drawn.
 const feature = name => !!(STATE && STATE.features && STATE.features[name]);
-// The command a PR button types, filled in for `pr` as the server fills it in,
-// or "" when the config gives it none.
+// The command a PR button types, filled in as the server fills it, or "".
 function actionCommand(id, pr) {
   const command = (((STATE && STATE.project) || {}).actions || {})[id];
   if (!command) return "";
   const fill = { pr: pr ? pr.number : "", base: pr ? pr.base : "", branch: pr ? pr.branch : "" };
   return command.replace(/\{(pr|base|branch)\}/g, (m, k) => (fill[k] != null && fill[k] !== "" ? String(fill[k]) : m));
 }
-// This board's session names, as the board spells them. They start with the
-// board's own name, so another board on the machine never shares one.
 const sessionNames = () => (STATE && STATE.project && STATE.project.sessions) || {};
 const prSessionName = (pr, kind) => {
   const prefix = sessionNames().pr_prefix;
   return prefix ? `${prefix}${pr}${kind === "main" ? "" : "-" + kind}` : null;
 };
 
-// Whether a branch is one a pull request lands on rather than stacks on: the
-// trunk, or a branch matching one of `[github] trunk_patterns`. Unknown trunk
-// means no comparison can be made, so nothing is called stacked on its strength.
+// Whether a pull request lands on this branch rather than stacks on it. With no
+// known trunk nothing is called stacked.
 function isTrunk(branch) {
   const project = (STATE && STATE.project) || {};
   if (!project.trunk || !branch) return true;
@@ -239,20 +206,8 @@ const REVIEW_WORD = {
   APPROVED: "approved", CHANGES_REQUESTED: "changes requested", REVIEW_REQUIRED: "review required",
 };
 
-// "gate skipped" on its own reads as a hole in the gate. It is usually the
-// opposite: a half with nothing in scope, which on an Android-only branch is
-// the iOS half behaving exactly as it should. The detail says which half and
-// why, but a detail is a tooltip and nobody hovers a tooltip to find out
-// whether their branch is fine — measured on #4422, where the session read
-// `gate: PASS` and the card read "gate skipped". So the half is lifted into
-// the word. The verdict itself does not move: a skipped half is still not a
-// pass, per the ruling a gate that never ran is never read as one (#2594).
-//
-// A pass on `just gate`'s fast tier is green, but it is not the evidence a full
-// pass is, so the word says which (#8275).
-//
-// Where GitHub decides the verdict, the word is the checks' and the review's,
-// and a board with no verdict source words the review alone.
+// A skipped verdict names the skipped half, which usually just had nothing in
+// scope. It still never reads as a pass. A fast-tier pass says so.
 function verdictWord(pr) {
   if (!feature("gate_verdicts")) {
     const review = REVIEW_WORD[pr.review] || "";
@@ -272,9 +227,7 @@ function verdictWord(pr) {
 // ---------------------------------------------------------------------------
 // Panel chrome: age, staleness and the two kinds of nothing.
 // ---------------------------------------------------------------------------
-/* Every chip carries the panel it speaks for, so `refreshStamps` can redraw it
-   on its own. A poll whose only news is how fresh each reading is must not cost
-   a rebuild of the deck, and this is the whole of what such a poll changes. */
+/* Each chip names its panel, so `refreshStamps` can redraw it alone. */
 function panelChip(p) {
   const key = p.name ? ` data-stamp="${esc(p.name)}"` : "";
   if (!p.present) return "";
@@ -283,9 +236,7 @@ function panelChip(p) {
   return `<span class="chip ${stale ? "warn" : ""} mono"${key}>as of ${ageSpan(p.ts, "", true)} ago</span>`;
 }
 
-/* Every panel in the snapshot by its own name, the nested ones included: the
-   extra lane pools and the device pools are panels in their own right, each
-   with its own reading and its own chip. */
+/* Every panel in the snapshot by name, nested pool panels included. */
 function panelsByName() {
   const out = {};
   const add = p => { if (p && p.name) out[p.name] = p; };
@@ -298,34 +249,14 @@ function panelsByName() {
   return out;
 }
 
-/* The freshness chips and the band, redrawn with the deck left alone.
-
-   This is what a poll costs when nothing the reader can see has moved, which on
-   a busy machine is most of them: the lane pool re-reads every second, so its
-   stamp changes between every pair of polls while the lanes themselves sit
-   still. Rebuilding the deck for that repainted a few hundred cards to put the
-   same pixels back, and took the reader's hover and focus with it every time.
-
-   The band is here because it is the other thing that genuinely moves on its
-   own — the clock, and whether the board is still answering. */
-/* Whether the deck has to be drawn again, given what the board says is on it.
-
-   Three answers in one place so the floor cannot be lost in a later edit of the
-   poll: a board that sends no version is drawn every time, a version that moved
-   is drawn, and a version that has not moved is drawn anyway once the floor has
-   passed. */
+/* Whether the deck must be drawn again: no version, a moved version, or the
+   floor passed. */
 function repaintNeeded(version, drawn, sinceFullRender) {
   if (!version || version !== drawn) return true;
   return sinceFullRender >= RENDER_FLOOR_MS;
 }
 
-/* Why nothing in the ready column can merge, or "" when something can.
-
-   Asked of what could land rather than of whether the column is empty. The
-   emptiness test this replaced also required no gated pull request at all, so
-   its own branch for gated ones could never be taken: a column of gated cards
-   that every one needed a rebase said nothing, which is the case the message
-   was written for. */
+/* Why nothing in the ready column can merge, or "" when something can. */
 function cannotLandReason(flowReady, ready, green) {
   if (flowReady.length || ready.length) return "";
   if (feature("gate_verdicts")) {
@@ -357,6 +288,7 @@ function verdictCaveat() {
   return "Nothing verifies a pull request on this board: one up for review waits in Review, and a draft or one with changes requested stays in progress.";
 }
 
+/* Redraws the freshness chips and the band, leaving the deck alone. */
 function refreshStamps() {
   const by = panelsByName();
   document.querySelectorAll("[data-stamp]").forEach(node => {

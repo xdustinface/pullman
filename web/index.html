@@ -5,10 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ops board</title>
 <!--
-  Markup only: the styles are in board.css and the script in js/, all from this
-  board's own origin, never a CDN. No inline script or event-handler attribute,
-  which the board's Content-Security-Policy refuses. Paths are relative so the
-  page also opens straight from disk with ?fixture=1.
+  No inline script or event-handler attribute: the Content-Security-Policy refuses
+  them. Paths are relative so the page opens from disk with ?fixture=1.
 -->
 <link rel="stylesheet" href="board.css">
 <script src="js/theme.js"></script>
@@ -25,18 +23,10 @@
     <div class="accts" id="accounts" hidden></div>
     <button class="runnerbtn" id="runnerbtn" hidden data-runner="open">App runner</button>
     <button class="runnerbtn trunkred" id="trunkred" hidden></button>
-    <!-- Which model every session the board launches runs on, unless a card
-         says otherwise. A board-wide setting kept on the server rather than in
-         this tab, so the native shell and a browser window agree about it. -->
+    <!-- Kept on the server, so every window agrees on the board's model. -->
     <select class="rbtn tiny" id="boardmodel"
       title="Which model the board launches its sessions on. Takes effect on the next session started, not on one already running."></select>
-    <!-- How wide this machine is open for builds. Lowering it takes effect at
-         once and stops what is building in the lanes it takes, newest first,
-         which is what an operator asking for their machine back means. Hidden
-         on a board whose config has no build-lane pool to resize. -->
     <select class="rbtn tiny" id="boardlanes" hidden></select>
-    <!-- Whether the sessions this board starts ask before acting. Opens a small
-         panel saying what each choice means, since the choice is a trade. -->
     <button class="runnerbtn" id="promptsbtn" hidden data-prompts="open"></button>
     <button class="runnerbtn coord" id="coordbtn" hidden>Coordinator</button>
     <button class="runnerbtn" id="askbtn" title="Ask anything, in one session kept open for it (⌘K)">Ask</button>
@@ -44,37 +34,21 @@
     <div class="link" id="link"></div>
   </div>
 
-  <!-- Writing a new work prompt. Durable on disk (todos.json in the board's
-       state directory): these are the user's own words about work not started
-       yet, and losing them is the one failure this exists to prevent.
-
-       An overlay rather than the full-cover panel it replaced. That panel
-       carried the saved list as well, which the work column on the deck behind
-       it already shows — with start, rename, pin and remove on each card — so
-       the panel was a second copy of a list nobody needed twice, wrapped around
-       the one control that was actually wanted. What is left is that control. -->
+  <!-- Writing a new work prompt, saved on disk so it is never lost. -->
   <div class="composedim" id="compose" hidden>
     <div class="composecard" role="dialog" aria-modal="true" aria-label="New work prompt">
       <div class="composehead" id="compose-head">New work prompt<span class="mono">⌘N</span></div>
       <textarea id="todo-prompt" placeholder="Describe the work."></textarea>
-      <!-- Only while editing a card whose session already exists, to say what the
-           edit does and does not reach. Hidden the rest of the time rather than
-           always present and empty. -->
+      <!-- Only while editing a card whose session already exists. -->
       <div class="composenote" id="compose-note" hidden></div>
       <div class="composeacts">
         <button class="rbtn" data-todo="close">Cancel</button>
-        <!-- Ticked, the prompt is typed after `[work] prefix`, such as /pr.
-             Unticked, it is typed into a plain Claude session verbatim, for a
-             question or a task that should not become a branch. Not drawn on a
-             board whose config names no prefix. -->
+        <!-- Ticked, the prompt is typed after `[work] prefix`. Unticked, it goes
+             into a plain session verbatim. -->
         <label class="composeplain" id="todo-pr-label" hidden>
           <input type="checkbox" id="todo-pr" checked> <span class="mono" id="todo-pr-prefix"></span>
         </label>
-        <!-- This card's model, overriding the board's default for this prompt
-             alone, so it opens on the board default every time. The standing
-             choice is the header's dropdown: a pick remembered here as well
-             was a second default that quietly outlived the prompt it was
-             made for. -->
+        <!-- Opens on the board default every time, so a pick never outlives its prompt. -->
         <select class="rbtn tiny" id="todo-model"
           title="Which model this prompt's session runs on. Board default follows the setting in the header."></select>
         <span class="sp"></span>
@@ -84,10 +58,7 @@
     </div>
   </div>
 
-  <!-- Recently deleted work. An overlay like the compose dialog rather than a
-       column on the deck: this is opened to find one card and closed again, and
-       a permanent list of deleted things would compete with the live work
-       beside it for the attention that belongs to the live work. -->
+  <!-- Recently deleted work. -->
   <div class="composedim" id="trashdim" hidden>
     <div class="composecard wide" role="dialog" aria-modal="true" aria-label="Recently deleted">
       <div class="composehead">Recently deleted<span class="mono" id="trash-count"></span></div>
@@ -99,10 +70,7 @@
     </div>
   </div>
 
-  <!-- Lowering the lane count: which builds to end, and which to let finish.
-       Nothing is ticked when it opens. The board takes every free lane either
-       way, and a lane whose build is left running is taken the moment it ends,
-       so the safe answer is also the default one. -->
+  <!-- Lowering the lane count. Nothing is ticked, so the default ends no build. -->
   <div class="composedim" id="lanedim" hidden>
     <div class="composecard wide" role="dialog" aria-modal="true" aria-label="Build lanes">
       <div class="composehead">Fewer build lanes<span class="mono" id="lane-summary"></span></div>
@@ -132,8 +100,7 @@
     </div>
   </div>
 
-  <!-- The app runner. A full-cover view rather than a panel: the point of it is
-       a log with room to read, which a panel in the deck cannot give. -->
+  <!-- The app runner, full-cover so its log has room. -->
   <div class="runner" id="runner" hidden>
     <div class="runnerbar">
       <b>App runner</b>
@@ -153,8 +120,7 @@
     <div class="runnerbody" id="runnerbody"></div>
   </div>
 
-  <!-- Pairing a phone for wireless debugging. The code is drawn by the server,
-       which also waits for the phone that scans it. -->
+  <!-- Pairing a phone for wireless debugging. The server draws the code. -->
   <div class="composedim" id="pairdim" hidden>
     <div class="composecard paircard" role="dialog" aria-modal="true" aria-label="Pair a phone">
       <div class="composehead">Pair a phone</div>
@@ -170,22 +136,15 @@
     </div>
   </div>
 
-  <!-- One pull request, with everything that acts on it in one place. A cover
-       view rather than a panel for the same reason as the runner: what lives
-       here is a session, and a session needs the whole screen. -->
+  <!-- One pull request and its session, full-cover. -->
   <div class="runner" id="prview" hidden>
     <div class="runnerbar">
       <b>Pull request</b>
       <span class="mono" id="pv-num" style="color:var(--accent)"></span>
       <span class="sp"></span>
       <a class="rbtn" id="pv-gh" href="#" target="_blank" rel="noreferrer">GitHub&nbsp;↗</a>
-      <!-- Work only: a saved prompt opened here had no way to be removed
-           without closing back out to the list to find its row again. -->
       <button class="rbtn" id="pv-remove" hidden>Remove</button>
-      <!-- The runner is reachable from here as well as from the board. It is a
-           full-cover view, so the board's own button is behind this one and a
-           reader in a session had to close out to the list to get to a run.
-           Absent from the runner's own bar, which carries Close instead. -->
+      <!-- The board's own runner button is hidden behind this view. -->
       <button class="rbtn" id="pv-runner" hidden data-runner="open">App runner</button>
       <button class="rbtn" data-pv="close">Close</button>
     </div>
@@ -213,13 +172,10 @@
         <span class="sum" id="mq-sum"></span>
         <span class="sp"></span>
         <input class="logfilter" id="mqq" placeholder="Search…" autocomplete="off">
-        <!-- Lives in this header rather than on the column, so it is still
-             there to press once the column it hides is gone. -->
+        <!-- In the header, so it stays once the column it hides is gone. -->
         <button class="rbtn tiny" id="stacked-toggle" data-stacked="toggle"></button>
         <button class="rbtn tiny" id="stale-toggle" data-stale="toggle"></button>
-        <!-- The merge queue is the one read the board serves from a cache
-             measured in tens of seconds, so it is also the one place where
-             "I know that merged, show me now" is a real thing to want. -->
+        <!-- The merge queue is cached for tens of seconds, so it can be refreshed by hand. -->
         <button class="rbtn tiny" id="mq-refresh" title="Re-read the merge queue from GitHub now">Refresh</button>
         <span class="chip mono" id="mq-total"></span>
       </header>
@@ -231,15 +187,11 @@
       </div>
     </section>
 
-    <!-- Work in flight before it is a pull request, which nothing else on the
-         board can show: a /pr session exists for minutes or hours with no PR
-         to hang off. -->
+    <!-- Work in flight before it has a pull request. -->
     <section class="panel" id="panel-work">
       <header><h2>Work</h2><span class="sp"></span>
         <button class="rbtn tiny" data-todo="open" title="Write a new work prompt (⌘N)">New…</button>
-        <!-- Remove offers an undo in its toast, but a toast is gone in seconds
-             and the regret usually arrives later than that. This is the same
-             recovery with no deadline on noticing. -->
+        <!-- Undo without the toast's deadline. -->
         <button class="rbtn tiny" data-todo="trash" id="trashbtn" hidden
           title="Put back a card that was removed">Deleted</button>
         <span class="chip mono" id="work-chip"></span></header>

@@ -1,11 +1,8 @@
 // Drives the page's `accountRenewal()` / `accountView()`, loaded by
 // load-page.js.
 //
-// The invariant: an account says the day its subscription next bills, counted
-// monthly from when it began, and says plainly when its plan is no longer a
-// paid one, without mistaking a profile that was never read for an ended one.
-// An account whose saved login stopped answering says it needs a login rather
-// than showing numbers from before it died.
+// An account shows its next billing day, says when its plan is no longer paid
+// (never for a profile not yet read), and asks for a login once it stops working.
 let fails = 0;
 function check(name, got, want) {
   if (got === want) { console.log("  ok  " + name); return; }

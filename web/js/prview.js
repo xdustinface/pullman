@@ -1,61 +1,41 @@
 "use strict";
 
 /* --- one pull request ----------------------------------------------------
-   Everything that acts on a PR, in the place the PR already is. The four
-   session buttons all follow one rule: they reach the PR's own Claude session,
-   which is the same session every time the PR is opened. Review is the
-   exception that proves it — it *replaces* its session, because a second review
-   has to judge the current diff and cannot do that from a conversation holding
-   the last one's findings. Fix then lands in that same review session on
-   purpose: `/fix` acts on what `/check` found earlier in the conversation. */
+   Every session button reaches the PR's own Claude session. Review replaces
+   its session so a second review judges the current diff, and Fix then runs in
+   that review session because it acts on what the review found. */
 let PRVIEW = null;
-// Which pull request the view's markup was built for, so a poll updates the
-// words without rebuilding the element the terminal lives in.
+// The pull request the markup was built for. A poll then updates only the text,
+// so the element the terminal lives in survives.
 let PRVIEW_BUILT = null;
-// The pull request whose reclaimed review has already been revived on open, so
-// the poll that re-runs `showNoSession` cannot launch a second revival on top of
-// the first. Keyed by number rather than by a flag, so leaving a pull request
-// and coming back to it revives again.
+// Guards the revive on open, so a poll re-running `showNoSession` cannot launch a
+// second one. Keyed by number, so coming back to a pull request revives again.
 let PRVIEW_REVIVED = null;
 // The kinds of session this pull request has live, so the view can say so.
 let PRVIEW_LIVE = [];
-/* Where each pull request stands on the way to a merge: reviews running,
-   verdicts, gate runs. Refreshed on its own because a verdict can land while
-   the rest of the board's state is unchanged and answering 304. */
+/* Per pull request: running reviews, verdicts and gate runs. Refreshed on its own,
+   since a verdict can land while the rest of the state answers 304. */
 let WFLOW = {};
-/* Todo id -> when its session started waiting on a person. Keyed by the card,
-   not by a pull request: a work session's card is its todo, and the pull request
-   its run may have opened is a different card carrying its own marker. */
+/* Todo id -> when its session started waiting. Keyed by the card, since the pull
+   request a work session opened is a separate card with its own marker. */
 let WORK_ATTENTION = {};
-/* Todo id -> the pull request its `/pr` run opened, where the server could say
-   so positively. A card named here folds into that pull request's card instead
-   of standing on its own — but only where the card it would fold into is really
-   on screen, which is what FOLD_HOSTS answers. Everything else the server could
-   not resolve is simply absent from here, and an absent id keeps its own card. */
+/* Todo id -> the pull request its work session opened, where the server knows it. The
+   card folds into that pull request's card only while that card is on screen
+   (FOLD_HOSTS). */
 let WORK_FOLDED = {};
-/* The pull requests whose cards the queue drew into a column somebody can see,
-   as strings, rebuilt on every queue render.
-
-   Being on the board is not the same as being on screen, and folding on the
-   first would lose a running session behind a control the reader forgot they
-   pressed: the stale column is drawn and then hidden with CSS, the stacked
-   column and a typed search take cards out altogether. So the fold is spent
-   against what was actually drawn, and the work card comes straight back the
-   moment its host stops being visible. */
+/* The pull requests whose cards are drawn in a visible column. A work card folds
+   only into a visible host, so a running session is never hidden. */
 let FOLD_HOSTS = new Set();
-/* Everything the last workflow answer carried, as one string. The comparison
-   that decides whether to re-render reads this rather than the workflow alone,
-   so a change in any other half of the answer is not silently discarded. */
+/* The whole last workflow answer as one string, so a change in any part of it
+   triggers a re-render. */
 let WFLOW_SIG = "";
-/* Pull requests with a session still printing. A merged card's exit kills its
-   sessions, so it is withheld while one is working. */
+/* Pull requests with a session still printing. A merged card's exit ends its
+   sessions, so it is withheld meanwhile. */
 let WF_BUSY = new Set();
 // Pull request numbers held at the top of their column, as strings.
 let PINS = new Set();
-/* Pins this page has just set, held until the board's own answer agrees. A
-   workflow refresh already in flight when the pin was pressed carries the old
-   set, and applying it as it stands flipped the card straight back. Each entry
-   lapses after a while, so a pin the board never took cannot be held forever. */
+/* Pins set here, held until the board's answer agrees, so an in-flight refresh
+   cannot flip the card back. Each entry lapses. */
 const PIN_PENDING = new Map();
 const PIN_PENDING_MS = 15000;
 function withPendingPins(fromBoard) {
@@ -68,19 +48,15 @@ function withPendingPins(fromBoard) {
   }
   return pins;
 }
-/* A merge arms on the first click and fires on the second, because it is the
-   one click on this board that cannot be taken back. Held as state rather than
-   on the button, so the poll re-rendering the card cannot swallow the arming
-   between the two clicks. */
+/* Merge arms on the first click and fires on the second, since it cannot be
+   undone. Held as state so a poll re-rendering the card keeps the arming. */
 let MERGE_ARMED = null;
-/* What a run can target, per lane, and which target each lane last used. A
-   lane whose devices are read live only ever offers what is actually there.
+/* What a run can target per lane, and the target each lane last used.
    `DEVICE_ERRORS` says why a lane's list could not be read. */
 let DEVICES = {};
 let DEVICE_ERRORS = {};
 let RUN_DEVICE = {};
 
-/* The board's configured app-run lanes, in order, as the snapshot sends them. */
 function appRunLanes() {
   return (STATE && STATE.appRunLanes) || [];
 }
@@ -88,10 +64,8 @@ function appRunLane(id) {
   return appRunLanes().find(l => l.id === id) || {};
 }
 
-/* The lanes the board is running, in the order the server listed them.
-   Read from its answer rather than named here: the last hardcoded pair emptied
-   every picker the moment the iOS lane became two, because a lookup by a key
-   that no longer existed returns nothing and nothing is not an error. */
+/* The running lanes in the server's order, read from its answer rather than named
+   here. */
 function deviceLanes() {
   return Object.keys(DEVICES);
 }
@@ -103,10 +77,8 @@ async function fetchDevices(quiet) {
     const body = await res.json();
     DEVICES = body.devices || {};
     DEVICE_ERRORS = body.errors || {};
-    // Each lane lands on its own target until something is picked, so a lane
-    // whose devices are read live is never left pointing at nothing.
-    // A pick whose device has since gone is replaced too, or a run would be
-    // sent to a phone that is no longer there.
+    // Each lane gets a target until something is picked, and a pick whose device has
+    // gone is replaced, so a run never targets a missing device.
     for (const lane of deviceLanes()) {
       const picked = RUN_DEVICE[lane];
       if ((!picked || !DEVICES[lane].some(d => d.id === picked)) && DEVICES[lane].length) {
@@ -118,15 +90,14 @@ async function fetchDevices(quiet) {
   } catch (err) { /* the pickers keep what they had */ }
 }
 
-/* The device each lane last ran on, kept in this browser. A convenience only:
-   storage that cannot be read is simply no memory, and the lane falls back to
-   its preferred device. */
+/* The device each lane last ran on, kept in this browser. Storage that cannot be
+   read just means no memory. */
 const LAST_DEVICE_KEY = "board.lastdevice";
 function lastDevices() {
   let held = {};
   try { held = JSON.parse(localStorage.getItem(LAST_DEVICE_KEY) || "{}") || {}; } catch (e) { return {}; }
-  // Each entry carries its name as well as its id, so a phone that has dropped
-  // off the list can still be named. An entry from before that is its id alone.
+  // Entries carry the name as well as the id, so a device that dropped off can still
+  // be named. Older entries are the id alone.
   const out = {};
   for (const [lane, v] of Object.entries(held)) {
     if (typeof v === "string") out[lane] = { id: v, name: v, virtual: false };
@@ -152,9 +123,8 @@ function findDevice(devices, id) {
   return devices.find(d => d.id === id) || devices.find(d => phoneKey(d.id) === phoneKey(id)) || null;
 }
 
-/* What the runner should say about the device a lane would run on, as markup,
-   or "" when there is nothing to say. A lane that pairs phones can be fixed
-   from here by pairing again; any other lane's device is only reported. */
+/* Markup describing the device a lane would run on, or "". A lane that pairs
+   phones offers to pair again, any other lane only reports. */
 function deviceWarning(lane) {
   if (DEVICE_ERRORS[lane]) {
     return `<div class="note warn"><span><b>The devices could not be listed.</b> ${esc(DEVICE_ERRORS[lane])}</span></div>`;
@@ -189,9 +159,8 @@ function renderDeviceWarning(lane) {
   node.hidden = !html;
 }
 
-/* The device a lane offers first: the one it last ran on when that is still
-   attached, otherwise its preferred one, otherwise its first that is not an
-   emulator or simulator, otherwise its first. */
+/* The device a lane offers first: the last one used if attached, else the
+   preferred one, else the first real device, else the first. */
 function laneTarget(lane) {
   const devices = DEVICES[lane] || [];
   const last = lastDevices()[lane];
@@ -201,9 +170,8 @@ function laneTarget(lane) {
     || devices.find(d => !d.virtual) || devices[0] || null;
 }
 
-/* Where a pull request most likely wants to run, from its labels. A lane whose
-   `pr_labels` alone match takes it. Otherwise, with several lanes matching or
-   none, it goes to the default lane, or the first one configured. */
+/* Where a pull request likely wants to run: the one lane whose `pr_labels`
+   match, else the default lane, else the first. */
 function defaultRunTarget(labels) {
   const lanes = appRunLanes();
   if (!lanes.length) return "";
@@ -215,32 +183,23 @@ function defaultRunTarget(labels) {
 }
 
 function deviceOptions(lane, markSelected = true) {
-  // `selected` may only appear once in a select. The grouped picker joins every
-  // lane's options, so it must set its value itself rather than let two
-  // options both claim to be the chosen one.
+  // `selected` may appear only once in a select, and the grouped picker joins every
+  // lane's options, so it sets its value itself.
   return (DEVICES[lane] || []).map(d =>
     `<option value="${esc(d.id)}"${markSelected && RUN_DEVICE[lane] === d.id ? " selected" : ""}>${esc(d.name)}</option>`
   ).join("");
 }
 
-/* Which lane a target belongs to, asked of the lists themselves.
-   A run started from the pull request view picks a device and needs the lane
-   that owns it, and getting that wrong sends the run to the other lane's
-   worktree and status — which is the collision the lanes exist to prevent. */
+/* Which lane owns a target. A wrong answer sends the run to another lane's
+   worktree and status. */
 function deviceLane(id) {
   return deviceLanes().find(lane => (DEVICES[lane] || []).some(d => d.id === id))
     || deviceLanes()[0] || "";
 }
 
-/* The confirmed click hands the pull request to the /merge skill in its own
-   session — merge, worktree teardown, branch deletion — and opens the PR view
-   on that session, because /merge narrates and can ask questions, and both
-   deserve to be watched rather than fired blind.
-
-   A double click reaches here twice, from its second click and from the
-   `dblclick` that follows it, and in the app's web view either one can be the
-   one that is lost while the first click re-renders the button. So both call
-   this, and the later of the two within a few seconds is dropped. */
+/* The confirmed click runs the merge command in its own session and opens the
+   view on it, because it narrates and can ask. A double click can arrive as both a
+   click and a `dblclick`, so the later of two within a few seconds is dropped. */
 let MERGE_FIRED = null;
 
 function confirmMerge(pr) {
@@ -261,14 +220,8 @@ function mergeArmed(pr) {
   return MERGE_ARMED && MERGE_ARMED.pr === String(pr) && Date.now() < MERGE_ARMED.until;
 }
 
-/* A request to the board that is given up on after `ms`, rejecting like a
-   network failure. Nothing else bounds one: a fetch the web view never settles,
-   as WebKit can leave one pending across a window it suspended in the
-   background, never resolves and never throws, so whatever waits on it waits
-   for the life of the page. The workflow poll waits on exactly that, behind a
-   guard that refuses to start another while one is out, and the deck froze
-   until a reload: cards stayed in the column they were in while their converge
-   moved on. */
+/* A board request that gives up after `ms`. A suspended web view can leave a
+   fetch pending forever, which would stall the workflow poll. */
 const POLL_TIMEOUT_MS = 20000;
 async function fetchWithin(url, init, ms) {
   const ctl = new AbortController();
@@ -280,18 +233,11 @@ async function fetchWithin(url, init, ms) {
   }
 }
 
-// The workflow poll is fired from `poll` without being waited for, so a slow
-// answer would otherwise have the next one launched on top of it. Each costs
-// the server a walk of every session it holds, so overlapping them is how a
-// board that is merely behind becomes a board that never catches up.
+// Fired from `poll` without waiting, so this keeps a slow answer from having the
+// next one launched on top of it.
 let WFLOW_INFLIGHT = false;
-// The earliest the next unasked-for refresh may go out, set from how long the
-// last one took. On a quiet machine the answer is quick and this never delays
-// anything past the ordinary poll; on a loaded one, where the same answer costs
-// a walk of sixty sessions, the board stops asking for it faster than it can be
-// produced. Without that the polls simply stack up and the board spends the
-// machine it is trying to report on. A press of a button ignores it: somebody
-// asked, and they are owed the result rather than the backoff.
+// The earliest the next automatic refresh may go out, scaled by how long the last
+// one took. A button press ignores it.
 let WFLOW_NEXT_AT = 0;
 const WFLOW_MAX_GAP_MS = 30000;
 
@@ -301,28 +247,22 @@ async function refreshWorkflow(force) {
   WFLOW_INFLIGHT = true;
   const startedAt = performance.now();
   let body = null;
-  // Only the request is guarded. Drawing used to sit in here too, and this
-  // `catch` exists for a request that failed — so a fault in a *render* was
-  // swallowed by it, silently, and took every later line of the block with it:
-  // the queue and the pull-request view stopped being drawn at all while the
-  // board went on polling and looked healthy. Renders now run below, where an
-  // error escapes to the page's own reporter and says so.
+  // Only the request is guarded. Renders run below, so their errors reach the
+  // page's reporter instead of this `catch`.
   try {
     const res = await fetchWithin("/api/workflow",
       { cache: "no-store" }, POLL_TIMEOUT_MS);
     if (res.ok) body = await res.json();
   } catch (err) { /* the queue keeps its last colouring */ }
-  // Always, including a request that threw: a flag left set would stop the
-  // workflow refreshing for the life of the page.
+  // Always, or a flag left set would stop the refresh for the life of the page.
   finally {
     WFLOW_INFLIGHT = false;
     const took = performance.now() - startedAt;
     WFLOW_NEXT_AT = performance.now() + Math.min(WFLOW_MAX_GAP_MS, took);
   }
   if (!body) return;
-  // Everything the answer carries, not just the workflow half: which pull
-  // requests are busy changes on its own, and comparing the workflow alone
-  // meant a card kept offering its exit for as long as nothing else moved.
+  // The whole answer, not just the workflow: which pull requests are busy changes
+  // on its own.
   const fresh = JSON.stringify([body.workflow || {}, body.busy || [],
                                 body.pins || [], body.work_attention || {},
                                 body.work_folded || {}, body.account_move || null]);
@@ -334,15 +274,12 @@ async function refreshWorkflow(force) {
   WF_BUSY = new Set((body.busy || []).map(String));
   PINS = withPendingPins((body.pins || []).map(String));
   ACCOUNT_MOVE = body.account_move || null;
-  // The deck first, and the header chip after it. Where a card sits and which
-  // work card folds into it are what the reader is waiting on; the account chip
-  // is decoration beside that, and must never be in front of it.
+  // The deck first: where a card sits matters more than the header chip.
   renderMergeQueue();
   renderPRView();
   if (STATE) renderAccounts();
 }
 
-/* One place turns a workflow entry into what the queue shows for it. */
 /* How much of a review a converge verdict actually is. Empty for a review the
    board itself ran, which has no areas — only converge narrows. */
 function reviewScopeSuffix(wf) {
@@ -354,18 +291,8 @@ function reviewScopeSuffix(wf) {
     : ` (all ${cv.area_total} areas)`;
 }
 
-/* How long ago the run last said anything, as a suffix, or "" while that is not
-   worth saying.
-
-   `converge-stamp.sh` writes at phase boundaries and nowhere in between, so a
-   phase is a claim about the moment it was recorded rather than about now — and
-   the boundaries are far apart: implementation is one stamp covering the whole
-   of it. Rendered without this, a phase stamped an hour ago reads exactly like
-   one stamped five seconds ago, which is the card asserting a currency it does
-   not have.
-
-   Under the floor nothing is added. A fresh stamp saying "0s ago" is noise, and
-   the number would tick on every poll for no reason. */
+/* How long ago the run last stamped, or "" under the floor. Stamps come only at
+   phase boundaries, so an old one would otherwise read as current. */
 const WF_STAMP_FLOOR_SECONDS = 90;
 function wfStampAge(run) {
   const at = run && run.at;
@@ -374,10 +301,9 @@ function wfStampAge(run) {
   return age < WF_STAMP_FLOOR_SECONDS ? "" : ` · ${fmtShort(age)} ago`;
 }
 
-/* The claims a `base-broken` stop still waits on, read as the trunk-red
-   supervisor's `held_by` reads them. A claim fixed since the stop is dropped.
-   A stop that named none waits on every open claim. Null while the trunk-red
-   record is unreadable, since the page cannot tell open from fixed then. */
+/* The claims a `base-broken` stop still waits on, matching the server's
+   `held_by`. A stop naming none waits on every open claim. Null while the record
+   is unreadable. */
 function heldTrunkRedClaims(named) {
   const p = panel("trunk_red");
   if (!p.present || !p.ok) return null;
@@ -389,35 +315,23 @@ function wfDisplay(number) {
   const wf = WFLOW[String(number)];
   if (!wf) return null;
   const ticks = [];
-  // A converge review covers only the areas its classifier found subject
-  // matter for, so its tick is never bare: "review ✓ (3 of 6)" is the whole
-  // point — READY across two areas and READY across six are different claims,
-  // and hiding the difference is the same failure as a skipped gate reporting
-  // green. A run with no classification recorded says so instead of implying
-  // a deliberate full pass.
+  // A converge review covers only the areas it classified, so the tick shows the
+  // share: READY across two areas is a weaker claim than READY across six.
   if (wf.review === "ready" && !wf.review_stale) ticks.push(`review ✓${reviewScopeSuffix(wf)}`);
   if (wf.gate === "passed" && !wf.gate_stale) ticks.push("gate ✓");
-  // Converge state, in the order that answers "what is happening to this
-  // branch". Two independent sources: the session (read from zmx on every
-  // poll, so never stale, but only says running/ended) and the artifact (the
-  // detail, and the only thing that can say *why* a run stopped). A settled
-  // READY/ADDRESS_FIRST verdict needs no case here — the server already folds
-  // it into wf.review.
+  // Converge state from two sources: the session (live, but only running or ended)
+  // and the artifact (the detail, and the only source for why a run stopped).
   const cv = wf.converge || null;
   const cs = wf.converge_session || null;
-  // The `/pr` run's own session, resolved server-side from the number it
-  // labelled itself with. A run keyed by a todo id could never reach a card
-  // before this, so the pull request it had just opened showed no session at
-  // all while the run was sitting right there working on it.
+  // The work session, resolved by the server from the number it
+  // labelled itself with.
   const ws = wf.work_session || null;
-  // Whether that session is still there in any form. `ended` is its Claude
-  // having exited; anything else is a process alive, and a process alive is
-  // the one thing that can contradict an artifact claiming the run died.
+  // `ended` means its Claude exited. A live process is the one thing that can
+  // contradict an artifact claiming the run died.
   const workAlive = ws === "running" || ws === "idle";
   const parked = cv && !cv.stale ? cv.stop : null;
-  // Not the branch's to fix and nothing to answer: the board's trunk-red lead
-  // fixes the trunk, and the board restarts this converge once its claims are
-  // fixed. So it is never drawn as waiting on the reader, stale tree or not.
+  // The trunk-red lead fixes the trunk and the board restarts this converge, so it
+  // is never drawn as waiting on the reader.
   if (cv && cv.stop === "base-broken" && !cv.running) {
     const named = cv.trunk_red_claims || [];
     const held = heldTrunkRedClaims(named);
@@ -434,100 +348,55 @@ function wfDisplay(number) {
     return { tone: "warn", label: "converge: waiting on a decision — answer in its session", ticks, rank: 2 };
   if (parked === "needs-approval")
     return { tone: "warn", label: "converge: cycle budget spent — approve more or take over", ticks, rank: 2 };
-  // A settled artifact outranks a live session. The session outliving its run
-  // is ordinary — converge leaves it open so its findings can be read and
-  // answered — and it goes on printing long after the verdict is in: measured
-  // on #4422, the run finished READY and its session was still printing 105
-  // minutes later, while the card said "converge running…" the whole time and
-  // the pull request sat in review instead of Ready. Liveness may contradict an
-  // artifact that claims a run *died*, which is what `workAlive` is for below;
-  // it may not contradict one that says the run *finished*.
+  // A settled artifact outranks a live session, which stays open and printing long
+  // after the verdict. Liveness can contradict a run that claims it died
+  // (`workAlive` below), never one that finished.
   if (cs && cv && !cv.stale && cv.stop && !cv.running && cv.verdict) {
-    // READY is the whole point of the column: work done, next action a merge.
-    // Any other settled verdict stays in the workflow, because findings nobody
-    // has addressed are not a branch that is ready.
+    // Only READY moves the card on. Unaddressed findings stay in the workflow.
     const done = String(cv.verdict).toUpperCase() === "READY";
     return done
       ? { tone: "ok", label: "converge ✓ ready · session open", ticks, rank: 1 }
       : { tone: "warn", label: "converge: address the findings · session open",
           ticks, rank: 2 };
   }
-  // A converge with no session of its own is one hosted in the pull request's
-  // main session, which is where board-converge.sh sends the reader when that
-  // session already holds the worktree. `cv.running` needs a live owner pid
-  // and no stop, so it is liveness enough without a zmx session to confirm it.
+  // No session of its own means the converge runs in the pull request's main
+  // session. `cv.running` needs a live owner pid, so it is liveness enough.
   const hostedConverge = !cs && cv && cv.running && cv.stage === "converge";
   if (cs === "running" || hostedConverge) {
-    // Detail from the artifact only while the artifact agrees the run is live;
-    // a finished artifact beside a live session describes the previous run.
+    // Detail from the artifact only while it agrees the run is live. Otherwise it
+    // describes the previous run.
     const where = cv && cv.running && cv.cycle
       ? `cycle ${cv.cycle}/${cv.budget || "?"} · ${cv.phase || "running"}`
       : cv && cv.running ? (cv.phase || cv.stage || "running") : null;
     const age = cv && cv.running ? wfStampAge(cv) : "";
     return { tone: "warn", label: where ? `converge — ${where}…${age}` : "converge running…", ticks, rank: 3 };
   }
-  // The `/pr` run itself, below converge because converge is the more specific
-  // claim when both are live, and above everything settled because a session
-  // printing right now outranks any artifact describing what it used to be
-  // doing. The stage comes from the artifact and the liveness from the session,
-  // which is the same split the converge line above makes and for the same
-  // reason: only one of the two can be stale.
+  // The work session ranks below converge, the more specific claim, and above anything
+  // settled. The stage comes from the artifact and liveness from the session.
   if (ws === "running") {
     const stage = cv && cv.running ? (cv.phase || cv.stage) : null;
     const age = cv && cv.running ? wfStampAge(cv) : "";
-    return { tone: "warn", label: stage ? `/pr run — ${esc(stage)}…${age}` : "a /pr run is working on this…", ticks, rank: 3 };
+    return { tone: "warn", label: stage ? `work session — ${esc(stage)}…${age}` : "a work session is working on this…", ticks, rank: 3 };
   }
-  // Its session is open but nothing is printing: converge was stopped, or it
-  // finished without writing an artifact. Either way it is not running, and
-  // saying so is the whole point — claiming otherwise is what made the board
-  // untrustworthy.
-  // A live run none of whose transcripts has been written for an hour. Its
-  // session sitting silent says nothing, since it waits at its prompt while the
-  // workflow works; the server judges this from the agents' own writes. A
-  // workflow agent whose reply stalled mid-stream leaves the session waiting
-  // for ever with the artifact still naming its phase, and "not running" alone
-  // read as a run that had ended cleanly.
+  // A live run whose transcripts have not been written for an hour, judged by the
+  // server, since the session waits at its prompt while the workflow works.
   if (cs === "stalled") {
     const where = cv && (cv.phase || cv.stage) || "its run";
     return { tone: "warn", label: `converge at ${esc(where)} has stopped moving${wfStampAge(cv)}`, ticks, rank: 2 };
   }
   if (cs === "idle")
     return { tone: "idle", label: "converge session open, not running", ticks, rank: 4 };
-  // Named from the artifact, never assumed to be converge: `.pr-runs` covers a
-  // whole `/pr` run, and most of them are not converge at all. Blaming converge
-  // for a run that died sends the reader looking through a session that was
-  // never started.
-  // Only while it is about the tree in front of you. "Worktree state unknown"
-  // is a real warning about a real worktree, and once the tree has moved on it
-  // is a warning about a tree that no longer exists — one that outranked, and
-  // so hid, the review and gate state that had happened since.
-  //
-  // And only while nothing is alive to contradict it. "Died" is inferred from
-  // an absent `stop` beside an `owner_pid` that no longer answers, which the
-  // artifact cannot distinguish from a run whose pid it recorded before the
-  // session it is really in — so a live `/pr` session beside a dead artifact
-  // means the inference is simply wrong. That combination was observed on a run
-  // whose work had in fact completed and pushed, reported to the reader as work
-  // lost in an unknown worktree.
+  // Named from the artifact's stage, since most work sessions never converge. Only
+  // while the artifact is about the current tree and no live session contradicts
+  // "died", which is inferred from an owner pid that no longer answers.
   if (cv && cv.dead && !cv.stale && !workAlive)
     return { tone: "bad", label: `${esc(cv.stage || "a run")} died mid-run — worktree state unknown`, ticks, rank: 2 };
-  // A `/pr` session that is there but not printing. Below every settled verdict
-  // and above nothing: it says a run is parked on this pull request, which is
-  // the thing the card could not say at all before, but a parked run is not
-  // news beside a review that has already reached a verdict.
+  // A work session that is there but idle: a parked run, which is news only when
+  // nothing has a verdict yet.
   if (ws === "idle" && !ticks.length && !wf.review && !wf.gate)
-    return { tone: "idle", label: "/pr session open, not running", ticks, rank: 4 };
-  // Same rule as the line above, for the same reason, and it was missed here:
-  // the artifact covers a whole `/pr` run and most of them never converge. A
-  // finished `/pr` that only planned and published leaves `stage: "publish"`
-  // and no verdict at all, so calling it a stale *converge result* named a run
-  // that was never started and told the reader to re-run something that had
-  // already done its job.
-  //
-  // A verdict is what staleness is about. Without one there is nothing to
-  // distrust, so this falls through to the review and gate state below rather
-  // than masking them — which is what made a PR reviewed with the Review button
-  // report on a converge it never had.
+    return { tone: "idle", label: "work session open, not running", ticks, rank: 4 };
+  // A stale verdict only. A finished work run may never have converged and have no
+  // verdict, and then the review and gate state below is what counts.
   if (cv && cv.stale && cv.stop && cv.verdict)
     return { tone: "warn", label: `${esc(cv.stage || "a run")} judged an older tree — ${esc(cv.stale_reason || "re-run it")}`, ticks, rank: 4 };
   if (cs === "ended" && !cv)
@@ -541,14 +410,11 @@ function wfDisplay(number) {
     return { tone: "bad", label: "review: address findings first", ticks, rank: 2 };
   if (wf.gate === "failed" && !wf.gate_stale)
     return { tone: "bad", label: [...ticks, "gate failed — see its log"].join(" · "), ticks, rank: 2 };
-  // Exit 70: the machine never freed a device, so nothing was compiled or
-  // tested. Neither a tick nor a red — the branch was never judged, and the
-  // move is to re-run the gate once the machine is free.
+  // The gate never got a device, so the branch was never judged. Re-run it once
+  // the machine is free.
   if (wf.gate === "blocked" && !wf.gate_stale)
     return { tone: "warn", label: [...ticks, "gate never ran — machine busy, re-run it"].join(" · "), ticks, rank: 4 };
-  // Exit 71: a newer revision arrived for the same work, so this one stood down
-  // without compiling anything. Same shape as blocked, except the gate is owed
-  // on the revision that overtook it rather than on this one.
+  // A newer revision of the same work arrived, so the gate is owed on that one.
   if (wf.gate === "superseded" && !wf.gate_stale)
     return { tone: "warn", label: [...ticks, "gate stood down — a newer revision overtook it"].join(" · "), ticks, rank: 4 };
   if (wf.review_stale)
@@ -566,50 +432,34 @@ function wfStrip(number) {
   return d ? `<div class="wfstrip t-${d.tone}">${esc(d.label)}</div>` : "";
 }
 
-/* How a folded work card says what its session is doing.
-
-   Its own row rather than a word in the workflow strip, because the strip
-   reports one ranked line and drops what it outranks: a `/pr` session that has
-   ended, or one sitting beside a review verdict, has no line there at all. That
-   is fine while the work card is standing next to it and fatal once the card
-   has folded in, so the row carries the state itself. */
+/* How a folded work card says what its session is doing. Its own row, because
+   the workflow strip shows one ranked line and may drop this session's state. */
 function foldedState(t) {
   return t.running
-    ? { tone: "ok", word: "/pr running" }
+    ? { tone: "ok", word: "session running" }
     : { tone: "idle", word: "session ended — Open resumes it" };
 }
 
-/* The work cards this pull request's card is carrying, as compact rows.
-
-   Drawn from the attribution alone. Whether the card is somewhere a reader can
-   see it is the *work panel's* question, not this one: a card that is not on
-   screen carries a row nobody reads, while the panel keeps the real one. */
+/* The work cards folded into this pull request's card, as compact rows. */
 function foldedRows(number) {
   const todos = ((STATE && STATE.todos) || []).filter(t => String(WORK_FOLDED[t.id] || "") === String(number));
   if (!todos.length) return "";
-  // Only where the card's own foot is not already reporting the same wait. That
-  // chip fires when every one of the pull request's sessions is waiting, which
-  // for a pull request whose only session is this one is the identical number
-  // twice on one card.
+  // Only when the card's own waiting chip is not already showing the same wait.
   const cardWaits = !!((WFLOW[String(number)] || {}).attention);
   return todos.map(t => {
     const stalled = cardWaits ? null : (WORK_ATTENTION[t.id] || null);
     const st = foldedState(t);
-    // Two lines, because one cannot hold them at the width a column really
-    // is: flexed onto a single row the name is what gives way, and a row
-    // reading "session ended · 3h · Open" over a card carrying two runs names
-    // neither of them.
+    // Two lines, since on one the name is what gets squeezed out at column width.
     return `<div class="foldwork${stalled ? " waiting" : ""}">
       <div class="fwtop"><b>${esc(cardName(t))}</b>
         <button class="rbtn tiny" data-todo="opensession" data-id="${esc(t.id)}"
-          title="Open the /pr run that opened this pull request">Open</button></div>
+          title="Open the work session that opened this pull request">Open</button></div>
       <div class="fwmeta"><span class="t-${st.tone}">${esc(st.word)}</span>
         <span class="age">${t.started_at ? ageSpan(t.started_at) : ageSpan(t.created_at)}</span>
         ${stalled ? `<span class="chip accent" title="This run's session has been sitting at its prompt this long.">waiting ${ageSpan(stalled, "waitchip", true)}</span>` : ""}</div></div>`;
   }).join("");
 }
-// Which PR view the runner was opened from, so closing the runner returns
-// there rather than dumping the reader on the main board.
+// The PR view the runner was opened from, so closing it returns there.
 let RUNNER_FROM_PR = null;
 // The view-hash the runner was opened over, so Close lands back on it.
 let RUNNER_RETURN = null;
@@ -624,7 +474,6 @@ const PR_ACTIONS = [
   { id: "rebase", label: "Rebase", hint: "Rebase onto the base branch" },
 ];
 
-// What a PR button's tooltip says, naming the command it types.
 function prActionHint(spec, pr) {
   const typed = spec.id === "open" ? "" : actionCommand(spec.id, pr);
   return typed ? `${spec.hint}. Types ${typed}` : spec.hint;
@@ -634,26 +483,18 @@ function prByNumber(number) {
   return ((STATE && STATE.pulls) || []).find(p => String(p.number) === String(number)) || null;
 }
 
-/* The open view rides in the URL hash, so a browser refresh lands back on the
-   same screen instead of dumping the reader on the main board. `replaceState`
-   rather than assigning `location.hash`, which would grow history and turn the
-   back button into a tour of every card ever opened. */
+/* The open view lives in the URL hash so a refresh returns to it. `replaceState`
+   keeps it out of the back button's history. */
 function setViewHash(hash) {
   const url = new URL(location.href);
   url.hash = hash || "";
   history.replaceState(null, "", url);
 }
 
-/* Open whichever view a view-hash names. Split out of `restoreView` so the same
-   mapping serves a reload and a return: closing the runner has to land back on
-   the screen it was opened over, and that screen is already described exactly by
-   the hash it set. Doing it by remembering an id instead needs a second variable
-   per kind of view, and the one that existed got the kinds wrong — a work
-   session's id is twelve hex characters, so returning to it through `pr=` names
-   a pull request that does not exist. */
-// The runner carries the tab it shows, so a reload lands on that device rather
-// than on whichever lane happens to be first. A bare `runner` is still read, for
-// a page that set it before the tab was recorded.
+/* Opens the view a view-hash names. Shared by a reload and by closing the runner,
+   which returns to the hash it was opened over. */
+// The runner hash carries its tab so a reload returns to that device. A bare
+// `runner` is still accepted.
 const RUNNER_HASH = /^runner(?:=([A-Za-z0-9_.-]+))?$/;
 
 function openViewForHash(h) {
@@ -678,14 +519,8 @@ async function openPRView(number) {
   setViewHash(`pr=${PRVIEW}`);
   el("prview").hidden = false;
   renderPRView();
-  // Attach whatever this pull request already has, and start nothing. Opening a
-  // view used to create a session, which meant browsing five pull requests left
-  // five Claude processes running and no way to see that it had happened.
-  //
-  // Newest first, so coming back to a pull request lands on the review that was
-  // just started rather than on the session that happens to be called "main".
-  // A converge that is running comes before all of them: it is the thing in
-  // flight, and a main session opened after it to watch it otherwise hid it.
+  // Attach what this pull request already has and start nothing, so browsing leaves
+  // no Claude running. A running converge comes first, then newest first.
   try {
     const res = await fetch(`/api/sessions?pr=${encodeURIComponent(number)}`);
     const body = await res.json();
@@ -700,26 +535,15 @@ async function openPRView(number) {
   } catch (err) { /* the buttons still work */ }
 }
 
-/* What the app reported it was costing, drawn under the controls that ran it.
-
-   The app logs one `vitals cpu=… mem=…` line every couple of seconds in a Debug
-   build and the runner already relays its output, so this is a chart of
-   something the board was being handed all along. Xcode's own gauges answer the
-   same question and only while Xcode is attached; the point of reading it from
-   the log is that it is still there afterwards.
-
-   Drawn as an inline SVG polyline rather than through a charting library: two
-   series of a few hundred points is thirty lines of path building, and a
-   dependency here would be a vendored file to keep current for the sake of a
-   sparkline. */
+/* A chart of the app's `vitals cpu=… mem=…` log lines, drawn under the run
+   controls. Inline SVG, so there is no charting library to vendor. */
 function sparkline(values, klass) {
   const points = values.filter(v => typeof v === "number" && isFinite(v));
   if (points.length < 2) return "";
   const hi = Math.max.apply(null, points);
   const lo = Math.min.apply(null, points);
-  // A flat series would divide by zero and, worse, draw a line at the top of
-  // the box as though it were a peak. Given a floor it sits along the bottom,
-  // which is what "nothing is happening" should look like.
+  // A flat series gets a floor, so it sits along the bottom rather than reading as
+  // a peak.
   const span = hi - lo > 0.0001 ? hi - lo : 1;
   const w = 100, h = 28;
   const path = points.map((v, i) => {
@@ -738,10 +562,8 @@ function vitalsRow(label, values, unit, klass) {
   if (!points.length) return "";
   const last = points[points.length - 1];
   const peak = Math.max.apply(null, points);
-  // One decimal at every magnitude, which is what the app measured. Rounding
-  // megabytes to whole numbers above 100 was the first version and it hides the
-  // reading this exists for: a leak that adds a few hundred kilobytes a minute
-  // shows as a flat number for ten minutes and then a step.
+  // One decimal at every size, so a slow leak shows as a steady climb rather than
+  // a sudden step.
   return `<div class="vrow">
     <span class="vlabel">${esc(label)}</span>
     ${sparkline(values, klass)}
@@ -753,9 +575,7 @@ function vitalsRow(label, values, unit, klass) {
 function renderVitals() {
   const host = el("pv-vitals");
   if (!host) return;
-  // The run for this pull request, whichever lane it was started on. A run for
-  // a different pull request says nothing about this one and is not drawn as
-  // though it did.
+  // This pull request's run, whichever lane it was started on.
   const runs = appRuns().filter(r => String(r.pr || "") === String(PRVIEW) && (r.vitals || []).length);
   const run = runs.sort((a, b) => (b.vitals || []).length - (a.vitals || []).length)[0];
   if (!run) { host.hidden = true; host.innerHTML = ""; return; }
@@ -783,47 +603,28 @@ function renderVitals() {
     </div>${rows}`;
 }
 
-/* The conversations that can be brought back, and the action that does it.
-
-   `main` is the odd one out: its own button already resumes rather than
-   replacing, so it needs no reopen action and routes to that instead of a
-   second one doing the same thing. `review` and `converge` are the two whose
-   buttons deliberately mint a fresh conversation, which is exactly why they
-   need a way back — pressing Converge on a pull request whose session had been
-   reclaimed left the old conversation on disk with nothing pointing at it. */
+/* Conversations that can be brought back, and the action that does it. `main`
+   already resumes from its own button. `review` and `converge` mint a fresh
+   conversation, so they need a way back to the old one. */
 const REOPENABLE = [
   { kind: "main", label: "Bring back Claude", action: "open" },
   { kind: "review", label: "Bring back Review", action: "reopen-review" },
   { kind: "converge", label: "Bring back Converge", action: "reopen-converge" },
 ];
 
-/* How recently a conversation must have been written for opening the pull
-   request to bring it back on its own.
-
-   Two failures either side of it. Reviving nothing is what left a reader
-   looking at a pull request they were working on ten minutes ago being told no
-   session is running, with the conversation sitting on disk. Reviving
-   everything is what `openPRView` already refuses for *new* sessions — browsing
-   five pull requests would leave a Claude running behind each of them — and an
-   old conversation revived on sight is that same cost for work nobody is
-   carrying on with today.
-
-   Half a day, so yesterday evening's work is still yours when you sit down, and
-   a pull request you last touched last month is not. */
+/* How recently a conversation must have been written to be revived just by
+   opening its pull request, so browsing does not start a Claude for old work. */
 const REVIVE_WITHIN_SECONDS = 12 * 60 * 60;
 
-/* The one to bring back on sight: the most recently written conversation, if it
-   is recent enough to count as work in progress. Most recent rather than a
-   preferred kind, because what the reader was last doing is the thing they mean
-   to carry on with, and the board cannot know better than the clock. */
+/* The conversation to revive on sight: the most recently written one, if it is
+   recent enough to be work in progress. */
 function reviveOnOpen(ages) {
   return REOPENABLE
     .filter(r => ages[r.kind] != null && ages[r.kind] <= REVIVE_WITHIN_SECONDS)
     .sort((a, b) => ages[a.kind] - ages[b.kind])[0] || null;
 }
 
-// How long ago the freshest of them was written, which is the one the copy
-// speaks about: it is the closest thing to "when you last worked on this".
+// The age of the freshest conversation, which the copy describes.
 function newestAge(ages) {
   const all = Object.keys(ages).map(k => ages[k]).filter(v => v != null);
   return all.length ? Math.min.apply(null, all) : null;
@@ -836,10 +637,8 @@ function reopenButtons(ages) {
     .join(" ");
 }
 
-/* Said in the terminal's own box, because that is where the reader is looking
-   for the session. A pull request whose review finished and had its session
-   reclaimed shows that review's saved output here — a verdict whose findings
-   cannot be read any more is half an answer. */
+/* Shown in the terminal's box, where the reader looks for the session. A
+   reclaimed review shows its saved output here. */
 async function showNoSession() {
   const pr = PRVIEW;
   closeTerminal();
@@ -850,22 +649,15 @@ async function showNoSession() {
     const res = await fetch(`/api/review?pr=${encodeURIComponent(pr)}`);
     if (res.ok) saved = await res.json();
   } catch (err) { /* the plain message below still stands */ }
-  // The reader may have moved on, or a button may have mounted a terminal
-  // while this fetch was in flight — that content wins.
+  // The reader may have moved on, or a terminal mounted during the fetch.
   if (PRVIEW !== pr || TERM_SESSION || !host.isConnected) return;
   const ages = saved && saved.resumable && typeof saved.resumable === "object" ? saved.resumable : {};
   const buttons = reopenButtons(ages);
   const savedOutput = saved && saved.text && (saved.review || {}).verdict
     ? `<pre class="savedreview">${esc(saved.text)}</pre>` : "";
 
-  // Work in progress comes back on sight rather than behind a button: opening
-  // the view is the intent to carry on with it, so a second thing to notice is
-  // one too many. Every reopen action resumes and never restarts, and mounts
-  // the terminal itself once the session is up.
-  //
-  // Once per landing, guarded on the pull request rather than on a flag, so
-  // moving to another one and back revives again while the poll that re-runs
-  // this does not stack a second launch on the first.
+  // Recent work is revived on sight, without a button. Once per pull request, so
+  // the poll re-running this cannot stack a second launch.
   const revive = reviveOnOpen(ages);
   if (revive && PRVIEW_REVIVED !== pr) {
     PRVIEW_REVIVED = pr;
@@ -877,14 +669,8 @@ async function showNoSession() {
   }
 
   if (savedOutput) {
-    // The conversation behind this output usually survives its session, so
-    // offer it back rather than leaving Review — which deliberately replaces it
-    // — as the only way forward. Only offered when the board has checked there
-    // is really something to reopen; otherwise the note stands on its own.
-    // Anything recent enough to be work in progress was already brought back
-    // above, so whatever is left here was last touched a while ago. Said as an
-    // age rather than as "reclaimed", which describes what the board did rather
-    // than what the reader wants to know.
+    // Offer the surviving conversation back, so Review, which replaces it, is not
+    // the only way on. Anything recent was revived above, so the note gives its age.
     const note = buttons
       ? `These sessions are not running. Their conversations are still here, last
          written ${esc(fmtShort(newestAge(ages)))} ago — bring one back to ask it
@@ -897,10 +683,8 @@ async function showNoSession() {
     if (pre) pre.scrollTop = pre.scrollHeight;
     wireReopen(host);
   } else if (buttons) {
-    // Not "yet": a conversation is on disk and one press away. Saying nothing
-    // has been started here is what sent the reader to Converge, which mints a
-    // new conversation and leaves the old one with nothing pointing at it. Old
-    // enough that it was not brought back on its own, so the age is the point.
+    // Not "yet": a conversation is one press away, and Converge would start a new
+    // one instead.
     host.innerHTML = `<div class="savednote">No session is running for this pull request. Its last
       conversation was written ${esc(fmtShort(newestAge(ages)))} ago and is still here — bring it
       back to carry on, or Review and Converge each start a fresh one. ${buttons}</div>`;
@@ -922,9 +706,8 @@ function wireReopen(host) {
 
 function closePRView() {
   el("prview").hidden = true;
-  // An override is answered in front of the reason it was shown for. Carried
-  // out of the view, it would be a destructive action armed on a pull request
-  // nobody is looking at any more, fired by the first press after coming back.
+  // An armed override stays with its view, so it never fires on a pull request
+  // nobody is looking at.
   [...PR_ACTION_ARMED].filter(k => k.startsWith(`${PRVIEW}:`))
     .forEach(k => PR_ACTION_ARMED.delete(k));
   PRVIEW = null;
@@ -934,14 +717,9 @@ function closePRView() {
   closeTerminal();
 }
 
-// A markdown subset, rather than a library.
-//
-// What lands here is a pull-request body: headings, paragraphs, bullets, inline
-// code, fences, bold and links, and nothing else the board has ever seen. A
-// renderer for that is thirty lines; a dependency for it is a vendored file to
-// keep current and a second thing that can be wrong about `<script>`. Escaping
-// happens first and every construct is built from escaped text, so a body is
-// never a way into this page.
+// A markdown subset for pull request bodies: headings, paragraphs, bullets,
+// inline code, fences, bold and links. Text is escaped first and every construct
+// is built from escaped text, so a body cannot inject markup.
 function prMarkdown(src) {
   const lines = String(src || "").split("\n");
   const inline = (t) => esc(t)
@@ -977,8 +755,8 @@ function prMarkdown(src) {
   return out.join("\n");
 }
 
-// Fetched once per pull request, per board run. The endpoint caches too; this
-// is what stops re-opening the drawer costing a round trip.
+// Fetched once per pull request per board run, so reopening the drawer costs no
+// round trip.
 const PR_DETAIL = new Map();
 let PR_DESC_TAB = 0;
 
@@ -1000,8 +778,7 @@ function renderPRDesc(number, detail) {
     ["Description", () => detail.body
       ? `<div class="md">${prMarkdown(detail.body)}</div>`
       : `<div class="empty">This pull request has no description.</div>`],
-    // Only offered when there is one. A body with no headings is short enough
-    // that an outline of it would be a list of nothing.
+    // Only when there are headings to list.
     ...(headings.length ? [["Outline", () =>
       `<div class="prjump">${headings.map((h, i) =>
         `<button data-pv-jump="${i}">§ ${esc(h)}</button>`).join("")}</div>`]] : []),
@@ -1032,34 +809,18 @@ function renderPRDesc(number, detail) {
   });
 }
 
-/* The prompt backlog: what to ask this session next, in order.
-
-   A session already running is the one place the board had nothing to say about
-   work that has been thought through but not yet asked for. The work cards
-   answer that for work with no session; this answers it for work with one.
-
-   Read when the drawer opens rather than carried on the snapshot, following the
-   description drawer beside it: these are paragraphs, there is one list per
-   session, and the two-second poll would be carrying every session's words to
-   render none of them. Only the counts ride the snapshot, for the toggle.
-
-   It owns a textarea somebody is typing into, so nothing on the poll may redraw
-   it — it is rewritten only by its own actions, and `renderPRView`'s text-only
-   tail never reaches inside it. */
+/* The prompt backlog for this session, read when the drawer opens. It owns a
+   textarea being typed into, so only its own actions redraw it. */
 let BACKLOG_SUBJECT = null;
 let BACKLOG_DATA = null;
 let BACKLOG_SENT_OPEN = false;
 let BACKLOG_EDITING = null;
-/* Whether Run has been pressed once against a session that is busy. The second
-   press sends anyway — the same arm-then-confirm the merge button uses, because
-   both are "I know, do it" over a refusal the board means. */
+/* Whether Run was pressed once against a busy session. The second press sends
+   anyway. */
 let BACKLOG_ARMED = false;
 
-/* Which backlog the view in front of the reader belongs to.
-
-   A work card is keyed by the card's id and not by its session name: the name
-   is derived from the id, the card outlives any one session, and keying on the
-   name would strand the queue the moment a session was parked and reopened. */
+/* Which backlog the view belongs to. A work card is keyed by its id, not its
+   session name, so the queue survives the session being parked and reopened. */
 function backlogSubject() {
   if (!PRVIEW) return null;
   const work = String(PRVIEW).startsWith("work:") ? String(PRVIEW).slice(5) : null;
@@ -1068,9 +829,8 @@ function backlogSubject() {
   return card ? `work-${card.id}` : null;
 }
 
-/* How many prompts a subject has queued, from the snapshot rather than a read.
-   Absent means none, which is also what a board that could not list them says —
-   the drawer opening is what tells the difference, and it says so when it does. */
+/* How many prompts a subject has queued, from the snapshot. Absent means none or
+   unreadable, which only opening the drawer tells apart. */
 function backlogCount(subject) {
   return (((STATE && STATE.backlog_counts) || {})[subject]) || 0;
 }
@@ -1099,9 +859,7 @@ function wireBacklog() {
   };
 }
 
-/* The toggle's own words. Written on every poll as well as on every press,
-   because the count moves under the reader — a prompt fired from this drawer
-   changes it, and so does the same board open in another tab. */
+/* Updated on every poll too, since other tabs and runs change the count. */
 function labelBacklogToggle() {
   const toggle = el("pv-backlog-toggle");
   const pane = el("pv-backlog");
@@ -1120,9 +878,7 @@ async function openBacklog() {
   const pane = el("pv-backlog");
   if (!pane) return;
   if (!subject) {
-    // A work session with no card behind it any more. Saying so beats an empty
-    // drawer, which reads as a queue that was lost rather than one that never
-    // had anywhere to live.
+    // A work session with no card: say so rather than show an empty drawer.
     pane.innerHTML = `<div class="empty">This session has no saved card, so there is
       nowhere to keep a backlog for it.</div>`;
     return;
@@ -1154,16 +910,13 @@ async function backlogPost(payload) {
       toast(body.error || `that did not work (${res.status})`, null, true);
       return false;
     }
-    // Redrawn from what the store says rather than from what the page believed,
-    // so the order on screen can never disagree with the order on disk.
+    // Redrawn from the store's answer, so the order on screen always matches disk.
     if (body.items) BACKLOG_DATA = { items: body.items, sent: body.sent || [] };
-    // Adding and reordering are their own confirmation — the row appears, or it
-    // moves. A toast on each arrow press is noise over a list being sorted.
+    // Add and move confirm themselves: the row appears or moves.
     if (payload.action !== "add" && payload.action !== "move") {
       toast(body.message, null, false);
     }
-    // The count on the toggle and the card's own waiting chip both move on a
-    // run, and neither is this drawer's to redraw.
+    // A run moves the toggle's count and the card's chip, so refetch the state.
     ETAG = null;
     poll();
     return true;
@@ -1277,13 +1030,8 @@ async function backlogAction(what, id) {
     return;
   }
   if (what === "run") {
-    // The first press always goes to the server, and the server is the gate: it
-    // reads the session's live screen, while everything the page knows about
-    // idleness comes from the waiting clock, which only counts a session as
-    // waiting after a minute of it. Arming off that would cost a second press
-    // on a session that went quiet moments ago and would have taken the prompt
-    // perfectly well. So the override arms on a real refusal, whose reason is
-    // already in the toast, rather than on the page's own weaker guess.
+    // The first press always goes to the server, which reads the live screen. The
+    // page's own idle guess lags by a minute.
     const force = BACKLOG_ARMED;
     BACKLOG_ARMED = false;
     if (!await backlogPost({ action: "run", force })) BACKLOG_ARMED = true;
@@ -1291,16 +1039,8 @@ async function backlogAction(what, id) {
   }
 }
 
-/* The conversations a fresh Review or Converge has replaced.
-
-   A fresh run mints a new id and the board remembers only the newest, so what
-   it replaced stayed on disk with nothing pointing at it — present, complete
-   and unreachable, which to the reader is the same as destroyed. The store
-   keeps the last few ids per kind now, and this is the way back to one.
-
-   Kept behind a toggle that hides itself when there is nothing to show, rather
-   than a panel that is empty most of the time: a pull request only has these
-   once something has actually been replaced. */
+/* The conversations a fresh Review or Converge replaced, so the reader can get
+   back to one. Hidden behind a toggle while there are none. */
 function renderPastSessions() {
   const toggle = el("pv-past-toggle");
   const pane = el("pv-past");
@@ -1340,21 +1080,13 @@ function renderPRView() {
   if (work) {
     el("pv-num").textContent = lead ? `${trunkRedName()} red` : ask ? "ask" : coord ? "coordinator" : "new work";
     el("pv-gh").hidden = true;
-    // Removing goes through the same handler the list row uses, so the prompt
-    // is named in the confirmation and the removal still offers its undo. The
-    // view closes first: leaving it open on a card that no longer exists is
-    // how you end up pressing Bring back on nothing.
-    //
-    // What that handler takes is the saved prompt's id, and what this view is
-    // keyed by is its zmx session name. Handing over the name removed nothing
-    // and said "already gone" while doing it, so the card was still there
-    // afterwards and the button read as broken. The card is resolved here.
+    // Removing reuses the list row's handler, so the prompt is named and undo is
+    // offered. That handler takes the saved prompt's id, not the session name, so the
+    // card is resolved here. The view closes first.
     const rm = el("pv-remove");
     if (rm) {
       const card = ((STATE && STATE.todos) || []).find(t => t.session === work);
-      // The lead has no card to remove, and the board brings it back while
-      // dev is red, so a Remove here could only ever say it did nothing. The
-      // ask session and the coordinator have no card either.
+      // The trunk-red lead, the ask session and the coordinator have no card to remove.
       rm.hidden = own;
       rm.onclick = () => {
         if (!card) { toast("this session has no saved prompt to remove", null, true); return; }
@@ -1367,7 +1099,7 @@ function renderPRView() {
       el("prviewbody").innerHTML = `
       <div class="rmain">
         <div class="rhero">
-          <div class="rk">${own ? "the board's own session, no pull request" : "/pr — no pull request yet"}</div>
+          <div class="rk">${own ? "the board's own session, no pull request" : "work session, no pull request yet"}</div>
           <h3 id="pv-title"></h3>
           <!-- The state line carries the backlog toggle beside it, so the id
                moves onto a span of its own: the container is now a row of
@@ -1417,8 +1149,7 @@ function renderPRView() {
   }
   const pr = prByNumber(PRVIEW);
   el("pv-num").textContent = `#${PRVIEW}`;
-  // Remove is a saved prompt's action; a pull request is not the board's to
-  // delete, so the button never appears on one.
+  // A pull request is not the board's to delete.
   if (el("pv-remove")) el("pv-remove").hidden = true;
   // A pull request the board has not read links by the configured repo, and
   // a board with no repo draws no link.
@@ -1435,11 +1166,8 @@ function renderPRView() {
       : [verdictWord(pr), behind].filter(Boolean).join(" · ")
     : "this pull request is not in the board's current read";
 
-  // Built once per pull request, then only the words are updated. Rebuilding the
-  // markup on every poll destroyed the terminal mounted inside it, which is why
-  // the session appeared for a moment and then vanished: the element xterm had
-  // rendered into no longer existed two seconds later. Anything that changes
-  // while the view is open is written as text into the nodes below.
+  // Built once per pull request, then only the text is updated. Rebuilding would
+  // destroy the terminal mounted inside.
   if (PRVIEW_BUILT !== PRVIEW) {
     el("prviewbody").innerHTML = `
       <div class="rmain">
@@ -1491,14 +1219,10 @@ function renderPRView() {
         </div>
       </div>`;
     PRVIEW_BUILT = PRVIEW;
-    // Wired inside the build, which happens once per pull request — the poll
-    // below only rewrites text, so binding out here would re-bind every two
-    // seconds. The drawer starts closed on a pull request the reader has just
-    // opened, and its tab resets with it.
+    // Wired here because this runs once per pull request. The drawer and its tab
+    // reset when a pull request opens.
     PR_DESC_TAB = 0;
-    // Rendered on every open rather than once, because the chain moves under
-    // the reader: merging a parent re-points its child at the trunk, and a
-    // panel still drawing the old shape is worse than no panel.
+    // Rendered on every open, since merging a parent re-points its child at the trunk.
     const stackToggle = el("pv-stack-toggle");
     const stack = el("pv-stack");
     if (stackToggle && stack) {
@@ -1520,9 +1244,7 @@ function renderPRView() {
         }
         desc.hidden = false;
         descToggle.textContent = "Hide description";
-        // Read on the first open rather than with the snapshot: the snapshot
-        // covers every open pull request every 45 seconds, and this is wanted
-        // for one of them, occasionally.
+        // Read on first open: it is wanted rarely, for one pull request.
         el("pv-desc-pane").innerHTML = `<div class="empty">Reading the description…</div>`;
         try {
           renderPRDesc(number, await prDetail(number));
@@ -1556,27 +1278,20 @@ function renderPRView() {
     : "";
   el("pv-title").textContent = pr ? pr.title : `#${PRVIEW}`;
   el("pv-state").textContent = state;
-  // Written on every poll rather than at build time, because a branch starts
-  // conflicting while its view is open — trunk moves underneath it — and the
-  // reader is then looking at a header that says it merges cleanly.
+  // Written on every poll, since a branch can start conflicting while it is open.
   if (el("pv-conflict")) el("pv-conflict").innerHTML = gone ? "" : conflictChip(pr);
-  // Redrawn on every poll, because the samples arrive while the view is open —
-  // a chart built once at mount would be the first two seconds of the run for
-  // as long as anybody looked at it.
+  // Redrawn on every poll, since samples keep arriving while the view is open.
   labelBacklogToggle();
   renderPastSessions();
   renderVitals();
   renderHeads(pr);
   refreshHistory(pr);
-  // Withheld while a session is still printing, exactly as the card's own exit
-  // is: Remove ends every session this pull request has, and a merge run keeps
-  // working long after the merge — rebasing stacked children, closing resolved
-  // issues. The two must agree, or the view offers what the deck refuses.
+  // Withheld while a session still prints, like the card's own exit: Remove ends
+  // every session, and a merge run keeps working after the merge.
   const pvDismiss = el("pv-dismiss");
   if (pvDismiss) pvDismiss.hidden = !gone || WF_BUSY.has(String(PRVIEW));
-  // A button the config gives no command is not drawn. Converge also needs
-  // the branch's worktree and will not create one, so it is withheld rather
-  // than offered and refused.
+  // A button with no configured command is not drawn. Converge also needs the
+  // branch's worktree, so it is withheld without one.
   for (const a of PR_ACTIONS) {
     const b = el(`pv-act-${a.id}`);
     if (b && a.id !== "open") b.hidden = !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree));
@@ -1602,9 +1317,8 @@ function renderPRView() {
       pvSel.dataset.built = grouped;
       if (keep) pvSel.value = keep;
     }
-    // Each pull request opens on the target its labels point at. A pick of the
-    // reader's own holds until another pull request is opened; until then the
-    // default follows the labels, which can arrive after the view does.
+    // Each pull request opens on the target its labels point at, which can arrive
+    // after the view. The reader's own pick holds until another pull request opens.
     const offered = id => [...pvSel.options].some(o => o.value === id);
     if (pvSel.dataset.pr !== String(PRVIEW)) {
       pvSel.dataset.pr = String(PRVIEW);
@@ -1625,9 +1339,8 @@ function renderPRView() {
   const live = el("pv-live");
   if (live) {
     const d = wfDisplay(PRVIEW);
-    // "open", not "running": this list is which sessions exist, which says
-    // nothing about whether anything is happening in them. Whether work is
-    // actually in flight is the workflow label appended after it.
+    // "open", not "running": this lists sessions that exist. The workflow label
+    // says whether work is in flight.
     const bits = [PRVIEW_LIVE.length ? `${PRVIEW_LIVE.join(" + ")} open` : "no session"];
     if (d) bits.push(d.label);
     const shown = openSessionKind(PRVIEW);
@@ -1635,10 +1348,7 @@ function renderPRView() {
       `<span class="pvkind${k === shown ? " on" : ""}" data-view-kind="${esc(k)}">${esc(k)}</span>`);
     live.innerHTML = (kinds.length ? `${kinds.join(" + ")} open` : "no session")
       + (d ? ` · ${esc(d.label)}` : "");
-    // The workflow label is a whole sentence and this chip shares its row with
-    // every control, so it is the thing that gives way when the row is tight.
-    // Carrying the full text as the title is what keeps a truncated warning
-    // readable rather than merely present.
+    // The label is what truncates on a tight row, so the title carries it in full.
     live.title = bits.join(" · ");
     live.style.color = d ? `var(--${d.tone})` : PRVIEW_LIVE.length ? "var(--ok)" : "var(--faint)";
   }
@@ -1647,44 +1357,20 @@ function renderPRView() {
   applyPrActionBusy();
 }
 
-// One session action at a time, per pull request.
-//
-// These take seconds — the board creates a zmx session, waits for Claude to
-// draw its prompt, then types the command — and the buttons stayed live
-// throughout, so a second press landed while the first was still working.
-//
-// For `review` that was destructive rather than merely wasteful. It mints a
-// fresh conversation id and overwrites the stored one, so the second press
-// forgot the first review's conversation, and it restarts the session, so it
-// killed the Claude that was already running. Both presses also target the same
-// session name, so the first press's delayed keystrokes could land in the second
-// press's session. The visible symptom was a session appearing and being
-// replaced; the invisible one was a conversation left on disk with nothing
-// pointing at it.
-//
-// Guarded here rather than only on the buttons because the guard has to cover
-// the action, not one route to it: the keyboard and the card both reach this.
+// One session action at a time per pull request: a second press mid-launch would
+// replace the session and its conversation. Guarded here to cover every route.
 const PR_ACTION_BUSY = new Set();
 
-/* The actions a refusal has offered to let through, keyed "<pr>:<action>".
-
-   Armed by the server rather than before the round trip, which is the whole
-   difference from the merge button beside it: only the server can see that a
-   session is mid-turn, so a confirm armed here in advance would be guessing.
-   The next press carries `force`, and anything else clears it. */
+/* Actions a refusal offered to let through, keyed "<pr>:<action>". The next
+   press carries `force`, anything else clears it. */
 const PR_ACTION_ARMED = new Set();
 
-// Derived from the set rather than set as a flag, because the view re-renders
-// while an action is in flight — a `disabled` written onto the old buttons is
-// gone the moment they are replaced, which handed back exactly the double press
-// this prevents. Every render ends by asking again.
+// Derived from the set on every render, since the view rebuilds its buttons
+// while an action is in flight.
 function applyPrActionBusy() {
   const busy = [...PR_ACTION_BUSY].some(k => k.startsWith(`${PRVIEW}:`));
   document.querySelectorAll("[data-pv-act]").forEach(b => {
     b.disabled = busy;
-    // Written here for the same reason the disabled flag is: the view rebuilds
-    // while an action is in flight, so anything set on the old buttons is gone
-    // the moment they are replaced.
     const armed = PR_ACTION_ARMED.has(`${PRVIEW}:${b.dataset.pvAct}`);
     const spec = PR_ACTIONS.find(a => a.id === b.dataset.pvAct);
     b.classList.toggle("armed", armed);
@@ -1697,11 +1383,8 @@ function applyPrActionBusy() {
   });
 }
 
-/* The kind of session the PR view currently has attached, or "" for none.
-
-   Read off the terminal rather than tracked separately: the attached session is
-   the definition of "the open session", so anything else would be a second
-   answer to the same question, free to disagree with what is on screen. */
+/* The kind of session the PR view has attached, or "". Read off the terminal,
+   so it cannot disagree with the screen. */
 function openSessionKind(pr) {
   const prefix = sessionNames().pr_prefix;
   const name = TERM_SESSION || "";
@@ -1726,45 +1409,31 @@ async function prAction(action, cid) {
     const res = await fetch("/api/session", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      // Fix and Rebase are typed into a session already on screen, so they do
-      // not raise another window over the one being read.
-      // Nothing is attached outside the page any more: the terminal is here.
-      // The session on screen, so a merge is typed into the one being read
-      // rather than opening a third Claude beside it. Sent for every action
-      // because it costs nothing and only `merge` looks at it; the server
-      // checks it against what is actually live rather than trusting it.
+      // `in_kind` lets a merge go into the session on screen rather than a third
+      // Claude. Only `merge` reads it, and the server checks it against what is live.
       body: JSON.stringify({
         pr, action, attach: false, in_kind: openSessionKind(pr), cid: cid || "",
-        // Only ever true on the press after a refusal that said it could be
-        // insisted past, so an override is always deliberate and always
-        // answers a reason the reader has just been shown.
+        // True only on the press after a refusal that allows an override.
         force: PR_ACTION_ARMED.has(key),
       }),
     });
     const body = await res.json().catch(() => ({}));
     const ok = res.ok && body.ok;
-    // Cleared on every outcome: a press that worked has spent the override, and
-    // one refused for a different reason must not still be holding the old one.
+    // Cleared on every outcome, so an override is never reused.
     PR_ACTION_ARMED.delete(key);
     if (!ok && body.retry) {
       PR_ACTION_ARMED.add(key);
       renderPRView();
     }
-    // Reported either way, and it names the pull request it was for: the action
-    // did run, and the reader may well be looking at something else by now.
+    // Named with the pull request: the reader may be looking elsewhere by now.
     toast(ok ? body.message || `${action} on #${pr}` : body.error || `${action} failed`, null, !ok);
-    // Creating a session and launching Claude in it takes seconds, which is long
-    // enough to open another pull request in the meantime. Mounting then put the
-    // session that was asked for into whichever view happened to be open, so a
-    // review of one pull request appeared, running and interactive, under
-    // another one's title. The refresh below already checked this; the mount,
-    // which is the half that actually misleads, did not.
+    // Launching takes seconds and the reader may have opened another pull request,
+    // so never mount this session under it.
     if (PRVIEW !== pr) return;
     // Review replaces its session, so the terminal has to follow it to the new
     // one rather than stay pointed at a session that no longer exists.
     if (ok && body.session) mountTerminal(body.session, true);
-    // Keep the "what is running" chip honest right after an action changed it,
-    // rather than leaving it stale until the next time the view is opened.
+    // Refresh the session chip at once after an action.
     if (ok) {
       fetch(`/api/sessions?pr=${encodeURIComponent(pr)}`)
         .then(r => r.json())
@@ -1778,8 +1447,7 @@ async function prAction(action, cid) {
   } catch (err) {
     toast(`the board could not reach the session: ${err}`, null, true);
   } finally {
-    // Released in `finally` so a failed request re-arms the buttons rather than
-    // leaving the view permanently inert.
+    // Released in `finally`, so a failed request re-enables the buttons.
     PR_ACTION_BUSY.delete(key);
     applyPrActionBusy();
   }

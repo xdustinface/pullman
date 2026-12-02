@@ -3,9 +3,7 @@
 # session kept alive with backoff, and woken only when a line has changed or a
 # heartbeat is due, with just the lines that did.
 #
-# The session backend is a fake and the snapshot a hand-built one: what matters
-# here is when the board decides to start or wake the session and what it tells
-# it, and a real Claude would only make that slow and costly.
+# The session backend is a fake and the snapshot hand-built.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -134,8 +132,7 @@ pulls = [{"number": 7, "state": "OPEN", "base": "dev", "worktree": "/wt", "updat
          {"number": 8, "state": "OPEN", "base": "dev", "worktree": "/wt", "updated_ts": now,
           "head_sha": "bbbbbbbbbb"}]
 board.snapshot = lambda **_: {"panels": {"github": gh}, "pulls": pulls}
-# A healthy machine, so these wake-ups are about pull requests alone and never
-# about whatever the machine running the test has free.
+# A healthy machine, so these wake-ups are about pull requests alone.
 coordinator.read_machine = lambda: {"pressure": "normal", "swap_gb": 1.0, "disk_free_gb": 500.0}
 
 WORKING = "────\n❯\n────\n  ⏵⏵ bypass permissions on\n⏺ Running"
@@ -449,8 +446,7 @@ expect "none None" "no report yet reads as none"
 expect "report 5.0 [8002, 7990] [7990, 8002] [{'pr': 8011, 'question': 'Widen it?'}, {'pr': None, 'question': 'Lane cap?'}] ''" "a report keeps only fields of the right shape"
 expect "not-a-report None" "and a file that is not one is no report"
 
-# Other sessions reply to it by name, and the brief cannot spell a name that
-# depends on the board, so its first message says it.
+# The session name depends on the board, so the first message gives it.
 OUT=$(py <<'PY'
 import pathlib, sys, coordinator, state
 state.adopt(pathlib.Path(sys.argv[1]) / "state-name")

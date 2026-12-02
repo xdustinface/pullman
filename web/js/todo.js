@@ -1,21 +1,10 @@
 "use strict";
 
 // ---------------------------------------------------------------------------
-// Todo: saved work prompts, each startable as a /pr session
+// Todo: saved work prompts, each startable as a work session
 
-/* A work session is a /pr run with no pull request yet, so the view is the
-   session itself: title from the saved prompt, terminal underneath, none of
-   the PR-keyed buttons that would have nothing to act on. */
-// The model a new card is written for, remembered across reloads. The board's
-// own default lives on the server; this is only this browser's last pick in the
-// compose dialog, so it is the one half that belongs in local storage.
-/* The card the compose sheet is editing, or null while it is writing a new one.
-
-   The sheet is one dialog serving both, because a card's prompt, its /pr switch
-   and its model are exactly the three things it already collects — a second
-   dialog would be the same three fields drifting apart. This is what tells the
-   Save button which it is, so it must be cleared on every path that closes the
-   sheet: left set, the next New would silently overwrite the card last edited. */
+/* The card the compose sheet is editing, or null for a new one. Cleared on every
+   path that closes the sheet, or the next New would overwrite the last card edited. */
 let TODO_EDITING = null;
 
 function boardModels() {
@@ -27,10 +16,8 @@ function modelName(id) {
   return found ? found.label : id;
 }
 
-// The empty value is a real choice in both dropdowns and means something
-// different in each: on the board it is "whatever Claude is configured to use",
-// on a card it is "whatever the board is set to". Both are the first option, so
-// the default is what a dropdown falls back to rather than something to find.
+// The empty value means "Claude's default" on the board and "the board's default"
+// on a card. It is the first option in both.
 function modelOptions(selected, emptyLabel) {
   const opts = [{ id: "", label: emptyLabel }].concat(boardModels());
   return opts.map(m =>
@@ -38,31 +25,24 @@ function modelOptions(selected, emptyLabel) {
   ).join("");
 }
 
-// True while a board-default change is in flight. A poll landing in that window
-// still carries the old value, and letting it write the dropdown back would
-// undo the pick in front of the person who just made it.
+// Set while a board-default change is in flight, so a poll does not undo the pick.
 let BOARD_MODEL_BUSY = false;
-// Set while a lane change is in flight, so a poll landing mid-save does not put
-// the dropdown back to the number the board has not accepted yet.
+// Set while a lane change is in flight, so a poll does not undo the pick.
 let BOARD_LANES_BUSY = false;
 
-// Rebuilt only when the markup would actually change, like the device pickers:
-// a poll landing while the list is open must not shut it.
+// Rebuilt only when the markup changes, so a poll never shuts the open list.
 function renderModels() {
   const boardSel = el("boardmodel");
   if (boardSel) {
     const current = (STATE && STATE.settings && STATE.settings.model) || "";
     const wanted = modelOptions(current, "Claude default");
     if (boardSel.innerHTML !== wanted) boardSel.innerHTML = wanted;
-    // The rebuilt options carry `selected`, but a dropdown the user has already
-    // touched holds its own value regardless — so the board's answer has to be
-    // written on. This is what puts a refused change back where it was.
+    // A touched dropdown keeps its own value, so the board's answer is written on.
     if (!BOARD_MODEL_BUSY && boardSel.value !== current) boardSel.value = current;
   }
   const cardSel = el("todo-model");
   if (cardSel) {
-    // Built around whatever the dialog holds, so a poll landing while the
-    // prompt is being written keeps the pick rather than resetting it.
+    // Built around the current pick, so a poll mid-edit keeps it.
     const wanted = modelOptions(cardSel.value, "Board default");
     if (cardSel.innerHTML !== wanted) cardSel.innerHTML = wanted;
   }
@@ -79,14 +59,11 @@ async function setBoardModel(value) {
     });
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.ok) {
-      // Carried locally as well as saved, so the dropdown is not put back to
-      // the old value by the polls between now and the next snapshot.
+      // Carried locally too, so polls before the next snapshot do not undo it.
       if (STATE && STATE.settings) STATE.settings.model = value || null;
       toast(body.message || "saved", previous === value ? null : () => setBoardModel(previous));
     } else {
-      // Nothing local changes on a refusal, so the sync below is what puts the
-      // dropdown back — a select left showing a rejected value is the one way
-      // a setting can look applied while nothing behind it moved.
+      // A refusal changes nothing locally, so the sync below puts the dropdown back.
       toast(body.message || body.error || `the board refused this (${res.status})`, null, true);
     }
   } catch (err) {
@@ -98,9 +75,8 @@ async function setBoardModel(value) {
   poll();
 }
 
-/* The build-lane picker: every count the pool can offer, with what each one
-   leaves an agent. The agent figure comes from the board rather than being
-   worked out here, so the pool's reserve policy lives in one place. */
+/* The build-lane picker. What each count leaves an agent comes from the board, so
+   the pool's reserve policy lives in one place. */
 function renderLanes() {
   const sel = el("boardlanes");
   if (!sel) return;
@@ -118,11 +94,8 @@ function renderLanes() {
     + " — lowering this stops what is building in the lanes it takes, newest first.";
 }
 
-/* The builds standing in the lanes a new count would take.
-
-   Read from the lanes panel the board already sends, so the dialog and the
-   panel can never disagree about what is running where. A lane the board is
-   already holding is not a build and never appears. */
+/* The builds standing in the lanes a new count would take, read from the lanes
+   panel so the two never disagree. */
 function lanesInTheWay(wanted) {
   const s = (STATE && STATE.settings) || {};
   const data = (panel("lanes").data) || {};
@@ -159,12 +132,8 @@ function closeLaneDialog() {
   renderLanes();
 }
 
-/* Whether a lane change still has to be put to the operator.
-
-   Its own function because getting it wrong is invisible: the first version
-   asked again on the way back from the dialog, so Apply closed it and reopened
-   it in the same breath and the button read as dead. Answered from the three
-   things that decide it, and nothing else. */
+/* Whether a lane change still has to be put to the operator. Answered from the
+   three things that decide it, so Apply never reopens the dialog it closed. */
 function laneChangeNeedsAsking(wanted, previous, answered, runningCount) {
   if (answered) return false;
   if (!(wanted < previous)) return false;
@@ -174,9 +143,6 @@ function laneChangeNeedsAsking(wanted, previous, answered, runningCount) {
 async function setBoardLanes(value, stop = [], answered = false) {
   const previous = (STATE && STATE.settings && STATE.settings.lanes) || null;
   const wanted = Number(value);
-  // Lowering past a running build asks which ones to end rather than deciding
-  // for the operator. With nothing in the way, or with the question already
-  // answered in the dialog, there is nothing to ask about.
   const running = lanesInTheWay(wanted);
   if (laneChangeNeedsAsking(wanted, Number(previous), answered, running.length)) {
     openLaneDialog(wanted, running);
@@ -208,8 +174,6 @@ async function setBoardLanes(value, stop = [], answered = false) {
 function renderTrash() {
   const items = (STATE && STATE.trash) || [];
   const btn = el("trashbtn");
-  // Hidden rather than shown empty: a control that never does anything is one
-  // more thing to read past on a board that is already dense.
   if (btn) btn.hidden = items.length === 0;
   const chip = el("trash-count");
   if (chip) chip.textContent = items.length ? `${items.length}` : "";
@@ -220,9 +184,7 @@ function renderTrash() {
     return;
   }
   list.innerHTML = items.map(t => {
-    // A dismissed pull request. Its sessions are what the dismissal ended, so
-    // there is never a live one to report; what it can offer back is the
-    // conversations those sessions were holding, which is what the row says.
+    // Its sessions were ended, so the row offers the conversations they held.
     if (t.pr) {
       const kinds = (t.kinds || []).length
         ? `<span class="chip closed" title="Putting it back reopens ${(t.kinds || []).join(", ")}, each resuming where it stopped.">reopens ${(t.kinds || []).join(", ")}</span>`
@@ -239,9 +201,6 @@ function renderTrash() {
       <button class="rbtn tiny go" data-pr-restore="${esc(t.pr)}">Put back</button>
     </div>`;
     }
-    // The two outcomes are genuinely different and the row has to say which:
-    // a card whose session is still up comes back with its conversation, and
-    // one past the undo window comes back as the prompt alone.
     const keeps = t.running
       ? `<span class="chip" title="Its session is still running, so restoring puts you back in that conversation.">session live</span>`
       : t.session
@@ -254,7 +213,7 @@ function renderTrash() {
         <div class="meta">
           ${t.removed_at ? `removed ${ageSpan(t.removed_at)}` : ""}
           ${keeps}
-          ${t.plain ? `<span class="mono" title="Saved with the /pr switch off.">plain</span>` : ""}
+          ${t.plain ? `<span class="mono" title="Saved to run in a plain Claude session.">plain</span>` : ""}
           ${t.model ? `<span class="mono">${esc(modelName(t.model))}</span>` : ""}
         </div>
       </div>
@@ -263,9 +222,7 @@ function renderTrash() {
   }).join("");
 }
 
-// The board's session for asking anything is always opened through the server,
-// which brings it back when it is not running, so a reload or a board restart
-// never leaves the view on a session that is gone.
+// Always opened through the server, which brings the session back when it is not running.
 function openAsk(fresh) { return openBoardSession("/api/ask", "ask session", fresh); }
 function openCoordinator(fresh) { return openBoardSession("/api/coordinator", "coordinator", fresh); }
 
@@ -298,12 +255,8 @@ function openWorkSession(session) {
   mountTerminal(session, true);
 }
 
-/* Put the compose sheet back to writing a new prompt.
-
-   Called from every path that closes it, because what it is editing lives in a
-   module variable rather than in the DOM: a sheet dismissed with Escape while
-   editing would otherwise still be pointed at that card, and the next New would
-   save over it under a heading that said "New work prompt". */
+/* Put the compose sheet back to writing a new prompt. Called from every path that
+   closes it, since a sheet dismissed mid-edit would otherwise save over that card. */
 function composeReset() {
   TODO_EDITING = null;
   const head = el("compose-head");
@@ -316,23 +269,16 @@ function composeReset() {
 
 async function todoAction(kind, id, confirmed = null) {
   if (kind === "open") {
-    // New always means new, whatever the sheet was last used for. Every close
-    // path resets it already; this is the one that must hold even when the
-    // sheet was dismissed by something that is not a close — opening a session
-    // out from under it, or a reload restoring the view from the hash.
+    // Reset here too: the sheet can be dismissed without a close, by a session opened
+    // over it or a reload restoring the view.
     composeReset();
     el("compose").hidden = false;
     setViewHash("todo");
-    // Back to the default on every open: an opt-out is a per-prompt choice, and
-    // one silently remembered from the last card would make /pr look broken.
+    // The work-prefix opt-out is per prompt, so it resets on every open.
     if (el("todo-pr")) el("todo-pr").checked = true;
-    // The model too: it overrides the board's default for one prompt, and the
-    // header holds the standing choice. Rebuilt here as well as on every poll
-    // so a dialog opened before the first snapshot landed has its options.
+    // Rebuilt here too, for a dialog opened before the first snapshot.
     renderModels();
     if (el("todo-model")) el("todo-model").value = "";
-    // It exists to write a prompt in, so it opens with the cursor in the box.
-    // Anything else makes the first act on a surface for typing a click.
     el("todo-prompt").focus();
     return;
   }
@@ -346,9 +292,6 @@ async function todoAction(kind, id, confirmed = null) {
     if (el("todo-pr")) el("todo-pr").checked = !item.plain;
     renderModels();
     if (el("todo-model")) el("todo-model").value = item.model || "";
-    // Said before it is saved rather than after. The prompt is what a start
-    // types, so a card already running keeps the words its conversation was
-    // given, and finding that out from the toast is finding out too late.
     const note = el("compose-note");
     if (note) {
       note.hidden = !item.session;
@@ -366,8 +309,7 @@ async function todoAction(kind, id, confirmed = null) {
   if (kind === "trash") { renderTrash(); el("trashdim").hidden = false; return; }
   if (kind === "trashclose") { el("trashdim").hidden = true; return; }
   if (kind === "unremove") {
-    // Straight through the same action the undo toast uses, so a card put back
-    // from here and one put back from the toast can never behave differently.
+    // Through the same action as the undo toast, so both behave alike.
     el("trashdim").hidden = true;
     await todoAction("restore", id);
     return;
@@ -375,25 +317,18 @@ async function todoAction(kind, id, confirmed = null) {
   if (kind === "opensession") {
     const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
     if (!item || !item.session) return;
-    // Through the server for a running session too, never straight to the
-    // terminal. The server is what relaunches an idle session on its own
-    // conversation — the resume that makes the visible screen whole — and a
-    // direct mount silently skipped it, which left the reader attached to a
-    // pane whose own viewport carries stale rows above its redraw region. A
-    // session that is working, holds a draft, or has queued messages is left
-    // alone by the server and this mounts it exactly as before.
+    // Through the server even when running: it relaunches an idle session on its
+    // own conversation, which a direct mount would skip.
     await todoAction("start", id);
     return;
   }
   let payload = null;
-  // The card an edit just saved, so Start can follow through to it.
   let editedId = null;
   if (kind === "add" || kind === "addstart") {
     const box = el("todo-prompt");
     const prompt = (box.value || "").trim();
     if (!prompt) { toast("write the prompt first", null, true); return; }
-    // `plain` rather than `pr`, so absent means the default and only the
-    // opt-out travels — a stored card from before the switch stays a /pr card.
+    // `plain` rather than `pr`, so only the opt-out travels and absent means the default.
     const plain = !(el("todo-pr") || { checked: true }).checked;
     const model = (el("todo-model") || { value: "" }).value || null;
     if (TODO_EDITING) {
@@ -401,26 +336,18 @@ async function todoAction(kind, id, confirmed = null) {
     } else {
       payload = { action: "add", prompt, start: kind === "addstart",
         plain,
-        // Empty means the card follows the board's default, resolved when it
-        // starts rather than copied onto the card now — so changing the default
-        // still reaches the prompts sitting in the list unstarted.
+        // Empty follows the board's default, resolved at start rather than copied now.
         model };
     }
-    // Remembered before the sheet is put back, because that is what clears it —
-    // and pressing Start while editing has to save first and then start the card
-    // it just saved, which needs the id the reset is about to drop.
+    // Kept before the reset clears it: Start while editing saves, then starts this card.
     editedId = TODO_EDITING;
     box.value = "";
-    // Emptied and dismissed together: the text is in `payload` now, so leaving
-    // the card up would show a blank box over a board that already has the card.
     el("compose").hidden = true;
     composeReset();
     setViewHash("");
   } else if (kind === "rename") {
     const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
     if (!item) { toast("that card is not on the board any more", null, true); return; }
-    // Seeded with whatever it is called now, so renaming is an edit rather than
-    // retyping from nothing, and clearing the box puts the prompt back.
     const title = prompt("Name this card. Leave it empty to go back to the prompt.",
       item.title || "");
     if (title === null) return;
@@ -433,12 +360,10 @@ async function todoAction(kind, id, confirmed = null) {
   else if (kind === "park") payload = { action: "park", id };
   else if (kind === "restore") payload = { action: "restore", id };
   else if (kind === "remove") {
-    // A prompt is something the user wrote and cannot get back from anywhere
-    // else, and Remove sits a few pixels from Open. Confirm, name what is
-    // being removed, and warn when a live session hangs off it.
+    // Remove sits next to Open, so it confirms and warns about a live session.
     const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
     const what = item ? `\n\n“${item.prompt.slice(0, 160)}${item.prompt.length > 160 ? "…" : ""}”` : "";
-    const live = item && item.running ? "\n\nIts /pr session keeps running — this only removes the card." : "";
+    const live = item && item.running ? "\n\nIts session keeps running — this only removes the card." : "";
     if (!confirm(`Remove this saved prompt?${what}${live}`)) return;
     if (confirmed) confirmed();
     payload = { action: "remove", id };
@@ -451,13 +376,8 @@ async function todoAction(kind, id, confirmed = null) {
       body: JSON.stringify(payload),
     });
     const body = await res.json().catch(() => ({}));
-    // A removal offers its undo in the toast: the prompt is kept aside on
-    // disk, so taking it back is one press rather than retyping from memory.
     const undo = body.removed ? () => todoAction("restore", body.removed) : null;
-    // Writing a prompt and pressing start means the session should go off and
-    // do it, not that the reader wants to be taken into it — they are usually
-    // queueing work, and being thrown into each one in turn is the opposite of
-    // that. So the start says so and offers the way in rather than taking it.
+    // A start from the sheet offers the way in rather than taking the reader there.
     const started = res.ok && body.session && kind === "addstart";
     toast(body.message || body.error || `that did not work (${res.status})`,
       started ? () => openWorkSession(body.session) : undo,
@@ -465,30 +385,17 @@ async function todoAction(kind, id, confirmed = null) {
       started ? "Open it" : null);
     ETAG = null;
     await poll();
-    // The whole board, not just this panel. The cards in the overview are what
-    // gets acted on next, and redrawing only the Todo list left them showing a
-    // prompt that had just been removed.
+    // The whole board: the overview cards may show the removed prompt too.
     render(true);
-    // Every other path here is somebody asking for a session by name — Open on
-    // a card, or bringing a closed one back — so those still land in it.
     if (res.ok && body.session && kind !== "addstart") openWorkSession(body.session);
-    // Start pressed while editing saves and then starts, because the button says
-    // Start on a sheet holding an existing card and doing only half of that is
-    // the card sitting there unstarted with no sign that anything was refused.
     if (res.ok && body.ok && editedId && kind === "addstart") {
       await todoAction("start", editedId);
     }
   } catch { toast("the board did not answer", null, true); }
 }
 
-/* Close a pull request's sessions and keep its card.
-
-   The opposite of Remove, and deliberately next to it: Remove ends the sessions
-   *and* takes the card away, and on a merged pull request it is the only exit.
-   This ends the same processes and leaves everything that names them, because
-   the board opened each conversation under an id it remembers — so the next
-   open resumes rather than starts. It is refused on a merged card, whose card
-   is drawn from those sessions and would go with them. */
+/* Close a pull request's sessions and keep its card. The next open resumes their
+   conversations. Refused on a merged card, which is drawn from those sessions. */
 async function parkPR(number) {
   try {
     const res = await fetch("/api/pr/park", {
@@ -499,8 +406,7 @@ async function parkPR(number) {
     const body = await res.json().catch(() => ({}));
     if (!res.ok || !body.ok) { toast(body.error || `that did not work (${res.status})`, null, true); return; }
     toast(body.message || `#${number} parked`);
-    // The terminal is attached to a session that has just been killed, so the
-    // view is closed rather than left showing a pane nothing is writing to.
+    // The session was just ended, so the view closes rather than show a dead pane.
     if (String(PRVIEW) === String(number)) closePRView();
     ETAG = null;
     await poll();
@@ -508,13 +414,8 @@ async function parkPR(number) {
   } catch { toast("the board did not answer", null, true); }
 }
 
-/* Put a dismissed pull request's card back.
-
-   Not the same shape as undoing a work card. A work card is a record the board
-   owns, so putting it back re-adds it; a merged pull request's card is drawn
-   from its live sessions, so ending them is the removal and the board reopens
-   them to bring it back. The conversations survive the sessions, so what comes
-   back is the work, not an empty card. */
+/* Put a dismissed pull request's card back. A merged card is drawn from its live
+   sessions, so the board reopens them, with their conversations. */
 async function restorePR(number) {
   try {
     const res = await fetch("/api/pr/restore", {
@@ -533,14 +434,12 @@ async function restorePR(number) {
 }
 
 /* Hold a pull request at the top of its column, or let it fall back. The board
-   decides the new value from what it is showing, so the button is a toggle
-   rather than two controls that can disagree with the card under them. */
+   decides the new value, so the button cannot disagree with the card. */
 async function pinPR(number) {
   const pr = String(number);
   const want = !PINS.has(pr);
-  // Drawn before the board answers. The pins arrive with the workflow refresh,
-  // which a busy board spaces out, so waiting for it left the card unmoved for
-  // seconds and a second press read the old set and sent the same value again.
+  // Drawn before the board answers, since the pins arrive with a slower refresh and
+  // a second press would otherwise send the same value again.
   const apply = value => {
     PIN_PENDING.set(pr, { want: value, at: Date.now() });
     if (value) PINS.add(pr);
@@ -568,15 +467,8 @@ async function pinPR(number) {
   }
 }
 
-// Drop the cached merge-queue read so the next poll goes to GitHub.
-//
-// The endpoint has existed since the board did, with nothing calling it. It is
-// worth a control because this read is the one served from a cache measured in
-// tens of seconds: everything else on the board is either local and cheap or
-// pushed, so this is the only panel that can be confidently behind reality.
-// The button says what it did rather than claiming freshness it cannot yet
-// have — expiring the entry is not the same as the new answer being on screen,
-// which lands on the following poll.
+// Drop the cached merge-queue read so the next poll goes to GitHub. The new answer
+// lands on the following poll, so the button does not claim freshness.
 async function refreshMergeQueue() {
   const btn = el("mq-refresh");
   if (btn) btn.disabled = true;
@@ -598,35 +490,22 @@ async function refreshMergeQueue() {
   }
 }
 
-/* How long a removal can be taken back. Long enough to notice the card has gone
-   and reach for it, short enough that the board is not quietly holding an
-   instruction nobody remembers giving. */
 const DISMISS_GRACE_MS = 20000;
-/* Removals waiting out their grace, by pull request number. The board is asked
-   nothing until one expires, which is what makes taking it back a real undo
-   rather than an attempt to rebuild what was destroyed: dismissing kills every
-   session the pull request has, and no undo could bring those back. */
+/* Removals waiting out their grace, by pull request number. The board is told only
+   when one expires, because dismissing ends sessions that no undo could restore. */
 let PENDING_DISMISS = new Map();
-/* Removals the board has been sent, by pull request number, to the last poll
-   issued before it confirmed them, or null while it is still ending the
-   sessions. Ending them takes seconds, and every poll answered in that time,
-   or issued before the answer, still carries the card, so lifting the grace's
-   hiding at the send drew it back for a moment before it went for good. */
+/* Removals sent to the board, mapped to the last poll issued before it confirmed
+   them, or null while it ends the sessions. Polls in that window still carry the card. */
 let REMOVING = new Map();
 let POLL_SEQ = 0;
 
-/* Stop hiding the removals that a poll issued after their confirmation has now
-   answered for: from here on the board's own list is the truth, including a
-   card that came back because a session was started for it again. */
 function settleRemovals(seq) {
   for (const [key, after] of REMOVING) {
     if (after !== null && seq > after) REMOVING.delete(key);
   }
 }
 
-/* Whether the keystroke belongs to a text box. A shortcut that fires over an
-   input steals the meaning that box already has for it — ⌘Z in a field is undo,
-   and the reader means the word they just typed, not a card. */
+/* A shortcut never fires over a text box, where ⌘Z already means undo the typing. */
 function isTyping(target) {
   if (!target) return false;
   const tag = (target.tagName || "").toLowerCase();
@@ -642,14 +521,10 @@ function dismissPR(number) {
   });
   if (PRVIEW === key) closePRView();
   render();
-  // The button is the obvious way back and ⌘Z is the one that still works after
-  // this has faded, which is most of the twenty seconds.
   toast(`#${key} removed — ⌘Z to bring it back`, () => undismissPR(key), false, "Bring back");
 }
 
-/* Take back the most recent removal still inside its grace. Most recent rather
-   than all of them, because ⌘Z means the last thing done, and clearing several
-   at once from one keystroke would be a surprise. */
+/* Only the most recent removal: ⌘Z means the last thing done. */
 function undoLastDismiss() {
   let newest = null;
   for (const [key, pending] of PENDING_DISMISS) {
@@ -669,29 +544,15 @@ function undismissPR(key) {
   toast(`#${key} is back`);
 }
 
-/* Spend whatever is still waiting, on the way out of the page.
-
-   A removal is a decision, and reloading is not how it gets taken back — ⌘Z
-   and the toast's own button are. But the grace lived in this page alone, so a
-   refresh destroyed the timer before it ever fired: the board was never told,
-   the sessions were never ended, and the card came back on the next poll with
-   nothing on screen to explain it. Readers here reload often, and the twenty
-   seconds a removal sits waiting is exactly when they do.
-
-   `keepalive` is the whole of what makes this work. A request started as the
-   document goes away is cancelled with it otherwise, which is the same silence
-   with an extra step in it. */
-/* What a dismissal tells the board about the card it is removing.
-
-   The title travels with it because the board cannot look it up afterwards:
-   the card is gone from the open list, and a put-back list that can only say
-   "#4467" asks the reader to remember what that was. Shared by both senders,
-   which otherwise drift — one of them runs as the page is going away. */
+/* What a dismissal tells the board. The title travels with it, because the board
+   cannot look it up once the card has left the open list. */
 function dismissBody(key) {
   const pr = (STATE && STATE.pulls || []).find(p => String(p.number) === String(key));
   return JSON.stringify({ pr: String(key), title: pr ? String(pr.title || "") : "" });
 }
 
+/* Spend whatever is still waiting as the page goes away, since the grace timer dies
+   with it. `keepalive` keeps the request from being cancelled with the document. */
 function flushPendingDismissals() {
   for (const [key, pending] of PENDING_DISMISS) {
     clearTimeout(pending.timer);
@@ -703,13 +564,12 @@ function flushPendingDismissals() {
         keepalive: true,
       });
     } catch (err) {
-      // Leaving regardless: there is nowhere left to report this to.
+      // The page is going away, so there is nowhere to report this.
     }
   }
   PENDING_DISMISS.clear();
 }
-// `pagehide` rather than `beforeunload`: it is the one WebKit fires reliably on
-// a reload, and the board runs in a WKWebView.
+// `pagehide`, not `beforeunload`: WebKit fires it reliably on a reload.
 addEventListener("pagehide", flushPendingDismissals);
 
 async function reallyDismissPR(key) {
@@ -731,7 +591,6 @@ async function reallyDismissPR(key) {
     ETAG = null;
     poll();
   } catch {
-    // The card comes back on the next poll, since nothing was ever removed.
     REMOVING.delete(key);
     toast("the board did not answer, so it was not removed", null, true);
     render();

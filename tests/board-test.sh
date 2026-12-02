@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
-# Tests for the local ops board.
-#
-# The board's whole job is to be honest about a machine it does not control, so
-# what is tested is mostly the ways that honesty can fail: a half-written pool
-# file read as free, a gate artifact from another tree read as a pass, a GitHub
-# outage read as "no open pull requests", a request that reaches `subprocess`
-# before it is validated.
-#
-# Everything runs against the real modules, real `git` and real `curl`, in temp
-# directories. No toolchain, no network: the `gh` calls go through a stub on
-# PATH. Run standalone:
-#
-#   bash tests/board-test.sh
+# Tests for the local ops board, against the real modules, `git` and `curl` in
+# temp directories. The `gh` calls go through a stub on PATH.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -26,9 +15,7 @@ cleanup() {
 }
 on_exit cleanup
 
-# Assert a Python expression over the dumped snapshot in $1. `d` is the parsed
-# state. Keeping the assertions as expressions is what lets one helper cover
-# every shape without a query language.
+# Asserts a Python expression over the snapshot dumped in $1, parsed as `d`.
 check() {
     local file="$1" expr="$2" what="$3" got
     got=$(python3 -c '
@@ -45,15 +32,9 @@ d = json.load(open(sys.argv[1]))
 print(eval(sys.argv[2]))' "$1" "$2" 2>&1
 }
 
-# A pid that is running for the duration of the test, and one that is not.
-#
-# Both detach their descriptors. These run inside a command substitution, and a
-# background child that inherits its stdout keeps that pipe open for its whole
-# life, so a bare `sleep 300 &` would hang the assignment reading it for five
-# minutes rather than returning a pid.
-#
-# A live pid is never one that a fake `ps` row below spells out. A real pid equal
-# to one would merge two fixture processes into one and fail a check at random.
+# A pid that runs for the whole test, and one that does not. Both detach their
+# descriptors, so the command substitution reading them returns. A live pid never
+# equals one that a fake `ps` row spells out.
 FIXTURE_PIDS=" $(grep -oE '^ *[0-9]+ ' "$0" | tr -d ' ' | sort -u | tr '\n' ' ')"
 live_pid() {
     local pid
@@ -81,8 +62,7 @@ print(s.getsockname()[1])
 s.close()'
 }
 
-# Every external call is bounded. A wedged `git`, `curl` or board process must
-# fail the test with a message, not hang a pre-push hook indefinitely.
+# Every external call is bounded, so a wedged process fails the test rather than hangs.
 bounded() {
     local seconds="$1"; shift
     perl -e 'alarm shift; exec @ARGV' "$seconds" "$@"
@@ -96,9 +76,7 @@ dump() {
     return 0
 }
 
-# ---------------------------------------------------------------------------
 section "pool files, including the ones that are half written"
-# ---------------------------------------------------------------------------
 SLOTS="$WORK/slots"
 mkdir -p "$SLOTS"
 HOLDER=$(live_pid)
@@ -224,9 +202,7 @@ if dump "$WORK/pools.toml" "$WORK/pools.json"; then
         "an unreadable lane raises an item of its own"
 fi
 
-# ---------------------------------------------------------------------------
 section "the lane history log"
-# ---------------------------------------------------------------------------
 HIST=$(python3 -c "
 import sys
 sys.path.insert(0, '$BOARD')
@@ -256,8 +232,7 @@ print(parse_history_line('2026-07-25T14:05:00 acquire pid=97 slot=3 prio=2 wait=
 [ "$DEVRED" = "dev-red dev-red" ] && pass "a dev-red event reads as dev-red, as a rank or a word" \
     || fail "dev-red history event (got: $DEVRED)"
 
-# Only the waiter sets dev-red, and the control script refuses it by hand, so
-# the page must not offer a Lower that would demote the build every branch waits on.
+# Only the waiter sets the dev-red priority, so the page never offers to lower it.
 if command -v node >/dev/null 2>&1; then
     WC=$(page_js - 2>&1 <<'JS'
 const base = { alive: true, arrival: 1, format_version: 2, pid: 7 };
@@ -271,8 +246,6 @@ JS
         || fail "dev-red waiter controls (got: $WC)"
 fi
 
-# Remove inside a card leaves the card only once the removal is confirmed, so a
-# cancel keeps the reader where they were.
 if command -v node >/dev/null 2>&1; then
     RM=$(page_js - 2>&1 <<'JS'
 STATE = { todos: [{ id: "a1", prompt: "the prompt", running: false }] };
@@ -295,15 +268,11 @@ JS
         || fail "remove inside a card (got: $RM)"
 fi
 
-# ---------------------------------------------------------------------------
 section "the clean-tree hash shortcut, against gate_tree_hash"
-# ---------------------------------------------------------------------------
 REPO="$WORK/repo"
 mkdir -p "$REPO" "$WORK/nohooks"
 git -C "$REPO" init -q -b main
-# Belt and braces against the inherited-environment trap above: if `git init`
-# did not produce a repo rooted at the fixture, every assertion below would be
-# made against whatever repo it did find. Stop rather than touch it.
+# Stop unless `git init` made a repo rooted at the fixture, so nothing touches another repo.
 ACTUAL_ROOT=$(git -C "$REPO" rev-parse --show-toplevel 2>/dev/null)
 if [ "$(cd "$ACTUAL_ROOT" 2>/dev/null && pwd -P)" != "$(cd "$REPO" && pwd -P)" ]; then
     echo "FAIL: the fixture repo resolved to '$ACTUAL_ROOT', not '$REPO'. Refusing to continue." >&2
@@ -311,20 +280,16 @@ if [ "$(cd "$ACTUAL_ROOT" 2>/dev/null && pwd -P)" != "$(cd "$REPO" && pwd -P)" ]
 fi
 git -C "$REPO" config user.email board@test
 git -C "$REPO" config user.name board
-# The developer's own hooks have no business running inside a fixture.
 git -C "$REPO" config core.hooksPath "$WORK/nohooks"
 echo one >"$REPO/a.txt"
-# Gate artifacts live in the worktree, so a real repo gitignores them. Without
-# that the artifacts are untracked files, every tree reads as not-clean, and
-# nothing could ever be verified.
+# Gate artifacts are gitignored, or every tree reads as not clean.
 printf '.gate-runs/\n' >"$REPO/.gitignore"
 # The board asks the repo's own tier script which tier a diff requires.
 mkdir -p "$REPO/scripts"
 cp "$FIXTURES/gate-tier.sh" "$REPO/scripts/gate-tier.sh"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm one
 HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
-# The tier an ios label owes comes from the diff against origin/dev, so the
-# fixture carries one at its first commit.
+# The tier an ios label owes comes from the diff against origin/dev.
 git -C "$REPO" update-ref refs/remotes/origin/dev HEAD
 
 # shellcheck source=fixtures/gate-tree.sh
@@ -350,9 +315,7 @@ else
 fi
 rm -f "$REPO/b.txt"
 
-# ---------------------------------------------------------------------------
 section "gate verdicts"
-# ---------------------------------------------------------------------------
 RUNS="$REPO/.gate-runs"
 mkdir -p "$RUNS"
 
@@ -486,8 +449,7 @@ esac
 git -C "$REPO" checkout -q -- a.txt
 rm -f "$RUNS"/*.json
 
-# A fast-tier pass is green only where the diff asks no more of it, and
-# the board works that out from the diff, never from the artifact.
+# A fast-tier pass is green only where the diff, not the artifact, asks no more.
 TIER_HASH=$(gate_tree_hash "$REPO")
 artifact "$TIER_HASH" ios 0 false '[]' "$TIER_HASH" '"gate_tier": "fast",'
 [ "$(verdict_of)" = "verified" ] && pass "a fast pass on a tree that requires no more is verified" \
@@ -509,9 +471,7 @@ artifact "$TIER_HASH" ios 0 false '[]' "$TIER_HASH"
 git -C "$REPO" reset -q --hard "$NEW_SHA"
 rm -f "$RUNS"/*.json
 
-# ---------------------------------------------------------------------------
 section "absence is not emptiness"
-# ---------------------------------------------------------------------------
 check "$WORK/gates.json" "d['panels']['lanes']['present'] is False" \
     "a config with no lane pool reports the panel absent"
 check "$WORK/gates.json" "'no build-lane pool' in d['panels']['lanes']['reason']" \
@@ -523,9 +483,7 @@ check "$WORK/gates.json" "d['panels']['pools']['present'] is False" \
 check "$WORK/pools.json" "d['panels']['worktrees']['present'] is False" \
     "a config with no worktree section reports it absent"
 
-# ---------------------------------------------------------------------------
 section "a GitHub outage serves the last good answer, with its age"
-# ---------------------------------------------------------------------------
 mkdir -p "$WORK/bin" "$WORK/cache"
 cat >"$WORK/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -557,8 +515,7 @@ repo_root = "$REPO"
 [github]
 repo = "owner/name"
 trunk = "main"
-# Zero, so the second run actually attempts a refresh: a value still inside its
-# TTL would be served fresh and the failure path would never be reached.
+# Zero, so the second run attempts a refresh rather than serving the cached answer.
 cache_seconds = 0
 EOF
 
@@ -585,13 +542,8 @@ check "$WORK/gh2.json" "'Bad credentials' in (d['panels']['github']['error'] or 
     "carrying the error that stopped the refresh"
 check "$WORK/gh2.json" "d['panels']['github']['ts'] is not None" \
     "and the timestamp the page renders its age from"
-# ---------------------------------------------------------------------------
 section "a pull request is joined to its local worktree and its gate artifact"
-# ---------------------------------------------------------------------------
-# This is the board's central claim, so it is asserted end to end: the verdict
-# on a PR comes from an artifact in the worktree on its branch, and "ready to
-# merge" is that verdict plus a clean merge state plus a small distance from
-# trunk. An `origin` is needed for the distance to exist at all.
+# A PR's verdict comes from the artifact in its branch's worktree.
 git clone -q --bare "$REPO" "$WORK/origin"
 git -C "$REPO" remote add origin "$WORK/origin"
 git -C "$REPO" fetch -q origin
@@ -670,12 +622,9 @@ if BOARD_TEST_GH_JOIN="$WORK/join.json" dump "$WORK/join.toml" "$WORK/join.out";
 fi
 export TMPDIR="$OUTER_TMPDIR"
 
-# ---------------------------------------------------------------------------
 section "build work outside the lanes"
-# ---------------------------------------------------------------------------
-# A fixture process table covering every shape that matters: a build under a
-# lane holder, an orphan whose parent died, a shell that merely mentions cargo
-# in its arguments, and a compiled benchmark run directly.
+# A process table with a build under a lane holder, an orphan, a shell that only
+# mentions cargo, and a benchmark run directly.
 cat >"$WORK/ps.txt" <<EOF
   PID  PPID  %CPU     ELAPSED      TIME    RSS COMMAND
     1     0   0.1 40-02:00:00  10:00.00  12000 /sbin/launchd
@@ -699,7 +648,7 @@ sys.path.insert(0, "$BOARD")
 from config import DEFAULT_PATTERNS, ProcessConfig
 from providers.processes import classify, parse_ps
 rows = parse_ps(open("$WORK/ps.txt").read())
-# Lane 1 is held by the build-slot.sh process, exactly as the pool records it.
+# Lane 1 is held by the holder process, as the pool records it.
 heavy = classify(rows, ProcessConfig(patterns=DEFAULT_PATTERNS), {$HOLDER: 1})
 print(json.dumps([
     {"pid": h.pid, "name": h.name, "slotted": h.slotted, "slot": h.slot,
@@ -725,8 +674,7 @@ print(eval(sys.argv[2]))' "$WORK/procs.json" "$expr" 2>&1)
         "a build whose ancestry reaches a lane holder is slotted"
     pcheck "5002 not in by" \
         "and its compiler children roll into it rather than being counted again"
-    # The lane holder is the root's parent, not part of its subtree: cargo plus
-    # the one rustc it forked.
+    # The lane holder is the root's parent, not part of its subtree.
     pcheck "by[5001]['procs'] == 2" "the root carries its whole subtree"
     pcheck "by[5001]['rss'] > 900" "including the subtree's memory"
     pcheck "by[6001]['slotted'] is False" "a bare compile holds no lane, so it is unslotted"
@@ -743,8 +691,6 @@ print(eval(sys.argv[2]))' "$WORK/procs.json" "$expr" 2>&1)
         "a shell that merely mentions cargo in its arguments is not a build"
     pcheck "9700 not in by" "and neither is an editor with a file named after one"
     pcheck "sum(1 for p in d if not p['slotted']) == 6" "six matched trees are outside the cap"
-    # The three sub-classes. Reporting all six as builds outside the cap is what
-    # made the panel read as six problems when it was four.
     pcheck "by[6001]['activity'] == 'active'" "a compile burning CPU is building"
     pcheck "by[9600]['activity'] == 'daemon'" \
         "an idle build daemon is parked, not a build and not a leftover"
@@ -755,9 +701,7 @@ print(eval(sys.argv[2]))' "$WORK/procs.json" "$expr" 2>&1)
         "so four of the six are actually building"
 fi
 
-# The rules that decide a class, at their edges. A daemon that is genuinely
-# compiling must read as building, and nothing new or still busy may be called a
-# leftover, because that is the mistake that costs someone a live build.
+# A compiling daemon reads as building, and nothing new or busy is ever a leftover.
 CLASSES=$(python3 - <<PYEOF 2>&1
 import json, sys
 sys.path.insert(0, "$BOARD")
@@ -779,8 +723,7 @@ cases = {
     "lightly_busy_orphan": dict(cpu_percent=4.0, age_seconds=9000, ppid=1, command="cargo build"),
     "idle_but_owned": dict(cpu_percent=0.0, age_seconds=300, ppid=4242, command="cargo build"),
     "long_idle_owned": dict(cpu_percent=0.0, age_seconds=9000, ppid=4242, command="cargo build"),
-    # Reparented to the user's `systemd --user`, which is where a Linux desktop
-    # session's orphans go instead of init.
+    # Reparented to systemd --user, where a Linux desktop session's orphans go.
     "subreaper_orphan": dict(cpu_percent=0.0, age_seconds=300, ppid=777, command="cargo build",
                              orphan_parents=frozenset({0, 1, 777})),
     "subreaper_elsewhere": dict(cpu_percent=0.0, age_seconds=300, ppid=777, command="cargo build"),
@@ -827,17 +770,15 @@ reserve = 1
 [processes]
 enabled = true
 alert_unslotted = 2
-# Pinned out of reach so this case is informational whatever the machine
-# running the test is doing. \`os.getloadavg\` is in-process and cannot be
-# stubbed on PATH, so the thresholds are what make the outcome deterministic.
+# Out of reach, so this case stays informational on any machine. The load average
+# is read in-process, so the thresholds are what keep it deterministic.
 alarm_load_per_core = 100000
 alarm_cpu_percent = 100000
 alarm_rss_gb = 100000
 alarm_pressure_level = 99
 EOF
 
-# The provider shells `ps`, so a stub on PATH exercises the whole path from the
-# command through to the panel and the verdict.
+# The provider shells `ps`, so a stub on PATH covers the whole path.
 cat >"$WORK/bin/ps" <<EOF
 #!/usr/bin/env bash
 cat "$WORK/ps.txt"
@@ -863,8 +804,7 @@ if dump "$WORK/procs.toml" "$WORK/procs.out"; then
     check "$WORK/procs.out" \
         "[i for i in d['items'] if i['key'] == 'processes-remnants'][0]['command'] == 'kill 9800'" \
         "and the command names the leftover, not the whole class"
-    # Pinned whole, because the fault this replaced was one word: calling an
-    # idle corpse a heavy build claimed a weight nothing had measured.
+    # Pinned whole, so the title never claims a weight nothing measured.
     check "$WORK/procs.out" \
         "[i for i in d['items'] if i['key'] == 'processes-remnants'][0]['title'] == '1 idle leftover is holding 117 MB'" \
         "the nudge says what is measured: idle, and the memory it holds"
@@ -879,8 +819,7 @@ if dump "$WORK/procs.toml" "$WORK/procs.out"; then
         "the core count and load per core are carried for the panel's meta line"
 fi
 
-# The same fixture with one floor dropped: the work is now heavy enough to be
-# the alarm, and every part of the board follows.
+# With one floor dropped the same work is the alarm.
 sed 's/^alarm_cpu_percent = 100000$/alarm_cpu_percent = 1/' "$WORK/procs.toml" >"$WORK/procs-alarm.toml"
 if dump "$WORK/procs-alarm.toml" "$WORK/procs-alarm.out"; then
     check "$WORK/procs-alarm.out" "d['panels']['processes']['data']['level'] == 'alarm'" \
@@ -896,20 +835,13 @@ if dump "$WORK/procs-alarm.toml" "$WORK/procs-alarm.out"; then
         "whose title claims only the builds that are running, and says why it matters"
 fi
 
-# ---------------------------------------------------------------------------
 section "a machine with two lane pools reports both, and never as one"
-# ---------------------------------------------------------------------------
-# ktlint and detekt hold their own semaphore, so the machine has two pools with
-# different sizes, different queues and marks an order of magnitude apart. The
-# failure this guards against is the board reading only the first: half the
-# machine unreported while the page looks complete.
 ASLOTS="$WORK/analyzer-slots"
 mkdir -p "$ASLOTS"
 AHOLDER=$(live_pid)
 ABUSY=$(live_pid)
 AWAITER=$(live_pid)
-# Held well past this pool's own three-minute mark, and idle: a lint that
-# finished and never released.
+# Held past this pool's mark and idle: a lint that never released.
 printf '%s\n%s\nktlint\n/repo/wt/a\nfeat/a\n' "$AHOLDER" "$(($(date +%s) - 400))" >"$ASLOTS/slot-1"
 printf '%s\n%s\ndetekt\n/repo/wt/d\nfeat/d\n' "$ABUSY" "$(($(date +%s) - 20))" >"$ASLOTS/slot-2"
 printf '%s\n%s\nktlint\n1\n/repo/wt/w\nfeat/w\n2\nv=2\n' \
@@ -930,15 +862,13 @@ cat "$WORK/ps-two-pools.txt"
 EOF
 chmod +x "$WORK/bin/ps"
 
-# Its own empty primary pool, so anything the board says about lanes here comes
-# from the second pool and cannot be the first one's numbers wearing its name.
+# Its own empty primary pool, so any lane numbers here come from the second pool.
 # The shared $SLOTS is left alone: a later section's ticket lives in it.
 PSLOTS="$WORK/primary-slots"
 mkdir -p "$PSLOTS"
 
-# A control script that can reorder its own queue and knows nothing about pools,
-# which is the state of the real one today. Written into the fixture repo,
-# because a pool's `control` resolves against `repo_root`.
+# A control script that reorders its own queue and knows nothing about pools. A
+# pool's `control` resolves against `repo_root`.
 mkdir -p "$REPO/scripts"
 cat >"$REPO/scripts/build-slot.sh" <<'CTL'
 #!/usr/bin/env bash
@@ -968,8 +898,7 @@ total = 2
 reserve = 0
 long_hold_seconds = 180
 slow_wait_seconds = 60
-# The same script both pools are driven by. It knows its own default pool and
-# has no way to name this one, which is what the refusal below asserts.
+# Both pools run this script, which cannot name the second pool.
 control = "scripts/build-slot.sh"
 
 [processes]
@@ -991,8 +920,7 @@ if dump "$WORK/two-pools.toml" "$WORK/two-pools.out"; then
     check "$WORK/two-pools.out" "d['panels']['lanes']['data']['slots'][0]['occupied'] is False" \
         "while the primary pool keeps reporting itself, here as empty"
 
-    # Per pool, because lane 1 exists in both and one map would have them
-    # overwrite each other.
+    # Per pool, since lane 1 exists in both.
     A="d['panels']['processes']['data']['lane_activity']"
     check "$WORK/two-pools.out" "sorted($A.keys()) == ['analyzer lanes', 'build lanes']" \
         "lane activity is keyed by pool, so two lane 1s cannot collide"
@@ -1011,8 +939,7 @@ if dump "$WORK/two-pools.toml" "$WORK/two-pools.out"; then
         "\"3m mark\" in [i for i in d['items'] if i['key'] == 'analyzer-lanes-lane-1-long'][0]['why']" \
         "and is judged against its own pool's mark, not the compile pool's half hour"
 
-    # The whole point of watching the pool: a lint that holds a lane is capped
-    # work. Counting it as unslotted would report every lint as uncapped.
+    # A lint holding a lane is capped work, never unslotted.
     U="d['panels']['processes']['data']"
     check "$WORK/two-pools.out" "${U}['slotted_count'] == 2" \
         "an analyzer lane's holder counts as slotted, exactly like a compile lane's"
@@ -1037,9 +964,7 @@ if dump "$WORK/two-pools.toml" "$WORK/two-pools.out"; then
         "and says what is missing rather than leaving the control quietly absent"
 fi
 
-# The refusal is about naming the pool, not about the pool being second: give the
-# script a `--pool` argument and tell the board the name, and the same queue
-# becomes reorderable.
+# Given a `--pool` argument and the pool's name, the same queue becomes reorderable.
 cat >"$REPO/scripts/build-slot-pooled.sh" <<'CTL'
 #!/usr/bin/env bash
 # reprioritize --pool NAME --pid N --arrival T --priority high|normal
@@ -1055,8 +980,7 @@ if dump "$WORK/two-pools-named.toml" "$WORK/two-named.out"; then
         "a script that takes --pool, plus a configured name, restores the queue controls"
 fi
 
-# A script that cannot name a pool refuses even when the board was told a name,
-# because the board would otherwise pass an argument the script does not take.
+# A script that cannot name a pool still refuses, since it would not take the argument.
 sed 's|^slow_wait_seconds = 60$|slow_wait_seconds = 60\ncontrol_pool = "analyzer"|' \
     "$WORK/two-pools.toml" >"$WORK/two-pools-blind.toml"
 if dump "$WORK/two-pools-blind.toml" "$WORK/two-blind.out"; then
@@ -1067,8 +991,6 @@ if dump "$WORK/two-pools-blind.toml" "$WORK/two-blind.out"; then
         "and the refusal names the argument that is missing from the script"
 fi
 
-# The same two pools with the analyzer one idle: it still draws, and the verdict
-# says nothing about it, because an idle pool is not news.
 rm -f "$ASLOTS"/slot-* "$ASLOTS"/wait-*
 if dump "$WORK/two-pools.toml" "$WORK/two-idle.out"; then
     check "$WORK/two-idle.out" "d['panels']['lanes_extra']['present'] is True" \
@@ -1078,17 +1000,10 @@ if dump "$WORK/two-pools.toml" "$WORK/two-idle.out"; then
         "but earns no verdict chip at all, since nothing is happening in it"
 fi
 
-# ---------------------------------------------------------------------------
 section "the human's own build is visible in the lane they look at"
-# ---------------------------------------------------------------------------
-# An interactive build bypasses admission by design, so the reserved lanes read
-# idle while the user's build burns cores. It is shown in the reserved lane as
-# occupancy without admission semantics. The rule has to be exact in both
-# directions: attributing an agent's build to the user is the same confusion
-# inverted, so only what is provably theirs is drawn there.
-# A real file at a path containing a space, so the executable-name recovery is
-# exercised on every machine rather than only where Studio happens to be
-# installed. The marker the board matches on is a fragment of this path.
+# An interactive build bypasses admission, so it is shown in the reserved lane, and
+# only what is provably the user's is drawn there. A path with a space exercises
+# the executable-name recovery.
 STUDIO_JVM="$WORK/Android Studio.app/Contents/jbr/Contents/Home/bin/java"
 mkdir -p "$(dirname "$STUDIO_JVM")"
 printf '#!/bin/sh\n' >"$STUDIO_JVM"
@@ -1176,9 +1091,7 @@ print(eval(sys.argv[2]))' "$WORK/human.json" "$expr" 2>&1)
         "a busy Gradle daemon whose ancestry reaches Studio is the user's"
     hcheck "by[3100]['label'] == 'Android Studio is running Gradle work'" \
         "and carries its app's configured label"
-    # The live false positive: an agent used Studio's bundled JBR as its
-    # JAVA_HOME while Studio was not running at all, and the board claimed two
-    # Studio builds. The JVM a process runs on says nothing about who asked.
+    # The JVM a process runs on says nothing about who started it.
     hcheck "3500 not in by" \
         "a daemon on Studio's JVM with no Studio ancestor is not claimed as Studio's"
     hcheck "4000 not in by" \
@@ -1191,9 +1104,7 @@ print(eval(sys.argv[2]))' "$WORK/human.json" "$expr" 2>&1)
         "while the same service under an agent's xcodebuild is not, though the name matches"
     hcheck "7000 not in by" \
         "a Gradle launcher on a third JVM has no traceable client, so it is not claimed"
-    # The live bug: one build drawn twice. An IDE hands its build several
-    # sibling trees, and claiming each root on its own made the reserved lanes
-    # report two builds where the user had started one.
+    # An IDE hands one build several sibling trees, which are one row.
     hcheck "3300 not in by" \
         "a second busy Studio daemon under the same Studio is not a second row"
     hcheck "by[3100]['pids'] == [3100, 3300]" \
@@ -1202,7 +1113,6 @@ print(eval(sys.argv[2]))' "$WORK/human.json" "$expr" 2>&1)
     hcheck "by[3100]['processes'] == 2" "counting the processes of both"
     hcheck "len(by[5100]['pids']) == 1" \
         "while a build that owns one tree says one, so nothing is folded that was not"
-    # The user's own command line, which is now their main way of building.
     hcheck "8000 in by and by[8000]['kind'] == 'terminal'" \
         "a bare cargo under a plain shell that reaches a terminal is the user's"
     hcheck "by[8000]['label'] == 'Your build from the terminal'" "and is labelled as theirs"
@@ -1213,9 +1123,7 @@ print(eval(sys.argv[2]))' "$WORK/human.json" "$expr" 2>&1)
     hcheck "len(d) == 3" "which leaves exactly the three builds that are provably the user's"
 fi
 
-# Two windows on two projects are two builds and must stay two rows: the fold is
-# keyed on the IDE process the chain reached, which is the only thing that tells
-# one instance from another once the app name and the service name are identical.
+# Two IDE windows on two projects stay two rows: the fold is keyed on the IDE process.
 cat >"$WORK/ps-two-xcodes.txt" <<'EOF'
   PID  PPID  %CPU     ELAPSED      TIME    RSS COMMAND
     1     0   0.1 40-02:00:00   0:10.00  12000 /sbin/launchd
@@ -1258,8 +1166,6 @@ print(eval(sys.argv[2]))' "$WORK/two-xcodes.json" "$expr" 2>&1)
         if [ "$got" = "True" ]; then pass "$what"; else fail "$what (got: $got)"; fi
     }
     xcheck "len(d) == 2" "two Xcode windows building are two builds, not one and not four"
-    # The live case exactly: the FFI pre-action's compile and the build service
-    # are separate children of the same Xcode, and were drawn as two lane rows.
     xcheck "by[47546]['pids'] == [47546, 51600]" \
         "the pre-action's compile and the build service under one Xcode are one build"
     xcheck "by[47546]['cpu'] == 400.0" "which burns what both of its trees burn"
@@ -1267,8 +1173,7 @@ print(eval(sys.argv[2]))' "$WORK/two-xcodes.json" "$expr" 2>&1)
         "and the other window's build stands alone, keyed on its own Xcode pid"
 fi
 
-# End to end: the reserved lane carries it, and the outside-the-lanes panel does
-# not also count it. Being in both places would be the same build reported twice.
+# The reserved lane carries it, and the outside-the-lanes panel does not count it again.
 cat >"$WORK/bin/ps" <<EOF
 #!/usr/bin/env bash
 cat "$WORK/ps-human.txt"
@@ -1315,24 +1220,15 @@ if dump "$WORK/human.toml" "$WORK/human.out"; then
         "the build shown in a lane is not also a row in the outside-the-lanes panel"
     check "$WORK/human.out" "4000 in [h['pid'] for h in ${U}['unslotted']]" \
         "while the agents' daemon stays there, since it is the fleet's work"
-    # The exclusion covers what is shown, and only that. An interactive build
-    # with no lane left to appear in stays in the panel it was already in, or it
-    # would be a build the board knows about and mentions nowhere.
+    # An interactive build with no reserved lane to show in stays here, or it shows nowhere.
     check "$WORK/human.out" "8000 in [h['pid'] for h in ${U}['unslotted']]" \
         "an interactive build with no free reserved lane stays counted here instead"
-    # The other half of the fold: a shown build takes every tree it owns out of
-    # this panel, or the trees it was drawn with would be counted here as well.
+    # A shown build takes all its trees out of this panel.
     check "$WORK/human.out" "3300 not in [h['pid'] for h in ${U}['unslotted']]" \
         "and the second tree of the build in the lane leaves with it"
 fi
 
-# ---------------------------------------------------------------------------
 section "a waiter that cannot see the free lanes says so"
-# ---------------------------------------------------------------------------
-# The live puzzle this comes from: a build sat in the queue while lane 4 was
-# free, because its worktree ran an older copy of the control script whose own
-# cap was 3. A free lane beside a waiting build, with nothing said about it,
-# reads as a broken pool.
 CSLOTS="$WORK/cap-slots"
 mkdir -p "$CSLOTS"
 rm -f "$CSLOTS"/slot-* "$CSLOTS"/wait-*
@@ -1363,20 +1259,13 @@ if dump "$WORK/cap.toml" "$WORK/cap.out"; then
         "a waiter whose cap is below the pool's usable lanes says what it can see"
     check "$WORK/cap.out" "${W}[$FULL]['cap_note'] is None" \
         "while one that can see the whole pool explains nothing, having nothing to explain"
-    # Lanes 4 to 6 are free in this pool, which is the contradiction the note
-    # exists to resolve: the board must not leave it standing unexplained.
     check "$WORK/cap.out" \
         "len([s for s in d['panels']['lanes']['data']['slots'] if not s['occupied']]) == 6" \
         "and it is stated even though every lane in the pool is free"
 fi
 
-# ---------------------------------------------------------------------------
 section "the theme is remembered"
-# ---------------------------------------------------------------------------
-# The harness cannot run the page's JavaScript, so what is pinned here is the
-# contract the browser check relies on: the theme is resolved in the head,
-# before the body paints, and it is stored. A day frame that flips to night on
-# every load is the fault being prevented.
+# The theme is resolved in the head, before the body paints.
 PAGE="$PAGE_SRC"
 # The check below, held in a variable so its `if` needs no nested heredoc.
 DISMISS_PY='
@@ -1412,13 +1301,8 @@ PYEOF
     && pass "and the toggle writes the choice back" \
     || fail "and the toggle writes the choice back"
 
-# ---------------------------------------------------------------------------
 section "a daemon doing an admitted build's work is not uncapped work"
-# ---------------------------------------------------------------------------
-# From the user's screenshot: a Gradle daemon burning 176% was reported as
-# building outside the cap while the same panel's footer counted the slotted
-# gradle build it was computing for. Gradle's client and its daemon are separate
-# process trees, so no ancestry joins them; a presumption stands in for one.
+# No ancestry joins Gradle's client and daemon, so a presumption stands in for one.
 GHOLD=$(live_pid)
 CHOLD=$(live_pid)
 cat >"$WORK/ps-serving.txt" <<EOF
@@ -1462,8 +1346,7 @@ alert_unslotted = 99
 ${3:-}
 EOF
 }
-# The holder runs Gradle through a recipe named `android-build`, which only the
-# configured marker says is Gradle work.
+# Only the configured marker says the holder's recipe is Gradle work.
 serving_config gradle "$GSLOTS" 'gradle_markers = ["gradle", "android-build"]'
 serving_config unmarked "$GSLOTS"
 serving_config cargo "$CSLOTS2"
@@ -1504,13 +1387,8 @@ if dump "$WORK/serving-cargo.toml" "$WORK/serving-cargo.out"; then
         "and its CPU is back in the footprint the alarm is weighed on"
 fi
 
-# ---------------------------------------------------------------------------
 section "the alarm is health-weighted, so a count alone is never red"
-# ---------------------------------------------------------------------------
-# Seventeen small incremental compiles on an idle machine and nine
-# cross-compiles in a swap storm are not the same event. Colouring them alike is
-# how a reader learns to ignore the colour, so the three states are asserted
-# from the same fixture with only the machine's health changed.
+# The states share one fixture with only the machine's health changed.
 STATES=$(python3 - <<PYEOF 2>&1
 import json, sys
 sys.path.insert(0, "$BOARD")
@@ -1522,14 +1400,13 @@ cases = {
     # Nothing outside the cap at all.
     "quiet": dict(count=0, cpu_percent=0, rss_mb=0, load_per_core=0.4, load=5, cores=12,
                   pressure="normal"),
-    # The user's report: 17 tiny compiles, load 18 on 12 cores, 199% CPU.
+    # Many tiny compiles on a healthy machine.
     "healthy": dict(count=17, cpu_percent=199, rss_mb=1740, load_per_core=1.53, load=18,
                     cores=12, pressure="normal"),
-    # The sentence the copy fix came from: the machine is five times
-    # oversubscribed while the uncapped set accounts for only four of its cores.
+    # Five times oversubscribed while the uncapped set accounts for only four cores.
     "oversubscribed": dict(count=9, cpu_percent=400, rss_mb=2000, load_per_core=5.0, load=61,
                            cores=12, pressure="normal"),
-    # The incident: nine monsters in a swap storm.
+    # Nine heavy builds in a swap storm.
     "storm": dict(count=9, cpu_percent=494, rss_mb=8620, load_per_core=41.6, load=499,
                   cores=12, pressure="critical"),
     # Few, but between them holding more memory than the machine can spare.
@@ -1568,11 +1445,8 @@ print(eval(sys.argv[2]))' "$WORK/states.json" "$expr" 2>&1)
         "and the panel says why it is calm, so the distinction can be learned"
     scheck "d['storm'][0] == 'alarm'" "nine compiles in a swap storm are an alarm"
 
-    # The copy rule: the machine's condition and what the uncapped builds
-    # account for are separate sentences, each naming its own subject, and the
-    # uncapped share is given in cores so it compares with the load beside it.
-    # Kept on one line: a shell continuation would fold its indentation into the
-    # string literal being compared.
+    # The machine's condition and the uncapped share are separate sentences, the share
+    # in cores. One line, since a continuation would fold indentation into the string.
     scheck "d['oversubscribed'][1] == 'Machine overloaded: load 61 on 12 cores. Uncapped builds are using about 4 of the 12 cores.'" \
         "the alarm separates the machine's state from what the uncapped builds account for"
     scheck "all(w[1].split()[0].lower() not in ('they', 'them', 'it') for w in d.values() if isinstance(w, list) and w[1])" \
@@ -1619,21 +1493,10 @@ if dump "$WORK/procs-off.toml" "$WORK/procs-off.out"; then
         "and says so rather than showing nothing outside the lanes"
 fi
 
-# ---------------------------------------------------------------------------
 section "a lane held by a process that is alive but doing nothing"
-# ---------------------------------------------------------------------------
-# The failure this exists for: sccache died under memory pressure and its
-# clients blocked forever on a socket that would never answer, holding two lanes
-# for over an hour. Every holder was alive, so liveness said nothing, and the
-# board reported two healthy over-budget lanes.
-#
-# Lane 1 is that shape. Lane 2 is a build that is genuinely slow and burning
-# CPU, which must not be confused with it. Both are past the same mark.
-#
-# Lane 3 is the shape the shared sccache server produces: its client waits at no
-# CPU while the server's own rustc child compiles that client's unit, outside
-# every build tree. That compile is the lane's work, matched by its metadata and
-# out-dir, and a server child compiling some other build's unit is not.
+# Lane 1's holder is alive but blocked at no CPU. Lane 2 is slow but burning CPU,
+# past the same mark. Lane 3's client waits while a shared compiler server's child
+# compiles its unit, matched by its metadata and out-dir.
 WEDGED=$(live_pid)
 BUSY=$(live_pid)
 SERVED=$(live_pid)
@@ -1688,7 +1551,7 @@ alert_unslotted = 99
 EOF
 
 if dump "$WORK/wedge.toml" "$WORK/wedge.out"; then
-    # Keyed by pool now, because lane 1 exists in every pool.
+    # Keyed by pool, since lane 1 exists in every pool.
     ACT="d['panels']['processes']['data']['lane_activity']['build lanes']"
     W="{k: v for k, v in $ACT.items() if v['wedged']}"
     check "$WORK/wedge.out" "'1' in $W" \
@@ -1732,8 +1595,7 @@ if dump "$WORK/wedge.toml" "$WORK/wedge.out"; then
         "the verdict's stuck count carries the wedged lane"
 fi
 
-# Without the process table there is nothing to judge activity by, so the lane
-# must fall back to the old wording rather than guess.
+# Without the process table the lane falls back to the plain wording.
 sed 's/^enabled = true$/enabled = false/' "$WORK/wedge.toml" >"$WORK/wedge-off.toml"
 if dump "$WORK/wedge-off.toml" "$WORK/wedge-off.out"; then
     check "$WORK/wedge-off.out" \
@@ -1742,22 +1604,10 @@ if dump "$WORK/wedge-off.toml" "$WORK/wedge-off.out"; then
 fi
 rm -f "$WORK/bin/ps" "$SLOTS/slot-1" "$SLOTS/slot-2" "$SLOTS/slot-3" "$SLOTS/slot-4"
 
-# ---------------------------------------------------------------------------
 section "how long a lane's label typically takes"
-# ---------------------------------------------------------------------------
-# Percent-complete is not observable from outside a build. What is observable is
-# how long this label's recent holds took, so the bar runs against that and the
-# copy says "typically" rather than pretending to know.
-#
-# It stops pretending entirely once a label's own samples disagree too much. One
-# label covering two kinds of build is the common cause, and the middle of the
-# two describes neither, so such a label is marked `broad` and the row states its
-# range. The false alarm is not the reason for it. A blended median cries wolf
-# over the long job, and worse, says nothing at all when the short one is stuck.
-#
-# The shared log is saved and put back afterwards: a later section asserts
-# against the records written earlier, and silently rewriting a fixture another
-# test depends on is its own kind of dishonesty.
+# Progress is drawn against how long the label's recent holds took. A label whose
+# samples disagree too much is `broad` and shows its range instead. The shared log
+# is put back afterwards, since a later section reads its earlier records.
 cp "$SLOTS/history.log" "$WORK/history.log.orig"
 cat >"$SLOTS/history.log" <<'EOF'
 2026-07-26T10:00:00 acquire pid=101 slot=1 prio=normal wait=2s label=ktlint branch=feat/a
@@ -1813,8 +1663,7 @@ print(eval(sys.argv[2]))' "$WORK/typical.json" "$expr" 2>&1)
         "and the limit is a ceiling on the ratio, so holds exactly that far apart still agree"
 fi
 
-# A giveup is a waiter that never got a lane, so its wait must never be read as
-# a hold. The 1800s giveup above would dominate detekt's median if it were.
+# A giveup never got a lane, so its wait is never read as a hold.
 tcheck2=$(python3 - <<PYEOF 2>&1
 import sys
 sys.path.insert(0, "$BOARD")
@@ -1842,13 +1691,8 @@ if dump "$WORK/wedge.toml" "$WORK/typical.out"; then
         "while still reporting how much of the log was read"
 fi
 
-# How far back the window reaches is a line count, not a span, so a busy pool
-# shortens it. A label that runs a few times a week then falls out of it and its
-# bar is measured against `long_hold_seconds` instead, which is a flag-this-as-
-# long threshold and says nothing about that label: on one project `rust coverage
-# floors` really runs 4m to 12m and was drawn against a 30m mark. The window has
-# to outlive a quiet label, so the default is pinned here against a log where
-# one exists.
+# The window is a line count, so a busy pool shortens it. The default must still
+# reach a label that runs only a few times a week.
 {
     for i in $(seq 1 1200); do
         printf '2026-07-27T12:00:00 release pid=%s slot=1 hold=90s label=gradle assembleDebug\n' "$i"
@@ -1871,16 +1715,7 @@ if dump "$WORK/wedge.toml" "$WORK/window.out"; then
 fi
 mv "$WORK/history.log.orig" "$SLOTS/history.log"
 
-# ---------------------------------------------------------------------------
 section "which pull request a queued build belongs to"
-# ---------------------------------------------------------------------------
-# A queued row that says only pid and label does not tell anyone whose work is
-# waiting. The ticket already records the worktree and branch, so the branch is
-# joined to the open pull requests the board already fetches.
-#
-# Note the three cases are not "v2 versus v1": a seven-line ticket from an older
-# script still carries worktree and branch, it only lacks the format marker. The
-# absent case is a ticket that genuinely never recorded them.
 ORIGIN_SLOTS="$WORK/slots-origin"
 mkdir -p "$ORIGIN_SLOTS"
 O_MATCHED=$(live_pid)
@@ -1941,9 +1776,7 @@ if BOARD_TEST_GH_JOIN="$WORK/origin.json" dump "$WORK/origin.toml" "$WORK/origin
         "the join carries the url the row links to"
 fi
 
-# ---------------------------------------------------------------------------
 section "the HTTP surface refuses what it should"
-# ---------------------------------------------------------------------------
 PORT=$(free_port)
 cat >"$WORK/serve.toml" <<EOF
 name = "board-serve"
@@ -1958,17 +1791,14 @@ reserve = 1
 control = "$FIXTURES/slot-control.sh"
 EOF
 
-# Normalised, because `$TMPDIR` ends in a slash and so `$WORK` carries a doubled
-# one, which Python collapses — leaving the prefix checks below comparing two
-# spellings of the same directory.
+# Normalised, since `$WORK` carries a doubled slash and the prefix checks compare paths.
 SERVE_STATE="$(cd "$WORK" && pwd)/serve-state"
 # A real server, so the sandbox is checked again right before it starts.
 assert_isolated
 PATCHLY_BUILD_SLOT_DIR="$SLOTS" python3 "$BOARD" --config "$WORK/serve.toml" \
     --state-dir "$SERVE_STATE" --port "$PORT" --no-open >"$WORK/serve.log" 2>&1 &
 SERVER_PID=$!
-# Off the job table, so killing it in cleanup does not print "Terminated" as if
-# something had gone wrong.
+# Off the job table, so killing it in cleanup prints nothing.
 disown "$SERVER_PID" 2>/dev/null || true
 
 TOKEN=""
@@ -1993,8 +1823,7 @@ else
     [ "$(code -H "X-Board-Token: $TOKEN" "$URL/")" = "200" ] \
         && pass "the page itself is served" || fail "the page is not served"
 
-    # The page loads only scripts from this board, so script a pull request's
-    # text smuggles into the markup never runs.
+    # The page loads only this board's scripts, so script smuggled into the markup never runs.
     PAGE_HEADERS=$(bounded 30 curl -s -D - -o /dev/null -H "X-Board-Token: $TOKEN" "$URL/" | tr -d '\r')
     CSP=$(printf '%s\n' "$PAGE_HEADERS" | sed -n 's/^[Cc]ontent-[Ss]ecurity-[Pp]olicy: //p')
     case "; $CSP;" in
@@ -2030,20 +1859,15 @@ else
         && pass "only the page's own assets are served, never a path that walks out of them" \
         || fail "a path outside the page's assets was answered:$ASSET_LEAK"
 
-    # The session list is what every PR view mounts its terminal from, so a
-    # handler error here is a blank terminal over a live session — measured on
-    # a live board when a removed pool attribute was still read in the
-    # response: every view showed "no session" while the session sat there.
+    # Every PR view mounts its terminal from the session list, so it must not error.
     SESS_BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/sessions?pr=999")
     case "$SESS_BODY" in
         *'"sessions"'*) pass "the session list answers, so views can mount their terminal" ;;
         *) fail "the session list is broken, so every view mounts nothing: $SESS_BODY" ;;
     esac
 
-    # A token in the URL is a bootstrap, not a session: it is exchanged for a
-    # cookie and bounced to a clean address, so the secret stops living in the
-    # address bar and in history. These pin that exchange, and the properties
-    # that make the cookie worth having.
+    # A token in the URL is exchanged for a cookie and bounced to a clean address, so
+    # the secret leaves the address bar and history.
     JAR="$WORK/cookies.txt"
     rm -f "$JAR"
     [ "$(code -c "$JAR" "$URL/?t=$TOKEN")" = "302" ] \
@@ -2088,9 +1912,7 @@ else
         *) fail "an unknown priority was not refused (got: $BODY)" ;;
     esac
 
-    # Revealing a path hands it to `open -R`, so what it refuses matters more
-    # than what it accepts. Only the refusals are asserted here on purpose: the
-    # accepting path opens a Finder window on whoever is running the suite.
+    # Only refusals are asserted, since the accepting path opens a Finder window.
     BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
         -d '{"path":"relative/path"}' "$URL/api/reveal")
     case "$BODY" in
@@ -2103,8 +1925,7 @@ else
         *"does not exist"*) pass "a path that is not there is refused rather than handed to open" ;;
         *) fail "a missing path was not refused (got: $BODY)" ;;
     esac
-    # A `~/…` path names one place, so it is expanded rather than refused as
-    # relative. Asserted on a path that is not there, for the same reason.
+    # A `~/` path is expanded rather than refused as relative.
     BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
         -d '{"path":"~/does-not-exist-9f2c1a/x"}' "$URL/api/reveal")
     case "$BODY" in
@@ -2121,11 +1942,7 @@ else
         && pass "revealing a path needs the token like every other write" \
         || fail "a tokenless reveal was accepted"
 
-    # What a paste is really carrying, read from the pasteboard rather than from
-    # the page — which is handed a copied file's *icon* in its place, a real PNG
-    # of the wrong picture that nothing in the page can tell from the file. The
-    # clipboard here belongs to whoever is running the suite, so only the shape
-    # of the answer is asserted, never its contents.
+    # The clipboard belongs to whoever runs the suite, so only the answer's shape is asserted.
     BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/clipboard/files")
     case "$BODY" in
         *'"paths"'*) pass "the board answers what the pasteboard holds, whatever that is" ;;
@@ -2135,10 +1952,7 @@ else
         && pass "reading the clipboard needs the token, like every other route" \
         || fail "a tokenless clipboard read was accepted"
 
-    # A refusal the page may insist past has to say so in the body. The page
-    # reads `res.ok` and never the status, so a 409 alone cannot tell a refusal
-    # it may override from one it may not, and every refusal would either be
-    # re-offered or none would.
+    # The page reads only `res.ok`, so a refusal it may insist past says so in the body.
     BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
         -d '{"pr":"999999","action":"reopen-review","attach":false}' "$URL/api/session")
     case "$BODY" in
@@ -2146,9 +1960,6 @@ else
         *) pass "an ordinary refusal carries no retry, so the page cannot re-offer it" ;;
     esac
 
-    # Bringing a reclaimed session back must refuse when there is nothing to
-    # bring back, rather than minting an id and opening an empty conversation
-    # beside the output that made the button look worth pressing.
     BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
         -d '{"pr":"999999","action":"reopen-review","attach":false}' "$URL/api/session")
     case "$BODY" in
@@ -2156,10 +1967,7 @@ else
             pass "bringing back a session nobody saved is refused, not faked" ;;
         *) fail "a reopen with no conversation was not refused (got: $BODY)" ;;
     esac
-    # A list of kinds rather than a flag for the review alone: converge mints a
-    # fresh conversation every time its button is pressed, so once its session
-    # was reclaimed the old one sat on disk with nothing on the page pointing at
-    # it, and pressing the button again was how a working session was lost.
+    # A list of kinds, since converge also mints a fresh conversation on every press.
     BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/review?pr=999999")
     case "$BODY" in
         *'"resumable":{}'*)
@@ -2177,11 +1985,8 @@ else
         *) fail "the history endpoint mangled a spaced label (got: ${HIST:0:200})" ;;
     esac
 
-    # Both requests must fall inside one TTL window of the fastest panel, which
-    # is the pool at one second: a refresh between them moves that panel's
-    # timestamp, the snapshot genuinely differs, and a 304 would be wrong. So
-    # the pair is retried rather than slept between, and one 304 proves the
-    # mechanism.
+    # Both requests must land in one TTL window of the fastest panel, so the pair is
+    # retried and one 304 proves the mechanism.
     ETAG_304=""
     for _ in $(seq 1 12); do
         ETAG=$(bounded 30 curl -s -D- -o /dev/null -H "X-Board-Token: $TOKEN" "$URL/api/state" \
@@ -2198,9 +2003,7 @@ else
         fail "the ETag never produced a 304 over twelve attempts (last etag: ${ETAG:-none})"
     fi
 
-    # ------------------------------------------------------------------
     section "reprioritize, end to end against a real waiter"
-    # ------------------------------------------------------------------
     ARRIVAL=$(sed -n 2p "$SLOTS/wait-$W_HIGH")
     RESP=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
         -d "{\"pid\":\"$W_HIGH\",\"arrival\":\"$ARRIVAL\",\"priority\":\"normal\"}" "$URL/api/reprioritize")
@@ -2228,11 +2031,8 @@ else
     esac
 
     # -- dropped files ----------------------------------------------------
-    #
-    # A file reaches a Claude session as a path it can open, and the page never
-    # has one: a browser hands over a dropped file's bytes and withholds where
-    # they came from, and a pasted screenshot has no file behind it at all. So
-    # the bytes are posted here and the answer is where they were put.
+    # A browser hands over a dropped file's bytes but not its path, so the bytes are
+    # posted here and the answer is where they were put.
     printf 'the log line that matters\n' >"$WORK/dropped.txt"
     RESP=$(body -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
         --data-binary "@$WORK/dropped.txt" "$URL/api/drop?name=dropped.txt")
@@ -2243,9 +2043,7 @@ else
         [ "$(cat "$STORED")" = "the log line that matters" ] \
             && pass "a dropped file is stored, and the path answers with its bytes" \
             || fail "the stored file does not hold what was sent"
-        # The name is what makes the path read as the thing it is rather than
-        # as a hash, so it survives; the directory around it is what keeps two
-        # drops of the same name apart.
+        # The name survives, and the directory around it keeps two drops of one name apart.
         [ "$(basename "$STORED")" = "dropped.txt" ] \
             && pass "and it keeps the name it was dropped under" \
             || fail "the name was not kept (stored at $STORED)"
@@ -2255,8 +2053,7 @@ else
         esac
     fi
 
-    # The name is the one part of a drop that comes from outside, and it reaches
-    # a filesystem. A traversal must not resolve to one.
+    # The drop's name reaches a filesystem, so a traversal is refused.
     RESP=$(body -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
         --data-binary 'x' "$URL/api/drop?name=..%2F..%2F..%2Fescaped.txt")
     ESCAPED=$(printf '%s' "$RESP" | sed -n 's/.*"path": *"\([^"]*\)".*/\1/p')
@@ -2265,16 +2062,12 @@ else
         *) fail "a name traversal escaped to: $ESCAPED" ;;
     esac
 
-    # A body with nothing in it is a drop that carried no file, which is a
-    # sentence rather than an empty file written under a name.
     [ "$(code -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
         --data-binary '' "$URL/api/drop?name=empty.txt")" = "400" ] \
         && pass "an empty drop is refused" || fail "an empty drop was stored"
 
-    # The cap is checked against the declared length, before a byte is read, so
-    # an oversized drop costs nothing rather than being written and then
-    # rejected. Declared over a raw socket for exactly that reason: sending 1GB
-    # to prove 1GB is refused would be the waste this guards against.
+    # The cap is checked against the declared length before reading, declared over a
+    # raw socket so nothing large is sent.
     OUT=$(python3 -c "
 import socket
 body = b'POST /api/drop?name=huge.bin HTTP/1.1\r\nHost: 127.0.0.1:$PORT\r\n'
@@ -2288,9 +2081,7 @@ print(s.recv(64).split()[1].decode())
         && pass "an oversized drop is refused on its declared length, unread" \
         || fail "an oversized drop was not refused (got: $OUT)"
 
-    # A drop well past a screenshot is stored whole: the cap is for the disk,
-    # and a large log is exactly what gets dropped. Over several write chunks,
-    # so the file is put back together from more than one.
+    # A large drop is stored whole, over several write chunks.
     head -c $((30 * 1024 * 1024 + 7)) /dev/urandom >"$WORK/big.bin"
     RESP=$(body -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
         --data-binary "@$WORK/big.bin" "$URL/api/drop?name=big.bin")
@@ -2302,8 +2093,6 @@ print(s.recv(64).split()[1].decode())
     fi
     rm -f "$WORK/big.bin"
 
-    # An upload cut off before its declared length leaves no partial file behind
-    # for a session to be handed.
     before=$(find "$SERVE_STATE" -path '*/drops/*' -name cut.bin | wc -l)
     OUT=$(python3 -c "
 import socket
@@ -2320,16 +2109,14 @@ print(s.recv(64).split()[1].decode())
         && pass "a drop cut off early is refused and leaves no file" \
         || fail "a cut-off drop: status $OUT, cut.bin files $before -> $after"
 
-    # The relaxed content type is scoped to this one route. Everywhere else the
-    # JSON requirement is what stops a cross-origin form reaching the board.
+    # The relaxed content type is scoped to this route. Elsewhere JSON keeps cross-origin forms out.
     [ "$(code -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
         -d '{}' "$URL/api/todo")" = "403" ] \
         && pass "and every other route still demands JSON" \
         || fail "octet-stream was accepted somewhere other than the drop route"
 
-    # The backlog carries the operator's own words for a session, so its two
-    # routes inherit the same gates as everything else — and its subject becomes
-    # a filename, which is the one refusal that is its own.
+    # The backlog routes share the usual gates, plus one refusal of their own: the
+    # subject becomes a filename.
     [ "$(code -H "X-Board-Token: $TOKEN" "$URL/api/backlog?subject=pr-1")" = "200" ] \
         && pass "a backlog reads back for a subject that names a session" \
         || fail "the backlog route did not answer"
@@ -2352,11 +2139,8 @@ fi
 
 section "the state directory is named, not derived"
 
-# The board used to resolve its stores from wherever it ran, and a board started
-# in a worktree then looked for its conversations in a folder that had none —
-# starting empty ones under ids that already pointed at real transcripts. These
-# checks are about that: one named directory, the same answer from anywhere, an
-# honest word when it is empty, and nothing stranded by the move.
+# One named state directory gives the same answer from anywhere, says when it is
+# empty, and strands nothing on the move.
 
 STATE_HOME="$WORK/state-tests"
 mkdir -p "$STATE_HOME"
@@ -2395,8 +2179,7 @@ case "$(echo "$OUT" | sed -n 6p)" in
     *) fail "layout: $OUT" ;;
 esac
 
-# The store must fail loudly rather than inventing a second copy somewhere: a
-# board that silently wrote its state to the wrong place is the whole failure.
+# The store fails loudly rather than writing a second copy somewhere else.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import todos
 try:
@@ -2408,9 +2191,7 @@ case "$OUT" in
     *) fail "unset state dir should refuse (got: $OUT)" ;;
 esac
 
-# The carry-forward: state that lived beside the main checkout has to arrive in
-# the new directory, or the move reads as every prompt and conversation being
-# lost — which is the incident this whole change is about.
+# State that lived beside the main checkout carries forward into the new directory.
 LEGACY="$WORK/legacy-checkout"
 mkdir -p "$LEGACY/.board-state"
 printf '[{"id":"abc1","prompt":"from the old home"}]' > "$LEGACY/.board-todos.json"
@@ -2441,8 +2222,6 @@ print('second-run', len(r2.carried), todos.load()[0]['prompt'])
 [ "$(echo "$OUT" | sed -n 6p)" = "second-run 0 added since the move" ] \
     && pass "a second run carries nothing and never stomps newer state" || fail "second run: $OUT"
 
-# The point of the whole change: the answer does not depend on where the board
-# was started from. A worktree and its main checkout must resolve identically.
 if [ -d "$WORK/repo/.git" ]; then
     git -C "$WORK/repo" worktree add -q "$WORK/wt" -b board-state-probe >/dev/null 2>&1
     OUT=$(PYTHONPATH="$BOARD" python3 -c "
@@ -2459,9 +2238,7 @@ print(state.default_dir('rocket'))
     git -C "$WORK/repo" worktree remove --force "$WORK/wt" >/dev/null 2>&1
 fi
 
-# A dropped file's name comes from outside and reaches a filesystem, so what is
-# left of it after sanitising is worth pinning directly rather than only through
-# the endpoint above.
+# A dropped file's name comes from outside, so its sanitising is pinned directly.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, state
 state.adopt(pathlib.Path('$STATE_HOME/drops'))
@@ -2478,8 +2255,7 @@ print('ok')
     && pass "every dropped name lands inside the drops directory, named and bounded" \
     || fail "drop naming: $OUT"
 
-# Housekeeping, since nothing else ever visits the directory: a drop older than
-# the TTL goes on the next one's way past.
+# A drop older than the TTL goes on the next drop, since nothing else visits the directory.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import os, pathlib, state, time
 state.adopt(pathlib.Path('$STATE_HOME/drops-ttl'))
@@ -2547,11 +2323,8 @@ for value in ['²', '١٢', '', '#', '12a', '-3', '12345678', None]:
 
 section "removing a saved prompt"
 
-# Remove is keyed by the prompt's own id, and the pull-request view is keyed by
-# its session name. Handing the name over removed nothing and reported
-# "already gone" while doing it, so the button read as broken and the card was
-# still there afterwards. What makes that impossible to hide is the board
-# telling a second press of Remove apart from a call that never named a prompt.
+# Remove is keyed by the prompt's id, so a session name is refused, and a second
+# press is told apart as already gone.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, actions.common, actions.work, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/removing'))
@@ -2566,8 +2339,7 @@ print('gone', not any(i['id'] == item['id'] for i in todos.load()))
 again, _ = actions.work.todo_action(root, {'action': 'remove', 'id': item['id']})
 print('again', again.ok, again.message)
 
-# A key that was never a prompt id — a session name, say — is refused rather
-# than reported as a removal that happened.
+# A key that was never a prompt id is refused rather than reported as removed.
 try:
     actions.work.todo_action(root, {'action': 'remove', 'id': item.get('session') or 'rocket-work-deadbeef'})
     print('wrongkey', 'ACCEPTED')
@@ -2588,18 +2360,13 @@ esac
 
 section "a prompt the cap refuses says how long it was"
 
-# The cap bounds a line typed into a session and a file every poll parses, and
-# both of those sit far above anything anyone writes. At 4000 it refused prompts
-# a person had actually typed, and said only "too long to save": neither the
-# limit nor the length, so the only way to find either was to cut words and
-# press the button again.
+# The cap sits far above anything typed, and a refusal names the limit and the length.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, actions.common, actions.work, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/longprompt'))
 root = pathlib.Path('$REPO')
 print('cap', todos.MAX_PROMPT >= 32000)
 
-# A prompt of the size someone really pastes in is saved, not refused.
 long_one = 'work through this spec. ' * 400
 print('paste', len(long_one) > 4000, actions.work.todo_action(root, {'action': 'add', 'prompt': long_one})[0].ok)
 
@@ -2621,10 +2388,8 @@ except actions.common.ActionError as exc:
 
 section "naming and pinning cards"
 
-# The prompt is what the work is, and it is often a paragraph — which makes a
-# poor card. A title replaces it for display only: the prompt is still what gets
-# typed into the session, and clearing the title puts it back as the name, so
-# renaming can never lose what the user wrote.
+# A title replaces the prompt for display only, and clearing it restores the prompt
+# as the name.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, actions.common, actions.work, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/cards'))
@@ -2667,9 +2432,7 @@ for action in ('rename', 'pin'):
 [ "$(echo "$OUT" | sed -n 7p)" = "pin refused" ] \
     && pass "and so is pinning one" || fail "pin miss: $OUT"
 
-# The fields have to survive the normalisation `load` puts every record through:
-# that rebuild is what a stored card is reduced to, so a field missing from it
-# is a field silently dropped on the next save.
+# Fields survive the normalisation `load` applies, or the next save drops them.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/cards2'))
@@ -2684,9 +2447,7 @@ print(back['title'], back['pinned'])
     && pass "and both survive the round trip every later write puts them through" \
     || fail "fields dropped on reload: $OUT"
 
-# The same rebuild, for the two fields that decide how a card is launched. Both
-# have been dropped by it: `plain` silently, for as long as it has existed, so a
-# card saved with the /pr switch off ran /pr anyway once it had been reloaded.
+# The two fields that decide how a card launches survive the same round trip.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/cardlaunch'))
@@ -2696,18 +2457,14 @@ back = todos.load()[0]
 print(back['plain'], back['model'])
 " 2>&1)
 [ "$OUT" = "True haiku" ] \
-    && pass "and so do the /pr switch and the model a card was written for" \
+    && pass "and so do the prefix switch and the model a card was written for" \
     || fail "launch fields dropped on reload: $OUT"
 
-# == editing a saved card ==
 echo
 echo "== a saved card's prompt can be rewritten, and its session is left alone =="
 
-# Unlike a rename, this replaces the words that get typed into the session. So
-# what matters is the boundary: it must reach the prompt, the /pr switch and the
-# model, and it must not reach `started_at` or `session` — a card whose session
-# is already running keeps it, because that conversation was handed the old
-# prompt and no edit can reach back into it.
+# An edit reaches the prompt, the prefix switch and the model, but never `started_at`
+# or `session`, since a running conversation already has the old prompt.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, actions.common, actions.work, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/cardedit'))
@@ -2746,7 +2503,7 @@ for bad, why in (({'id': item['id'], 'prompt': '   '}, 'blank'),
 [ "$(echo "$OUT" | sed -n 1p)" = "prompt 'rework the search index entirely'" ] \
     && pass "an edit replaces the prompt, trimmed" || fail "edit: $OUT"
 [ "$(echo "$OUT" | sed -n 2p)" = "switches True haiku" ] \
-    && pass "and carries the /pr switch and the model with it" || fail "switches: $OUT"
+    && pass "and carries the prefix switch and the model with it" || fail "switches: $OUT"
 [ "$(echo "$OUT" | sed -n 3p)" = "title-kept 'Search'" ] \
     && pass "the name the card was given is not what this edits" || fail "title: $OUT"
 [ "$(echo "$OUT" | sed -n 4p)" = "session-kept True True" ] \
@@ -2765,7 +2522,6 @@ echo "$OUT" | sed -n 8p | contains "^blank refused" \
 echo "$OUT" | sed -n 9p | contains "^missing refused" \
     && pass "and editing something that is not a card is refused" || fail "edit miss: $OUT"
 
-# == putting a removed card back ==
 echo
 echo "== the recently deleted list only offers what it can really put back =="
 
@@ -2778,8 +2534,7 @@ todos.remove(gone['id'])
 offered = todos.recently_removed()
 print('offered', [i['id'] for i in offered] == [gone['id']])
 print('fields', offered[0]['plain'], offered[0]['model'])
-# Removed, put back, removed again: the trash holds it twice, and a list that
-# showed both would carry a row whose press restores nothing.
+# Removed, restored and removed again is listed once, so no row restores nothing.
 todos.restore(gone['id'])
 print('afterrestore', [i['id'] for i in todos.recently_removed()])
 todos.remove(gone['id'])
@@ -2794,7 +2549,7 @@ print('cap', len(todos.recently_removed()) <= todos.RECOVERABLE)
 [ "$(echo "$OUT" | sed -n 1p)" = "offered True" ] \
     && pass "a removed card is offered back, and a live one never is" || fail "offered: $OUT"
 [ "$(echo "$OUT" | sed -n 2p)" = "fields True opus" ] \
-    && pass "carrying the /pr switch and model it was written with" || fail "fields: $OUT"
+    && pass "carrying the prefix switch and model it was written with" || fail "fields: $OUT"
 [ "$(echo "$OUT" | sed -n 3p)" = "afterrestore []" ] \
     && pass "once put back it drops off the list, so no row restores nothing" \
     || fail "restored card still offered: $OUT"
@@ -2804,22 +2559,18 @@ print('cap', len(todos.recently_removed()) <= todos.RECOVERABLE)
     && pass "the list stays bounded so a fresh loss is never buried" || fail "cap: $OUT"
 
 echo "== the new prompt dialog's model is a one-prompt override =="
-# A pick there used to be remembered for every later prompt, a second default
-# beside the header's that outlived the prompt it was made for.
+# A model picked for one prompt is never remembered for later ones.
 ! grep -q 'board.workmodel' "$PAGE" && ! grep -q 'WORK_MODEL' "$PAGE" &&
     grep -q 'if (el("todo-model")) el("todo-model").value = "";' "$PAGE" &&
     grep -q 'const wanted = modelOptions(cardSel.value, "Board default");' "$PAGE" \
     && pass "a new prompt opens on the board default and nothing stores the pick" \
     || fail "the new prompt dialog still remembers its model"
 
-# == the board's model setting ==
 echo
 echo "== the model a session is launched on is chosen, stored and bounded =="
 
-# The value reaches a command string that is handed to `bash -lc`, so the
-# allow-list is what stands between the page and the shell. Anything not on it
-# is refused where it is set and ignored where it is read: loud at the door,
-# quiet at the launch, so a retired alias costs the default and not the session.
+# The value reaches `bash -lc`, so it is allow-listed: refused where it is set and
+# ignored where it is read, so a retired alias falls back to the default.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, state, settings, actions.common, actions.preferences
 state.adopt(pathlib.Path('$STATE_HOME/models'))
@@ -2842,9 +2593,8 @@ actions.preferences.settings_action({'model': None}); print('cleared', settings.
 [ "$(echo "$OUT" | sed -n 4p)" = "cleared None" ] \
     && pass "and clearing it goes back to whatever Claude is configured to use" || fail "clear: $OUT"
 
-# Card first, then the board, then no flag at all. The board default is read at
-# launch rather than copied onto the card, so changing it reaches the prompts
-# still sitting in the list.
+# Card first, then the board, then no flag. The board default is read at launch, so
+# changing it reaches cards already in the list.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, state, settings, actions.claude
 state.adopt(pathlib.Path('$STATE_HOME/modelcmd'))
@@ -2876,10 +2626,8 @@ print('guard', launches > 0 and cmd.count(actions.claude.CLAUDE_ENV_GUARD + ' cl
 [ "$(echo "$OUT" | sed -n 6p)" = "guard True" ] \
     && pass "and the environment guard still fronts every Claude the command can launch" || fail "guard: $OUT"
 
-# Every model the page can offer has to be one the launcher will accept, or the
-# board offers a choice it then silently ignores. The page builds its dropdowns
-# from the snapshot rather than from a list of its own, so this is the check
-# that the snapshot is the only list.
+# Every model the page offers is one the launcher accepts, and the snapshot is the
+# page's only list.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import re, pathlib, settings
 page = pathlib.Path('$PAGE_SRC').read_text()
@@ -2895,8 +2643,7 @@ print('labelled', all(m in settings.MODEL_LABELS for m in settings.MODELS))
 [ "$(echo "$OUT" | sed -n 3p)" = "labelled True" ] \
     && pass "and every model the board offers has a name a person can read" || fail "labels: $OUT"
 
-# A pull request is what GitHub says it is, so its pin is the board's own note
-# and lives in the per-PR record beside the verdict and the gate.
+# A pin is the board's own note, kept in the per-PR record.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, state, workflow
 state.adopt(pathlib.Path('$STATE_HOME/prpins'))
@@ -2913,9 +2660,8 @@ workflow.set_pinned('3316', False); print('cleared', workflow.pinned('3316'))
 
 section "one board per state directory"
 
-# Two boards sharing a directory both reap sessions on their own timers and both
-# write the same conversation-id and verdict records, so one can evict what the
-# other is holding and the last writer wins in silence. The second is refused.
+# Two boards on one state directory would overwrite each other's records, so the
+# second is refused.
 
 LOCKED="$STATE_HOME/locked"
 HOLD_PY="import sys,pathlib;sys.path.insert(0,'$BOARD');import state
@@ -2961,12 +2707,8 @@ state.hold(pathlib.Path('$STATE_HOME/elsewhere')); print('ok')
 [ "$OUT" = "ok" ] \
     && pass "a board pointed at its own directory is unaffected" || fail "second dir: $OUT"
 
-# And the lock that --state-dir must not get past. The directory lock guards
-# the records; the sessions are named per project and live in one daemon, so
-# every board for a project reaps the same pool wherever its records go. A
-# second board started with its own directory was admitted beside the first,
-# and its reaper — judging a pool it had no cards for — collected fifteen live
-# work sessions the running board was holding.
+# The pool lock holds even across --state-dir: sessions are named per project, so
+# every board for a project reaps the same pool.
 POOL_PY="import sys;sys.path.insert(0,'$BOARD');import state
 state.hold_pool('rocket-pooltest')
 print('held', flush=True)
@@ -3004,9 +2746,7 @@ state.hold_pool('some-other-project'); print('ok')
 [ "$OUT" = "ok" ] \
     && pass "another project's board is unaffected" || fail "other pool: $OUT"
 
-# The lock rides the file descriptor, so the kernel drops it when the holder
-# dies however it died. A pid file would have to guess whether a pid is stale,
-# and guessing wrong either strands the directory or lets a second board in.
+# The lock rides the file descriptor, so the kernel drops it however the holder dies.
 kill "$HOLDER" 2>/dev/null
 wait "$HOLDER" 2>/dev/null
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
@@ -3019,12 +2759,8 @@ state.hold(pathlib.Path('$LOCKED')); print('ok')
 
 section "a copied selection is text, not the grid it was drawn on"
 
-# The complaint this answers: an email draft copied out of a board terminal
-# arrived with the output's left gutter on every line and the terminal's own
-# hard wraps baked in. Neither is in the text — both belong to the character
-# grid xterm drew it on — so the copy path rebuilds the selection from the
-# buffer, which still knows which rows are continuations and where the columns
-# were. Driven against a stand-in buffer, so no browser is involved.
+# Copying a terminal selection rebuilds it from the buffer, without the left gutter
+# or the terminal's hard wraps. Driven against a stand-in buffer.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
@@ -3080,8 +2816,6 @@ grep -q 'mountPathTarget(el("todo-prompt"), text => insertAtCaret(el("todo-promp
 
 section "a pull request card names its last commit"
 
-# Beside the branch, so which commit a card describes can be told at a glance
-# and matched against a gate run, a log or a phone build.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
@@ -3149,9 +2883,7 @@ grep -A 5 -F '⌘Z and ⇧⌘Z do nothing here' "$PAGE_SRC" | contains -F 'retur
 
 section "two lanes sharing a label read apart on the runner"
 
-# Two lanes can both be labelled "Mac". In the grouped picker that is right,
-# since each option names what it runs; a tab shows the label alone, so a tab
-# whose label another lane shares carries its lane id.
+# A tab whose label another lane shares carries its lane id.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
@@ -3195,9 +2927,8 @@ grep -q 'groups.set(name, (groups.get(name) || "") + deviceOptions(pl, false));'
 
 section "a pull request opens on the device its labels point at"
 
-# A lane names the pull request labels that point at it, so the PR view's
-# picker starts on the lane those name rather than on the last pick: one lane
-# matching alone takes it, and anything else goes to the default lane.
+# The PR view's picker starts on the one lane the pull request's labels name, else
+# on the default lane.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
@@ -3284,10 +3015,8 @@ except config.ConfigError:
 
 section "the board's own bars move the native window"
 
-# The shell keeps a real title bar, but the page runs up underneath it, so only
-# the strip it covers could drag the window and the lower part of the band took
-# every press. The page now names a press in a bar to the shell, which starts the
-# drag; this pins which presses count, and that both sides use one message name.
+# A press in the band starts a window drag through the shell. This pins which
+# presses count, and that both sides use one message name.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
@@ -3306,8 +3035,7 @@ shell_name=$(sed -n 's/^ *static let windowDragMessage = "\(.*\)"$/\1/p' "$BOARD
 
 section "opening a pull request shows its running converge"
 
-# A main session opened after a converge, to watch it, is the newer one, and
-# newest first hid the converge that was actually running behind it.
+# A running converge outranks a newer main session opened to watch it.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
@@ -3351,8 +3079,7 @@ fi
 
 section "a reload keeps the app runner on the tab it showed"
 
-# The runner came back after a reload, but always on its first lane: the tab was
-# never recorded, so a reader on the Mac tab was put back on the iPhone one.
+# The runner reopens on the lane tab the reader last chose.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
@@ -3403,17 +3130,15 @@ PAGE_JS="$PAGE_SRC"
 
 section "the board app may reach the phones on the local network"
 
-# Without the usage string macOS refuses the app Local Network access silently,
-# and everything it starts with it: an adb server the device list starts can
-# then reach no phone, so every phone reads as gone.
+# Without the usage string macOS silently refuses Local Network access, and the adb
+# server the app starts reaches no phone.
 grep -q '<key>NSLocalNetworkUsageDescription</key>' "$BOARD/shell/build.sh" \
     && pass "the board app asks macOS for Local Network access, so the adb server it starts can reach a phone" \
     || fail "the board app no longer asks for Local Network access"
 
 section "the runner warns when the phone it would run on is not there"
 
-# A lane that pairs phones can be fixed from the runner by pairing again, so its
-# warning offers that; any other lane's device is only reported.
+# Only a lane that pairs phones offers pairing again from its warning.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
@@ -3473,10 +3198,7 @@ fi
 
 section "a pin lands the moment it is pressed, and stays"
 
-# The pins come with the workflow refresh, which a busy board spaces out, so a
-# pin waited seconds to show and a second press re-sent the old value. And a
-# refresh that left before the press carries the old set, which must not flip
-# the card back.
+# A pin shows at once, and a refresh that left before the press never flips it back.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
@@ -3522,9 +3244,7 @@ grep -q '<div class="n"><button' "$PAGE_JS" \
 
 section "a card's number is easy to read and to copy"
 
-# Every copy button goes through the board's clipboard tool, which says whether the
-# copy landed: the web view refuses some clipboard writes outright, and the old
-# browser route then reported a copy that never happened.
+# Every copy button goes through the board's clipboard tool, which says whether the copy landed.
 grep -q 'return `<span class="prnum">#${number}</span><button class="copybtn" data-copy="#${number}"`' "$PAGE_JS" &&
     [ "$(grep -c '${prNumber(pr.number)}' "$PAGE_JS")" = 2 ] &&
     grep -q '    copySelection(copy.getAttribute("data-copy"));' "$PAGE_JS" &&
@@ -3534,9 +3254,8 @@ grep -q 'return `<span class="prnum">#${number}</span><button class="copybtn" da
 
 section "the runner pairs an Android phone by QR code"
 
-# Pairing only means anything for a phone on wireless adb, so the button lives on
-# a lane configured with `pair` alone, and closing the dialog stops the server's
-# wait for it.
+# The pair button lives on a lane configured with `pair`, and closing the dialog
+# stops the server's wait.
 grep -q 'el("runnerpair").hidden = !appRunLane(run.platform).pair;' "$PAGE_JS" &&
     grep -q 'else if (kind === "pairclose") closePairing();' "$PAGE_JS" &&
     grep -q 'body: JSON.stringify({ action: "cancel", id }),' "$PAGE_JS" \
@@ -3544,8 +3263,7 @@ grep -q 'el("runnerpair").hidden = !appRunLane(run.platform).pair;' "$PAGE_JS" &
     || fail "the Pair phone button or its dialog lost its wiring"
 section "a request the web view never settles cannot freeze the board"
 
-# The workflow poll refuses to start while one is out, so a fetch WebKit left
-# pending across a suspended window held every card in its column until a reload.
+# The workflow poll fetches with a timeout, since a fetch left pending holds every card.
 [ "$(grep -c 'await fetchWithin("/api/' "$PAGE_JS")" = 2 ] &&
     ! grep -q 'await fetch("/api/workflow"' "$PAGE_JS" &&
     ! grep -q 'await fetch("/api/state"' "$PAGE_JS" \
@@ -3572,11 +3290,8 @@ grep -qF 'href="${esc(safeHref(' "$PAGE_SRC" \
 
 section "a run that died is judged stale like one that stopped"
 
-# A dead run has no `stop` by definition, and staleness used to be computed only
-# for a stopped one — so a converge abandoned days and several commits ago
-# stayed "fresh" for ever and went on announcing "died mid-run — worktree state
-# unknown" over the top of the review that had happened since. Observed on
-# a PR whose artifact was four days old.
+# A dead run goes stale too, so an abandoned converge stops announcing itself over
+# later reviews.
 OUT=$(PYTHONPATH="$BOARD" python3 - "$BOARD" <<'PROBE'
 import json, pathlib, sys, tempfile
 sys.path.insert(0, sys.argv[1])
@@ -3646,16 +3361,9 @@ fi
 
 section "a card knows when its session is waiting on a person"
 
-# Silence is not the signal and must not become one: a Claude prints nothing at
-# all while it waits on a build or a subagent, which is why the pool's own idle
-# floor is 900 seconds. The screen is read instead — a running turn draws a
-# spinner above its input box and lists its tasks under the status row, and a
-# finished one does neither.
-#
-# The clock is how long it has been classified as waiting, so that *looking* at
-# a session leaves it alone. Attaching repaints the pane, and a repaint is
-# output, so any clock driven by activity stamps or by the screen's bytes would
-# restart the moment somebody opens the card.
+# A Claude prints nothing while it waits on a build, so the screen is read instead:
+# a running turn draws a spinner and lists its tasks. The clock counts time
+# classified as waiting, so opening a card and its repaint leave it alone.
 OUT=$(PYTHONPATH="$BOARD" python3 - "$BOARD" <<'PROBE'
 import pathlib, sys
 sys.path.insert(0, sys.argv[1])
@@ -3668,13 +3376,11 @@ IDLE = """  Some output from the last turn.
   Model: Opus 5 | Ctx Used: 9.0% | ⎇ dev
   ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 3 agents
 """
-# The same pane with a turn running: the caret is still drawn — messages can be
-# queued into it — and the task list underneath is the only difference.
+# With a turn running the caret is still drawn, and the task list is the only difference.
 WORKING = IDLE + """  ⏺ main
   ◯ architect  You are a Systems Architect...
 """
-# A turn thinking or running a command in the foreground lists nothing under
-# the status row. Its spinner, straight above the box, is what says so.
+# A foreground turn lists nothing under the status row, but its spinner shows.
 FOREGROUND = """  ⏺ Bash(git rebase origin/main && cargo check -p rocket-ffi)
     ⎿  Running… (4s)
      (ctrl+b to run in background)
@@ -3686,8 +3392,7 @@ FOREGROUND = """  ⏺ Bash(git rebase origin/main && cargo check -p rocket-ffi)
   Model: Opus 5 | Ctx Used: 9.0% | ⎇ dev
   ⏵⏵ bypass permissions on · 1 shell · ← 3 agents
 """
-# The turn's summary stays on screen once it ends, and the transcript above it
-# is full of ellipses and brackets, so neither reads as a turn still running.
+# A finished turn's summary and the transcript's ellipses never read as running.
 FINISHED = """  ⏺ Bash(sleep 4)
     ⎿  Running… (4s)
 ✻ Worked for 8m 40s
@@ -3720,8 +3425,7 @@ if attention.waiting_for_a_human(""):
     raise SystemExit("an empty pane claims nothing")
 if attention.waiting_for_a_human("just a shell prompt\n$ "):
     raise SystemExit("a pane that is not a Claude at rest must claim nothing")
-# The working screen has to carry a caret, or the case above proves nothing:
-# the whole point is that the caret cannot be the discriminator.
+# The working screen must carry a caret, or the case above proves nothing.
 if "\u276f" not in WORKING:
     raise SystemExit("the working screen carries no caret, so it tests nothing")
 
@@ -3732,8 +3436,7 @@ if w.waiting_since("s", 1030.0) is not None:
 if w.waiting_since("s", 1061.0) != 1000.0:
     raise SystemExit("past the threshold it reports when the wait began")
 
-# Opening the card must not reset it. The repaint redraws the same waiting
-# screen, so the classification is unmoved and the clock runs on.
+# Opening the card redraws the same waiting screen, so the clock runs on.
 w.observe("s", IDLE, 1061.0)
 if w.waiting_since("s", 1062.0) != 1000.0:
     raise SystemExit("looking at a session restarted its clock, which is the whole bug")
@@ -3758,7 +3461,6 @@ w.forget({"s"})
 if w.waiting_since("gone", 2000.0) is not None:
     raise SystemExit("a session that no longer exists was still being tracked")
 
-# And a session that is gone is dropped rather than accumulating for ever.
 w.observe("s", IDLE, 1600.0)
 w.forget(set())
 if w.waiting_since("s", 9999.0) is not None:
@@ -3774,12 +3476,7 @@ fi
 
 section "the page's own JavaScript parses"
 
-# The cheapest check there is, and it was missing. A syntax error anywhere in
-# the page is not a broken feature, it is a **blank board**: the browser abandons
-# the whole script block, so nothing renders at all and the failure looks like
-# the server being down rather than like the one edit that caused it. Turning an
-# arrow function's expression body into a block and forgetting to close it did
-# exactly that, and every other suite here passed while the board was dead.
+# A syntax error anywhere in the page leaves a blank board, so every script must parse.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be parsed"
 else
@@ -3792,8 +3489,7 @@ else
     else
         fail "the page's JavaScript does not parse, so the board renders nothing: $(echo "$ERR" | head -3 | tr '\n' ' ')"
     fi
-    # Parsing one at a time misses a name declared twice across scripts, which
-    # the browser refuses in the later one. Loading them all together finds it.
+    # Loading all scripts together finds a name declared twice across them.
     if ERR=$(echo 'console.log("loaded")' | page_js - 2>&1) && [ "$ERR" = loaded ]; then
         pass "the page's scripts load together, with no name declared twice"
     else
@@ -3801,16 +3497,10 @@ else
     fi
 fi
 
-section "a /pr run reaches the card of the pull request it opened"
+section "a work session reaches the card of the pull request it opened"
 
-# The largest single source of a card disagreeing with its session: a `/pr` run
-# started from the todo list is keyed by a todo id, because no pull request
-# existed when it began, and nothing re-keys it when the run opens one. So the
-# card looked for `<board>-pr-<n>-*`, found nothing, and reported no session at
-# all while `<board>-work-<id>` sat beside it doing the work.
-# stderr folded in, because the probe reports a failure by raising and the
-# message goes to stderr — without this every failure in this section reads as
-# an empty one, which is the least useful thing a test can say.
+# A work card whose run opened a pull request is attributed to it through the run's
+# labels. stderr is folded in, since the probe reports a failure by raising.
 OUT=$(PYTHONPATH="$BOARD" python3 - "$BOARD" 2>&1 <<'PROBE'
 import pathlib, sys, tempfile
 sys.path.insert(0, sys.argv[1])
@@ -3821,7 +3511,7 @@ labels.LABELS_DIR = pathlib.Path(tempfile.mkdtemp())
     "activity=pr\npr=#379\ntopic=board card status\nbranch=fix/board-card-status\n"
 )
 if labels.pull_requests("conv-1") != ["379"]:
-    raise SystemExit("the pr field a /pr run writes must be readable back")
+    raise SystemExit("the pr field a work session writes must be readable back")
 
 # The field is empty for most of a run, which is not a pull request to guess at.
 (labels.LABELS_DIR / "conv-2").write_text("activity=pr\npr=\ntopic=x\nbranch=y\n")
@@ -3833,8 +3523,7 @@ if labels.pull_requests("nothing-here"):
 if labels.pull_requests("../../etc/passwd"):
     raise SystemExit("a label id must not reach outside the labels directory")
 
-# And the run's own timestamp reaches the page, because the artifact is stamped
-# at phase boundaries only — a phase is a claim about when it was written.
+# The run's own timestamp reaches the page, since its phase is stamped only at boundaries.
 workflow.WORKFLOW_DIR = pathlib.Path(tempfile.mkdtemp())
 pulls = [{"number": 7, "head_sha": "abc", "pr_run": {"phase": "implementing", "at": 1234.5}}]
 snap = workflow.snapshot(pulls, {}, {}, set(), {"7": "running"})
@@ -3843,10 +3532,7 @@ if snap["7"].get("work_session") != "running":
 if snap["7"]["converge"].get("at") != 1234.5:
     raise SystemExit("the run's stamp time must survive into the page's payload")
 
-# And the resolution the page folds a work card on. Only a positive answer is
-# ever published: the fold removes a card from the work panel, so every way the
-# link can fail has to leave the card standing rather than take the session off
-# the board entirely.
+# Only a positive attribution is published, so every failure leaves the work card standing.
 import sessions, workflow_poll
 
 by_pr = {"7": {"number": 7}}
@@ -3870,17 +3556,13 @@ if attribute(work, by_pr) is not None:
 if attribute(work, by_pr) != "7":
     raise SystemExit("a labelled run whose pull request is on the board must fold into it")
 
-# The branch is the fallback for the call that gets dropped: a run labels its
-# branch when the worktree is made and its pull request only once `gh pr create`
-# returns, so a run that never makes the second call leaves a session and a pull
-# request naming the same branch with nothing joining them.
+# The branch stands in when the run never labelled its pull request.
 branchy = {"7": {"number": 7, "branch": "fix/a-thing"}}
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=fix/a-thing\ntopic=t\n")
 if attribute(work, branchy) != "7":
     raise SystemExit("a run naming the branch of exactly one open pull request must fold into it")
 
-# Exact, never near. A branch that merely looks like another is a different
-# branch, and folding on a prefix would attach a card to somebody else's work.
+# Exact, never a prefix: a similar branch is someone else's work.
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=fix/a-thing-2\ntopic=t\n")
 if attribute(work, branchy) is not None:
     raise SystemExit("a branch that only resembles another must fold nothing")
@@ -3891,8 +3573,7 @@ two = {"7": {"number": 7, "branch": "fix/a-thing"}, "8": {"number": 8, "branch":
 if attribute(work, two) is not None:
     raise SystemExit("two pull requests on one branch must fold nothing rather than pick one")
 
-# The number still wins where both are present: it is what the run said about
-# itself, and the branch is only ever standing in for a missing answer.
+# The number wins where both are present.
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\npr=#8\nbranch=fix/a-thing\ntopic=t\n")
 if attribute(work, two) != "8":
     raise SystemExit("an explicit pull request label must win over the branch fallback")
@@ -3905,25 +3586,14 @@ print("ok")
 PROBE
 )
 if [ "$OUT" = "ok" ]; then
-    pass "a labelled /pr run is attributed to its pull request, stamp time and all"
+    pass "a labelled work session is attributed to its pull request, stamp time and all"
 else
     fail "work-session attribution: $OUT"
 fi
 
-section "the workflow strip names the run it is describing"
-
-# The artifact behind this covers a whole `/pr` run — plan, implement, converge,
-# publish — so naming any of them "converge" points the reader at a session that
-# was never started, and a run carrying no verdict has no staleness to report at
-# all. Both had already been got right for a died run and wrong one line below.
 section "the poll costs the machine once, not once per request"
-# The page's 2s poll makes two requests, and both need the snapshot: `/api/state`
-# serves it and `/api/workflow` reads the pull requests out of it. Assembling it
-# judges every worktree in the fleet, so building it twice per poll was half of
-# what the board spent on a loaded machine. Three things have to hold together:
-# the second build inside one poll is free, a caller's own edits to what it was
-# handed never reach the next caller, and expiring a panel still forces the
-# rebuild an action needs for its result to show.
+# Both requests of one page poll share one snapshot build. A caller's edits never
+# reach the next caller, and expiring a panel still forces a rebuild.
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1
 import pathlib, sys, time
 import config, state
@@ -3970,12 +3640,8 @@ else
 fi
 
 section "one poll reads a session's output once, not once per question"
-# A poll asks every session how long it has been quiet and what is on its
-# screen, and on zmx both are answered by dumping the scrollback through a
-# subprocess. Two dumps per session per poll, over a fleet of sixty, was the
-# single biggest thing the board spent. Inside a batch the dump is shared;
-# outside one nothing is remembered, because a reader opening a session must
-# never be shown output from a second ago.
+# Inside a batch one scrollback dump per session is shared. Outside one nothing is
+# remembered, so an opened session never shows stale output.
 if OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
 import sys
 
@@ -4028,12 +3694,8 @@ else
 fi
 
 section "a poll whose only news is its own freshness repaints nothing"
-# The page rebuilt its whole deck twice a second to draw identical pixels. The
-# ETag covers each panel's freshness stamp on purpose, and the lane pool re-reads
-# every second, so the ETag never matched once in 90 measured polls while the two
-# payloads either side of a poll differed in ten leaves out of 482KB — every one
-# of them a stamp. `content_version` is the second answer the page needs to tell
-# "nothing you draw has moved" from "nothing at all has moved".
+# The ETag covers each panel's freshness stamp, so `content_version` tells the page
+# whether anything it draws has moved.
 if OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
 import copy, hashlib, json, sys
 
@@ -4103,10 +3765,7 @@ else
 fi
 
 section "the costly reads all happen off the request thread"
-# Four git calls, one of them walking every local branch in the repository. At
-# load 150 over 123 worktrees and 408 branches that was 400-700ms, paid by
-# whichever poll happened to land when the TTL ran out. Every other panel this
-# expensive was moved off the poll long ago; this one was missed.
+# The worktree read is slow on a large repo, so it runs off the poll.
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1
 import pathlib, sys, time
 import config, state
@@ -4129,13 +3788,11 @@ board.snapshot()
 took = time.monotonic() - started
 if took > 0.4:
     bad.append(f"a cold snapshot took {took:.2f}s, so something costly is still on the thread")
-# The direct proof, rather than the clock: the read is still running when the
-# snapshot that started it has already been handed back.
+# The read is still running when the snapshot that started it is handed back.
 entry = board.cache.peek("worktrees")
 if entry is not None and entry.value is not None:
     bad.append("the snapshot waited for the worktree read before answering")
 
-# It really did go and read, and the answer lands for a later poll.
 deadline = time.monotonic() + 5
 while time.monotonic() < deadline and not (board.cache.peek("worktrees") or {}) :
     time.sleep(0.05)
@@ -4145,8 +3802,7 @@ if entry is None or entry.value is None:
 if slow["calls"] == 0:
     bad.append("the worktree read was never made at all")
 
-# Nothing to ask about is not an answer worth keeping for a minute: cached, it
-# would outlive the empty merge queue that caused it.
+# An empty answer is not cached, or it would outlive the empty merge queue behind it.
 board.cache._entries.pop("worktrees.clean", None)
 if board._cleanliness([], blocking=False) != {}:
     bad.append("an empty fleet reported cleanliness for something")
@@ -4165,10 +3821,8 @@ else
 fi
 
 section "creating a session makes it visible on the next poll"
-# The live-session list is cached for ten seconds, so a handler that changes what
-# is running and does not drop it leaves the board answering out of the list it
-# read before the button was pressed. Every handler that creates, ends or restores
-# a session has to drop it; `_session`, the one pressed most, did not.
+# The live-session list is cached, so every handler that creates, ends or restores a
+# session drops it.
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$BOARD" <<'PY' 2>&1
 import ast, pathlib, sys
 
@@ -4290,11 +3944,8 @@ fi
 
 section "a work card folds into the pull request it opened, and comes back"
 
-# The fold removes a card from the work panel, so every one of its preconditions
-# is a way to lose a running session off the board entirely. The rule is that
-# nothing goes on the absence of evidence: a positive attribution *and* a card
-# actually drawn where somebody can see it, or the work card stays exactly where
-# it is. Driven through the page's own functions rather than described here.
+# A work card folds away only on a positive attribution and a card drawn where it
+# can be seen. Driven through the page's own functions.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
@@ -4308,12 +3959,8 @@ fi
 
 section "the page takes every colour from the palette"
 
-# A colour pinned in a rule rather than taken from a variable is one that cannot
-# follow the theme, and the direction it fails in is silent: the saved-review
-# text was a fixed light grey, perfectly legible over a dark card and all but
-# invisible over a light one, so that panel simply could not be read in day.
-# Both `:root` blocks are where colour is allowed to be a literal; everywhere
-# else in the stylesheet it has to be a `var()`.
+# A colour literal cannot follow the theme, so outside the `:root` blocks every
+# colour in the stylesheet is a `var()`.
 STRAY=$(awk '
     # The palette blocks themselves, which is the one place a hex belongs.
     /^:root/ { in_root = 1 }
@@ -4331,12 +3978,9 @@ else
     fail "colours pinned outside the palette: $(echo "$STRAY" | head -4 | tr '\n' ' ')"
 fi
 
-# ---------------------------------------------------------------------------
 section "the Claude accounts in the header, and switching between them"
-# ---------------------------------------------------------------------------
-# A stand-in for the account tool: status comes from a file, and every switch
-# and refresh it is asked for is logged, so a refused request can be proven to
-# have run nothing.
+# A stand-in account tool: status from a file, every request logged, so a refused
+# one can be proven to have run nothing.
 ACCT="$WORK/accounts"
 mkdir -p "$ACCT"
 cat >"$ACCT/tool" <<'EOF'
@@ -4379,14 +4023,12 @@ if dump "$WORK/repo.toml" "$WORK/no-accounts.json"; then
         "a board with no [accounts] reports the panel absent, so the header draws no chip"
 fi
 
-# Only a name the tool itself just listed, with a login, reaches `use`. The
-# page is not trusted with the name, and a refused switch must run nothing.
+# Only a name the tool just listed, with a login, reaches `use`.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, time, account_moves, actions.accounts, actions.common, backends, sessions, state
 from config import AccountsConfig
 from providers.accounts import AccountsProvider
-# A throwaway state directory and a fake session list, so a switch here never
-# reads or records the sessions running on the machine the test is run on.
+# A throwaway state directory and fake sessions, so no real session is read or recorded.
 state.adopt(pathlib.Path('$ACCT/state'))
 class Engine:
     def live(self):
@@ -4416,8 +4058,6 @@ try:
 except actions.common.ActionError:
     print('op refused')
 " 2>&1)
-# The tool's own line promised running sessions would follow within 30 s, and
-# they kept their login for hours. The board says what it will actually do.
 [ "$(echo "$OUT" | sed -n 1p)" = "use switched to two. New sessions start on it now, and the 2 running sessions move over one by one as each finishes what it is doing" ] \
     && pass "a switch says running sessions move over as each finishes, not that they already have" \
     || fail "use: $OUT"
@@ -4458,12 +4098,8 @@ print([bool(NAME.match(n)) for n in ('first.last+x@example.org', 'two', '../x', 
     && pass "the board takes an email as an account name and still refuses a path" \
     || fail "account name rule: $OUT"
 
-# The click that opens the account panel also redraws the box the chip lives in,
-# which detaches the node that was clicked. A detached node reports no ancestor,
-# so a dismiss-on-outside-click handler reading `closest(".accts")` in the bubble
-# phase calls that very click an outside one and closes the panel again in the
-# same gesture: the chip looks dead, and nothing reaches the console. Reading it
-# in the capture phase, before any redraw, is what keeps it open.
+# The opening click redraws the chip's box and detaches the clicked node, so the
+# outside-click check runs in the capture phase, before any redraw.
 if PAGE="$PAGE_SRC" python3 -c "$DISMISS_PY"; then
     pass "the click that opens the account panel cannot close it again"
 else
@@ -4492,9 +4128,7 @@ else
     fi
 fi
 
-# ---------------------------------------------------------------------------
 section "a breakage claimed on the trunk"
-# ---------------------------------------------------------------------------
 OUT=$(PYTHONPATH="$BOARD" python3 -c '
 import time
 import trunkred
@@ -4525,12 +4159,10 @@ else
     fail "trunk-red items: $OUT"
 fi
 
-# == the ask session ==
 echo
 echo "== the ask session is one conversation, kept, briefed and never reaped =="
 
-# A stand-in engine, because what matters is what the board asks of it: which
-# directory, which command, and whether it resumes or replaces.
+# A stand-in engine: what matters is the directory, the command, and resume or replace.
 OUT=$(HOME="$STATE_HOME/ask-user" PYTHONPATH="$BOARD" python3 -c "
 import pathlib, state, actions.accounts, actions.claude, actions.work, backends, sessions, todos, workflow
 state.adopt(pathlib.Path('$STATE_HOME/ask'))
@@ -4617,9 +4249,7 @@ echo "$OUT" | contains -x "fits True" \
 [ "$(echo "$OUT" | sed -n 7p)" = "reaped ['rocket-pr-7']" ] \
     && pass "and no closed-PR or idle reap ever takes it" || fail "ask reap: $OUT"
 
-# zmx types the launch line into a shell, and the terminal cuts a line past
-# 1024 bytes, so a brief inlined into it left an unclosed quote and no Claude.
-# Measured as the line is typed, for a home of an ordinary length on a model.
+# A terminal cuts a typed line past 1024 bytes, so the brief rides as a file.
 OUT=$(HOME=/Users/someone PYTHONPATH="$BOARD" python3 -c "
 import pathlib, shlex, state, actions.claude, backends, sessions, settings
 state.adopt(pathlib.Path('$STATE_HOME/askline'))
@@ -4631,8 +4261,7 @@ print(len(shlex.join(backends.ZmxBackend._argv(cmd)).encode()) < 1024)
 " 2>&1)
 [ "$OUT" = True ] && pass "and its launch line fits what a terminal will take" || fail "ask line too long: $OUT"
 
-# The page spells no session name of its own: it reads this board's from the
-# snapshot, so a second board's page never opens the first board's sessions.
+# The page reads this board's session names from the snapshot, never its own.
 OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1
 import pathlib, sys
 import config, state

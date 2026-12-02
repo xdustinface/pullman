@@ -1,16 +1,9 @@
 #!/usr/bin/env bash
 # Two boards on one machine (sessions.py, backends.py).
 #
-# zmx lists every board's sessions, and each board's cleanup ends what it reads
-# as its own and no longer wanted: a work session whose card it does not hold,
-# or a pull request's session once that pull request is closed. So a board that
-# read another board's sessions as its own would end them. The boards here are
-# `rocket` and `rocket-work`, whose names share a prefix, which is the hardest
-# case: `rocket-work-coordinator` is the second board's coordinator, and a loose
-# parse on the first reads it as a work session of its own whose card is gone.
-#
-# Runs the real zmx in the sandbox's own socket dir, so both boards share one
-# daemon exactly as they would on a machine.
+# zmx lists every board's sessions, and each board's cleanup ends the ones it
+# reads as its own and unwanted. The boards are `rocket` and `rocket-work`,
+# whose names share a prefix. Both share the real zmx in the sandbox's socket dir.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -59,17 +52,14 @@ if use_real_zmx "two boards cannot be shown sharing one session daemon"; then
         pass "rocket-work lists only its own, though its name extends rocket's" ||
         fail "rocket-work lists: $(as_board rocket-work 'print(live())')"
 
-    # The board's own cleanup, as the workflow poll runs it, with pull request 7
-    # open on both. Neither card list knows the other board's work session or
-    # coordinator.
+    # Each board's cleanup, with pull request 7 open on both.
     REAP='print(engine.reap(open_prs={"7"}, ttl=SESSION_TTL), live())'
     out=$(as_board rocket "$REAP")
     [ "$out" = "[] $rocket_own" ] && pass "rocket's cleanup ends nothing" || fail "rocket's cleanup: $out"
     out=$(as_board rocket-work "$REAP")
     [ "$out" = "[] $other_own" ] && pass "and rocket-work's ends nothing" || fail "rocket-work's cleanup: $out"
 
-    # Pull request 7 closes on rocket's repo only. Its cleanup ends its own two
-    # sessions for it and leaves the other board's pull request 7 running.
+    # Pull request 7 closes on rocket's repo only.
     out=$(as_board rocket 'print(sorted(engine.reap(open_prs=set(), ttl=SESSION_TTL)))')
     [ "$out" = "['rocket-pr-7', 'rocket-pr-7-converge']" ] &&
         pass "a closed pull request ends this board's sessions for it" || fail "closed reap: $out"

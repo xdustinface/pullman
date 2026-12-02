@@ -1,12 +1,8 @@
 // Drives the page's `isPinned()` / `pinnedPRs()` / `pinnedCards()`, loaded by
 // load-page.js.
 //
-// The invariant: a pin lifts a card to the top of its whole column, not to the
-// top of whichever group it happens to sit in. The ready column is assembled
-// from four groups in a fixed order (merged, ready to land, gated, being
-// judged), and pinning each group on its own meant an unpinned card in an
-// earlier group still drew above a pinned one in a later group: one ready
-// to land and unpinned sat above a pinned one that was still being judged.
+// A pin lifts a card to the top of its whole column, not of the group inside
+// it that the card sits in.
 let fails = 0;
 function check(name, cond, detail) {
   if (cond) { console.log("  ok  " + name); return; }
@@ -52,7 +48,7 @@ PINS = new Set(["100"]);
 check("a pin inside the merged rows still sorts them among themselves",
   column()[0] === 100, "got " + column().join(","));
 
-// The row form still works the same way, for the columns built from one list.
+// The row form, for the columns built from one list.
 PINS = new Set(["5401"]);
 check("a single-group column still pins the same way",
   pinnedPRs(judging).map(p => p.number).join(",") === "5401,5398");

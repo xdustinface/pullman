@@ -1,10 +1,8 @@
 // Drives the page's `prMarkdown()`, `esc` and `safeHref()`, loaded by
 // load-page.js.
 //
-// A pull-request body is turned into HTML and written with `innerHTML`, so the
-// escaping is the load-bearing half: a body is text somebody wrote, and it must
-// never become markup this page runs. Every construct is built from escaped
-// text, and these cases are what says so.
+// A pull-request body is written with `innerHTML`, so every construct must be
+// built from escaped text.
 let fails = 0;
 function run(name, src, check) {
   const got = prMarkdown(src);

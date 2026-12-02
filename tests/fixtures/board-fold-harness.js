@@ -1,12 +1,7 @@
-// Drives the page's own fold decision: when a `/pr` run's work card collapses
-// into the card of the pull request it opened, and — the half that matters —
-// every way it comes straight back.
-//
-// The rule the board depends on is that nothing is ever removed on the absence
-// of evidence. A card folds only where the server positively resolved the run
-// to a pull request AND the queue actually drew that pull request's card
-// somewhere a reader can see it. Lose either and the work card is exactly where
-// it was, because the alternative is a running session with no surface at all.
+// Drives the page's fold decision: a work session's card folds into its pull
+// request's card only when the server resolved that pull request and the queue
+// drew its card. Otherwise the work card stays, so a running session never
+// loses its surface.
 
 let failures = 0;
 function check(name, fn) {
@@ -52,7 +47,7 @@ check("a run resolved to a drawn card folds out of the work panel", () => {
 check("and the panel says why it is empty rather than calling live work absent", () => {
   setUp({ folded: { [RUN.id]: "7" }, hosts: [7], todos: [RUN] });
   const html = panelHtml();
-  eq(html.includes("No work in flight"), false, "a running /pr run was reported as no work at all");
+  eq(html.includes("No work in flight"), false, "a running work session was reported as no work at all");
   eq(html.includes("shown on the pull request"), true, "the empty panel never says where the work went");
 });
 
@@ -86,7 +81,7 @@ check("the folded row carries the run's name, its state and a way in", () => {
   setUp({ folded: { [RUN.id]: "7" }, hosts: [7] });
   const row = foldedRows(7);
   eq(row.includes(RUN.title), true, "the row does not name the run");
-  eq(row.includes("/pr running"), true, "the row does not say the run is running");
+  eq(row.includes("session running"), true, "the row does not say the run is running");
   eq(row.includes('data-todo="opensession"'), true, "the row offers no way into the session");
   eq(row.includes(`data-id="${RUN.id}"`), true, "the row's Open button names no session");
 });

@@ -1,12 +1,6 @@
-// Drives the page's `pathLinks()`, loaded by load-page.js, against a stand-in
-// for xterm's buffer.
-//
-// The argument xterm hands a link provider is an absolute, 1-based buffer line
-// — its own `OscLinkProvider` resolves the identical value as
-// `lines.get(e - 1)`. Adding `viewportY` on top counted the scroll offset
-// twice, so a scrolled terminal looked up the wrong line and offered no link
-// where the pointer actually was. It only looked correct at the very top of the
-// buffer.
+// Drives the page's `pathLinks()` against a stand-in for xterm's buffer. xterm
+// hands a link provider an absolute, 1-based buffer line, so no scroll offset
+// is added to it.
 function mkTerm(lines, viewportY) {
   return {
     buffer: { active: {
@@ -31,8 +25,7 @@ function run(name, lines, viewportY, row, expect) {
 }
 
 const P = "/Users/dev/src/rocket-search-var/docs/api/search-unstuck-plan.md";
-// A buffer with the path on absolute line 501 (row 501, 1-based), scrolled so
-// the viewport starts at 480 — the ordinary case in a long session.
+// The path on absolute line 501, with the viewport scrolled to start at 480.
 const lines = [];
 for (let i = 0; i < 600; i++) lines[i] = "filler line " + i;
 lines[500] = "  " + P;
@@ -48,8 +41,7 @@ cited[10] = "see /Users/dev/src/rocket/scripts/deploy/server.py:107 for it";
 run("a cited line number is stripped from the revealed path", cited, 5, 11,
   ["/Users/dev/src/rocket/scripts/deploy/server.py"]);
 
-// Claude writes a path under the home folder as `~/…` as often as in full, and
-// matching only a leading `/` left every one of those as plain text.
+// A path under the home folder written as `~/…` is a link too.
 const home = [];
 home[0] = "the video is at ~/rocket/release-1-2-clean/rocket-1-2-demo-clean-shell-1080x1920.mp4, and I can open it";
 run("a path under the home folder written with a tilde is offered", home, 0, 1,

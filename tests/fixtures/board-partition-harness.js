@@ -1,11 +1,7 @@
 // Drives the page's `partitionPulls()`, loaded by load-page.js.
 //
-// The invariant: every open pull request lands in exactly one column, and a
-// stacked one lands only in progress. Both halves were broken in the first
-// attempt — stacked ones were excluded only where they were not already in the
-// workflow, so two stacked pull requests, both mid-review, stayed in the
-// ready column and the Hide control never reached them; and the stale column
-// never excluded stacked at all, so one could be drawn twice.
+// Every open pull request lands in exactly one column, and a stacked one lands
+// only in progress.
 let fails = 0;
 function check(name, cond, detail) {
   if (cond) { console.log("  ok  " + name); return; }
@@ -18,10 +14,10 @@ const pulls = [
   { number: 2, bucket: "active", base: "dev",           flow: false },
   { number: 3, bucket: "stale",  base: "dev",           flow: false },
   { number: 4, bucket: "green",  base: "dev",           flow: true  },
-  // The reported case: stacked *and* mid-review.
+  // Stacked and mid-review.
   { number: 3300, bucket: "green",  base: "feat/ios-centreline-render",     flow: true  },
   { number: 3340, bucket: "active", base: "feat/android-centreline-render", flow: true  },
-  // Stacked and stale, which the stale column used to claim as well.
+  // Stacked and stale.
   { number: 3341, bucket: "stale",  base: "feat/parent", flow: false },
   // Stacked, plain.
   { number: 3342, bucket: "green",  base: "feat/parent", flow: false },
@@ -51,7 +47,6 @@ check("each pull request appears exactly once across every column",
   new Set(all).size === all.length && all.length === pulls.length,
   "counted " + all.length + " of " + pulls.length + ", unique " + new Set(all).size);
 
-// The unstacked ones still land where they always did.
 check("an unstacked green is still green", JSON.stringify(nums(parts.green)) === "[1]");
 check("an unstacked active is still active", JSON.stringify(nums(parts.active)) === "[2]");
 check("an unstacked stale is still stale", JSON.stringify(nums(parts.stale)) === "[3]");

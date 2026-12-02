@@ -1,11 +1,6 @@
-// Drives the two functions the board's cheap poll is built on.
-//
-// A poll whose only news is how fresh each panel's reading is must repaint the
-// freshness chips and nothing else. That works only if a chip says which panel
-// it speaks for, and only if every panel can be found by that name — including
-// the ones nested inside another panel, which is where the device pools and the
-// extra lane pools live. Miss either and `refreshStamps` silently updates
-// nothing, which looks exactly like a board that has stopped polling.
+// Drives the two functions the board's cheap poll is built on. A poll that
+// only changes freshness repaints the chips alone, so each chip names its panel
+// and every panel, nested ones included, can be found by that name.
 
 let failures = 0;
 function check(name, fn) {
@@ -21,8 +16,7 @@ function eq(actual, expected, what) {
   if (actual !== expected) throw new Error(`${what}: expected ${expected}, got ${actual}`);
 }
 
-// The live board's clock is the snapshot's own `now` plus the time since it was
-// fetched, so freezing the time it was fetched at makes `now()` the snapshot's.
+// Freezing the fetch time makes `now()` the snapshot's own.
 Date.now = () => 0;
 FETCHED_AT = 0;
 
@@ -92,8 +86,7 @@ check("every panel is found by name, the nested ones included", () => {
     now: 100,
     panels: {
       lanes: { name: "lanes", present: true, ts: 1, data: { slots: [] } },
-      // Two panels whose real contents are a list of further panels. These are
-      // the ones a flat walk misses, and they are most of the board's chips.
+      // Two panels whose contents are further panels, which a flat walk misses.
       lanes_extra: {
         name: "lanes_extra", present: true, ts: 2,
         data: [{ name: "analyzer lanes", present: true, ts: 3 }],

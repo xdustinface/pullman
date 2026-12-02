@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
-# The merge-workflow tracker: verdicts read from a review's screen, gate runs
-# recorded by the board, both keyed to the head commit they judged.
+# The merge-workflow tracker: review verdicts and gate runs, each keyed to the head it judged.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 WORK=$(mktemp -d)
 
-# Every snippet adopts a throwaway state directory first, and the fixture board
-# name `rocket`, through the real entry points rather than by poking the module
-# globals, so the tests exercise the same resolution the board does.
+# Every snippet adopts a throwaway state directory and the `rocket` board name.
 py() {
     PYTHONPATH="$BOARD" python3 -c "
 import pathlib, config, sessions, state
@@ -32,17 +29,14 @@ midrun = '''I will answer READY TO MERGE or ADDRESS FIRST once I have read the d
 decorated = '''⏺ READY TO MERGE
   **Verification:** not run by this review.'''
 both = ready + chr(10) + 'ADDRESS FIRST: on a second look'
-# The shape one review actually printed. A prefix class of non-alphanumerics
-# cannot cross the letters in 'Verdict', so this read as no verdict at all and
-# the board sat on 'review session open, not running' over a finished review.
+# Punctuation before the label still reads as a verdict.
 labelled = '''PR #364: some title
   Verdict: READY TO MERGE
   Verification: not run by this review.'''
 labelled_addr = '''PR #364: some title
   Verdict: ADDRESS FIRST
   Verification: not run by this review.'''
-# The label may vary in case; the verdict itself may not, or a sentence about
-# the review would count as one.
+# The label's case may vary but the verdict's may not, so prose never reads as one.
 prose = '''Reading the diff now.
 so I would say this is ready to merge once the nit is fixed
 Verification: not run by this review.'''
@@ -152,8 +146,7 @@ print(workflow.snapshot([{'number': 10, 'head_sha': 'eee555'}], {})['10']['gate'
 	&& pass "a run started without those codes reads any non-zero exit as a failure" || fail "gate plain: $out"
 [ "$(echo "$out" | sed -n 7p)" = "failed (killed run)" ] \
 	&& pass "a dead pid with no exit file is a failure, not something to wait on" || fail "gate killed: $out"
-# The board reads a code a project's gate helper writes, so it keeps to the
-# value the stand-in for that helper uses.
+# The board's blocked exit code matches the one the gate helper stand-in writes.
 shell_blocked=$(sed -n 's/^GATE_BLOCKED_EXIT=\([0-9]*\).*/\1/p' "$FIXTURES/gate-tree.sh" | head -n 1)
 board_blocked=$(py "print(config.load('$FIXTURES/owner-board.toml', cwd=pathlib.Path('$WORK')).gate.blocked_exit)")
 [ -n "$shell_blocked" ] && [ "$shell_blocked" = "$board_blocked" ] \
@@ -161,9 +154,7 @@ board_blocked=$(py "print(config.load('$FIXTURES/owner-board.toml', cwd=pathlib.
 	|| fail "blocked exit pin: gate-tree.sh $shell_blocked, board $board_blocked"
 
 echo "== a detached child that has exited is not a running gate =="
-# Runs and gates are started detached and nobody waited on them, so an exited
-# one stayed in the process table, and a zombie still answers the liveness
-# probe: a gate killed before it wrote its exit file read as running for ever.
+# An exited detached child is reaped, since a zombie still answers the liveness probe.
 out=$(py "
 import os, subprocess, time
 import workflow
@@ -184,8 +175,7 @@ import actions.common
 running = subprocess.Popen(['sleep', '30'])
 done = subprocess.Popen(['true'])
 try:
-    # The running one first: registering a child reaps what is already held,
-    # so the other order collects the exited one before the check can see it.
+    # The running one first: registering a child reaps what already exited.
     actions.common._detach(running)
     actions.common._detach(done)
     time.sleep(0.2)
@@ -221,8 +211,7 @@ for payload, cwd, g in [({'pr': '9; rm -rf /'}, Path('$WORK'), gate), ({'pr': '9
 [ "$(echo "$out" | grep -c '^refused')" = "4" ] \
 	&& pass "a bad pr number, a missing worktree and a gate with no run command are all refused" || fail "refusals: $out"
 
-# A worktree path is text from disk, so shell syntax in it must stay a name.
-# HOME points at an empty directory so the login shell reads no real profile.
+# Shell syntax in a worktree path stays a name. An empty HOME keeps any real profile out.
 out=$(py "
 import os, time, actions.gate, workflow
 from pathlib import Path
@@ -250,8 +239,7 @@ import actions.claude, workflow, re
 from pathlib import Path
 Path.home = lambda: Path('$WORK/home')
 
-# The command comes back with the directory to run it in, because a
-# conversation filed under the main checkout can only be resumed from there.
+# The command carries its directory, since a conversation resumes only where it was filed.
 first, _ = actions.claude._claude_command('55', 'main', Path('/some/worktree'), fresh=False)
 cid = re.search(r'--session-id ([0-9a-f-]+)', first).group(1)
 print('fresh-form', '--session-id' in first, len(cid) == 36)
@@ -288,16 +276,12 @@ class Sess:
     def __init__(self, pr, kind): self.pr, self.kind = pr, kind
 
 class FakeEngine:
-    # This is what the merge reuse reads: which sessions this pull request
-    # actually has, rather than whether one particular name exists.
     def __init__(self, kinds=(), other=()):
         self.sessions = [Sess('9', k) for k in kinds] + list(other)
     def available(self): return True
     def live(self): return self.sessions
     def exists(self, nm): return any(nm == self.name(s.pr, s.kind) for s in self.sessions)
-    # Spelled the way sessions.session_name spells it: main carries no suffix.
-    # A stand-in that names them its own way would let a check pass against a
-    # session the board could never open.
+    # Named as sessions.session_name names them, so checks match sessions the board can open.
     def name(self, pr, kind):
         return f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'
     def restart(self, pr, cwd, cmd, kind):
@@ -307,8 +291,6 @@ class FakeEngine:
         self.cwd, self.kind = str(cwd), kind
         return (self.name(pr, kind), False)
     def send(self, name, text): self.sent = text
-    # The board waits for the prompt before typing, so the stand-in has to
-    # answer that too — already ready, since nothing here is really starting.
     def wait_until_ready(self, name, timeout): return True
 
 def merge(engine, **extra):
@@ -327,9 +309,7 @@ t = FakeEngine(kinds=['review'])
 r = merge(t)
 print('review-reuse', t.kind, t.cwd == '$WORK', t.sent, r.command[0])
 
-# The one that stopped matching how the board is used. Review runs under
-# /converge now, so this is the session actually on screen at merge time, and
-# every merge used to open a third Claude beside it.
+# A merge reuses the open converge session rather than opening another.
 t = FakeEngine(kinds=['converge'])
 r = merge(t)
 print('converge-reuse', t.kind, r.command[0])
@@ -338,8 +318,7 @@ print('converge-reuse', t.kind, r.command[0])
 t = FakeEngine(kinds=['review', 'converge', 'main'])
 print('screen-wins', merge(t, in_kind='main').command[0])
 
-# A page whose idea of what is open is stale must not type /merge into a
-# session that is not there: the claim is checked against what is live.
+# A stale page's claim is checked against the live sessions.
 t = FakeEngine(kinds=['converge'])
 print('stale-hint', merge(t, in_kind='review').command[0])
 
@@ -384,8 +363,7 @@ cases = [
     ({'platform': 'ios', 'pr': '9', 'device': 'phone'}, 'platform must be one of'),
     ({'platform': 'ios-sim', 'pr': '9', 'device': 'se'}, 'no runner script is configured'),
     ({'platform': 'ios-device', 'pr': '9', 'device': 'phone'}, 'no runner script is configured'),
-    # A lane may only run its own devices. Crossing them would put one lane's
-    # status in the other's file, which is the collision the split removes.
+    # A lane runs only its own devices, so its status never lands in another lane's file.
     ({'platform': 'ios-device', 'pr': '9', 'device': 'se'}, 'lane runs on'),
     ({'platform': 'ios-sim', 'pr': '9', 'device': 'phone'}, 'lane runs on'),
     ({'platform': 'ios-device', 'pr': '9', 'device': 'emulator-5554'}, 'lane runs on'),
@@ -403,11 +381,7 @@ for payload, want in cases:
 	|| fail "device validation: $out"
 
 echo "== a run's output lands in the log its lane is read from =="
-# The runner is handed its log as stdout, so it does not tee into the file it
-# owns. When that log was named for the platform rather than the lane, an iPhone
-# run wrote everything into `run-ios.log` — shared by both iOS lanes and never
-# truncated, 76MB of it — while `run-ios-device.log`, the one the board shows,
-# stayed empty. The run read "failed" beside a log saying "Nothing here yet".
+# The run's log is named for its lane, so the log the board shows is the one written.
 RUNS="$WORK/runs-lane-log"
 mkdir -p "$RUNS"
 cat >"$WORK/fake-runner.sh" <<'RUNNER'
@@ -441,11 +415,7 @@ print('shared', 'ABSENT' if not (runs / 'run-ios.log').exists() else 'PRESENT')
 
 echo "== a session list the board could not read is not an idle machine =="
 
-# Observed on a board restart with 69 sessions alive: every card drew as having
-# no session, which now reads as parked. The read had failed, and a failed read
-# fell back to the cache — empty on a cold start — and was then stamped with a
-# fresh timestamp, so the wrong answer was served for the whole cache window
-# rather than retried on the next poll.
+# A failed session read is retried on the next poll, never cached as an empty answer.
 out=$(py "
 import json, time, cache, snapshot, backends, sessions, conversations
 
@@ -460,10 +430,7 @@ b = snapshot.Board.__new__(snapshot.Board)
 b._live_sessions = (0.0, [])
 b._live_read_ok = False
 b._sessions_epoch = 0
-# A successful read hands the conversation follow to the cache's pool, so the
-# stub needs one. Stubbed out rather than left to run: following means a \`ps\`
-# over the whole machine, and this test is about what a failed session read
-# does, not about what is running on the developer's laptop.
+# Following conversations reads every process on the machine, so it is stubbed.
 b.cache = cache.Cache(name='board-workflow-test')
 conversations.follow = lambda live: {}
 
@@ -472,7 +439,6 @@ first = b._sessions_live()
 stamped = b._live_sessions[0]
 known_after_fail = b._live_read_ok
 
-# The next poll must actually retry rather than serve the failure again.
 backends.current = lambda: Good()
 second = b._sessions_live()
 print(json.dumps({
@@ -490,18 +456,14 @@ print(json.dumps({
 	&& pass "and the next successful read reports the sessions that were there all along" \
 	|| fail "recovery: $out"
 
-# "Nobody has answered yet" and "its session has ended" are different claims,
-# and only one of them invites the operator to park or restart something.
+# Unknown and ended are different claims, and only ended invites a park or restart.
 grep -q 'session_unknown' "$BOARD/snapshot.py" \
 	&& pass "a card whose session state is unknown says so instead of claiming it is closed" \
 	|| fail "an unread session list still renders every card as closed"
 
 echo "== a removal is not undone by a read already under way =="
 
-# A dismiss kills the sessions and drops the cache, while the 2s poll runs on
-# another request thread. A session read or a snapshot build that started before
-# the kill stored its answer after the drop, so the removed card came back for a
-# whole cache window and then went again.
+# A read that started before a dismiss never stores its answer after the dismiss.
 out=$(py "
 import json, threading, time, cache, snapshot, backends, sessions, conversations
 
@@ -545,12 +507,8 @@ print(json.dumps({
 
 echo "== parking closes the session and keeps the card =="
 
-# The opposite of Remove, and it sits next to it: both end the same processes,
-# and only one takes the card away. What makes parking safe is that the board
-# opened every conversation under an id it remembers, so the next open resumes
-# rather than starting the work again from an empty context. That only holds if
-# the record survives untouched — `started_at` in particular, which is what tells
-# the next start not to type the prompt a second time.
+# Parking ends the sessions but keeps the card's record, `started_at` included, so
+# the next open resumes rather than typing the prompt again.
 out=$(py "
 import json, pathlib, actions.work, todos, backends
 
@@ -593,24 +551,20 @@ print(json.dumps({'idle': res2.message, 'killed': eng2.killed}))
 [ "$(echo "$out" | sed -n 2p | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["idle"]=="nothing to park" and d["killed"]==[])')" = "True" ] \
 	&& pass "and a card with nothing running is told so rather than acted on" || fail "park idle: $out"
 
-# A merged pull request's card is drawn from its sessions, so parking them would
-# remove it. That is Remove's job, and it reaps where this resumes.
+# A merged pull request's card is drawn from its sessions, so parking would remove it.
 grep -q 'would remove it. Use Remove for that' "$BOARD/server.py" \
 	&& pass "parking a merged pull request is refused, not silently turned into a removal" \
 	|| fail "a merged pull request can be parked, which removes its card without saying so"
 
 echo "== a dismissed pull request can be put back =="
 
-# The card is drawn from live sessions, so ending them is the removal and there
-# is no record to unhide. What survives is each session's conversation, so the
-# kinds are what the dismissal has to remember.
+# Remove ends the sessions, so the dismissal remembers their kinds.
 out=$(py "
 import json, workflow
 workflow.remember_dismissed('467', 'add a second region', ['main', 'converge'])
 workflow.remember_dismissed('316', 'dashboard polish', [])
 first = [e['pr'] for e in workflow.recently_dismissed()]
-# Removing the same pull request twice is one entry, not two, and the newer
-# record of what it held wins.
+# Removing twice is one entry, and the newer record wins.
 workflow.remember_dismissed('467', 'add a second region', ['main'])
 again = [(e['pr'], e['kinds']) for e in workflow.recently_dismissed()]
 workflow.forget_dismissed('467')
@@ -623,11 +577,7 @@ print(json.dumps({'first': first, 'again': again, 'left': left}))
 
 echo "== a pin reaches the page that drew the button =="
 
-# The pin was written and never read back. The page has always consumed a `pins`
-# key on the workflow answer, nothing ever sent one, so PINS stayed empty: the
-# card could not draw itself pinned, the column could not order by it, and the
-# toggle recomputed "want" from that empty set and so only ever re-pinned. From
-# the outside, clicking the pin did nothing at all.
+# A pin is written and read back into the workflow answer.
 out=$(py "
 import json, workflow
 pulls = [{'number': 4467, 'head_sha': 'abc'}, {'number': 3316, 'head_sha': 'def'}]
@@ -645,16 +595,12 @@ print(json.dumps({'before': before, 'after': after, 'cleared': cleared, 'entry':
 	&& pass "a pin survives the round trip the page reads it back through" \
 	|| fail "pin round trip: $out"
 
-# A pull request with nothing else going on is otherwise absent from the
-# snapshot, so the pin has to be enough on its own to keep its entry alive —
-# absent there, it would be absent from the list built off it, which is the same
-# silence again.
+# A pin alone keeps a pull request's entry in the snapshot.
 [ "$(echo "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["entry"])')" = "{'pinned': True}" ] \
 	&& pass "and a pinned pull request with nothing else going on still gets an entry" \
 	|| fail "a quiet pinned pull request is dropped from the snapshot: $out"
 
-# The half that was actually missing. The page reads `body.pins`; if the answer
-# stops carrying it, every pin goes silent again with nothing failing anywhere.
+# The page reads `body.pins`, so the answer must carry it.
 grep -q '"pins": sorted(' "$BOARD/workflow_poll.py" \
 	&& pass "the workflow answer carries the pin list the page reads" \
 	|| fail "the workflow answer no longer sends pins, so every pin is written and dropped"
@@ -665,10 +611,7 @@ grep -q 'body.pins' "$PAGE_SRC" \
 
 echo "== a second writer is refused, and the session on screen is named =="
 
-# Every kind but `merge` opens in the branch's own worktree, so two kinds is two
-# Claudes in one directory — each with a fixer that commits and a prologue that
-# rebases and force-pushes. Measured once at three sessions writing or waiting in
-# one tree inside nine hours.
+# Every kind but `merge` opens in the branch's worktree, so a second kind is a second writer.
 out=$(py "
 import actions.common, actions.pr_sessions, todos
 from pathlib import Path
@@ -718,13 +661,10 @@ print('same-kind', act(Fake(kinds=['converge']), 'converge'))
 # A work session is keyed by a todo id and never by a pull request number.
 print('work-ignored', act(Fake(other=[Sess('abc123def456', 'work')]), 'converge'))
 print('nothing-live', act(Fake(), 'converge'))
-# A main session opened before the branch had a worktree stands somewhere else,
-# and holds nothing in this tree. One whose directory cannot be read still counts.
+# A main session elsewhere holds nothing in this tree, but an unreadable directory counts.
 print('main-elsewhere', act(Fake(kinds=['main'], dirs={'rocket-pr-9': '/elsewhere'}), 'converge'))
 print('main-unknown', act(Fake(kinds=['main'], dirs={'rocket-pr-9': ''}), 'converge'))
-# A pull request whose base is another open pull request's branch is not
-# converged until it targets the trunk. Reopening a saved converge stays the
-# operator's call, and a pull request on the trunk is untouched.
+# A stacked pull request is not converged, but reopening a saved converge stays allowed.
 stack = [
     {'number': 9, 'branch': 'feat/top', 'base': 'feat/below'},
     {'number': 8, 'branch': 'feat/below', 'base': 'dev'},
@@ -739,8 +679,7 @@ print('stacked-converge', act_in(stack, 'converge'))
 print('stacked-review', act_in(stack, 'review'))
 print('retargeted', act_in([{'number': 9, 'branch': 'feat/top', 'base': 'dev'}, stack[1]], 'converge'))
 print('below-merged', act_in([stack[0], dict(stack[1], state='MERGED')], 'converge'))
-# With no worktree, a session opens in the main checkout, never in whatever tree
-# the board itself was started from.
+# With no worktree, a session opens in the main checkout, never the board's own tree.
 todos.main_checkout = lambda root: Path('/checkout')
 fake = Fake()
 act(fake, 'open', cwd=None)
@@ -779,10 +718,7 @@ echo "$out" | contains -x "no-worktree-opens-in /checkout" \
 echo
 echo "== replacing a busy session is refused, and can be insisted past =="
 
-# A fresh review or converge is a replacement, and the replacing is the point —
-# so an idle session is still replaced silently. What must not happen silently is
-# a run working for forty minutes ended by a second press of the button that
-# started it, with its conversation orphaned under an overwritten id.
+# Replacing an idle session is silent, but a second press never silently ends a working run.
 out=$(py "
 import actions.common, actions.pr_sessions
 from pathlib import Path
@@ -847,13 +783,10 @@ echo "$out" | contains "^absent ok:converge" \
 echo
 echo "== a replaced conversation stays reachable =="
 
-# A fresh run mints a new id and the board remembered only the newest, so what it
-# replaced sat on disk with nothing pointing at it — present, complete and
-# unreachable, which to the reader is the same as destroyed.
+# Every replaced conversation id is remembered, not only the newest.
 out=$(py "
 import json, workflow
-# A pull request no earlier snippet has touched: py() adopts one state
-# directory for the whole file, so ids written by the blocks above survive.
+# A pull request no earlier snippet touched, since py() shares one state directory.
 for n in range(8):
     workflow.set_claude_id('77', 'converge', 'cid-%d' % n)
 workflow.set_claude_id('77', 'review', 'r-0')
@@ -881,8 +814,7 @@ print(json.dumps({
 [ "$(echo "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["none"])')" = "[]" ] \
 	&& pass "and a kind that has replaced nothing offers nothing" || fail "none: $out"
 
-# The id reaches a shell command, so a caller naming one is checked against the
-# list the board itself wrote rather than trusted.
+# A caller's id reaches a shell command, so it is checked against the board's own list.
 out=$(py "
 import actions.common, actions.pr_sessions, workflow
 from pathlib import Path
@@ -917,9 +849,7 @@ echo "$out" | contains "^injected refused:.*not one this session replaced" \
 echo "$out" | contains "^unknown refused:" \
 	&& pass "and so is one that simply is not in the list" || fail "unknown: $out"
 
-# Bringing one back has to land on it. Ensuring the session attached to the one
-# already running, which is nearly always there, so the button reopened the
-# current conversation every time.
+# Bringing an older conversation back opens that one, not the session already running.
 out=$(HOME="$WORK/bringback-home" py "
 import actions.claude, actions.common, actions.pr_sessions, time, workflow
 from pathlib import Path
@@ -974,11 +904,7 @@ echo "$out" | contains -x "when True True" \
 
 echo "== a dismissal remembers the branch its restore will need =="
 
-# The kinds that need a worktree (`converge`, `rebase`) will not create one, and
-# the worktree is only findable by branch. A dismissed pull request is merged or
-# closed, so it has already left the open list the board resolves worktrees
-# from — which is why the restore found nothing every time and refused, while
-# the tree sat on disk the whole while.
+# A dismissed pull request's worktree is found by its remembered branch.
 out=$(py "
 import json, workflow
 workflow.remember_dismissed('948', 'twelve regional data bundles', ['converge'],
@@ -999,9 +925,7 @@ print(json.dumps({
 	&& pass "and a dismissal with no branch to record stores the field as empty, not absent" \
 	|| fail "branchless dismissal: $out"
 
-# The resolver itself, driven over the three routes it has. The third is what
-# heals an entry dismissed before the branch was being written down, which is
-# every entry that existed when this was fixed.
+# The resolver's routes. The third heals an entry with no remembered branch.
 out=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, sys, types
 sys.argv = ['board']
@@ -1111,9 +1035,8 @@ echo "$out" | contains "^session \[PosixPath('/tmp/share-take-in')\]" \
 	&& pass "and converge on a pull opened a moment ago gets its worktree" \
 	|| fail "session route: $out"
 
-# path_of reads git's own list, so a worktree made after the snapshot is found.
-# The fixture's git runs with every GIT_* variable dropped, since a hook running
-# this test sets them and git would otherwise act on the real repository.
+# path_of reads git's own list. GIT_* variables are dropped so a hook's environment
+# never points git at the real repository.
 out=$(PYTHONPATH="$BOARD" python3 -c "
 import os, pathlib, shutil, subprocess
 from providers.worktrees import WorktreeProvider
@@ -1134,11 +1057,8 @@ print(p.path_of('fix/fresh') == str(fresh.resolve()), p.path_of('fix/none'))
 	|| fail "path_of: $out"
 
 echo "== a merged pull request is put back even though its worktree is gone =="
-# A PR merged, the merge tore its worktree down, and "put back" then refused:
-# its card is drawn only from its converge session, converge needs the branch's
-# worktree, and Claude resumes a conversation only from the folder it ran in.
-# The folder is recreated empty, so the conversation comes back whole without
-# the code it was about.
+# Putting back a merged pull request recreates its removed worktree empty, since
+# Claude resumes a conversation only from the folder it ran in.
 expect() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
 mkdir -p "$WORK/h5"
 out=$(HOME="$WORK/h5" PYTHONPATH="$BOARD" python3 -c "
@@ -1154,7 +1074,7 @@ transcript.write_text(json.dumps({'type': 'user', 'cwd': str(gone)}) + chr(10))
 workflow.set_claude_id('542', 'converge', cid)
 workflow.remember_dismissed('542', 'a merged fix', ['converge'], 'fix/duplicate-rows')
 
-# The lookup that only ever answered for a folder still on disk is unchanged.
+# The existing-only lookup still answers only for a folder on disk.
 print('existing', actions.claude.conversation_cwd(cid), actions.claude.conversation_cwd(cid, existing_only=False) == gone)
 
 opened = []
@@ -1201,11 +1121,8 @@ expect "kept True mine" "a folder already on disk is used as it is, never emptie
 expect "nothing None" "a pull request with no remembered conversation gets no folder"
 
 echo "== an account switch moves running sessions over, and only ones at rest =="
-# A switch swaps the login a new Claude reads. A running Claude keeps the token
-# it holds for hours, so the board restarts each session on its own conversation
-# once it is at rest. What must never happen is a restart that throws away work:
-# a turn still running, something backgrounded under the Claude, a typed prompt,
-# a menu awaiting a choice, or a conversation that does not exist on disk.
+# An account switch restarts each session only at rest: never with a turn running, a
+# background job, a typed prompt, an open menu, or no conversation on disk.
 REST='────
 ❯
 ────
@@ -1334,8 +1251,7 @@ expect "nofile None" "nor one whose conversation is not on disk, rather than bei
 expect "resume True False True True" "a movable one resumes its own conversation, on its own model, where it lives"
 expect "badmodel False" "a model read off a command line never reaches the shell unchecked"
 
-# The switch itself: every live session is owed a move, and a switch to the
-# account already in use moves nothing.
+# Every live session is owed a move, and switching to the account in use moves nothing.
 out=$(py "
 import actions.accounts, backends, sessions, account_moves as m
 class Provider:
@@ -1390,8 +1306,7 @@ m.release('rocket-pr-5')
 expect "session True" "opening a session while it restarts is refused, so a second one cannot appear"
 expect "backlog True 1" "and a queued prompt is not sent into it even when forced, and stays queued"
 
-# The pass on the workflow poll: one restart at a time, off the request thread,
-# with every session it leaves alone named and the reason given.
+# The pass restarts one session at a time, off the request thread, naming why it skips others.
 out=$(REST="$REST" WORKING="$WORKING" py "
 import os, threading, time, types
 import json, account_mover, sessions, account_moves as m
@@ -1459,8 +1374,7 @@ while time.time() < deadline and len(moved) < 2:
     time.sleep(0.02)
 time.sleep(0.1)
 print('next', [n for n, _ in moved], sorted(m.pending()['sessions']))
-# A process table that could not be read, or a session whose root could not
-# be, is no evidence that its Claude has gone, so nothing is settled.
+# An unreadable process table or session root is no evidence the Claude has gone.
 m.process_table = lambda: None
 blind = advance(handler.server, Engine(), live, facts, waiting)
 print('blind', sorted(m.pending()['sessions']), blind['waiting'].get('rocket-pr-3'))
@@ -1484,11 +1398,8 @@ expect "rootless ['rocket-pr-3'] what is running in it could not be read" \
 	"and neither does a session whose root could not be read"
 
 echo "== a move never cuts a turn off =="
-# The moves that interrupted sessions all killed one in the middle of a turn:
-# a tool result filed, the next model call in flight, no child process running
-# and nothing on screen the pass read as work. One converge was killed
-# 1.7s after its `gh pr merge` result landed. The transcript is what knows a
-# turn is open, so the verdict asks it, and the thread that kills asks again.
+# A session mid-turn can show no child process and nothing on screen, so the
+# transcript decides whether a turn is open, asked again just before the kill.
 out=$(py "
 import json, os, pathlib, account_moves as m
 d = pathlib.Path('$WORK/turns'); d.mkdir(exist_ok=True)
@@ -1505,8 +1416,7 @@ print('result', m.turn_open(t('b', end, tool, result, *noise)))
 print('calling', m.turn_open(t('c', end, tool)))
 print('synthetic', m.turn_open(t('d', result, {'type': 'assistant', 'message': {'stop_reason': 'stop_sequence', 'model': '<synthetic>'}})))
 print('prompt', m.turn_open(t('e', end, {'type': 'user', 'message': {'content': 'go'}})))
-# Esc files a marker after the open turn it ends; a local command files entries
-# the model never answers. Neither starts a turn, and a real prompt after either does.
+# Esc and a local command start no turn, and a real prompt after either does.
 denied = {'type': 'user', 'message': {'content': [{'type': 'tool_result', 'is_error': True}]}}
 esc = {'type': 'user', 'message': {'content': [{'type': 'text', 'text': '[Request interrupted by user for tool use]'}]}}
 local = [{'type': 'user', 'isMeta': True, 'message': {'content': '<local-command-caveat>Caveat</local-command-caveat>'}},
@@ -1550,8 +1460,7 @@ expect "large False" "a transcript larger than the tail is judged from its end"
 expect "rest True" "a conversation untouched since the verdict is still at rest"
 expect "woke False False" "any growth since the verdict refuses the kill, and so does a transcript that is gone"
 
-# End to end through the pass: a session mid-turn is held and named, and one
-# that wakes between the verdict and the kill is left running.
+# A session mid-turn is held and named, and one that wakes before the kill keeps running.
 out=$(REST="$REST" py "
 import json, os, threading, time, types, pathlib
 import account_mover, sessions, account_moves as m
@@ -1606,11 +1515,7 @@ expect "judged restarting now" "one at rest is judged movable"
 expect "killed [] ['rocket-pr-1', 'rocket-pr-2']" "and one that wakes before the kill is left running and still owed its move"
 
 echo "== a relaunch keeps the model the conversation is on =="
-# Both relaunch paths chose the model from somewhere other than the
-# conversation: a move copied the `--model` off the old command line, which is
-# the model at launch and misses any `/model` switch since, and bringing a
-# session back used the card or the board default of the day. A session could
-# come back on a different model with nothing on screen saying so.
+# A relaunch takes the model from the conversation, so a `/model` switch survives.
 mkdir -p "$WORK/h4"
 out=$(HOME="$WORK/h4" py "
 import json, pathlib, actions.accounts, actions.claude, account_moves as m, sessions, settings, state, workflow
@@ -1626,7 +1531,7 @@ path = actions.claude._conversation_path(tree, cid); path.parent.mkdir(parents=T
 path.write_text(line(answer('claude-fable-5-1')) + line(answer('claude-opus-5')) + line(synthetic) + line(sub))
 print('read', m.conversation_model(path), m.conversation_model(tree / 'none.jsonl'))
 
-# Exact ids pass the allow-list; nothing that could leave the shell word does.
+# Exact ids pass the allow-list, and nothing that could leave the shell word does.
 print('ids', settings.clean_model('claude-opus-5-5'), settings.clean_model('claude-haiku-4-5-20251001'),
       settings.clean_model('claude-opus-5; rm -rf /'), settings.clean_model('claude-opus-5 --x'),
       settings.clean_model('gpt-4'))
@@ -1635,7 +1540,7 @@ print('ids', settings.clean_model('claude-opus-5-5'), settings.clean_model('clau
 workflow.set_claude_id('91', 'converge', cid)
 cmd, _ = actions.claude._claude_command('91', 'converge', tree, False, tree, model='sonnet')
 print('resume', '--model claude-opus-5 ' in cmd, 'sonnet' in cmd)
-# A conversation with no answer yet takes the card's model as before.
+# A conversation with no answer yet takes the card's model.
 workflow.set_claude_id('92', 'converge', 'model-new-cid')
 bare = actions.claude._conversation_path(tree, 'model-new-cid'); bare.write_text(line({'type': 'user', 'message': {'content': 'go'}}))
 cmd, _ = actions.claude._claude_command('92', 'converge', tree, False, tree, model='sonnet')
@@ -1657,10 +1562,7 @@ expect "unanswered True" "a conversation that has not answered yet takes the car
 expect "move True False" "a move keeps a model switched with /model, not the one on the old command line"
 
 echo "== a conversation Claude already holds is never launched as a new one =="
-# The lockout this exists for: a converge session was relaunched with the
-# `--session-id <id>` it was first created with, Claude refused the id as
-# already in use, and the pane was left at a bash prompt with an 18 MB
-# conversation on disk and no way into it from the card.
+# A relaunch resumes, since Claude refuses a `--session-id` it already holds.
 mkdir -p "$WORK/h2"
 out=$(HOME="$WORK/h2" py "
 import json, actions.claude, workflow
@@ -1668,8 +1570,7 @@ from pathlib import Path
 real = Path('$WORK/h2/tree'); real.mkdir(parents=True, exist_ok=True)
 elsewhere = Path('$WORK/h2/elsewhere'); elsewhere.mkdir(parents=True, exist_ok=True)
 cid = 'dead-beef-cafe'
-# A transcript filed under the directory it ran in, recording that directory,
-# exactly as Claude writes one.
+# A transcript filed under the directory it ran in, as Claude writes one.
 path = actions.claude._conversation_path(real, cid); path.parent.mkdir(parents=True, exist_ok=True)
 path.write_text(json.dumps({'type': 'summary', 'sessionId': cid}) + chr(10)
                 + json.dumps({'type': 'user', 'cwd': str(real)}) + chr(10))
@@ -1678,8 +1579,7 @@ print('fallback', actions.claude.conversation_home(cid, elsewhere, elsewhere) ==
 workflow.set_claude_id('88', 'converge', cid)
 cmd, where = actions.claude._claude_command('88', 'converge', elsewhere, False, elsewhere)
 print('asked-elsewhere', '--resume ' + cid in cmd, where == real)
-# And when the directory it names is gone, a fresh id rather than the one
-# Claude would refuse.
+# When that directory is gone, a fresh id rather than one Claude would refuse.
 import shutil; shutil.rmtree(real); actions.claude._conversation_path(elsewhere, cid).parent.mkdir(parents=True, exist_ok=True)
 actions.claude._conversation_path(elsewhere, cid).write_text(json.dumps({'type': 'user'}) + chr(10))
 cmd, _ = actions.claude._claude_command('88', 'converge', Path('$WORK/h2/gone'), False, Path('$WORK/h2/gone'))
@@ -1691,9 +1591,8 @@ expect "asked-elsewhere True True" "so a session asked about from the wrong dire
 expect "unresumable True True True" "and an id that cannot be resumed is replaced, never handed back for Claude to refuse"
 
 echo "== a session that still exists is never typed into =="
-# `zmx run` into an existing session does not create one, it sends the command
-# to whatever is running there — a prompt nobody wrote into a live Claude, or
-# the original launch line replayed into the shell of one that just died.
+# `zmx run` into an existing session sends the command to whatever runs there, so
+# it must never replay a launch line into a live or dead session.
 out=$(py "
 import backends, sessions
 from pathlib import Path
@@ -1745,8 +1644,7 @@ expect "gone-killed 0" "before the kill, so the running session survives it"
 expect "lingering rocket-pr-91-review ['run']" "a fresh restart waits for a killed name the daemon is still releasing"
 
 echo "== a session whose folder is gone is never killed by a move =="
-# A worktree removed under a live session: its conversation is still on disk,
-# so it looks movable, and the restart killed it before failing to start one.
+# A session whose worktree was removed is not restarted, though its conversation is on disk.
 mkdir -p "$WORK/h3"
 out=$(HOME="$WORK/h3" py "
 import json, actions.accounts, actions.claude, actions.common, sessions, workflow
@@ -1770,11 +1668,8 @@ expect "move refused" "moving a session whose folder is gone is refused"
 expect "relaunched 0" "and nothing is asked of the engine, so the session keeps running"
 
 echo "== a session that outlived the Mac login is restarted like an account move =="
-# Killing WindowServer ended the macOS login while 55 sessions kept running.
-# Each kept the ended login's bootstrap namespace, so it could no longer resolve
-# github.com, read the keychain or trust a certificate, while a session started
-# afterwards was fine. The board restarts those through the account move, which
-# already waits until a session is at rest and keeps its conversation and model.
+# Sessions that outlived the macOS login they started in are restarted through the
+# account move, which waits for rest and keeps the conversation and model.
 out=$(py "
 import time, types, account_mover, platforms, sessions, account_moves as m
 from pathlib import Path
@@ -1854,9 +1749,7 @@ expect "rechecked ['rocket-pr-1', 'rocket-pr-2']" "a later check finds a session
 expect "blind None ['rocket-pr-1', 'rocket-pr-2']" "a process table that could not be read owes nothing"
 
 echo "== a session the login cut off is restarted once stuck, even mid-turn =="
-# Without the network a cut-off session's turn never finishes and what runs
-# under it hangs on a lookup, so waiting for it to come to rest waited for ever:
-# 16 sessions sat mid-turn for up to sixteen hours after the login ended.
+# A cut-off session never comes to rest, so once stuck it is restarted mid-turn.
 out=$(REST="$REST" py "
 import json, os, time, account_moves as m
 from pathlib import Path
@@ -1895,9 +1788,7 @@ expect "rest True False" "the last check before the kill accepts its open turn"
 expect "woke False" "but not a conversation that has grown since it was judged"
 
 echo "== a launch line replayed in the leftover shell resumes, never refuses =="
-# A session whose Claude crashed left a shell whose history held the launch
-# line, and Up and Enter there ran `--session-id` on an id Claude already held:
-# "Session ID ... is already in use", and the reader locked out of the run.
+# A replayed launch line resumes, since Claude refuses a `--session-id` it already holds.
 mkdir -p "$WORK/replay/bin" "$WORK/replay/home"
 cat >"$WORK/replay/bin/claude" <<'STUB'
 #!/bin/bash

@@ -3,11 +3,8 @@
 # the repo's own script, one lead session kept alive while a claim is open, and
 # each converge parked `base-broken` restarted once, when its claims are fixed.
 #
-# The record is a stand-in `scripts/trunk-red.py` in a throwaway checkout, run for
-# real through the provider, so what is asserted is the board's reading of that
-# script's output rather than a hand-built list. The session backend and the
-# converge action are fakes: what matters here is when the board decides to start
-# or restart something, and a real Claude would only make that slow and costly.
+# The record is a stand-in `scripts/trunk-red.py` run through the provider. The
+# session backend and the converge action are fakes.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -18,7 +15,6 @@ expect() {
 	if printf '%s\n' "$OUT" | contains -xF "$1"; then pass "$2"; else fail "$2 (wanted '$1' in: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
 }
 
-# A checkout with a record, and one without.
 CHECKOUT="$WORK/checkout"
 BARE="$WORK/bare"
 for dir in "$CHECKOUT" "$BARE"; do
@@ -26,8 +22,7 @@ for dir in "$CHECKOUT" "$BARE"; do
 	git -C "$dir" init -q
 done
 mkdir -p "$CHECKOUT/scripts"
-# Prints whatever claims the test last wrote, and refuses anything but the one
-# call the board is meant to make, so a drift in that call fails here.
+# Prints the claims the test last wrote, and refuses any other call.
 cat >"$CHECKOUT/scripts/trunk-red.py" <<'PY'
 import os, sys
 args = sys.argv[1:]
@@ -41,8 +36,7 @@ export FAKE_CHECKOUT="$CHECKOUT"
 export FAKE_CLAIMS="$WORK/claims.json"
 echo '[]' >"$FAKE_CLAIMS"
 
-# The trunk is `main`, so every word the board says about it is checked to name
-# the configured trunk rather than `dev`.
+# The trunk is `main`, so every message must name the configured trunk.
 RED='[trunk_red]
 script = "scripts/trunk-red.py"'
 config() {

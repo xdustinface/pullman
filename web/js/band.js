@@ -24,25 +24,13 @@ function renderBand() {
   renderPrompts();
   renderWorkPrefix();
   renderLanes();
-  // Chrome like the model pickers, and drawn from the same place for the same
-  // reason: the work panel is rebuilt from the merge queue's own pass, and a
-  // control that only exists sometimes must not depend on which pass ran.
+  // Drawn here, not in the work panel, so it never depends on which pass ran.
   renderTrash();
 
   el("link").className = "link" + (CONNECTION.tone ? " " + CONNECTION.tone : "");
-  // The viewport rides in the title text because a layout that does not fit is
-  // otherwise unreportable: it looks identical whether the window is small, the
-  // page is zoomed, or the board has a bug, and only these numbers tell them
-  // apart. `fits` compares the document against the window, so a board that has
-  // outgrown its window says so rather than leaving it to be noticed.
-  // Two viewports, and telling them apart is the whole diagnosis. CSS lays out
-  // against the layout viewport (`clientWidth`); the window shows the visual
-  // one (`innerWidth`), which pinch magnification shrinks without reflowing
-  // anything. When the visual viewport is the smaller, the board is laid out
-  // correctly at a width the screen is simply not showing all of — a browser
-  // state, not a layout fault, and indistinguishable from one until it is
-  // named. The net `outerWidth / innerWidth` ratio hides it precisely because
-  // page zoom out and magnification in cancel in that quotient.
+  // The viewport sizes go in the title, so a layout that does not fit can be told
+  // apart from a small window or zoom. CSS lays out against the layout viewport,
+  // and pinch magnification shrinks only the visual one.
   const d = document.documentElement;
   const magnified = d.clientWidth > window.innerWidth + 1 || d.clientHeight > window.innerHeight + 1;
   const outgrown = d.scrollWidth > d.clientWidth + 1 || d.scrollHeight > d.clientHeight + 1;
@@ -53,9 +41,7 @@ function renderBand() {
     + ` · page ${d.scrollWidth}x${d.scrollHeight}`
     + ` · ${fits ? "fits" : magnified ? "MAGNIFIED — press ⌘0, then pinch out to reset" : "DOES NOT FIT"}`
     + (ratio > 105 || ratio < 95 ? ` · net zoom ~${ratio}%` : "");
-  // The build stamp is shown, not hidden in a tooltip: an old tab renders new
-  // data through old markup, so "is the page in front of me the current one"
-  // is otherwise unanswerable from the screen.
+  // Shown, so an old tab rendering through old markup can be spotted.
   const build = (STATE && STATE.page_version) ? " · b" + String(STATE.page_version).slice(-4) : "";
   el("link").innerHTML = `<span class="dot ${CONNECTION.ok ? "ok" : "bad"}"></span>${esc(CONNECTION.message)}${esc(build)}`
     + (fits ? "" : magnified
@@ -66,12 +52,8 @@ function renderBand() {
 // ---------------------------------------------------------------------------
 // A red trunk
 // ---------------------------------------------------------------------------
-/* One line in the band while the trunk is red: how many claims are open, whether the
-   lead session fixing them is alive, their fix PRs, and how many converges are
-   parked waiting on them. Silent while the trunk is green, since a chip that is
-   always there is one the reader stops seeing. A record that cannot be read
-   says so, rather than reading as green. A board whose config never asked for
-   it draws nothing. */
+/* One band line while the trunk is red, silent while it is green. An unreadable
+   record says so rather than reading as green. */
 const TRUNK_RED_LEAD = {
   working: "lead working", resting: "lead resting", asking: "lead is asking, open it",
   moving: "lead moving accounts", ended: "lead died", absent: "no lead",
@@ -108,10 +90,7 @@ function trunkRedLine(p, pulls, now) {
     + (data.lead_enabled ? "Click to open the lead session." : "");
   return { tone: claims.length ? "" : "waiting", text: bits.join(" · "), title };
 }
-/* The coordinator in the band: what it last reported as ready to merge and as
-   waiting on the operator, whether it is alive, and what the board's own hourly
-   read found wrong with the machine. Hidden on a board whose config has not
-   enabled it. */
+/* The coordinator's last report, its liveness and any machine problem. */
 const COORD_STATE = {
   asking: "has a menu open", ended: "stopped", absent: "not running", moving: "moving accounts",
 };
@@ -165,8 +144,7 @@ function renderTrunkRed() {
 // ---------------------------------------------------------------------------
 // Permission prompts
 // ---------------------------------------------------------------------------
-/* The chip names whether new sessions ask before acting, and opens the panel
-   that switches it. The board's answer is what is drawn, never this tab's. */
+/* Draws the board's setting, never this tab's. */
 function renderPrompts() {
   const node = el("promptsbtn");
   const on = ((STATE && STATE.settings) || {}).prompts !== "off";
@@ -179,7 +157,6 @@ function renderPrompts() {
   el("prompts-switch").textContent = on ? "Turn prompts off" : "Turn prompts on";
 }
 
-// The prefix switch on a new work prompt, drawn only when the config names one.
 function renderWorkPrefix() {
   const prefix = ((STATE && STATE.project) || {}).work_prefix || "";
   const label = el("todo-pr-label");
@@ -226,17 +203,12 @@ document.addEventListener("click", e => {
 // ---------------------------------------------------------------------------
 // Claude accounts
 // ---------------------------------------------------------------------------
-// A chip in the band names the account every session is on, and opens a panel
-// listing the rest. Picking one asks the server to switch, which swaps the
-// login a newly started Claude reads. A running Claude keeps its login for hours,
-// so the board restarts each running session on its own conversation once it is
-// at rest, and the chip and panel say how far that has got.
+// A switch reaches only a Claude started after it, so the board restarts each
+// running session once it is at rest, and the chip says how far that got.
 const ACCOUNT_STALE = 35 * 60;
 const ACCOUNT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const ACCOUNT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-// The plan types a subscription leaves behind. Anything else on a profile that
-// was read means the subscription has run out. An empty type is a profile never
-// read, which says nothing either way.
+// Any other type on a read profile means the subscription ran out. Empty means unread.
 const ACCOUNT_PAID_TYPES = ["claude_max", "claude_pro", "claude_team", "claude_enterprise"];
 const REFRESH_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.7-3.97"/><path d="M13.6 2.6v3.3h-3.3"/></svg>`;
 let ACCOUNT_SWITCH = null;
@@ -244,8 +216,6 @@ let ACCOUNT_LANDED = null;
 let ACCOUNT_HTML = null;
 let ACCOUNT_FAIL_TIMER = null;
 let ACCOUNT_OPEN = false;
-// The board's move of running sessions onto the account last switched to, as
-// the workflow poll reported it. Null when no move is in progress or recent.
 let ACCOUNT_MOVE = null;
 
 function accountWindow(w, t) {
@@ -255,12 +225,8 @@ function accountWindow(w, t) {
   return { pct, at: w.resets_at || null };
 }
 
-/* The next day a monthly subscription that began at `started` bills again.
-
-   Only the start is known: nothing on this machine says whether a plan is billed
-   monthly or yearly, or has been cancelled, so this is the day a monthly plan
-   renews on. A month too short for the start day bills on its last day, as
-   Stripe does. */
+/* The next day a monthly subscription that began at `started` bills again. A
+   month too short for the start day bills on its last day. */
 function accountRenewal(started, t) {
   const start = new Date(started || "");
   if (isNaN(start.getTime())) return null;
@@ -281,8 +247,7 @@ function accountView(a, t) {
   const renews = v.lapsed ? null : accountRenewal(a.subscribed_at, t);
   v.renews = renews ? `${renews.getDate()} ${ACCOUNT_MONTHS[renews.getMonth()]}` : "";
   if (!a.logged_in) return Object.assign(v, { kind: "nologin", room: -1 });
-  // Its saved login is on disk but stopped answering at the last check. Its
-  // numbers are from before then, so they are not shown as if it could work.
+  // Its saved login stopped answering, so its old numbers are not shown.
   if (a.probe_failed_at) return Object.assign(v, { kind: "dead", room: -1 });
   const l = a.limits;
   if (!l || !l.seven_day) return Object.assign(v, { kind: "never", room: -1 });
@@ -296,9 +261,7 @@ function accountView(a, t) {
 
 const accountTone = p => (p >= 90 ? "bad" : p >= 70 ? "warn" : "");
 const accountDay = ts => `${ACCOUNT_DAYS[new Date(ts * 1000).getDay()]} ${fmtClock(ts)}`;
-// A countdown the age ticker keeps current. Rendered empty and filled in after
-// insertion, so the markup is the same from one poll to the next and a redraw
-// does not steal focus from a row every two seconds.
+// Rendered empty and filled by the ticker, so the markup stays stable across polls.
 const untilSpan = ts => `<span class="until-live" data-until="${ts}"></span>`;
 
 // Within a day a countdown, further out the weekday and time it resets.
@@ -362,8 +325,7 @@ function accountRow(v, t, busy) {
     + ` title="${esc(accountTitle(v, failed))}">${head}${body}</div>`;
 }
 
-// Every idle account that cannot be picked until it is logged in again, as one
-// row, so the accounts that can take sessions stay at a glance.
+// Every logged-out idle account, folded into one row.
 function accountLoginRow(out) {
   if (!out.length) return "";
   const cmds = out.map(v => `<code>claude-account ${esc(v.name)}</code>`);
@@ -378,15 +340,8 @@ const chipMeter = (key, w) => `<span class="met"><em>${key}</em>`
   + `<span class="bar"><i class="${accountTone(w.pct)}" style="width:${w.pct}%"></i></span>`
   + `<span class="pct ${accountTone(w.pct)}">${w.pct}%</span></span>`;
 
-// The chip: who every session is on, and how close that account's week is to
-// the limit that would stall them.
-/* What the move of running sessions has done, in words.
-
-   A switch only reaches a Claude started after it, so the board restarts each
-   running session on its own conversation once it has finished what it was
-   doing. That can take a while for a busy session, and a session with no saved
-   conversation is never restarted at all, so both are said rather than left to
-   be discovered as a bill on the old account. */
+/* What the move of running sessions has done, in words. A session still busy or
+   with no saved conversation is named, since it stays on the old account. */
 function accountMoveText(move) {
   if (!move || !move.total) return null;
   const waiting = Object.entries(move.waiting || {});
@@ -397,8 +352,7 @@ function accountMoveText(move) {
   const stays = left.length === 1 ? "stays" : "stay";
   let line;
   if (move.reason === "login") {
-    // A session started before the Mac's current login has lost its network
-    // lookups and keychain, so it cannot reach GitHub until restarted.
+    // A session older than the current login has lost its keychain and network.
     line = move.finished_at
       ? `Restarted ${move.moved} ${noun(move.moved)} started before this Mac login, so they can reach GitHub again.`
       : `Restarting sessions started before this Mac login, which cannot reach GitHub: ${settled} of ${move.total} done`
@@ -461,8 +415,6 @@ function accountChip(vs, refreshing) {
     + `<span class="who">${esc(v ? v.name.split("@")[0] : "Claude")}</span>${met}${tail}</button>`;
 }
 
-// Draws the chip, and the panel behind it while it is open. A board with no
-// [accounts] tool draws nothing and the band is exactly what it was.
 function renderAccounts() {
   const p = panel("accounts");
   const data = p.present && p.ok && p.data;
@@ -520,8 +472,7 @@ function toggleAccounts(open) {
   if (STATE) renderAccounts();
 }
 
-// Closing puts the focus back on the chip that opened it, so dismissing the
-// panel from the keyboard does not drop the caret at the top of the page.
+// Focus returns to the chip, so a keyboard dismiss does not lose the caret.
 function closeAccounts() {
   const focused = document.activeElement && el("accounts").contains(document.activeElement);
   toggleAccounts(false);
@@ -558,12 +509,9 @@ async function switchAccount(to) {
   if (result.ok) {
     ACCOUNT_SWITCH = null;
     ACCOUNT_LANDED = to;
-    // The panel was a menu and the pick is made: close it, and let the chip
-    // carry the account that was chosen.
     ACCOUNT_OPEN = false;
     setTimeout(() => { ACCOUNT_LANDED = null; ACCOUNT_HTML = null; if (STATE) renderAccounts(); }, 1000);
-    // Carried locally too, so the polls before the next snapshot do not flash
-    // the previous account back as the one in use.
+    // Set locally, so polls before the next snapshot do not flash the old account.
     data.active = to;
     for (const a of data.accounts) a.active = a.name === to;
     const out = view && view.blocked
@@ -620,19 +568,14 @@ el("accounts").addEventListener("keydown", e => {
     if (next) { e.preventDefault(); next.focus(); }
   }
 });
-// A panel over the board is dismissed by looking away from it, the way the
-// board's other overlays are. Read in the capture phase, before the handlers
-// above redraw the box: a redraw detaches the node that was clicked, and a
-// detached node reports no ancestor, so by the bubble phase the click that
-// opened the panel reads as one outside it and closes it again.
+// Capture phase: a redraw detaches the clicked node, which would then read as a
+// click outside the panel.
 document.addEventListener("click", e => {
   if (ACCOUNT_OPEN && !e.target.closest(".accts")) closeAccounts();
 }, true);
 
-// The banner is `position: fixed`, so the browser lays it out against the
-// layout viewport; `visualViewport.offset*` is the gap between that origin and
-// the one the screen is actually showing, so translating by it parks the
-// banner in the corner the reader is looking at, wherever they have panned to.
+// Translated by the visual viewport's offset, so the fixed banner stays in view
+// wherever the reader has panned.
 function placeMagWarning() {
   const node = el("magwarn");
   if (!node) return;

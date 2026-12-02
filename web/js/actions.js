@@ -11,9 +11,6 @@ function toast(text, undo, bad, label) {
   el("toast").hidden = false;
   el("toast").classList.toggle("bad", !!bad);
   undoFn = undo || null;
-  // The word on the button belongs to whatever offered the action. Undo is the
-  // default because it was the only one for a long time, not because it is the
-  // only thing an action can be.
   el("toast-undo").textContent = label || "Undo";
   el("toast-undo").style.display = undo ? "" : "none";
   clearTimeout(toastTimer);
@@ -26,24 +23,14 @@ el("toast-undo").addEventListener("click", () => {
   if (fn) fn();
 });
 
-/* A script error on this page used to be completely invisible. It kills the
-   function it happens in and nothing else, so the board goes on looking healthy
-   while one thing quietly stopped working — a view that never finishes building,
-   a terminal that never mounts and so never takes the caret. Inside an `async`
-   function it is worse still: the throw becomes a rejected promise nobody reads,
-   so it never even reaches the console.
-
-   That is how reading an undeclared global went unnoticed. The read sat in the
-   middle of `showNoSession`, which had already torn the terminal down before it
-   got there, so opening a pull request left an empty pane that swallowed
-   everything typed into it and said nothing. A board that reports it broke is
-   worth far more than one that looks fine, so every escaped error is shown. */
+/* Every escaped script error is shown. One kills only the function it is in,
+   and inside an `async` function it never reaches the console, so the board
+   would otherwise look healthy while part of it has stopped working. */
 const SCRIPT_ERRORS_SEEN = new Set();
 function reportScriptError(err) {
   const detail = err && err.stack ? String(err.stack).split("\n").slice(0, 2).join(" ")
     : String(err && err.message ? err.message : err);
-  // Deduped by text: the faults this catches sit in polls and re-fire every few
-  // seconds, and a toast per tick would bury the board rather than describe it.
+  // Deduped by text, because a fault in a poll re-fires every few seconds.
   if (SCRIPT_ERRORS_SEEN.has(detail)) return;
   SCRIPT_ERRORS_SEEN.add(detail);
   console.error(err);
@@ -69,8 +56,7 @@ async function reprioritize(pid, arrival, to, from, pool) {
     const res = await fetch("/api/reprioritize", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      // The pool travels with the request: with more than one queue, a rewrite
-      // that does not name its own would land in the control script's default.
+      // Named, or with several queues the rewrite lands in the default one.
       body: JSON.stringify({
         pid: Number(pid), arrival: Number(arrival), priority: to, pool: pool || undefined,
       }),
@@ -95,8 +81,7 @@ document.addEventListener("click", ev => {
     todoAction(td.dataset.todo, td.dataset.id);
     return;
   }
-  // Before the card-open handler: the dismiss button sits inside a clickable
-  // card, and dismissing must never also open the view it is removing.
+  // Before the card-open handler, so dismissing never also opens the card.
   const pin = ev.target.closest("[data-pr-pin]");
   if (pin) {
     ev.stopPropagation();
@@ -121,8 +106,6 @@ document.addEventListener("click", ev => {
     dismissPR(dis.dataset.prDismiss);
     return;
   }
-  // The overview is drawn as the row's sibling rather than inside it, so a
-  // click on its buttons never reaches this and cannot fold it shut.
   const ghRow = ev.target.closest("[data-gh-open]");
   if (ghRow) {
     const n = Number(ghRow.dataset.ghOpen);
@@ -130,8 +113,7 @@ document.addEventListener("click", ev => {
     renderMergeQueue();
     return;
   }
-  // Through the board's clipboard tool, as a terminal copy is: the web view refuses
-  // some clipboard writes outright, and the board says whether it landed.
+  // Through the board's clipboard tool, since the web view refuses some writes.
   const copy = ev.target.closest("[data-copy]");
   if (copy) {
     copySelection(copy.getAttribute("data-copy"));
@@ -159,8 +141,6 @@ document.addEventListener("click", ev => {
       prio.dataset.pool);
     return;
   }
-  // The runner's controls route through here for the same reason everything
-  // else does: the page's Content-Security-Policy refuses inline handlers.
   const act = ev.target.closest("[data-runner]");
   if (act) {
     runnerAction(act.dataset.runner);
@@ -170,17 +150,14 @@ document.addEventListener("click", ev => {
   if (dev) {
     RUNNER_DEV = dev.dataset.runnerDev;
     setViewHash(`runner=${RUNNER_DEV}`);
-    // Forced: the other device's panel is different content at the same
-    // signature slot, so the no-op guard would otherwise hold the old one.
+    // Forced, or the unchanged-signature guard keeps the other device's panel.
     renderRunner(true);
     return;
   }
   const view = ev.target.closest("[data-log-view]");
   if (view) {
     LOG_VIEW = view.dataset.logView;
-    // Choosing a view by hand pins it: the run may still change phase under the
-    // reader, and yanking the log out from under someone who just asked for the
-    // other half is worse than showing them a stale half.
+    // Choosing a view by hand pins it, even when the run changes phase.
     LOG_VIEW_PINNED = true;
     renderRunner(true);
     return;
@@ -226,14 +203,11 @@ document.addEventListener("click", ev => {
   const mergeB = ev.target.closest("[data-merge]");
   if (mergeB) {
     const pr = mergeB.dataset.merge;
-    // The second click of a double click is the confirmation too, armed or
-    // not: it often lands before the first click's re-render has finished.
+    // A double click confirms, armed or not: its second click can beat the re-render.
     if (!mergeArmed(pr) && ev.detail < 2) {
       MERGE_ARMED = { pr: String(pr), until: Date.now() + 5000 };
       renderMergeQueue();
       renderPRView();
-      // Disarm on its own if the second click never comes, so an armed button
-      // is never lying in wait minutes later.
       setTimeout(() => {
         if (MERGE_ARMED && !mergeArmed(MERGE_ARMED.pr)) {
           MERGE_ARMED = null;
@@ -263,9 +237,7 @@ document.addEventListener("click", ev => {
   }
   const pvRun = ev.target.closest("[data-pv-devrun]");
   if (pvRun) {
-    // Read the PR before closing: closing is what clears it. The run then goes
-    // through the runner, which is the one place a build's state lives, so the
-    // same run reads the same wherever it was opened from.
+    // Read the PR before closing, which clears it.
     const number = PRVIEW;
     const picked = (el("pv-device") || {}).value;
     if (!picked) { toast("no device is available to run on", null, true); return; }
@@ -273,9 +245,7 @@ document.addEventListener("click", ev => {
     RUN_DEVICE[lane] = picked;
     RUNNER_FROM_PR = number;
     RUNNER_DEV = lane;
-    // Straight to the run. `choosePR` is what starts it; the runner screen was
-    // only ever a detour, and the PR window stays open so the reader keeps the
-    // thing they pressed the button from. The toast reports what happened.
+    // `choosePR` starts the run, and the PR view stays open.
     choosePR(number);
     return;
   }
