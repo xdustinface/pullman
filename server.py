@@ -30,10 +30,12 @@ import secrets
 import threading
 import time
 import traceback
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import ClassVar
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import account_moves
@@ -367,7 +369,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         """
         content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         allowed = ("application/json",)
-        if route == "/api/drop":
+        if route in self.RAW_POST_ROUTES:
             allowed += ("application/octet-stream",)
         if content_type not in allowed:
             return f"a POST to this board must be {' or '.join(allowed)}"
@@ -438,48 +440,11 @@ class BoardHandler(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def _get_route(self, route: str, query: dict) -> None:
-        if route == "/":
-            self._page(query=query)
+        handler = self.GET_ROUTES.get(route)
+        if handler is not None:
+            handler(self, query)
         elif route.endswith(tuple(ASSET_TYPES)):
             self._asset(route)
-        elif route == "/api/sessions":
-            self._sessions_list(query)
-        elif route == "/api/workflow":
-            self._workflow()
-        elif route == "/api/review":
-            self._review(query)
-        elif route == "/api/backlog":
-            self._backlog(query)
-        elif route == "/api/pr-detail":
-            self._pr_detail(query)
-        elif route == "/api/pr-commits":
-            self._pr_commits(query)
-        elif route == "/api/devices":
-            self._json(HTTPStatus.OK, list_devices())
-        elif route == "/api/adb-pair":
-            found = adbpair.status((query.get("id") or [""])[0])
-            if found is None:
-                self._error(HTTPStatus.NOT_FOUND, "no such pairing, or a newer one replaced it")
-            else:
-                self._json(HTTPStatus.OK, found)
-        elif route == "/api/term":
-            self._term_stream(query)
-        elif route == "/api/term/history":
-            self._term_history(query)
-        elif route == "/api/state":
-            self._state()
-        elif route == "/api/history":
-            self._history(query)
-        elif route == "/api/search":
-            self._search(query)
-        elif route == "/api/clipboard/files":
-            # What the page is about to paste, read from the pasteboard rather
-            # than from the page, which is handed a copied file's icon in place
-            # of the file. Empty is the ordinary answer for a text clipboard,
-            # and the page then falls back to the bytes it holds.
-            self._json(HTTPStatus.OK, {"ok": True, "paths": clipboard_files()})
-        elif route == "/api/healthz":
-            self._json(HTTPStatus.OK, {"ok": True, "project": self.server.board.cfg.name})
         else:
             self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
 
@@ -501,61 +466,16 @@ class BoardHandler(BaseHTTPRequestHandler):
             # Ahead of `_body`, which is JSON under a small cap. A dropped file
             # is neither: it arrives as its own bytes, and a photo is orders of
             # magnitude past what a control message is allowed to be.
-            if route == "/api/drop":
-                self._drop(query)
+            raw = self.RAW_POST_ROUTES.get(route)
+            if raw is not None:
+                raw(self, query)
                 return
             payload = self._body()
-            if route == "/api/reprioritize":
-                self._reprioritize(payload)
-            elif route == "/api/run":
-                self._start_run(payload)
-            elif route == "/api/run/stop":
-                self._stop_run(payload)
-            elif route == "/api/pr/dismiss":
-                self._dismiss(payload)
-            elif route == "/api/pr/pin":
-                self._pin(payload)
-            elif route == "/api/pr/restore":
-                self._restore_pr(payload)
-            elif route == "/api/pr/park":
-                self._park(payload)
-            elif route == "/api/backlog":
-                self._backlog_post(payload)
-            elif route == "/api/todo":
-                self._todo(payload)
-            elif route == "/api/account":
-                self._account(payload)
-            elif route == "/api/adb-pair":
-                self._adb_pair(payload)
-            elif route == "/api/settings":
-                result = settings_action(payload, self.server.board.lane_pool())
-                self._reply(result)
-            elif route == "/api/session":
-                self._session(payload)
-            elif route == "/api/ask":
-                self._ask(payload)
-            elif route == "/api/coordinator":
-                self._coordinator(payload)
-            elif route == "/api/term/input":
-                self._term_input(payload)
-            elif route == "/api/term/note":
-                self._term_note(payload)
-            elif route == "/api/term/resize":
-                self._term_resize(payload)
-            elif route == "/api/term/paste":
-                self._term_paste(payload)
-            elif route == "/api/gate":
-                self._gate(payload)
-            elif route == "/api/refresh":
-                self._refresh(payload)
-            elif route == "/api/clipboard":
-                result = set_clipboard(payload)
-                self._reply(result)
-            elif route == "/api/reveal":
-                result = reveal_path(payload)
-                self._reply(result)
-            else:
+            handler = self.POST_ROUTES.get(route)
+            if handler is None:
                 self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
+            else:
+                handler(self, payload)
         except ActionError as exc:
             self._error(exc.status, str(exc), exc.retry)
         except sessions.SessionError as exc:
@@ -605,14 +525,13 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _locked_page(self) -> None:
         self._send(HTTPStatus.UNAUTHORIZED, self.LOCKED.encode("utf-8"), "text/html; charset=utf-8")
 
-    def _page(self, *, query: dict | None = None) -> None:
+    def _page(self, query: dict) -> None:
         # A token in the URL is a bootstrap, not a session. It is exchanged for
         # the cookie once and then bounced to a clean address, so the secret
         # stops living in the address bar, in history, in a screen share, and in
         # anything an extension can read off the location. The board is then
         # reachable at a bare `http://127.0.0.1:<port>/`, which is what makes it
         # bookmarkable without the bookmark itself being the credential.
-        query = query or {}
         if (query.get(TOKEN_PARAM) or [""])[0]:
             # Everything except the token is carried over. Dropping the whole
             # query string would break any link that says which pull request or
@@ -638,7 +557,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         headers = {"Content-Security-Policy": CONTENT_SECURITY_POLICY, **self._session_header()}
         self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", headers)
 
-    def _state(self) -> None:
+    def _state(self, _query: dict) -> None:
         """Serve the snapshot, with an ETag over everything but the clock.
 
         The ETag covers each panel's `ts` deliberately, so a 304 means the board
@@ -1110,7 +1029,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="board-session") as pool:
             return dict(pool.map(read, live_sessions))
 
-    def _workflow(self) -> None:
+    def _workflow(self, _query: dict) -> None:
         """Where each pull request stands: reviews running, verdicts, gates.
 
         Pane text is only captured for review sessions that have not settled a
@@ -1591,6 +1510,16 @@ class BoardHandler(BaseHTTPRequestHandler):
         if not parsed:
             raise ActionError("that is not one of this board's sessions")
         return sessions.session_name(parsed[0], parsed[1])
+
+    def _devices(self, _query: dict) -> None:
+        self._json(HTTPStatus.OK, list_devices())
+
+    def _adb_pair_status(self, query: dict) -> None:
+        found = adbpair.status((query.get("id") or [""])[0])
+        if found is None:
+            self._error(HTTPStatus.NOT_FOUND, "no such pairing, or a newer one replaced it")
+        else:
+            self._json(HTTPStatus.OK, found)
 
     def _adb_pair(self, payload: dict) -> None:
         """Start a QR pairing, answering with its code, or cancel one."""
@@ -2087,10 +2016,83 @@ class BoardHandler(BaseHTTPRequestHandler):
         expired = self.server.board.cache.expire(key)
         self._json(HTTPStatus.OK, {"ok": True, "provider": name, "had_cache": expired})
 
+    def _settings(self, payload: dict) -> None:
+        self._reply(settings_action(payload, self.server.board.lane_pool()))
+
+    def _clipboard_files(self, _query: dict) -> None:
+        # What the page is about to paste, read from the pasteboard rather
+        # than from the page, which is handed a copied file's icon in place
+        # of the file. Empty is the ordinary answer for a text clipboard,
+        # and the page then falls back to the bytes it holds.
+        self._json(HTTPStatus.OK, {"ok": True, "paths": clipboard_files()})
+
+    def _clipboard(self, payload: dict) -> None:
+        self._reply(set_clipboard(payload))
+
+    def _reveal(self, payload: dict) -> None:
+        self._reply(reveal_path(payload))
+
+    def _healthz(self, _query: dict) -> None:
+        self._json(HTTPStatus.OK, {"ok": True, "project": self.server.board.cfg.name})
+
     def _maybe_stop(self) -> None:
         if self.server.once:
             self.server.served.set()
             threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+    # -- route table -------------------------------------------------------
+
+    # Exact paths only. A GET for anything else ending in an `ASSET_TYPES`
+    # suffix is a stylesheet or script under `web/`, and every other path is a 404.
+    GET_ROUTES: ClassVar[dict[str, Callable[[BoardHandler, dict], None]]] = {
+        "/": _page,
+        "/api/sessions": _sessions_list,
+        "/api/workflow": _workflow,
+        "/api/review": _review,
+        "/api/backlog": _backlog,
+        "/api/pr-detail": _pr_detail,
+        "/api/pr-commits": _pr_commits,
+        "/api/devices": _devices,
+        "/api/adb-pair": _adb_pair_status,
+        "/api/term": _term_stream,
+        "/api/term/history": _term_history,
+        "/api/state": _state,
+        "/api/history": _history,
+        "/api/search": _search,
+        "/api/clipboard/files": _clipboard_files,
+        "/api/healthz": _healthz,
+    }
+    # Handed the parsed JSON body.
+    POST_ROUTES: ClassVar[dict[str, Callable[[BoardHandler, dict], None]]] = {
+        "/api/reprioritize": _reprioritize,
+        "/api/run": _start_run,
+        "/api/run/stop": _stop_run,
+        "/api/pr/dismiss": _dismiss,
+        "/api/pr/pin": _pin,
+        "/api/pr/restore": _restore_pr,
+        "/api/pr/park": _park,
+        "/api/backlog": _backlog_post,
+        "/api/todo": _todo,
+        "/api/account": _account,
+        "/api/adb-pair": _adb_pair,
+        "/api/settings": _settings,
+        "/api/session": _session,
+        "/api/ask": _ask,
+        "/api/coordinator": _coordinator,
+        "/api/term/input": _term_input,
+        "/api/term/note": _term_note,
+        "/api/term/resize": _term_resize,
+        "/api/term/paste": _term_paste,
+        "/api/gate": _gate,
+        "/api/refresh": _refresh,
+        "/api/clipboard": _clipboard,
+        "/api/reveal": _reveal,
+    }
+    # Handed the query instead, and left to read the body themselves, which may
+    # also be `application/octet-stream`.
+    RAW_POST_ROUTES: ClassVar[dict[str, Callable[[BoardHandler, dict], None]]] = {
+        "/api/drop": _drop,
+    }
 
 
 def mint_token() -> str:

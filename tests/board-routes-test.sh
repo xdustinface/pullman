@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# The server's route table: every route it lists is reached by its own method
+# and path, nothing else is, and a path it does not list is answered the way the
+# board always answered one.
+#
+# The one server started is bound to an ephemeral loopback port with a stand-in
+# board, and every table entry is swapped for a recorder, so no handler runs.
+# Run standalone:
+#
+#   bash tests/board-routes-test.sh
+set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
+import json, threading, types, urllib.error, urllib.request
+import server
+
+H = server.BoardHandler
+TABLES = ("GET_ROUTES", "POST_ROUTES", "RAW_POST_ROUTES")
+
+# Every route the board answered before the table, so a route the table drops
+# fails here rather than in the page.
+WANT = {
+    "GET_ROUTES": {
+        "/", "/api/sessions", "/api/workflow", "/api/review", "/api/backlog",
+        "/api/pr-detail", "/api/pr-commits", "/api/devices", "/api/adb-pair", "/api/term",
+        "/api/term/history", "/api/state", "/api/history", "/api/search",
+        "/api/clipboard/files", "/api/healthz",
+    },
+    "POST_ROUTES": {
+        "/api/reprioritize", "/api/run", "/api/run/stop", "/api/pr/dismiss", "/api/pr/pin",
+        "/api/pr/restore", "/api/pr/park", "/api/backlog", "/api/todo", "/api/account",
+        "/api/adb-pair", "/api/settings", "/api/session", "/api/ask", "/api/coordinator",
+        "/api/term/input", "/api/term/note", "/api/term/resize", "/api/term/paste",
+        "/api/gate", "/api/refresh", "/api/clipboard", "/api/reveal",
+    },
+    "RAW_POST_ROUTES": {"/api/drop"},
+}
+for table in TABLES:
+    got = set(getattr(H, table))
+    print(table, "routes", "same" if got == WANT[table] else sorted(got ^ WANT[table]))
+    strays = [r for r, fn in getattr(H, table).items() if getattr(H, fn.__name__, None) is not fn]
+    print(table, "handlers", strays or "all on the handler")
+
+
+def recorder(table, route):
+    def answer(handler, arg):
+        handler._json(200, {"table": table, "route": route, "arg": arg})
+    return answer
+
+
+for table in TABLES:
+    setattr(H, table, {r: recorder(table, r) for r in getattr(H, table)})
+
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="routes"))
+httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{httpd.server_address[1]}"
+
+
+def call(method, path, body=None, kind="application/json", token="tok"):
+    headers = {"Content-Type": kind} if body is not None else {}
+    if token:
+        headers[server.TOKEN_HEADER] = token
+    req = urllib.request.Request(base + path, data=body, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req) as res:
+            status, raw = res.status, res.read()
+    except urllib.error.HTTPError as exc:
+        status, raw = exc.code, exc.read()
+    try:
+        return status, json.loads(raw)
+    except ValueError:
+        return status, raw[:20]
+
+
+missed = []
+for table, method in (("GET_ROUTES", "GET"), ("POST_ROUTES", "POST")):
+    for route in WANT[table]:
+        if method == "GET":
+            status, got = call("GET", route + "?q=1")
+            want_arg = {"q": ["1"]}
+        else:
+            status, got = call("POST", route, b'{"x": 1}')
+            want_arg = {"x": 1}
+        if status != 200 or got != {"table": table, "route": route, "arg": want_arg}:
+            missed.append((method, route, status, got))
+status, got = call("POST", "/api/drop?name=a.png", b"\x89PNG", "application/octet-stream")
+if got != {"table": "RAW_POST_ROUTES", "route": "/api/drop", "arg": {"name": ["a.png"]}}:
+    missed.append(("POST", "/api/drop", status, got))
+print("reached", missed or "every route")
+
+print("slash", call("GET", "/api/state/")[1]["route"])
+print("get unknown", *call("GET", "/api/nope"))
+print("post unknown", *call("POST", "/api/nope", b"{}"))
+print("post unknown bad body", call("POST", "/api/nope", b"not json")[0])
+print("post to a get route", *call("POST", "/api/state", b"{}"))
+print("get a post route", *call("GET", "/api/run"))
+print("octet elsewhere", *call("POST", "/api/run", b"{}", "application/octet-stream"))
+print("form", call("POST", "/api/run", b"a=1", "application/x-www-form-urlencoded")[0])
+print("no token", call("GET", "/api/state", token="")[0], call("POST", "/api/run", b"{}", token="")[0])
+print("missing asset", *call("GET", "/js/nope.js"))
+print("asset", call("GET", "/board.css")[0])
+httpd.shutdown()
+PY
+)
+
+expect() {
+    if printf '%s\n' "$out" | contains -xF "$1"; then
+        pass "$2"
+    else
+        fail "$2 (wanted '$1'): $out"
+    fi
+}
+
+for table in GET_ROUTES POST_ROUTES RAW_POST_ROUTES; do
+    expect "$table routes same" "$table lists every route the board answers, and no other"
+    expect "$table handlers all on the handler" "and each $table entry is a method of the handler"
+done
+expect "reached every route" "each route reaches its own entry with its query or body"
+expect "slash /api/state" "a trailing slash names the same route"
+expect 'get unknown 404 {'"'"'error'"'"': '"'"'no such endpoint'"'"'}' "an unknown GET is a 404"
+expect 'post unknown 404 {'"'"'error'"'"': '"'"'no such endpoint'"'"'}' "an unknown POST is a 404"
+expect "post unknown bad body 400" "and its body is read first, so a broken one is refused as before"
+expect 'post to a get route 404 {'"'"'error'"'"': '"'"'no such endpoint'"'"'}' "a GET route does not answer a POST"
+expect 'get a post route 404 {'"'"'error'"'"': '"'"'no such endpoint'"'"'}' "a POST route does not answer a GET"
+expect 'octet elsewhere 403 {'"'"'error'"'"': '"'"'a POST to this board must be application/json'"'"'}' \
+    "only a raw route accepts a body that is not JSON"
+expect "form 403" "a form post is refused before any route"
+expect "no token 401 401" "and so is a request without the token"
+expect 'missing asset 404 {'"'"'error'"'"': '"'"'no such asset'"'"'}' "a script path is served as an asset, not an endpoint"
+expect "asset 200" "and a real one is served"
+
+finish
