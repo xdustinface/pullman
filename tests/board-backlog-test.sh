@@ -219,7 +219,7 @@ print('waiting-says-menu-is-ready', attention.waiting_for_a_human(menu))
 " 2>&1)
 [ "$(echo "$out" | sed -n 1p)" = "working (False, 'it is working')" ] \
     && pass "a session with a task running is refused, and told so" || fail "working: $out"
-echo "$out" | sed -n 2p | grep -q "False, 'it is waiting on a choice" \
+echo "$out" | sed -n 2p | contains "False, 'it is waiting on a choice" \
     && pass "a session at a menu is refused for its own reason" || fail "menu: $out"
 [ "$(echo "$out" | sed -n 3p)" = "resting (True, '')" ] \
     && pass "a session sitting at its prompt is ready" || fail "resting: $out"
@@ -293,28 +293,28 @@ print('sent', run(good), good.sent)
 print('queue', [i['prompt'] for i in backlog.load(s)['items']])
 print('names', actions.backlog_session('work-abc123'), actions.backlog_session('pr-77'))
 " running)
-echo "$out" | grep -q "^busy refused:the session is busy: it is working" \
+echo "$out" | contains "^busy refused:the session is busy: it is working" \
     && pass "Run is refused while the session is working" || fail "busy: $out"
 [ "$(echo "$out" | sed -n '/^busy-kept/p')" = "busy-kept ['first\\nline two']" ] \
     && pass "and the prompt stays on the queue when it is, newline and all" || fail "kept: $out"
-echo "$out" | grep -q "^forced ok:" \
+echo "$out" | contains "^forced ok:" \
     && pass "the override sends into a busy session deliberately" || fail "force: $out"
 # As written, newline and all. It goes as one paste, so a newline no longer
 # submits half of it, and flattening it only threw the operator's layout away.
-echo "$out" | grep -qF "forced ok:sent to the session:patchly-work-abc123 [('patchly-work-abc123', 'first\\nline two')]" \
+echo "$out" | contains -F "forced ok:sent to the session:patchly-work-abc123 [('patchly-work-abc123', 'first\\nline two')]" \
     && pass "and the prompt goes as written, newline and all" || fail "as written: $out"
-echo "$out" | grep -q "^lost refused:the prompt did not reach the session, so it stays queued" \
+echo "$out" | contains "^lost refused:the prompt did not reach the session, so it stays queued" \
     && pass "a prompt that does not land is said so" || fail "lost: $out"
 [ "$(echo "$out" | sed -n '/^kept-after-lost/p')" = "kept-after-lost ['second']" ] \
     && pass "and stays at the top of the queue rather than being dropped" || fail "kept-after-lost: $out"
-echo "$out" | grep -q "^closed refused:that session is not open" \
+echo "$out" | contains "^closed refused:that session is not open" \
     && pass "a session that is not open is said so, never started underneath" || fail "closed: $out"
 [ "$(echo "$out" | grep -c '^kept-after-failure')" = "1" ] \
     && pass "a send that raised leaves the prompt where the operator can see it" \
     || fail "failure: $out"
-echo "$out" | grep -q "sent ok:sent to the session:patchly-work-abc123.*'second'" \
+echo "$out" | contains "sent ok:sent to the session:patchly-work-abc123.*'second'" \
     && pass "a ready session is sent the prompt it was holding" || fail "sent: $out"
-echo "$out" | grep -q "^names patchly-work-abc123 patchly-pr-77" \
+echo "$out" | contains "^names patchly-work-abc123 patchly-pr-77" \
     && pass "a work card fires into its own session and a pull into its main one" \
     || fail "names: $out"
 

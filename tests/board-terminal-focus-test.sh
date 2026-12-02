@@ -49,11 +49,11 @@ grep -qF 'focused = focusTerminal()' "$HTML" ||
 
 # The reveal is the first moment the terminal can take the caret at all, so it
 # is where opening a session with any real scrollback actually lands it.
-awk '/const reveal = \(\) => \{/,/\};/' "$HTML" | grep -qF 'focusTerminal();' ||
+awk '/const reveal = \(\) => \{/,/\};/' "$HTML" | contains -F 'focusTerminal();' ||
   fail "revealing the terminal no longer focuses it, so a session whose burst outlives the first frame opens with the caret nowhere"
 
 # A bare focus call outside the helper would bypass every check above.
-if grep -nF 'TERM.focus()' "$HTML" | grep -vF '`TERM.focus()`' | grep -qvF '  TERM.focus();'; then
+if grep -nF 'TERM.focus()' "$HTML" | grep -vF '`TERM.focus()`' | contains -vF '  TERM.focus();'; then
   fail "TERM.focus() is called somewhere other than inside focusTerminal"
 fi
 

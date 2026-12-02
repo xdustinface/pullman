@@ -405,6 +405,11 @@ class Terminal:
                         del self.buffer[:trim]
                         self.dropped += trim
         self.closed = True
+        # Closed by this thread, the only one that reads it. Closed by `close`, the
+        # number was free while this loop could still poll it, so a pty opened next
+        # could get it and lose its first output to this reader.
+        with contextlib.suppress(OSError):
+            os.close(self.fd)
 
     def _strip_mouse_reporting(self, chunk: bytes) -> bytes:
         """`chunk` with the mouse-reporting requests taken out.
@@ -490,9 +495,8 @@ class Terminal:
         return b"".join(b"\x1b[?" + mode + action for mode, action in self.modes.items())
 
     def close(self) -> None:
+        # The reader thread closes the pty once it sees this.
         self.closed = True
-        with contextlib.suppress(OSError):
-            os.close(self.fd)
         self._signal(signal.SIGTERM)
         # Waited on from a thread because the program is still on its way out
         # when the signal returns, so a wait here finds nothing to collect, and
@@ -879,6 +883,8 @@ class Terminal:
 
     def write(self, data: bytes) -> None:
         self.touched = time.time()
+        if self.closed:
+            return
         with contextlib.suppress(OSError):
             os.write(self.fd, data)
 
@@ -894,7 +900,7 @@ class Terminal:
         # its whole screen, which is what gets written into the scrollback.
         # Re-announcing a size the pty already has buys nothing and leaves a
         # duplicate screen in the history.
-        if (rows, cols) == self.size:
+        if (rows, cols) == self.size or self.closed:
             return
         self.size = (rows, cols)
         with contextlib.suppress(OSError):

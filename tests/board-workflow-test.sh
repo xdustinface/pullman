@@ -416,7 +416,7 @@ for lane, device in (('ios-device', 'phone'), ('ios-sim', 'se'), ('android', 'em
     print(lane, 'ok' if 'runner-output-marker' in (log.read_text() if log.exists() else '') else 'EMPTY')
 print('shared', 'ABSENT' if not (runs / 'run-ios.log').exists() else 'PRESENT')
 ")
-[ "$(echo "$out" | grep -c ' ok$')" = "3" ] && echo "$out" | grep -q '^shared ABSENT$' \
+[ "$(echo "$out" | grep -c ' ok$')" = "3" ] && echo "$out" | contains '^shared ABSENT$' \
 	&& pass "each lane's output reaches its own log, and no two lanes share one" \
 	|| fail "run log naming: $out"
 
@@ -729,33 +729,33 @@ fake = Fake()
 act(fake, 'open', cwd=None)
 print('no-worktree-opens-in', fake.ensured_in)
 ")
-echo "$out" | grep -q "^converge-on-review refused:#9's review session is already in that worktree" \
+echo "$out" | contains "^converge-on-review refused:#9's review session is already in that worktree" \
 	&& pass "converge refuses to stand beside a live review, and names it" || fail "collide: $out"
-echo "$out" | grep -q "^review-on-converge refused:#9's converge session is already" \
+echo "$out" | contains "^review-on-converge refused:#9's converge session is already" \
 	&& pass "and review refuses the same way against a live converge" || fail "reverse: $out"
-echo "$out" | grep -q "^open-on-converge refused:" \
+echo "$out" | contains "^open-on-converge refused:" \
 	&& pass "opening a second kind is refused too — it is a writer, not a window" || fail "open: $out"
-echo "$out" | grep -q "^converge-on-review .*retry=False" \
+echo "$out" | contains "^converge-on-review .*retry=False" \
 	&& pass "and the refusal offers no override, unlike replacing your own session" || fail "retry: $out"
-echo "$out" | grep -q "^same-kind ok:patchly-pr-9-converge" \
+echo "$out" | contains "^same-kind ok:patchly-pr-9-converge" \
 	&& pass "a live session of the same kind is not a collision" || fail "same: $out"
-echo "$out" | grep -q "^work-ignored ok:" \
+echo "$out" | contains "^work-ignored ok:" \
 	&& pass "a work session never holds a pull request's worktree" || fail "work: $out"
-echo "$out" | grep -q "^nothing-live ok:" \
+echo "$out" | contains "^nothing-live ok:" \
 	&& pass "and an empty tree opens as it always did" || fail "empty: $out"
-echo "$out" | grep -q "^main-elsewhere ok:patchly-pr-9-converge" \
+echo "$out" | contains "^main-elsewhere ok:patchly-pr-9-converge" \
 	&& pass "a session standing in another directory does not hold this worktree" || fail "elsewhere: $out"
-echo "$out" | grep -q "^main-unknown refused:#9's main session is already" \
+echo "$out" | contains "^main-unknown refused:#9's main session is already" \
 	&& pass "and one whose directory cannot be read is still counted" || fail "unknown: $out"
-echo "$out" | grep -q "^stacked-converge refused:#9 is stacked on #8 (feat/below)" \
+echo "$out" | contains "^stacked-converge refused:#9 is stacked on #8 (feat/below)" \
 	&& pass "a stacked pull request is not converged, and the refusal names the one below" || fail "stacked: $out"
-echo "$out" | grep -q "^stacked-review ok:" \
+echo "$out" | contains "^stacked-review ok:" \
 	&& pass "a review of a stacked pull request still opens" || fail "stacked review: $out"
-echo "$out" | grep -q "^retargeted ok:patchly-pr-9-converge" \
+echo "$out" | contains "^retargeted ok:patchly-pr-9-converge" \
 	&& pass "once it targets the trunk it converges as usual" || fail "retargeted: $out"
-echo "$out" | grep -q "^below-merged ok:patchly-pr-9-converge" \
+echo "$out" | contains "^below-merged ok:patchly-pr-9-converge" \
 	&& pass "and a base whose pull request is no longer open is not a stack" || fail "merged below: $out"
-echo "$out" | grep -qx "no-worktree-opens-in /checkout" \
+echo "$out" | contains -x "no-worktree-opens-in /checkout" \
 	&& pass "a pull request with no worktree opens its session in the main checkout, not the board's own tree" \
 	|| fail "fallback: $out"
 
@@ -811,19 +811,19 @@ print('forced', act(Fake(kinds=['converge'], screen=working), force=True))
 print('unreadable', act(Fake(kinds=['converge'], screen='')))
 print('absent', act(Fake(screen=working)))
 ")
-echo "$out" | grep -q "^busy refused:#9's converge session is busy: it is working.*retry=True" \
+echo "$out" | contains "^busy refused:#9's converge session is busy: it is working.*retry=True" \
 	&& pass "a working session is not replaced, and the refusal says it may be insisted past" \
 	|| fail "busy: $out"
-echo "$out" | grep -q "^menu refused:.*waiting on a choice" \
+echo "$out" | contains "^menu refused:.*waiting on a choice" \
 	&& pass "nor is one holding a question somebody still has to answer" || fail "menu: $out"
-echo "$out" | grep -q "^idle ok:converge" \
+echo "$out" | contains "^idle ok:converge" \
 	&& pass "an idle session is replaced silently, so re-review keeps its single press" \
 	|| fail "idle: $out"
-echo "$out" | grep -q "^forced ok:converge" \
+echo "$out" | contains "^forced ok:converge" \
 	&& pass "and a second deliberate press replaces a working one" || fail "force: $out"
-echo "$out" | grep -q "^unreadable refused:" \
+echo "$out" | contains "^unreadable refused:" \
 	&& pass "a screen that cannot be read refuses rather than destroying" || fail "unreadable: $out"
-echo "$out" | grep -q "^absent ok:converge" \
+echo "$out" | contains "^absent ok:converge" \
 	&& pass "a session that does not exist is not a replacement, so the first press never refuses" \
 	|| fail "absent: $out"
 
@@ -894,10 +894,10 @@ for cid, label in (('; rm -rf /', 'injected'), ('never-existed', 'unknown')):
     except actions.ActionError as exc:
         print(label + ' refused:' + str(exc))
 ")
-echo "$out" | grep -q "^injected refused:.*not one this session replaced" \
+echo "$out" | contains "^injected refused:.*not one this session replaced" \
 	&& pass "an id the board never wrote is refused before it reaches a command line" \
 	|| fail "injected: $out"
-echo "$out" | grep -q "^unknown refused:" \
+echo "$out" | contains "^unknown refused:" \
 	&& pass "and so is one that simply is not in the list" || fail "unknown: $out"
 
 # Bringing one back has to land on it. Ensuring the session attached to the one
@@ -942,16 +942,16 @@ print('current', workflow.claude_id('79', 'converge'), workflow.superseded_ids('
 at = workflow._load('79').get('superseded_at') or {}
 print('when', sorted(at) == ['current', 'newer'], at['current'] >= before)
 ")
-echo "$out" | grep -qx "busy refused True \[\] current" \
+echo "$out" | contains -x "busy refused True \[\] current" \
 	&& pass "bringing one back over a busy session asks first, and changes nothing" \
 	|| fail "busy bring-back: $out"
-echo "$out" | grep -qx "restarted restart True" \
+echo "$out" | contains -x "restarted restart True" \
 	&& pass "bringing one back restarts the session on that conversation, never attaches to the current one" \
 	|| fail "bring-back restart: $out"
-echo "$out" | grep -qx "current older \['current', 'newer'\]" \
+echo "$out" | contains -x "current older \['current', 'newer'\]" \
 	&& pass "and it becomes the current one, with the one it displaced first in the list" \
 	|| fail "bring-back swap: $out"
-echo "$out" | grep -qx "when True True" \
+echo "$out" | contains -x "when True True" \
 	&& pass "each listed conversation carries when it was replaced, and only listed ones do" \
 	|| fail "replaced-at: $out"
 
@@ -1064,31 +1064,31 @@ handler._json = lambda status, body: None
 server.BoardHandler._session(handler, {'pr': '#8431', 'action': 'converge'})
 print('session', seen)
 " 2>&1)
-echo "$out" | grep -q "^open /tmp/from-open-list 0" \
+echo "$out" | contains "^open /tmp/from-open-list 0" \
 	&& pass "an open pull request still resolves from the open list, with no GitHub call" \
 	|| fail "open list route: $out"
-echo "$out" | grep -q "^remembered /tmp/vic-packs 0" \
+echo "$out" | contains "^remembered /tmp/vic-packs 0" \
 	&& pass "a dismissed one resolves from the branch it recorded, still offline" \
 	|| fail "remembered route: $out"
-echo "$out" | grep -q "^healed /tmp/vic-packs 1" \
+echo "$out" | contains "^healed /tmp/vic-packs 1" \
 	&& pass "and one dismissed before branches were recorded is healed from GitHub" \
 	|| fail "heal route: $out"
-echo "$out" | grep -q "^none None" \
+echo "$out" | contains "^none None" \
 	&& pass "a branch with no worktree resolves to nothing rather than a neighbouring tree" \
 	|| fail "miss route: $out"
-echo "$out" | grep -q "^nogh None" \
+echo "$out" | contains "^nogh None" \
 	&& pass "and a board with no GitHub provider answers rather than raising" \
 	|| fail "no-provider route: $out"
-echo "$out" | grep -q "^fresh /tmp/share-take-in 1" \
+echo "$out" | contains "^fresh /tmp/share-take-in 1" \
 	&& pass "a pull opened after the snapshot resolves its worktree from GitHub's branch and git's own list" \
 	|| fail "fresh pull route: $out"
-echo "$out" | grep -q "^listed /tmp/share-take-in 0" \
+echo "$out" | contains "^listed /tmp/share-take-in 0" \
 	&& pass "a listed pull whose worktree is newer than the snapshot is found without asking GitHub" \
 	|| fail "listed pull route: $out"
-echo "$out" | grep -q "^broken None" \
+echo "$out" | contains "^broken None" \
 	&& pass "a failed git read answers nothing rather than raising" \
 	|| fail "git failure route: $out"
-echo "$out" | grep -q "^session \[PosixPath('/tmp/share-take-in')\]" \
+echo "$out" | contains "^session \[PosixPath('/tmp/share-take-in')\]" \
 	&& pass "and converge on a pull opened a moment ago gets its worktree" \
 	|| fail "session route: $out"
 
@@ -1120,7 +1120,7 @@ echo "== a merged pull request is put back even though its worktree is gone =="
 # worktree, and Claude resumes a conversation only from the folder it ran in.
 # The folder is recreated empty, so the conversation comes back whole without
 # the code it was about.
-expect() { echo "$out" | grep -qxF -- "$1" && pass "$2" || fail "$2: $out"; }
+expect() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
 mkdir -p "$WORK/h5"
 out=$(HOME="$WORK/h5" PYTHONPATH="$BOARD" python3 -c "
 import json, pathlib, sys, types
@@ -1228,7 +1228,7 @@ print('fresh', v(at_rest=False))
 # The reason for a session that can never move must not read like a wait.
 print('order', v(conversation=False, busy_below=True, reader=True))
 ")
-expect() { echo "$out" | grep -qxF -- "$1" && pass "$2" || fail "$2: $out"; }
+expect() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
 expect "rest move" "a session at an empty prompt with nothing running under it is moved"
 expect "ended done" "one whose Claude has exited needs nothing, it starts on the new login when opened"
 expect "noclaude done" "and so does one with no Claude running in it at all"

@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # macOS minutes bill 10x on a private repo, so the macOS leg runs only by hand.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      # The same versions .pre-commit-config.yaml pins.
+      - run: python -m pip install ruff==0.17.6 shellcheck-py==0.11.0.1
+      - run: ruff check .
+      - run: ruff format --check .
+      - name: shellcheck
+        run: git ls-files -z '*.sh' ':!:shell/' | xargs -0 shellcheck -x --severity=warning
+      - run: python -m compileall -q .
+      - name: node --check
+        run: for f in tests/fixtures/*.js; do node --check "$f"; done
+
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
+        python: ["3.11", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      # The real-zmx check in board-backends-test.sh runs it in a sandboxed socket
+      # dir, and strict mode would fail the skip without it.
+      - name: Install zmx
+        env:
+          ZMX_VERSION: 1.0.2
+        run: |
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) target=linux-x86_64 sum=2b749b04da1f09a60d08b296b0cb530408f45673bd1e26d6c004b7d96d36f4dd ;;
+          macOS-ARM64) target=macos-aarch64 sum=340732b4c4251162487e7865af05b29c45b5ebb667647452916f37253c5e6565 ;;
+          *) echo "no pinned zmx for $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          tarball="zmx-$ZMX_VERSION-$target.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$tarball" \
+            "https://github.com/neurosnap/zmx/releases/download/v$ZMX_VERSION/$tarball"
+          echo "$sum  $RUNNER_TEMP/$tarball" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/zmx"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/zmx" zmx
+          echo "$RUNNER_TEMP/zmx" >>"$GITHUB_PATH"
+      # lib.sh gives each test its own git identity, this covers anything outside it.
+      - run: |
+          git config --global user.name "Pullman CI"
+          git config --global user.email "ci@example.org"
+      - run: python -m pip install pytest
+      - run: pytest -q -o junit_logging=all --junitxml=test-results.xml tests
+        env:
+          PULLMAN_TEST_STRICT: "1"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: test-results-${{ matrix.os }}-${{ matrix.python }}
+          path: test-results.xml

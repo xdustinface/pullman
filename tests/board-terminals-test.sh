@@ -1202,8 +1202,10 @@ def hold():
     held.set()
     time.sleep(1)
     warnings._release_lock()
-threading.Thread(target=hold, daemon=True).start()
-held.wait()
+# Python before 3.14 has no warnings lock, so there the program just has to start.
+if hasattr(warnings, "_acquire_lock"):
+    threading.Thread(target=hold, daemon=True).start()
+    held.wait(5)
 term = terminals.Terminal("probe-locked", ["sh", "-c", "printf started; sleep 5"])
 deadline = time.time() + 5
 while b"started" not in term.buffer and time.time() < deadline:

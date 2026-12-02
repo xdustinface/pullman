@@ -46,11 +46,11 @@ grep -qF 'new window.WebLinksAddon.WebLinksAddon((ev, uri) => openTranscriptLink
   fail "the web-links addon does not route through the shared opener"
 
 # A program can print any URL, and a `javascript:` one would run in the board.
-awk '/function openTranscriptLink\(/,/^}/' "$HTML" | grep -qF 'if (safeHref(uri))' ||
+awk '/function openTranscriptLink\(/,/^}/' "$HTML" | contains -F 'if (safeHref(uri))' ||
   fail "the opener does not check the link's scheme, so a printed javascript: URL could run"
 
 # Nothing may ask first: the modal is what spends the gesture.
-awk '/function openTranscriptLink\(/,/^}/' "$HTML" | grep -qF 'confirm(' &&
+awk '/function openTranscriptLink\(/,/^}/' "$HTML" | contains -F 'confirm(' &&
   fail "the opener confirms before opening, which spends the user gesture and gets the open refused"
 
 # The fallback this exists to avoid, so the guard still means something if the

@@ -24,7 +24,7 @@ def test_script(script: Path) -> None:
         env=env,
         capture_output=True,
         text=True,
-        timeout=900,
+        timeout=300,
         check=False,
     )
     assert proc.returncode == 0, (

@@ -15,7 +15,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 WORK=$(mktemp -d)
 
 py() { PYTHONPATH="$BOARD" python3 -c "$1" 2>&1; }
-expect() { echo "$out" | grep -qxF -- "$1" && pass "$2" || fail "$2: $out"; }
+expect() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
 
 echo "== what each count leaves an agent =="
 out=$(py "

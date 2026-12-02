@@ -49,7 +49,7 @@ while IFS= read -r line; do
   cls=${cls%%,*}
   [[ $cls == .?* ]] || continue
 
-  if ! printf '%s' "$hidden_rules" | grep -qF -- "${cls}[hidden]"; then
+  if ! printf '%s' "$hidden_rules" | contains -F -- "${cls}[hidden]"; then
     fail "${cls} is a full-cover fixed overlay with its own display, but no ${cls}[hidden] rule turns it off. Without one it covers the whole board permanently and every control under it is dead. Add it to the shared [hidden] line in $HTML."
   fi
 done < <(grep '^\.' "$HTML")

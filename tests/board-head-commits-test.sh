@@ -100,9 +100,9 @@ fi
 # The page draws them, and draws one row rather than two when the sides agree.
 grep -qF 'function renderHeads(pr)' "$HTML" || fail "renderHeads is gone"
 grep -qF 'renderHeads(pr);' "$HTML" || fail "the pull request view never calls renderHeads"
-awk '/function renderHeads\(pr\)/,/^\}/' "$HTML" | grep -qF 'local.sha === remote.sha' ||
+awk '/function renderHeads\(pr\)/,/^\}/' "$HTML" | contains -F 'local.sha === remote.sha' ||
     fail "the page no longer collapses the two rows when the sides agree"
-awk '/function renderHeads\(pr\)/,/^\}/' "$HTML" | grep -qF '"ahead"' ||
+awk '/function renderHeads\(pr\)/,/^\}/' "$HTML" | contains -F '"ahead"' ||
     fail "a local head ahead of the remote is no longer marked"
 
 finish

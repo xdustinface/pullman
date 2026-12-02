@@ -54,9 +54,17 @@ print(eval(sys.argv[2]))' "$1" "$2" 2>&1
 # background child that inherits its stdout keeps that pipe open for its whole
 # life, so a bare `sleep 300 &` would hang the assignment reading it for five
 # minutes rather than returning a pid.
+#
+# A live pid is never one that a fake `ps` row below spells out. A real pid equal
+# to one would merge two fixture processes into one and fail a check at random.
+FIXTURE_PIDS=" $(grep -oE '^ *[0-9]+ ' "$0" | tr -d ' ' | sort -u | tr '\n' ' ')"
 live_pid() {
-    sleep 300 >/dev/null 2>&1 &
-    local pid=$!
+    local pid
+    while :; do
+        sleep 300 >/dev/null 2>&1 &
+        pid=$!
+        case "$FIXTURE_PIDS" in *" $pid "*) kill "$pid" ;; *) break ;; esac
+    done
     SLEEPERS+=("$pid")
     echo "$pid"
 }
@@ -1995,13 +2003,13 @@ else
         && pass "a token in the URL is redirected rather than served" \
         || fail "a token in the URL was served instead of exchanged"
     COOKIE_HEADERS=$(bounded 30 curl -s -D - -o /dev/null "$URL/?t=$TOKEN" | tr -d '\r')
-    printf '%s' "$COOKIE_HEADERS" | grep -qi 'Set-Cookie:.*HttpOnly' \
+    printf '%s' "$COOKIE_HEADERS" | contains -i 'Set-Cookie:.*HttpOnly' \
         && pass "the cookie is HttpOnly, so page scripts cannot read it" \
         || fail "the session cookie is reachable from JavaScript"
-    printf '%s' "$COOKIE_HEADERS" | grep -qi 'Set-Cookie:.*SameSite=Strict' \
+    printf '%s' "$COOKIE_HEADERS" | contains -i 'Set-Cookie:.*SameSite=Strict' \
         && pass "the cookie is SameSite=Strict, so another site never sends it" \
         || fail "the session cookie is sent cross-site"
-    printf '%s' "$COOKIE_HEADERS" | grep -q "$TOKEN" \
+    printf '%s' "$COOKIE_HEADERS" | contains "$TOKEN" \
         && fail "the raw token was handed to the browser" \
         || pass "the cookie is derived, so the token itself never leaves the process"
     [ "$(code -b "$JAR" "$URL/api/state")" = "200" ] \
@@ -2290,7 +2298,7 @@ print(s.recv(64).split()[1].decode())
         || fail "the backlog route took octet-stream"
     OUT=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
         -d '{"action":"add","subject":"pr-1","prompt":"run the gate"}' "$URL/api/backlog")
-    echo "$OUT" | grep -q '"items"' \
+    echo "$OUT" | contains '"items"' \
         && pass "a write answers with the queue the store now holds" \
         || fail "the backlog write did not answer with its list: $OUT"
 fi
@@ -2651,10 +2659,10 @@ for bad, why in (({'id': item['id'], 'prompt': '   '}, 'blank'),
 [ "$(echo "$OUT" | sed -n 7p)" = "unstarted-message saved" ] \
     && pass "a card that never started is just saved, with nothing to warn about" \
     || fail "unstarted: $OUT"
-echo "$OUT" | sed -n 8p | grep -q "^blank refused" \
+echo "$OUT" | sed -n 8p | contains "^blank refused" \
     && pass "an empty prompt is refused, so a card can never be silently emptied" \
     || fail "blank: $OUT"
-echo "$OUT" | sed -n 9p | grep -q "^missing refused" \
+echo "$OUT" | sed -n 9p | contains "^missing refused" \
     && pass "and editing something that is not a card is refused" || fail "edit miss: $OUT"
 
 # == putting a removed card back ==
@@ -2989,7 +2997,7 @@ JS
         && pass "the card shows the branch's last commit, and only when GitHub named one" \
         || fail "branch line: $OUT"
 fi
-grep -A 2 -F '.prbranch .prsha' "$PAGE_SRC" | grep -qF 'flex: none' \
+grep -A 2 -F '.prbranch .prsha' "$PAGE_SRC" | contains -F 'flex: none' \
     && pass "and a long branch name truncates before the commit does" \
     || fail "the commit on the card can be truncated by a long branch name"
 
@@ -3031,11 +3039,11 @@ for item in 'Selector(("undo:")), keyEquivalent: "z"' 'Selector(("redo:")), keyE
         || fail "the Edit menu lost $item"
 done
 # A dropped path assigned to `value` would wipe the prompt's undo history.
-awk '/^function insertAtCaret/,/^\}/' "$PAGE_SRC" | grep -qF 'execCommand("insertText"' \
+awk '/^function insertAtCaret/,/^\}/' "$PAGE_SRC" | contains -F 'execCommand("insertText"' \
     && pass "a dropped path is inserted on the prompt's undo stack" \
     || fail "insertAtCaret no longer inserts through insertText, so a drop wipes the prompt's undo history"
 # The terminal holds ⌘Z back, or the menu's Undo edits xterm's input box and types into Claude.
-grep -A 5 -F '⌘Z and ⇧⌘Z do nothing here' "$PAGE_SRC" | grep -qF 'return false' \
+grep -A 5 -F '⌘Z and ⇧⌘Z do nothing here' "$PAGE_SRC" | contains -F 'return false' \
     && pass "the terminal holds ⌘Z back from the menu's Undo" \
     || fail "the terminal lets ⌘Z through to the menu's Undo"
 
@@ -4462,13 +4470,13 @@ print('devred', ' PATCHLY_DEV_RED=1 ' in led[0], f'--resume {lead}' in led[0],
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "first patchly-ask ask session started True" ] \
     && pass "Ask starts its session in the main checkout" || fail "ask start: $OUT"
-echo "$OUT" | grep -qx "named True True True" \
+echo "$OUT" | contains -x "named True True True" \
     && pass "Ask starts and moves under the name its replies are addressed to, a pull request's session under none" \
     || fail "ask name: $OUT"
-echo "$OUT" | grep -qx "devred True True True" \
+echo "$OUT" | contains -x "devred True True True" \
     && pass "an account switch relaunches the dev-red lead still marked as dev-red work, and no other session" \
     || fail "dev-red relaunch: $OUT"
-echo "$OUT" | grep -qx "fits True" \
+echo "$OUT" | contains -x "fits True" \
     && pass "every board-kept session's launch line fits in what a terminal keeps of a typed line" \
     || fail "launch line length: $OUT"
 [ "$(echo "$OUT" | sed -n 2p)" = "briefed True True" ] \

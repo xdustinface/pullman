@@ -141,7 +141,7 @@ scanning({OLD: [4245]})
 conversations.follow(live('abc123'))
 print('not an id:', workflow.claude_id('abc123', 'work'))")
 for case in "no process" "no pid file" "unparseable" "not an id"; do
-    if printf '%s\n' "$out" | grep -q "^$case: e558838a-d93e-4e5d-bce2-842fd7d9357c$"; then
+    if printf '%s\n' "$out" | contains "^$case: e558838a-d93e-4e5d-bce2-842fd7d9357c$"; then
         pass "$case keeps the remembered id"
     else
         fail "$case keeps the remembered id: $out"
@@ -182,14 +182,14 @@ case "$out" in
     *"['e558838a-d93e-4e5d-bce2-842fd7d9357c']"*) pass "a wrapped session-id line yields its id" ;;
     *) fail "a wrapped session-id line yields its id: $out" ;;
 esac
-if printf '%s\n' "$out" | grep -qx "claude: True" &&
-    printf '%s\n' "$out" | grep -qx "wrapper: False"; then
+if printf '%s\n' "$out" | contains -x "claude: True" &&
+    printf '%s\n' "$out" | contains -x "wrapper: False"; then
     pass "the wrapper is told apart from Claude itself"
 else
     fail "the wrapper is told apart from Claude itself: $out"
 fi
 # An absolute path is how the same launch reads once a shell has resolved it.
-if printf '%s\n' "$out" | grep -qx "absolute: True"; then
+if printf '%s\n' "$out" | contains -x "absolute: True"; then
     pass "an absolute path still reads as Claude"
 else
     fail "an absolute path still reads as Claude: $out"
@@ -254,7 +254,7 @@ print('divider:', 'saved conversation above' in t)
 print('missing_is_empty:', c.transcript_text('99999999-2222-3333-4444-555555555555') == '')
 print('garbage_is_empty:', c.transcript_text('../../etc/passwd') == '')")
 for want in "ordered: True" "machinery_hidden: True" "notification_hidden: True" "command_unwrapped: True" "bash_typed_kept: True" "terminal_newlines: True" "divider: True" "missing_is_empty: True" "garbage_is_empty: True"; do
-    if printf '%s\n' "$out" | grep -qx "$want"; then
+    if printf '%s\n' "$out" | contains -x "$want"; then
         pass "$want"
     else
         fail "$want (got: $out)"
@@ -294,7 +294,7 @@ one = '2. Ship builds to both stores and wait for adoption before flipping'
 print('one_line_is_not_a_seam:', c._drop_live_screen(record, one+chr(10)+'unrelated tool output entirely') == record)
 print('short_lines_never_anchor:', c._drop_live_screen('ok'+chr(10)+'ok', 'ok'+chr(10)+'ok') == 'ok'+chr(10)+'ok')")
 for want in "repaint_dropped: True" "earlier_kept: True" "no_screen_keeps_all: True" "no_overlap_keeps_all: True" "one_line_is_not_a_seam: True" "short_lines_never_anchor: True"; do
-    if printf '%s\n' "$out" | grep -qx "$want"; then
+    if printf '%s\n' "$out" | contains -x "$want"; then
         pass "$want"
     else
         fail "$want (got: $out)"
@@ -370,7 +370,7 @@ replay = c.screen_from_replay(raw)
 print('replay_reads_as_text:', 'worth knowing' in replay and chr(27) not in replay)
 print('replay_trims_too:', para[:40] not in c._drop_live_screen(record, replay))")
 for want in "wrapped_paragraph_dropped: True" "linked_line_dropped: True" "earlier_kept: True" "heading_dropped: True" "split_at_repaint: True" "split_closes_bold: True" "replay_reads_as_text: True" "replay_trims_too: True"; do
-    if printf '%s\n' "$out" | grep -qx "$want"; then
+    if printf '%s\n' "$out" | contains -x "$want"; then
         pass "$want"
     else
         fail "$want (got: $out)"
@@ -406,7 +406,7 @@ print('wrapped_to_width:', max(c._visible_width(l) for l in lines) <= 60)
 print('hanging_indent:', any(l.startswith('  ') and l.strip() for l in lines))
 print('fence_left_alone:', '**stars**' in out)")
 for want in "heading_drawn: True" "bold_drawn: True" "link_label_only: True" "code_span_coloured: True" "wrapped_to_width: True" "hanging_indent: True" "fence_left_alone: True"; do
-    if printf '%s\n' "$out" | grep -qx "$want"; then
+    if printf '%s\n' "$out" | contains -x "$want"; then
         pass "$want"
     else
         fail "$want (got: $out)"
@@ -436,7 +436,7 @@ record = chr(10).join(['the earlier question that scrolled away long before', ''
 trimmed = c._drop_live_screen(record, drawn_screen + chr(10) + 'and a closing line under the table that also matches nothing')
 print('table_rows_trim_against_drawn:', 'Same hint again' not in trimmed and 'earlier question' in trimmed)")
 for want in "grid_drawn: True" "header_ruled: True" "cells_aligned: True" "too_wide_left_as_source: True" "table_rows_trim_against_drawn: True"; do
-    if printf '%s\n' "$out" | grep -qx "$want"; then
+    if printf '%s\n' "$out" | contains -x "$want"; then
         pass "$want"
     else
         fail "$want (got: $out)"
@@ -466,7 +466,7 @@ print('stalled:', server.BoardHandler._quiet_run_state(OLD, now))
 print('unknown:', server.BoardHandler._quiet_run_state(NEW, now), server.BoardHandler._quiet_run_state(None, now))
 ")
 for want in "agent_counts: True" "working: running" "stalled: stalled" "unknown: running running"; do
-    if printf '%s\n' "$out" | grep -qx "$want"; then
+    if printf '%s\n' "$out" | contains -x "$want"; then
         pass "$want"
     else
         fail "$want (got: $out)"
