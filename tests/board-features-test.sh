@@ -409,4 +409,21 @@ else
 	pass "boot reads devices only on a board with [appruns]"
 fi
 
+section "board.example.toml documents every feature, and turns on one"
+
+OUT=$(py '
+import re
+text = (pathlib.Path(config.__file__).parent / "board.example.toml").read_text()
+cfg = config.parse(text.encode(), None, work / "repo")
+print("as shipped", " ".join(on(cfg)))
+# Uncommenting every documented section and key turns every feature on.
+full = re.sub(r"(?m)^# (?=\[|[a-z_]+ *=)", "", text)
+cfg = config.parse(full.encode(), None, work / "repo")
+print("uncommented", sorted(k for k, v in features.of(cfg).items() if not v) or "all on")
+print("enabled lines", len(re.findall(r"(?m)^#? *enabled *= *true", text)))
+')
+expect "as shipped github" "as shipped, the example turns on the merge queue and nothing else"
+expect "uncommented all on" "and every commented section in it is valid config that turns its feature on"
+expect "enabled lines 0" "it never needs enabled = true, since a section turns its feature on"
+
 finish

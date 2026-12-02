@@ -1,10 +1,11 @@
 # Every key the ops board reads, with its default.
 #
-# Copy this to your repo root as `.board.toml` and delete what does not apply.
-# Deleting a section is meaningful: the board renders that panel as "not
-# configured" and says so, rather than showing it empty. Nothing here is
-# required except a name, so a repo with only a GitHub remote gets a working
-# merge queue and nothing else.
+# Copy this to your repo root as `.board.toml`. As it stands it turns on one
+# thing, the merge queue for a GitHub repo. Every other feature is a section
+# below, commented out: uncomment a section to turn its feature on. A feature
+# whose section is absent is not drawn at all, no panel and no button, and its
+# routes refuse. `enabled = false` in a section turns it off again without
+# deleting it.
 #
 # Paths expand `$VAR` and `~`, and a relative path resolves against `repo_root`.
 
@@ -14,7 +15,7 @@
 # hyphens, at most 32. Default: the repo directory's name.
 name = "my-project"
 # The repository the board reports on. Relative to this file. Default ".".
-repo_root = "."
+# repo_root = "."
 
 # Where the board keeps everything it must not lose: the saved work prompts and
 # their trash, each session's Claude conversation id, the review verdicts and the
@@ -26,15 +27,15 @@ repo_root = "."
 # ids that already pointed at real transcripts — the work still on disk and
 # unreachable. One directory per board, so a project's board state is movable and
 # deletable as a unit. Overridden per launch by `--state-dir`.
-[state]
-dir = "~/.local/state/ops-board/my-project"
+# [state]
+# dir = "~/.local/state/ops-board/my-project"
 
 # Optional accent colour. It means project identity and "running", never status:
 # the healthy / waiting / stuck ramp is fixed so that two projects' boards read
 # the same way.
-[theme]
-accent_day   = "#2659b8"
-accent_night = "#79aaf2"
+# [theme]
+# accent_day   = "#2659b8"
+# accent_night = "#79aaf2"
 # Optional fonts, as CSS font-family lists. Default: the system's own faces.
 # font_ui      = '"Inter", system-ui, sans-serif'
 # font_mono    = '"JetBrains Mono", ui-monospace, monospace'
@@ -50,7 +51,7 @@ accent_night = "#79aaf2"
 # bg  = "#0f1115"
 
 # Claude sessions.
-[sessions]
+# [sessions]
 # The window a session opens in when one is asked for: "iterm" (the macOS
 # default), "none" (the Linux default, which hides the action), or an argv list
 # where "{command}" is replaced by the session's command, word for word, with no
@@ -58,10 +59,11 @@ accent_night = "#79aaf2"
 #   terminal = ["kitty", "{command}"]
 #   terminal = ["gnome-terminal", "--", "{command}"]
 #   terminal = ["konsole", "-e", "{command}"]
-terminal = "iterm"
+# terminal = "iterm"
 
 # ---------------------------------------------------------------------------
-# Open pull requests, read with `gh`. Omit the section for a repo with no remote.
+# Open pull requests, read with `gh`, and the merge queue column. Omit the
+# section for a repo with no remote, and the other panels take its width.
 # ---------------------------------------------------------------------------
 [github]
 repo = "owner/name"
@@ -82,49 +84,112 @@ limit = 100
 check_noise_seconds = 5.0
 
 # ---------------------------------------------------------------------------
-# Worktrees and the gate artifacts recorded in them.
+# Worktrees: which ones exist, and whether each is dirty.
 # ---------------------------------------------------------------------------
-[worktrees]
-enabled = true
-# Where a gate run records itself, relative to each worktree.
-gate_dir = ".gate-runs"
-# The labels a worktree must have a green artifact for before the board calls it
-# gated. An empty list means the board never claims anything is verified.
-gates = ["ios", "hooks", "android"]
+# [worktrees]
 # "background" inspects each worktree off the request thread. "off" skips it, in
 # which case no worktree is ever reported as gated.
-dirty_check = "background"
-cache_seconds = 15
-dirty_cache_seconds = 60
+# dirty_check = "background"
+# cache_seconds = 15
+# dirty_cache_seconds = 60
+
+# ---------------------------------------------------------------------------
+# The gate: what Run gate runs, and how its artifacts are read.
+# ---------------------------------------------------------------------------
+# A gate run records itself as a JSON artifact under `dir` in the worktree. The
+# board calls a worktree gated once every label has a green artifact for its
+# exact tree. Without `run` the PR view draws no Run gate button, and the board
+# still reads the artifacts a gate run elsewhere left.
+# [gate]
+# The command Run gate starts in the PR's worktree, in a login shell.
+# run = "just gate"
+# Where a gate run records itself, relative to each worktree.
+# dir = ".gate-runs"
+# The labels a worktree must have a green artifact for before the board calls
+# it gated. An empty list means the board never claims anything is verified.
+# labels = ["test"]
 # Commands the board offers to copy. It never runs them. `{worktree}` expands to
 # the worktree's path. Leave them out and the board names the problem without
 # claiming to know how your project fixes it.
-gate_command   = "just gate   # in {worktree}"
-verify_command = "bash scripts/gate-verify.sh --dir {worktree} ios hooks android"
+# copy_command   = "just gate   # in {worktree}"
+# verify_command = "bash scripts/gate-verify.sh --dir {worktree} test"
+# A gate that runs a fast or a full tier: the script answers whether a fast pass
+# is enough for a worktree, and only `tiered_labels` are judged by it. Leave
+# both out and every pass is a plain pass.
+# tier_script   = "scripts/gate-tier.sh"
+# tiered_labels = ["test"]
+# The label a push hook also records. A pass recorded by a push ran only part of
+# the gate, so it vouches for nothing until the gate itself runs.
+# push_subset_label = "hooks"
+# The exit codes a gate uses to say it was refused before it ran, and that a
+# newer run replaced it. Leave them out and every non-zero exit is a failure.
+# blocked_exit    = 70
+# superseded_exit = 71
+
+# ---------------------------------------------------------------------------
+# What the PR view's buttons type into the PR's Claude session.
+# ---------------------------------------------------------------------------
+# A button with no command is not drawn, so with no section the PR view offers
+# only the plain Claude button. `{pr}` is the pull request's number, `{base}` the
+# branch it targets and `{branch}` its own branch. The claude-toolbox preset
+# fills all five with the toolbox's commands, and a key set beside it replaces
+# that one. An empty string removes it.
+# [actions]
+# preset   = "claude-toolbox"
+# review   = "/check {pr}"
+# fix      = "/fix"
+# converge = "/converge {pr}"
+# rebase   = "/rebase {base}"
+# merge    = "/merge {pr}"
+
+# ---------------------------------------------------------------------------
+# New work: what a work prompt is typed after.
+# ---------------------------------------------------------------------------
+# With a prefix the New dialog offers a switch to type the prompt after it, such
+# as a command that plans, branches and opens a pull request. Without one the
+# prompt goes into a plain Claude session as it is.
+# [work]
+# prefix = "/pr "
+
+# ---------------------------------------------------------------------------
+# How the board launches Claude.
+# ---------------------------------------------------------------------------
+# With no `permission_mode`, sessions start with Claude's normal prompting and
+# ask before running a command or changing a file. The header's Prompts chip
+# switches that for this board, stored in its state directory over this value,
+# for the sessions started afterwards. `model` is the default when neither a
+# card nor the board's model dropdown names one. `brief_dir` holds your own
+# ask.md, coordinator.md or dev-red-lead.md, used before the board's own
+# prompts/.
+# [claude]
+# command         = "claude"
+# permission_mode = "acceptEdits"
+# model           = "sonnet"
+# brief_dir       = "docs/briefs"
 
 # ---------------------------------------------------------------------------
 # Pools. `slots` is a counting semaphore (lane files plus a wait queue);
 # `leases` is anything that hands out one device per holder.
 # ---------------------------------------------------------------------------
-[[pools]]
-kind = "slots"
-name = "build lanes"
+# [[pools]]
+# kind = "slots"
+# name = "build lanes"
 # Holds `slot-N` files (pid, epoch, label, worktree, branch) and `wait-PID`
 # tickets (pid, arrival, label, priority, worktree, branch, cap, format marker).
-dir = "$TMPDIR/my-build-slots"
-total = 4
+# dir = "$TMPDIR/my-build-slots"
+# total = 4
 # Lanes held back for interactive builds. The control script reserves by count
 # and fills from the lowest lane, so the reserve is the top `reserve` lanes.
-reserve = 1
+# reserve = 1
 # Presence of a `reprioritize` subcommand in this script is what enables the
 # queue controls. The board detects it by reading the script, so a checkout that
 # predates the subcommand hides the control and explains why.
-control = "scripts/build-slot.sh"
+# control = "scripts/build-slot.sh"
 # A lane held longer than this is flagged. It is a reporting threshold, not a
 # limit: nothing kills a build.
-long_hold_seconds = 1800
+# long_hold_seconds = 1800
 # A waiter queued longer than this is flagged.
-slow_wait_seconds = 600
+# slow_wait_seconds = 600
 # How many recent holds of a label make up its typical duration, and how much of
 # the log to read looking for them. A held lane's bar runs against what its label
 # typically takes when there is history for it, falling back to `long_hold_seconds`
@@ -144,8 +209,8 @@ slow_wait_seconds = 600
 # newest-first, so a label already holding `typical_samples` of them is untouched
 # and a label short of that is topped up with older ones rather than swapped onto
 # them. The whole file is read either way, so the cost is parsing, not IO.
-typical_samples = 8
-history_lines = 5000
+# typical_samples = 8
+# history_lines = 5000
 # A machine can run more than one semaphore. Every `kind = "slots"` pool is read:
 # the first is the primary and keeps the main lanes panel, and each further one
 # draws beneath it as a compact strip with its own lanes, queue, typicals and
@@ -168,19 +233,19 @@ history_lines = 5000
 # # must also take a `--pool` argument, which the board checks by reading it.
 # control_pool = "analyzer"
 
-[[pools]]
-kind = "leases"
-name = "simulators"
-dir = "$TMPDIR/my-sim-pool"
+# [[pools]]
+# kind = "leases"
+# name = "simulators"
+# dir = "$TMPDIR/my-sim-pool"
 # What the part after `lease-` means, used as the label on each row.
-key = "udid"
+# key = "udid"
 # The lease file's lines, in order. Line one is always the owner pid, and that
 # pid's liveness is what decides whether a lease is real or leaked. Name the
 # rest whatever the file holds. Anything past `pid` and `epoch` is shown as-is.
-fields = ["pid", "epoch", "worktree"]
+# fields = ["pid", "epoch", "worktree"]
 # Offered for the operator to copy when a lease is found leaked. `{key}` is the
 # lease key. The board never runs it.
-release_command = ["bash", "scripts/sim-pool.sh", "release", "--udid", "{key}"]
+# release_command = ["bash", "scripts/sim-pool.sh", "release", "--udid", "{key}"]
 
 # ---------------------------------------------------------------------------
 # Build work running outside the lane cap.
@@ -191,18 +256,17 @@ release_command = ["bash", "scripts/sim-pool.sh", "release", "--udid", "{key}"]
 # ground. This panel reads the process table and asks of each matched process
 # whether its ancestry reaches a lane holder, and what it is actually doing.
 # ---------------------------------------------------------------------------
-[processes]
-enabled = true
+# [processes]
 # `ps` over a couple of thousand processes takes seconds on a machine that is
 # already loaded, which is when this panel matters, so it is always refreshed
 # off the request thread.
-cache_seconds = 10
+# cache_seconds = 10
 # Added to the built-in set. A pattern's first term names the executable and
 # must equal its basename, unless it contains a `/`, in which case it matches
 # the command line as a path. Every later term must appear in the command line.
 # So `rustc` catches any rustc, `java GradleDaemon` catches only that JVM, and
 # `/target/release/deps/` catches a compiled benchmark run directly.
-extra_patterns = []
+# extra_patterns = []
 # Replaces the built-in set outright. Leave it out to keep the defaults, which
 # cover rustc, clippy-driver, cargo, the Swift and Kotlin compilers,
 # xcodebuild, tippecanoe, the Gradle and Kotlin daemons, and Cargo's own
@@ -217,14 +281,14 @@ extra_patterns = []
 # Measured CPU decides first, so a daemon that is genuinely compiling reads as
 # building rather than parked. Below this it is judged by what it is and how
 # long it has sat there.
-active_cpu_percent = 5.0
+# active_cpu_percent = 5.0
 # Too new to judge by CPU at all: a build that just started is resolving
 # dependencies, not burning cores.
-young_seconds = 180
+# young_seconds = 180
 # How long a quiet process keeps the benefit of the doubt before it is called a
 # leftover. A process reparented to launchd is one as soon as it goes idle,
 # since the caller that wanted its output is gone.
-remnant_idle_seconds = 600
+# remnant_idle_seconds = 600
 # The build daemons that live between builds by design, matched as substrings on
 # the whole command line: what marks one is a distinctive argument or main class
 # rather than the executable, which is a bare `java`. Replaces the built-in set.
@@ -245,19 +309,19 @@ remnant_idle_seconds = 600
 # An alarm needs one of these signals, and at least `alert_unslotted` builds.
 # One uncapped build is normal even on a struggling machine and is usually the
 # operator's own, so it never alarms whatever else is true.
-alert_unslotted = 3
+# alert_unslotted = 3
 # Load average per core. The storms measured on this machine ran past 40x.
-alarm_load_per_core = 4.0
+# alarm_load_per_core = 4.0
 # Aggregate CPU of everything outside the cap, as a percentage. 400 is four
 # cores' worth.
-alarm_cpu_percent = 400.0
+# alarm_cpu_percent = 400.0
 # Aggregate resident memory of everything outside the cap.
-alarm_rss_gb = 8.0
+# alarm_rss_gb = 8.0
 # Memory pressure, read from `kern.memorystatus_vm_pressure_level` on macOS:
 # 1 normal, 2 warning, 4 critical. macOS reports 2 readily under ordinary load,
 # so the default alarms only on 4. Set it to 2 to include warning. Where the
 # sysctl does not exist nothing is claimed about pressure at all.
-alarm_pressure_level = 4
+# alarm_pressure_level = 4
 # Whose build a process is, so the user's own can be shown in a reserved lane
 # rather than appearing nowhere. Answered from **ancestry**, never from the
 # toolchain a process runs on: a live false positive claimed two Android Studio
@@ -267,19 +331,19 @@ alarm_pressure_level = 4
 # A chain containing an agent process is checked first and wins, because an
 # agent's shell hangs off it and that shell hangs off the user's terminal, so a
 # terminal ancestor is true of agent builds as well.
-agent_process    = "claude"
-studio_app_marker = "Android Studio.app/Contents/MacOS/studio"
-xcode_app_marker  = "Xcode.app/Contents/MacOS/Xcode"
+# agent_process    = "claude"
+# studio_app_marker = "Android Studio.app/Contents/MacOS/studio"
+# xcode_app_marker  = "Xcode.app/Contents/MacOS/Xcode"
 # How a login shell reaches a terminal on this platform. `/usr/bin/login` covers
 # most of them; the app names cover terminals that do not use it.
 # terminal_markers = ["/usr/bin/login", "iTerm.app", "Terminal.app"]
 # Rows shown. The counts and totals always cover everything.
-top = 8
+# top = 8
 # A lane past its pool's `long_hold_seconds` whose entire process tree is under
 # this much CPU is reported wedged rather than slow. A holder can be alive and
 # doing nothing at all, which liveness cannot see: a compiler client blocked
 # forever on a socket whose server died holds its lane until someone notices.
-wedge_cpu_percent = 1.0
+# wedge_cpu_percent = 1.0
 
 # ---------------------------------------------------------------------------
 # Claude accounts: which one every session uses, and each one's limits.
@@ -311,7 +375,7 @@ wedge_cpu_percent = 1.0
 # ---------------------------------------------------------------------------
 # The coordinator: one session steering every open pull request towards merge.
 # ---------------------------------------------------------------------------
-# `enabled = true` has the board keep one Claude session (`<name>-coordinator`,
+# This section has the board keep one Claude session (`<name>-coordinator`,
 # briefed by prompts/coordinator.md as its system prompt) in the main checkout,
 # starting it again with a growing delay if it dies and resuming its
 # conversation. Each tick the board sorts the open pull requests into one line
@@ -326,7 +390,6 @@ wedge_cpu_percent = 1.0
 # its conversation holds `fresh_above_tokens` of context, its next wake starts
 # it in a fresh conversation, carrying over only what it keeps in `state.json`.
 # [coordinator]
-# enabled              = false
 # every_minutes        = 30
 # heartbeat_minutes    = 120
 # model                = "sonnet"
@@ -342,10 +405,10 @@ wedge_cpu_percent = 1.0
 # answering while a device is away. One lane per thing that can run at once, each
 # with its own build worktree, status, history and log. Every lane the server
 # runs (`actions.runs.LANE_PLATFORM`) must be listed, or its runs have no tab to show
-# in. Leave the section out and the runner page is not drawn.
+# in. Leave the section out and the runner, the Run button and the device picker
+# are not drawn.
 # [appruns]
-# enabled   = true
-# dir       = "$TMPDIR/patchly-app-runs"
+# dir       = "$TMPDIR/my-app-runs"
 # `mac` is the desktop app.
 # platforms = ["ios-device", "mac", "ios-sim", "android"]
 # The Run button starts this. Remove it and the runner goes read-only.

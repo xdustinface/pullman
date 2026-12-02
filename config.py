@@ -511,8 +511,8 @@ def load(explicit: str | None = None, cwd: Path | None = None) -> BoardConfig:
     raise ConfigError(
         "no board config found. Tried:\n  "
         + listed
-        + "\n\nCopy scripts/board/board.example.toml to the repo root as .board.toml "
-        "and edit it, or point at one with --config."
+        + f"\n\nCopy {Path(__file__).resolve().parent / 'board.example.toml'} to the repo "
+        "root as .board.toml and edit it, or point at one with --config."
     )
 
 
