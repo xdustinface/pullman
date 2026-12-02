@@ -1,0 +1,45 @@
+auto_review: true
+auto_approve: true
+
+skip_authors: ["dependabot[bot]"]
+
+exclude_paths:
+  - "web/vendor/**"
+
+models:
+  planner: claude-sonnet-5-5
+  judge: claude-opus-5-5
+  dedup: claude-sonnet-5-5
+
+review:
+  groups:
+    trivial: [claude-sonnet-5-5]
+    solo: [claude-sonnet-5-5]
+    full: [claude-sonnet-5-5, claude-opus-5-5]
+
+instructions: |
+  Pullman is a local ops board for agent-driven work on a GitHub repo: a
+  standard-library Python server bound to loopback, a single page under `web/`
+  with plain scripts and no build step, and an optional macOS shell in `shell/`.
+  It drives Claude Code sessions through zmx.
+
+  Focus on:
+  - Security of the loopback server: token and cookie handling, the Host and
+    Origin checks, path traversal in asset and file routes, and shell or
+    argument injection in every subprocess call.
+  - Untrusted text from GitHub (PR titles, bodies, branch names) and from session
+    output reaching the page: it must be escaped, and links must pass `safeHref`.
+    The page runs under a strict Content-Security-Policy, so no inline scripts or
+    inline event handlers.
+  - No runtime dependencies beyond the Python standard library (3.11+).
+  - Every feature stays optional: an unconfigured feature must not appear in the
+    UI or run any command.
+  - Thread safety: the server is threaded, and state files are written atomically.
+  - Tests source `tests/lib.sh` and must never reach the real HOME, state
+    directory or zmx sessions.
+  - The repo will be published. Flag any reference to a specific downstream
+    project, a person, a personal path, a device name or serial, or a private
+    issue number in code, comments, tests or fixtures.
+
+memory:
+  enabled: false
