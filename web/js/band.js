@@ -111,7 +111,6 @@ function devRedLine(p, pulls, now) {
    waiting on the operator, whether it is alive, and what the board's own hourly
    read found wrong with the machine. Hidden on a board whose config has not
    enabled it. */
-const COORD_SESSION = "patchly-coordinator";
 const COORD_STATE = {
   asking: "has a menu open", ended: "stopped", absent: "not running", moving: "moving accounts",
 };

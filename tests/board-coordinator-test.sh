@@ -21,12 +21,14 @@ mkdir -p "$CHECKOUT"
 git -C "$CHECKOUT" init -q
 
 config() {
-	printf 'name = "coord-test-%s"\nrepo_root = "%s"\n[github]\nrepo = "o/r"\ntrunk = "dev"\n%s\n' \
-		"$$" "$CHECKOUT" "$1" >"$WORK/board.toml"
+	printf 'name = "rocket"\nrepo_root = "%s"\n[github]\nrepo = "o/r"\ntrunk = "dev"\n%s\n' \
+		"$CHECKOUT" "$1" >"$WORK/board.toml"
 }
 
+# As the fixture board `rocket`, which a snippet building a `Board` adopts again.
 py() {
-	HOME="$WORK/home" PYTHONPATH="$BOARD" python3 - "$WORK" 2>&1
+	{ echo "import sessions; sessions.adopt('rocket')"; cat; } |
+		HOME="$WORK/home" PYTHONPATH="$BOARD" python3 - "$WORK" 2>&1
 }
 
 echo "== the config =="
@@ -144,7 +146,7 @@ class Engine:
         self.up, self.ended, self.view, self.quiet = False, False, "", 0.0
         self.started, self.prompts, self.deliver = [], [], True
     def available(self): return True
-    def exists(self, name): return self.up and name == sessions.COORD_NAME
+    def exists(self, name): return self.up and name == sessions.fixed_name(sessions.COORD_KIND)
     def exited(self, name): return self.ended
     def screen(self, name): return self.view
     def silent_for(self, name): return self.quiet
@@ -168,7 +170,7 @@ s = tick(now)
 name, cwd, command = eng.started[0]
 print("start", len(eng.started), name, cwd == checkout, s["step"], s["in_scope"])
 print("brief", f"--append-system-prompt-file {actions.claude.COORD_BRIEF}" in command, coordinator.BRIEF == actions.claude.COORD_BRIEF)
-print("named", f"--name {sessions.COORD_NAME}" in command)
+print("named", f"--name {sessions.fixed_name(sessions.COORD_KIND)}" in command)
 print("launch", "#7 converging" in eng.prompts[0], "#8 @bbbbbbbbb not converged yet" in eng.prompts[0])
 s = tick(now + 60)
 print("working", len(eng.started), s["step"])
@@ -221,7 +223,7 @@ s = tick(now + 40030)
 print("backoff", len(eng.started), s["step"])
 PY
 )
-expect "start 1 patchly-coordinator True spawn 2" "the coordinator starts in the main checkout on the first tick"
+expect "start 1 rocket-coordinator True spawn 2" "the coordinator starts in the main checkout on the first tick"
 expect "brief True True" "briefed by its file as a system prompt, so a compaction keeps it"
 expect "named True" "under the name other sessions reply to, never one Claude derives per start"
 expect "launch True True" "and its first pass carries every line the board read"
@@ -339,13 +341,13 @@ print("resumed", f"--resume {cid}" in e.calls[-1][1], e.prompts[-1])
 print("open", actions.work.start_coordinator(home, "never typed", engine=e).message, len(e.prompts))
 fresh = actions.work.start_coordinator(home, "fresh go", fresh=True, engine=e)
 print("fresh", e.calls[-1][0], cid in workflow.superseded_ids(sessions.COORD_ID, sessions.COORD_KIND), e.prompts[-1])
-print("name", sessions.parse_name(sessions.COORD_NAME), sessions.parse_name("patchly-pr-7-coordinator"))
+print("name", sessions.parse_name(sessions.fixed_name(sessions.COORD_KIND)), sessions.parse_name("rocket-pr-7-coordinator"))
 e.up.clear(); e.lands = False
 try:
     actions.work.start_coordinator(home, "lost", engine=e)
     print("lost", "no error")
 except actions.common.ActionError:
-    print("lost", e.killed == [sessions.COORD_NAME], sessions.COORD_NAME not in e.up)
+    print("lost", e.killed == [sessions.fixed_name(sessions.COORD_KIND)], sessions.fixed_name(sessions.COORD_KIND) not in e.up)
 PY
 )
 expect "first coordinator started, running a pass ['go'] True" "the button starts it with a pass, on the configured model"
@@ -449,11 +451,14 @@ expect "none None" "no report yet reads as none"
 expect "report 5.0 [8002, 7990] [7990, 8002] [{'pr': 8011, 'question': 'Widen it?'}, {'pr': None, 'question': 'Lane cap?'}] ''" "a report keeps only fields of the right shape"
 expect "not-a-report None" "and a file that is not one is no report"
 
-OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import os, pathlib, re, sessions
-page = pathlib.Path(os.environ['PAGE_SRC']).read_text()
-print(re.search(r'const COORD_SESSION = \"([^\"]+)\"', page).group(1) == sessions.COORD_NAME)
-" 2>&1)
-[ "$OUT" = True ] && pass "the page names the coordinator session the board does" || fail "coordinator name on page: $OUT"
+# Other sessions reply to it by name, and the brief cannot spell a name that
+# depends on the board, so its first message says it.
+OUT=$(py <<'PY'
+import pathlib, sys, coordinator, state
+state.adopt(pathlib.Path(sys.argv[1]) / "state-name")
+print("Your session name: rocket-coordinator." in coordinator.launch_message({}, pathlib.Path("/x")))
+PY
+)
+[ "$OUT" = True ] && pass "the coordinator is told its own session name" || fail "coordinator name: $OUT"
 
 finish

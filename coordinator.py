@@ -1,6 +1,6 @@
 """The coordinator: one always-running session that steers pull requests to merge.
 
-The board keeps one Claude session, `patchly-coordinator`, in the main checkout,
+The board keeps one Claude session, `<board>-coordinator`, in the main checkout,
 briefed by `prompts/coordinator.md` to rebase, restart and unstick every open
 pull request, answer what a standing ruling decides, and report what is ready to
 merge and in which order. It never merges: that stays the operator's, and a red
@@ -296,6 +296,7 @@ def launch_message(lines: dict[str, str], checkout: Path, machine: list[str] = (
     return (
         f"You are the board's coordinator. Your brief is your system prompt ({BRIEF}). "
         f"Main checkout: {checkout}. Your directory: {directory()}. "
+        f"Your session name: {sessions.fixed_name(sessions.COORD_KIND)}. "
         "Run a pass now. The board read every pull request in scope as:\n"
         + _lines(ordered)
         + _machine(list(machine))
@@ -370,7 +371,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
     told = memory.get("told") or {}
     moved = changes(told, lines)
     actionable = [m for m in moved if not passive(m)]
-    name = sessions.COORD_NAME
+    name = sessions.fixed_name(sessions.COORD_KIND)
     state = "moving" if account_moves.is_moving(name) else devred.observe_lead(engine, name)
     action = step(
         state,

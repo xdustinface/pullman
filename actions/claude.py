@@ -249,7 +249,7 @@ def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -
 
 def _fixed_name(kind: str) -> str | None:
     """The name one of the board's own sessions answers to, which its brief hands out."""
-    return sessions.FIXED[kind][1] if kind in sessions.FIXED else None
+    return sessions.fixed_name(kind) if kind in sessions.FIXED else None
 
 
 def _claude_command(

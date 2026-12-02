@@ -15,30 +15,30 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-PREFIX = "patchly-pr-"
-WORK_PREFIX = "patchly-work-"
-WORK_ID_RE = re.compile(r"^[a-z0-9]{4,32}$")
+# A board's name, which starts every session name it owns. zmx lists every
+# board's sessions on the machine, so the name is the only thing telling this
+# board's apart from another's. Set once by `adopt`, before anything is named.
+BOARD_NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+_BOARD: str | None = None
+WORK_ID_RE = re.compile(r"[a-z0-9]{4,32}")
 # The one kind that is a prefix rather than a suffix, and therefore the one that
 # cannot also be a PR sub-kind. Named so both halves of the naming agree on it.
 WORK_KIND = "work"
 # The board's sessions that belong to no card at all: the lead that fixes a red
 # `dev`, the one kept open for asking anything, and the coordinator that steers
-# every pull request towards merge. Each has one fixed name
+# every pull request towards merge. Each has one fixed name, `<board>-<id>`,
 # outside both namespaces, so no pull request's teardown, no closed-PR reap and
 # no forgotten-card reap can ever match it.
 DEV_RED_KIND = "devred"
 DEV_RED_ID = "dev-red-lead"
-DEV_RED_NAME = "patchly-dev-red-lead"
 ASK_KIND = "ask"
 ASK_ID = "ask"
-ASK_NAME = "patchly-ask"
 COORD_KIND = "coordinator"
 COORD_ID = "coordinator"
-COORD_NAME = "patchly-coordinator"
 FIXED = {
-    DEV_RED_KIND: (DEV_RED_ID, DEV_RED_NAME),
-    ASK_KIND: (ASK_ID, ASK_NAME),
-    COORD_KIND: (COORD_ID, COORD_NAME),
+    DEV_RED_KIND: DEV_RED_ID,
+    ASK_KIND: ASK_ID,
+    COORD_KIND: COORD_ID,
 }
 # What to assume before any browser has said. Generous rather than a terminal's
 # usual 80x24, since Claude hard-wraps what it prints to the width it is given.
@@ -60,7 +60,7 @@ SETTLE_TIMEOUT = 4.0
 SETTLE_POLL_SECONDS = 0.1
 # A session name reaches a zmx argument, so it is built here and never taken
 # from a caller verbatim.
-KIND_RE = re.compile(r"^[a-z]{1,12}$")
+KIND_RE = re.compile(r"[a-z]{1,12}")
 
 
 class SessionError(Exception):
@@ -87,53 +87,100 @@ def input_line(pane: str) -> str:
     return " ".join(rows[-1].split()) if rows else ""
 
 
+def adopt(board: str) -> None:
+    """Name every session after `board` from now on."""
+    if not BOARD_NAME_RE.fullmatch(board):
+        raise SessionError(f"'{board}' is not a board name")
+    global _BOARD
+    _BOARD = board
+
+
+def board() -> str:
+    """The adopted board name. Refused before `adopt`, so no session is misnamed."""
+    if _BOARD is None:
+        raise SessionError("no board name was adopted, so no session can be named")
+    return _BOARD
+
+
+def pr_prefix() -> str:
+    return f"{board()}-pr-"
+
+
+def work_prefix() -> str:
+    return f"{board()}-work-"
+
+
+def fixed_name(kind: str) -> str:
+    """The one name of a `FIXED` session kind."""
+    return f"{board()}-{FIXED[kind]}"
+
+
 def session_name(pr: str | int, kind: str = "main") -> str:
     """The session name for a PR's session of that kind.
 
-    `main` carries no suffix so the common case reads as `patchly-pr-3049`.
+    `main` carries no suffix so the common case reads as `<board>-pr-3049`.
     The `work` kind is the one non-PR family keyed by an id: a `/pr` run started
     from the board's todo list, which exists before any pull request does, keyed
-    by the todo's id instead of a number (`patchly-work-<id>`). The `FIXED`
+    by the todo's id instead of a number (`<board>-work-<id>`). The `FIXED`
     sessions are the others, and there is only ever one of each.
     """
     pr = str(pr).strip()
     if kind in FIXED:
-        fixed_id, fixed_name = FIXED[kind]
-        if pr != fixed_id:
-            raise SessionError(f"'{fixed_name}' is the only session of its kind")
-        return fixed_name
+        if pr != FIXED[kind]:
+            raise SessionError(f"'{fixed_name(kind)}' is the only session of its kind")
+        return fixed_name(kind)
     if kind == WORK_KIND:
-        if not WORK_ID_RE.match(pr):
+        if not _work_id(pr):
             raise SessionError("a work session needs a todo id")
-        return f"{WORK_PREFIX}{pr}"
-    if not pr.isdigit():
+        return f"{work_prefix()}{pr}"
+    if not _pr_number(pr):
         raise SessionError("a session belongs to a pull request number")
-    if not KIND_RE.match(kind):
+    if kind == "main":
+        return f"{pr_prefix()}{pr}"
+    if not _pr_kind(kind):
         raise SessionError(f"'{kind}' is not a session kind")
-    return f"{PREFIX}{pr}" if kind == "main" else f"{PREFIX}{pr}-{kind}"
+    return f"{pr_prefix()}{pr}-{kind}"
+
+
+# Another board's names are a longer board name plus `-<suffix>`, so one of ours
+# can only end in a whole suffix of theirs. The only suffixes without a hyphen
+# are the fixed ids, so refusing those as a work id or a kind keeps a board
+# named `<board>-work` or `<board>-pr-<n>` out of this one's names.
+def _pr_number(pr: str) -> bool:
+    return pr.isascii() and pr.isdigit()
+
+
+def _work_id(wid: str) -> bool:
+    return bool(WORK_ID_RE.fullmatch(wid)) and wid not in FIXED.values()
+
+
+def _pr_kind(kind: str) -> bool:
+    """A suffixed kind. `main` is spelled without one, so `-main` is not ours."""
+    reserved = {"main", WORK_KIND, *FIXED, *FIXED.values()}
+    return bool(KIND_RE.fullmatch(kind)) and kind not in reserved
 
 
 def parse_name(name: str) -> tuple[str, str] | None:
-    """`(pr, kind)` for a session this module owns, or None for anything else.
+    """`(pr, kind)` for a session this board owns, or None for anything else.
 
     Total against `session_name`, which callers rely on: a name that parses is
-    one that spells itself again. `patchly-pr-<n>-work` is the exception that
-    proves it — `work` is not a PR sub-kind but the other prefix entirely, so
-    `session_name` would spell that pair `patchly-work-<n>` and hand back a
-    different session in the other namespace. Refused here rather than
-    round-tripped into somebody else's session.
+    one that spells itself again. Anything else is refused, another board's
+    names included, because every sweep that ends sessions reads only what
+    parses here. `<board>-pr-<n>-work` is one such name: `session_name` would
+    spell that pair `<board>-work-<n>`, a different session in the other
+    namespace.
     """
-    for kind, (fixed_id, fixed_name) in FIXED.items():
-        if name == fixed_name:
-            return (fixed_id, kind)
-    if name.startswith(WORK_PREFIX):
-        wid = name[len(WORK_PREFIX) :]
-        return (wid, WORK_KIND) if WORK_ID_RE.match(wid) else None
-    if not name.startswith(PREFIX):
+    for kind in FIXED:
+        if name == fixed_name(kind):
+            return (FIXED[kind], kind)
+    if name.startswith(work_prefix()):
+        wid = name[len(work_prefix()) :]
+        return (wid, WORK_KIND) if _work_id(wid) else None
+    if not name.startswith(pr_prefix()):
         return None
-    rest = name[len(PREFIX) :]
-    pr, _, kind = rest.partition("-")
-    if not pr.isdigit():
+    pr, _, kind = name[len(pr_prefix()) :].partition("-")
+    if not _pr_number(pr):
         return None
-    kind = kind or "main"
-    return None if kind == WORK_KIND or kind in FIXED else (pr, kind)
+    if not kind:
+        return (pr, "main")
+    return (pr, kind) if _pr_kind(kind) else None

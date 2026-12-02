@@ -2522,7 +2522,7 @@ print('again', again.ok, again.message)
 # A key that was never a prompt id — a session name, say — is refused rather
 # than reported as a removal that happened.
 try:
-    actions.work.todo_action(root, {'action': 'remove', 'id': item.get('session') or 'patchly-work-deadbeef'})
+    actions.work.todo_action(root, {'action': 'remove', 'id': item.get('session') or 'rocket-work-deadbeef'})
     print('wrongkey', 'ACCEPTED')
 except actions.common.ActionError as exc:
     print('wrongkey', 'refused', exc)
@@ -2600,7 +2600,7 @@ print('unpinned', todos.load()[0]['pinned'])
 # Both are refused on an id that names nothing, rather than reported as done.
 for action in ('rename', 'pin'):
     try:
-        actions.work.todo_action(root, {'action': action, 'id': 'patchly-work-nope', 'title': 'x'})
+        actions.work.todo_action(root, {'action': action, 'id': 'rocket-work-nope', 'title': 'x'})
         print(action, 'ACCEPTED')
     except actions.common.ActionError:
         print(action, 'refused')
@@ -2667,7 +2667,7 @@ state.adopt(pathlib.Path('$STATE_HOME/cardedit'))
 root = pathlib.Path('$REPO')
 item = todos.add('recheck the search index', plain=False, model='opus')
 todos.rename(item['id'], 'Search')
-todos.mark_started(item['id'], 'patchly-work-' + item['id'])
+todos.mark_started(item['id'], 'rocket-work-' + item['id'])
 
 res, _ = actions.work.todo_action(root, {'action': 'edit', 'id': item['id'],
     'prompt': '  rework the search index entirely  ', 'plain': True, 'model': 'haiku'})
@@ -2675,7 +2675,7 @@ back = todos.load()[0]
 print('prompt', repr(back['prompt']))
 print('switches', back['plain'], back['model'])
 print('title-kept', repr(back['title']))
-print('session-kept', back['session'] == 'patchly-work-' + item['id'],
+print('session-kept', back['session'] == 'rocket-work-' + item['id'],
       isinstance(back['started_at'], float))
 print('message', res.message)
 
@@ -2689,7 +2689,7 @@ res2, _ = actions.work.todo_action(root, {'action': 'edit', 'id': fresh['id'],
 print('unstarted-message', res2.message)
 
 for bad, why in (({'id': item['id'], 'prompt': '   '}, 'blank'),
-                 ({'id': 'patchly-work-nope', 'prompt': 'x'}, 'missing')):
+                 ({'id': 'rocket-work-nope', 'prompt': 'x'}, 'missing')):
     try:
         actions.work.todo_action(root, dict(bad, action='edit'))
         print(why, 'ACCEPTED')
@@ -3272,19 +3272,19 @@ const check = (name, got, want) => {
   else { fails++; console.log("  FAIL " + name + " - got " + got + ", want " + want); }
 };
 (async () => {
-  sessions = [{ name: "patchly-pr-7-converge", kind: "converge", touched: 1 },
-              { name: "patchly-pr-7", kind: "main", touched: 2 }];
+  sessions = [{ name: "rocket-pr-7-converge", kind: "converge", touched: 1 },
+              { name: "rocket-pr-7", kind: "main", touched: 2 }];
   pulls = { "7": { pr_run: { running: true } } };
   await openPRView(7);
-  check("a running converge is shown over a newer main session", mounted, "patchly-pr-7-converge");
+  check("a running converge is shown over a newer main session", mounted, "rocket-pr-7-converge");
   pulls = { "7": { pr_run: { running: false, stop: "ready" } } };
   await openPRView(7);
-  check("once it has stopped, the newest session is shown again", mounted, "patchly-pr-7");
+  check("once it has stopped, the newest session is shown again", mounted, "rocket-pr-7");
   pulls = {};
-  sessions = [{ name: "patchly-pr-7-review", kind: "review", touched: 3 },
-              { name: "patchly-pr-7", kind: "main", touched: 2 }];
+  sessions = [{ name: "rocket-pr-7-review", kind: "review", touched: 3 },
+              { name: "rocket-pr-7", kind: "main", touched: 2 }];
   await openPRView(7);
-  check("and a review just started still lands first", mounted, "patchly-pr-7-review");
+  check("and a review just started still lands first", mounted, "rocket-pr-7-review");
   process.exit(fails ? 1 : 0);
 })();
 JS
@@ -3305,6 +3305,7 @@ if ! command -v node >/dev/null 2>&1; then
 else
     if OUT=$(page_js - 2>&1 <<'JS'
 let opened = [], hash = null;
+STATE = { project: { sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" } } };
 openPRView = n => opened.push("pr " + n);
 openWorkSession = id => opened.push("work " + id);
 openAsk = fresh => opened.push("ask " + fresh);
@@ -3323,12 +3324,14 @@ openViewForHash("runner");
 check("a bare runner hash keeps the lane it has", opened.pop(), "runner ios-device");
 openViewForHash("pr=6812");
 check("a pull request hash still opens that pull request", opened.pop(), "pr 6812");
-openViewForHash("work=patchly-ask");
+openViewForHash("work=rocket-ask");
 check("a reload on the ask session asks the board for it, which brings it back if it is gone", opened.pop(), "ask false");
-openViewForHash("work=patchly-coordinator");
+openViewForHash("work=rocket-coordinator");
 check("and so does a reload on the coordinator", opened.pop(), "coordinator false");
-openViewForHash("work=patchly-work-a26aeb60a56e");
-check("a work session's hash still opens that session", opened.pop(), "work patchly-work-a26aeb60a56e");
+openViewForHash("work=rocket-work-a26aeb60a56e");
+check("a work session's hash still opens that session", opened.pop(), "work rocket-work-a26aeb60a56e");
+openViewForHash("work=patchly-ask");
+check("another board's ask session is not this board's", opened.pop(), "work patchly-ask");
 openViewForHash("runner=mac; alert(1)");
 check("a hash that is not a lane name opens nothing", opened.length + "/" + hash, "0/");
 process.exit(fails ? 1 : 0);
@@ -3742,8 +3745,8 @@ section "a /pr run reaches the card of the pull request it opened"
 # The largest single source of a card disagreeing with its session: a `/pr` run
 # started from the todo list is keyed by a todo id, because no pull request
 # existed when it began, and nothing re-keys it when the run opens one. So the
-# card looked for `patchly-pr-<n>-*`, found nothing, and reported no session at
-# all while `patchly-work-<id>` sat beside it doing the work.
+# card looked for `<board>-pr-<n>-*`, found nothing, and reported no session at
+# all while `<board>-work-<id>` sat beside it doing the work.
 # stderr folded in, because the probe reports a failure by raising and the
 # message goes to stderr — without this every failure in this section reads as
 # an empty one, which is the least useful thing a test can say.
@@ -3786,7 +3789,7 @@ if snap["7"]["converge"].get("at") != 1234.5:
 import sessions, workflow_poll
 
 by_pr = {"7": {"number": 7}}
-work = sessions.Session(name="patchly-work-a1b2c3d4e5f6", pr="a1b2c3d4e5f6",
+work = sessions.Session(name="rocket-work-a1b2c3d4e5f6", pr="a1b2c3d4e5f6",
                         kind=sessions.WORK_KIND, touched=0.0)
 attribute = workflow_poll.attributed_pr
 
@@ -4327,7 +4330,7 @@ state.adopt(pathlib.Path('$ACCT/state'))
 class Engine:
     def live(self):
         return [sessions.Session(name=n, pr='1', kind='main', touched=0.0)
-                for n in ('patchly-pr-1', 'patchly-pr-2')]
+                for n in ('rocket-pr-1', 'rocket-pr-2')]
 backends.current = lambda: Engine()
 p = AccountsProvider(AccountsConfig(command=pathlib.Path('$ACCT/tool')))
 print('use', actions.accounts.account_action(p, {'op': 'use', 'name': 'two'}).message)
@@ -4357,7 +4360,7 @@ except actions.common.ActionError:
 [ "$(echo "$OUT" | sed -n 1p)" = "use switched to two. New sessions start on it now, and the 2 running sessions move over one by one as each finishes what it is doing" ] \
     && pass "a switch says running sessions move over as each finishes, not that they already have" \
     || fail "use: $OUT"
-[ "$(echo "$OUT" | sed -n 2p)" = "owed ['patchly-pr-1', 'patchly-pr-2']" ] \
+[ "$(echo "$OUT" | sed -n 2p)" = "owed ['rocket-pr-1', 'rocket-pr-2']" ] \
     && pass "and every session running at the moment of the switch is owed a move" || fail "owed: $OUT"
 [ "$(echo "$OUT" | sed -n 3,6p | tr '\n' ' ')" = "refused 400 refused 409 refused 400 refused 400 " ] \
     && pass "an unknown, logged-out, hostile or empty name is refused" || fail "refusals: $OUT"
@@ -4469,6 +4472,7 @@ echo "== the ask session is one conversation, kept, briefed and never reaped =="
 OUT=$(HOME="$STATE_HOME/ask-user" PYTHONPATH="$BOARD" python3 -c "
 import pathlib, state, actions.accounts, actions.claude, actions.work, backends, sessions, todos, workflow
 state.adopt(pathlib.Path('$STATE_HOME/ask'))
+sessions.adopt('rocket')
 def transcript(cid):
     path = actions.claude._conversation_path(home, cid)
     path.parent.mkdir(parents=True, exist_ok=True); path.write_text('{}\\n')
@@ -4501,32 +4505,32 @@ now = workflow.claude_id(sessions.ASK_ID, sessions.ASK_KIND)
 print('fresh', e.calls[-1][0], now != cid, cid in workflow.superseded_ids(sessions.ASK_ID, sessions.ASK_KIND))
 transcript(now)
 fresh_cmd = e.calls[-1][2]
-moved = actions.accounts.move_command(sessions.Session('patchly-ask', 'ask', 'ask', 1.0), home, home, None)
+moved = actions.accounts.move_command(sessions.Session('rocket-ask', 'ask', 'ask', 1.0), home, home, None)
 print('moved', f'--resume {now}' in moved[0], '--append-system-prompt-file' in moved[0])
 class Pool(backends.PoolPolicy):
     def __init__(self):
         self.killed = []
-        self.held = [sessions.Session('patchly-ask', 'ask', 'ask', 1.0),
-                     sessions.Session('patchly-pr-7', '7', 'main', 1.0)]
+        self.held = [sessions.Session('rocket-ask', 'ask', 'ask', 1.0),
+                     sessions.Session('rocket-pr-7', '7', 'main', 1.0)]
     def live(self): return self.held
     def kill(self, name): self.killed.append(name)
 pool = Pool(); pool.reap(open_prs=set(), ttl=1.0, now=10_000.0)
 print('reaped', pool.killed)
-print('named', '--name patchly-ask' in fresh_cmd, '--name patchly-ask' in moved[0],
+print('named', '--name rocket-ask' in fresh_cmd, '--name rocket-ask' in moved[0],
       '--name' not in actions.claude._claude_command('7', 'main', home, fresh=True)[0])
 z = backends.ZmxBackend()
 print('fits', all(z._check_typed_length(actions.claude._claude_command(
-    sessions.FIXED[k][0], k, home, fresh=True, model='opus', brief=actions.claude._brief(k))[0]) is None
+    sessions.FIXED[k], k, home, fresh=True, model='opus', brief=actions.claude._brief(k))[0]) is None
     for k in sessions.FIXED))
 lead = '0b7e2a51-6c1d-4f3e-9a80-2d5c7e1f4b39'
 workflow.set_claude_id(sessions.DEV_RED_ID, sessions.DEV_RED_KIND, lead)
 transcript(lead)
-led = actions.accounts.move_command(sessions.Session(sessions.DEV_RED_NAME, sessions.DEV_RED_ID,
+led = actions.accounts.move_command(sessions.Session(sessions.fixed_name(sessions.DEV_RED_KIND), sessions.DEV_RED_ID,
                                             sessions.DEV_RED_KIND, 1.0), home, home, None)
 print('devred', ' PATCHLY_DEV_RED=1 ' in led[0], f'--resume {lead}' in led[0],
       'PATCHLY_DEV_RED' not in moved[0])
 " 2>&1)
-[ "$(echo "$OUT" | sed -n 1p)" = "first patchly-ask ask session started True" ] \
+[ "$(echo "$OUT" | sed -n 1p)" = "first rocket-ask ask session started True" ] \
     && pass "Ask starts its session in the main checkout" || fail "ask start: $OUT"
 echo "$OUT" | contains -x "named True True True" \
     && pass "Ask starts and moves under the name its replies are addressed to, a pull request's session under none" \
@@ -4547,15 +4551,16 @@ echo "$OUT" | contains -x "fits True" \
     && pass "a fresh chat replaces it, and the old conversation stays recorded" || fail "ask fresh: $OUT"
 [ "$(echo "$OUT" | sed -n 6p)" = "moved True True" ] \
     && pass "a move to another account resumes it and keeps the brief" || fail "ask move: $OUT"
-[ "$(echo "$OUT" | sed -n 7p)" = "reaped ['patchly-pr-7']" ] \
+[ "$(echo "$OUT" | sed -n 7p)" = "reaped ['rocket-pr-7']" ] \
     && pass "and no closed-PR or idle reap ever takes it" || fail "ask reap: $OUT"
 
 # zmx types the launch line into a shell, and the terminal cuts a line past
 # 1024 bytes, so a brief inlined into it left an unclosed quote and no Claude.
 # Measured as the line is typed, for a home of an ordinary length on a model.
 OUT=$(HOME=/Users/someone PYTHONPATH="$BOARD" python3 -c "
-import pathlib, shlex, state, actions.claude, backends, settings
+import pathlib, shlex, state, actions.claude, backends, sessions, settings
 state.adopt(pathlib.Path('$STATE_HOME/askline'))
+sessions.adopt('rocket')
 settings.set_model('opus')
 cmd, _ = actions.claude._claude_command('ask', 'ask', pathlib.Path('/Users/someone/src/rocket'), True,
                                  brief=actions.claude._brief('ask'))
@@ -4563,9 +4568,28 @@ print(len(shlex.join(backends.ZmxBackend._argv(cmd)).encode()) < 1024)
 " 2>&1)
 [ "$OUT" = True ] && pass "and its launch line fits what a terminal will take" || fail "ask line too long: $OUT"
 
-PAGE_ASK=$(echo 'console.log(ASK_SESSION)' | page_js - 2>&1)
-OUT=$(PYTHONPATH="$BOARD" python3 -c "import sessions; print(sessions.ASK_NAME)" 2>&1)
-[ -n "$OUT" ] && [ "$PAGE_ASK" = "$OUT" ] && pass "the page names the ask session the board does" \
-    || fail "ask name on page: $PAGE_ASK, board: $OUT"
+# The page spells no session name of its own: it reads this board's from the
+# snapshot, so a second board's page never opens the first board's sessions.
+OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1
+import pathlib, sys
+import config, state
+from snapshot import Board
+cfg = config.load(pathlib.Path(sys.argv[1]))
+state.adopt(state.default_dir(cfg.name))
+board = Board(cfg)
+print(board.snapshot()["project"]["sessions"])
+board.close()
+PY
+)
+[ "$OUT" = "{'pr_prefix': 'board-gates-pr-', 'ask': 'board-gates-ask', 'coordinator': 'board-gates-coordinator'}" ] &&
+    pass "the snapshot names this board's sessions, after its config's name" || fail "snapshot sessions: $OUT"
+if grep -qE "patchly-(pr|work|ask|coordinator|dev-red)" "$PAGE_SRC"; then
+    fail "the page spells a session name itself: $(grep -oE "patchly-(pr|work|ask|coordinator|dev-red)[^\"]*" "$PAGE_SRC" | head -3)"
+else
+    pass "and the page spells none of them itself"
+fi
+OUT=$(echo 'const s = makeFixture(false).project.sessions; console.log(s.pr_prefix, s.ask, s.coordinator)' | page_js - 2>&1)
+[ "$OUT" = "rocket-pr- rocket-ask rocket-coordinator" ] &&
+    pass "the fixture names the rocket board's sessions" || fail "fixture sessions: $OUT"
 
 finish

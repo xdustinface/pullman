@@ -274,7 +274,7 @@ def start_ask(repo_root: Path, fresh: bool = False, engine: object | None = None
     engine = engine if engine is not None else backends.current()
     if not engine.available():
         raise ActionError("no session backend is installed, so the board cannot hold sessions", 409)
-    if account_moves.is_moving(sessions.ASK_NAME):
+    if account_moves.is_moving(sessions.fixed_name(sessions.ASK_KIND)):
         raise ActionError(
             "the ask session is restarting on the new account, try again shortly", 409
         )
@@ -318,7 +318,7 @@ def start_coordinator(
     engine = engine if engine is not None else backends.current()
     if not engine.available():
         raise ActionError("no session backend is installed, so the board cannot hold sessions", 409)
-    if account_moves.is_moving(sessions.COORD_NAME):
+    if account_moves.is_moving(sessions.fixed_name(sessions.COORD_KIND)):
         raise ActionError(
             "the coordinator is restarting on the new account, try again shortly", 409
         )

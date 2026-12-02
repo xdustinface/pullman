@@ -8,7 +8,7 @@ shows nothing.
 The board also acts on it, when the config asks (`[dev_red] lead = true`):
 
 * **One lead session owns a red `dev`.** While any claim is open the board keeps
-  one Claude session, `patchly-dev-red-lead`, in the main checkout, briefed by
+  one Claude session, `<board>-dev-red-lead`, in the main checkout, briefed by
   `prompts/dev-red-lead.md` to take over every claim, fix it and merge the fix.
   It is keyed by no card, so no merge teardown or reap reaches it. A lead that
   dies is started again, after a delay that doubles with each recent start so a
@@ -147,7 +147,7 @@ def store(record: dict) -> None:
 # -- the lead -------------------------------------------------------------------
 
 
-def observe_lead(engine: object, name: str = sessions.DEV_RED_NAME) -> str:
+def observe_lead(engine: object, name: str) -> str:
     """absent, ended, working, asking or resting: what a board-kept session is doing.
 
     `asking` is a menu on its screen. The brief forbids asking, but a prompt
@@ -291,7 +291,8 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
     engine = engine if engine is not None else backends.current()
     record = load()
     memory = record.setdefault("lead", {})
-    lead = "moving" if account_moves.is_moving(sessions.DEV_RED_NAME) else observe_lead(engine)
+    name = sessions.fixed_name(sessions.DEV_RED_KIND)
+    lead = "moving" if account_moves.is_moving(name) else observe_lead(engine, name)
     step = lead_step(open_ids, lead, memory, now)
     if step == "spawn":
         spawns = [t for t in memory.get("spawns") or [] if now - t < RESPAWN_WINDOW_SECONDS]
@@ -311,7 +312,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
     elif step == "nudge":
         memory.update(told=open_ids, told_at=now)
         with contextlib.suppress(sessions.SessionError):
-            engine.send_prompt(sessions.DEV_RED_NAME, nudge_message(open_ids))
+            engine.send_prompt(name, nudge_message(open_ids))
 
     sweep = record.get("sweep") or {}
     cards = (getattr(board, "dev_red_status", None) or {}).get("cards") or {}

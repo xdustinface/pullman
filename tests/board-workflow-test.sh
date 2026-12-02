@@ -7,13 +7,14 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 WORK=$(mktemp -d)
 
-# Every snippet adopts a throwaway state directory first, through the real
-# entry point rather than by poking the module global, so the tests exercise
-# the same resolution the board does.
+# Every snippet adopts a throwaway state directory first, and the fixture board
+# name `rocket`, through the real entry points rather than by poking the module
+# globals, so the tests exercise the same resolution the board does.
 py() {
     PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state
+import pathlib, sessions, state
 state.adopt(pathlib.Path('$WORK/state'))
+sessions.adopt('rocket')
 $1" 2>&1
 }
 
@@ -288,7 +289,7 @@ class FakeEngine:
     # A stand-in that names them its own way would let a check pass against a
     # session the board could never open.
     def name(self, pr, kind):
-        return f'patchly-pr-{pr}' if kind == 'main' else f'patchly-pr-{pr}-{kind}'
+        return f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'
     def restart(self, pr, cwd, cmd, kind):
         self.cwd, self.kind = str(cwd), kind
         return self.name(pr, kind)
@@ -341,20 +342,20 @@ print('work-ignored', merge(t).command[0])
 [ "$(echo "$out" | sed -n 2p)" = "/main-checkout merge" ] \
 	&& pass "and that session lives in the main checkout, never the worktree /merge will tear down" \
 	|| fail "merge home: $out"
-[ "$(echo "$out" | sed -n 3p)" = "patchly-pr-9-merge" ] \
+[ "$(echo "$out" | sed -n 3p)" = "rocket-pr-9-merge" ] \
 	&& pass "with nothing open, it gets its own merge session" || fail "merge kind: $out"
-[ "$(echo "$out" | sed -n 4p)" = "review-reuse review True /merge 9 patchly-pr-9-review" ] \
+[ "$(echo "$out" | sed -n 4p)" = "review-reuse review True /merge 9 rocket-pr-9-review" ] \
 	&& pass "a live review session is reused — the merge runs where the review already is" \
 	|| fail "merge reuse: $out"
-[ "$(echo "$out" | sed -n 5p)" = "converge-reuse converge patchly-pr-9-converge" ] \
+[ "$(echo "$out" | sed -n 5p)" = "converge-reuse converge rocket-pr-9-converge" ] \
 	&& pass "and so is a converge session, which is what the board actually has open now" \
 	|| fail "converge reuse: $out"
-[ "$(echo "$out" | sed -n 6p)" = "screen-wins patchly-pr-9" ] \
+[ "$(echo "$out" | sed -n 6p)" = "screen-wins rocket-pr-9" ] \
 	&& pass "the session on screen wins over the preference order" || fail "screen: $out"
-[ "$(echo "$out" | sed -n 7p)" = "stale-hint patchly-pr-9-converge" ] \
+[ "$(echo "$out" | sed -n 7p)" = "stale-hint rocket-pr-9-converge" ] \
 	&& pass "a stale idea of what is open falls back rather than typing into nothing" \
 	|| fail "stale: $out"
-[ "$(echo "$out" | sed -n 8p)" = "work-ignored patchly-pr-9-merge" ] \
+[ "$(echo "$out" | sed -n 8p)" = "work-ignored rocket-pr-9-merge" ] \
 	&& pass "a work session belongs to a todo, so it never hosts a merge" || fail "work: $out"
 
 echo "== a run's device is validated before anything runs =="
@@ -430,7 +431,7 @@ class Boom:
 
 class Good:
     def live(self):
-        return [sessions.Session(name='patchly-pr-9-converge', pr='9', kind='converge', touched=1.0)]
+        return [sessions.Session(name='rocket-pr-9-converge', pr='9', kind='converge', touched=1.0)]
 
 b = snapshot.Board.__new__(snapshot.Board)
 b._live_sessions = (0.0, [])
@@ -462,7 +463,7 @@ print(json.dumps({
 [ "$(echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["first"]==[] and d["stamped"]==0.0 and d["known_after_fail"] is False)')" = "True" ] \
 	&& pass "a failed read is not stamped into the cache, so the next poll retries at once" \
 	|| fail "failed read: $out"
-[ "$(echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["second"]==["patchly-pr-9-converge"] and d["known_after_ok"] is True)')" = "True" ] \
+[ "$(echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["second"]==["rocket-pr-9-converge"] and d["known_after_ok"] is True)')" = "True" ] \
 	&& pass "and the next successful read reports the sessions that were there all along" \
 	|| fail "recovery: $out"
 
@@ -481,7 +482,7 @@ echo "== a removal is not undone by a read already under way =="
 out=$(py "
 import json, threading, time, cache, snapshot, backends, sessions, conversations
 
-stale = [sessions.Session(name='patchly-pr-9-converge', pr='9', kind='converge', touched=1.0)]
+stale = [sessions.Session(name='rocket-pr-9-converge', pr='9', kind='converge', touched=1.0)]
 
 b = snapshot.Board.__new__(snapshot.Board)
 b._live_sessions = (0.0, [])
@@ -512,7 +513,7 @@ print(json.dumps({
     'memo': b._memo,
 }))
 ")
-[ "$(echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["answered"]==["patchly-pr-9-converge"] and d["cached"]==0.0)')" = "True" ] \
+[ "$(echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["answered"]==["rocket-pr-9-converge"] and d["cached"]==0.0)')" = "True" ] \
 	&& pass "a session read that began before the forget answers its caller but is not cached" \
 	|| fail "racing read: $out"
 [ "$(echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["built"]==[{"number": 9}] and d["memo"] is None)')" = "True" ] \
@@ -542,10 +543,10 @@ class Fake:
         s.sessions = [x for x in s.sessions if x.name != n]
 
 item = todos.add('do the thing')
-todos.mark_started(item['id'], 'patchly-work-abc123def456')
+todos.mark_started(item['id'], 'rocket-work-abc123def456')
 before = next(i for i in todos.load() if i['id'] == item['id'])
 
-eng = Fake([Sess('patchly-work-abc123def456', 'abc123def456', 'work')])
+eng = Fake([Sess('rocket-work-abc123def456', 'abc123def456', 'work')])
 backends.current = lambda: eng
 res, _ = actions.work.todo_action(pathlib.Path('/repo'), {'action': 'park', 'id': item['id']})
 after = next((i for i in todos.load() if i['id'] == item['id']), None)
@@ -563,7 +564,7 @@ backends.current = lambda: eng2
 res2, _ = actions.work.todo_action(pathlib.Path('/repo'), {'action': 'park', 'id': item['id']})
 print(json.dumps({'idle': res2.message, 'killed': eng2.killed}))
 ")
-[ "$(echo "$out" | sed -n 1p | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["message"]=="parked" and d["killed"]==["patchly-work-abc123def456"] and d["kept"] and d["started_at"] and d["session"] and d["prompt"])')" = "True" ] \
+[ "$(echo "$out" | sed -n 1p | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["message"]=="parked" and d["killed"]==["rocket-work-abc123def456"] and d["kept"] and d["started_at"] and d["session"] and d["prompt"])')" = "True" ] \
 	&& pass "parking a work card ends its session and keeps everything that resumes it" \
 	|| fail "park: $out"
 [ "$(echo "$out" | sed -n 2p | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["idle"]=="nothing to park" and d["killed"]==[])')" = "True" ] \
@@ -665,7 +666,7 @@ class Fake:
         where = self.dirs.get(nm, '$WORK')
         return (Path(where) if where else None, 1)
     def name(self, pr, kind):
-        return f'patchly-pr-{pr}' if kind == 'main' else f'patchly-pr-{pr}-{kind}'
+        return f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'
     def exists(self, nm): return any(nm == self.name(s.pr, s.kind) for s in self.sessions)
     def screen(self, nm): return self._screen
     def restart(self, pr, cwd, cmd, kind):
@@ -696,8 +697,8 @@ print('work-ignored', act(Fake(other=[Sess('abc123def456', 'work')]), 'converge'
 print('nothing-live', act(Fake(), 'converge'))
 # A main session opened before the branch had a worktree stands somewhere else,
 # and holds nothing in this tree. One whose directory cannot be read still counts.
-print('main-elsewhere', act(Fake(kinds=['main'], dirs={'patchly-pr-9': '/elsewhere'}), 'converge'))
-print('main-unknown', act(Fake(kinds=['main'], dirs={'patchly-pr-9': ''}), 'converge'))
+print('main-elsewhere', act(Fake(kinds=['main'], dirs={'rocket-pr-9': '/elsewhere'}), 'converge'))
+print('main-unknown', act(Fake(kinds=['main'], dirs={'rocket-pr-9': ''}), 'converge'))
 # A pull request whose base is another open pull request's branch is not
 # converged until it targets the trunk. Reopening a saved converge stays the
 # operator's call, and a pull request on the trunk is untouched.
@@ -730,13 +731,13 @@ echo "$out" | contains "^open-on-converge refused:" \
 	&& pass "opening a second kind is refused too — it is a writer, not a window" || fail "open: $out"
 echo "$out" | contains "^converge-on-review .*retry=False" \
 	&& pass "and the refusal offers no override, unlike replacing your own session" || fail "retry: $out"
-echo "$out" | contains "^same-kind ok:patchly-pr-9-converge" \
+echo "$out" | contains "^same-kind ok:rocket-pr-9-converge" \
 	&& pass "a live session of the same kind is not a collision" || fail "same: $out"
 echo "$out" | contains "^work-ignored ok:" \
 	&& pass "a work session never holds a pull request's worktree" || fail "work: $out"
 echo "$out" | contains "^nothing-live ok:" \
 	&& pass "and an empty tree opens as it always did" || fail "empty: $out"
-echo "$out" | contains "^main-elsewhere ok:patchly-pr-9-converge" \
+echo "$out" | contains "^main-elsewhere ok:rocket-pr-9-converge" \
 	&& pass "a session standing in another directory does not hold this worktree" || fail "elsewhere: $out"
 echo "$out" | contains "^main-unknown refused:#9's main session is already" \
 	&& pass "and one whose directory cannot be read is still counted" || fail "unknown: $out"
@@ -744,9 +745,9 @@ echo "$out" | contains "^stacked-converge refused:#9 is stacked on #8 (feat/belo
 	&& pass "a stacked pull request is not converged, and the refusal names the one below" || fail "stacked: $out"
 echo "$out" | contains "^stacked-review ok:" \
 	&& pass "a review of a stacked pull request still opens" || fail "stacked review: $out"
-echo "$out" | contains "^retargeted ok:patchly-pr-9-converge" \
+echo "$out" | contains "^retargeted ok:rocket-pr-9-converge" \
 	&& pass "once it targets the trunk it converges as usual" || fail "retargeted: $out"
-echo "$out" | contains "^below-merged ok:patchly-pr-9-converge" \
+echo "$out" | contains "^below-merged ok:rocket-pr-9-converge" \
 	&& pass "and a base whose pull request is no longer open is not a stack" || fail "merged below: $out"
 echo "$out" | contains -x "no-worktree-opens-in /checkout" \
 	&& pass "a pull request with no worktree opens its session in the main checkout, not the board's own tree" \
@@ -774,7 +775,7 @@ class Fake:
     def available(self): return True
     def live(self): return self.sessions
     def name(self, pr, kind):
-        return f'patchly-pr-{pr}' if kind == 'main' else f'patchly-pr-{pr}-{kind}'
+        return f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'
     def exists(self, nm): return any(nm == self.name(s.pr, s.kind) for s in self.sessions)
     def screen(self, nm): return self._screen
     def restart(self, pr, cwd, cmd, kind):
@@ -871,8 +872,8 @@ class Fake:
     def live(self): return []
     def exists(self, nm): return False
     def screen(self, nm): return ''
-    def ensure(self, pr, cwd, cmd, kind): return ('patchly-pr-9-converge', False)
-    def restart(self, pr, cwd, cmd, kind): return 'patchly-pr-9-converge'
+    def ensure(self, pr, cwd, cmd, kind): return ('rocket-pr-9-converge', False)
+    def restart(self, pr, cwd, cmd, kind): return 'rocket-pr-9-converge'
     def send(self, name, text): pass
     def wait_until_ready(self, name, timeout): return True
 
@@ -906,8 +907,8 @@ class Fake:
     def live(self): return []
     def exists(self, nm): return True
     def screen(self, nm): return self.view
-    def ensure(self, pr, cwd, cmd, kind): self.calls.append(('ensure', cmd)); return ('patchly-pr-79-converge', False)
-    def restart(self, pr, cwd, cmd, kind): self.calls.append(('restart', cmd)); return 'patchly-pr-79-converge'
+    def ensure(self, pr, cwd, cmd, kind): self.calls.append(('ensure', cmd)); return ('rocket-pr-79-converge', False)
+    def restart(self, pr, cwd, cmd, kind): self.calls.append(('restart', cmd)); return 'rocket-pr-79-converge'
     def send(self, name, text): pass
     def wait_until_ready(self, name, timeout): return True
 
@@ -1296,7 +1297,7 @@ out=$(HOME="$WORK/home" py "
 import actions.accounts, actions.claude, sessions, workflow
 from pathlib import Path
 tree = Path('$WORK/tree'); tree.mkdir(exist_ok=True)
-s = sessions.Session(name='patchly-pr-77', pr='77', kind='main', touched=0.0)
+s = sessions.Session(name='rocket-pr-77', pr='77', kind='main', touched=0.0)
 print('nocid', actions.accounts.move_command(s, tree, tree, 'opus'))
 workflow.set_claude_id('77', 'main', 'cid-77')
 print('nofile', actions.accounts.move_command(s, tree, tree, 'opus'))
@@ -1322,7 +1323,7 @@ class Provider:
     def use(self, name): self.used.append(name); return 'switched'
 class Engine:
     def live(self):
-        return [sessions.Session(name=n, pr='1', kind='main', touched=0.0) for n in ('patchly-pr-1', 'patchly-work-abcd')]
+        return [sessions.Session(name=n, pr='1', kind='main', touched=0.0) for n in ('rocket-pr-1', 'rocket-work-abcd')]
 backends.current = lambda: Engine()
 p = Provider()
 r = actions.accounts.account_action(p, {'op': 'use', 'name': 'work'})
@@ -1331,7 +1332,7 @@ p.used.clear()
 r = actions.accounts.account_action(p, {'op': 'use', 'name': 'home'})
 print('same', p.used, 'already' in r.message, m.pending()['account'])
 ")
-expect "switch ['work'] work ['patchly-pr-1', 'patchly-work-abcd'] True" \
+expect "switch ['work'] work ['rocket-pr-1', 'rocket-work-abcd'] True" \
 	"a switch owes every running session a move and says how many"
 expect "same [] True work" "switching to the account already in use changes nothing"
 
@@ -1341,14 +1342,14 @@ import actions.common, actions.pr_sessions, actions.work, backends, backlog, ses
 from pathlib import Path
 class Engine:
     def available(self): return True
-    def live(self): return [sessions.Session(name='patchly-pr-5', pr='5', kind='main', touched=0.0)]
+    def live(self): return [sessions.Session(name='rocket-pr-5', pr='5', kind='main', touched=0.0)]
     def exists(self, name): return True
     def exited(self, name): return False
     def screen(self, name): return ''
     def ensure(self, *a, **k): raise AssertionError('reached the session while it was restarting')
     def send(self, *a, **k): raise AssertionError('typed into a restarting session')
 backends.current = lambda: Engine()
-m.claim('patchly-pr-5')
+m.claim('rocket-pr-5')
 try:
     actions.pr_sessions.session_action(Path('$WORK'), {'pr': '5', 'action': 'open'})
     print('session NO-ERROR')
@@ -1361,7 +1362,7 @@ try:
     print('backlog NO-ERROR')
 except actions.common.ActionError as e:
     print('backlog', 'restarting' in str(e), len(backlog.load(subject)['items']))
-m.release('patchly-pr-5')
+m.release('rocket-pr-5')
 ")
 expect "session True" "opening a session while it restarts is refused, so a second one cannot appear"
 expect "backlog True 1" "and a queued prompt is not sent into it even when forced, and stays queued"
@@ -1388,14 +1389,14 @@ def transcript_of(sess, where, root):
     return path
 account_mover.conversation_file = transcript_of
 
-names = ['patchly-pr-1', 'patchly-pr-2', 'patchly-pr-3', 'patchly-pr-4']
+names = ['rocket-pr-1', 'rocket-pr-2', 'rocket-pr-3', 'rocket-pr-4']
 live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in names[:3]]
 pid = {n: 100 * (i + 1) for i, n in enumerate(names)}
 rows = []
 for n in names[:3]:
     rows += [{'pid': pid[n], 'ppid': 1, 'command': 'bash'},
              {'pid': pid[n] + 1, 'ppid': pid[n], 'command': 'claude --model opus --resume x'}]
-rows.append({'pid': pid['patchly-pr-3'] + 2, 'ppid': pid['patchly-pr-3'] + 1, 'command': 'cargo build'})
+rows.append({'pid': pid['rocket-pr-3'] + 2, 'ppid': pid['rocket-pr-3'] + 1, 'command': 'cargo build'})
 m.process_table = lambda: rows
 
 class Engine:
@@ -1409,9 +1410,9 @@ class Board:
 handler = types.SimpleNamespace(server=types.SimpleNamespace(
     terminals=Terms(), board=Board(), move_waiting={}))
 facts = {
-    'patchly-pr-1': (False, 0.0, os.environ['REST']),
-    'patchly-pr-2': (False, 0.0, os.environ['REST']),
-    'patchly-pr-3': (False, 0.0, os.environ['REST']),
+    'rocket-pr-1': (False, 0.0, os.environ['REST']),
+    'rocket-pr-2': (False, 0.0, os.environ['REST']),
+    'rocket-pr-3': (False, 0.0, os.environ['REST']),
 }
 waiting = {n: 1.0 for n in facts}
 m.begin('work', names)
@@ -1420,7 +1421,7 @@ account_mover.owe_login_restarts = lambda *a: None
 
 first = advance(handler.server, Engine(), live, facts, waiting)
 print('first', sorted(first['waiting'].items()))
-print('gone', 'patchly-pr-4' not in m.pending()['sessions'])
+print('gone', 'rocket-pr-4' not in m.pending()['sessions'])
 second = advance(handler.server, Engine(), live, facts, waiting)
 print('overlap', len([v for v in second['waiting'].values() if v == 'restarting now']))
 gate.set()
@@ -1439,24 +1440,24 @@ print('next', [n for n, _ in moved], sorted(m.pending()['sessions']))
 # be, is no evidence that its Claude has gone, so nothing is settled.
 m.process_table = lambda: None
 blind = advance(handler.server, Engine(), live, facts, waiting)
-print('blind', sorted(m.pending()['sessions']), blind['waiting'].get('patchly-pr-3'))
+print('blind', sorted(m.pending()['sessions']), blind['waiting'].get('rocket-pr-3'))
 m.process_table = lambda: rows
 class Rootless:
     def launched(self, name): return (Path('$WORK'), None)
 rootless = advance(handler.server, Rootless(), live, facts, waiting)
-print('rootless', sorted(m.pending()['sessions']), rootless['waiting'].get('patchly-pr-3'))
+print('rootless', sorted(m.pending()['sessions']), rootless['waiting'].get('rocket-pr-3'))
 ")
-expect "first [('patchly-pr-1', 'restarting now'), ('patchly-pr-2', 'waiting for another session to finish moving'), ('patchly-pr-3', 'it is still running something in the background')]" \
+expect "first [('rocket-pr-1', 'restarting now'), ('rocket-pr-2', 'waiting for another session to finish moving'), ('rocket-pr-3', 'it is still running something in the background')]" \
 	"the first session at rest restarts, the next waits its turn, and a busy one says why"
 expect "gone True" "a session that is no longer running is settled rather than waited on"
 expect "overlap 1" "a poll while a restart is in flight starts no second one"
-expect "moved [('patchly-pr-1', 'claude --model opus --resume x')] ['patchly-pr-1']" \
+expect "moved [('rocket-pr-1', 'claude --model opus --resume x')] ['rocket-pr-1']" \
 	"the restart runs off the request thread and is recorded once it lands"
-expect "next ['patchly-pr-1', 'patchly-pr-2'] ['patchly-pr-3']" \
+expect "next ['rocket-pr-1', 'rocket-pr-2'] ['rocket-pr-3']" \
 	"the next poll moves the next one, and the busy session is still owed its move"
-expect "blind ['patchly-pr-3'] what is running in it could not be read" \
+expect "blind ['rocket-pr-3'] what is running in it could not be read" \
 	"a process table that could not be read settles nothing and says why"
-expect "rootless ['patchly-pr-3'] what is running in it could not be read" \
+expect "rootless ['rocket-pr-3'] what is running in it could not be read" \
 	"and neither does a session whose root could not be read"
 
 echo "== a move never cuts a turn off =="
@@ -1537,14 +1538,14 @@ d = pathlib.Path('$WORK/midturn'); d.mkdir(exist_ok=True)
 line = lambda e: json.dumps(e) + chr(10)
 end = {'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}
 result = {'type': 'user', 'message': {'content': [{'type': 'tool_result'}]}}
-(d / 'patchly-pr-1.jsonl').write_text(line(result))
-(d / 'patchly-pr-2.jsonl').write_text(line(end))
+(d / 'rocket-pr-1.jsonl').write_text(line(result))
+(d / 'rocket-pr-2.jsonl').write_text(line(end))
 account_mover.conversation_file = lambda sess, where, root: d / (sess.name + '.jsonl')
 account_mover.move_command = lambda sess, where, root, model: ('cmd', where)
 killed = []
 account_mover.move_session = lambda engine, sess, *a: killed.append(sess.name)
 
-names = ['patchly-pr-1', 'patchly-pr-2']
+names = ['rocket-pr-1', 'rocket-pr-2']
 live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in names]
 pid = {n: 100 * (i + 1) for i, n in enumerate(names)}
 m.process_table = lambda: [r for n in names for r in (
@@ -1567,19 +1568,19 @@ account_mover.owe_login_restarts = lambda *a: None
 facts = {n: (False, 0.0, os.environ['REST']) for n in names}
 m.begin('work', names)
 got = account_mover.advance_account_move(handler.server, Engine(), live, facts, {n: 1.0 for n in names})
-print('held', got['waiting'].get('patchly-pr-1'))
-print('judged', got['waiting'].get('patchly-pr-2'))
+print('held', got['waiting'].get('rocket-pr-1'))
+print('judged', got['waiting'].get('rocket-pr-2'))
 opened.wait(5)
 # The notification lands: a turn starts between the verdict and the kill.
-with (d / 'patchly-pr-2.jsonl').open('a') as fh: fh.write(line({'type': 'queue-operation', 'operation': 'enqueue'}))
+with (d / 'rocket-pr-2.jsonl').open('a') as fh: fh.write(line({'type': 'queue-operation', 'operation': 'enqueue'}))
 woken.set()
 deadline = time.time() + 5
-while time.time() < deadline and m.is_moving('patchly-pr-2'): time.sleep(0.02)
+while time.time() < deadline and m.is_moving('rocket-pr-2'): time.sleep(0.02)
 print('killed', killed, sorted(m.pending()['sessions']))
 ")
 expect "held it is in the middle of a turn" "a session mid-turn is held, and the board says why"
 expect "judged restarting now" "one at rest is judged movable"
-expect "killed [] ['patchly-pr-1', 'patchly-pr-2']" "and one that wakes before the kill is left running and still owed its move"
+expect "killed [] ['rocket-pr-1', 'rocket-pr-2']" "and one that wakes before the kill is left running and still owed its move"
 
 echo "== a relaunch keeps the model the conversation is on =="
 # Both relaunch paths chose the model from somewhere other than the
@@ -1622,7 +1623,7 @@ path.write_text(line(answer('claude-opus-5-5')) + line(answer('claude-fable-5-1'
 class Engine:
     def relaunch(self, name, where, command): self.command = command
 e = Engine()
-sess = sessions.Session(name='patchly-pr-91-converge', pr='91', kind='converge', touched=0.0)
+sess = sessions.Session(name='rocket-pr-91-converge', pr='91', kind='converge', touched=0.0)
 actions.accounts.move_session(e, sess, tree, tree, 'claude --permission-mode bypassPermissions --model opus --resume ' + cid)
 print('move', '--model claude-fable-5-1 ' in e.command, '--model opus ' in e.command)
 ")
@@ -1718,7 +1719,7 @@ expect "relaunch refused" "and so is a relaunch whose kill did not take"
 expect "killed 1" "the relaunch still tried the kill first, so an ordinary one is unaffected"
 expect "gone refused" "a relaunch into a folder that is gone is refused"
 expect "gone-killed 0" "before the kill, so the running session survives it"
-expect "lingering patchly-pr-91-review ['run']" "a fresh restart waits for a killed name the daemon is still releasing"
+expect "lingering rocket-pr-91-review ['run']" "a fresh restart waits for a killed name the daemon is still releasing"
 
 echo "== a session whose folder is gone is never killed by a move =="
 # A worktree removed under a live session: its conversation is still on disk,
@@ -1728,7 +1729,7 @@ out=$(HOME="$WORK/h3" py "
 import json, actions.accounts, actions.claude, actions.common, sessions, workflow
 from pathlib import Path
 gone = Path('$WORK/h3/gone-tree')
-s = sessions.Session(name='patchly-pr-91-converge', pr='91', kind='converge', touched=0.0)
+s = sessions.Session(name='rocket-pr-91-converge', pr='91', kind='converge', touched=0.0)
 workflow.set_claude_id('91', 'converge', 'cid-91')
 path = actions.claude._conversation_path(gone, 'cid-91'); path.parent.mkdir(parents=True)
 path.write_text(json.dumps({'type': 'user', 'cwd': str(gone)}) + chr(10))
@@ -1758,9 +1759,9 @@ from pathlib import Path
 lines = [
     '  101     1   501 Sun Oct  4 14:25:15 2026     /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow console',
     '  102     1     0 Sun Oct  4 15:00:00 2026     /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow',
-    '  202     1   501 Sat Oct  3 18:33:44 2026     zmx run patchly-pr-1 -d bash -lc claude',
+    '  202     1   501 Sat Oct  3 18:33:44 2026     zmx run rocket-pr-1 -d bash -lc claude',
     '  203   202   501 Sat Oct  3 18:33:45 2026     claude --model opus --resume one',
-    '  404     1   501 Sun Oct  4 15:12:00 2026     zmx run patchly-pr-2 -d bash -lc claude',
+    '  404     1   501 Sun Oct  4 15:12:00 2026     zmx run rocket-pr-2 -d bash -lc claude',
     '  not a row',
 ]
 m.subprocess.run = lambda *a, **k: types.SimpleNamespace(stdout=chr(10).join(lines))
@@ -1769,7 +1770,7 @@ rows = m.process_table()
 print('rows', len(rows), rows[2]['pid'], rows[2]['ppid'], rows[2]['uid'], rows[2]['command'])
 login = m.login_started(rows)
 print('login', time.strftime('%d %H:%M:%S', time.localtime(login)))
-roots = {'patchly-pr-1': 202, 'patchly-pr-2': 404, 'patchly-pr-3': 999, 'patchly-pr-4': None}
+roots = {'rocket-pr-1': 202, 'rocket-pr-2': 404, 'rocket-pr-3': 999, 'rocket-pr-4': None}
 print('outlived', m.outlived_login(rows, roots, login))
 print('nologin', m.login_started([r for r in rows if r['pid'] != 101 and r['pid'] != 102]))
 
@@ -1802,7 +1803,7 @@ owe = account_mover.owe_login_restarts
 got = owe(handler.server, Engine(), live)
 rec = m.pending()
 print('poll', got is rows, rec['reason'], rec['sessions'])
-roots['patchly-pr-2'] = 203
+roots['rocket-pr-2'] = 203
 print('throttled', owe(handler.server, Engine(), live), m.pending()['sessions'])
 handler.server.login_checked_at = 0.0
 owe(handler.server, Engine(), live)
@@ -1811,9 +1812,9 @@ m.process_table = lambda: None
 handler.server.login_checked_at = 0.0
 print('blind', owe(handler.server, Engine(), live), m.pending()['sessions'])
 ")
-expect "rows 5 202 1 501 zmx run patchly-pr-1 -d bash -lc claude" "the process table carries each process's owner and start, and skips a line it cannot read"
+expect "rows 5 202 1 501 zmx run rocket-pr-1 -d bash -lc claude" "the process table carries each process's owner and start, and skips a line it cannot read"
 expect "login 04 14:25:15" "the login is the operator's own login window, not another user's newer one"
-expect "outlived ['patchly-pr-1']" "only a session whose process started before the login is owed a restart, never one whose start is unknown"
+expect "outlived ['rocket-pr-1']" "only a session whose process started before the login is owed a restart, never one whose start is unknown"
 expect "nologin None" "with no login window to read, nothing is judged stale"
 expect "fresh ['a', 'b'] login None 2 ['a', 'b']" "sessions left from an earlier login start a restart of their own"
 expect "again []" "asking again adds nothing while they are owed"
@@ -1824,10 +1825,10 @@ expect "carried []" "and what the earlier record settled is still remembered aft
 expect "nextlogin ['b']" "a later login owes the restart again"
 expect "joins ['z']" "a restart owed during an account move joins it rather than replacing it"
 expect "joined account work 3 ['x', 'y', 'z']" "and the account move keeps its own wording and counts the new session"
-expect "poll True login ['patchly-pr-1']" "the workflow poll owes the restart to the session that outlived the login, and hands the table on"
-expect "throttled None ['patchly-pr-1']" "and checks again only every so often, not on every poll"
-expect "rechecked ['patchly-pr-1', 'patchly-pr-2']" "a later check finds a session that has since been seen to predate the login"
-expect "blind None ['patchly-pr-1', 'patchly-pr-2']" "a process table that could not be read owes nothing"
+expect "poll True login ['rocket-pr-1']" "the workflow poll owes the restart to the session that outlived the login, and hands the table on"
+expect "throttled None ['rocket-pr-1']" "and checks again only every so often, not on every poll"
+expect "rechecked ['rocket-pr-1', 'rocket-pr-2']" "a later check finds a session that has since been seen to predate the login"
+expect "blind None ['rocket-pr-1', 'rocket-pr-2']" "a process table that could not be read owes nothing"
 
 echo "== a session the login cut off is restarted once stuck, even mid-turn =="
 # Without the network a cut-off session's turn never finishes and what runs

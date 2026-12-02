@@ -639,8 +639,8 @@ function openViewForHash(h) {
   const work = h.match(/^work=([A-Za-z0-9_.-]+)$/);
   const runner = h.match(RUNNER_HASH);
   if (pr) openPRView(pr[1]);
-  else if (work && work[1] === ASK_SESSION) openAsk(false);
-  else if (work && work[1] === COORD_SESSION) openCoordinator(false);
+  else if (work && work[1] === sessionNames().ask) openAsk(false);
+  else if (work && work[1] === sessionNames().coordinator) openCoordinator(false);
   else if (work) openWorkSession(work[1]);
   else if (runner) { if (runner[1]) RUNNER_DEV = runner[1]; openRunner(); }
   else if (h === "todo") { composeReset(); el("compose").hidden = false; el("todo-prompt").focus(); }
@@ -1312,8 +1312,8 @@ function renderPRView() {
   if (el("prview").hidden || !PRVIEW) return;
   const work = String(PRVIEW).startsWith("work:") ? String(PRVIEW).slice(5) : null;
   const lead = work && work === (panel("dev_red").data || {}).lead_session;
-  const ask = work === ASK_SESSION;
-  const coord = work === COORD_SESSION;
+  const ask = !!work && work === sessionNames().ask;
+  const coord = !!work && work === sessionNames().coordinator;
   const own = lead || ask || coord;
   if (work) {
     el("pv-num").textContent = lead ? "dev red" : ask ? "ask" : coord ? "coordinator" : "new work";
@@ -1667,7 +1667,9 @@ function applyPrActionBusy() {
    the definition of "the open session", so anything else would be a second
    answer to the same question, free to disagree with what is on screen. */
 function openSessionKind(pr) {
-  const m = /^patchly-pr-(\d+)(?:-([a-z]+))?$/.exec(TERM_SESSION || "");
+  const prefix = sessionNames().pr_prefix;
+  const name = TERM_SESSION || "";
+  const m = prefix && name.startsWith(prefix) && /^(\d+)(?:-([a-z]+))?$/.exec(name.slice(prefix.length));
   if (!m || m[1] !== String(pr)) return "";
   return m[2] || "main";
 }

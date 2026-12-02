@@ -4,8 +4,8 @@ The board keys a session by the thing it was opened for, and for a `/pr` run
 started from the todo list that thing is a todo id — there is no pull request
 yet, which is the whole point of the card. When the run later opens one,
 nothing re-keys the session, so the pull request's card looks at
-`patchly-pr-<n>-*`, finds nothing, and reports no session at all while
-`patchly-work-<id>` sits beside it doing the work. That is the single largest
+`<board>-pr-<n>-*`, finds nothing, and reports no session at all while
+`<board>-work-<id>` sits beside it doing the work. That is the single largest
 source of a card disagreeing with its session.
 
 The link already exists and nobody was reading it. Every workflow command

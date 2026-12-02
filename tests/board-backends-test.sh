@@ -16,11 +16,13 @@ set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# Run a Python probe against the real module. Each prints one `ok`-prefixed line
-# per assertion, or anything else to fail the check that wraps it.
+# Run a Python probe against the real module, as the fixture board `rocket`.
+# Each prints one `ok`-prefixed line per assertion, or anything else to fail the
+# check that wraps it.
 probe() {
     local what="$1" script="$2" out
-    out=$(PYTHONPATH="$BOARD" python3 -c "$script" 2>&1)
+    out=$(PYTHONPATH="$BOARD" python3 -c "import sessions; sessions.adopt('rocket')
+$script" 2>&1)
     if [ "$out" = "ok" ]; then pass "$what"; else fail "$what (got: $out)"; fi
 }
 
@@ -56,7 +58,7 @@ r = Recorder()
 name, started = r.ensure(41, Path("/tmp/wt"), "claude --resume x")
 if not started:
     raise SystemExit("a relaunched session was not reported as started")
-if r.calls != [("relaunch", "patchly-pr-41", "/tmp/wt", "claude --resume x")]:
+if r.calls != [("relaunch", "rocket-pr-41", "/tmp/wt", "claude --resume x")]:
     raise SystemExit("wrong call: " + repr(r.calls))
 print("ok")
 '
@@ -117,7 +119,7 @@ r = Recorder()
 name, started = r.ensure("a26aeb60a56e", Path("/tmp/wt"), "claude", kind="work")
 if not started:
     raise SystemExit("a fresh session was not reported as started")
-if r.calls != [("create", "patchly-work-a26aeb60a56e", "/tmp/wt", "claude")]:
+if r.calls != [("create", "rocket-work-a26aeb60a56e", "/tmp/wt", "claude")]:
     raise SystemExit("wrong call: " + repr(r.calls))
 print("ok")
 '
@@ -220,10 +222,10 @@ if "resume_work" in hist or ".kill(" in hist:
 # The fresh marker survives for the one launch the board still does: bringing
 # back a pane whose Claude had exited. Said once, so a later reload of the same
 # view gets the transcript rather than nothing for ever.
-actions.claude.mark_fresh("patchly-pr-7")
-if not actions.claude.consume_fresh("patchly-pr-7"):
+actions.claude.mark_fresh("rocket-pr-7")
+if not actions.claude.consume_fresh("rocket-pr-7"):
     raise SystemExit("a fresh launch was not reported")
-if actions.claude.consume_fresh("patchly-pr-7"):
+if actions.claude.consume_fresh("rocket-pr-7"):
     raise SystemExit("fresh was reported twice for one launch")
 
 # Every Claude the board launches scrubs the child-session marker and forces
@@ -390,13 +392,13 @@ def pool():
                          pr=kept["id"], kind="work", touched=1.0),
         sessions.Session(name=sessions.session_name(doomed["id"], "work"),
                          pr=doomed["id"], kind="work", touched=1.0),
-        sessions.Session(name="patchly-pr-99", pr="99", kind="main", touched=1.0),
+        sessions.Session(name="rocket-pr-99", pr="99", kind="main", touched=1.0),
     ])
 
 pinned_name = sessions.session_name(kept["id"], "work")
 
 # Sixty sessions, no ttl, no PR list: nothing may die.
-r = Recorder([sessions.Session(name=f"patchly-pr-{n}", pr=str(n), kind="main", touched=1.0)
+r = Recorder([sessions.Session(name=f"rocket-pr-{n}", pr=str(n), kind="main", touched=1.0)
               for n in range(100, 160)])
 r.reap()
 if r.killed:
@@ -417,7 +419,7 @@ r = pool()
 r.reap(open_prs={"99"})
 if pinned_name in r.killed:
     raise SystemExit("the closed-PR rule reclaimed a pinned session")
-if "patchly-pr-99" in r.killed:
+if "rocket-pr-99" in r.killed:
     raise SystemExit("an open pull request lost its session")
 print("ok")
 '
@@ -574,8 +576,8 @@ class Recorder(backends.ZmxBackend):
 
 b = Recorder()
 for start in (lambda c: b.restart("1", Path("/tmp"), c, "main"),
-              lambda c: b.relaunch("patchly-pr-1", Path("/tmp"), c),
-              lambda c: b.create("patchly-pr-1", Path("/tmp"), c)):
+              lambda c: b.relaunch("rocket-pr-1", Path("/tmp"), c),
+              lambda c: b.create("rocket-pr-1", Path("/tmp"), c)):
     try:
         start("claude " + "x" * 1000)
     except sessions.SessionError:
@@ -584,7 +586,7 @@ for start in (lambda c: b.restart("1", Path("/tmp"), c, "main"),
         raise SystemExit("an over-long launch line was typed")
 if b.calls:
     raise SystemExit("zmx was asked to act on a refused launch: " + repr(b.calls))
-b.create("patchly-pr-1", Path("/tmp"), "claude " + "x" * 900)
+b.create("rocket-pr-1", Path("/tmp"), "claude " + "x" * 900)
 if b.calls[0] != "run":
     raise SystemExit("a launch line that fits was refused: " + repr(b.calls))
 print("ok")
