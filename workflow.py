@@ -34,6 +34,8 @@ import re
 import time
 from pathlib import Path
 
+from providers import write_json
+
 # Where the board keeps what it must not lose across a reboot: each session's
 # Claude conversation id, the review verdicts and the gate logs. The
 # conversation *transcripts* live under ~/.claude and survive anything, but the
@@ -113,9 +115,7 @@ def _load(pr: str) -> dict:
 def _store(pr: str, record: dict) -> None:
     with contextlib.suppress(OSError):
         directory().mkdir(parents=True, exist_ok=True)
-        tmp = _record_path(pr).with_suffix(".tmp")
-        tmp.write_text(json.dumps(record), "utf-8")
-        tmp.replace(_record_path(pr))
+        write_json(_record_path(pr), record)
 
 
 # How many dismissed pull requests the board offers to put back. Bounded like
@@ -172,9 +172,7 @@ def remember_dismissed(pr: str, title: str, kinds: list[str], branch: str | None
     )
     with contextlib.suppress(OSError):
         directory().mkdir(parents=True, exist_ok=True)
-        tmp = _dismissed_path().with_suffix(".tmp")
-        tmp.write_text(json.dumps(held[:DISMISSED_MAX]), "utf-8")
-        tmp.replace(_dismissed_path())
+        write_json(_dismissed_path(), held[:DISMISSED_MAX])
 
 
 def recently_dismissed() -> list[dict]:
@@ -187,9 +185,7 @@ def forget_dismissed(pr: str) -> None:
     held = [e for e in _dismissed() if str(e.get("pr")) != str(pr)]
     with contextlib.suppress(OSError):
         directory().mkdir(parents=True, exist_ok=True)
-        tmp = _dismissed_path().with_suffix(".tmp")
-        tmp.write_text(json.dumps(held), "utf-8")
-        tmp.replace(_dismissed_path())
+        write_json(_dismissed_path(), held)
 
 
 def pinned(pr: str) -> bool:

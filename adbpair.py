@@ -84,6 +84,7 @@ def qr_svg(payload: str) -> str:
             capture_output=True,
             text=True,
             timeout=10,
+            check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise PairError("`qrencode` is needed to draw the code: brew install qrencode") from exc
@@ -186,6 +187,7 @@ def _run(pairing: Pairing) -> None:
             capture_output=True,
             text=True,
             timeout=PAIR_TIMEOUT_SECONDS,
+            check=False,
         )
         finish(*outcome(proc.returncode, proc.stdout + proc.stderr))
     except (OSError, subprocess.TimeoutExpired) as exc:

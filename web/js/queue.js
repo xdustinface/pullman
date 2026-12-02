@@ -199,7 +199,7 @@ function prCard(pr, extraClass) {
     <div class="foot">${stalled ? `<span class="chip accent" title="Its sessions have all been sitting at their prompt this long. Opening it does not reset this — only firing a prompt, or the session starting work again, does.">waiting ${ageSpan(stalled, "waitchip", true)}</span>` : ""}<span class="chip mono">+${pr.additions} −${pr.deletions}</span>
       <span class="chip mono">${ageSpan(pr.updated_ts, "", true)}</span>
       ${(pr.labels || []).slice(0, 3).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
-      <a class="chip open" href="${esc(safeHref(pr.url))}" target="_blank" rel="noreferrer">GitHub ↗</a></div></div>`;
+      ${extLink(pr.url, `class="chip open"`, "GitHub ↗", "")}</div></div>`;
 }
 
 // Whether the stale column is hidden. A per-reader preference, not board state:
@@ -336,9 +336,7 @@ async function refreshHistory(pr) {
   if (!host.innerHTML) host.innerHTML = `<div class="empty">Reading the commits…</div>`;
   let body;
   try {
-    const res = await fetch(`/api/pr-commits?number=${encodeURIComponent(number)}`, {
-      headers: { "X-Board-Token": TOKEN },
-    });
+    const res = await fetch(`/api/pr-commits?number=${encodeURIComponent(number)}`);
     if (!res.ok) throw new Error(`the commits could not be read (${res.status})`);
     body = await res.json();
   } catch (err) {
@@ -360,9 +358,8 @@ async function refreshHistory(pr) {
   const rows = commits.map(c => {
     const short = esc(c.sha.slice(0, 9));
     // An unpushed commit has no page on GitHub to link to.
-    const sha = c.unpushed || !pr.url
-      ? `<span class="headsha">${short}</span>`
-      : `<a class="headsha" href="${esc(safeHref(pr.url))}/commits/${esc(c.sha)}" target="_blank" rel="noreferrer">${short}</a>`;
+    const page = !c.unpushed && safeHref(pr.url) && `${pr.url}/commits/${c.sha}`;
+    const sha = extLink(page, `class="headsha"`, short);
     const when = c.ts ? ` · ${ageSpan(c.ts, "", true)} ago` : "";
     return `<div class="headrow${c.unpushed ? " ahead" : ""}">
       <span class="headlabel">${c.unpushed ? "local" : ""}</span>${sha}

@@ -68,7 +68,7 @@ async function reprioritize(pid, arrival, to, from, pool) {
   try {
     const res = await fetch("/api/reprioritize", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN },
+      headers: { "Content-Type": "application/json" },
       // The pool travels with the request: with more than one queue, a rewrite
       // that does not name its own would land in the control script's default.
       body: JSON.stringify({

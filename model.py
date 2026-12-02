@@ -49,6 +49,11 @@ def jsonable(value: Any) -> Any:
     return value
 
 
+def find_pull(pulls: list[dict], number: str) -> dict | None:
+    """The pull request numbered `number` in a snapshot's `pulls`, or None."""
+    return next((p for p in pulls if str(p.get("number")) == str(number)), None)
+
+
 @dataclass(frozen=True)
 class Panel:
     """One provider's contribution to the snapshot, with its own honesty flags.

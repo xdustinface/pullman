@@ -2445,6 +2445,59 @@ print('swept' if not old.exists() else 'kept')
 [ "$OUT" = "swept" ] \
     && pass "and a drop past its TTL is swept by the next one" || fail "drop sweep: $OUT"
 
+section "a store write replaces the file whole, even with two writers"
+
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import json, os, pathlib, threading
+from providers import write_json
+d = pathlib.Path('$STATE_HOME/writes')
+d.mkdir()
+path = d / 'store.json'
+write_json(path, {'a': 1}, pretty=True)
+print('pretty', repr(path.read_text()))
+errors = []
+def write(n):
+    try:
+        for i in range(200):
+            write_json(path, {'writer': n, 'i': i})
+    except Exception as exc:
+        errors.append(repr(exc))
+threads = [threading.Thread(target=write, args=(n,)) for n in range(4)]
+for t in threads: t.start()
+for t in threads: t.join()
+print('errors', errors)
+print('whole', sorted(json.loads(path.read_text())))
+try:
+    write_json(path, {'bad': {1, 2}})
+except TypeError:
+    print('refused')
+print('left', sorted(os.listdir(d)))
+print('kept', json.loads(path.read_text())['i'])
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1p)" = "pretty '{\n  \"a\": 1\n}\n'" ] \
+    && pass "a pretty store is indented and ends in a newline" || fail "pretty: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "errors []" ] && [ "$(echo "$OUT" | sed -n 3p)" = "whole ['i', 'writer']" ] \
+    && pass "four threads writing one store never collide on a temp file" || fail "racing writers: $OUT"
+[ "$(echo "$OUT" | sed -n 4,6p | tr '\n' ' ')" = "refused left ['store.json'] kept 199 " ] \
+    && pass "a value that will not serialise leaves the old file and no temp behind" || fail "bad value: $OUT"
+
+section "a pull request number is ASCII digits and nothing else"
+
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+from actions import ActionError, pr_number
+for value in ['12', ' #4467 ', 1234]:
+    print(repr(pr_number(value)))
+for value in ['²', '١٢', '', '#', '12a', '-3', '12345678', None]:
+    try:
+        print('accepted', repr(pr_number(value)))
+    except ActionError as exc:
+        print('refused', exc.status)
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1,3p | tr '\n' ' ')" = "'12' '4467' '1234' " ] \
+    && pass "a number, with or without its #, comes back as its digits" || fail "accepted: $OUT"
+[ "$(echo "$OUT" | sed -n '4,$p' | sort -u)" = "refused 400" ] \
+    && pass "other Unicode digits, signs, blanks and over-long numbers are refused" || fail "refused: $OUT"
+
 section "removing a saved prompt"
 
 # Remove is keyed by the prompt's own id, and the pull-request view is keyed by
@@ -3447,6 +3500,11 @@ else
         fail "pr markdown: $(echo "$OUT" | grep -A1 FAIL | head -6 | tr '\n' ' ')"
     fi
 fi
+# `safeHref` answers "" for a refused URL, and `href=""` opens the board itself.
+# Links from data go through `extLink`, which renders no anchor in that case.
+grep -qF 'href="${esc(safeHref(' "$PAGE_SRC" \
+    && fail "a link still puts safeHref's answer straight into an href" \
+    || pass "no link puts a refused URL into an href"
 
 section "a run that died is judged stale like one that stopped"
 

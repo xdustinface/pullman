@@ -74,5 +74,29 @@ check("safeHref of nothing is empty", safeHref(undefined), "");
 check("esc escapes a single quote, so a single-quoted attribute holds",
   esc(`a'b"c<d>&`), "a&#39;b&quot;c&lt;d&gt;&amp;");
 
+// A refused URL renders no link at all. `href=""` would open the board itself.
+check("extLink links a GitHub URL",
+  extLink("https://github.com/o/r/pull/1", `class="x"`, "go"),
+  `<a class="x" href="https://github.com/o/r/pull/1" target="_blank" rel="noreferrer">go</a>`);
+check("extLink renders a refused URL as text", extLink("javascript:alert(1)", `class="x"`, "go"),
+  `<span class="x">go</span>`);
+check("and a missing one", extLink("", `class="x"`, "go"), `<span class="x">go</span>`);
+check("or as nothing when the link is all there is", extLink(undefined, `class="x"`, "go", ""), "");
+for (const url of ["javascript:alert(1)", "", undefined]) {
+  const chip = prChip("b", { b: { url, number: 5, title: "t" } });
+  check(`a PR chip for ${JSON.stringify(url)} is text`, /<a|href/.test(chip) ? chip : "text", "text");
+  const overview = ghOverviewHTML({ url, number: 5, body: "" });
+  check(`and the overview offers no GitHub link for it`,
+    /href|Open on GitHub/.test(overview) ? overview : "none", "none");
+}
+
+// One layer of entities per pass, so a long chain must not cost a pass per layer.
+const chain = "&" + "amp;".repeat(100000) + "#106;avascript:alert(1)";
+const started = Date.now();
+check("a long entity chain is refused", safeHref(chain), "");
+check("and refused quickly", Date.now() - started < 500, true);
+check("a doubly escaped https URL still passes",
+  safeHref("https&amp;#58;//example.test"), "https&amp;#58;//example.test");
+
 console.log(fails ? "\n" + fails + " failed" : "\nall markdown checks passed");
 process.exit(fails ? 1 : 0);

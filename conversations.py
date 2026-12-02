@@ -92,7 +92,7 @@ def _scan() -> dict[str, list[int]]:
     worse than the fault this module fixes.
     """
     try:
-        proc = subprocess.run(  # noqa: S603 - fixed argv
+        proc = subprocess.run(
             ["ps", "-axww", "-o", "pid=,command="],
             capture_output=True,
             text=True,
@@ -344,39 +344,6 @@ def _entry_text(obj: dict) -> tuple[str, str] | None:
     blocks = [text for text in (_prose(b) for b in blocks) if text]
     text = "\n\n".join(blocks)
     return (role, text) if text else None
-
-
-def prose_count(cid: str) -> int | None:
-    """How many prose entries the conversation holds, or None when it cannot say.
-
-    A fingerprint, not a message count: one turn writes several entries and
-    that is fine, because the only question asked of this is "has the
-    conversation grown since the last time a pane reprinted it". It counts
-    exactly what `transcript_text` renders, so the CLI's own bookkeeping —
-    which a resume appends freely — never moves it, and only a real turn does.
-
-    None means the conversation cannot be found at all, which callers treat as
-    "nothing to resume from": relaunching a session whose conversation is gone
-    would hand `--resume` nothing and open a blank one over the history.
-    """
-    if not cid or not CONVERSATION_RE.fullmatch(cid):
-        return None
-    matches = sorted(PROJECTS_DIR.glob(f"*/{cid}.jsonl"))
-    if not matches:
-        return None
-    path = max(matches, key=lambda p: p.stat().st_mtime if p.exists() else 0)
-    count = 0
-    try:
-        with path.open("r", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                try:
-                    if _entry_text(json.loads(line)) is not None:
-                        count += 1
-                except ValueError:
-                    continue
-    except OSError:
-        return None
-    return count
 
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")

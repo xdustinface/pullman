@@ -66,7 +66,7 @@ class AccountsProvider:
         """
         if self.refreshing():
             return False
-        self._refresh = subprocess.Popen(
+        self._refresh = subprocess.Popen(  # noqa: S603 - the command is the board's config
             [str(self.cfg.command), "refresh"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,

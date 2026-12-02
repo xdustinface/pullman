@@ -53,6 +53,7 @@ import workflow
 from actions import (
     RESUMABLE_KINDS,
     ActionError,
+    ActionResult,
     account_action,
     attach_terminal,
     backlog_action,
@@ -64,6 +65,7 @@ from actions import (
     move_command,
     move_session,
     park_sessions,
+    pr_number,
     reap_detached,
     reprioritize,
     reveal_path,
@@ -82,8 +84,8 @@ from actions import (
 )
 from snapshot import HISTORY_LIMIT, Board, branch_history
 
-TOKEN_HEADER = "X-Board-Token"
-TOKEN_PARAM = "t"
+TOKEN_HEADER = "X-Board-Token"  # noqa: S105 - a header name, not a secret
+TOKEN_PARAM = "t"  # noqa: S105 - a query parameter name, not a secret
 # How often the board tidies after itself. The reaping itself lives in
 # sessions.py and terminals.py; this is only the cadence.
 #
@@ -246,12 +248,6 @@ class BoardServer(ThreadingHTTPServer):
         self.move_waiting: dict[str, str] = {}
         # When sessions were last checked for having outlived the macOS login.
         self.login_checked_at = 0.0
-        # What the page measured about itself in the browser actually showing
-        # it. A headless render of the same markup answered "fits" while the
-        # window on the desk did not, so the only trustworthy measurement is
-        # one the real tab takes and posts back. Bounded and in memory: this is
-        # a diagnostic, never board state.
-        self.viewport_reports: list[dict] = []
         # What the browser is given to hold, derived from the token rather than
         # being the token: a cookie is the one credential that leaves this
         # process, so the token itself never has to. Deriving it rather than
@@ -288,7 +284,7 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     # -- plumbing ----------------------------------------------------------
 
-    def log_message(self, fmt: str, *args) -> None:  # noqa: ARG002 - quiet by design
+    def log_message(self, fmt: str, *args) -> None:
         """Stay quiet. A status board that narrates every 2s poll is unreadable."""
 
     def _send(self, status: int, body: bytes, content_type: str, extra: dict | None = None) -> None:
@@ -307,6 +303,12 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _json(self, status: int, payload: dict, extra: dict | None = None) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         self._send(status, body, "application/json; charset=utf-8", extra)
+
+    def _reply(
+        self, result: ActionResult, extra: dict | None = None, status: int = HTTPStatus.OK
+    ) -> None:
+        """Answer with an action's outcome, plus whatever fields that action adds."""
+        self._json(status, {"ok": result.ok, "message": result.message, **(extra or {})})
 
     def _error(self, status: int, message: str, retry: bool = False) -> None:
         body = {"error": message}
@@ -403,7 +405,7 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     # -- routes ------------------------------------------------------------
 
-    def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler's contract
+    def do_GET(self) -> None:
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query)
         if not self._host_ok():
@@ -468,8 +470,6 @@ class BoardHandler(BaseHTTPRequestHandler):
             self._state()
         elif route == "/api/history":
             self._history(query)
-        elif route == "/api/viewport":
-            self._json(HTTPStatus.OK, {"reports": self.server.viewport_reports})
         elif route == "/api/search":
             self._search(query)
         elif route == "/api/clipboard/files":
@@ -483,7 +483,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         else:
             self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
 
-    def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler's contract
+    def do_POST(self) -> None:
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query)
         if not self._host_ok():
@@ -529,7 +529,7 @@ class BoardHandler(BaseHTTPRequestHandler):
                 self._adb_pair(payload)
             elif route == "/api/settings":
                 result = settings_action(payload, self.server.board.lane_pool())
-                self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
+                self._reply(result)
             elif route == "/api/session":
                 self._session(payload)
             elif route == "/api/ask":
@@ -548,14 +548,12 @@ class BoardHandler(BaseHTTPRequestHandler):
                 self._gate(payload)
             elif route == "/api/refresh":
                 self._refresh(payload)
-            elif route == "/api/viewport":
-                self._viewport(payload)
             elif route == "/api/clipboard":
                 result = set_clipboard(payload)
-                self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
+                self._reply(result)
             elif route == "/api/reveal":
                 result = reveal_path(payload)
-                self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
+                self._reply(result)
             else:
                 self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
         except ActionError as exc:
@@ -682,23 +680,6 @@ class BoardHandler(BaseHTTPRequestHandler):
             return
         self._json(HTTPStatus.OK, state, {"ETag": etag})
 
-    def _viewport(self, payload: dict) -> None:
-        """Record what the page measured about itself, in the real browser.
-
-        Kept to the last few reports so a resize sweep is legible, and stamped
-        with the page version the tab is running: a report from a stale tab
-        describes a stylesheet that is no longer on disk, and reading it as
-        current is the specific mistake this endpoint exists to prevent.
-        """
-        report = {
-            "at": time.time(),
-            "page_version": page_version(),
-            **{k: v for k, v in payload.items() if isinstance(v, (int, float, str, bool, list))},
-        }
-        self.server.viewport_reports.append(report)
-        del self.server.viewport_reports[:-8]
-        self._json(HTTPStatus.OK, {"ok": True})
-
     def _history(self, query: dict) -> None:
         try:
             limit = max(1, min(2000, int((query.get("n") or ["200"])[0])))
@@ -724,9 +705,10 @@ class BoardHandler(BaseHTTPRequestHandler):
         # the cached panel and the next poll shows the slot as starting rather
         # than as whatever it held before.
         board.cache.expire("appruns")
-        self._json(
+        self._reply(
+            result,
+            {"command": result.command},
             HTTPStatus.OK if result.ok else HTTPStatus.CONFLICT,
-            {"ok": result.ok, "message": result.message, "command": result.command},
         )
 
     def _account(self, payload: dict) -> None:
@@ -738,7 +720,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         # The next poll must show the account that is active now, not the one
         # cached before the click.
         board.cache.expire("accounts")
-        self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
+        self._reply(result)
 
     def _stop_run(self, payload: dict) -> None:
         board = self.server.board
@@ -747,7 +729,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             raise ActionError("the app runner is not configured", 409)
         result = stop_run(cfg.dir, cfg.platforms, payload)
         board.cache.expire("appruns")
-        self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
+        self._reply(result)
 
     def _session(self, payload: dict) -> None:
         """Open a PR's session, or type one of its commands into it."""
@@ -755,8 +737,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         # The pull request's own worktree when the board knows one, so `/rebase`
         # and `/check` act on that branch rather than on whatever tree the board
         # itself happens to be running from.
-        wanted = str(payload.get("pr", "")).strip().lstrip("#")
-        tree = self._pull_worktree(board, wanted) if wanted.isdigit() else None
+        tree = self._pull_worktree(board, pr_number(payload.get("pr")))
         pulls = board.snapshot().get("pulls") or []
         result = session_action(board.cfg.repo_root, payload, cwd=tree, pulls=pulls)
         # The live-session list is cached for ten seconds, so without this the
@@ -775,19 +756,13 @@ class BoardHandler(BaseHTTPRequestHandler):
         # the field never gets an iTerm window raised over their screen.
         if payload.get("attach", False):
             attach_terminal(result.command[0])
-        self._json(
-            HTTPStatus.OK,
-            {"ok": result.ok, "message": result.message, "session": result.command[0]},
-        )
+        self._reply(result, {"session": result.command[0]})
 
     def _ask(self, payload: dict) -> None:
         """Open the ask session, starting it, or a fresh chat in it, as asked."""
         result = start_ask(self.server.board.cfg.repo_root, fresh=bool(payload.get("fresh")))
         self.server.board.forget_sessions()
-        self._json(
-            HTTPStatus.OK,
-            {"ok": result.ok, "message": result.message, "session": result.command[0]},
-        )
+        self._reply(result, {"session": result.command[0]})
 
     def _coordinator(self, payload: dict) -> None:
         """Open the coordinator, starting it, or a fresh conversation in it, as asked.
@@ -807,10 +782,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             board.cfg.repo_root, prompt, fresh=bool(payload.get("fresh")), model=cfg.model
         )
         board.forget_sessions()
-        self._json(
-            HTTPStatus.OK,
-            {"ok": result.ok, "message": result.message, "session": result.command[0]},
-        )
+        self._reply(result, {"session": result.command[0]})
 
     def _sessions_list(self, query: dict) -> None:
         """Which sessions exist, optionally for one pull request.
@@ -831,12 +803,12 @@ class BoardHandler(BaseHTTPRequestHandler):
         """The saved-prompt list: add, remove, or start one as a /pr session."""
         result, session = todo_action(self.server.board.cfg.repo_root, payload)
         self.server.board.forget_sessions()
-        body = {"ok": result.ok, "message": result.message}
+        extra = {}
         if session:
-            body["session"] = session
+            extra["session"] = session
         if str(payload.get("action", "")) == "remove" and result.command:
-            body["removed"] = result.command[0]
-        self._json(HTTPStatus.OK, body)
+            extra["removed"] = result.command[0]
+        self._reply(result, extra)
 
     def _backlog(self, query: dict) -> None:
         """One session's queued prompts, read when its drawer is opened.
@@ -869,9 +841,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             self.server.attention.rearm(result.command[0], time.time())
         # Answered from the store rather than from what the page believed, so a
         # drawer never renders an order the disk disagrees with.
-        body = {"ok": result.ok, "message": result.message}
-        body.update(backlog.load(subject))
-        self._json(HTTPStatus.OK, body)
+        self._reply(result, backlog.load(subject))
 
     def _pin(self, payload: dict) -> None:
         """Hold a pull request at the top of its column, or let it fall back.
@@ -880,9 +850,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         note about it and lives in the per-PR record beside the verdict and the
         gate rather than on the pull itself.
         """
-        number = str(payload.get("pr", "")).strip()
-        if not number.isdigit():
-            raise ActionError("pr must be a pull request number")
+        number = pr_number(payload.get("pr"))
         workflow.set_pinned(number, bool(payload.get("pinned")))
         self._json(HTTPStatus.OK, {"ok": True, "pinned": workflow.pinned(number)})
 
@@ -894,9 +862,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         conversations survive eviction (each session's minted id resumes), so
         this loses a screen entry, never history.
         """
-        number = str(payload.get("pr", "")).strip()
-        if not number.isdigit():
-            raise ActionError("pr must be a pull request number")
+        number = pr_number(payload.get("pr"))
         board = self.server.board
         engine = backends.current()
         held = [s for s in engine.live() if s.pr == number]
@@ -906,10 +872,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         # them is what removes it. The conversations outlive them, so recording
         # which kinds were here is what lets the card be put back with its
         # history rather than as an empty stub.
-        pull = next(
-            (p for p in board.snapshot().get("pulls") or [] if str(p.get("number")) == number),
-            None,
-        )
+        pull = board.pull(number)
         workflow.remember_dismissed(
             number,
             str(payload.get("title", "")).strip(),
@@ -956,14 +919,9 @@ class BoardHandler(BaseHTTPRequestHandler):
         which is the exit, not a park, and it reaps rather than resumes. Saying
         so is better than doing something the button does not claim to do.
         """
-        number = str(payload.get("pr", "")).strip()
-        if not number.isdigit():
-            raise ActionError("pr must be a pull request number")
+        number = pr_number(payload.get("pr"))
         board = self.server.board
-        pull = next(
-            (p for p in board.snapshot().get("pulls") or [] if str(p.get("number")) == number),
-            None,
-        )
+        pull = board.pull(number)
         if pull is not None and pull.get("state") and pull["state"] != "OPEN":
             raise ActionError(
                 f"#{number} is {str(pull['state']).lower()}, and its card is drawn from these "
@@ -996,9 +954,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         sessions and failing on the third would otherwise leave the pull request
         half restored and still in the list offering to do it again.
         """
-        number = str(payload.get("pr", "")).strip()
-        if not number.isdigit():
-            raise ActionError("pr must be a pull request number")
+        number = pr_number(payload.get("pr"))
         entry = next((e for e in workflow.recently_dismissed() if str(e.get("pr")) == number), None)
         if entry is None:
             raise ActionError(f"#{number} is not in the list of removed pull requests", 404)
@@ -1080,17 +1036,15 @@ class BoardHandler(BaseHTTPRequestHandler):
         the snapshot's worktrees and then against git's, since a worktree made
         with the pull is newer than the snapshot too.
         """
-        snap = board.snapshot()
-        for pull in snap.get("pulls") or []:
-            if str(pull.get("number")) == number:
-                if pull.get("worktree"):
-                    return Path(pull["worktree"])
-                branch = branch or str(pull.get("branch") or "").strip()
+        pull = board.pull(number) or {}
+        if pull.get("worktree"):
+            return Path(pull["worktree"])
+        branch = branch or str(pull.get("branch") or "").strip()
         if not branch and board.github is not None:
             branch = str((board.github.lookup(number) or {}).get("headRefName") or "").strip()
         if not branch:
             return None
-        for tree in snap.get("worktrees") or []:
+        for tree in board.snapshot().get("worktrees") or []:
             if tree.get("branch") == branch and tree.get("path"):
                 return Path(tree["path"])
         provider = getattr(board, "worktrees", None)
@@ -1269,7 +1223,7 @@ class BoardHandler(BaseHTTPRequestHandler):
                 continue
             if not sess.is_review:
                 continue
-            record = workflow._load(pr)  # noqa: SLF001 - same package, shared store
+            record = workflow._load(pr)
             review = record.get("review") or {}
             head = str(by_pr[pr].get("head_sha") or "")
             if review.get("verdict") and review.get("sha") == head:
@@ -1555,11 +1509,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         The review's session is reclaimed when it goes idle, so the findings
         outlive it here — a verdict with nothing behind it is half an answer.
         """
-        pr = str((query.get("pr") or [""])[0]).strip().lstrip("#")
-        if not pr.isdigit():
-            self._error(HTTPStatus.BAD_REQUEST, "pr must be a pull request number")
-            return
-        record = workflow._load(pr)  # noqa: SLF001 - same package, shared store
+        pr = pr_number((query.get("pr") or [""])[0])
+        record = workflow._load(pr)
         # Which conversations behind that output can still be reopened, so the
         # page only offers to bring back something that is really there.
         # Resolved against the pull request's own worktree, since that is where
@@ -1571,12 +1522,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         # it — which is how pressing Converge cost a session pointer that had to
         # be recovered by hand.
         board = self.server.board
-        tree = None
-        for pull in board.snapshot().get("pulls") or []:
-            if str(pull.get("number")) == pr:
-                if pull.get("worktree"):
-                    tree = Path(pull["worktree"])
-                break
+        worktree = (board.pull(pr) or {}).get("worktree")
+        tree = Path(worktree) if worktree else None
         # And the main checkout, because a `/pr` run launches there and works in
         # the worktree from there, so its conversation is filed against the
         # checkout. Asking only about the worktree is what reported "nothing to
@@ -1603,18 +1550,12 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     def _gate(self, payload: dict) -> None:
         board = self.server.board
-        wanted = str(payload.get("pr", "")).strip().lstrip("#")
-        tree = None
-        sha = ""
-        for pull in board.snapshot().get("pulls") or []:
-            if str(pull.get("number")) == wanted:
-                sha = str(pull.get("head_sha") or "")
-                if pull.get("worktree"):
-                    tree = Path(pull["worktree"])
-                break
-        payload = {**payload, "sha": sha}
+        wanted = pr_number(payload.get("pr"))
+        pull = board.pull(wanted) or {}
+        tree = Path(pull["worktree"]) if pull.get("worktree") else None
+        payload = {**payload, "sha": str(pull.get("head_sha") or "")}
         result = start_gate(payload, cwd=tree)
-        self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
+        self._reply(result)
 
     # -- terminal ----------------------------------------------------------
 
@@ -1673,11 +1614,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         read fails, because an unreachable GitHub is a drawer that says it has
         nothing to show, not a broken board.
         """
-        number = (query.get("number") or [""])[0].strip()
         # It reaches a `gh` argument, so it is a number or it is refused.
-        if not number.isdigit():
-            self._error(HTTPStatus.BAD_REQUEST, "that is not a pull request number")
-            return
+        number = pr_number((query.get("number") or [""])[0])
         provider = self.server.board.github
         detail = provider.detail(number) if provider is not None else None
         self._json(HTTPStatus.OK, detail or {"body": "", "issues": []})
@@ -1690,10 +1628,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         """
         number = (query.get("number") or [""])[0].strip()
         board = self.server.board
-        pull = next(
-            (p for p in board.snapshot().get("pulls") or [] if str(p.get("number")) == number),
-            None,
-        )
+        pull = board.pull(number)
         if pull is None:
             self._error(
                 HTTPStatus.NOT_FOUND, "that pull request is not in the board's current read"
@@ -2116,7 +2051,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         board = self.server.board
         # A request names its queue, since a machine can run more than one. An
         # unnamed one means the default pool, which is what a single-pool board
-        # and every older page send.
+        # sends.
         wanted = str(payload.get("pool", "") or "").strip()
         providers = [board.slots, *board.extra_slots] if board.slots else []
         provider = next((p for p in providers if p.name == wanted), None) if wanted else board.slots
@@ -2131,14 +2066,10 @@ class BoardHandler(BaseHTTPRequestHandler):
         )
         board.cache.expire("pool:lanes")
         board.cache.expire("history")
-        self._json(
+        self._reply(
+            result,
+            {"exit_code": result.exit_code, "command": result.command},
             HTTPStatus.OK if result.ok else HTTPStatus.CONFLICT,
-            {
-                "ok": result.ok,
-                "exit_code": result.exit_code,
-                "message": result.message,
-                "command": result.command,
-            },
         )
 
     def _refresh(self, payload: dict) -> None:

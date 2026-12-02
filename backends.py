@@ -27,6 +27,7 @@ from typing import Protocol, runtime_checkable
 
 import sessions
 import todos
+from providers import write_json
 
 
 @runtime_checkable
@@ -501,6 +502,7 @@ class ZmxBackend(PoolPolicy):
                 # that is nothing of the sort. Named here rather than left to
                 # chance because it decides what colour the session renders in.
                 env={**os.environ, "TERM": "xterm-256color", "COLORTERM": "truecolor"},
+                check=False,
             )
         except subprocess.TimeoutExpired as exc:
             raise sessions.SessionError(
@@ -861,9 +863,7 @@ class ZmxBackend(PoolPolicy):
         if path is None:
             return False
         try:
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"cols": int(cols), "rows": int(rows)}), "utf-8")
-            tmp.replace(path)
+            write_json(path, {"cols": int(cols), "rows": int(rows)})
         except OSError:
             return False
         return True

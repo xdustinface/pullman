@@ -41,6 +41,7 @@ from pathlib import Path
 import attention
 import sessions
 import todos
+from providers import write_json
 from providers.processes import subtree_pids
 
 # What a session is, for the move: relaunch it now, leave it until it settles,
@@ -107,10 +108,7 @@ def _path() -> Path:
 
 def _write(record: dict) -> None:
     with contextlib.suppress(OSError):
-        path = _path()
-        tmp = path.with_suffix(f".tmp-{os.getpid()}-{threading.get_ident()}")
-        tmp.write_text(json.dumps(record), "utf-8")
-        tmp.replace(path)
+        write_json(_path(), record)
 
 
 def _read() -> dict | None:
@@ -400,7 +398,7 @@ def process_table() -> list[dict] | None:
     Claude running anywhere, which settles every owed session as moved.
     """
     try:
-        out = subprocess.run(  # noqa: S603 - fixed argv
+        out = subprocess.run(
             ["ps", "-Ao", "pid=,ppid=,uid=,lstart=,command="],
             capture_output=True,
             text=True,

@@ -50,7 +50,7 @@ import devred
 import sessions
 import todos
 import workflow
-from providers import run
+from providers import run, write_json
 from providers.processes import PRESSURE_ARGV, pressure_name, pressure_rank
 
 TICK_SECONDS = 60.0
@@ -222,9 +222,7 @@ def store(record: dict) -> None:
     with contextlib.suppress(OSError):
         path = directory() / RECORD
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(record), "utf-8")
-        tmp.replace(path)
+        write_json(path, record)
 
 
 def read_report() -> dict | None:

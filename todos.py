@@ -12,12 +12,14 @@ list rather than half a file.
 
 from __future__ import annotations
 
+import contextlib
 import json
-import os
 import subprocess
 import time
 import uuid
 from pathlib import Path
+
+from providers import write_json
 
 # A saved prompt is bounded because it is typed into a session as one line and
 # carried in this file, which every poll reads. Neither is what 4000 was: that
@@ -76,6 +78,7 @@ def main_checkout(repo_root: Path) -> Path:
             capture_output=True,
             text=True,
             timeout=10,
+            check=False,
         )
         common = proc.stdout.strip()
         if proc.returncode == 0 and common:
@@ -141,10 +144,7 @@ def load() -> list[dict]:
 
 
 def save(items: list[dict]) -> None:
-    path = _path()
-    tmp = path.with_suffix(f".tmp-{os.getpid()}")
-    tmp.write_text(json.dumps(items, indent=2) + "\n", "utf-8")
-    tmp.replace(path)
+    write_json(_path(), items, pretty=True)
 
 
 def _clean_model(value: object) -> str | None:
@@ -386,12 +386,8 @@ def remove(item_id: str) -> dict | None:
     except (OSError, ValueError):
         held = []
     held.insert(0, {**gone, "removed_at": time.time()})
-    tmp = trash.with_suffix(f".tmp-{os.getpid()}")
-    try:
-        tmp.write_text(json.dumps(held[:MAX_TRASH], indent=2) + "\n", "utf-8")
-        tmp.replace(trash)
-    except OSError:
-        pass
+    with contextlib.suppress(OSError):
+        write_json(trash, held[:MAX_TRASH], pretty=True)
     return gone
 
 

@@ -340,8 +340,12 @@ def _process_table() -> list[dict] | None:
     operator would be told it was stopped while it kept its lane.
     """
     try:
-        out = subprocess.run(  # noqa: S603 - fixed argv
-            ["ps", "-Ao", "pid=,ppid=,command="], capture_output=True, text=True, timeout=15
+        out = subprocess.run(
+            ["ps", "-Ao", "pid=,ppid=,command="],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return None

@@ -19,11 +19,11 @@ mid-save leaves the previous choice rather than half a file.
 from __future__ import annotations
 
 import json
-import os
 import re
 
 import lanes
 import todos
+from providers import write_json
 
 # The models the board is willing to launch, by their Claude CLI alias.
 #
@@ -82,10 +82,7 @@ def load() -> dict:
 
 
 def save(values: dict) -> None:
-    path = _path()
-    tmp = path.with_suffix(f".tmp-{os.getpid()}")
-    tmp.write_text(json.dumps(values, indent=2) + "\n", "utf-8")
-    tmp.replace(path)
+    write_json(_path(), values, pretty=True)
 
 
 def model() -> str | None:

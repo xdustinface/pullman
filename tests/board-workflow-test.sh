@@ -362,20 +362,15 @@ out=$(py "
 import actions
 from pathlib import Path
 cases = [
-    # A bare 'ios' predates the second iOS lane and is resolved by where the
-    # build lands, exactly as the runner resolves its own — so an old caller's
-    # simulator run still reaches the simulator lane rather than being refused
-    # for not being the phone.
-    ({'platform': 'ios', 'pr': '9', 'device': 'ios18'}, 'no runner script is configured'),
-    ({'platform': 'ios', 'pr': '9', 'device': 'phone'}, 'no runner script is configured'),
-    # Named outright, which is what the board sends now.
+    # A run names its lane, and a bare platform is not one.
+    ({'platform': 'ios', 'pr': '9', 'device': 'phone'}, 'platform must be one of'),
     ({'platform': 'ios-sim', 'pr': '9', 'device': 'se'}, 'no runner script is configured'),
     ({'platform': 'ios-device', 'pr': '9', 'device': 'phone'}, 'no runner script is configured'),
     # A lane may only run its own devices. Crossing them would put one lane's
     # status in the other's file, which is the collision the split removes.
     ({'platform': 'ios-device', 'pr': '9', 'device': 'se'}, 'lane runs on'),
     ({'platform': 'ios-sim', 'pr': '9', 'device': 'phone'}, 'lane runs on'),
-    ({'platform': 'ios', 'pr': '9', 'device': 'emulator-5554'}, 'lane runs on'),
+    ({'platform': 'ios-device', 'pr': '9', 'device': 'emulator-5554'}, 'lane runs on'),
     ({'platform': 'android', 'pr': '9', 'device': 'serial; rm -rf /'}, 'adb serial'),
     ({'platform': 'android', 'pr': '9', 'device': 'adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp'}, 'no runner script is configured'),
 ]
@@ -385,7 +380,7 @@ for payload, want in cases:
     except actions.ActionError as e:
         print('ok' if want in str(e) else f'WRONG: {e}')
 ")
-[ "$(echo "$out" | grep -c '^ok$')" = "9" ] \
+[ "$(echo "$out" | grep -c '^ok$')" = "8" ] \
 	&& pass "good devices pass through, bad ones are refused before any process exists" \
 	|| fail "device validation: $out"
 
@@ -440,7 +435,6 @@ class Good:
 b = snapshot.Board.__new__(snapshot.Board)
 b._live_sessions = (0.0, [])
 b._live_read_ok = False
-b._live_reads_failed = 0
 b._sessions_epoch = 0
 # A successful read hands the conversation follow to the cache's pool, so the
 # stub needs one. Stubbed out rather than left to run: following means a \`ps\`
@@ -492,7 +486,6 @@ stale = [sessions.Session(name='patchly-pr-9-converge', pr='9', kind='converge',
 b = snapshot.Board.__new__(snapshot.Board)
 b._live_sessions = (0.0, [])
 b._live_read_ok = False
-b._live_reads_failed = 0
 b._sessions_epoch = 0
 b._memo = None
 b._memo_lock = threading.Lock()
@@ -991,6 +984,7 @@ sys.argv = ['board']
 import server
 
 class Snap:
+    pull = server.Board.pull
     def __init__(self, pulls, trees):
         self._s = {'pulls': pulls, 'worktrees': trees}
     def snapshot(self):
@@ -1061,6 +1055,7 @@ fresh.forget_sessions = lambda: None
 handler = types.SimpleNamespace(server=types.SimpleNamespace(board=fresh))
 handler._pull_worktree = lambda *a: server.BoardHandler._pull_worktree(handler, *a)
 handler._json = lambda status, body: None
+handler._reply = lambda *a: server.BoardHandler._reply(handler, *a)
 server.BoardHandler._session(handler, {'pr': '#8431', 'action': 'converge'})
 print('session', seen)
 " 2>&1)
@@ -1149,6 +1144,7 @@ server.session_action = fake_session_action
 class Board:
     github = None
     cfg = types.SimpleNamespace(repo_root=pathlib.Path('$WORK/h5'))
+    pull = server.Board.pull
     def snapshot(self): return {'pulls': [], 'worktrees': []}
     def forget_sessions(self): pass
 replies = []
@@ -1358,7 +1354,7 @@ try:
     print('session NO-ERROR')
 except actions.ActionError as e:
     print('session', 'restarting' in str(e))
-subject = backlog.subject_for(pr='5')
+subject = 'pr-5'
 backlog.add(subject, 'queued prompt')
 try:
     actions._backlog_run(subject, True)

@@ -574,23 +574,6 @@ def classify(
 XCODE_BUILD_SERVICES = ("XCBBuildService", "SWBBuildService")
 
 
-def _ancestor_reaching(rows_by_pid: dict[int, dict], pid: int, marker: str) -> bool:
-    """Whether this process's parent chain reaches a command containing `marker`."""
-    seen = {pid}
-    current = rows_by_pid.get(pid)
-    while current is not None:
-        parent = current["ppid"]
-        if parent in seen or parent <= 0:
-            return False
-        seen.add(parent)
-        current = rows_by_pid.get(parent)
-        if current is None:
-            return False
-        if marker in current["command"]:
-            return True
-    return False
-
-
 def subtree_pids(rows: list[dict], root: int) -> set[int]:
     """Every pid under `root`, inclusive. Used to keep one build from being counted twice."""
     children: dict[int, list[int]] = {}

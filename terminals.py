@@ -302,7 +302,7 @@ class Terminal:
         # date". The reader then resumes at the live edge and everything the new
         # terminal held is skipped: a hole, with its own earlier scrollback still
         # above it and new output arriving below.
-        global _EPOCH  # noqa: PLW0603 - one counter for the process
+        global _EPOCH
         _EPOCH += 1
         self.epoch = f"{_EPOCH:x}"
         # The size this pty was last actually told, so an unchanged one costs
@@ -346,7 +346,7 @@ class Terminal:
                 # there is no program yet to read the wrong answer.
                 with contextlib.suppress(OSError):
                     fcntl.ioctl(0, termios.TIOCSWINSZ, winsize)
-                os.execve(program, argv, env)
+                os.execve(program, argv, env)  # noqa: S606 - an argv list, never a shell
             finally:
                 os._exit(1)
         # Recorded rather than re-applied: the child already set exactly this, so
@@ -974,10 +974,3 @@ class Terminals:
                 gone.append(name)
                 term.close()
         return gone
-
-    def close_all(self) -> None:
-        with self.lock:
-            terms = list(self.live.values())
-            self.live.clear()
-        for term in terms:
-            term.close()

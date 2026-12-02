@@ -1,4 +1,4 @@
-"""State providers, plus the few helpers they all need.
+"""State providers, plus the few helpers they and the rest of the board share.
 
 Every provider is independently optional. The board asks for the ones the config
 names and renders an explicit "not configured" panel for the ones it does not,
@@ -8,8 +8,10 @@ pool panel rather than a pool panel claiming every device is free.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -51,6 +53,26 @@ def read_lines(path: Path, count: int) -> list[str] | None:
     return lines
 
 
+def write_json(path: Path, value: object, *, pretty: bool = False) -> None:
+    """Replace `path` with `value` as JSON, so a reader sees the old file or the new one.
+
+    The temp name is unique because two threads can write one store at once, and
+    a shared name lets one rename the other's half-written file into place.
+    `pretty` indents for the stores a person is expected to read by hand.
+    """
+    text = json.dumps(value, indent=2) + "\n" if pretty else json.dumps(value)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
 def as_int(value: str) -> int | None:
     try:
         return int(value)
@@ -68,7 +90,7 @@ def as_float(value: str) -> float | None:
 def run(argv: list[str], *, cwd: Path | None = None, timeout: float = 30.0) -> str:
     """Run a command and return stdout, raising a readable error on failure."""
     try:
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: S603 - an argv list, never a shell
             argv,
             cwd=str(cwd) if cwd else None,
             capture_output=True,

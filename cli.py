@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
 
 # A stable token means one bookmarkable URL that survives a restart, instead of
 # a fresh one to go and find every time the board comes back.
-TOKEN_ENV = "PATCHLY_BOARD_TOKEN"
+TOKEN_ENV = "PATCHLY_BOARD_TOKEN"  # noqa: S105 - a variable name, not a secret
 # The token is what stands between a page in this browser and a surface that can
 # reorder builds and put a build on a phone, so a short one is refused outright
 # rather than quietly accepted: a stable secret is guessable for as long as it

@@ -37,6 +37,7 @@ import settings
 import state
 import todos
 import workflow
+from model import find_pull
 
 PID_RE = re.compile(r"^[0-9]{1,7}$")
 ARRIVAL_RE = re.compile(r"^[0-9]{1,12}$")
@@ -96,7 +97,6 @@ class ActionResult:
     command: list[str]
 
 
-PLATFORMS = ("ios", "android", "mac")
 # A lane is a thing that can be running on its own: its own build worktree, its
 # own status, its own log. iOS is two of them, because the phone and a simulator
 # are independent work and are wanted together — one for how it really feels,
@@ -113,22 +113,6 @@ LANE_PLATFORM = {
     "android": "android",
 }
 LANES = tuple(LANE_PLATFORM)
-
-
-def resolve_lane(named: str, device: str = "") -> str:
-    """The lane a request means, given what it named and what it targets.
-
-    A caller may name the lane outright, which is what the board does now. A
-    bare `ios` is the name the wire had before there was a second iOS lane, and
-    it is resolved the same way `app-run.sh` resolves its own: by where the build
-    lands. Mapping it to the phone unconditionally would refuse every simulator
-    run started by a page older than this change, or by anything else still
-    speaking the old shape — the request is not ambiguous, it just predates the
-    distinction.
-    """
-    if named != "ios":
-        return named
-    return "ios-device" if device in ("", "phone") else "ios-sim"
 
 
 # A ready device in `adb devices -l`: its serial, then `device`, then its tags.
@@ -212,6 +196,20 @@ def one_row_per_phone(attached: list[dict]) -> list[dict]:
 
 
 PR_RE = re.compile(r"^[0-9]{1,7}$")
+
+
+def pr_number(value: object) -> str:
+    """`value` as a pull request number, or an `ActionError` refusing it.
+
+    A regex rather than `str.isdigit`, which also accepts digits such as `²`
+    that would then reach a file name or a `gh` argument.
+    """
+    pr = str(value if value is not None else "").strip().lstrip("#")
+    if not PR_RE.match(pr):
+        raise ActionError("pr must be a pull request number")
+    return pr
+
+
 # What a git ref may be built from. Deliberately the same set `app-run.sh`
 # already refuses anything outside, so a ref the runner would reject is refused
 # here with something to read rather than dying inside a detached build.
@@ -219,17 +217,10 @@ REF_RE = re.compile(r"^[A-Za-z0-9._/-]{1,120}$")
 # iOS runs target the phone or one of the pinned simulator profiles; Android
 # targets an adb serial, whose alphabet includes a wireless serial's dots,
 # colons and dashes.
-# Every target `list_devices` offers for iOS has to appear here as well, because
-# this is what `start_run` validates a pick against — a target the picker shows
-# and this tuple omits is refused before the runner it was added to is ever
-# reached, and the refusal names this list, so it reads as the picker offering
-# something that does not exist. `ipad` was exactly that for the life of the
-# branch that added it.
-IOS_DEVICES = ("phone", "mac", "latest", "ipad", "se", "ios18", "ios17", "ios16", "ios15")
-# Which of those belong to which lane. The split is the whole point: a lane that
-# could start a run on the other's device would put its status in the other's
-# file and the two would overwrite each other again, which is the fault this
-# exists to remove.
+# Which targets belong to which lane, and what `start_run` validates a pick
+# against, so every target `list_devices` offers must appear here. The split is
+# the whole point: a lane that could start a run on the other's device would put
+# its status in the other's file and the two would overwrite each other again.
 LANE_DEVICES = {
     "ios-device": ("phone",),
     "ios-sim": ("latest", "ipad", "se", "ios18", "ios17", "ios16", "ios15"),
@@ -285,8 +276,12 @@ def list_devices() -> dict:
     # its build. Left unset when `devicectl` cannot answer, which the page reads
     # as unknown rather than as gone.
     try:
-        proc = subprocess.run(  # noqa: S603 - fixed argv
-            ["xcrun", "devicectl", "list", "devices"], capture_output=True, text=True, timeout=10
+        proc = subprocess.run(
+            ["xcrun", "devicectl", "list", "devices"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
         )
         if proc.returncode == 0:
             phone["available"] = iphone_available(proc.stdout)
@@ -316,7 +311,12 @@ def list_devices() -> dict:
         # agent fleet as though it were the operator's own devices.
         env = {k: v for k, v in os.environ.items() if k != "ANDROID_AVD_HOME"}
         proc = subprocess.run(  # noqa: S603 - fixed argv
-            [emulator, "-list-avds"], capture_output=True, text=True, timeout=10, env=env
+            [emulator, "-list-avds"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env=env,
+            check=False,
         )
         for name in proc.stdout.split():
             if name.startswith(("patchly-pool", "patchly-ci")):
@@ -326,7 +326,7 @@ def list_devices() -> dict:
         pass
     try:
         proc = subprocess.run(  # noqa: S603 - fixed argv
-            [adb_binary(), "devices", "-l"], capture_output=True, text=True, timeout=10
+            [adb_binary(), "devices", "-l"], capture_output=True, text=True, timeout=10, check=False
         )
         attached = [
             row
@@ -378,7 +378,7 @@ def _osascript(*lines: str, timeout: int = 10) -> str | None:
     for line in lines:
         argv += ["-e", line]
     try:
-        proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)  # noqa: S603
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)  # noqa: S603
     except (OSError, subprocess.TimeoutExpired):
         return None
     return proc.stdout.strip() if proc.returncode == 0 else None
@@ -451,7 +451,7 @@ def set_clipboard(payload: dict) -> ActionResult:
         raise ActionError("this machine has no pbcopy, so the board cannot set the clipboard", 409)
     try:
         proc = subprocess.run(  # noqa: S603 - fixed argv, text on stdin
-            [copier], input=text, text=True, capture_output=True, timeout=10
+            [copier], input=text, text=True, capture_output=True, timeout=10, check=False
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ActionError(f"the clipboard could not be set: {exc}", 409) from exc
@@ -497,7 +497,7 @@ def reveal_path(payload: dict) -> ActionResult:
         raise ActionError("this machine has no `open`, so the board cannot show a path", 409)
     try:
         proc = subprocess.run(  # noqa: S603 - fixed argv, -R can only reveal, never launch
-            [opener, "-R", str(resolved)], capture_output=True, text=True, timeout=10
+            [opener, "-R", str(resolved)], capture_output=True, text=True, timeout=10, check=False
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ActionError(f"that path could not be shown: {exc}", 409) from exc
@@ -516,13 +516,8 @@ def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict
     so there is one answer to "how is it going", not two.
     """
     # The board names a lane; the script is told a platform. `platform` on the
-    # wire keeps its name because that is what the page has always sent, and a
-    # board still running the older page sends `ios`, which resolves to the
-    # device lane — the behaviour it had before there was a second one.
-    lane = resolve_lane(
-        str(payload.get("platform", "")).strip(),
-        str(payload.get("device", "")).strip(),
-    )
+    # wire keeps its name because that is what the page has always sent.
+    lane = str(payload.get("platform", "")).strip()
     pr = str(payload.get("pr", "")).strip()
     ref = str(payload.get("ref", "")).strip()
 
@@ -536,8 +531,8 @@ def start_run(runner: Path | None, repo_root: Path, run_dir: Path, payload: dict
         raise ActionError("a run names either a pull request or a ref, not both")
     if not pr and not ref:
         raise ActionError("a run must name a pull request or a ref")
-    if pr and not PR_RE.match(pr):
-        raise ActionError("pr must be a pull request number")
+    if pr:
+        pr = pr_number(pr)
     if ref and not REF_RE.match(ref):
         raise ActionError("ref must be a branch name or commit")
     device = str(payload.get("device", "")).strip()
@@ -723,16 +718,6 @@ def _conversation_path(cwd: Path, cid: str) -> Path:
     """
     project = re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
     return Path.home() / ".claude" / "projects" / project / f"{cid}.jsonl"
-
-
-def _conversation_on_disk(cwd: Path, cid: str) -> bool:
-    """Whether Claude holds a stored conversation for this id in this tree.
-
-    Checking before resuming is what keeps the choice deterministic: a stored
-    conversation is resumed, an absent one is started fresh, and the pane never
-    opens on a resume error for a conversation the OS has since cleaned away.
-    """
-    return _conversation_path(cwd, cid).is_file()
 
 
 def conversation_home(cid: str, cwd: Path, home: Path | None = None) -> Path | None:
@@ -1114,7 +1099,7 @@ def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
     and once that pull request merges, GitHub retargets this one onto the trunk
     and it stops answering here with nothing else to update.
     """
-    mine = next((p for p in pulls if str(p.get("number")) == pr), None)
+    mine = find_pull(pulls, pr)
     base = (mine or {}).get("base")
     if not base:
         return None
@@ -1147,10 +1132,8 @@ def session_action(
     work. Never `repo_root` itself, which is wherever the board was started: run
     from a feature worktree, that is exactly a different branch's work.
     """
-    pr = str(payload.get("pr", "")).strip().lstrip("#")
+    pr = pr_number(payload.get("pr"))
     action = str(payload.get("action", "open")).strip()
-    if not PR_RE.match(pr):
-        raise ActionError("pr must be a pull request number")
     if action not in SESSION_ACTIONS:
         raise ActionError(f"action must be one of {', '.join(SESSION_ACTIONS)}")
 
@@ -1970,19 +1953,17 @@ def start_gate(payload: dict, cwd: Path | None = None) -> ActionResult:
     button is pressed. It runs in the pull request's own worktree for the same
     reason the sessions do: a gate in the wrong tree attests the wrong branch.
     """
-    pr = str(payload.get("pr", "")).strip().lstrip("#")
+    pr = pr_number(payload.get("pr"))
     sha = str(payload.get("sha", "")).strip()
-    if not PR_RE.match(pr):
-        raise ActionError("pr must be a pull request number")
     where = cwd if cwd and cwd.is_dir() else None
     if where is None:
         raise ActionError(
             "this pull request has no local worktree, so there is nowhere to run its gate", 409
         )
 
-    record = workflow._load(pr)  # noqa: SLF001 - same package, shared store
+    record = workflow._load(pr)
     gate = record.get("gate") or {}
-    if gate and workflow._gate_state(gate) == "running":  # noqa: SLF001
+    if gate and workflow._gate_state(gate) == "running":
         raise ActionError("a gate is already running for this pull request", 409)
 
     workflow.directory().mkdir(parents=True, exist_ok=True)
@@ -2064,9 +2045,8 @@ def stop_run(run_dir: Path, platforms: tuple, payload: dict) -> ActionResult:
     The pid is never taken from the request. It is read from the run this board
     itself recorded, so the endpoint can only ever stop a run it knows about.
     """
-    # A lane, under the name the wire has always used. An older page sends `ios`
-    # and means the phone, which is the lane it had before there was a second.
-    lane = resolve_lane(str(payload.get("platform", "")).strip())
+    # A lane, under the name the wire has always used.
+    lane = str(payload.get("platform", "")).strip()
     if lane not in platforms:
         raise ActionError(f"platform must be one of {', '.join(platforms)}")
 
@@ -2179,7 +2159,7 @@ def reprioritize(
         argv += ["--pool", pool_arg]
     argv += ["--pid", pid, "--arrival", arrival, "--priority", priority]
     try:
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: S603 - configured script, arguments validated above
             argv,
             cwd=str(repo_root),
             capture_output=True,
