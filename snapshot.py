@@ -34,7 +34,15 @@ import todos
 import workflow
 from cache import Cache
 from config import BoardConfig, PoolConfig
-from model import Item, LaneActivity, Panel, PullRequest, VerdictSegment, jsonable
+from model import (
+    Item,
+    LaneActivity,
+    Panel,
+    PullRequest,
+    VerdictSegment,
+    find_pull,
+    jsonable,
+)
 from providers import prruns
 from providers.accounts import AccountsProvider
 from providers.appruns import AppRunProvider
@@ -284,6 +292,10 @@ class Board:
         )
 
     # -- the snapshot ------------------------------------------------------
+
+    def pull(self, number: str) -> dict | None:
+        """The pull request numbered `number` in the current snapshot, or None."""
+        return find_pull(self.snapshot().get("pulls") or [], number)
 
     def snapshot(self, *, blocking: bool = False) -> dict:
         """The whole board, assembled from the panel caches.

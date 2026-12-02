@@ -991,6 +991,7 @@ sys.argv = ['board']
 import server
 
 class Snap:
+    pull = server.Board.pull
     def __init__(self, pulls, trees):
         self._s = {'pulls': pulls, 'worktrees': trees}
     def snapshot(self):
@@ -1149,6 +1150,7 @@ server.session_action = fake_session_action
 class Board:
     github = None
     cfg = types.SimpleNamespace(repo_root=pathlib.Path('$WORK/h5'))
+    pull = server.Board.pull
     def snapshot(self): return {'pulls': [], 'worktrees': []}
     def forget_sessions(self): pass
 replies = []

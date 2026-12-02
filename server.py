@@ -902,10 +902,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         # them is what removes it. The conversations outlive them, so recording
         # which kinds were here is what lets the card be put back with its
         # history rather than as an empty stub.
-        pull = next(
-            (p for p in board.snapshot().get("pulls") or [] if str(p.get("number")) == number),
-            None,
-        )
+        pull = board.pull(number)
         workflow.remember_dismissed(
             number,
             str(payload.get("title", "")).strip(),
@@ -954,10 +951,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         """
         number = pr_number(payload.get("pr"))
         board = self.server.board
-        pull = next(
-            (p for p in board.snapshot().get("pulls") or [] if str(p.get("number")) == number),
-            None,
-        )
+        pull = board.pull(number)
         if pull is not None and pull.get("state") and pull["state"] != "OPEN":
             raise ActionError(
                 f"#{number} is {str(pull['state']).lower()}, and its card is drawn from these "
@@ -1072,17 +1066,15 @@ class BoardHandler(BaseHTTPRequestHandler):
         the snapshot's worktrees and then against git's, since a worktree made
         with the pull is newer than the snapshot too.
         """
-        snap = board.snapshot()
-        for pull in snap.get("pulls") or []:
-            if str(pull.get("number")) == number:
-                if pull.get("worktree"):
-                    return Path(pull["worktree"])
-                branch = branch or str(pull.get("branch") or "").strip()
+        pull = board.pull(number) or {}
+        if pull.get("worktree"):
+            return Path(pull["worktree"])
+        branch = branch or str(pull.get("branch") or "").strip()
         if not branch and board.github is not None:
             branch = str((board.github.lookup(number) or {}).get("headRefName") or "").strip()
         if not branch:
             return None
-        for tree in snap.get("worktrees") or []:
+        for tree in board.snapshot().get("worktrees") or []:
             if tree.get("branch") == branch and tree.get("path"):
                 return Path(tree["path"])
         provider = getattr(board, "worktrees", None)
@@ -1560,12 +1552,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         # it — which is how pressing Converge cost a session pointer that had to
         # be recovered by hand.
         board = self.server.board
-        tree = None
-        for pull in board.snapshot().get("pulls") or []:
-            if str(pull.get("number")) == pr:
-                if pull.get("worktree"):
-                    tree = Path(pull["worktree"])
-                break
+        worktree = (board.pull(pr) or {}).get("worktree")
+        tree = Path(worktree) if worktree else None
         # And the main checkout, because a `/pr` run launches there and works in
         # the worktree from there, so its conversation is filed against the
         # checkout. Asking only about the worktree is what reported "nothing to
@@ -1593,15 +1581,9 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _gate(self, payload: dict) -> None:
         board = self.server.board
         wanted = pr_number(payload.get("pr"))
-        tree = None
-        sha = ""
-        for pull in board.snapshot().get("pulls") or []:
-            if str(pull.get("number")) == wanted:
-                sha = str(pull.get("head_sha") or "")
-                if pull.get("worktree"):
-                    tree = Path(pull["worktree"])
-                break
-        payload = {**payload, "sha": sha}
+        pull = board.pull(wanted) or {}
+        tree = Path(pull["worktree"]) if pull.get("worktree") else None
+        payload = {**payload, "sha": str(pull.get("head_sha") or "")}
         result = start_gate(payload, cwd=tree)
         self._json(HTTPStatus.OK, {"ok": result.ok, "message": result.message})
 
@@ -1676,10 +1658,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         """
         number = (query.get("number") or [""])[0].strip()
         board = self.server.board
-        pull = next(
-            (p for p in board.snapshot().get("pulls") or [] if str(p.get("number")) == number),
-            None,
-        )
+        pull = board.pull(number)
         if pull is None:
             self._error(
                 HTTPStatus.NOT_FOUND, "that pull request is not in the board's current read"

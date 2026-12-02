@@ -37,6 +37,7 @@ import settings
 import state
 import todos
 import workflow
+from model import find_pull
 
 PID_RE = re.compile(r"^[0-9]{1,7}$")
 ARRIVAL_RE = re.compile(r"^[0-9]{1,12}$")
@@ -1128,7 +1129,7 @@ def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
     and once that pull request merges, GitHub retargets this one onto the trunk
     and it stops answering here with nothing else to update.
     """
-    mine = next((p for p in pulls if str(p.get("number")) == pr), None)
+    mine = find_pull(pulls, pr)
     base = (mine or {}).get("base")
     if not base:
         return None
