@@ -20,6 +20,7 @@ import trunkred
 import workflow
 from account_mover import advance_account_move
 from actions.common import reap_detached
+from providers import UnreadableState
 
 MAINTENANCE_INTERVAL = 300.0
 # Small, since each read mostly waits on a subprocess on an already busy machine.
@@ -49,7 +50,11 @@ def maintain(server) -> None:
     gone = server.terminals.sweep()
     exited = reap_detached()
     # A trashed card keeps its backlog for as long as it can still be restored.
-    dropped = backlog.prune(todos.remembered_ids())
+    try:
+        dropped = backlog.prune(todos.remembered_ids())
+    except UnreadableState as exc:
+        dropped = []
+        print(f"board: ended no work session and pruned no backlog: {exc}", flush=True)
     if killed or gone or exited or dropped:
         ended = killed + gone + [f"pid {pid}" for pid in exited] + dropped
         print(f"board: reaped {', '.join(ended)}", flush=True)

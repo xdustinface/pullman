@@ -7,13 +7,12 @@ Writes are atomic, so a crash mid-save leaves the previous list.
 from __future__ import annotations
 
 import contextlib
-import json
 import subprocess
 import time
 import uuid
 from pathlib import Path
 
-from providers import write_json
+from providers import read_state, write_json
 
 # Far above anything typed, and well under ARG_MAX: a prompt reaches the backend as
 # a single argument. Too low a cap refuses a prompt someone actually wrote.
@@ -81,14 +80,9 @@ def _trash() -> Path:
 
 
 def load() -> list[dict]:
-    try:
-        raw = json.loads(_path().read_text("utf-8"))
-    except (OSError, ValueError):
-        return []
-    if not isinstance(raw, list):
-        return []
+    """Returns the saved cards, or raises `UnreadableState` when the card file cannot be read."""
     items = []
-    for entry in raw:
+    for entry in read_state(_path(), list):
         if isinstance(entry, dict) and entry.get("id") and entry.get("prompt"):
             items.append(
                 {
@@ -186,16 +180,8 @@ def edit(item_id: str, prompt: str, plain: bool, model: object) -> dict | None:
 
 
 def _trash_items() -> list[dict]:
-    """Returns the trash's entries, newest first, or `[]` when the file is unreadable.
-
-    An unreadable trash makes every trashed card unrestorable for `remembered_ids`,
-    so their sessions become reclaimable.
-    """
-    try:
-        held = json.loads(_trash().read_text("utf-8"))
-    except (OSError, ValueError):
-        return []
-    return [item for item in held if isinstance(item, dict)] if isinstance(held, list) else []
+    """Returns the trash's entries, newest first, or raises `UnreadableState`."""
+    return [item for item in read_state(_trash(), list) if isinstance(item, dict)]
 
 
 # Fewer than `MAX_TRASH`, so the recovery list can be scanned without scrolling.
@@ -236,7 +222,8 @@ def remembered_ids() -> set[str]:
 
     A work session whose card is outside this set may be reclaimed. The bound is by
     time because the trash's count bound alone can keep an abandoned session alive
-    for days. A trash entry without a `removed_at` stamp counts as restorable.
+    for days. A trash entry without a `removed_at` stamp counts as restorable. Raises
+    `UnreadableState` when either file cannot be read, since no session can be judged then.
     """
     cutoff = time.time() - TRASH_UNDO_SECONDS
     restorable = set()
@@ -271,16 +258,12 @@ def remove(item_id: str) -> dict | None:
     gone = next((i for i in items if i["id"] == item_id), None)
     if gone is None:
         return None
+    # Read before the card goes, so an unreadable trash refuses the removal.
+    held = _trash_items()
     save([i for i in items if i["id"] != item_id])
-    trash = _trash()
-    try:
-        held = json.loads(trash.read_text("utf-8"))
-        held = held if isinstance(held, list) else []
-    except (OSError, ValueError):
-        held = []
     held.insert(0, {**gone, "removed_at": time.time()})
     with contextlib.suppress(OSError):
-        write_json(trash, held[:MAX_TRASH], pretty=True)
+        write_json(_trash(), held[:MAX_TRASH], pretty=True)
     return gone
 
 
@@ -291,11 +274,7 @@ def was_removed(item_id: str) -> bool:
 
 def restore(item_id: str) -> dict | None:
     """Put a removed prompt back, keeping its id so its session re-links."""
-    try:
-        held = json.loads(_trash().read_text("utf-8"))
-    except (OSError, ValueError):
-        return None
-    item = next((i for i in held if isinstance(i, dict) and i.get("id") == item_id), None)
+    item = next((i for i in _trash_items() if i.get("id") == item_id), None)
     if item is None:
         return None
     item = {k: v for k, v in item.items() if k != "removed_at"}

@@ -66,6 +66,35 @@ def write_json(path: Path, value: object, *, pretty: bool = False) -> None:
         raise
 
 
+class UnreadableState(Exception):
+    """A state file that exists but cannot be read or parsed."""
+
+
+def read_state(path: Path, shape: type) -> object:
+    """Returns the JSON in `path`, or an empty `shape` when the file does not exist.
+
+    Raises `UnreadableState` when the file exists but cannot be read or does not hold a
+    `shape`. Read as empty, it would reap what its entries keep alive, and the next save
+    would overwrite them.
+    """
+    try:
+        value = json.loads(path.read_text("utf-8"))
+    except FileNotFoundError:
+        return shape()
+    except OSError as exc:
+        why = exc.strerror or type(exc).__name__
+    except ValueError:
+        why = "it is not valid JSON"
+    else:
+        if isinstance(value, shape):
+            return value
+        why = f"it does not hold a JSON {'list' if shape is list else 'object'}"
+    raise UnreadableState(
+        f"the board cannot read {path} ({why}). Fix the file or move it aside. "
+        "Until then the board will not overwrite it."
+    )
+
+
 def as_int(value: str) -> int | None:
     try:
         return int(value)

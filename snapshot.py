@@ -39,7 +39,7 @@ from model import (
     find_pull,
     jsonable,
 )
-from providers import prruns
+from providers import UnreadableState, prruns
 from providers.accounts import AccountsProvider
 from providers.appruns import AppRunProvider
 from providers.exec_provider import ExecProvider
@@ -974,7 +974,11 @@ class Board:
 
     def _todos_view(self) -> list[dict]:
         """Returns the saved prompts, each stamped with whether its session is live."""
-        items = todos.load()
+        # An unreadable card file draws as empty. The board log and any change to it say why.
+        try:
+            items = todos.load()
+        except UnreadableState:
+            items = []
         live = {s.name for s in self._sessions_live()}
         for item in items:
             item["running"] = bool(item.get("session")) and item["session"] in live
@@ -992,7 +996,10 @@ class Board:
 
     def _trash_view(self) -> list[dict]:
         """Returns removed work cards and dismissed pull requests, newest first."""
-        items = todos.recently_removed()
+        try:
+            items = todos.recently_removed()
+        except UnreadableState:
+            items = []
         live = {s.name for s in self._sessions_live()}
         for item in items:
             item["running"] = bool(item.get("session")) and item["session"] in live

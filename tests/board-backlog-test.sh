@@ -150,24 +150,27 @@ print('long', len(backlog.add('pr-4', 'x' * 99999)['prompt']) == backlog.todos.M
     && pass "an oversized prompt is trimmed to the store's own bound" || fail "long: $out"
 
 echo
-echo "== a backlog is read back as empty rather than as something it is not =="
+echo "== a backlog that cannot be read is refused rather than read as empty =="
 out=$(py "
 import backlog, pathlib
+from providers import UnreadableState
 s = 'pr-9'
 backlog.add(s, 'real')
 p = backlog.directory() / (s + '.json')
-p.write_text('{ this is not json')
-print('garbage', backlog.load(s))
-p.write_text('[]')
-print('wrong-shape', backlog.load(s))
+for label, text in (('garbage', '{ this is not json'), ('wrong-shape', '[]')):
+    p.write_text(text)
+    try:
+        print(label, backlog.load(s))
+    except UnreadableState:
+        print(label, 'refused')
 p.write_text('{\"items\": [{\"id\": \"a\"}, {\"prompt\": \"b\"}, {\"id\": \"c\", \"prompt\": \"ok\"}]}')
 print('partial', [i['prompt'] for i in backlog.load(s)['items']])
 print('gone', backlog.load('pr-404'))
 " reads)
-[ "$(echo "$out" | sed -n 1p)" = "garbage {'items': [], 'sent': []}" ] \
-    && pass "a file that will not parse costs one backlog, not the board" || fail "garbage: $out"
-[ "$(echo "$out" | sed -n 2p)" = "wrong-shape {'items': [], 'sent': []}" ] \
-    && pass "and neither does one holding the wrong shape" || fail "shape: $out"
+[ "$(echo "$out" | sed -n 1p)" = "garbage refused" ] \
+    && pass "a file that will not parse is refused, never read as an empty queue" || fail "garbage: $out"
+[ "$(echo "$out" | sed -n 2p)" = "wrong-shape refused" ] \
+    && pass "and so is one holding the wrong shape" || fail "shape: $out"
 [ "$(echo "$out" | sed -n 3p)" = "partial ['ok']" ] \
     && pass "a row missing its id or its words is dropped, not half-rebuilt" || fail "partial: $out"
 [ "$(echo "$out" | sed -n 4p)" = "gone {'items': [], 'sent': []}" ] \

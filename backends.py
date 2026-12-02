@@ -16,7 +16,7 @@ from typing import Protocol, runtime_checkable
 
 import sessions
 import todos
-from providers import write_json
+from providers import UnreadableState, write_json
 
 
 @runtime_checkable
@@ -124,16 +124,21 @@ class PoolPolicy:
     ) -> list[str]:
         """Kills sessions nobody can still want and returns their names. There is no count bound.
 
-        `open_prs` of None means the read failed, so the closed-PR rule is skipped.
+        `open_prs` of None means the read failed, so the closed-PR rule is skipped. An
+        unreadable card file or trash likewise spares every work session.
         """
         now = now if now is not None else time.time()
-        pinned = todos.pinned_ids()
-        remembered = todos.remembered_ids()
+        try:
+            pinned, remembered = todos.pinned_ids(), todos.remembered_ids()
+        except UnreadableState:
+            pinned = remembered = None
         killed: list[str] = []
         for session in self.live():
+            work = session.kind == sessions.WORK_KIND
+            if work and remembered is None:
+                continue
             if self.protected(session, pinned):
                 continue
-            work = session.kind == sessions.WORK_KIND
             # A work session's id is a todo id, never a PR number, so this rule
             # would read every one as closed.
             closed = not work and open_prs is not None and session.pr not in open_prs
