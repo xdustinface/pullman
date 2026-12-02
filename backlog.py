@@ -21,13 +21,13 @@ be reported rather than suppressed.
 from __future__ import annotations
 
 import json
-import os
 import re
 import time
 import uuid
 from pathlib import Path
 
 import todos
+from providers import write_json
 
 # How many prompts one subject may queue. A backlog is a plan for the next hour
 # of a session, not a project tracker — past this the list is no longer
@@ -140,9 +140,7 @@ def _rows(raw: object, cap: int, sent: bool = False) -> list[dict]:
 def _save(subject: str, data: dict) -> None:
     path = _path(subject)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".tmp-{os.getpid()}")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", "utf-8")
-    tmp.replace(path)
+    write_json(path, data, pretty=True)
 
 
 def add(subject: str, prompt: str) -> dict:

@@ -39,6 +39,7 @@ import backends
 import sessions
 import workflow
 from model import Item
+from providers import write_json
 
 # Mirrors scripts/dev-red.py: past this a confirmed claim stops waiving anything.
 CONFIRMED_TTL_SECONDS = 48 * 3600
@@ -138,9 +139,7 @@ def store(record: dict) -> None:
     with contextlib.suppress(OSError):
         path = _record_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(record), "utf-8")
-        tmp.replace(path)
+        write_json(path, record)
 
 
 # -- the lead -------------------------------------------------------------------

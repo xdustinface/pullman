@@ -2445,6 +2445,42 @@ print('swept' if not old.exists() else 'kept')
 [ "$OUT" = "swept" ] \
     && pass "and a drop past its TTL is swept by the next one" || fail "drop sweep: $OUT"
 
+section "a store write replaces the file whole, even with two writers"
+
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import json, os, pathlib, threading
+from providers import write_json
+d = pathlib.Path('$STATE_HOME/writes')
+d.mkdir()
+path = d / 'store.json'
+write_json(path, {'a': 1}, pretty=True)
+print('pretty', repr(path.read_text()))
+errors = []
+def write(n):
+    try:
+        for i in range(200):
+            write_json(path, {'writer': n, 'i': i})
+    except Exception as exc:
+        errors.append(repr(exc))
+threads = [threading.Thread(target=write, args=(n,)) for n in range(4)]
+for t in threads: t.start()
+for t in threads: t.join()
+print('errors', errors)
+print('whole', sorted(json.loads(path.read_text())))
+try:
+    write_json(path, {'bad': {1, 2}})
+except TypeError:
+    print('refused')
+print('left', sorted(os.listdir(d)))
+print('kept', json.loads(path.read_text())['i'])
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1p)" = "pretty '{\n  \"a\": 1\n}\n'" ] \
+    && pass "a pretty store is indented and ends in a newline" || fail "pretty: $OUT"
+[ "$(echo "$OUT" | sed -n 2p)" = "errors []" ] && [ "$(echo "$OUT" | sed -n 3p)" = "whole ['i', 'writer']" ] \
+    && pass "four threads writing one store never collide on a temp file" || fail "racing writers: $OUT"
+[ "$(echo "$OUT" | sed -n 4,6p | tr '\n' ' ')" = "refused left ['store.json'] kept 199 " ] \
+    && pass "a value that will not serialise leaves the old file and no temp behind" || fail "bad value: $OUT"
+
 section "removing a saved prompt"
 
 # Remove is keyed by the prompt's own id, and the pull-request view is keyed by

@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from providers import write_json
+
 
 @dataclass(frozen=True)
 class Entry:
@@ -104,13 +106,8 @@ class Cache:
         return Entry(value=blob["value"], ts=float(ts) if isinstance(ts, (int, float)) else None)
 
     def _save_disk(self, key: str, value: Any, ts: float) -> None:
-        path = self._disk_path(key)
-        tmp = path.with_suffix(".tmp")
-        try:
-            tmp.write_text(json.dumps({"ts": ts, "value": value}), "utf-8")
-            tmp.replace(path)
-        except (OSError, TypeError, ValueError):
-            tmp.unlink(missing_ok=True)
+        with contextlib.suppress(OSError, TypeError, ValueError):
+            write_json(self._disk_path(key), {"ts": ts, "value": value})
 
     # -- reads -------------------------------------------------------------
 
