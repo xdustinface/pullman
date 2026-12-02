@@ -47,6 +47,7 @@ function makeFixture(calm) {
     }
     if (!features.coordinator) delete snap.coordinator;
     if (!features.appruns) { snap.appRunLanes = []; snap.devices = {}; }
+    if (!features.providers) for (const key of Object.keys(snap.panels)) if (key.startsWith("exec:")) delete snap.panels[key];
     if (!features.lanes) snap.capabilities = {};
     for (const key of Object.keys(project.actions)) if (!features[key]) delete project.actions[key];
     if (!features.work_prefix) project.work_prefix = null;
@@ -88,6 +89,17 @@ function makeFixture(calm) {
       { platform: "phone", pr: null, branch: null, sha: null, phase: "idle",
         step: "", live: false, since: null, notes: [], history: [], log: [] },
     ] }),
+    // A `[[providers]]` entry: any command printing the provider panel shape.
+    "exec:nightly": panelOf("exec:nightly", "Nightly checks", { command: ["bash", "scripts/nightly.sh", "--json"], view: {
+      title: null, status: calm ? "green" : "red", tone: calm ? "ok" : "bad",
+      summary: calm ? "Idle until tonight's run." : "Running the browser suite at 9f8e7d6c5b.",
+      rows: [
+        { label: "unit", value: "green", tone: "ok", detail: "at 9f8e7d6c5b", at: ago(h(7)) },
+        { label: "browser", value: calm ? "green" : "red", tone: calm ? "ok" : "bad",
+          detail: calm ? "at 9f8e7d6c5b" : "at 9f8e7d6c5b · checkout.spec timed out", at: ago(h(7)) },
+      ],
+      link: { url: "https://ci.example.com/acme/rocket/nightly", label: "Open the nightly run" },
+    } }),
     trunk_red: panelOf("trunk_red", "main red", {
       trunk: "main", lead_enabled: true, supervisor: { lead: "working" },
       // The calm board has trunk green, so its chip draws nothing.

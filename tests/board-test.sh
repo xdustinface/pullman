@@ -643,7 +643,7 @@ EOF
 
 cat >"$WORK/bin/extra.sh" <<'EOF'
 #!/usr/bin/env bash
-echo '{"headroom": 41}'
+echo '{"status": "41 GB free", "tone": "ok", "rows": [{"label": "disk", "value": "41 GB"}]}'
 EOF
 chmod +x "$WORK/bin/extra.sh"
 
@@ -663,8 +663,10 @@ if BOARD_TEST_GH_JOIN="$WORK/join.json" dump "$WORK/join.toml" "$WORK/join.out";
     check "$WORK/join.out" "${PR}[13]['verdict'] == 'no_worktree'" \
         "a pull request with no local worktree reports unknown gate state, not a failure"
     check "$WORK/join.out" "${PR}[13]['bucket'] != 'green'" "and is never counted as gated"
-    check "$WORK/join.out" "d['panels']['exec:extra']['data']['payload'] == {'headroom': 41}" \
+    check "$WORK/join.out" "d['panels']['exec:extra']['data']['view']['status'] == '41 GB free'" \
         "a configured command's JSON becomes a panel of its own"
+    check "$WORK/join.out" "d['panels']['exec:extra']['data']['view']['rows'][0]['value'] == '41 GB'" \
+        "with its rows"
 fi
 export TMPDIR="$OUTER_TMPDIR"
 

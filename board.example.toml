@@ -492,6 +492,17 @@ check_noise_seconds = 5.0
 # ---------------------------------------------------------------------------
 # Anything else worth watching: a command that prints JSON becomes a panel.
 # ---------------------------------------------------------------------------
+# Each entry is drawn in the machine panel, in this order, from one JSON object
+# its command prints (every key optional):
+#   {"title": "Nightly", "status": "red", "tone": "bad",
+#    "summary": "Running the browser suite.",
+#    "rows": [{"label": "unit", "value": "green", "tone": "ok",
+#              "detail": "at 1a2b3c", "at": 1764000000}],
+#    "link": {"url": "https://ci.example.com/run/42", "label": "Open the run"}}
+# `tone` is ok, warn or bad. A row's `value` is a chip in its tone and `at`
+# (epoch seconds) an age. A link must be http or https. An answer in any other
+# shape is shown as a fault rather than drawn. The command runs from where the
+# board was started, every `ttl` seconds.
 # [[providers]]
 # name = "disk"
 # title = "disk headroom"

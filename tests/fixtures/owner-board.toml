@@ -132,11 +132,41 @@ preferred = "SERIAL0001"
 hide_avd_prefixes = ["rocket-pool", "rocket-ci"]
 empty_log_note = "The app has not written anything yet.\n\nThe whole logcat for the app's process arrives here, so this fills up as soon as the app logs anything."
 
+# The dev lane's own status, reshaped into the provider panel every
+# `[[providers]]` entry is drawn from.
 [[providers]]
 name    = "dev-lane"
 title   = "Dev lane"
-command = ["bash", "scripts/dev-lane.sh", "status", "--json"]
 ttl     = 60
+command = ["python3", "-c", '''
+import json, subprocess, time
+lane = json.loads(subprocess.run(["bash", "scripts/dev-lane.sh", "status", "--json"],
+                                 capture_output=True, text=True, check=True).stdout)
+tones = {"green": "ok", "flake": "ok", "red": "bad", "blocked": "warn"}
+run = lane.get("running")
+if run:
+    since = run.get("since")
+    summary = "Running " + (run.get("doing") or "") + " at " + (run.get("sha") or "")[:10]
+    summary += (" for " + str(int((time.time() - since) // 60)) + "m." if since else ".")
+else:
+    summary = "Idle until the next 05:00 pass."
+rows = []
+for half, info in (lane.get("halves") or {}).items():
+    last = info.get("last")
+    if not last:
+        rows.append({"label": half, "value": "never run"})
+        continue
+    detail = "at " + last["sha"][:10] + (" · " + last["detail"] if last.get("detail") else "")
+    rows.append({"label": half, "value": last["verdict"], "tone": tones.get(last["verdict"]),
+                 "detail": detail, "at": last["ts"]})
+claims = [c for c in lane.get("claims") or [] if c.get("status") != "fixed"]
+for c in claims:
+    rows.append({"value": "dev-red " + c["status"], "tone": "bad" if c["status"] == "confirmed" else "warn",
+                 "detail": c["id"] + " (" + c["half"] + ")" + (" · " + c["note"] if c.get("note") else "")})
+if not claims:
+    rows.append({"detail": "No dev-red claim is open."})
+print(json.dumps({"summary": summary, "rows": rows}))
+''']
 
 [accounts]
 command = "scripts/account.sh"
