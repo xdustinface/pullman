@@ -33,7 +33,9 @@ import time
 from pathlib import Path
 
 import account_moves
-import actions
+import actions.common
+import actions.pr_sessions
+import actions.work
 import attention
 import backends
 import sessions
@@ -246,13 +248,13 @@ def sweep_converges(board: object, open_ids: list[str], woken: dict) -> dict:
             continue
         tree = pull.get("worktree")
         try:
-            actions.session_action(
+            actions.pr_sessions.session_action(
                 board.cfg.repo_root,
                 {"pr": pr, "action": "converge"},
                 cwd=Path(tree) if tree else None,
                 pulls=every,
             )
-        except actions.ActionError as exc:
+        except actions.common.ActionError as exc:
             # Nothing was restarted, so trying again next sweep is not a loop.
             refused[pr] = str(exc)
             continue
@@ -298,13 +300,13 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         # pushes the next one back rather than retrying every tick.
         store(record)
         try:
-            actions.start_dev_red_lead(
+            actions.work.start_dev_red_lead(
                 board.cfg.repo_root, launch_message(open_ids, board.dev_red.checkout), engine
             )
             memory.pop("error", None)
             lead = "working"
             print(f"board: dev is red ({', '.join(open_ids)}), started its lead", flush=True)
-        except actions.ActionError as exc:
+        except actions.common.ActionError as exc:
             memory["error"] = str(exc)
     elif step == "nudge":
         memory.update(told=open_ids, told_at=now)

@@ -204,13 +204,13 @@ section "opening a session never kills it"
 # which `ensure` brings back on its resume command.
 probe "no open or mount path can reach a kill, and the machinery is gone" '
 import inspect
-import actions, server
+import actions.claude, actions.pr_sessions, actions.work, server
 
 for name in ("_resume_in_place", "resume_work_for_mount", "resumable_in_place", "PANE_COMPLETE"):
     if hasattr(actions, name):
         raise SystemExit(name + " is back — opening a session must never kill it")
 
-src = inspect.getsource(actions.session_action) + inspect.getsource(actions._todo_start)
+src = inspect.getsource(actions.pr_sessions.session_action) + inspect.getsource(actions.work._todo_start)
 if ".kill(" in src:
     raise SystemExit("an open path calls kill(), so opening can cost a session its process")
 hist = inspect.getsource(server.BoardHandler._term_history)
@@ -220,10 +220,10 @@ if "resume_work" in hist or ".kill(" in hist:
 # The fresh marker survives for the one launch the board still does: bringing
 # back a pane whose Claude had exited. Said once, so a later reload of the same
 # view gets the transcript rather than nothing for ever.
-actions.mark_fresh("patchly-pr-7")
-if not actions.consume_fresh("patchly-pr-7"):
+actions.claude.mark_fresh("patchly-pr-7")
+if not actions.claude.consume_fresh("patchly-pr-7"):
     raise SystemExit("a fresh launch was not reported")
-if actions.consume_fresh("patchly-pr-7"):
+if actions.claude.consume_fresh("patchly-pr-7"):
     raise SystemExit("fresh was reported twice for one launch")
 
 # Every Claude the board launches scrubs the child-session marker and forces
@@ -235,15 +235,15 @@ if actions.consume_fresh("patchly-pr-7"):
 import pathlib, tempfile, workflow
 workflow.WORKFLOW_DIR = pathlib.Path(tempfile.mkdtemp())
 for fresh in (True, False):
-    cmd, _ = actions._claude_command("7", "main", pathlib.Path("/tmp"), fresh)
+    cmd, _ = actions.claude._claude_command("7", "main", pathlib.Path("/tmp"), fresh)
     # Counted per launch, since a fresh command carries two: the one that
     # starts the conversation and the one that resumes it when run again.
     launches = cmd.count("claude --permission-mode")
-    if not launches or cmd.count(actions.CLAUDE_ENV_GUARD + " claude --permission-mode") != launches:
+    if not launches or cmd.count(actions.claude.CLAUDE_ENV_GUARD + " claude --permission-mode") != launches:
         raise SystemExit("a board-launched Claude is missing the env scrub: " + cmd[:80])
-if "-u CLAUDE_CODE_CHILD_SESSION" not in actions.CLAUDE_ENV_GUARD:
+if "-u CLAUDE_CODE_CHILD_SESSION" not in actions.claude.CLAUDE_ENV_GUARD:
     raise SystemExit("the guard no longer strips the child marker")
-if "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1" not in actions.CLAUDE_ENV_GUARD:
+if "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1" not in actions.claude.CLAUDE_ENV_GUARD:
     raise SystemExit("the guard no longer forces transcript persistence")
 
 # The renderer, pinned per launch so it binds these sessions and not the
@@ -254,9 +254,9 @@ if "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1" not in actions.CLAUDE_ENV_GUARD:
 # from the operator shell profile, inherited all the way down through the zmx
 # daemon, and beats every other switch wherever it survives — so dropping it is
 # half the fix and not optional.
-if "CLAUDE_CODE_NO_FLICKER=1" not in actions.CLAUDE_ENV_GUARD:
+if "CLAUDE_CODE_NO_FLICKER=1" not in actions.claude.CLAUDE_ENV_GUARD:
     raise SystemExit("the guard no longer asks for the fullscreen renderer")
-if "-u CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN" not in actions.CLAUDE_ENV_GUARD:
+if "-u CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN" not in actions.claude.CLAUDE_ENV_GUARD:
     raise SystemExit("the inherited alt-screen disable is back, and it beats the request")
 # Incremental frames are an update against a model of what the terminal already
 # shows, and the terminal on the far end of the board is not the one the
@@ -264,7 +264,7 @@ if "-u CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN" not in actions.CLAUDE_ENV_GUARD:
 # resume offset and a mode filter. A frame missed there is never corrected, and
 # the leftovers stay on screen — the floating "Jump to bottom" button drawn
 # nine times down a conversation whose own session holds exactly one.
-if "CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1" not in actions.CLAUDE_ENV_GUARD:
+if "CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1" not in actions.claude.CLAUDE_ENV_GUARD:
     raise SystemExit("frames are incremental again, so a dropped one leaves fragments on screen")
 print("ok")
 '

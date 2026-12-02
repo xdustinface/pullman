@@ -314,7 +314,7 @@ wedge_cpu_percent = 1.0
 # Written by the runner through scripts/lib/app-run-status.sh, so it keeps
 # answering while a device is away. One lane per thing that can run at once, each
 # with its own build worktree, status, history and log. Every lane the server
-# runs (`actions.LANE_PLATFORM`) must be listed, or its runs have no tab to show
+# runs (`actions.runs.LANE_PLATFORM`) must be listed, or its runs have no tab to show
 # in. Leave the section out and the runner page is not drawn.
 # [appruns]
 # enabled   = true

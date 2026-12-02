@@ -25,7 +25,8 @@ process started in the new login is fine, so those sessions are added to the
 same move and restarted the same careful way.
 
 Everything here is the decision and its bookkeeping. The relaunch itself is
-`actions.move_session`, and the pass that asks is the workflow poll.
+`actions.accounts.move_session`, and the pass that asks is `account_mover`, on
+the workflow poll.
 """
 
 from __future__ import annotations

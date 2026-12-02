@@ -33,6 +33,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 HTML="$PAGE_SRC"
 SERVER="$BOARD/server.py"
+POLL="$BOARD/workflow_poll.py"
 
 # A section's "ok" is printed only when that section had no failure, so it
 # never contradicts the failures above it.
@@ -40,7 +41,7 @@ section_start=0
 begin() { section_start=$FAILURES; }
 pass() { [[ $FAILURES -eq $section_start ]] && printf '  ok  %s\n' "$1"; return 0; }
 
-for f in "$HTML" "$SERVER"; do
+for f in "$HTML" "$SERVER" "$POLL"; do
   [[ -f $f ]] || { fail "$f is missing"; finish; }
 done
 
@@ -71,28 +72,28 @@ pass "a reload commits a pending removal, and a kill that failed says so"
 
 begin
 
-grep -qF 'busy: set[str] = set()' "$SERVER" ||
+grep -qF 'busy: set[str] = set()' "$POLL" ||
   fail "the server no longer reports which pull requests have a session printing"
 
 # Working means printing across two polls, not "printed at some point recently".
 # One burst is not work, and opening a session is exactly one burst: the attach
 # repaints, the resize announces itself, Claude redraws its prompt. Judged on a
 # window, looking at an idle session took its own remove button away.
-grep -qF 'if sess.name in printed_before:' "$SERVER" ||
+grep -qF 'if sess.name in printed_before:' "$POLL" ||
   fail "busy is decided from a single poll again, so merely opening a session marks it as working"
 
-grep -qF 'self.server.printed_last = printing' "$SERVER" ||
+grep -qF 'server.printed_last = printing' "$POLL" ||
   fail "the previous poll's printing set is never recorded, so the comparison always sees nothing"
 
-awk '/busy: set\[str\] = set\(\)/,/self.server.printed_last/' "$SERVER" | contains -F 'CONVERGE_QUIET_SECONDS' &&
+awk '/busy: set\[str\] = set\(\)/,/server.printed_last/' "$POLL" | contains -F 'CONVERGE_QUIET_SECONDS' &&
   fail "the dismiss gate is back on the converge threshold, which answers a different question"
 
 # Whatever is printing is work somebody is waiting on, so this must not be
 # narrowed to one kind of session.
-awk '/busy: set\[str\] = set\(\)/,/by_pr = /' "$SERVER" | contains -F 'sess.kind' &&
+awk '/busy: set\[str\] = set\(\)/,/by_pr = /' "$POLL" | contains -F 'sess.kind' &&
   fail "busy is judged on the kind of session; a merge run is not the only thing worth waiting for"
 
-grep -qF '"busy": sorted(busy)' "$SERVER" ||
+grep -qF '"busy": sorted(busy)' "$POLL" ||
   fail "the busy set is computed but never sent"
 
 grep -qF 'WF_BUSY.has(String(pr.number))' "$HTML" ||
@@ -226,7 +227,7 @@ awk '/_RESTORE_ACTIONS = /,/}/' "$SERVER" | contains -F 'reopen-converge' ||
 
 # Every recorded kind refusing must not spend the entry: that would be the
 # removal again, with the way back gone too.
-awk '/def _restore_pr\(/,/def _maintain\(/' "$SERVER" | contains -F 'if not opened:' ||
+awk '/def _restore_pr\(/,/def _workflow\(/' "$SERVER" | contains -F 'if not opened:' ||
   fail "a restore that reopened nothing still drops the entry, so the card is gone for good"
 
 grep -qF 'data-pr-restore' "$HTML" ||

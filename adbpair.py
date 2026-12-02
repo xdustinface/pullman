@@ -27,7 +27,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-import actions
+import actions.runs
 
 SERVICE = "_adb-tls-pairing._tcp"
 WAIT_SECONDS = 120.0
@@ -183,7 +183,7 @@ def _run(pairing: Pairing) -> None:
         host, port = target
         ip = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
         proc = subprocess.run(  # noqa: S603 - fixed argv
-            [actions.adb_binary(), "pair", f"{ip}:{port}", pairing.password],
+            [actions.runs.adb_binary(), "pair", f"{ip}:{port}", pairing.password],
             capture_output=True,
             text=True,
             timeout=PAIR_TIMEOUT_SECONDS,

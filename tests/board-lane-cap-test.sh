@@ -146,7 +146,7 @@ echo "== only a build that is in the way can be named for stopping =="
 # a lane nothing is running in, a typo — can never become a way to have the
 # board kill an arbitrary build on request.
 out=$(py "
-import pathlib, types, state, actions, lanes
+import pathlib, types, state, actions.common, actions.preferences, lanes
 state.adopt(pathlib.Path('$WORK/state2'))
 d = pathlib.Path('$WORK/pool4'); d.mkdir(parents=True, exist_ok=True)
 import os
@@ -159,11 +159,11 @@ pool = types.SimpleNamespace(total=6, dir=str(d))
 # test process — what is checked is which lanes the action is willing to name.
 plan = lanes.plan(d, 3, 6)
 print('inway', sorted(h['lane'] for h in plan['evict']))
-r = actions._lanes_action({'lanes': 3, 'stop': [1, 9]}, pool)
+r = actions.preferences._lanes_action({'lanes': 3, 'stop': [1, 9]}, pool)
 print('refused', 'nothing to stop' in r.message, 'survives', (lanes.holder(d, 1) or {}).get('label'))
 try:
-    actions._lanes_action({'lanes': 99}, pool); print('bounds NO-ERROR')
-except actions.ActionError as e:
+    actions.preferences._lanes_action({'lanes': 99}, pool); print('bounds NO-ERROR')
+except actions.common.ActionError as e:
     print('bounds', 'between 2 and 6' in str(e))
 ")
 expect "inway [3]" "only the lane carrying a build above the new cap is in the way"

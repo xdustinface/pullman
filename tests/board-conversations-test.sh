@@ -449,21 +449,21 @@ echo "== a quiet converge is judged by its agents' writes, not its session =="
 # is stuck is the run whose agents have written nothing: a workflow agent whose
 # reply stalled mid-stream left its session waiting for fifteen hours.
 out=$(py "
-import os, time, server
+import os, time, workflow_poll
 transcript(OLD)
 folder = PROJECTS / '-Users-someone-repo'
 agent = folder / OLD / 'subagents' / 'workflows' / 'wf_1' / 'agent-a.jsonl'
 agent.parent.mkdir(parents=True)
 agent.write_text('{}\n', 'utf-8')
 now = time.time()
-hour = server.CONVERGE_STALL_SECONDS
+hour = workflow_poll.CONVERGE_STALL_SECONDS
 os.utime(folder / f'{OLD}.jsonl', (now - 5 * hour, now - 5 * hour))
 os.utime(agent, (now - 60, now - 60))
 print('agent_counts:', abs(conversations.last_written(OLD) - (now - 60)) < 1)
-print('working:', server.BoardHandler._quiet_run_state(OLD, now))
+print('working:', workflow_poll.quiet_run_state(OLD, now))
 os.utime(agent, (now - 2 * hour, now - 2 * hour))
-print('stalled:', server.BoardHandler._quiet_run_state(OLD, now))
-print('unknown:', server.BoardHandler._quiet_run_state(NEW, now), server.BoardHandler._quiet_run_state(None, now))
+print('stalled:', workflow_poll.quiet_run_state(OLD, now))
+print('unknown:', workflow_poll.quiet_run_state(NEW, now), workflow_poll.quiet_run_state(None, now))
 ")
 for want in "agent_counts: True" "working: running" "stalled: stalled" "unknown: running running"; do
     if printf '%s\n' "$out" | contains -x "$want"; then

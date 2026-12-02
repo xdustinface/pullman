@@ -134,7 +134,7 @@ echo "== the lead session =="
 config "$CHECKOUT" $'[dev_red]\nlead = true\nttl = 0'
 OUT=$(py <<'PY'
 import json, os, pathlib, sys
-import actions, config, devred, sessions, state
+import actions.claude, config, devred, sessions, state
 from snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-b")
@@ -184,7 +184,7 @@ claims("ios-a")
 s = tick(t + 1)
 print("appears", len(eng.started), eng.started[0][0], eng.started[0][1] == str(board.dev_red.checkout))
 print("briefed", str(devred.BRIEF) in eng.prompts[0], "ios-a" in eng.prompts[0])
-print("priority", " PATCHLY_DEV_RED=1 " in eng.commands[0], eng.commands[0].index("PATCHLY_DEV_RED=1") < eng.commands[0].index(actions.CLAUDE_CMD))
+print("priority", " PATCHLY_DEV_RED=1 " in eng.commands[0], eng.commands[0].index("PATCHLY_DEV_RED=1") < eng.commands[0].index(actions.claude.CLAUDE_CMD))
 s = tick(t + 31)
 print("alive", len(eng.started), s["lead"])
 
@@ -247,7 +247,7 @@ expect "unreadable 3 True" "an unreadable record starts nothing and says why"
 echo "== converges waiting on dev =="
 OUT=$(py <<'PY'
 import json, os, pathlib, sys
-import actions, config, devred, sessions, state
+import actions.common, actions.pr_sessions, config, devred, sessions, state
 from snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-c")
@@ -273,9 +273,9 @@ class Engine:
 started, refuse = [], {"on": False}
 def fake_start(root, payload, cwd=None, pulls=None):
     if refuse["on"]:
-        raise actions.ActionError("#2's review session is already in that worktree", 409)
+        raise actions.common.ActionError("#2's review session is already in that worktree", 409)
     started.append((payload["pr"], payload["action"], str(cwd)))
-actions.session_action = fake_start
+actions.pr_sessions.session_action = fake_start
 
 t = 2_000_000.0
 claims("ios-a", "ios-b")
