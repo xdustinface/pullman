@@ -756,7 +756,7 @@ function fitTerminal() {
   }).catch(() => {});
 }
 
-// The clipboard write goes through the board, which pipes it to `pbcopy`.
+// The clipboard write goes through the board, which hands it to the system's clipboard tool.
 // Neither browser route works here: a terminal selection reaches this handler
 // long after the mouse gesture that made it, and Safari refuses a clipboard
 // write that far from a user action. That refusal used to be swallowed and the
@@ -1096,7 +1096,7 @@ const PATH_LINE_SUFFIX = /:\d+(?::\d+)?$/;
 // offered. Stitching wrapped rows would have to guess where the path resumes,
 // and a link that reveals the wrong thing is worse than one that is absent.
 function pathLinks(row) {
-  if (!TERM) return undefined;
+  if (!TERM || !desktopCan("reveal")) return undefined;
   const buf = TERM.buffer.active;
   // `row` is already an absolute, 1-based buffer line — xterm's own
   // `OscLinkProvider` resolves the identical argument as `lines.get(e - 1)`.

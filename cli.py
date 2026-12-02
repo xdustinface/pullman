@@ -129,6 +129,9 @@ def _configured_token() -> str | None:
 # fallback path pays it, and a stray board living a second longer than its app
 # costs nothing, so this is deliberately unhurried.
 PARENT_POLL_SECONDS = 2.0
+# The parent at launch, read on import rather than when the watch starts, so a
+# parent that dies while the board is still starting up reads as a change.
+LAUNCH_PARENT = os.getppid()
 
 
 def _watch_parent(httpd) -> None:
@@ -150,8 +153,9 @@ def _watch_parent(httpd) -> None:
 
     The parent-pid poll is the fallback for a launch whose stdin is not that
     pipe (a terminal, or `/dev/null`), where end-of-file either never comes or
-    comes at once. Being re-parented to `init` is the same orphaning seen from
-    this side.
+    comes at once. Being re-parented is the same orphaning seen from this
+    side. The new parent is launchd or init, or on a Linux desktop the user's
+    `systemd --user`, so any change of parent counts rather than one pid.
     """
     stdin = sys.stdin
     try:
@@ -169,7 +173,7 @@ def _watch_parent(httpd) -> None:
         except (OSError, ValueError):
             pass
     else:
-        while os.getppid() != 1:
+        while os.getppid() == LAUNCH_PARENT and LAUNCH_PARENT != 1:
             time.sleep(PARENT_POLL_SECONDS)
 
     print("board: the app that started this board is gone, stopping", file=sys.stderr, flush=True)

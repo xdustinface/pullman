@@ -53,8 +53,8 @@ from actions.accounts import account_action
 from actions.claude import consume_fresh as actions_consume_fresh
 from actions.claude import conversation_age, conversation_cwd
 from actions.common import ActionError, ActionResult, pr_number
+from actions.desktop import attach_terminal, clipboard_files, reveal_path, set_clipboard
 from actions.gate import start_gate
-from actions.macos import attach_terminal, clipboard_files, reveal_path, set_clipboard
 from actions.pr_sessions import RESUMABLE_KINDS, park_sessions, session_action
 from actions.preferences import settings_action
 from actions.queue import reprioritize
@@ -618,9 +618,9 @@ class BoardHandler(BaseHTTPRequestHandler):
         # would be taking the screen for no reason.
         #
         # Asked for explicitly, never by default, so a caller that simply forgot
-        # the field never gets an iTerm window raised over their screen.
+        # the field never gets a terminal window raised over their screen.
         if payload.get("attach", False):
-            attach_terminal(result.command[0])
+            attach_terminal(result.command[0], board.cfg.terminal)
         self._reply(result, {"session": result.command[0]})
 
     def _ask(self, payload: dict) -> None:

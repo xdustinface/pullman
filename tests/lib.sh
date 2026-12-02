@@ -101,6 +101,8 @@ while IFS= read -r _pullman_var; do
     case "$_pullman_var" in
     PULLMAN_TEST_STRICT) ;;
     GIT_* | GH_* | GITHUB_TOKEN | ZMX_* | PATCHLY_* | OPS_BOARD_* | PULLMAN_* | XDG_*) unset "$_pullman_var" ;;
+    # An Android SDK the machine names would win over the fake `adb` below.
+    ANDROID_HOME | ANDROID_SDK_ROOT) unset "$_pullman_var" ;;
     esac
 done < <(compgen -e)
 unset _pullman_var PYTHONPATH TMUX
@@ -168,7 +170,7 @@ cat >"$PULLMAN_TEST_HOME/bin/emulator" <<'EOF'
 echo "fake emulator: refused $*" >&2
 exit 1
 EOF
-for _pullman_tool in xcrun osascript open; do
+for _pullman_tool in xcrun osascript open pbcopy wl-copy xclip xdg-open; do
     printf '#!/bin/sh\necho "fake %s: tests never drive the desktop (asked: $*)" >&2\nexit 1\n' \
         "$_pullman_tool" >"$PULLMAN_TEST_HOME/bin/$_pullman_tool"
 done

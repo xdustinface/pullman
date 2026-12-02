@@ -27,6 +27,7 @@ import conversations
 import coordinator
 import devred
 import lanes
+import platforms
 import sessions
 import settings
 import state
@@ -497,6 +498,9 @@ class Board:
                     },
                 },
                 "capabilities": {
+                    # The desktop controls this machine can serve. The page hides
+                    # the others rather than offering a button that only errors.
+                    "desktop": platforms.capabilities(self.cfg.terminal),
                     "reprioritize": (lanes_data.get("control") or {}),
                     "checks_are_authoritative": False,
                     # Per pool, because a control script can know how to reorder

@@ -12,6 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import platforms
 from actions.common import ActionError, ActionResult, _detach, pr_number
 
 # A lane is a thing that can be running on its own: its own build worktree, its
@@ -158,7 +159,8 @@ def iphone_available(listing: str, name: str = IPHONE_NAME) -> bool:
 
 
 def adb_binary() -> str:
-    return shutil.which("adb") or "/opt/homebrew/share/android-commandlinetools/platform-tools/adb"
+    # The bare name when no SDK has one, so the failure names what is missing.
+    return platforms.android_tool("platform-tools/adb") or "adb"
 
 
 def list_devices() -> dict:
@@ -212,9 +214,7 @@ def list_devices() -> dict:
         {"id": "ios15", "label": "iPhone 7 · iOS 15 · simulator"},
     ]
     android: list[dict] = []
-    emulator = shutil.which("emulator") or (
-        "/opt/homebrew/share/android-commandlinetools/emulator/emulator"
-    )
+    emulator = platforms.android_tool("emulator/emulator") or "emulator"
     try:
         # Without the pool's `ANDROID_AVD_HOME`, which the board may have
         # inherited from whatever started it. Leaving it set would list the

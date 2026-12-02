@@ -295,8 +295,6 @@ gh = {"present": True, "ok": False, "error": "gh failed"}
 reading["swap_gb"] = 40.0
 s = tick(now + 21600)
 print("github-down", s["error"], [p["key"] for p in s["machine"]["problems"]])
-print("swap", coordinator.swap_gb("total = 2048.00M  used = 1012.50M  free = 1035.50M  (encrypted)"),
-      coordinator.swap_gb("used = 3.50G"), coordinator.swap_gb("nothing"))
 PY
 )
 expect "first pass [] 1 False" "a healthy machine adds nothing to a pass"
@@ -307,7 +305,6 @@ expect "worse pass True True False" "pressure turning critical and swap filling 
 expect "cleared wait []" "a problem that clears leaves the button"
 expect "again pass True" "and is told again if it comes back"
 expect "github-down gh failed ['swap', 'disk']" "a failed GitHub read never stops the machine check"
-expect "swap 0.98876953125 3.5 None" "swap is read in GB from either unit sysctl prints"
 
 echo "== starting it from the button =="
 OUT=$(py <<'PY'

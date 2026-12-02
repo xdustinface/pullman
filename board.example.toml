@@ -36,6 +36,17 @@ dir = "~/.local/state/ops-board/my-project"
 accent_day   = "#506b3d"
 accent_night = "#85aa5d"
 
+# Claude sessions.
+[sessions]
+# The window a session opens in when one is asked for: "iterm" (the macOS
+# default), "none" (the Linux default, which hides the action), or an argv list
+# where "{command}" is replaced by the session's command, word for word, with no
+# shell in between. For example:
+#   terminal = ["kitty", "{command}"]
+#   terminal = ["gnome-terminal", "--", "{command}"]
+#   terminal = ["konsole", "-e", "{command}"]
+terminal = "iterm"
+
 # ---------------------------------------------------------------------------
 # Open pull requests, read with `gh`. Omit the section for a repo with no remote.
 # ---------------------------------------------------------------------------

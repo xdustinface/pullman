@@ -37,7 +37,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import re
 import shutil
 import time
 from pathlib import Path
@@ -48,11 +47,12 @@ import actions.work
 import backends
 import conversations
 import devred
+import platforms
 import sessions
 import todos
 import workflow
-from providers import run, write_json
-from providers.processes import PRESSURE_ARGV, pressure_name, pressure_rank
+from providers import write_json
+from providers.processes import PRESSURE_NAMES, pressure_rank
 
 TICK_SECONDS = 60.0
 # Older than this a pull request is dormant, and left alone unless it moves.
@@ -159,19 +159,6 @@ def changes(told: dict[str, str], lines: dict[str, str]) -> list[str]:
 
 # -- the machine ----------------------------------------------------------------
 
-SWAP_ARGV = ("sysctl", "-n", "vm.swapusage")
-SWAP_USED_RE = re.compile(r"used = ([\d.]+)([MG])")
-GB = 1024**3
-
-
-def swap_gb(raw: str | None) -> float | None:
-    """Swap in use from `sysctl vm.swapusage`, in GB, or None where it says nothing."""
-    found = SWAP_USED_RE.search(raw or "")
-    if not found:
-        return None
-    used = float(found.group(1))
-    return used / 1024 if found.group(2) == "M" else used
-
 
 def read_machine() -> dict:
     """Memory pressure, swap and free disk, each None where it could not be read.
@@ -179,13 +166,13 @@ def read_machine() -> dict:
     Free disk is what `df` reports for the home volume, never Finder's figure,
     which counts the space Time Machine's local snapshots hold as available.
     """
-    reading: dict = {"pressure": None, "swap_gb": None, "disk_free_gb": None}
-    with contextlib.suppress(RuntimeError):
-        reading["pressure"] = pressure_name(run(list(PRESSURE_ARGV), timeout=10))
-    with contextlib.suppress(RuntimeError):
-        reading["swap_gb"] = swap_gb(run(list(SWAP_ARGV), timeout=10))
+    reading: dict = {
+        "pressure": PRESSURE_NAMES.get(platforms.memory_pressure()),
+        "swap_gb": platforms.swap_gb(),
+        "disk_free_gb": None,
+    }
     with contextlib.suppress(OSError):
-        reading["disk_free_gb"] = shutil.disk_usage(Path.home()).free / GB
+        reading["disk_free_gb"] = shutil.disk_usage(Path.home()).free / platforms.GB
     return reading
 
 

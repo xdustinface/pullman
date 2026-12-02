@@ -37,6 +37,7 @@ import re
 from collections.abc import Callable
 from typing import NamedTuple
 
+import platforms
 from config import ProcessConfig
 from model import HeavyProcess, InteractiveBuild, LaneActivity
 
@@ -47,10 +48,12 @@ from . import run
 # `etime` is wall-clock age, which is what separates a build that started a
 # minute ago from a corpse that has been sitting there since this morning.
 PS_ARGV = ("ps", "-Aww", "-o", "pid,ppid,pcpu,etime,time,rss,command")
-# Darwin's memory-pressure level. Absent on other systems, in which case nothing
-# is claimed about pressure at all rather than assuming it is fine.
-PRESSURE_ARGV = ("sysctl", "-n", "kern.memorystatus_vm_pressure_level")
-PRESSURE_NAMES = {1: "normal", 2: "warning", 4: "critical"}
+# The memory-pressure levels `platforms.memory_pressure` answers in.
+PRESSURE_NAMES = {
+    platforms.NORMAL: "normal",
+    platforms.WARNING: "warning",
+    platforms.CRITICAL: "critical",
+}
 
 COMMAND_CHARS = 160
 # How many space-separated tokens an executable path is allowed to span while
@@ -108,19 +111,7 @@ class ProcessProvider:
 
 def _read_pressure() -> str | None:
     """The memory-pressure level as a word, or None where it cannot be read."""
-    try:
-        return pressure_name(run(list(PRESSURE_ARGV), timeout=10))
-    except RuntimeError:
-        return None
-
-
-def pressure_name(raw: str | None) -> str | None:
-    if raw is None:
-        return None
-    try:
-        return PRESSURE_NAMES.get(int(raw.strip()))
-    except ValueError:
-        return None
+    return PRESSURE_NAMES.get(platforms.memory_pressure())
 
 
 def pressure_rank(name: str | None) -> int:
@@ -426,6 +417,7 @@ def activity_class(
     command: str,
     cfg: ProcessConfig,
     gradle_slotted: bool = False,
+    orphan_parents: frozenset[int] = frozenset({0, 1}),
 ) -> str:
     """What this process is doing: building, parked, or left over.
 
@@ -434,7 +426,8 @@ def activity_class(
     working is named as a daemon, because that is what it is doing between
     builds and reaping it would only make the next build slower. What is left
     is judged by whether anyone is still waiting on it: a process reparented to
-    launchd has lost the caller that wanted its output, and one that has been
+    one of `orphan_parents` (launchd, init or the user's `systemd --user`) has
+    lost the caller that wanted its output, and one that has been
     idle for a long time has stopped producing any.
 
     Anything too new to have burned CPU yet, anything still burning some, and
@@ -458,7 +451,8 @@ def activity_class(
     # decaying average, so a few percent means it was busy recently.
     if cpu_percent > cfg.wedge_cpu_percent:
         return ACTIVE
-    if ppid <= 1 or (age_seconds is not None and age_seconds >= cfg.remnant_idle_seconds):
+    orphaned = ppid in orphan_parents or ppid <= 1
+    if orphaned or (age_seconds is not None and age_seconds >= cfg.remnant_idle_seconds):
         return REMNANT
     return ACTIVE
 
@@ -477,6 +471,7 @@ def classify(
     forks is counted as slotted however deep it goes.
     """
     by_pid = {row["pid"]: row for row in rows}
+    orphans = platforms.orphan_parents(rows)
     matched: dict[int, str] = {}
     for row in rows:
         found = matches(row["command"], exe_name(row["command"]), cfg.patterns)
@@ -559,6 +554,7 @@ def classify(
                     command=row["command"],
                     cfg=cfg,
                     gradle_slotted=gradle_slotted,
+                    orphan_parents=orphans,
                 ),
             )
         )

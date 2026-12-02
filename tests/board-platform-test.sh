@@ -1,0 +1,320 @@
+#!/usr/bin/env bash
+# Guard `platforms`, the one module that knows which operating system it is on.
+#
+# Every Linux path is driven against fixture `/proc` files and stand-in tools,
+# so it runs the same on macOS as on Linux, and every macOS path against fake
+# `sysctl`, `open` and `pbcopy`. The system is chosen by setting
+# `platforms.SYSTEM`, never by where the suite happens to run.
+#
+# Run standalone:
+#
+#   bash tests/board-platform-test.sh
+set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+WORK="$PULLMAN_TEST_HOME/platform"
+mkdir -p "$WORK"
+
+OUT=$(cd "$WORK" && PYTHONPATH="$BOARD" WORK="$WORK" python3 - <<'PY' 2>&1
+import os
+import stat
+import time
+from pathlib import Path
+
+import config
+import platforms
+
+WORK = Path(os.environ["WORK"])
+BIN = WORK / "bin"
+BIN.mkdir()
+BASE_PATH = os.environ["PATH"]
+
+
+def check(what, ok):
+    print(("ok   " if ok else "FAIL ") + what)
+
+
+def tool(name, body):
+    path = BIN / name
+    path.write_text("#!/bin/sh\nPATH=/usr/bin:/bin\n" + body + "\n")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path
+
+
+def only_bin():
+    """PATH holding the stand-ins alone, so no tool of the machine's is found instead."""
+    os.environ["PATH"] = str(BIN)
+
+
+def proc(name, files):
+    root = WORK / name
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    return root
+
+
+def raises(call, kind):
+    try:
+        call()
+    except kind as exc:
+        return str(exc)
+    return None
+
+
+# -- memory pressure ----------------------------------------------------------
+
+platforms.SYSTEM = "linux"
+
+
+def psi(some, full):
+    return (
+        f"some avg10={some:.2f} avg60=0.00 avg300=0.00 total=1\n"
+        f"full avg10={full:.2f} avg60=0.00 avg300=0.00 total=1\n"
+    )
+
+
+levels = []
+for name, text in {
+    "calm": psi(0.4, 0.0),
+    "warn": psi(12.0, 1.0),
+    "some": psi(45.0, 2.0),
+    "full": psi(15.0, 11.0),
+}.items():
+    platforms.PROC = proc(f"proc-{name}", {"pressure/memory": text})
+    levels.append(platforms.memory_pressure())
+check(
+    "Linux pressure maps the stall share onto normal, warning and critical",
+    levels == [platforms.NORMAL, platforms.WARNING, platforms.CRITICAL, platforms.CRITICAL],
+)
+platforms.PROC = proc("proc-bare", {"meminfo": ""})
+check("a kernel without pressure stall information claims nothing", platforms.memory_pressure() is None)
+check("nor does a reading with no `some` line", platforms.psi_level("full avg10=50.00") is None)
+
+platforms.SYSTEM = "darwin"
+only_bin()
+tool("sysctl", 'case "$2" in kern.*) echo 4 ;; vm.*) echo "total = 2048.00M  used = 1012.50M  free = 1035.50M  (encrypted)" ;; esac')
+check("macOS pressure comes from sysctl", platforms.memory_pressure() == platforms.CRITICAL)
+check("and macOS swap too, in GB", platforms.swap_gb() == 1012.5 / 1024)
+tool("sysctl", "echo 3")
+check("a level sysctl does not define is not guessed at", platforms.memory_pressure() is None)
+tool("sysctl", "exit 1")
+check("and a sysctl that fails says nothing", platforms.memory_pressure() is None)
+check(
+    "sysctl swap reads either unit and nothing else",
+    [platforms.sysctl_swap_gb("used = 3.50G"), platforms.sysctl_swap_gb("nothing")] == [3.5, None],
+)
+
+# -- swap ---------------------------------------------------------------------
+
+platforms.SYSTEM = "linux"
+platforms.PROC = proc(
+    "proc-swap",
+    {"meminfo": "MemTotal:  16000000 kB\nSwapTotal:  8388608 kB\nSwapFree:   6291456 kB\n"},
+)
+check("Linux swap in use is total less free", platforms.swap_gb() == 2.0)
+platforms.PROC = proc("proc-noswap", {"meminfo": "SwapTotal: 0 kB\nSwapFree: 0 kB\n"})
+check("a machine with no swap uses none", platforms.swap_gb() == 0.0)
+platforms.PROC = WORK / "nowhere"
+check("an unreadable meminfo says nothing", platforms.swap_gb() is None)
+
+# -- orphans ------------------------------------------------------------------
+
+platforms.PROC = proc("proc-pids", {"777/status": "", "999/status": ""})
+rows = [
+    {"pid": 777, "ppid": 1, "command": "/usr/lib/systemd/systemd --user"},
+    # Another user's manager, which has no directory this user owns here.
+    {"pid": 888, "ppid": 1, "command": "/lib/systemd/systemd --user"},
+    {"pid": 999, "ppid": 1, "command": "/usr/lib/systemd/systemd --system"},
+]
+check(
+    "on Linux the user's own systemd --user is an orphan's parent, beside init",
+    platforms.orphan_parents(rows) == {0, 1, 777},
+)
+platforms.SYSTEM = "darwin"
+check("on macOS only launchd is", platforms.orphan_parents(rows) == {0, 1})
+
+# -- the clipboard ------------------------------------------------------------
+
+platforms.SYSTEM = "linux"
+only_bin()
+copied = WORK / "copied"
+# Forks a child that keeps the outputs open, as `xclip` and `wl-copy` do.
+tool("wl-copy", f'cat >"{copied}.wl"; sleep 30 & exit 0')
+tool("xclip", f'echo "$@" >"{copied}.xargs"; cat >"{copied}.x"; sleep 30 & exit 0')
+os.environ.pop("WAYLAND_DISPLAY", None)
+os.environ.pop("DISPLAY", None)
+check("with no display there is no clipboard to offer", platforms.clipboard_argv() is None)
+check(
+    "and a copy says so rather than pretending",
+    "no clipboard tool" in (raises(lambda: platforms.copy_text("x"), platforms.NotSupported) or ""),
+)
+os.environ["DISPLAY"] = ":0"
+started = time.monotonic()
+platforms.copy_text("on x")
+check("an X session copies through xclip", (WORK / "copied.x").read_text() == "on x")
+check("to the clipboard selection", (WORK / "copied.xargs").read_text().strip() == "-selection clipboard")
+check("without waiting on the child it leaves serving", time.monotonic() - started < 10)
+os.environ["WAYLAND_DISPLAY"] = "wayland-0"
+platforms.copy_text("on wayland")
+check("a Wayland session prefers wl-copy", (WORK / "copied.wl").read_text() == "on wayland")
+tool("wl-copy", 'echo "no seat" >&2; exit 1')
+check(
+    "a copy that fails says what the tool said",
+    raises(lambda: platforms.copy_text("x"), platforms.PlatformError) == "no seat",
+)
+os.environ.pop("WAYLAND_DISPLAY")
+os.environ.pop("DISPLAY")
+check("there is no pasteboard to read files from off macOS", platforms.clipboard_file() is None)
+check("nor images", platforms.clipboard_image() is None)
+
+platforms.SYSTEM = "darwin"
+tool("pbcopy", f'cat >"{copied}.mac"')
+platforms.copy_text("on mac")
+check("macOS copies through pbcopy", (WORK / "copied.mac").read_text() == "on mac")
+
+# -- revealing a path ---------------------------------------------------------
+
+shown = WORK / "shown"
+target = WORK / "folder" / "script.sh"
+target.parent.mkdir()
+target.write_text("echo never run\n")
+tool("xdg-open", f'echo "$@" >"{shown}"')
+tool("open", f'echo "$@" >"{shown}"')
+platforms.SYSTEM = "linux"
+platforms.reveal(target)
+check(
+    "Linux opens the parent folder, never the file, so a path can never execute",
+    shown.read_text().strip() == str(target.parent),
+)
+platforms.SYSTEM = "darwin"
+platforms.reveal(target)
+check("macOS selects the file itself with open -R", shown.read_text().strip() == f"-R {target}")
+(BIN / "xdg-open").unlink()
+platforms.SYSTEM = "linux"
+check(
+    "with no xdg-open there is nothing to reveal with",
+    raises(lambda: platforms.reveal(target), platforms.NotSupported) is not None,
+)
+
+# -- a terminal window --------------------------------------------------------
+
+session = ["/bin/bash", "/opt/attach-session.sh", "demo-pr-1", "/usr/bin/zmx"]
+check(
+    "a template's {command} is replaced by the command's own words",
+    platforms.terminal_argv(("kitty", "--hold", "{command}"), session)
+    == ["kitty", "--hold", *session],
+)
+opened = WORK / "opened"
+emulator = tool("fake-term", f'echo "$@" >"{opened}"')
+platforms.open_terminal((str(emulator), "-e", "{command}"), session)
+for _ in range(100):
+    if opened.exists():
+        break
+    time.sleep(0.05)
+check(
+    "a configured emulator is started on the session's command",
+    opened.exists() and opened.read_text().strip() == "-e " + " ".join(session),
+)
+check("`none` offers no terminal", not platforms.can_open_terminal("none"))
+check(
+    "and opening one says so",
+    raises(lambda: platforms.open_terminal("none", session), platforms.NotSupported) is not None,
+)
+check("iTerm is never offered off macOS", not platforms.can_open_terminal("iterm"))
+check("nor an emulator that is not installed", not platforms.can_open_terminal(("nope", "{command}")))
+check("Linux opens none by default", platforms.default_terminal() == "none")
+platforms.SYSTEM = "darwin"
+check("macOS defaults to iTerm", platforms.default_terminal() == "iterm")
+
+# -- the Android SDK ----------------------------------------------------------
+
+sdk = WORK / "sdk"
+(sdk / "platform-tools").mkdir(parents=True)
+adb = sdk / "platform-tools" / "adb"
+adb.write_text("#!/bin/sh\n")
+adb.chmod(0o755)
+tool("adb", "exit 0")
+os.environ["ANDROID_HOME"] = str(sdk)
+check("the SDK ANDROID_HOME names comes first", platforms.android_tool("platform-tools/adb") == str(adb))
+os.environ.pop("ANDROID_HOME")
+os.environ["ANDROID_SDK_ROOT"] = str(sdk)
+check("then ANDROID_SDK_ROOT", platforms.android_tool("platform-tools/adb") == str(adb))
+os.environ.pop("ANDROID_SDK_ROOT")
+check("then PATH", platforms.android_tool("platform-tools/adb") == str(BIN / "adb"))
+platforms.SYSTEM = "linux"
+check("and nothing at all is None", platforms.android_tool("emulator/emulator") is None)
+
+# -- what the page is told ----------------------------------------------------
+
+only_bin()
+for name in ("xdg-open", "open", "pbcopy", "wl-copy", "xclip"):
+    (BIN / name).unlink(missing_ok=True)
+platforms.SYSTEM = "linux"
+check(
+    "a bare Linux machine offers no desktop control at all",
+    platforms.capabilities("none") == {"clipboard": False, "reveal": False, "terminal": False},
+)
+tool("xdg-open", "exit 0")
+tool("xclip", "exit 0")
+os.environ["DISPLAY"] = ":0"
+check(
+    "and each one it can serve is offered",
+    platforms.capabilities((str(emulator), "{command}"))
+    == {"clipboard": True, "reveal": True, "terminal": True},
+)
+platforms.SYSTEM = "sunos5"
+check(
+    "a system nobody wrote a path for offers nothing and reads nothing",
+    platforms.capabilities("iterm") == {"clipboard": False, "reveal": False, "terminal": False}
+    and platforms.memory_pressure() is None
+    and platforms.swap_gb() is None,
+)
+os.environ["PATH"] = BASE_PATH
+
+# -- `[sessions] terminal` ----------------------------------------------------
+
+
+def terminal(body):
+    return config.parse(f'name = "demo"\n{body}'.encode(), None, WORK).terminal
+
+
+platforms.SYSTEM = "linux"
+check("a config naming no terminal gets the system's default", terminal("") == "none")
+check("`none` is kept", terminal('[sessions]\nterminal = "none"') == "none")
+check(
+    "an argv template is kept as given",
+    terminal('[sessions]\nterminal = ["kitty", "{command}"]') == ("kitty", "{command}"),
+)
+for body in (
+    '[sessions]\nterminal = ["kitty"]',
+    '[sessions]\nterminal = ["{command}"]',
+    '[sessions]\nterminal = ["kitty", "{command}", "{command}"]',
+    '[sessions]\nterminal = "konsole"',
+):
+    check(
+        f"a template that cannot run a session is refused: {body.splitlines()[1]}",
+        raises(lambda b=body: terminal(b), config.ConfigError) is not None,
+    )
+PY
+)
+while IFS= read -r line; do
+    case "$line" in
+    "ok   "*) pass "${line#ok   }" ;;
+    "FAIL "*) fail "${line#FAIL }" ;;
+    *) [ -n "$line" ] && fail "unexpected output: $line" ;;
+    esac
+done <<<"$OUT"
+
+section "the page hides what the machine cannot do"
+
+# A path in a terminal is only a link where the board can show it, and a copy
+# button only where it can copy. Elsewhere the control is absent, not an error.
+grep -q 'if (!TERM || !desktopCan("reveal")) return undefined;' "$PAGE_SRC" &&
+    grep -q 'classList.toggle("no-copy", !desktopCan("clipboard"))' "$PAGE_SRC" &&
+    grep -q '^\.no-copy \[data-copy\] { display: none; }' "$PAGE_SRC" \
+    && pass "path links and copy buttons follow the board's desktop capabilities" \
+    || fail "a desktop control is drawn whether or not the machine can serve it"
+
+finish

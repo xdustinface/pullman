@@ -52,6 +52,13 @@ const SCENARIO = qs("scenario") === "calm" ? "calm" : "busy";
 // naming it here would throw before the page had drawn anything at all.
 let applyTermTheme = () => {};
 
+// Whether the board's machine can serve a desktop control: the clipboard, or
+// showing a path. A board that does not say is assumed able, as every board
+// was before it could say.
+function desktopCan(name) {
+  return (((STATE && STATE.capabilities) || {}).desktop || {})[name] !== false;
+}
+
 function termTheme() {
   const css = getComputedStyle(document.documentElement);
   const read = (name, fallback) => css.getPropertyValue(name).trim() || fallback;

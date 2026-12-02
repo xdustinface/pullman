@@ -57,10 +57,6 @@ LEAVE = "leave"
 ACCOUNT = "account"
 LOGIN = "login"
 
-# What the operator's login session runs as. Its start is when the current
-# login began, since it is replaced when the login is.
-LOGIN_WINDOW = "/loginwindow.app/Contents/MacOS/loginwindow"
-
 # How long a session cut off by an ended login may leave its conversation
 # untouched before it counts as stuck rather than busy. Without the network its
 # turn can never finish and what runs under it is hung on a lookup, so waiting
@@ -462,17 +458,6 @@ def _program(command: str) -> str:
 
 def _is_claude(command: str) -> bool:
     return _program(command) == "claude"
-
-
-def login_started(rows: list[dict]) -> float | None:
-    """When the operator's current macOS login began, or None if it cannot be told."""
-    uid = os.getuid()
-    starts = [
-        row["started"]
-        for row in rows
-        if row.get("uid") == uid and row.get("started") and LOGIN_WINDOW in row["command"]
-    ]
-    return max(starts) if starts else None
 
 
 def outlived_login(rows: list[dict], roots: dict[str, int | None], login_at: float) -> list[str]:
