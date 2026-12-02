@@ -1947,6 +1947,35 @@ else
     [ "$(code -H "X-Board-Token: $TOKEN" "$URL/")" = "200" ] \
         && pass "the page itself is served" || fail "the page is not served"
 
+    # The page's own scripts and stylesheets, and nothing else under it.
+    ASSETS=$(body -H "X-Board-Token: $TOKEN" "$URL/" | sed -nE 's/^ *<(script src|link rel="stylesheet" href)="([^"]*)".*/\2/p')
+    ASSET_BAD=""
+    for asset in $ASSETS; do
+        want="text/javascript"
+        case "$asset" in *.css) want="text/css" ;; esac
+        got=$(bounded 30 curl -s -o /dev/null -w '%{http_code} %{content_type}' \
+            -H "X-Board-Token: $TOKEN" "$URL/$asset")
+        case "$got" in "200 $want"*) ;; *) ASSET_BAD="$ASSET_BAD $asset ($got)" ;; esac
+    done
+    [ -n "$ASSETS" ] && [ -z "$ASSET_BAD" ] \
+        && pass "every script and stylesheet the page names is served with its type" \
+        || fail "page assets not served right:${ASSET_BAD:- the page names none}"
+    [ "$(code -H "X-Board-Token: $TOKEN" "$URL/js/fixture.js")" = "200" ] \
+        && pass "the fixture's script is served for the page to fetch on demand" \
+        || fail "the fixture's script is not served"
+    [ "$(code "$URL/js/core.js")" = "401" ] \
+        && pass "a page script needs the token like the page itself" \
+        || fail "a page script was served without the token"
+    ASSET_LEAK=""
+    for probe in /js/../server.py /js/..%2fserver.py /vendor/../../server.py /js/../board.css \
+        /index.html /tests/fixtures/load-page.js /js/missing.js /web/js/core.js; do
+        got=$(code --path-as-is -H "X-Board-Token: $TOKEN" "$URL$probe")
+        [ "$got" = "404" ] || ASSET_LEAK="$ASSET_LEAK $probe ($got)"
+    done
+    [ -z "$ASSET_LEAK" ] \
+        && pass "only the page's own assets are served, never a path that walks out of them" \
+        || fail "a path outside the page's assets was answered:$ASSET_LEAK"
+
     # The session list is what every PR view mounts its terminal from, so a
     # handler error here is a blank terminal over a live session — measured on
     # a live board when a removed pool attribute was still read in the
