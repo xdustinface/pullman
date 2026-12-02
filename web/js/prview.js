@@ -542,7 +542,7 @@ function wfDisplay(number) {
   if (ticks.length === 2)
     return { tone: "ok", label: `${ticks[0]} · gate ✓ — ready to merge`, ticks, rank: 0 };
   if (wf.review === "ready")
-    return { tone: "ok", label: "review ✓ — run the gate?", ticks, rank: 1 };
+    return { tone: "ok", label: feature("gate") ? "review ✓ — run the gate?" : "review ✓", ticks, rank: 1 };
   if (wf.gate === "passed") return { tone: "ok", label: "gate ✓ — review?", ticks, rank: 1 };
   return null;
 }

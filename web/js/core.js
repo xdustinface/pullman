@@ -228,6 +228,8 @@ const VERDICT_WORD = {
 // A pass on `just gate`'s fast tier is green, but it is not the evidence a full
 // pass is, so the word says which (#8275).
 function verdictWord(pr) {
+  // A board with no gate labels has no verdict to word, only "not gated" for all.
+  if (!feature("gate_verdicts")) return "";
   const word = VERDICT_WORD[pr.verdict] || pr.verdict;
   if (pr.verdict === "verified" && (pr.gates || []).some(g => g.tier === "fast")) return `${word} (fast)`;
   if (pr.verdict !== "skipped") return word;

@@ -25,7 +25,7 @@ function makeFixture(calm) {
   // Every feature is on, so the demo draws every surface. `?features=a,b`
   // turns on only those, to look at a board configured with less.
   const ALL_FEATURES = ["github", "worktrees", "lanes", "leases", "processes", "providers", "appruns",
-    "app_run", "accounts", "dev_red", "coordinator", "gate", "work_prefix", "machine",
+    "app_run", "accounts", "dev_red", "coordinator", "gate", "gate_verdicts", "work_prefix", "machine",
     "review", "fix", "converge", "rebase", "merge"];
   const only = qs("features");
   const wanted = only === null ? ALL_FEATURES : only.split(",").filter(Boolean);

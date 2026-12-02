@@ -27,6 +27,9 @@ def of(cfg: BoardConfig) -> dict[str, bool]:
         "dev_red": cfg.dev_red is not None,
         "coordinator": cfg.coordinator is not None,
         "gate": cfg.gate is not None and cfg.gate.run is not None,
+        # Whether a pull request has a gate verdict to show at all: only a board
+        # that names gate labels ever calls one gated.
+        "gate_verdicts": cfg.gate is not None and bool(cfg.gate.labels),
         "work_prefix": cfg.work.prefix is not None,
     }
     on["machine"] = on["lanes"] or on["leases"] or on["processes"] or on["providers"]

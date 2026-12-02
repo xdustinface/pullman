@@ -466,7 +466,7 @@ button { font: inherit; color: inherit; }
    paints this over the whole board permanently. */
 .runner[hidden], .palette[hidden], .composedim[hidden] { display: none !important; }
 /* The same for a panel, a control or the demo switch this board's config leaves out. */
-.panel[hidden], .mq[hidden], .chrome button[hidden], .composeplain[hidden] { display: none !important; }
+.panel[hidden], .mq[hidden], .mq .caveat[hidden], .chrome button[hidden], .composeplain[hidden] { display: none !important; }
 /* `inset: 0` alone sizes this to the *layout* viewport, which is not always
    the viewport you can see — a measured run had the overlay 1001px tall in an
    877px window, putting the bottom of the terminal (and so the prompt) off

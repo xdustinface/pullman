@@ -45,7 +45,7 @@ owner = config.load(str(fixtures / "owner-board.toml"), cwd=work / "repo")
 print("owner", on(owner))
 ')
 expect "minimal ['github']" "a config with only a name and [github] turns on the merge queue and nothing else"
-expect "owner ['accounts', 'app_run', 'appruns', 'converge', 'coordinator', 'dev_red', 'fix', 'gate', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'work_prefix', 'worktrees']" \
+expect "owner ['accounts', 'app_run', 'appruns', 'converge', 'coordinator', 'dev_red', 'fix', 'gate', 'gate_verdicts', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'work_prefix', 'worktrees']" \
 	"a full config turns on every section it names"
 
 OUT=$(py '
@@ -192,7 +192,8 @@ print("full on", features.of(full)["gate"])
 plain = load("name = \"rocket\"\n[gate]\nlabels = [\"test\"]\n")
 g = plain.gate
 print("plain", g.run, g.dir, g.labels, g.tier_script, g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit)
-print("plain on", features.of(plain)["gate"])
+print("plain on", features.of(plain)["gate"], features.of(plain)["gate_verdicts"])
+print("no labels", features.of(load("name = \"rocket\"\n[gate]\nrun = \"x\"\n"))["gate_verdicts"])
 print("off", load("name = \"rocket\"\n[gate]\nenabled = false\nrun = \"x\"\n").gate)
 print("absent", load("name = \"rocket\"\n[worktrees]\n").gate)
 try:
@@ -210,7 +211,8 @@ for bad in ("blocked_exit = 0", "blocked_exit = \"70\"", "labels = \"unit\"", "r
 expect "full make check .checks ('unit', 'lint') make check  # in {worktree} make verify {worktree} True ('unit',) lint 75 76" "every [gate] key is read"
 expect "full on True" "and a run command turns on the Run gate button"
 expect "plain None .gate-runs ('test',) None () None None None" "unset tier and exit keys mean plain pass and fail"
-expect "plain on False" "and a gate with no run command draws no Run gate button"
+expect "plain on False True" "a gate with no run command draws no Run gate button, but its labels still give verdicts"
+expect "no labels False" "a gate with no labels gives no verdict to show"
 expect "off None" "[gate] enabled = false turns the gate off"
 expect "absent None" "a board with worktrees but no gate requires no labels"
 expect "moved gate_dir is now [gate] dir, gates is now [gate] labels" \
@@ -466,6 +468,16 @@ print("ios fast", judge("ios", gate_tier="fast"))
 print("android full", judge("android"))
 print("red", judge("ios", exit_code=1))
 print("codes", owner.gate.blocked_exit, owner.gate.superseded_exit)
+
+# The owner config as it is today: the gate keys still under [worktrees], no block.
+text = (fixtures / "owner-board.toml").read_text()
+today = text[:text.index("# -- the block")] + text[text.index("# -- end of the block"):]
+today = today.replace("[worktrees]\nenabled  = true\n", "[worktrees]\nenabled  = true\ngate_dir = \".gate-runs\"\ngates = [\"ios\"]\ngate_command = \"x\"\nverify_command = \"y\"\n")
+try:
+    load(today)
+    print("today accepted")
+except config.ConfigError as exc:
+    print("today", str(exc).split(": ", 1)[1])
 ')
 expect "buttons True" "every button the board drew is drawn"
 expect "review /check 7" "Review types /check with the PR number"
@@ -479,6 +491,32 @@ expect "hooks pushed ('unverified', None)" "one recorded by a push does not"
 expect "ios fast ('verified', 'fast')" "a fast ios pass on a tree that needs no more verifies, as a fast tier"
 expect "android full ('verified', 'full')" "an android pass with no tier counts as full"
 expect "red ('failed', 'full')" "a non-zero exit fails"
+expect "today gate_dir is now [gate] dir, gates is now [gate] labels, gate_command is now [gate] copy_command, verify_command is now [gate] verify_command" \
+	"the same file with its gate keys still under [worktrees] is refused, naming where each moved"
 expect "codes 70 71" "and a run exiting 70 reads as blocked and 71 as superseded, as before"
+
+section "a board with no gate words no gate"
+
+if have node "the queue cannot be drawn"; then
+	draw_queue() {
+		page_js - --search "$1" 2>&1 <<'JS'
+STATE = makeFixture(false);
+renderQueueColumns();
+const cards = el("b-ready").innerHTML + el("b-active").innerHTML + el("b-stale").innerHTML;
+const words = ["not gated", "gated ·", "gate stale", "gate skipped", "gated"].filter(w => cards.includes(w));
+console.log("cards", words.join(",") || "none", cards.includes("behind"));
+console.log("header", JSON.stringify(el("mq-sum").textContent), el("mq-caveat").hidden);
+PRVIEW = 412; el("pv-device").options = [];
+renderPRView();
+console.log("prview", JSON.stringify(el("pv-state").textContent || ""));
+JS
+	}
+	OUT=$(draw_queue '?fixture=1')
+	expect "cards not gated,gated ·,gate stale,gate skipped,gated true" "with a gate, the cards word their verdicts"
+	expect 'header "2 gated — none reviewed yet" false' "and the header and caveat speak of the gate"
+	OUT=$(draw_queue '?fixture=1&features=github')
+	expect "cards none true" "without one, a card says how far behind it is and nothing about a gate"
+	expect 'header "" true' "and the header and caveat drop their gate clauses"
+fi
 
 finish

@@ -11,7 +11,7 @@ Date.now = () => NOW * 1000;
 FETCHED_AT = NOW;
 // The dev-red panel as the page reads it. Unreadable unless a check sets it.
 let DEVRED = { present: false };
-STATE = { now: NOW, panels: { get dev_red() { return DEVRED; } } };
+STATE = { now: NOW, features: { gate: true }, panels: { get dev_red() { return DEVRED; } } };
 const devRedOpen = ids => ({ present: true, ok: true, data: { claims: ids.map(id => ({ id })) } });
 let fails = 0;
 function run(name, wf, expect) {
@@ -143,6 +143,12 @@ run("an ended session leaves the died warning standing",
 run("a parked /pr session never hides a settled review",
   { work_session: "idle", review: "ready" },
   "review ✓ — run the gate?");
+// A board with no Run gate does not ask for one.
+STATE.features.gate = false;
+run("a settled review on a board with no gate asks for nothing more",
+  { review: "ready" },
+  "review ✓");
+STATE.features.gate = true;
 
 // --- a session that outlives the run it belonged to ------------------------
 //
