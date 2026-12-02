@@ -316,13 +316,16 @@ def hold(state_dir: Path, url: str | None = None) -> None:
     global _LOCK_FD
     path = Path(state_dir).expanduser() / LOCK_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError as exc:
         holder = _read_holder(fd)
         os.close(fd)
         raise AlreadyRunning(Path(state_dir), holder) from exc
+    # The file records the URL with its token. The mode is set again because a
+    # lock file left by an earlier run keeps whatever mode it was created with.
+    os.fchmod(fd, 0o600)
     os.ftruncate(fd, 0)
     os.write(
         fd,

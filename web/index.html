@@ -1395,8 +1395,28 @@ button { font: inherit; color: inherit; }
 // ---------------------------------------------------------------------------
 const qs = k => new URLSearchParams(location.search).get(k);
 const el = id => document.getElementById(id);
-const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// The URL if it may become a link, or "". A `javascript:` link would run in this
+// page, which can type into every session. The scheme is read as a browser reads
+// it: entities decoded, and the whitespace and control characters it skips removed.
+const LINK_ENTITIES = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", colon: ":", tab: "\t", newline: "\n",
+};
+function safeHref(url) {
+  const raw = String(url == null ? "" : url);
+  let seen = raw, prev;
+  do {
+    prev = seen;
+    seen = seen.replace(/&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));?/gi, (m, hex, dec, name) => {
+      if (hex || dec) return String.fromCodePoint(Math.min(parseInt(hex || dec, hex ? 16 : 10), 0x10ffff));
+      return LINK_ENTITIES[name.toLowerCase()] ?? m;
+    });
+  } while (seen !== prev);
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(seen.replace(/[\u0000-\u0020\u007f]/g, ""));
+  return !scheme || /^(https?|mailto)$/i.test(scheme[1]) ? raw : "";
+}
 
 const TOKEN = qs("t") || "";
 const FIXTURE = qs("fixture") === "1";
@@ -2307,7 +2327,7 @@ window.addEventListener("resize", reportFit);
 function prChip(branch, prs) {
   const pr = branch ? prs[branch] : null;
   if (!pr) return "";
-  return `<a class="chip prchip" href="${esc(pr.url)}" target="_blank" rel="noreferrer" `
+  return `<a class="chip prchip" href="${esc(safeHref(pr.url))}" target="_blank" rel="noreferrer" `
     + `title="${esc(pr.title)}">#${pr.number}</a>`;
 }
 
@@ -3016,7 +3036,7 @@ function prCard(pr, extraClass) {
     <div class="foot">${stalled ? `<span class="chip accent" title="Its sessions have all been sitting at their prompt this long. Opening it does not reset this — only firing a prompt, or the session starting work again, does.">waiting ${ageSpan(stalled, "waitchip", true)}</span>` : ""}<span class="chip mono">+${pr.additions} −${pr.deletions}</span>
       <span class="chip mono">${ageSpan(pr.updated_ts, "", true)}</span>
       ${(pr.labels || []).slice(0, 3).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
-      <a class="chip open" href="${esc(pr.url)}" target="_blank" rel="noreferrer">GitHub ↗</a></div></div>`;
+      <a class="chip open" href="${esc(safeHref(pr.url))}" target="_blank" rel="noreferrer">GitHub ↗</a></div></div>`;
 }
 
 // Whether the stale column is hidden. A per-reader preference, not board state:
@@ -3179,7 +3199,7 @@ async function refreshHistory(pr) {
     // An unpushed commit has no page on GitHub to link to.
     const sha = c.unpushed || !pr.url
       ? `<span class="headsha">${short}</span>`
-      : `<a class="headsha" href="${esc(pr.url)}/commits/${esc(c.sha)}" target="_blank" rel="noreferrer">${short}</a>`;
+      : `<a class="headsha" href="${esc(safeHref(pr.url))}/commits/${esc(c.sha)}" target="_blank" rel="noreferrer">${short}</a>`;
     const when = c.ts ? ` · ${ageSpan(c.ts, "", true)} ago` : "";
     return `<div class="headrow${c.unpushed ? " ahead" : ""}">
       <span class="headlabel">${c.unpushed ? "local" : ""}</span>${sha}
@@ -6295,7 +6315,8 @@ function prMarkdown(src) {
   const inline = (t) => esc(t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => safeHref(href)
+      ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text);
   const out = [];
   let list = false, fence = false, buf = [];
   const closeList = () => { if (list) { out.push("</ul>"); list = false; } };
@@ -6356,7 +6377,7 @@ function renderPRDesc(number, detail) {
         `<button data-pv-jump="${i}">§ ${esc(h)}</button>`).join("")}</div>`]] : []),
     ["Links", () => {
       const rows = (detail.issues || []).map(i =>
-        `<p><a class="chip mono" href="${esc(i.url)}" target="_blank" rel="noopener"
+        `<p><a class="chip mono" href="${esc(safeHref(i.url))}" target="_blank" rel="noopener"
           >closes #${esc(i.number)}</a> ${esc(i.title || "")}</p>`);
       if (!rows.length) rows.push(`<p class="t-mut">No linked issues.</p>`);
       return `<div class="md">${rows.join("")}</div>`;
@@ -6773,7 +6794,7 @@ function renderPRView() {
   // Remove is a saved prompt's action; a pull request is not the board's to
   // delete, so the button never appears on one.
   if (el("pv-remove")) el("pv-remove").hidden = true;
-  el("pv-gh").href = pr ? pr.url : `https://github.com/patchly-gold/patchly/pull/${PRVIEW}`;
+  el("pv-gh").href = pr ? safeHref(pr.url) : `https://github.com/patchly-gold/patchly/pull/${PRVIEW}`;
   const behind = pr && pr.behind_trunk != null ? `${pr.behind_trunk} behind dev` : "";
   const gone = pr && pr.state && pr.state !== "OPEN";
   const state = pr
@@ -7360,7 +7381,7 @@ function termReceive(bytes) {
    board's own, showing this machine's sessions, so a link in it is no more
    dangerous than the terminal it came from. */
 function openTranscriptLink(uri) {
-  window.open(uri, "_blank", "noopener");
+  if (safeHref(uri)) window.open(uri, "_blank", "noopener");
 }
 
 function termDecode(b64) {
@@ -8538,7 +8559,7 @@ function ghOverviewHTML(r) {
     <div class="obody">${body ? ghBody(body) : "<em>No description.</em>"}</div>
     ${r.truncated ? `<div class="omore">The description is longer — open it on GitHub for the rest.</div>` : ""}
     <div class="oacts">
-      <a class="rbtn tiny" href="${esc(r.url)}" target="_blank" rel="noreferrer">Open on GitHub ↗</a>
+      <a class="rbtn tiny" href="${esc(safeHref(r.url))}" target="_blank" rel="noreferrer">Open on GitHub ↗</a>
       <button class="rbtn tiny" data-copy="#${r.number}">Copy #${r.number}</button>
     </div></div>`;
 }

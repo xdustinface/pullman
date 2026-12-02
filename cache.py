@@ -17,6 +17,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import stat
 import tempfile
 import threading
 import time
@@ -46,12 +47,26 @@ class Entry:
 
 
 def cache_dir(name: str) -> Path:
-    """A per-user cache directory, created 0700."""
+    """A per-user cache directory, created 0700.
+
+    Raises `PermissionError` when the root is not a private directory of this
+    user. On a shared temp folder another user can create it first, and would
+    then read the transcripts and traces written under it.
+    """
     root = Path(tempfile.gettempdir()) / f"ops-board-{os.getuid()}"
-    root.mkdir(mode=0o700, exist_ok=True)
-    # An inherited directory from an earlier run may be looser than we want.
-    with contextlib.suppress(OSError):
-        root.chmod(0o700)
+    with contextlib.suppress(FileExistsError):
+        root.mkdir(mode=0o700)
+    held = root.lstat()
+    if (
+        not stat.S_ISDIR(held.st_mode)
+        or held.st_uid != os.getuid()
+        or held.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+    ):
+        raise PermissionError(
+            f"{root} is not a directory private to this user, so the board will not use it"
+        )
+    # Merely readable by others is safe to repair: nobody else could write into it.
+    root.chmod(0o700)
     target = root / name
     target.mkdir(mode=0o700, exist_ok=True)
     return target

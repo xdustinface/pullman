@@ -158,6 +158,8 @@ chunks = [
     "const ageSpan = (since) => '<span>' + since + '</span>';",
     "let GH_SEARCH = { query: '', state: 'idle', results: [], open: null };",
 ]
+start = page.index("const LINK_ENTITIES = {")
+chunks.append(page[start : page.index("\n}\n", page.index("function safeHref(url) {")) + 3])
 for name in ("function ghBody(text) {", "function ghRowHTML(r) {",
              "function ghOverviewHTML(r) {", "function ghResultsHTML(query) {"):
     start = page.index(name)

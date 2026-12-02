@@ -2016,7 +2016,7 @@ else
     [ "$(code -b "$JAR" "$URL/api/state")" = "200" ] \
         && pass "the cookie alone authenticates, with no token in the URL" \
         || fail "the session cookie was not accepted"
-    [ "$(code -H "Cookie: patchly_board=not-the-session" "$URL/api/state")" = "401" ] \
+    [ "$(code -H "Cookie: pullman_board_test=not-the-session" "$URL/api/state")" = "401" ] \
         && pass "a forged session cookie is refused" || fail "a wrong cookie was accepted"
     [ "$(code -H "Host: attacker.example" -H "X-Board-Token: $TOKEN" "$URL/api/state")" = "403" ] \
         && pass "a foreign Host is refused, which is what closes DNS rebinding" \
@@ -3675,10 +3675,13 @@ else
 import pathlib, sys
 root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 page = (root / "scripts/board/web/index.html").read_text()
-start = page.index("function prMarkdown(src) {")
-end = page.index("\n}\n", start) + 3
+def cut(first, last):
+    start = page.index(first)
+    return page[start:page.index("\n}\n", page.index(last, start)) + 3]
 harness = (root / "scripts/tests/fixtures/board-prmarkdown-harness.js").read_text()
-out.write_text(harness + "\n" + page[start:end])
+helpers = cut("const esc = ", "function safeHref(url) {")
+out.write_text(helpers + "\n" + cut("function prMarkdown(src) {", "function prMarkdown(src) {")
+               + "\n" + harness)
 EXTRACT
     then
         if OUT=$(node "$MD_JS" 2>&1); then

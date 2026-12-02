@@ -1,13 +1,10 @@
-// Drives `prMarkdown()` (extracted from scripts/board/web/index.html).
+// Drives `prMarkdown()`, `esc` and `safeHref()` (extracted from
+// scripts/board/web/index.html and placed ahead of this file).
 //
 // A pull-request body is turned into HTML and written with `innerHTML`, so the
 // escaping is the load-bearing half: a body is text somebody wrote, and it must
 // never become markup this page runs. Every construct is built from escaped
 // text, and these cases are what says so.
-function esc(s) {
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
 let fails = 0;
 function run(name, src, check) {
   const got = prMarkdown(src);
@@ -42,6 +39,40 @@ run("an unterminated fence still renders its tail",
   "text\n```\nstranded", has("stranded"));
 run("an empty body renders nothing rather than throwing", "", (g) =>
   g.trim() === "" ? "" : "expected empty output");
+
+const noLink = (g) => g.includes("<a") ? "must not become a link" : "";
+for (const [name, body] of [
+  ["a javascript: link is text, never a link", "[go](javascript:alert(1))"],
+  ["in any letter case", "[go](JaVaScRiPt:alert(1))"],
+  ["or spelled with a decimal entity", "[go](&#106;avascript:alert(1))"],
+  ["or a hex entity without its semicolon", "[go](&#x6A;avascript:alert(1))"],
+  ["or an entity colon", "[go](javascript&colon;alert(1))"],
+  ["or with a tab the browser would skip", "[go](java&#9;script:alert(1))"],
+  ["or a double-escaped entity", "[go](&amp;#106;avascript:alert(1))"],
+  ["a data: link is refused", "[go](data:text/html,<script>alert(1)</script>)"],
+  ["a vbscript: link is refused", "[go](vbscript:msgbox(1))"],
+]) run(name, body, (g) => noLink(g) || (g.includes("go") ? "" : "the link text must survive"));
+for (const [name, body, href] of [
+  ["an https link is kept", "[a](https://example.test/x?a=1&b=2)", "https://example.test/x?a=1&amp;b=2"],
+  ["an upper-case http scheme is kept", "[a](HTTP://example.test)", "HTTP://example.test"],
+  ["a mailto link is kept", "[a](mailto:someone@example.test)", "mailto:someone@example.test"],
+  ["a fragment link is kept", "[a](#usage)", "#usage"],
+  ["a relative link is kept", "[a](../blob/dev/README.md)", "../blob/dev/README.md"],
+]) run(name, body, has(`href="${href}"`));
+
+function check(name, got, want) {
+  if (got === want) { console.log("  ok  " + name); return; }
+  fails++;
+  console.log("  FAIL " + name + " — got " + JSON.stringify(got) + ", want " + JSON.stringify(want));
+}
+check("safeHref refuses a script URL handed straight from data", safeHref("javascript:alert(1)"), "");
+check("and one behind leading whitespace", safeHref(" \tjavascript:alert(1)"), "");
+check("and one with a newline inside the scheme", safeHref("java\nscript:alert(1)"), "");
+check("safeHref passes a GitHub URL through unchanged",
+  safeHref("https://github.com/o/r/pull/1"), "https://github.com/o/r/pull/1");
+check("safeHref of nothing is empty", safeHref(undefined), "");
+check("esc escapes a single quote, so a single-quoted attribute holds",
+  esc(`a'b"c<d>&`), "a&#39;b&quot;c&lt;d&gt;&amp;");
 
 console.log(fails ? "\n" + fails + " failed" : "\nall markdown checks passed");
 process.exit(fails ? 1 : 0);
