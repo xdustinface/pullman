@@ -33,8 +33,32 @@ dir = "~/.local/state/ops-board/my-project"
 # the healthy / waiting / stuck ramp is fixed so that two projects' boards read
 # the same way.
 [theme]
-accent_day   = "#506b3d"
-accent_night = "#85aa5d"
+accent_day   = "#2659b8"
+accent_night = "#79aaf2"
+# Optional fonts, as CSS font-family lists. Default: the system's own faces.
+# font_ui      = '"Inter", system-ui, sans-serif'
+# font_mono    = '"JetBrains Mono", ui-monospace, monospace'
+# font_display = '"Inter Display", system-ui, sans-serif'
+
+# Optional palette overrides, one table per theme. A key is one of the custom
+# properties in web/board.css without its `--` (bg, canvas, surf, surf2, surf3,
+# ink, ink2, mut, faint, line, line2, ok, warn, bad, merged, idle, term-bg, ...),
+# and its value is set over the page's own. Keep text at 4.5:1 on its ground.
+# [theme.day]
+# bg  = "#f3f4f6"
+# [theme.night]
+# bg  = "#0f1115"
+
+# Claude sessions.
+[sessions]
+# The window a session opens in when one is asked for: "iterm" (the macOS
+# default), "none" (the Linux default, which hides the action), or an argv list
+# where "{command}" is replaced by the session's command, word for word, with no
+# shell in between. For example:
+#   terminal = ["kitty", "{command}"]
+#   terminal = ["gnome-terminal", "--", "{command}"]
+#   terminal = ["konsole", "-e", "{command}"]
+terminal = "iterm"
 
 # ---------------------------------------------------------------------------
 # Open pull requests, read with `gh`. Omit the section for a repo with no remote.

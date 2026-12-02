@@ -61,5 +61,11 @@ run("slash commands are still not offered", home, 0, 3, []);
 home[3] = "a tilde inside a word~/is/not/a/path";
 run("a tilde glued to a word is not the start of a path", home, 0, 4, []);
 
+// A board whose machine cannot show a path draws no link at all, rather than one
+// that only answers with an error.
+STATE = { capabilities: { desktop: { reveal: false } } };
+run("no path is offered where the board cannot show one", lines, 480, 501, []);
+STATE = null;
+
 console.log(fails ? "\n" + fails + " failed" : "\nall path-link checks passed");
 process.exit(fails ? 1 : 0);

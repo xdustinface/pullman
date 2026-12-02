@@ -10,11 +10,13 @@ absent, never empty.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import platforms
 import sessions
 import state
 
@@ -48,6 +50,15 @@ DEFAULT_DAEMON_PATTERNS = (
     "sccache --start-server",
 )
 
+
+# The page's own accent, the same pair `web/board.css` declares.
+ACCENT_DAY = "#2659b8"
+ACCENT_NIGHT = "#79aaf2"
+# `[theme]` font keys and the stylesheet token each one sets.
+FONT_TOKENS = {"font_ui": "ui", "font_mono": "mono", "font_display": "disp"}
+# A key of `[theme.day]` or `[theme.night]`: a custom property of the page's
+# stylesheet, without its leading `--`.
+THEME_TOKEN_RE = re.compile(r"[a-z][a-z0-9-]*")
 
 DEFAULT_FILENAME = ".board.toml"
 USER_CONFIG_DIR = Path("~/.config/ops-board")
@@ -171,8 +182,9 @@ class ProcessConfig:
     # the running application itself, never the JVM or toolchain a process was
     # launched with: a live false positive claimed two Studio builds while
     # Studio was not running, because an agent had used its bundled JBR as a
-    # JAVA_HOME. `terminal_markers` are how a login shell reaches a terminal on
-    # this platform, and `/usr/bin/login` covers most of them.
+    # JAVA_HOME. `terminal_markers` are how a login shell reaches a terminal:
+    # `/usr/bin/login` covers most on macOS, and a Linux terminal's shell hangs
+    # directly off the emulator.
     # The agent's own process name. Checked first and decisive, because an
     # agent's shell hangs off it and that shell hangs off the user's terminal.
     agent_process: str = "claude"
@@ -185,6 +197,14 @@ class ProcessConfig:
         "Ghostty",
         "WezTerm",
         "Alacritty",
+        "gnome-terminal-server",
+        "konsole",
+        "kitty",
+        "ghostty",
+        "wezterm-gui",
+        "alacritty",
+        "xfce4-terminal",
+        "tilix",
     )
 
 
@@ -283,6 +303,18 @@ class CoordinatorConfig:
 
 
 @dataclass(frozen=True)
+class ThemeConfig:
+    """The stylesheet tokens `[theme]` sets over the page's own, per theme.
+
+    Each is a custom property name without its `--`, so `bg` sets `--bg`. The
+    fonts are in both, since a face does not change with the theme.
+    """
+
+    day: tuple[tuple[str, str], ...] = ()
+    night: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class BoardConfig:
     name: str
     repo_root: Path
@@ -291,8 +323,12 @@ class BoardConfig:
     # derivation had to go.
     state_dir: Path = Path()
     source: Path | None = None
-    accent_day: str = "#506b3d"
-    accent_night: str = "#85aa5d"
+    accent_day: str = ACCENT_DAY
+    accent_night: str = ACCENT_NIGHT
+    theme: ThemeConfig = ThemeConfig()
+    # The window `[sessions] terminal` opens a session in: `platforms.ITERM`,
+    # `platforms.NO_TERMINAL`, or an argv template holding `platforms.COMMAND`.
+    terminal: str | tuple[str, ...] = field(default_factory=platforms.default_terminal)
     github: GitHubConfig | None = None
     pools: tuple[PoolConfig, ...] = ()
     worktrees: WorktreeConfig | None = None
@@ -433,8 +469,10 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         repo_root=repo_root,
         state_dir=state_dir,
         source=source,
-        accent_day=str(theme.get("accent_day", "#506b3d")),
-        accent_night=str(theme.get("accent_night", "#85aa5d")),
+        accent_day=str(theme.get("accent_day", ACCENT_DAY)),
+        accent_night=str(theme.get("accent_night", ACCENT_NIGHT)),
+        theme=_theme(theme, source),
+        terminal=_terminal(table.get("sessions"), source),
         github=github,
         pools=pools,
         worktrees=worktrees,
@@ -444,6 +482,56 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         dev_red=dev_red,
         coordinator=coordinator,
         providers=providers,
+    )
+
+
+def _theme(table: dict, source: Path | None) -> ThemeConfig:
+    """`[theme]`'s fonts and its `[theme.day]` and `[theme.night]` token tables."""
+    where = f"{source or '<config>'}: [theme]"
+    fonts = []
+    for key, token in FONT_TOKENS.items():
+        value = table.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, str) or not value.strip():
+            raise ConfigError(f"{where} {key} must be a CSS font-family list")
+        fonts.append((token, value))
+    tokens = {}
+    for which in ("day", "night"):
+        entries = table.get(which) or {}
+        if not isinstance(entries, dict):
+            raise ConfigError(f"{where}.{which} must be a table of token = value")
+        for name, value in entries.items():
+            if not THEME_TOKEN_RE.fullmatch(name) or name == "accent":
+                raise ConfigError(
+                    f"{where}.{which}: '{name}' is not a token it can set. Name a "
+                    "stylesheet custom property without its `--`, and the accent "
+                    "through accent_day and accent_night"
+                )
+            if not isinstance(value, str) or not value.strip():
+                raise ConfigError(f"{where}.{which}: {name} must be a CSS value")
+        tokens[which] = tuple(fonts) + tuple(entries.items())
+    return ThemeConfig(day=tokens["day"], night=tokens["night"])
+
+
+def _terminal(table: object, source: Path | None) -> str | tuple[str, ...]:
+    """`[sessions] terminal`: "iterm", "none", or an argv list with one "{command}" in it."""
+    value = table.get("terminal") if isinstance(table, dict) else None
+    if value is None:
+        return platforms.default_terminal()
+    if value in (platforms.ITERM, platforms.NO_TERMINAL):
+        return value
+    if (
+        isinstance(value, list)
+        and value
+        and all(isinstance(word, str) and word for word in value)
+        and value.count(platforms.COMMAND) == 1
+        and value[0] != platforms.COMMAND
+    ):
+        return tuple(value)
+    raise ConfigError(
+        f'{source or "<config>"}: [sessions] terminal must be "iterm", "none", or a '
+        f'list of arguments naming the emulator first and holding "{platforms.COMMAND}" once'
     )
 
 

@@ -12,10 +12,9 @@ function renderBand() {
   bits.push(fmtClock(now()));
   el("ident-meta").textContent = bits.join(" · ");
 
-  const accent = project.accent || {};
-  const theme = document.documentElement.getAttribute("data-theme");
-  const colour = theme === "night" ? accent.night : accent.day;
-  if (colour) document.documentElement.style.setProperty("--accent", colour);
+  applyThemeTokens(project);
+  // Copy buttons are drawn everywhere, so a machine that cannot copy hides them all at once.
+  document.documentElement.classList.toggle("no-copy", !desktopCan("clipboard"));
 
   renderAccounts();
   renderDevRed();

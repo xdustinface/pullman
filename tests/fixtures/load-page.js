@@ -53,7 +53,11 @@ class FakeElement {
     this.textContent = "";
     this.innerHTML = "";
     this.title = "";
-    this.style = {};
+    // Non-enumerable, so a style still reads as the plain object a check compares.
+    this.style = Object.defineProperties({}, {
+      setProperty: { value(k, v) { this[k] = String(v); } },
+      removeProperty: { value(k) { delete this[k]; } },
+    });
     this.dataset = {};
     this.classList = new ClassList();
     this.attributes = {};

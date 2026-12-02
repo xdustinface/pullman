@@ -130,7 +130,7 @@ document.addEventListener("click", ev => {
     renderMergeQueue();
     return;
   }
-  // Through the board's `pbcopy`, as a terminal copy is: the web view refuses
+  // Through the board's clipboard tool, as a terminal copy is: the web view refuses
   // some clipboard writes outright, and the board says whether it landed.
   const copy = ev.target.closest("[data-copy]");
   if (copy) {

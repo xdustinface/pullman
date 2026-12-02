@@ -13,6 +13,7 @@ from pathlib import Path
 
 import account_moves
 import backends
+import platforms
 import sessions
 from actions.accounts import conversation_file, move_command, move_session
 from actions.common import ActionError
@@ -129,7 +130,7 @@ def owe_login_restarts(server, engine, live_sessions: list) -> list[dict] | None
         return None
     server.login_checked_at = now
     rows = account_moves.process_table()
-    login_at = rows and account_moves.login_started(rows)
+    login_at = rows and platforms.login_started(rows)
     if not login_at:
         return rows
     roots = {s.name: engine.launched(s.name)[1] for s in live_sessions}

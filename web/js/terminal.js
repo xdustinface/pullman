@@ -290,9 +290,11 @@ function mountTerminal(session, force) {
     // call answers null, and xterm gives up with a line in the console. On
     // screen it was a dialog that asked, was answered, and did nothing.
     linkHandler: { activate: (ev, uri) => openTranscriptLink(uri) },
-    // A literal stack, not `var(--mono)`: xterm measures the font itself and a
-    // CSS custom property does not resolve in that measurement.
-    fontFamily: '"Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+    // The page's `--mono` read out as a literal stack, not `var(--mono)`: xterm
+    // measures the font itself and a CSS custom property does not resolve in
+    // that measurement.
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--mono").trim()
+      || "ui-monospace, SFMono-Regular, Menlo, monospace",
     fontSize: 12,
     // Matched to what the session backend keeps, because this is now the only
     // scrollback there is: the wheel scrolls this buffer rather than asking the
@@ -756,7 +758,7 @@ function fitTerminal() {
   }).catch(() => {});
 }
 
-// The clipboard write goes through the board, which pipes it to `pbcopy`.
+// The clipboard write goes through the board, which hands it to the system's clipboard tool.
 // Neither browser route works here: a terminal selection reaches this handler
 // long after the mouse gesture that made it, and Safari refuses a clipboard
 // write that far from a user action. That refusal used to be swallowed and the
@@ -1096,7 +1098,7 @@ const PATH_LINE_SUFFIX = /:\d+(?::\d+)?$/;
 // offered. Stitching wrapped rows would have to guess where the path resumes,
 // and a link that reveals the wrong thing is worse than one that is absent.
 function pathLinks(row) {
-  if (!TERM) return undefined;
+  if (!TERM || !desktopCan("reveal")) return undefined;
   const buf = TERM.buffer.active;
   // `row` is already an absolute, 1-based buffer line — xterm's own
   // `OscLinkProvider` resolves the identical argument as `lines.get(e - 1)`.

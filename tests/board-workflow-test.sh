@@ -1753,7 +1753,7 @@ echo "== a session that outlived the Mac login is restarted like an account move
 # afterwards was fine. The board restarts those through the account move, which
 # already waits until a session is at rest and keeps its conversation and model.
 out=$(py "
-import time, types, account_mover, sessions, account_moves as m
+import time, types, account_mover, platforms, sessions, account_moves as m
 from pathlib import Path
 
 lines = [
@@ -1768,11 +1768,11 @@ m.subprocess.run = lambda *a, **k: types.SimpleNamespace(stdout=chr(10).join(lin
 m.os.getuid = lambda: 501
 rows = m.process_table()
 print('rows', len(rows), rows[2]['pid'], rows[2]['ppid'], rows[2]['uid'], rows[2]['command'])
-login = m.login_started(rows)
+login = platforms.login_started(rows)
 print('login', time.strftime('%d %H:%M:%S', time.localtime(login)))
 roots = {'rocket-pr-1': 202, 'rocket-pr-2': 404, 'rocket-pr-3': 999, 'rocket-pr-4': None}
 print('outlived', m.outlived_login(rows, roots, login))
-print('nologin', m.login_started([r for r in rows if r['pid'] != 101 and r['pid'] != 102]))
+print('nologin', platforms.login_started([r for r in rows if r['pid'] != 101 and r['pid'] != 102]))
 
 # The sections above leave a move behind in the shared state.
 m._path().unlink(missing_ok=True)

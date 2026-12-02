@@ -775,6 +775,11 @@ cases = {
     "lightly_busy_orphan": dict(cpu_percent=4.0, age_seconds=9000, ppid=1, command="cargo build"),
     "idle_but_owned": dict(cpu_percent=0.0, age_seconds=300, ppid=4242, command="cargo build"),
     "long_idle_owned": dict(cpu_percent=0.0, age_seconds=9000, ppid=4242, command="cargo build"),
+    # Reparented to the user's `systemd --user`, which is where a Linux desktop
+    # session's orphans go instead of init.
+    "subreaper_orphan": dict(cpu_percent=0.0, age_seconds=300, ppid=777, command="cargo build",
+                             orphan_parents=frozenset({0, 1, 777})),
+    "subreaper_elsewhere": dict(cpu_percent=0.0, age_seconds=300, ppid=777, command="cargo build"),
     "no_age": dict(cpu_percent=0.0, age_seconds=None, ppid=4242, command="cargo build"),
 }
 print(json.dumps({k: activity_class(cfg=cfg, **v) for k, v in cases.items()}))
@@ -800,6 +805,8 @@ else
     ccheck idle_but_owned active "an idle process with a living parent is still someone's build"
     ccheck long_idle_owned remnant "until it has been idle long enough that nobody is waiting"
     ccheck no_age active "an unreadable age is never enough on its own to call something a corpse"
+    ccheck subreaper_orphan remnant "an idle process reparented to the user's subreaper is an orphan too"
+    ccheck subreaper_elsewhere active "while the same parent is a living one where it is not a subreaper"
 fi
 
 cat >"$WORK/procs.toml" <<EOF
@@ -1464,7 +1471,7 @@ STATES=$(python3 - <<PYEOF 2>&1
 import json, sys
 sys.path.insert(0, "$BOARD")
 from config import DEFAULT_PATTERNS, ProcessConfig
-from providers.processes import alarm_state, pressure_name
+from providers.processes import alarm_state
 
 cfg = ProcessConfig(patterns=DEFAULT_PATTERNS)
 cases = {
@@ -1495,8 +1502,6 @@ cases = {
                       cores=None, pressure=None),
 }
 out = {k: alarm_state(cfg=cfg, **v) for k, v in cases.items()}
-out["pressure_names"] = [pressure_name("1"), pressure_name("2"), pressure_name("4"),
-                         pressure_name("bogus"), pressure_name(None)]
 print(json.dumps(out))
 PYEOF
 )
@@ -1544,8 +1549,6 @@ print(eval(sys.argv[2]))' "$WORK/states.json" "$expr" 2>&1)
         "a system with no pressure sysctl claims nothing about pressure"
     scheck "d['no_health'][1] == 'Machine health could not be read.'" \
         "and with nothing measured at all it claims no health rather than reassuring"
-    scheck "d['pressure_names'] == ['normal', 'warning', 'critical', None, None]" \
-        "the pressure levels map to words, and anything unreadable to nothing"
 fi
 
 cat >"$WORK/bin/ps" <<'EOF'
@@ -3462,7 +3465,7 @@ grep -q '<div class="n"><button' "$PAGE_JS" \
 
 section "a card's number is easy to read and to copy"
 
-# Every copy button goes through the board's `pbcopy`, which says whether the
+# Every copy button goes through the board's clipboard tool, which says whether the
 # copy landed: the web view refuses some clipboard writes outright, and the old
 # browser route then reported a copy that never happened.
 grep -q 'return `<span class="prnum">#${number}</span><button class="copybtn" data-copy="#${number}"`' "$PAGE_JS" &&
@@ -4258,10 +4261,10 @@ STRAY=$(awk '
     /^:root/ { in_root = 1 }
     in_root && /^}/ { in_root = 0; next }
     in_root { next }
-    # `#fff` on a solid status fill is a deliberate literal, and named as such
-    # rather than silently tolerated by the pattern.
-    /color: #fff; }$/ { next }
-    /#[0-9a-fA-F]{3,8}\b/ { print NR ": " $0 }
+    # Three or more hex digits that end the word, spelled out rather than with
+    # `{3,8}` and `\b`, which macOS awk and mawk do not both read as a regex.
+    # The end is checked so an id selector such as `#deck` never matches.
+    /#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]*([^0-9a-zA-Z_-]|$)/ { print NR ": " $0 }
 ' "$BOARD/web/board.css")
 
 if [ -z "$STRAY" ]; then
