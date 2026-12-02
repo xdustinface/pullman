@@ -989,7 +989,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         pull = board.pull(wanted) or {}
         tree = Path(pull["worktree"]) if pull.get("worktree") else None
         payload = {**payload, "sha": str(pull.get("head_sha") or "")}
-        result = start_gate(payload, cwd=tree)
+        result = start_gate(payload, cwd=tree, gate=board.cfg.gate)
         self._reply(result)
 
     # -- terminal ----------------------------------------------------------

@@ -124,16 +124,39 @@ class PoolConfig:
 
 @dataclass(frozen=True)
 class WorktreeConfig:
-    gate_dir: str = ".gate-runs"
-    gates: tuple[str, ...] = ()
     dirty_check: str = "background"
     ttl: float = 15.0
     dirty_ttl: float = 60.0
-    # Project-specific commands the board offers to copy, never runs. `{worktree}`
-    # is the worktree path. Unset means the card names the problem without
-    # claiming to know how this project fixes it.
-    gate_command: str | None = None
+
+
+@dataclass(frozen=True)
+class GateConfig:
+    """The project's gate: the command that runs it and the artifacts it records.
+
+    A worktree is gated when it holds a passing artifact under `dir` for every
+    one of `labels`. `run` is what the Run gate button runs in the pull
+    request's worktree. Unset, the button is not drawn.
+
+    The rest describe a richer gate, and each is off when unset. A label in
+    `tiered_labels` may pass on a fast tier, which counts only when
+    `tier_script` says the worktree's diff asks no more. An artifact under
+    `push_subset_label` recorded by a push vouches only for the push hooks. A
+    run leaving with `blocked_exit` never got to test anything, and one leaving
+    with `superseded_exit` stood down for a newer revision. Neither is a red.
+    """
+
+    run: str | None = None
+    dir: str = ".gate-runs"
+    labels: tuple[str, ...] = ()
+    # Offered to copy, never run. `{worktree}` is the worktree's path. Unset
+    # means a card names the problem without claiming to know the fix.
+    copy_command: str | None = None
     verify_command: str | None = None
+    tier_script: Path | None = None
+    tiered_labels: tuple[str, ...] = ()
+    push_subset_label: str | None = None
+    blocked_exit: int | None = None
+    superseded_exit: int | None = None
 
 
 @dataclass(frozen=True)
@@ -379,6 +402,7 @@ class BoardConfig:
     github: GitHubConfig | None = None
     pools: tuple[PoolConfig, ...] = ()
     worktrees: WorktreeConfig | None = None
+    gate: GateConfig | None = None
     processes: ProcessConfig | None = None
     appruns: AppRunConfig | None = None
     accounts: AccountsConfig | None = None
@@ -502,6 +526,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         if _switched(entry, f"[[pools]] #{i + 1}", source) is not None
     )
     worktrees = _worktrees(on["worktrees"])
+    gate = _gate(on["gate"], table, legacy, repo_root, source)
     processes = _processes(on["processes"])
     appruns = _appruns(on["appruns"], repo_root)
     accounts = _accounts(on["accounts"], repo_root)
@@ -531,6 +556,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
         github=github,
         pools=pools,
         worktrees=worktrees,
+        gate=gate,
         processes=processes,
         appruns=appruns,
         accounts=accounts,
@@ -594,7 +620,16 @@ def _terminal(table: object, source: Path | None) -> str | tuple[str, ...]:
 
 # The sections a board reads as features. Each is on when present and off when
 # absent or `enabled = false`, so switching one off never means deleting it.
-SECTIONS = ("github", "worktrees", "processes", "appruns", "accounts", "dev_red", "coordinator")
+SECTIONS = (
+    "github",
+    "worktrees",
+    "gate",
+    "processes",
+    "appruns",
+    "accounts",
+    "dev_red",
+    "coordinator",
+)
 
 
 def _switched(value: object, key: str, source: Path | None) -> object:
@@ -621,7 +656,18 @@ def _legacy_defaults(table: dict) -> dict:
         return {}
     if any(k in table for k in ("gate", "actions", "work")):
         return {}
-    return {"actions": {"preset": "claude-toolbox"}, "work": {"prefix": "/pr "}}
+    return {
+        "actions": {"preset": "claude-toolbox"},
+        "work": {"prefix": "/pr "},
+        "gate": {
+            "run": "just gate",
+            "tier_script": "scripts/gate-tier.sh",
+            "tiered_labels": ["ios", "android"],
+            "push_subset_label": "hooks",
+            "blocked_exit": 70,
+            "superseded_exit": 71,
+        },
+    }
 
 
 def _actions(table: object, source: Path | None) -> ActionsConfig:
@@ -728,13 +774,71 @@ def _worktrees(table: object) -> WorktreeConfig | None:
     if dirty_check not in ("background", "off"):
         raise ConfigError("[worktrees] dirty_check must be 'background' or 'off'")
     return WorktreeConfig(
-        gate_dir=str(table.get("gate_dir", ".gate-runs")),
-        gates=tuple(str(g) for g in table.get("gates", [])),
         dirty_check=dirty_check,
         ttl=float(table.get("cache_seconds", 15)),
         dirty_ttl=float(table.get("dirty_cache_seconds", 60)),
-        gate_command=str(table["gate_command"]) if table.get("gate_command") else None,
-        verify_command=str(table["verify_command"]) if table.get("verify_command") else None,
+    )
+
+
+# The gate keys `[worktrees]` held before `[gate]` existed, by their new names.
+# Still read when there is no `[gate]`, so an older config keeps its gate.
+_WORKTREE_GATE_KEYS = {
+    "gate_dir": "dir",
+    "gates": "labels",
+    "gate_command": "copy_command",
+    "verify_command": "verify_command",
+}
+
+
+def _gate(
+    table: object, whole: dict, legacy: dict, repo_root: Path, source: Path | None
+) -> GateConfig | None:
+    where = f"{source or '<config>'} [gate]"
+    if table is None and "gate" in whole:
+        return None
+    if table is None:
+        old = whole.get("worktrees")
+        if not isinstance(old, dict) or not any(k in old for k in _WORKTREE_GATE_KEYS):
+            return None
+        table = {new: old[key] for key, new in _WORKTREE_GATE_KEYS.items() if key in old}
+        table = {**legacy.get("gate", {}), **table}
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where} must be a table")
+
+    def text(key: str) -> str | None:
+        value = table.get(key)
+        if value is None or value == "":
+            return None
+        if not isinstance(value, str) or "\n" in value:
+            raise ConfigError(f"{where}: {key} must be one line of text")
+        return value
+
+    def labels(key: str) -> tuple[str, ...]:
+        value = table.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+            raise ConfigError(f"{where}: {key} must be a list of labels")
+        return tuple(value)
+
+    def code(key: str) -> int | None:
+        value = table.get(key)
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 255:
+            raise ConfigError(f"{where}: {key} must be an exit code from 1 to 255")
+        return value
+
+    tier_script = text("tier_script")
+    return GateConfig(
+        run=text("run"),
+        dir=text("dir") or ".gate-runs",
+        labels=labels("labels"),
+        copy_command=text("copy_command"),
+        verify_command=text("verify_command"),
+        tier_script=_resolve(tier_script, repo_root) if tier_script else None,
+        tiered_labels=labels("tiered_labels"),
+        push_subset_label=text("push_subset_label"),
+        blocked_exit=code("blocked_exit"),
+        superseded_exit=code("superseded_exit"),
     )
 
 

@@ -121,7 +121,7 @@ class Board:
         self.leases = tuple(LeasePoolProvider(pool) for pool in cfg.pools if pool.kind == "leases")
         self.worktrees = (
             WorktreeProvider(
-                cfg.repo_root, cfg.worktrees, cfg.github.trunk if cfg.github else "main"
+                cfg.repo_root, cfg.worktrees, cfg.github.trunk if cfg.github else "main", cfg.gate
             )
             if cfg.worktrees
             else None
@@ -835,8 +835,8 @@ class Board:
             ttl=cfg.ttl,
             data={
                 "count": len(judged),
-                "gates": list(cfg.gates),
-                "gate_dir": cfg.gate_dir,
+                "gates": list(self.worktrees.gate.labels),
+                "gate_dir": self.worktrees.gate.dir,
                 "fetch_age": raw.get("fetch_age"),
                 "trunk_ref": raw.get("trunk_ref"),
                 "ahead_behind_error": raw.get("ahead_behind_error"),
@@ -1415,7 +1415,7 @@ class Board:
         items: list[Item] = devred.items(now, (panels["dev_red"].data or {}).get("claims") or [])
         processes = panels["processes"].data or {}
         activity = processes.get("lane_activity") or {}
-        wt_cfg = self.cfg.worktrees
+        gate_cfg = self.cfg.gate
         by_path = {w.path: w for w in worktrees}
 
         # Every pool's lanes and queue, each judged against its own marks. A
@@ -1525,7 +1525,9 @@ class Board:
                         title=f"The gate in {worktree.name} is red",
                         why=worktree.verdict_detail,
                         meta=worktree.branch,
-                        command=template(wt_cfg.verify_command if wt_cfg else None, worktree.path),
+                        command=template(
+                            gate_cfg.verify_command if gate_cfg else None, worktree.path
+                        ),
                     )
                 )
 
@@ -1575,7 +1577,7 @@ class Board:
                         since=pull.updated_ts,
                         meta=pull.title,
                         url=pull.url,
-                        command=template(wt_cfg.gate_command if wt_cfg else None, worktree.path)
+                        command=template(gate_cfg.copy_command if gate_cfg else None, worktree.path)
                         if worktree
                         else None,
                     )
@@ -1597,7 +1599,7 @@ class Board:
                     why=worktree.verdict_detail + ". A stale artifact is not a pass.",
                     meta=worktree.branch,
                     url=pull.url,
-                    command=template(wt_cfg.gate_command if wt_cfg else None, worktree.path),
+                    command=template(gate_cfg.copy_command if gate_cfg else None, worktree.path),
                 )
             )
 

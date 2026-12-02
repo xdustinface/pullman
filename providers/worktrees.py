@@ -25,18 +25,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from config import WorktreeConfig
+from config import GateConfig, WorktreeConfig
 from model import VERDICT_ORDER, GateRun, Worktree
 
 from . import run
 
 # `git status --porcelain` prefixes an untracked path with this.
 UNTRACKED = "??"
-# The halves with a fast and a full tier (#8275), and the script that says which
-# one a worktree's diff requires. Run from the main checkout, so a worktree
-# branched before tiers existed is still judged by the current rule.
-TIERED_LABELS = ("ios", "android")
-GATE_TIER_SCRIPT = Path("scripts") / "gate-tier.sh"
 MEMO_LIMIT = 512
 CLEAN_WORKERS = 8
 
@@ -47,9 +42,13 @@ class WorktreeProvider:
     kind = "worktrees"
     name = "worktrees"
 
-    def __init__(self, repo_root: Path, cfg: WorktreeConfig, trunk: str) -> None:
+    def __init__(
+        self, repo_root: Path, cfg: WorktreeConfig, trunk: str, gate: GateConfig | None = None
+    ) -> None:
         self.root = repo_root
         self.cfg = cfg
+        # No gate means no labels are required, so nothing is ever called gated.
+        self.gate = gate or GateConfig()
         self.trunk = trunk
         # Read and written from whichever request thread composes a snapshot, so
         # it needs the lock even though each individual dict operation is atomic.
@@ -76,8 +75,8 @@ class WorktreeProvider:
             "ahead_behind_error": ab_error,
             "trunk_ref": f"origin/{self.trunk}",
             "fetch_age": self._fetch_age(),
-            "gate_dir": self.cfg.gate_dir,
-            "gates": list(self.cfg.gates),
+            "gate_dir": self.gate.dir,
+            "gates": list(self.gate.labels),
         }
 
     def _ahead_behind(self) -> tuple[dict[str, tuple[int, int]], str | None]:
@@ -191,7 +190,9 @@ class WorktreeProvider:
 
         Keyed on HEAD: the merge-base with trunk only moves when HEAD does, so the
         answer for one commit never changes. Asked only of a fast pass, which is
-        the one verdict the answer can overturn.
+        the one verdict the answer can overturn. The script is run from the
+        main checkout, so a worktree branched before tiers existed is still
+        judged by the current rule.
         """
         key = (path, head or "")
         with self._tier_lock:
@@ -199,7 +200,9 @@ class WorktreeProvider:
         if answers is None:
             answers = {}
             try:
-                out = run(["bash", str(self.root / GATE_TIER_SCRIPT), "--dir", path], timeout=30)
+                if self.gate.tier_script is None:
+                    raise RuntimeError("no [gate] tier_script names the tier a tree requires")
+                out = run(["bash", str(self.gate.tier_script), "--dir", path], timeout=30)
                 for line in out.splitlines():
                     half, _, rest = line.partition("\t")
                     tier, _, reason = rest.partition("\t")
@@ -213,7 +216,11 @@ class WorktreeProvider:
                 self._tier[key] = answers
         if label in answers:
             return answers[label]
-        return answers.get("error", (None, f"gate-tier.sh named no tier for `{label}`"))
+        return answers.get("error", (None, f"the tier script named no tier for `{label}`"))
+
+    def _rerun(self) -> str:
+        """How a detail asks for a fresh gate run."""
+        return f"run `{self.gate.run}`" if self.gate.run else "re-run the gate"
 
     def judge(self, tree: dict, clean: dict | None) -> Worktree:
         """Attach the tree hash, the gate verdict and the distance from trunk."""
@@ -241,7 +248,7 @@ class WorktreeProvider:
     def _gates(
         self, path: str, head: str | None, tree_hash: str | None, clean: dict | None
     ) -> tuple[list[GateRun], str, str]:
-        required = self.cfg.gates
+        required = self.gate.labels
         if not required:
             return [], "unverified", "no gate labels are required by the board config"
         if clean is None:
@@ -262,7 +269,7 @@ class WorktreeProvider:
                 "cannot be confirmed cheaply",
             )
 
-        found = load_artifacts(Path(path) / self.cfg.gate_dir)
+        found = load_artifacts(Path(path) / self.gate.dir)
         runs: list[GateRun] = []
         for label in required:
             candidates = found.get(label, [])
@@ -319,7 +326,9 @@ class WorktreeProvider:
             "skipped": bool(art.get("skipped")),
             "skipped_hooks": hooks,
             # An artifact from before tiers ran the full gate.
-            "tier": (str(art.get("gate_tier") or "full")) if label in TIERED_LABELS else None,
+            "tier": (str(art.get("gate_tier") or "full"))
+            if label in self.gate.tiered_labels
+            else None,
         }
         post = art.get("post_run_tree_hash")
         if post and post != tree_hash:
@@ -363,15 +372,16 @@ class WorktreeProvider:
                 detail=f"the `{label}` gate exited {common['exit_code']}",
                 **common,
             )
-        # Mirrors gate_artifact_push_subset: a push runs only the `pre-push`
-        # stage, which leaves out every hook that compiles, so an older installed
-        # push hook's `hooks` artifact vouches for the fast subset, never the suite.
-        if label == "hooks" and "--hook-stage pre-push" in str(art.get("command") or ""):
+        # A push runs only the `pre-push` stage, which leaves out every hook
+        # that compiles, so a push's artifact vouches for the fast subset only.
+        if label == self.gate.push_subset_label and "--hook-stage pre-push" in str(
+            art.get("command") or ""
+        ):
             return GateRun(
                 verdict="unverified",
                 detail=(
-                    "the `hooks` artifact was recorded by a push, which skips the compile "
-                    "and test hooks; run `just gate`"
+                    f"the `{label}` artifact was recorded by a push, which skips the compile "
+                    f"and test hooks; {self._rerun()}"
                 ),
                 **common,
             )
@@ -391,7 +401,7 @@ class WorktreeProvider:
             if required != "fast":
                 passed = f"the `{label}` gate passed (fast), but"
                 if required == "full":
-                    detail = f"{passed} this tree requires the full tier ({why}); run `just gate`"
+                    detail = f"{passed} this tree requires the full tier ({why}); {self._rerun()}"
                 else:
                     detail = f"{passed} the tier this tree requires is unknown: {why}"
                 return GateRun(verdict="unverified", detail=detail, **common)

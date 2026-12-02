@@ -26,6 +26,7 @@ def of(cfg: BoardConfig) -> dict[str, bool]:
         "accounts": cfg.accounts is not None,
         "dev_red": cfg.dev_red is not None,
         "coordinator": cfg.coordinator is not None,
+        "gate": cfg.gate is not None and cfg.gate.run is not None,
         "work_prefix": cfg.work.prefix is not None,
     }
     on["machine"] = on["lanes"] or on["leases"] or on["processes"] or on["providers"]
@@ -40,6 +41,7 @@ ROUTE_FEATURES = {
     "/api/run/stop": "appruns",
     "/api/devices": "appruns",
     "/api/adb-pair": "appruns",
+    "/api/gate": "gate",
     "/api/coordinator": "coordinator",
     "/api/account": "accounts",
     "/api/reprioritize": "lanes",

@@ -44,7 +44,7 @@ legacy = config.load(str(fixtures / "legacy-board.toml"), cwd=work / "repo")
 print("legacy", on(legacy))
 ')
 expect "minimal ['github']" "a config with only a name and [github] turns on the merge queue and nothing else"
-expect "legacy ['accounts', 'app_run', 'appruns', 'converge', 'coordinator', 'dev_red', 'fix', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'work_prefix', 'worktrees']" \
+expect "legacy ['accounts', 'app_run', 'appruns', 'converge', 'coordinator', 'dev_red', 'fix', 'gate', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'work_prefix', 'worktrees']" \
 	"a full config turns on every section it names"
 
 OUT=$(py '
@@ -177,5 +177,74 @@ expect "unknown base 409 None" "a template naming a branch the board has not rea
 expect "open None" "the plain Claude button needs no command"
 expect "work '/pr ' /pr ship the search page | started — /pr is planning" "new work types the configured prefix before the prompt"
 expect "work None ship the search page | started — Claude has the prompt" "and with no prefix the prompt goes in verbatim"
+
+section "[gate]: what Run gate runs and how artifacts are read"
+
+OUT=$(py '
+full = load("""name = "rocket"
+[gate]
+run = "make check"
+dir = ".checks"
+labels = ["unit", "lint"]
+copy_command = "make check  # in {worktree}"
+verify_command = "make verify {worktree}"
+tier_script = "tools/tier.sh"
+tiered_labels = ["unit"]
+push_subset_label = "lint"
+blocked_exit = 75
+superseded_exit = 76
+""")
+g = full.gate
+print("full", g.run, g.dir, g.labels, g.copy_command, g.verify_command, g.tier_script == (work / "repo").resolve() / "tools/tier.sh", g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit)
+print("full on", features.of(full)["gate"])
+plain = load("name = \"rocket\"\n[gate]\nlabels = [\"test\"]\n")
+g = plain.gate
+print("plain", g.run, g.dir, g.labels, g.tier_script, g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit)
+print("plain on", features.of(plain)["gate"])
+print("off", load("name = \"rocket\"\n[gate]\nenabled = false\nrun = \"x\"\n").gate)
+print("absent", load("name = \"rocket\"\n[worktrees]\n").gate)
+legacy = config.load(str(fixtures / "legacy-board.toml"), cwd=work / "repo")
+g = legacy.gate
+print("legacy", g.run, g.dir, g.labels, g.copy_command, g.verify_command)
+print("legacy rules", g.tier_script == fixtures.resolve() / "scripts/gate-tier.sh", g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit)
+mixed = load((fixtures / "legacy-board.toml").read_text() + "\n[actions]\npreset = \"claude-toolbox\"\n")
+g = mixed.gate
+print("mixed", g.run, g.labels, g.tier_script, g.blocked_exit)
+for bad in ("blocked_exit = 0", "blocked_exit = \"70\"", "labels = \"unit\"", "run = 3"):
+    try:
+        load("name = \"rocket\"\n[gate]\n" + bad + "\n")
+        print("accepted", bad)
+    except config.ConfigError:
+        print("refused")
+')
+expect "full make check .checks ('unit', 'lint') make check  # in {worktree} make verify {worktree} True ('unit',) lint 75 76" "every [gate] key is read"
+expect "full on True" "and a run command turns on the Run gate button"
+expect "plain None .gate-runs ('test',) None () None None None" "unset tier and exit keys mean plain pass and fail"
+expect "plain on False" "and a gate with no run command draws no Run gate button"
+expect "off None" "[gate] enabled = false turns the gate off"
+expect "absent None" "a board with worktrees but no gate requires no labels"
+expect "legacy just gate .gate-runs ('ios', 'hooks', 'android') just gate   # in {worktree} bash scripts/gate-verify.sh --dir {worktree} ios hooks android" \
+	"an older config's [worktrees] gate keys are still read, and it keeps running the gate it ran"
+expect "legacy rules True ('ios', 'android') hooks 70 71" "and it keeps the tier, push and exit rules it was judged by, the tier script under the repo"
+expect "mixed None ('ios', 'hooks', 'android') None None" "a config that opts into the new sections reads the old keys without those defaults"
+[ "$(printf '%s\n' "$OUT" | grep -c '^refused$')" = 4 ] && pass "a [gate] value of the wrong kind is refused" || fail "gate refusals: $OUT"
+
+OUT=$(py '
+from providers.worktrees import WorktreeProvider
+art = {"tree_hash": "h", "exit_code": 0, "command": "pre-commit run --hook-stage pre-push", "gate_tier": "fast"}
+def judge(gate, label):
+    provider = WorktreeProvider(work / "repo", config.WorktreeConfig(), "main", gate)
+    run = provider._judge_label(str(work / "repo"), label, [art], "h", "head")
+    return run.verdict, run.tier
+plain = config.GateConfig(labels=("hooks",))
+print("plain", judge(plain, "hooks"))
+pushy = config.GateConfig(labels=("hooks",), push_subset_label="hooks", run="make gate")
+print("push", judge(pushy, "hooks"), WorktreeProvider(work, config.WorktreeConfig(), "main", pushy)._judge_label(str(work), "hooks", [art], "h", "head").detail.endswith("run `make gate`"))
+tiered = config.GateConfig(labels=("ios",), tiered_labels=("ios",))
+print("tiered", judge(tiered, "ios"))
+')
+expect "plain ('verified', None)" "without tier or push keys, a passing artifact is a plain pass"
+expect "push ('unverified', None) True" "a push_subset_label artifact from a push vouches for nothing, and the detail names the run command"
+expect "tiered ('unverified', 'fast')" "a fast pass on a tiered label with no tier script is not taken as enough"
 
 finish
