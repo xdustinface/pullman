@@ -23,22 +23,16 @@
 #
 # Run standalone:
 #
-#   bash scripts/tests/board-terminal-focus-test.sh
+#   bash tests/board-terminal-focus-test.sh
 set -euo pipefail
-
-cd "$(git rev-parse --show-toplevel)"
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # Takes a path so the guard can be run against a copy of a version known to be
 # broken, which is the only way to know it catches anything.
-HTML="${1:-scripts/board/web/index.html}"
+HTML="${1:-$BOARD/web/index.html}"
 
-status=0
-fail() {
-  printf 'FAIL: %s\n' "$1" >&2
-  status=1
-}
-
-[[ -f $HTML ]] || { fail "$HTML is missing"; exit 1; }
+[[ -f $HTML ]] || { fail "$HTML is missing"; finish; }
 
 # Fixed-string matching throughout: a script gets BSD grep, which has no -P.
 grep -qF '.pvterm.loading .xterm { visibility: hidden; }' "$HTML" ||
@@ -63,7 +57,5 @@ if grep -nF 'TERM.focus()' "$HTML" | grep -vF '`TERM.focus()`' | grep -qvF '  TE
   fail "TERM.focus() is called somewhere other than inside focusTerminal"
 fi
 
-if [[ $status -eq 0 ]]; then
-  echo "OK: opening a session places the caret, and retries when the burst hid it"
-fi
-exit "$status"
+[ "$FAILURES" -eq 0 ] && pass "opening a session places the caret, and retries when the burst hid it"
+finish

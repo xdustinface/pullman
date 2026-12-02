@@ -1,4 +1,4 @@
-// Drives `startsWindowDrag()` (extracted from scripts/board/web/index.html)
+// Drives `startsWindowDrag()` (extracted from web/index.html)
 // against stand-in elements, so no browser is involved.
 //
 // The board's bars move the native window, but only where nothing else wants

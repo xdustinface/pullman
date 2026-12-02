@@ -14,21 +14,17 @@
 #
 # Run standalone:
 #
-#   bash scripts/tests/board-ghsearch-test.sh
+#   bash tests/board-ghsearch-test.sh
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-cd "$(git rev-parse --show-toplevel)"
-ROOT=$PWD
-HTML="scripts/board/web/index.html"
-PROVIDER="scripts/board/providers/github.py"
-SERVER="scripts/board/server.py"
-
-FAILURES=0
-fail() { printf '  NOT OK  %s\n' "$1" >&2; FAILURES=$((FAILURES + 1)); }
-pass() { printf '  ok  %s\n' "$1"; }
+HTML="$BOARD/web/index.html"
+PROVIDER="$BOARD/providers/github.py"
+SERVER="$BOARD/server.py"
 
 for f in "$HTML" "$PROVIDER" "$SERVER"; do
-    [ -f "$f" ] || { fail "$f is missing"; exit 1; }
+    [ -f "$f" ] || { fail "$f is missing"; finish; }
 done
 
 echo "== the fallback fires only when the board has nothing =="
@@ -62,7 +58,7 @@ pass "cached briefly, bounded body, and a floor on the query"
 # source. The failure that matters now is half of one: a list with no pull
 # requests in it reads as "there are none" rather than "that half did not
 # answer", so caching it would hide every pull request for the whole TTL.
-out=$(PYTHONPATH="$ROOT/scripts/board" python3 - <<'PYSRC'
+out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
 import json
 import providers.github as gh
 
@@ -120,7 +116,7 @@ echo "$out" | grep -q "^none \[\] False" \
     || fail "total failure: $out"
 
 # The balance itself, as a function, where the edges are cheap to reach.
-out=$(PYTHONPATH="$ROOT/scripts/board" python3 - <<'PYSRC'
+out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
 from providers.github import balance_search, SEARCH_LIMIT
 def rows(n, pull):
     return [{"pull": pull, "updated": "%02d" % i} for i in range(n)]
@@ -145,13 +141,14 @@ echo
 echo "== the answer is drawn, and never trusted =="
 
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the rendering cannot be driven"
+    skip "node is not installed, so the rendering cannot be driven"
 else
     GJS=$(mktemp -t board-ghsearch-XXXXXX.js)
-    if python3 - "$ROOT" "$GJS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$GJS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 chunks = [
     "const esc = s => String(s == null ? '' : s).replace(/[&<>\"]/g,"
     " c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));",
@@ -164,7 +161,7 @@ for name in ("function ghBody(text) {", "function ghRowHTML(r) {",
              "function ghOverviewHTML(r) {", "function ghResultsHTML(query) {"):
     start = page.index(name)
     chunks.append(page[start : page.index("\n}\n", start) + 3])
-harness = (root / "scripts/tests/fixtures/board-ghsearch-harness.js").read_text()
+harness = (fixtures / "board-ghsearch-harness.js").read_text()
 out.write_text("\n".join(chunks) + "\n" + harness)
 EXTRACT
     then
@@ -179,10 +176,4 @@ EXTRACT
     rm -f "$GJS"
 fi
 
-echo
-if [ "$FAILURES" -eq 0 ]; then
-    echo "board-ghsearch-test: all checks passed"
-    exit 0
-fi
-echo "board-ghsearch-test: $FAILURES check(s) failed" >&2
-exit 1
+finish

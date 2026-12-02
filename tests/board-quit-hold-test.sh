@@ -19,20 +19,14 @@
 #
 # Reads the source and builds nothing. Run standalone:
 #
-#   bash scripts/tests/board-quit-hold-test.sh
+#   bash tests/board-quit-hold-test.sh
 set -euo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-cd "$(git rev-parse --show-toplevel)"
+SRC="$BOARD/shell/BoardShell.swift"
 
-SRC="scripts/board/shell/BoardShell.swift"
-
-status=0
-fail() {
-  printf 'FAIL: %s\n' "$1" >&2
-  status=1
-}
-
-[[ -f $SRC ]] || { fail "$SRC is missing"; exit 1; }
+[[ -f $SRC ]] || { fail "$SRC is missing"; finish; }
 
 # The one that would undo everything else without looking broken.
 grep -qF 'keyEquivalent: "q"' "$SRC" &&
@@ -91,7 +85,5 @@ awk '/private func warn\(\)/,/^    \}/' "$SRC" | grep -qF 'label.stringValue' ||
 grep -qF 'nonactivatingPanel' "$SRC" ||
   fail "the progress panel can take focus, which ends the hold it is drawing"
 
-if [[ $status -eq 0 ]]; then
-  echo "OK: ⌘Q is held, measured from the key, and explains a tap"
-fi
-exit "$status"
+[ "$FAILURES" -eq 0 ] && pass "⌘Q is held, measured from the key, and explains a tap"
+finish

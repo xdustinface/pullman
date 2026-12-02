@@ -17,16 +17,12 @@
 #
 # Run standalone:
 #
-#   bash scripts/tests/board-vitals-test.sh
+#   bash tests/board-vitals-test.sh
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BOARD="$ROOT/scripts/board"
-HTML="${1:-$ROOT/scripts/board/web/index.html}"
-FAILURES=0
-
-fail() { echo "FAIL: $*" >&2; FAILURES=$((FAILURES + 1)); }
-pass() { echo "  ok  $*"; }
+HTML="${1:-$BOARD/web/index.html}"
 
 probe() {
     local what="$1" script="$2" out
@@ -144,7 +140,7 @@ if len(held) != appruns.MAX_VITALS:
     raise SystemExit("kept %d samples, expected the cap" % len(held))
 
 # A new run truncates the log in place. Its numbers are not a continuation of
-# the last run’s, and charting them as one would draw a step where a relaunch
+# those of the last run, and charting them as one would draw a step where a relaunch
 # was.
 log.write_text("vitals cpu=2.0 mem=70.0 threads=9 thermal=nominal\n", "utf-8")
 p._tail(log)
@@ -209,18 +205,19 @@ awk '/function sparkline\(/,/^}/' "$HTML" | grep -qF 'hi - lo > 0.0001' ||
 # And the drawing itself, driven in node the way the workflow strip is: every
 # way this fails renders as an empty or wrong-shaped box rather than an error.
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the chart cannot be driven"
+    skip "node is not installed, so the chart cannot be driven"
 else
     VJS=$(mktemp -t board-vitals-XXXXXX.js)
-    if python3 - "$ROOT" "$VJS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$VJS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 chunks = []
 for name in ("function sparkline(values, klass) {", "function vitalsRow(label, values, unit, klass) {"):
     start = page.index(name)
     chunks.append(page[start : page.index("\n}\n", start) + 3])
-harness = (root / "scripts/tests/fixtures/board-vitals-harness.js").read_text()
+harness = (fixtures / "board-vitals-harness.js").read_text()
 out.write_text("\n".join(chunks) + "\n" + harness)
 EXTRACT
     then
@@ -286,9 +283,4 @@ if lines[-1] != "after" or app_from != 0:
 print("ok")
 '
 
-if [ "$FAILURES" -eq 0 ]; then
-    echo "board-vitals-test: all checks passed"
-    exit 0
-fi
-echo "board-vitals-test: $FAILURES check(s) failed" >&2
-exit 1
+finish

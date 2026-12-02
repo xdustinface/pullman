@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for the ops board's session backends (scripts/board/backends.py).
+# Tests for the ops board's session backends (backends.py).
 #
 # The hazard this covers is a backend that answers a request without doing it.
 # `PoolPolicy.ensure` asks a backend to put the command back when the session's
@@ -11,16 +11,10 @@
 # The zmx half needs zmx and says so rather than passing quietly without it.
 # Run standalone:
 #
-#   bash scripts/tests/board-backends-test.sh
+#   bash tests/board-backends-test.sh
 set -uo pipefail
-
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BOARD="$ROOT/scripts/board"
-FAILURES=0
-
-fail() { echo "FAIL: $*" >&2; FAILURES=$((FAILURES + 1)); }
-pass() { echo "  ok  $*"; }
-section() { echo; echo "== $* =="; }
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # Run a Python probe against the real module. Each prints one `ok`-prefixed line
 # per assertion, or anything else to fail the check that wraps it.
@@ -598,9 +592,9 @@ print("ok")
 
 section "zmx brings an ended session back for real"
 
-if ! command -v zmx >/dev/null 2>&1; then
-    echo "  --  skipped: zmx is not installed, so the backend it belongs to cannot be exercised"
-else
+# The one check that runs the real zmx, opted in here and run only when lib.sh
+# can give it a socket dir of its own.
+if use_real_zmx "the backend it belongs to cannot be exercised"; then
     # The measured bug, pinned. `zmx run` into an ended session answers
     # `command sent!` and re-stamps `ended` immediately, so the only proof that
     # a relaunch worked is the session's own stamp afterwards — not the exit
@@ -651,7 +645,7 @@ echo "== a prompt somebody wrote reaches Claude whole, once =="
 # typed it all again. Claude got the placeholder with its contents gone and the
 # tail twice. The box below folds a long burst the same way and keeps a
 # bracketed paste whole, as Claude's does.
-out=$(PYTHONPATH="$ROOT/scripts/board" python3 -c "
+out=$(PYTHONPATH="$BOARD" python3 -c "
 import backends, sessions
 
 FOLD = 200
@@ -714,9 +708,4 @@ expect_line "lost False [] 1" "a paste that never lands is reported, never submi
 expect_line "enter True" "an Enter that did not take is pressed again, so the prompt still runs once"
 expect_line "inline True True" "a short multi-line paste shown inline is seen to land by its first line, and runs once"
 
-if [ "$FAILURES" -eq 0 ]; then
-    echo "board-backends-test: all checks passed"
-    exit 0
-fi
-echo "board-backends-test: $FAILURES check(s) failed" >&2
-exit 1
+finish

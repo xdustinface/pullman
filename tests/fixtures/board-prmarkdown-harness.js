@@ -1,5 +1,5 @@
 // Drives `prMarkdown()`, `esc` and `safeHref()` (extracted from
-// scripts/board/web/index.html and placed ahead of this file).
+// web/index.html and placed ahead of this file).
 //
 // A pull-request body is turned into HTML and written with `innerHTML`, so the
 // escaping is the load-bearing half: a body is text somebody wrote, and it must

@@ -3,40 +3,19 @@
 # page and applied by holding the surplus lanes in the shared pool directory.
 #
 # The cap is enforced by holding lanes rather than by a setting, because every
-# worktree runs its own checkout of `build-slot.sh` and most are on branches cut
+# worktree runs its own checkout of the pool script and most are on branches cut
 # before any given change. What they share is the pool directory. So what is
 # tested here is the arithmetic of which lanes to hold, that a held lane is
 # never taken from somebody else, and that lowering the number stops the newest
 # builds rather than the longest-running ones.
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-BOARD="$ROOT/scripts/board"
 WORK=$(mktemp -d)
-FAILED=0
-trap 'rm -rf "$WORK"' EXIT
 
-pass() { printf '  ok  %s\n' "$1"; }
-fail() { printf '  NOT OK  %s\n' "$1"; FAILED=$((FAILED + 1)); }
 py() { PYTHONPATH="$BOARD" python3 -c "$1" 2>&1; }
 expect() { echo "$out" | grep -qxF -- "$1" && pass "$2" || fail "$2: $out"; }
-
-echo "== the reserve policy is not repeated by guesswork =="
-# `lanes.py` mirrors RESERVED_LANES from the pool script. They are two files and
-# one policy, so a change to the script without a change here would have the
-# board hold the wrong lanes and quietly eat the interactive reserve.
-script_reserve=$(grep -E '^ *RESERVED_LANES=[0-9]+' "$ROOT/scripts/build-slot.sh" | head -1 | tr -cd '0-9')
-board_reserve=$(py "import lanes; print(lanes.RESERVED_LANES)")
-[ "$script_reserve" = "$board_reserve" ] \
-	&& pass "build-slot.sh reserves $script_reserve lanes and the board agrees" \
-	|| fail "reserve drift: build-slot.sh says $script_reserve, lanes.py says $board_reserve"
-# The pool script leaves the board's holds out of its compile-job share by this
-# label, so a drift would quietly divide every build's jobs by the holds again.
-script_label=$(sed -nE 's/^LANE_CAP_HOLD_LABEL="(.*)"$/\1/p' "$ROOT/scripts/build-slot.sh" | head -1)
-board_label=$(py "import lanes; print(lanes.HOLD_LABEL)")
-[ -n "$script_label" ] && [ "$script_label" = "$board_label" ] \
-	&& pass "build-slot.sh and the board name a held lane alike ('$board_label')" \
-	|| fail "hold label drift: build-slot.sh says '$script_label', lanes.py says '$board_label'"
 
 echo "== what each count leaves an agent =="
 out=$(py "
@@ -208,18 +187,19 @@ expect "cleared None 6" "choosing the pool's own total stores nothing, so a resi
 
 echo "== the dialog offers exactly the builds the server would take =="
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     LN_JS=$(mktemp -t board-lanes-XXXXXX.js)
-    if python3 - "$ROOT" "$LN_JS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$LN_JS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 fn = ""
 for name in ("function lanesInTheWay(", "function laneChangeNeedsAsking("):
     start = page.index(name)
     fn += page[start:page.index("\n}\n", start) + 3] + "\n"
-harness = (root / "scripts/tests/fixtures/board-lanes-harness.js").read_text()
+harness = (fixtures / "board-lanes-harness.js").read_text()
 out.write_text(fn + "\n" + harness)
 EXTRACT
     then
@@ -278,6 +258,4 @@ expect "flag True False" "a lane carrying the board's hold label is marked held,
 expect "items ['lane-1-long']" "so the long-held card is raised for the build alone, never for the hold"
 expect "activity ['1'] [True]" "and only the build's tree is measured, so the hold can never read as wedged"
 
-echo
-if [ "$FAILED" -eq 0 ]; then echo "board-lane-cap: all checks passed"; else echo "board-lane-cap: $FAILED check(s) failed"; fi
-exit "$((FAILED > 0))"
+finish

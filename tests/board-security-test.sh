@@ -7,19 +7,12 @@
 # into it, and the one server started is bound to an ephemeral loopback port
 # with a stand-in board and no sessions. Run standalone:
 #
-#   bash scripts/tests/board-security-test.sh
+#   bash tests/board-security-test.sh
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-BOARD="$ROOT/scripts/board"
 WORK=$(mktemp -d)
-FAILED=0
-
-cleanup() { chmod -R u+rwx "$WORK" 2>/dev/null; rm -rf "$WORK"; }
-trap cleanup EXIT
-
-pass() { printf '  ok  %s\n' "$1"; }
-fail() { printf '  NOT OK  %s\n' "$1"; FAILED=$((FAILED + 1)); }
 
 mkdir -p "$WORK/home" "$WORK/tmp"
 py() {
@@ -157,6 +150,4 @@ finally:
 [ "$(echo "$out" | sed -n 3p)" = "other 401" ] \
     && pass "and one board's cookie does not open the other" || fail "cross cookie: $out"
 
-echo
-if [ "$FAILED" -eq 0 ]; then echo "board-security: all checks passed"; else echo "board-security: $FAILED failed"; fi
-[ "$FAILED" -eq 0 ]
+finish

@@ -21,21 +21,15 @@
 #
 # Run standalone:
 #
-#   bash scripts/tests/board-transcript-links-test.sh
+#   bash tests/board-transcript-links-test.sh
 set -euo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-cd "$(git rev-parse --show-toplevel)"
+HTML="$BOARD/web/index.html"
+XTERM="$BOARD/web/vendor/xterm.js"
 
-HTML="scripts/board/web/index.html"
-XTERM="scripts/board/web/vendor/xterm.js"
-
-status=0
-fail() {
-  printf 'FAIL: %s\n' "$1" >&2
-  status=1
-}
-
-[[ -f $HTML ]] || { fail "$HTML is missing"; exit 1; }
+[[ -f $HTML ]] || { fail "$HTML is missing"; finish; }
 
 grep -qF 'function openTranscriptLink(' "$HTML" ||
   fail "the shared opener is gone; the two kinds of link will drift apart again"
@@ -66,7 +60,5 @@ if [[ -f $XTERM ]]; then
     echo "  note: vendored xterm no longer carries the confirming default; this guard's reasoning is worth re-reading"
 fi
 
-if [[ $status -eq 0 ]]; then
-  echo "OK: both kinds of transcript link open through one opener"
-fi
-exit "$status"
+[ "$FAILURES" -eq 0 ] && pass "both kinds of transcript link open through one opener"
+finish

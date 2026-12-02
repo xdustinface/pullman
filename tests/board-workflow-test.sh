@@ -2,17 +2,10 @@
 # The merge-workflow tracker: verdicts read from a review's screen, gate runs
 # recorded by the board, both keyed to the head commit they judged.
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-BOARD="$ROOT/scripts/board"
 WORK=$(mktemp -d)
-FAILED=0
-
-cleanup() { rm -rf "$WORK"; }
-trap cleanup EXIT
-
-pass() { printf '  ok  %s\n' "$1"; }
-fail() { printf '  NOT OK  %s\n' "$1"; FAILED=$((FAILED + 1)); }
 
 # Every snippet adopts a throwaway state directory first, through the real
 # entry point rather than by poking the module global, so the tests exercise
@@ -149,8 +142,9 @@ print(workflow.snapshot([{'number': 10, 'head_sha': 'eee555'}], {})['10']['gate'
 	&& pass "the blocked exit is its own state, not a failure" || fail "gate blocked: $out"
 [ "$(echo "$out" | sed -n 5p)" = "failed (killed run)" ] \
 	&& pass "a dead pid with no exit file is a failure, not something to wait on" || fail "gate killed: $out"
-# The board reads a code the shell writes, so the two spellings of it move together.
-shell_blocked=$(sed -n 's/^GATE_BLOCKED_EXIT=\([0-9]*\).*/\1/p' "$ROOT/scripts/lib/gate-tree.sh" | head -n 1)
+# The board reads a code a project's gate helper writes, so it keeps to the
+# value the stand-in for that helper uses.
+shell_blocked=$(sed -n 's/^GATE_BLOCKED_EXIT=\([0-9]*\).*/\1/p' "$FIXTURES/gate-tree.sh" | head -n 1)
 board_blocked=$(py "import workflow
 print(workflow.GATE_BLOCKED_EXIT)")
 [ -n "$shell_blocked" ] && [ "$shell_blocked" = "$board_blocked" ] \
@@ -1376,7 +1370,6 @@ m.release('patchly-pr-5')
 expect "session True" "opening a session while it restarts is refused, so a second one cannot appear"
 expect "backlog True 1" "and a queued prompt is not sent into it even when forced, and stays queued"
 
-
 # The pass on the workflow poll: one restart at a time, off the request thread,
 # with every session it leaves alone named and the reason given.
 out=$(REST="$REST" WORKING="$WORKING" py "
@@ -1909,6 +1902,4 @@ print('replayed', run().endswith('--resume ' + cid))
 expect "first True" "the first run of a launch line starts the conversation it names"
 expect "replayed True" "and the same line run again once it exists resumes it rather than being refused"
 
-echo
-if [ "$FAILED" -eq 0 ]; then echo "board-workflow: all checks passed"; else echo "board-workflow: $FAILED check(s) failed"; fi
-exit "$((FAILED > 0))"
+finish

@@ -23,22 +23,22 @@
 #
 # Run standalone:
 #
-#   bash scripts/tests/board-globals-test.sh
+#   bash tests/board-globals-test.sh
 set -euo pipefail
-
-cd "$(git rev-parse --show-toplevel)"
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # The page to check. Takes a path so the guard itself can be checked against a
 # copy of a version known to be broken, which is the only way to know it catches
 # anything rather than passing everything.
-HTML="${1:-scripts/board/web/index.html}"
+HTML="${1:-$BOARD/web/index.html}"
 
-[[ -f $HTML ]] || { printf 'FAIL: %s is missing\n' "$HTML" >&2; exit 1; }
+[[ -f $HTML ]] || { fail "$HTML is missing"; finish; }
 
 # The scan lives in Python because the check is "used but never declared", which
 # needs two passes over the same text and a set difference — unreadable in shell
 # and, with BSD grep, not reliably expressible at all.
-HTML="$HTML" python3 <<'PY'
+if HTML="$HTML" python3 <<'PY'
 import os
 import re
 import sys
@@ -100,7 +100,12 @@ for event in ("error", "unhandledrejection"):
         )
         status = 1
 
-if status == 0:
-    print("OK: %d page globals declared, script errors are reported" % len(used))
 sys.exit(status)
 PY
+then
+    pass "every page global is declared, and script errors are reported"
+else
+    fail "the page reads an undeclared global or swallows script errors"
+fi
+
+finish

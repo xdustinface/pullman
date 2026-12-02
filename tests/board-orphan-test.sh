@@ -20,29 +20,13 @@
 # survives the parent, so end-of-file never arrives. Both were tried; both make
 # this test pass whether or not the guarantee holds.
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 WORK=$(mktemp -d)
-FAILED=0
 
-# The boards below are their own project, in a root of their own.
-#
-# `hold_pool` claims a project's sessions under the project name in the shared
-# root, deliberately outside the state directory, so every board of a project
-# contends however its records were moved -- which is the point of that guard
-# and exactly what `--state-dir` must not get past. Inheriting the repo's config
-# therefore made these boards contend with the developer's own running board,
-# the normal state of this machine, and they were refused at startup. What the
-# test then measured was not the refusal: `parent.py` never reaps its child, so
-# a board that exits immediately is a zombie, and `kill -0` on a zombie
-# succeeds. Three checks passed against a board that had never served anything,
-# and only the control below reported it.
-#
-# `PATCHLY_BOARD_STATE_ROOT` moves the whole root, pool lock included, into the
-# work directory. Nothing this test writes is in the real root, so the teardown
-# is the `rm -rf "$WORK"` it already does and there is no shared path here to
-# get wrong.
-export PATCHLY_BOARD_STATE_ROOT="$WORK/root"
+# lib.sh gives these boards a state root of their own, so their pool lock never
+# contends with a board already running on the machine.
 POOL_NAME="board-orphan-test"
 cat > "$WORK/board.toml" <<TOML
 name = "$POOL_NAME"
@@ -54,15 +38,8 @@ cleanup() {
 	[ -n "${BOARD_PID:-}" ] && kill -9 "$BOARD_PID" 2>/dev/null
 	[ -n "${CTRL_PARENT:-}" ] && kill -9 "$CTRL_PARENT" 2>/dev/null
 	[ -n "${CTRL_BOARD:-}" ] && kill -9 "$CTRL_BOARD" 2>/dev/null
-	rm -rf "$WORK"
 }
-trap cleanup EXIT
-
-pass() { printf '  ok  %s\n' "$1"; }
-fail() {
-	printf '  NOT OK  %s\n' "$1"
-	FAILED=$((FAILED + 1))
-}
+on_exit cleanup
 
 # Waits for a condition rather than sleeping a guessed interval: the watchdog
 # wakes the moment the pipe closes, so a fixed sleep would be either flaky or
@@ -100,8 +77,8 @@ import subprocess
 import sys
 import time
 
-root, state, flags = sys.argv[1], sys.argv[2], sys.argv[3:]
-argv = [sys.executable, root + "/scripts/board", "--no-open", "--port", "0",
+board, state, flags = sys.argv[1], sys.argv[2], sys.argv[3:]
+argv = [sys.executable, board, "--no-open", "--port", "0",
         "--state-dir", state, *flags]
 with open(state + "/err.log", "wb") as err:
     # stdin=PIPE is the whole contract: this process holds the write end, so
@@ -119,7 +96,7 @@ start_board() {
 	# Detached from this function's stdout, or the command substitution that
 	# captures the pid waits for end-of-file on a pipe the backgrounded parent
 	# holds open for its whole life, and the caller hangs instead of running.
-	python3 "$WORK/parent.py" "$ROOT" "$state" --config "$WORK/board.toml" "$@" \
+	python3 "$WORK/parent.py" "$BOARD" "$state" --config "$WORK/board.toml" "$@" \
 		> /dev/null 2>&1 &
 	echo $!
 }
@@ -137,8 +114,7 @@ if [ -n "$BOARD_PID" ] && await_line "$WORK/state/err.log" " on http://" 25; the
 	pass "the board starts and serves"
 else
 	fail "the board never came up: $(tail -3 "$WORK/state/err.log" 2>/dev/null)"
-	echo "board-orphan-test: 1 check(s) failed"
-	exit 1
+	finish
 fi
 
 # The case the old design could not cover. Nothing in the parent runs after
@@ -152,7 +128,7 @@ fi
 
 # An orphan's real damage is the lock it keeps, so prove the directory is free
 # by claiming it again. This is what was refused for hours.
-if python3 "$ROOT/scripts/board" --config "$WORK/board.toml" \
+if python3 "$BOARD" --config "$WORK/board.toml" \
 	--state-dir "$WORK/state" --dump-state > /dev/null 2>"$WORK/second.log"; then
 	pass "and its state directory is free for the next board to claim"
 else
@@ -180,9 +156,9 @@ echo "== without the flag, nothing changes for a board run by hand =="
 # `just board` from a terminal must be unaffected: its parent shell exiting is
 # not a reason to stop, and a board that quit when its launching shell did
 # would be a new bug traded for the old one.
-OUT=$(python3 - "$ROOT" <<'PY' 2>&1
+OUT=$(python3 - "$BOARD" <<'PY' 2>&1
 import sys
-sys.path.insert(0, sys.argv[1] + "/scripts/board")
+sys.path.insert(0, sys.argv[1])
 import cli
 print("default", cli.build_parser().parse_args([]).exit_with_parent)
 print("flag", cli.build_parser().parse_args(["--exit-with-parent"]).exit_with_parent)
@@ -194,7 +170,7 @@ PY
 	&& pass "and on when it is" || fail "flag: $OUT"
 
 # The shell is the only caller that may rely on this, so it has to actually ask.
-SHELL_SRC="$ROOT/scripts/board/shell/BoardShell.swift"
+SHELL_SRC="$BOARD/shell/BoardShell.swift"
 grep -q -- '--exit-with-parent' "$SHELL_SRC" \
 	&& pass "the native shell starts its board with the flag" \
 	|| fail "the shell does not pass --exit-with-parent"
@@ -202,9 +178,4 @@ grep -q "process.standardInput = lifelinePipe" "$SHELL_SRC" \
 	&& pass "and hands it the pipe the guarantee depends on" \
 	|| fail "the shell does not give the child the lifeline pipe"
 
-if [ "$FAILED" -eq 0 ]; then
-	echo "board-orphan-test: all checks passed"
-else
-	echo "board-orphan-test: $FAILED check(s) failed"
-	exit 1
-fi
+finish

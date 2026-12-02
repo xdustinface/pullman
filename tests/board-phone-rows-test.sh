@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests that one phone is offered as one row (scripts/board/actions.py
+# Tests that one phone is offered as one row (actions.py
 # `one_row_per_phone`).
 #
 # A phone with wireless debugging on is connected by adb's own mDNS discovery,
@@ -15,14 +15,14 @@
 #
 # Drives the real function and starts nothing. Run standalone:
 #
-#   bash scripts/tests/board-phone-rows-test.sh
+#   bash tests/board-phone-rows-test.sh
 set -uo pipefail
-
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # The board's modules import each other flatly, so its own directory is what
-# goes on the path rather than `scripts`.
-PYTHONPATH="$ROOT/scripts/board" python3 <<'PY'
+# goes on the path.
+if PYTHONPATH="$BOARD" python3 <<'PY'
 import sys
 
 from actions import one_row_per_phone
@@ -32,7 +32,6 @@ MDNS = "adb-RFCT40LLLGB-Ls5dpb._adb-tls-connect._tcp"
 
 failures = []
 
-
 def check(name, attached, expected):
     got = [r["serial"] for r in one_row_per_phone(attached)]
     if got != expected:
@@ -40,10 +39,8 @@ def check(name, attached, expected):
     else:
         print(f"  ok  {name}")
 
-
 def row(serial, tags=None):
     return {"serial": serial, "tags": dict(tags if tags is not None else A33)}
-
 
 # The case that prompted this: one handset, reached by mDNS and by address.
 check(
@@ -103,5 +100,11 @@ if failures:
     for line in failures:
         print(f"FAIL: {line}", file=sys.stderr)
     sys.exit(1)
-print("OK: one phone is offered as one row")
 PY
+then
+    pass "one phone is offered as one row"
+else
+    fail "a phone is offered as more than one row, or none"
+fi
+
+finish

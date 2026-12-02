@@ -1,4 +1,4 @@
-// Drives `selectionAsText()` (extracted from scripts/board/web/index.html) against
+// Drives `selectionAsText()` (extracted from web/index.html) against
 // a stand-in for xterm's buffer: rows of text, each optionally flagged as the
 // continuation of the row above. The point is that the grid is not the text —
 // a copy has to give back the line that was written, not the row it was drawn on.

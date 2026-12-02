@@ -1,4 +1,4 @@
-// Drives `transferPaths()` (extracted from scripts/board/web/index.html).
+// Drives `transferPaths()` (extracted from web/index.html).
 //
 // The invariant: a pasted screenshot reaches the prompt as a path whether or
 // not the board can read the pasteboard itself. The browser empties a paste's

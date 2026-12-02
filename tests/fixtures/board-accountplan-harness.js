@@ -1,5 +1,5 @@
 // Drives `accountRenewal()` / `accountView()` (extracted from
-// scripts/board/web/index.html).
+// web/index.html).
 //
 // The invariant: an account says the day its subscription next bills, counted
 // monthly from when it began, and says plainly when its plan is no longer a

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for the local ops board (scripts/board).
+# Tests for the local ops board.
 #
 # The board's whole job is to be honest about a machine it does not control, so
 # what is tested is mostly the ways that honesty can fail: a half-written pool
@@ -7,28 +7,16 @@
 # outage read as "no open pull requests", a request that reaches `subprocess`
 # before it is validated.
 #
-# Everything runs against the real modules, real `git`, real `curl` and the real
-# `scripts/gate-verify.sh`, in temp directories. No toolchain, no network: the
-# `gh` calls go through a stub on PATH. Run standalone:
+# Everything runs against the real modules, real `git` and real `curl`, in temp
+# directories. No toolchain, no network: the `gh` calls go through a stub on
+# PATH. Run standalone:
 #
-#   bash scripts/tests/board-test.sh
+#   bash tests/board-test.sh
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# Clear the caller's git environment before anything else.
-#
-# This runs as a pre-commit hook, and pre-commit hands a hook the outer repo's
-# git environment. `git init` under an inherited GIT_DIR re-initialises that repo
-# instead of the fixture, and every later `git -C <fixture>` then operates on the
-# real checkout: the first run inside the hook staged a deletion of the entire
-# tree. Clearing these is what makes the fixture repo a fixture.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
-    GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_PREFIX \
-    GIT_CONFIG GIT_CONFIG_COUNT GIT_AUTHOR_DATE GIT_COMMITTER_DATE 2>/dev/null || true
-
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BOARD="$ROOT/scripts/board"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/board-test.XXXXXX")"
-FAILURES=0
+WORK="$(mktemp -d)"
 SERVER_PID=""
 # The machine's record of a breakage claimed on dev feeds an item into every
 # snapshot, so a real claim would change what the endpoint checks below see.
@@ -38,13 +26,8 @@ SLEEPERS=()
 cleanup() {
     [ -z "$SERVER_PID" ] || kill "$SERVER_PID" 2>/dev/null || true
     for pid in ${SLEEPERS[@]+"${SLEEPERS[@]}"}; do kill "$pid" 2>/dev/null || true; done
-    rm -rf "$WORK"
 }
-trap cleanup EXIT
-
-fail() { echo "FAIL: $*" >&2; FAILURES=$((FAILURES + 1)); }
-pass() { echo "  ok  $*"; }
-section() { echo; echo "== $* =="; }
+on_exit cleanup
 
 # Assert a Python expression over the dumped snapshot in $1. `d` is the parsed
 # state. Keeping the assertions as expressions is what lets one helper cover
@@ -183,15 +166,15 @@ EOF
 if dump "$WORK/pools.toml" "$WORK/pools.json"; then
     S='d["panels"]["lanes"]["data"]["slots"]'
     check "$WORK/pools.json" "len($S) == 4" "every configured lane is reported"
-    check "$WORK/pools.json" "$S[0]['pid'] == $HOLDER and $S[0]['alive'] is True" "a live holder is alive"
-    check "$WORK/pools.json" "$S[0]['branch'] == 'feat/a'" "the five-line layout parses whole"
-    check "$WORK/pools.json" "$S[1]['label'] == 'cargo-test' and $S[1]['branch'] is None" \
+    check "$WORK/pools.json" "${S}[0]['pid'] == $HOLDER and ${S}[0]['alive'] is True" "a live holder is alive"
+    check "$WORK/pools.json" "${S}[0]['branch'] == 'feat/a'" "the five-line layout parses whole"
+    check "$WORK/pools.json" "${S}[1]['label'] == 'cargo-test' and ${S}[1]['branch'] is None" \
         "a three-line lane file parses without its trailing fields"
-    check "$WORK/pools.json" "$S[2]['alive'] is False" "a holder that has exited is not alive"
-    check "$WORK/pools.json" "$S[3]['occupied'] is True and $S[3]['pid'] is None" \
+    check "$WORK/pools.json" "${S}[2]['alive'] is False" "a holder that has exited is not alive"
+    check "$WORK/pools.json" "${S}[3]['occupied'] is True and ${S}[3]['pid'] is None" \
         "a half-written lane file reads as taken, never as free"
-    check "$WORK/pools.json" "$S[3]['malformed'] is not None" "and it says why it could not be read"
-    check "$WORK/pools.json" "$S[3]['reserved'] is True" "the top lane is the reserved one"
+    check "$WORK/pools.json" "${S}[3]['malformed'] is not None" "and it says why it could not be read"
+    check "$WORK/pools.json" "${S}[3]['reserved'] is True" "the top lane is the reserved one"
 
     Q='d["panels"]["lanes"]["data"]["waiters"]'
     check "$WORK/pools.json" "[w['pid'] for w in $Q if w['rank'] == 1] == [$W_DEVRED]" \
@@ -216,11 +199,11 @@ if dump "$WORK/pools.toml" "$WORK/pools.json"; then
         "a ticket caught mid-write parses with the fields it has"
 
     P='d["panels"]["pools"]["data"]'
-    check "$WORK/pools.json" "$P[0]['data']['leases'][0]['extra']['worktree'] == '/repo/wt/a'" \
+    check "$WORK/pools.json" "${P}[0]['data']['leases'][0]['extra']['worktree'] == '/repo/wt/a'" \
         "a lease pool's trailing fields are read by the names the config gives"
-    check "$WORK/pools.json" "$P[1]['data']['leases'][0]['alive'] is False" \
+    check "$WORK/pools.json" "${P}[1]['data']['leases'][0]['alive'] is False" \
         "a lease whose owner has exited is reported dead"
-    check "$WORK/pools.json" "$P[1]['data']['leases'][1]['owner'] is None" \
+    check "$WORK/pools.json" "${P}[1]['data']['leases'][1]['owner'] is None" \
         "a lease with an unreadable owner is not claimed to be owned"
 
     check "$WORK/pools.json" \
@@ -271,9 +254,9 @@ print(parse_history_line('2026-07-25T14:05:00 acquire pid=97 slot=3 prio=2 wait=
 # Only the waiter sets dev-red, and the control script refuses it by hand, so
 # the page must not offer a Lower that would demote the build every branch waits on.
 if command -v node >/dev/null 2>&1; then
-    WC=$(python3 - "$ROOT" <<'EXTRACT' | node 2>&1
+    WC=$(python3 - "$BOARD" <<'EXTRACT' | node 2>&1
 import pathlib, sys
-page = (pathlib.Path(sys.argv[1]) / "scripts/board/web/index.html").read_text()
+page = (pathlib.Path(sys.argv[1]) / "web/index.html").read_text()
 start = page.index("function waiterControls(w, control, pool) {")
 fn = page[start:page.index("\n}\n", start) + 3]
 print("const esc = s => String(s);\n" + fn + """
@@ -292,9 +275,9 @@ fi
 # Remove inside a card leaves the card only once the removal is confirmed, so a
 # cancel keeps the reader where they were.
 if command -v node >/dev/null 2>&1; then
-    RM=$(python3 - "$ROOT" <<'EXTRACT' | node 2>&1
+    RM=$(python3 - "$BOARD" <<'EXTRACT' | node 2>&1
 import pathlib, sys
-page = (pathlib.Path(sys.argv[1]) / "scripts/board/web/index.html").read_text()
+page = (pathlib.Path(sys.argv[1]) / "web/index.html").read_text()
 start = page.index("async function todoAction(kind, id, confirmed = null) {")
 fn = page[start:page.index("\n}\n", start) + 3]
 print(fn + """
@@ -320,7 +303,7 @@ EXTRACT
 fi
 
 # ---------------------------------------------------------------------------
-section "the clean-tree hash shortcut, against the real gate_tree_hash"
+section "the clean-tree hash shortcut, against gate_tree_hash"
 # ---------------------------------------------------------------------------
 REPO="$WORK/repo"
 mkdir -p "$REPO" "$WORK/nohooks"
@@ -342,14 +325,17 @@ echo one >"$REPO/a.txt"
 # that the artifacts are untracked files, every tree reads as not-clean, and
 # nothing could ever be verified.
 printf '.gate-runs/\n' >"$REPO/.gitignore"
+# The board asks the repo's own tier script which tier a diff requires.
+mkdir -p "$REPO/scripts"
+cp "$FIXTURES/gate-tier.sh" "$REPO/scripts/gate-tier.sh"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm one
 HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
-# gate-verify.sh, the oracle below, works out the tier an ios label owes from the
-# diff against origin/dev, so the fixture carries one at its first commit.
+# The tier an ios label owes comes from the diff against origin/dev, so the
+# fixture carries one at its first commit.
 git -C "$REPO" update-ref refs/remotes/origin/dev HEAD
 
-# shellcheck source=../lib/gate-tree.sh
-source "$ROOT/scripts/lib/gate-tree.sh"
+# shellcheck source=fixtures/gate-tree.sh
+source "$FIXTURES/gate-tree.sh"
 REAL_HASH=$(gate_tree_hash "$REPO")
 SHORTCUT=$(python3 -c "
 import sys
@@ -372,7 +358,7 @@ fi
 rm -f "$REPO/b.txt"
 
 # ---------------------------------------------------------------------------
-section "gate verdicts, with scripts/gate-verify.sh as the oracle"
+section "gate verdicts"
 # ---------------------------------------------------------------------------
 RUNS="$REPO/.gate-runs"
 mkdir -p "$RUNS"
@@ -418,10 +404,8 @@ verdict_of() {
 artifact "$REAL_HASH" ios 0 false '[]' "$REAL_HASH"
 [ "$(verdict_of)" = "verified" ] && pass "a green artifact at this exact tree is verified" \
     || fail "a green artifact at this exact tree should be verified (got $(verdict_of))"
-bounded 60 bash "$ROOT/scripts/gate-verify.sh" --dir "$REPO" ios >/dev/null 2>&1 \
-    && pass "and gate-verify.sh agrees" || fail "gate-verify.sh disagrees with 'verified'"
 
-# green, but hooks matched no file: gate-verify calls this OK, so the board must too
+# green, but hooks matched no file: a caveat on a pass, not a skip
 artifact "$REAL_HASH" ios 0 false '["check yaml", "cargo clippy (workspace, -D warnings)"]' "$REAL_HASH"
 [ "$(verdict_of)" = "verified" ] \
     && pass "hooks that matched no file are a caveat on a pass, not a skip" \
@@ -431,20 +415,11 @@ case "$DETAIL" in
     *"2 hook(s)"*) pass "and the count of skipped hooks is surfaced, not hidden" ;;
     *) fail "the skipped-hook count is not surfaced (got: $DETAIL)" ;;
 esac
-# Captured rather than piped: `pipefail` would otherwise take gate-verify's own
-# non-zero exit as the pipeline's status and read a matched grep as a failure.
-VERIFY=$(bounded 60 bash "$ROOT/scripts/gate-verify.sh" --dir "$REPO" ios 2>&1)
-case "$VERIFY" in
-    *"hook(s) skipped"*) pass "and gate-verify.sh reports the same caveat" ;;
-    *) fail "gate-verify.sh does not report the skipped hooks (got: $VERIFY)" ;;
-esac
 
 # red
 artifact "$REAL_HASH" ios 1 false '[]' "$REAL_HASH"
 [ "$(verdict_of)" = "failed" ] && pass "a non-zero exit is failed" \
     || fail "a non-zero exit should be failed (got $(verdict_of))"
-bounded 60 bash "$ROOT/scripts/gate-verify.sh" --dir "$REPO" ios >/dev/null 2>&1 \
-    && fail "gate-verify.sh passed a red artifact" || pass "and gate-verify.sh fails it too"
 
 # skipped: it ran, but nothing was in scope
 artifact "$REAL_HASH" ios 0 true '[]' "$REAL_HASH"
@@ -474,19 +449,12 @@ case "$(value "$WORK/hooks.json" "d['worktrees'][0]['verdict'], d['worktrees'][0
     *unverified*"recorded by a push"*) pass "a push-recorded hooks artifact is never verified, and says why" ;;
     *) fail "a push-recorded hooks artifact should be unverified (got: $(value "$WORK/hooks.json" "d['worktrees'][0]['verdict_detail']"))" ;;
 esac
-bounded 60 bash "$ROOT/scripts/gate-verify.sh" --dir "$REPO" hooks >/dev/null 2>&1 \
-    && fail "gate-verify.sh passed a push-recorded hooks artifact" || pass "and gate-verify.sh refuses it too"
 rm -f "$RUNS/$REAL_HASH-hooks.json"
 
 # mutated: the run changed the tree it was attesting
 artifact "$REAL_HASH" ios 0 false '[]' "0000000000000000000000000000000000000000000000000000000000000000"
 [ "$(verdict_of)" = "mutated" ] && pass "a gate that moved the tree while running is mutated" \
     || fail "a post-run hash mismatch should be mutated (got $(verdict_of))"
-VERIFY=$(bounded 60 bash "$ROOT/scripts/gate-verify.sh" --dir "$REPO" ios 2>&1)
-case "$VERIFY" in
-    *"mutated the tree"*) pass "and gate-verify.sh names the same problem" ;;
-    *) fail "gate-verify.sh does not report the mutation (got: $VERIFY)" ;;
-esac
 
 # stale: the artifact belongs to an older tree
 rm -f "$RUNS"/*.json
@@ -528,11 +496,6 @@ artifact "$TIER_HASH" ios 0 false '[]' "$TIER_HASH" '"gate_tier": "fast",'
     || fail "a fast pass on a fast tree should be verified (got $(verdict_of))"
 check "$WORK/gates.json" "d['worktrees'][0]['gates'][0]['tier'] == 'fast' and 'passed (fast)' in d['worktrees'][0]['verdict_detail']" \
     "and it says the pass was the fast tier"
-VERIFY=$(bounded 60 bash "$ROOT/scripts/gate-verify.sh" --dir "$REPO" ios 2>&1)
-case "$VERIFY" in
-    *"exit 0, fast, ran"*) pass "and gate-verify.sh agrees, naming the tier" ;;
-    *) fail "gate-verify.sh disagrees with a fast pass on a fast tree (got: $VERIFY)" ;;
-esac
 mkdir -p "$REPO/apps/ios/Patchly"
 echo plist >"$REPO/apps/ios/Patchly/Info.plist"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm trigger
@@ -542,8 +505,6 @@ artifact "$TIER_HASH" ios 0 false '[]' "$TIER_HASH" '"gate_tier": "fast",'
     || fail "a fast pass on a full-required tree should not be verified (got $(verdict_of))"
 check "$WORK/gates.json" "'requires the full tier (trigger apps/ios/Patchly/Info.plist)' in d['worktrees'][0]['verdict_detail']" \
     "and it names the trigger"
-bounded 60 bash "$ROOT/scripts/gate-verify.sh" --dir "$REPO" ios >/dev/null 2>&1 \
-    && fail "gate-verify.sh passed a fast artifact on a full-required tree" || pass "and gate-verify.sh refuses it too"
 artifact "$TIER_HASH" ios 0 false '[]' "$TIER_HASH"
 [ "$(verdict_of)" = "verified" ] && pass "an artifact from before tiers counts as full" \
     || fail "an artifact without a tier should count as full (got $(verdict_of))"
@@ -604,8 +565,8 @@ cache_seconds = 0
 EOF
 
 export PATH="$WORK/bin:$PATH"
-# An isolated TMPDIR so the on-disk cache under test is this test's, not the
-# developer's real board cache.
+# A TMPDIR of its own, so the on-disk cache under test starts empty.
+OUTER_TMPDIR="$TMPDIR"
 export TMPDIR="$WORK/cache"
 
 if dump "$WORK/gh.toml" "$WORK/gh1.json"; then
@@ -690,24 +651,24 @@ chmod +x "$WORK/bin/extra.sh"
 
 if BOARD_TEST_GH_JOIN="$WORK/join.json" dump "$WORK/join.toml" "$WORK/join.out"; then
     PR='{p["number"]: p for p in d["pulls"]}'
-    check "$WORK/join.out" "$PR[11]['verdict'] == 'verified'" \
+    check "$WORK/join.out" "${PR}[11]['verdict'] == 'verified'" \
         "a pull request takes the verdict of the artifact in the worktree on its branch"
-    check "$WORK/join.out" "$PR[11]['bucket'] == 'green' and $PR[11]['behind_trunk'] == 0" \
+    check "$WORK/join.out" "${PR}[11]['bucket'] == 'green' and ${PR}[11]['behind_trunk'] == 0" \
         "and its distance from trunk, from the batched ahead/behind"
     check "$WORK/join.out" "d['summary']['ready'] == [11]" \
         "gated plus mergeable plus close to trunk is the whole of 'ready to merge'"
-    check "$WORK/join.out" "$PR[12]['verdict'] == 'verified' and 12 not in d['summary']['ready']" \
+    check "$WORK/join.out" "${PR}[12]['verdict'] == 'verified' and 12 not in d['summary']['ready']" \
         "a gated pull request that conflicts is not ready, however green its gate"
     check "$WORK/join.out" \
         "any(i['key'] == 'pr-12' and i['severity'] == 'stuck' for i in d['items'])" \
         "and it is raised as stuck rather than quietly left out"
-    check "$WORK/join.out" "$PR[13]['verdict'] == 'no_worktree'" \
+    check "$WORK/join.out" "${PR}[13]['verdict'] == 'no_worktree'" \
         "a pull request with no local worktree reports unknown gate state, not a failure"
-    check "$WORK/join.out" "$PR[13]['bucket'] != 'green'" "and is never counted as gated"
+    check "$WORK/join.out" "${PR}[13]['bucket'] != 'green'" "and is never counted as gated"
     check "$WORK/join.out" "d['panels']['exec:extra']['data']['payload'] == {'headroom': 41}" \
         "a configured command's JSON becomes a panel of its own"
 fi
-unset TMPDIR
+export TMPDIR="$OUTER_TMPDIR"
 
 # ---------------------------------------------------------------------------
 section "build work outside the lanes"
@@ -1012,14 +973,14 @@ EOF
 
 if dump "$WORK/two-pools.toml" "$WORK/two-pools.out"; then
     X="d['panels']['lanes_extra']"
-    check "$WORK/two-pools.out" "$X['present'] is True and len($X['data']) == 1" \
+    check "$WORK/two-pools.out" "${X}['present'] is True and len(${X}['data']) == 1" \
         "a second slots pool is read, not silently dropped"
-    P="$X['data'][0]['data']"
-    check "$WORK/two-pools.out" "$X['data'][0]['title'] == 'analyzer lanes'" \
+    P="${X}['data'][0]['data']"
+    check "$WORK/two-pools.out" "${X}['data'][0]['title'] == 'analyzer lanes'" \
         "and carries its own name"
-    check "$WORK/two-pools.out" "len($P['slots']) == 2 and $P['long_hold_seconds'] == 180" \
+    check "$WORK/two-pools.out" "len(${P}['slots']) == 2 and ${P}['long_hold_seconds'] == 180" \
         "with its own size and its own mark, not the primary pool's"
-    check "$WORK/two-pools.out" "len($P['waiters']) == 1" "and its own queue"
+    check "$WORK/two-pools.out" "len(${P}['waiters']) == 1" "and its own queue"
     check "$WORK/two-pools.out" "d['panels']['lanes']['data']['slots'][0]['occupied'] is False" \
         "while the primary pool keeps reporting itself, here as empty"
 
@@ -1028,7 +989,7 @@ if dump "$WORK/two-pools.toml" "$WORK/two-pools.out"; then
     A="d['panels']['processes']['data']['lane_activity']"
     check "$WORK/two-pools.out" "sorted($A.keys()) == ['analyzer lanes', 'build lanes']" \
         "lane activity is keyed by pool, so two lane 1s cannot collide"
-    W="{k: v for k, v in $A['analyzer lanes'].items() if v['wedged']}"
+    W="{k: v for k, v in ${A}['analyzer lanes'].items() if v['wedged']}"
     check "$WORK/two-pools.out" "'1' in $W" \
         "an analyzer lane past its own three-minute mark and idle is wedged"
     check "$WORK/two-pools.out" "'2' not in $W" \
@@ -1046,26 +1007,26 @@ if dump "$WORK/two-pools.toml" "$WORK/two-pools.out"; then
     # The whole point of watching the pool: a lint that holds a lane is capped
     # work. Counting it as unslotted would report every lint as uncapped.
     U="d['panels']['processes']['data']"
-    check "$WORK/two-pools.out" "$U['slotted_count'] == 2" \
+    check "$WORK/two-pools.out" "${U}['slotted_count'] == 2" \
         "an analyzer lane's holder counts as slotted, exactly like a compile lane's"
     check "$WORK/two-pools.out" \
-        "[h['name'] for h in $U['unslotted']] == ['cargo']" \
+        "[h['name'] for h in ${U}['unslotted']] == ['cargo']" \
         "so only the build that truly holds no lane is reported outside the cap"
 
     V="[s for s in d['summary']['verdict'] if 'analyzer' in (s['label'] or '')]"
-    check "$WORK/two-pools.out" "len($V) == 1 and $V[0]['tone'] == 'idle'" \
+    check "$WORK/two-pools.out" "len($V) == 1 and ${V}[0]['tone'] == 'idle'" \
         "a busy second pool earns one muted chip, never a share of the headline"
-    check "$WORK/two-pools.out" "$V[0]['label'] == '2/2 analyzer lanes busy'" \
+    check "$WORK/two-pools.out" "${V}[0]['label'] == '2/2 analyzer lanes busy'" \
         "which says how much of that pool is busy in its own words"
-    check "$WORK/two-pools.out" "$V[0]['sub'] == '1 waiting'" "and that someone is queued for it"
+    check "$WORK/two-pools.out" "${V}[0]['sub'] == '1 waiting'" "and that someone is queued for it"
     check "$WORK/two-pools.out" \
         "[s['label'] for s in d['summary']['verdict'] if 'lanes running' in (s['label'] or '')] == ['of 4 lanes running']" \
         "the headline still counts the primary pool alone, never the two added together"
 
     Q="[q for q in d['capabilities']['queues'] if q['name'] == 'analyzer lanes'][0]['control']"
-    check "$WORK/two-pools.out" "$Q['reprioritize'] is False" \
+    check "$WORK/two-pools.out" "${Q}['reprioritize'] is False" \
         "a queue the control script cannot name offers no reordering"
-    check "$WORK/two-pools.out" "'control_pool' in ($Q['reason'] or '')" \
+    check "$WORK/two-pools.out" "'control_pool' in (${Q}['reason'] or '')" \
         "and says what is missing rather than leaving the control quietly absent"
 fi
 
@@ -1083,7 +1044,7 @@ sed -e 's|^control = "scripts/build-slot.sh"$|control = "scripts/build-slot-pool
     "$WORK/two-pools.toml" >"$WORK/two-pools-named.toml"
 if dump "$WORK/two-pools-named.toml" "$WORK/two-named.out"; then
     N="[q for q in d['capabilities']['queues'] if q['name'] == 'analyzer lanes'][0]['control']"
-    check "$WORK/two-named.out" "$N['reprioritize'] is True" \
+    check "$WORK/two-named.out" "${N}['reprioritize'] is True" \
         "a script that takes --pool, plus a configured name, restores the queue controls"
 fi
 
@@ -1093,9 +1054,9 @@ sed 's|^slow_wait_seconds = 60$|slow_wait_seconds = 60\ncontrol_pool = "analyzer
     "$WORK/two-pools.toml" >"$WORK/two-pools-blind.toml"
 if dump "$WORK/two-pools-blind.toml" "$WORK/two-blind.out"; then
     B="[q for q in d['capabilities']['queues'] if q['name'] == 'analyzer lanes'][0]['control']"
-    check "$WORK/two-blind.out" "$B['reprioritize'] is False" \
+    check "$WORK/two-blind.out" "${B}['reprioritize'] is False" \
         "a configured name is not enough when the script takes no --pool argument"
-    check "$WORK/two-blind.out" "'--pool' in ($B['reason'] or '')" \
+    check "$WORK/two-blind.out" "'--pool' in (${B}['reason'] or '')" \
         "and the refusal names the argument that is missing from the script"
 fi
 
@@ -1308,23 +1269,23 @@ EOF
 
 if dump "$WORK/human.toml" "$WORK/human.out"; then
     I="d['panels']['processes']['data']['interactive']"
-    check "$WORK/human.out" "len($I) == 1 and $I[0]['kind'] == 'studio'" \
+    check "$WORK/human.out" "len($I) == 1 and ${I}[0]['kind'] == 'studio'" \
         "one free reserved lane takes one interactive build"
     check "$WORK/human.out" "d['panels']['processes']['data']['interactive_unshown'] == 2" \
         "and the ones with no lane left to appear in are counted as unshown"
     U="d['panels']['processes']['data']"
-    check "$WORK/human.out" "3100 not in [h['pid'] for h in $U['unslotted']]" \
+    check "$WORK/human.out" "3100 not in [h['pid'] for h in ${U}['unslotted']]" \
         "the build shown in a lane is not also a row in the outside-the-lanes panel"
-    check "$WORK/human.out" "4000 in [h['pid'] for h in $U['unslotted']]" \
+    check "$WORK/human.out" "4000 in [h['pid'] for h in ${U}['unslotted']]" \
         "while the agents' daemon stays there, since it is the fleet's work"
     # The exclusion covers what is shown, and only that. An interactive build
     # with no lane left to appear in stays in the panel it was already in, or it
     # would be a build the board knows about and mentions nowhere.
-    check "$WORK/human.out" "8000 in [h['pid'] for h in $U['unslotted']]" \
+    check "$WORK/human.out" "8000 in [h['pid'] for h in ${U}['unslotted']]" \
         "an interactive build with no free reserved lane stays counted here instead"
     # The other half of the fold: a shown build takes every tree it owns out of
     # this panel, or the trees it was drawn with would be counted here as well.
-    check "$WORK/human.out" "3300 not in [h['pid'] for h in $U['unslotted']]" \
+    check "$WORK/human.out" "3300 not in [h['pid'] for h in ${U}['unslotted']]" \
         "and the second tree of the build in the lane leaves with it"
 fi
 
@@ -1361,9 +1322,9 @@ EOF
 
 if dump "$WORK/cap.toml" "$WORK/cap.out"; then
     W="{w['pid']: w for w in d['panels']['lanes']['data']['waiters']}"
-    check "$WORK/cap.out" "$W[$CAPPED]['cap_note'] == 'sees only 3 of 6 lanes (its own cap)'" \
+    check "$WORK/cap.out" "${W}[$CAPPED]['cap_note'] == 'sees only 3 of 6 lanes (its own cap)'" \
         "a waiter whose cap is below the pool's usable lanes says what it can see"
-    check "$WORK/cap.out" "$W[$FULL]['cap_note'] is None" \
+    check "$WORK/cap.out" "${W}[$FULL]['cap_note'] is None" \
         "while one that can see the whole pool explains nothing, having nothing to explain"
     # Lanes 4 to 6 are free in this pool, which is the contradiction the note
     # exists to resolve: the board must not leave it standing unexplained.
@@ -1466,30 +1427,30 @@ serving_config cargo "$CSLOTS2"
 if dump "$WORK/serving-gradle.toml" "$WORK/serving-gradle.out"; then
     D="d['panels']['processes']['data']"
     check "$WORK/serving-gradle.out" \
-        "[h['activity'] for h in $D['unslotted'] if h['pid'] == 9910] == ['serving']" \
+        "[h['activity'] for h in ${D}['unslotted'] if h['pid'] == 9910] == ['serving']" \
         "a busy daemon is presumed to be working for the gradle build holding a lane"
-    check "$WORK/serving-gradle.out" "$D['serving_count'] == 1" "and is counted as that"
+    check "$WORK/serving-gradle.out" "${D}['serving_count'] == 1" "and is counted as that"
     check "$WORK/serving-gradle.out" \
-        "9910 not in [h['pid'] for h in $D['unslotted'] if h['activity'] == 'active']" \
+        "9910 not in [h['pid'] for h in ${D}['unslotted'] if h['activity'] == 'active']" \
         "so it is not also reported as running outside the cap"
-    check "$WORK/serving-gradle.out" "$D['active_cpu'] == 130.0" \
+    check "$WORK/serving-gradle.out" "${D}['active_cpu'] == 130.0" \
         "and its 176% stays out of the footprint the alarm is weighed on"
     check "$WORK/serving-gradle.out" \
-        "[h['activity'] for h in $D['unslotted'] if h['pid'] == 9920] == ['daemon']" \
+        "[h['activity'] for h in ${D}['unslotted'] if h['pid'] == 9920] == ['daemon']" \
         "while an idle daemon beside it is still just parked"
     check "$WORK/serving-gradle.out" \
-        "[h['activity'] for h in $D['unslotted'] if h['pid'] == 9930] == ['active']" \
+        "[h['activity'] for h in ${D}['unslotted'] if h['pid'] == 9930] == ['active']" \
         "and a bare cargo is uncapped work whatever holds the lane"
 fi
 
 if dump "$WORK/serving-cargo.toml" "$WORK/serving-cargo.out"; then
     D="d['panels']['processes']['data']"
     check "$WORK/serving-cargo.out" \
-        "[h['activity'] for h in $D['unslotted'] if h['pid'] == 9910] == ['active']" \
+        "[h['activity'] for h in ${D}['unslotted'] if h['pid'] == 9910] == ['active']" \
         "with no gradle client holding a lane there is nothing to presume"
-    check "$WORK/serving-cargo.out" "$D['serving_count'] == 0" \
+    check "$WORK/serving-cargo.out" "${D}['serving_count'] == 0" \
         "so the same daemon is counted as the uncapped work it plainly is"
-    check "$WORK/serving-cargo.out" "$D['active_cpu'] == 306.0" \
+    check "$WORK/serving-cargo.out" "${D}['active_cpu'] == 306.0" \
         "and its CPU is back in the footprint the alarm is weighed on"
 fi
 
@@ -1690,36 +1651,36 @@ if dump "$WORK/wedge.toml" "$WORK/wedge.out"; then
         "a lane past its mark that is burning CPU is not, however slow it is"
     check "$WORK/wedge.out" "'3' not in $W" \
         "a lane whose compile the sccache server runs for it is not wedged"
-    check "$WORK/wedge.out" "$ACT['3']['cpu_percent'] == 225.0 and $ACT['3']['processes'] == 5" \
+    check "$WORK/wedge.out" "${ACT}['3']['cpu_percent'] == 225.0 and ${ACT}['3']['processes'] == 5" \
         "and is credited that compile and its linker, but not another build's"
-    check "$WORK/wedge.out" "'4' not in $W and $ACT['4']['served']" \
+    check "$WORK/wedge.out" "'4' not in $W and ${ACT}['4']['served']" \
         "a lane whose compile is queued at a busy sccache server is waiting, not wedged"
-    check "$WORK/wedge.out" "not $ACT['1']['served']" \
+    check "$WORK/wedge.out" "not ${ACT}['1']['served']" \
         "while a client naming no unit is not taken to be served"
     A="$ACT"
-    check "$WORK/wedge.out" "'2' in $A and $A['2']['cpu_percent'] > 100" \
+    check "$WORK/wedge.out" "'2' in $A and ${A}['2']['cpu_percent'] > 100" \
         "every held lane is measured, so a busy one reports what it is burning"
-    check "$WORK/wedge.out" "$W['1']['idle_name'] == 'sccache'" \
+    check "$WORK/wedge.out" "${W}['1']['idle_name'] == 'sccache'" \
         "the deepest idle process is named, since that is the one to kill"
-    check "$WORK/wedge.out" "$W['1']['idle_depth'] == 2" \
+    check "$WORK/wedge.out" "${W}['1']['idle_depth'] == 2" \
         "and it is the grandchild, never the wrapper holding the lane"
-    check "$WORK/wedge.out" "$W['1']['processes'] == 3 and $W['1']['cpu_seconds'] < 40" \
+    check "$WORK/wedge.out" "${W}['1']['processes'] == 3 and ${W}['1']['cpu_seconds'] < 40" \
         "the whole tree is measured, and its accumulated CPU time reported"
 
     L="[i for i in d['items'] if i['key'] == 'lane-1-long'][0]"
-    check "$WORK/wedge.out" "$L['severity'] == 'stuck'" \
+    check "$WORK/wedge.out" "${L}['severity'] == 'stuck'" \
         "the wedged lane is stuck, not merely attention"
-    check "$WORK/wedge.out" "'nothing in it is running' in $L['title']" \
+    check "$WORK/wedge.out" "'nothing in it is running' in ${L}['title']" \
         "and says what is actually wrong with it"
-    check "$WORK/wedge.out" "$L['command'] == 'kill ' + str($W['1']['idle_pid'])" \
+    check "$WORK/wedge.out" "${L}['command'] == 'kill ' + str(${W}['1']['idle_pid'])" \
         "offering the grandchild's pid to kill, not the lane holder's"
     check "$WORK/wedge.out" "any(i['key'] == 'processes-unslotted' for i in d['items']) is False" \
         "and the unslotted alert stays out of the way at a high threshold"
 
     B="[i for i in d['items'] if i['key'] == 'lane-2-long'][0]"
-    check "$WORK/wedge.out" "$B['severity'] == 'attention'" \
+    check "$WORK/wedge.out" "${B}['severity'] == 'attention'" \
         "the busy over-budget lane stays attention"
-    check "$WORK/wedge.out" "'held a long time' in $B['title']" "and reads as slow rather than wedged"
+    check "$WORK/wedge.out" "'held a long time' in ${B}['title']" "and reads as slow rather than wedged"
     check "$WORK/wedge.out" \
         "sum(1 for s in d['summary']['verdict'] if s['tone'] == 'bad' and s['label'] == 'stuck') == 1" \
         "the verdict's stuck count carries the wedged lane"
@@ -1857,9 +1818,9 @@ if dump "$WORK/wedge.toml" "$WORK/window.out"; then
     WTYP="d['panels']['history']['data']['typical']"
     check "$WORK/window.out" "'rust coverage floors' in $WTYP" \
         "a label buried under a busier one's thousand records still has a typical"
-    check "$WORK/window.out" "$WTYP['rust coverage floors']['median'] == 550" \
+    check "$WORK/window.out" "${WTYP}['rust coverage floors']['median'] == 550" \
         "and it is that label's own holds, not the pool's long-hold mark standing in"
-    check "$WORK/window.out" "$WTYP['gradle assembleDebug']['median'] == 90" \
+    check "$WORK/window.out" "${WTYP}['gradle assembleDebug']['median'] == 90" \
         "while a label already holding its full sample keeps exactly the newest records"
 fi
 mv "$WORK/history.log.orig" "$SLOTS/history.log"
@@ -1921,13 +1882,13 @@ if BOARD_TEST_GH_JOIN="$WORK/origin.json" dump "$WORK/origin.toml" "$WORK/origin
     check "$WORK/origin.out" "'fix/branch-with-no-pull-request' not in d['branch_prs']" \
         "a branch with no open pull request is simply absent from the join"
     check "$WORK/origin.out" \
-        "$Q[$O_MATCHED]['worktree'].endswith('opacity-lock') and $Q[$O_MATCHED]['branch'] == 'feat/stack-layer-opacity-lock'" \
+        "${Q}[$O_MATCHED]['worktree'].endswith('opacity-lock') and ${Q}[$O_MATCHED]['branch'] == 'feat/stack-layer-opacity-lock'" \
         "a queued ticket carries the worktree and branch its row shows"
     check "$WORK/origin.out" \
-        "$Q[$O_UNMATCHED]['branch'] == 'fix/branch-with-no-pull-request' and $Q[$O_UNMATCHED]['format_version'] == 1" \
+        "${Q}[$O_UNMATCHED]['branch'] == 'fix/branch-with-no-pull-request' and ${Q}[$O_UNMATCHED]['format_version'] == 1" \
         "a ticket from an older script still carries its origin, it only lacks the format marker"
     check "$WORK/origin.out" \
-        "$Q[$O_BARE]['worktree'] is None and $Q[$O_BARE]['branch'] is None" \
+        "${Q}[$O_BARE]['worktree'] is None and ${Q}[$O_BARE]['branch'] is None" \
         "and a ticket that never recorded them reports neither, for the row to say so"
     check "$WORK/origin.out" \
         "d['branch_prs']['feat/stack-layer-opacity-lock']['url'].startswith('https://')" \
@@ -1948,13 +1909,15 @@ name = "build lanes"
 dir = "$SLOTS"
 total = 4
 reserve = 1
-control = "$ROOT/scripts/build-slot.sh"
+control = "$FIXTURES/slot-control.sh"
 EOF
 
 # Normalised, because `$TMPDIR` ends in a slash and so `$WORK` carries a doubled
 # one, which Python collapses — leaving the prefix checks below comparing two
 # spellings of the same directory.
 SERVE_STATE="$(cd "$WORK" && pwd)/serve-state"
+# A real server, so the sandbox is checked again right before it starts.
+assert_isolated
 PATCHLY_BUILD_SLOT_DIR="$SLOTS" python3 "$BOARD" --config "$WORK/serve.toml" \
     --state-dir "$SERVE_STATE" --port "$PORT" --no-open >"$WORK/serve.log" 2>&1 &
 SERVER_PID=$!
@@ -2046,7 +2009,7 @@ else
     # than what it accepts. Only the refusals are asserted here on purpose: the
     # accepting path opens a Finder window on whoever is running the suite.
     BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
-        -d '{"path":"scripts/board"}' "$URL/api/reveal")
+        -d '{"path":"relative/path"}' "$URL/api/reveal")
     case "$BODY" in
         *"only absolute paths"*) pass "a relative path is refused, since the pane's directory is unknown" ;;
         *) fail "a relative path was not refused (got: $BODY)" ;;
@@ -2155,48 +2118,31 @@ else
     # ------------------------------------------------------------------
     section "reprioritize, end to end against a real waiter"
     # ------------------------------------------------------------------
-    if ! grep -q 'reprioritize' "$ROOT/scripts/build-slot.sh"; then
-        echo "  SKIP: this branch's scripts/build-slot.sh has no 'reprioritize' subcommand."
-        echo "        The board detects that and hides the control, so there is nothing to round-trip."
-        if dump "$WORK/serve.toml" "$WORK/serve.json"; then
-            check "$WORK/serve.json" \
-                "d['capabilities']['reprioritize']['reprioritize'] is False \
-                 and 'cannot be changed from here' in d['capabilities']['reprioritize']['reason']" \
-                "the page is told queue reordering is unavailable, and why"
-        fi
-        RESP=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
-            -d "{\"pid\":\"$W_HIGH\",\"arrival\":\"1\",\"priority\":\"normal\"}" "$URL/api/reprioritize")
-        case "$RESP" in
-            *"no \`reprioritize\` subcommand"*) pass "and the endpoint refuses rather than shelling a command that does not exist" ;;
-            *) fail "the endpoint should refuse when the control script cannot do it (got: $RESP)" ;;
-        esac
-    else
-        ARRIVAL=$(sed -n 2p "$SLOTS/wait-$W_HIGH")
-        RESP=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
-            -d "{\"pid\":\"$W_HIGH\",\"arrival\":\"$ARRIVAL\",\"priority\":\"normal\"}" "$URL/api/reprioritize")
-        case "$RESP" in
-            *'"ok":true'*) pass "a valid reprioritize is carried out" ;;
-            *) fail "a valid reprioritize was refused (got: $RESP)" ;;
-        esac
-        # 0 is the control script's rank for normal, which is what it stores.
-        [ "$(sed -n 4p "$SLOTS/wait-$W_HIGH")" = "0" ] \
-            && pass "and the ticket on disk carries the new priority" \
-            || fail "the ticket was not rewritten (line 4 is $(sed -n 4p "$SLOTS/wait-$W_HIGH"))"
+    ARRIVAL=$(sed -n 2p "$SLOTS/wait-$W_HIGH")
+    RESP=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+        -d "{\"pid\":\"$W_HIGH\",\"arrival\":\"$ARRIVAL\",\"priority\":\"normal\"}" "$URL/api/reprioritize")
+    case "$RESP" in
+        *'"ok":true'*) pass "a valid reprioritize is carried out" ;;
+        *) fail "a valid reprioritize was refused (got: $RESP)" ;;
+    esac
+    # 0 is the control script's rank for normal, which is what it stores.
+    [ "$(sed -n 4p "$SLOTS/wait-$W_HIGH")" = "0" ] \
+        && pass "and the ticket on disk carries the new priority" \
+        || fail "the ticket was not rewritten (line 4 is $(sed -n 4p "$SLOTS/wait-$W_HIGH"))"
 
-        RESP=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
-            -d "{\"pid\":\"$W_HIGH\",\"arrival\":\"1\",\"priority\":\"high\"}" "$URL/api/reprioritize")
-        case "$RESP" in
-            *'"ok":false'*) pass "a wrong arrival is refused: the compare-and-swap holds through the board" ;;
-            *) fail "a stale arrival should be refused (got: $RESP)" ;;
-        esac
-        RESP=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
-            -d "{\"pid\":\"$W_NORMAL\",\"arrival\":\"$(sed -n 2p "$SLOTS/wait-$W_NORMAL")\",\"priority\":\"high\"}" \
-            "$URL/api/reprioritize")
-        case "$RESP" in
-            *'"ok":false'*) pass "a waiter running an older control script is refused, not silently reordered" ;;
-            *) fail "a version-1 ticket should be refused (got: $RESP)" ;;
-        esac
-    fi
+    RESP=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+        -d "{\"pid\":\"$W_HIGH\",\"arrival\":\"1\",\"priority\":\"high\"}" "$URL/api/reprioritize")
+    case "$RESP" in
+        *'"ok":false'*) pass "a wrong arrival is refused: the compare-and-swap holds through the board" ;;
+        *) fail "a stale arrival should be refused (got: $RESP)" ;;
+    esac
+    RESP=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
+        -d "{\"pid\":\"$W_NORMAL\",\"arrival\":\"$(sed -n 2p "$SLOTS/wait-$W_NORMAL")\",\"priority\":\"high\"}" \
+        "$URL/api/reprioritize")
+    case "$RESP" in
+        *'"ok":false'*) pass "a waiter running an older control script is refused, not silently reordered" ;;
+        *) fail "a version-1 ticket should be refused (got: $RESP)" ;;
+    esac
 
     # -- dropped files ----------------------------------------------------
     #
@@ -2800,7 +2746,7 @@ print('guard', launches > 0 and cmd.count(actions.CLAUDE_ENV_GUARD + ' claude --
 # that the snapshot is the only list.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import re, pathlib, settings
-page = pathlib.Path('$ROOT/scripts/board/web/index.html').read_text()
+page = pathlib.Path('$BOARD/web/index.html').read_text()
 # A model literal hard-coded into an option would be a second list.
 literals = set(re.findall(r'<option value=\"(fable|opus|sonnet|haiku)\"', page))
 print('hardcoded', sorted(literals) or 'none')
@@ -2891,6 +2837,8 @@ print('held', flush=True)
 import time; time.sleep(30)"
 HOME="$STATE_HOME/poolhome" python3 -c "$POOL_PY" >"$WORK/pool.out" 2>&1 &
 POOLER=$!
+# Off the job table, so the kill in cleanup does not print "Terminated".
+disown "$POOLER" 2>/dev/null || true
 SLEEPERS+=("$POOLER")
 for _ in 1 2 3 4 5 6 7 8 9 10; do
     grep -q held "$WORK/pool.out" 2>/dev/null && break
@@ -2942,20 +2890,21 @@ section "a copied selection is text, not the grid it was drawn on"
 # buffer, which still knows which rows are continuations and where the columns
 # were. Driven against a stand-in buffer, so no browser is involved.
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     SEL_JS=$(mktemp -t board-selection-XXXXXX.js)
-    if python3 - "$ROOT" "$SEL_JS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$SEL_JS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 pieces = []
 for anchor in ("function selectionAsText() {", "function reflowScreenRows("):
     start = page.index(anchor)
     pieces.append(page[start:page.index("\n}\n", start) + 3])
 i = page.index("const SCREEN_ITEM_START =")
 pieces.append(page[i:page.index("\n", i) + 1])
-harness = (root / "scripts/tests/fixtures/board-selection-harness.js").read_text()
+harness = (fixtures / "board-selection-harness.js").read_text()
 out.write_text("\n".join(pieces) + "\nlet TERM;\n" + harness)
 EXTRACT
     then
@@ -2974,20 +2923,21 @@ fi
 section "a path in the terminal is clickable wherever it is scrolled to"
 
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     PL_JS=$(mktemp -t board-pathlinks-XXXXXX.js)
-    if python3 - "$ROOT" "$PL_JS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$PL_JS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 pieces = []
 for anchor in ("const PATH_RE =", "const PATH_TRAILING =", "const PATH_LINE_SUFFIX ="):
     i = page.index(anchor)
     pieces.append(page[i:page.index("\n", i) + 1])
 start = page.index("function pathLinks(row) {")
 end = page.index("\n}\n", start) + 3
-harness = (root / "scripts/tests/fixtures/board-pathlinks-harness.js").read_text()
+harness = (fixtures / "board-pathlinks-harness.js").read_text()
 out.write_text("".join(pieces) + "\n" + harness + "\n" + page[start:end])
 EXTRACT
     then
@@ -3006,18 +2956,19 @@ fi
 section "a pin lifts a card over the whole column, not over its own group"
 
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     PN_JS=$(mktemp -t board-pins-XXXXXX.js)
-    if python3 - "$ROOT" "$PN_JS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$PN_JS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 fn = ""
 for name in ("function isPinned(", "function pinnedPRs(", "function pinnedCards(", "function readyColumn("):
     start = page.index(name)
     fn += page[start:page.index("\n}\n", start) + 3] + "\n"
-harness = (root / "scripts/tests/fixtures/board-pins-harness.js").read_text()
+harness = (fixtures / "board-pins-harness.js").read_text()
 out.write_text("let PINS;\n" + fn + "\n" + harness)
 EXTRACT
     then
@@ -3036,19 +2987,20 @@ fi
 section "a pasted screenshot becomes a path in the prompt"
 
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     PS_JS=$(mktemp -t board-paste-XXXXXX.js)
-    if python3 - "$ROOT" "$PS_JS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$PS_JS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 fn = ""
 for name in ("async function transferPaths(", "async function storeFile(",
              "async function clipboardPaths(", "function uriListPaths("):
     start = page.index(name)
     fn += page[start:page.index("\n}\n", start) + 3] + "\n"
-harness = (root / "scripts/tests/fixtures/board-paste-harness.js").read_text()
+harness = (fixtures / "board-paste-harness.js").read_text()
 out.write_text(harness.replace("(async () => {", fn + "\n(async () => {", 1))
 EXTRACT
     then
@@ -3063,7 +3015,7 @@ EXTRACT
     fi
     rm -f "$PS_JS"
 fi
-grep -q 'mountPathTarget(el("todo-prompt"), text => insertAtCaret(el("todo-prompt"), text));' "$ROOT/scripts/board/web/index.html" \
+grep -q 'mountPathTarget(el("todo-prompt"), text => insertAtCaret(el("todo-prompt"), text));' "$BOARD/web/index.html" \
     && pass "the new work prompt box takes pasted and dropped files" \
     || fail "the new work prompt box no longer takes pasted files"
 
@@ -3072,11 +3024,11 @@ section "a pull request card names its last commit"
 # Beside the branch, so which commit a card describes can be told at a glance
 # and matched against a gate run, a log or a phone build.
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
-    OUT=$(python3 - "$ROOT" <<'EXTRACT' | node 2>&1
+    OUT=$(python3 - "$BOARD" <<'EXTRACT' | node 2>&1
 import pathlib, sys
-page = (pathlib.Path(sys.argv[1]) / "scripts/board/web/index.html").read_text()
+page = (pathlib.Path(sys.argv[1]) / "web/index.html").read_text()
 start = page.index("const esc = s =>")
 js = page[start:page.index("\n\n", start)] + "\n"
 start = page.index("function branchLine(")
@@ -3095,18 +3047,18 @@ EXTRACT
         && pass "the card shows the branch's last commit, and only when GitHub named one" \
         || fail "branch line: $OUT"
 fi
-grep -A 2 -F '.prbranch .prsha' "$ROOT/scripts/board/web/index.html" | grep -qF 'flex: none' \
+grep -A 2 -F '.prbranch .prsha' "$BOARD/web/index.html" | grep -qF 'flex: none' \
     && pass "and a long branch name truncates before the commit does" \
     || fail "the commit on the card can be truncated by a long branch name"
 
 section "accounts that need a login share one row"
 
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
-    OUT=$(python3 - "$ROOT" <<'EXTRACT' | node 2>&1
+    OUT=$(python3 - "$BOARD" <<'EXTRACT' | node 2>&1
 import pathlib, sys
-page = (pathlib.Path(sys.argv[1]) / "scripts/board/web/index.html").read_text()
+page = (pathlib.Path(sys.argv[1]) / "web/index.html").read_text()
 start = page.index("const esc = s =>")
 js = page[start:page.index("\n\n", start)] + "\n"
 start = page.index("function accountLoginRow(")
@@ -3132,25 +3084,25 @@ EXTRACT
         && pass "idle accounts with no working login collapse into one row with each login command" \
         || fail "account login row: $OUT"
 fi
-grep -qF 'vs.filter(v => !v.active && (v.kind === "nologin" || v.kind === "dead"))' "$ROOT/scripts/board/web/index.html" \
+grep -qF 'vs.filter(v => !v.active && (v.kind === "nologin" || v.kind === "dead"))' "$BOARD/web/index.html" \
     && pass "and the account in use always keeps its own row" \
     || fail "the collapsed login row no longer leaves the account in use out"
 
 section "text boxes undo and edit as in any Mac app"
 
 # A text box in a WKWebView undoes only when a menu item sends it `undo:`.
-SHELL_SRC="$ROOT/scripts/board/shell/BoardShell.swift"
+SHELL_SRC="$BOARD/shell/BoardShell.swift"
 for item in 'Selector(("undo:")), keyEquivalent: "z"' 'Selector(("redo:")), keyEquivalent: "Z"' \
     'NSTextView.pasteAsPlainText(_:)' 'NSText.delete(_:)'; do
     grep -qF "$item" "$SHELL_SRC" && pass "the Edit menu carries $item" \
         || fail "the Edit menu lost $item"
 done
 # A dropped path assigned to `value` would wipe the prompt's undo history.
-awk '/^function insertAtCaret/,/^\}/' "$ROOT/scripts/board/web/index.html" | grep -qF 'execCommand("insertText"' \
+awk '/^function insertAtCaret/,/^\}/' "$BOARD/web/index.html" | grep -qF 'execCommand("insertText"' \
     && pass "a dropped path is inserted on the prompt's undo stack" \
     || fail "insertAtCaret no longer inserts through insertText, so a drop wipes the prompt's undo history"
 # The terminal holds ⌘Z back, or the menu's Undo edits xterm's input box and types into Claude.
-grep -A 5 -F '⌘Z and ⇧⌘Z do nothing here' "$ROOT/scripts/board/web/index.html" | grep -qF 'return false' \
+grep -A 5 -F '⌘Z and ⇧⌘Z do nothing here' "$BOARD/web/index.html" | grep -qF 'return false' \
     && pass "the terminal holds ⌘Z back from the menu's Undo" \
     || fail "the terminal lets ⌘Z through to the menu's Undo"
 
@@ -3160,13 +3112,13 @@ section "the desktop app's Mac lane reads apart from the iPhone app's"
 # each option names what it runs; a tab shows the label alone, so a tab whose
 # label another lane shares carries its device's own wording.
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     ML_JS=$(mktemp -t board-maclane-XXXXXX.js)
-    if python3 - "$ROOT" "$ML_JS" <<'EXTRACT'
+    if python3 - "$BOARD" "$ML_JS" <<'EXTRACT'
 import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (board / "web/index.html").read_text()
 fn = ""
 for name in ("function runLabel(", "function deviceLanes(", "function laneTabLabel(", "function emptyAppLogNote("):
     start = page.index(name)
@@ -3227,13 +3179,13 @@ section "a pull request opens on the device its labels point at"
 # desktop alone runs on this Mac, Android alone on the preferred phone, and
 # anything else on the iPhone, a mix of apps included.
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     DT_JS=$(mktemp -t board-defaulttarget-XXXXXX.js)
-    if python3 - "$ROOT" "$DT_JS" <<'EXTRACT'
+    if python3 - "$BOARD" "$DT_JS" <<'EXTRACT'
 import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (board / "web/index.html").read_text()
 fn = ""
 i = page.index("const LAST_DEVICE_KEY =")
 fn += page[i:page.index("\n", i) + 1]
@@ -3325,20 +3277,21 @@ section "the board's own bars move the native window"
 # every press. The page now names a press in a bar to the shell, which starts the
 # drag; this pins which presses count, and that both sides use one message name.
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     WD_JS=$(mktemp -t board-windowdrag-XXXXXX.js)
-    if python3 - "$ROOT" "$WD_JS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$WD_JS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 pieces = []
 for anchor in ("const WINDOW_DRAG_BARS =", "const WINDOW_DRAG_KEEPS =", "const WINDOW_DRAG_SURFACES ="):
     i = page.index(anchor)
     pieces.append(page[i:page.index("\n", i) + 1])
 start = page.index("function startsWindowDrag(")
 pieces.append(page[start:page.index("\n}\n", start) + 3])
-harness = (root / "scripts/tests/fixtures/board-windowdrag-harness.js").read_text()
+harness = (fixtures / "board-windowdrag-harness.js").read_text()
 out.write_text(harness.split("let fails")[0] + "".join(pieces) + "\nlet fails" + harness.split("let fails", 1)[1])
 EXTRACT
     then
@@ -3353,8 +3306,8 @@ EXTRACT
     fi
     rm -f "$WD_JS"
 fi
-page_name=$(sed -n 's/^const WINDOW_DRAG_MESSAGE = "\(.*\)";$/\1/p' "$ROOT/scripts/board/web/index.html")
-shell_name=$(sed -n 's/^ *static let windowDragMessage = "\(.*\)"$/\1/p' "$ROOT/scripts/board/shell/BoardShell.swift")
+page_name=$(sed -n 's/^const WINDOW_DRAG_MESSAGE = "\(.*\)";$/\1/p' "$BOARD/web/index.html")
+shell_name=$(sed -n 's/^ *static let windowDragMessage = "\(.*\)"$/\1/p' "$BOARD/shell/BoardShell.swift")
 [ -n "$page_name" ] && [ "$page_name" = "$shell_name" ] \
     && pass "the page and the shell name the drag message the same" \
     || fail "the drag message differs between the page ('$page_name') and the shell ('$shell_name')"
@@ -3364,13 +3317,13 @@ section "opening a pull request shows its running converge"
 # A main session opened after a converge, to watch it, is the newer one, and
 # newest first hid the converge that was actually running behind it.
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     OV_JS=$(mktemp -t board-openview-XXXXXX.js)
-    if python3 - "$ROOT" "$OV_JS" <<'EXTRACT'
+    if python3 - "$BOARD" "$OV_JS" <<'EXTRACT'
 import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (board / "web/index.html").read_text()
 start = page.index("async function openPRView(number) {")
 fn = page[start:page.index("\n}\n", start) + 3]
 out.write_text("""
@@ -3422,13 +3375,13 @@ section "a reload keeps the app runner on the tab it showed"
 # The runner came back after a reload, but always on its first lane: the tab was
 # never recorded, so a reader on the Mac tab was put back on the iPhone one.
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     RH_JS=$(mktemp -t board-runnerhash-XXXXXX.js)
-    if python3 - "$ROOT" "$RH_JS" <<'EXTRACT'
+    if python3 - "$BOARD" "$RH_JS" <<'EXTRACT'
 import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (board / "web/index.html").read_text()
 i = page.index("const RUNNER_HASH =")
 hash_line = page[i:page.index("\n", i) + 1]
 for name in ("const ASK_SESSION =", "const COORD_SESSION ="):
@@ -3480,7 +3433,7 @@ EXTRACT
     fi
     rm -f "$RH_JS"
 fi
-PAGE_JS="$ROOT/scripts/board/web/index.html"
+PAGE_JS="$BOARD/web/index.html"
 [ "$(grep -c 'setViewHash(`runner=${RUNNER_DEV}`);' "$PAGE_JS")" = 2 ] \
     && pass "opening the runner and switching its tab both record the tab" \
     || fail "the runner does not record its tab on open and on every switch"
@@ -3490,7 +3443,7 @@ section "the board app may reach the phones on the local network"
 # Without the usage string macOS refuses the app Local Network access silently,
 # and everything it starts with it: an adb server the device list starts can
 # then reach no phone, so every phone reads as gone.
-grep -q '<key>NSLocalNetworkUsageDescription</key>' "$ROOT/scripts/board/shell/build.sh" \
+grep -q '<key>NSLocalNetworkUsageDescription</key>' "$BOARD/shell/build.sh" \
     && pass "the board app asks macOS for Local Network access, so the adb server it starts can reach a phone" \
     || fail "the board app no longer asks for Local Network access"
 
@@ -3499,13 +3452,13 @@ section "the runner warns when the phone it would run on is not there"
 # Android can be fixed from the runner by pairing again, so its warning offers
 # that; the iPhone has no such step and is only reported.
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     DW_JS=$(mktemp -t board-devicewarn-XXXXXX.js)
-    if python3 - "$ROOT" "$DW_JS" <<'EXTRACT'
+    if python3 - "$BOARD" "$DW_JS" <<'EXTRACT'
 import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (board / "web/index.html").read_text()
 i = page.index("const LAST_DEVICE_KEY =")
 fn = page[i:page.index("\n", i) + 1]
 for name in ("function lastDevices(", "function rememberDevice(", "function phoneKey(",
@@ -3576,13 +3529,13 @@ section "a pin lands the moment it is pressed, and stays"
 # refresh that left before the press carries the old set, which must not flip
 # the card back.
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     PN_JS=$(mktemp -t board-pins-XXXXXX.js)
-    if python3 - "$ROOT" "$PN_JS" <<'EXTRACT'
+    if python3 - "$BOARD" "$PN_JS" <<'EXTRACT'
 import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (board / "web/index.html").read_text()
 a = page.index("const PIN_PENDING = new Map();")
 b = page.index("\n}\n", page.index("function withPendingPins(")) + 3
 start = page.index("async function pinPR(")
@@ -3668,17 +3621,18 @@ section "a request the web view never settles cannot freeze the board"
 section "a pull-request body renders as text, never as markup"
 
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     MD_JS=$(mktemp -t board-prmarkdown-XXXXXX.js)
-    if python3 - "$ROOT" "$MD_JS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$MD_JS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 def cut(first, last):
     start = page.index(first)
     return page[start:page.index("\n}\n", page.index(last, start)) + 3]
-harness = (root / "scripts/tests/fixtures/board-prmarkdown-harness.js").read_text()
+harness = (fixtures / "board-prmarkdown-harness.js").read_text()
 helpers = cut("const esc = ", "function safeHref(url) {")
 out.write_text(helpers + "\n" + cut("function prMarkdown(src) {", "function prMarkdown(src) {")
                + "\n" + harness)
@@ -3703,9 +3657,9 @@ section "a run that died is judged stale like one that stopped"
 # stayed "fresh" for ever and went on announcing "died mid-run — worktree state
 # unknown" over the top of the review that had happened since. Observed on
 # #3064, whose artifact was four days old.
-OUT=$(PYTHONPATH="$ROOT/scripts/board" python3 - "$ROOT" <<'PROBE'
+OUT=$(PYTHONPATH="$BOARD" python3 - "$BOARD" <<'PROBE'
 import json, pathlib, sys, tempfile
-sys.path.insert(0, str(pathlib.Path(sys.argv[1]) / "scripts" / "board"))
+sys.path.insert(0, sys.argv[1])
 from providers import prruns
 
 wt = pathlib.Path(tempfile.mkdtemp())
@@ -3747,16 +3701,17 @@ fi
 section "every pull request lands in exactly one column"
 
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     PT_JS=$(mktemp -t board-partition-XXXXXX.js)
-    if python3 - "$ROOT" "$PT_JS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$PT_JS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 start = page.index("function partitionPulls(pulls, inFlow, stackedTest) {")
 end = page.index("\n}\n", start) + 3
-harness = (root / "scripts/tests/fixtures/board-partition-harness.js").read_text()
+harness = (fixtures / "board-partition-harness.js").read_text()
 out.write_text(harness + "\n" + page[start:end])
 EXTRACT
     then
@@ -3775,16 +3730,17 @@ fi
 section "a stacked pull request is never offered as ready"
 
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     SK_JS=$(mktemp -t board-stacked-XXXXXX.js)
-    if python3 - "$ROOT" "$SK_JS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$SK_JS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 start = page.index("function isStacked(p) {")
 end = page.index("\n}\n", start) + 3
-harness = (root / "scripts/tests/fixtures/board-stacked-harness.js").read_text()
+harness = (fixtures / "board-stacked-harness.js").read_text()
 out.write_text(harness + "\n" + page[start:end])
 EXTRACT
     then
@@ -3812,9 +3768,9 @@ section "a card knows when its session is waiting on a person"
 # a session leaves it alone. Attaching repaints the pane, and a repaint is
 # output, so any clock driven by activity stamps or by the screen's bytes would
 # restart the moment somebody opens the card.
-OUT=$(PYTHONPATH="$ROOT/scripts/board" python3 - "$ROOT" <<'PROBE'
+OUT=$(PYTHONPATH="$BOARD" python3 - "$BOARD" <<'PROBE'
 import pathlib, sys
-sys.path.insert(0, str(pathlib.Path(sys.argv[1]) / "scripts" / "board"))
+sys.path.insert(0, sys.argv[1])
 import attention
 
 IDLE = """  Some output from the last turn.
@@ -3937,17 +3893,17 @@ section "the page's own JavaScript parses"
 # arrow function's expression body into a block and forgetting to close it did
 # exactly that, and every other suite here passed while the board was dead.
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be parsed"
+    skip "node is not installed, so the page's JS cannot be parsed"
 else
     # A directory with a fixed name inside it, not `mktemp -t …js`: macOS puts
     # its random suffix on the *end*, so the file would not be named `.js` at
     # all and `node --check` refuses it by extension — a guard that fails
     # identically whether or not the page is broken.
     PAGE_JS="$(mktemp -d -t board-page)/page.js"
-    python3 - "$ROOT" "$PAGE_JS" <<'EXTRACT'
+    python3 - "$BOARD" "$PAGE_JS" <<'EXTRACT'
 import pathlib, re, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+page = (board / "web/index.html").read_text()
 # Every script block, concatenated the way the browser sees them.
 blocks = re.findall(r"<script[^>]*>(.*?)</script>", page, re.S)
 if not blocks:
@@ -3972,9 +3928,9 @@ section "a /pr run reaches the card of the pull request it opened"
 # stderr folded in, because the probe reports a failure by raising and the
 # message goes to stderr — without this every failure in this section reads as
 # an empty one, which is the least useful thing a test can say.
-OUT=$(PYTHONPATH="$ROOT/scripts/board" python3 - "$ROOT" 2>&1 <<'PROBE'
+OUT=$(PYTHONPATH="$BOARD" python3 - "$BOARD" 2>&1 <<'PROBE'
 import pathlib, sys, tempfile
-sys.path.insert(0, str(pathlib.Path(sys.argv[1]) / "scripts" / "board"))
+sys.path.insert(0, sys.argv[1])
 import labels, workflow
 
 labels.LABELS_DIR = pathlib.Path(tempfile.mkdtemp())
@@ -4085,12 +4041,12 @@ section "the poll costs the machine once, not once per request"
 # the second build inside one poll is free, a caller's own edits to what it was
 # handed never reach the next caller, and expiring a panel still forces the
 # rebuild an action needs for its result to show.
-if OUT=$(PYTHONPATH="$BOARD" python3 - "$ROOT" <<'PY' 2>&1
+if OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1
 import pathlib, sys, time
 import config, state
 from snapshot import Board, SNAPSHOT_MEMO_SECONDS
 
-cfg = config.load(pathlib.Path(sys.argv[1]) / ".board.toml")
+cfg = config.load(pathlib.Path(sys.argv[1]))
 state.adopt(state.default_dir(cfg.name))
 board = Board(cfg)
 board.snapshot(blocking=True)
@@ -4268,12 +4224,12 @@ section "the costly reads all happen off the request thread"
 # load 150 over 123 worktrees and 408 branches that was 400-700ms, paid by
 # whichever poll happened to land when the TTL ran out. Every other panel this
 # expensive was moved off the poll long ago; this one was missed.
-if OUT=$(PYTHONPATH="$BOARD" python3 - "$ROOT" <<'PY' 2>&1
+if OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1
 import pathlib, sys, time
 import config, state
 from snapshot import Board
 
-cfg = config.load(pathlib.Path(sys.argv[1]) / ".board.toml")
+cfg = config.load(pathlib.Path(sys.argv[1]))
 state.adopt(state.default_dir(cfg.name))
 board = Board(cfg)
 
@@ -4330,10 +4286,10 @@ section "creating a session makes it visible on the next poll"
 # is running and does not drop it leaves the board answering out of the list it
 # read before the button was pressed. Every handler that creates, ends or restores
 # a session has to drop it; `_session`, the one pressed most, did not.
-if OUT=$(PYTHONPATH="$BOARD" python3 - "$ROOT" <<'PY' 2>&1
+if OUT=$(PYTHONPATH="$BOARD" python3 - "$BOARD" <<'PY' 2>&1
 import ast, pathlib, sys
 
-src = (pathlib.Path(sys.argv[1]) / "scripts/board/server.py").read_text("utf-8")
+src = (pathlib.Path(sys.argv[1]) / "server.py").read_text("utf-8")
 tree = ast.parse(src)
 
 def calls(node):
@@ -4366,19 +4322,20 @@ fi
 
 echo "== the freshness chips can be repainted without the deck =="
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     ST_JS=$(mktemp -t board-stamps-XXXXXX.js)
-    if python3 - "$ROOT" "$ST_JS" <<'EXTRACT'
-import pathlib, re, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$ST_JS" <<'EXTRACT'
+import os, pathlib, re, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 parts = []
 for fn in ("function panelChip(", "function panelsByName(", "function repaintNeeded(",
            "function cannotLandReason("):
     start = page.index(fn)
     parts.append(page[start:page.index("\n}\n", start) + 3])
-harness = (root / "scripts/tests/fixtures/board-stamps-harness.js").read_text()
+harness = (fixtures / "board-stamps-harness.js").read_text()
 floor = re.search(r"^const RENDER_FLOOR_MS = .*$", page, re.M).group(0)
 out.write_text(floor + "\n" + "\n".join(parts) + "\n" + harness)
 EXTRACT
@@ -4397,13 +4354,14 @@ fi
 
 echo "== work cards answer the same search the columns do =="
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     TS_JS=$(mktemp -t board-todosearch-XXXXXX.js)
-    if python3 - "$ROOT" "$TS_JS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$TS_JS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 # `todoScores` scores through the same `fieldScore` a pull request title uses,
 # and names cards through `cardName`, so both come along rather than being
 # stubbed into agreeing with whatever the checks expect.
@@ -4412,7 +4370,7 @@ for fn in ("function subsequenceSpan(", "function fieldScore(", "function cardNa
            "function todoScores("):
     start = page.index(fn)
     parts.append(page[start:page.index("\n}\n", start) + 3])
-harness = (root / "scripts/tests/fixtures/board-todosearch-harness.js").read_text()
+harness = (fixtures / "board-todosearch-harness.js").read_text()
 out.write_text("\n".join(parts) + "\n" + harness)
 EXTRACT
     then
@@ -4429,19 +4387,20 @@ EXTRACT
 fi
 
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     WF_JS=$(mktemp -t board-wfdisplay-XXXXXX.js)
-    if python3 - "$ROOT" "$WF_JS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$WF_JS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 # From the stamp-age helper rather than from `wfDisplay` itself, so the age the
 # strip reports is driven here too rather than stubbed into always agreeing.
 page.index("function wfDisplay(number) {")
 start = page.index("const WF_STAMP_FLOOR_SECONDS")
 end = page.index("\n}\n", page.index("function wfDisplay(number) {")) + 3
-harness = (root / "scripts/tests/fixtures/board-wfdisplay-harness.js").read_text()
+harness = (fixtures / "board-wfdisplay-harness.js").read_text()
 # Page first. The harness runs its checks as it is read, and the extracted block
 # opens with a `const` — appended after them, every check reading it died in the
 # temporal dead zone instead of reporting anything.
@@ -4518,14 +4477,14 @@ section "a work card folds into the pull request it opened, and comes back"
 # actually drawn where somebody can see it, or the work card stays exactly where
 # it is. Driven through the page's own functions rather than described here.
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     FOLD_JS=$(mktemp -t board-fold-XXXXXX.js)
-    if python3 - "$ROOT" "$FOLD_JS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
-
+    if python3 - "$BOARD" "$FOLD_JS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 
 def span(first: str, last: str) -> str:
     """The page from one anchor to the end of the declaration the other opens."""
@@ -4533,7 +4492,6 @@ def span(first: str, last: str) -> str:
     end = page.index("\n}\n", page.index(last, start)) + 3 if last.startswith("function ") \
         else page.index(last, start) + len(last)
     return page[start:end]
-
 
 # The globals the fold is decided from, the work panel that spends them, and the
 # row the pull request's card draws — taken from the page so a rename here fails
@@ -4547,7 +4505,7 @@ blocks = [
     span("function pinnedFirst(rows) {", "function renderWork() {"),
     span("function foldedState(t) {", "function foldedRows(number) {"),
 ]
-harness = (root / "scripts/tests/fixtures/board-fold-harness.js").read_text()
+harness = (fixtures / "board-fold-harness.js").read_text()
 # Page first: the harness runs its checks as it is read, and the extracted
 # blocks open with `let` declarations every one of those checks reads.
 out.write_text("\n".join(blocks) + "\n" + harness)
@@ -4573,7 +4531,7 @@ section "the page takes every colour from the palette"
 # invisible over a light one, so that panel simply could not be read in day.
 # Both `:root` blocks are where colour is allowed to be a literal; everywhere
 # else in the stylesheet it has to be a `var()`.
-PAGE="$ROOT/scripts/board/web/index.html"
+PAGE="$BOARD/web/index.html"
 STRAY=$(awk '
     /^<style>/ { in_style = 1; next }
     /^<\/style>/ { in_style = 0 }
@@ -4734,16 +4692,17 @@ else
 fi
 
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     AM_JS=$(mktemp -t board-accountmove-XXXXXX.js)
-    if python3 - "$ROOT" "$AM_JS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$AM_JS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 start = page.index("function accountMoveText(")
 fn = page[start:page.index("\n}\n", start) + 3]
-harness = (root / "scripts/tests/fixtures/board-accountmove-harness.js").read_text()
+harness = (fixtures / "board-accountmove-harness.js").read_text()
 out.write_text(fn + "\n" + harness)
 EXTRACT
     then
@@ -4760,13 +4719,14 @@ EXTRACT
 fi
 
 if ! command -v node >/dev/null 2>&1; then
-    echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+    skip "node is not installed, so the page's JS cannot be driven"
 else
     AP_JS=$(mktemp -t board-accountplan-XXXXXX.js)
-    if python3 - "$ROOT" "$AP_JS" <<'EXTRACT'
-import pathlib, sys
-root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-page = (root / "scripts/board/web/index.html").read_text()
+    if python3 - "$BOARD" "$AP_JS" <<'EXTRACT'
+import os, pathlib, sys
+board, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+fixtures = pathlib.Path(os.environ["FIXTURES"])
+page = (board / "web/index.html").read_text()
 code = ""
 for name in ("const ACCOUNT_STALE =", "const ACCOUNT_MONTHS =", "const ACCOUNT_PAID_TYPES ="):
     start = page.index(name)
@@ -4774,7 +4734,7 @@ for name in ("const ACCOUNT_STALE =", "const ACCOUNT_MONTHS =", "const ACCOUNT_P
 for name in ("function accountWindow(", "function accountRenewal(", "function accountView("):
     start = page.index(name)
     code += page[start:page.index("\n}\n", start) + 3] + "\n"
-harness = (root / "scripts/tests/fixtures/board-accountplan-harness.js").read_text()
+harness = (fixtures / "board-accountplan-harness.js").read_text()
 out.write_text(code + "\n" + harness)
 EXTRACT
     then
@@ -4927,15 +4887,9 @@ print(len(shlex.join(backends.ZmxBackend._argv(cmd)).encode()) < 1024)
 
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, re, sessions
-page = pathlib.Path('$ROOT/scripts/board/web/index.html').read_text()
+page = pathlib.Path('$BOARD/web/index.html').read_text()
 print(re.search(r'const ASK_SESSION = \"([^\"]+)\"', page).group(1) == sessions.ASK_NAME)
 " 2>&1)
 [ "$OUT" = True ] && pass "the page names the ask session the board does" || fail "ask name on page: $OUT"
 
-echo
-if [ "$FAILURES" -eq 0 ]; then
-    echo "board-test: all checks passed"
-    exit 0
-fi
-echo "board-test: $FAILURES check(s) failed" >&2
-exit 1
+finish

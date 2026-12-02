@@ -2,17 +2,10 @@
 # Following a session's conversation across a `/clear`, which starts a new one
 # under a new id and leaves the board's remembered id naming the old.
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-BOARD="$ROOT/scripts/board"
 WORK=$(mktemp -d)
-FAILED=0
-
-cleanup() { rm -rf "$WORK"; }
-trap cleanup EXIT
-
-pass() { printf '  ok  %s\n' "$1"; }
-fail() { printf '  NOT OK  %s\n' "$1"; FAILED=$((FAILED + 1)); }
 
 # Every snippet adopts a throwaway state directory through the real entry
 # point, and points the module at a pid-file directory it wrote itself, so
@@ -480,9 +473,4 @@ for want in "agent_counts: True" "working: running" "stalled: stalled" "unknown:
     fi
 done
 
-if [ "$FAILED" -eq 0 ]; then
-    echo "all conversation-following tests passed"
-else
-    echo "$FAILED conversation-following test(s) failed"
-    exit 1
-fi
+finish

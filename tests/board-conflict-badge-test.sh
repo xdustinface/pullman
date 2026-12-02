@@ -23,20 +23,14 @@
 #
 # Run standalone, optionally against a known-broken copy of the page:
 #
-#   bash scripts/tests/board-conflict-badge-test.sh [path/to/index.html]
+#   bash tests/board-conflict-badge-test.sh [path/to/index.html]
 set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-HTML="${1:-$ROOT/scripts/board/web/index.html}"
+HTML="${1:-$BOARD/web/index.html}"
 
-status=0
-fail() {
-  printf 'FAIL: %s\n' "$1" >&2
-  status=1
-}
-pass() { printf '  ok  %s\n' "$1"; }
-
-[[ -f $HTML ]] || { fail "$HTML is missing"; exit 1; }
+[[ -f $HTML ]] || { fail "$HTML is missing"; finish; }
 
 grep -qF 'function conflictChip(pr)' "$HTML" ||
   fail "conflictChip is gone, so nothing draws a conflict as a badge"
@@ -131,7 +125,5 @@ fi
 awk '/function stableOrder\(/,/^}/' "$HTML" | grep -qF 'remembered.length + i' ||
   fail "a new card has no finite rank, so two of them sort arbitrarily"
 
-if [[ $status -eq 0 ]]; then
-  echo "OK: a conflicting pull request is badged wherever it is drawn"
-fi
-exit "$status"
+[ "$FAILURES" -eq 0 ] && pass "a conflicting pull request is badged wherever it is drawn"
+finish

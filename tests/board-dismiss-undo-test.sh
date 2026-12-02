@@ -26,28 +26,22 @@
 #
 # Run standalone:
 #
-#   bash scripts/tests/board-dismiss-undo-test.sh
+#   bash tests/board-dismiss-undo-test.sh
 set -euo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-cd "$(git rev-parse --show-toplevel)"
+HTML="$BOARD/web/index.html"
+SERVER="$BOARD/server.py"
 
-HTML="scripts/board/web/index.html"
-SERVER="scripts/board/server.py"
-
-# Counted rather than flagged, so a section can tell whether *it* failed. As a
-# flag, a section that opened already-failing saw no change and printed an "ok"
-# directly contradicting the failures above it.
-fails=0
-fail() {
-  printf 'FAIL: %s\n' "$1" >&2
-  fails=$((fails + 1))
-}
+# A section's "ok" is printed only when that section had no failure, so it
+# never contradicts the failures above it.
 section_start=0
-begin() { section_start=$fails; }
-pass() { [[ $fails -eq $section_start ]] && printf '  ok  %s\n' "$1"; return 0; }
+begin() { section_start=$FAILURES; }
+pass() { [[ $FAILURES -eq $section_start ]] && printf '  ok  %s\n' "$1"; return 0; }
 
 for f in "$HTML" "$SERVER"; do
-  [[ -f $f ]] || { fail "$f is missing"; exit 1; }
+  [[ -f $f ]] || { fail "$f is missing"; finish; }
 done
 
 # -- a reload spends the grace, it does not cancel it ------------------------
@@ -150,7 +144,7 @@ begin
 # issued before the answer but landing after it, drew the card back for a
 # moment before it went for good.
 if ! command -v node >/dev/null 2>&1; then
-  echo "  --  skipped: node is not installed, so the page's JS cannot be driven"
+  skip "node is not installed, so the page's JS cannot be driven"
 else
   RM_JS=$(mktemp -t board-removing-XXXXXX.js)
   python3 - "$HTML" "$RM_JS" <<'EXTRACT'
@@ -251,7 +245,4 @@ awk '/list.innerHTML = items.map/,/^  }).join/' "$HTML" | grep -qF 'if (t.pr)' |
   fail "a dismissed pull request is drawn as a work card, so its restore never runs"
 pass "a dismissed pull request is recorded before the kill and put back by reopening it"
 
-if [[ $fails -eq 0 ]]; then
-  echo "OK: the exit waits for silence, and a removal can be undone or put back"
-fi
-exit $(( fails > 0 ? 1 : 0 ))
+finish
