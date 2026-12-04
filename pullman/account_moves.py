@@ -583,10 +583,13 @@ def decide(
     screen: str,
     at_rest: bool,
     stuck: bool = False,
+    cut_off: bool = False,
 ) -> tuple[str, str]:
     """Returns the verdict for one session still owed a move, and why in plain words.
 
     Ordered so a session that can never move is reported as such, never as merely busy.
+    A session a usage limit `cut_off` skips the screen and settle checks: while it waits to
+    continue automatically, its screen can read as working, and its agents died with the turn.
     """
     if ended or not running_claude:
         return DONE, "no Claude is running in it, so it starts afresh when opened"
@@ -605,10 +608,10 @@ def decide(
     if turn_open:
         return WAIT, "it is in the middle of a turn"
     ready, why = attention.ready_for_a_prompt(screen)
-    if not ready:
+    if not ready and not cut_off:
         return WAIT, why
     if typed_but_not_sent(screen):
         return WAIT, "a prompt is typed into it but not sent"
-    if not at_rest:
+    if not at_rest and not cut_off:
         return WAIT, "it has only just finished"
     return MOVE, ""

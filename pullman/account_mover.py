@@ -91,9 +91,9 @@ def advance_account_move(
                 busy_below=busy_below,
                 turn_open=account_moves.turn_open(transcript) if transcript else None,
                 screen=facts[name][2],
-                # A limit ended its turn, so it needs no settle time.
-                at_rest=waiting.get(name) is not None or name in cut_off,
+                at_rest=waiting.get(name) is not None,
                 stuck=stuck,
+                cut_off=name in cut_off,
             )
             if verdict == account_moves.DONE:
                 done.append(name)
