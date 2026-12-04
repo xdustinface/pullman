@@ -9,7 +9,7 @@ import time
 import uuid
 from pathlib import Path
 
-from .. import account_moves, sessions, settings, workflow
+from .. import account_moves, sessions, settings, todos, workflow
 from ..config import ClaudeConfig
 from ..providers import UnreadableState
 from .common import ActionError
@@ -174,7 +174,16 @@ def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -
         extra += f" --name {shlex.quote(name)}"
     # Applied here so an account-switch relaunch keeps it too.
     env = _LEAD_ENV if kind == sessions.TRUNK_RED_KIND else ""
-    return f"{CLAUDE_ENV_GUARD}{env} {claude_cmd()}{_model_flag(model)}{extra}"
+    return f"{board_env()} {CLAUDE_ENV_GUARD}{env} {claude_cmd()}{_model_flag(model)}{extra}"
+
+
+def board_env() -> str:
+    """Returns the assignments that tell a session which board started it and where its state is.
+
+    Tools a session runs read `PULLMAN_BOARD` and `PULLMAN_STATE_DIR` to find the board.
+    """
+    state_dir = shlex.quote(str(todos.state_dir().resolve()))
+    return f"PULLMAN_BOARD={shlex.quote(sessions.board())} PULLMAN_STATE_DIR={state_dir}"
 
 
 def _fixed_name(kind: str) -> str | None:

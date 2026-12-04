@@ -167,7 +167,7 @@ class BoardServer(ThreadingHTTPServer):
         # The cookie value is derived from the token, so the token never leaves in a
         # cookie, and a stable token keeps a bookmark working across restarts.
         self.session = hmac.new(
-            token.encode("utf-8"), b"patchly-board-session", hashlib.sha256
+            token.encode("utf-8"), b"pullman-session", hashlib.sha256
         ).hexdigest()
         self.cookie = session_cookie_name(board.cfg.name)
 
@@ -191,7 +191,7 @@ class BoardServer(ThreadingHTTPServer):
 
 
 class BoardHandler(BaseHTTPRequestHandler):
-    server_version = "ops-board"
+    server_version = "pullman"
     sys_version = ""
     protocol_version = "HTTP/1.1"
 
@@ -396,7 +396,7 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     # Never includes the tokenised link, since any unauthenticated caller can reach it.
     LOCKED = """<!doctype html><meta charset="utf-8">
-<title>Patchly board — locked</title>
+<title>Pullman — locked</title>
 <style>
  body{background:#0d1117;color:#c9d1d9;margin:0;min-height:100vh;
       font:15px/1.6 ui-sans-serif,-apple-system,system-ui,sans-serif;

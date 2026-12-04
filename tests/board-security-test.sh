@@ -16,7 +16,7 @@ WORK=$(mktemp -d)
 
 mkdir -p "$WORK/home" "$WORK/tmp"
 py() {
-    HOME="$WORK/home" TMPDIR="${TMPDIR_OVERRIDE:-$WORK/tmp}" PATCHLY_BOARD_STATE_ROOT="$WORK/root" \
+    HOME="$WORK/home" TMPDIR="${TMPDIR_OVERRIDE:-$WORK/tmp}" PULLMAN_STATE_ROOT="$WORK/root" \
         PYTHONPATH="$BOARD" python3 -c "$1" 2>&1
 }
 
@@ -26,7 +26,7 @@ import os, pathlib, stat
 from pullman import state
 fresh = pathlib.Path('$WORK/fresh')
 state.adopt(fresh)
-state.hold(fresh, url='http://127.0.0.1:1/?t=secret')
+state.hold(fresh, 'rocket', pathlib.Path('.'), url='http://127.0.0.1:1/?t=secret')
 print('fresh', oct(stat.S_IMODE((fresh / state.LOCK_FILE).stat().st_mode)))
 ")
 [ "$out" = "fresh 0o600" ] && pass "a new lock file is created 0600" || fail "new lock: $out"
@@ -39,7 +39,7 @@ old.mkdir()
 (old / state.LOCK_FILE).write_text('{}')
 os.chmod(old / state.LOCK_FILE, 0o644)
 state.adopt(old)
-state.hold(old, url='http://127.0.0.1:1/?t=secret')
+state.hold(old, 'rocket', pathlib.Path('.'), url='http://127.0.0.1:1/?t=secret')
 state.note_url('http://127.0.0.1:2/?t=secret')
 print('old', oct(stat.S_IMODE((old / state.LOCK_FILE).stat().st_mode)))
 ")
@@ -51,7 +51,7 @@ echo "== the cache folder in the shared temp folder must be this user's alone ==
 out=$(py "
 import os, pathlib, stat, tempfile
 from pullman import cache
-root = pathlib.Path(tempfile.gettempdir()) / f'ops-board-{os.getuid()}'
+root = pathlib.Path(tempfile.gettempdir()) / f'pullman-{os.getuid()}'
 target = cache.cache_dir('trace')
 print('fresh', target == root / 'trace', oct(stat.S_IMODE(root.stat().st_mode)))
 os.chmod(root, 0o755)
@@ -77,7 +77,7 @@ out=$(py "
 import os, pathlib, tempfile
 from pullman import cache
 real = os.getuid()
-(pathlib.Path(tempfile.gettempdir()) / f'ops-board-{real + 1}').mkdir(mode=0o700)
+(pathlib.Path(tempfile.gettempdir()) / f'pullman-{real + 1}').mkdir(mode=0o700)
 os.getuid = lambda: real + 1
 try:
     cache.cache_dir('trace'); print('ACCEPTED')
@@ -92,7 +92,7 @@ import os, pathlib, tempfile
 from pullman import cache
 private = pathlib.Path('$WORK/elsewhere')
 private.mkdir(mode=0o700)
-(pathlib.Path(tempfile.gettempdir()) / f'ops-board-{os.getuid()}').symlink_to(private)
+(pathlib.Path(tempfile.gettempdir()) / f'pullman-{os.getuid()}').symlink_to(private)
 try:
     cache.cache_dir('trace'); print('ACCEPTED')
 except PermissionError:

@@ -27,8 +27,9 @@ from pullman import actions
 work = pathlib.Path(sys.argv[1])
 fixtures = pathlib.Path(sys.argv[2])
 state.adopt(work / "state")
+sessions.adopt("rocket")
 def load(text):
-    path = work / "repo" / ".board.toml"
+    path = work / "repo" / ".pullman.toml"
     path.write_text(text)
     return config.load(str(path))
 def on(cfg):

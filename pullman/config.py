@@ -1,4 +1,4 @@
-"""`.board.toml` loading.
+"""`.pullman.toml` loading.
 
 Nothing about a project is compiled in. An unset key falls back to a safe default, and a pool
 the file does not mention is absent, never empty.
@@ -14,7 +14,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import cache, platforms, sessions, settings, state
+from . import cache, platforms, sessions, settings, state, todos
 
 # Patterns are matched against the whole command line, so these are chosen to be
 # specific enough not to catch an editor or a shell that merely mentions them.
@@ -51,8 +51,16 @@ FONT_TOKENS = {"font_ui": "ui", "font_mono": "mono", "font_display": "disp"}
 # A `[theme.day]` or `[theme.night]` key: a stylesheet custom property without its `--`.
 THEME_TOKEN_RE = re.compile(r"[a-z][a-z0-9-]*")
 
-DEFAULT_FILENAME = ".board.toml"
-USER_CONFIG_DIR = Path("~/.config/ops-board")
+DEFAULT_FILENAME = ".pullman.toml"
+# Compatibility: the project file's old name, read second. Goes before publication.
+LEGACY_FILENAME = ".board.toml"
+# A personal file, `<repo>.toml`, configures a repo that holds no file of its own.
+USER_CONFIG_DIR = Path("~/.config/pullman")
+# Compatibility: the old personal directory, read after `USER_CONFIG_DIR`. Goes before publication.
+LEGACY_USER_CONFIG_DIR = Path("~/.config/ops-board")
+CONFIG_ENV = "PULLMAN_CONFIG"
+# Compatibility: the old name of `CONFIG_ENV`, still read. Goes before publication.
+LEGACY_CONFIG_ENV = "OPS_BOARD_CONFIG"
 
 
 class ConfigError(Exception):
@@ -528,17 +536,25 @@ def git_root(start: Path) -> Path:
     return Path(root) if root else start
 
 
-def candidate_paths(explicit: str | None, cwd: Path) -> list[Path]:
-    """Config locations in resolution order, most specific first."""
+def candidate_paths(explicit: str | None, cwd: Path) -> list[tuple[Path, Path | None]]:
+    """Config locations in resolution order, most specific first.
+
+    Each comes with the repo a file outside the repo configures, which is its
+    `repo_root` unless it names one.
+    """
     if explicit:
-        return [Path(_expand(explicit))]
-    paths: list[Path] = []
-    env = os.environ.get("OPS_BOARD_CONFIG")
+        return [(Path(_expand(explicit)), None)]
+    paths: list[tuple[Path, Path | None]] = []
+    env = os.environ.get(CONFIG_ENV) or os.environ.get(LEGACY_CONFIG_ENV)
     if env:
-        paths.append(Path(_expand(env)))
+        paths.append((Path(_expand(env)), None))
     root = git_root(cwd)
-    paths.append(root / DEFAULT_FILENAME)
-    paths.append(Path(_expand(str(USER_CONFIG_DIR))) / f"{root.name}.toml")
+    paths.append((root / DEFAULT_FILENAME, None))
+    paths.append((root / LEGACY_FILENAME, None))
+    # Named after the main checkout, so a linked worktree finds the same file.
+    main = todos.main_checkout(root).resolve()
+    for personal in (USER_CONFIG_DIR, LEGACY_USER_CONFIG_DIR):
+        paths.append((Path(_expand(str(personal))) / f"{main.name}.toml", main))
     return paths
 
 
@@ -546,26 +562,30 @@ def load(explicit: str | None = None, cwd: Path | None = None) -> BoardConfig:
     """Read the first config that exists, or raise with the paths that were tried."""
     cwd = (cwd or Path.cwd()).resolve()
     tried = candidate_paths(explicit, cwd)
-    for path in tried:
+    for path, repo in tried:
         if path.is_file():
-            return parse(path.read_bytes(), path, cwd)
-    listed = "\n  ".join(str(p) for p in tried)
+            return parse(path.read_bytes(), path, cwd, repo=repo)
+    listed = "\n  ".join(str(path) for path, _ in tried)
     raise ConfigError(
         "no board config found. Tried:\n  "
         + listed
         + f"\n\nCopy {Path(__file__).resolve().parent / 'board.example.toml'} to the repo "
-        "root as .board.toml and edit it, or point at one with --config."
+        f"root as {DEFAULT_FILENAME} and edit it, or point at one with --config."
     )
 
 
-def parse(raw: bytes, source: Path | None, cwd: Path) -> BoardConfig:
+def parse(raw: bytes, source: Path | None, cwd: Path, repo: Path | None = None) -> BoardConfig:
+    """Builds the config. With no `repo_root` key, the repo is `repo`, else the file's folder."""
     try:
         table = tomllib.loads(raw.decode("utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         raise ConfigError(f"{source or '<config>'}: {exc}") from exc
 
     base = source.parent.resolve() if source else cwd
-    repo_root = _resolve(str(table.get("repo_root", ".")), base).resolve()
+    if repo is not None and "repo_root" not in table:
+        repo_root = repo
+    else:
+        repo_root = _resolve(str(table.get("repo_root", ".")), base).resolve()
     name = str(table.get("name") or repo_root.name)
     # Session names carry the board's name, and the session backend lists every board's sessions.
     if not sessions.BOARD_NAME_RE.fullmatch(name):

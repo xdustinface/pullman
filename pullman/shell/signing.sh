@@ -25,7 +25,12 @@ BOARD_SIGN_KEYCHAIN="$HOME/Library/Keychains/patchly-board.keychain-db"
 # Beside the board's other state, 0600. It protects a local signing key whose
 # only power is signing this app, so it is kept where the board keeps things
 # rather than being asked for.
-BOARD_SIGN_PASS_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/ops-board/board-signing.pass"
+BOARD_SIGN_PASS_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/pullman/board-signing.pass"
+# Compatibility: the password an existing keychain was made with. Goes before publication.
+_board_sign_old_pass="${XDG_STATE_HOME:-$HOME/.local/state}/ops-board/board-signing.pass"
+if [ ! -s "$BOARD_SIGN_PASS_FILE" ] && [ -s "$_board_sign_old_pass" ]; then
+	BOARD_SIGN_PASS_FILE="$_board_sign_old_pass"
+fi
 
 # Print the identity to sign with, creating it if this machine has none.
 #

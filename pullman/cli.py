@@ -24,16 +24,18 @@ DEFAULT_PORT = 8787
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="board",
+        prog="pullman",
         description="A local ops board: build lanes, the queue, worktrees and the merge queue.",
     )
     parser.add_argument(
-        "--config", help="path to a .board.toml (default: search from the repo root)"
+        "--config",
+        help="path to a config file (default: $PULLMAN_CONFIG, then .pullman.toml at the repo "
+        "root, then ~/.config/pullman/<repo>.toml)",
     )
     parser.add_argument(
         "--state-dir",
         help="where the board keeps saved prompts, conversation ids, verdicts and gate "
-        "logs (default: [state] dir in .board.toml, else ~/.local/state/ops-board/<name>)",
+        "logs (default: [state] dir in the config, else ~/.local/state/pullman/<name>)",
     )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="port to bind on loopback")
     parser.add_argument("--no-open", action="store_true", help="do not open a browser")
@@ -61,23 +63,44 @@ def main(argv: list[str] | None = None) -> int:
     try:
         cfg = config.load(args.config)
     except config.ConfigError as exc:
-        print(f"board: {exc}", file=sys.stderr)
+        print(f"pullman: {exc}", file=sys.stderr)
         return 2
+
+    state_dir = Path(os.path.expanduser(args.state_dir)) if args.state_dir else cfg.state_dir
+    # Claimed only when serving, so `--dump-state` is never blocked by a running board.
+    # The session pool is locked before the state directory is adopted: `--state-dir`
+    # cannot move it, a reaped session cannot be recovered, and claiming it moves a
+    # directory left under the old root.
+    if not args.dump_state:
+        try:
+            moved = state.hold_pool(cfg.name)
+        except state.AlreadyRunning as exc:
+            print(f"pullman: {exc.explain()}", file=sys.stderr)
+            return 3
+        except OSError as exc:
+            print(f"pullman: cannot use the state directory: {exc}", file=sys.stderr)
+            return 2
+        if moved:
+            print(
+                f"pullman: moved {moved} to {state.default_dir(cfg.name)}, "
+                "and left a link at the old path",
+                file=sys.stderr,
+            )
+    elif state_dir == state.default_dir(cfg.name) and not state_dir.exists():
+        # Compatibility: a dump reads a directory not yet moved in place. Goes before publication.
+        state_dir = state.legacy_dir(cfg.name) or state_dir
 
     # Before anything reads or writes, so every store resolves the same root. Old
     # stores in the main checkout are carried in once, on the first run.
     try:
-        report = state.adopt(
-            Path(os.path.expanduser(args.state_dir)) if args.state_dir else cfg.state_dir,
-            legacy_root=todos.main_checkout(cfg.repo_root),
-        )
+        report = state.adopt(state_dir, legacy_root=todos.main_checkout(cfg.repo_root))
     except OSError as exc:
-        print(f"board: cannot use the state directory: {exc}", file=sys.stderr)
+        print(f"pullman: cannot use the state directory: {exc}", file=sys.stderr)
         return 2
-    print(f"board: state in {report.dir}", file=sys.stderr)
+    print(f"pullman: state in {report.dir}", file=sys.stderr)
     if report.carried:
         print(
-            f"board: carried forward {', '.join(report.carried)} from "
+            f"pullman: carried forward {', '.join(report.carried)} from "
             f"{todos.main_checkout(cfg.repo_root)}",
             file=sys.stderr,
         )
@@ -95,14 +118,16 @@ def main(argv: list[str] | None = None) -> int:
 
 
 # A stable token keeps one bookmarkable URL across restarts.
-TOKEN_ENV = "PATCHLY_BOARD_TOKEN"  # noqa: S105 - a variable name, not a secret
+TOKEN_ENV = "PULLMAN_TOKEN"  # noqa: S105 - a variable name, not a secret
+# Compatibility: the old name of `TOKEN_ENV`, still read. Goes before publication.
+LEGACY_TOKEN_ENV = "PATCHLY_BOARD_TOKEN"  # noqa: S105 - a variable name, not a secret
 # A stable token is guessable for as long as it lives, so a short one is refused.
 TOKEN_MIN_LENGTH = 16
 
 
 def _configured_token() -> str | None:
     """Returns the operator's own token, or None to mint a fresh one for this launch."""
-    token = os.environ.get(TOKEN_ENV, "").strip()
+    token = (os.environ.get(TOKEN_ENV) or os.environ.get(LEGACY_TOKEN_ENV) or "").strip()
     if not token:
         return None
     if len(token) < TOKEN_MIN_LENGTH:
@@ -148,7 +173,7 @@ def _watch_parent(httpd) -> None:
         while os.getppid() == LAUNCH_PARENT and LAUNCH_PARENT != 1:
             time.sleep(PARENT_POLL_SECONDS)
 
-    print("board: the app that started this board is gone, stopping", file=sys.stderr, flush=True)
+    print("pullman: the app that started this board is gone, stopping", file=sys.stderr, flush=True)
     # Not an exit, so the serving loop's `finally` releases the socket and state lock.
     httpd.shutdown()
 
@@ -157,18 +182,14 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
     try:
         token = _configured_token()
     except ValueError as exc:
-        print(f"board: {exc}", file=sys.stderr)
+        print(f"pullman: {exc}", file=sys.stderr)
         return 2
 
-    # Claimed only when serving, so `--dump-state` is never blocked by a running board.
     # Locks the adopted directory, which `--state-dir` may have moved from `cfg.state_dir`.
-    # The session pool is locked first: `--state-dir` cannot move it, and a reaped
-    # session cannot be recovered.
     try:
-        state.hold_pool(board.cfg.name)
-        state.hold(todos.state_dir())
+        state.hold(todos.state_dir(), board.cfg.name, todos.main_checkout(board.cfg.repo_root))
     except state.AlreadyRunning as exc:
-        print(f"board: {exc.explain()}", file=sys.stderr)
+        print(f"pullman: {exc.explain()}", file=sys.stderr)
         return 3
 
     try:
@@ -176,7 +197,7 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
     except OSError as exc:
         if exc.errno in (errno.EADDRINUSE, errno.EACCES):
             print(
-                f"board: port {args.port} is not available ({exc.strerror}). "
+                f"pullman: port {args.port} is not available ({exc.strerror}). "
                 "Pass --port to pick another one.",
                 file=sys.stderr,
             )
@@ -185,15 +206,16 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
 
     url = httpd.url
     state.note_url(url)
-    print(f"board: {board.cfg.name} on {url}", file=sys.stderr)
+    print(f"pullman: {board.cfg.name} on {url}", file=sys.stderr)
     if token:
         print(
-            f"board: the token comes from {TOKEN_ENV}, so this URL keeps working across restarts.",
+            f"pullman: the token comes from {TOKEN_ENV}, so this URL keeps working across "
+            "restarts.",
             file=sys.stderr,
         )
     else:
         print(
-            "board: the token is per launch, so this URL stops working when the board does. "
+            "pullman: the token is per launch, so this URL stops working when the board does. "
             f"Set {TOKEN_ENV} to a secret of your own to keep one URL.",
             file=sys.stderr,
         )
@@ -205,7 +227,7 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
     try:
         httpd.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:
-        print("\nboard: stopped", file=sys.stderr)
+        print("\npullman: stopped", file=sys.stderr)
     finally:
         httpd.server_close()
     return 0

@@ -54,7 +54,7 @@ fixtures = pathlib.Path(sys.argv[2])
 state.adopt(work / "state")
 repo = work / "repo"
 def load(text):
-    path = repo / ".board.toml"
+    path = repo / ".pullman.toml"
     path.write_text(text)
     return config.load(str(path))
 def ids(cfg):

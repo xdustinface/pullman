@@ -24,8 +24,16 @@ CONVERGE_QUIET_SECONDS = 45.0
 # agents write on every reply and tool result, so an hour of nothing means it stopped moving.
 CONVERGE_STALL_SECONDS = 3600.0
 # No idle timeout by default: an idle session for an open pull request holds findings a fix
-# still needs. The env var sets one in seconds.
-SESSION_TTL = float(os.environ.get("PATCHLY_BOARD_SESSION_TTL", 0)) or None
+# still needs. `PULLMAN_SESSION_TTL` sets one in seconds.
+SESSION_TTL = (
+    float(
+        os.environ.get("PULLMAN_SESSION_TTL")
+        # Compatibility: the old name, still read. Goes before publication.
+        or os.environ.get("PATCHLY_BOARD_SESSION_TTL")
+        or 0
+    )
+    or None
+)
 
 
 def maintain(server) -> None:

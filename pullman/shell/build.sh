@@ -17,7 +17,8 @@ repo_root="$(cd "$here/../../.." && pwd)"
 
 app_name="Patchly Board"
 bundle_id="gold.patchly.board"
-out_dir="${PATCHLY_BOARD_APP_OUT:-$here/build}"
+# Compatibility: the PATCHLY_BOARD_* names are still read. They go before publication.
+out_dir="${PULLMAN_APP_OUT:-${PATCHLY_BOARD_APP_OUT:-$here/build}}"
 app="$out_dir/$app_name.app"
 macos_dir="$app/Contents/MacOS"
 binary="$macos_dir/PatchlyBoard"
@@ -33,7 +34,7 @@ fi
 # imports `tomllib`, which is 3.11+. So `/usr/bin/env python3` produces a board
 # that runs from a shell and dies from the Dock, which is the worst shape of bug
 # to ship. Prove the candidate can do what the board needs before writing it.
-python_bin="${PATCHLY_BOARD_PYTHON:-$(command -v python3 || true)}"
+python_bin="${PULLMAN_PYTHON:-${PATCHLY_BOARD_PYTHON:-$(command -v python3 || true)}}"
 if [ -z "$python_bin" ]; then
     echo "board-app: no python3 found. The board needs one with tomllib (3.11+)." >&2
     exit 1
@@ -41,7 +42,7 @@ fi
 python_bin="$(cd "$(dirname "$python_bin")" && pwd)/$(basename "$python_bin")"
 if ! "$python_bin" -c 'import tomllib' >/dev/null 2>&1; then
     echo "board-app: $python_bin ($("$python_bin" -V 2>&1)) has no tomllib, which the board needs." >&2
-    echo "board-app: point PATCHLY_BOARD_PYTHON at a 3.11+ interpreter and rebuild." >&2
+    echo "board-app: point PULLMAN_PYTHON at a 3.11+ interpreter and rebuild." >&2
     exit 1
 fi
 

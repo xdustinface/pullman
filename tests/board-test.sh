@@ -1810,7 +1810,7 @@ EOF
 SERVE_STATE="$(cd "$WORK" && pwd)/serve-state"
 # A real server, so the sandbox is checked again right before it starts.
 assert_isolated
-PATCHLY_BUILD_SLOT_DIR="$SLOTS" python3 "$BOARD" --config "$WORK/serve.toml" \
+SLOT_CONTROL_DIR="$SLOTS" python3 "$BOARD" --config "$WORK/serve.toml" \
     --state-dir "$SERVE_STATE" --port "$PORT" --no-open >"$WORK/serve.log" 2>&1 &
 SERVER_PID=$!
 # Off the job table, so killing it in cleanup prints nothing.
@@ -1837,6 +1837,27 @@ else
         && pass "a request with the token is served" || fail "the correct token was refused"
     [ "$(code -H "X-Board-Token: $TOKEN" "$URL/")" = "200" ] \
         && pass "the page itself is served" || fail "the page is not served"
+
+    # Other tools find a running board through its lock file, so its fields are a contract.
+    LOCK_OUT=$(python3 - "$SERVE_STATE/board.lock" "$REPO" "$URL" <<'PY'
+import json, os, pathlib, sys
+held = json.loads(pathlib.Path(sys.argv[1]).read_text())
+print("keys", sorted(held))
+print("name", held["name"])
+print("root", held["root"] == str(pathlib.Path(sys.argv[2]).resolve()))
+print("pid", isinstance(held["pid"], int) and held["pid"] != os.getpid())
+print("url", held["url"].startswith(sys.argv[3] + "/?t="))
+PY
+)
+    [ "$(echo "$LOCK_OUT" | sed -n 1p)" = "keys ['name', 'pid', 'root', 'started_at', 'url']" ] \
+        && pass "board.lock holds the pid, start time, URL, board name and repo root" \
+        || fail "board.lock fields: $LOCK_OUT"
+    [ "$(echo "$LOCK_OUT" | sed -n '2,5p' | tr '\n' ' ')" = "name board-serve root True pid True url True " ] \
+        && pass "and each names this board: its name, its main checkout and its URL" \
+        || fail "board.lock values: $LOCK_OUT"
+    bounded 30 curl -s -D - -o /dev/null -H "X-Board-Token: $TOKEN" "$URL/" | tr -d '\r' \
+        | contains -iE '^server: pullman ?$' \
+        && pass "the server names itself Pullman" || fail "the Server header does not say Pullman"
 
     # The page loads only this board's scripts, so script smuggled into the markup never runs.
     PAGE_HEADERS=$(bounded 30 curl -s -D - -o /dev/null -H "X-Board-Token: $TOKEN" "$URL/" | tr -d '\r')
@@ -2636,8 +2657,9 @@ actions.preferences.settings_action({'model': None}); print('cleared', settings.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib
 import pullman.actions.claude
-from pullman import state, settings, actions
+from pullman import sessions, state, settings, actions
 state.adopt(pathlib.Path('$STATE_HOME/modelcmd'))
+sessions.adopt('rocket')
 here = pathlib.Path('/tmp')
 def flag(cmd):
     bits = cmd.split()
@@ -2708,7 +2730,7 @@ section "one board per state directory"
 LOCKED="$STATE_HOME/locked"
 HOLD_PY="import sys,pathlib;sys.path.insert(0,'$BOARD');from pullman import state
 state.adopt(pathlib.Path('$LOCKED'))
-state.hold(pathlib.Path('$LOCKED'), url='http://127.0.0.1:8787/')
+state.hold(pathlib.Path('$LOCKED'), 'rocket', pathlib.Path('.'), url='http://127.0.0.1:8787/')
 print('held', flush=True)
 import time; time.sleep(30)"
 python3 -c "$HOLD_PY" >"$WORK/holder.out" 2>&1 &
@@ -2724,7 +2746,7 @@ import pathlib
 from pullman import state
 state.adopt(pathlib.Path('$LOCKED'))
 try:
-    state.hold(pathlib.Path('$LOCKED')); print('ACCEPTED')
+    state.hold(pathlib.Path('$LOCKED'), 'rocket', pathlib.Path('.')); print('ACCEPTED')
 except state.AlreadyRunning as exc: print(exc.explain())
 " 2>&1)
 case "$OUT" in
@@ -2746,7 +2768,7 @@ OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib
 from pullman import state
 state.adopt(pathlib.Path('$STATE_HOME/elsewhere'))
-state.hold(pathlib.Path('$STATE_HOME/elsewhere')); print('ok')
+state.hold(pathlib.Path('$STATE_HOME/elsewhere'), 'rocket', pathlib.Path('.')); print('ok')
 " 2>&1)
 [ "$OUT" = "ok" ] \
     && pass "a board pointed at its own directory is unaffected" || fail "second dir: $OUT"
@@ -2797,7 +2819,7 @@ OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib
 from pullman import state
 state.adopt(pathlib.Path('$LOCKED'))
-state.hold(pathlib.Path('$LOCKED')); print('ok')
+state.hold(pathlib.Path('$LOCKED'), 'rocket', pathlib.Path('.')); print('ok')
 " 2>&1)
 [ "$OUT" = "ok" ] \
     && pass "a killed board's lock is released, with no stale-pid guessing" || fail "reclaim: $OUT"

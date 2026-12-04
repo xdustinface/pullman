@@ -177,7 +177,7 @@ final class BoardServer {
         }
     }
 
-    /// The board announces itself as `board: <name> on http://127.0.0.1:<port>/?…`.
+    /// The board announces itself as `pullman: <name> on http://127.0.0.1:<port>/?…`.
     static func firstLoopbackURL(in text: String) -> URL? {
         let pattern = #"http://127\.0\.0\.1:\d+/\S*"#
         guard let range = text.range(of: pattern, options: .regularExpression) else { return nil }

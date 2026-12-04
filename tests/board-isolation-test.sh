@@ -11,7 +11,7 @@ REAL_HOME="$HOME"
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 section "the shell"
-for var in HOME XDG_STATE_HOME XDG_CONFIG_HOME TMPDIR PATCHLY_BOARD_STATE_ROOT; do
+for var in HOME XDG_STATE_HOME XDG_CONFIG_HOME TMPDIR PULLMAN_STATE_ROOT; do
     case "${!var}/" in
     "$PULLMAN_TEST_HOME"/*) pass "$var is inside the sandbox" ;;
     *) fail "$var is ${!var}, outside the sandbox" ;;

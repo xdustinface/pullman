@@ -112,10 +112,10 @@ export XDG_CACHE_HOME="$PULLMAN_TEST_HOME/cache"
 export XDG_DATA_HOME="$PULLMAN_TEST_HOME/data"
 export XDG_RUNTIME_DIR="$PULLMAN_TEST_HOME/run"
 export TMPDIR="$PULLMAN_TEST_HOME/tmp"
-export PATCHLY_BOARD_STATE_ROOT="$PULLMAN_TEST_HOME/board-state"
+export PULLMAN_STATE_ROOT="$PULLMAN_TEST_HOME/board-state"
 export PYTHONDONTWRITEBYTECODE=1
 mkdir -p "$HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" \
-    "$XDG_RUNTIME_DIR" "$TMPDIR" "$PATCHLY_BOARD_STATE_ROOT"
+    "$XDG_RUNTIME_DIR" "$TMPDIR" "$PULLMAN_STATE_ROOT"
 chmod 700 "$XDG_RUNTIME_DIR"
 
 PAGE_SRC="$PULLMAN_TEST_HOME/page-source.txt"
@@ -199,7 +199,7 @@ assert_isolated() {
     _pullman_within "$PULLMAN_TEST_HOME" "$_PULLMAN_REAL_HOME" &&
         _pullman_abort "the sandbox $PULLMAN_TEST_HOME is inside the real home"
     local var
-    for var in HOME XDG_STATE_HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR PATCHLY_BOARD_STATE_ROOT; do
+    for var in HOME XDG_STATE_HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR PULLMAN_STATE_ROOT; do
         [ -n "${!var:-}" ] || _pullman_abort "$var is unset"
         _pullman_within "${!var}" "$PULLMAN_TEST_HOME" ||
             _pullman_abort "$var is ${!var}, outside the sandbox"

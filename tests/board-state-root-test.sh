@@ -2,7 +2,7 @@
 # Keep the board's tests out of the developer's real state root, where a live
 # board keeps its data and pool lock. The shared root may be named only where
 # it is defined and documented, and a test moves it with
-# `PATCHLY_BOARD_STATE_ROOT` instead.
+# `PULLMAN_STATE_ROOT` instead.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -14,8 +14,9 @@ import pathlib
 import subprocess
 import sys
 
-ROOT_LITERAL = ".local/state/ops-board"
-ENV_KNOB = "PATCHLY_BOARD_STATE_ROOT"
+# The old root is still a real root while boards move out of it.
+ROOT_LITERALS = (".local/state/pullman", ".local/state/ops-board")
+ENV_KNOB = "PULLMAN_STATE_ROOT"
 
 # Where naming the real root is the point: its definition, help text, the
 # example config and this guard.
@@ -44,7 +45,7 @@ for path in files:
         continue
     rel = path.relative_to(root).as_posix()
     for n, line in enumerate(text.splitlines(), 1):
-        if ROOT_LITERAL not in line:
+        if not any(literal in line for literal in ROOT_LITERALS):
             continue
         if rel in ALLOWED:
             continue
@@ -70,7 +71,7 @@ for path in files:
             continue
         after = words[words.index("rm") + 1 :]
         recursive = any(w.startswith("-") and "r" in w.lower() for w in after)
-        if recursive and "ops-board" in stripped:
+        if recursive and ("ops-board" in stripped or "state/pullman" in stripped):
             failures.append(
                 f"{path.relative_to(root).as_posix()}:{n} removes a path under a board state root. "
                 f"Point {ENV_KNOB} at a work directory and delete that instead:"
@@ -87,22 +88,23 @@ else
 	fail "a script names or deletes the developer's real state root"
 fi
 
-# The variable must really move the root, not just be spelled right.
-probe=$(
-	PATCHLY_BOARD_STATE_ROOT="/tmp/board-state-root-probe" python3 - <<'PY' 2>&1
-import os
-import sys
-
+# The variable must really move the root, not just be spelled right. The old name
+# still moves it, and the new one wins over it.
+root_of() {
+	env -u PULLMAN_STATE_ROOT "$@" python3 -c '
+import os, sys
 sys.path.insert(0, os.environ["BOARD"])
 from pullman import state
-
-print(state.default_dir("probe"))
-PY
-)
-if [ "$probe" = /tmp/board-state-root-probe/probe ]; then
-	pass "the state root follows PATCHLY_BOARD_STATE_ROOT"
-else
-	fail "PATCHLY_BOARD_STATE_ROOT did not move the root (got: $probe)"
-fi
+print(state.default_dir("probe"))' 2>&1
+}
+for case in \
+	"PULLMAN_STATE_ROOT=/tmp/new-root|/tmp/new-root/probe|the state root follows PULLMAN_STATE_ROOT" \
+	"PATCHLY_BOARD_STATE_ROOT=/tmp/old-root|/tmp/old-root/probe|and its old name, PATCHLY_BOARD_STATE_ROOT" \
+	"PULLMAN_STATE_ROOT=/tmp/new-root PATCHLY_BOARD_STATE_ROOT=/tmp/old-root|/tmp/new-root/probe|and the new name wins over the old one"; do
+	IFS='|' read -r assigns want what <<<"$case"
+	# shellcheck disable=SC2086 # each assignment is its own word
+	got=$(root_of $assigns)
+	[ "$got" = "$want" ] && pass "$what" || fail "$what (got: $got)"
+done
 
 finish

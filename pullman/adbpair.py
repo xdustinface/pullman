@@ -187,7 +187,7 @@ def _run(pairing: Pairing) -> None:
 def start() -> Pairing:
     """Starts a new pairing and its background wait for the phone."""
     global _current
-    name = f"patchly-board-{secrets.token_hex(4)}"
+    name = f"pullman-{secrets.token_hex(4)}"
     password = secrets.token_hex(8)
     pairing = Pairing(
         id=secrets.token_hex(6),
