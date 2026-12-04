@@ -124,13 +124,17 @@ class PoolPolicy:
         """Kills sessions nobody can still want and returns their names. There is no count bound.
 
         `open_prs` of None means the read failed, so the closed-PR rule is skipped. An
-        unreadable card file or trash likewise spares every work session.
+        unreadable card file or trash likewise spares every work session, and so does a
+        missing card file: a work session starts only from a saved card, so one beside no
+        card file means the board is reading the wrong state directory.
         """
         now = now if now is not None else time.time()
         try:
             pinned, remembered = todos.pinned_ids(), todos.remembered_ids()
         except UnreadableState:
             pinned = remembered = None
+        if not todos.saved():
+            remembered = None
         killed: list[str] = []
         for session in self.live():
             work = session.kind == sessions.WORK_KIND

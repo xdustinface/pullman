@@ -79,6 +79,11 @@ def _trash() -> Path:
     return state_dir() / "todos-removed.json"
 
 
+def saved() -> bool:
+    """Whether this state directory has ever held a card file."""
+    return _path().exists()
+
+
 def load() -> list[dict]:
     """Returns the saved cards, or raises `UnreadableState` when the card file cannot be read."""
     items = []
