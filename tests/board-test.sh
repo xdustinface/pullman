@@ -3470,6 +3470,18 @@ FINISHED = """  ⏺ Bash(sleep 4)
   Model: Opus 5 | Ctx Used: 9.0% | ⎇ dev
   ⏵⏵ bypass permissions on (shift+tab to cycle)
 """
+# Cut off by a usage limit: a finished notification Claude cut short with "… (", and the
+# automatic-continue notice inside the box. Neither is a running turn.
+LIMITED = """⏺ Agent "Reproduce duplicate computer pairing" failed: Agent terminated early due to an API error: You've hit your weekly limit … (error type rate_limit, HTTP 429 …)
+
+────────────────────────────────
+❯
+────────────────────────────────
+  ⚠ Usage limit reached · limit resets 6am
+    Continuing automatically at 6am · Esc to cancel · /usage-credits to continue now
+  Model: Opus 5.5 | Ctx Used: 22.0% | Weekly: 100.0% | ⎇ dev
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 6 agents
+"""
 MENU = """  4. Type something.
   5. Chat about this
 Enter to select · ↑/↓ to navigate · Esc to cancel
@@ -3486,6 +3498,8 @@ if ok or why != "it is working":
     raise SystemExit("a session mid-command must refuse a prompt or a replacement as working")
 if not attention.waiting_for_a_human(FINISHED):
     raise SystemExit("a finished turn's summary and transcript must not read as a spinner")
+if not attention.waiting_for_a_human(LIMITED):
+    raise SystemExit("a finished message cut short with an ellipsis must not read as a spinner")
 if not attention.waiting_for_a_human(MENU):
     raise SystemExit("a menu awaiting a choice is the most urgent waiting state there is")
 if attention.waiting_for_a_human(""):

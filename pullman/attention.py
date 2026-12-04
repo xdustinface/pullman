@@ -21,9 +21,9 @@ STATUS_ROW = "⏵⏵"
 TASK_MARKERS = ("⏺", "◯")
 # The input box's caret, and the spinner a running turn draws above the box: a glyph, a verb
 # ending in an ellipsis, then the elapsed time in brackets. A finished turn's summary has no
-# ellipsis.
+# ellipsis. A finished message starts with `⏺`, and Claude cuts a long one short with "… (".
 CARET = "❯"
-SPINNER = re.compile(r"^\S \S.*…\s*\(")
+SPINNER = re.compile(r"^[^\s⏺] \S.*…\s*\(")
 # A menu awaiting a choice. Both are required, so merely printing the words does not count.
 SELECT_MARKERS = ("Enter to select", "Esc to cancel")
 

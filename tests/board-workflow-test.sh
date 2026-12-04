@@ -1199,6 +1199,10 @@ print('draft', v(screen=os.environ['DRAFT']))
 print('fresh', v(at_rest=False))
 # The reason for a session that can never move must not read like a wait.
 print('order', v(conversation=False, busy_below=True, reader=True))
+# Cut off by a usage limit: the screen and the settle time no longer hold it, nothing else changes.
+print('cut', v(cut_off=True, screen=os.environ['WORKING'], at_rest=False), v(cut_off=True, screen=os.environ['MENU']))
+print('cutkeeps', v(cut_off=True, screen=os.environ['DRAFT']), v(cut_off=True, reader=True),
+      v(cut_off=True, busy_below=True), v(cut_off=True, turn_open=True))
 ")
 expect() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
 expect "rest move" "a session at an empty prompt with nothing running under it is moved"
@@ -1215,6 +1219,9 @@ expect "menu wait" "one sitting on a menu waits, since its question would be los
 expect "draft wait" "one with a typed but unsent prompt waits"
 expect "fresh wait" "one that has only just finished waits until it has been at rest a while"
 expect "order leave" "a session that can never move says so, rather than promising a wait"
+expect "cut move move" "a session cut off by a usage limit moves whatever its screen shows and with no settle time"
+expect "cutkeeps wait wait wait wait" \
+	"but still waits for a typed prompt, a reader in the board, work running under it, or an open turn"
 
 out=$(py "
 from pullman import account_moves as m
@@ -1475,6 +1482,16 @@ print('reprompted', m.turn_open(t('e3', end, tool, denied, esc, go)), m.turn_ope
 print('queued', m.turn_open(t('f', end, {'type': 'queue-operation', 'operation': 'enqueue'})))
 print('dropped', m.turn_open(t('g', end, {'type': 'queue-operation', 'operation': 'enqueue'},
                                 {'type': 'queue-operation', 'operation': 'remove'})))
+# Claude holds its queue while it waits for a usage limit to reset, so notifications
+# queued behind the limit error start no turn, and the session is at rest.
+limit = {'type': 'assistant', 'isApiErrorMessage': True, 'timestamp': '2026-12-04T14:21:14.000Z',
+         'message': {'model': '<synthetic>', 'stop_reason': 'stop_sequence',
+                     'content': [{'type': 'text', 'text': 'You' + chr(39) + 've hit your weekly limit · resets 6am'}]}}
+waits = {'type': 'system', 'subtype': 'informational', 'content': 'Usage limit reached · set to continue automatically at 6am'}
+enqueue = {'type': 'queue-operation', 'operation': 'enqueue'}
+print('held', m.turn_open(t('l1', go, limit, waits, {'type': 'pr-link'}, enqueue, enqueue)))
+other = dict(limit, message=dict(limit['message'], content=[{'type': 'text', 'text': 'API Error: Connection lost mid-response.'}]))
+print('othererror', m.turn_open(t('l2', go, other, enqueue)))
 print('subagent', m.turn_open(t('h', end, dict(result, isSidechain=True))))
 print('missing', m.turn_open(d / 'nope'), m.turn_open(t('i')))
 # A transcript far larger than the tail is read from its end.
@@ -1499,6 +1516,8 @@ expect "local False" "a local command such as \`/model\` after an answer leaves 
 expect "reprompted True True" "and a real prompt after either is a turn in progress"
 expect "queued True" "a notification queued to start a turn counts as that turn"
 expect "dropped False" "and one taken off the queue again does not"
+expect "held False" "notifications queued behind a usage limit start no turn, so the session is at rest"
+expect "othererror True" "but ones queued behind any other error still count as a turn starting"
 expect "subagent False" "a subagent's entries say nothing about the main turn"
 expect "missing None None" "an absent or empty transcript is not read as at rest"
 expect "large False" "a transcript larger than the tail is judged from its end"
@@ -1648,7 +1667,16 @@ expect "auto True other reached 91% of its weekly limit []" "an automatic one wi
 
 # A cut-off session is moved first, with no settle time, and told to carry on. One on
 # the account in use is not moved: that account ran out, so the board switches first.
-out=$(REST="$REST" py "
+LIMITED='⏺ Agent "Reproduce duplicate computer pairing" failed: Agent terminated early due to an API error: You'"'"'ve hit your weekly limit … (error type rate_limit, HTTP 429 …)
+
+────────────────────────────────
+❯
+────────────────────────────────
+  ⚠ Usage limit reached · limit resets 6am
+    Continuing automatically at 6am · Esc to cancel · /usage-credits to continue now
+  Model: Opus 5.5 | Ctx Used: 22.0% | Weekly: 100.0% | ⎇ dev
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 6 agents'
+out=$(REST="$REST" LIMITED="$LIMITED" py "
 import json, os, threading, time, types, pathlib
 from datetime import datetime, timezone
 from pullman import account_auto, account_mover, backends, sessions, account_moves as m
@@ -1735,6 +1763,19 @@ again = account_mover.advance_account_move(server, Engine(), live, facts, {n: No
 print('once', moved, 'rocket-pr-1' in m.pending()['sessions'])
 print('left', account_auto.report(server)['cut_off']['rocket-pr-1'])
 
+# The real shape: notifications queued behind the limit, the automatic-continue countdown,
+# a cut-short agent failure above the box and the agents marker on the status row.
+m.record_switch('screen', 'work', now=switch_at + 3)
+started['rocket-pr-1'] = 4000.0
+(d / 'rocket-pr-1.jsonl').write_text(cut(5500.0) + line({'type': 'queue-operation', 'operation': 'enqueue'}) * 2)
+moved.clear(); typed.clear()
+server.account_watch.limits_checked_at = 0.0
+shown = dict(facts, **{'rocket-pr-1': (False, 0.0, os.environ['LIMITED'])})
+got = account_mover.advance_account_move(server, Engine(), live, shown, {n: None for n in names})
+deadline = time.time() + 5
+while time.time() < deadline and m.is_moving('rocket-pr-1'): time.sleep(0.02)
+print('realscreen', got['waiting'].get('rocket-pr-1'), moved, [t[:2] for t in typed][-1:])
+
 # Owed as cut off but answered before its move, as when someone types into it: an ordinary move.
 m.record_switch('again', 'work', now=switch_at + 5)
 started['rocket-pr-1'] = 4000.0
@@ -1778,6 +1819,8 @@ expect "after ['rocket-pr-2'] True" \
 	"a restarted session whose transcript still ends on the old error is not cut off, so it never triggers a switch"
 expect "once ['rocket-pr-1'] False" "a session cut off again after its revival is not moved twice for one switch"
 expect "left already restarted once since the last switch, so it is left alone" "and the page says so"
+expect "realscreen restarting now ['rocket-pr-1'] [('prompt', 'rocket-pr-1')]" \
+	"a session waiting to continue after a usage limit, with notifications queued and its agents dead, is moved and told to carry on"
 expect "reader it is open in the board True" "a cut-off session open in the board still waits for nobody to be reading it"
 expect "resumed it has only just finished ['rocket-pr-1']" \
 	"and once it has answered since, it waits to settle like any other session and gets no prompt to carry on"
