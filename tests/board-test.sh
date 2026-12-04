@@ -4055,7 +4055,7 @@ cat >"$ACCT/tool" <<'EOF'
 dir="$(dirname "$0")"
 case "$1" in
     status) cat "$dir/status.json" ;;
-    use) echo "use $2" >>"$dir/log"; echo "switched to $2 (x@example.com), running sessions follow within 30 s" ;;
+    use) echo "use $2" >>"$dir/log"; echo "switched to $2 (x@example.com). New sessions use it at once." ;;
     refresh) echo "refresh" >>"$dir/log"; sleep 1 ;;
     *) exit 2 ;;
 esac
@@ -4089,6 +4089,26 @@ if dump "$WORK/repo.toml" "$WORK/no-accounts.json"; then
     check "$WORK/no-accounts.json" "d['panels']['accounts']['present'] is False" \
         "a board with no [accounts] reports the panel absent, so the header draws no chip"
 fi
+
+# `switch_at` is off unless set, and only a share the 20-point margin leaves room under is taken.
+out=$(PYTHONPATH="$BOARD" python3 -c "
+from pullman import config
+from pathlib import Path
+print('absent', config._accounts({'command': 'tool'}, Path('.')).switch_at)
+print('set', config._accounts({'command': 'tool', 'switch_at': 90}, Path('.')).switch_at)
+for bad in (20, 101, True, '90'):
+    try:
+        config._accounts({'command': 'tool', 'switch_at': bad}, Path('.'))
+        print('accepted', bad)
+    except config.ConfigError:
+        print('refused')
+" 2>&1)
+[ "$out" = "$(printf "absent None\nset 90.0\nrefused\nrefused\nrefused\nrefused")" ] &&
+    pass "switch_at is off unless set, and a share outside 21 to 100 is refused" ||
+    fail "switch_at is not read as a percentage: $out"
+grep -q '^# switch_at = 90$' "$PKG/board.example.toml" &&
+    pass "the example config documents switch_at" ||
+    fail "board.example.toml does not document switch_at"
 
 # Only a name the tool just listed, with a login, reaches `use`.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "

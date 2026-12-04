@@ -10,7 +10,17 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import backends, backlog, conversations, labels, sessions, todos, trunkred, workflow
+from . import (
+    account_auto,
+    backends,
+    backlog,
+    conversations,
+    labels,
+    sessions,
+    todos,
+    trunkred,
+    workflow,
+)
 from .account_mover import advance_account_move
 from .actions.common import reap_detached
 from .providers import UnreadableState
@@ -179,6 +189,7 @@ def poll(server) -> dict:
         "work_attention": work_attention,
         "work_folded": folded,
         "account_move": account_move,
+        "account_watch": account_auto.report(server),
     }
 
 

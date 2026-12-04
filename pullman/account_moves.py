@@ -9,9 +9,11 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import subprocess
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 from . import attention, sessions, todos
@@ -144,6 +146,96 @@ def owe_restart(names: list[str], login_at: float, now: float | None = None) -> 
         return added
 
 
+def _switch_path() -> Path:
+    return todos.state_dir() / "account-switch.json"
+
+
+def _read_switch() -> dict | None:
+    try:
+        record = json.loads(_switch_path().read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(record, dict) or not isinstance(record.get("at"), int | float):
+        return None
+    return record
+
+
+def record_switch(
+    account: str, previous: str | None, why: str | None = None, now: float | None = None
+) -> None:
+    """Records a switch to `account`: by hand when `why` is None, else automatic for `why`.
+
+    A Claude started before `at` still runs on `previous`.
+    """
+    with _record_lock, contextlib.suppress(OSError):
+        write_json(
+            _switch_path(),
+            {
+                "account": account,
+                "previous": previous,
+                "at": time.time() if now is None else now,
+                "auto": why is not None,
+                "why": why,
+                "revived": [],
+            },
+        )
+
+
+def last_switch() -> dict | None:
+    """Returns the latest switch the board made, or None."""
+    return _read_switch()
+
+
+def owe_revival(names: list[str], now: float | None = None) -> list[str]:
+    """Owes a move to sessions the usage limit cut off on the account switched away from.
+
+    Each session is owed one at most once per switch, so a pool with no account left to run
+    on never restarts it in a loop. Joins a move in progress. Returns the sessions added.
+    """
+    with _record_lock:
+        switch = _read_switch()
+        if switch is None:
+            return []
+        revived = set(switch.get("revived") or [])
+        added = sorted(set(names) - revived)
+        if not added:
+            return []
+        switch["revived"] = sorted(revived | set(added))
+        with contextlib.suppress(OSError):
+            write_json(_switch_path(), switch)
+        record = _read()
+        if record is not None and not record.get("finished_at"):
+            owed = set(record["sessions"])
+            record["sessions"] = sorted(owed | set(added))
+            record["total"] = record.get("total", 0) + len(set(added) - owed)
+            record["cut_off"] = sorted({*record.get("cut_off", []), *added})
+        else:
+            record = {
+                "reason": ACCOUNT,
+                "account": switch.get("account"),
+                "at": time.time() if now is None else now,
+                "total": len(added),
+                "sessions": added,
+                "cut_off": added,
+                "moved": [],
+                "done": [],
+                "left": [],
+                "finished_at": None,
+            }
+        _write(record)
+        return added
+
+
+def note_unprompted(name: str) -> None:
+    """Records that a revived session restarted but the prompt to carry on did not land."""
+    with _record_lock:
+        record = _read()
+        if record is None:
+            return
+        record["unprompted"] = sorted({*record.get("unprompted", []), name})
+        _write(record)
+
+
 def pending() -> dict | None:
     """Returns the move in progress, or one that finished recently enough to report."""
     record = _read()
@@ -260,6 +352,60 @@ def turn_open(path: Path) -> bool | None:
             return not (kind == "assistant" and message.get("stop_reason") in _TURN_CLOSED)
     except OSError:
         return None
+    return None
+
+
+# What Claude files when an account runs out of usage, such as "You've hit your weekly limit ·
+# resets 6am" or "You've reached your Fable limit". Login and network failures read differently.
+_LIMIT_TEXT = re.compile(r"you[’']ve (hit|reached) your\b.*\blimit\b", re.IGNORECASE)
+
+# Each transcript's last answer, keyed by path and holding its size and change time.
+_limit_seen: dict[str, tuple[tuple[int, int], tuple[float, str] | None]] = {}
+
+
+def limit_hit(path: Path) -> tuple[float, str] | None:
+    """Returns when and how a usage limit cut the conversation off, or None.
+
+    Counts only when the limit error is the conversation's last word, so an answer after it
+    clears it. Remembered per transcript until the file changes.
+    """
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    key = (stat.st_size, stat.st_mtime_ns)
+    seen = _limit_seen.get(str(path))
+    if seen is not None and seen[0] == key:
+        return seen[1]
+    try:
+        found = _last_limit_error(path)
+    except OSError:
+        return None
+    _limit_seen[str(path)] = (key, found)
+    return found
+
+
+def _last_limit_error(path: Path) -> tuple[float, str] | None:
+    for entry in _entries_from_end(path):
+        kind = entry.get("type")
+        if kind not in ("user", "assistant"):
+            continue
+        message = entry.get("message") or {}
+        if kind == "user":
+            if entry.get("isMeta") or _user_text(message).startswith(_LOCAL_COMMAND_PREFIXES):
+                continue
+            return None
+        content = message.get("content")
+        first = content[0] if isinstance(content, list) and content else {}
+        text = str(first.get("text", "")) if isinstance(first, dict) else ""
+        if not entry.get("isApiErrorMessage") or not _LIMIT_TEXT.match(text):
+            return None
+        try:
+            at = datetime.fromisoformat(str(entry.get("timestamp"))).timestamp()
+        except ValueError:
+            # Without a time it cannot be told apart from an error before the last restart.
+            return None
+        return at, text
     return None
 
 

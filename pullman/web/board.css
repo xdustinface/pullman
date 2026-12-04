@@ -194,6 +194,7 @@ button { font: inherit; color: inherit; }
 .acct-chip.stale .met { color: var(--warn); }
 .acct-chip.busy .who { color: var(--mut); }
 .acct-chip.failed { border-color: var(--bad); }
+.acct-chip .met.cut { color: var(--bad); }
 .acct-chip .spin { display: inline-grid; place-items: center; color: var(--accent); }
 .acct-chip .spin svg { width: 11px; height: 11px; animation: acct-spin .9s linear infinite; }
 @keyframes acct-spin { to { transform: rotate(360deg); } }
@@ -226,6 +227,7 @@ button { font: inherit; color: inherit; }
 
 .acct-foot { padding: 7px 7px 2px; font-size: 10.5px; color: var(--faint); line-height: 1.35;
   border-top: 1px solid var(--line); margin-top: 5px; }
+.acct-foot.alert { color: var(--warn); }
 
 .arow { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px;
   padding: 6px 8px 7px; border-radius: var(--r-sm); cursor: pointer; overflow: hidden;

@@ -410,10 +410,12 @@ account_moves.process_table = lambda: [{"pid": 100, "ppid": 1, "command": "bash"
 class Engine:
     def launched(self, name):
         return (root, 100)
+from pullman import account_auto
 server = types.SimpleNamespace(
     terminals=types.SimpleNamespace(get=lambda name: None),
-    board=types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=root)),
+    board=types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=root), accounts=None),
     move_waiting={},
+    account_watch=account_auto.Watch(),
 )
 account_moves.begin("work", ["rocket-pr-7"])
 got = account_mover.advance_account_move(server, Engine(), live, {"rocket-pr-7": (False, 0.0, "")},

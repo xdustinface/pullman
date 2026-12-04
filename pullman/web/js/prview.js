@@ -265,7 +265,8 @@ async function refreshWorkflow(force) {
   // on its own.
   const fresh = JSON.stringify([body.workflow || {}, body.busy || [],
                                 body.pins || [], body.work_attention || {},
-                                body.work_folded || {}, body.account_move || null]);
+                                body.work_folded || {}, body.account_move || null,
+                                body.account_watch || null]);
   if (fresh === WFLOW_SIG) return;
   WFLOW_SIG = fresh;
   WFLOW = body.workflow || {};
@@ -274,6 +275,7 @@ async function refreshWorkflow(force) {
   WF_BUSY = new Set((body.busy || []).map(String));
   PINS = withPendingPins((body.pins || []).map(String));
   ACCOUNT_MOVE = body.account_move || null;
+  ACCOUNT_WATCH = body.account_watch || null;
   // The deck first: where a card sits matters more than the header chip.
   renderMergeQueue();
   renderPRView();
