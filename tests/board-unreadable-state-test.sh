@@ -5,7 +5,8 @@
 # which backlogs it may delete. Read as empty, one bad byte in either ended every
 # work session and deleted every card's queued prompts on the next maintenance
 # pass, and the next save wrote an empty list over the cards themselves. A file
-# that is simply missing still means "nothing saved yet".
+# that is simply missing still means "nothing saved yet", except that no card
+# file at all spares every work session.
 #
 # Run standalone:
 #
@@ -138,13 +139,24 @@ for target in ("todos.json", "todos-removed.json"):
               f"{target} as {how}: the log says why once, naming the file", log)
         check(contents(path) == before, f"{target} as {how}: the file is left as it was")
 
-root = board("missing")
-(root / "todos.json").unlink()
+root = board("missing-trash")
 (root / "todos-removed.json").unlink()
 killed, kept, log = maintain()
 check(killed == sorted([name("aaa1"), name("bbb2"), name("ccc3"), "rocket-pr-99"])
-      and kept == [] and "ended no work session" not in log,
-      "missing files still read as empty, so every card-less session and backlog goes")
+      and kept == ["work-aaa1"] and "ended no work session" not in log,
+      "a missing trash reads as empty, so every card-less session and backlog goes")
+
+# A work session starts only from a saved card, so live ones beside no card file
+# mean the board is reading the wrong state directory, as after a bad migration.
+for trash in (True, False):
+    root = board(f"missing-cards-{trash}")
+    (root / "todos.json").unlink()
+    if not trash:
+        (root / "todos-removed.json").unlink()
+    killed, kept, log = maintain()
+    beside = "beside a trash" if trash else "and no trash"
+    check(killed == ["rocket-pr-99"] and "ended no work session" not in log,
+          f"no card file {beside}: every work session is spared", killed)
 '
 
 section "a change to an unreadable card file or trash is refused, and the file kept"
