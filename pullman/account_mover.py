@@ -6,13 +6,22 @@ import threading
 import time
 from pathlib import Path
 
-from . import account_moves, backends, platforms, sessions
+from . import account_auto, account_moves, backends, platforms, sessions
 from .actions.accounts import conversation_file, move_command, move_session
+from .actions.claude import CLAUDE_BOOT_TIMEOUT
 from .actions.common import ActionError
 from .providers import UnreadableState
 
 # A login ends rarely, so the process table is not read for it on every poll.
 LOGIN_CHECK_SECONDS = 30.0
+# Polls follow each other at once, so transcripts are checked for a usage limit less often.
+LIMIT_CHECK_SECONDS = 10.0
+
+CARRY_ON_PROMPT = (
+    "Your last turn was cut off by the Claude account's usage limit. You are on a fresh account"
+    " now. Check where you were and carry on with what was interrupted, restarting any subagent"
+    " or workflow that died with it."
+)
 
 
 def advance_account_move(
@@ -24,11 +33,22 @@ def advance_account_move(
     conversation, so many at once would load the machine.
     """
     rows = owe_login_restarts(server, engine, live_sessions)
+    rows = find_cut_off(server, engine, live_sessions, facts, rows)
+    account_auto.consider(
+        server, limit_hit=account_auto.CUT_ACTIVE in server.account_watch.cut_off.values()
+    )
     record = account_moves.pending()
     if record is None:
         server.move_waiting = {}
         return None
-    owed = record["sessions"]
+    # Only while the last scan still finds it cut off: a prompt typed into it since clears it.
+    cut_off = set(record.get("cut_off", [])) & {
+        name
+        for name, where in server.account_watch.cut_off.items()
+        if where == account_auto.CUT_PREVIOUS
+    }
+    # A session cut off by a limit is stalled, so it goes first.
+    owed = sorted(record["sessions"], key=lambda name: name not in cut_off)
     if owed:
         by_name = {s.name: s for s in live_sessions}
         rows = rows or account_moves.process_table()
@@ -71,7 +91,8 @@ def advance_account_move(
                 busy_below=busy_below,
                 turn_open=account_moves.turn_open(transcript) if transcript else None,
                 screen=facts[name][2],
-                at_rest=waiting.get(name) is not None,
+                # A limit ended its turn, so it needs no settle time.
+                at_rest=waiting.get(name) is not None or name in cut_off,
                 stuck=stuck,
             )
             if verdict == account_moves.DONE:
@@ -86,7 +107,9 @@ def advance_account_move(
                 held[name] = why or "waiting for another session to finish moving"
         account_moves.settle(done=done, left=left)
         if ready is not None and not any(account_moves.is_moving(n) for n in owed):
-            move_in_background(server, *ready[:5], repo_root, ready[5])
+            move_in_background(
+                server, *ready[:5], repo_root, ready[5], carry_on=ready[0].name in cut_off
+            )
             held[ready[0].name] = "restarting now"
         server.move_waiting = held
         record = account_moves.pending() or record
@@ -101,7 +124,56 @@ def advance_account_move(
         "owed": len(record.get("sessions", [])),
         "waiting": dict(server.move_waiting),
         "finished_at": record.get("finished_at"),
+        "unprompted": record.get("unprompted", []),
     }
+
+
+def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[dict] | None):
+    """Finds the sessions a usage limit cut off, and owes a move to those on the old account.
+
+    A limit error older than the Claude running now was cleared by a restart since, so the
+    session is not cut off. Returns the process table if read.
+    """
+    watch = server.account_watch
+    now = time.time()
+    if now - watch.limits_checked_at < LIMIT_CHECK_SECONDS:
+        return rows
+    watch.limits_checked_at = now
+    repo_root = server.board.cfg.repo_root
+    hits: dict[str, tuple[int | None, float]] = {}
+    for sess in live_sessions:
+        if sess.name not in facts or facts[sess.name][0]:
+            continue
+        launched_in, root = engine.launched(sess.name)
+        try:
+            transcript = launched_in and conversation_file(sess, launched_in, repo_root)
+        except UnreadableState:
+            continue
+        hit = transcript and account_moves.limit_hit(transcript)
+        if hit:
+            hits[sess.name] = (root, hit[0])
+    if not hits:
+        watch.cut_off = {}
+        return rows
+    rows = rows or account_moves.process_table()
+    switch = account_moves.last_switch()
+    cut: dict[str, str] = {}
+    for name, (root, hit_at) in hits.items():
+        claude, _ = account_moves.claude_under(rows or [], root)
+        started = claude and claude.get("started")
+        if started is None:
+            cut[name] = account_auto.CUT_UNKNOWN
+        elif hit_at >= started:
+            cut[name] = (
+                account_auto.CUT_PREVIOUS
+                if switch is not None and started < switch["at"]
+                else account_auto.CUT_ACTIVE
+            )
+    account_moves.owe_revival(
+        [name for name, where in cut.items() if where == account_auto.CUT_PREVIOUS]
+    )
+    watch.cut_off = cut
+    return rows
 
 
 def owe_login_restarts(server, engine, live_sessions: list) -> list[dict] | None:
@@ -128,7 +200,12 @@ def move_in_background(
     judged_size: int,
     repo_root: Path,
     stuck: bool = False,
+    carry_on: bool = False,
 ) -> None:
+    """Restarts one session onto the new account, and with `carry_on` tells it to carry on.
+
+    The session stays claimed until the prompt is typed, so nothing else types into it first.
+    """
     if not account_moves.claim(sess.name):
         return
     board = server.board
@@ -146,8 +223,13 @@ def move_in_background(
                 return
             # A bridge nobody is reading still holds the old pane open.
             term_manager.close(sess.name)
-            move_session(backends.current(), sess, repo_root, launched_in, claude_command)
+            engine = backends.current()
+            move_session(engine, sess, repo_root, launched_in, claude_command)
             account_moves.settle(moved=[sess.name])
+            if carry_on:
+                engine.wait_until_ready(sess.name, CLAUDE_BOOT_TIMEOUT)
+                if not engine.send_prompt(sess.name, CARRY_ON_PROMPT):
+                    account_moves.note_unprompted(sess.name)
         except (ActionError, sessions.SessionError, OSError) as exc:
             account_moves.settle(left={sess.name: f"the restart failed: {exc}"})
         finally:

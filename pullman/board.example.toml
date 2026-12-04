@@ -343,9 +343,16 @@ check_noise_seconds = 5.0
 # one switches every running and new session to it. `command` is an external
 # account tool that answers `status --json`, `use <name>` and `refresh`. Leave
 # the section out and the header draws no chip.
+#
+# `switch_at` turns on automatic switching: once the account in use reaches this
+# share of its weekly limit, in percent, the board switches to the logged-in
+# account with the least weekly use, as long as that one is at least 20 points
+# below `switch_at`. A session cut off by a usage limit switches at once,
+# whatever the share. Leave it out and only you switch.
 # [accounts]
-# command = "~/bin/claude-accounts"
-# ttl     = 5
+# command   = "~/bin/claude-accounts"
+# ttl       = 5
+# switch_at = 90
 
 # ---------------------------------------------------------------------------
 # A red trunk: the repo's claim record, and the session that fixes it.

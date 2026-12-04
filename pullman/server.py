@@ -31,6 +31,7 @@ from typing import ClassVar
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import (
+    account_auto,
     adbpair,
     attention,
     backends,
@@ -164,6 +165,7 @@ class BoardServer(ThreadingHTTPServer):
         self.move_waiting: dict[str, str] = {}
         # When sessions were last checked for having outlived the macOS login.
         self.login_checked_at = 0.0
+        self.account_watch = account_auto.Watch()
         # The cookie value is derived from the token, so the token never leaves in a
         # cookie, and a stable token keeps a bookmark working across restarts.
         self.session = hmac.new(

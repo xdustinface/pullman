@@ -1352,7 +1352,7 @@ expect "backlog True 1" "and a queued prompt is not sent into it even when force
 out=$(REST="$REST" WORKING="$WORKING" py "
 import os, threading, time, types
 import json
-from pullman import account_mover, sessions, account_moves as m
+from pullman import account_auto, account_mover, sessions, account_moves as m
 from pathlib import Path
 
 moved = []
@@ -1387,9 +1387,10 @@ class Terms:
     def close(self, name): pass
 class Board:
     cfg = types.SimpleNamespace(repo_root=Path('$WORK'))
+    accounts = None
     def forget_sessions(self): pass
 handler = types.SimpleNamespace(server=types.SimpleNamespace(
-    terminals=Terms(), board=Board(), move_waiting={}))
+    terminals=Terms(), board=Board(), move_waiting={}, account_watch=account_auto.Watch()))
 facts = {
     'rocket-pr-1': (False, 0.0, os.environ['REST']),
     'rocket-pr-2': (False, 0.0, os.environ['REST']),
@@ -1507,7 +1508,7 @@ expect "woke False False" "any growth since the verdict refuses the kill, and so
 # A session mid-turn is held and named, and one that wakes before the kill keeps running.
 out=$(REST="$REST" py "
 import json, os, threading, time, types, pathlib
-from pullman import account_mover, sessions, account_moves as m
+from pullman import account_auto, account_mover, sessions, account_moves as m
 from pathlib import Path
 
 d = pathlib.Path('$WORK/midturn'); d.mkdir(exist_ok=True)
@@ -1538,8 +1539,10 @@ class Engine:
     def launched(self, name): return (d, pid[name])
 class Board:
     cfg = types.SimpleNamespace(repo_root=d)
+    accounts = None
     def forget_sessions(self): pass
-handler = types.SimpleNamespace(server=types.SimpleNamespace(terminals=Terms(), board=Board(), move_waiting={}))
+handler = types.SimpleNamespace(server=types.SimpleNamespace(terminals=Terms(), board=Board(), move_waiting={},
+                                                             account_watch=account_auto.Watch()))
 account_mover.owe_login_restarts = lambda *a: None
 facts = {n: (False, 0.0, os.environ['REST']) for n in names}
 m.begin('work', names)
@@ -1557,6 +1560,361 @@ print('killed', killed, sorted(m.pending()['sessions']))
 expect "held it is in the middle of a turn" "a session mid-turn is held, and the board says why"
 expect "judged restarting now" "one at rest is judged movable"
 expect "killed [] ['rocket-pr-1', 'rocket-pr-2']" "and one that wakes before the kill is left running and still owed its move"
+
+echo "== a session cut off by a usage limit is moved at once and told to carry on =="
+# The transcript names a usage limit only in an API error entry Claude files for itself.
+out=$(py "
+import json, os, pathlib, time
+from datetime import datetime, timezone
+from pullman import account_moves as m
+d = pathlib.Path('$WORK/limits'); d.mkdir(exist_ok=True)
+iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat().replace('+00:00', 'Z')
+def error(text, at=1000.0, **extra):
+    return {'type': 'assistant', 'isApiErrorMessage': True, 'timestamp': iso(at), **extra,
+            'message': {'model': '<synthetic>', 'stop_reason': 'stop_sequence', 'content': [{'type': 'text', 'text': text}]}}
+def t(name, *entries):
+    p = d / name
+    p.write_text(''.join(json.dumps(e) + chr(10) for e in entries))
+    return p
+end = {'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}
+go = {'type': 'user', 'message': {'content': 'go'}}
+local = {'type': 'user', 'message': {'content': '<command-name>/usage</command-name>'}}
+weekly = 'You' + chr(39) + 've hit your weekly limit · resets 6am (Australia/Brisbane)'
+print('weekly', m.limit_hit(t('a', end, go, error(weekly))))
+for text in ('You' + chr(8217) + 've hit your session limit · resets 8:30am',
+             'You' + chr(39) + 've hit your 5-hour limit · resets 8:10pm',
+             'You' + chr(39) + 've reached your Fable limit. Run /usage-credits to continue or switch models'):
+    print('wording', m.limit_hit(t('b', go, error(text))) is not None)
+for text in ('Not logged in · Please run /login', 'Login reached its time limit · Please run /login',
+             'API Error: Can' + chr(39) + 't reach the API server'):
+    print('other', m.limit_hit(t('c', go, error(text))))
+print('plain', m.limit_hit(t('d', go, dict(error(weekly), isApiErrorMessage=False))))
+print('answered', m.limit_hit(t('e', go, error(weekly), go, end)))
+print('reprompted', m.limit_hit(t('f', go, error(weekly), go)))
+print('local', m.limit_hit(t('g', go, error(weekly), local, {'type': 'system'})) is not None)
+print('subagent', m.limit_hit(t('h', go, end, error(weekly, isSidechain=True))))
+print('untimed', m.limit_hit(t('i', go, {k: v for k, v in error(weekly).items() if k != 'timestamp'})))
+print('missing', m.limit_hit(d / 'nope'))
+p = t('j', go, error(weekly))
+m.limit_hit(p)
+time.sleep(0.01)
+with p.open('a') as fh: fh.write(json.dumps(go) + chr(10))
+print('changed', m.limit_hit(p))
+")
+expect "weekly (1000.0, \"You've hit your weekly limit · resets 6am (Australia/Brisbane)\")" \
+	"a weekly limit error that ends the conversation is found, with when it was filed"
+expect "wording True" "the session, 5-hour and per-model wordings count too, with either apostrophe"
+[ "$(echo "$out" | grep -c '^wording True$')" = 3 ] && pass "all three of them" || fail "all three of them: $out"
+[ "$(echo "$out" | grep -c '^other None$')" = 3 ] && pass "a login or network error is not a usage limit" ||
+	fail "a login or network error is not a usage limit: $out"
+expect "plain None" "nor is a reply that merely mentions a limit"
+expect "answered None" "a limit error followed by an answer no longer cuts the session off"
+expect "reprompted None" "nor does one followed by a prompt not yet answered"
+expect "local True" "a local command after the error leaves it cut off"
+expect "subagent None" "a subagent's limit error says nothing about the main conversation"
+expect "untimed None" "an error with no time cannot be told apart from one before a restart, so it is not counted"
+expect "missing None" "a missing transcript is not cut off"
+expect "changed None" "a transcript is read again once it changes"
+
+# One revival per session per switch, so a pool with no room left cannot loop.
+out=$(py "
+from pullman import account_moves as m
+m._path().unlink(missing_ok=True); m._switch_path().unlink(missing_ok=True)
+print('noswitch', m.owe_revival(['a']))
+m.record_switch('work', 'home', now=1000.0)
+print('first', m.owe_revival(['a', 'b'], now=1001.0))
+rec = m.pending()
+print('record', rec['reason'], rec['account'], rec['sessions'], rec['cut_off'], rec['total'])
+print('again', m.owe_revival(['a', 'b']))
+m.begin('other', ['x', 'b'])
+m.record_switch('other', 'work')
+print('joins', m.owe_revival(['b', 'c']))
+rec = m.pending()
+print('joined', rec['sessions'], rec['cut_off'], rec['total'])
+s = m.last_switch()
+print('switch', s['account'], s['previous'], s['auto'], s['why'], s['revived'])
+m.record_switch('home', 'other', why='other reached 91% of its weekly limit')
+s = m.last_switch()
+print('auto', s['auto'], s['why'], s['revived'])
+")
+expect "noswitch []" "with no switch on record, nothing is owed a revival"
+expect "first ['a', 'b']" "a session cut off on the previous account is owed a move"
+expect "record account work ['a', 'b'] ['a', 'b'] 2" "and starts a move of its own, marked as cut off"
+expect "again []" "but only once per switch"
+expect "joins ['b', 'c']" "a later switch owes it again, and joins the move that switch started"
+expect "joined ['b', 'c', 'x'] ['b', 'c'] 3" "counting only the session it did not already owe"
+expect "switch other work False None ['b', 'c']" "a switch by hand is recorded with the account it left"
+expect "auto True other reached 91% of its weekly limit []" "an automatic one with why, and its own revivals"
+
+# A cut-off session is moved first, with no settle time, and told to carry on. One on
+# the account in use is not moved: that account ran out, so the board switches first.
+out=$(REST="$REST" py "
+import json, os, threading, time, types, pathlib
+from datetime import datetime, timezone
+from pullman import account_auto, account_mover, backends, sessions, account_moves as m
+from pathlib import Path
+
+d = pathlib.Path('$WORK/cutoff'); d.mkdir(exist_ok=True)
+iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat().replace('+00:00', 'Z')
+line = lambda e: json.dumps(e) + chr(10)
+weekly = 'You' + chr(39) + 've hit your weekly limit · resets 6am'
+def cut(at):
+    return line({'type': 'user', 'message': {'content': 'go'}}) + line(
+        {'type': 'assistant', 'isApiErrorMessage': True, 'timestamp': iso(at),
+         'message': {'model': '<synthetic>', 'stop_reason': 'stop_sequence', 'content': [{'type': 'text', 'text': weekly}]}})
+switch_at = 5000.0
+# old: started before the switch and cut off after. new: started after the switch and cut off.
+# cleared: its error predates the Claude running now. busy: owed by the switch, still working.
+started = {'rocket-pr-1': 4000.0, 'rocket-pr-2': 6000.0, 'rocket-pr-3': 6000.0, 'rocket-pr-4': 4000.0}
+(d / 'rocket-pr-1.jsonl').write_text(cut(5500.0))
+(d / 'rocket-pr-2.jsonl').write_text(cut(6100.0))
+(d / 'rocket-pr-3.jsonl').write_text(cut(5900.0))
+(d / 'rocket-pr-4.jsonl').write_text(line({'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}))
+account_mover.conversation_file = lambda sess, where, root: d / (sess.name + '.jsonl')
+account_mover.move_command = lambda sess, where, root, model: ('cmd', where)
+names = sorted(started)
+live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in names]
+pid = {n: 100 * (i + 1) for i, n in enumerate(names)}
+m.process_table = lambda: [r for n in names for r in (
+    {'pid': pid[n], 'ppid': 1, 'command': 'bash', 'started': started[n]},
+    {'pid': pid[n] + 1, 'ppid': pid[n], 'command': 'claude --model opus --resume x', 'started': started[n]})]
+
+typed = []
+class Engine:
+    def launched(self, name): return (d, pid[name])
+    def wait_until_ready(self, name, timeout): typed.append(('ready', name)); return True
+    def send_prompt(self, name, text): typed.append(('prompt', name, text)); return True
+moved = []
+gate = threading.Event()
+def fake_move(engine, sess, *a):
+    gate.wait(5)
+    moved.append(sess.name)
+    started[sess.name] = time.time()
+account_mover.move_session = fake_move
+backends.current = lambda: Engine()
+class Terms:
+    def get(self, name): return None
+    def close(self, name): pass
+class Board:
+    cfg = types.SimpleNamespace(repo_root=d)
+    accounts = None
+    def forget_sessions(self): pass
+server = types.SimpleNamespace(terminals=Terms(), board=Board(), move_waiting={},
+                               account_watch=account_auto.Watch(), login_checked_at=time.time())
+limit_hits = []
+real_consider = account_auto.consider
+account_auto.consider = lambda server, limit_hit: limit_hits.append(limit_hit)
+
+m._path().unlink(missing_ok=True)
+m.record_switch('work', 'home', now=switch_at)
+m.begin('work', ['rocket-pr-4'], now=switch_at)
+facts = {n: (False, 0.0, os.environ['REST']) for n in names}
+# Nobody has been at rest for the settle time, so only a cut-off session can move.
+got = account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names})
+print('found', sorted(server.account_watch.cut_off.items()))
+print('switch', limit_hits)
+print('owed', sorted(m.pending()['sessions']), m.pending()['cut_off'])
+print('first', got['waiting'].get('rocket-pr-1'), got['waiting'].get('rocket-pr-4'))
+gate.set()
+deadline = time.time() + 5
+while time.time() < deadline and m.is_moving('rocket-pr-1'): time.sleep(0.02)
+print('moved', moved, m.pending()['moved'])
+print('typed', [t[:2] for t in typed], typed[-1][2] == account_mover.CARRY_ON_PROMPT)
+
+# The restarted session has not answered yet, so its transcript still ends on the
+# error, but that error is older than the Claude running now.
+server.account_watch.limits_checked_at = 0.0
+account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names})
+print('after', sorted(server.account_watch.cut_off), limit_hits[-1])
+print('report', sorted(account_auto.report(server)['cut_off'].items()))
+
+# Cut off again before the board switches again: not moved a second time.
+started['rocket-pr-1'] = 4000.0
+server.account_watch.limits_checked_at = 0.0
+again = account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names})
+print('once', moved, 'rocket-pr-1' in m.pending()['sessions'])
+print('left', account_auto.report(server)['cut_off']['rocket-pr-1'])
+
+# Owed as cut off but answered before its move, as when someone types into it: an ordinary move.
+m.record_switch('again', 'work', now=switch_at + 5)
+started['rocket-pr-1'] = 4000.0
+Terms.get = lambda self, name: types.SimpleNamespace(has_readers=True) if name == 'rocket-pr-1' else None
+server.account_watch.limits_checked_at = 0.0
+held = account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names})
+print('reader', held['waiting'].get('rocket-pr-1'), 'rocket-pr-1' in m.pending()['cut_off'])
+Terms.get = lambda self, name: None
+with (d / 'rocket-pr-1.jsonl').open('a') as fh:
+    fh.write(line({'type': 'user', 'message': {'content': 'go'}}) + line({'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}))
+server.account_watch.limits_checked_at = 0.0
+resumed = account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names})
+print('resumed', resumed['waiting'].get('rocket-pr-1'), moved)
+
+# A prompt that does not land is reported, not lost.
+(d / 'rocket-pr-1.jsonl').write_text(cut(5500.0))
+started['rocket-pr-1'] = 4000.0
+m.record_switch('other', 'work', now=switch_at + 10)
+typed.clear()
+Engine.send_prompt = lambda self, name, text: False
+server.account_watch.limits_checked_at = 0.0
+got = account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names})
+deadline = time.time() + 5
+while time.time() < deadline and m.is_moving('rocket-pr-1'): time.sleep(0.02)
+got = account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names})
+print('unprompted', got['unprompted'])
+")
+expect "found [('rocket-pr-1', 'previous'), ('rocket-pr-2', 'active')]" \
+	"a session cut off on the account switched away from, and one cut off on the account in use, are told apart"
+expect "switch [True]" "a limit hit on the account in use asks the board to switch"
+expect "owed ['rocket-pr-1', 'rocket-pr-4'] ['rocket-pr-1']" \
+	"only the one on the previous account is owed a move, never the one whose account is still in use"
+expect "first restarting now it has only just finished" \
+	"the cut-off session moves at once, with no settle time, while an ordinary one still waits for it"
+expect "moved ['rocket-pr-1'] ['rocket-pr-1']" "the cut-off session is restarted"
+expect "typed [('ready', 'rocket-pr-1'), ('prompt', 'rocket-pr-1')] True" \
+	"and once it is ready it is told to carry on with what was interrupted"
+expect "report [('rocket-pr-2', 'it ran out on the account in use: switch to another one to move it')]" \
+	"the page names the session still cut off and what it waits for"
+expect "after ['rocket-pr-2'] True" \
+	"a restarted session whose transcript still ends on the old error is not cut off, so it never triggers a switch"
+expect "once ['rocket-pr-1'] False" "a session cut off again after its revival is not moved twice for one switch"
+expect "left already restarted once since the last switch, so it is left alone" "and the page says so"
+expect "reader it is open in the board True" "a cut-off session open in the board still waits for nobody to be reading it"
+expect "resumed it has only just finished ['rocket-pr-1']" \
+	"and once it has answered since, it waits to settle like any other session and gets no prompt to carry on"
+expect "unprompted ['rocket-pr-1']" "a restart whose prompt to carry on did not land is reported"
+
+echo "== the board switches by itself before the account in use runs out =="
+out=$(py "
+from pullman import account_auto as a
+now = 100000.0
+def acct(name, used, active=False, updated=now - 60, resets=now + 3600, **extra):
+    limits = None if used is None else {'updated_at': updated, 'seven_day': {'used_percentage': used, 'resets_at': resets}}
+    return {'name': name, 'logged_in': True, 'active': active, 'probe_failed_at': None, 'limits': limits, **extra}
+def plan(*accounts, hit=False, last=None):
+    return a.plan({'accounts': list(accounts)}, 90.0, limit_hit=hit, last_switch_at=last, now=now)
+print('below', plan(acct('home', 89, True), acct('work', 10)))
+print('at', plan(acct('home', 90, True), acct('work', 70), acct('spare', 40)))
+print('margin', plan(acct('home', 95, True), acct('work', 71))[0])
+print('edge', plan(acct('home', 95, True), acct('work', 70))[1])
+print('skipped', plan(acct('home', 95, True), acct('dead', 1, probe_failed_at=now - 5),
+                       acct('out', 1, logged_in=False), acct('never', None), acct('work', 60))[1])
+print('reset', plan(acct('home', 95, True), acct('work', 99, resets=now - 1))[1])
+print('none', plan(acct('home', 92, True), acct('work', 85)))
+print('hit', plan(acct('home', 40, True), acct('work', 10), hit=True))
+print('stale', plan(acct('home', 50, True, updated=now - a.LIMITS_FRESH_SECONDS), acct('work', 10)))
+print('unread', plan(acct('home', None, True), acct('work', 10))[0])
+print('stalepast', plan(acct('home', 93, True, updated=now - 86400), acct('work', 10))[:2])
+print('gap', plan(acct('home', 95, True), acct('work', 10), last=now - a.SWITCH_GAP_SECONDS + 60))
+print('gapdone', plan(acct('home', 95, True), acct('work', 10), last=now - a.SWITCH_GAP_SECONDS)[:2])
+print('noactive', plan(acct('home', 95), acct('work', 10)))
+")
+expect "below ('stay', None, '')" "an account below the threshold with fresh numbers is kept"
+expect "at ('switch', 'spare', 'home reached 90% of its weekly limit')" \
+	"at the threshold the board switches to the account with the least weekly use"
+expect "margin warn" "an account less than 20 points below the threshold is never picked"
+expect "edge work" "one exactly 20 points below is"
+expect "skipped work" "an account whose login stopped answering, not logged in, or never read is never picked"
+expect "reset work" "an account whose week has reset since it was read counts as empty"
+expect "none ('warn', None, 'home reached 92% of its weekly limit, and no other account has room: one needs to be logged in, answering, and at most 70% through its week')" \
+	"with no account to switch to, the board warns instead"
+expect "hit ('switch', 'work', \"a session hit home's usage limit\")" "a session hitting the limit switches whatever the threshold"
+expect "stale ('refresh', None, '')" "numbers below the threshold that are not fresh are read again before they keep the account"
+expect "unread refresh" "and so are numbers never read"
+expect "stalepast ('switch', 'work')" "stale numbers already past the threshold still switch, since use only grows"
+expect "gap ('warn', None, 'home reached 95% of its weekly limit, but the last switch was under 15 minutes ago, so the board waits before switching again')" \
+	"the board never switches again within 15 minutes of the last switch"
+expect "gapdone ('switch', 'work')" "and switches once that has passed"
+expect "noactive ('stay', None, '')" "with no account in use there is nothing to switch away from"
+
+# The check runs from the poll, reads the cached accounts and switches off the poll thread.
+out=$(py "
+import time, types
+from pullman import account_auto as a, account_moves as m, backends, cache, sessions
+now = time.time()
+def acct(name, used, active=False, updated=None):
+    return {'name': name, 'logged_in': True, 'active': active, 'probe_failed_at': None,
+            'limits': {'updated_at': now - 60 if updated is None else updated,
+                       'seven_day': {'used_percentage': used, 'resets_at': now + 3600}}}
+class Provider:
+    def __init__(self, switch_at, accounts):
+        self.cfg = types.SimpleNamespace(switch_at=switch_at)
+        self.accounts = accounts
+        self.used, self.refreshes, self.fail = [], 0, None
+    def read(self): return {'active': None, 'accounts': self.accounts}
+    def use(self, name):
+        if self.fail: raise RuntimeError(self.fail)
+        self.used.append(name)
+        for x in self.accounts: x['active'] = x['name'] == name
+    def refresh(self): self.refreshes += 1; return True
+    def refreshing(self): return False
+class Engine:
+    def live(self): return [sessions.Session(name='rocket-pr-1', pr='1', kind='main', touched=0.0)]
+backends.current = lambda: Engine()
+def server_for(provider):
+    c = cache.Cache('accounts-test')
+    c.get('accounts', 60, provider.read)
+    board = types.SimpleNamespace(accounts=provider, cache=c)
+    return types.SimpleNamespace(board=board, account_watch=a.Watch(), move_waiting={})
+def settle(server):
+    t = server.account_watch.switching
+    if t is not None: t.join(5)
+
+m._path().unlink(missing_ok=True); m._switch_path().unlink(missing_ok=True)
+off = Provider(None, [acct('home', 99, True), acct('work', 10)])
+s = server_for(off)
+a.consider(s, limit_hit=True)
+print('off', off.used, off.refreshes, s.account_watch.switching, m.last_switch(), a.report(s))
+
+stale = Provider(90.0, [acct('home', 50, True, updated=now - 3600), acct('work', 10)])
+s = server_for(stale)
+a.consider(s, limit_hit=False)
+s.account_watch.checked_at = 0.0
+a.consider(s, limit_hit=False)
+print('refresh', stale.refreshes, stale.used)
+
+p = Provider(90.0, [acct('home', 91, True), acct('work', 30)])
+s = server_for(p)
+a.consider(s, limit_hit=False); settle(s)
+sw = m.last_switch()
+print('switched', p.used, sw['account'], sw['previous'], sw['auto'], sw['why'])
+print('owed', m.pending()['account'], m.pending()['sessions'])
+r = a.report(s)
+print('shown', r['auto']['account'], r['auto']['previous'], r['auto']['why'], r['warning'])
+a.consider(s, limit_hit=True); settle(s)
+print('throttled', p.used)
+
+m._switch_path().unlink(missing_ok=True)
+bad = Provider(90.0, [acct('home', 91, True), acct('work', 30)])
+bad.fail = 'work did not answer through its saved login'
+s = server_for(bad)
+a.consider(s, limit_hit=False); settle(s)
+print('failed', m.last_switch(), s.account_watch.warning)
+bad.fail = None
+a.consider(s, limit_hit=True); settle(s)
+print('retry', bad.used)
+s.account_watch.failed_at -= a.RETRY_SECONDS
+a.consider(s, limit_hit=True); settle(s)
+print('retried', bad.used)
+
+full = Provider(90.0, [acct('home', 95, True), acct('work', 88)])
+m._switch_path().unlink(missing_ok=True)
+s = server_for(full)
+a.consider(s, limit_hit=False)
+print('warned', full.used, a.report(s)['warning'])
+")
+expect "off [] 0 None None None" "with no switch_at the board never switches, refreshes or warns, even on a limit hit"
+expect "refresh 1 []" "stale numbers ask for one limits check, and not again straight after"
+expect "switched ['work'] work home True home reached 91% of its weekly limit" \
+	"past the threshold the board switches by itself and records when and why"
+expect "owed work ['rocket-pr-1']" "and the sessions running at the switch are owed a move, as after a switch by hand"
+expect "shown work home home reached 91% of its weekly limit None" "the header is told about the automatic switch"
+expect "throttled ['work']" "a limit hit straight after a switch does not switch again"
+expect "failed None The automatic switch to work failed: work did not answer through its saved login." \
+	"a failed switch records nothing and says why"
+expect "retry []" "and is not tried again straight away"
+expect "retried ['work']" "but is once the retry time has passed"
+expect "warned [] Home reached 95% of its weekly limit, and no other account has room: one needs to be logged in, answering, and at most 70% through its week." \
+	"with no account to switch to, the header shows why"
 
 echo "== a relaunch keeps the model the conversation is on =="
 # A relaunch takes the model from the conversation, so a `/model` switch survives.

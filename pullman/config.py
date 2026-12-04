@@ -317,11 +317,13 @@ class AccountsConfig:
     """The Claude accounts shown in the header, and the external tool that switches them.
 
     `command` answers `status --json`, `use <name>` and `refresh`. All account logic lives in
-    that tool, not the board.
+    that tool, not the board. `switch_at` is the active account's weekly use, in percent, at
+    which the board switches by itself. None leaves every switch to the operator.
     """
 
     command: Path
     ttl: float = 5.0
+    switch_at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1056,6 +1058,11 @@ def _apprun_device(table: object, where: str) -> AppRunDevice:
     return AppRunDevice(id=device_id, name=name, virtual=virtual, devicectl=devicectl)
 
 
+# How far below `switch_at` an account's weekly use must be for an automatic switch to pick
+# it. Less, and the board would switch onto an account that soon needs switching away from.
+SWITCH_MARGIN = 20.0
+
+
 def _accounts(table: object, repo_root: Path) -> AccountsConfig | None:
     if table is None:
         return None
@@ -1064,9 +1071,19 @@ def _accounts(table: object, repo_root: Path) -> AccountsConfig | None:
     command = table.get("command")
     if not isinstance(command, str) or not command:
         raise ConfigError("[accounts] needs command, the account tool")
+    switch_at = table.get("switch_at")
+    if switch_at is not None and (
+        isinstance(switch_at, bool)
+        or not isinstance(switch_at, int | float)
+        or not SWITCH_MARGIN < switch_at <= 100
+    ):
+        raise ConfigError(
+            f"[accounts] switch_at must be a percentage above {SWITCH_MARGIN:.0f} and at most 100"
+        )
     return AccountsConfig(
         command=_resolve(command, repo_root),
         ttl=float(table.get("ttl", 5.0)),
+        switch_at=None if switch_at is None else float(switch_at),
     )
 
 

@@ -217,6 +217,7 @@ let ACCOUNT_HTML = null;
 let ACCOUNT_FAIL_TIMER = null;
 let ACCOUNT_OPEN = false;
 let ACCOUNT_MOVE = null;
+let ACCOUNT_WATCH = null;
 
 function accountWindow(w, t) {
   const pct = Math.max(0, Math.min(100, Math.round(Number(w.used_percentage) || 0)));
@@ -369,11 +370,34 @@ function accountMoveText(move) {
       line += ` ${left.length} could not be moved and ${stays} on the previous account until restarted.`;
     }
   }
+  const unprompted = move.unprompted || [];
+  if (unprompted.length) {
+    line += ` ${unprompted.length} restarted after a usage limit but did not take the prompt to carry on,`
+      + ` so ${unprompted.length === 1 ? "it waits" : "they wait"} for one.`;
+  }
   const tip = [
     ...waiting.map(([name, why]) => `${name}: ${why}`),
     ...left.map(l => `${l.name}: not moved, ${l.reason}`),
+    ...unprompted.map(name => `${name}: restarted, but the prompt to carry on did not land`),
   ].join("\n");
   return { line, tip, remaining };
+}
+
+/* What the board did about usage limits: the last switch it made by itself, why
+   it cannot switch now, and each session a limit cut off with its move state. */
+function accountWatchText(watch) {
+  if (!watch) return null;
+  const lines = [];
+  if (watch.auto) {
+    lines.push(`Switched by itself to ${watch.auto.account} at ${accountDay(watch.auto.at)}, because ${watch.auto.why}.`);
+  }
+  if (watch.warning) lines.push(watch.warning);
+  const cut = Object.entries(watch.cut_off || {});
+  if (cut.length) {
+    lines.push(`${cut.length} ${cut.length === 1 ? "session was" : "sessions were"} cut off by the usage limit.`);
+  }
+  const tip = cut.map(([name, state]) => `${name}: ${state}`).join("\n");
+  return { lines, tip, cut: cut.length, alert: !!(cut.length || watch.warning) };
 }
 
 function accountChip(vs, refreshing) {
@@ -381,8 +405,10 @@ function accountChip(vs, refreshing) {
   const failed = ACCOUNT_SWITCH && ACCOUNT_SWITCH.failed ? ACCOUNT_SWITCH.to : null;
   const live = vs.find(v => v.active);
   const v = pending ? vs.find(x => x.name === pending) : live;
+  const watch = pending ? null : accountWatchText(ACCOUNT_WATCH);
   const cls = ["acct-chip", ACCOUNT_OPEN ? "open" : "", pending ? "busy" : "", failed ? "failed" : "",
-    !pending && v && (v.blocked || v.kind === "dead") ? "out" : "", !pending && v && v.stale ? "stale" : ""].join(" ");
+    !pending && v && (v.blocked || v.kind === "dead") || (watch && watch.alert) ? "out" : "",
+    !pending && v && v.stale ? "stale" : ""].join(" ");
   let met = "";
   let title;
   if (pending) {
@@ -409,6 +435,9 @@ function accountChip(vs, refreshing) {
     met += `<span class="met">${ACCOUNT_MOVE.reason === "login" ? "restarting" : "moving"} ${move.remaining}</span>`;
     title += `. ${move.line}`;
   }
+  if (watch && watch.cut) met += `<span class="met cut">${watch.cut} cut off</span>`;
+  if (watch && watch.lines.length) title += `. ${watch.lines.join(" ")}`;
+  if (watch && watch.tip) title += `\n${watch.tip}`;
   const tail = refreshing ? `<span class="spin" aria-hidden="true">${REFRESH_SVG}</span>`
     : `<span class="caret" aria-hidden="true">▾</span>`;
   return `<button class="${cls}" id="acct-chip" data-k="chip" aria-expanded="${ACCOUNT_OPEN}" title="${esc(title)}">`
@@ -445,6 +474,13 @@ function renderAccounts() {
       + `<div class="acct-rows${busy ? " locked" : ""}" role="radiogroup" aria-label="Claude account for every session">`
       + vs.filter(v => !out.includes(v)).map(v => accountRow(v, t, busy)).join("")
       + accountLoginRow(out) + `</div>`
+      + (() => {
+        const watch = accountWatchText(ACCOUNT_WATCH);
+        return watch && watch.lines.length
+          ? `<div class="acct-foot${watch.alert ? " alert" : ""}" title="${esc(watch.tip)}">`
+            + `${watch.lines.map(esc).join("<br>")}</div>`
+          : "";
+      })()
       + (() => {
         const move = accountMoveText(ACCOUNT_MOVE);
         return move
