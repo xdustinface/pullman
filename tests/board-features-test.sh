@@ -43,11 +43,11 @@ section "the features map follows the config"
 OUT=$(py '
 minimal = load("name = \"rocket\"\n[github]\nrepo = \"acme/rocket\"\n")
 print("minimal", on(minimal))
-owner = config.load(str(fixtures / "owner-board.toml"), cwd=work / "repo")
-print("owner", on(owner))
+full = config.load(str(fixtures / "full-board.toml"), cwd=work / "repo")
+print("full", on(full))
 ')
 expect "minimal ['check_verdicts', 'github']" "a config with only a name and [github] turns on the merge queue, judged by its GitHub checks"
-expect "owner ['accounts', 'app_pair', 'app_run', 'appruns', 'converge', 'coordinator', 'fix', 'gate', 'gate_verdicts', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'trunk_red', 'work_prefix', 'worktrees']" \
+expect "full ['accounts', 'app_pair', 'app_run', 'appruns', 'converge', 'coordinator', 'fix', 'gate', 'gate_verdicts', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'trunk_red', 'work_prefix', 'worktrees']" \
 	"a full config turns on every section it names"
 
 OUT=$(py '
@@ -422,9 +422,9 @@ expect "as shipped check_verdicts github" "as shipped, the example turns on the 
 expect "uncommented ['check_verdicts'] artifacts" "and every commented section in it is valid config that turns its feature on, the one verdict source it names among them"
 expect "enabled lines 0" "it never needs enabled = true, since a section turns its feature on"
 
-section "the owner's block reproduces the board as it was"
+section "the full config's block offers the buttons, commands and verdicts"
 
-# tests/fixtures/owner-board.toml with its config block offers the same buttons,
+# tests/fixtures/full-board.toml with its config block offers the same buttons,
 # types the same commands and reaches the same verdicts as the built-in defaults did.
 OUT=$(py '
 import subprocess, shutil
@@ -432,8 +432,8 @@ import pullman.actions.common
 import pullman.actions.pr_sessions
 from pullman import actions, workflow
 from pullman.providers.worktrees import WorktreeProvider
-owner = config.load(str(fixtures / "owner-board.toml"), cwd=work / "repo")
-f = features.of(owner)
+full = config.load(str(fixtures / "full-board.toml"), cwd=work / "repo")
+f = features.of(full)
 print("buttons", all(f[k] for k in config.ACTION_KEYS + ("gate", "work_prefix", "app_run")))
 sessions.adopt("rocket")
 class Engine:
@@ -450,20 +450,20 @@ tree = work / "repo"
 pulls = [{"number": 7, "branch": "feat/x", "base": "dev"}]
 for action in ("review", "fix", "rebase", "merge"):
     engine = Engine()
-    actions.pr_sessions.session_action(tree, {"pr": "7", "action": action}, cwd=tree, engine=engine, pulls=pulls, actions=owner.actions)
+    actions.pr_sessions.session_action(tree, {"pr": "7", "action": action}, cwd=tree, engine=engine, pulls=pulls, actions=full.actions)
     print(action, engine.sent)
-print("converge", owner.actions.command("converge"))
-print("work", repr(owner.work.prefix), "gate", owner.gate.run)
+print("converge", full.actions.command("converge"))
+print("work", repr(full.work.prefix), "gate", full.gate.run)
 
-# Verdicts, judged in a repo carrying the tier script the owner config names.
-repo = work / "owner-repo"
+# Verdicts, judged in a repo carrying the tier script the config names.
+repo = work / "full-repo"
 (repo / "scripts").mkdir(parents=True)
 shutil.copy(fixtures / "gate-tier.sh", repo / "scripts" / "gate-tier.sh")
 git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
 git("init", "-q", "-b", "dev")
 git("-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", "one")
 git("update-ref", "refs/remotes/origin/dev", "HEAD")
-gate = config.load(str(fixtures / "owner-board.toml"), cwd=repo).gate
+gate = config.load(str(fixtures / "full-board.toml"), cwd=repo).gate
 gate = config.GateConfig(**{**gate.__dict__, "tier_script": repo / "scripts" / "gate-tier.sh"})
 provider = WorktreeProvider(repo, config.WorktreeConfig(), "dev", gate)
 head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -475,12 +475,12 @@ print("hooks pushed", judge("hooks", command="pre-commit run --hook-stage pre-pu
 print("ios fast", judge("ios", gate_tier="fast"))
 print("android full", judge("android"))
 print("red", judge("ios", exit_code=1))
-print("codes", owner.gate.blocked_exit, owner.gate.superseded_exit)
-red = owner.trunk_red
-print("trunk_red", red.script, red.lead, red.session_env, owner.github.verdict)
+print("codes", full.gate.blocked_exit, full.gate.superseded_exit)
+red = full.trunk_red
+print("trunk_red", red.script, red.lead, red.session_env, full.github.verdict)
 
-# The owner config without the block, its gate keys still under [worktrees].
-text = (fixtures / "owner-board.toml").read_text()
+# The full config without the block, its gate keys still under [worktrees].
+text = (fixtures / "full-board.toml").read_text()
 today = text[:text.index("# -- the block")] + text[text.index("# -- end of the block"):]
 today = today.replace("[worktrees]\nenabled  = true\n", "[worktrees]\nenabled  = true\ngate_dir = \".gate-runs\"\ngates = [\"ios\"]\ngate_command = \"x\"\nverify_command = \"y\"\n")
 try:
@@ -688,17 +688,17 @@ JS
 	expect "unknown false" "and calls nothing stacked while the trunk is unknown"
 fi
 
-section "the owner's config reproduces the machine panel"
+section "the full config supplies the machine panel"
 
-# The owner's config supplies the reserved lanes, IDE builds and process
+# The full config supplies the reserved lanes, IDE builds and process
 # patterns that were once built in.
 OUT=$(py '
 from pullman import lanes
 from pullman.providers.processes import classify, interactive_builds, matches, parse_ps
-owner = config.load(str(fixtures / "owner-board.toml"), cwd=work / "repo")
-pool = owner.pools_of("slots")[0]
+full = config.load(str(fixtures / "full-board.toml"), cwd=work / "repo")
+pool = full.pools_of("slots")[0]
 print("agents", lanes.agent_cap(pool.total, pool.reserve), lanes.agent_cap(4, pool.reserve))
-p = owner.processes
+p = full.processes
 rows = parse_ps("""  PID  PPID  %CPU     ELAPSED      TIME    RSS COMMAND
     1     0   0.1 40-02:00:00   0:10.00  12000 /sbin/launchd
  3000     1  60.7 01-04:00:00  90:00.00 900000 /Applications/Android Studio.app/Contents/MacOS/studio
@@ -714,8 +714,8 @@ print("gradle", p.gradle_markers)
 ')
 expect "agents 4 2" "the build lanes hold two back for interactive builds, as the constant did"
 expect "apps [('Android Studio', 'Android Studio is running Gradle work'), ('Xcode', 'Xcode build')]" \
-	"a Studio build and an Xcode build are the owner's, labelled as before"
-expect "tippecanoe tippecanoe None" "tippecanoe is still watched, from the owner's own patterns rather than the defaults"
+	"a Studio build and an Xcode build are the user's, labelled by the config's IDE rules"
+expect "tippecanoe tippecanoe None" "tippecanoe is watched, from the config's own patterns rather than the defaults"
 expect "gradle ('gradle', 'android-build')" "and the android-build recipe still marks a Gradle lane"
 
 section "a board with no gate words no gate"

@@ -361,7 +361,7 @@ repo_root = "$REPO"
 
 [worktrees]
 
-# The owner's gate rules (tests/fixtures/owner-board.toml), judged on one label.
+# The full config's gate rules (tests/fixtures/full-board.toml), judged on one label.
 [gate]
 dir = ".gate-runs"
 labels = ["ios"]

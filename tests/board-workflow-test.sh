@@ -150,9 +150,9 @@ print(workflow.snapshot([{'number': 10, 'head_sha': 'eee555'}], {})['10']['gate'
 	&& pass "a dead pid with no exit file is a failure, not something to wait on" || fail "gate killed: $out"
 # The board's blocked exit code matches the one the gate helper stand-in writes.
 shell_blocked=$(sed -n 's/^GATE_BLOCKED_EXIT=\([0-9]*\).*/\1/p' "$FIXTURES/gate-tree.sh" | head -n 1)
-board_blocked=$(py "print(config.load('$FIXTURES/owner-board.toml', cwd=pathlib.Path('$WORK')).gate.blocked_exit)")
+board_blocked=$(py "print(config.load('$FIXTURES/full-board.toml', cwd=pathlib.Path('$WORK')).gate.blocked_exit)")
 [ -n "$shell_blocked" ] && [ "$shell_blocked" = "$board_blocked" ] \
-	&& pass "the owner's blocked exit code matches gate-tree.sh" \
+	&& pass "the full config's blocked exit code matches gate-tree.sh" \
 	|| fail "blocked exit pin: gate-tree.sh $shell_blocked, board $board_blocked"
 
 echo "== a detached child that has exited is not a running gate =="

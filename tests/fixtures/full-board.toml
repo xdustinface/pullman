@@ -1,10 +1,7 @@
-# The owner's board config, key for key, in neutral names and with its old
-# `[worktrees]` gate keys replaced by the block below. The block gives it the
-# buttons, commands and gate verdicts the board had before every feature was
-# optional, and is the one the PR moving the owner to Pullman pastes in, so keep
-# the two the same. `[processes]`, `[appruns]` and the dev-lane provider are in
-# the form that reproduces what the board used to hard-code, and the same file
-# carries them as replacements. Paths resolve against the test's own checkout.
+# A config that turns every optional section on, with real-world values: three
+# gate labels, two lane pools, extra process patterns, four app-run lanes, a
+# command-backed provider and a trunk-red lead. Tests load it to check the full
+# board is drawn from config alone. Paths resolve against the test's own checkout.
 name      = "rocket"
 repo_root = "."
 
@@ -18,7 +15,7 @@ behind_warn   = 25
 [worktrees]
 enabled  = true
 
-# -- the block that reproduces the board before features were optional --------
+# -- the block: buttons, commands and gate verdicts ----------------------------
 [actions]
 preset = "claude-toolbox"
 
