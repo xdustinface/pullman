@@ -3,8 +3,9 @@ import WebKit
 
 /// The ops board as a macOS application rather than a browser tab.
 ///
-/// The board itself is untouched: this spawns `python3 scripts/board` exactly as
-/// `just board` does and shows the page it serves in a `WKWebView`. What it buys
+/// The board itself is untouched: this spawns `python3 <pullman clone>` in the
+/// project's checkout, as running it by hand does, and shows the page it serves
+/// in a `WKWebView`. What it buys
 /// is what a tab cannot give — a window of its own that ⌘-tab reaches, a trackpad
 /// pinch that does nothing instead of magnifying the page, no page cache to
 /// defeat, and a server whose lifetime is the window's rather than something
@@ -16,17 +17,18 @@ import WebKit
 private enum Shell {
     /// Baked into the bundle by `build.sh`, because a double-clicked `.app` gets
     /// no arguments and no working directory worth the name. This deliberately
-    /// ties a built shell to the checkout that built it, which is the honest
-    /// arrangement for a developer tool run against a specific tree.
-    static let repoRootKey = "PatchlyBoardRepoRoot"
+    /// ties a built shell to one project's main checkout.
+    static let repoRootKey = "PullmanRepoRoot"
+    /// The Pullman clone the server runs from, baked for the same reason.
+    static let homeKey = "PullmanHome"
     /// The interpreter, baked for the same reason and then some. An app launched
     /// from Finder gets launchd's `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`), not
     /// the shell's, so `/usr/bin/env python3` finds Xcode's Python 3.9 rather
-    /// than whichever modern one `just board` uses — and the board imports
+    /// than whichever modern one the shell would use — and the board imports
     /// `tomllib`, which is 3.11+. The build resolves the interpreter it can
     /// prove works and writes the absolute path here, so nothing depends on the
     /// environment the app happens to be launched with.
-    static let pythonKey = "PatchlyBoardPython"
+    static let pythonKey = "PullmanPython"
     /// The building shell's `PATH`, baked for the reason above taken one layer
     /// out. The interpreter is only the first thing launchd's `PATH` hides: the
     /// board shells out to `zmx` for its sessions, `gh` for the pull requests
@@ -35,8 +37,12 @@ private enum Shell {
     /// A board that cannot see them is not an app that fails to start — it is a
     /// board that renders, refuses every session, and reports a machine with
     /// nothing on it, which is worse.
-    static let pathKey = "PatchlyBoardPath"
-    static let windowAutosaveName = "PatchlyBoardWindow"
+    static let pathKey = "PullmanPath"
+    static let windowAutosaveName = "PullmanWindow"
+    /// The bundle's own name, "Pullman · <name>", so each project's window says which it is.
+    static var appName: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Pullman"
+    }
     /// What the page posts to move the window from one of its own bars.
     /// `web/js/terminal.js` names it too, as `WINDOW_DRAG_MESSAGE`.
     static let windowDragMessage = "windowDrag"
@@ -47,7 +53,7 @@ private enum Shell {
 
 // MARK: - The board server
 
-/// The `scripts/board` child process, owned by this app.
+/// The board server child process, owned by this app.
 final class BoardServer {
     enum StartError: LocalizedError {
         case notConfigured
@@ -56,8 +62,8 @@ final class BoardServer {
         var errorDescription: String? {
             switch self {
             case .notConfigured:
-                "This build is missing its repo root or its Python interpreter. "
-                    + "Rebuild it with `just board-app`."
+                "This build is missing its repo root, its Pullman clone or its Python "
+                    + "interpreter. Rebuild it with `pullman/shell/build.sh <repo>`."
             case let .exited(code, output):
                 "The board server exited with status \(code).\n\n\(output)"
             }
@@ -88,13 +94,14 @@ final class BoardServer {
     /// Start the board and call back with the tokenised URL it prints.
     ///
     /// Port 0 rather than the board's default 8787: the shell always runs its own
-    /// server, so it can never collide with a `just board` started by hand, and
+    /// server, so it can never collide with a board started by hand, and
     /// the board reports the port it actually bound rather than the one it was
     /// asked for.
     func start(_ completion: @escaping (Result<URL, Error>) -> Void) {
         guard let root = Bundle.main.object(forInfoDictionaryKey: Shell.repoRootKey) as? String,
+              let home = Bundle.main.object(forInfoDictionaryKey: Shell.homeKey) as? String,
               let python = Bundle.main.object(forInfoDictionaryKey: Shell.pythonKey) as? String,
-              !root.isEmpty, !python.isEmpty
+              !root.isEmpty, !home.isEmpty, !python.isEmpty
         else {
             completion(.failure(StartError.notConfigured))
             return
@@ -105,7 +112,7 @@ final class BoardServer {
         // child pid is python's own and the terminate below reaches the server
         // rather than a surviving wrapper.
         process.executableURL = URL(fileURLWithPath: python)
-        process.arguments = ["scripts/board", "--no-open", "--port", "0", "--exit-with-parent"]
+        process.arguments = [home, "--no-open", "--port", "0", "--exit-with-parent"]
         process.currentDirectoryURL = URL(fileURLWithPath: root)
         process.environment = Self.childEnvironment(
             path: Bundle.main.object(forInfoDictionaryKey: Shell.pathKey) as? String
@@ -294,7 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         config.websiteDataStore = .nonPersistent()
         // Tell the page it is in this window, so it can keep its top-left corner
         // clear of the traffic lights that now float over it. The same page is
-        // served to a browser by `just board`, where there is no title bar and
+        // served to a browser by a board started by hand, where there is no title bar and
         // an inset would be a gap for nothing, so this cannot be assumed in CSS.
         //
         // At document start, or the first paint happens before the class lands
@@ -325,7 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "Patchly Board"
+        window.title = Shell.appName
         // Seamless rather than frameless: the page runs the full height of the
         // window and paints its own background behind the title bar, so there is
         // no separate band in a colour the board did not choose — and the theme
@@ -425,7 +432,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
         appMenu.addItem(
-            withTitle: "Hide Patchly Board",
+            withTitle: "Hide \(Shell.appName)",
             action: #selector(NSApplication.hide(_:)),
             keyEquivalent: "h"
         )
@@ -437,7 +444,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // reaching into a menu is already the deliberate act the hold exists to
         // require.
         appMenu.addItem(
-            withTitle: "Quit Patchly Board",
+            withTitle: "Quit \(Shell.appName)",
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: ""
         )
