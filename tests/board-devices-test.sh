@@ -86,23 +86,23 @@ else
     fail "deviceLanes or appRunLanes is gone, so the page names lanes itself"
 fi
 
-section "the owner's lanes come from its config"
+section "a full config's lanes come from it"
 
 : >"$TOOL_LOG"
 OUT=$(py '
-owner = config.load(str(fixtures / "owner-board.toml"), cwd=repo)
-print("lanes", list(owner.appruns.lane_ids))
-found = actions.runs.list_devices(owner.appruns, repo)
+full = config.load(str(fixtures / "full-board.toml"), cwd=repo)
+print("lanes", list(full.appruns.lane_ids))
+found = actions.runs.list_devices(full.appruns, repo)
 for lane, devices in found["devices"].items():
     print(lane, [(d["id"], d["name"], d["state"], d["virtual"]) for d in devices])
 print("errors", found["errors"])
-print("platforms", [l.platform for l in owner.appruns.lanes])
-print("pair", features.of(owner)["app_pair"])
+print("platforms", [l.platform for l in full.appruns.lanes])
+print("pair", features.of(full)["app_pair"])
 for lane, device in (("mac", "desktop"), ("mac", "phone"), ("ios-device", "latest"), ("ios-sim", "ios15"), ("android", "avd-Pixel_9"), ("android", "bad/serial")):
-    print("run", lane, device, refused(owner, {"platform": lane, "ref": "dev", "device": device}))
-print("run nolane", refused(owner, {"platform": "desktop", "ref": "dev"}))
+    print("run", lane, device, refused(full, {"platform": lane, "ref": "dev", "device": device}))
+print("run nolane", refused(full, {"platform": "desktop", "ref": "dev"}))
 ')
-expect "lanes ['ios-device', 'mac', 'ios-sim', 'android']" "the owner's four lanes come from config, in order"
+expect "lanes ['ios-device', 'mac', 'ios-sim', 'android']" "the four lanes come from config, in order"
 expect "ios-device [('phone', 'iPhone (Test iPhone)', 'available', False)]" \
     "the iPhone lane offers the phone, and reads it available from devicectl by its configured name"
 expect "mac [('desktop', 'This Mac · Desktop app', 'available', False)]" "the Mac lane offers this Mac's desktop app"
@@ -124,8 +124,8 @@ expect "run android bad/serial a device id is 1 to 64 letters, digits or . _ : -
 expect "run nolane platform must be one of ios-device, mac, ios-sim, android" "a lane the config does not name is refused"
 
 OUT=$(PHONE_STATE=unavailable py '
-owner = config.load(str(fixtures / "owner-board.toml"), cwd=repo)
-print("away", actions.runs.list_devices(owner.appruns, repo)["devices"]["ios-device"][0]["state"])
+full = config.load(str(fixtures / "full-board.toml"), cwd=repo)
+print("away", actions.runs.list_devices(full.appruns, repo)["devices"]["ios-device"][0]["state"])
 ')
 expect "away unavailable" "a phone devicectl lists as unavailable reads unavailable"
 

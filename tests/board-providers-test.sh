@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every `[[providers]]` entry is drawn by one generic renderer from the panel
 # shape its command prints (providers/exec_provider.py). Tests the shape the
-# board accepts, how the page draws it, and the owner config's provider.
+# board accepts, how the page draws it, and the full config's provider.
 # Every command is a stub.
 set -uo pipefail
 # shellcheck source=lib.sh
@@ -144,7 +144,7 @@ grep -qF 'panel("exec:dev-lane")' "$PAGE_SRC" &&
 	fail "the page draws one provider by its name" ||
 	pass "no provider is drawn by its name"
 
-section "the owner's dev lane reads as it did, through the generic path"
+section "a command-backed provider reads through the generic path"
 
 cat >"$WORK/repo/scripts/dev-lane.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -164,14 +164,14 @@ EOF
 for state in running idle; do
 	OUT=$(cd "$WORK/repo" && DEV_LANE_STATUS="$WORK/$state.json" py '
 from pullman.providers.exec_provider import ExecProvider
-owner = config.load(str(fixtures / "owner-board.toml"), cwd=work / "repo")
-(provider,) = owner.providers
+full = config.load(str(fixtures / "full-board.toml"), cwd=work / "repo")
+(provider,) = full.providers
 print("name", provider.name, provider.title)
 print(json.dumps(ExecProvider(provider).read()["view"], sort_keys=True))
 ')
 	printf '%s\n' "$OUT" | grep -v '^name' >"$WORK/$state.view"
 	if [ "$state" = running ]; then
-		expect "name dev-lane Dev lane" "the owner's provider keeps its name and title"
+		expect "name dev-lane Dev lane" "the provider keeps its name and title"
 	fi
 done
 OUT=$(py '
