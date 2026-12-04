@@ -182,8 +182,36 @@ def record_switch(
 
 
 def last_switch() -> dict | None:
-    """Returns the latest switch the board made, or None."""
+    """Returns the latest switch the board knows of, or None."""
     return _read_switch()
+
+
+def adopt_switch(at: float, account: str | None, names: list[str]) -> bool:
+    """Takes on a switch the account tool reports and this board did not make.
+
+    Only a switch newer than the board's own record counts, since the tool stamps a board's
+    own switch before the board records it. `names` are owed a move onto `account`.
+    Returns whether the switch was new.
+    """
+    with _record_lock:
+        own = _read_switch()
+        if own is not None and at <= own["at"]:
+            return False
+        with contextlib.suppress(OSError):
+            write_json(
+                _switch_path(),
+                {
+                    "account": account,
+                    "previous": own.get("account") if own else None,
+                    "at": at,
+                    "auto": False,
+                    "why": None,
+                    "outside": True,
+                    "revived": [],
+                },
+            )
+    begin(account, names)
+    return True
 
 
 def owe_revival(names: list[str], now: float | None = None) -> list[str]:
@@ -530,13 +558,13 @@ def _is_claude(command: str) -> bool:
     return _program(command) == "claude"
 
 
-def outlived_login(rows: list[dict], roots: dict[str, int | None], login_at: float) -> list[str]:
-    """Returns the sessions whose root process is known to have started before `login_at`."""
+def started_before(rows: list[dict], roots: dict[str, int | None], at: float) -> list[str]:
+    """Returns the sessions whose root process is known to have started before `at`."""
     started = {row["pid"]: row.get("started") for row in rows}
     return sorted(
         name
         for name, root in roots.items()
-        if root is not None and started.get(root) is not None and started[root] < login_at
+        if root is not None and started.get(root) is not None and started[root] < at
     )
 
 

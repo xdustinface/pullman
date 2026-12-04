@@ -4069,7 +4069,7 @@ cat >"$ACCT/tool" <<'EOF'
 dir="$(dirname "$0")"
 case "$1" in
     status) cat "$dir/status.json" ;;
-    use) echo "use $2" >>"$dir/log"; echo "switched to $2 (x@example.com). New sessions use it at once." ;;
+    use) echo "$*" >>"$dir/log"; echo "switched to $2 (x@example.com). New sessions use it at once." ;;
     refresh) echo "refresh" >>"$dir/log"; sleep 1 ;;
     *) exit 2 ;;
 esac
@@ -4196,6 +4196,29 @@ except actions.common.ActionError as exc:
 [ "$OUT" = "garbage 409" ] && [ "$(grep -c '^use' "$ACCT/log")" = "1" ] \
     && pass "a tool that answers garbage refuses every switch rather than guessing" \
     || fail "garbage status: $OUT"
+
+# The tool's last switch is passed on, so a switch made elsewhere counts, and a switch the
+# board makes by itself names the last one it knows of.
+printf '%s\n' '{"active": "one", "switched_at": 1789000000, "switched_to": "one", "accounts": []}' \
+    >"$ACCT/status.json"
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import json, pathlib
+from pullman.config import AccountsConfig
+from pullman.providers.accounts import AccountsProvider
+p = AccountsProvider(AccountsConfig(command=pathlib.Path('$ACCT/tool')))
+got = p.read()
+print(got['switched_at'], got['switched_to'])
+p.use('two', since=1789000000.7)
+pathlib.Path('$ACCT/status.json').write_text(json.dumps({'accounts': [], 'switched_at': 'soon', 'switched_to': 'a b'}))
+got = p.read()
+print(got['switched_at'], got['switched_to'])
+" 2>&1)
+[ "$OUT" = "$(printf '1789000000 one\nNone None')" ] \
+    && pass "the account tool's last switch is passed on, and a malformed one is dropped" \
+    || fail "switched_at: $OUT"
+[ "$(tail -n 1 "$ACCT/log")" = "use two --since 1789000000" ] \
+    && pass "a switch that names the last one it knows of hands it to the tool" \
+    || fail "tool log: $(cat "$ACCT/log")"
 
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 from pullman.providers.accounts import NAME

@@ -339,10 +339,17 @@ check_noise_seconds = 5.0
 # Claude accounts: which one every session uses, and each one's limits.
 # ---------------------------------------------------------------------------
 # With this section the header carries a chip naming the account every session
-# is on, and the chip opens a panel listing them all with their limits; picking
-# one switches every running and new session to it. `command` is an external
+# is on, and the chip opens a panel listing them all with their limits. Picking
+# one starts new sessions on it at once, and moves running ones over as each
+# comes to rest. `command` is an external
 # account tool that answers `status --json`, `use <name>` and `refresh`. Leave
 # the section out and the header draws no chip.
+#
+# A tool whose `status --json` also reports `switched_at` (epoch seconds) and
+# `switched_to`, the last switch by anyone, lets the board move its sessions
+# after a switch made in a terminal or by another board. One whose `use` takes
+# `--since <epoch>`, refusing when another switch landed after it, keeps two
+# boards sharing the tool from both switching at once.
 #
 # `switch_at` turns on automatic switching: once the account in use reaches this
 # share of its weekly limit, in percent, the board switches to the logged-in

@@ -25,7 +25,8 @@ WARN = "warn"
 CHECK_SECONDS = 30.0
 # Weekly use read longer ago than this is read again before it may keep the account in use.
 LIMITS_FRESH_SECONDS = 600.0
-# The shortest time between a switch, by hand or not, and the next automatic one. Long enough
+# The shortest time between any switch, from this board, another board or a terminal, and the
+# next automatic one. Long enough
 # for the sessions the last switch moved to report the new account's use. Short enough that a
 # wrong pick stalls the board for minutes, not hours.
 SWITCH_GAP_SECONDS = 900.0
@@ -128,6 +129,14 @@ def plan(
     return SWITCH, room[0][1], trigger
 
 
+def cached_status(server) -> dict | None:
+    """Returns the accounts the page last fetched, or None when there are none."""
+    if server.board.accounts is None:
+        return None
+    entry = server.board.cache.peek("accounts")
+    return entry.value if entry is not None and entry.ok else None
+
+
 def consider(server, limit_hit: bool) -> None:
     """Checks the account in use against `switch_at`, and starts a switch or a limits check.
 
@@ -145,16 +154,15 @@ def consider(server, limit_hit: bool) -> None:
     if not limit_hit and now - watch.checked_at < CHECK_SECONDS:
         return
     watch.checked_at = now
-    entry = server.board.cache.peek("accounts")
-    if entry is None or not entry.ok:
+    status = cached_status(server)
+    if status is None:
         return
-    switch = account_moves.last_switch()
+    # The last switch by anyone: this board's own record, or what the account tool reports.
+    own = account_moves.last_switch()
+    known = [at for at in (own and own["at"], status.get("switched_at")) if at]
+    last = max(known) if known else None
     verdict, target, why = plan(
-        entry.value,
-        switch_at,
-        limit_hit=limit_hit,
-        last_switch_at=switch["at"] if switch else None,
-        now=now,
+        status, switch_at, limit_hit=limit_hit, last_switch_at=last, now=now
     )
     if verdict == STAY:
         watch.warning = None
@@ -171,19 +179,23 @@ def consider(server, limit_hit: bool) -> None:
                 return
             watch.switching = threading.Thread(
                 target=_switch,
-                args=(server, provider, target, why),
+                args=(server, provider, target, why, last or 0.0),
                 name="board-account-switch",
                 daemon=True,
             )
             watch.switching.start()
 
 
-def _switch(server, provider, target: str, why: str) -> None:
+def _switch(server, provider, target: str, why: str, since: float) -> None:
+    """Switches to `target`, refused by the account tool if anyone switched after `since`.
+
+    That refusal is what stops two boards that decided at once from both switching.
+    """
     watch: Watch = server.account_watch
     try:
-        account_action(provider, {"op": "use", "name": target}, why=why)
+        result = account_action(provider, {"op": "use", "name": target}, why=why, since=since)
         watch.warning = None
-        print(f"board: switched to {target} by itself: {why}", flush=True)
+        print(f"board: {why}: {result.message}", flush=True)
     except ActionError as exc:
         watch.failed_at = time.time()
         watch.warning = f"The automatic switch to {target} failed: {exc}."

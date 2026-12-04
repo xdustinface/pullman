@@ -33,6 +33,7 @@ def advance_account_move(
     conversation, so many at once would load the machine.
     """
     rows = owe_login_restarts(server, engine, live_sessions)
+    rows = adopt_outside_switch(server, engine, live_sessions, rows)
     rows = find_cut_off(server, engine, live_sessions, facts, rows)
     account_auto.consider(
         server, limit_hit=account_auto.CUT_ACTIVE in server.account_watch.cut_off.values()
@@ -128,6 +129,30 @@ def advance_account_move(
     }
 
 
+def adopt_outside_switch(server, engine, live_sessions: list, rows: list[dict] | None):
+    """Owes a move to the sessions a switch this board did not make left on the old account.
+
+    The account tool reports the last switch by anyone: a terminal, or another board. Only
+    sessions whose process started before it are owed one. Returns the process table if read.
+    """
+    status = account_auto.cached_status(server)
+    at = status and status.get("switched_at")
+    if not at:
+        return rows
+    own = account_moves.last_switch()
+    if own is not None and at <= own["at"]:
+        return rows
+    rows = rows or account_moves.process_table()
+    if rows is None:
+        # Which sessions predate it cannot be told yet, so the next poll tries again.
+        return rows
+    roots = {s.name: engine.launched(s.name)[1] for s in live_sessions}
+    account = status.get("switched_to") or status.get("active")
+    if account_moves.adopt_switch(at, account, account_moves.started_before(rows, roots, at)):
+        print(f"board: took on a switch to {account} made outside this board", flush=True)
+    return rows
+
+
 def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[dict] | None):
     """Finds the sessions a usage limit cut off, and owes a move to those on the old account.
 
@@ -187,7 +212,7 @@ def owe_login_restarts(server, engine, live_sessions: list) -> list[dict] | None
     if not login_at:
         return rows
     roots = {s.name: engine.launched(s.name)[1] for s in live_sessions}
-    account_moves.owe_restart(account_moves.outlived_login(rows, roots, login_at), login_at)
+    account_moves.owe_restart(account_moves.started_before(rows, roots, login_at), login_at)
     return rows
 
 

@@ -1305,7 +1305,7 @@ class Provider:
     def read(self):
         return {'accounts': [{'name': 'home', 'logged_in': True, 'active': True},
                              {'name': 'work', 'logged_in': True, 'active': False}]}
-    def use(self, name): self.used.append(name); return 'switched'
+    def use(self, name, since=None): self.used.append(name); return 'switched'
 class Engine:
     def live(self):
         return [sessions.Session(name=n, pr='1', kind='main', touched=0.0) for n in ('rocket-pr-1', 'rocket-work-abcd')]
@@ -1884,7 +1884,7 @@ class Provider:
         self.accounts = accounts
         self.used, self.refreshes, self.fail = [], 0, None
     def read(self): return {'active': None, 'accounts': self.accounts}
-    def use(self, name):
+    def use(self, name, since=None):
         if self.fail: raise RuntimeError(self.fail)
         self.used.append(name)
         for x in self.accounts: x['active'] = x['name'] == name
@@ -1958,6 +1958,52 @@ expect "retry []" "and is not tried again straight away"
 expect "retried ['work']" "but is once the retry time has passed"
 expect "warned [] Home reached 95% of its weekly limit, and no other account has room: one needs to be logged in, answering, and at most 70% through its week." \
 	"with no account to switch to, the header shows why"
+
+echo "== a switch made outside the board moves its sessions too =="
+# The account tool reports the last switch by anyone. One newer than the board's own record
+# is taken on, and the sessions that started before it are owed a move.
+out=$(py "
+import time, types
+from pullman import account_auto, account_mover, cache, sessions, account_moves as m
+m._path().unlink(missing_ok=True); m._switch_path().unlink(missing_ok=True)
+at = 5000.0
+rows = [{'pid': 10, 'ppid': 1, 'command': 'bash', 'started': 4000.0},
+        {'pid': 20, 'ppid': 1, 'command': 'bash', 'started': 6000.0}]
+m.process_table = lambda: rows
+class Engine:
+    def launched(self, name): return (None, {'rocket-pr-1': 10, 'rocket-pr-2': 20}[name])
+live = [sessions.Session(name=n, pr=n[-1], kind='main', touched=0.0) for n in ('rocket-pr-1', 'rocket-pr-2')]
+def server_with(status):
+    c = cache.Cache('outside-test')
+    c.get('accounts', 3600, lambda: status, blocking=True)
+    board = types.SimpleNamespace(accounts=object(), cache=c)
+    return types.SimpleNamespace(board=board, account_watch=account_auto.Watch(), move_waiting={})
+status = {'active': 'work', 'accounts': [], 'switched_at': at, 'switched_to': 'work'}
+account_mover.adopt_outside_switch(server_with(status), Engine(), live, None)
+own, rec = m.last_switch(), m.pending()
+print('taken', own['account'], own['at'], own['outside'], own['auto'], rec['account'], rec['sessions'])
+m.settle(moved=['rocket-pr-1'])
+account_mover.adopt_outside_switch(server_with(status), Engine(), live, None)
+print('once', m.pending()['sessions'], m.pending()['moved'])
+m.record_switch('home', 'work', now=at + 100)
+account_mover.adopt_outside_switch(server_with(dict(status, switched_at=at + 50)), Engine(), live, None)
+print('older', m.last_switch()['account'])
+account_mover.adopt_outside_switch(server_with(dict(status, switched_at=at + 200, switched_to=None)), Engine(), live, None)
+print('unnamed', m.last_switch()['account'], m.last_switch()['previous'])
+m.process_table = lambda: None
+m.record_switch('home', 'work', now=at + 300)
+account_mover.adopt_outside_switch(server_with(dict(status, switched_at=at + 400)), Engine(), live, None)
+print('blind', m.last_switch()['at'])
+account_mover.adopt_outside_switch(server_with({'active': 'work', 'accounts': [], 'switched_at': None}), Engine(), live, None)
+print('none', m.last_switch()['at'])
+")
+expect "taken work 5000.0 True False work ['rocket-pr-1']" \
+	"a newer switch from the account tool is taken on, and only the sessions started before it are owed a move"
+expect "once [] ['rocket-pr-1']" "and taken on once, not again on every poll"
+expect "older home" "a switch older than the board's own record is not taken on, so its own switch is never doubled"
+expect "unnamed work home" "with no account named, the active one is used, and the account left is kept"
+expect "blind 5300.0" "a process table that could not be read takes nothing on yet, so the next poll tries again"
+expect "none 5300.0" "a tool that reports no switch changes nothing"
 
 echo "== a relaunch keeps the model the conversation is on =="
 # A relaunch takes the model from the conversation, so a `/model` switch survives.
@@ -2144,7 +2190,7 @@ print('rows', len(rows), rows[2]['pid'], rows[2]['ppid'], rows[2]['uid'], rows[2
 login = platforms.login_started(rows)
 print('login', time.strftime('%d %H:%M:%S', time.localtime(login)))
 roots = {'rocket-pr-1': 202, 'rocket-pr-2': 404, 'rocket-pr-3': 999, 'rocket-pr-4': None}
-print('outlived', m.outlived_login(rows, roots, login))
+print('outlived', m.started_before(rows, roots, login))
 print('nologin', platforms.login_started([r for r in rows if r['pid'] != 101 and r['pid'] != 102]))
 
 # The sections above leave a move behind in the shared state.
