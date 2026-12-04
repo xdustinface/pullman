@@ -10,12 +10,15 @@ from .claude import _brief, _claude_launch, _conversation_path, conversation_hom
 from .common import ActionError, ActionResult
 
 
-def account_action(provider, payload: dict, why: str | None = None) -> ActionResult:
+def account_action(
+    provider, payload: dict, why: str | None = None, since: float | None = None
+) -> ActionResult:
     """Switches the Claude account every session uses, or checks every account's limits.
 
     A running Claude keeps the token it holds, so each session live at the switch
     is recorded as owed a move and restarted once at rest (`account_moves`). `why`
-    marks a switch the board made by itself.
+    marks a switch the board made by itself, and `since` has the account tool refuse it
+    when another switch landed after that time.
     """
     op = payload.get("op")
     if op == "refresh":
@@ -44,7 +47,7 @@ def account_action(provider, payload: dict, why: str | None = None) -> ActionRes
         return ActionResult(True, 0, f"{name} is already the active account", [])
     previous = next((n for n, a in known.items() if a.get("active")), None)
     try:
-        provider.use(name)
+        provider.use(name, since)
     except (RuntimeError, ValueError) as exc:
         raise ActionError(str(exc), 409) from exc
     account_moves.record_switch(name, previous, why)

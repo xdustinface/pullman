@@ -33,20 +33,28 @@ class AccountsProvider:
             raise RuntimeError(f"the account tool did not print JSON: {exc}") from exc
         if not isinstance(payload, dict) or not isinstance(payload.get("accounts"), list):
             raise RuntimeError("the account tool's status has no accounts list")
+        at, to = payload.get("switched_at"), payload.get("switched_to")
         return {
             "active": payload.get("active"),
             "accounts": [a for a in payload["accounts"] if isinstance(a, dict)],
             "refreshing": self.refreshing(),
+            # The last switch by anyone: this board, another board or a terminal.
+            "switched_at": at if isinstance(at, int | float) and not isinstance(at, bool) else None,
+            "switched_to": to if isinstance(to, str) and NAME.match(to) else None,
         }
 
-    def use(self, name: str) -> str:
+    def use(self, name: str, since: float | None = None) -> str:
         """Switches every session to `name` and returns the tool's last line of output.
 
-        Can take minutes: the tool verifies the login and may wait on its own lock.
+        With `since`, the tool refuses when another switch landed after it. Can take
+        minutes: the tool verifies the login and may wait on its own lock.
         """
         if not NAME.match(name):
             raise ValueError(f"{name!r} is not an account name")
-        out = run([str(self.cfg.command), "use", name], timeout=240)
+        argv = [str(self.cfg.command), "use", name]
+        if since is not None:
+            argv += ["--since", str(int(since))]
+        out = run(argv, timeout=240)
         return out.strip().splitlines()[-1] if out.strip() else f"switched to {name}"
 
     def refresh(self) -> bool:
