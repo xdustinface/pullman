@@ -59,7 +59,7 @@ section "each project gets its own app, named and rooted by its config"
 WORK=$(mktemp -d "$TMPDIR/app.XXXXXX")
 for project in rocket comet; do
 	git init -q "$WORK/$project"
-	printf 'name = "%s"\n' "$project" >"$WORK/$project/.board.toml"
+	printf 'name = "%s"\n' "$project" >"$WORK/$project/.pullman.toml"
 	git -C "$WORK/$project" add -A
 	git -C "$WORK/$project" commit -qm init
 done
