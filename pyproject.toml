@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pullman-board"
+version = "0.1.0"
+description = "A local ops board for a GitHub repo: build lanes, the PR queue, worktrees, Claude sessions and the merge queue in one page."
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+pullman = "pullman.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["pullman", "pullman.*"]
+
+[tool.setuptools.package-data]
+pullman = [
+    "board.example.toml",
+    "attach-session.sh",
+    "prompts/*.md",
+    "shell/*",
+    "web/**/*",
+]

@@ -17,7 +17,8 @@ section "a trimmed backlog still describes the right terminal"
 # A reader attaching after the trim must still be told the modes the program set
 # at the top of the stream, or the terminal renders but cannot scroll.
 probe "the modes survive a trim that discards the bytes that set them" '
-import time, terminals
+import time
+from pullman import terminals
 terminals.BACKLOG_BYTES = 4096
 
 child = (
@@ -54,7 +55,8 @@ finally:
 '
 
 probe "an untrimmed backlog is replayed as-is" '
-import time, terminals
+import time
+from pullman import terminals
 terminals.BACKLOG_BYTES = 4096
 
 term = terminals.Terminal("probe", ["python3", "-c", "import sys, time; sys.stdout.write(chr(27) + \"[?1049h\" + \"hello\"); sys.stdout.flush(); time.sleep(30)"])
@@ -74,7 +76,8 @@ section "what is replayed is the current state, not the first thing seen"
 
 # A mode turned back off is replayed off, or the reader keeps sending mouse events.
 probe "a mode set and then reset is replayed as reset" '
-import time, terminals
+import time
+from pullman import terminals
 terminals.BACKLOG_BYTES = 4096
 
 child = (
@@ -101,7 +104,8 @@ finally:
 '
 
 probe "every mode in a multi-parameter escape is carried" '
-import time, terminals
+import time
+from pullman import terminals
 terminals.BACKLOG_BYTES = 4096
 
 child = (
@@ -128,7 +132,8 @@ finally:
 
 # An escape can straddle a read boundary.
 probe "an escape split across two reads is still seen" '
-import time, terminals
+import time
+from pullman import terminals
 terminals.BACKLOG_BYTES = 4096
 
 child = (
@@ -157,7 +162,8 @@ section "a reader that falls behind never has bytes trimmed out from under it"
 
 # The trim never cuts bytes a registered reader has not consumed.
 probe "a lagging registered reader still receives every byte" '
-import time, terminals
+import time
+from pullman import terminals
 
 terminals.BACKLOG_BYTES = 64 * 1024
 child = (
@@ -183,7 +189,8 @@ finally:
 '
 
 probe "with nobody registered, the backlog stays bounded as before" '
-import time, terminals
+import time
+from pullman import terminals
 
 terminals.BACKLOG_BYTES = 64 * 1024
 child = (
@@ -207,7 +214,8 @@ finally:
 
 # Past the runaway cap the trim proceeds over a stalled reader, reported as a gap.
 probe "a reader that never consumes is overridden at the runaway cap" '
-import time, terminals
+import time
+from pullman import terminals
 
 terminals.BACKLOG_BYTES = 64 * 1024
 terminals.RUNAWAY_BACKLOG_BYTES = 128 * 1024
@@ -234,7 +242,8 @@ section "the program never starts up believing it is 80x24"
 # The child must read its intended size from the first instruction, never the
 # fresh pty's 80x24. Repeated, since a race usually won passes a single run.
 probe "the very first thing a child reads is the size it was created at" '
-import time, terminals
+import time
+from pullman import terminals
 
 # Prints its window size before doing anything else, as the attach would read it.
 child = (
@@ -267,7 +276,7 @@ print("ok")
 
 # The recorded size matches the child's, so a resize to that size is deduped.
 probe "the terminal records the size its child set, clamped the same way" '
-import terminals
+from pullman import terminals
 
 term = terminals.Terminal("probe", ["python3", "-c", "import time; time.sleep(30)"], size=(41, 192))
 try:
@@ -289,7 +298,7 @@ section "a re-attached reader carries on rather than repainting"
 
 # A cursor at the live edge gets nothing, so a kept terminal is never redrawn twice.
 probe "a cursor at the live edge is served nothing, while no cursor is served everything" '
-import terminals
+from pullman import terminals
 
 term = terminals.Terminal("probe", ["python3", "-c", "import time; time.sleep(30)"])
 try:
@@ -313,7 +322,7 @@ finally:
 
 # An offset is honoured only for the pty it was measured in.
 probe "a position from another pty is refused rather than trusted" '
-import terminals
+from pullman import terminals
 
 term = terminals.Terminal("probe", ["python3", "-c", "import time; time.sleep(30)"])
 try:
@@ -332,7 +341,8 @@ section "history outlives the pty that produced it"
 # A pty replays only what the session still holds, so the board keeps its own
 # copy. The record ends where the live replay begins, so no seam shows twice.
 probe "a replaced pty keeps the history its successor cannot replay" '
-import pathlib, tempfile, time, cache, terminals
+import pathlib, tempfile, time
+from pullman import cache, terminals
 
 tmp = pathlib.Path(tempfile.mkdtemp())
 cache.cache_dir = lambda name: tmp
@@ -369,7 +379,8 @@ finally:
 
 # Bytes trimmed off a long-lived pty's backlog are still served from the transcript.
 probe "a pty that outlives its own backlog still serves what it dropped" '
-import pathlib, tempfile, time, cache, terminals
+import pathlib, tempfile, time
+from pullman import cache, terminals
 
 tmp = pathlib.Path(tempfile.mkdtemp())
 cache.cache_dir = lambda name: tmp
@@ -410,7 +421,7 @@ finally:
 
 # The replay strips erase-display sequences, which would wipe everything above them.
 probe "a replayed transcript cannot erase itself on the way in" '
-import terminals
+from pullman import terminals
 
 # Every spelling of erase-display, since a missed one still loses everything above it.
 for spelling in (b"\x1b[J", b"\x1b[0J", b"\x1b[1J", b"\x1b[2J", b"\x1b[3J"):
@@ -438,7 +449,8 @@ print("ok")
 # A stream's first chunk is the session's repaint, whose clears would wipe the
 # replayed history, so a reader can start at the live edge instead.
 probe "the live edge skips the backlog entirely, and a live read still resumes from it" '
-import pathlib, tempfile, time, cache, terminals
+import pathlib, tempfile, time
+from pullman import cache, terminals
 
 tmp = pathlib.Path(tempfile.mkdtemp())
 cache.cache_dir = lambda name: tmp
@@ -499,14 +511,14 @@ section "the trace records nothing unless asked for"
 probe "with no switch set nothing is traced, and the switch turns it on" '
 import os, pathlib, subprocess, sys, tempfile
 env = {k: v for k, v in os.environ.items() if k != "PATCHLY_BOARD_TRACE"}
-ask = "import terminals; print(terminals.TRACE_ENABLED)"
+ask = "from pullman import terminals; print(terminals.TRACE_ENABLED)"
 got = [subprocess.run([sys.executable, "-c", ask], env=dict(env, **extra), text=True,
                       capture_output=True).stdout.strip()
        for extra in ({}, {"PATCHLY_BOARD_TRACE": "0"}, {"PATCHLY_BOARD_TRACE": "1"})]
 if got != ["False", "False", "True"]:
     raise SystemExit("unset, 0 and 1 gave " + repr(got))
 
-import cache, terminals
+from pullman import cache, terminals
 with tempfile.TemporaryDirectory() as tmp:
     cache.cache_dir = lambda name: pathlib.Path(tmp)
     terminals.TRACE_ENABLED = False
@@ -525,7 +537,8 @@ section "the trace can be lined up with the clock"
 
 # The stamp index maps the page's loss reports to trace offsets, so it rolls with the trace.
 probe "each stamp names a real offset in the trace beside it" '
-import pathlib, tempfile, cache, terminals
+import pathlib, tempfile
+from pullman import cache, terminals
 
 # A directory of its own, so a probe never writes into the trace of a real board.
 with tempfile.TemporaryDirectory() as tmp:
@@ -552,7 +565,8 @@ with tempfile.TemporaryDirectory() as tmp:
 '
 
 probe "the index rolls with the trace it indexes" '
-import pathlib, tempfile, cache, terminals
+import pathlib, tempfile
+from pullman import cache, terminals
 
 with tempfile.TemporaryDirectory() as tmp:
     cache.cache_dir = lambda name: pathlib.Path(tmp)
@@ -582,7 +596,8 @@ section "mouse reporting is filtered out where nothing needs it"
 # Mouse reporting turns a drag into input instead of a selection. Stripping is
 # opt-in, since a multiplexer in between makes the requests its own.
 probe "a mouse-enable request never reaches a reader that strips them" '
-import time, terminals
+import time
+from pullman import terminals
 
 child = (
     "import sys, time;"
@@ -613,7 +628,8 @@ finally:
 
 # A request split by a read boundary is two fragments that neither match alone.
 probe "a mouse-enable request split across two reads is still filtered" '
-import time, terminals
+import time
+from pullman import terminals
 
 child = (
     "import sys, time;"
@@ -638,7 +654,8 @@ finally:
 
 # Only an unfinished escape is held back, briefly. Visible output passes at once.
 probe "output is passed on immediately, with only the unfinished escape held" '
-import time, terminals
+import time
+from pullman import terminals
 
 child = (
     "import sys, time;"
@@ -661,7 +678,8 @@ finally:
 
 # A fragment that cannot become a mode request is released on the same timer.
 probe "a fragment that cannot become a mode request is still released" '
-import time, terminals
+import time
+from pullman import terminals
 
 child = (
     "import sys, time;"
@@ -687,7 +705,8 @@ finally:
 # Holding the first half of a split request until the second arrives keeps the
 # escape from reassembling in the reader after an idle gap.
 probe "a mouse request split by a read boundary AND an idle gap is filtered" '
-import time, terminals
+import time
+from pullman import terminals
 
 child = (
     "import sys, time;"
@@ -715,7 +734,8 @@ finally:
 
 # A terminal that has not asked for the filter is untouched.
 probe "a terminal that does not strip passes mouse reporting straight through" '
-import time, terminals
+import time
+from pullman import terminals
 
 child = (
     "import sys, time;"
@@ -740,7 +760,8 @@ section "a terminal somebody is reading is never swept"
 
 # A terminal that is only being read, never typed into, is not swept.
 probe "a registered reader keeps its terminal, however long since anything was typed" '
-import time, terminals
+import time
+from pullman import terminals
 
 pool = terminals.Terminals()
 term = pool.open("probe", ["python3", "-c", "import time; time.sleep(30)"])
@@ -759,7 +780,8 @@ finally:
 '
 
 probe "a terminal nobody is reading is still swept" '
-import time, terminals
+import time
+from pullman import terminals
 
 pool = terminals.Terminals()
 term = pool.open("probe", ["python3", "-c", "import time; time.sleep(30)"])
@@ -774,7 +796,8 @@ finally:
 '
 
 probe "a reader mid-reconnect still holds its terminal" '
-import time, terminals
+import time
+from pullman import terminals
 
 pool = terminals.Terminals()
 term = pool.open("probe", ["python3", "-c", "import time; time.sleep(30)"])
@@ -792,7 +815,8 @@ finally:
 '
 
 probe "being read counts as activity" '
-import time, terminals
+import time
+from pullman import terminals
 
 term = terminals.Terminal("probe", ["python3", "-c", "import time; time.sleep(30)"])
 try:
@@ -811,7 +835,7 @@ section "a resume cursor is only believed in the pty that issued it"
 
 # An offset from another pty is refused rather than read as already up to date.
 probe "two terminals do not share a cursor space" '
-import terminals
+from pullman import terminals
 
 a = terminals.Terminal("a", ["python3", "-c", "import time; time.sleep(5)"])
 b = terminals.Terminal("b", ["python3", "-c", "import time; time.sleep(5)"])
@@ -825,7 +849,8 @@ finally:
 '
 
 probe "a cursor from an older pty is refused, and its own is kept" '
-import time, terminals
+import time
+from pullman import terminals
 
 child = "import sys, time; sys.stdout.write(chr(120) * 5000); sys.stdout.flush(); time.sleep(30)"
 term = terminals.Terminal("probe", ["python3", "-c", child])
@@ -858,7 +883,8 @@ section "a reader reconnecting does not lose the bytes in flight"
 
 # The trim's floor holds while a browser reconnects and briefly has no reader registered.
 probe "the floor survives the window between one stream and the next" '
-import time, terminals
+import time
+from pullman import terminals
 terminals.BACKLOG_BYTES = 4096
 
 child = (
@@ -890,7 +916,8 @@ finally:
 '
 
 probe "a parked reader stops holding the buffer once its grace is up" '
-import time, terminals
+import time
+from pullman import terminals
 terminals.BACKLOG_BYTES = 4096
 terminals.READER_GRACE_SECONDS = 0.0
 
@@ -917,7 +944,7 @@ finally:
 '
 
 probe "a resuming reader is registered where it left off, not at the front" '
-import terminals
+from pullman import terminals
 
 child = "import time; time.sleep(30)"
 term = terminals.Terminal("probe", ["python3", "-c", child])
@@ -940,7 +967,7 @@ section "a filtered mouse request is still remembered"
 
 # A filtered mouse request is still recorded, so the wheel reaches a program that asked.
 probe "the request is recorded on the way out, and its reset taken back" '
-import terminals
+from pullman import terminals
 t = terminals.Terminal.__new__(terminals.Terminal)
 t.mouse_tail = b""; t.mouse_tail_at = 0.0; t.wants_mouse = False
 kept = t._strip_mouse_reporting(b"\x1b[?1049;1000;1002;1006h after")
@@ -963,13 +990,14 @@ section "a fresh terminal can say whether the far side is fullscreen"
 # History decides record-or-nothing right after opening, so it waits for the
 # attach's first bytes to see the alternate screen.
 probe "the alternate screen is seen through the wait" '
-import terminals
+from pullman import terminals
 terms = terminals.Terminals()
 t = terms.open("probe-alt-fs", ["/bin/sh", "-c", "printf \"\\033[?1049h\"; sleep 2"])
 print("ok" if t.on_alternate_screen(wait=1.0) else "mode never seen")'
 
 probe "plain output settles it as classic without waiting out the clock" '
-import terminals, time
+import time
+from pullman import terminals
 terms = terminals.Terminals()
 t = terms.open("probe-alt-classic", ["/bin/sh", "-c",
     "head -c 4000 /dev/zero | tr \"\\0\" x; sleep 2"])
@@ -979,7 +1007,7 @@ if t.on_alternate_screen(wait=5.0):
 print("ok" if time.monotonic() - start < 4.0 else "waited the whole clock")'
 
 probe "a silent session times out to classic" '
-import terminals
+from pullman import terminals
 terms = terminals.Terminals()
 t = terms.open("probe-alt-silent", ["/bin/sh", "-c", "sleep 3"])
 print("ok" if not t.on_alternate_screen(wait=0.2) else "silence read as fullscreen")'
@@ -988,7 +1016,8 @@ section "a closed terminal leaves no zombie behind"
 
 # Closing reaps the program's exit status once it has exited, leaving no zombie.
 REAP_PROBE_HELPERS='
-import os, subprocess, time, terminals
+import os, subprocess, time
+from pullman import terminals
 
 def uncollected(terms):
     """The terminals whose program is still in the process table as our child."""
@@ -1034,7 +1063,8 @@ section "a terminal opens while another thread holds a lock"
 # A forked child must start while another thread holds the warnings lock. The
 # holder lets go after a second, since Python's fork warning waits on it too.
 probe "the program starts while another thread holds the warnings lock" '
-import threading, time, warnings, terminals
+import threading, time, warnings
+from pullman import terminals
 held = threading.Event()
 def hold():
     warnings._acquire_lock()

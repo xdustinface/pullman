@@ -7,13 +7,13 @@ repos:
         args: [--check]
 
   # Warnings and errors only: `A && pass || fail` is the tests' idiom, and
-  # shellcheck reports it as info. `shell/` is not yet clean.
+  # shellcheck reports it as info. `pullman/shell/` is not yet clean.
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.11.0.1
     hooks:
       - id: shellcheck
         args: [-x, --severity=warning]
-        exclude: ^shell/
+        exclude: ^pullman/shell/
 
   # The suite starts real boards and takes minutes, so it runs on push.
   - repo: local

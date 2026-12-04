@@ -9,7 +9,8 @@ WORK=$(mktemp -d)
 # Every snippet adopts a throwaway state directory and the `rocket` board name.
 py() {
     PYTHONPATH="$BOARD" python3 -c "
-import pathlib, config, sessions, state
+import pathlib
+from pullman import config, sessions, state
 state.adopt(pathlib.Path('$WORK/state'))
 sessions.adopt('rocket')
 TOOLBOX = config.ActionsConfig(config.ACTION_PRESETS['claude-toolbox'])
@@ -18,7 +19,7 @@ $1" 2>&1
 
 echo "== reading a verdict off the review's screen =="
 out=$(py "
-import workflow
+from pullman import workflow
 ready = '''PR #389: some title
 READY TO MERGE
 **Verification:** not run by this review.'''
@@ -67,7 +68,7 @@ print(workflow.parse_verdict(prose))
 
 echo "== verdicts are keyed to the commit they judged =="
 out=$(py "
-import workflow
+from pullman import workflow
 workflow.record_review('42', 'ready', 'aaa111')
 snap = workflow.snapshot([{'number': 42, 'head_sha': 'aaa111'}], {})
 print(snap['42']['review'], snap['42'].get('review_stale'))
@@ -83,7 +84,7 @@ print(workflow.snapshot([{'number': 42, 'head_sha': 'bbb222'}], {}))
 
 echo "== a live pane settles the verdict, and running is the honest default =="
 out=$(py "
-import workflow
+from pullman import workflow
 snap = workflow.snapshot([{'number': 7, 'head_sha': 'ccc333'}], {'7': 'still thinking...'})
 print(snap['7']['review'])
 pane = 'ADDRESS FIRST: one thing' + chr(10) + '**Verification:** not run.'
@@ -99,7 +100,7 @@ print(snap['7']['review'], '(persisted after the session is gone)')
 
 echo "== the findings outlive the session that printed them =="
 out=$(py "
-import workflow
+from pullman import workflow
 pane = 'ADDRESS FIRST: the cache rebuilds per frame' + chr(10) + '**Verification:** not run.'
 workflow.snapshot([{'number': 71, 'head_sha': 'fff666'}], {'71': pane})
 print(repr(workflow.review_text('71')[:13]))
@@ -116,7 +117,8 @@ print(repr(workflow.review_text('../../etc/passwd')))
 
 echo "== gate runs =="
 out=$(py "
-import workflow, os
+import os
+from pullman import workflow
 from pathlib import Path
 exit_file = Path('$WORK/state/workflow/gate-9.exit')
 workflow.record_gate('9', os.getpid(), 'ddd444', '$WORK/state/workflow/gate-9.log', str(exit_file), 70, 71)
@@ -157,7 +159,7 @@ echo "== a detached child that has exited is not a running gate =="
 # An exited detached child is reaped, since a zombie still answers the liveness probe.
 out=$(py "
 import os, subprocess, time
-import workflow
+from pullman import workflow
 child = subprocess.Popen(['true'])
 for _ in range(50):
     if os.waitpid(child.pid, os.WNOHANG) != (0, 0):
@@ -171,7 +173,8 @@ print('reaped' if not workflow._pid_alive(child.pid) else 'alive')
 
 out=$(py "
 import os, subprocess, time
-import actions.common
+import pullman.actions.common
+from pullman import actions
 running = subprocess.Popen(['sleep', '30'])
 done = subprocess.Popen(['true'])
 try:
@@ -199,7 +202,9 @@ finally:
 
 echo "== the gate starter refuses what it must =="
 out=$(py "
-import actions.common, actions.gate
+import pullman.actions.common
+import pullman.actions.gate
+from pullman import actions
 from pathlib import Path
 gate = config.GateConfig(run='true')
 for payload, cwd, g in [({'pr': '9; rm -rf /'}, Path('$WORK'), gate), ({'pr': '9'}, None, gate),
@@ -213,7 +218,9 @@ for payload, cwd, g in [({'pr': '9; rm -rf /'}, Path('$WORK'), gate), ({'pr': '9
 
 # Shell syntax in a worktree path stays a name. An empty HOME keeps any real profile out.
 out=$(py "
-import os, time, actions.gate, workflow
+import os, time
+import pullman.actions.gate
+from pullman import actions, workflow
 from pathlib import Path
 os.environ['HOME'] = '$WORK/gate-home'
 os.chdir('$WORK')
@@ -235,7 +242,9 @@ print('injected', sorted(p.name for p in Path('$WORK').iterdir() if p.name in ('
 
 echo "== eviction closes a window on a conversation, never loses it =="
 out=$(py "
-import actions.claude, workflow, re
+import re
+import pullman.actions.claude
+from pullman import actions, workflow
 from pathlib import Path
 Path.home = lambda: Path('$WORK/home')
 
@@ -269,7 +278,8 @@ print('fresh-mints-new', minted(replaced) != minted(replaced2))
 
 echo "== the merge button's action =="
 out=$(py "
-import actions.pr_sessions
+import pullman.actions.pr_sessions
+from pullman import actions
 from pathlib import Path
 
 class Sess:
@@ -349,9 +359,11 @@ print('work-ignored', merge(t).command[0])
 
 echo "== a run's device is validated before anything runs =="
 out=$(py "
-import actions.common, actions.runs
+import pullman.actions.common
+import pullman.actions.runs
+from pullman import actions
 from pathlib import Path
-from config import AppRunConfig, AppRunDevice, AppRunLane
+from pullman.config import AppRunConfig, AppRunDevice, AppRunLane
 LANES = (
     AppRunLane('ios-device', 'iPhone', 'ios', devices=(AppRunDevice('phone', 'iPhone'),)),
     AppRunLane('ios-sim', 'Simulator', 'ios', devices=(AppRunDevice('se', 'iPhone SE', True),)),
@@ -390,9 +402,11 @@ echo "runner-output-marker"
 RUNNER
 chmod +x "$WORK/fake-runner.sh"
 out=$(py "
-import actions.runs, time, backends
+import time
+import pullman.actions.runs
+from pullman import actions, backends
 from pathlib import Path
-from config import AppRunConfig, AppRunDevice, AppRunLane
+from pullman.config import AppRunConfig, AppRunDevice, AppRunLane
 LANES = (
     AppRunLane('ios-device', 'iPhone', 'ios', devices=(AppRunDevice('phone', 'iPhone'),)),
     AppRunLane('ios-sim', 'Simulator', 'ios', devices=(AppRunDevice('se', 'iPhone SE', True),)),
@@ -417,7 +431,8 @@ echo "== a session list the board could not read is not an idle machine =="
 
 # A failed session read is retried on the next poll, never cached as an empty answer.
 out=$(py "
-import json, time, cache, snapshot, backends, sessions, conversations
+import json, time
+from pullman import cache, snapshot, backends, sessions, conversations
 
 class Boom:
     def live(self): raise sessions.SessionError('zmx did not answer')
@@ -457,7 +472,7 @@ print(json.dumps({
 	|| fail "recovery: $out"
 
 # Unknown and ended are different claims, and only ended invites a park or restart.
-grep -q 'session_unknown' "$BOARD/snapshot.py" \
+grep -q 'session_unknown' "$PKG/snapshot.py" \
 	&& pass "a card whose session state is unknown says so instead of claiming it is closed" \
 	|| fail "an unread session list still renders every card as closed"
 
@@ -465,7 +480,8 @@ echo "== a removal is not undone by a read already under way =="
 
 # A read that started before a dismiss never stores its answer after the dismiss.
 out=$(py "
-import json, threading, time, cache, snapshot, backends, sessions, conversations
+import json, threading, time
+from pullman import cache, snapshot, backends, sessions, conversations
 
 stale = [sessions.Session(name='rocket-pr-9-converge', pr='9', kind='converge', touched=1.0)]
 
@@ -510,7 +526,9 @@ echo "== parking closes the session and keeps the card =="
 # Parking ends the sessions but keeps the card's record, `started_at` included, so
 # the next open resumes rather than typing the prompt again.
 out=$(py "
-import json, pathlib, actions.work, todos, backends
+import json, pathlib
+import pullman.actions.work
+from pullman import actions, todos, backends
 
 class Sess:
     def __init__(s, name, pr, kind): s.name, s.pr, s.kind = name, pr, kind
@@ -552,7 +570,7 @@ print(json.dumps({'idle': res2.message, 'killed': eng2.killed}))
 	&& pass "and a card with nothing running is told so rather than acted on" || fail "park idle: $out"
 
 # A merged pull request's card is drawn from its sessions, so parking would remove it.
-grep -q 'would remove it. Use Remove for that' "$BOARD/server.py" \
+grep -q 'would remove it. Use Remove for that' "$PKG/server.py" \
 	&& pass "parking a merged pull request is refused, not silently turned into a removal" \
 	|| fail "a merged pull request can be parked, which removes its card without saying so"
 
@@ -560,7 +578,8 @@ echo "== a dismissed pull request can be put back =="
 
 # Remove ends the sessions, so the dismissal remembers their kinds.
 out=$(py "
-import json, workflow
+import json
+from pullman import workflow
 workflow.remember_dismissed('467', 'add a second region', ['main', 'converge'])
 workflow.remember_dismissed('316', 'dashboard polish', [])
 first = [e['pr'] for e in workflow.recently_dismissed()]
@@ -579,7 +598,8 @@ echo "== a pin reaches the page that drew the button =="
 
 # A pin is written and read back into the workflow answer.
 out=$(py "
-import json, workflow
+import json
+from pullman import workflow
 pulls = [{'number': 4467, 'head_sha': 'abc'}, {'number': 3316, 'head_sha': 'def'}]
 def pins():
     snap = workflow.snapshot(pulls, {}, {}, set(), {}, {})
@@ -601,7 +621,7 @@ print(json.dumps({'before': before, 'after': after, 'cleared': cleared, 'entry':
 	|| fail "a quiet pinned pull request is dropped from the snapshot: $out"
 
 # The page reads `body.pins`, so the answer must carry it.
-grep -q '"pins": sorted(' "$BOARD/workflow_poll.py" \
+grep -q '"pins": sorted(' "$PKG/workflow_poll.py" \
 	&& pass "the workflow answer carries the pin list the page reads" \
 	|| fail "the workflow answer no longer sends pins, so every pin is written and dropped"
 
@@ -613,7 +633,9 @@ echo "== a second writer is refused, and the session on screen is named =="
 
 # Every kind but `merge` opens in the branch's worktree, so a second kind is a second writer.
 out=$(py "
-import actions.common, actions.pr_sessions, todos
+import pullman.actions.common
+import pullman.actions.pr_sessions
+from pullman import actions, todos
 from pathlib import Path
 
 class Sess:
@@ -720,7 +742,9 @@ echo "== replacing a busy session is refused, and can be insisted past =="
 
 # Replacing an idle session is silent, but a second press never silently ends a working run.
 out=$(py "
-import actions.common, actions.pr_sessions
+import pullman.actions.common
+import pullman.actions.pr_sessions
+from pullman import actions
 from pathlib import Path
 
 class Sess:
@@ -785,7 +809,8 @@ echo "== a replaced conversation stays reachable =="
 
 # Every replaced conversation id is remembered, not only the newest.
 out=$(py "
-import json, workflow
+import json
+from pullman import workflow
 # A pull request no earlier snippet touched, since py() shares one state directory.
 for n in range(8):
     workflow.set_claude_id('77', 'converge', 'cid-%d' % n)
@@ -816,7 +841,9 @@ print(json.dumps({
 
 # A caller's id reaches a shell command, so it is checked against the board's own list.
 out=$(py "
-import actions.common, actions.pr_sessions, workflow
+import pullman.actions.common
+import pullman.actions.pr_sessions
+from pullman import actions, workflow
 from pathlib import Path
 
 class Sess:
@@ -851,7 +878,11 @@ echo "$out" | contains "^unknown refused:" \
 
 # Bringing an older conversation back opens that one, not the session already running.
 out=$(HOME="$WORK/bringback-home" py "
-import actions.claude, actions.common, actions.pr_sessions, time, workflow
+import time
+import pullman.actions.claude
+import pullman.actions.common
+import pullman.actions.pr_sessions
+from pullman import actions, workflow
 from pathlib import Path
 
 class Fake:
@@ -906,7 +937,8 @@ echo "== a dismissal remembers the branch its restore will need =="
 
 # A dismissed pull request's worktree is found by its remembered branch.
 out=$(py "
-import json, workflow
+import json
+from pullman import workflow
 workflow.remember_dismissed('948', 'twelve regional data bundles', ['converge'],
                             branch='feat/regional-bundle-packs')
 workflow.remember_dismissed('4467', 'older one', ['main'])
@@ -929,7 +961,7 @@ print(json.dumps({
 out=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, sys, types
 sys.argv = ['board']
-import server
+from pullman import server
 
 class Snap:
     pull = server.Board.pull
@@ -1039,7 +1071,7 @@ echo "$out" | contains "^session \[PosixPath('/tmp/share-take-in')\]" \
 # never points git at the real repository.
 out=$(PYTHONPATH="$BOARD" python3 -c "
 import os, pathlib, shutil, subprocess
-from providers.worktrees import WorktreeProvider
+from pullman.providers.worktrees import WorktreeProvider
 env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
 root = pathlib.Path('$WORK/wt-real'); fresh = pathlib.Path('$WORK/wt-real-fresh')
 shutil.rmtree(root, ignore_errors=True); shutil.rmtree(fresh, ignore_errors=True); root.mkdir(parents=True)
@@ -1064,7 +1096,9 @@ mkdir -p "$WORK/h5"
 out=$(HOME="$WORK/h5" PYTHONPATH="$BOARD" python3 -c "
 import json, pathlib, sys, types
 sys.argv = ['board']
-import actions.claude, actions.common, server, state, workflow
+import pullman.actions.claude
+import pullman.actions.common
+from pullman import actions, server, state, workflow
 state.adopt(pathlib.Path('$WORK/h5/state'))
 gone = pathlib.Path('$WORK/h5/wt/colocated-occurrence-rows')
 cid = 'merged-converge-cid'
@@ -1144,7 +1178,8 @@ DRAFT='────
 ────
   ⏵⏵ bypass permissions on'
 out=$(REST="$REST" WORKING="$WORKING" MENU="$MENU" DRAFT="$DRAFT" py "
-import os, account_moves as m
+import os
+from pullman import account_moves as m
 at = dict(ended=False, running_claude=True, conversation=True, tree=True, reader=False, turn_open=False,
           busy_below=False, screen=os.environ['REST'], at_rest=True)
 def v(**over):
@@ -1182,7 +1217,7 @@ expect "fresh wait" "one that has only just finished waits until it has been at 
 expect "order leave" "a session that can never move says so, rather than promising a wait"
 
 out=$(py "
-import account_moves as m
+from pullman import account_moves as m
 print('empty', m.typed_but_not_sent('────' + chr(10) + '❯ ' + chr(10) + '────'))
 print('typed', m.typed_but_not_sent('❯ run the gate'))
 rows = [
@@ -1213,7 +1248,8 @@ expect "helpers 31 False" "a language server or caffeinate under a Claude is not
 expect "model opus sonnet None" "the model a running Claude was launched with is carried over"
 
 out=$(py "
-import time, account_moves as m
+import time
+from pullman import account_moves as m
 m.begin('work', ['a', 'b', 'c', 'd'])
 m.settle(moved=['a'], done=['b'], left={'c': 'no conversation'})
 r = m.pending()
@@ -1234,7 +1270,9 @@ expect "replaced home ['a', 'd'] []" "a second switch replaces the move, since e
 # Never `--session-id`: an absent conversation must refuse, not become an empty one.
 mkdir -p "$WORK/home"
 out=$(HOME="$WORK/home" py "
-import actions.accounts, actions.claude, sessions, workflow
+import pullman.actions.accounts
+import pullman.actions.claude
+from pullman import actions, sessions, workflow
 from pathlib import Path
 tree = Path('$WORK/tree'); tree.mkdir(exist_ok=True)
 s = sessions.Session(name='rocket-pr-77', pr='77', kind='main', touched=0.0)
@@ -1253,7 +1291,8 @@ expect "badmodel False" "a model read off a command line never reaches the shell
 
 # Every live session is owed a move, and switching to the account in use moves nothing.
 out=$(py "
-import actions.accounts, backends, sessions, account_moves as m
+import pullman.actions.accounts
+from pullman import actions, backends, sessions, account_moves as m
 class Provider:
     def __init__(self): self.used = []
     def read(self):
@@ -1277,7 +1316,10 @@ expect "same [] True work" "switching to the account already in use changes noth
 
 # While a session restarts, nothing may be typed into it or open a second one.
 out=$(py "
-import actions.common, actions.pr_sessions, actions.work, backends, backlog, sessions, account_moves as m
+import pullman.actions.common
+import pullman.actions.pr_sessions
+import pullman.actions.work
+from pullman import actions, backends, backlog, sessions, account_moves as m
 from pathlib import Path
 class Engine:
     def available(self): return True
@@ -1309,7 +1351,8 @@ expect "backlog True 1" "and a queued prompt is not sent into it even when force
 # The pass restarts one session at a time, off the request thread, naming why it skips others.
 out=$(REST="$REST" WORKING="$WORKING" py "
 import os, threading, time, types
-import json, account_mover, sessions, account_moves as m
+import json
+from pullman import account_mover, sessions, account_moves as m
 from pathlib import Path
 
 moved = []
@@ -1401,7 +1444,8 @@ echo "== a move never cuts a turn off =="
 # A session mid-turn can show no child process and nothing on screen, so the
 # transcript decides whether a turn is open, asked again just before the kill.
 out=$(py "
-import json, os, pathlib, account_moves as m
+import json, os, pathlib
+from pullman import account_moves as m
 d = pathlib.Path('$WORK/turns'); d.mkdir(exist_ok=True)
 def t(name, *entries):
     p = d / name
@@ -1463,7 +1507,7 @@ expect "woke False False" "any growth since the verdict refuses the kill, and so
 # A session mid-turn is held and named, and one that wakes before the kill keeps running.
 out=$(REST="$REST" py "
 import json, os, threading, time, types, pathlib
-import account_mover, sessions, account_moves as m
+from pullman import account_mover, sessions, account_moves as m
 from pathlib import Path
 
 d = pathlib.Path('$WORK/midturn'); d.mkdir(exist_ok=True)
@@ -1518,7 +1562,10 @@ echo "== a relaunch keeps the model the conversation is on =="
 # A relaunch takes the model from the conversation, so a `/model` switch survives.
 mkdir -p "$WORK/h4"
 out=$(HOME="$WORK/h4" py "
-import json, pathlib, actions.accounts, actions.claude, account_moves as m, sessions, settings, state, workflow
+import json, pathlib
+import pullman.actions.accounts
+import pullman.actions.claude
+from pullman import actions, account_moves as m, sessions, settings, state, workflow
 state.adopt(pathlib.Path('$WORK/h4/state'))
 tree = pathlib.Path('$WORK/h4/tree'); tree.mkdir(parents=True, exist_ok=True)
 line = lambda e: json.dumps(e) + chr(10)
@@ -1565,7 +1612,9 @@ echo "== a conversation Claude already holds is never launched as a new one =="
 # A relaunch resumes, since Claude refuses a `--session-id` it already holds.
 mkdir -p "$WORK/h2"
 out=$(HOME="$WORK/h2" py "
-import json, actions.claude, workflow
+import json
+import pullman.actions.claude
+from pullman import actions, workflow
 from pathlib import Path
 real = Path('$WORK/h2/tree'); real.mkdir(parents=True, exist_ok=True)
 elsewhere = Path('$WORK/h2/elsewhere'); elsewhere.mkdir(parents=True, exist_ok=True)
@@ -1594,7 +1643,7 @@ echo "== a session that still exists is never typed into =="
 # `zmx run` into an existing session sends the command to whatever runs there, so
 # it must never replay a launch line into a live or dead session.
 out=$(py "
-import backends, sessions
+from pullman import backends, sessions
 from pathlib import Path
 class Stubborn(backends.ZmxBackend):
     killed = 0
@@ -1647,7 +1696,11 @@ echo "== a session whose folder is gone is never killed by a move =="
 # A session whose worktree was removed is not restarted, though its conversation is on disk.
 mkdir -p "$WORK/h3"
 out=$(HOME="$WORK/h3" py "
-import json, actions.accounts, actions.claude, actions.common, sessions, workflow
+import json
+import pullman.actions.accounts
+import pullman.actions.claude
+import pullman.actions.common
+from pullman import actions, sessions, workflow
 from pathlib import Path
 gone = Path('$WORK/h3/gone-tree')
 s = sessions.Session(name='rocket-pr-91-converge', pr='91', kind='converge', touched=0.0)
@@ -1671,7 +1724,8 @@ echo "== a session that outlived the Mac login is restarted like an account move
 # Sessions that outlived the macOS login they started in are restarted through the
 # account move, which waits for rest and keeps the conversation and model.
 out=$(py "
-import time, types, account_mover, platforms, sessions, account_moves as m
+import time, types
+from pullman import account_mover, platforms, sessions, account_moves as m
 from pathlib import Path
 
 lines = [
@@ -1751,7 +1805,8 @@ expect "blind None ['rocket-pr-1', 'rocket-pr-2']" "a process table that could n
 echo "== a session the login cut off is restarted once stuck, even mid-turn =="
 # A cut-off session never comes to rest, so once stuck it is restarted mid-turn.
 out=$(REST="$REST" py "
-import json, os, time, account_moves as m
+import json, os, time
+from pullman import account_moves as m
 from pathlib import Path
 d = Path('$WORK/stuck'); d.mkdir(exist_ok=True)
 open_turn = json.dumps({'type': 'assistant', 'message': {'stop_reason': 'tool_use'}}) + chr(10)
@@ -1796,7 +1851,9 @@ echo "claude $*"
 STUB
 chmod +x "$WORK/replay/bin/claude"
 out=$(HOME="$WORK/replay/home" py "
-import actions.claude, re, subprocess, os
+import re, subprocess, os
+import pullman.actions.claude
+from pullman import actions
 from pathlib import Path
 actions.claude.CLAUDE_ENV_GUARD = ''
 tree = Path('$WORK/replay/tree'); tree.mkdir(exist_ok=True)

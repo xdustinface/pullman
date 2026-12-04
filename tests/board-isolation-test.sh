@@ -34,7 +34,7 @@ zmx kill anything 2>/dev/null && fail "the fake carried out a kill" || pass "the
 section "the board's own view"
 out=$(PYTHONPATH="$BOARD" python3 -c "
 import os, pathlib, shutil
-import backends, state
+from pullman import backends, state
 home = os.environ['PULLMAN_TEST_HOME']
 print('root', str(state.state_root()).startswith(home))
 print('home', str(pathlib.Path.home()).startswith(home))

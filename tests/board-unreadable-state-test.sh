@@ -23,8 +23,8 @@ probe() {
     local out line
     out=$(PYTHONPATH="$BOARD" python3 -c "
 import contextlib, io, json, os, pathlib, time, types
-import backends, backlog, sessions, state, todos, workflow_poll
-from providers import UnreadableState
+from pullman import backends, backlog, sessions, state, todos, workflow_poll
+from pullman.providers import UnreadableState
 sessions.adopt('rocket')
 ROOT = pathlib.Path(os.environ['WORK'])
 
@@ -227,7 +227,7 @@ section "the page is told why, and still draws the rest of the board"
 
 probe '
 import threading, urllib.error, urllib.request
-import features, server, snapshot
+from pullman import features, server, snapshot
 
 root = ROOT / "page"
 state.adopt(root)
@@ -269,7 +269,7 @@ check(snapshot.Board._trash_view(view) == [], "and an unreadable trash as nothin
 section "a change to an unreadable pull request record or dismissal list is refused"
 
 probe '
-import workflow
+from pullman import workflow
 
 for how in shapes("dict"):
     state.adopt(ROOT / ("record-" + how.replace(" ", "-")))
@@ -320,9 +320,9 @@ check(workflow.claude_id("7", "main") == "conv-1"
 section "an unreadable gate record means a gate may be running, so none starts"
 
 probe '
-import config, workflow
-from actions.common import ActionError
-from actions.gate import start_gate
+from pullman import config, workflow
+from pullman.actions.common import ActionError
+from pullman.actions.gate import start_gate
 
 for how in shapes("dict"):
     root = ROOT / ("gate-" + how.replace(" ", "-"))
@@ -353,9 +353,9 @@ for how in shapes("dict"):
 section "the poll, the supervisors and a session start survive an unreadable record"
 
 probe '
-import account_mover, account_moves, conversations, coordinator, workflow
-from actions.claude import _claude_command
-from actions.common import ActionError
+from pullman import account_mover, account_moves, conversations, coordinator, workflow
+from pullman.actions.claude import _claude_command
+from pullman.actions.common import ActionError
 
 root = ROOT / "poll"
 state.adopt(root)
@@ -415,7 +415,7 @@ section "the page is refused a pin or a dismissal on an unreadable file, and not
 
 probe '
 import threading, urllib.error, urllib.request
-import features, server, snapshot, workflow
+from pullman import features, server, snapshot, workflow
 
 root = ROOT / "page-records"
 state.adopt(root)

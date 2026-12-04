@@ -8,7 +8,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 HTML="$PAGE_SRC"
-SHELL_SRC="$BOARD/shell/BoardShell.swift"
+SHELL_SRC="$PKG/shell/BoardShell.swift"
 
 for f in "$HTML" "$SHELL_SRC"; do
   [[ -f $f ]] || { fail "$f is missing"; finish; }

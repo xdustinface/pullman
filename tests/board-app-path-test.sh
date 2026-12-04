@@ -6,8 +6,8 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-SWIFT="$BOARD/shell/BoardShell.swift"
-BUILD="$BOARD/shell/build.sh"
+SWIFT="$PKG/shell/BoardShell.swift"
+BUILD="$PKG/shell/build.sh"
 
 # Only the `Key`-suffixed constants are Info.plist keys.
 swift_keys="$(sed -n 's/.*static let [A-Za-z]*Key = "\(PatchlyBoard[A-Za-z]*\)".*/\1/p' "$SWIFT" | sort -u)"
@@ -40,7 +40,7 @@ grep -q 'process.environment = ' "$SWIFT" ||
 
 # Nothing may be written into the .app after `codesign`. A broken seal leaves
 # macOS no identity to match a permission grant to, so every read asks again.
-BUILD="$BOARD/shell/build.sh"
+BUILD="$PKG/shell/build.sh"
 stamp_at=$(grep -n '>"\$stamp_file"' "$BUILD" | cut -d: -f1 | head -1 || true)
 sign_at=$(grep -n 'codesign --force' "$BUILD" | cut -d: -f1 | head -1 || true)
 if [ -z "$stamp_at" ] || [ -z "$sign_at" ]; then

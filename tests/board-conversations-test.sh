@@ -12,10 +12,11 @@ WORK=$(mktemp -d)
 py() {
     rm -rf "$WORK/pids" "$WORK/projects"
     PYTHONPATH="$BOARD" python3 -c "
-import json, pathlib, state
+import json, pathlib
+from pullman import state
 state.adopt(pathlib.Path('$WORK/state'))
-import conversations, workflow
-from sessions import Session
+from pullman import conversations, workflow
+from pullman.sessions import Session
 
 SESSIONS = pathlib.Path('$WORK/pids')
 SESSIONS.mkdir(parents=True, exist_ok=True)
@@ -194,7 +195,7 @@ echo "== the transcript renders what the pty could never hold =="
 # A program repainting its tail in place leaves only what scrolled off the top
 # in the scrollback, so the transcript is rendered from the conversation file.
 out=$(py "
-import conversations as c
+from pullman import conversations as c
 proj = pathlib.Path('$WORK/projects'); (proj / 'some-dir').mkdir(parents=True, exist_ok=True)
 c.PROJECTS_DIR = proj
 cid = '11111111-2222-3333-4444-555555555555'
@@ -235,7 +236,7 @@ done
 # The record and the live screen overlap at the end, so the overlap is dropped
 # from the record. One is markdown source, the other what was drawn from it.
 out=$(PYTHONPATH="$BOARD" python3 -c "
-import conversations as c
+from pullman import conversations as c
 
 record = chr(10).join([
     'the earlier question that scrolled away long before this screen',
@@ -271,7 +272,7 @@ done
 # The screen wraps a paragraph the record holds as one line, and draws a link
 # as its label inside hyperlink escapes. Both must still match.
 out=$(PYTHONPATH="$BOARD" python3 -c "
-import conversations as c
+from pullman import conversations as c
 
 para = ('Question answered, no branch or PR created: retry backoff is fully '
         'shared in core, and the behaviour you saw is explained by fresh '
@@ -335,7 +336,7 @@ done
 # The record is drawn and wrapped as Claude draws it, so it matches the live
 # session below it.
 out=$(PYTHONPATH="$BOARD" python3 -c "
-import conversations as c
+from pullman import conversations as c
 
 src = chr(10).join([
     '## Verified',
@@ -367,7 +368,7 @@ done
 # A table is drawn as a grid when it fits and left as source when not, and its
 # rows still trim against the drawn table.
 out=$(PYTHONPATH="$BOARD" python3 -c "
-import conversations as c
+from pullman import conversations as c
 
 src = chr(10).join([
     '| Same hint again | at most once per session |',
@@ -397,7 +398,8 @@ echo "== a quiet converge is judged by its agents' writes, not its session =="
 # A converge session waits at its prompt while background agents work, so a
 # stall is judged by the agents' transcripts.
 out=$(py "
-import os, time, workflow_poll
+import os, time
+from pullman import workflow_poll
 transcript(OLD)
 folder = PROJECTS / '-Users-someone-repo'
 agent = folder / OLD / 'subagents' / 'workflows' / 'wf_1' / 'agent-a.jsonl'

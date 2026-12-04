@@ -8,7 +8,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 HTML="$PAGE_SRC"
-XTERM="$BOARD/web/vendor/xterm.js"
+XTERM="$PKG/web/vendor/xterm.js"
 
 [[ -f $HTML ]] || { fail "$HTML is missing"; finish; }
 

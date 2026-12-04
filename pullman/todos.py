@@ -1,0 +1,296 @@
+"""Saved work prompts, the board's todo list, kept in the board's state directory.
+
+Kept out of any cache the OS may clear, because these are the user's own words.
+Writes are atomic, so a crash mid-save leaves the previous list.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import subprocess
+import time
+import uuid
+from pathlib import Path
+
+from .providers import read_state, write_json
+
+# Far above anything typed, and well under ARG_MAX: a prompt reaches the backend as
+# a single argument. Too low a cap refuses a prompt someone actually wrote.
+MAX_PROMPT = 32_000
+MAX_TITLE = 80
+# Room for a full model name, too short to carry a payload to the launcher.
+MAX_MODEL = 48
+MAX_ITEMS = 200
+MAX_TRASH = 50
+# How long a removed card keeps its session, so an undo reconnects to it. After
+# this the card is still restorable from the trash, only without its session.
+TRASH_UNDO_SECONDS = 60 * 60.0
+
+# Set by `state.adopt` at startup. `None` until then, so an early use fails loudly
+# instead of writing a second list somewhere nobody looks.
+STATE_DIR: Path | None = None
+
+_CHECKOUTS: dict[str, Path] = {}
+
+
+def main_checkout(repo_root: Path) -> Path:
+    """Returns the repo's main checkout (the parent of the shared git dir), or `repo_root`.
+
+    Sessions launch here because Claude files a transcript under its launch
+    directory, and the main checkout is the one tree that outlives a merged branch.
+    """
+    key = str(repo_root)
+    cached = _CHECKOUTS.get(key)
+    if cached is not None:
+        return cached
+    root = Path(repo_root)
+    try:
+        proc = subprocess.run(  # noqa: S603 - fixed argv
+            ["git", "-C", str(repo_root), "rev-parse", "--git-common-dir"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        common = proc.stdout.strip()
+        if proc.returncode == 0 and common:
+            resolved = (Path(repo_root) / common).resolve()
+            if resolved.name == ".git":
+                root = resolved.parent
+    except (OSError, subprocess.SubprocessError):
+        pass
+    _CHECKOUTS[key] = root
+    return root
+
+
+def state_dir() -> Path:
+    if STATE_DIR is None:
+        raise RuntimeError(
+            "the board's state directory was never set; state.adopt() runs at startup"
+        )
+    return STATE_DIR
+
+
+def _path() -> Path:
+    return state_dir() / "todos.json"
+
+
+def _trash() -> Path:
+    return state_dir() / "todos-removed.json"
+
+
+def load() -> list[dict]:
+    """Returns the saved cards, or raises `UnreadableState` when the card file cannot be read."""
+    items = []
+    for entry in read_state(_path(), list):
+        if isinstance(entry, dict) and entry.get("id") and entry.get("prompt"):
+            items.append(
+                {
+                    "id": str(entry["id"]),
+                    "prompt": str(entry["prompt"]),
+                    # Rebuilt field by field: a field missing here is
+                    # dropped on the next save.
+                    "title": _clean_title(entry.get("title")),
+                    "plain": bool(entry.get("plain")),
+                    # `None` follows the board's default model at start time.
+                    "model": _clean_model(entry.get("model")),
+                    "pinned": bool(entry.get("pinned")),
+                    "created_at": entry.get("created_at"),
+                    "started_at": entry.get("started_at"),
+                    "session": entry.get("session"),
+                }
+            )
+    return items[:MAX_ITEMS]
+
+
+def save(items: list[dict]) -> None:
+    write_json(_path(), items, pretty=True)
+
+
+def _clean_model(value: object) -> str | None:
+    """Normalises a model alias's shape, or returns `None`.
+
+    Shape only: the launcher checks its allow-list at each start, so a retired
+    alias falls back to the default instead of making the card unstartable.
+    """
+    text = "".join(str(value or "").strip().lower().split())[:MAX_MODEL]
+    return text or None
+
+
+def add(prompt: str, plain: bool = False, model: object = None) -> dict:
+    items = load()
+    item = {
+        "id": uuid.uuid4().hex[:12],
+        "prompt": prompt.strip()[:MAX_PROMPT],
+        # A plain card is typed in verbatim. Stored as the opt-out, so a card
+        # without the field runs as a /pr prompt.
+        "plain": bool(plain),
+        "model": _clean_model(model),
+        "title": None,
+        "pinned": False,
+        "created_at": time.time(),
+        "started_at": None,
+        "session": None,
+    }
+    items.insert(0, item)
+    save(items)
+    return item
+
+
+def _clean_title(value: object) -> str | None:
+    """Collapses a title's whitespace, or returns `None` when it is blank.
+
+    Blank must be `None`, because clearing the title is how the prompt becomes the
+    card's name again.
+    """
+    text = " ".join(str(value or "").split())[:MAX_TITLE]
+    return text or None
+
+
+def rename(item_id: str, title: str) -> dict | None:
+    """Sets a card's display title, or clears it so the prompt shows again.
+
+    Display only: the prompt is still what the session is given.
+    """
+    items = load()
+    for item in items:
+        if item["id"] == item_id:
+            item["title"] = _clean_title(title)
+            save(items)
+            return item
+    return None
+
+
+def edit(item_id: str, prompt: str, plain: bool, model: object) -> dict | None:
+    """Rewrites a card's prompt, plain flag and model, or returns `None` for an unknown id.
+
+    The caller validates the content. `started_at` and `session` are left alone: a
+    running session keeps the prompt it was given, and only a later start uses
+    the new one.
+    """
+    items = load()
+    for item in items:
+        if item["id"] == item_id:
+            item["prompt"] = prompt.strip()[:MAX_PROMPT]
+            item["plain"] = bool(plain)
+            item["model"] = _clean_model(model)
+            save(items)
+            return item
+    return None
+
+
+def _trash_items() -> list[dict]:
+    """Returns the trash's entries, newest first, or raises `UnreadableState`."""
+    return [item for item in read_state(_trash(), list) if isinstance(item, dict)]
+
+
+# Fewer than `MAX_TRASH`, so the recovery list can be scanned without scrolling.
+RECOVERABLE = 20
+
+
+def recently_removed() -> list[dict]:
+    """Returns up to `RECOVERABLE` removed cards to offer back, newest first."""
+    items = []
+    # `restore` leaves the trash entry in place, so a live id, or an older copy of
+    # a listed one, would be a row that restores nothing new.
+    seen: set[str] = {item["id"] for item in load()}
+    for entry in _trash_items():
+        if not (entry.get("id") and entry.get("prompt")):
+            continue
+        if str(entry["id"]) in seen:
+            continue
+        seen.add(str(entry["id"]))
+        if len(items) >= RECOVERABLE:
+            break
+        items.append(
+            {
+                "id": str(entry["id"]),
+                "prompt": str(entry["prompt"]),
+                "title": _clean_title(entry.get("title")),
+                "plain": bool(entry.get("plain")),
+                "model": _clean_model(entry.get("model")),
+                "removed_at": entry.get("removed_at"),
+                # Tells the page whether restoring also reconnects the session.
+                "session": entry.get("session"),
+            }
+        )
+    return items
+
+
+def remembered_ids() -> set[str]:
+    """Returns the ids of live cards and of cards trashed within `TRASH_UNDO_SECONDS`.
+
+    A work session whose card is outside this set may be reclaimed. The bound is by
+    time because the trash's count bound alone can keep an abandoned session alive
+    for days. A trash entry without a `removed_at` stamp counts as restorable. Raises
+    `UnreadableState` when either file cannot be read, since no session can be judged then.
+    """
+    cutoff = time.time() - TRASH_UNDO_SECONDS
+    restorable = set()
+    for item in _trash_items():
+        if not item.get("id"):
+            continue
+        stamp = item.get("removed_at")
+        if not isinstance(stamp, (int, float)) or stamp >= cutoff:
+            restorable.add(str(item["id"]))
+    return {item["id"] for item in load()} | restorable
+
+
+def pinned_ids() -> set[str]:
+    """Returns the ids of every pinned card. A pinned card's session is never reclaimed."""
+    return {item["id"] for item in load() if item.get("pinned")}
+
+
+def set_pinned(item_id: str, pinned: bool) -> dict | None:
+    """Hold a card at the top of its column, or let it fall back into order."""
+    items = load()
+    for item in items:
+        if item["id"] == item_id:
+            item["pinned"] = bool(pinned)
+            save(items)
+            return item
+    return None
+
+
+def remove(item_id: str) -> dict | None:
+    """Removes a card and returns it, keeping a copy in the bounded trash for undo."""
+    items = load()
+    gone = next((i for i in items if i["id"] == item_id), None)
+    if gone is None:
+        return None
+    # Read before the card goes, so an unreadable trash refuses the removal.
+    held = _trash_items()
+    save([i for i in items if i["id"] != item_id])
+    held.insert(0, {**gone, "removed_at": time.time()})
+    with contextlib.suppress(OSError):
+        write_json(_trash(), held[:MAX_TRASH], pretty=True)
+    return gone
+
+
+def was_removed(item_id: str) -> bool:
+    """Whether the trash holds this id, which tells a repeated Remove from an unknown id."""
+    return any(item.get("id") == item_id for item in _trash_items())
+
+
+def restore(item_id: str) -> dict | None:
+    """Put a removed prompt back, keeping its id so its session re-links."""
+    item = next((i for i in _trash_items() if i.get("id") == item_id), None)
+    if item is None:
+        return None
+    item = {k: v for k, v in item.items() if k != "removed_at"}
+    items = load()
+    if not any(i["id"] == item_id for i in items):
+        items.insert(0, item)
+        save(items)
+    return item
+
+
+def mark_started(item_id: str, session: str) -> dict | None:
+    items = load()
+    for item in items:
+        if item["id"] == item_id:
+            item["started_at"] = time.time()
+            item["session"] = session
+            save(items)
+            return item
+    return None

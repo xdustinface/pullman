@@ -76,6 +76,21 @@ dump() {
     return 0
 }
 
+section "every way to start the board reaches the same command line"
+launches() {
+    local what="$1"; shift
+    if (cd "$WORK" && bounded 30 "$@" --help) 2>&1 | contains -- '--dump-state'; then
+        pass "$what starts the board"
+    else
+        fail "$what does not start the board"
+    fi
+}
+ln -s "$BOARD/bin/pullman" "$WORK/pullman-link"
+launches "python3 <clone>" python3 "$BOARD"
+launches "bin/pullman" "$BOARD/bin/pullman"
+launches "bin/pullman through a symlink" "$WORK/pullman-link"
+launches "python3 -m pullman" env PYTHONPATH="$BOARD" python3 -m pullman
+
 section "pool files, including the ones that are half written"
 SLOTS="$WORK/slots"
 mkdir -p "$SLOTS"
@@ -206,7 +221,7 @@ section "the lane history log"
 HIST=$(python3 -c "
 import sys
 sys.path.insert(0, '$BOARD')
-from providers.slots import parse_history_line
+from pullman.providers.slots import parse_history_line
 print(parse_history_line('2026-07-25T14:31:10 acquire pid=101 slot=1 prio=normal wait=42s label=roborazzi verify branch=feat/a'))
 print(parse_history_line('this line is torn'))
 " 2>&1)
@@ -225,7 +240,7 @@ esac
 DEVRED=$(python3 -c "
 import sys
 sys.path.insert(0, '$BOARD')
-from providers.slots import parse_history_line
+from pullman.providers.slots import parse_history_line
 print(parse_history_line('2026-07-25T14:05:00 acquire pid=97 slot=3 prio=2 wait=3s label=x')['prio'],
       parse_history_line('2026-07-25T14:05:00 acquire pid=97 slot=3 prio=dev-red wait=3s label=x')['prio'])
 " 2>&1)
@@ -298,7 +313,7 @@ REAL_HASH=$(gate_tree_hash "$REPO")
 SHORTCUT=$(python3 -c "
 import sys
 sys.path.insert(0, '$BOARD')
-from providers.worktrees import clean_tree_hash
+from pullman.providers.worktrees import clean_tree_hash
 print(clean_tree_hash('$HEAD_SHA'))")
 if [ "$REAL_HASH" = "$SHORTCUT" ]; then
     pass "a clean worktree's tree hash is the sha256 of its HEAD and a newline"
@@ -645,8 +660,8 @@ EOF
 PROC=$(python3 - <<PYEOF 2>&1
 import json, sys
 sys.path.insert(0, "$BOARD")
-from config import DEFAULT_PATTERNS, ProcessConfig
-from providers.processes import classify, parse_ps
+from pullman.config import DEFAULT_PATTERNS, ProcessConfig
+from pullman.providers.processes import classify, parse_ps
 rows = parse_ps(open("$WORK/ps.txt").read())
 # Lane 1 is held by the holder process, as the pool records it.
 heavy = classify(rows, ProcessConfig(patterns=DEFAULT_PATTERNS), {$HOLDER: 1})
@@ -705,8 +720,8 @@ fi
 CLASSES=$(python3 - <<PYEOF 2>&1
 import json, sys
 sys.path.insert(0, "$BOARD")
-from config import ProcessConfig
-from providers.processes import activity_class
+from pullman.config import ProcessConfig
+from pullman.providers.processes import activity_class
 
 cfg = ProcessConfig()
 cases = {
@@ -1012,7 +1027,7 @@ chmod +x "$STUDIO_JVM"
 NAMED=$(python3 - <<PYEOF 2>&1
 import sys
 sys.path.insert(0, "$BOARD")
-from providers.processes import exe_name
+from pullman.providers.processes import exe_name
 print(exe_name("$STUDIO_JVM -cp x.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.14"))
 PYEOF
 )
@@ -1051,8 +1066,8 @@ EOF
 HUMAN=$(python3 - <<PYEOF 2>&1
 import json, sys
 sys.path.insert(0, "$BOARD")
-from config import DEFAULT_PATTERNS, InteractiveApp, ProcessConfig
-from providers.processes import classify, interactive_builds, parse_ps
+from pullman.config import DEFAULT_PATTERNS, InteractiveApp, ProcessConfig
+from pullman.providers.processes import classify, interactive_builds, parse_ps
 rows = parse_ps(open("$WORK/ps-human.txt").read())
 APPS = (
     InteractiveApp("Android Studio", ("Android Studio.app/Contents/MacOS/studio",),
@@ -1138,8 +1153,8 @@ EOF
 TWO=$(python3 - <<PYEOF 2>&1
 import json, sys
 sys.path.insert(0, "$BOARD")
-from config import DEFAULT_PATTERNS, InteractiveApp, ProcessConfig
-from providers.processes import classify, interactive_builds, parse_ps
+from pullman.config import DEFAULT_PATTERNS, InteractiveApp, ProcessConfig
+from pullman.providers.processes import classify, interactive_builds, parse_ps
 rows = parse_ps(open("$WORK/ps-two-xcodes.txt").read())
 APPS = (
     InteractiveApp("Android Studio", ("Android Studio.app/Contents/MacOS/studio",),
@@ -1277,7 +1292,7 @@ sys.exit(0 if len(tail) > 1 and tail[1].lstrip().startswith("}, true)") else 1)
 '
 HEAD=$(python3 - <<PYEOF
 import pathlib, re
-web = pathlib.Path("$BOARD/web")
+web = pathlib.Path("$PKG/web")
 text = pathlib.Path("$PAGE").read_text()
 # The head as the browser runs it: its markup and the scripts it loads.
 head = (web / "index.html").read_text().split("</head>")[0]
@@ -1392,8 +1407,8 @@ section "the alarm is health-weighted, so a count alone is never red"
 STATES=$(python3 - <<PYEOF 2>&1
 import json, sys
 sys.path.insert(0, "$BOARD")
-from config import DEFAULT_PATTERNS, ProcessConfig
-from providers.processes import alarm_state
+from pullman.config import DEFAULT_PATTERNS, ProcessConfig
+from pullman.providers.processes import alarm_state
 
 cfg = ProcessConfig(patterns=DEFAULT_PATTERNS)
 cases = {
@@ -1628,7 +1643,7 @@ EOF
 TYP=$(python3 - <<PYEOF 2>&1
 import json, sys
 sys.path.insert(0, "$BOARD")
-from providers.slots import parse_history_line, typical_holds
+from pullman.providers.slots import parse_history_line, typical_holds
 events = [e for e in (parse_history_line(l) for l in open("$SLOTS/history.log")) if e]
 events.reverse()
 print(json.dumps(typical_holds(events, 8)))
@@ -1667,7 +1682,7 @@ fi
 tcheck2=$(python3 - <<PYEOF 2>&1
 import sys
 sys.path.insert(0, "$BOARD")
-from providers.slots import parse_history_line, typical_holds
+from pullman.providers.slots import parse_history_line, typical_holds
 events = [e for e in (parse_history_line(l) for l in open("$SLOTS/history.log")) if e]
 events.reverse()
 print(any(v.get("high", 0) >= 1800 for v in typical_holds(events, 8).values()))
@@ -2147,7 +2162,8 @@ mkdir -p "$STATE_HOME"
 
 state_py() {
     PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state, todos, workflow
+import pathlib
+from pullman import state, todos, workflow
 $1" 2>&1
 }
 
@@ -2181,7 +2197,7 @@ esac
 
 # The store fails loudly rather than writing a second copy somewhere else.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import todos
+from pullman import todos
 try:
     todos.load(); print('ACCEPTED')
 except RuntimeError as e: print('refused:', e)
@@ -2225,11 +2241,13 @@ print('second-run', len(r2.carried), todos.load()[0]['prompt'])
 if [ -d "$WORK/repo/.git" ]; then
     git -C "$WORK/repo" worktree add -q "$WORK/wt" -b board-state-probe >/dev/null 2>&1
     OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state
+import pathlib
+from pullman import state
 print(state.default_dir('rocket'))
 " 2>&1)
     OUT2=$(cd "$WORK/wt" 2>/dev/null && PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state
+import pathlib
+from pullman import state
 print(state.default_dir('rocket'))
 " 2>&1)
     [ -n "$OUT" ] && [ "$OUT" = "$OUT2" ] \
@@ -2240,7 +2258,8 @@ fi
 
 # A dropped file's name comes from outside, so its sanitising is pinned directly.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state
+import pathlib
+from pullman import state
 state.adopt(pathlib.Path('$STATE_HOME/drops'))
 names = ['../../etc/passwd', 'shot 1.png', '...', 'a/b/c.txt', '', 'x' * 300 + '.log']
 for name in names:
@@ -2257,7 +2276,8 @@ print('ok')
 
 # A drop older than the TTL goes on the next drop, since nothing else visits the directory.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import os, pathlib, state, time
+import os, pathlib, time
+from pullman import state
 state.adopt(pathlib.Path('$STATE_HOME/drops-ttl'))
 old = state.store_drop('old.txt', [b'old'])
 stale = time.time() - state.DROP_TTL_SECONDS - 60
@@ -2272,7 +2292,7 @@ section "a store write replaces the file whole, even with two writers"
 
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import json, os, pathlib, threading
-from providers import write_json
+from pullman.providers import write_json
 d = pathlib.Path('$STATE_HOME/writes')
 d.mkdir()
 path = d / 'store.json'
@@ -2307,7 +2327,7 @@ print('kept', json.loads(path.read_text())['i'])
 section "a pull request number is ASCII digits and nothing else"
 
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-from actions.common import ActionError, pr_number
+from pullman.actions.common import ActionError, pr_number
 for value in ['12', ' #321 ', 1234]:
     print(repr(pr_number(value)))
 for value in ['²', '١٢', '', '#', '12a', '-3', '12345678', None]:
@@ -2326,7 +2346,10 @@ section "removing a saved prompt"
 # Remove is keyed by the prompt's id, so a session name is refused, and a second
 # press is told apart as already gone.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, actions.common, actions.work, state, todos
+import pathlib
+import pullman.actions.common
+import pullman.actions.work
+from pullman import actions, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/removing'))
 item = todos.add('the prompt that gets removed')
 root = pathlib.Path('$REPO')
@@ -2362,7 +2385,10 @@ section "a prompt the cap refuses says how long it was"
 
 # The cap sits far above anything typed, and a refusal names the limit and the length.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, actions.common, actions.work, state, todos
+import pathlib
+import pullman.actions.common
+import pullman.actions.work
+from pullman import actions, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/longprompt'))
 root = pathlib.Path('$REPO')
 print('cap', todos.MAX_PROMPT >= 32000)
@@ -2391,7 +2417,10 @@ section "naming and pinning cards"
 # A title replaces the prompt for display only, and clearing it restores the prompt
 # as the name.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, actions.common, actions.work, state, todos
+import pathlib
+import pullman.actions.common
+import pullman.actions.work
+from pullman import actions, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/cards'))
 root = pathlib.Path('$REPO')
 item = todos.add('rework the search index so repeated imports stop stacking up')
@@ -2434,7 +2463,8 @@ for action in ('rename', 'pin'):
 
 # Fields survive the normalisation `load` applies, or the next save drops them.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state, todos
+import pathlib
+from pullman import state, todos
 state.adopt(pathlib.Path('$STATE_HOME/cards2'))
 item = todos.add('something')
 todos.rename(item['id'], 'Kept')
@@ -2449,7 +2479,8 @@ print(back['title'], back['pinned'])
 
 # The two fields that decide how a card launches survive the same round trip.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state, todos
+import pathlib
+from pullman import state, todos
 state.adopt(pathlib.Path('$STATE_HOME/cardlaunch'))
 todos.add('ask a question', plain=True, model='haiku')
 todos.save(todos.load())          # the round trip a later write performs
@@ -2466,7 +2497,10 @@ echo "== a saved card's prompt can be rewritten, and its session is left alone =
 # An edit reaches the prompt, the prefix switch and the model, but never `started_at`
 # or `session`, since a running conversation already has the old prompt.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, actions.common, actions.work, state, todos
+import pathlib
+import pullman.actions.common
+import pullman.actions.work
+from pullman import actions, state, todos
 state.adopt(pathlib.Path('$STATE_HOME/cardedit'))
 root = pathlib.Path('$REPO')
 item = todos.add('recheck the search index', plain=False, model='opus')
@@ -2526,7 +2560,8 @@ echo
 echo "== the recently deleted list only offers what it can really put back =="
 
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state, todos
+import pathlib
+from pullman import state, todos
 state.adopt(pathlib.Path('$STATE_HOME/recover'))
 keep = todos.add('one that stays')
 gone = todos.add('one that is removed', plain=True, model='opus')
@@ -2572,7 +2607,10 @@ echo "== the model a session is launched on is chosen, stored and bounded =="
 # The value reaches `bash -lc`, so it is allow-listed: refused where it is set and
 # ignored where it is read, so a retired alias falls back to the default.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state, settings, actions.common, actions.preferences
+import pathlib
+import pullman.actions.common
+import pullman.actions.preferences
+from pullman import state, settings, actions
 state.adopt(pathlib.Path('$STATE_HOME/models'))
 print('cold', settings.model())
 settings.set_model('opus'); print('set', settings.model())
@@ -2596,7 +2634,9 @@ actions.preferences.settings_action({'model': None}); print('cleared', settings.
 # Card first, then the board, then no flag. The board default is read at launch, so
 # changing it reaches cards already in the list.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state, settings, actions.claude
+import pathlib
+import pullman.actions.claude
+from pullman import state, settings, actions
 state.adopt(pathlib.Path('$STATE_HOME/modelcmd'))
 here = pathlib.Path('/tmp')
 def flag(cmd):
@@ -2629,7 +2669,8 @@ print('guard', launches > 0 and cmd.count(actions.claude.CLAUDE_ENV_GUARD + ' cl
 # Every model the page offers is one the launcher accepts, and the snapshot is the
 # page's only list.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import re, pathlib, settings
+import re, pathlib
+from pullman import settings
 page = pathlib.Path('$PAGE_SRC').read_text()
 # A model literal hard-coded into an option would be a second list.
 literals = set(re.findall(r'<option value=\"(fable|opus|sonnet|haiku)\"', page))
@@ -2645,7 +2686,8 @@ print('labelled', all(m in settings.MODEL_LABELS for m in settings.MODELS))
 
 # A pin is the board's own note, kept in the per-PR record.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state, workflow
+import pathlib
+from pullman import state, workflow
 state.adopt(pathlib.Path('$STATE_HOME/prpins'))
 print('cold', workflow.pinned('3316'))
 workflow.set_pinned('3316', True); print('set', workflow.pinned('3316'))
@@ -2664,7 +2706,7 @@ section "one board per state directory"
 # second is refused.
 
 LOCKED="$STATE_HOME/locked"
-HOLD_PY="import sys,pathlib;sys.path.insert(0,'$BOARD');import state
+HOLD_PY="import sys,pathlib;sys.path.insert(0,'$BOARD');from pullman import state
 state.adopt(pathlib.Path('$LOCKED'))
 state.hold(pathlib.Path('$LOCKED'), url='http://127.0.0.1:8787/')
 print('held', flush=True)
@@ -2678,7 +2720,8 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state
+import pathlib
+from pullman import state
 state.adopt(pathlib.Path('$LOCKED'))
 try:
     state.hold(pathlib.Path('$LOCKED')); print('ACCEPTED')
@@ -2700,7 +2743,8 @@ esac
 
 # A different directory is a different board, which is what --state-dir is for.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state
+import pathlib
+from pullman import state
 state.adopt(pathlib.Path('$STATE_HOME/elsewhere'))
 state.hold(pathlib.Path('$STATE_HOME/elsewhere')); print('ok')
 " 2>&1)
@@ -2709,7 +2753,7 @@ state.hold(pathlib.Path('$STATE_HOME/elsewhere')); print('ok')
 
 # The pool lock holds even across --state-dir: sessions are named per project, so
 # every board for a project reaps the same pool.
-POOL_PY="import sys;sys.path.insert(0,'$BOARD');import state
+POOL_PY="import sys;sys.path.insert(0,'$BOARD');from pullman import state
 state.hold_pool('rocket-pooltest')
 print('held', flush=True)
 import time; time.sleep(30)"
@@ -2723,7 +2767,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
     perl -e 'select undef, undef, undef, 0.3'
 done
 OUT=$(HOME="$STATE_HOME/poolhome" PYTHONPATH="$BOARD" python3 -c "
-import state
+from pullman import state
 try:
     state.hold_pool('rocket-pooltest'); print('ACCEPTED')
 except state.AlreadyRunning as exc: print(exc.explain())
@@ -2740,7 +2784,7 @@ case "$OUT" in
 esac
 # A different project is a different pool, so nothing here blocks a second repo.
 OUT=$(HOME="$STATE_HOME/poolhome" PYTHONPATH="$BOARD" python3 -c "
-import state
+from pullman import state
 state.hold_pool('some-other-project'); print('ok')
 " 2>&1)
 [ "$OUT" = "ok" ] \
@@ -2750,7 +2794,8 @@ state.hold_pool('some-other-project'); print('ok')
 kill "$HOLDER" 2>/dev/null
 wait "$HOLDER" 2>/dev/null
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state
+import pathlib
+from pullman import state
 state.adopt(pathlib.Path('$LOCKED'))
 state.hold(pathlib.Path('$LOCKED')); print('ok')
 " 2>&1)
@@ -2866,7 +2911,7 @@ grep -qF 'vs.filter(v => !v.active && (v.kind === "nologin" || v.kind === "dead"
 section "text boxes undo and edit as in any Mac app"
 
 # A text box in a WKWebView undoes only when a menu item sends it `undo:`.
-SHELL_SRC="$BOARD/shell/BoardShell.swift"
+SHELL_SRC="$PKG/shell/BoardShell.swift"
 for item in 'Selector(("undo:")), keyEquivalent: "z"' 'Selector(("redo:")), keyEquivalent: "Z"' \
     'NSTextView.pasteAsPlainText(_:)' 'NSText.delete(_:)'; do
     grep -qF "$item" "$SHELL_SRC" && pass "the Edit menu carries $item" \
@@ -3000,7 +3045,7 @@ grep -q 'ev.target.dataset.picked = "1";' "$PAGE" &&
     pass "a pick of the reader's own holds over the default until another pull request opens" ||
     fail "the PR view's default overrides a device the reader picked"
 out=$(PYTHONPATH="$BOARD" python3 -c "
-import config
+from pullman import config
 from pathlib import Path
 print(config._appruns({'dir': '/tmp/x', 'lanes': {'phone': {'preferred': 'RFCT'}}}, Path('.'), 'rocket').lanes[0].preferred)
 try:
@@ -3028,7 +3073,7 @@ else
     fi
 fi
 page_name=$(sed -n 's/^const WINDOW_DRAG_MESSAGE = "\(.*\)";$/\1/p' "$PAGE_SRC")
-shell_name=$(sed -n 's/^ *static let windowDragMessage = "\(.*\)"$/\1/p' "$BOARD/shell/BoardShell.swift")
+shell_name=$(sed -n 's/^ *static let windowDragMessage = "\(.*\)"$/\1/p' "$PKG/shell/BoardShell.swift")
 [ -n "$page_name" ] && [ "$page_name" = "$shell_name" ] \
     && pass "the page and the shell name the drag message the same" \
     || fail "the drag message differs between the page ('$page_name') and the shell ('$shell_name')"
@@ -3132,7 +3177,7 @@ section "the board app may reach the phones on the local network"
 
 # Without the usage string macOS silently refuses Local Network access, and the adb
 # server the app starts reaches no phone.
-grep -q '<key>NSLocalNetworkUsageDescription</key>' "$BOARD/shell/build.sh" \
+grep -q '<key>NSLocalNetworkUsageDescription</key>' "$PKG/shell/build.sh" \
     && pass "the board app asks macOS for Local Network access, so the adb server it starts can reach a phone" \
     || fail "the board app no longer asks for Local Network access"
 
@@ -3295,7 +3340,7 @@ section "a run that died is judged stale like one that stopped"
 OUT=$(PYTHONPATH="$BOARD" python3 - "$BOARD" <<'PROBE'
 import json, pathlib, sys, tempfile
 sys.path.insert(0, sys.argv[1])
-from providers import prruns
+from pullman.providers import prruns
 
 wt = pathlib.Path(tempfile.mkdtemp())
 (wt / ".converge-runs").mkdir()
@@ -3367,7 +3412,7 @@ section "a card knows when its session is waiting on a person"
 OUT=$(PYTHONPATH="$BOARD" python3 - "$BOARD" <<'PROBE'
 import pathlib, sys
 sys.path.insert(0, sys.argv[1])
-import attention
+from pullman import attention
 
 IDLE = """  Some output from the last turn.
 ────────────────────────────────
@@ -3481,7 +3526,7 @@ if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be parsed"
 else
     ERR=""
-    for script in "$BOARD"/web/js/*.js; do
+    for script in "$PKG"/web/js/*.js; do
         ERR="$ERR$(node --check "$script" 2>&1)"
     done
     if [ -z "$ERR" ]; then
@@ -3504,7 +3549,7 @@ section "a work session reaches the card of the pull request it opened"
 OUT=$(PYTHONPATH="$BOARD" python3 - "$BOARD" 2>&1 <<'PROBE'
 import pathlib, sys, tempfile
 sys.path.insert(0, sys.argv[1])
-import labels, workflow
+from pullman import labels, workflow
 
 labels.LABELS_DIR = pathlib.Path(tempfile.mkdtemp())
 (labels.LABELS_DIR / "conv-1").write_text(
@@ -3533,7 +3578,7 @@ if snap["7"]["converge"].get("at") != 1234.5:
     raise SystemExit("the run's stamp time must survive into the page's payload")
 
 # Only a positive attribution is published, so every failure leaves the work card standing.
-import sessions, workflow_poll
+from pullman import sessions, workflow_poll
 
 by_pr = {"7": {"number": 7}}
 work = sessions.Session(name="rocket-work-a1b2c3d4e5f6", pr="a1b2c3d4e5f6",
@@ -3596,8 +3641,8 @@ section "the poll costs the machine once, not once per request"
 # reach the next caller, and expiring a panel still forces a rebuild.
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1
 import pathlib, sys, time
-import config, state
-from snapshot import Board, SNAPSHOT_MEMO_SECONDS
+from pullman import config, state
+from pullman.snapshot import Board, SNAPSHOT_MEMO_SECONDS
 
 cfg = config.load(pathlib.Path(sys.argv[1]))
 state.adopt(state.default_dir(cfg.name))
@@ -3645,7 +3690,7 @@ section "one poll reads a session's output once, not once per question"
 if OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
 import sys
 
-import backends
+from pullman import backends
 
 dumps = []
 
@@ -3699,7 +3744,7 @@ section "a poll whose only news is its own freshness repaints nothing"
 if OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
 import copy, hashlib, json, sys
 
-from server import content_version
+from pullman.server import content_version
 
 state = {
     "panels": {
@@ -3768,8 +3813,8 @@ section "the costly reads all happen off the request thread"
 # The worktree read is slow on a large repo, so it runs off the poll.
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1
 import pathlib, sys, time
-import config, state
-from snapshot import Board
+from pullman import config, state
+from pullman.snapshot import Board
 
 cfg = config.load(pathlib.Path(sys.argv[1]))
 state.adopt(state.default_dir(cfg.name))
@@ -3823,7 +3868,7 @@ fi
 section "creating a session makes it visible on the next poll"
 # The live-session list is cached, so every handler that creates, ends or restores a
 # session drops it.
-if OUT=$(PYTHONPATH="$BOARD" python3 - "$BOARD" <<'PY' 2>&1
+if OUT=$(PYTHONPATH="$BOARD" python3 - "$PKG" <<'PY' 2>&1
 import ast, pathlib, sys
 
 src = (pathlib.Path(sys.argv[1]) / "server.py").read_text("utf-8")
@@ -3913,7 +3958,7 @@ git -C "$HREPO" commit -q --allow-empty -m "third, not pushed"
 H_LOCAL=$(git -C "$HREPO" rev-parse HEAD)
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$HREPO" "$H_LOCAL" "$H_PUSHED" <<'PY' 2>&1
 import sys
-from snapshot import branch_history
+from pullman.snapshot import branch_history
 
 repo, local, pushed = sys.argv[1:4]
 bad = []
@@ -3970,7 +4015,7 @@ STRAY=$(awk '
     # `{3,8}` and `\b`, which macOS awk and mawk do not both read as a regex.
     # The end is checked so an id selector such as `#deck` never matches.
     /#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]*([^0-9a-zA-Z_-]|$)/ { print NR ": " $0 }
-' "$BOARD/web/board.css")
+' "$PKG/web/board.css")
 
 if [ -z "$STRAY" ]; then
     pass "no rule outside the palette blocks pins a colour of its own"
@@ -4025,9 +4070,12 @@ fi
 
 # Only a name the tool just listed, with a login, reaches `use`.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, time, account_moves, actions.accounts, actions.common, backends, sessions, state
-from config import AccountsConfig
-from providers.accounts import AccountsProvider
+import pathlib, time
+import pullman.actions.accounts
+import pullman.actions.common
+from pullman import account_moves, actions, backends, sessions, state
+from pullman.config import AccountsConfig
+from pullman.providers.accounts import AccountsProvider
 # A throwaway state directory and fake sessions, so no real session is read or recorded.
 state.adopt(pathlib.Path('$ACCT/state'))
 class Engine:
@@ -4076,9 +4124,12 @@ except actions.common.ActionError:
 
 echo 'not json' >"$ACCT/status.json"
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, actions.accounts, actions.common
-from config import AccountsConfig
-from providers.accounts import AccountsProvider
+import pathlib
+import pullman.actions.accounts
+import pullman.actions.common
+from pullman import actions
+from pullman.config import AccountsConfig
+from pullman.providers.accounts import AccountsProvider
 p = AccountsProvider(AccountsConfig(command=pathlib.Path('$ACCT/tool')))
 try:
     actions.accounts.account_action(p, {'op': 'use', 'name': 'two'})
@@ -4091,7 +4142,7 @@ except actions.common.ActionError as exc:
     || fail "garbage status: $OUT"
 
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
-from providers.accounts import NAME
+from pullman.providers.accounts import NAME
 print([bool(NAME.match(n)) for n in ('first.last+x@example.org', 'two', '../x', 'a/b', 'A@b.org', '')])
 " 2>&1)
 [ "$OUT" = "[True, True, False, False, False, False]" ] \
@@ -4131,7 +4182,7 @@ fi
 section "a breakage claimed on the trunk"
 OUT=$(PYTHONPATH="$BOARD" python3 -c '
 import time
-import trunkred
+from pullman import trunkred
 claims = [
     {"id": "ios-a", "half": "ios", "status": "confirmed", "owner_alive": True, "created_at": 1,
      "confirmed_at": time.time(), "fix_pr": 77, "issue": 6455,
@@ -4164,7 +4215,11 @@ echo "== the ask session is one conversation, kept, briefed and never reaped =="
 
 # A stand-in engine: what matters is the directory, the command, and resume or replace.
 OUT=$(HOME="$STATE_HOME/ask-user" PYTHONPATH="$BOARD" python3 -c "
-import pathlib, state, actions.accounts, actions.claude, actions.work, backends, sessions, todos, workflow
+import pathlib
+import pullman.actions.accounts
+import pullman.actions.claude
+import pullman.actions.work
+from pullman import state, actions, backends, sessions, todos, workflow
 state.adopt(pathlib.Path('$STATE_HOME/ask'))
 sessions.adopt('rocket')
 def transcript(cid):
@@ -4251,7 +4306,9 @@ echo "$OUT" | contains -x "fits True" \
 
 # A terminal cuts a typed line past 1024 bytes, so the brief rides as a file.
 OUT=$(HOME=/Users/someone PYTHONPATH="$BOARD" python3 -c "
-import pathlib, shlex, state, actions.claude, backends, sessions, settings
+import pathlib, shlex
+import pullman.actions.claude
+from pullman import state, actions, backends, sessions, settings
 state.adopt(pathlib.Path('$STATE_HOME/askline'))
 sessions.adopt('rocket')
 settings.set_model('opus')
@@ -4264,8 +4321,8 @@ print(len(shlex.join(backends.ZmxBackend._argv(cmd)).encode()) < 1024)
 # The page reads this board's session names from the snapshot, never its own.
 OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1
 import pathlib, sys
-import config, state
-from snapshot import Board
+from pullman import config, state
+from pullman.snapshot import Board
 cfg = config.load(pathlib.Path(sys.argv[1]))
 state.adopt(state.default_dir(cfg.name))
 board = Board(cfg)

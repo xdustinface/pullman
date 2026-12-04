@@ -31,10 +31,18 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - name: shellcheck
-        run: git ls-files -z '*.sh' ':!:shell/' | xargs -0 shellcheck -x --severity=warning
+        run: git ls-files -z '*.sh' ':!:pullman/shell/' | xargs -0 shellcheck -x --severity=warning
       - run: python -m compileall -q .
       - name: node --check
         run: for f in tests/fixtures/*.js; do node --check "$f"; done
+      # From outside the checkout, so the installed copy and its package data are what runs.
+      - name: install and run the console script
+        run: |
+          python -m pip install .
+          cd "$RUNNER_TEMP"
+          pullman --help >/dev/null
+          python -m pullman --help >/dev/null
+          python -c 'import pullman.server as s, pullman.actions.claude as c; assert (s.WEB / "index.html").is_file() and c.PROMPTS_DIR.is_dir()'
 
   test:
     runs-on: ${{ matrix.os }}

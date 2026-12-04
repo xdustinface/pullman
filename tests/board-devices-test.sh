@@ -45,8 +45,10 @@ export TOOL_LOG="$WORK/tools.log"
 py() {
     PATH="$WORK/bin:$PATH" PYTHONPATH="$BOARD" python3 - "$WORK" "$FIXTURES" 2>&1 <<PY
 import json, pathlib, sys
-import config, features, state
-import actions.common, actions.runs
+from pullman import config, features, state
+import pullman.actions.common
+import pullman.actions.runs
+from pullman import actions
 work = pathlib.Path(sys.argv[1])
 fixtures = pathlib.Path(sys.argv[2])
 state.adopt(work / "state")
@@ -73,7 +75,7 @@ section "the page reads its lanes from the board, never from a list of its own"
 # returns nothing.
 HTML="$PAGE_SRC"
 if grep -nE 'DEVICES\.(ios|android|mac)|DEVICES\["(ios|android|mac)' "$HTML" >/dev/null ||
-    grep -nE '"ios-device"|"ios-sim"|"android"|=== "mac"' "$BOARD"/web/js/prview.js "$BOARD"/web/js/runner.js >/dev/null; then
+    grep -nE '"ios-device"|"ios-sim"|"android"|=== "mac"' "$PKG"/web/js/prview.js "$PKG"/web/js/runner.js >/dev/null; then
     fail "the page reaches into DEVICES, or picks a lane, by a name of its own"
 else
     pass "device lists are reached by lane, and no lane is named in the page"
@@ -136,7 +138,7 @@ print("only", ids(cfg))
 print("features", features.of(cfg)["appruns"], features.of(cfg)["app_run"], features.of(cfg)["app_pair"])
 bare = load("name = \"rocket\"\n")
 print("bare", bare.appruns, features.of(bare)["appruns"])
-import snapshot
+from pullman import snapshot
 board = snapshot.Board(bare)
 print("snapshot lanes", board.snapshot(blocking=True)["appRunLanes"])
 board.close()
@@ -341,7 +343,9 @@ chmod +x "$PAIR_DIR"/*
 pair_run() {
     PATH="$PAIR_DIR:$PATH" PAIR_STUB_NAME="$PAIR_DIR/name" PAIR_STUB_LOG="$PAIR_DIR/adb.log" \
         PYTHONPATH="$BOARD" python3 -c "
-import time, adbpair, actions.runs
+import time
+import pullman.actions.runs
+from pullman import adbpair, actions
 actions.runs.adb_binary = lambda: '$PAIR_DIR/adb'
 adbpair.WAIT_SECONDS = float('${PAIR_WAIT:-5}')
 p = adbpair.start()
@@ -378,7 +382,7 @@ grep -qx 'state expired' <<<"$out" \
     && pass "a code nobody scans expires rather than waiting forever" \
     || fail "an unscanned code did not expire: $out"
 out=$(PYTHONPATH="$BOARD" python3 -c "
-import adbpair
+from pullman import adbpair
 print(adbpair.instance_of('13:00:01.002  Rmv        0  14 local.  _adb-tls-pairing._tcp. gone'))
 print(adbpair.reached_at('x can be reached at Android.local.:38723 (interface 14)'))")
 [ "$out" = $'None\n(\'Android.local\', 38723)' ] \

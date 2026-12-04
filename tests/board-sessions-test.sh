@@ -9,7 +9,7 @@ set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # Every case runs as the fixture board `rocket` unless it adopts another name.
-py() { PYTHONPATH="$BOARD" python3 -c "import sessions; sessions.adopt('rocket')
+py() { PYTHONPATH="$BOARD" python3 -c "from pullman import sessions; sessions.adopt('rocket')
 $1" 2>&1; }
 
 echo "== names =="
@@ -97,7 +97,7 @@ print(sessions.session_name(349), sessions.session_name(349, 'converge'),
 	pass "every session name is the board name plus a fixed layout" || fail "names moved: $out"
 
 out=$(PYTHONPATH="$BOARD" python3 -c "
-import sessions
+from pullman import sessions
 try:
     sessions.session_name(1); print('ACCEPTED')
 except sessions.SessionError: print('refused')
@@ -108,7 +108,8 @@ except sessions.SessionError: print('refused')
 # The name starts every session name and reaches zmx, so the config refuses
 # anything but a short lowercase slug, with a message saying what to set.
 out=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, config, sessions
+import pathlib
+from pullman import config, sessions
 for name in ['a', 'rocket', 'patchly', 'my-repo-2', '0x', 'a' * 32]:
     print('ok' if config.parse(f'name = \"{name}\"'.encode(), None, pathlib.Path('/tmp')).name == name else 'wrong', name)
 for name in ['Rocket', '-rocket', 'my.repo', 'my_repo', 'two words', 'a' * 33, 'rocket\\\\n']:
@@ -130,7 +131,8 @@ for name in ['', 'Rocket', 'a' * 33, 'rocket\\n']:
 # A default name taken from the directory passes the same check.
 mkdir -p "$PULLMAN_TEST_HOME/Mixed.Case"
 out=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, config
+import pathlib
+from pullman import config
 try:
     config.parse(b'repo_root = \".\"', pathlib.Path('$PULLMAN_TEST_HOME/Mixed.Case/board.toml'), pathlib.Path('/tmp'))
     print('ACCEPTED')

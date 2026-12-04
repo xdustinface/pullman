@@ -46,19 +46,19 @@ config() {
 
 # As the fixture board `rocket`, which a snippet building a `Board` adopts again.
 py() {
-	{ echo "import sessions; sessions.adopt('rocket')"; cat; } | PYTHONPATH="$BOARD" python3 - "$WORK" 2>&1
+	{ echo "from pullman import sessions; sessions.adopt('rocket')"; cat; } | PYTHONPATH="$BOARD" python3 - "$WORK" 2>&1
 }
 
 echo "== the record, read through its own script =="
 config "$BARE" ''
 OUT=$(py <<'PY'
 import pathlib, sys
-import config, state
-from snapshot import Board
+from pullman import config, state
+from pullman.snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-a")
 board = Board(config.load(str(work / "board.toml")))
-import features
+from pullman import features
 p = board._trunk_red_panel(blocking=True)
 print("unconfigured", p.present, "[trunk_red]" in p.reason, features.of(board.cfg)["trunk_red"])
 PY
@@ -72,7 +72,7 @@ session_env = { \"1X\" = \"1\" }"; do
 	config "$BARE" "$bad"
 	OUT=$(py <<'PY'
 import pathlib, sys
-import config
+from pullman import config
 try:
     config.load(str(pathlib.Path(sys.argv[1]) / "board.toml"))
     print("accepted")
@@ -91,8 +91,8 @@ done
 config "$BARE" "$RED"
 OUT=$(py <<'PY'
 import pathlib, sys
-import config, state
-from snapshot import Board
+from pullman import config, state
+from pullman.snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-a")
 board = Board(config.load(str(work / "board.toml")))
@@ -108,8 +108,8 @@ printf '[{"id":"ios-a","status":"confirmed","half":"ios","owner_alive":true,"fix
 config "$CHECKOUT" "$RED"
 OUT=$(py <<'PY'
 import pathlib, sys, time
-import config, state, trunkred
-from snapshot import Board
+from pullman import config, state, trunkred
+from pullman.snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-a")
 board = Board(config.load(str(work / "board.toml")))
@@ -127,8 +127,8 @@ expect "command trunk-red-ios-a python3 scripts/trunk-red.py show ios-a" "offeri
 echo "== which claims a base-broken stop waits on =="
 OUT=$(py <<'PY'
 import json, pathlib, sys
-import trunkred
-from providers import prruns
+from pullman import trunkred
+from pullman.providers import prruns
 work = pathlib.Path(sys.argv[1])
 tree = work / "wt"
 (tree / ".converge-runs").mkdir(parents=True)
@@ -159,8 +159,9 @@ echo "== the lead session =="
 config "$CHECKOUT" "$RED"$'\nlead = true\nttl = 0\nsession_env = { ROCKET_DEV_RED = "1", NOTE = "a b" }'
 OUT=$(py <<'PY'
 import json, os, pathlib, sys
-import actions.claude, config, sessions, state, trunkred
-from snapshot import Board
+import pullman.actions.claude
+from pullman import actions, config, sessions, state, trunkred
+from pullman.snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-b")
 board = Board(config.load(str(work / "board.toml")))
@@ -274,8 +275,10 @@ expect "unreadable 3 True" "an unreadable record starts nothing and says why"
 echo "== converges waiting on the trunk =="
 OUT=$(py <<'PY'
 import json, os, pathlib, sys
-import actions.common, actions.pr_sessions, config, sessions, state, trunkred
-from snapshot import Board
+import pullman.actions.common
+import pullman.actions.pr_sessions
+from pullman import actions, config, sessions, state, trunkred
+from pullman.snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-c")
 board = Board(config.load(str(work / "board.toml")))
@@ -341,7 +344,7 @@ expect "again [('1', 'converge', '$WORK'), ('2', 'converge', '$WORK'), ('1', 'co
 echo "== the lead is no pull request's and no card's =="
 OUT=$(py <<'PY'
 import pathlib, sys
-import backends, sessions, state
+from pullman import backends, sessions, state
 state.adopt(pathlib.Path(sys.argv[1]) / "state-d")
 print("name", sessions.session_name(sessions.TRUNK_RED_ID, sessions.TRUNK_RED_KIND))
 print("parse", sessions.parse_name("rocket-dev-red-lead"))

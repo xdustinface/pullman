@@ -17,8 +17,8 @@ expect() {
 py() {
 	PYTHONPATH="$BOARD" python3 - "$WORK" "$FIXTURES" 2>&1 <<PY
 import json, os, pathlib, sys
-import config, features, state
-from providers import exec_provider
+from pullman import config, features, state
+from pullman.providers import exec_provider
 work = pathlib.Path(sys.argv[1])
 fixtures = pathlib.Path(sys.argv[2])
 state.adopt(work / "state")
@@ -88,7 +88,7 @@ cat >"$WORK/repo/scripts/text.sh" <<'EOF'
 echo 'all good'
 EOF
 OUT=$(py '
-from config import ExecProviderConfig
+from pullman.config import ExecProviderConfig
 for name in ("good", "odd", "text"):
     provider = exec_provider.ExecProvider(ExecProviderConfig(name=name, command=("bash", str(work / "repo" / "scripts" / f"{name}.sh"))))
     try:
@@ -163,7 +163,7 @@ cat >"$WORK/idle.json" <<'EOF'
 EOF
 for state in running idle; do
 	OUT=$(cd "$WORK/repo" && DEV_LANE_STATUS="$WORK/$state.json" py '
-from providers.exec_provider import ExecProvider
+from pullman.providers.exec_provider import ExecProvider
 owner = config.load(str(fixtures / "owner-board.toml"), cwd=work / "repo")
 (provider,) = owner.providers
 print("name", provider.name, provider.title)

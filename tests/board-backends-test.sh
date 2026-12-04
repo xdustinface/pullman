@@ -8,7 +8,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # Runs a Python probe as the fixture board `rocket`. It passes when it prints `ok`.
 probe() {
     local what="$1" script="$2" out
-    out=$(PYTHONPATH="$BOARD" python3 -c "import sessions; sessions.adopt('rocket')
+    out=$(PYTHONPATH="$BOARD" python3 -c "from pullman import sessions; sessions.adopt('rocket')
 $script" 2>&1)
     if [ "$out" = "ok" ]; then pass "$what"; else fail "$what (got: $out)"; fi
 }
@@ -17,7 +17,7 @@ section "the pool asks for a relaunch where it must, and hands over the director
 
 probe "an exited session is relaunched, with the directory it belongs in" '
 from pathlib import Path
-import backends
+from pullman import backends
 
 class Recorder(backends.PoolPolicy):
     kind = "recorder"
@@ -49,7 +49,7 @@ print("ok")
 
 probe "a session whose process is alive is left alone" '
 from pathlib import Path
-import backends
+from pullman import backends
 
 class Recorder(backends.PoolPolicy):
     kind = "recorder"
@@ -77,7 +77,7 @@ print("ok")
 
 probe "a session that is not there is created rather than relaunched" '
 from pathlib import Path
-import backends
+from pullman import backends
 
 class Recorder(backends.PoolPolicy):
     kind = "recorder"
@@ -110,7 +110,7 @@ section "a terminal's scrollback comes from the session, not from replayed bytes
 # The session's history includes the live screen, which attaching replays, so
 # the history drops that tail by comparing rendered text, never by an offset.
 probe "the live screen is dropped from the history exactly once" '
-import backends
+from pullman import backends
 
 class Fake(backends.PoolPolicy):
     kind = "fake"
@@ -146,7 +146,7 @@ section "a window is raised only when the caller asked for one"
 
 probe "attach defaults to off, so a caller that says nothing gets no window" '
 import inspect
-import server
+from pullman import server
 
 src = inspect.getsource(server.BoardHandler._session)
 if "payload.get(\"attach\", True)" in src:
@@ -160,7 +160,10 @@ section "opening a session never kills it"
 # Opening only attaches. `ensure` relaunches only a pane whose Claude exited.
 probe "no open or mount path can reach a kill, and the machinery is gone" '
 import inspect
-import actions.claude, actions.pr_sessions, actions.work, server
+import pullman.actions.claude
+import pullman.actions.pr_sessions
+import pullman.actions.work
+from pullman import actions, server
 
 for name in ("_resume_in_place", "resume_work_for_mount", "resumable_in_place", "PANE_COMPLETE"):
     if hasattr(actions, name):
@@ -181,7 +184,8 @@ if actions.claude.consume_fresh("rocket-pr-7"):
 
 # A zmx daemon started from an agent shell passes CLAUDE_CODE_CHILD_SESSION on,
 # under which Claude stops saving transcripts, so every launch scrubs it.
-import pathlib, tempfile, workflow
+import pathlib, tempfile
+from pullman import workflow
 workflow.WORKFLOW_DIR = pathlib.Path(tempfile.mkdtemp())
 for fresh in (True, False):
     cmd, _ = actions.claude._claude_command("7", "main", pathlib.Path("/tmp"), fresh)
@@ -211,7 +215,7 @@ section "the first view of a session reads like every later one"
 # both open it through one helper.
 probe "the history and the stream open the same terminal, and opening still kills nothing" '
 import inspect
-import server
+from pullman import server
 
 handler = server.BoardHandler
 if not hasattr(handler, "_attached_terminal"):
@@ -245,7 +249,7 @@ if "on_alternate_screen" not in hist:
 if hist.index("_attached_terminal") > hist.index("on_alternate_screen"):
     raise SystemExit("the alternate-screen question is asked before the terminal is opened")
 
-import terminals
+from pullman import terminals
 if "1049" not in inspect.getsource(terminals.Terminal.on_alternate_screen):
     raise SystemExit("the fullscreen answer no longer reads the alternate-screen mode")
 class _Modes(terminals.Terminal):
@@ -275,7 +279,7 @@ section "a pinned card's session is never reclaimed, and no count ever kills"
 # number of sessions alone never kills one.
 probe "the reap rules spare pinned cards, and a bare reap over any count kills nothing" '
 import pathlib, tempfile
-import backends, sessions, todos
+from pullman import backends, sessions, todos
 
 todos.STATE_DIR = pathlib.Path(tempfile.mkdtemp())
 kept = todos.add("the one that matters")
@@ -333,7 +337,7 @@ section "a session outlives its card exactly as long as the card can come back"
 # no longer be restored, its session is reclaimed.
 probe "a card that can no longer be restored gives up its session, and no other does" '
 import json, pathlib, tempfile, time
-import todos, backends, sessions
+from pullman import todos, backends, sessions
 
 state = pathlib.Path(tempfile.mkdtemp())
 todos.STATE_DIR = state
@@ -393,7 +397,7 @@ section "a zmx session is born at the width it will be read at"
 # differently wrapped copy into the scrollback.
 probe "the remembered size is what a session is created at, and an unchanged one writes nothing" '
 import pathlib, tempfile
-import todos, backends, sessions
+from pullman import todos, backends, sessions
 
 todos.STATE_DIR = pathlib.Path(tempfile.mkdtemp())
 b = backends.ZmxBackend()
@@ -416,7 +420,7 @@ print("ok")
 '
 
 probe "no state directory degrades to the fallback rather than raising" '
-import todos, backends, sessions
+from pullman import todos, backends, sessions
 
 todos.STATE_DIR = None
 b = backends.ZmxBackend()
@@ -433,7 +437,7 @@ section "a zmx launch line a terminal would cut is refused"
 # bytes of the line, so a longer one loses its Enter.
 probe "an over-long launch is refused before the session it replaces is killed" '
 from pathlib import Path
-import backends, sessions
+from pullman import backends, sessions
 
 class Recorder(backends.ZmxBackend):
     def __init__(self):
@@ -473,7 +477,7 @@ if use_real_zmx "the backend it belongs to cannot be exercised"; then
     probe "a session whose command exited comes back alive, with no ended stamp" '
 import os, time
 from pathlib import Path
-import backends, sessions
+from pullman import backends, sessions
 
 name = "zmxprobe-" + str(os.getpid())
 b = backends.ZmxBackend()
@@ -507,7 +511,7 @@ echo "== a prompt somebody wrote reaches Claude whole, once =="
 # The stand-in box folds a long typed burst into a placeholder and keeps a
 # bracketed paste whole, as Claude's input box does.
 out=$(PYTHONPATH="$BOARD" python3 -c "
-import backends, sessions
+from pullman import backends, sessions
 
 FOLD = 200
 

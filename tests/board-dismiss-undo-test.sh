@@ -7,8 +7,8 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 HTML="$PAGE_SRC"
-SERVER="$BOARD/server.py"
-POLL="$BOARD/workflow_poll.py"
+SERVER="$PKG/server.py"
+POLL="$PKG/workflow_poll.py"
 
 # A section prints "ok" only when it had no failure.
 section_start=0

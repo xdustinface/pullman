@@ -14,7 +14,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
 import json, threading, types, urllib.error, urllib.request
-import features, server
+from pullman import features, server
 
 H = server.BoardHandler
 TABLES = ("GET_ROUTES", "POST_ROUTES", "RAW_POST_ROUTES")

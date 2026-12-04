@@ -20,11 +20,12 @@ probe() {
 # The harness fakes only Claude's own conversation store.
 HARNESS='
 import pathlib, re, tempfile, os
-import state
+from pullman import state
 
 tmp = pathlib.Path(tempfile.mkdtemp())
 state.adopt(tmp / "state")
-import actions.claude, workflow
+import pullman.actions.claude
+from pullman import actions, workflow
 
 projects = tmp / "projects"
 actions.claude.Path = pathlib.Path

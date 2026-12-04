@@ -13,7 +13,7 @@ expect() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
 
 echo "== what each count leaves an agent =="
 out=$(py "
-import lanes
+from pullman import lanes
 print('caps', [lanes.agent_cap(n, 2) for n in (6, 5, 4, 3, 2)])
 print('reserve 1', [lanes.agent_cap(n, 1) for n in (4, 2)])
 print('reserve 0', [lanes.agent_cap(n, 0) for n in (4, 1)])
@@ -24,7 +24,8 @@ expect "reserve 0 [4, 1]" "and a pool reserving nothing gives agents every lane"
 
 echo "== which lanes to hold, and which build to stop first =="
 out=$(py "
-import lanes, os, time
+import os, time
+from pullman import lanes
 from pathlib import Path
 d = Path('$WORK/pool'); d.mkdir(parents=True, exist_ok=True)
 def slot(n, pid, since, label, wt='/w'):
@@ -52,7 +53,7 @@ expect "refuse-taken False False" "a lane somebody else holds is never taken or 
 
 echo "== a dead holder's lane is reclaimed, not killed =="
 out=$(py "
-import lanes
+from pullman import lanes
 from pathlib import Path
 d = Path('$WORK/pool2'); d.mkdir(parents=True, exist_ok=True)
 (d / 'slot-4').write_text(chr(10).join(['999999', '10', 'ghost', '/w', 'b', '4']) + chr(10))
@@ -65,7 +66,8 @@ expect "hold [2, 3, 4] evict 0" \
 echo "== a hold left by an earlier board is taken again, not trusted =="
 # A restart drops the hold with its process, though the slot file keeps the label.
 out=$(py "
-import lanes, os
+import os
+from pullman import lanes
 from pathlib import Path
 d = Path('$WORK/pool-restart'); d.mkdir(parents=True, exist_ok=True)
 (d / 'slot-4').write_text(chr(10).join(['999999', '10', lanes.HOLD_LABEL + ' 3', str(d), '-', '0']) + chr(10))
@@ -78,7 +80,8 @@ expect "held [2, 3, 4] mine True" "and is rewritten under the live board's pid"
 
 echo "== nothing is stopped unless it is named, and the rest are taken as they end =="
 out=$(py "
-import lanes, os
+import os
+from pullman import lanes
 from pathlib import Path
 d = Path('$WORK/pool3'); d.mkdir(parents=True, exist_ok=True)
 (d / 'slot-2').write_text(chr(10).join([str(os.getpid()), '10', 'a build', '/w', 'b', '4']) + chr(10))
@@ -96,7 +99,8 @@ expect "after [2, 3, 4] waiting []" "and that lane is taken once the build in it
 
 echo "== a build the table could not be read for is never reported stopped =="
 out=$(py "
-import lanes, os
+import os
+from pullman import lanes
 from pathlib import Path
 d = Path('$WORK/pool-unread'); d.mkdir(parents=True, exist_ok=True)
 (d / 'slot-2').write_text(chr(10).join([str(os.getpid()), '10', 'a build', '/w/tree', 'b', '4']) + chr(10))
@@ -112,7 +116,8 @@ echo "== stopping a build takes its children with it =="
 # TERM the subtree, then KILL only what still runs the same command, so a
 # recycled pid is never hit.
 out=$(py "
-import lanes, subprocess, time
+import subprocess, time
+from pullman import lanes
 top = subprocess.Popen(['bash', '-c', 'bash -c \'sleep 61457\' & sleep 61458'])
 time.sleep(1.5)
 rows = lanes._process_table()
@@ -131,7 +136,10 @@ echo "== only a build that is in the way can be named for stopping =="
 # Lane numbers from the page are checked against the plan, so a request can
 # never stop an arbitrary build.
 out=$(py "
-import pathlib, types, state, actions.common, actions.preferences, lanes
+import pathlib, types
+import pullman.actions.common
+import pullman.actions.preferences
+from pullman import state, actions, lanes
 state.adopt(pathlib.Path('$WORK/state2'))
 d = pathlib.Path('$WORK/pool4'); d.mkdir(parents=True, exist_ok=True)
 import os
@@ -156,7 +164,8 @@ expect "bounds True" "a count outside what the pool can offer is refused before 
 
 echo "== the count is bounded at both ends =="
 out=$(py "
-import pathlib, state, settings
+import pathlib
+from pullman import state, settings
 state.adopt(pathlib.Path('$WORK/state'))
 print('clean', [settings.clean_lanes(v, 6) for v in ('3', 6, 1, 7, 0, '', 'x', 2)])
 print('default', settings.lane_total(6))
@@ -184,10 +193,10 @@ echo "== a lane the board holds is not judged as a build =="
 # A hold carries the board's own pid, so its process tree says nothing about a build.
 out=$(py "
 import time, types, pathlib
-import lanes, snapshot
-from config import PoolConfig
-from model import LaneActivity, Panel
-from providers.slots import SlotPoolProvider
+from pullman import lanes, snapshot
+from pullman.config import PoolConfig
+from pullman.model import LaneActivity, Panel
+from pullman.providers.slots import SlotPoolProvider
 
 d = pathlib.Path('$WORK/judged'); d.mkdir(parents=True)
 lanes.hold(d, 3, 4)

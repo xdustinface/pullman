@@ -14,9 +14,10 @@ as_board() {
     mkdir -p "$home"
     [ -f "$home/board.toml" ] || printf 'name = "%s"\n' "$name" >"$home/board.toml"
     PYTHONPATH="$BOARD" python3 -c "
-import pathlib, backends, config, sessions, state, todos
-from snapshot import Board
-from workflow_poll import SESSION_TTL
+import pathlib
+from pullman import backends, config, sessions, state, todos
+from pullman.snapshot import Board
+from pullman.workflow_poll import SESSION_TTL
 home = pathlib.Path('$home')
 state.adopt(home / 'state')
 board = Board(config.load(str(home / 'board.toml')))
