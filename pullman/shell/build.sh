@@ -6,6 +6,8 @@
 # <repo> is any checkout of the project, `$PWD` when omitted. Its config names the
 # board, and the app is "Pullman · <name>" with a bundle id of its own, so each
 # project keeps its own permission grants, cookies and window position.
+# `PULLMAN_APP_BUNDLE_ID` sets the bundle id instead, so an app that already holds
+# macOS permissions under another id keeps them.
 # `--dry-run` prints what would be built and stops before compiling.
 #
 # One `swiftc` invocation and a hand-written Info.plist rather than an Xcode
@@ -76,7 +78,11 @@ name="$(sed -n 1p <<<"$board")"
 repo_root="$(sed -n 2p <<<"$board")"
 
 app_name="Pullman · $name"
-bundle_id="dev.pullman.board.$name"
+bundle_id="${PULLMAN_APP_BUNDLE_ID:-dev.pullman.board.$name}"
+if ! [[ "$bundle_id" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]]; then
+    echo "board-app: '$bundle_id' is not a bundle id. Use reverse-DNS letters, digits and hyphens." >&2
+    exit 2
+fi
 # Compatibility: the PATCHLY_BOARD_* names are still read. They go before publication.
 out_dir="${PULLMAN_APP_OUT:-${PATCHLY_BOARD_APP_OUT:-$here/build}}"
 app="$out_dir/$app_name.app"
