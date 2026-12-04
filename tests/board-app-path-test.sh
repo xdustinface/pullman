@@ -85,6 +85,14 @@ comet=$(dry "$WORK/comet")
 [ "$(field pullman <<<"$rocket")" = "$ROOT" ] &&
 	pass "the app runs the clone that built it" ||
 	fail "the baked clone is $(field pullman <<<"$rocket")"
+[ "$(PULLMAN_APP_BUNDLE_ID=gold.rocket.board dry "$WORK/rocket" | field 'bundle id')" = "gold.rocket.board" ] &&
+	pass "a project can keep the bundle id its permissions were granted to" ||
+	fail "PULLMAN_APP_BUNDLE_ID did not set the bundle id"
+if out=$(PULLMAN_APP_BUNDLE_ID='gold rocket' dry "$WORK/rocket"); then
+	fail "a bundle id with a space was accepted: $out"
+else
+	pass "a malformed bundle id is refused"
+fi
 if out=$(dry "$WORK/bare"); then
 	fail "a checkout with no config still built: $out"
 else
