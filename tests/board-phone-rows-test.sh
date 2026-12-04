@@ -9,7 +9,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 if PYTHONPATH="$BOARD" python3 <<'PY'
 import sys
 
-from actions.runs import one_row_per_phone
+from pullman.actions.runs import one_row_per_phone
 
 PHONE = {"product": "test_product", "model": "Test_Phone_B", "device": "test_device"}
 MDNS = "adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp"

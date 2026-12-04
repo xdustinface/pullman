@@ -6,8 +6,8 @@ set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 HTML="$PAGE_SRC"
-PROVIDER="$BOARD/providers/github.py"
-SERVER="$BOARD/server.py"
+PROVIDER="$PKG/providers/github.py"
+SERVER="$PKG/server.py"
 
 for f in "$HTML" "$PROVIDER" "$SERVER"; do
     [ -f "$f" ] || { fail "$f is missing"; finish; }
@@ -41,7 +41,7 @@ pass "cached briefly, bounded body, and a floor on the query"
 # be cached, or it would read as "none" for the whole TTL.
 out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
 import json
-import providers.github as gh
+from pullman.providers import github as gh
 
 def row(n, pull, updated, state="open"):
     return {"number": n, "title": "t%d" % n, "state": state, "isPullRequest": pull,
@@ -97,7 +97,7 @@ echo "$out" | contains "^none \[\] False" \
     || fail "total failure: $out"
 
 out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
-from providers.github import balance_search, SEARCH_LIMIT
+from pullman.providers.github import balance_search, SEARCH_LIMIT
 def rows(n, pull):
     return [{"pull": pull, "updated": "%02d" % i} for i in range(n)]
 for i, p in ((12, 12), (2, 12), (12, 1), (0, 5), (0, 0)):

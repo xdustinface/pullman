@@ -11,7 +11,8 @@ WORK=$(mktemp -d)
 # Each snippet adopts its own state directory and runs as the fixture board `rocket`.
 py() {
     PYTHONPATH="$BOARD" python3 -c "
-import pathlib, sessions, state
+import pathlib
+from pullman import sessions, state
 state.adopt(pathlib.Path('$WORK/$2'))
 sessions.adopt('rocket')
 $1" 2>&1
@@ -19,7 +20,7 @@ $1" 2>&1
 
 echo "== a subject key becomes a filename, so its grammar is a gate =="
 out=$(py "
-import backlog
+from pullman import backlog
 for name in ('pr-4789', 'work-a1b2c3d4', '../../etc/passwd', 'pr-', 'work-', '',
              'work-ZZZZ', 'pr-12x', 'pr-4789/../x', 'PR-1'):
     try:
@@ -37,7 +38,7 @@ for name in ('pr-4789', 'work-a1b2c3d4', '../../etc/passwd', 'pr-', 'work-', '',
 echo
 echo "== the queue is an order, and the newest prompt is the last to run =="
 out=$(py "
-import backlog
+from pullman import backlog
 s = 'pr-1'
 first = backlog.add(s, '  run the gate  ')
 second = backlog.add(s, 'push it')
@@ -65,7 +66,7 @@ print('missing', backlog.move(s, 'nope', 1), backlog.edit(s, 'nope', 'x'), backl
 echo
 echo "== firing a prompt takes it off the queue and keeps it recoverable =="
 out=$(py "
-import backlog
+from pullman import backlog
 s = 'work-abc123'
 backlog.add(s, 'one')
 backlog.add(s, 'two')
@@ -98,7 +99,7 @@ print('empty', backlog.pop_top(s))
 echo
 echo "== the store is bounded, and a stored record survives its own round trip =="
 out=$(py "
-import backlog
+from pullman import backlog
 s = 'pr-2'
 for n in range(backlog.MAX_ITEMS):
     backlog.add(s, 'prompt %d' % n)
@@ -138,8 +139,9 @@ print('long', len(backlog.add('pr-4', 'x' * 99999)['prompt']) == backlog.todos.M
 echo
 echo "== a backlog that cannot be read is refused rather than read as empty =="
 out=$(py "
-import backlog, pathlib
-from providers import UnreadableState
+import pathlib
+from pullman import backlog
+from pullman.providers import UnreadableState
 s = 'pr-9'
 backlog.add(s, 'real')
 p = backlog.directory() / (s + '.json')
@@ -165,7 +167,7 @@ print('gone', backlog.load('pr-404'))
 echo
 echo "== counts and the sweep =="
 out=$(py "
-import backlog, todos
+from pullman import backlog, todos
 backlog.add('pr-5', 'a'); backlog.add('pr-5', 'b'); backlog.add('work-deadbeef', 'c')
 backlog.add('work-cafe', 'd')
 (backlog.directory() / 'not-a-subject.json').write_text('{}')
@@ -184,7 +186,7 @@ print('after', sorted(backlog.counts().items()))
 echo
 echo "== the gate that decides a prompt may be typed in =="
 out=$(PYTHONPATH="$BOARD" python3 -c "
-import attention
+from pullman import attention
 working = '''⏵⏵ accept edits on
 ⏺ Reading the diff
   ◯ checking the tests'''
@@ -223,7 +225,9 @@ echo "$out" | sed -n 2p | contains "False, 'it is waiting on a choice" \
 echo
 echo "== running a prompt through the session engine =="
 out=$(py "
-import actions.common, actions.work, backends, backlog, sessions
+import pullman.actions.common
+import pullman.actions.work
+from pullman import actions, backends, backlog, sessions
 
 class Fake(backends.PoolPolicy):
     def __init__(self, screen, live=True, fail=False, lands=True):

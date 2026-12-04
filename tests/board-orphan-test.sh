@@ -128,7 +128,7 @@ echo "== without the flag, nothing changes for a board run by hand =="
 OUT=$(python3 - "$BOARD" <<'PY' 2>&1
 import sys
 sys.path.insert(0, sys.argv[1])
-import cli
+from pullman import cli
 print("default", cli.build_parser().parse_args([]).exit_with_parent)
 print("flag", cli.build_parser().parse_args(["--exit-with-parent"]).exit_with_parent)
 PY
@@ -138,7 +138,7 @@ PY
 [ "$(echo "$OUT" | sed -n 2p)" = "flag True" ] \
 	&& pass "and on when it is" || fail "flag: $OUT"
 
-SHELL_SRC="$BOARD/shell/BoardShell.swift"
+SHELL_SRC="$PKG/shell/BoardShell.swift"
 grep -q -- '--exit-with-parent' "$SHELL_SRC" \
 	&& pass "the native shell starts its board with the flag" \
 	|| fail "the shell does not pass --exit-with-parent"

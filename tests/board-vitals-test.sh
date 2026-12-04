@@ -16,7 +16,7 @@ probe() {
 
 # A line parses bare and with each prefix a device log puts in front of it.
 probe "a real vitals line parses, bare and as the device relays it" '
-from providers.appruns import parse_vitals
+from pullman.providers.appruns import parse_vitals
 
 bare = parse_vitals("vitals cpu=75.5 mem=66.3 threads=27 thermal=nominal")
 if bare != {"cpu": 75.5, "mem": 66.3, "threads": 27, "thermal": "nominal"}:
@@ -35,7 +35,7 @@ print("ok")
 '
 
 probe "an ordinary log line is not read as a sample" '
-from providers.appruns import parse_vitals
+from pullman.providers.appruns import parse_vitals
 
 for line in [
     "2026-08-12T12:58:25.201Z [sync.update] refresh done: 0 item",
@@ -49,7 +49,7 @@ print("ok")
 '
 
 probe "a reading the kernel refused is absent rather than zero" '
-from providers.appruns import parse_vitals
+from pullman.providers.appruns import parse_vitals
 
 sample = parse_vitals("vitals cpu=0.1 threads=12 thermal=nominal")
 if "mem" in sample or "avail" in sample:
@@ -64,7 +64,7 @@ print("ok")
 
 probe "the series survives the log tail scrolling past it" '
 import pathlib, tempfile
-from providers import appruns
+from pullman.providers import appruns
 
 tmp = pathlib.Path(tempfile.mkdtemp())
 log = tmp / "run-ios-device.log"
@@ -96,7 +96,7 @@ print("ok")
 
 probe "the kept series is bounded, and a relaunch does not continue the last run" '
 import pathlib, tempfile
-from providers import appruns
+from pullman.providers import appruns
 
 tmp = pathlib.Path(tempfile.mkdtemp())
 log = tmp / "run-ios-device.log"
@@ -127,7 +127,7 @@ print("ok")
 
 probe "the samples reach the payload the page reads" '
 import pathlib, tempfile
-from providers import appruns
+from pullman.providers import appruns
 
 tmp = pathlib.Path(tempfile.mkdtemp())
 (tmp / "run-ios-device.log").write_text(
@@ -185,7 +185,7 @@ fi
 # log marker in what it skipped.
 probe "a cold start against a huge log reads a bounded tail and still finds the marker" '
 import pathlib, tempfile, tracemalloc
-from providers import appruns
+from pullman.providers import appruns
 
 tmp = pathlib.Path(tempfile.mkdtemp())
 log = tmp / "run-ios-sim.log"

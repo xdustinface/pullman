@@ -28,7 +28,7 @@ report() {
 
 section "every text colour is readable on what it sits on"
 
-OUT=$(PYTHONPATH="$BOARD" CSS="$BOARD/web/board.css" python3 - <<'PY' 2>&1
+OUT=$(PYTHONPATH="$BOARD" CSS="$PKG/web/board.css" python3 - <<'PY' 2>&1
 import os
 import re
 
@@ -94,11 +94,11 @@ report "$OUT"
 
 section "the defaults are Pullman's own"
 
-OUT=$(PYTHONPATH="$BOARD" CSS="$BOARD/web/board.css" python3 - <<'PY' 2>&1
+OUT=$(PYTHONPATH="$BOARD" CSS="$PKG/web/board.css" python3 - <<'PY' 2>&1
 import os
 import re
 
-import config
+from pullman import config
 
 css = open(os.environ["CSS"]).read()
 night = css[css.index(':root[data-theme="night"] {') :]
@@ -114,14 +114,14 @@ PY
 report "$OUT"
 
 if grep -n -i -w -E 'eucalypt|sage|ochre|Instrument Sans|Spline Sans|Darker Grotesque|tokens\.json' \
-    "$BOARD/web/board.css" "$BOARD/web/index.html" "$BOARD"/web/js/*.js; then
+    "$PKG/web/board.css" "$PKG/web/index.html" "$PKG"/web/js/*.js; then
     fail "the page still carries another project's palette or brand fonts"
 else
     pass "nothing of another project's palette or brand fonts is left in the page"
 fi
-grep -q '^  --ui:   system-ui, ' "$BOARD/web/board.css" &&
-    grep -q '^  --mono: ui-monospace, ' "$BOARD/web/board.css" &&
-    grep -q '^  --disp: var(--ui);' "$BOARD/web/board.css" \
+grep -q '^  --ui:   system-ui, ' "$PKG/web/board.css" &&
+    grep -q '^  --mono: ui-monospace, ' "$PKG/web/board.css" &&
+    grep -q '^  --disp: var(--ui);' "$PKG/web/board.css" \
     && pass "the page's faces default to the system's own" \
     || fail "a default font is no longer the system's own"
 
@@ -130,7 +130,7 @@ section "[theme] reaches the page as tokens per theme"
 OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
 import os
 
-import config
+from pullman import config
 
 
 def theme(body):

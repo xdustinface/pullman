@@ -1,0 +1,82 @@
+"""Board-wide preferences: the session model and the build-lane count."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from .. import lanes, settings
+from .common import ActionError, ActionResult
+
+
+def settings_action(payload: dict, pool: object = None) -> ActionResult:
+    """Changes a board-wide preference: the session model, the prompt mode or the build lanes.
+
+    A model or prompt mode reaches only sessions started afterwards. A lower
+    lane count stops only the builds the request names by lane. Any other busy
+    lane is taken once its build finishes.
+    """
+    if "lanes" in payload:
+        return _lanes_action(payload, pool)
+    if "prompts" in payload:
+        return _prompts_action(payload)
+    if "model" not in payload:
+        raise ActionError("nothing to set")
+    wanted = payload.get("model")
+    # Empty means "no preference". Any other unknown value is refused, not stored as empty.
+    if wanted and not settings.clean_model(wanted):
+        raise ActionError(f"{wanted!r} is not a model the board can launch")
+    chosen = settings.set_model(wanted)
+    label = settings.MODEL_LABELS.get(chosen, "your Claude default")
+    return ActionResult(True, 0, f"new sessions will run on {label}", [])
+
+
+def _prompts_action(payload: dict) -> ActionResult:
+    """Switches whether sessions started from now on ask before acting."""
+    try:
+        chosen = settings.set_prompts(payload.get("prompts"))
+    except ValueError as exc:
+        raise ActionError(str(exc)) from exc
+    said = "ask before acting" if chosen == "on" else "act without asking"
+    return ActionResult(True, 0, f"sessions started from now on will {said}", [])
+
+
+def _lanes_action(payload: dict, pool: object) -> ActionResult:
+    if pool is None or not getattr(pool, "total", 0):
+        raise ActionError("this board has no build-lane pool to resize", 409)
+    wanted = settings.clean_lanes(payload.get("lanes"), pool.total)
+    if wanted is None:
+        raise ActionError(f"lanes must be a number between {lanes.MIN_LANES} and {pool.total}")
+    # Only a lane the plan would take can be stopped, so the page cannot kill an arbitrary build.
+    asked = {int(n) for n in (payload.get("stop") or []) if str(n).strip().lstrip("-").isdigit()}
+    in_the_way = {
+        h["lane"] for h in lanes.plan(Path(pool.dir), wanted, pool.total, pool.reserve)["evict"]
+    }
+    stop = sorted(asked & in_the_way)
+    refused = sorted(asked - in_the_way)
+
+    settings.set_lane_total(wanted, pool.total)
+    report = lanes.apply(Path(pool.dir), wanted, pool.total, pool.reserve, stop_lanes=stop)
+    killed, waiting, unstopped = report["killed"], report["waiting"], report["unstopped"]
+    said = f"{wanted} of {pool.total} lanes, {report['agents']} for agents"
+
+    def where(builds: list[dict]) -> str:
+        return ", ".join(sorted({h["worktree"].rsplit("/", 1)[-1] or "?" for h in builds}))
+
+    if killed:
+        plural = "" if len(killed) == 1 else "s"
+        said += f" — stopped {len(killed)} build{plural} in {where(killed)}"
+    if unstopped:
+        one = len(unstopped) == 1
+        said += (
+            f", but could not stop {len(unstopped)} build{'' if one else 's'} in "
+            f"{where(unstopped)}, so {'its lane is' if one else 'each lane is'} taken once "
+            f"{'it finishes' if one else 'its build finishes'}"
+        )
+    if waiting:
+        said += (
+            f", and {len(waiting)} lane{'' if len(waiting) == 1 else 's'} "
+            "will be taken once the build in it finishes"
+        )
+    if refused:
+        said += f" (lane {', '.join(str(n) for n in refused)} had nothing to stop)"
+    return ActionResult(True, 0, said, [])

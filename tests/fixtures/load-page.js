@@ -1,7 +1,7 @@
 // Loads the board page's scripts into a node `vm` context, so a test can call
 // the page's own functions without a browser.
 //
-//   node tests/fixtures/load-page.js <harness.js | -> [--search '?fixture=1']
+//   PKG=<package dir> node tests/fixtures/load-page.js <harness.js | -> [--search '?fixture=1']
 //
 // The page scripts run in order, then `web/js/fixture.js`, all but `boot.js`.
 // The harness shares their context and stubs a page global by assigning to it,
@@ -12,7 +12,9 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 
-const WEB = path.resolve(__dirname, "../../web");
+// `tests/lib.sh` names the package directory, and `page_js` passes it on.
+if (!process.env.PKG) throw new Error("PKG is unset, so the page cannot be found");
+const WEB = path.join(process.env.PKG, "web");
 const SKIPPED = new Set(["js/boot.js"]);
 
 // The page's scripts in the order `index.html` loads them, then the fixture.

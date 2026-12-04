@@ -13,8 +13,8 @@ import os
 import subprocess
 import sys
 
-import model
-import snapshot
+from pullman import model
+from pullman import snapshot
 
 root = os.environ["ROOT"]
 real = subprocess.run(

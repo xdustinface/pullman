@@ -25,7 +25,7 @@ config() {
 
 # As the fixture board `rocket`, which a snippet building a `Board` adopts again.
 py() {
-	{ echo "import sessions; sessions.adopt('rocket')"; cat; } |
+	{ echo "from pullman import sessions; sessions.adopt('rocket')"; cat; } |
 		HOME="$WORK/home" PYTHONPATH="$BOARD" python3 - "$WORK" 2>&1
 }
 
@@ -33,7 +33,7 @@ echo "== the config =="
 config ''
 OUT=$(py <<'PY'
 import pathlib, sys
-import config
+from pullman import config
 work = pathlib.Path(sys.argv[1])
 print("absent", config.load(str(work / "board.toml")).coordinator)
 for extra, label in (("[coordinator]\nevery_minutes = 0", "zero"),
@@ -58,7 +58,7 @@ expect "fresh refused" "and a context limit of nothing"
 
 echo "== one line per pull request =="
 OUT=$(py <<'PY'
-import coordinator
+from pullman import coordinator
 now = 10_000_000.0
 def pull(n, **kw):
     base = {"number": n, "state": "OPEN", "draft": False, "base": "dev", "worktree": "/wt",
@@ -118,8 +118,9 @@ echo "== the session =="
 config $'[coordinator]\nenabled = true\nevery_minutes = 10\nheartbeat_minutes = 120'
 OUT=$(py <<'PY'
 import json, pathlib, sys
-import actions.claude, config, coordinator, sessions, state, todos, workflow
-from snapshot import Board
+import pullman.actions.claude
+from pullman import actions, config, coordinator, sessions, state, todos, workflow
+from pullman.snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state")
 board = Board(config.load(str(work / "board.toml")))
@@ -243,8 +244,8 @@ expect "backoff 2 backoff" "after a delay, so a crash loop cannot fork a session
 echo "== the machine =="
 OUT=$(py <<'PY'
 import pathlib, sys
-import config, coordinator, sessions, state
-from snapshot import Board
+from pullman import config, coordinator, sessions, state
+from pullman.snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-machine")
 board = Board(config.load(str(work / "board.toml")))
@@ -307,7 +308,10 @@ expect "github-down gh failed ['swap', 'disk']" "a failed GitHub read never stop
 echo "== starting it from the button =="
 OUT=$(py <<'PY'
 import pathlib, sys
-import actions.claude, actions.common, actions.work, sessions, state, todos, workflow
+import pullman.actions.claude
+import pullman.actions.common
+import pullman.actions.work
+from pullman import actions, sessions, state, todos, workflow
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-button")
 home = work / "home-checkout"; home.mkdir(parents=True, exist_ok=True)
@@ -358,8 +362,8 @@ enabled = true
 fresh_above_tokens = 1000'
 OUT=$(py <<'PY'
 import json, pathlib, sys
-import config, conversations, coordinator, sessions, state, workflow
-from snapshot import Board
+from pullman import config, conversations, coordinator, sessions, state, workflow
+from pullman.snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-fresh")
 board = Board(config.load(str(work / "board.toml")))
@@ -427,7 +431,7 @@ expect "told wait 0" "and the fresh session is not told the same lines again"
 echo "== its report =="
 OUT=$(py <<'PY'
 import json, pathlib, sys
-import coordinator, state
+from pullman import coordinator, state
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-report")
 print("none", coordinator.read_report())
@@ -448,7 +452,8 @@ expect "not-a-report None" "and a file that is not one is no report"
 
 # The session name depends on the board, so the first message gives it.
 OUT=$(py <<'PY'
-import pathlib, sys, coordinator, state
+import pathlib, sys
+from pullman import coordinator, state
 state.adopt(pathlib.Path(sys.argv[1]) / "state-name")
 print("Your session name: rocket-coordinator." in coordinator.launch_message({}, pathlib.Path("/x")))
 PY

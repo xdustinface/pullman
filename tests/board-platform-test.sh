@@ -22,8 +22,8 @@ import stat
 import time
 from pathlib import Path
 
-import config
-import platforms
+from pullman import config
+from pullman import platforms
 
 WORK = Path(os.environ["WORK"])
 BIN = WORK / "bin"

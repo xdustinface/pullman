@@ -7,7 +7,7 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-SRC="$BOARD/shell/BoardShell.swift"
+SRC="$PKG/shell/BoardShell.swift"
 
 [[ -f $SRC ]] || { fail "$SRC is missing"; finish; }
 

@@ -20,7 +20,7 @@ ENV_KNOB = "PATCHLY_BOARD_STATE_ROOT"
 # Where naming the real root is the point: its definition, help text, the
 # example config and this guard.
 root = pathlib.Path(os.environ["ROOT"])
-board = pathlib.Path(os.environ["BOARD"]).relative_to(root)
+board = pathlib.Path(os.environ["PKG"]).relative_to(root)
 ALLOWED = {
     (board / "state.py").as_posix(),
     (board / "cli.py").as_posix(),
@@ -94,7 +94,7 @@ import os
 import sys
 
 sys.path.insert(0, os.environ["BOARD"])
-import state
+from pullman import state
 
 print(state.default_dir("probe"))
 PY

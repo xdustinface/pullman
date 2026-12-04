@@ -22,7 +22,8 @@ py() {
 
 echo "== the lock file holding the tokenised URL is readable by its owner only =="
 out=$(py "
-import os, pathlib, stat, state
+import os, pathlib, stat
+from pullman import state
 fresh = pathlib.Path('$WORK/fresh')
 state.adopt(fresh)
 state.hold(fresh, url='http://127.0.0.1:1/?t=secret')
@@ -31,7 +32,8 @@ print('fresh', oct(stat.S_IMODE((fresh / state.LOCK_FILE).stat().st_mode)))
 [ "$out" = "fresh 0o600" ] && pass "a new lock file is created 0600" || fail "new lock: $out"
 
 out=$(py "
-import os, pathlib, stat, state
+import os, pathlib, stat
+from pullman import state
 old = pathlib.Path('$WORK/old')
 old.mkdir()
 (old / state.LOCK_FILE).write_text('{}')
@@ -47,7 +49,8 @@ print('old', oct(stat.S_IMODE((old / state.LOCK_FILE).stat().st_mode)))
 
 echo "== the cache folder in the shared temp folder must be this user's alone =="
 out=$(py "
-import os, pathlib, stat, tempfile, cache
+import os, pathlib, stat, tempfile
+from pullman import cache
 root = pathlib.Path(tempfile.gettempdir()) / f'ops-board-{os.getuid()}'
 target = cache.cache_dir('trace')
 print('fresh', target == root / 'trace', oct(stat.S_IMODE(root.stat().st_mode)))
@@ -71,7 +74,8 @@ os.chmod(root, 0o700)
 # Another user's folder cannot be made without root, so this process is told it
 # runs as a different uid: the folder it finds is then owned by someone else.
 out=$(py "
-import os, pathlib, tempfile, cache
+import os, pathlib, tempfile
+from pullman import cache
 real = os.getuid()
 (pathlib.Path(tempfile.gettempdir()) / f'ops-board-{real + 1}').mkdir(mode=0o700)
 os.getuid = lambda: real + 1
@@ -84,7 +88,8 @@ except PermissionError:
 
 mkdir -p "$WORK/tmp-link"
 out=$(TMPDIR_OVERRIDE="$WORK/tmp-link" py "
-import os, pathlib, tempfile, cache
+import os, pathlib, tempfile
+from pullman import cache
 private = pathlib.Path('$WORK/elsewhere')
 private.mkdir(mode=0o700)
 (pathlib.Path(tempfile.gettempdir()) / f'ops-board-{os.getuid()}').symlink_to(private)
@@ -97,7 +102,7 @@ except PermissionError:
 
 echo "== each board's session cookie has its own name =="
 out=$(py "
-import server
+from pullman import server
 for name in ('my-project', 'Two Words.v2', 'board_test'):
     print(server.session_cookie_name(name))
 ")
@@ -107,7 +112,8 @@ for name in ('my-project', 'Two Words.v2', 'board_test'):
 # Two boards on loopback share one cookie jar, since cookies are scoped by host
 # and not by port. The browser sends both cookies to each board.
 out=$(py "
-import threading, types, urllib.request, urllib.error, server
+import threading, types, urllib.request, urllib.error
+from pullman import server
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):

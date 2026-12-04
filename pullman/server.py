@@ -1,0 +1,1320 @@
+"""The loopback HTTP surface, guarded as a privileged local surface.
+
+Guards, in order:
+
+1. `Host` must name a loopback address and the bound port, which blocks DNS rebinding.
+2. Every request carries the board token, or the session cookie derived from it.
+3. A POST must be `application/json`, which a cross-origin form cannot send without
+   a preflight the board never answers.
+4. A POST that carries an `Origin` must carry this board's own.
+
+No CORS header is ever sent.
+"""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import threading
+import time
+import traceback
+from collections.abc import Callable
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import ClassVar
+from urllib.parse import parse_qs, urlencode, urlparse
+
+from . import (
+    adbpair,
+    attention,
+    backends,
+    backlog,
+    conversations,
+    coordinator,
+    features,
+    sessions,
+    state,
+    terminals,
+    todos,
+    trunkred,
+    workflow,
+    workflow_poll,
+)
+from .actions.accounts import account_action
+from .actions.claude import consume_fresh as actions_consume_fresh
+from .actions.claude import conversation_age, conversation_cwd
+from .actions.common import ActionError, ActionResult, pr_number
+from .actions.desktop import attach_terminal, clipboard_files, reveal_path, set_clipboard
+from .actions.gate import start_gate
+from .actions.pr_sessions import RESUMABLE_KINDS, park_sessions, session_action
+from .actions.preferences import settings_action
+from .actions.queue import reprioritize
+from .actions.runs import list_devices, start_run, stop_run
+from .actions.work import backlog_action, start_ask, start_coordinator, todo_action
+from .providers import UnreadableState
+from .snapshot import HISTORY_LIMIT, Board, branch_history
+
+TOKEN_HEADER = "X-Board-Token"  # noqa: S105 - a header name, not a secret
+TOKEN_PARAM = "t"  # noqa: S105 - a query parameter name, not a secret
+# Several times per waiter poll, so the board takes a freed lane before a queued
+# build that re-checks every few seconds claims it.
+LANE_CAP_TICK_SECONDS = 0.25
+MAX_BODY_BYTES = 64 * 1024
+# Below the body cap, so an oversized paste gets its own refusal message.
+MAX_PASTE_CHARS = 32 * 1024
+# Uploads stream to disk and are swept after `state.DROP_TTL_SECONDS`.
+MAX_DROP_BYTES = 1024 * 1024 * 1024
+DROP_CHUNK_BYTES = 1024 * 1024
+WEB = Path(__file__).resolve().parent / "web"
+PAGE = WEB / "index.html"
+# The only suffixes served from `web/`. Not `mimetypes`, which reads system tables
+# that may give a wrong type, and under `nosniff` a mistyped script does not run.
+ASSET_TYPES = {
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+}
+ASSET_DIRS = ("", "js", "vendor")
+# Inline style stays allowed: the page and xterm.js set `style` attributes and
+# xterm injects `<style>`.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+    "form-action 'none'; frame-ancestors 'none'"
+)
+
+
+def page_version() -> str:
+    """Returns a fingerprint of the page and its assets from their sizes and mtimes.
+
+    Not a content hash, because this runs on every state poll.
+    """
+    stamps = []
+    for path in sorted(_page_files()):
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        stamps.append(f"{path.name}:{int(st.st_mtime)}-{st.st_size}")
+    if not stamps:
+        return "0"
+    return hashlib.sha256("|".join(stamps).encode("utf-8")).hexdigest()[:16]
+
+
+def _page_files() -> list[Path]:
+    found = [PAGE]
+    for sub in ASSET_DIRS:
+        folder = WEB / sub
+        with contextlib.suppress(OSError):
+            found += [p for p in folder.iterdir() if p.suffix in ASSET_TYPES and p.is_file()]
+    return found
+
+
+def _without_panel_stamps(value):
+    """Returns `value` without each panel envelope's `ts` and `stale` fields.
+
+    Only the envelope, which alone has both `name` and `present`. The same fields
+    nested inside a panel are data the page draws.
+    """
+    if isinstance(value, dict):
+        panel = "name" in value and "present" in value
+        drop = {"ts", "stale"} if panel else set()
+        return {k: _without_panel_stamps(v) for k, v in value.items() if k not in drop}
+    if isinstance(value, list):
+        return [_without_panel_stamps(v) for v in value]
+    return value
+
+
+def content_version(state: dict) -> str:
+    """Returns a fingerprint of the board state without the panels' freshness stamps.
+
+    The ETag covers the stamps, which change on nearly every poll. This value tells
+    the page whether anything it draws changed, so it can repaint the stamps alone.
+    """
+    stripped = _without_panel_stamps(state)
+    body = json.dumps(stripped, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    return hashlib.sha256(body).hexdigest()[:32]
+
+
+class BoardServer(ThreadingHTTPServer):
+    """A threading server that carries the board, the token and the page."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, address: tuple[str, int], board: Board, token: str, once: bool) -> None:
+        super().__init__(address, BoardHandler)
+        self.board = board
+        self.token = token
+        self.once = once
+        self.served = threading.Event()
+        self.closed = threading.Event()
+        self.terminals = terminals.Terminals()
+        self.last_maintenance = 0.0
+        # Sessions that printed something between the last two workflow polls.
+        self.printed_last: set[str] = set()
+        # How long each session has been waiting on a person.
+        self.attention = attention.Watch()
+        # Why each session still due an account move is not being moved yet.
+        self.move_waiting: dict[str, str] = {}
+        # When sessions were last checked for having outlived the macOS login.
+        self.login_checked_at = 0.0
+        # The cookie value is derived from the token, so the token never leaves in a
+        # cookie, and a stable token keeps a bookmark working across restarts.
+        self.session = hmac.new(
+            token.encode("utf-8"), b"patchly-board-session", hashlib.sha256
+        ).hexdigest()
+        self.cookie = session_cookie_name(board.cfg.name)
+
+    @property
+    def hosts(self) -> tuple[str, ...]:
+        host, port = self.server_address[0], self.server_address[1]
+        return (f"{host}:{port}", f"localhost:{port}", f"127.0.0.1:{port}", f"[::1]:{port}")
+
+    @property
+    def origins(self) -> tuple[str, ...]:
+        return tuple(f"http://{host}" for host in self.hosts)
+
+    @property
+    def url(self) -> str:
+        host, port = self.server_address[0], self.server_address[1]
+        return f"http://{host}:{port}/?{TOKEN_PARAM}={self.token}"
+
+    def server_close(self) -> None:
+        self.closed.set()
+        super().server_close()
+
+
+class BoardHandler(BaseHTTPRequestHandler):
+    server_version = "ops-board"
+    sys_version = ""
+    protocol_version = "HTTP/1.1"
+
+    # -- plumbing ----------------------------------------------------------
+
+    def log_message(self, fmt: str, *args) -> None:
+        """Logs nothing, since every poll would be logged."""
+
+    def _send(self, status: int, body: bytes, content_type: str, extra: dict | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for key, value in (extra or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, status: int, payload: dict, extra: dict | None = None) -> None:
+        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        self._send(status, body, "application/json; charset=utf-8", extra)
+
+    def _reply(
+        self, result: ActionResult, extra: dict | None = None, status: int = HTTPStatus.OK
+    ) -> None:
+        """Replies with an action's outcome plus the fields in `extra`."""
+        self._json(status, {"ok": result.ok, "message": result.message, **(extra or {})})
+
+    def _error(self, status: int, message: str, retry: bool = False) -> None:
+        body = {"error": message}
+        if retry:
+            # Marks a refusal a second press may override. The page ignores the status.
+            body["retry"] = True
+        self._json(status, body)
+
+    # -- guards ------------------------------------------------------------
+
+    def _authorised(self, query: dict) -> bool:
+        supplied = self.headers.get(TOKEN_HEADER) or (query.get(TOKEN_PARAM) or [""])[0]
+        if supplied and hmac.compare_digest(supplied, self.server.token):
+            return True
+        return hmac.compare_digest(self._session_cookie(), self.server.session)
+
+    def _session_cookie(self) -> str:
+        """Returns this board's session cookie as the browser sent it, or empty."""
+        raw = self.headers.get("Cookie") or ""
+        for part in raw.split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == self.server.cookie:
+                return value
+        return ""
+
+    def _session_header(self) -> dict:
+        """Returns the `Set-Cookie` header for the cookie that replaces the URL token.
+
+        No `Secure` flag, because the board is plain HTTP and such a cookie would not
+        be set.
+        """
+        return {
+            "Set-Cookie": (
+                f"{self.server.cookie}={self.server.session}; "
+                "HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000"
+            )
+        }
+
+    def _host_ok(self) -> bool:
+        host = (self.headers.get("Host") or "").strip().lower()
+        return host in {h.lower() for h in self.server.hosts}
+
+    def _post_ok(self, route: str) -> str | None:
+        """Returns why the POST is refused, or None when it may proceed.
+
+        A raw upload route also accepts `application/octet-stream`. An HTML form
+        cannot send that type either, so it still needs a preflight.
+        """
+        content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        allowed = ("application/json",)
+        if route in self.RAW_POST_ROUTES:
+            allowed += ("application/octet-stream",)
+        if content_type not in allowed:
+            return f"a POST to this board must be {' or '.join(allowed)}"
+        origin = self.headers.get("Origin")
+        if origin and origin not in self.server.origins:
+            return "that Origin is not this board"
+        return None
+
+    # Whether headers went out, so a late failure in a stream never sends a second set.
+    responded = False
+
+    def end_headers(self) -> None:
+        self.responded = True
+        super().end_headers()
+
+    def _body(self) -> dict:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError as exc:
+            raise ActionError("Content-Length is not a number") from exc
+        if length <= 0:
+            return {}
+        if length > MAX_BODY_BYTES:
+            raise ActionError("the request body is too large")
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise ActionError(f"the request body is not JSON: {exc}") from exc
+        if not isinstance(payload, dict):
+            raise ActionError("the request body must be a JSON object")
+        return payload
+
+    # -- routes ------------------------------------------------------------
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path)
+        query = parse_qs(parsed.query)
+        if not self._host_ok():
+            self._error(HTTPStatus.FORBIDDEN, "unexpected Host header")
+            return
+        route = parsed.path.rstrip("/") or "/"
+        if not self._authorised(query):
+            # A browser without its cookie gets a page explaining how to get in.
+            if route == "/" and "text/html" in (self.headers.get("Accept") or ""):
+                self._locked_page()
+                return
+            self._error(HTTPStatus.UNAUTHORIZED, "missing or wrong board token")
+            return
+        try:
+            self._get_route(route, query)
+        except ActionError as exc:
+            self._error(exc.status, str(exc), exc.retry)
+        except (sessions.SessionError, UnreadableState) as exc:
+            self._error(HTTPStatus.CONFLICT, str(exc))
+        except Exception as exc:  # noqa: BLE001 - see the POST handler
+            traceback.print_exc()
+            if not self.responded:
+                self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"the board hit an error: {exc}")
+        self._maybe_stop()
+
+    do_HEAD = do_GET
+
+    def _refused_feature(self, route: str) -> bool:
+        """Answers 404 when the config turns the route's feature off."""
+        why = features.refusal(route, self.server.board.features)
+        if why:
+            self._error(HTTPStatus.NOT_FOUND, why)
+        return why is not None
+
+    def _get_route(self, route: str, query: dict) -> None:
+        handler = self.GET_ROUTES.get(route)
+        if handler is not None:
+            if not self._refused_feature(route):
+                handler(self, query)
+        elif route.endswith(tuple(ASSET_TYPES)):
+            self._asset(route)
+        else:
+            self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
+
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        query = parse_qs(parsed.query)
+        if not self._host_ok():
+            self._error(HTTPStatus.FORBIDDEN, "unexpected Host header")
+            return
+        if not self._authorised(query):
+            self._error(HTTPStatus.UNAUTHORIZED, "missing or wrong board token")
+            return
+        route = parsed.path.rstrip("/") or "/"
+        refused = self._post_ok(route)
+        if refused:
+            self._error(HTTPStatus.FORBIDDEN, refused)
+            return
+        try:
+            # Raw uploads are read before `_body`, which parses JSON under a small cap.
+            if self._refused_feature(route):
+                return
+            raw = self.RAW_POST_ROUTES.get(route)
+            if raw is not None:
+                raw(self, query)
+                return
+            payload = self._body()
+            handler = self.POST_ROUTES.get(route)
+            if handler is None:
+                self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
+            else:
+                handler(self, payload)
+        except ActionError as exc:
+            self._error(exc.status, str(exc), exc.retry)
+        except (sessions.SessionError, UnreadableState) as exc:
+            # zmx refusing or an unreadable state file is an ordinary outcome, not a board bug.
+            self._error(HTTPStatus.CONFLICT, str(exc))
+        except Exception as exc:  # noqa: BLE001 - the alternative is no reply at all
+            # Without a reply the browser reports a network error, as if the board were down.
+            traceback.print_exc()
+            if not self.responded:
+                self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"the board hit an error: {exc}")
+        self._maybe_stop()
+
+    # -- handlers ----------------------------------------------------------
+
+    # Never includes the tokenised link, since any unauthenticated caller can reach it.
+    LOCKED = """<!doctype html><meta charset="utf-8">
+<title>Patchly board — locked</title>
+<style>
+ body{background:#0d1117;color:#c9d1d9;margin:0;min-height:100vh;
+      font:15px/1.6 ui-sans-serif,-apple-system,system-ui,sans-serif;
+      display:flex;align-items:center;justify-content:center}
+ main{max-width:34rem;padding:2rem}
+ h1{font-size:1.25rem;margin:0 0 .75rem;color:#e6edf3}
+ p{margin:0 0 .75rem;color:#8b949e}
+ code{background:#161b22;border:1px solid #30363d;border-radius:6px;padding:.15rem .4rem;
+      font:13px ui-monospace,SFMono-Regular,Menlo,monospace;color:#c9d1d9}
+</style>
+<main>
+ <h1>This board needs its link once</h1>
+ <p>The board hands out a cookie the first time you open the link it prints when it
+    starts. This browser does not have that cookie yet, so there is nothing to show.</p>
+ <p>Open the URL from the terminal the board was started in, or start it again with
+    <code>just board</code>. It will drop you back here, and this address will keep
+    working from then on.</p>
+</main>
+"""
+
+    def _locked_page(self) -> None:
+        self._send(HTTPStatus.UNAUTHORIZED, self.LOCKED.encode("utf-8"), "text/html; charset=utf-8")
+
+    def _page(self, query: dict) -> None:
+        # A URL token is exchanged for the cookie and redirected away, so the secret
+        # leaves the address bar and history.
+        if (query.get(TOKEN_PARAM) or [""])[0]:
+            # Keeps the rest of the query, such as which pull request or theme to open.
+            rest = {k: v for k, v in query.items() if k != TOKEN_PARAM}
+            tail = urlencode(rest, doseq=True)
+            self.send_response(HTTPStatus.FOUND)
+            self.send_header("Location", f"/?{tail}" if tail else "/")
+            for name, value in self._session_header().items():
+                self.send_header(name, value)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        try:
+            body = PAGE.read_bytes()
+        except OSError:
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"the page is missing at {PAGE}")
+            return
+        # Re-issued on every page load, so opening the board renews the cookie.
+        headers = {"Content-Security-Policy": CONTENT_SECURITY_POLICY, **self._session_header()}
+        self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", headers)
+
+    def _state(self, _query: dict) -> None:
+        """Serves the snapshot with an ETag over everything but `now`.
+
+        The ETag includes each panel's `ts`, so a 304 also means no reading is
+        fresher. `content_version` tells the page separately whether anything it
+        draws changed.
+        """
+        state = self.server.board.snapshot()
+        # The page never re-fetches its own HTML, so it reloads when this changes.
+        state["page_version"] = page_version()
+        volatile = state.pop("now")
+        body = json.dumps(state, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+        # Added after the ETag is computed, so the ETag does not cover it.
+        state["content_version"] = content_version(state)
+        state["now"] = volatile
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(HTTPStatus.NOT_MODIFIED)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        self._json(HTTPStatus.OK, state, {"ETag": etag})
+
+    def _history(self, query: dict) -> None:
+        try:
+            limit = max(1, min(2000, int((query.get("n") or ["200"])[0])))
+        except ValueError:
+            limit = 200
+        board = self.server.board
+        if board.slots is None:
+            self._json(
+                HTTPStatus.OK,
+                {"present": False, "reason": "there is no build-lane pool to log", "events": []},
+            )
+            return
+        self._json(HTTPStatus.OK, board.slots.read_history(limit))
+
+    def _start_run(self, payload: dict) -> None:
+        """Starts a device run. The build is detached, so this answers at once."""
+        board = self.server.board
+        cfg = board.cfg.appruns
+        if cfg is None:
+            raise ActionError("the app runner is not configured", 409)
+        result = start_run(cfg, board.cfg.repo_root, payload)
+        # The run writes its first status at once, so the next poll shows it starting.
+        board.cache.expire("appruns")
+        self._reply(
+            result,
+            {"command": result.command},
+            HTTPStatus.OK if result.ok else HTTPStatus.CONFLICT,
+        )
+
+    def _account(self, payload: dict) -> None:
+        """Switches the active Claude account, or starts a limits check of all of them."""
+        board = self.server.board
+        if board.accounts is None:
+            raise ActionError("no Claude accounts are configured", 409)
+        result = account_action(board.accounts, payload)
+        board.cache.expire("accounts")
+        self._reply(result)
+
+    def _stop_run(self, payload: dict) -> None:
+        board = self.server.board
+        cfg = board.cfg.appruns
+        if cfg is None:
+            raise ActionError("the app runner is not configured", 409)
+        result = stop_run(cfg.dir, cfg.lane_ids, payload)
+        board.cache.expire("appruns")
+        self._reply(result)
+
+    def _session(self, payload: dict) -> None:
+        """Opens a PR's session, or types one of its commands into it."""
+        board = self.server.board
+        # The PR's own worktree when known, so commands act on that branch.
+        tree = self._pull_worktree(board, pr_number(payload.get("pr")))
+        pulls = board.snapshot().get("pulls") or []
+        result = session_action(
+            board.cfg.repo_root, payload, cwd=tree, pulls=pulls, actions=board.cfg.actions
+        )
+        board.forget_sessions()
+        # Only on request: commands typed into a session the operator already
+        # watches must not raise a second window.
+        if payload.get("attach", False):
+            attach_terminal(result.command[0], board.cfg.terminal)
+        self._reply(result, {"session": result.command[0]})
+
+    def _ask(self, payload: dict) -> None:
+        """Opens the ask session, starting it or a fresh chat in it as asked."""
+        result = start_ask(self.server.board.cfg.repo_root, fresh=bool(payload.get("fresh")))
+        self.server.board.forget_sessions()
+        self._reply(result, {"session": result.command[0]})
+
+    def _coordinator(self, payload: dict) -> None:
+        """Opens the coordinator, starting it or a fresh conversation in it as asked.
+
+        A new session gets a pass at once, so it never sits idle until the next tick.
+        """
+        board = self.server.board
+        cfg = board.cfg.coordinator
+        if cfg is None:
+            raise ActionError("this board's config has no [coordinator] enabled", 409)
+        gh = board.cfg.github
+        lines = coordinator.digest(
+            board.snapshot().get("pulls") or [],
+            gh.trunk if gh else "main",
+            time.time(),
+            gh.trunk_patterns if gh else (),
+        )
+        prompt = coordinator.launch_message(lines, todos.main_checkout(board.cfg.repo_root))
+        result = start_coordinator(
+            board.cfg.repo_root, prompt, fresh=bool(payload.get("fresh")), model=cfg.model
+        )
+        board.forget_sessions()
+        self._reply(result, {"session": result.command[0]})
+
+    def _sessions_list(self, query: dict) -> None:
+        """Lists live sessions, optionally for one pull request."""
+        engine = backends.current()
+        wanted = str((query.get("pr") or [""])[0]).strip().lstrip("#")
+        live = [
+            {"name": s.name, "pr": s.pr, "kind": s.kind, "touched": s.touched}
+            for s in engine.live()
+            if not wanted or s.pr == wanted
+        ]
+        self._json(HTTPStatus.OK, {"sessions": live})
+
+    def _todo(self, payload: dict) -> None:
+        """Adds or removes a saved prompt, or starts one as a work session."""
+        cfg = self.server.board.cfg
+        result, session = todo_action(cfg.repo_root, payload, prefix=cfg.work.prefix)
+        self.server.board.forget_sessions()
+        extra = {}
+        if session:
+            extra["session"] = session
+        if str(payload.get("action", "")) == "remove" and result.command:
+            extra["removed"] = result.command[0]
+        self._reply(result, extra)
+
+    def _backlog(self, query: dict) -> None:
+        """Returns one session's queued prompts.
+
+        Not in the snapshot, which carries only the counts, to keep every poll small.
+        """
+        subject = (query.get("subject") or [""])[0]
+        try:
+            data = backlog.load(subject)
+        except backlog.BacklogError as exc:
+            raise ActionError(str(exc)) from exc
+        self._json(HTTPStatus.OK, data)
+
+    def _backlog_post(self, payload: dict) -> None:
+        """Changes a session's queue, or sends the top prompt into the session."""
+        try:
+            result = backlog_action(payload)
+        except backlog.BacklogError as exc:
+            raise ActionError(str(exc)) from exc
+        subject = backlog.clean_subject(payload.get("subject"))
+        if str(payload.get("action", "")) == "run" and result.command:
+            # A prompt was just typed in, so the session's wait clock restarts.
+            self.server.attention.rearm(result.command[0], time.time())
+        # Read back from disk, so the drawer shows the stored order.
+        self._reply(result, backlog.load(subject))
+
+    def _pin(self, payload: dict) -> None:
+        """Pins a pull request to the top of its column, or unpins it."""
+        number = pr_number(payload.get("pr"))
+        workflow.set_pinned(number, bool(payload.get("pinned")))
+        self._json(HTTPStatus.OK, {"ok": True, "pinned": workflow.pinned(number)})
+
+    def _dismiss(self, payload: dict) -> None:
+        """Removes a closed pull request's card by ending its sessions.
+
+        A closed pull's card exists only while its sessions do. The conversations
+        survive and can be resumed.
+        """
+        number = pr_number(payload.get("pr"))
+        board = self.server.board
+        engine = backends.current()
+        held = [s for s in engine.live() if s.pr == number]
+        names = [s.name for s in held]
+        # Recorded before the kill, so a restore can reopen these session kinds.
+        pull = board.pull(number)
+        workflow.remember_dismissed(
+            number,
+            str(payload.get("title", "")).strip(),
+            [s.kind for s in held if s.kind in RESUMABLE_KINDS],
+            branch=(pull or {}).get("branch"),
+        )
+        for name in names:
+            engine.kill(name)
+        self.server.board.forget_sessions()
+        # A session that survives its kill brings the card back, so say so.
+        left = [s.name for s in engine.live() if s.pr == number]
+        if left:
+            raise ActionError(
+                f"#{number} still has {len(left)} session"
+                f"{'s' if len(left) != 1 else ''} that would not end, "
+                "so its card will come back",
+                409,
+            )
+        suffix = f" — ended {len(names)} session{'s' if len(names) != 1 else ''}" if names else ""
+        self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} removed{suffix}"})
+
+    # Session kind to the action that resumes it. `main`'s open already resumes,
+    # and a kind absent here is not reopened on restore.
+    _RESTORE_ACTIONS = {"main": "open", "review": "reopen-review", "converge": "reopen-converge"}
+
+    def _park(self, payload: dict) -> None:
+        """Ends an open pull request's sessions, keeping its card and conversations.
+
+        Refuses a closed pull request, whose card would vanish with its sessions.
+        """
+        number = pr_number(payload.get("pr"))
+        board = self.server.board
+        pull = board.pull(number)
+        if pull is not None and pull.get("state") and pull["state"] != "OPEN":
+            raise ActionError(
+                f"#{number} is {str(pull['state']).lower()}, and its card is drawn from these "
+                "sessions — parking them would remove it. Use Remove for that.",
+                409,
+            )
+        engine = backends.current()
+        if not engine.available():
+            raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
+        ended = park_sessions(engine, lambda s: s.pr == number and s.kind != sessions.WORK_KIND)
+        board.forget_sessions()
+        if not ended:
+            self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} had nothing running"})
+            return
+        word = "session" if len(ended) == 1 else "sessions"
+        self._json(
+            HTTPStatus.OK,
+            {"ok": True, "message": f"#{number} parked — {len(ended)} {word} closed, work kept"},
+        )
+
+    def _restore_pr(self, payload: dict) -> None:
+        """Brings back a dismissed pull request's card by reopening its sessions.
+
+        Each session resumes its conversation. A kind that fails to reopen is
+        reported, not fatal.
+        """
+        number = pr_number(payload.get("pr"))
+        entry = next((e for e in workflow.recently_dismissed() if str(e.get("pr")) == number), None)
+        if entry is None:
+            raise ActionError(f"#{number} is not in the list of removed pull requests", 404)
+
+        board = self.server.board
+        tree = self._pull_worktree(board, number, str(entry.get("branch") or "").strip())
+        recreated = None
+        if tree is None:
+            tree = recreated = self._recreate_conversation_folder(number, entry)
+
+        opened, refused = [], []
+        for kind in entry.get("kinds") or ["main"]:
+            action = self._RESTORE_ACTIONS.get(kind)
+            if action is None:
+                continue
+            try:
+                session_action(board.cfg.repo_root, {"pr": number, "action": action}, cwd=tree)
+                opened.append(kind)
+            except ActionError as err:
+                refused.append(f"{kind} ({err})")
+        # Either something reopens or the entry is kept, so the undo is never spent
+        # on a card that stays gone.
+        if not opened:
+            if not refused:
+                session_action(board.cfg.repo_root, {"pr": number, "action": "open"}, cwd=tree)
+                opened.append("main")
+            else:
+                raise ActionError(f"#{number} could not be put back: {'; '.join(refused)}", 409)
+
+        workflow.forget_dismissed(number)
+        board.forget_sessions()
+        note = f" — reopened {', '.join(opened)}"
+        if refused:
+            note += f"; {', '.join(refused)} did not reopen"
+        if recreated is not None:
+            note += (
+                f". Its worktree went with the merge, so the conversation resumes in "
+                f"{recreated} without the branch's code"
+            )
+        self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is back{note}"})
+
+    @staticmethod
+    def _recreate_conversation_folder(number: str, entry: dict) -> Path | None:
+        """Returns the folder a dismissed pull request's conversation ran in, made empty.
+
+        Claude resumes a conversation only from the directory it ran in, and a merged
+        pull request's worktree is gone. Only a missing directory is created.
+        """
+        for kind in entry.get("kinds") or []:
+            cid = workflow.claude_id(number, kind)
+            where = conversation_cwd(cid, existing_only=False) if cid else None
+            if where is None:
+                continue
+            if where.exists():
+                return where if where.is_dir() else None
+            try:
+                where.mkdir(parents=True)
+            except OSError:
+                return None
+            return where
+        return None
+
+    def _pull_worktree(self, board, number: str, branch: str = "") -> Path | None:
+        """Returns the worktree a pull request's sessions run in, or None.
+
+        The snapshot can miss a just-opened or dismissed pull, so the branch also
+        comes from `branch` or GitHub, and is matched against git's worktrees too.
+        """
+        pull = board.pull(number) or {}
+        if pull.get("worktree"):
+            return Path(pull["worktree"])
+        branch = branch or str(pull.get("branch") or "").strip()
+        if not branch and board.github is not None:
+            branch = str((board.github.lookup(number) or {}).get("headRefName") or "").strip()
+        if not branch:
+            return None
+        for tree in board.snapshot().get("worktrees") or []:
+            if tree.get("branch") == branch and tree.get("path"):
+                return Path(tree["path"])
+        provider = getattr(board, "worktrees", None)
+        if provider is None:
+            return None
+        try:
+            path = provider.path_of(branch)
+        except RuntimeError:
+            return None
+        return Path(path) if path else None
+
+    def _workflow(self, _query: dict) -> None:
+        self._json(HTTPStatus.OK, workflow_poll.poll(self.server))
+
+    def _review(self, query: dict) -> None:
+        """Returns a pull request's saved review, which outlives its session."""
+        pr = pr_number((query.get("pr") or [""])[0])
+        record = workflow._load(pr)
+        # Every resumable kind is listed, since a reclaimed session's conversation is
+        # otherwise unreachable. Claude files each one under the directory it ran in.
+        board = self.server.board
+        worktree = (board.pull(pr) or {}).get("worktree")
+        tree = Path(worktree) if worktree else None
+        # Also the main checkout, where a work session launches before it makes its worktree.
+        home = todos.main_checkout(board.cfg.repo_root)
+        where = tree if tree and tree.is_dir() else home
+        self._json(
+            HTTPStatus.OK,
+            {
+                "review": record.get("review") or {},
+                "text": workflow.review_text(pr),
+                # Seconds since each conversation was last written.
+                "resumable": {
+                    kind: round(age)
+                    for kind in RESUMABLE_KINDS
+                    if (age := conversation_age(pr, kind, where, home)) is not None
+                },
+            },
+        )
+
+    def _gate(self, payload: dict) -> None:
+        board = self.server.board
+        wanted = pr_number(payload.get("pr"))
+        pull = board.pull(wanted) or {}
+        tree = Path(pull["worktree"]) if pull.get("worktree") else None
+        payload = {**payload, "sha": str(pull.get("head_sha") or "")}
+        result = start_gate(payload, cwd=tree, gate=board.cfg.gate)
+        self._reply(result)
+
+    # -- terminal ----------------------------------------------------------
+
+    def _asset(self, route: str) -> None:
+        """Serves a stylesheet or script directly inside one of `ASSET_DIRS`.
+
+        The resolved path must stay in that directory, so neither `..` nor a symlink
+        can escape it.
+        """
+        folder, _, name = route.lstrip("/").rpartition("/")
+        kind = ASSET_TYPES.get(Path(name).suffix)
+        base = (WEB / folder).resolve()
+        target = (base / name).resolve()
+        if (
+            folder not in ASSET_DIRS
+            or kind is None
+            or target.parent != base
+            or not base.is_relative_to(WEB.resolve())
+            or not target.is_file()
+        ):
+            self._error(HTTPStatus.NOT_FOUND, "no such asset")
+            return
+        self._send(HTTPStatus.OK, target.read_bytes(), kind)
+
+    def _wanted_session(self, value: str) -> str:
+        """Returns the session name rebuilt from its parts, refusing one the board does not own.
+
+        Rebuilt rather than trusted, because the name reaches a zmx argument.
+        """
+        parsed = sessions.parse_name(str(value or "").strip())
+        if not parsed:
+            raise ActionError("that is not one of this board's sessions")
+        return sessions.session_name(parsed[0], parsed[1])
+
+    def _devices(self, _query: dict) -> None:
+        board = self.server.board
+        self._json(HTTPStatus.OK, list_devices(board.cfg.appruns, board.cfg.repo_root))
+
+    def _adb_pair_status(self, query: dict) -> None:
+        found = adbpair.status((query.get("id") or [""])[0])
+        if found is None:
+            self._error(HTTPStatus.NOT_FOUND, "no such pairing, or a newer one replaced it")
+        else:
+            self._json(HTTPStatus.OK, found)
+
+    def _adb_pair(self, payload: dict) -> None:
+        """Starts a QR pairing and returns its code, or cancels one."""
+        if payload.get("action") == "cancel":
+            adbpair.cancel(str(payload.get("id") or ""))
+            self._json(HTTPStatus.OK, {"ok": True})
+            return
+        try:
+            pairing = adbpair.start()
+        except adbpair.PairError as exc:
+            self._error(HTTPStatus.SERVICE_UNAVAILABLE, str(exc))
+            return
+        self._json(HTTPStatus.OK, {**pairing.view(), "svg": pairing.svg})
+
+    def _pr_detail(self, query: dict) -> None:
+        """Returns a pull request's description and linked issues, empty when unreadable."""
+        # Validated as a number because it reaches a `gh` argument.
+        number = pr_number((query.get("number") or [""])[0])
+        provider = self.server.board.github
+        detail = provider.detail(number) if provider is not None else None
+        self._json(HTTPStatus.OK, detail or {"body": "", "issues": []})
+
+    def _pr_commits(self, query: dict) -> None:
+        """Returns a pull request's recent commits from local git, uncached."""
+        number = (query.get("number") or [""])[0].strip()
+        board = self.server.board
+        pull = board.pull(number)
+        if pull is None:
+            self._error(
+                HTTPStatus.NOT_FOUND, "that pull request is not in the board's current read"
+            )
+            return
+        commits = branch_history(board.cfg.repo_root, pull)
+        self._json(HTTPStatus.OK, {"commits": commits, "limit": HISTORY_LIMIT})
+
+    def _search(self, query: dict) -> None:
+        """Returns GitHub issues and pull requests matching the query, empty when unreachable."""
+        wanted = (query.get("q") or [""])[0]
+        provider = self.server.board.github
+        found = provider.search(wanted) if provider is not None else []
+        self._json(HTTPStatus.OK, {"ok": True, "query": wanted, "results": found})
+
+    def _attached_terminal(self, name: str, engine) -> terminals.Terminal:
+        """Returns the session's shared pty, opening it on first view.
+
+        Both the history and the stream call this, so whichever runs first opens it.
+        The history's padding and resume cursor are measured against this terminal.
+        """
+        # The browser's last size, so attaching does not resize the pty and force a repaint.
+        cols, rows = engine.preferred_size()
+        # Mouse-reporting requests are stripped so click-and-drag selects text.
+        return self.server.terminals.open(
+            name,
+            engine.attach_argv(name),
+            size=(rows, cols),
+            strip_mouse=True,
+        )
+
+    def _term_stream(self, query: dict) -> None:
+        """Streams one session's output as server-sent events.
+
+        Tabs on the same session share one pty, so they never fight over its size.
+        """
+        try:
+            name = self._wanted_session((query.get("session") or [""])[0])
+        except ActionError as exc:
+            self._error(exc.status, str(exc), exc.retry)
+            return
+        engine = backends.current()
+        if not engine.available():
+            self._error(HTTPStatus.CONFLICT, f"{engine.kind} is not installed")
+            return
+        term = self._attached_terminal(name, engine)
+
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.close_connection = True
+        self.end_headers()
+
+        # The epoch tells a page that kept its terminal whether this is still the same
+        # pty. `mouse` says the program wants mouse events, so the page sends the wheel
+        # as the wheel rather than as page keys.
+        hello = json.dumps({"epoch": term.epoch, "mouse": term.wants_mouse})
+        self.wfile.write(f"event: backend\ndata: {hello}\n\n".encode())
+        self.wfile.flush()
+
+        # Resumes from `Last-Event-ID` on a browser reconnect, or from `from` when the
+        # page opens a new stream for a terminal it kept. A cursor from another pty is
+        # dropped, and the reader starts at the oldest retained byte.
+        cursor = term.resume_cursor(
+            self.headers.get("Last-Event-ID") or (query.get("from") or [""])[0]
+        )
+        # Registered so the terminal never trims bytes this reader has not read.
+        rid = term.register_reader(cursor)
+        try:
+            # A cold session asks for mouse events after the hello, so a change is re-sent.
+            announced_mouse = term.wants_mouse
+            while term.alive:
+                term.touched = time.time()
+                if term.wants_mouse != announced_mouse:
+                    announced_mouse = term.wants_mouse
+                    again = json.dumps({"epoch": term.epoch, "mouse": announced_mouse})
+                    self.wfile.write(f"event: backend\ndata: {again}\n\n".encode())
+                    self.wfile.flush()
+                # A cursor behind the oldest retained byte means bytes were lost, so
+                # the stream marks the spot with a `gap` event.
+                behind = cursor is not None and cursor < term.dropped
+                chunk, cursor = term.read_from(cursor)
+                term.update_reader(rid, cursor)
+                if behind:
+                    self.wfile.write(b"event: gap\ndata: {}\n\n")
+                if chunk:
+                    term.trace(chunk)
+                    # Base64, since a newline in raw output would end the event early.
+                    payload = base64.b64encode(chunk).decode("ascii")
+                    # The id is the position after this chunk, which a reconnect sends back.
+                    self.wfile.write(f"id: {term.epoch}:{cursor}\ndata: {payload}\n\n".encode())
+                else:
+                    # The heartbeat write fails once the tab is gone, ending the attachment.
+                    self.wfile.write(b": .\n\n")
+                self.wfile.flush()
+                if not chunk:
+                    time.sleep(0.05)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            # Always, or a gone reader lets the buffer grow to its hard cap.
+            term.drop_reader(rid)
+
+    def _term_history(self, query: dict) -> None:
+        """Serves what the session printed before the current pty attached.
+
+        A pty can replay only what the session still holds. This record stops where
+        the stream's replay starts, so the reader sees each part once.
+        """
+        try:
+            name = self._wanted_session((query.get("session") or [""])[0])
+        except ActionError as exc:
+            self._error(exc.status, str(exc), exc.retry)
+            return
+        # The transcript file, as `claude --resume` reprints it, is the preferred
+        # source. Scrollback misses the middle of long messages, which the UI paints
+        # in place.
+        parsed = sessions.parse_name(name)
+        # A session the board just relaunched with a resume reprints everything
+        # itself, so it gets an empty record.
+        fresh = actions_consume_fresh(name)
+        if fresh:
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        # Opened here, since the padding and cursor below need a terminal on a first view.
+        engine = backends.current()
+        term = self._attached_terminal(name, engine) if engine.available() else None
+        # A session on the alternate screen redraws its own history, so a record would
+        # show the conversation twice. Asked after the open, waiting for the attach to
+        # set its modes, because a first view would otherwise read as normal screen.
+        if term is not None and term.on_alternate_screen(wait=1.0):
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        cid = workflow.claude_id(*parsed) if parsed else None
+        # The record stops where the attach's repaint starts, so the tail is not shown twice.
+        screen = engine.screen(name) if engine.available() else ""
+        if term is not None:
+            # The replay starts at the last full paint, which can sit several
+            # screenfuls behind the visible screen.
+            screen = f"{screen}\n{conversations.screen_from_replay(term.replay_tail())}"
+        # Wrapped to the terminal's width, so lines break at spaces, not mid-word.
+        cols = (term.size or (0, 0))[1] if term is not None else 0
+        body = conversations.transcript_text(cid or "", screen, cols).encode("utf-8", "replace")
+        if not body:
+            # Without a transcript, the session's scrollback: incomplete but clean.
+            body = backends.current().history_above_screen(name).encode("utf-8", "replace")
+        if not body and term is not None:
+            # Last, the board's byte recording, stripped of sequences that would erase it.
+            body = term.history_before_this_pty()
+        if body and term is not None:
+            # A screen of blank rows, because the stream's first frame erases the
+            # viewport and would otherwise erase the record's tail. `term.size` is
+            # `(rows, cols)`.
+            rows = term.size[0] if term.size else 50
+            body += b"\r\n" * max(rows, 10)
+        self.send_response(HTTPStatus.OK)
+        if term is not None:
+            # The last full paint, not the live edge, where an idle session shows no
+            # input box until it next prints. Prefixed by the pty's epoch.
+            self.send_header("X-Board-Cursor", f"{term.epoch}:{term.frame_edge()}")
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        with contextlib.suppress(OSError):
+            self.wfile.write(body)
+
+    def _term_input(self, payload: dict) -> None:
+        name = self._wanted_session(payload.get("session", ""))
+        term = self.server.terminals.get(name)
+        if term is None:
+            raise ActionError("that session has no terminal open", 409)
+        try:
+            data = base64.b64decode(str(payload.get("data", "")), validate=True)
+        except (ValueError, TypeError) as exc:
+            raise ActionError("input must be base64") from exc
+        if len(data) > 4096:
+            raise ActionError("that is too much input for one request")
+        term.write(data)
+        self._json(HTTPStatus.OK, {"ok": True})
+
+    def _term_paste(self, payload: dict) -> None:
+        """Sends clipboard text into the pane as one bracketed paste.
+
+        Separate from `/api/term/input`, which is capped at a few keystrokes.
+        """
+        name = self._wanted_session(payload.get("session", ""))
+        text = str(payload.get("text", ""))
+        if not text:
+            raise ActionError("there is nothing to paste")
+        if len(text) > MAX_PASTE_CHARS:
+            raise ActionError(
+                f"that is {len(text)} characters, more than the {MAX_PASTE_CHARS} a paste carries"
+            )
+        backends.current().paste(name, text)
+        self._json(HTTPStatus.OK, {"ok": True, "chars": len(text)})
+
+    def _drop(self, query: dict) -> None:
+        """Stores a dropped or pasted file and returns its path.
+
+        A browser never reveals a file's location, so a session gets its own copy. The
+        name comes from the query, and `state.store_drop` reduces it to a bare filename.
+        """
+        name = (query.get("name") or [""])[0]
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError as exc:
+            raise ActionError("Content-Length is not a number") from exc
+        if length <= 0:
+            raise ActionError("that drop had no file in it")
+        if length > MAX_DROP_BYTES:
+            raise ActionError(
+                f"that file is {length // (1024 * 1024)}MB, "
+                f"more than the {MAX_DROP_BYTES // (1024 * 1024 * 1024)}GB a drop carries"
+            )
+
+        def chunks():
+            left = length
+            while left:
+                chunk = self.rfile.read(min(left, DROP_CHUNK_BYTES))
+                if not chunk:
+                    raise ActionError("the upload ended early")
+                left -= len(chunk)
+                yield chunk
+
+        path = state.store_drop(name, chunks())
+        self._json(HTTPStatus.OK, {"ok": True, "path": str(path)})
+
+    def _term_note(self, payload: dict) -> None:
+        """Records in the terminal trace that the page discarded bytes it was sent."""
+        name = self._wanted_session(payload.get("session", ""))
+        term = self.server.terminals.get(name)
+        if term is None:
+            raise ActionError("that session has no terminal open", 409)
+        term.note(str(payload.get("note", ""))[:400])
+        self._json(HTTPStatus.OK, {"ok": True})
+
+    def _term_resize(self, payload: dict) -> None:
+        name = self._wanted_session(payload.get("session", ""))
+        term = self.server.terminals.get(name)
+        if term is None:
+            raise ActionError("that session has no terminal open", 409)
+        try:
+            rows, cols = int(payload.get("rows", 24)), int(payload.get("cols", 80))
+        except (TypeError, ValueError) as exc:
+            raise ActionError("rows and cols must be numbers") from exc
+        term.resize(rows, cols)
+        # New sessions start at the remembered size, so the next attach does not
+        # resize and repaint. `term.size` is the clamped size the pty accepted.
+        if term.size:
+            backends.current().remember_size(term.size[1], term.size[0])
+        self._json(HTTPStatus.OK, {"ok": True, "rows": rows, "cols": cols})
+
+    def _reprioritize(self, payload: dict) -> None:
+        board = self.server.board
+        # An unnamed pool means the default one.
+        wanted = str(payload.get("pool", "") or "").strip()
+        providers = [board.slots, *board.extra_slots] if board.slots else []
+        provider = next((p for p in providers if p.name == wanted), None) if wanted else board.slots
+        if wanted and provider is None:
+            raise ActionError(f"no lane pool named '{wanted}' is configured")
+        pool = provider.cfg if provider else None
+        result = reprioritize(
+            pool.control if pool else None,
+            board.cfg.repo_root,
+            payload,
+            pool.control_pool if pool and provider and not provider.primary else None,
+        )
+        board.cache.expire("pool:lanes")
+        board.cache.expire("history")
+        self._reply(
+            result,
+            {"exit_code": result.exit_code, "command": result.command},
+            HTTPStatus.OK if result.ok else HTTPStatus.CONFLICT,
+        )
+
+    def _refresh(self, payload: dict) -> None:
+        name = str(payload.get("provider") or "").strip()
+        if not name:
+            raise ActionError("name the provider to refresh")
+        keys = {
+            "lanes": "pool:lanes",
+            "history": "history",
+            "worktrees": "worktrees",
+            "cleanliness": "worktrees.clean",
+            "github": "github",
+        }
+        key = keys.get(name, name)
+        expired = self.server.board.cache.expire(key)
+        self._json(HTTPStatus.OK, {"ok": True, "provider": name, "had_cache": expired})
+
+    def _settings(self, payload: dict) -> None:
+        self._reply(settings_action(payload, self.server.board.lane_pool()))
+
+    def _clipboard_files(self, _query: dict) -> None:
+        # A browser is handed a copied file's icon, not the file, so the paths come
+        # from the system pasteboard. Empty for a text clipboard.
+        self._json(HTTPStatus.OK, {"ok": True, "paths": clipboard_files()})
+
+    def _clipboard(self, payload: dict) -> None:
+        self._reply(set_clipboard(payload))
+
+    def _reveal(self, payload: dict) -> None:
+        self._reply(reveal_path(payload))
+
+    def _healthz(self, _query: dict) -> None:
+        self._json(HTTPStatus.OK, {"ok": True, "project": self.server.board.cfg.name})
+
+    def _maybe_stop(self) -> None:
+        if self.server.once:
+            self.server.served.set()
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+    # -- route table -------------------------------------------------------
+
+    # Exact paths only. Any other GET with an `ASSET_TYPES` suffix is an asset.
+    GET_ROUTES: ClassVar[dict[str, Callable[[BoardHandler, dict], None]]] = {
+        "/": _page,
+        "/api/sessions": _sessions_list,
+        "/api/workflow": _workflow,
+        "/api/review": _review,
+        "/api/backlog": _backlog,
+        "/api/pr-detail": _pr_detail,
+        "/api/pr-commits": _pr_commits,
+        "/api/devices": _devices,
+        "/api/adb-pair": _adb_pair_status,
+        "/api/term": _term_stream,
+        "/api/term/history": _term_history,
+        "/api/state": _state,
+        "/api/history": _history,
+        "/api/search": _search,
+        "/api/clipboard/files": _clipboard_files,
+        "/api/healthz": _healthz,
+    }
+    # Handed the parsed JSON body.
+    POST_ROUTES: ClassVar[dict[str, Callable[[BoardHandler, dict], None]]] = {
+        "/api/reprioritize": _reprioritize,
+        "/api/run": _start_run,
+        "/api/run/stop": _stop_run,
+        "/api/pr/dismiss": _dismiss,
+        "/api/pr/pin": _pin,
+        "/api/pr/restore": _restore_pr,
+        "/api/pr/park": _park,
+        "/api/backlog": _backlog_post,
+        "/api/todo": _todo,
+        "/api/account": _account,
+        "/api/adb-pair": _adb_pair,
+        "/api/settings": _settings,
+        "/api/session": _session,
+        "/api/ask": _ask,
+        "/api/coordinator": _coordinator,
+        "/api/term/input": _term_input,
+        "/api/term/note": _term_note,
+        "/api/term/resize": _term_resize,
+        "/api/term/paste": _term_paste,
+        "/api/gate": _gate,
+        "/api/refresh": _refresh,
+        "/api/clipboard": _clipboard,
+        "/api/reveal": _reveal,
+    }
+    # Handed the query, and read the raw body themselves.
+    RAW_POST_ROUTES: ClassVar[dict[str, Callable[[BoardHandler, dict], None]]] = {
+        "/api/drop": _drop,
+    }
+
+
+def mint_token() -> str:
+    return secrets.token_urlsafe(24)
+
+
+def session_cookie_name(board: str) -> str:
+    """Returns the session cookie's name for the board called `board`.
+
+    Per board, because cookies are scoped by host and not by port.
+    """
+    return "pullman_" + re.sub(r"[^a-z0-9_]", "_", board.lower())
+
+
+def serve(board: Board, port: int, *, once: bool = False, token: str | None = None) -> BoardServer:
+    """Binds the board to loopback. The caller runs `serve_forever`."""
+    # A restart drops the lane cap, so it is taken again, without stopping a build.
+    with contextlib.suppress(OSError):
+        board.apply_lane_cap()
+    httpd = BoardServer(("127.0.0.1", port), board, token or mint_token(), once)
+    threading.Thread(
+        target=_keep_lane_cap, args=(httpd,), name="board-lane-cap", daemon=True
+    ).start()
+    if board.trunk_red is not None and board.trunk_red.cfg.lead:
+        threading.Thread(
+            target=_keep_trunk_red, args=(httpd,), name="board-trunk-red", daemon=True
+        ).start()
+    if board.cfg.coordinator is not None:
+        threading.Thread(
+            target=_keep_coordinator, args=(httpd,), name="board-coordinator", daemon=True
+        ).start()
+    return httpd
+
+
+def _keep_lane_cap(httpd: BoardServer) -> None:
+    """Takes each lane a build over the cap gives up, before a queued build can.
+
+    Its own timer, since the page's poll backs off and stops while no page is open.
+    """
+    while not httpd.closed.wait(LANE_CAP_TICK_SECONDS):
+        with contextlib.suppress(OSError):
+            httpd.board.apply_lane_cap()
+
+
+def _keep_trunk_red(httpd: BoardServer) -> None:
+    """Keeps one lead session on a red trunk, and wakes the sessions waiting on it.
+
+    Its own timer, since no page may be open while the trunk is red.
+    """
+    while not httpd.closed.wait(trunkred.TICK_SECONDS):
+        try:
+            trunkred.supervise(httpd.board)
+        except Exception as exc:  # noqa: BLE001 - a dead supervisor stops fixing the trunk for good
+            print(f"board: trunk-red supervision failed: {type(exc).__name__}: {exc}", flush=True)
+
+
+def _keep_coordinator(httpd: BoardServer) -> None:
+    """Keeps the coordinator alive, and wakes it when a pull request moves."""
+    while not httpd.closed.wait(coordinator.TICK_SECONDS):
+        try:
+            coordinator.supervise(httpd.board)
+        except Exception as exc:  # noqa: BLE001 - a dead supervisor stops coordinating for good
+            print(f"board: coordinator supervision failed: {type(exc).__name__}: {exc}", flush=True)

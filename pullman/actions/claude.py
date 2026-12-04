@@ -1,0 +1,290 @@
+"""Launching Claude: the command line, the conversation it resumes, and its brief."""
+
+from __future__ import annotations
+
+import json
+import re
+import shlex
+import time
+import uuid
+from pathlib import Path
+
+from .. import account_moves, sessions, settings, workflow
+from ..config import ClaudeConfig
+from ..providers import UnreadableState
+from .common import ActionError
+
+_CLAUDE = ClaudeConfig()
+# `[trunk_red] session_env` as ` NAME=value` words, each value shell-quoted.
+_LEAD_ENV = ""
+
+PROMPTS_OFF_MODE = "bypassPermissions"
+
+
+def adopt(claude: ClaudeConfig, lead_env: tuple[tuple[str, str], ...] = ()) -> None:
+    """Launches every later session as `claude` says, the trunk-red lead with `lead_env`."""
+    global _CLAUDE, _LEAD_ENV
+    _CLAUDE = claude
+    _LEAD_ENV = "".join(f" {name}={shlex.quote(value)}" for name, value in lead_env)
+
+
+def permission_mode() -> str | None:
+    """Returns the `--permission-mode` sessions start with, or None for Claude's default.
+
+    The operator's switch beats the config. Switching prompts on drops only a
+    configured mode that never asks.
+    """
+    chosen = settings.prompts()
+    if chosen == "off":
+        return PROMPTS_OFF_MODE
+    if chosen == "on" and _CLAUDE.permission_mode == PROMPTS_OFF_MODE:
+        return None
+    return _CLAUDE.permission_mode
+
+
+def claude_cmd() -> str:
+    """Returns the Claude command with its permission flag."""
+    mode = permission_mode()
+    return f"{_CLAUDE.command} --permission-mode {mode}" if mode else _CLAUDE.command
+
+
+# Prefixed to every Claude launch, because sessions inherit the zmx daemon's
+# environment, not the board's. An inherited CLAUDE_CODE_CHILD_SESSION turns off
+# transcript saving, so the conversation could never be resumed.
+#
+# The fullscreen renderer keeps its own history. An inherited
+# CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN overrides every other renderer switch, so
+# it is unset. Full repaint is forced because the bytes pass through a trimmed
+# backlog and a filter, and a missed incremental update would never be corrected.
+CLAUDE_ENV_GUARD = (
+    "env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE_SESSION_ID "
+    "-u CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN "
+    "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 CLAUDE_CODE_NO_FLICKER=1 "
+    "CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1"
+)
+
+
+def _conversation_path(cwd: Path, cid: str) -> Path:
+    """Returns the transcript path Claude uses for this conversation in `cwd`."""
+    project = re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
+    return Path.home() / ".claude" / "projects" / project / f"{cid}.jsonl"
+
+
+def conversation_home(cid: str, cwd: Path, home: Path | None = None) -> Path | None:
+    """Returns the directory Claude filed this conversation under, or None.
+
+    Claude files a conversation under the directory it was launched in. A
+    session launched in the main checkout `home` and working in a worktree is
+    filed under `home`. Missing it would open an empty conversation under the
+    same id. Falls back to the directory recorded in the transcript.
+    """
+    for directory in (cwd, home):
+        if directory and _conversation_path(directory, cid).is_file():
+            return directory
+    return conversation_cwd(cid)
+
+
+# Records read looking for a `cwd`. The first record carries none, and the
+# files can be large.
+CONVERSATION_CWD_SCAN = 64
+
+
+def conversation_cwd(cid: str, existing_only: bool = True) -> Path | None:
+    """Returns the directory a stored conversation ran in, read from its transcript.
+
+    Read from the file because the store's folder names cannot be unmangled.
+    `existing_only=False` also returns a directory that is gone, so a restore can
+    recreate it: Claude resumes only from the directory a conversation ran in.
+    """
+    if not cid or "/" in cid:
+        return None
+    root = Path.home() / ".claude" / "projects"
+    try:
+        found = sorted(root.glob(f"*/{cid}.jsonl"))
+    except OSError:
+        return None
+    for path in found:
+        try:
+            with path.open("r", encoding="utf-8", errors="replace") as handle:
+                for _, line in zip(range(CONVERSATION_CWD_SCAN), handle, strict=False):
+                    try:
+                        where = json.loads(line).get("cwd")
+                    except ValueError:
+                        continue
+                    if where and (Path(where).is_dir() or not existing_only):
+                        return Path(where)
+        except OSError:
+            continue
+    return None
+
+
+def conversation_exists(cid: str) -> bool:
+    """Whether Claude holds a conversation under this id in any directory."""
+    if not cid or "/" in cid:
+        return False
+    try:
+        return any((Path.home() / ".claude" / "projects").glob(f"*/{cid}.jsonl"))
+    except OSError:
+        return False
+
+
+def resumable_conversation(
+    pr: str, kind: str, cwd: Path, home: Path | None = None, cid: str | None = None
+) -> bool:
+    """Whether the board remembers an id for this kind and Claude still has it on disk."""
+    return conversation_age(pr, kind, cwd, home, cid) is not None
+
+
+def conversation_age(
+    pr: str, kind: str, cwd: Path, home: Path | None = None, cid: str | None = None
+) -> float | None:
+    """Returns seconds since this kind's transcript was last written, or None."""
+    cid = cid or workflow.claude_id(pr, kind)
+    if not cid:
+        return None
+    found = conversation_home(cid, cwd, home)
+    if found is None:
+        return None
+    try:
+        return max(0.0, time.time() - _conversation_path(found, cid).stat().st_mtime)
+    except OSError:
+        return None
+
+
+def _model_flag(model: object) -> str:
+    """Returns the ` --model` flag a session launches with, or an empty string.
+
+    The card wins, then the board default, then `[claude] model`. The value
+    reaches a shell, so only an allow-listed model is used.
+    """
+    chosen = settings.clean_model(model) or settings.model() or _CLAUDE.model
+    return f" --model {chosen}" if chosen else ""
+
+
+def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -> str:
+    """Returns the Claude launch line for a session, before any conversation flag.
+
+    A `brief` is passed by file on every launch, a resume included. Inlined, it
+    could push the typed line past the terminal's 1024-byte limit. A fixed
+    `--name` lets other sessions message this one by the name its brief gives.
+    """
+    extra = f" --append-system-prompt-file {shlex.quote(str(brief))}" if brief else ""
+    name = _fixed_name(kind)
+    if name:
+        extra += f" --name {shlex.quote(name)}"
+    # Applied here so an account-switch relaunch keeps it too.
+    env = _LEAD_ENV if kind == sessions.TRUNK_RED_KIND else ""
+    return f"{CLAUDE_ENV_GUARD}{env} {claude_cmd()}{_model_flag(model)}{extra}"
+
+
+def _fixed_name(kind: str) -> str | None:
+    """Returns the fixed name of one of the board's own sessions, or None."""
+    return sessions.fixed_name(kind) if kind in sessions.FIXED else None
+
+
+def _claude_command(
+    pr: str,
+    kind: str,
+    cwd: Path,
+    fresh: bool,
+    home: Path | None = None,
+    model: object = None,
+    cid: str | None = None,
+    brief: Path | None = None,
+) -> tuple[str, Path]:
+    """Returns the Claude command for a session and the directory to run it in.
+
+    `fresh` mints a new conversation id. The directory can differ from `cwd`,
+    because Claude resumes a conversation only from the directory it ran in.
+    An unreadable record raises `ActionError`, like any other refusal.
+    """
+    try:
+        return _record_conversation(pr, kind, cwd, fresh, home, model, cid, brief)
+    except UnreadableState as exc:
+        raise ActionError(str(exc), 409) from exc
+
+
+def _record_conversation(
+    pr: str,
+    kind: str,
+    cwd: Path,
+    fresh: bool,
+    home: Path | None,
+    model: object,
+    cid: str | None,
+    brief: Path | None,
+) -> tuple[str, Path]:
+    cmd = _claude_launch(kind, model, brief)
+    # A caller's `cid` reaches a shell, so only an id the board recorded as superseded is used.
+    if cid and cid not in workflow.superseded_ids(pr, kind):
+        cid = None
+    cid = cid or (None if fresh else workflow.claude_id(pr, kind))
+    if cid:
+        found = conversation_home(cid, cwd, home)
+        if found is not None:
+            # A resumed conversation keeps its model. The card and default only start one.
+            kept = account_moves.conversation_model(_conversation_path(found, cid))
+            return f"{_claude_launch(kind, kept or model, brief)} --resume {cid}", found
+    # Claude refuses `--session-id` for an id it already holds, so such an id is
+    # replaced. The old id stays recorded as superseded.
+    if not cid or conversation_exists(cid):
+        cid = str(uuid.uuid4())
+        workflow.set_claude_id(pr, kind, cid)
+    # The line stays in the shell's history, so a replay after Claude exits must
+    # resume rather than reuse `--session-id`. Only the flags branch, keeping the
+    # line under the terminal's 1024-byte limit.
+    path = shlex.quote(str(_conversation_path(cwd, cid)))
+    return (
+        f'if [ -e {path} ]; then flags="--resume {cid}"; '
+        f'else flags="--session-id {cid}"; fi; {cmd} $flags',
+        cwd,
+    )
+
+
+# Upper bound only: wait_until_ready returns as soon as the prompt appears.
+CLAUDE_BOOT_TIMEOUT = 30.0
+
+
+# Sessions launched moments ago, by name. A new Claude reprints its whole
+# conversation, so a rendered transcript beside it would show it twice. The TTL
+# drops a marker nobody collected.
+FRESH_REPLAY: dict[str, float] = {}
+
+
+FRESH_REPLAY_TTL = 180.0
+
+
+def mark_fresh(name: str) -> None:
+    FRESH_REPLAY[name] = time.time()
+
+
+def consume_fresh(name: str) -> bool:
+    """Whether this session's pane was just launched. True once per launch."""
+    now = time.time()
+    for stale in [n for n, at in FRESH_REPLAY.items() if now - at > FRESH_REPLAY_TTL]:
+        del FRESH_REPLAY[stale]
+    return FRESH_REPLAY.pop(name, None) is not None
+
+
+PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+
+
+def brief_file(name: str) -> Path:
+    """Returns the brief `name` from `[claude] brief_dir` when present, else the board's own."""
+    if _CLAUDE.brief_dir is not None and (_CLAUDE.brief_dir / name).is_file():
+        return _CLAUDE.brief_dir / name
+    return PROMPTS_DIR / name
+
+
+ASK_BRIEF = "ask.md"
+COORD_BRIEF = "coordinator.md"
+TRUNK_RED_BRIEF = "trunk-red-lead.md"
+
+
+def _brief(kind: str) -> Path | None:
+    """Returns the system-prompt file a session of this kind launches with, or None.
+
+    A system prompt survives compaction, unlike a first message.
+    """
+    name = {sessions.ASK_KIND: ASK_BRIEF, sessions.COORD_KIND: COORD_BRIEF}.get(kind)
+    return brief_file(name) if name else None

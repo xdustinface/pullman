@@ -1,0 +1,233 @@
+"""Per-session prompt backlogs: prompts queued behind a running session, fired in order.
+
+One file per subject in the board's state directory, so a file that will not parse
+costs one backlog rather than all of them. Write errors propagate, because the
+operator was told the prompt is saved.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+import uuid
+from pathlib import Path
+
+from . import todos
+from .providers import UnreadableState, read_state, write_json
+
+MAX_ITEMS = 50
+MAX_SENT = 25
+
+# A subject becomes a filename, so anything else is refused rather than sanitised.
+# A sanitiser would turn `../../etc/x` into a legal name and write it.
+SUBJECT_RE = re.compile(r"^(pr-[0-9]{1,12}|work-[0-9a-f]{1,32})$")
+
+# Set by `state.adopt` at startup. `None` until then, so an early use fails loudly
+# instead of writing a backlog somewhere nobody looks.
+BACKLOG_DIR: Path | None = None
+
+
+class BacklogError(Exception):
+    """A backlog request that is refused before anything is written."""
+
+
+def directory() -> Path:
+    if BACKLOG_DIR is None:
+        raise RuntimeError(
+            "the board's state directory was never set; state.adopt() runs at startup"
+        )
+    return BACKLOG_DIR
+
+
+def clean_subject(value: object) -> str:
+    """Returns the validated subject, or raises `BacklogError`.
+
+    Raising rather than returning `None` means a caller cannot skip the check and
+    write over another subject's file.
+    """
+    text = str(value or "").strip()
+    if not SUBJECT_RE.match(text):
+        raise BacklogError(f"{text!r} is not a session this board keeps a backlog for")
+    return text
+
+
+def _path(subject: str) -> Path:
+    return directory() / f"{subject}.json"
+
+
+def load(subject: str) -> dict:
+    """Returns this subject's queue and fired prompts, or raises `UnreadableState`."""
+    subject = clean_subject(subject)
+    raw = read_state(_path(subject), dict)
+    return {
+        "items": _rows(raw.get("items"), MAX_ITEMS),
+        "sent": _rows(raw.get("sent"), MAX_SENT, sent=True),
+    }
+
+
+def _rows(raw: object, cap: int, sent: bool = False) -> list[dict]:
+    """Rebuilds stored rows field by field. A field missing here is dropped on the next save."""
+    rows = []
+    for entry in raw if isinstance(raw, list) else []:
+        if not (isinstance(entry, dict) and entry.get("id") and entry.get("prompt")):
+            continue
+        row = {
+            "id": str(entry["id"]),
+            "prompt": str(entry["prompt"])[: todos.MAX_PROMPT],
+            "created_at": entry.get("created_at"),
+        }
+        if sent:
+            row["sent_at"] = entry.get("sent_at")
+        rows.append(row)
+        if len(rows) >= cap:
+            break
+    return rows
+
+
+def _save(subject: str, data: dict) -> None:
+    path = _path(subject)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_json(path, data, pretty=True)
+
+
+def add(subject: str, prompt: str) -> dict:
+    """Appends a prompt to the back of the queue, so the newest fires last."""
+    subject = clean_subject(subject)
+    text = prompt.strip()[: todos.MAX_PROMPT]
+    if not text:
+        raise BacklogError("the prompt is empty")
+    data = load(subject)
+    if len(data["items"]) >= MAX_ITEMS:
+        raise BacklogError(
+            f"this session already has {MAX_ITEMS} prompts queued, which is as many as it holds"
+        )
+    item = {"id": uuid.uuid4().hex[:12], "prompt": text, "created_at": time.time()}
+    data["items"].append(item)
+    _save(subject, data)
+    return item
+
+
+def edit(subject: str, item_id: str, prompt: str) -> dict | None:
+    """Rewrite a queued prompt in place, keeping its position."""
+    subject = clean_subject(subject)
+    text = prompt.strip()[: todos.MAX_PROMPT]
+    if not text:
+        raise BacklogError("the prompt is empty")
+    data = load(subject)
+    for item in data["items"]:
+        if item["id"] == item_id:
+            item["prompt"] = text
+            _save(subject, data)
+            return item
+    return None
+
+
+def remove(subject: str, item_id: str) -> dict | None:
+    """Drops a queued prompt. There is no trash, so the page confirms first."""
+    subject = clean_subject(subject)
+    data = load(subject)
+    gone = next((i for i in data["items"] if i["id"] == item_id), None)
+    if gone is None:
+        return None
+    data["items"] = [i for i in data["items"] if i["id"] != item_id]
+    _save(subject, data)
+    return gone
+
+
+def move(subject: str, item_id: str, delta: int) -> list[dict] | None:
+    """Shifts a queued prompt by `delta`, clamped at both ends.
+
+    Clamped rather than wrapped, so a repeated press never jumps a prompt from the
+    top of the queue to the bottom.
+    """
+    subject = clean_subject(subject)
+    data = load(subject)
+    items = data["items"]
+    at = next((i for i, row in enumerate(items) if row["id"] == item_id), None)
+    if at is None:
+        return None
+    to = max(0, min(len(items) - 1, at + int(delta)))
+    if to != at:
+        items.insert(to, items.pop(at))
+        _save(subject, data)
+    return items
+
+
+def pop_top(subject: str) -> dict | None:
+    """Takes the next prompt off the queue and records it as fired.
+
+    Call it only after the send succeeded, or a failed send loses the prompt.
+    """
+    subject = clean_subject(subject)
+    data = load(subject)
+    if not data["items"]:
+        return None
+    item = data["items"].pop(0)
+    data["sent"].insert(0, {**item, "sent_at": time.time()})
+    data["sent"] = data["sent"][:MAX_SENT]
+    _save(subject, data)
+    return item
+
+
+def restore_sent(subject: str, item_id: str) -> dict | None:
+    """Puts a fired prompt back at the top of the queue, so it fires next."""
+    subject = clean_subject(subject)
+    data = load(subject)
+    item = next((i for i in data["sent"] if i["id"] == item_id), None)
+    if item is None:
+        return None
+    if len(data["items"]) >= MAX_ITEMS:
+        raise BacklogError("the queue is full, so there is no room to put that back")
+    data["sent"] = [i for i in data["sent"] if i["id"] != item_id]
+    data["items"].insert(0, {k: v for k, v in item.items() if k != "sent_at"})
+    _save(subject, data)
+    return item
+
+
+def counts() -> dict[str, int]:
+    """Returns the number of queued prompts for each subject that has any.
+
+    Read from disk on every call: a lagging count would show an empty drawer over
+    a queue that was just filled.
+    """
+    found: dict[str, int] = {}
+    try:
+        entries = sorted(directory().glob("*.json"))
+    except OSError:
+        return found
+    for path in entries:
+        subject = path.stem
+        if not SUBJECT_RE.match(subject):
+            continue
+        try:
+            pending = len(load(subject)["items"])
+        except UnreadableState:
+            continue
+        if pending:
+            found[subject] = pending
+    return found
+
+
+def prune(reachable_cards: set[str]) -> list[str]:
+    """Deletes the backlogs of work cards not in `reachable_cards`, returning their subjects.
+
+    Pass every card that can still be restored (`todos.remembered_ids`), not only
+    the live ones, or a card restored from the trash comes back without its
+    backlog. Pull request backlogs are never pruned.
+    """
+    dropped = []
+    try:
+        entries = sorted(directory().glob("work-*.json"))
+    except OSError:
+        return dropped
+    for path in entries:
+        if not SUBJECT_RE.match(path.stem):
+            continue
+        if path.stem[len("work-") :] in reachable_cards:
+            continue
+        try:
+            path.unlink()
+        except OSError:
+            continue
+        dropped.append(path.stem)
+    return dropped

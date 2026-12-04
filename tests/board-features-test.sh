@@ -21,8 +21,9 @@ expect() {
 py() {
 	PYTHONPATH="$BOARD" python3 - "$WORK" "$FIXTURES" 2>&1 <<PY
 import pathlib, sys
-import config, features, sessions, state
-import actions.common
+from pullman import config, features, sessions, state
+import pullman.actions.common
+from pullman import actions
 work = pathlib.Path(sys.argv[1])
 fixtures = pathlib.Path(sys.argv[2])
 state.adopt(work / "state")
@@ -77,7 +78,7 @@ expect "bad enabled True" "an enabled flag that is not a boolean is refused rath
 section "the snapshot carries it"
 
 OUT=$(py '
-import snapshot
+from pullman import snapshot
 board = snapshot.Board(load("name = \"rocket\"\n"))
 snap = board.snapshot(blocking=True)
 print("bare", sorted(k for k, v in snap["features"].items() if v))
@@ -117,7 +118,10 @@ for what in preset field type; do
 done
 
 OUT=$(py '
-import actions.common, actions.pr_sessions, actions.work, todos
+import pullman.actions.common
+import pullman.actions.pr_sessions
+import pullman.actions.work
+from pullman import actions, todos
 from pathlib import Path
 sessions.adopt("rocket")
 class Engine:
@@ -220,7 +224,7 @@ expect "moved gate_dir is now [gate] dir, gates is now [gate] labels" \
 [ "$(printf '%s\n' "$OUT" | grep -c '^refused$')" = 4 ] && pass "a [gate] value of the wrong kind is refused" || fail "gate refusals: $OUT"
 
 OUT=$(py '
-from providers.worktrees import WorktreeProvider
+from pullman.providers.worktrees import WorktreeProvider
 art = {"tree_hash": "h", "exit_code": 0, "command": "pre-commit run --hook-stage pre-push", "gate_tier": "fast"}
 def judge(gate, label):
     provider = WorktreeProvider(work / "repo", config.WorktreeConfig(), "main", gate)
@@ -240,7 +244,9 @@ expect "tiered ('unverified', 'fast')" "a fast pass on a tiered label with no ti
 section "[claude]: how sessions launch, and the prompts switch"
 
 OUT=$(py '
-import actions.claude, actions.preferences, settings, snapshot
+import pullman.actions.claude
+import pullman.actions.preferences
+from pullman import actions, settings, snapshot
 def launch(model=None):
     return actions.claude._claude_launch("main", model)
 bare = load("name = \"rocket\"\n")
@@ -310,7 +316,7 @@ JS
 )
 	expect "on false Prompts on | Turn prompts off" "the header chip names the current mode and the panel offers the other"
 	expect "off Prompts off | Turn prompts on" "and follows the board when prompts are off"
-	if grep -q "applies to sessions started after it" "$BOARD/web/index.html"; then
+	if grep -q "applies to sessions started after it" "$PKG/web/index.html"; then
 		pass "the panel says the switch reaches sessions started afterwards"
 	else
 		fail "the prompts panel does not say when the switch applies"
@@ -378,21 +384,21 @@ JS
 	expect "prefixed true" "and names the configured prefix on one that does"
 fi
 
-if grep -q 'patchly-gold' "$BOARD/web/js/prview.js"; then
+if grep -q 'patchly-gold' "$PKG/web/js/prview.js"; then
 	fail "the PR view links to one hard-coded repo"
 else
 	pass "the PR view names no repo of its own"
 fi
-if grep -q 'behind dev' "$BOARD/web/js/prview.js"; then
+if grep -q 'behind dev' "$PKG/web/js/prview.js"; then
 	fail "the PR view says behind dev whatever the trunk"
 else
 	pass "the PR view names the configured trunk"
 fi
 # Boot's only device read is in bootViews, behind the feature check.
-BOOT_READS=$(grep -v '^ *//' "$BOARD/web/js/boot.js" | grep -c 'fetchDevices(' || true)
-BOOT_VIEWS=$(awk '/^function bootViews\(\) \{/,/^\}/' "$BOARD/web/js/boot.js")
+BOOT_READS=$(grep -v '^ *//' "$PKG/web/js/boot.js" | grep -c 'fetchDevices(' || true)
+BOOT_VIEWS=$(awk '/^function bootViews\(\) \{/,/^\}/' "$PKG/web/js/boot.js")
 if [ "$BOOT_READS" != 2 ] || ! printf '%s\n' "$BOOT_VIEWS" | grep -qF 'if (!FIXTURE && feature("appruns")) fetchDevices();' ||
-	! grep -q 'feature("appruns") && !el("runner").hidden' "$BOARD/web/js/boot.js"; then
+	! grep -q 'feature("appruns") && !el("runner").hidden' "$PKG/web/js/boot.js"; then
 	fail "boot reads devices on a board without [appruns]"
 else
 	pass "boot reads devices only on a board with [appruns]"
@@ -421,8 +427,10 @@ section "the owner's block reproduces the board as it was"
 # types the same commands and reaches the same verdicts as the built-in defaults did.
 OUT=$(py '
 import subprocess, shutil
-import actions.common, actions.pr_sessions, workflow
-from providers.worktrees import WorktreeProvider
+import pullman.actions.common
+import pullman.actions.pr_sessions
+from pullman import actions, workflow
+from pullman.providers.worktrees import WorktreeProvider
 owner = config.load(str(fixtures / "owner-board.toml"), cwd=work / "repo")
 f = features.of(owner)
 print("buttons", all(f[k] for k in config.ACTION_KEYS + ("gate", "work_prefix", "app_run")))
@@ -571,7 +579,8 @@ PY
 
 board_of() {
 	EXTRA="$1" GH_PULLS="$WORK/pulls.json" GH_ARGS="$WORK/gh-args" PATH="$WORK/bin:$PATH" TMPDIR="$WORK" py '
-import os, snapshot
+import os
+from pullman import snapshot
 extra = os.environ["EXTRA"]
 board = snapshot.Board(load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\ncache_seconds = 0\n" + extra))
 snap = board.snapshot(blocking=True)
@@ -611,8 +620,9 @@ OUT=$(board_of $'trunk_patterns = ["v*-dev"]')
 expect "28 checks_passed green - True" "a base matching a trunk pattern is not stacked, and can be ready"
 
 OUT=$(py '
-import time, types, snapshot
-from model import Worktree
+import time, types
+from pullman import snapshot
+from pullman.model import Worktree
 board = snapshot.Board(load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n"))
 raw = lambda n, fork: {"number": n, "title": "t", "url": "u", "headRefName": "feat/x", "headRefOid": f"{n:040d}",
                       "baseRefName": "main", "isCrossRepository": fork, "mergeable": "MERGEABLE"}
@@ -682,8 +692,8 @@ section "the owner's config reproduces the machine panel"
 # The owner's config supplies the reserved lanes, IDE builds and process
 # patterns that were once built in.
 OUT=$(py '
-import lanes
-from providers.processes import classify, interactive_builds, matches, parse_ps
+from pullman import lanes
+from pullman.providers.processes import classify, interactive_builds, matches, parse_ps
 owner = config.load(str(fixtures / "owner-board.toml"), cwd=work / "repo")
 pool = owner.pools_of("slots")[0]
 print("agents", lanes.agent_cap(pool.total, pool.reserve), lanes.agent_cap(4, pool.reserve))

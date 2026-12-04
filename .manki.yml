@@ -4,7 +4,7 @@ auto_approve: true
 skip_authors: ["dependabot[bot]"]
 
 exclude_paths:
-  - "web/vendor/**"
+  - "pullman/web/vendor/**"
 
 models:
   planner: claude-sonnet-5-5
@@ -19,8 +19,8 @@ review:
 
 instructions: |
   Pullman is a local ops board for agent-driven work on a GitHub repo: a
-  standard-library Python server bound to loopback, a single page under `web/`
-  with plain scripts and no build step, and an optional macOS shell in `shell/`.
+  standard-library Python server bound to loopback, a single page under `pullman/web/`
+  with plain scripts and no build step, and an optional macOS shell in `pullman/shell/`.
   It drives Claude Code sessions through zmx.
 
   Focus on:
