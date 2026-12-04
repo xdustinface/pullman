@@ -1475,6 +1475,16 @@ print('reprompted', m.turn_open(t('e3', end, tool, denied, esc, go)), m.turn_ope
 print('queued', m.turn_open(t('f', end, {'type': 'queue-operation', 'operation': 'enqueue'})))
 print('dropped', m.turn_open(t('g', end, {'type': 'queue-operation', 'operation': 'enqueue'},
                                 {'type': 'queue-operation', 'operation': 'remove'})))
+# Claude holds its queue while it waits for a usage limit to reset, so notifications
+# queued behind the limit error start no turn, and the session is at rest.
+limit = {'type': 'assistant', 'isApiErrorMessage': True, 'timestamp': '2026-12-04T14:21:14.000Z',
+         'message': {'model': '<synthetic>', 'stop_reason': 'stop_sequence',
+                     'content': [{'type': 'text', 'text': 'You' + chr(39) + 've hit your weekly limit · resets 6am'}]}}
+waits = {'type': 'system', 'subtype': 'informational', 'content': 'Usage limit reached · set to continue automatically at 6am'}
+enqueue = {'type': 'queue-operation', 'operation': 'enqueue'}
+print('held', m.turn_open(t('l1', go, limit, waits, {'type': 'pr-link'}, enqueue, enqueue)))
+other = dict(limit, message=dict(limit['message'], content=[{'type': 'text', 'text': 'API Error: Connection lost mid-response.'}]))
+print('othererror', m.turn_open(t('l2', go, other, enqueue)))
 print('subagent', m.turn_open(t('h', end, dict(result, isSidechain=True))))
 print('missing', m.turn_open(d / 'nope'), m.turn_open(t('i')))
 # A transcript far larger than the tail is read from its end.
@@ -1499,6 +1509,8 @@ expect "local False" "a local command such as \`/model\` after an answer leaves 
 expect "reprompted True True" "and a real prompt after either is a turn in progress"
 expect "queued True" "a notification queued to start a turn counts as that turn"
 expect "dropped False" "and one taken off the queue again does not"
+expect "held False" "notifications queued behind a usage limit start no turn, so the session is at rest"
+expect "othererror True" "but ones queued behind any other error still count as a turn starting"
 expect "subagent False" "a subagent's entries say nothing about the main turn"
 expect "missing None None" "an absent or empty transcript is not read as at rest"
 expect "large False" "a transcript larger than the tail is judged from its end"

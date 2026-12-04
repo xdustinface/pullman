@@ -330,7 +330,8 @@ def turn_open(path: Path) -> bool | None:
 
     Only the transcript knows: the screen and process table cannot see Claude waiting on
     the model between tool calls. A trailing `enqueue` not yet dequeued counts as a turn
-    starting. Local slash command entries are skipped, and an interrupt closes its turn.
+    starting, unless the turn before it ended on a usage limit. Local slash command entries
+    are skipped, and an interrupt closes its turn.
     """
     queued = 0
     try:
@@ -345,7 +346,9 @@ def turn_open(path: Path) -> bool | None:
             text = _user_text(message) if kind == "user" else ""
             if kind == "user" and (entry.get("isMeta") or text.startswith(_LOCAL_COMMAND_PREFIXES)):
                 continue
-            if queued > 0:
+            # Claude holds its queue until a usage limit resets, so nothing queued behind
+            # one starts a turn.
+            if queued > 0 and not (kind == "assistant" and _limit_error(entry)):
                 return True
             if text.startswith(_INTERRUPTED):
                 return False
@@ -385,6 +388,14 @@ def limit_hit(path: Path) -> tuple[float, str] | None:
     return found
 
 
+def _limit_error(entry: dict) -> str | None:
+    """Returns the text of an assistant entry that is a usage-limit error, or None."""
+    content = (entry.get("message") or {}).get("content")
+    first = content[0] if isinstance(content, list) and content else {}
+    text = str(first.get("text", "")) if isinstance(first, dict) else ""
+    return text if entry.get("isApiErrorMessage") and _LIMIT_TEXT.match(text) else None
+
+
 def _last_limit_error(path: Path) -> tuple[float, str] | None:
     for entry in _entries_from_end(path):
         kind = entry.get("type")
@@ -395,10 +406,8 @@ def _last_limit_error(path: Path) -> tuple[float, str] | None:
             if entry.get("isMeta") or _user_text(message).startswith(_LOCAL_COMMAND_PREFIXES):
                 continue
             return None
-        content = message.get("content")
-        first = content[0] if isinstance(content, list) and content else {}
-        text = str(first.get("text", "")) if isinstance(first, dict) else ""
-        if not entry.get("isApiErrorMessage") or not _LIMIT_TEXT.match(text):
+        text = _limit_error(entry)
+        if text is None:
             return None
         try:
             at = datetime.fromisoformat(str(entry.get("timestamp"))).timestamp()
