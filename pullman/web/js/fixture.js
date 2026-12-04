@@ -10,7 +10,7 @@ function makeFixture(calm) {
   const wt = p => `/Users/dev/repo/.claude/worktrees/${p}`;
 
   const project = {
-    name: "rocket", root: "/Users/dev/repo", config: "/Users/dev/repo/.board.toml",
+    name: "rocket", root: "/Users/dev/repo", config: "/Users/dev/repo/.pullman.toml",
     repo: "acme/rocket", trunk: "main", trunk_patterns: [],
     accent: { day: "#2659b8", night: "#79aaf2" },
     theme: { day: {}, night: {} },

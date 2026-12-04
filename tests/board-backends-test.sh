@@ -185,8 +185,8 @@ if actions.claude.consume_fresh("rocket-pr-7"):
 # A zmx daemon started from an agent shell passes CLAUDE_CODE_CHILD_SESSION on,
 # under which Claude stops saving transcripts, so every launch scrubs it.
 import pathlib, tempfile
-from pullman import workflow
-workflow.WORKFLOW_DIR = pathlib.Path(tempfile.mkdtemp())
+from pullman import state
+state.adopt(pathlib.Path(tempfile.mkdtemp()))
 for fresh in (True, False):
     cmd, _ = actions.claude._claude_command("7", "main", pathlib.Path("/tmp"), fresh)
     launches = cmd.count(" claude ")
@@ -208,6 +208,34 @@ if "CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1" not in actions.claude.CLAUDE_ENV_GUAR
     raise SystemExit("frames are incremental, so a dropped one leaves fragments on screen")
 print("ok")
 '
+
+section "every session knows which board started it"
+
+# Tools a session runs find the board through these two, so every kind carries
+# them, on a first launch, a resume and an account-move relaunch alike.
+probe "every launch line exports PULLMAN_BOARD and PULLMAN_STATE_DIR" '
+import pathlib, subprocess, tempfile
+import pullman.actions.accounts
+import pullman.actions.claude
+from pullman import actions, sessions, state
+from pullman.config import ClaudeConfig
+
+home = pathlib.Path(tempfile.mkdtemp())
+state.adopt(home / "state")
+want = "PULLMAN_BOARD=rocket\nPULLMAN_STATE_DIR=" + str((home / "state").resolve()) + "\n"
+# The Claude command prints what it was handed, so the shell proves the values arrive.
+actions.claude.adopt(ClaudeConfig(command="env | grep -e ^PULLMAN_BOARD= -e ^PULLMAN_STATE_DIR= | sort; :"),
+                     (("SOME_LEAD_VAR", "1"),))
+kinds = ("main", "review", "converge", sessions.WORK_KIND, sessions.ASK_KIND,
+         sessions.COORD_KIND, sessions.TRUNK_RED_KIND)
+lines = [actions.claude._claude_command("7", kind, home, fresh)[0]
+         for kind in kinds for fresh in (True, False)]
+lines += [actions.claude._claude_launch(kind) for kind in kinds]
+for line in lines:
+    got = subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=home).stdout
+    if got != want:
+        raise SystemExit("a launch line exports " + repr(got) + ", not " + repr(want) + ": " + line[:120])
+print("ok")'
 
 section "the first view of a session reads like every later one"
 

@@ -1,6 +1,6 @@
 # Pullman: project instructions
 
-Pullman is a local ops board for a GitHub repo: build lanes, the PR queue, worktrees, Claude sessions and the merge queue in one page. It is stdlib Python with no runtime dependencies, in the `pullman` package (distribution `pullman-board` in `pyproject.toml`, console script `pullman`). Run it from inside a project checkout with `python3 ~/GIT/pullman` (the root `__main__.py`), `bin/pullman` or `python3 -m pullman`, which reads that project's `.board.toml` (see `pullman/board.example.toml`). One board runs per project repo, never one board across repos.
+Pullman is a local ops board for a GitHub repo: build lanes, the PR queue, worktrees, Claude sessions and the merge queue in one page. It is stdlib Python with no runtime dependencies, in the `pullman` package (distribution `pullman-board` in `pyproject.toml`, console script `pullman`). Run it from inside a project checkout with `python3 ~/GIT/pullman` (the root `__main__.py`), `bin/pullman` or `python3 -m pullman`, which reads that project's `.pullman.toml`, or `~/.config/pullman/<repo>.toml` for a repo that holds no file of its own (see `pullman/board.example.toml`). One board runs per project repo, never one board across repos.
 
 ## Working here
 
@@ -15,4 +15,11 @@ Pullman is a local ops board for a GitHub repo: build lanes, the PR queue, workt
 
 ## Consumers
 
-Patchly (`~/GIT/patchly`) is the first consumer. Its `scripts/board` is a stale copy until a Patchly PR deletes it: never change it there. Patchly's live board state sits in `~/.local/state/ops-board/patchly`, shared with `board-converge.sh` in `xdustinface/claude`, so a change to the state path or the lock file format needs a migration (#7).
+Patchly (`~/GIT/patchly`) is the first consumer. Its `scripts/board` is a stale copy until a Patchly PR deletes it: never change it there. Patchly's live board state sits in `~/.local/state/pullman/patchly`. The first start after the rename moves it there from `~/.local/state/ops-board/patchly` and leaves a link at the old path.
+
+`board-converge.sh` in `xdustinface/claude` finds a running board through two things, so a change to either is a contract change:
+
+- `board.lock` in the state directory: `pid`, `started_at`, `url`, `name` (the board's name) and `root` (the resolved main checkout).
+- `PULLMAN_BOARD` (the board's name) and `PULLMAN_STATE_DIR` (its absolute state directory) in the environment of every session the board launches.
+
+The old names are still read until publication: `.board.toml`, `~/.config/ops-board/`, `OPS_BOARD_CONFIG`, the `PATCHLY_BOARD_*` variables and the move out of `~/.local/state/ops-board/`. Each reader says so in a comment.

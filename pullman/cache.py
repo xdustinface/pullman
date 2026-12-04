@@ -48,7 +48,7 @@ def cache_dir(name: str) -> Path:
     user. On a shared temp folder another user can create it first, and would
     then read the transcripts and traces written under it.
     """
-    root = Path(tempfile.gettempdir()) / f"ops-board-{os.getuid()}"
+    root = Path(tempfile.gettempdir()) / f"pullman-{os.getuid()}"
     with contextlib.suppress(FileExistsError):
         root.mkdir(mode=0o700)
     held = root.lstat()

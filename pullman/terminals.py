@@ -37,9 +37,13 @@ RUNAWAY_BACKLOG_BYTES = 64 * 1024 * 1024
 # How long a dropped reader's position still holds back the trim, so a browser reconnecting its
 # event source does not lose the bytes it had not reached.
 READER_GRACE_SECONDS = 30.0
-# Byte-exact copy of what each stream sent, under `<tmp>/ops-board-<uid>/trace/`, for diagnosing
+# Byte-exact copy of what each stream sent, under `<tmp>/pullman-<uid>/trace/`, for diagnosing
 # transcript loss. Off by default because it records any secret echoed to a terminal.
-TRACE_ENABLED = os.environ.get("PATCHLY_BOARD_TRACE") == "1"
+TRACE_ENABLED = "1" in (
+    os.environ.get("PULLMAN_TRACE"),
+    # Compatibility: the old name, still read. Goes before publication.
+    os.environ.get("PATCHLY_BOARD_TRACE"),
+)
 # Per-session trace size. The trace rolls over into a pair of files, so the most recent output
 # is always kept.
 TRACE_MAX_BYTES = 16 * 1024 * 1024
@@ -48,7 +52,7 @@ TRACE_MAX_AGE = 2 * 24 * 60 * 60.0
 # Interval of the `HH:MM:SS <byte offset>` lines in `<session>.idx`, which line the trace up with
 # the page's timestamped loss reports.
 TRACE_STAMP_SECONDS = 1.0
-# Size of the board's own copy of each session's output, `<tmp>/ops-board-<uid>/transcript/`.
+# Size of the board's own copy of each session's output, `<tmp>/pullman-<uid>/transcript/`.
 # It outlives the pty, so history stays available after the session's own scrollback has rolled.
 TRANSCRIPT_MAX_BYTES = 32 * 1024 * 1024
 # Erase-display (`ESC[J`, `ESC[0J` to `ESC[3J`). Stripped only from a replayed transcript, see

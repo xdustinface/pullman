@@ -1,6 +1,8 @@
-# Every key the ops board reads, with its default.
+# Every key Pullman reads, with its default.
 #
-# Copy this to your repo root as `.board.toml`. As it stands it turns on one
+# Copy this to your repo root as `.pullman.toml`, or keep it out of the repo as
+# `~/.config/pullman/<repo>.toml`, where `<repo>` is the main checkout's directory
+# name and `repo_root` defaults to that checkout. As it stands it turns on one
 # thing, the merge queue for a GitHub repo. Every other feature is a section
 # below, commented out: uncomment a section to turn its feature on. A feature
 # whose section is absent is not drawn at all, no panel and no button, and its
@@ -14,17 +16,18 @@
 # boards on one machine never touch each other's. Lowercase letters, digits and
 # hyphens, at most 32. Default: the repo directory's name.
 name = "my-project"
-# The repository the board reports on. Relative to this file. Default ".".
+# The repository the board reports on. Relative to this file. Default ".", or the
+# repo it was found for in the personal directory.
 # repo_root = "."
 
 # Where the board keeps everything it must not lose: the saved work prompts and
 # their trash, each session's Claude conversation id, the review verdicts and the
-# gate logs. Default `~/.local/state/ops-board/<name>`.
+# gate logs. Default `~/.local/state/pullman/<name>`.
 #
 # It sits outside any checkout, so a board started from a worktree finds the same
 # state. Overridden per launch by `--state-dir`.
 # [state]
-# dir = "~/.local/state/ops-board/my-project"
+# dir = "~/.local/state/pullman/my-project"
 
 # Optional accent colour. It means project identity and "running", never status:
 # the healthy / waiting / stuck ramp is fixed so that two projects' boards read

@@ -4,7 +4,7 @@
 #
 #   slot-control.sh reprioritize [--pool NAME] --pid PID --arrival EPOCH --priority high|normal
 #
-# A ticket is `wait-<pid>` in $PATCHLY_BUILD_SLOT_DIR: line 2 the arrival epoch,
+# A ticket is `wait-<pid>` in $SLOT_CONTROL_DIR: line 2 the arrival epoch,
 # line 4 the priority rank, line 8 the format marker `v=2`. A ticket without the
 # marker belongs to a waiter that would ignore the rewrite, so it is refused.
 set -euo pipefail
@@ -37,7 +37,7 @@ normal) rank=0 ;;
     ;;
 esac
 
-ticket="${PATCHLY_BUILD_SLOT_DIR:?}/wait-$pid"
+ticket="${SLOT_CONTROL_DIR:?}/wait-$pid"
 [ -f "$ticket" ] || {
     echo "pid $pid is not waiting" >&2
     exit 1
