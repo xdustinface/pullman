@@ -162,7 +162,9 @@ pass "a removal stays gone while the board ends its sessions"
 # --- putting one back after the grace has been spent ---------------------------
 #
 # The session kinds are recorded before the kill, since nothing is left to read after.
-dismiss_body=$(awk '/def _dismiss\(/,/def _restore_pr\(/' "$SERVER")
+awk '/def _dismiss\(/,/def _restore_pr\(/' "$SERVER" | contains -F 'dismiss_sessions(' ||
+  fail "the dismiss button does not end the sessions through the shared dismissal"
+dismiss_body=$(awk '/^def dismiss_sessions\(/,0' "$PKG/actions/pr_sessions.py")
 printf '%s\n' "$dismiss_body" | contains -F 'workflow.remember_dismissed(' ||
   fail "a dismissal records nothing, so nothing can be put back"
 

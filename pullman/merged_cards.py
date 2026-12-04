@@ -1,0 +1,99 @@
+"""Ends a merged or closed pull request's sessions once every one of them is at rest.
+
+Such a card is drawn from its live sessions. A converge or review session sits at its prompt
+for good after the merge, so without this every converged pull request leaves a merged card.
+The sessions end through the card's own Remove, so the card can be put back from the trash.
+"""
+
+from __future__ import annotations
+
+import time
+
+from . import account_moves, sessions, workflow
+from .actions.accounts import conversation_file, move_command
+from .actions.pr_sessions import dismiss_sessions
+from .providers import UnreadableState
+
+# Long enough to read what a `/merge` run reported at the end.
+MERGED_REST_SECONDS = 600.0
+# Each check reads the whole process table, so it does not ride every poll.
+CHECK_SECONDS = 30.0
+
+
+def end_finished(
+    server, engine, live_sessions: list, facts: dict, waiting: dict, by_pr: dict
+) -> list[str]:
+    """Ends the sessions of each merged or closed pull request whose sessions are all at rest.
+
+    Returns the names ended. A pinned card is kept. A pull request whose record or trash
+    cannot be read keeps its sessions, as does every one when the process table cannot be read.
+    """
+    held: dict[str, list] = {}
+    for sess in live_sessions:
+        pull = by_pr.get(sess.pr)
+        if sess.kind != sessions.WORK_KIND and pull and pull.get("state", "OPEN") != "OPEN":
+            held.setdefault(sess.pr, []).append(sess)
+    now = time.time()
+    if not held or now - server.merged_checked_at < CHECK_SECONDS:
+        return []
+    server.merged_checked_at = now
+    rows = account_moves.process_table()
+    if rows is None:
+        return []
+    repo_root = server.board.cfg.repo_root
+    ended: list[str] = []
+    for pr, group in held.items():
+        pull = by_pr[pr]
+        try:
+            if workflow._load(pr).get("pinned"):
+                continue
+            if not all(
+                _at_rest(server, engine, s, facts, waiting, rows, repo_root, now) for s in group
+            ):
+                continue
+            ended += dismiss_sessions(
+                engine, pr, str(pull.get("title") or ""), pull.get("branch"), held=group
+            )
+        except (UnreadableState, sessions.SessionError) as exc:
+            print(f"board: kept the sessions of merged #{pr}: {exc}", flush=True)
+    if ended:
+        server.board.forget_sessions()
+        print(
+            f"board: ended the at-rest sessions of merged pull requests: {', '.join(ended)}",
+            flush=True,
+        )
+    return ended
+
+
+def _at_rest(
+    server, engine, sess, facts: dict, waiting: dict, rows: list, repo_root, now: float
+) -> bool:
+    """Whether this session can end without cutting anything off.
+
+    The judgement an account move makes before a restart, with the conversation and folder
+    vouched for: they only decide whether a restart is possible, and this restarts nothing.
+    """
+    name = sess.name
+    if name not in facts or account_moves.is_moving(name):
+        return False
+    launched_in, root = engine.launched(name)
+    ended = facts[name][0]
+    if not ended and root is None:
+        return False
+    claude, busy_below = account_moves.claude_under(rows, root)
+    command = launched_in and move_command(sess, launched_in, repo_root, None)
+    transcript = command and conversation_file(sess, launched_in, repo_root)
+    term = server.terminals.get(name)
+    since = waiting.get(name)
+    verdict, _ = account_moves.decide(
+        ended=ended,
+        running_claude=claude is not None,
+        conversation=True,
+        tree=True,
+        reader=bool(term and term.has_readers),
+        busy_below=busy_below,
+        turn_open=account_moves.turn_open(transcript) if transcript else None,
+        screen=facts[name][2],
+        at_rest=since is not None and now - since >= MERGED_REST_SECONDS,
+    )
+    return verdict in (account_moves.MOVE, account_moves.DONE)

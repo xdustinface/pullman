@@ -1580,6 +1580,92 @@ expect "held it is in the middle of a turn" "a session mid-turn is held, and the
 expect "judged restarting now" "one at rest is judged movable"
 expect "killed [] ['rocket-pr-1', 'rocket-pr-2']" "and one that wakes before the kill is left running and still owed its move"
 
+echo "== a merged pull request's sessions end once they are all at rest =="
+# A merged card is drawn from its live sessions, and a converge session sits at
+# its prompt for good once its pull request merges. Each card's sessions end once
+# all of them have been at rest for a while, through the Remove button's dismissal.
+out=$(REST="$REST" py "
+import json, os, time, types, pathlib
+from pullman import merged_cards, sessions, workflow, account_moves as m
+
+d = pathlib.Path('$WORK/merged'); d.mkdir(exist_ok=True)
+line = lambda e: json.dumps(e) + chr(10)
+end = {'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}
+result = {'type': 'user', 'message': {'content': [{'type': 'tool_result'}]}}
+def transcript_of(sess, where, root):
+    path = d / (sess.name + '.jsonl')
+    if not path.exists():
+        path.write_text(line(end))
+    return path
+merged_cards.conversation_file = transcript_of
+merged_cards.move_command = lambda sess, where, root, model: ('cmd', where)
+(d / 'rocket-pr-907-converge.jsonl').write_text(line(result))
+
+# 901 at rest. 902 one of two sessions runs a build. 903 open in the board.
+# 904 open. 905 at rest only briefly. 906 pinned. 907 mid-turn. 908 record unreadable.
+names = ['rocket-pr-901-converge', 'rocket-pr-902-converge', 'rocket-pr-902-merge',
+         'rocket-pr-903-review', 'rocket-pr-904-converge', 'rocket-pr-905-converge',
+         'rocket-pr-906-converge', 'rocket-pr-907-converge', 'rocket-pr-908-converge']
+pid = {n: 100 * (i + 1) for i, n in enumerate(names)}
+rows = []
+for n in names:
+    rows += [{'pid': pid[n], 'ppid': 1, 'command': 'bash'},
+             {'pid': pid[n] + 1, 'ppid': pid[n], 'command': 'claude --resume x'}]
+rows.append({'pid': pid['rocket-pr-902-merge'] + 2, 'ppid': pid['rocket-pr-902-merge'] + 1, 'command': 'cargo build'})
+m.process_table = lambda: rows
+
+class Engine:
+    def __init__(self): self.alive = list(names)
+    def live(self):
+        return [sessions.Session(name=n, pr=n.split('-')[2], kind=n.split('-')[3], touched=0.0) for n in self.alive]
+    def launched(self, name): return (d, pid[name])
+    def kill(self, name): self.alive.remove(name)
+class Terms:
+    def get(self, name):
+        return types.SimpleNamespace(has_readers=True) if name == 'rocket-pr-903-review' else None
+class Board:
+    cfg = types.SimpleNamespace(repo_root=d)
+    def forget_sessions(self): pass
+server = types.SimpleNamespace(terminals=Terms(), board=Board(), merged_checked_at=0.0)
+engine = Engine()
+by_pr = {str(pr): {'number': pr, 'state': 'OPEN' if pr == 904 else 'MERGED', 'title': f'pull {pr}', 'branch': f'fix/{pr}'}
+         for pr in range(901, 909)}
+workflow.set_pinned('906', True)
+workflow._record_path('908').write_text('{')
+facts = {n: (False, 0.0, os.environ['REST']) for n in names}
+now = time.time()
+long_ago = now - merged_cards.MERGED_REST_SECONDS - 1
+waiting = {n: long_ago for n in names}
+waiting['rocket-pr-905-converge'] = now - 120
+check = lambda: merged_cards.end_finished(server, engine, engine.live(), facts, waiting, by_pr)
+
+print('ended', check())
+print('alive', sorted(engine.alive))
+trash = workflow._dismissed()
+print('trash', [(e['pr'], e['title'], e['kinds'], e['branch']) for e in trash[:1]])
+waiting['rocket-pr-905-converge'] = long_ago
+print('throttled', check())
+server.merged_checked_at = 0.0
+m.process_table = lambda: None
+print('blind', check())
+server.merged_checked_at = 0.0
+m.process_table = lambda: rows
+kept = workflow._dismissed_path().read_text()
+workflow._dismissed_path().write_text('{')
+print('no trash', check(), 'rocket-pr-905-converge' in engine.alive)
+workflow._dismissed_path().write_text(kept)
+server.merged_checked_at = 0.0
+print('later', check())
+")
+expect "ended ['rocket-pr-901-converge']" "a merged pull request whose sessions are all at rest has them ended"
+expect "alive ['rocket-pr-902-converge', 'rocket-pr-902-merge', 'rocket-pr-903-review', 'rocket-pr-904-converge', 'rocket-pr-905-converge', 'rocket-pr-906-converge', 'rocket-pr-907-converge', 'rocket-pr-908-converge']" \
+	"one still running something, one open in the board, an open one, one only briefly at rest, a pinned one, one mid-turn and one whose record is unreadable all keep their sessions"
+expect "trash [('901', 'pull 901', ['converge'], 'fix/901')]" "the ended card goes to the trash, so it can be put back"
+expect "throttled []" "the check does not run again within its interval"
+expect "blind []" "a process table that could not be read ends nothing"
+expect "no trash [] True" "a trash that could not be read ends nothing"
+expect "later ['rocket-pr-905-converge']" "a card at rest long enough is ended on a later check"
+
 echo "== a session cut off by a usage limit is moved at once and told to carry on =="
 # The transcript names a usage limit only in an API error entry Claude files for itself.
 out=$(py "
