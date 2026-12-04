@@ -260,3 +260,18 @@ def park_sessions(engine: object, match) -> list[str]:
     for name in names:
         engine.kill(name)
     return names
+
+
+def dismiss_sessions(engine: object, number: str, title: str, branch: str | None) -> list[str]:
+    """Ends every session of a merged or closed pull request and files it in the trash.
+
+    Returns the names ended. The kinds are recorded before the kill, so a restore can reopen
+    them. Raises `UnreadableState` before ending anything when the trash cannot be read.
+    """
+    held = [s for s in engine.live() if s.pr == number]
+    workflow.remember_dismissed(
+        number, title, [s.kind for s in held if s.kind in RESUMABLE_KINDS], branch=branch
+    )
+    for sess in held:
+        engine.kill(sess.name)
+    return [s.name for s in held]

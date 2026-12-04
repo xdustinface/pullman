@@ -53,7 +53,12 @@ from .actions.claude import conversation_age, conversation_cwd
 from .actions.common import ActionError, ActionResult, pr_number
 from .actions.desktop import attach_terminal, clipboard_files, reveal_path, set_clipboard
 from .actions.gate import start_gate
-from .actions.pr_sessions import RESUMABLE_KINDS, park_sessions, session_action
+from .actions.pr_sessions import (
+    RESUMABLE_KINDS,
+    dismiss_sessions,
+    park_sessions,
+    session_action,
+)
 from .actions.preferences import settings_action
 from .actions.queue import reprioritize
 from .actions.runs import list_devices, start_run, stop_run
@@ -624,18 +629,10 @@ class BoardHandler(BaseHTTPRequestHandler):
         number = pr_number(payload.get("pr"))
         board = self.server.board
         engine = backends.current()
-        held = [s for s in engine.live() if s.pr == number]
-        names = [s.name for s in held]
-        # Recorded before the kill, so a restore can reopen these session kinds.
         pull = board.pull(number)
-        workflow.remember_dismissed(
-            number,
-            str(payload.get("title", "")).strip(),
-            [s.kind for s in held if s.kind in RESUMABLE_KINDS],
-            branch=(pull or {}).get("branch"),
+        names = dismiss_sessions(
+            engine, number, str(payload.get("title", "")).strip(), (pull or {}).get("branch")
         )
-        for name in names:
-            engine.kill(name)
         self.server.board.forget_sessions()
         # A session that survives its kill brings the card back, so say so.
         left = [s.name for s in engine.live() if s.pr == number]
