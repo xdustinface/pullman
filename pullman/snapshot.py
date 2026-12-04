@@ -834,7 +834,8 @@ class Board:
     def _session_held_pulls(self, pulls: list) -> list:
         """Returns merged or closed pulls whose board sessions are still alive.
 
-        The card stays until the user dismisses it, which reaps the sessions.
+        The card stays until its sessions end: on Remove, or once `merged_cards` finds them all
+        at rest.
         """
         if self.github is None:
             return []

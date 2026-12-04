@@ -90,7 +90,8 @@ function prNumber(number) {
 }
 
 function prCard(pr, extraClass) {
-  // A merged card stays while it has live sessions, and only dismissing removes it.
+  // A merged card stays while it has live sessions. They end on Remove, or once the board
+  // finds them all at rest.
   const gone = pr.state && pr.state !== "OPEN";
   const goneWord = pr.state === "MERGED" ? "Merged" : "Closed";
   const goneClass = pr.state === "MERGED" ? "merged" : "closedpr";

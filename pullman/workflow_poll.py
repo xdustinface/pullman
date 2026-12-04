@@ -16,6 +16,7 @@ from . import (
     backlog,
     conversations,
     labels,
+    merged_cards,
     sessions,
     todos,
     trunkred,
@@ -49,8 +50,9 @@ SESSION_TTL = (
 def maintain(server) -> None:
     """Reaps sessions past the keep-warm count, abandoned terminals and exited runs.
 
-    Runs at most every `MAINTENANCE_INTERVAL`. A merged pull request's session is left for its
-    card's dismiss button, since a merge session keeps working after the merge.
+    Runs at most every `MAINTENANCE_INTERVAL`. A merged pull request's session is left to
+    `merged_cards`, which waits for it to be at rest, since a merge session keeps working after
+    the merge.
     """
     now = time.time()
     if now - server.last_maintenance < MAINTENANCE_INTERVAL:
@@ -124,6 +126,8 @@ def poll(server) -> dict:
         waiting[sess.name] = watch.waiting_since(sess.name, now)
     watch.forget({s.name for s in live_sessions})
     account_move = advance_account_move(server, engine, live_sessions, facts, waiting)
+    gone = set(merged_cards.end_finished(server, engine, live_sessions, facts, waiting, by_pr))
+    live_sessions = [s for s in live_sessions if s.name not in gone]
     work_attention = {
         s.pr: waiting[s.name]
         for s in live_sessions

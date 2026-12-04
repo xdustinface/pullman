@@ -1164,7 +1164,7 @@ function renderPRView() {
   const gone = pr && pr.state && pr.state !== "OPEN";
   const state = pr
     ? gone
-      ? `${pr.state === "MERGED" ? "merged" : "closed"} — the session stays until the card is dismissed`
+      ? `${pr.state === "MERGED" ? "merged" : "closed"} — the card leaves once its sessions are idle for 10 minutes`
       : [verdictWord(pr), behind].filter(Boolean).join(" · ")
     : "this pull request is not in the board's current read";
 
