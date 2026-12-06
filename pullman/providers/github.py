@@ -73,7 +73,7 @@ class GitHubPRProvider:
         self.cfg = cfg
         self._lookups: dict[str, dict] = {}
         self._details: dict[str, dict] = {}
-        self._searches: dict[str, tuple[float, list]] = {}
+        self._searches: dict[str, tuple[float, list | dict]] = {}
 
     def search(self, query: str) -> list[dict]:
         """Returns issues and pull requests in any state matching free text, newest first.
