@@ -47,19 +47,20 @@ def set_clipboard(payload: dict) -> ActionResult:
     return ActionResult(ok=True, exit_code=0, message=f"copied {len(text)} characters", command=[])
 
 
-def reveal_path(payload: dict) -> ActionResult:
-    """Shows a path in the file manager.
+def _existing_path(payload: dict, verb: str, done: str) -> Path:
+    """Returns the payload's `path` resolved, refusing one that is relative or missing.
 
-    Showing must never launch the path, so a click in a log never runs anything.
+    `verb` and `done` name the action in the refusal, such as "show" and "shown".
     Symlinks are resolved first, so a link into a deleted folder reports as missing.
     """
     raw = payload.get("path")
     if not isinstance(raw, str) or not raw.strip():
-        raise ActionError("there is no path to show")
+        raise ActionError(f"there is no path to {verb}")
     candidate = Path(raw.strip()).expanduser()
     if not candidate.is_absolute():
         raise ActionError(
-            "only absolute paths can be shown, since the board cannot know the pane's directory"
+            f"only absolute paths can be {done}, "
+            "since the board cannot know what a relative one is relative to"
         )
     try:
         resolved = candidate.resolve()
@@ -67,6 +68,15 @@ def reveal_path(payload: dict) -> ActionResult:
         raise ActionError(f"that path could not be resolved: {exc}") from exc
     if not resolved.exists():
         raise ActionError(f"{resolved} does not exist", 404)
+    return resolved
+
+
+def reveal_path(payload: dict) -> ActionResult:
+    """Shows a path in the file manager.
+
+    Showing must never launch the path, so a click in a log never runs anything.
+    """
+    resolved = _existing_path(payload, "show", "shown")
     try:
         platforms.reveal(resolved)
     except platforms.PlatformError as exc:
