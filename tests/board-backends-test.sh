@@ -630,6 +630,18 @@ class Inline(Box):
 inline = Inline()
 small = 'Fix the tab bar' + chr(10) * 2 + 'Also the rail'
 print('inline', inline.send_prompt('s', small, '/pr '), inline.ran == ['/pr ' + small])
+# Claude wraps an input at a word, so a long path starts the box's second row.
+class Wrapped(Inline):
+    def screen(self, name):
+        rule = '─' * 40
+        rows = ['earlier output', rule, '❯ ' + self.buf.replace(' /', chr(10) + '  /', 1), rule]
+        return chr(10).join(rows + ['  Model: x | bypass permissions'])
+wrapped = Wrapped()
+path = 'wtf this didnt work /Users/someone/drops/1-ab/pasted.png'
+print('wrapped', wrapped.send_prompt('s', path, '/pr '), wrapped.ran == ['/pr ' + path])
+held = Wrapped()
+held.write('s', '/pr ' + path)
+print('box', repr(sessions.input_line(held.screen('s'))), repr(sessions.input_line(Wrapped().screen('s'))))
 " 2>&1)
 expect_line() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
 expect_line "whole True True" "a long prompt arrives once, whole, line breaks and all, after its /pr"
@@ -637,5 +649,7 @@ expect_line "short ['/pr fix the tiny thing']" "a short one still arrives as typ
 expect_line "lost False [] 1" "a paste that never lands is reported, never submitted and never sent twice"
 expect_line "enter True" "an Enter that did not take is pressed again, so the prompt still runs once"
 expect_line "inline True True" "a short multi-line paste shown inline is seen to land by its first line, and runs once"
+expect_line "wrapped True True" "a prompt that wraps before a long path is seen to land, and runs once"
+expect_line "box '❯ /pr wtf this didnt work /Users/someone/drops/1-ab/pasted.png' '❯'" "the input box is read across its wrapped rows, and never past its border"
 
 finish

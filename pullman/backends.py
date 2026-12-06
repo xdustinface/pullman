@@ -216,7 +216,7 @@ class PoolPolicy:
         return True
 
     def _holds_prompt(self, pane: str, text: str) -> bool:
-        """Whether the caret row shows this prompt's first line or a paste placeholder."""
+        """Whether the input box shows this prompt's first line or a paste placeholder."""
         line = sessions.input_line(pane)
         first = text.strip().splitlines()[0] if text.strip() else ""
         return self.PASTE_PLACEHOLDER in line or self._probe(first) in line
@@ -235,7 +235,7 @@ class PoolPolicy:
     def _submitted(self, name: str, text: str) -> bool:
         """Whether the typed line has left the input box.
 
-        Reads only the caret row, since a submitted prompt is echoed into the transcript above.
+        Reads only the input box, since a submitted prompt is echoed into the transcript above.
         """
         probe = self._probe(text)
         if not probe:
