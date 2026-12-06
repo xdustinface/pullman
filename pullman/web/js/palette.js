@@ -143,21 +143,24 @@ function ghBody(text) {
     .replace(/^[-*] /gm, "• ");
 }
 
-function ghRowHTML(r) {
+/* `open` draws the row's overview beneath it. */
+function ghRowHTML(r, open) {
   const kind = r.pull ? "pull request" : "issue";
   const glyph = r.pull ? "⑂" : "◉";
-  const open = GH_SEARCH.open === r.number;
   const bits = [
     `#${r.number}`, `${kind} · ${r.state}`, r.author,
     r.comments ? `${r.comments} comment${r.comments === 1 ? "" : "s"}` : "",
   ].filter(Boolean);
+  // A closed-list row is dated by its closing, a search row by its last update.
+  const when = r.closed ? r.state : "updated";
   // Converted to unix seconds, so `ageSpan` keeps the age ticking.
-  const ts = r.updated ? Math.floor(Date.parse(r.updated) / 1000) : null;
+  const stamp = r.closed || r.updated;
+  const ts = stamp ? Math.floor(Date.parse(stamp) / 1000) : null;
   return `<div class="ghrow ${open ? "on" : ""}" data-gh-open="${r.number}">
       <div class="ic ${esc(r.state)}">${glyph}</div>
       <div class="mid"><h5>${esc(r.title)}</h5>
         <div class="meta">${bits.map(b => `<span>${esc(b)}</span>`).join("")}
-          ${Number.isFinite(ts) ? `<span>updated ${ageSpan(ts, "", true)} ago</span>` : ""}
+          ${Number.isFinite(ts) ? `<span>${esc(when)} ${ageSpan(ts, "", true)} ago</span>` : ""}
           ${(r.labels || []).map(l => `<span class="chip">${esc(l)}</span>`).join("")}</div></div>
     </div>${open ? ghOverviewHTML(r) : ""}`;
 }
@@ -186,7 +189,74 @@ function ghResultsHTML(query) {
       <span>Nothing on the board — <b>${GH_SEARCH.results.length}</b> on GitHub</span>
       <span class="sp"></span>
       <span class="mono" style="font-size:10.5px;color:var(--mut)">click one to read it</span>
-    </div>` + GH_SEARCH.results.map(ghRowHTML).join("");
+    </div>` + GH_SEARCH.results.map(r => ghRowHTML(r, GH_SEARCH.open === r.number)).join("");
+}
+
+/* The merged and closed pull requests, a page at a time. `seq` changes with every
+   fresh read, so a reply to an older filter or opening is dropped. */
+let CLOSED = { which: "all", rows: [], next: null, state: "idle", error: "", open: null, seq: 0 };
+const CLOSED_EMPTY = {
+  all: "No merged or closed pull requests.",
+  merged: "No merged pull requests.",
+  closed: "No pull requests closed without merging.",
+};
+
+async function loadClosed(fresh) {
+  if (fresh) {
+    CLOSED = { which: CLOSED.which, rows: [], next: null, state: "idle", error: "", open: null,
+      seq: CLOSED.seq + 1 };
+  }
+  if (CLOSED.state === "loading") return;
+  const seq = CLOSED.seq;
+  CLOSED.state = "loading";
+  renderClosed();
+  let body;
+  try {
+    const after = CLOSED.next ? `&after=${encodeURIComponent(CLOSED.next)}` : "";
+    const res = await fetch(`/api/closed?state=${encodeURIComponent(CLOSED.which)}${after}`);
+    body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.ok) body = { error: body.error || `the board refused this (${res.status})` };
+  } catch (err) {
+    body = { error: `the board did not answer: ${err.message || err}` };
+  }
+  if (seq !== CLOSED.seq) return;
+  if (body.error) {
+    // The cursor is kept, so trying again asks for the same page.
+    CLOSED.state = "failed";
+    CLOSED.error = body.error;
+  } else {
+    // A pull request touched between pages moves up the order and would come twice.
+    const seen = new Set(CLOSED.rows.map(r => r.number));
+    CLOSED.rows = CLOSED.rows.concat((body.results || []).filter(r => !seen.has(r.number)));
+    CLOSED.next = body.next || null;
+    CLOSED.state = "done";
+  }
+  renderClosed();
+}
+
+function closedHTML() {
+  const rows = CLOSED.rows.map(r => ghRowHTML(r, CLOSED.open === r.number)).join("");
+  if (CLOSED.state === "loading") return rows + `<div class="trashempty">asking GitHub…</div>`;
+  if (CLOSED.state === "failed") {
+    return rows + `<div class="trashempty">${esc(CLOSED.error)}
+      <button class="rbtn tiny" data-closed="more">Try again</button></div>`;
+  }
+  if (CLOSED.next) return rows + `<button class="rbtn closedmore" data-closed="more">Load more</button>`;
+  return rows || `<div class="trashempty">${CLOSED_EMPTY[CLOSED.which]}</div>`;
+}
+
+function renderClosed() {
+  const list = el("closed-list");
+  if (list) list.innerHTML = closedHTML();
+  const chip = el("closed-count");
+  if (chip) chip.textContent = CLOSED.rows.length ? `${CLOSED.rows.length}${CLOSED.next ? "+" : ""}` : "";
+}
+
+function closedAction(kind) {
+  if (kind === "open") { el("closeddim").hidden = false; loadClosed(true); return; }
+  if (kind === "close") { el("closeddim").hidden = true; return; }
+  if (kind === "more") { loadClosed(false); return; }
+  if (kind === "filter") { CLOSED.which = el("closed-state").value; loadClosed(true); }
 }
 
 function palettePRs() {

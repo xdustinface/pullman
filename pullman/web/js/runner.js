@@ -427,6 +427,10 @@ document.addEventListener("input", ev => {
     ev.target.dataset.picked = "1";
     return;
   }
+  if (ev.target && ev.target.id === "closed-state") {
+    closedAction("filter");
+    return;
+  }
   if (ev.target && ev.target.id === "boardmodel") {
     setBoardModel(ev.target.value);
     return;
@@ -508,6 +512,7 @@ document.addEventListener("keydown", ev => {
     ev.preventDefault();
     if (!el("compose").hidden) todoAction("close");
     else if (!el("trashdim").hidden) todoAction("trashclose");
+    else if (!el("closeddim").hidden) closedAction("close");
     else if (!el("palette").hidden) closePalette();
     else if (!el("runner").hidden) closeRunner();
     else if (!el("prview").hidden) closePRView();
@@ -516,6 +521,7 @@ document.addEventListener("keydown", ev => {
   if (ev.key === "Escape") {
     if (!el("compose").hidden) todoAction("close");
     else if (!el("trashdim").hidden) todoAction("trashclose");
+    else if (!el("closeddim").hidden) closedAction("close");
     else if (!el("palette").hidden) closePalette();
     else if (!el("runner").hidden) closeRunner();
     else if (ACCOUNT_OPEN) closeAccounts();

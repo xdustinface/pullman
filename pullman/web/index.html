@@ -72,6 +72,23 @@
     </div>
   </div>
 
+  <!-- Merged and closed pull requests, read from GitHub a page at a time. -->
+  <div class="composedim" id="closeddim" hidden>
+    <div class="composecard wide" role="dialog" aria-modal="true" aria-label="Closed pull requests">
+      <div class="composehead">Closed pull requests<span class="mono" id="closed-count"></span></div>
+      <div class="trashlist ghlist" id="closed-list"></div>
+      <div class="composeacts">
+        <select class="rbtn tiny" id="closed-state" title="Which closed pull requests to list">
+          <option value="all">Merged and closed</option>
+          <option value="merged">Merged</option>
+          <option value="closed">Closed without merging</option>
+        </select>
+        <span class="sp"></span>
+        <button class="rbtn" data-closed="close">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Lowering the lane count. Nothing is ticked, so the default ends no build. -->
   <div class="composedim" id="lanedim" hidden>
     <div class="composecard wide" role="dialog" aria-modal="true" aria-label="Build lanes">
@@ -179,6 +196,8 @@
         <button class="rbtn tiny" id="stale-toggle" data-stale="toggle"></button>
         <!-- The merge queue is cached for tens of seconds, so it can be refreshed by hand. -->
         <button class="rbtn tiny" id="mq-refresh" title="Re-read the merge queue from GitHub now">Refresh</button>
+        <button class="rbtn tiny" id="closed-btn" data-closed="open" hidden
+          title="Recently merged and closed pull requests">Closed</button>
         <span class="chip mono" id="mq-total"></span>
       </header>
       <div class="caveat" id="mq-caveat"></div>

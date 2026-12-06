@@ -24,7 +24,7 @@ WANT = {
     "GET_ROUTES": {
         "/", "/api/sessions", "/api/workflow", "/api/review", "/api/backlog",
         "/api/pr-detail", "/api/pr-commits", "/api/devices", "/api/adb-pair", "/api/term",
-        "/api/term/history", "/api/state", "/api/history", "/api/search",
+        "/api/term/history", "/api/state", "/api/history", "/api/search", "/api/closed",
         "/api/clipboard/files", "/api/healthz",
     },
     "POST_ROUTES": {
