@@ -200,17 +200,40 @@ def _claude_command(
     model: object = None,
     cid: str | None = None,
     brief: Path | None = None,
+    prompt: str | None = None,
 ) -> tuple[str, Path]:
     """Returns the Claude command for a session and the directory to run it in.
 
     `fresh` mints a new conversation id. The directory can differ from `cwd`,
     because Claude resumes a conversation only from the directory it ran in.
-    An unreadable record raises `ActionError`, like any other refusal.
+    A `prompt` is Claude's first message, submitted as it starts. An unreadable
+    record or an unwritable prompt file raises `ActionError`, like any other refusal.
     """
     try:
-        return _record_conversation(pr, kind, cwd, fresh, home, model, cid, brief)
+        return _record_conversation(pr, kind, cwd, fresh, home, model, cid, brief, prompt)
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
+
+
+LAUNCH_PROMPTS_SUBDIR = "launch-prompts"
+
+
+def _prompt_words(pr: str, kind: str, prompt: str | None) -> str:
+    """Returns the launch words that start Claude on `prompt`, or an empty string.
+
+    Typed into the screen instead, a prompt is lost when Claude is slow to start.
+    It is read from a file, so the command stays under the terminal's 1024-byte limit.
+    """
+    if not prompt:
+        return ""
+    path = todos.state_dir() / LAUNCH_PROMPTS_SUBDIR / f"{pr}-{kind}.txt"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(prompt, "utf-8")
+    except OSError as exc:
+        raise ActionError(f"the first prompt could not be saved for Claude: {exc}", 409) from exc
+    # `--` keeps a prompt that starts with a dash from being read as a flag.
+    return f' -- "$(cat {shlex.quote(str(path))})"'
 
 
 def _record_conversation(
@@ -222,8 +245,10 @@ def _record_conversation(
     model: object,
     cid: str | None,
     brief: Path | None,
+    prompt: str | None,
 ) -> tuple[str, Path]:
     cmd = _claude_launch(kind, model, brief)
+    first = _prompt_words(pr, kind, prompt)
     # A caller's `cid` reaches a shell, so only an id the board recorded as superseded is used.
     if cid and cid not in workflow.superseded_ids(pr, kind):
         cid = None
@@ -233,19 +258,19 @@ def _record_conversation(
         if found is not None:
             # A resumed conversation keeps its model. The card and default only start one.
             kept = account_moves.conversation_model(_conversation_path(found, cid))
-            return f"{_claude_launch(kind, kept or model, brief)} --resume {cid}", found
+            return f"{_claude_launch(kind, kept or model, brief)} --resume {cid}{first}", found
     # Claude refuses `--session-id` for an id it already holds, so such an id is
     # replaced. The old id stays recorded as superseded.
     if not cid or conversation_exists(cid):
         cid = str(uuid.uuid4())
         workflow.set_claude_id(pr, kind, cid)
     # The line stays in the shell's history, so a replay after Claude exits must
-    # resume rather than reuse `--session-id`. Only the flags branch, keeping the
-    # line under the terminal's 1024-byte limit.
+    # resume rather than reuse `--session-id` or send the first prompt again. Only
+    # the arguments branch, keeping the line under the terminal's 1024-byte limit.
     path = shlex.quote(str(_conversation_path(cwd, cid)))
     return (
-        f'if [ -e {path} ]; then flags="--resume {cid}"; '
-        f'else flags="--session-id {cid}"; fi; {cmd} $flags',
+        f"if [ -e {path} ]; then set -- --resume {cid}; "
+        f'else set -- --session-id {cid}{first}; fi; {cmd} "$@"',
         cwd,
     )
 

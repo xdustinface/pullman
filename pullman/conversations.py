@@ -58,7 +58,8 @@ def _scan() -> dict[str, list[int]]:
         pid, _, command = line.strip().partition(" ")
         if not pid.isdigit() or "claude" not in command:
             continue
-        for cid in CONVERSATION_RE.findall(command):
+        # Claude's first prompt follows ` -- ` and can name another conversation's id.
+        for cid in CONVERSATION_RE.findall(command.split(" -- ", 1)[0]):
             candidates = found.setdefault(cid, [])
             if _is_claude(command):
                 candidates.insert(0, int(pid))

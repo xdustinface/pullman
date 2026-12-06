@@ -113,7 +113,7 @@ def todo_action(
 def _todo_start(repo_root: Path, item: dict, prefix: str | None) -> tuple[ActionResult, str]:
     """Starts this prompt's session, or resumes its conversation.
 
-    The prompt is typed only when the conversation is new or could not be found.
+    Claude starts on the prompt only when the conversation is new or could not be found.
     """
     engine = backends.current()
     if not engine.available():
@@ -126,27 +126,17 @@ def _todo_start(repo_root: Path, item: dict, prefix: str | None) -> tuple[Action
     # first because `_claude_command` silently starts fresh when nothing is found.
     home = todos.main_checkout(repo_root)
     resuming = resumable_conversation(item["id"], "work", home)
+    lead = "" if item.get("plain") or not prefix else prefix
+    prompt = lead + item["prompt"] if first_time or not resuming else None
     try:
         work_command, work_home = _claude_command(
-            item["id"], "work", home, fresh=False, model=item.get("model")
+            item["id"], "work", home, fresh=False, model=item.get("model"), prompt=prompt
         )
         name, started = engine.ensure(item["id"], work_home, work_command, "work")
         if started:
             mark_fresh(name)
-        typed = True
-        delivered = True
-        lead = "" if item.get("plain") or not prefix else prefix
-        if started and (first_time or not resuming):
-            typed = engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
-            # One paste, so a newline in the prompt does not submit part of it.
-            delivered = engine.send_prompt(name, item["prompt"], lead)
         todos.mark_started(item["id"], name)
-        if started and not delivered:
-            message = "started, but the prompt did not reach Claude — paste it in from the card"
-        elif started and first_time and not typed:
-            # `wait_until_ready` timed out, but the prompt was still sent.
-            message = "started, but Claude was slow to wake — check the prompt landed"
-        elif started and first_time:
+        if started and first_time:
             if lead:
                 message = f"started — {lead.strip()} is planning"
             else:

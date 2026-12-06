@@ -237,6 +237,44 @@ for line in lines:
         raise SystemExit("a launch line exports " + repr(got) + ", not " + repr(want) + ": " + line[:120])
 print("ok")'
 
+section "a first prompt goes in on the launch line"
+
+# Typed into the screen, a prompt is lost or left unsubmitted when Claude starts slowly.
+probe "Claude gets the first prompt as its argument, exactly as written, and a replay never resends it" '
+import json, pathlib, re, subprocess, tempfile
+import pullman.actions.claude
+from pullman import actions, state
+from pullman.config import ClaudeConfig
+
+home = pathlib.Path(tempfile.mkdtemp())
+state.adopt(home / "state")
+pathlib.Path.home = lambda: home
+actions.claude.adopt(ClaudeConfig(command="python3 -c \"import json, sys; print(json.dumps(sys.argv[1:]))\""))
+prompt = "- fix \"it\" $(touch pwned) `touch pwned` it'"'"'s 100%\nsecond line"
+tree = home / "tree"
+tree.mkdir()
+run = lambda line: json.loads(subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=tree).stdout)
+
+line, where = actions.claude._claude_command("7", "work", tree, False, prompt="/pr " + prompt)
+cid = re.search(r"--session-id ([0-9a-f-]+)", line).group(1)
+if run(line)[-4:] != ["--session-id", cid, "--", "/pr " + prompt]:
+    raise SystemExit("a new conversation did not start on the prompt: " + repr(run(line)))
+if (tree / "pwned").exists():
+    raise SystemExit("the prompt was run by the shell")
+bare, _ = actions.claude._claude_command("8", "work", tree, False)
+if "--" in run(bare):
+    raise SystemExit("a launch with no prompt still passes one")
+
+# Once the conversation is on disk, a replay of the same line resumes it without the prompt.
+transcript = actions.claude._conversation_path(tree, cid)
+transcript.parent.mkdir(parents=True)
+transcript.write_text("x")
+if run(line)[-2:] != ["--resume", cid] or "--" in run(line):
+    raise SystemExit("a replay sent the first prompt again: " + repr(run(line)))
+if len(line) > 1024:
+    raise SystemExit("the prompt made the launch line too long to type")
+print("ok")'
+
 section "the first view of a session reads like every later one"
 
 # A lookup finds no terminal on a first view, so the history and the stream
@@ -592,6 +630,18 @@ class Inline(Box):
 inline = Inline()
 small = 'Fix the tab bar' + chr(10) * 2 + 'Also the rail'
 print('inline', inline.send_prompt('s', small, '/pr '), inline.ran == ['/pr ' + small])
+# Claude wraps an input at a word, so a long path starts the box's second row.
+class Wrapped(Inline):
+    def screen(self, name):
+        rule = '─' * 40
+        rows = ['earlier output', rule, '❯ ' + self.buf.replace(' /', chr(10) + '  /', 1), rule]
+        return chr(10).join(rows + ['  Model: x | bypass permissions'])
+wrapped = Wrapped()
+path = 'wtf this didnt work /Users/someone/drops/1-ab/pasted.png'
+print('wrapped', wrapped.send_prompt('s', path, '/pr '), wrapped.ran == ['/pr ' + path])
+held = Wrapped()
+held.write('s', '/pr ' + path)
+print('box', repr(sessions.input_line(held.screen('s'))), repr(sessions.input_line(Wrapped().screen('s'))))
 " 2>&1)
 expect_line() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
 expect_line "whole True True" "a long prompt arrives once, whole, line breaks and all, after its /pr"
@@ -599,5 +649,7 @@ expect_line "short ['/pr fix the tiny thing']" "a short one still arrives as typ
 expect_line "lost False [] 1" "a paste that never lands is reported, never submitted and never sent twice"
 expect_line "enter True" "an Enter that did not take is pressed again, so the prompt still runs once"
 expect_line "inline True True" "a short multi-line paste shown inline is seen to land by its first line, and runs once"
+expect_line "wrapped True True" "a prompt that wraps before a long path is seen to land, and runs once"
+expect_line "box '❯ /pr wtf this didnt work /Users/someone/drops/1-ab/pasted.png' '❯'" "the input box is read across its wrapped rows, and never past its border"
 
 finish

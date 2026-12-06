@@ -131,7 +131,9 @@ class Engine:
     def live(self): return []
     def exists(self, name): return False
     def launched(self, name): return (None, None)
-    def ensure(self, pr, cwd, cmd, kind): return (f"rocket-pr-{pr}", True)
+    def ensure(self, pr, cwd, cmd, kind):
+        self.cmd = cmd
+        return (f"rocket-pr-{pr}", True)
     def restart(self, pr, cwd, cmd, kind): return f"rocket-pr-{pr}-{kind}"
     def wait_until_ready(self, name, timeout): return True
     def send(self, name, text): self.sent = text
@@ -161,8 +163,10 @@ actions.work.backends.current = lambda: engine
 for prefix in ("/pr ", None):
     item = todos.add("ship the search page")
     engine.sent = None
-    res, _ = actions.work.todo_action(tree, {"action": "start", "id": item["id"]}, prefix=prefix)
-    print("work", repr(prefix), engine.sent, "|", res.message)
+    item_id = item["id"]
+    res, _ = actions.work.todo_action(tree, {"action": "start", "id": item_id}, prefix=prefix)
+    held = todos.state_dir() / "launch-prompts" / f"{item_id}-work.txt"
+    print("work", repr(prefix), held.read_text(), "|", "$(cat" in engine.cmd, engine.sent, "|", res.message)
 ')
 expect "review /check 7" "Review types the review command with the PR number"
 expect "fix /fix" "Fix types its command"
@@ -172,8 +176,8 @@ expect "branch /sync feat/x onto dev" "{branch} is the PR's own branch"
 expect "unset 404 None" "an action with no command is refused before anything is typed"
 expect "unknown base 409 None" "a template naming a branch the board has not read is refused rather than typed half-filled"
 expect "open None" "the plain Claude button needs no command"
-expect "work '/pr ' /pr ship the search page | started — /pr is planning" "new work types the configured prefix before the prompt"
-expect "work None ship the search page | started — Claude has the prompt" "and with no prefix the prompt goes in verbatim"
+expect "work '/pr ' /pr ship the search page | True None | started — /pr is planning" "new work launches Claude on the configured prefix and the prompt, typing nothing"
+expect "work None ship the search page | True None | started — Claude has the prompt" "and with no prefix the prompt goes in verbatim"
 
 section "[gate]: what Run gate runs and how artifacts are read"
 
@@ -442,7 +446,9 @@ class Engine:
     def live(self): return []
     def exists(self, name): return False
     def launched(self, name): return (None, None)
-    def ensure(self, pr, cwd, cmd, kind): return (f"rocket-pr-{pr}", True)
+    def ensure(self, pr, cwd, cmd, kind):
+        self.cmd = cmd
+        return (f"rocket-pr-{pr}", True)
     def restart(self, pr, cwd, cmd, kind): return f"rocket-pr-{pr}-{kind}"
     def wait_until_ready(self, name, timeout): return True
     def send(self, name, text): self.sent = text

@@ -40,6 +40,8 @@ READY_MARKERS = ("❯", "bypass permissions", "Model:")
 READY_POLL_SECONDS = 0.25
 # The input box's caret. A typed line still on that row means the submit did not take.
 PROMPT_CARET = "❯"
+# The rule drawn above and below the input box.
+BOX_BORDER = "─"
 # How long to wait for typed text to appear in the input box, and to leave it again. Generous,
 # because a loaded machine redraws late.
 SETTLE_TIMEOUT = 4.0
@@ -67,9 +69,18 @@ class Session:
 
 
 def input_line(pane: str) -> str:
-    """Returns the last caret row of a captured pane, whitespace collapsed."""
-    rows = [row for row in pane.splitlines() if row.strip().startswith(PROMPT_CARET)]
-    return " ".join(rows[-1].split()) if rows else ""
+    """Returns the input box's text from its last caret row, whitespace collapsed.
+
+    Rows a long input wraps onto are included up to the box's bottom border. Without
+    a border below, only the caret row is read, so output under it is never taken for input.
+    """
+    rows = pane.splitlines()
+    carets = [i for i, row in enumerate(rows) if row.strip().startswith(PROMPT_CARET)]
+    if not carets:
+        return ""
+    below = rows[carets[-1] :]
+    end = next((i for i, row in enumerate(below) if row.strip().startswith(BOX_BORDER)), 1)
+    return " ".join(" ".join(below[:end]).split())
 
 
 def adopt(board: str) -> None:
