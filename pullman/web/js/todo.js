@@ -25,8 +25,8 @@ function modelOptions(selected, emptyLabel) {
   ).join("");
 }
 
-// Set while a board-default change is in flight, so a poll does not undo the pick.
-let BOARD_MODEL_BUSY = false;
+// The board settings with a change in flight, so a poll does not undo the pick.
+const BOARD_SETTING_BUSY = new Set();
 // Set while a lane change is in flight, so a poll does not undo the pick.
 let BOARD_LANES_BUSY = false;
 
@@ -38,7 +38,7 @@ function renderModels() {
     const wanted = modelOptions(current, "Claude default");
     if (boardSel.innerHTML !== wanted) boardSel.innerHTML = wanted;
     // A touched dropdown keeps its own value, so the board's answer is written on.
-    if (!BOARD_MODEL_BUSY && boardSel.value !== current) boardSel.value = current;
+    if (!BOARD_SETTING_BUSY.has("model") && boardSel.value !== current) boardSel.value = current;
   }
   const cardSel = el("todo-model");
   if (cardSel) {
@@ -48,20 +48,23 @@ function renderModels() {
   }
 }
 
-async function setBoardModel(value) {
-  const previous = (STATE && STATE.settings && STATE.settings.model) || "";
-  BOARD_MODEL_BUSY = true;
+/* Saves a board-wide dropdown's pick, then redraws it with `render`. Empty is
+   sent as null, the setting's "no preference". */
+async function setBoardSetting(key, value, render) {
+  const previous = (STATE && STATE.settings && STATE.settings[key]) || "";
+  BOARD_SETTING_BUSY.add(key);
   try {
     const res = await fetch("/api/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: value || null }),
+      body: JSON.stringify({ [key]: value || null }),
     });
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.ok) {
       // Carried locally too, so polls before the next snapshot do not undo it.
-      if (STATE && STATE.settings) STATE.settings.model = value || null;
-      toast(body.message || "saved", previous === value ? null : () => setBoardModel(previous));
+      if (STATE && STATE.settings) STATE.settings[key] = value || null;
+      toast(body.message || "saved",
+        previous === value ? null : () => setBoardSetting(key, previous, render));
     } else {
       // A refusal changes nothing locally, so the sync below puts the dropdown back.
       toast(body.message || body.error || `the board refused this (${res.status})`, null, true);
@@ -69,10 +72,14 @@ async function setBoardModel(value) {
   } catch (err) {
     toast(`the board could not save that: ${err}`, null, true);
   }
-  BOARD_MODEL_BUSY = false;
-  renderModels();
+  BOARD_SETTING_BUSY.delete(key);
+  render();
   ETAG = null;
   poll();
+}
+
+function setBoardModel(value) {
+  return setBoardSetting("model", value, renderModels);
 }
 
 /* The build-lane picker. What each count leaves an agent comes from the board, so
