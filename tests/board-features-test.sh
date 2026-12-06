@@ -163,8 +163,9 @@ actions.work.backends.current = lambda: engine
 for prefix in ("/pr ", None):
     item = todos.add("ship the search page")
     engine.sent = None
-    res, _ = actions.work.todo_action(tree, {"action": "start", "id": item["id"]}, prefix=prefix)
-    held = todos.state_dir() / "launch-prompts" / f"{item["id"]}-work.txt"
+    item_id = item["id"]
+    res, _ = actions.work.todo_action(tree, {"action": "start", "id": item_id}, prefix=prefix)
+    held = todos.state_dir() / "launch-prompts" / f"{item_id}-work.txt"
     print("work", repr(prefix), held.read_text(), "|", "$(cat" in engine.cmd, engine.sent, "|", res.message)
 ')
 expect "review /check 7" "Review types the review command with the PR number"
