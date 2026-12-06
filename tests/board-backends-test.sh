@@ -237,6 +237,44 @@ for line in lines:
         raise SystemExit("a launch line exports " + repr(got) + ", not " + repr(want) + ": " + line[:120])
 print("ok")'
 
+section "a first prompt goes in on the launch line"
+
+# Typed into the screen, a prompt is lost or left unsubmitted when Claude starts slowly.
+probe "Claude gets the first prompt as its argument, exactly as written, and a replay never resends it" '
+import json, pathlib, re, subprocess, tempfile
+import pullman.actions.claude
+from pullman import actions, state
+from pullman.config import ClaudeConfig
+
+home = pathlib.Path(tempfile.mkdtemp())
+state.adopt(home / "state")
+pathlib.Path.home = lambda: home
+actions.claude.adopt(ClaudeConfig(command="python3 -c \"import json, sys; print(json.dumps(sys.argv[1:]))\""))
+prompt = "- fix \"it\" $(touch pwned) `touch pwned` it'"'"'s 100%\nsecond line"
+tree = home / "tree"
+tree.mkdir()
+run = lambda line: json.loads(subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=tree).stdout)
+
+line, where = actions.claude._claude_command("7", "work", tree, False, prompt="/pr " + prompt)
+cid = re.search(r"--session-id ([0-9a-f-]+)", line).group(1)
+if run(line)[-4:] != ["--session-id", cid, "--", "/pr " + prompt]:
+    raise SystemExit("a new conversation did not start on the prompt: " + repr(run(line)))
+if (tree / "pwned").exists():
+    raise SystemExit("the prompt was run by the shell")
+bare, _ = actions.claude._claude_command("8", "work", tree, False)
+if "--" in run(bare):
+    raise SystemExit("a launch with no prompt still passes one")
+
+# Once the conversation is on disk, a replay of the same line resumes it without the prompt.
+transcript = actions.claude._conversation_path(tree, cid)
+transcript.parent.mkdir(parents=True)
+transcript.write_text("x")
+if run(line)[-2:] != ["--resume", cid] or "--" in run(line):
+    raise SystemExit("a replay sent the first prompt again: " + repr(run(line)))
+if len(line) > 1024:
+    raise SystemExit("the prompt made the launch line too long to type")
+print("ok")'
+
 section "the first view of a session reads like every later one"
 
 # A lookup finds no terminal on a first view, so the history and the stream
