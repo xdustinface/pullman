@@ -235,6 +235,11 @@ document.addEventListener("click", ev => {
     }).catch(err => toast(`the board could not start the gate: ${err}`, null, true));
     return;
   }
+  if (ev.target.closest("[data-pv-editor]")) {
+    const pr = prByNumber(PRVIEW);
+    if (pr && pr.worktree) postPath("/api/open-editor", pr.worktree, "the worktree could not be opened");
+    return;
+  }
   const pvRun = ev.target.closest("[data-pv-devrun]");
   if (pvRun) {
     // Read the PR before closing, which clears it.

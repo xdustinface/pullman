@@ -1952,7 +1952,7 @@ PY
     BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
         -d '{"path":"relative/path"}' "$URL/api/reveal")
     case "$BODY" in
-        *"only absolute paths"*) pass "a relative path is refused, since the pane's directory is unknown" ;;
+        *"only absolute paths"*) pass "a relative path is refused, since the board cannot know what it is relative to" ;;
         *) fail "a relative path was not refused (got: $BODY)" ;;
     esac
     BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \

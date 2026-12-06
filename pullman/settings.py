@@ -1,4 +1,4 @@
-"""Board-wide preferences: session model, permission prompts and lane count.
+"""Board-wide preferences: session model, permission prompts, lane count and editor.
 
 Stored server-side, not in `localStorage`, because the server builds each session's
 launch command and the native shell and browser tabs must all see one value.
@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import lanes, todos
+from . import lanes, platforms, todos
 from .providers import write_json
 
 # Claude CLI model aliases. An allow-list because the chosen value is interpolated
@@ -116,3 +116,57 @@ def set_lane_total(value: object, pool_total: int) -> int | None:
         values["lanes"] = chosen
     save(values)
     return chosen
+
+
+# The editors a worktree can be opened in: id, label and the macOS app `open -a`
+# names, `None` for the system default. An allow-list because the app reaches a
+# command line. The first one installed is the default.
+EDITORS = (
+    ("zed", "Zed", "Zed"),
+    ("cursor", "Cursor", "Cursor"),
+    ("vscode", "VS Code", "Visual Studio Code"),
+    ("sublime", "Sublime Text", "Sublime Text"),
+    ("default", "System default", None),
+)
+
+
+def editor_app(editor_id: object) -> tuple[str, str | None] | None:
+    """Returns the label and app of an allowed editor id, or `None` for any other value."""
+    for known, label, app in EDITORS:
+        if known == editor_id:
+            return label, app
+    return None
+
+
+def installed_editors() -> list[dict]:
+    """Returns the editors this machine has, as `{"id", "label"}` in table order."""
+    return [
+        {"id": known, "label": label}
+        for known, label, app in EDITORS
+        if platforms.app_installed(app)
+    ]
+
+
+def editor() -> str | None:
+    """Returns the chosen editor while it is installed, else the first installed one."""
+    installed = [e["id"] for e in installed_editors()]
+    chosen = load().get("editor")
+    if chosen in installed:
+        return chosen
+    return installed[0] if installed else None
+
+
+def set_editor(value: object) -> str | None:
+    """Stores an installed editor, or clears the choice for `None` or an empty value."""
+    values = load()
+    if value:
+        found = editor_app(value)
+        if found is None:
+            raise ValueError(f"{value!r} is not an editor the board can open")
+        if not platforms.app_installed(found[1]):
+            raise ValueError(f"{found[0]} is not installed on this machine")
+        values["editor"] = value
+    else:
+        values.pop("editor", None)
+    save(values)
+    return editor()

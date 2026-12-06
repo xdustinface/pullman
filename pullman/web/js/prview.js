@@ -1207,6 +1207,7 @@ function renderPRView() {
             <select class="rbtn tiny" id="pv-device" title="Which device to run this PR on"></select>
             <button class="rbtn tiny" id="pv-devrun" data-pv-devrun>Run</button>
             <button class="rbtn tiny" id="pv-gate" data-pv-gate>Run gate</button>
+            <button class="rbtn tiny" id="pv-editor" data-pv-editor hidden></button>
             <button class="rbtn tiny" id="pv-merge" data-merge="${PRVIEW}">Merge…</button>
             <button class="rbtn tiny" id="pv-park" data-pr-park="${PRVIEW}"
               title="Close this pull request's sessions and free their memory. The card stays, and opening it resumes each conversation where it stopped.">Park</button>
@@ -1303,6 +1304,12 @@ function renderPRView() {
   if (el("pv-gate")) {
     el("pv-gate").hidden = !feature("gate");
     el("pv-gate").title = feature("gate") ? `Runs ${STATE.project.gate_run} in the branch's worktree` : "";
+  }
+  if (el("pv-editor")) {
+    const editor = boardEditor();
+    el("pv-editor").hidden = !editor || !(pr && pr.worktree);
+    el("pv-editor").textContent = editor ? `Open in ${editor.label}` : "";
+    el("pv-editor").title = pr && pr.worktree ? `Opens ${pr.worktree} to read its code` : "";
   }
   const pvSel = el("pv-device");
   if (pvSel) {

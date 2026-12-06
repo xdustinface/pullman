@@ -7,7 +7,7 @@ import shutil
 import time
 from pathlib import Path
 
-from .. import platforms, state
+from .. import platforms, settings, state
 from .common import ActionError, ActionResult
 
 
@@ -47,19 +47,20 @@ def set_clipboard(payload: dict) -> ActionResult:
     return ActionResult(ok=True, exit_code=0, message=f"copied {len(text)} characters", command=[])
 
 
-def reveal_path(payload: dict) -> ActionResult:
-    """Shows a path in the file manager.
+def _existing_path(payload: dict, verb: str, done: str) -> Path:
+    """Returns the payload's `path` resolved, refusing one that is relative or missing.
 
-    Showing must never launch the path, so a click in a log never runs anything.
+    `verb` and `done` name the action in the refusal, such as "show" and "shown".
     Symlinks are resolved first, so a link into a deleted folder reports as missing.
     """
     raw = payload.get("path")
     if not isinstance(raw, str) or not raw.strip():
-        raise ActionError("there is no path to show")
+        raise ActionError(f"there is no path to {verb}")
     candidate = Path(raw.strip()).expanduser()
     if not candidate.is_absolute():
         raise ActionError(
-            "only absolute paths can be shown, since the board cannot know the pane's directory"
+            f"only absolute paths can be {done}, "
+            "since the board cannot know what a relative one is relative to"
         )
     try:
         resolved = candidate.resolve()
@@ -67,11 +68,41 @@ def reveal_path(payload: dict) -> ActionResult:
         raise ActionError(f"that path could not be resolved: {exc}") from exc
     if not resolved.exists():
         raise ActionError(f"{resolved} does not exist", 404)
+    return resolved
+
+
+def reveal_path(payload: dict) -> ActionResult:
+    """Shows a path in the file manager.
+
+    Showing must never launch the path, so a click in a log never runs anything.
+    """
+    resolved = _existing_path(payload, "show", "shown")
     try:
         platforms.reveal(resolved)
     except platforms.PlatformError as exc:
         raise ActionError(f"that path could not be shown: {exc}", 409) from exc
     return ActionResult(ok=True, exit_code=0, message=f"showed {resolved.name}", command=[])
+
+
+def open_in_editor(payload: dict) -> ActionResult:
+    """Opens a folder in the board's chosen editor, for reading a worktree's code.
+
+    Only a folder is accepted, and never an app bundle, which the system default would launch.
+    """
+    folder = _existing_path(payload, "open", "opened")
+    if not folder.is_dir() or folder.suffix == ".app":
+        raise ActionError(f"{folder} is not a folder of code")
+    chosen = settings.editor()
+    if chosen is None:
+        raise ActionError("no editor the board can open is installed on this machine", 409)
+    label, app = settings.editor_app(chosen)
+    try:
+        platforms.open_in(folder, app)
+    except platforms.PlatformError as exc:
+        raise ActionError(f"{label} could not open {folder.name}: {exc}", 409) from exc
+    return ActionResult(
+        ok=True, exit_code=0, message=f"opened {folder.name} in {label}", command=[]
+    )
 
 
 ATTACH_SCRIPT = Path(__file__).resolve().parent.parent / "attach-session.sh"

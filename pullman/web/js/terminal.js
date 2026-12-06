@@ -806,19 +806,25 @@ function pathLinks(row) {
   return links.length ? links : undefined;
 }
 
-async function revealPath(path) {
+/* Hands a path to one of the board's desktop actions and toasts its answer.
+   `failed` opens the toast when the board gives no reason of its own. */
+async function postPath(route, path, failed) {
   try {
-    const res = await fetch("/api/reveal", {
+    const res = await fetch(route, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path }),
     });
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) toast(body.message || `Showed ${path}`);
-    else toast(body.error || `that path could not be shown (${res.status})`, null, true);
+    if (res.ok && body.ok) toast(body.message || path);
+    else toast(body.error || `${failed} (${res.status})`, null, true);
   } catch (err) {
-    toast(`that path could not be shown: ${err}`, null, true);
+    toast(`${failed}: ${err}`, null, true);
   }
+}
+
+function revealPath(path) {
+  return postPath("/api/reveal", path, "that path could not be shown");
 }
 
 function closeTerminal() {

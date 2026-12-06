@@ -21,6 +21,7 @@ function renderBand() {
   renderCoordinator();
 
   renderModels();
+  renderEditor();
   renderPrompts();
   renderWorkPrefix();
   renderLanes();

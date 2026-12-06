@@ -51,7 +51,13 @@ from .actions.accounts import account_action
 from .actions.claude import consume_fresh as actions_consume_fresh
 from .actions.claude import conversation_age, conversation_cwd
 from .actions.common import ActionError, ActionResult, pr_number
-from .actions.desktop import attach_terminal, clipboard_files, reveal_path, set_clipboard
+from .actions.desktop import (
+    attach_terminal,
+    clipboard_files,
+    open_in_editor,
+    reveal_path,
+    set_clipboard,
+)
 from .actions.gate import start_gate
 from .actions.pr_sessions import (
     RESUMABLE_KINDS,
@@ -1197,6 +1203,9 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _reveal(self, payload: dict) -> None:
         self._reply(reveal_path(payload))
 
+    def _open_editor(self, payload: dict) -> None:
+        self._reply(open_in_editor(payload))
+
     def _healthz(self, _query: dict) -> None:
         self._json(HTTPStatus.OK, {"ok": True, "project": self.server.board.cfg.name})
 
@@ -1251,6 +1260,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/refresh": _refresh,
         "/api/clipboard": _clipboard,
         "/api/reveal": _reveal,
+        "/api/open-editor": _open_editor,
     }
     # Handed the query, and read the raw body themselves.
     RAW_POST_ROUTES: ClassVar[dict[str, Callable[[BoardHandler, dict], None]]] = {
