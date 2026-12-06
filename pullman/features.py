@@ -49,6 +49,7 @@ ROUTE_FEATURES = {
     "/api/history": "lanes",
     "/api/pr-detail": "github",
     "/api/search": "github",
+    "/api/closed": "github",
 }
 
 
