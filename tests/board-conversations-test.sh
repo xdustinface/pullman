@@ -191,6 +191,29 @@ case "$out" in
     *) fail "the stranger's conversation is not adopted: $out" ;;
 esac
 
+echo "== an id quoted in a work prompt does not move that conversation =="
+# A launch prompt reaches Claude's arguments after ` -- `, so `ps` shows its text.
+out=$(py "
+import subprocess, types
+workflow.set_claude_id('abc123', 'work', OLD)
+pidfile(4242, NEW)
+transcript(NEW)
+ps = '4242 claude --session-id ' + NEW + ' -- carry on from conversation ' + OLD + '\\n'
+subprocess.run = lambda *a, **k: types.SimpleNamespace(stdout=ps)
+print('scan:', conversations._scan())
+conversations.follow(live('abc123'))
+print('id:', workflow.claude_id('abc123', 'work'))")
+if printf '%s\n' "$out" | contains -x "scan: {'71cb2d74-1e68-428a-a819-03c535f86859': \[4242\]}"; then
+    pass "the prompt's text is not scanned for ids"
+else
+    fail "the prompt's text is not scanned for ids: $out"
+fi
+if printf '%s\n' "$out" | contains -x "id: e558838a-d93e-4e5d-bce2-842fd7d9357c"; then
+    pass "the quoted conversation keeps its recorded id"
+else
+    fail "the quoted conversation keeps its recorded id: $out"
+fi
+
 echo "== the transcript renders what the pty could never hold =="
 # A program repainting its tail in place leaves only what scrolled off the top
 # in the scrollback, so the transcript is rendered from the conversation file.
