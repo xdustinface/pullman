@@ -198,6 +198,84 @@ check(
     raises(lambda: platforms.reveal(target), platforms.NotSupported) is not None,
 )
 
+# -- an editor ----------------------------------------------------------------
+
+from pullman import settings, state
+from pullman.actions.common import ActionError
+from pullman.actions.desktop import open_in_editor
+from pullman.actions.preferences import settings_action
+
+state.adopt(WORK / "state")
+apps, home_apps = WORK / "Applications", WORK / "home" / "Applications"
+apps.mkdir()
+home_apps.mkdir(parents=True)
+platforms.APPLICATION_DIRS = (str(apps), str(home_apps))
+
+
+def editors():
+    return [e["id"] for e in settings.installed_editors()]
+
+
+platforms.SYSTEM = "linux"
+check("off macOS no editor is offered", editors() == [] and settings.editor() is None)
+platforms.SYSTEM = "darwin"
+check("with no editor app only the system default is offered", editors() == ["default"])
+(apps / "Cursor.app").mkdir()
+(home_apps / "Visual Studio Code.app").mkdir()
+check("an app in either applications folder is offered", editors() == ["cursor", "vscode", "default"])
+check("without Zed the first installed editor is the default", settings.editor() == "cursor")
+(apps / "Zed.app").mkdir()
+check("Zed is the default once installed", settings.editor() == "zed")
+
+said = settings_action({"editor": "vscode"}).message
+check(
+    "a chosen editor is stored and read back",
+    said == "worktrees will open in VS Code"
+    and settings.editor() == "vscode"
+    and settings.load()["editor"] == "vscode",
+)
+for bad, why in (("zed; rm -rf /", "is not an editor"), ("sublime", "Sublime Text is not installed")):
+    refused = raises(lambda b=bad: settings_action({"editor": b}), ActionError)
+    check(
+        f"{bad!r} is refused and the choice stands",
+        refused is not None and why in refused and settings.editor() == "vscode",
+    )
+(home_apps / "Visual Studio Code.app").rmdir()
+check("a chosen editor that was removed falls back to the default", settings.editor() == "zed")
+settings_action({"editor": "cursor"})
+settings_action({"editor": None})
+check("clearing the choice goes back to the default", settings.editor() == "zed")
+
+tree = (WORK / "worktree").resolve()
+tree.mkdir()
+check(
+    "the command is an argv list naming the app",
+    platforms.open_in_argv(tree, "Zed") == [str(BIN / "open"), "-a", "Zed", str(tree)]
+    and platforms.open_in_argv(tree, None) == [str(BIN / "open"), str(tree)],
+)
+shown.unlink(missing_ok=True)
+said = open_in_editor({"path": str(tree)}).message
+check(
+    "a worktree opens in the chosen editor",
+    said == "opened worktree in Zed" and shown.read_text().strip() == f"-a Zed {tree}",
+)
+settings_action({"editor": "default"})
+open_in_editor({"path": str(tree)})
+check("the system default opens the folder with no app named", shown.read_text().strip() == str(tree))
+shown.unlink()
+for what, bad, why in (
+    ("a relative path", "worktree", "only absolute paths"),
+    ("a missing path", str(WORK / "gone"), "does not exist"),
+    ("a file", str(target), "not a folder"),
+    ("an app bundle", str(apps / "Cursor.app"), "not a folder"),
+):
+    refused = raises(lambda b=bad: open_in_editor({"path": b}), ActionError)
+    check(f"{what} is refused", refused is not None and why in refused)
+check("and nothing was opened for any of them", not shown.exists())
+platforms.SYSTEM = "linux"
+refused = raises(lambda: open_in_editor({"path": str(tree)}), ActionError)
+check("a machine with no editor says so", refused is not None and "no editor" in refused)
+
 # -- a terminal window --------------------------------------------------------
 
 session = ["/bin/bash", "/opt/attach-session.sh", "demo-pr-1", "/usr/bin/zmx"]
@@ -316,5 +394,35 @@ grep -q 'if (!TERM || !desktopCan("reveal")) return undefined;' "$PAGE_SRC" &&
     grep -q '^\.no-copy \[data-copy\] { display: none; }' "$PAGE_SRC" \
     && pass "path links and copy buttons follow the board's desktop capabilities" \
     || fail "a desktop control is drawn whether or not the machine can serve it"
+
+# The editor picker lists what the board found installed, and the pull request
+# view offers its button only for a branch with a worktree.
+if have node "the editor picker cannot be driven"; then
+    OUT=$(page_js - 2>&1 <<'JS'
+const check = (name, ok) => console.log((ok ? "ok   " : "FAIL ") + name);
+STATE = { settings: { editor: null, editors: [] } };
+renderEditor();
+check("a machine with no editor hides the picker", el("boardeditor").hidden && boardEditor() === null);
+STATE = { settings: { editor: "cursor", editors: [{ id: "zed", label: "Zed" }, { id: "cursor", label: "Cursor" }] } };
+renderEditor();
+const sel = el("boardeditor");
+check(
+  "the picker offers each installed editor and shows the chosen one",
+  !sel.hidden && sel.value === "cursor" && (sel.innerHTML.match(/<option/g) || []).length === 2
+    && boardEditor().label === "Cursor",
+);
+JS
+)
+    while IFS= read -r line; do
+        case "$line" in
+        "ok   "*) pass "${line#ok   }" ;;
+        "FAIL "*) fail "${line#FAIL }" ;;
+        *) [ -n "$line" ] && fail "unexpected output: $line" ;;
+        esac
+    done <<<"$OUT"
+    grep -qF 'el("pv-editor").hidden = !editor || !(pr && pr.worktree);' "$PAGE_SRC" \
+        && pass "the pull request view offers Open in only for a branch with a worktree" \
+        || fail "the editor button is drawn for a pull request with no worktree"
+fi
 
 finish

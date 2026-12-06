@@ -7,7 +7,7 @@ import shutil
 import time
 from pathlib import Path
 
-from .. import platforms, state
+from .. import platforms, settings, state
 from .common import ActionError, ActionResult
 
 
@@ -82,6 +82,27 @@ def reveal_path(payload: dict) -> ActionResult:
     except platforms.PlatformError as exc:
         raise ActionError(f"that path could not be shown: {exc}", 409) from exc
     return ActionResult(ok=True, exit_code=0, message=f"showed {resolved.name}", command=[])
+
+
+def open_in_editor(payload: dict) -> ActionResult:
+    """Opens a folder in the board's chosen editor, for reading a worktree's code.
+
+    Only a folder is accepted, and never an app bundle, which the system default would launch.
+    """
+    folder = _existing_path(payload, "open", "opened")
+    if not folder.is_dir() or folder.suffix == ".app":
+        raise ActionError(f"{folder} is not a folder of code")
+    chosen = settings.editor()
+    if chosen is None:
+        raise ActionError("no editor the board can open is installed on this machine", 409)
+    label, app = settings.editor_app(chosen)
+    try:
+        platforms.open_in(folder, app)
+    except platforms.PlatformError as exc:
+        raise ActionError(f"{label} could not open {folder.name}: {exc}", 409) from exc
+    return ActionResult(
+        ok=True, exit_code=0, message=f"opened {folder.name} in {label}", command=[]
+    )
 
 
 ATTACH_SCRIPT = Path(__file__).resolve().parent.parent / "attach-session.sh"

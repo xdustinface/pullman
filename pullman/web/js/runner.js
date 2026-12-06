@@ -431,6 +431,10 @@ document.addEventListener("input", ev => {
     setBoardModel(ev.target.value);
     return;
   }
+  if (ev.target && ev.target.id === "boardeditor") {
+    setBoardSetting("editor", ev.target.value, renderEditor);
+    return;
+  }
   if (ev.target && ev.target.id === "boardlanes") {
     setBoardLanes(ev.target.value);
     return;

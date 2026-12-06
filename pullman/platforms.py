@@ -46,6 +46,9 @@ NO_TERMINAL = "none"
 # The element of an argv template that the session's command is spliced into.
 COMMAND = "{command}"
 
+# Where macOS keeps installed apps. Read at call time, so a test can stand in its own.
+APPLICATION_DIRS = ("/Applications", "~/Applications")
+
 # Pasteboard flavours, best first. A file reference names the user's own file, so
 # nothing is copied. TIFF comes last because it is uncompressed and far larger.
 _CLIPBOARD_FILE_URL = "«class furl»"
@@ -324,6 +327,37 @@ def reveal(path: Path) -> None:
     argv = reveal_argv(path)
     if argv is None:
         raise NotSupported("this machine has no way for the board to show a path")
+    _run_detached_stdio(argv)
+
+
+# -- an editor ------------------------------------------------------------------
+
+
+def app_installed(app: str | None) -> bool:
+    """Whether macOS has the app called `app` in an applications folder.
+
+    `None` stands for the system's own opener, present wherever `open` is.
+    """
+    if not is_darwin():
+        return False
+    if app is None:
+        return shutil.which("open") is not None
+    return any((Path(d).expanduser() / f"{app}.app").is_dir() for d in APPLICATION_DIRS)
+
+
+def open_in_argv(folder: Path, app: str | None) -> list[str] | None:
+    """The command that opens `folder` in `app`, or in the system default for `None`."""
+    found = shutil.which("open") if is_darwin() else None
+    if not found:
+        return None
+    return [found, *(["-a", app] if app else []), str(folder)]
+
+
+def open_in(folder: Path, app: str | None) -> None:
+    """Opens `folder` in `app`, or in the system default for `None`."""
+    argv = open_in_argv(folder, app)
+    if argv is None:
+        raise NotSupported("this machine has no way for the board to open an editor")
     _run_detached_stdio(argv)
 
 

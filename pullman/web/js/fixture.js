@@ -69,7 +69,10 @@ function makeFixture(calm) {
         { id: "avd-Test_Device", name: "Test_Device · emulator", platform: "android", state: "available", virtual: true },
       ],
     },
-    settings: { prompts: "off", permission_mode: "bypassPermissions" },
+    settings: {
+      prompts: "off", permission_mode: "bypassPermissions",
+      editor: "zed", editors: [{ id: "zed", label: "Zed" }, { id: "default", label: "System default" }],
+    },
     coordinator: {
       supervisor: { state: "running", passed_at: ago(m(4)) },
       report: calm ? {} : { merge_ready: [412], needs_you: [], summary: "#412 is ready to merge.", merge_order: [412] },

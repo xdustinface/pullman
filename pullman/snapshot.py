@@ -505,6 +505,8 @@ class Board:
                     ],
                     **self._prompt_settings(),
                     **self._lane_settings(),
+                    "editor": settings.editor(),
+                    "editors": settings.installed_editors(),
                 },
                 "branch_prs": {
                     p.branch: {"number": p.number, "url": p.url, "title": p.title}

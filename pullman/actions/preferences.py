@@ -1,4 +1,4 @@
-"""Board-wide preferences: the session model and the build-lane count."""
+"""Board-wide preferences: the session model, the build-lane count and the editor."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from .common import ActionError, ActionResult
 
 
 def settings_action(payload: dict, pool: object = None) -> ActionResult:
-    """Changes a board-wide preference: the session model, the prompt mode or the build lanes.
+    """Changes a board-wide preference: the model, the prompt mode, the build lanes or the editor.
 
     A model or prompt mode reaches only sessions started afterwards. A lower
     lane count stops only the builds the request names by lane. Any other busy
@@ -19,6 +19,8 @@ def settings_action(payload: dict, pool: object = None) -> ActionResult:
         return _lanes_action(payload, pool)
     if "prompts" in payload:
         return _prompts_action(payload)
+    if "editor" in payload:
+        return _editor_action(payload)
     if "model" not in payload:
         raise ActionError("nothing to set")
     wanted = payload.get("model")
@@ -38,6 +40,18 @@ def _prompts_action(payload: dict) -> ActionResult:
         raise ActionError(str(exc)) from exc
     said = "ask before acting" if chosen == "on" else "act without asking"
     return ActionResult(True, 0, f"sessions started from now on will {said}", [])
+
+
+def _editor_action(payload: dict) -> ActionResult:
+    """Chooses the editor a worktree opens in. Empty goes back to the default."""
+    try:
+        chosen = settings.set_editor(payload.get("editor"))
+    except ValueError as exc:
+        raise ActionError(str(exc)) from exc
+    if chosen is None:
+        raise ActionError("no editor the board can open is installed on this machine", 409)
+    found = settings.editor_app(chosen)
+    return ActionResult(True, 0, f"worktrees will open in {found[0]}", [])
 
 
 def _lanes_action(payload: dict, pool: object) -> ActionResult:

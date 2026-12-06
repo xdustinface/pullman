@@ -82,6 +82,26 @@ function setBoardModel(value) {
   return setBoardSetting("model", value, renderModels);
 }
 
+/* The editor a worktree opens in, as `{id, label}`, or null when none is installed. */
+function boardEditor() {
+  const s = (STATE && STATE.settings) || {};
+  return (s.editors || []).find(e => e.id === s.editor) || null;
+}
+
+// Hidden on a machine with no editor the board can open.
+function renderEditor() {
+  const sel = el("boardeditor");
+  if (!sel) return;
+  const s = (STATE && STATE.settings) || {};
+  const editors = s.editors || [];
+  sel.hidden = !editors.length;
+  const wanted = editors.map(e =>
+    `<option value="${esc(e.id)}"${e.id === s.editor ? " selected" : ""}>${esc(e.label)}</option>`
+  ).join("");
+  if (sel.innerHTML !== wanted) sel.innerHTML = wanted;
+  if (!BOARD_SETTING_BUSY.has("editor") && s.editor && sel.value !== s.editor) sel.value = s.editor;
+}
+
 /* The build-lane picker. What each count leaves an agent comes from the board, so
    the pool's reserve policy lives in one place. */
 function renderLanes() {
