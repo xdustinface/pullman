@@ -107,6 +107,12 @@ document.addEventListener("click", ev => {
     return;
   }
   const ghRow = ev.target.closest("[data-gh-open]");
+  if (ghRow && ghRow.closest("#closed-list")) {
+    const n = Number(ghRow.dataset.ghOpen);
+    CLOSED.open = CLOSED.open === n ? null : n;
+    renderClosed();
+    return;
+  }
   if (ghRow) {
     const n = Number(ghRow.dataset.ghOpen);
     GH_SEARCH.open = GH_SEARCH.open === n ? null : n;
@@ -121,6 +127,8 @@ document.addEventListener("click", ev => {
   }
   if (ev.target.closest("[data-stacked]")) { toggleStacked(); return; }
   if (ev.target.closest("[data-stale]")) { toggleStale(); return; }
+  const closed = ev.target.closest("[data-closed]");
+  if (closed) { closedAction(closed.dataset.closed); return; }
   if (ev.target.closest("#askbtn")) { openAsk(false); return; }
   if (ev.target.closest("#coordbtn")) { openCoordinator(false); return; }
   if (ev.target.closest("#pv-fresh")) {

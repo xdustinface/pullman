@@ -383,6 +383,9 @@ button { font: inherit; color: inherit; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trashrow .meta { display: flex; align-items: center; gap: 7px; margin-top: 3px;
   font-size: 11px; color: var(--faint); }
+/* Holds GitHub rows, which space themselves and open an overview beneath. */
+.trashlist.ghlist { display: block; }
+.ghlist .closedmore { display: block; margin: 4px auto 2px; }
 .trashempty { padding: 22px 4px; text-align: center; color: var(--faint); font-size: 13px; }
 
 /* --- app runner ------------------------------------------------------- */

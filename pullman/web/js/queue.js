@@ -367,6 +367,7 @@ function renderQueueColumns() {
   const checked = feature("check_verdicts");
   el("mq-caveat").textContent = gh.present ? verdictCaveat() : "";
   el("mq-caveat").hidden = !el("mq-caveat").textContent;
+  el("closed-btn").hidden = !gh.present;
   if (!gh.present) {
     el("mq-sum").textContent = "";
     el("mq-total").textContent = "";

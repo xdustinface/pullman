@@ -70,6 +70,7 @@ from .actions.queue import reprioritize
 from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import backlog_action, start_ask, start_coordinator, todo_action
 from .providers import UnreadableState
+from .providers.github import CLOSED_FILTERS
 from .snapshot import HISTORY_LIMIT, Board, branch_history
 
 TOKEN_HEADER = "X-Board-Token"  # noqa: S105 - a header name, not a secret
@@ -904,6 +905,22 @@ class BoardHandler(BaseHTTPRequestHandler):
         found = provider.search(wanted) if provider is not None else []
         self._json(HTTPStatus.OK, {"ok": True, "query": wanted, "results": found})
 
+    def _closed(self, query: dict) -> None:
+        """Returns one page of merged or closed pull requests, newest touched first."""
+        which = (query.get("state") or ["all"])[0]
+        if which not in CLOSED_FILTERS:
+            self._error(HTTPStatus.BAD_REQUEST, f"no such filter: {which}")
+            return
+        provider = self.server.board.github
+        if provider is None:
+            self._error(HTTPStatus.CONFLICT, "this board reads no GitHub repository")
+            return
+        page = provider.closed(which, (query.get("after") or [""])[0] or None)
+        if page is None:
+            self._error(HTTPStatus.BAD_GATEWAY, "GitHub did not answer")
+            return
+        self._json(HTTPStatus.OK, {"ok": True, **page})
+
     def _attached_terminal(self, name: str, engine) -> terminals.Terminal:
         """Returns the session's shared pty, opening it on first view.
 
@@ -1232,6 +1249,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/state": _state,
         "/api/history": _history,
         "/api/search": _search,
+        "/api/closed": _closed,
         "/api/clipboard/files": _clipboard_files,
         "/api/healthz": _healthz,
     }

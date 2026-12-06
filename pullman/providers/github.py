@@ -30,6 +30,25 @@ SEARCH_BODY_MAX = 6000
 SEARCH_QUERY_MIN = 3
 SEARCH_QUERY_MAX = 120
 SEARCH_TTL_SECONDS = 120
+CLOSED_PAGE = 20
+# The search qualifier for each filter the closed list offers.
+CLOSED_FILTERS = {"all": "", "merged": " is:merged", "closed": " is:unmerged"}
+# GitHub search cannot sort by closing time, so the latest touched come first.
+CLOSED_QUERY = """
+query($q: String!, $first: Int!, $after: String) {
+  search(type: ISSUE, query: $q, first: $first, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ... on PullRequest {
+        number title state url updatedAt closedAt mergedAt body
+        author { login }
+        labels(first: 4) { nodes { name } }
+        comments { totalCount }
+      }
+    }
+  }
+}
+"""
 
 
 def balance_search(issues: list[dict], pulls: list[dict]) -> list[dict]:
@@ -124,6 +143,52 @@ class GitHubPRProvider:
             "body": body[:SEARCH_BODY_MAX],
             "truncated": len(body) > SEARCH_BODY_MAX,
         }
+
+    def closed(self, which: str, after: str | None) -> dict | None:
+        """Returns one page of merged or closed pull requests and the cursor for the next.
+
+        `which` is a key of `CLOSED_FILTERS`. The author filter follows the open list.
+        Cached like a search, and None when GitHub did not answer, which caches nothing.
+        """
+        query = f"repo:{self.cfg.repo} is:pr is:closed sort:updated-desc"
+        query += CLOSED_FILTERS[which]
+        if self.cfg.author:
+            query += f" author:{self.cfg.author}"
+        key = f"closed\0{query}\0{after or ''}"
+        hit = self._searches.get(key)
+        now = dt.datetime.now(dt.UTC).timestamp()
+        if hit is not None and now - hit[0] < SEARCH_TTL_SECONDS:
+            return hit[1]
+        argv = ["gh", "api", "graphql", "-f", f"query={CLOSED_QUERY}", "-f", f"q={query}"]
+        argv += ["-F", f"first={CLOSED_PAGE}"]
+        if after:
+            argv += ["-f", f"after={after}"]
+        try:
+            found = json.loads(run(argv, timeout=30))["data"]["search"]
+            nodes = [n for n in found["nodes"] if isinstance(n, dict) and n.get("number")]
+            more = found["pageInfo"]
+        except (RuntimeError, ValueError, OSError, KeyError, TypeError):
+            return None
+        page = {
+            "results": [self._closed_row(n) for n in nodes],
+            "next": more.get("endCursor") if more.get("hasNextPage") else None,
+        }
+        self._searches[key] = (now, page)
+        return page
+
+    @classmethod
+    def _closed_row(cls, node: dict) -> dict:
+        """Returns a search row, plus when the pull request was merged or closed."""
+        row = cls._search_row(
+            {
+                **node,
+                "isPullRequest": True,
+                "labels": (node.get("labels") or {}).get("nodes"),
+                "commentsCount": (node.get("comments") or {}).get("totalCount"),
+            }
+        )
+        row["closed"] = node.get("mergedAt") or node.get("closedAt") or ""
+        return row
 
     def read(self) -> dict:
         author = ["--author", self.cfg.author] if self.cfg.author else []
