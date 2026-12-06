@@ -42,14 +42,13 @@ check("a javascript: link is left as text rather than built into an anchor",
 // -- the row, and the overview that opens under it --------------------------
 
 GH_SEARCH = { query: "launch panel", state: "done", results: [REAL], open: null };
-const closed = ghRowHTML(REAL);
+const closed = ghRowHTML(REAL, false);
 check("a closed row carries the number, kind, state and author",
   closed.includes("#57") && closed.includes("issue · open") && closed.includes("octocat"));
 check("a closed row shows no overview", !closed.includes("ghopen"));
 check("the row is marked for opening", closed.includes('data-gh-open="57"'));
 
-GH_SEARCH.open = 57;
-const open = ghRowHTML(REAL);
+const open = ghRowHTML(REAL, true);
 check("an open row draws the overview", open.includes("ghopen") && open.includes("<strong>Why</strong>"));
 // The overview is a sibling when every div opened before it has closed.
 // Inside the row, a click on it would bubble up and fold the row.
@@ -61,10 +60,10 @@ check("the overview offers GitHub and the number, and no board action",
   open.includes(REAL.url) && open.includes('data-copy="#57"')
   && !open.toLowerCase().includes("converge") && !open.toLowerCase().includes("start work"));
 
-const long = ghRowHTML(Object.assign({}, REAL, { truncated: true }));
+const long = ghRowHTML(Object.assign({}, REAL, { truncated: true }), true);
 check("a body that was cut says so", long.includes("longer — open it on GitHub"));
 
-const empty = ghRowHTML(Object.assign({}, REAL, { body: "" }));
+const empty = ghRowHTML(Object.assign({}, REAL, { body: "" }), true);
 check("an empty body reads as no description", empty.includes("No description"));
 
 // -- the list, and what it says while it does not have an answer ------------

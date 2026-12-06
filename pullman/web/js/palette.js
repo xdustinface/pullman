@@ -143,10 +143,10 @@ function ghBody(text) {
     .replace(/^[-*] /gm, "• ");
 }
 
-function ghRowHTML(r) {
+/* `open` draws the row's overview beneath it. */
+function ghRowHTML(r, open) {
   const kind = r.pull ? "pull request" : "issue";
   const glyph = r.pull ? "⑂" : "◉";
-  const open = GH_SEARCH.open === r.number;
   const bits = [
     `#${r.number}`, `${kind} · ${r.state}`, r.author,
     r.comments ? `${r.comments} comment${r.comments === 1 ? "" : "s"}` : "",
@@ -186,7 +186,7 @@ function ghResultsHTML(query) {
       <span>Nothing on the board — <b>${GH_SEARCH.results.length}</b> on GitHub</span>
       <span class="sp"></span>
       <span class="mono" style="font-size:10.5px;color:var(--mut)">click one to read it</span>
-    </div>` + GH_SEARCH.results.map(ghRowHTML).join("");
+    </div>` + GH_SEARCH.results.map(r => ghRowHTML(r, GH_SEARCH.open === r.number)).join("");
 }
 
 function palettePRs() {
