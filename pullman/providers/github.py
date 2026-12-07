@@ -232,8 +232,9 @@ class GitHubPRProvider:
     def lookup(self, number: str) -> dict | None:
         """Returns one pull request by number, for pulls outside the open list.
 
-        Cached for the process lifetime, since a merged pull's fields are final.
-        A reopened pull returns to the open list, which wins over this cache.
+        A merged or closed pull is cached for the process lifetime, since its fields are final.
+        A reopened pull returns to the open list, which wins over this cache. An open one is
+        read again, since it can merge.
         """
         cached = self._lookups.get(number)
         if cached is not None:
@@ -242,7 +243,8 @@ class GitHubPRProvider:
             payload = self.view(number)
         except (RuntimeError, OSError):
             return None
-        self._lookups[number] = payload
+        if str(payload.get("state") or "OPEN").upper() != "OPEN":
+            self._lookups[number] = payload
         return payload
 
     def view(self, number: str) -> dict:

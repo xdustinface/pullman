@@ -384,7 +384,7 @@ class Board:
         panels["worktrees"] = wt_panel
 
         pulls, gh_panel = self._github_panel(gh_entry, worktrees, now)
-        pulls.extend(self._session_held_pulls(pulls))
+        pulls.extend(self._session_held_pulls(pulls, blocking=blocking))
         pulls.sort(key=lambda p: -p.number)
         open_pulls = [p for p in pulls if p.state == "OPEN"]
         panels["github"] = gh_panel
@@ -902,7 +902,7 @@ class Board:
         pulls.sort(key=lambda p: -p.number)
         return pulls
 
-    def _session_held_pulls(self, pulls: list) -> list:
+    def _session_held_pulls(self, pulls: list, *, blocking: bool = False) -> list:
         """Returns merged or closed pulls whose board sessions are still alive.
 
         The card stays until its sessions end: on Remove, or once `merged_cards` finds them all
@@ -922,13 +922,27 @@ class Board:
             if not number or not number.isdigit() or number in open_numbers or number in seen:
                 continue
             seen.add(number)
-            raw = self.github.lookup(number)
-            if not raw:
-                continue
-            pull = to_pull_request(raw, self.cfg.github)
-            if pull is not None and pull.state != "OPEN":
+            # In the background, so a restart with many merged cards does not hold the first poll.
+            # An open answer is held for the list TTL too, so a session on an open pull outside
+            # the open list costs one read per TTL rather than one per poll.
+            entry = self.cache.get(
+                f"held-pr-{number}",
+                self.cfg.github.cache_seconds,
+                lambda number=number: self._held_pull(number),
+                background=True,
+                blocking=blocking,
+            )
+            pull = entry.value and to_pull_request(entry.value, self.cfg.github)
+            if pull and pull.state != "OPEN":
                 out.append(pull)
         return out
+
+    def _held_pull(self, number: str) -> dict:
+        """Returns a session-held pull request's fields, or raises so the next poll asks again."""
+        raw = self.github.lookup(number)
+        if not raw:
+            raise RuntimeError(f"gh could not read #{number}")
+        return raw
 
     def _pr_run_items(self, worktrees: list, pulls: list) -> list:
         """Returns pipeline runs parked on a human, as attention items.
