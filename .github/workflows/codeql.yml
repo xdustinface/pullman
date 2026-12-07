@@ -38,7 +38,14 @@ jobs:
               - pullman/web/vendor
       # Code scanning needs GitHub Advanced Security on a private repo, so the
       # analysis runs there without uploading. Results appear once the repo is public.
+      # A scheduled run's event carries no repository, so the API supplies the visibility.
+      - id: visibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)
+          echo "private=$private" >>"$GITHUB_OUTPUT"
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
-          upload: ${{ github.event.repository.private && 'never' || 'always' }}
+          upload: ${{ steps.visibility.outputs.private == 'true' && 'never' || 'always' }}
