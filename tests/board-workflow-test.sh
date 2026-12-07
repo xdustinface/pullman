@@ -1357,7 +1357,7 @@ rows = [
     {'pid': 32, 'ppid': 31, 'command': '/Users/x/.rustup/toolchains/stable/bin/rust-analyzer'},
     {'pid': 33, 'ppid': 32, 'command': 'rust-analyzer-proc-macro-srv'},
     {'pid': 34, 'ppid': 31, 'command': 'caffeinate -i -t 300'},
-    {'pid': 35, 'ppid': 31, 'command': '/Applications/Patchly.app/Contents/MacOS/patchly-desktop --mcp'},
+    {'pid': 35, 'ppid': 31, 'command': '/Applications/Acme.app/Contents/MacOS/acme-desktop --mcp'},
     {'pid': 36, 'ppid': 31, 'command': 'npm exec @playwright/mcp@latest'},
     {'pid': 40, 'ppid': 0, 'command': 'bash -lc claude'},
     {'pid': 41, 'ppid': 40, 'command': 'claude --resume jkl'},
