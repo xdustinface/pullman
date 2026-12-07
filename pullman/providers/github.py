@@ -190,9 +190,8 @@ class GitHubPRProvider:
         row["closed"] = node.get("mergedAt") or node.get("closedAt") or ""
         return row
 
-    def read(self, *, everyone: bool = False) -> dict:
-        """Returns the open pull requests, `[github] author`'s only unless `everyone`."""
-        author = ["--author", self.cfg.author] if self.cfg.author and not everyone else []
+    def read(self) -> dict:
+        author = ["--author", self.cfg.author] if self.cfg.author else []
         raw = run(
             [
                 "gh",

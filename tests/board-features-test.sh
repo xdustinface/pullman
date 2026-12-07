@@ -743,15 +743,17 @@ expect "string refused: entry #1 number must be a pull request number" "a number
 expect "zero refused: entry #1 number must be a pull request number" "a number that cannot be a pull request is refused"
 expect "why refused: entry #1 why must be a string" "a reason that is not a string is refused"
 expect "bare refused: entry #1 must be an object" "a bare number is refused"
-expect "many refused: the answer names 201, more than 200" "a runaway answer is refused rather than drawn"
+expect "many refused: the answer names 51, more than 50" "a runaway answer is refused rather than drawn"
 
-# The fake `gh` answers with the author's own pull requests when asked for them
-# and with every author's otherwise, so a review list read from the wrong one shows.
+# The fake `gh` lists the author's own pull requests when asked for them and every
+# author's otherwise, and views any one of them by number, so a review list read
+# from the wrong place shows.
 mkdir -p "$WORK/rbin"
 cat >"$WORK/rbin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$GH_ARGS"
 case " $* " in
+*" pr view "*) python3 -c 'import json, sys; print(json.dumps(next(p for p in json.load(open(sys.argv[1])) if p["number"] == int(sys.argv[2]))))' "$GH_ALL" "$3" ;;
 *" --author "*) cat "$GH_MINE" ;;
 *) cat "$GH_ALL" ;;
 esac
@@ -768,8 +770,8 @@ def pull(number, author):
             "additions": 1, "deletions": 0, "statusCheckRollup": [], "state": "OPEN"}
 mine = [pull(41, "me")]
 (work / "mine.json").write_text(json.dumps(mine))
-(work / "all.json").write_text(json.dumps(mine + [pull(42, "ann"), pull(43, "bo"), pull(44, "cy")]))
-# 45 is no longer open, as when it merged after the command last ran.
+# 45 merged after the command last ran.
+(work / "all.json").write_text(json.dumps(mine + [pull(42, "ann"), pull(43, "bo"), pull(44, "cy"), {**pull(45, "di"), "state": "MERGED"}]))
 (work / "flagged.json").write_text(json.dumps([{"number": 43, "why": "approved, self-reviewed"}, {"number": 42}, {"number": 45}]))
 PY
 printf '#!/bin/sh\npwd >"%s/review-cwd"\ncat "%s/flagged.json"\n' "$WORK" "$WORK" >"$WORK/flag.sh"
@@ -788,7 +790,7 @@ print("pulls", [p["number"] for p in snap["pulls"]])
 print("review", [(p["number"], p["author"]) for p in snap["review_pulls"]])
 print("panel", panel["present"], (panel["data"] or {}).get("why"), (panel["data"] or {}).get("missing"), panel["error"])
 asked = pathlib.Path(os.environ["GH_ARGS"]).read_text().splitlines()
-print("asked", sum("--author" in a for a in asked), sum("--author" not in a for a in asked))
+print("asked", sum("--author" in a for a in asked), sorted(a.split()[2] for a in asked if a.startswith("pr view")), sum(a.startswith("pr list") and "--author" not in a for a in asked))
 print("lookup", (board.pull("42") or {}).get("number"), (board.pull("41") or {}).get("number"), board.pull("44"))
 board.close()
 '
@@ -797,10 +799,10 @@ board.close()
 : >"$WORK/review-args"
 OUT=$(review_board $'author = "@me"\n[review]\ncommand = ["'"$WORK"$'/flag.sh"]\nttl = 0')
 expect "pulls [41]" "with an author set, the board's own list stays the author's"
-expect "review [(43, 'bo'), (42, 'ann')]" "and the review list holds the named pull requests, read from every author's, newest first"
+expect "review [(43, 'bo'), (42, 'ann')]" "and the review list holds the named pull requests, each read on its own, newest first"
 expect "panel True {'43': 'approved, self-reviewed'} [45] None" "the panel carries each reason, and names one no longer open rather than drawing it"
 expect "lookup 42 41 None" "a pull request waiting on review opens like the board's own, and one never named does not"
-expect "asked 1 1" "the author's list and every author's are each read once"
+expect "asked 1 ['42', '43', '45'] 0" "the author's list is read once, each named pull request once, and every author's never"
 if [ "$(cat "$WORK/review-cwd")" = "$(cd "$WORK/repo" && pwd -P)" ]; then
 	pass "the review command runs in the main checkout"
 else
@@ -810,7 +812,7 @@ fi
 : >"$WORK/review-args"
 OUT=$(review_board $'[review]\ncommand = ["'"$WORK"$'/flag.sh"]\nttl = 0')
 expect "review [(43, 'bo'), (42, 'ann')]" "with no author, the review list comes from the board's own list"
-expect "asked 0 1" "and gh is asked only once"
+expect "asked 0 [] 1" "and gh is asked only for the one list"
 
 OUT=$(review_board $'author = "@me"\n[review]\ncommand = ["'"$WORK"$'/broken.sh"]\nttl = 0')
 expect "review []" "a failing review command lists nothing"

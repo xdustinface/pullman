@@ -5,21 +5,23 @@ The command prints a JSON list, one entry per pull request:
     [{"number": 1611, "why": "approved by manki-review, self-reviewed"}]
 
 `why` is optional. The command runs in the main checkout. With `[github] author` set, the
-board's own list holds only that author's pull requests, so the ones named here are read
-again from every author's.
+board's own list holds only that author's pull requests, so each one named here is read on
+its own. Listing every author's instead times out on a busy repository.
 """
 
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ..config import ReviewConfig
 from . import run
 from .github import GitHubPRProvider
 
-# Bounds what a runaway command can put on the page.
-MAX_FLAGGED = 200
+# Bounds what a runaway command can put on the page, and the reads it costs.
+MAX_FLAGGED = 50
+READERS = 8
 WHY_MAX = 160
 
 
@@ -68,10 +70,9 @@ class ReviewProvider:
         # None means the board's own list already holds every author's pull requests.
         pulls = None
         if self.github.cfg.author and named:
-            wanted = {entry["number"] for entry in named}
-            pulls = [
-                record
-                for record in self.github.read(everyone=True)["pulls"]
-                if isinstance(record, dict) and record.get("number") in wanted
-            ]
+            numbers = [str(entry["number"]) for entry in named]
+            with ThreadPoolExecutor(
+                max_workers=min(READERS, len(numbers)), thread_name_prefix="board-review"
+            ) as pool:
+                pulls = list(pool.map(self.github.view, numbers))
         return {"flagged": named, "pulls": pulls}
