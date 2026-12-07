@@ -359,6 +359,24 @@ JS
 	OUT=$(draw_pr_view '?fixture=1&features=machine,lanes')
 	expect "deck false true no-mq true none false" "a board with no merge queue gives its column to the others"
 
+	OUT=$(page_js - --search '?fixture=1&verdict=checks' 2>&1 <<'JS'
+STATE = makeFixture(false);
+PRVIEW = 412; el("pv-device").options = [];
+const pr = STATE.pulls.find(p => p.number === 412);
+const shown = () => { renderPRView(); return el("pv-signoff").hidden ? "hidden" : `shown ${el("pv-signoff").title}`; };
+pr.verdict = "checks_signoff";
+console.log("unset", shown());
+STATE.project.signoff_comment = "/self-reviewed";
+console.log("waiting", shown(), "|", verdictWord(pr));
+pr.verdict = "checks_passed";
+console.log("passed", shown());
+JS
+)
+	expect "unset hidden" "a board with no sign-off draws no Sign off button"
+	expect "waiting shown Posts /self-reviewed on the pull request, after a confirm | waiting on sign-off · approved" \
+		"a pull request waiting on its sign-off offers the button, and its card says what it waits on"
+	expect "passed hidden" "and one that is not waiting on a sign-off has no button"
+
 	draw_unread() {
 		page_js - 2>&1 <<'JS'
 STATE = { project: { repo: "acme/rocket", trunk: "dev" }, features: {}, pulls: [] };
@@ -536,6 +554,13 @@ gh = cfg.github
 print("keys", gh.author, gh.required_checks, [b for b in ("dev", "v2-dev", "v2-dev-x", "main", "feat/v2-dev", None) if gh.is_trunk(b)])
 print("bracket", verdict("trunk_patterns = [\"v[0-9]-dev\"]\n"))
 print("no github", load("name = \"rocket\"\n" + gate).verdict, load("name = \"rocket\"\n").verdict)
+signoff = "[github.signoff]\ncheck = \"PR Hygiene\"\ncomment = \"/self-reviewed\"\nlabel = \"ready-for-human\"\n"
+print("signoff", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n" + signoff).github.signoff)
+print("no signoff", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n").github.signoff)
+print("signoff gap", verdict("signoff = { check = \"PR Hygiene\", comment = \"/self-reviewed\" }\n"))
+print("signoff blank", verdict("signoff = { check = \"PR Hygiene\", comment = \" \", label = \"x\" }\n"))
+print("signoff kind", verdict("signoff = \"PR Hygiene\"\n"))
+print("signoff required", verdict("required_checks = [\"PR Hygiene\"]\n" + signoff))
 ')
 expect "default ('checks', False, True)" "with no gate labels, GitHub checks decide the verdict"
 expect "labelled ('artifacts', True, False)" "with gate labels, local gate artifacts do"
@@ -548,6 +573,14 @@ expect "unknown refused: verdict must be one of artifacts, checks, none (got 'ci
 expect "keys @me ('lint',) ['dev', 'v2-dev']" "author, required checks and trunk patterns are read, a pattern matching whole branch names"
 expect "bracket refused: trunk_patterns take only * and ? as wildcards" "a bracket pattern the page could not match is refused"
 expect "no github artifacts none" "without [github], gate labels still judge worktrees"
+expect "signoff SignoffConfig(check='PR Hygiene', comment='/self-reviewed', label='ready-for-human')" \
+	"a sign-off table names its check, its comment and the label that accepts it"
+expect "no signoff None" "and a board without one has none"
+expect "signoff gap refused: label must be one line of text" "a sign-off missing a key is refused"
+expect "signoff blank refused: comment must be one line of text" "as is one with a blank value"
+expect "signoff kind refused: signoff must be a table" "and one that is not a table"
+expect "signoff required refused: the signoff check cannot also be a required check" \
+	"a sign-off check that is also required is refused, since it is never counted"
 
 # A fake `gh` answers the list with one pull request per case, all based on
 # main unless named. It records its arguments, so the author filter is visible.
@@ -581,6 +614,12 @@ json.dump([
     pull(29, [run("unit")], mergeable="CONFLICTING"),
     pull(30, [{"__typename": "StatusContext", "context": "ci/legacy", "state": "FAILURE"}],
          updatedAt="2020-01-01T00:00:00Z"),
+    pull(31, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")]),
+    pull(32, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], labels=[{"name": "ready-for-human"}]),
+    pull(33, [run("unit", "FAILURE"), run("PR Hygiene", None, "IN_PROGRESS")]),
+    pull(34, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], reviewDecision="CHANGES_REQUESTED"),
+    pull(35, [run("unit"), run("PR Hygiene", "FAILURE")]),
+    pull(36, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], isDraft=True),
 ], open(sys.argv[1], "w"))
 PY
 
@@ -597,6 +636,8 @@ data = snap["panels"]["github"]["data"]
 print("panel", data["verdict"], data["required_checks"], snap["project"]["trunk_patterns"])
 print("features", snap["features"]["gate_verdicts"], snap["features"]["check_verdicts"])
 print("items", [i["title"] for i in snap["items"] if "conflicts" in i["title"]])
+print("signoff items", [i["title"] for i in snap["items"] if "sign-off" in i["title"]])
+print("signoff comment", snap["project"]["signoff_comment"])
 board.close()
 '
 }
@@ -622,6 +663,51 @@ expect "22 checks_running active - False" "with required checks, only they count
 expect "21 checks_running active - False" "so a pull request missing a required check is not green"
 expect "panel checks ['lint', 'ci/legacy'] ['v*-dev']" "and the panel names them"
 if grep -q -- "--author" "$WORK/gh-args"; then fail "gh got --author with no author configured"; else pass "with no author, gh lists every author's pull requests"; fi
+
+expect "31 checks_running active - False" "without a sign-off table, a pending sign-off check is a check still running"
+expect "signoff comment None" "and the page is given no sign-off comment"
+
+OUT=$(board_of $'[github.signoff]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nlabel = "ready-for-human"')
+expect "31 checks_signoff active - False" "signoff: with every other check passed, a pending sign-off check waits on the author"
+expect "32 checks_passed green - True" "and once its label is on, the pull request is green and ready"
+expect "33 checks_failed active unit False" "a failing check still fails, the sign-off check not counted"
+expect "34 checks_passed active - False" "changes requested mean work is left, so it does not wait on a sign-off"
+expect "35 checks_failed active PR Hygiene False" "a sign-off check that failed still shows as a failure"
+expect "36 checks_passed green - False" "a draft does not wait on a sign-off"
+expect "signoff items [\"#31 is waiting on its author's sign-off\"]" \
+	"a pull request waiting on a sign-off is listed for attention"
+expect "signoff comment /self-reviewed" "and the page is given the comment its button posts"
+
+OUT=$(EXTRA=$'[github.signoff]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nlabel = "ready-for-human"' GH_PULLS="$WORK/pulls.json" GH_ARGS="$WORK/gh-args" PATH="$WORK/bin:$PATH" TMPDIR="$WORK" py '
+import os, types
+from pullman import server, snapshot
+from pullman.actions.common import ActionError
+board = snapshot.Board(load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\ncache_seconds = 0\n" + os.environ["EXTRA"]))
+board.snapshot(blocking=True)
+replies = []
+handler = types.SimpleNamespace(server=types.SimpleNamespace(board=board), _json=lambda status, body: replies.append(body["message"]))
+def sign(pr):
+    try:
+        server.BoardHandler._signoff(handler, {"pr": pr})
+        return replies[-1]
+    except ActionError as exc:
+        return f"refused {exc}"
+open(os.environ["GH_ARGS"], "w").close()
+print("posted", sign("31"), "|", [a for a in open(os.environ["GH_ARGS"]).read().splitlines() if "comment" in a])
+print("not waiting", sign("32"))
+os.environ["PATH"] = "/nonexistent"
+print("gh down", sign("31"))
+board.close()
+plain = snapshot.Board(load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n"))
+handler.server.board = plain
+print("unconfigured", sign("31"))
+plain.close()
+')
+expect "posted posted /self-reviewed on #31 | ['pr comment 31 --repo a/b --body /self-reviewed']" \
+	"the sign-off posts the configured comment on the pull request through gh"
+expect "not waiting refused #32 is not waiting on a sign-off" "a pull request not waiting on one is refused"
+expect "gh down refused the sign-off on #31 failed: gh is not on PATH" "a gh that cannot run is reported, not swallowed"
+expect "unconfigured refused this board has no [github.signoff] configured" "and a board without a sign-off table refuses it"
 
 OUT=$(board_of $'trunk_patterns = ["v*-dev"]')
 expect "28 checks_passed green - True" "a base matching a trunk pattern is not stacked, and can be ready"

@@ -244,6 +244,20 @@ document.addEventListener("click", ev => {
     }).catch(err => toast(`the board could not start the gate: ${err}`, null, true));
     return;
   }
+  if (ev.target.closest("[data-pv-signoff]")) {
+    const pr = PRVIEW;
+    const comment = (STATE.project || {}).signoff_comment;
+    if (!comment || !confirm(`Post ${comment} on #${pr}? It goes out under your GitHub name.`)) return;
+    fetch("/api/pr/signoff", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pr }),
+    }).then(async res => {
+      const body = await res.json().catch(() => ({}));
+      toast(body.message || body.error || "sign-off answered", null, !res.ok);
+    }).catch(err => toast(`the board could not post the sign-off: ${err}`, null, true));
+    return;
+  }
   if (ev.target.closest("[data-pv-editor]")) {
     const pr = prByNumber(PRVIEW);
     if (pr && pr.worktree) postPath("/api/open-editor", pr.worktree, "the worktree could not be opened");

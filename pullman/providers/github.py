@@ -11,7 +11,7 @@ import datetime as dt
 import json
 from concurrent.futures import ThreadPoolExecutor
 
-from ..config import GitHubConfig
+from ..config import GitHubConfig, SignoffConfig
 from ..model import PullRequest
 from . import run
 
@@ -371,6 +371,22 @@ def summarise_checks(
     return "none", note, ()
 
 
+def without_signoff(rollup: object, signoff: SignoffConfig | None) -> tuple[object, bool]:
+    """Returns the rollup without the sign-off check, and whether that check has not passed.
+
+    A failed sign-off check stays in the rollup, so the failure still shows.
+    """
+    if signoff is None or not isinstance(rollup, list):
+        return rollup, False
+    held = [
+        c
+        for c in rollup
+        if isinstance(c, dict) and check_name(c) == signoff.check and check_state(c) != "failed"
+    ]
+    rest = [c for c in rollup if not any(c is h for h in held)]
+    return rest, any(check_state(c) != "passed" for c in held)
+
+
 def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     number = raw.get("number")
     if not isinstance(number, int):
@@ -379,16 +395,34 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     updated = parse_ts(raw.get("updatedAt"))
     author = raw.get("author")
     labels = raw.get("labels")
+    rollup, unsigned = without_signoff(raw.get("statusCheckRollup"), cfg.signoff)
     checks, checks_detail, failing = summarise_checks(
-        raw.get("statusCheckRollup"), cfg.check_noise_seconds, cfg.required_checks
+        rollup, cfg.check_noise_seconds, cfg.required_checks
     )
+    names = tuple(
+        str(item.get("name"))
+        for item in (labels if isinstance(labels, list) else [])
+        if isinstance(item, dict) and item.get("name")
+    )
+    review = str(raw.get("reviewDecision") or "") or None
+    draft = bool(raw.get("isDraft"))
+    # Only a pull request with nothing else left to do waits on its author's sign-off.
+    if (
+        unsigned
+        and checks == "passed"
+        and not draft
+        and review != "CHANGES_REQUESTED"
+        and cfg.signoff is not None
+        and cfg.signoff.label not in names
+    ):
+        checks = "signoff"
     return PullRequest(
         number=number,
         title=str(raw.get("title") or ""),
         branch=str(raw.get("headRefName") or ""),
         base=str(raw.get("baseRefName") or "") or None,
         url=str(raw.get("url") or ""),
-        draft=bool(raw.get("isDraft")),
+        draft=draft,
         author=str(author.get("login"))
         if isinstance(author, dict) and author.get("login")
         else None,
@@ -398,11 +432,7 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         updated_ts=updated,
         additions=int(raw.get("additions") or 0),
         deletions=int(raw.get("deletions") or 0),
-        labels=tuple(
-            str(item.get("name"))
-            for item in (labels if isinstance(labels, list) else [])
-            if isinstance(item, dict) and item.get("name")
-        ),
+        labels=names,
         mergeable=str(raw.get("mergeable") or "UNKNOWN").upper(),
         merge_state=str(raw.get("mergeStateStatus") or "") or None,
         state=str(raw.get("state") or "OPEN").upper(),
@@ -410,6 +440,6 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         checks=checks,
         checks_detail=checks_detail,
         checks_failing=failing,
-        review=str(raw.get("reviewDecision") or "") or None,
+        review=review,
         fork=bool(raw.get("isCrossRepository")),
     )

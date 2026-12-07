@@ -33,6 +33,7 @@ WANT = {
         "/api/adb-pair", "/api/settings", "/api/session", "/api/ask", "/api/coordinator",
         "/api/term/input", "/api/term/note", "/api/term/resize", "/api/term/paste",
         "/api/gate", "/api/refresh", "/api/clipboard", "/api/reveal", "/api/open-editor",
+        "/api/pr/signoff",
     },
     "RAW_POST_ROUTES": {"/api/drop"},
 }

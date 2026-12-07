@@ -458,6 +458,9 @@ class Board:
                     "theme": {"day": dict(self.cfg.theme.day), "night": dict(self.cfg.theme.night)},
                     "actions": dict(self.cfg.actions.commands),
                     "work_prefix": self.cfg.work.prefix,
+                    "signoff_comment": self.cfg.github.signoff.comment
+                    if self.cfg.github and self.cfg.github.signoff
+                    else None,
                     "gate_run": self.cfg.gate.run if self.cfg.gate else None,
                     "sessions": {
                         "pr_prefix": sessions.pr_prefix(),
@@ -1450,7 +1453,25 @@ class Board:
             "checks": ("passed its checks", "its checks run again on the rebased branch"),
             "none": ("is up for review", "it needs a fresh look after that"),
         }[self.cfg.verdict]
+        signoff = self.cfg.github.signoff if self.cfg.github else None
         for pull in pulls:
+            if signoff is not None and pull.verdict == "checks_signoff":
+                items.append(
+                    Item(
+                        key=f"signoff-{pull.number}",
+                        severity="attention",
+                        kind="pr",
+                        rank=12,
+                        title=f"#{pull.number} is waiting on its author's sign-off",
+                        why=(
+                            f"every other check passed. {signoff.check} waits until the author "
+                            f"posts {signoff.comment} on the pull request."
+                        ),
+                        since=pull.updated_ts,
+                        meta=pull.title,
+                        url=pull.url,
+                    )
+                )
             if pull.bucket != "green":
                 continue
             worktree = by_path.get(pull.worktree) if pull.worktree else None
@@ -1667,6 +1688,9 @@ def check_detail(pull: PullRequest, cfg) -> str:
         "failed": f"failing on the head commit: {', '.join(pull.checks_failing)}",
         "running": "a check is still running, or has not reported, on the head commit",
         "none": "GitHub reports no checks on the head commit, so nothing has verified it",
+        "signoff": f"{which} passed on the head commit, and "
+        f"{cfg.signoff.check if cfg.signoff else 'the sign-off check'} waits on the author's "
+        "sign-off",
     }[pull.checks]
     return f"{detail}. {pull.checks_detail}" if pull.checks_detail else detail
 

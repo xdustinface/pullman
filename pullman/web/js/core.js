@@ -192,6 +192,7 @@ const VERDICT_TONE = {
   mutated: "bad", failed: "bad", stale: "warn", skipped: "warn", blocked: "warn",
   superseded: "warn", unverified: "idle", no_worktree: "idle", verified: "ok",
   checks_passed: "ok", checks_failed: "bad", checks_running: "warn", checks_none: "idle",
+  checks_signoff: "warn",
 };
 const VERDICT_WORD = {
   mutated: "gate mutated the tree", failed: "gate failed", stale: "gate stale",
@@ -199,7 +200,7 @@ const VERDICT_WORD = {
   superseded: "gate stood down — newer revision",
   unverified: "not gated", no_worktree: "no worktree", verified: "gated",
   checks_passed: "checks passing", checks_failed: "checks failing", checks_running: "checks running",
-  checks_none: "no checks",
+  checks_none: "no checks", checks_signoff: "waiting on sign-off",
 };
 // GitHub's review decision, worded on a board where GitHub decides the verdict.
 const REVIEW_WORD = {

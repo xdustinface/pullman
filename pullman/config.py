@@ -74,6 +74,18 @@ VERDICTS = ("artifacts", "checks", "none")
 
 
 @dataclass(frozen=True)
+class SignoffConfig:
+    """A check that stays pending until the author signs off with a comment.
+
+    `label` is what the check's bot adds once it accepts the sign-off.
+    """
+
+    check: str
+    comment: str
+    label: str
+
+
+@dataclass(frozen=True)
 class GitHubConfig:
     repo: str
     trunk: str = "main"
@@ -94,6 +106,7 @@ class GitHubConfig:
     # A GitHub check that fails in under this many seconds is infrastructure
     # noise (a workflow that could not start), not a test result.
     check_noise_seconds: float = 5.0
+    signoff: SignoffConfig | None = None
 
     def is_trunk(self, branch: str | None) -> bool:
         """Whether `branch` is the trunk or matches one of `trunk_patterns`."""
@@ -851,19 +864,38 @@ def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitH
     author = table.get("author")
     if author is not None and (not isinstance(author, str) or not author.strip()):
         raise ConfigError(f'{where}: author must name a GitHub login, such as "@me"')
+    required = names("required_checks")
+    signoff = _signoff(table.get("signoff"), where)
+    if signoff is not None and signoff.check in required:
+        raise ConfigError(f"{where}: the signoff check cannot also be a required check")
     return GitHubConfig(
         repo=str(_require(table, "repo", where)),
         trunk=str(table.get("trunk", "main")),
         trunk_patterns=patterns,
         author=author.strip() if author else None,
         verdict=verdict,
-        required_checks=names("required_checks"),
+        required_checks=required,
         cache_seconds=int(table.get("cache_seconds", 120)),
         stale_days=int(table.get("stale_days", 30)),
         behind_warn=int(table.get("behind_warn", 25)),
         limit=int(table.get("limit", 100)),
         check_noise_seconds=float(table.get("check_noise_seconds", 5.0)),
+        signoff=signoff,
     )
+
+
+def _signoff(table: object, where: str) -> SignoffConfig | None:
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where}: signoff must be a table")
+    values = {}
+    for key in ("check", "comment", "label"):
+        value = table.get(key)
+        if not isinstance(value, str) or not value.strip() or "\n" in value:
+            raise ConfigError(f"{where} signoff: {key} must be one line of text")
+        values[key] = value.strip()
+    return SignoffConfig(**values)
 
 
 def _pool(table: object, repo_root: Path, index: int, source: Path | None) -> PoolConfig:

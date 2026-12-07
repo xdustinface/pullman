@@ -69,7 +69,7 @@ from .actions.preferences import settings_action
 from .actions.queue import reprioritize
 from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import backlog_action, start_ask, start_coordinator, todo_action
-from .providers import UnreadableState
+from .providers import UnreadableState, run
 from .providers.github import CLOSED_FILTERS
 from .snapshot import HISTORY_LIMIT, Board, branch_history
 
@@ -655,6 +655,24 @@ class BoardHandler(BaseHTTPRequestHandler):
             )
         suffix = f" — ended {len(names)} session{'s' if len(names) != 1 else ''}" if names else ""
         self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} removed{suffix}"})
+
+    def _signoff(self, payload: dict) -> None:
+        """Posts the configured sign-off comment on a pull request waiting for it."""
+        number = pr_number(payload.get("pr"))
+        board = self.server.board
+        github = board.cfg.github
+        if github is None or github.signoff is None:
+            raise ActionError("this board has no [github.signoff] configured", 409)
+        pull = board.pull(number)
+        if not pull or pull.get("verdict") != "checks_signoff":
+            raise ActionError(f"#{number} is not waiting on a sign-off", 409)
+        comment = github.signoff.comment
+        try:
+            run(["gh", "pr", "comment", number, "--repo", github.repo, "--body", comment])
+        except RuntimeError as exc:
+            raise ActionError(f"the sign-off on #{number} failed: {exc}", 502) from exc
+        board.cache.expire("github")
+        self._json(HTTPStatus.OK, {"ok": True, "message": f"posted {comment} on #{number}"})
 
     # Session kind to the action that resumes it. `main`'s open already resumes,
     # and a kind absent here is not reopened on restore.
@@ -1266,6 +1284,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/pr/pin": _pin,
         "/api/pr/restore": _restore_pr,
         "/api/pr/park": _park,
+        "/api/pr/signoff": _signoff,
         "/api/backlog": _backlog_post,
         "/api/todo": _todo,
         "/api/account": _account,
