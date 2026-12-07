@@ -11,7 +11,7 @@ import datetime as dt
 import json
 from concurrent.futures import ThreadPoolExecutor
 
-from ..config import GitHubConfig
+from ..config import GitHubConfig, SelfReviewConfig
 from ..model import PullRequest
 from . import run
 
@@ -74,6 +74,8 @@ class GitHubPRProvider:
         self._lookups: dict[str, dict] = {}
         self._details: dict[str, dict] = {}
         self._searches: dict[str, tuple[float, list | dict]] = {}
+        # The login `gh` posts as. Read only with a self-review table, which needs it.
+        self.viewer: str | None = None
 
     def search(self, query: str) -> list[dict]:
         """Returns issues and pull requests in any state matching free text, newest first.
@@ -191,6 +193,8 @@ class GitHubPRProvider:
         return row
 
     def read(self) -> dict:
+        if self.cfg.self_review is not None and self.viewer is None:
+            self.viewer = self._read_viewer()
         author = ["--author", self.cfg.author] if self.cfg.author else []
         raw = run(
             [
@@ -216,6 +220,14 @@ class GitHubPRProvider:
         if not isinstance(payload, list):
             raise RuntimeError("gh returned something other than a list of pull requests")
         return {"repo": self.cfg.repo, "pulls": payload}
+
+    def _read_viewer(self) -> str | None:
+        """Returns the login `gh` is signed in as, or None if `gh` did not say."""
+        try:
+            login = run(["gh", "api", "user", "--jq", ".login"], timeout=30).strip()
+        except RuntimeError:
+            return None
+        return login or None
 
     def lookup(self, number: str) -> dict | None:
         """Returns one pull request by number, for pulls outside the open list.
@@ -312,6 +324,19 @@ def check_name(check: dict) -> str:
     return str(check.get("name") or check.get("context") or "")
 
 
+def check_state(check: dict) -> str | None:
+    """Returns `running`, `failed` or `passed` for one check, or None for any other state."""
+    state = str(check.get("conclusion") or check.get("state") or "").upper()
+    status = str(check.get("status") or "").upper()
+    if status in ("IN_PROGRESS", "QUEUED", "PENDING", "WAITING") or state == "PENDING":
+        return "running"
+    if state in ("FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "ERROR"):
+        return "failed"
+    if state in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+        return "passed"
+    return None
+
+
 def summarise_checks(
     rollup: object, noise_seconds: float, required: tuple[str, ...] = ()
 ) -> tuple[str, str | None, tuple[str, ...]]:
@@ -328,12 +353,11 @@ def summarise_checks(
     passed = 0
     dropped = 0
     for check in checks:
-        state = str(check.get("conclusion") or check.get("state") or "").upper()
-        status = str(check.get("status") or "").upper()
-        if status in ("IN_PROGRESS", "QUEUED", "PENDING", "WAITING") or state == "PENDING":
+        state = check_state(check)
+        if state == "running":
             running += 1
             continue
-        if state in ("FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "ERROR"):
+        if state == "failed":
             started = parse_ts(check.get("startedAt"))
             completed = parse_ts(check.get("completedAt"))
             if (
@@ -345,7 +369,7 @@ def summarise_checks(
                 continue
             failed.append(check_name(check) or "unnamed")
             continue
-        if state in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+        if state == "passed":
             passed += 1
     note = None
     if dropped:
@@ -359,6 +383,24 @@ def summarise_checks(
     return "none", note, ()
 
 
+def without_self_review(
+    rollup: object, self_review: SelfReviewConfig | None
+) -> tuple[object, bool]:
+    """Returns the rollup without the self-review check, and whether that check has not passed.
+
+    A failed self-review check stays in the rollup, so the failure still shows.
+    """
+    if self_review is None or not isinstance(rollup, list):
+        return rollup, False
+    held = [
+        c
+        for c in rollup
+        if isinstance(c, dict) and check_name(c) == self_review.check and check_state(c) != "failed"
+    ]
+    rest = [c for c in rollup if not any(c is h for h in held)]
+    return rest, any(check_state(c) != "passed" for c in held)
+
+
 def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     number = raw.get("number")
     if not isinstance(number, int):
@@ -367,16 +409,37 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     updated = parse_ts(raw.get("updatedAt"))
     author = raw.get("author")
     labels = raw.get("labels")
+    rollup, unreviewed = without_self_review(raw.get("statusCheckRollup"), cfg.self_review)
     checks, checks_detail, failing = summarise_checks(
-        raw.get("statusCheckRollup"), cfg.check_noise_seconds, cfg.required_checks
+        rollup, cfg.check_noise_seconds, cfg.required_checks
     )
+    names = tuple(
+        str(item.get("name"))
+        for item in (labels if isinstance(labels, list) else [])
+        if isinstance(item, dict) and item.get("name")
+    )
+    review = str(raw.get("reviewDecision") or "") or None
+    draft = bool(raw.get("isDraft"))
+    # Only a pull request with nothing else left to do waits on its author's self-review.
+    # An empty rest leaves nothing to pass, and the held-out check is never reported as absent.
+    if (
+        unreviewed
+        and checks in ("passed", "none")
+        and not draft
+        and review != "CHANGES_REQUESTED"
+        and cfg.self_review is not None
+        and cfg.self_review.label not in names
+    ):
+        checks = "self_review"
+    elif unreviewed and checks == "none":
+        checks = "running"
     return PullRequest(
         number=number,
         title=str(raw.get("title") or ""),
         branch=str(raw.get("headRefName") or ""),
         base=str(raw.get("baseRefName") or "") or None,
         url=str(raw.get("url") or ""),
-        draft=bool(raw.get("isDraft")),
+        draft=draft,
         author=str(author.get("login"))
         if isinstance(author, dict) and author.get("login")
         else None,
@@ -386,11 +449,7 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         updated_ts=updated,
         additions=int(raw.get("additions") or 0),
         deletions=int(raw.get("deletions") or 0),
-        labels=tuple(
-            str(item.get("name"))
-            for item in (labels if isinstance(labels, list) else [])
-            if isinstance(item, dict) and item.get("name")
-        ),
+        labels=names,
         mergeable=str(raw.get("mergeable") or "UNKNOWN").upper(),
         merge_state=str(raw.get("mergeStateStatus") or "") or None,
         state=str(raw.get("state") or "OPEN").upper(),
@@ -398,6 +457,6 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         checks=checks,
         checks_detail=checks_detail,
         checks_failing=failing,
-        review=str(raw.get("reviewDecision") or "") or None,
+        review=review,
         fork=bool(raw.get("isCrossRepository")),
     )
