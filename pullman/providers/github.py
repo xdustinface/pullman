@@ -312,6 +312,19 @@ def check_name(check: dict) -> str:
     return str(check.get("name") or check.get("context") or "")
 
 
+def check_state(check: dict) -> str | None:
+    """Returns `running`, `failed` or `passed` for one check, or None for any other state."""
+    state = str(check.get("conclusion") or check.get("state") or "").upper()
+    status = str(check.get("status") or "").upper()
+    if status in ("IN_PROGRESS", "QUEUED", "PENDING", "WAITING") or state == "PENDING":
+        return "running"
+    if state in ("FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "ERROR"):
+        return "failed"
+    if state in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+        return "passed"
+    return None
+
+
 def summarise_checks(
     rollup: object, noise_seconds: float, required: tuple[str, ...] = ()
 ) -> tuple[str, str | None, tuple[str, ...]]:
@@ -328,12 +341,11 @@ def summarise_checks(
     passed = 0
     dropped = 0
     for check in checks:
-        state = str(check.get("conclusion") or check.get("state") or "").upper()
-        status = str(check.get("status") or "").upper()
-        if status in ("IN_PROGRESS", "QUEUED", "PENDING", "WAITING") or state == "PENDING":
+        state = check_state(check)
+        if state == "running":
             running += 1
             continue
-        if state in ("FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "ERROR"):
+        if state == "failed":
             started = parse_ts(check.get("startedAt"))
             completed = parse_ts(check.get("completedAt"))
             if (
@@ -345,7 +357,7 @@ def summarise_checks(
                 continue
             failed.append(check_name(check) or "unnamed")
             continue
-        if state in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+        if state == "passed":
             passed += 1
     note = None
     if dropped:
