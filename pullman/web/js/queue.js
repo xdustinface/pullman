@@ -117,7 +117,9 @@ function prCard(pr, extraClass, note) {
         style="cursor:pointer" title="${esc(pr.title)}">
       <div class="n">${pinned ? `<span class="pinmark" title="Pinned to the top">${PIN_GLYPH}</span> ` : ""}${prNumber(pr.number)}<span class="chip ${goneClass}">${goneWord}</span>
         ${leave}</div>
-      <h5>${esc(pr.title)}</h5></div>`;
+      <h5>${esc(pr.title)}</h5>
+      ${/* A work card folds into this card while it is drawn, so its row shows here. */
+        foldedRows(pr.number)}</div>`;
   }
   const stalled = (WFLOW[String(pr.number)] || {}).attention || null;
   return `<div class="card ${extraClass || ""} ${stalled ? "waiting" : ""} ${gone ? goneClass : wf ? "wf-" + wf.tone : ""}" data-pr-open="${pr.number}"

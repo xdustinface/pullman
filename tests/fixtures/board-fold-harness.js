@@ -93,6 +93,13 @@ check("a card carrying nothing draws no row at all", () => {
   eq(foldedRows(7), "", "a pull request drew a row for an unattributed run");
 });
 
+check("a merged card carries its folded run, and only its own", () => {
+  setUp({ folded: { [RUN.id]: "7" }, hosts: [7, 8] });
+  const card = n => prCard({ number: n, state: "MERGED", title: "merged pull" });
+  eq(card(7).includes(`data-id="${RUN.id}"`), true, "the merged card hid the run folded into it");
+  eq(card(8).includes("foldwork"), false, "a merged card drew a run that is not its own");
+});
+
 check("the row reports its own wait only where the card is not already reporting it", () => {
   setUp({ folded: { [RUN.id]: "7" }, hosts: [7] });
   WORK_ATTENTION = { [RUN.id]: 50 };
