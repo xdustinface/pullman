@@ -41,12 +41,12 @@ def clean_model(value: object) -> str | None:
 
 
 def model_choices() -> list[dict]:
-    """Returns the models the pickers offer, for the agents installed here."""
-    have = agents.installed()
-    choices = []
-    if agents.CLAUDE in have:
-        choices += [{"id": m, "label": MODEL_LABELS[m]} for m in MODELS]
-    if agents.CODEX in have:
+    """Returns the models the pickers offer: Claude's always, and Codex's when it is installed.
+
+    Claude is never dropped, because the board's PATH can miss a `claude` the login shell finds.
+    """
+    choices = [{"id": m, "label": MODEL_LABELS[m]} for m in MODELS]
+    if agents.CODEX in agents.installed():
         choices.append({"id": agents.CODEX, "label": "Codex"})
         choices += [{"id": m, "label": f"Codex · {label}"} for m, label in agents.codex_models()]
     return choices

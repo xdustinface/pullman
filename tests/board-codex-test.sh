@@ -71,7 +71,7 @@ if agents.codex_model("codex") is not None or agents.codex_model("codex:gpt-6-lu
     raise SystemExit("the model passed to Codex is wrong")
 print("ok")'
 
-probe "the pickers offer only installed agents, with Codex models read from its catalog" '
+probe "the pickers always offer Claude, and Codex with its catalog only when installed" '
 (agents.CODEX_HOME).mkdir()
 (agents.CODEX_HOME / "models_cache.json").write_text(json.dumps({"models": [
     {"slug": "gpt-6-luna", "display_name": "GPT-6-Luna", "visibility": "list"},
@@ -87,8 +87,8 @@ if both != (list(settings.MODELS) + ["codex", "codex:gpt-6-luna"], "Claude defau
 if settings.model_label("codex:gpt-6-luna") != "Codex · GPT-6-Luna":
     raise SystemExit("the catalog name is not shown: " + settings.model_label("codex:gpt-6-luna"))
 only = offered("no-such-claude-here", "python3")
-if only != (["codex", "codex:gpt-6-luna"], "Codex default") or agents.of_model(None) != "codex":
-    raise SystemExit("without Claude: " + repr(only))
+if only != both or agents.of_model(None) != "claude":
+    raise SystemExit("a missed Claude moved the board to Codex: " + repr(only))
 neither = offered("no-such-claude-here", "no-such-codex-here")
 if neither != (list(settings.MODELS), "Claude default"):
     raise SystemExit("with neither found, the board stopped offering Claude: " + repr(neither))

@@ -62,9 +62,9 @@ def _find_installed() -> tuple[str, ...]:
 
 
 def of_model(model: str | None) -> str:
-    """Returns the agent a model runs on. No model means the first installed agent."""
+    """Returns the agent a model runs on. No model means Claude, so Codex runs only when picked."""
     if not model:
-        return installed()[0]
+        return CLAUDE
     return CODEX if model == CODEX or model.startswith(CODEX_PREFIX) else CLAUDE
 
 
