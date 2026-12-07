@@ -376,6 +376,8 @@ for line in sys.stdin:
         say({"method": "account/rateLimits/updated", "params": {}})
         if mode == "refuse":
             say({"id": message["id"], "error": {"code": -32600, "message": "not signed in with ChatGPT"}})
+        elif mode == "blank":
+            say({"id": message["id"], "result": {"rateLimits": {"primary": {"usedPercent": 5, "windowDurationMins": 60}}}})
         else:
             window = {"usedPercent": 64, "windowDurationMins": 10080, "resetsAt": 1792132218}
             say({"id": message["id"], "result": {
@@ -404,7 +406,8 @@ def gone():
     return False
 if not gone():
     raise SystemExit("the server outlived its answer")
-for mode, want in (("refuse", "not signed in with ChatGPT"), ("hang", "did not answer")):
+for mode, want in (("refuse", "not signed in with ChatGPT"), ("blank", "without any limits"),
+                   ("hang", "did not answer")):
     os.environ["FAKE_CODEX"] = mode
     started = time.monotonic()
     try:

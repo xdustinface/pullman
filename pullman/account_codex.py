@@ -198,9 +198,13 @@ def check_live(program: str, timeout: float = CHECK_SECONDS) -> dict:
     snapshot = (by_id or {}).get("codex") if isinstance(by_id, dict) else None
     if not isinstance(snapshot, dict):
         snapshot = result.get("rateLimits")
-    if not isinstance(snapshot, dict):
+    limits = (
+        limits_of(snapshot, "usedPercent", "windowDurationMins", "resetsAt")
+        if isinstance(snapshot, dict)
+        else None
+    )
+    if not limits:
         raise RuntimeError("Codex answered without any limits")
-    limits = limits_of(snapshot, "usedPercent", "windowDurationMins", "resetsAt")
     return {"limits": {**limits, "updated_at": time.time()}, "plan_type": snapshot.get("planType")}
 
 
