@@ -29,12 +29,15 @@ CARET = "❯"
 SPINNER = re.compile(r"^[^\s⏺] \S.*…\s*\(")
 # A menu awaiting a choice. Both are required, so merely printing the words does not count.
 SELECT_MARKERS = ("Enter to select", "Esc to cancel")
-# Codex at rest: its shortcut hint under the input row, which it draws only for an empty input.
-# It draws the hint while a turn runs too, so its status row above the input row is read as
-# well: the elapsed time and the key that interrupts the turn.
+# Codex at rest: a hint under the input row that it draws only for an empty input. The shortcut
+# hint on the alternate screen, the agents hint at the end of the status line without it.
+# It draws them while a turn runs too, so its status row above the input row is read as well:
+# the elapsed time and the key that interrupts the turn. The status line under the input row
+# also shows a spinner while a turn runs, even when a streaming reply hides that status row.
 CODEX_CARET = "›"
-CODEX_HINT = "? for shortcuts"
+CODEX_HINTS = ("? for shortcuts", "← for agents")
 CODEX_WORKING = re.compile(r"\((?:\d+h )?(?:\d+m )?\d+s • .+ to interrupt\)")
+CODEX_SPINNER = re.compile(r"· [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏](?: ·|\s*$)")
 # How many rows above Codex's input row are read for that status row. Queued prompts are
 # listed between the two.
 CODEX_STATUS_ROWS = 12
@@ -104,7 +107,9 @@ def _codex_reading(rows: list[str]) -> str | None:
     below = rows[caret + 1 :]
     if any(hint in row for row in below for hint in CODEX_MENU_HINTS):
         return CHOOSING
-    if not any(CODEX_HINT in row for row in below):
+    if not any(hint in row for row in below for hint in CODEX_HINTS):
+        return None
+    if any(CODEX_SPINNER.search(row) for row in below):
         return None
     above = rows[max(caret - CODEX_STATUS_ROWS, 0) : caret]
     return None if any(CODEX_WORKING.search(row) for row in above) else AT_REST

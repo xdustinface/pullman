@@ -372,7 +372,8 @@ idle = "  >_ OpenAI Codex (v0.162.0)\n\n› Ask Codex to do anything\n\n  GPT-6 
 typed = idle.replace("Ask Codex to do anything", "$check 7")
 if sessions.input_line(typed) != "› $check 7":
     raise SystemExit("input line: " + repr(sessions.input_line(typed)))
-if not any(m in idle for m in sessions.READY_MARKERS):
+inline = idle.replace("? for shortcuts", "").replace("~/tree", "~/tree · ← for agents")
+if not all(any(m in screen for m in sessions.READY_MARKERS) for screen in (idle, inline)):
     raise SystemExit("an idle Codex is not seen as ready")
 menu = "  Trust this folder?\n\n› 1. Trust and continue\n  2. Quit\n\n  enter continue · esc quit\n"
 if any(m in menu for m in sessions.READY_MARKERS):
@@ -417,6 +418,20 @@ QUEUED = """› Create note.txt containing hi.
 › Ask Codex to do anything
 """ + FOOTER
 DRAFT = IDLE.replace("› Ask Codex to do anything", "› $check 7").replace("  ← for agents · ? for shortcuts\n", "")
+# With `--no-alt-screen` the hints join the status line, and only an empty input gets the agents
+# hint. A streaming reply can hide the status row, but the status line spinner stays.
+INLINE = "\n  GPT-6-Astra low · ~/tree · Create note2.txt · ← for agents\n"
+INLINE_IDLE = IDLE.replace(FOOTER, INLINE)
+INLINE_STREAMING = """• I will run sleep 15, then create
+
+
+› Ask Codex to do anything
+
+  GPT-6-Astra low · ~/tree · ⠸ · ← for agents
+"""
+INLINE_QUEUED = QUEUED.replace(FOOTER, INLINE)
+INLINE_DRAFT = IDLE.replace("› Ask Codex to do anything", "› a draft").replace(
+    FOOTER, "\n  GPT-6-Astra low · ~/tree · Create note2.txt             Plan mode\n")
 APPROVAL = """• Running touch note.txt
 
 
@@ -484,10 +499,13 @@ TRUST = """  Trust this folder? Codex can read, edit, and run files here, subjec
 """
 '
 
-probe "Codex at its prompt reads as waiting, and a running turn never does, queued prompts or not" "$SCREENS"'
-if attention.ready_for_a_prompt(IDLE, agents.CODEX) != (True, ""):
-    raise SystemExit("an idle Codex reads as busy: " + repr(attention.ready_for_a_prompt(IDLE, agents.CODEX)))
-for name, screen in (("working", WORKING), ("queued", QUEUED), ("drafting", DRAFT)):
+probe "Codex at its prompt reads as waiting on either screen, and a running turn never does" "$SCREENS"'
+for name, screen in (("idle", IDLE), ("idle inline", INLINE_IDLE)):
+    if attention.ready_for_a_prompt(screen, agents.CODEX) != (True, ""):
+        raise SystemExit("an " + name + " Codex reads as busy")
+for name, screen in (("working", WORKING), ("queued", QUEUED), ("drafting", DRAFT),
+                     ("streaming inline", INLINE_STREAMING), ("queued inline", INLINE_QUEUED),
+                     ("drafting inline", INLINE_DRAFT)):
     if attention.waiting_for_a_human(screen, agents.CODEX):
         raise SystemExit("a " + name + " Codex reads as waiting")
     if attention.ready_for_a_prompt(screen, agents.CODEX) != (False, "it is working"):

@@ -36,8 +36,9 @@ FIXED = {
 FALLBACK_SIZE = (230, 50)
 # Signs of a drawn prompt in a captured pane. The status-line markers still match when the caret
 # has scrolled out of the capture.
-# Codex draws its shortcut hint under an empty input line, and never over a menu.
-READY_MARKERS = ("❯", "bypass permissions", "Model:", "? for shortcuts")
+# Codex draws its shortcut hint, or its agents hint without the alternate screen, under an empty
+# input line, and never over a menu.
+READY_MARKERS = ("❯", "bypass permissions", "Model:", "? for shortcuts", "← for agents")
 READY_POLL_SECONDS = 0.25
 # The input box's caret, Claude's then Codex's. A typed line still on that row means the
 # submit did not take.
