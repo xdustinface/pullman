@@ -50,6 +50,45 @@ class WorktreeProvider:
         trees = parse_worktree_list(raw)
         return next((t["path"] for t in trees if t.get("branch") == branch), None)
 
+    def add_for_pull(self, number: int, branch: str, fork: bool, under: Path) -> str:
+        """Checks a pull request's head out into a worktree under `under`, and returns its path.
+
+        A branch already checked out somewhere is returned as it is. A fork's head goes to a
+        local `pr-<number>` branch, since its name can match one of ours. An existing local
+        branch is only fast-forwarded, so a local commit is never thrown away.
+        """
+        local = f"pr-{number}" if fork else branch
+        existing = self.path_of(local)
+        if existing:
+            return existing
+        path = under / local.replace("/", "-")
+        if path.exists():
+            raise RuntimeError(f"{path} already exists and is not {local}'s worktree")
+        git = ["git", "-C", str(self.root)]
+        source, head = (
+            (f"refs/pull/{number}/head", f"refs/remotes/origin/pr/{number}")
+            if fork
+            else (f"refs/heads/{branch}", f"refs/remotes/origin/{branch}")
+        )
+        run([*git, "fetch", "--quiet", "origin", f"+{source}:{head}"], timeout=120)
+        try:
+            run([*git, "rev-parse", "--verify", "--quiet", f"refs/heads/{local}"])
+        except RuntimeError:
+            run([*git, "branch", "--quiet", local, head])
+        else:
+            try:
+                run([*git, "merge-base", "--is-ancestor", local, head])
+            except RuntimeError as exc:
+                raise RuntimeError(
+                    f"the local branch {local} has commits the pull request lacks, "
+                    "so it was left alone"
+                ) from exc
+            run([*git, "branch", "--quiet", "--force", local, head])
+        if not fork:
+            run([*git, "branch", "--quiet", "--set-upstream-to", f"origin/{branch}", branch])
+        run([*git, "worktree", "add", "--quiet", str(path), local], timeout=60)
+        return str(path.resolve())
+
     def read(self) -> dict:
         raw = run(["git", "-C", str(self.root), "worktree", "list", "--porcelain"], timeout=30)
         trees = parse_worktree_list(raw)

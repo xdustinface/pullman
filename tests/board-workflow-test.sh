@@ -1043,6 +1043,33 @@ handler._json = lambda status, body: None
 handler._reply = lambda *a: server.BoardHandler._reply(handler, *a)
 server.BoardHandler._session(handler, {'pr': '#431', 'action': 'converge'})
 print('session', seen)
+
+# Open in checks a pull request out only when it has no worktree, then opens it
+made, opened, expired = [], [], []
+class Adder:
+    def path_of(self, branch):
+        return None
+    def add_for_pull(self, number, branch, fork, under):
+        made.append((number, branch, fork, under.name))
+        return '/tmp'
+server.open_in_editor = lambda payload: (opened.append(payload['path'])
+    or types.SimpleNamespace(ok=True, message='opened', command=[]))
+review = Board([{'number': 1610, 'branch': 'fix/theirs', 'fork': True}], [], Gh(None))
+review.worktrees, review.cfg = Adder(), fresh.cfg
+review.cache = types.SimpleNamespace(expire=expired.append)
+handler.server.board = review
+handler._add_pull_worktree = lambda *a: server.BoardHandler._add_pull_worktree(handler, *a)
+server.BoardHandler._open_editor(handler, {'pr': '1610'})
+print('opened', made, opened, expired)
+made.clear(); opened.clear()
+review._s['pulls'] = [{'number': 1610, 'worktree': '/tmp'}]
+server.BoardHandler._open_editor(handler, {'pr': '1610'})
+print('reused', made, opened)
+handler.server.board = Board([], [], Gh(None))
+try:
+    server.BoardHandler._open_editor(handler, {'pr': '1611'})
+except server.ActionError as exc:
+    print('nobranch', exc)
 " 2>&1)
 echo "$out" | contains "^open /tmp/from-open-list 0" \
 	&& pass "an open pull request still resolves from the open list, with no GitHub call" \
@@ -1071,6 +1098,15 @@ echo "$out" | contains "^listed /tmp/share-take-in 0" \
 echo "$out" | contains "^broken None" \
 	&& pass "a failed git read answers nothing rather than raising" \
 	|| fail "git failure route: $out"
+echo "$out" | contains -xF "opened [(1610, 'fix/theirs', True, 'worktrees')] ['/tmp'] ['worktrees']" \
+	&& pass "Open in on a pull request with no worktree checks it out, refreshes the worktree list and opens it" \
+	|| fail "open-in checkout: $out"
+echo "$out" | contains -xF "reused [] ['/tmp']" \
+	&& pass "and on one with a worktree opens that worktree without checking anything out" \
+	|| fail "open-in reuse: $out"
+echo "$out" | contains -xF "nobranch #1611 has no branch the board can check out" \
+	&& pass "a pull request with no known branch is refused with a reason" \
+	|| fail "open-in no branch: $out"
 echo "$out" | contains "^session \[PosixPath('/tmp/share-take-in')\]" \
 	&& pass "and converge on a pull opened a moment ago gets its worktree" \
 	|| fail "session route: $out"
@@ -1095,6 +1131,72 @@ print(p.path_of('fix/fresh') == str(fresh.resolve()), p.path_of('fix/none'))
 [ "$out" = "True None" ] \
 	&& pass "path_of finds a branch's worktree in git's own list, and nothing for a branch without one" \
 	|| fail "path_of: $out"
+
+# add_for_pull checks a pull request's head out from a real origin.
+out=$(PYTHONPATH="$BOARD" python3 -c "
+import os, pathlib, shutil, subprocess
+from pullman.providers.worktrees import WorktreeProvider
+env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+for k in [k for k in os.environ if k.startswith('GIT_')]:
+    del os.environ[k]
+base = pathlib.Path('$WORK/wt-pull'); shutil.rmtree(base, ignore_errors=True)
+origin, root, under = base / 'origin', base / 'clone', base / 'clone' / '.claude' / 'worktrees'
+def git(where, *a):
+    return subprocess.run(['git', '-C', str(where), '-c', 'user.name=t', '-c', 'user.email=t@t', *a],
+                          env=env, check=True, capture_output=True, text=True).stdout.strip()
+origin.mkdir(parents=True)
+git(origin, 'init', '-q', '-b', 'main')
+git(origin, 'commit', '-q', '--allow-empty', '-m', 'init')
+git(origin, 'checkout', '-q', '-b', 'fix/theirs')
+git(origin, 'commit', '-q', '--allow-empty', '-m', 'theirs')
+theirs = git(origin, 'rev-parse', 'HEAD')
+git(origin, 'checkout', '-q', '-b', 'forked', 'main')
+git(origin, 'commit', '-q', '--allow-empty', '-m', 'from a fork')
+forked = git(origin, 'rev-parse', 'HEAD')
+git(origin, 'update-ref', 'refs/pull/7/head', forked)
+git(origin, 'checkout', '-q', 'main')
+subprocess.run(['git', 'clone', '-q', str(origin), str(root)], env=env, check=True)
+p = WorktreeProvider(root, None, 'main')
+
+made = pathlib.Path(p.add_for_pull(5, 'fix/theirs', False, under))
+print('same', made == (under / 'fix-theirs').resolve(), git(made, 'rev-parse', 'HEAD') == theirs,
+      git(made, 'rev-parse', '--abbrev-ref', '@{u}'))
+print('again', p.add_for_pull(5, 'fix/theirs', False, under) == str(made))
+
+made = pathlib.Path(p.add_for_pull(7, 'main', True, under))
+print('fork', made.name, git(made, 'rev-parse', '--abbrev-ref', 'HEAD'),
+      git(made, 'rev-parse', 'HEAD') == forked, git(root, 'rev-parse', '--abbrev-ref', 'HEAD'))
+
+# a local branch with its own commit is never reset, and nothing is added
+git(origin, 'checkout', '-q', '-b', 'fix/ours', 'main')
+git(origin, 'commit', '-q', '--allow-empty', '-m', 'remote')
+git(root, 'fetch', '-q', 'origin')
+git(root, 'branch', 'fix/ours', 'main')
+git(root, 'checkout', '-q', 'fix/ours'); git(root, 'commit', '-q', '--allow-empty', '-m', 'local')
+mine = git(root, 'rev-parse', 'HEAD'); git(root, 'checkout', '-q', 'main')
+try:
+    p.add_for_pull(9, 'fix/ours', False, under); print('diverged added')
+except RuntimeError as exc:
+    print('diverged', 'left alone' in str(exc), git(root, 'rev-parse', 'fix/ours') == mine,
+          (under / 'fix-ours').exists())
+
+# a stray folder in the way is refused, never written into
+(under / 'fix-stray').mkdir()
+git(origin, 'branch', 'fix/stray', 'main')
+try:
+    p.add_for_pull(11, 'fix/stray', False, under); print('stray added')
+except RuntimeError as exc:
+    print('stray', 'already exists' in str(exc), list((under / 'fix-stray').iterdir()))
+" 2>&1)
+expect_line() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
+expect_line "same True True origin/fix/theirs" \
+	"a same-repository pull request is checked out on its own branch, tracking origin"
+expect_line "again True" "and asked again, the existing worktree is returned rather than a second one"
+expect_line "fork pr-7 pr-7 True main" \
+	"a fork's head lands on pr-<number>, never on the local branch sharing its name"
+expect_line "diverged True True False" \
+	"a local branch with commits the pull request lacks is left alone, and no worktree is made"
+expect_line "stray True []" "a folder already in the worktree's place is refused, never written into"
 
 echo "== a merged pull request is put back even though its worktree is gone =="
 # Putting back a merged pull request recreates its removed worktree empty, since

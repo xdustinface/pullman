@@ -1268,7 +1268,31 @@ class BoardHandler(BaseHTTPRequestHandler):
         self._reply(reveal_path(payload))
 
     def _open_editor(self, payload: dict) -> None:
-        self._reply(open_in_editor(payload))
+        """Opens a pull request's worktree in the chosen editor, checking its branch out first."""
+        board = self.server.board
+        number = pr_number(payload.get("pr"))
+        tree = self._pull_worktree(board, number)
+        if tree is None or not tree.is_dir():
+            tree = self._add_pull_worktree(board, number)
+        self._reply(open_in_editor({"path": str(tree)}))
+
+    def _add_pull_worktree(self, board, number: str) -> Path:
+        pull = board.pull(number) or {}
+        branch, fork = str(pull.get("branch") or "").strip(), bool(pull.get("fork"))
+        if not branch and board.github is not None:
+            found = board.github.lookup(number) or {}
+            branch = str(found.get("headRefName") or "").strip()
+            fork = bool(found.get("isCrossRepository"))
+        provider = getattr(board, "worktrees", None)
+        if not branch or provider is None:
+            raise ActionError(f"#{number} has no branch the board can check out", 409)
+        under = todos.main_checkout(board.cfg.repo_root) / ".claude" / "worktrees"
+        try:
+            path = provider.add_for_pull(int(number), branch, fork, under)
+        except RuntimeError as exc:
+            raise ActionError(f"#{number} could not be checked out: {exc}", 409) from exc
+        board.cache.expire("worktrees")
+        return Path(path)
 
     def _project_css(self, _query: dict) -> None:
         """Serves the project's `[theme]` as a stylesheet, so the first paint is in its colours."""
@@ -1331,7 +1355,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/refresh": _refresh,
         "/api/clipboard": _clipboard,
         "/api/reveal": _reveal,
-        "/api/open-editor": _open_editor,
+        "/api/pr/open-editor": _open_editor,
     }
     # Handed the query, and read the raw body themselves.
     RAW_POST_ROUTES: ClassVar[dict[str, Callable[[BoardHandler, dict], None]]] = {

@@ -1318,9 +1318,11 @@ function renderPRView() {
   }
   if (el("pv-editor")) {
     const editor = boardEditor();
-    el("pv-editor").hidden = !editor || !(pr && pr.worktree);
+    el("pv-editor").hidden = !editor || !pr;
     el("pv-editor").textContent = editor ? `Open in ${editor.label}` : "";
-    el("pv-editor").title = pr && pr.worktree ? `Opens ${pr.worktree} to read its code` : "";
+    el("pv-editor").title = !pr ? ""
+      : pr.worktree ? `Opens ${pr.worktree} to read its code`
+      : "Checks the branch out into a new worktree, then opens it";
   }
   const pvSel = el("pv-device");
   if (pvSel) {

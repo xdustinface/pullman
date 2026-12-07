@@ -260,7 +260,9 @@ document.addEventListener("click", ev => {
   }
   if (ev.target.closest("[data-pv-editor]")) {
     const pr = prByNumber(PRVIEW);
-    if (pr && pr.worktree) postJson("/api/open-editor", { path: pr.worktree }, "the worktree could not be opened");
+    if (!pr) return;
+    if (!pr.worktree) toast(`checking #${pr.number} out into a new worktree…`);
+    postJson("/api/pr/open-editor", { pr: pr.number }, "the worktree could not be opened");
     return;
   }
   const pvRun = ev.target.closest("[data-pv-devrun]");
