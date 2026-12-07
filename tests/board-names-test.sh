@@ -13,7 +13,7 @@ ALLOWED=(
     CLAUDE.md                       # names the consumer and its old names
     pullman/actions/runs.py         # reads the old environment names
     pullman/cli.py                  # reads the old environment names
-    pullman/shell/build.sh          # reads the old environment names
+    pullman/shell/app.sh            # reads the old environment names
     pullman/shell/signing.sh        # reads the old environment names
     pullman/state.py                # moves the old state directory
     pullman/terminals.py            # reads the old environment names
