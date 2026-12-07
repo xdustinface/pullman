@@ -194,9 +194,13 @@ def follow(live) -> dict[str, str]:
         moved[session.name] = current
     # Sessions share the main checkout, so a parked session's conversation is claimed too.
     claimed = workflow.codex_ids() if waiting else set()
-    # Oldest launch first, so it claims the oldest conversation in a shared directory.
-    for session, launch in sorted(waiting, key=lambda pair: agents.launch_time(pair[1])):
-        found = agents.find_launched(launch, claimed)
+    # Launches with a prompt claim their own conversations first. Then the oldest launch
+    # goes first, so it claims the oldest conversation in a shared directory.
+    for session, launch in sorted(
+        waiting, key=lambda pair: (not pair[1].get("probe"), agents.launch_time(pair[1]))
+    ):
+        others = workflow.codex_probes(session.pr, session.kind)
+        found = agents.find_launched(launch, claimed, others)
         if found is None:
             continue
         try:

@@ -223,26 +223,45 @@ def clear_codex_launch(pr: str, kind: str) -> None:
         _store(pr, record)
 
 
+def _records():
+    """Yields every PR's id and record. An unreadable record is skipped."""
+    try:
+        paths = list(directory().glob("pr-*.json"))
+    except OSError:
+        return
+    for path in paths:
+        pr = path.stem[len("pr-") :]
+        try:
+            yield pr, _load(pr)
+        except UnreadableState:
+            continue
+
+
 def codex_ids() -> set[str]:
     """Every Codex conversation the records hold, current or replaced.
 
     A Codex launch learns its id by looking, so it must never take one of these.
-    An unreadable record is skipped.
     """
     held: set[str] = set()
-    try:
-        paths = list(directory().glob("pr-*.json"))
-    except OSError:
-        return held
-    for path in paths:
-        try:
-            record = _load(path.stem[len("pr-") :])
-        except UnreadableState:
-            continue
+    for _, record in _records():
         ids = list((record.get("claude") or {}).values())
         ids += [c for kept in (record.get("superseded") or {}).values() for c in kept or []]
         held.update(c for c in ids if isinstance(c, str) and agents.codex_id(c))
     return held
+
+
+def codex_probes(pr: str, kind: str) -> list[str]:
+    """The first-prompt openings of every other Codex launch still waiting for its id.
+
+    A conversation holding one of these belongs to that launch, so this one must not take it.
+    """
+    probes = []
+    for other, record in _records():
+        for held_kind, launch in (record.get("codex_launch") or {}).items():
+            probe = launch.get("probe") if isinstance(launch, dict) else None
+            if probe and isinstance(probe, str) and (other, held_kind) != (str(pr), kind):
+                probes.append(probe)
+    return probes
 
 
 def superseded_ids(pr: str, kind: str) -> list[str]:

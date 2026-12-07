@@ -149,6 +149,11 @@ def conversation_exists(cid: str) -> bool:
         return False
 
 
+def _launched_conversation(pr: str, kind: str, launch: dict) -> str | None:
+    """Returns the id of the conversation this kind's waiting Codex launch started, or None."""
+    return agents.find_launched(launch, workflow.codex_ids(), workflow.codex_probes(pr, kind))
+
+
 def resumable_conversation(
     pr: str, kind: str, cwd: Path, home: Path | None = None, cid: str | None = None
 ) -> bool:
@@ -161,7 +166,7 @@ def resumable_conversation(
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
     if launch is not None:
-        return agents.find_launched(launch, workflow.codex_ids()) is not None
+        return _launched_conversation(pr, kind, launch) is not None
     return conversation_age(pr, kind, cwd, home, cid) is not None
 
 
@@ -232,7 +237,7 @@ def next_agent(pr: str, kind: str, model: object) -> str:
         launch = workflow.codex_launch(pr, kind)
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
-    if launch is not None and agents.find_launched(launch, workflow.codex_ids()) is not None:
+    if launch is not None and _launched_conversation(pr, kind, launch) is not None:
         return agents.CODEX
     return _agent_for(kind, model)
 
@@ -403,7 +408,7 @@ def _record_conversation(
     # A Codex launch still waiting for its id is newer than the recorded conversation.
     launch = None if cid or fresh else workflow.codex_launch(pr, kind)
     if launch is not None:
-        found = agents.find_launched(launch, workflow.codex_ids())
+        found = _launched_conversation(pr, kind, launch)
         if found is not None:
             workflow.set_claude_id(pr, kind, found)
         elif _agent_for(kind, model) == agents.CODEX:

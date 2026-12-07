@@ -193,6 +193,21 @@ if workflow.claude_id("b0b0b0b0b0b0", "work") == held or run(line) != ["codex"]:
     raise SystemExit("took the parked session conversation: " + repr(run(line)))
 print("ok")'
 
+probe "an older launch with no prompt never takes the conversation a newer prompted launch started" '
+settings.set_model("codex")
+actions.claude._claude_command("c0c0c0c0c0c0", "work", tree, False)
+time.sleep(0.01)
+actions.claude._claude_command("d0d0d0d0d0d0", "work", tree, False, prompt="task d")
+held = rollout(tree, "task d")
+if actions.claude.resumable_conversation("c0c0c0c0c0c0", "work", tree):
+    raise SystemExit("the unprompted launch would resume the prompted launch conversation")
+conversations.follow([live("c0c0c0c0c0c0", "work"), live("d0d0d0d0d0d0", "work")])
+if workflow.claude_id("d0d0d0d0d0d0", "work") != held:
+    raise SystemExit("the prompted launch did not learn its id")
+if workflow.claude_id("c0c0c0c0c0c0", "work") or workflow.codex_launch("c0c0c0c0c0c0", "work") is None:
+    raise SystemExit("the unprompted launch stopped waiting")
+print("ok")'
+
 probe "a launch not yet written starts Codex again from its first launch time, never a stale resume" '
 settings.set_model("codex")
 actions.claude._claude_command("9", "main", tree, False)

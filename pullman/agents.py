@@ -12,6 +12,7 @@ import json
 import re
 import shutil
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 CLAUDE = "claude"
@@ -201,7 +202,12 @@ PROMPT_MATCH_GRACE = 60.0
 
 
 def find_codex_conversation(
-    cwd: Path, since: float, probe: str = "", claimed: set[str] = frozenset(), now: float = 0.0
+    cwd: Path,
+    since: float,
+    probe: str = "",
+    claimed: set[str] = frozenset(),
+    now: float = 0.0,
+    others: Sequence[str] = (),
 ) -> str | None:
     """Returns the stored id of the Codex conversation a launch in `cwd` at `since` started.
 
@@ -209,7 +215,8 @@ def find_codex_conversation(
     unclaimed one started in that directory after the launch. With a `probe` (the opening of
     the first prompt), one holding it is preferred, so two launches in one directory are not
     swapped. Past `PROMPT_MATCH_GRACE` any new one is taken, in case Codex stored the prompt
-    rewritten.
+    rewritten. A conversation holding one of `others`, the probes of other waiting launches,
+    is taken only on this launch's own probe.
     """
     now = now or time.time()
     days = {
@@ -244,11 +251,13 @@ def find_codex_conversation(
                 or str(Path(str(meta.get("cwd") or "/")).resolve()) != want
             ):
                 continue
-            found.append((started, thread, any(probe in text for text in said) if probe else True))
+            theirs = any(other in text for other in others if other for text in said)
+            holds = any(probe in text for text in said) if probe else not theirs
+            found.append((started, thread, holds, theirs))
     found.sort()
-    match = next((thread for _, thread, holds in found if holds), None)
-    if match is None and found and (not probe or now - since >= PROMPT_MATCH_GRACE):
-        match = found[0][1]
+    match = next((thread for _, thread, holds, _ in found if holds), None)
+    if match is None and (not probe or now - since >= PROMPT_MATCH_GRACE):
+        match = next((thread for _, thread, _, theirs in found if not theirs), None)
     return None if match is None else CODEX_PREFIX + match
 
 
@@ -257,14 +266,18 @@ def launch_time(launch: dict) -> float:
     return float(at) if isinstance(at, (int, float)) else 0.0
 
 
-def find_launched(launch: dict, claimed: set[str] = frozenset()) -> str | None:
+def find_launched(
+    launch: dict, claimed: set[str] = frozenset(), others: Sequence[str] = ()
+) -> str | None:
     """Returns the stored id of the conversation a recorded Codex launch started, or None.
 
-    `launch` is the record `workflow.codex_launch` returns.
+    `launch` is the record `workflow.codex_launch` returns, and `others` is what
+    `workflow.codex_probes` returns for it.
     """
     return find_codex_conversation(
         Path(str(launch.get("cwd") or "/")),
         launch_time(launch),
         str(launch.get("probe") or ""),
         claimed,
+        others=others,
     )
