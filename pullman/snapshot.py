@@ -384,7 +384,7 @@ class Board:
         panels["worktrees"] = wt_panel
 
         pulls, gh_panel = self._github_panel(gh_entry, worktrees, now)
-        pulls.extend(self._session_held_pulls(pulls))
+        pulls.extend(self._session_held_pulls(pulls, blocking=blocking))
         pulls.sort(key=lambda p: -p.number)
         open_pulls = [p for p in pulls if p.state == "OPEN"]
         panels["github"] = gh_panel
@@ -902,7 +902,7 @@ class Board:
         pulls.sort(key=lambda p: -p.number)
         return pulls
 
-    def _session_held_pulls(self, pulls: list) -> list:
+    def _session_held_pulls(self, pulls: list, *, blocking: bool = False) -> list:
         """Returns merged or closed pulls whose board sessions are still alive.
 
         The card stays until its sessions end: on Remove, or once `merged_cards` finds them all
@@ -922,13 +922,30 @@ class Board:
             if not number or not number.isdigit() or number in open_numbers or number in seen:
                 continue
             seen.add(number)
-            raw = self.github.lookup(number)
-            if not raw:
-                continue
-            pull = to_pull_request(raw, self.cfg.github)
-            if pull is not None and pull.state != "OPEN":
+            # In the background, so a restart with many merged cards does not hold the first poll.
+            entry = self.cache.get(
+                f"closed-pr-{number}",
+                float("inf"),
+                lambda number=number: self._closed_pull(number),
+                background=True,
+                blocking=blocking,
+            )
+            pull = entry.value and to_pull_request(entry.value, self.cfg.github)
+            if pull:
                 out.append(pull)
         return out
+
+    def _closed_pull(self, number: str) -> dict:
+        """Returns a merged or closed pull request's fields, or raises so the next poll asks again.
+
+        An open answer raises too, so a pull merged after this read still gets its card.
+        """
+        raw = self.github.lookup(number)
+        if not raw:
+            raise RuntimeError(f"gh could not read #{number}")
+        if str(raw.get("state") or "OPEN").upper() == "OPEN":
+            raise RuntimeError(f"#{number} is still open")
+        return raw
 
     def _pr_run_items(self, worktrees: list, pulls: list) -> list:
         """Returns pipeline runs parked on a human, as attention items.

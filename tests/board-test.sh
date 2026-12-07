@@ -3924,6 +3924,84 @@ else
     fail "worktree panel: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
 fi
 
+# A restart finds every merged pull request's sessions at once, one GitHub read each.
+printf 'name = "board-held"\nrepo_root = "%s"\n[github]\nrepo = "o/r"\n' "$REPO" >"$WORK/held.toml"
+if OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/held.toml" <<'PY' 2>&1
+import pathlib, sys, threading, time
+from pullman import config, sessions, state
+from pullman.snapshot import Board
+
+cfg = config.load(pathlib.Path(sys.argv[1]))
+state.adopt(state.default_dir(cfg.name))
+board = Board(cfg)
+board._sessions_live = lambda: [
+    sessions.Session(name=f"s{n}", pr=str(n), kind="converge", touched=0.0) for n in (7, 8, 9)
+]
+answers = {"7": "MERGED", "8": "OPEN", "9": None}
+asked = []
+lock = threading.Lock()
+
+
+def lookup(number):
+    with lock:
+        asked.append(number)
+    time.sleep(0.3)
+    state_now = answers[number]
+    return state_now and {"number": int(number), "title": f"t{number}", "state": state_now}
+
+
+board.github.lookup = lookup
+
+
+def held():
+    return sorted(p.number for p in board._session_held_pulls([]))
+
+
+bad = []
+started = time.monotonic()
+first = held()
+took = time.monotonic() - started
+if took > 0.2:
+    bad.append(f"the held pulls took {took:.2f}s, so their lookups are on the poll")
+if first:
+    bad.append(f"a cold poll drew {first} before any lookup answered")
+deadline = time.monotonic() + 5
+while time.monotonic() < deadline and held() != [7]:
+    time.sleep(0.05)
+if held() != [7]:
+    bad.append(f"once answered, the cards were {held()} rather than the merged one alone")
+if time.monotonic() - started > 0.9:
+    bad.append("the lookups ran one after another")
+
+# A merged answer is final. An open or failed one is asked again, since it can still merge.
+with lock:
+    asked.clear()
+answers.update({"8": "MERGED", "9": "CLOSED"})
+deadline = time.monotonic() + 5
+while time.monotonic() < deadline and held() != [7, 8, 9]:
+    time.sleep(0.05)
+if held() != [7, 8, 9]:
+    bad.append(f"a pull merged after its first read never got its card: {held()}")
+if "7" in asked:
+    bad.append("a merged pull was read again")
+
+# `--dump-state` has no later poll, so it waits for the answer.
+answers["10"] = "MERGED"
+board._sessions_live = lambda: [sessions.Session(name="s10", pr="10", kind="review", touched=0.0)]
+if [p.number for p in board._session_held_pulls([], blocking=True)] != [10]:
+    bad.append("a blocking snapshot left out a merged pull it had not read yet")
+
+board.close()
+if bad:
+    sys.exit("; ".join(bad))
+print("ok")
+PY
+    ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
+    pass "a merged pull request's card is read off the poll, all at once, and once"
+else
+    fail "held pulls: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
+fi
+
 section "creating a session makes it visible on the next poll"
 # The live-session list is cached, so every handler that creates, ends or restores a
 # session drops it.
