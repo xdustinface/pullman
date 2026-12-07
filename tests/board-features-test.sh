@@ -863,6 +863,84 @@ JS
 	expect 'off true "To review 0" false Review false 412,409' "a board without [review] draws no switch"
 fi
 
+section "examples/review-self-reviewed.py: approved by the bot and self-reviewed by the author"
+
+# The fake `gh` answers the GraphQL read in two pages, the second when asked for its cursor.
+mkdir -p "$WORK/sbin"
+cat >"$WORK/sbin/gh" <<'SH'
+#!/usr/bin/env bash
+case " $* " in
+*" after=next "*) cat "$WORK_PAGES/2.json" ;;
+*) cat "$WORK_PAGES/1.json" ;;
+esac
+SH
+chmod +x "$WORK/sbin/gh"
+mkdir -p "$WORK/pages"
+python3 - "$WORK/pages" <<'PY'
+import json, pathlib, sys
+out = pathlib.Path(sys.argv[1])
+HEAD, OLD = "a" * 40, "b" * 40
+COMMITTED, BEFORE, AFTER = "2026-12-01T10:00:00Z", "2026-12-01T09:00:00Z", "2026-12-01T11:00:00Z"
+def who(name, kind="User"):
+    return {"login": name, "__typename": kind}
+def review(name, state, oid=HEAD, at=AFTER, body="", kind="User"):
+    return {"author": who(name, kind), "state": state, "body": body, "submittedAt": at, "commit": {"oid": oid}}
+def comment(name, body, at=AFTER, edited=False, kind="User"):
+    return {"author": who(name, kind), "body": body, "createdAt": at, "includesCreatedEdit": edited}
+APPROVED = review("manki-review", "APPROVED", kind="Bot")
+def pr(number, *, reviews=(APPROVED,), comments=(), author="ann", draft=False, assignees=()):
+    return {"number": number, "isDraft": draft, "headRefOid": HEAD, "author": who(author),
+            "assignees": {"nodes": [who(a) for a in assignees]},
+            "commits": {"nodes": [{"commit": {"oid": HEAD, "committedDate": COMMITTED}}]},
+            "reviews": {"nodes": list(reviews)}, "comments": {"nodes": list(comments)}}
+SAID = (comment("ann", "/self-reviewed"),)
+first = [
+    pr(1, comments=SAID),
+    pr(2, comments=(comment("ann", f"/self-reviewed {HEAD}", at=BEFORE),)),
+    pr(3, reviews=(review("manki-review", "APPROVED", OLD, kind="Bot"),), comments=SAID),
+    pr(4, reviews=(APPROVED, review("manki-review", "CHANGES_REQUESTED", kind="Bot")), comments=SAID),
+    pr(5, reviews=(review("someone", "APPROVED"),), comments=SAID),
+    pr(6, comments=(comment("eve", "/self-reviewed"),)),
+    pr(7, comments=(comment("cy", "/self-reviewed"),), assignees=("cy",)),
+    pr(8, comments=(comment("ann", "/self-reviewed", edited=True),)),
+]
+second = [
+    pr(9, comments=(comment("ann", "I will post /self-reviewed later"),)),
+    pr(10, comments=(comment("ann", f"/self-reviewed {OLD}"),)),
+    pr(11, comments=(comment("ann", "/self-reviewed", at=BEFORE),)),
+    pr(12, comments=SAID, draft=True),
+    pr(13, comments=(comment("me", "/self-reviewed"),), author="me"),
+    pr(14, reviews=(APPROVED, review("me", "APPROVED")), comments=SAID),
+    pr(15, comments=(comment("ann", "  /Self Review  "),)),
+    pr(16, comments=(comment("ann", "/selfreview"),)),
+    pr(17, reviews=(APPROVED, review("ann", "COMMENTED", body="/self-review")), comments=()),
+    pr(18, comments=(comment("ann", "/self-reviewed " + "a" * 39),)),
+    pr(19, comments=(comment("ann", "/self-reviewed", kind="Bot"),), author="ann"),
+    pr(20, reviews=(APPROVED, review("me", "APPROVED", OLD)), comments=SAID),
+]
+def page(prs, more):
+    return {"data": {"viewer": {"login": "me"}, "repository": {"pullRequests": {
+        "pageInfo": {"hasNextPage": more, "endCursor": "next" if more else None}, "nodes": prs}}}}
+(out / "1.json").write_text(json.dumps(page(first, True)))
+(out / "2.json").write_text(json.dumps(page(second, False)))
+PY
+SCRIPT="$BOARD/examples/review-self-reviewed.py"
+OUT=$(WORK_PAGES="$WORK/pages" PATH="$WORK/sbin:$PATH" python3 -I "$SCRIPT" --repo a/b --approver manki-review 2>&1 |
+	python3 -c 'import json, sys; [print(e["number"], e["why"]) for e in json.load(sys.stdin)]' 2>&1)
+FLAGGED=$(printf '%s\n' "$OUT" | cut -d' ' -f1 | tr '\n' ' ')
+if [ "$FLAGGED" = "20 17 16 15 7 2 1 " ]; then
+	pass "exactly the pull requests approved on their head and self-reviewed for it are named, newest first, across pages"
+else
+	fail "named: $OUT"
+fi
+expect "1 approved by manki-review, self-reviewed by ann" "each says who approved it and who self-reviewed it"
+expect "7 approved by manki-review, self-reviewed by cy" "an assignee's self-review counts"
+expect "17 approved by manki-review, self-reviewed by ann" "and so does a review body on the head commit"
+OUT=$(WORK_PAGES="$WORK/pages" PATH="$WORK/sbin:$PATH" python3 -I "$SCRIPT" --repo a/b --approver manki-review[bot] 2>&1 | head -c 13)
+expect '[{"number": 2' "the approver may be named with its [bot] suffix"
+OUT=$(PATH="$WORK/sbin:$PATH" WORK_PAGES="$WORK/missing" python3 -I "$SCRIPT" --repo a/b --approver x 2>&1; echo "exit $?")
+expect "exit 1" "a failed read exits non-zero, so the board reports it rather than an empty list"
+
 section "the full config supplies the machine panel"
 
 # The full config supplies the reserved lanes, IDE builds and process
