@@ -418,6 +418,8 @@ class CodexDriver:
         if not thread.get("id"):
             raise AgentError("Codex opened a thread without an id")
         self.thread, self.cwd = thread["id"], Path(cwd)
+        # Applied before `_backfill`, so a live change arriving during its round trip stays.
+        self._set_state(_state_of(thread.get("status")))
         save_meta(
             self.session,
             {
@@ -430,7 +432,6 @@ class CodexDriver:
         )
         if conversation:
             self._backfill()
-        self._set_state(_state_of(thread.get("status")))
         return agents.CODEX_PREFIX + self.thread
 
     def send(self, text: str, skill: str | None = None) -> None:
@@ -880,5 +881,6 @@ class CodexDriver:
                 # An unfinished item ends live, through `item/completed`.
                 if item.get("id") not in logged and item.get("status") != "inProgress":
                     self._item_done(turn.get("id"), item, backfill=True)
-            if turn.get("status") == "inProgress":
+            # A turn that ended live during the round trip has already left the state idle.
+            if turn.get("status") == "inProgress" and self._state not in ("idle", "exited"):
                 self.turn = turn.get("id")
