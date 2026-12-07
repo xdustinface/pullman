@@ -205,6 +205,21 @@ assert report["permission_mode"] == "acceptEdits", report["permission_mode"]
 ' && pass "--json reports the missing account tool as broken, the rest as on or off" ||
     fail "doctor --json: $out"
 
+OVERLAY="$HOME/.config/pullman/rocket.toml"
+printf '[claude]\npermission_mode = "plan"\n' >"$OVERLAY"
+out="$(cd "$REPO" && pullman doctor 2>&1)"
+printf '%s\n' "$out" | contains -x "config     $CFG" && printf '%s\n' "$out" | contains -x "overlay    $OVERLAY" &&
+    pass "the personal file merged over the project's is listed after it" || fail "doctor: $out"
+out="$(cd "$REPO" && pullman doctor --json 2>&1)"
+printf '%s' "$out" | python3 -c '
+import json, sys
+report = json.load(sys.stdin)
+assert report["config"] == sys.argv[1], report["config"]
+assert report["sources"] == sys.argv[1:], report["sources"]
+assert report["permission_mode"] == "plan", report["permission_mode"]
+' "$CFG" "$OVERLAY" && pass "--json lists both in merge order" || fail "doctor --json: $out"
+rm "$OVERLAY"
+
 # Everything on PATH except the sandbox's own tools, among them the fake zmx.
 NO_ZMX="$FAKES:$(printf '%s' "$PATH" | tr ':' '\n' | grep -vx "$PULLMAN_TEST_HOME/bin" | grep -vx "$FAKES" | paste -sd: -)"
 out="$(cd "$GHREPO" && PATH="$NO_ZMX" pullman doctor 2>&1)"
