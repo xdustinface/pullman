@@ -334,7 +334,7 @@ def _user_text(message: dict) -> str:
     return ""
 
 
-def _entries_from_end(path: Path):
+def entries_from_end(path: Path):
     """Yields main-conversation entries from a transcript's tail, newest first. Raises `OSError`."""
     with path.open("rb") as fh:
         size = fh.seek(0, os.SEEK_END)
@@ -363,7 +363,7 @@ def turn_open(path: Path) -> bool | None:
     """
     queued = 0
     try:
-        for entry in _entries_from_end(path):
+        for entry in entries_from_end(path):
             kind = entry.get("type")
             if kind == "queue-operation":
                 queued += 1 if entry.get("operation") == "enqueue" else -1
@@ -425,7 +425,7 @@ def _limit_error(entry: dict) -> str | None:
 
 
 def _last_limit_error(path: Path) -> tuple[float, str] | None:
-    for entry in _entries_from_end(path):
+    for entry in entries_from_end(path):
         kind = entry.get("type")
         if kind not in ("user", "assistant"):
             continue
@@ -452,7 +452,7 @@ def conversation_model(path: Path) -> str | None:
     The launch `--model` misses `/model` switches, and an alias would pick the newest model.
     """
     try:
-        for entry in _entries_from_end(path):
+        for entry in entries_from_end(path):
             if entry.get("type") != "assistant":
                 continue
             model = (entry.get("message") or {}).get("model")
