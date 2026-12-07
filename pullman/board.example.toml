@@ -187,6 +187,16 @@ check_noise_seconds = 5.0
 # converge = "/converge {pr}"
 # rebase   = "/rebase {base}"
 # merge    = "/merge {pr}"
+#
+# Buttons of your own, drawn after Rebase. Each press starts a fresh session of
+# the button's own (`<name>-pr-<n>-<id>`) in the main checkout and types the
+# command into it. `id` is 1 to 12 lowercase letters and names that session.
+# `hint` is optional and shows on hover.
+# [[actions.buttons]]
+# id      = "audit"
+# label   = "PR Audit"
+# command = "/pr-audit {pr}"
+# hint    = "Read-only audit: mixed concerns and test quality"
 
 # ---------------------------------------------------------------------------
 # New work: what a work prompt is typed after.

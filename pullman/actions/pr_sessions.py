@@ -116,13 +116,28 @@ def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
     )
 
 
+def action_spec(action: str, actions: ActionsConfig) -> dict:
+    """Returns how `action` runs: a built-in `SESSION_ACTIONS` entry or a configured button.
+
+    A configured button gets a fresh session of its own kind in the main checkout,
+    so it never sits beside a converge in the branch's worktree. It leaves the
+    recorded review verdict alone.
+    """
+    if action in SESSION_ACTIONS:
+        return SESSION_ACTIONS[action]
+    if actions.button(action) is not None:
+        return {"kind": action, "typed": True, "fresh": True, "home": "repo", "keeps_review": True}
+    known = [*SESSION_ACTIONS, *(b.id for b in actions.buttons)]
+    raise ActionError(f"action must be one of {', '.join(known)}")
+
+
 def typed_command(action: str, pr: str, actions: ActionsConfig, pulls: list[dict]) -> str | None:
     """Returns the text a typed action sends, or None for an untyped action.
 
     Refused when `[actions]` names no command, or the command needs a branch the
     board has not read for this pull request.
     """
-    if not SESSION_ACTIONS[action].get("typed"):
+    if not action_spec(action, actions).get("typed"):
         return None
     command = actions.command(action)
     if command is None:
@@ -157,11 +172,9 @@ def session_action(
     """
     pr = pr_number(payload.get("pr"))
     action = str(payload.get("action", "open")).strip()
-    if action not in SESSION_ACTIONS:
-        raise ActionError(f"action must be one of {', '.join(SESSION_ACTIONS)}")
-
-    spec = SESSION_ACTIONS[action]
-    send = typed_command(action, pr, actions or ActionsConfig(), pulls or [])
+    actions = actions or ActionsConfig()
+    spec = action_spec(action, actions)
+    send = typed_command(action, pr, actions, pulls or [])
     # A stacked pull request's base keeps moving, so it converges only once it
     # targets the trunk. Reopening a saved converge conversation stays allowed.
     if action == "converge" and pulls:
@@ -222,7 +235,7 @@ def session_action(
         if spec["fresh"] or wanted_cid:
             refuse_busy_replace(pr, spec["kind"], engine, bool(payload.get("force")))
             # The recorded verdict belongs to the review being replaced.
-            if spec["fresh"]:
+            if spec["fresh"] and not spec.get("keeps_review"):
                 workflow.clear_review(pr)
             # Restart rather than ensure, which would attach to the running conversation.
             name = engine.restart(pr, where, command, spec["kind"])

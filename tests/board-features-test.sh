@@ -107,6 +107,22 @@ for bad, what in (("preset = \"nope\"", "preset"), ("review = \"/look {head}\"",
         print("accepted", what)
     except config.ConfigError as exc:
         print("refused", what)
+button = lambda bid="audit", label="PR Audit", command="/pr-audit {pr}", extra="": (
+    f"[[actions.buttons]]\nid = \"{bid}\"\nlabel = \"{label}\"\ncommand = \"{command}\"\n{extra}")
+custom = load("name = \"rocket\"\n[actions]\npreset = \"claude-toolbox\"\n" + button(extra="hint = \"look\"\n") + button("lint", "Lint", "/lint {branch}"))
+print("buttons", custom.actions.buttons, custom.actions.command("audit"), custom.actions.command("lint"))
+print("buttons on", on(custom) == on(load("name = \"rocket\"\n[actions]\npreset = \"claude-toolbox\"\n")))
+for bad, what in (
+    (button("review"), "built-in id"), (button("open"), "open id"), (button("main"), "main id"),
+    (button("coordinator"), "board session id"), (button("Audit"), "uppercase id"), (button("pr-audit"), "hyphen id"),
+    (button() + button(), "duplicate id"), (button(label=" "), "blank label"), (button(command="/a {head}"), "unknown field"),
+    ("[[actions.buttons]]\nid = \"audit\"\nlabel = \"PR Audit\"\n", "missing command"), ("buttons = \"audit\"\n", "not a list"),
+):
+    try:
+        load("name = \"rocket\"\n[actions]\n" + bad)
+        print("accepted", what)
+    except config.ConfigError as exc:
+        print("refused", what)
 ')
 expect "none {} None" "with no [actions] or [work], no button types a command and no prefix is offered"
 expect "preset [('converge', '/converge'), ('fix', '/fix'), ('merge', '/merge {pr}'), ('rebase', '/rebase {base}'), ('review', '/check {pr}')]" \
@@ -116,6 +132,12 @@ expect "mixed on ['converge', 'fix', 'rebase', 'review', 'work_prefix']" "and th
 expect "only ['review']" "a single command turns on a single button"
 for what in preset field type; do
 	expect "refused $what" "an [actions] $what that cannot be typed is refused"
+done
+expect "buttons (ActionButton(id='audit', label='PR Audit', hint='look'), ActionButton(id='lint', label='Lint', hint='')) /pr-audit {pr} /lint {branch}" \
+	"[[actions.buttons]] adds buttons in order, each typing its own command, the hint optional"
+expect "buttons on True" "and a configured button turns on no feature"
+for what in "built-in id" "open id" "main id" "board session id" "uppercase id" "hyphen id" "duplicate id" "blank label" "unknown field" "missing command" "not a list"; do
+	expect "refused $what" "a button is refused for: $what"
 done
 
 OUT=$(py '
@@ -149,6 +171,24 @@ branchy = config.ActionsConfig({"rebase": "/sync {branch} onto {base}"})
 engine = Engine()
 actions.pr_sessions.session_action(tree, {"pr": "7", "action": "rebase"}, cwd=tree, engine=engine, pulls=pulls, actions=branchy)
 print("branch", engine.sent)
+from pullman import workflow
+class Restarts(Engine):
+    def restart(self, pr, cwd, cmd, kind):
+        self.where = (cwd, kind)
+        return f"rocket-pr-{pr}-{kind}"
+withbutton = load("name = \"rocket\"\n[actions]\npreset = \"claude-toolbox\"\n[[actions.buttons]]\nid = \"audit\"\nlabel = \"PR Audit\"\ncommand = \"/pr-audit {pr} {branch}\"\n").actions
+branch_tree = work / "wt-7"
+branch_tree.mkdir()
+workflow.record_review("7", "ready", "abc123", "no findings")
+engine = Restarts()
+res = actions.pr_sessions.session_action(tree, {"pr": "7", "action": "audit"}, cwd=branch_tree, engine=engine, pulls=pulls, actions=withbutton)
+print("button", engine.sent, "|", engine.where[1], engine.where[0] == todos.main_checkout(tree), "|", res.command[0], "|", workflow.review_text("7"))
+for acts in (toolbox, withbutton):
+    try:
+        actions.pr_sessions.session_action(tree, {"pr": "7", "action": "lint"}, cwd=tree, engine=Engine(), pulls=pulls, actions=acts)
+        print("unknown ran")
+    except actions.common.ActionError as exc:
+        print("unknown", exc.status, "audit" in str(exc))
 for label, acts, wanted in (("unset", config.ActionsConfig(), pulls), ("unknown base", toolbox, [])):
     engine = Engine()
     try:
@@ -173,6 +213,10 @@ expect "fix /fix" "Fix types its command"
 expect "rebase /rebase dev" "Rebase onto {base} types the PR's own base branch"
 expect "merge /merge 7" "Merge types its command"
 expect "branch /sync feat/x onto dev" "{branch} is the PR's own branch"
+expect "button /pr-audit 7 feat/x | audit True | rocket-pr-7-audit | no findings" \
+	"a configured button types its command into a fresh session of its own in the main checkout, and keeps the review verdict"
+expect "unknown 400 False" "an action no button names is refused"
+expect "unknown 400 True" "and the refusal lists the configured buttons with the built-in ones"
 expect "unset 404 None" "an action with no command is refused before anything is typed"
 expect "unknown base 409 None" "a template naming a branch the board has not read is refused rather than typed half-filled"
 expect "open None" "the plain Claude button needs no command"
@@ -340,6 +384,7 @@ const ids = ["pv-act-review", "pv-act-fix", "pv-act-converge", "pv-act-rebase", 
 console.log("pr", ids.filter(i => !el(i).hidden).join(" ") || "none");
 const body = el("prviewbody").innerHTML;
 console.log("typed", body.includes("Types /check 412"), body.includes("Types /rebase main"), el("pv-merge").title, "|", el("pv-gate").title);
+console.log("custom", body.includes('id="pv-act-audit"') && body.includes(">PR Audit</button>"), body.includes("Read-only audit of the pull request. Types /pr-audit 412"));
 renderMachine(); renderWorkPrefix();
 console.log("deck", el("panel-machine").hidden, el("panel-mq").hidden, String(el("deckmain").classList) || "none",
   el("todo-pr-label").hidden, el("todo-pr-prefix").textContent || "none", el("chrome-fixture").hidden);
@@ -349,12 +394,14 @@ JS
 	OUT=$(draw_pr_view '?fixture=1')
 	expect "pr pv-act-review pv-act-fix pv-act-converge pv-act-rebase pv-merge pv-gate pv-devrun pv-device" \
 		"with every feature on, the PR view draws every button and the device picker"
+	expect "custom true true" "a configured button is drawn after Rebase with its label, and says the command it types"
 	expect "typed true true Types /merge 412 | Runs make gate in the branch's worktree" "and each one says the command it types or runs"
 	expect "deck false false none false /pr false" "the machine panel, merge queue, prefix switch and demo switch are all drawn"
 	expect "machine false true" "and the machine panel says nothing about what is not configured"
 
 	OUT=$(draw_pr_view '?fixture=1&features=github')
 	expect "pr none" "with none configured, the PR view draws no Review, Fix, Converge, Rebase, Merge, gate or run controls"
+	expect "custom false false" "and no button of its own"
 	expect "deck true false no-machine true none false" "the machine panel and prefix switch are not drawn, and the queue takes the width"
 	OUT=$(draw_pr_view '?fixture=1&features=machine,lanes')
 	expect "deck false true no-mq true none false" "a board with no merge queue gives its column to the others"

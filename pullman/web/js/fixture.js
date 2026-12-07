@@ -17,7 +17,9 @@ function makeFixture(calm) {
     sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" },
     actions: {
       review: "/check {pr}", fix: "/fix", converge: "/converge {pr}", rebase: "/rebase {base}", merge: "/merge {pr}",
+      audit: "/pr-audit {pr}",
     },
+    buttons: [{ id: "audit", label: "PR Audit", hint: "Read-only audit of the pull request" }],
     work_prefix: "/pr ", gate_run: "make gate",
   };
   // Every feature is on unless `?features=a,b` names a subset.
@@ -47,7 +49,11 @@ function makeFixture(calm) {
     if (!features.to_review) snap.review_pulls = [];
     if (!features.providers) for (const key of Object.keys(snap.panels)) if (key.startsWith("exec:")) delete snap.panels[key];
     if (!features.lanes) snap.capabilities = {};
-    for (const key of Object.keys(project.actions)) if (!features[key]) delete project.actions[key];
+    // A configured button is no feature, so only the full fixture keeps it.
+    if (only !== null) project.buttons = [];
+    const buttonIds = project.buttons.map(b => b.id);
+    for (const key of Object.keys(project.actions))
+      if (!features[key] && !buttonIds.includes(key)) delete project.actions[key];
     if (!features.work_prefix) project.work_prefix = null;
     if (!features.gate) project.gate_run = null;
     return snap;

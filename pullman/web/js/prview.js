@@ -477,9 +477,16 @@ const PR_ACTIONS = [
   { id: "rebase", label: "Rebase", hint: "Rebase onto the base branch" },
 ];
 
+// The built-in buttons, then the ones `[[actions.buttons]]` adds after them.
+function prActions() {
+  const custom = (((STATE && STATE.project) || {}).buttons || []).map(b => ({ ...b, custom: true }));
+  return PR_ACTIONS.concat(custom);
+}
+
 function prActionHint(spec, pr) {
   const typed = spec.id === "open" ? "" : actionCommand(spec.id, pr);
-  return typed ? `${spec.hint}. Types ${typed}` : spec.hint;
+  if (!typed) return spec.hint;
+  return spec.hint ? `${spec.hint}. Types ${typed}` : `Types ${typed}`;
 }
 
 // A pull request waiting on the reader's review opens the same view.
@@ -1204,8 +1211,8 @@ function renderPRView() {
         <div class="rlogwrap term">
           <header><span class="t">Session</span>
             <span class="chip mono" id="pv-live"></span>
-            ${PR_ACTIONS.map(a => `
-              <button class="rbtn tiny" id="pv-act-${a.id}" data-pv-act="${a.id}" title="${esc(prActionHint(a, pr))}">${a.label}</button>
+            ${prActions().map(a => `
+              <button class="rbtn tiny" id="pv-act-${a.id}" data-pv-act="${a.id}" title="${esc(prActionHint(a, pr))}">${esc(a.label)}</button>
             `).join("")}
             <span class="sp"></span>
             <select class="rbtn tiny" id="pv-device" title="Which device to run this PR on"></select>
@@ -1300,9 +1307,10 @@ function renderPRView() {
   if (pvDismiss) pvDismiss.hidden = !gone || WF_BUSY.has(String(PRVIEW));
   // A button with no configured command is not drawn. Converge also needs the
   // branch's worktree, so it is withheld without one.
-  for (const a of PR_ACTIONS) {
+  for (const a of prActions()) {
     const b = el(`pv-act-${a.id}`);
-    if (b && a.id !== "open") b.hidden = !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree));
+    if (b && a.id !== "open" && !a.custom)
+      b.hidden = !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree));
   }
   if (el("pv-device")) el("pv-device").hidden = !feature("app_run");
   if (el("pv-devrun")) el("pv-devrun").hidden = !feature("app_run");
@@ -1394,7 +1402,7 @@ function applyPrActionBusy() {
   document.querySelectorAll("[data-pv-act]").forEach(b => {
     b.disabled = busy;
     const armed = PR_ACTION_ARMED.has(`${PRVIEW}:${b.dataset.pvAct}`);
-    const spec = PR_ACTIONS.find(a => a.id === b.dataset.pvAct);
+    const spec = prActions().find(a => a.id === b.dataset.pvAct);
     b.classList.toggle("armed", armed);
     if (spec) {
       b.textContent = armed ? `${spec.label} anyway?` : spec.label;

@@ -423,13 +423,26 @@ def expand(command: str, values: dict[str, str]) -> str:
 
 
 @dataclass(frozen=True)
+class ActionButton:
+    """A PR button the config adds. `id` names its action and its session kind."""
+
+    id: str
+    label: str
+    hint: str = ""
+
+
+@dataclass(frozen=True)
 class ActionsConfig:
-    """The command each PR button types, by `ACTION_KEYS` key."""
+    """The command each PR button types, by `ACTION_KEYS` key or `ActionButton` id."""
 
     commands: dict[str, str] = field(default_factory=dict)
+    buttons: tuple[ActionButton, ...] = ()
 
     def command(self, key: str) -> str | None:
         return self.commands.get(key)
+
+    def button(self, key: str) -> ActionButton | None:
+        return next((b for b in self.buttons if b.id == key), None)
 
 
 @dataclass(frozen=True)
@@ -793,16 +806,55 @@ def _actions(table: object, source: Path | None) -> ActionsConfig:
         if not value.strip():
             commands.pop(key, None)
             continue
-        unknown = template_fields(value) - set(TEMPLATE_FIELDS)
-        if unknown:
+        commands[key] = _typed_command(where, key, value)
+    buttons = _buttons(table.get("buttons", []), where)
+    commands.update({b.id: command for b, command in buttons})
+    return ActionsConfig(commands=commands, buttons=tuple(b for b, _ in buttons))
+
+
+def _typed_command(where: str, key: str, value: str) -> str:
+    """`value` as a command a button may type, or a `ConfigError` saying why not."""
+    unknown = template_fields(value) - set(TEMPLATE_FIELDS)
+    if unknown:
+        raise ConfigError(
+            f"{where}: {key} names {{{sorted(unknown)[0]}}}, but a command can only use "
+            + ", ".join(f"{{{f}}}" for f in TEMPLATE_FIELDS)
+        )
+    if "\n" in value or "\r" in value:
+        raise ConfigError(f"{where}: {key} must be one line")
+    return value
+
+
+def _buttons(entries: object, where: str) -> list[tuple[ActionButton, str]]:
+    """The `[[actions.buttons]]` entries, each with the command it types."""
+    if not isinstance(entries, list):
+        raise ConfigError(f"{where}: buttons must be a list of [[actions.buttons]] tables")
+    taken = {*ACTION_KEYS, "open"}
+    buttons: list[tuple[ActionButton, str]] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ConfigError(f"{where}: each button must be a [[actions.buttons]] table")
+        values = {}
+        for key in ("id", "label", "command", "hint"):
+            optional = key == "hint"
+            value = entry.get(key, "" if optional else None)
+            if not isinstance(value, str) or (not optional and not value.strip()):
+                wanted = "a string" if optional else "a non-empty string"
+                raise ConfigError(f"{where}: a button's {key} must be {wanted}")
+            values[key] = value.strip()
+        bid = values["id"]
+        # The id names the button's session too, so it obeys the session name rules.
+        if not sessions.is_pr_kind(bid):
             raise ConfigError(
-                f"{where}: {key} names {{{sorted(unknown)[0]}}}, but a command can only use "
-                + ", ".join(f"{{{f}}}" for f in TEMPLATE_FIELDS)
+                f"{where}: button id {bid!r} must be 1 to 12 lowercase letters, "
+                "and not main, work or a board session's name"
             )
-        if "\n" in value or "\r" in value:
-            raise ConfigError(f"{where}: {key} must be one line")
-        commands[key] = value
-    return ActionsConfig(commands=commands)
+        if bid in taken:
+            raise ConfigError(f"{where}: button id {bid!r} names another button already")
+        taken.add(bid)
+        command = _typed_command(where, f"button {bid}", values["command"])
+        buttons.append((ActionButton(bid, values["label"], values["hint"]), command))
+    return buttons
 
 
 def _claude(table: object, repo_root: Path, source: Path | None) -> ClaudeConfig:
