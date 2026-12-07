@@ -505,7 +505,9 @@ for name, screen in (("idle", IDLE), ("idle inline", INLINE_IDLE)):
         raise SystemExit("an " + name + " Codex reads as busy")
 for name, screen in (("working", WORKING), ("queued", QUEUED), ("drafting", DRAFT),
                      ("streaming inline", INLINE_STREAMING), ("queued inline", INLINE_QUEUED),
-                     ("drafting inline", INLINE_DRAFT)):
+                     ("drafting inline", INLINE_DRAFT),
+                     ("titled", WORKING.replace("Create note.txt with hi", "Add a button to submit the form")),
+                     ("titled inline", INLINE_QUEUED.replace("Create note2.txt", "Add a button to submit the form"))):
     if attention.waiting_for_a_human(screen, agents.CODEX):
         raise SystemExit("a " + name + " Codex reads as waiting")
     if attention.ready_for_a_prompt(screen, agents.CODEX) != (False, "it is working"):

@@ -42,9 +42,10 @@ CODEX_SPINNER = re.compile(r"· [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏](?: ·|\s*$)")
 # listed between the two.
 CODEX_STATUS_ROWS = 12
 # Codex replaces its input row with a view while it waits on an answer, and the view's caret
-# marks the chosen option. These footers name the view: an approval or a popup, a question or
-# a tool's form, a picker, and the folder-trust screen.
-CODEX_MENU_HINTS = ("to confirm or", "to submit", "enter select", "enter continue")
+# marks the chosen option. The view's last row is a footer naming it: an approval or a popup, a
+# question or a tool's form, a picker, and the folder-trust screen. Only that row is read, since
+# the status line under the input row carries the thread title, which is the user's own text.
+CODEX_MENU_HINTS = ("enter to confirm or", "enter to submit", "enter select", "enter continue")
 
 # What a screen shows: a prompt at rest, or a choice awaiting an answer. Anything else is work.
 AT_REST = "at rest"
@@ -105,7 +106,7 @@ def _codex_reading(rows: list[str]) -> str | None:
     if caret is None:
         return None
     below = rows[caret + 1 :]
-    if any(hint in row for row in below for hint in CODEX_MENU_HINTS):
+    if below and any(hint in below[-1] for hint in CODEX_MENU_HINTS):
         return CHOOSING
     if not any(hint in row for row in below for hint in CODEX_HINTS):
         return None
