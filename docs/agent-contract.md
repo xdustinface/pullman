@@ -21,7 +21,7 @@ Every event is one JSON object with the same envelope:
 | --- | --- | --- |
 | `state` | `state` | The conversation's state changed. Sent only on a change. |
 | `turn.start` | `turn` | The agent started working on a prompt. |
-| `turn.end` | `turn`, `status`, `error`? | The turn ended: `completed`, `interrupted` or `failed`. |
+| `turn.end` | `turn`, `status`, `error`?, `backfill`? | The turn ended: `completed`, `interrupted` or `failed`. |
 | `message.delta` | `turn`, `item`, `text` | A piece of a message still being written. |
 | `message` | `turn`, `item`, `role`, `text`, `phase`?, `backfill`? | A whole message. `role` is `user` or `assistant`. Codex marks assistant messages `commentary` or `final_answer` in `phase`. |
 | `tool.start` | `turn`, `item`, `kind`, `title`, details | The agent started a tool call. |
@@ -76,7 +76,7 @@ Every event is appended to `agents/<session>.ndjson` in the board's state direct
 
 Beside the log, `agents/<session>.json` records what a reattach needs: the agent, its conversation id, the directory, the model and the mode. `CodexDriver.reattach(session)` reads it and resumes the conversation.
 
-While no board listened, the conversation may have gone on, for example in Codex's own terminal. On reattach, the driver logs every finished message and tool call of the turns the log never saw end, marked `backfill: true`. Deltas from that time are not recovered. Opening a conversation the log has never seen replays its recent turns the same way.
+While no board listened, the conversation may have gone on, for example in Codex's own terminal. On reattach, the driver logs every finished message and tool call of the turns the log never saw end, and the end of each such turn that has finished, all marked `backfill: true`. A turn ended this way is not read again on the next reattach. Deltas from that time are not recovered. Opening a conversation the log has never seen replays its recent turns the same way.
 
 Codex saves a conversation only once it has had a turn, so one opened and left without a prompt cannot be resumed.
 

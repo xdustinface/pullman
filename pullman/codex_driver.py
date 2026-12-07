@@ -873,7 +873,7 @@ class CodexDriver:
             self._emit("tool.end", turn=turn, item=item.get("id"), **fields, **extra)
 
     def _backfill(self) -> None:
-        """Logs the finished messages and tool calls of turns the log does not hold.
+        """Logs the finished messages, tool calls and turn ends of turns the log does not hold.
 
         Those happened while nobody here listened, such as in Codex's own terminal. Turns are
         read newest first and the reading stops at the first turn the log saw end.
@@ -903,6 +903,11 @@ class CodexDriver:
                 # An unfinished item ends live, through `item/completed`.
                 if item.get("id") not in logged and item.get("status") != "inProgress":
                     self._item_done(turn.get("id"), item, backfill=True)
+            if turn.get("status") in TURN_ENDS:
+                fields = {"turn": turn.get("id"), "status": TURN_ENDS[turn["status"]]}
+                if turn.get("error"):
+                    fields["error"] = turn["error"].get("message")
+                self._emit("turn.end", **fields, backfill=True)
             # A turn that ended live during the round trip has already left the state idle.
             if turn.get("status") == "inProgress" and self._state not in ("idle", "exited"):
                 self.turn = turn.get("id")
