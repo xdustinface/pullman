@@ -228,16 +228,23 @@ class GitHubPRProvider:
         if cached is not None:
             return cached
         try:
-            raw = run(
-                ["gh", "pr", "view", number, "--repo", self.cfg.repo, "--json", FIELDS],
-                timeout=30,
-            )
-            payload = json.loads(raw)
-        except (RuntimeError, ValueError, OSError):
-            return None
-        if not isinstance(payload, dict):
+            payload = self.view(number)
+        except (RuntimeError, OSError):
             return None
         self._lookups[number] = payload
+        return payload
+
+    def view(self, number: str) -> dict:
+        """Returns one pull request by number, read now, or raises RuntimeError."""
+        raw = run(
+            ["gh", "pr", "view", number, "--repo", self.cfg.repo, "--json", FIELDS], timeout=30
+        )
+        try:
+            payload = json.loads(raw)
+        except ValueError as exc:
+            raise RuntimeError(f"gh returned output that is not JSON: {exc}") from exc
+        if not isinstance(payload, dict):
+            raise RuntimeError(f"gh returned something other than pull request #{number}")
         return payload
 
     def detail(self, number: str) -> dict | None:
