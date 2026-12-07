@@ -105,6 +105,20 @@ limit = 100
 check_noise_seconds = 5.0
 
 # ---------------------------------------------------------------------------
+# Pull requests waiting on your review, behind a switch in the merge queue.
+# ---------------------------------------------------------------------------
+# `command` decides which open pull requests need you, and the merge queue's
+# "To review" switch swaps its columns for one list of them. It runs in the main
+# checkout every `ttl` seconds and prints a JSON list, `why` being optional:
+#   [{"number": 1611, "why": "approved by manki-review, self-reviewed"}]
+# With `[github] author` set, each of those pull requests is read on its own, so
+# the list shows other people's work too. Needs [github].
+# `examples/review-self-reviewed.py` in Pullman's repository is one such command.
+# [review]
+# command = ["python3", "scripts/needs-my-review.py"]
+# ttl     = 300
+
+# ---------------------------------------------------------------------------
 # Worktrees: which ones exist, and whether each is dirty.
 # ---------------------------------------------------------------------------
 # [worktrees]

@@ -192,6 +192,7 @@
         <span class="sp"></span>
         <input class="logfilter" id="mqq" placeholder="Search…" autocomplete="off">
         <!-- In the header, so it stays once the column it hides is gone. -->
+        <button class="rbtn tiny" id="review-toggle" data-review-only="toggle" hidden></button>
         <button class="rbtn tiny" id="stacked-toggle" data-stacked="toggle"></button>
         <button class="rbtn tiny" id="stale-toggle" data-stale="toggle"></button>
         <!-- The merge queue is cached for tens of seconds, so it can be refreshed by hand. -->
@@ -202,7 +203,7 @@
       </header>
       <div class="caveat" id="mq-caveat"></div>
       <div class="buckets" id="buckets">
-        <div class="bucket ready"><h3>Review<span class="c" id="c-ready"></span></h3><div class="list" id="b-ready"></div></div>
+        <div class="bucket ready"><h3><span id="h-ready">Review</span><span class="c" id="c-ready"></span></h3><div class="list" id="b-ready"></div></div>
         <div class="bucket active"><h3>In progress<span class="c" id="c-active"></span></h3><div class="list" id="b-active"></div></div>
         <div class="bucket stale"><h3>Stale<span class="c" id="c-stale"></span></h3><div class="list" id="b-stale"></div></div>
       </div>

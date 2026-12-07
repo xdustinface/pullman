@@ -60,6 +60,7 @@ from .providers.processes import (
     serves_slotted_gradle,
     subtree_pids,
 )
+from .providers.review import ReviewProvider
 from .providers.slots import SlotPoolProvider, typical_holds
 from .providers.trunkred import TrunkRedProvider
 from .providers.worktrees import WorktreeProvider
@@ -111,6 +112,12 @@ class Board:
             else None
         )
         self.github = GitHubPRProvider(cfg.github) if cfg.github else None
+        # `[review]` needs `[github]`, which config refuses to load without.
+        self.review = (
+            ReviewProvider(cfg.review, self.github, todos.main_checkout(cfg.repo_root))
+            if cfg.review and self.github
+            else None
+        )
         self._live_sessions: tuple[float, list] = (0.0, [])
         # Bumped by `forget_sessions`. A read already under way stores its answer
         # only if this has not moved, so it cannot put a removed card back.
@@ -261,8 +268,14 @@ class Board:
     # -- the snapshot ------------------------------------------------------
 
     def pull(self, number: str) -> dict | None:
-        """Returns the pull request numbered `number` in the current snapshot, or None."""
-        return find_pull(self.snapshot().get("pulls") or [], number)
+        """Returns the pull request numbered `number` in the current snapshot, or None.
+
+        A pull request waiting on the operator's review counts, since its view opens too.
+        """
+        snap = self.snapshot()
+        return find_pull(snap.get("pulls") or [], number) or find_pull(
+            snap.get("review_pulls") or [], number
+        )
 
     def snapshot(self, *, blocking: bool = False) -> dict:
         """Returns the whole board, assembled from the panel caches.
@@ -375,6 +388,9 @@ class Board:
         pulls.sort(key=lambda p: -p.number)
         open_pulls = [p for p in pulls if p.state == "OPEN"]
         panels["github"] = gh_panel
+        review_pulls, panels["review"] = self._review_panel(
+            open_pulls, worktrees, now, blocking=blocking
+        )
 
         if self.appruns is not None:
             panels["appruns"] = self._panel(
@@ -483,6 +499,8 @@ class Board:
                 "items": items,
                 "worktrees": worktrees,
                 "pulls": pulls,
+                # Apart from `pulls`, so nothing steers, gates or readies someone else's work.
+                "review_pulls": review_pulls,
                 "appRunLanes": self._app_run_lanes(),
                 # Separate from the workflow map, which omits idle pulls that can be pinned.
                 "pins": [str(p.number) for p in pulls if workflow.pinned(str(p.number))],
@@ -783,33 +801,7 @@ class Board:
                 "no GitHub repo is configured, so open pull requests cannot be shown",
             )
         cfg = self.cfg.github
-        raw = entry.value or {}
-        pulls = []
-        by_branch = {w.branch: w for w in worktrees if w.branch}
-        by_head = {w.head: w for w in worktrees if w.head}
-        for record in raw.get("pulls") or []:
-            pull = to_pull_request(record, cfg)
-            if pull is None:
-                continue
-            # A fork's branch name says nothing about a local branch of that name,
-            # so a fork's pull request is matched by head commit only.
-            worktree = (None if pull.fork else by_branch.get(pull.branch)) or by_head.get(
-                pull.head_sha
-            )
-            pull = attach_worktree(pull, worktree, cfg, now)
-            if worktree is not None and pull.branch:
-                run = prruns.load(worktree.path, pull.branch, worktree.tree_hash)
-                if run is not None:
-                    pull = dataclasses.replace(pull, pr_run=run)
-            local = getattr(worktree, "head", None) if worktree is not None else None
-            pull = dataclasses.replace(
-                pull,
-                local_head={"sha": local} if local else None,
-                remote_head={"sha": pull.head_sha} if pull.head_sha else None,
-            )
-            pulls.append(pull)
-        pulls = describe_heads(pulls, self.cfg.repo_root)
-        pulls.sort(key=lambda p: -p.number)
+        pulls = self._cards((entry.value or {}).get("pulls") or [], worktrees, now)
         panel = Panel(
             name="github",
             title="merge queue",
@@ -832,6 +824,79 @@ class Board:
             },
         )
         return pulls, panel
+
+    def _review_panel(
+        self, open_pulls: list, worktrees: list, now: float, *, blocking: bool
+    ) -> tuple[list, Panel]:
+        """Returns the open pull requests `[review] command` names, and its panel.
+
+        `why` holds each one's reason by number. `missing` names the ones neither list
+        holds, such as one merged since the command last ran.
+        """
+        if self.review is None:
+            return [], self._absent("review", "to review", "no [review] command is configured")
+        entry = self.cache.get(
+            "review",
+            self.review.cfg.ttl,
+            self.review.read,
+            background=True,
+            blocking=blocking,
+            persist=True,
+        )
+        value = entry.value or {}
+        named = value.get("flagged") or []
+        records = value.get("pulls")
+        source = open_pulls if records is None else self._cards(records, worktrees, now)
+        by_number = {p.number: p for p in source if p.state == "OPEN"}
+        wanted = [e["number"] for e in named]
+        pulls = sorted((by_number[n] for n in wanted if n in by_number), key=lambda p: -p.number)
+        panel = Panel(
+            name="review",
+            title="to review",
+            present=True,
+            ok=entry.error is None and entry.value is not None,
+            ts=entry.ts,
+            stale=entry.stale,
+            error=entry.error,
+            ttl=self.review.cfg.ttl,
+            data={
+                "why": {str(e["number"]): e["why"] for e in named if e.get("why")},
+                "missing": [n for n in wanted if n not in by_number],
+                "loading": entry.loading and entry.value is None,
+            },
+        )
+        return pulls, panel
+
+    def _cards(self, records: list, worktrees: list, now: float) -> list[PullRequest]:
+        """Returns `gh`'s pull request records as cards joined to their worktrees, newest first."""
+        cfg = self.cfg.github
+        pulls = []
+        by_branch = {w.branch: w for w in worktrees if w.branch}
+        by_head = {w.head: w for w in worktrees if w.head}
+        for record in records:
+            pull = to_pull_request(record, cfg)
+            if pull is None:
+                continue
+            # A fork's branch name says nothing about a local branch of that name,
+            # so a fork's pull request is matched by head commit only.
+            worktree = (None if pull.fork else by_branch.get(pull.branch)) or by_head.get(
+                pull.head_sha
+            )
+            pull = attach_worktree(pull, worktree, cfg, now)
+            if worktree is not None and pull.branch:
+                run = prruns.load(worktree.path, pull.branch, worktree.tree_hash)
+                if run is not None:
+                    pull = dataclasses.replace(pull, pr_run=run)
+            local = getattr(worktree, "head", None) if worktree is not None else None
+            pull = dataclasses.replace(
+                pull,
+                local_head={"sha": local} if local else None,
+                remote_head={"sha": pull.head_sha} if pull.head_sha else None,
+            )
+            pulls.append(pull)
+        pulls = describe_heads(pulls, self.cfg.repo_root)
+        pulls.sort(key=lambda p: -p.number)
+        return pulls
 
     def _session_held_pulls(self, pulls: list) -> list:
         """Returns merged or closed pulls whose board sessions are still alive.

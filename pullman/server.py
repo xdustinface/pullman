@@ -535,7 +535,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         board = self.server.board
         # The PR's own worktree when known, so commands act on that branch.
         tree = self._pull_worktree(board, pr_number(payload.get("pr")))
-        pulls = board.snapshot().get("pulls") or []
+        snap = board.snapshot()
+        pulls = (snap.get("pulls") or []) + (snap.get("review_pulls") or [])
         result = session_action(
             board.cfg.repo_root, payload, cwd=tree, pulls=pulls, actions=board.cfg.actions
         )
@@ -1204,6 +1205,9 @@ class BoardHandler(BaseHTTPRequestHandler):
         }
         key = keys.get(name, name)
         expired = self.server.board.cache.expire(key)
+        # The review list is part of the merge queue, so its Refresh reads both.
+        if key == "github":
+            self.server.board.cache.expire("review")
         self._json(HTTPStatus.OK, {"ok": True, "provider": name, "had_cache": expired})
 
     def _settings(self, payload: dict) -> None:

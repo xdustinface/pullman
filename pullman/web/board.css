@@ -822,6 +822,9 @@ button { font: inherit; color: inherit; }
 /* Removed from the grid, so the other columns take its width. */
 .buckets.nostale { grid-template-columns: minmax(0, 1.34fr) minmax(0, 1fr); }
 .buckets.nostale .bucket.stale { display: none; }
+/* Only the pull requests waiting on the reader's review, in one list. */
+.buckets.reviewonly { grid-template-columns: minmax(0, 1fr); }
+.buckets.reviewonly .bucket.active, .buckets.reviewonly .bucket.stale { display: none; }
 
 /* --- how the board folds as it narrows ---------------------------------
    Below each width the least time-critical column moves under the queue rather
@@ -886,6 +889,7 @@ button { font: inherit; color: inherit; }
 /* A machine the board cannot copy on gets no copy button, rather than one that errors. */
 .no-copy [data-copy] { display: none; }
 .card h5 { margin: 2px 0 0; font-weight: 600; line-height: 1.25; font-size: 12.5px; }
+.card .why { margin-top: 3px; font-size: 11px; color: var(--ink2); }
 .bucket.ready .card h5 { font-size: 13.5px; }
 .bucket.stale .card h5 { font-size: 11.5px; color: var(--ink2); }
 /* One line: a branch name is unbounded, so it truncates. The full name is on its title. */
