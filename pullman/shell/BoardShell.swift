@@ -93,10 +93,10 @@ final class BoardServer {
 
     /// Start the board and call back with the tokenised URL it prints.
     ///
-    /// Port 0 rather than the board's default 8787: the shell always runs its own
-    /// server, so it can never collide with a board started by hand, and
-    /// the board reports the port it actually bound rather than the one it was
-    /// asked for.
+    /// Port 0 rather than the port derived from the board's name: the shell
+    /// always runs its own server, so it can never collide with a board
+    /// started by hand, and the board reports the port it actually bound
+    /// rather than the one it was asked for.
     func start(_ completion: @escaping (Result<URL, Error>) -> Void) {
         guard let root = Bundle.main.object(forInfoDictionaryKey: Shell.repoRootKey) as? String,
               let home = Bundle.main.object(forInfoDictionaryKey: Shell.homeKey) as? String,

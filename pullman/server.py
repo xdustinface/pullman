@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import errno
 import hashlib
 import hmac
 import json
@@ -1420,12 +1421,38 @@ def session_cookie_name(board: str) -> str:
     return "pullman_" + re.sub(r"[^a-z0-9_]", "_", board.lower())
 
 
-def serve(board: Board, port: int, *, once: bool = False, token: str | None = None) -> BoardServer:
-    """Binds the board to loopback. The caller runs `serve_forever`."""
+# Clear of the usual local servers (8000, 8080, 8443, Jupyter's 8888) and of 9000 and up.
+PORT_RANGE = range(8700, 8850)
+
+
+def default_ports(name: str) -> list[int]:
+    """Returns the ports the board called `name` tries, in order, when no port is set.
+
+    The first comes from a hash of the name, so a board keeps its URL across restarts.
+    """
+    start = int.from_bytes(hashlib.sha256(name.encode()).digest()[:4], "big")
+    return [PORT_RANGE[(start + i) % len(PORT_RANGE)] for i in range(len(PORT_RANGE))]
+
+
+def serve(
+    board: Board, port: int | None, *, once: bool = False, token: str | None = None
+) -> BoardServer:
+    """Binds the board to loopback on `port`, else on the first free one of `default_ports`.
+
+    The caller runs `serve_forever`. With every default port taken, the last refusal is raised.
+    """
     # A restart drops the lane cap, so it is taken again, without stopping a build.
     with contextlib.suppress(OSError):
         board.apply_lane_cap()
-    httpd = BoardServer(("127.0.0.1", port), board, token or mint_token(), once)
+    token = token or mint_token()
+    candidates = [port] if port is not None else default_ports(board.cfg.name)
+    for candidate in candidates:
+        try:
+            httpd = BoardServer(("127.0.0.1", candidate), board, token, once)
+            break
+        except OSError as exc:
+            if exc.errno not in (errno.EADDRINUSE, errno.EACCES) or candidate == candidates[-1]:
+                raise
     threading.Thread(
         target=_keep_lane_cap, args=(httpd,), name="board-lane-cap", daemon=True
     ).start()

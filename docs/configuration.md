@@ -29,6 +29,12 @@ The board's name, shown in the header. It names everything the board owns: its s
 
 1 to 32 lowercase letters, digits or hyphens, starting with a letter or digit. Default: the repo directory's name.
 
+## `port`
+
+The loopback port the board serves on. `--port` overrides it for one launch, and `0` picks any free one.
+
+Default: a port from 8700 to 8849 derived from `name`, the same on every start, so the board's URL and a `PULLMAN_TOKEN` link keep working across restarts. When that port is taken, the board tries the next ones in the range and says which it skipped. A port you set is never moved: when it is taken, the board refuses to start.
+
 ## `repo_root`
 
 The repository the board reports on, relative to the config file. Default `.`, the file's own directory. A personal file in `~/.config/pullman/` defaults to the main checkout it is named after.

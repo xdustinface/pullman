@@ -30,6 +30,11 @@ name = "my-project"
 # repo it was found for in the personal directory.
 # repo_root = "."
 
+# The loopback port the board serves on. Overridden per launch by `--port`.
+# Default: one from 8700 to 8849 derived from `name`, so the URL survives a
+# restart, or the next free one in that range when it is taken.
+# port = 8839
+
 # Where the board keeps everything it must not lose: the saved work prompts and
 # their trash, each session's Claude conversation id, the review verdicts and the
 # gate logs. Default `~/.local/state/pullman/<name>`.
