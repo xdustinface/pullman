@@ -4546,7 +4546,7 @@ PY
 [ "$OUT" = "{'pr_prefix': 'board-gates-pr-', 'ask': 'board-gates-ask', 'coordinator': 'board-gates-coordinator'}" ] &&
     pass "the snapshot names this board's sessions, after its config's name" || fail "snapshot sessions: $OUT"
 # The fixture stands in for a snapshot, so it alone may spell its board's session names.
-SESSION_LITERAL="[\"'\`][a-z0-9-]+-(pr-[0-9]*|work-[0-9a-f]*|ask|coordinator|dev-red[a-z-]*)[\"'\`]"
+SESSION_LITERAL="[\"'\`][a-z0-9-]+-(pr-[0-9]*|work-[0-9a-f]*|ask|coordinator|(dev|trunk)-red[a-z-]*)[\"'\`]"
 PAGE_FILES=("$PKG/web/index.html" "$PKG/web/board.css")
 for f in "$PKG"/web/js/*.js; do [ "$(basename "$f")" = fixture.js ] || PAGE_FILES+=("$f"); done
 if grep -qE "$SESSION_LITERAL" "${PAGE_FILES[@]}"; then
