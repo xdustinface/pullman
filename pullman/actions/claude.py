@@ -246,11 +246,13 @@ def _codex_launch(model: object = None, resume: str | None = None) -> str:
     """Returns the Codex launch line, resuming the thread `resume` when given.
 
     Prompts off skips Codex's approvals and sandbox, as it skips Claude's permission prompts.
-    Otherwise Codex's own config decides. A resumed thread keeps its model.
+    Otherwise Codex's own config decides. A resumed thread keeps its model. Codex runs inline,
+    as Claude does, because the page shows the saved conversation only above a normal screen.
     """
     words = [_CODEX.command]
     if resume:
         words.append("resume")
+    words.append("--no-alt-screen")
     if permission_mode() == PROMPTS_OFF_MODE:
         words.append("--dangerously-bypass-approvals-and-sandbox")
     chosen = None if resume else agents.codex_model(_chosen_model(model))
