@@ -395,6 +395,10 @@ check_noise_seconds = 5.0
 # account tool that answers `status --json`, `use <name>` and `refresh`. Leave
 # the section out and the header draws no chip.
 #
+# When Codex is installed, the panel also shows its usage, read from Codex's
+# own files under `CODEX_HOME` (~/.codex by default). The refresh button asks
+# Codex for it live as well. Codex is not switched.
+#
 # A tool whose `status --json` also reports `switched_at` (epoch seconds) and
 # `switched_to`, the last switch by anyone, lets the board move its sessions
 # after a switch made in a terminal or by another board. One whose `use` takes

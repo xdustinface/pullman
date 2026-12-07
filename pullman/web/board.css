@@ -210,6 +210,7 @@ button { font: inherit; color: inherit; }
 .acct-head .checked { margin-left: auto; font-family: var(--mono); font-size: 10px; letter-spacing: 0;
   text-transform: none; }
 .acct-head .checked.stale { color: var(--warn); }
+.acct-head.sub { margin-top: 7px; padding-top: 9px; border-top: 1px solid var(--line); }
 .acct-refresh { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none;
   border-radius: 999px; border: 1px solid transparent; background: transparent; color: var(--faint);
   cursor: pointer; padding: 0; }
@@ -267,7 +268,7 @@ button { font: inherit; color: inherit; }
   text-decoration: underline; text-underline-offset: 2px; font-size: 11px; }
 .arow.active { background: var(--accent-wash); box-shadow: inset 2px 0 0 var(--accent); cursor: default; }
 .arow.active .nm { color: var(--accent); }
-.arow.nologin, .arow.never { cursor: default; }
+.arow.nologin, .arow.never, .arow.codex { cursor: default; }
 .arow.nologin .nm { color: var(--mut); font-weight: 500; }
 .arow.dead:not(.active) .nm { color: var(--bad); }
 .arow.never { cursor: pointer; }

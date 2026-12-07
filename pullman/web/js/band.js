@@ -338,6 +338,39 @@ function accountLoginRow(out) {
     + `<span class="why">Run ${run} in a terminal and <code>/login</code>, then <button data-act="refresh">Check now</button></span></div>`;
 }
 
+/* Codex's usage, drawn as an account row. Codex runs on its one current login, so the row
+   picks nothing. Each window Codex reports gets a meter, since which ones vary by version. */
+function codexRow(c, t) {
+  const l = c.limits || {};
+  const stale = !!l.updated_at && t - l.updated_at > ACCOUNT_STALE;
+  const ws = [["5h", l.five_hour], ["wk", l.seven_day]].filter(([, w]) => w)
+    .map(([key, w]) => [key, accountWindow(w, t)]);
+  const out = ws.map(([, w]) => w).find(w => w.pct >= 100);
+  const plan = c.plan_type ? `<span class="plan">${esc(c.plan_type)}</span>` : "";
+  const tag = out ? `<span class="tag out">out</span>` : "";
+  const body = ws.length
+    ? ws.map(([key, w]) => accountMeter(key, w, { stale }, t)).join("")
+    : `<span class="why">No usage read yet. It shows once a Codex session runs, or <button data-act="refresh">Check now</button></span>`;
+  const title = [
+    c.plan_type ? `Plan ${c.plan_type}` : "",
+    out ? `Out of usage${out.at ? ` until ${accountDay(out.at)}` : ""}, so Codex sessions stall until it resets` : "",
+    stale ? "These numbers are over 35 minutes old" : "",
+    c.check_failed ? `The last check failed: ${c.check_failed}` : "",
+  ].filter(Boolean).join(". ");
+  return `<div class="arow codex${ws.length ? "" : " never"}" data-k="codex" title="${esc(title)}">`
+    + `<span class="nm">Current login${plan}</span>${tag}${body}</div>`;
+}
+
+// Codex's own section of the panel, with when its usage was read.
+function codexSection(c, t) {
+  if (!c) return "";
+  const at = c.limits && c.limits.updated_at;
+  const stale = at && t - at > ACCOUNT_STALE;
+  const age = at ? `<span class="checked${stale ? " stale" : ""}">${ageSpan(at, "", true)} ago</span>` : "";
+  return `<div class="acct-head sub"><span>Codex</span>${age}</div>`
+    + `<div class="acct-rows">${codexRow(c, t)}</div>`;
+}
+
 const chipMeter = (key, w) => `<span class="met"><em>${key}</em>`
   + `<span class="bar"><i class="${accountTone(w.pct)}" style="width:${w.pct}%"></i></span>`
   + `<span class="pct ${accountTone(w.pct)}">${w.pct}%</span></span>`;
@@ -485,9 +518,10 @@ function renderAccounts() {
       + (() => {
         const move = accountMoveText(ACCOUNT_MOVE);
         return move
-          ? `<div class="acct-foot" title="${esc(move.tip)}">${esc(move.line)}</div></div>`
-          : `<div class="acct-foot">Picking one starts new sessions on it at once. Running sessions move over one by one, each once it has finished what it is doing.</div></div>`;
-      })();
+          ? `<div class="acct-foot" title="${esc(move.tip)}">${esc(move.line)}</div>`
+          : `<div class="acct-foot">Picking one starts new sessions on it at once. Running sessions move over one by one, each once it has finished what it is doing.</div>`;
+      })()
+      + codexSection(data.codex, t) + `</div>`;
   }
   box.hidden = false;
   if (html !== ACCOUNT_HTML) {

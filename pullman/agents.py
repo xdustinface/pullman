@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import calendar
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -24,8 +25,8 @@ CODEX_PREFIX = "codex:"
 CODEX_MODEL_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 CODEX_ID_RE = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 
-# Codex's own files. Module globals so tests can repoint them.
-CODEX_HOME = Path.home() / ".codex"
+# Codex's own files, where `CODEX_HOME` puts them. A module global so tests can repoint it.
+CODEX_HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
 
 _COMMANDS = {CLAUDE: "claude", CODEX: "codex"}
 
@@ -48,6 +49,11 @@ def adopt(claude_command: str, codex_command: str) -> None:
     _COMMANDS[CLAUDE] = claude_command
     _COMMANDS[CODEX] = codex_command
     _CACHE.clear()
+
+
+def command(agent: str) -> str:
+    """Returns the command the board runs `agent` with."""
+    return _COMMANDS[agent]
 
 
 def installed() -> tuple[str, ...]:

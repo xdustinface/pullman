@@ -16,7 +16,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import attention, sessions, todos
+from . import agents, attention, sessions, todos
 from .providers import write_json
 from .providers.processes import subtree_pids
 
@@ -334,7 +334,7 @@ def _user_text(message: dict) -> str:
     return ""
 
 
-def _entries_from_end(path: Path):
+def entries_from_end(path: Path):
     """Yields main-conversation entries from a transcript's tail, newest first. Raises `OSError`."""
     with path.open("rb") as fh:
         size = fh.seek(0, os.SEEK_END)
@@ -363,7 +363,7 @@ def turn_open(path: Path) -> bool | None:
     """
     queued = 0
     try:
-        for entry in _entries_from_end(path):
+        for entry in entries_from_end(path):
             kind = entry.get("type")
             if kind == "queue-operation":
                 queued += 1 if entry.get("operation") == "enqueue" else -1
@@ -394,11 +394,12 @@ _LIMIT_TEXT = re.compile(r"you[’']ve (hit|reached) your\b.*\blimit\b", re.IGNO
 _limit_seen: dict[str, tuple[tuple[int, int], tuple[float, str] | None]] = {}
 
 
-def limit_hit(path: Path) -> tuple[float, str] | None:
+def limit_hit(path: Path, agent: str = agents.CLAUDE) -> tuple[float, str] | None:
     """Returns when and how a usage limit cut the conversation off, or None.
 
-    Counts only when the limit error is the conversation's last word, so an answer after it
-    clears it. Remembered per transcript until the file changes.
+    `path` is a Claude transcript, or a Codex rollout when `agent` is Codex. Counts only when
+    the limit error is the conversation's last word, so an answer after it clears it.
+    Remembered per file until it changes.
     """
     try:
         stat = path.stat()
@@ -409,7 +410,7 @@ def limit_hit(path: Path) -> tuple[float, str] | None:
     if seen is not None and seen[0] == key:
         return seen[1]
     try:
-        found = _last_limit_error(path)
+        found = (_last_codex_limit if agent == agents.CODEX else _last_limit_error)(path)
     except OSError:
         return None
     _limit_seen[str(path)] = (key, found)
@@ -425,7 +426,7 @@ def _limit_error(entry: dict) -> str | None:
 
 
 def _last_limit_error(path: Path) -> tuple[float, str] | None:
-    for entry in _entries_from_end(path):
+    for entry in entries_from_end(path):
         kind = entry.get("type")
         if kind not in ("user", "assistant"):
             continue
@@ -446,13 +447,44 @@ def _last_limit_error(path: Path) -> tuple[float, str] | None:
     return None
 
 
+# Rollout events that show a Codex conversation went on after an error.
+_CODEX_WENT_ON = frozenset({"user_message", "agent_message", "task_started"})
+
+
+def _last_codex_limit(path: Path) -> tuple[float, str] | None:
+    """Returns when and how Codex's usage limit ended its rollout, or None.
+
+    Codex files the limit as an `error` event. Its `rate_limit_reached_type` cannot be relied
+    on, so `codex_error_info` decides. Bookkeeping after it, such as `task_complete`, is skipped.
+    """
+    for entry in entries_from_end(path):
+        if entry.get("type") == "response_item":
+            return None
+        payload = entry.get("payload")
+        if entry.get("type") != "event_msg" or not isinstance(payload, dict):
+            continue
+        kind = payload.get("type")
+        if kind in _CODEX_WENT_ON:
+            return None
+        if kind != "error":
+            continue
+        if payload.get("codex_error_info") != "usage_limit_exceeded":
+            return None
+        try:
+            at = datetime.fromisoformat(str(entry.get("timestamp"))).timestamp()
+        except ValueError:
+            return None
+        return at, str(payload.get("message") or "")
+    return None
+
+
 def conversation_model(path: Path) -> str | None:
     """Returns the exact model the conversation last answered with, or None.
 
     The launch `--model` misses `/model` switches, and an alias would pick the newest model.
     """
     try:
-        for entry in _entries_from_end(path):
+        for entry in entries_from_end(path):
             if entry.get("type") != "assistant":
                 continue
             model = (entry.get("message") or {}).get("model")

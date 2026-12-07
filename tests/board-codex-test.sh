@@ -549,4 +549,213 @@ if got != ["codex", "codex", "claude", "claude"]:
     raise SystemExit("drawn by " + repr(got))
 print("ok")'
 
+section "Codex usage and its limit"
+
+out=$(CODEX_HOME=/elsewhere/codex PYTHONPATH="$BOARD" python3 -c "from pullman import agents; print(agents.CODEX_HOME)")
+[ "$out" = /elsewhere/codex ] && pass "CODEX_HOME moves where the board reads Codex's files" ||
+    fail "CODEX_HOME is not read: $out"
+out=$(PYTHONPATH="$BOARD" python3 -c "from pullman import agents; print(agents.CODEX_HOME)")
+[ "$out" = "$HOME/.codex" ] && pass "and without it they are read from ~/.codex" || fail "default home: $out"
+
+# Writes a rollout holding one usage reading `back` seconds ago, with its file stamped then.
+USAGE='
+import os
+from datetime import datetime, timezone
+from pullman import account_codex, account_moves
+iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat().replace("+00:00", "Z")
+def window(pct, minutes, resets=None):
+    return {"used_percent": pct, "window_minutes": minutes, "resets_at": resets or time.time() + 86400}
+def usage(back, primary, secondary=None, limit_id="codex", plan="plus", extra=()):
+    at = time.time() - back
+    day = agents._sessions_dir() / time.strftime("%Y/%m/%d", time.localtime(at))
+    day.mkdir(parents=True, exist_ok=True)
+    path = day / ("rollout-" + str(uuid.uuid4()) + ".jsonl")
+    limits = {"limit_id": limit_id, "primary": primary, "secondary": secondary, "plan_type": plan,
+              "rate_limit_reached_type": None}
+    lines = [{"type": "session_meta", "payload": {"id": "x"}},
+             {"timestamp": iso(at), "type": "event_msg", "payload": {"type": "token_count", "info": None, "rate_limits": limits}},
+             *extra]
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    os.utime(path, (at, at))
+    return path
+limit = {"type": "event_msg", "timestamp": "2026-12-08T10:00:00.000Z",
+         "payload": {"type": "error", "message": "You have hit your usage limit.", "codex_error_info": "usage_limit_exceeded"}}
+'
+
+probe "the newest reading in any rollout wins, each window named by its length and never by its slot" "$USAGE"'
+if account_codex.from_rollouts() is not None:
+    raise SystemExit("a reading came from nowhere")
+usage(3600, window(90, 300), window(30, 10080))
+got = account_codex.from_rollouts()
+if (got["limits"]["five_hour"]["used_percentage"], got["limits"]["seven_day"]["used_percentage"]) != (90.0, 30.0):
+    raise SystemExit("older layout: " + repr(got))
+usage(60, window(40, 10080))
+got = account_codex.from_rollouts()
+if "five_hour" in got["limits"] or got["limits"]["seven_day"]["used_percentage"] != 40.0 or got["plan_type"] != "plus":
+    raise SystemExit("newer layout, the weekly window as primary: " + repr(got))
+if abs(got["limits"]["updated_at"] - (time.time() - 60)) > 2:
+    raise SystemExit("not stamped with when Codex wrote it: " + repr(got["limits"]["updated_at"]))
+usage(30, window(55, 300), window(41, 10080), limit_id="codex_other_model")
+usage(20, None, None)
+if account_codex.from_rollouts()["limits"]["seven_day"]["used_percentage"] != 40.0:
+    raise SystemExit("another meter or an empty reading replaced the account one")
+usage(86400 * 12, window(99, 10080))
+if account_codex.from_rollouts()["limits"]["seven_day"]["used_percentage"] != 40.0:
+    raise SystemExit("a rollout from before the week counted")
+print("ok")'
+
+# A stand-in `codex app-server`: it logs what it hears and answers as `FAKE_CODEX` says.
+cat >"$HOME/fake-codex" <<'FAKE'
+#!/usr/bin/env python3
+import json, os, sys
+mode = os.environ.get("FAKE_CODEX", "answer")
+home = os.environ["CODEX_HOME"]
+open(home + "/pid", "w").write(str(os.getpid()))
+log = open(home + "/heard", "a")
+def say(message):
+    print(json.dumps(message), flush=True)
+for line in sys.stdin:
+    message = json.loads(line)
+    log.write(" ".join(sys.argv[1:]) + " " + message["method"] + "\n")
+    log.flush()
+    if mode == "hang":
+        continue
+    if message["method"] == "initialize":
+        say({"id": message["id"], "result": {"userAgent": "fake"}})
+    elif message["method"] == "account/rateLimits/read":
+        say({"method": "account/rateLimits/updated", "params": {}})
+        if mode == "refuse":
+            say({"id": message["id"], "error": {"code": -32600, "message": "not signed in with ChatGPT"}})
+        elif mode == "blank":
+            say({"id": message["id"], "result": {"rateLimits": {"primary": {"usedPercent": 5, "windowDurationMins": 60}}}})
+        else:
+            window = {"usedPercent": 64, "windowDurationMins": 10080, "resetsAt": 1792132218}
+            say({"id": message["id"], "result": {
+                "rateLimits": {"primary": {"usedPercent": 1, "windowDurationMins": 300, "resetsAt": None}},
+                "rateLimitsByLimitId": {"codex": {"limitId": "codex", "primary": window, "secondary": None, "planType": "pro"}}}})
+FAKE
+chmod +x "$HOME/fake-codex"
+
+probe "a live check asks a short-lived app-server, and kills it whether it answers, refuses or hangs" "$USAGE"'
+fake = str(pathlib.Path.home() / "fake-codex")
+agents.CODEX_HOME.mkdir(parents=True, exist_ok=True)
+got = account_codex.check_live(fake)
+if got["limits"]["seven_day"] != {"used_percentage": 64.0, "resets_at": 1792132218} or got["plan_type"] != "pro":
+    raise SystemExit("answered: " + repr(got))
+heard = (agents.CODEX_HOME / "heard").read_text().split("\n")
+if heard[:3] != ["app-server initialize", "app-server initialized", "app-server account/rateLimits/read"]:
+    raise SystemExit("spoke: " + repr(heard))
+def gone():
+    pid = int((agents.CODEX_HOME / "pid").read_text())
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.02)
+    return False
+if not gone():
+    raise SystemExit("the server outlived its answer")
+for mode, want in (("refuse", "not signed in with ChatGPT"), ("blank", "without any limits"),
+                   ("hang", "did not answer")):
+    os.environ["FAKE_CODEX"] = mode
+    started = time.monotonic()
+    try:
+        account_codex.check_live(fake, timeout=0.5)
+        raise SystemExit(mode + " was taken for an answer")
+    except RuntimeError as exc:
+        if want not in str(exc):
+            raise SystemExit(mode + ": " + str(exc))
+    if time.monotonic() - started > 3 or not gone():
+        raise SystemExit(mode + " was not stopped in time")
+try:
+    account_codex.check_live(str(home / "no-such-codex"))
+    raise SystemExit("a missing Codex answered")
+except RuntimeError:
+    pass
+print("ok")'
+
+probe "the accounts panel carries Codex only when it is installed, and the refresh button checks it too" "$USAGE"'
+from pullman.config import AccountsConfig
+from pullman.providers.accounts import AccountsProvider
+tool = home / "tool"
+tool.write_text("#!/bin/sh\ncase $1 in status) echo \"{\\\"accounts\\\": []}\" ;; refresh) sleep 0.2 ;; esac\n")
+tool.chmod(0o755)
+fake = str(pathlib.Path.home() / "fake-codex")
+provider = AccountsProvider(AccountsConfig(command=tool))
+agents.adopt("python3", "no-such-codex-here")
+if provider.read()["codex"] is not None:
+    raise SystemExit("a board without Codex shows it")
+agents.adopt("python3", fake + " --some-flag")
+before = provider.read()["codex"]
+if before != {"limits": None, "plan_type": None, "checking": False, "check_failed": None}:
+    raise SystemExit("unread: " + repr(before))
+usage(120, window(12, 10080))
+if provider.read()["codex"]["limits"]["seven_day"]["used_percentage"] != 12.0:
+    raise SystemExit("the rollout reading is not shown")
+def settle():
+    for _ in range(100):
+        if not provider.read()["refreshing"]:
+            return
+        time.sleep(0.05)
+provider.refresh()
+if provider.read()["codex"]["checking"]:
+    raise SystemExit("the automatic refresh started Codex")
+settle()
+if not provider.refresh(codex=True) or not provider.read()["refreshing"]:
+    raise SystemExit("the refresh did not start")
+settle()
+got = provider.read()["codex"]
+if got["limits"]["seven_day"]["used_percentage"] != 64.0 or got["plan_type"] != "pro":
+    raise SystemExit("the live check is not newer than the rollout: " + repr(got))
+os.environ["FAKE_CODEX"] = "refuse"
+provider.refresh(codex=True)
+settle()
+got = provider.read()["codex"]
+if "not signed in" not in (got["check_failed"] or "") or got["limits"]["seven_day"]["used_percentage"] != 64.0:
+    raise SystemExit("a failed check: " + repr(got))
+print("ok")'
+
+probe "a Codex rollout that ends on the usage limit cuts its session off, and anything said after clears it" "$USAGE"'
+done = {"type": "event_msg", "payload": {"type": "task_complete"}}
+count = {"type": "event_msg", "payload": {"type": "token_count", "rate_limits": None}}
+said = {"type": "event_msg", "payload": {"type": "user_message", "message": "go on"}}
+item = {"type": "response_item", "payload": {"type": "message", "role": "user"}}
+other = dict(limit, payload={"type": "error", "message": "stream disconnected", "codex_error_info": "other"})
+untimed = {k: v for k, v in limit.items() if k != "timestamp"}
+hit = lambda *extra: account_moves.limit_hit(usage(0, window(100, 10080), extra=extra), agents.CODEX)
+cut = hit(limit, done, count)
+if cut is None or cut[1] != "You have hit your usage limit.":
+    raise SystemExit("not cut off: " + repr(cut))
+for name, extra in (("a prompt", (limit, said)), ("a reply", (limit, done, item)),
+                    ("another error", (limit, other)), ("an untimed error", (untimed,))):
+    if hit(*extra) is not None:
+        raise SystemExit(name + " still reads as cut off")
+if account_moves.limit_hit(usage(0, window(1, 10080), extra=(limit,))) is not None:
+    raise SystemExit("a Codex rollout read as a Claude transcript found a limit")
+print("ok")'
+
+probe "a cut-off Codex session is reported, never moved and never a reason to switch Claude" "$USAGE"'
+import types
+from pullman import account_auto, account_mover
+cid = rollout(tree, "build it")
+with agents.codex_rollout(cid).open("a") as fh:
+    fh.write(json.dumps(limit) + "\n")
+workflow.set_claude_id("21", "main", cid)
+workflow.set_claude_id("22", "main", rollout(tree, "other"))
+class Engine:
+    def launched(self, name): raise SystemExit("a Codex session was looked up as a Claude one")
+server = types.SimpleNamespace(board=types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=tree), accounts=None),
+                               account_watch=account_auto.Watch(), move_waiting={})
+names = [live("21", "main"), live("22", "main")]
+account_mover.find_cut_off(server, Engine(), names, {s.name: (False, 0.0, "") for s in names}, None)
+if server.account_watch.cut_off != {"rocket-pr-21": account_auto.CUT_CODEX}:
+    raise SystemExit("found " + repr(server.account_watch.cut_off))
+if account_moves.pending() is not None or account_auto.CUT_ACTIVE in server.account_watch.cut_off.values():
+    raise SystemExit("a Codex session was owed a move or asked for a Claude switch")
+report = account_auto.report(server)["cut_off"]
+if report != {"rocket-pr-21": "it ran out of Codex usage, so it waits for Codex" + chr(39) + "s limit to reset"}:
+    raise SystemExit("reported " + repr(report))
+print("ok")'
+
 finish

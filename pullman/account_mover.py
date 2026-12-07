@@ -6,7 +6,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import account_auto, account_moves, backends, platforms, sessions
+from . import account_auto, account_moves, agents, backends, platforms, sessions, workflow
 from .actions.accounts import conversation_file, move_command, move_session
 from .actions.claude import CLAUDE_BOOT_TIMEOUT
 from .actions.common import ActionError
@@ -157,7 +157,8 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
     """Finds the sessions a usage limit cut off, and owes a move to those on the old account.
 
     A limit error older than the Claude running now was cleared by a restart since, so the
-    session is not cut off. Returns the process table if read.
+    session is not cut off. A Codex session is only reported, since the board switches only
+    Claude's account. Returns the process table if read.
     """
     watch = server.account_watch
     now = time.time()
@@ -166,8 +167,18 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
     watch.limits_checked_at = now
     repo_root = server.board.cfg.repo_root
     hits: dict[str, tuple[int | None, float]] = {}
+    cut: dict[str, str] = {}
     for sess in live_sessions:
         if sess.name not in facts or facts[sess.name][0]:
+            continue
+        try:
+            cid = workflow.claude_id(sess.pr, sess.kind)
+        except UnreadableState:
+            continue
+        if agents.of_conversation(cid) == agents.CODEX:
+            rollout = agents.codex_rollout(cid)
+            if rollout and account_moves.limit_hit(rollout, agents.CODEX):
+                cut[sess.name] = account_auto.CUT_CODEX
             continue
         launched_in, root = engine.launched(sess.name)
         try:
@@ -178,11 +189,10 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
         if hit:
             hits[sess.name] = (root, hit[0])
     if not hits:
-        watch.cut_off = {}
+        watch.cut_off = cut
         return rows
     rows = rows or account_moves.process_table()
     switch = account_moves.last_switch()
-    cut: dict[str, str] = {}
     for name, (root, hit_at) in hits.items():
         claude, _ = account_moves.claude_under(rows or [], root)
         started = claude and claude.get("started")
