@@ -407,15 +407,18 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     review = str(raw.get("reviewDecision") or "") or None
     draft = bool(raw.get("isDraft"))
     # Only a pull request with nothing else left to do waits on its author's sign-off.
+    # An empty rest leaves nothing to pass, and the held-out check is never reported as absent.
     if (
         unsigned
-        and checks == "passed"
+        and checks in ("passed", "none")
         and not draft
         and review != "CHANGES_REQUESTED"
         and cfg.signoff is not None
         and cfg.signoff.label not in names
     ):
         checks = "signoff"
+    elif unsigned and checks == "none":
+        checks = "running"
     return PullRequest(
         number=number,
         title=str(raw.get("title") or ""),
