@@ -1,7 +1,8 @@
 """Command line for the board.
 
 `--dump-state` prints one snapshot as JSON and exits. Otherwise the board starts
-the server, prints the tokenised URL and opens it.
+the server, prints the tokenised URL and opens it. A first word from
+`commands.NAMES` runs that subcommand instead.
 """
 
 from __future__ import annotations
@@ -14,9 +15,8 @@ import sys
 import threading
 import time
 import webbrowser
-from pathlib import Path
 
-from . import config, server, state, todos
+from . import commands, config, server, state, todos
 from .snapshot import Board
 
 DEFAULT_PORT = 8787
@@ -26,17 +26,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pullman",
         description="A local ops board: build lanes, the queue, worktrees and the merge queue.",
+        epilog=f"commands: {', '.join(commands.NAMES)}. Run `pullman <command> --help` for one.",
     )
-    parser.add_argument(
-        "--config",
-        help="path to a config file (default: $PULLMAN_CONFIG, then .pullman.toml at the repo "
-        "root, then ~/.config/pullman/<repo>.toml)",
-    )
-    parser.add_argument(
-        "--state-dir",
-        help="where the board keeps saved prompts, conversation ids, verdicts and gate "
-        "logs (default: [state] dir in the config, else ~/.local/state/pullman/<name>)",
-    )
+    commands.add_config_args(parser)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="port to bind on loopback")
     parser.add_argument("--no-open", action="store_true", help="do not open a browser")
     parser.add_argument(
@@ -59,6 +51,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in commands.NAMES:
+        return commands.main(argv)
     args = build_parser().parse_args(argv)
     try:
         cfg = config.load(args.config)
@@ -66,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"pullman: {exc}", file=sys.stderr)
         return 2
 
-    state_dir = Path(os.path.expanduser(args.state_dir)) if args.state_dir else cfg.state_dir
+    state_dir = commands.state_dir_of(cfg, args.state_dir)
     # Claimed only when serving, so `--dump-state` is never blocked by a running board.
     # The session pool is locked before the state directory is adopted: `--state-dir`
     # cannot move it, a reaped session cannot be recovered, and claiming it moves a

@@ -24,7 +24,7 @@ root = pathlib.Path(os.environ["ROOT"])
 board = pathlib.Path(os.environ["PKG"]).relative_to(root)
 ALLOWED = {
     (board / "state.py").as_posix(),
-    (board / "cli.py").as_posix(),
+    (board / "commands.py").as_posix(),
     (board / "board.example.toml").as_posix(),
     "tests/board-state-root-test.sh",
 }

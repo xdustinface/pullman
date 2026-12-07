@@ -620,7 +620,8 @@ def load(explicit: str | None = None, cwd: Path | None = None) -> BoardConfig:
     raise ConfigError(
         "no board config found. Tried:\n  "
         + listed
-        + f"\n\nCopy {Path(__file__).resolve().parent / 'board.example.toml'} to the repo "
+        + "\n\nRun `pullman init` to write one, or copy "
+        f"{Path(__file__).resolve().parent / 'board.example.toml'} to the repo "
         f"root as {DEFAULT_FILENAME} and edit it, or point at one with --config."
     )
 
