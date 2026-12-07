@@ -122,7 +122,7 @@ def poll(server) -> dict:
     quiet_for = {name: f[1] for name, f in facts.items()}
     waiting: dict[str, float | None] = {}
     for sess in live_sessions:
-        watch.observe(sess.name, facts[sess.name][2], now)
+        watch.observe(sess.name, facts[sess.name][2], now, quiet_for[sess.name])
         waiting[sess.name] = watch.waiting_since(sess.name, now)
     watch.forget({s.name for s in live_sessions})
     account_move = advance_account_move(server, engine, live_sessions, facts, waiting)

@@ -82,14 +82,23 @@ class Watch:
         self.idle_seconds = idle_seconds
         # name -> when it started waiting, for the ones that are.
         self._since: dict[str, float] = {}
+        # Every session observed since the board started.
+        self._known: set[str] = set()
 
-    def observe(self, name: str, screen: str, now: float) -> None:
-        """Record what this session's screen says it is doing at `now`."""
+    def observe(self, name: str, screen: str, now: float, quiet: float | None = None) -> None:
+        """Record what this session's screen says it is doing at `now`.
+
+        `quiet` is how long the session has printed nothing. It only dates the first
+        observation, so a session that already sat at its prompt before the board started
+        has waited since its last output, not since the restart.
+        """
+        first = name not in self._known
+        self._known.add(name)
         if not waiting_for_a_human(screen):
             self._since.pop(name, None)
             return
         # Keep the existing start time: it is the clock.
-        self._since.setdefault(name, now)
+        self._since.setdefault(name, now - quiet if first and quiet else now)
 
     def rearm(self, name: str, now: float) -> None:  # noqa: ARG002 - uniform signature
         """Restarts this session's clock, because something was sent to it.
@@ -103,6 +112,7 @@ class Watch:
         """Drops sessions that are gone, so the map cannot grow without bound."""
         for name in [n for n in self._since if n not in live]:
             del self._since[name]
+        self._known &= live
 
     def waiting_since(self, name: str, now: float) -> float | None:
         """Returns when this session started waiting, once it has waited `idle_seconds`, else None.

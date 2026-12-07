@@ -3546,11 +3546,34 @@ w.observe("s", IDLE, 1600.0)
 w.forget(set())
 if w.waiting_since("s", 9999.0) is not None:
     raise SystemExit("a dead session was still remembered")
+
+# A board that restarts finds a session silent for an hour, so it has waited that long.
+w = attention.Watch(idle_seconds=60.0)
+w.observe("s", IDLE, 5000.0, 3600.0)
+if w.waiting_since("s", 5000.0) != 1400.0:
+    raise SystemExit("a restart dated a long wait from the restart, not from the last output")
+w.observe("s", IDLE, 5030.0, 3630.0)
+if w.waiting_since("s", 5030.0) != 1400.0:
+    raise SystemExit("a later observation moved the clock")
+# Only the first sighting is dated back. After a fired prompt the output can lag a poll.
+w.rearm("s", 5100.0)
+w.observe("s", IDLE, 5110.0, 3700.0)
+if w.waiting_since("s", 5160.0) is not None:
+    raise SystemExit("a fired prompt's stale silence dated the new wait back")
+w.observe("busy", WORKING, 5000.0, 3600.0)
+w.observe("busy", IDLE, 5100.0, 3700.0)
+if w.waiting_since("busy", 5150.0) is not None:
+    raise SystemExit("a session first seen working had its next wait dated back")
+# A forgotten session counts as new again, since its name can be reused.
+w.forget(set())
+w.observe("s", IDLE, 6000.0, 600.0)
+if w.waiting_since("s", 6000.0) != 5400.0:
+    raise SystemExit("a session seen again after it ended was not dated from its silence")
 print("ok")
 PROBE
 )
 if [ "$OUT" = "ok" ]; then
-    pass "waiting is read from the screen, and looking at a session does not reset its clock"
+    pass "waiting is read from the screen, looking does not reset its clock, and a restart dates it from the last output"
 else
     fail "attention: $OUT"
 fi
