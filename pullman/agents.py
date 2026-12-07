@@ -1,0 +1,270 @@
+"""The agent a session runs: Claude Code or Codex, which are installed, and their files.
+
+A model value names its agent. Claude takes its aliases and model ids. Codex takes `codex` for
+its own default model, or `codex:<model>`. A Codex conversation id is stored as `codex:<id>`, so a
+resume finds the agent that holds it.
+"""
+
+from __future__ import annotations
+
+import calendar
+import json
+import re
+import shutil
+import time
+from pathlib import Path
+
+CLAUDE = "claude"
+CODEX = "codex"
+CODEX_PREFIX = "codex:"
+
+# A Codex model as its catalog names it. Matched in full because it reaches `bash -lc`.
+CODEX_MODEL_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+CODEX_ID_RE = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+
+# Codex's own files. Module globals so tests can repoint them.
+CODEX_HOME = Path.home() / ".codex"
+
+_COMMANDS = {CLAUDE: "claude", CODEX: "codex"}
+
+# `installed` and `codex_models` run on every snapshot, and neither answer changes often.
+CACHE_SECONDS = 60.0
+_CACHE: dict[str, tuple[float, object]] = {}
+
+
+def _cached(key: str, compute):
+    now = time.time()
+    held = _CACHE.get(key)
+    if held is None or now - held[0] > CACHE_SECONDS:
+        held = (now, compute())
+        _CACHE[key] = held
+    return held[1]
+
+
+def adopt(claude_command: str, codex_command: str) -> None:
+    """Checks the agents' configured commands when telling which are installed."""
+    _COMMANDS[CLAUDE] = claude_command
+    _COMMANDS[CODEX] = codex_command
+    _CACHE.clear()
+
+
+def installed() -> tuple[str, ...]:
+    """Returns the agents whose command is on the board's PATH.
+
+    Claude when neither is found, because a board started outside a login shell can miss both.
+    """
+    return _cached("installed", _find_installed)
+
+
+def _find_installed() -> tuple[str, ...]:
+    found = tuple(agent for agent, command in _COMMANDS.items() if shutil.which(command.split()[0]))
+    return found or (CLAUDE,)
+
+
+def of_model(model: str | None) -> str:
+    """Returns the agent a model runs on. No model means the first installed agent."""
+    if not model:
+        return installed()[0]
+    return CODEX if model == CODEX or model.startswith(CODEX_PREFIX) else CLAUDE
+
+
+def codex_model(model: str | None) -> str | None:
+    """Returns the model a Codex value names, or None for Codex's own default."""
+    if not model or not model.startswith(CODEX_PREFIX):
+        return None
+    slug = model[len(CODEX_PREFIX) :]
+    return slug if CODEX_MODEL_RE.fullmatch(slug) else None
+
+
+def clean_codex_model(text: str) -> str | None:
+    """Returns `text` when it is a Codex model value the board can launch, else None."""
+    if text == CODEX:
+        return text
+    return text if codex_model(text) else None
+
+
+def codex_models() -> list[tuple[str, str]]:
+    """Returns the Codex models its catalog lists, as model values and labels.
+
+    Read from Codex's own cache of the catalog, so the list follows Codex without a board
+    release. An unreadable cache offers only Codex's default.
+    """
+    return _cached("codex_models", _read_codex_models)
+
+
+def _read_codex_models() -> list[tuple[str, str]]:
+    try:
+        catalog = json.loads((CODEX_HOME / "models_cache.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+    models = catalog.get("models") if isinstance(catalog, dict) else None
+    found = []
+    for entry in models if isinstance(models, list) else []:
+        if not isinstance(entry, dict) or entry.get("visibility") != "list":
+            continue
+        slug = entry.get("slug")
+        if isinstance(slug, str) and CODEX_MODEL_RE.fullmatch(slug):
+            found.append((CODEX_PREFIX + slug, str(entry.get("display_name") or slug)))
+    return found
+
+
+def of_conversation(cid: str | None) -> str:
+    return CODEX if cid and cid.startswith(CODEX_PREFIX) else CLAUDE
+
+
+def codex_id(cid: str | None) -> str | None:
+    """Returns the Codex thread id a stored conversation id holds, or None."""
+    if not cid or not cid.startswith(CODEX_PREFIX):
+        return None
+    thread = cid[len(CODEX_PREFIX) :]
+    return thread if CODEX_ID_RE.fullmatch(thread) else None
+
+
+def skill_call(text: str, agent: str) -> str:
+    """Returns `text` with a leading skill call written the way `agent` calls skills.
+
+    Both agents read the same skills. Claude calls one as `/name` and Codex as `$name`. Text
+    that starts with neither is a plain prompt and is returned unchanged.
+    """
+    if len(text) < 2 or text[0] not in "/$" or not text[1].isalnum():
+        return text
+    return ("$" if agent == CODEX else "/") + text[1:]
+
+
+def _sessions_dir() -> Path:
+    return CODEX_HOME / "sessions"
+
+
+def codex_rollout(cid: str | None) -> Path | None:
+    """Returns the file Codex keeps a conversation in, or None when it has none."""
+    thread = codex_id(cid)
+    if thread is None:
+        return None
+    try:
+        return next(iter(_sessions_dir().glob(f"*/*/*/rollout-*-{thread}.jsonl")), None)
+    except OSError:
+        return None
+
+
+# Records read looking for the first prompt. Codex files its own context messages first.
+ROLLOUT_SCAN = 32
+
+
+def _read_rollout(path: Path) -> tuple[dict, list[str]] | None:
+    """Returns a rollout's session record and the text of its first user messages."""
+    meta = None
+    said: list[str] = []
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            for _, line in zip(range(ROLLOUT_SCAN), handle, strict=False):
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                payload = entry.get("payload") if isinstance(entry, dict) else None
+                if not isinstance(payload, dict):
+                    continue
+                if entry.get("type") == "session_meta":
+                    meta = payload
+                elif payload.get("type") == "message" and payload.get("role") == "user":
+                    for part in payload.get("content") or []:
+                        if isinstance(part, dict) and isinstance(part.get("text"), str):
+                            said.append(" ".join(part["text"].split()))
+    except OSError:
+        return None
+    return (meta, said) if meta else None
+
+
+def rollout_cwd(path: Path) -> Path | None:
+    """Returns the directory a Codex conversation ran in."""
+    read = _read_rollout(path)
+    where = read[0].get("cwd") if read else None
+    return Path(where) if isinstance(where, str) and where else None
+
+
+def _started(meta: dict) -> float | None:
+    stamp = str(meta.get("timestamp") or "")
+    try:
+        return calendar.timegm(time.strptime(stamp[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None
+
+
+# How much of a first prompt is kept to recognise the conversation it started.
+PROMPT_PROBE = 64
+# Codex stamps a conversation when its first message is sent, so a little before the launch
+# is allowed for clocks that disagree.
+LAUNCH_SKEW = 5.0
+# How long a launch waits for a conversation holding its first prompt before it takes the
+# oldest new one in its directory.
+PROMPT_MATCH_GRACE = 60.0
+
+
+def find_codex_conversation(
+    cwd: Path, since: float, probe: str = "", claimed: set[str] = frozenset(), now: float = 0.0
+) -> str | None:
+    """Returns the stored id of the Codex conversation a launch in `cwd` at `since` started.
+
+    Codex names its conversation only once it runs, so the board looks for the oldest
+    unclaimed one started in that directory after the launch. With a `probe` (the opening of
+    the first prompt), one holding it is preferred, so two launches in one directory are not
+    swapped. Past `PROMPT_MATCH_GRACE` any new one is taken, in case Codex stored the prompt
+    rewritten.
+    """
+    now = now or time.time()
+    days = {
+        time.strftime("%Y/%m/%d", convert(at))
+        for at in (since, now)
+        for convert in (time.localtime, time.gmtime)
+    }
+    want = str(cwd.resolve())
+    found = []
+    for day in sorted(days):
+        try:
+            paths = list((_sessions_dir() / day).glob("rollout-*.jsonl"))
+        except OSError:
+            continue
+        for path in paths:
+            try:
+                if path.stat().st_mtime < since - LAUNCH_SKEW:
+                    continue
+            except OSError:
+                continue
+            read = _read_rollout(path)
+            if read is None:
+                continue
+            meta, said = read
+            thread = str(meta.get("id") or "")
+            started = _started(meta)
+            if (
+                not CODEX_ID_RE.fullmatch(thread)
+                or CODEX_PREFIX + thread in claimed
+                or started is None
+                or started < since - LAUNCH_SKEW
+                or str(Path(str(meta.get("cwd") or "/")).resolve()) != want
+            ):
+                continue
+            found.append((started, thread, any(probe in text for text in said) if probe else True))
+    found.sort()
+    match = next((thread for _, thread, holds in found if holds), None)
+    if match is None and found and (not probe or now - since >= PROMPT_MATCH_GRACE):
+        match = found[0][1]
+    return None if match is None else CODEX_PREFIX + match
+
+
+def launch_time(launch: dict) -> float:
+    at = launch.get("at")
+    return float(at) if isinstance(at, (int, float)) else 0.0
+
+
+def find_launched(launch: dict, claimed: set[str] = frozenset()) -> str | None:
+    """Returns the stored id of the conversation a recorded Codex launch started, or None.
+
+    `launch` is the record `workflow.codex_launch` returns.
+    """
+    return find_codex_conversation(
+        Path(str(launch.get("cwd") or "/")),
+        launch_time(launch),
+        str(launch.get("probe") or ""),
+        claimed,
+    )

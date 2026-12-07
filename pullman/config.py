@@ -14,7 +14,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import cache, platforms, sessions, settings, state, todos
+from . import agents, cache, platforms, sessions, settings, state, todos
 
 # Patterns are matched against the whole command line, so these are chosen to be
 # specific enough not to catch an editor or a shell that merely mentions them.
@@ -448,6 +448,13 @@ PERMISSION_MODES = ("default", "acceptEdits", "plan", "auto", "dontAsk", "bypass
 
 
 @dataclass(frozen=True)
+class CodexConfig:
+    """How the board launches Codex, for sessions whose model is a Codex one."""
+
+    command: str = "codex"
+
+
+@dataclass(frozen=True)
 class ClaudeConfig:
     """How the board launches Claude.
 
@@ -504,6 +511,7 @@ class BoardConfig:
     actions: ActionsConfig = field(default_factory=ActionsConfig)
     work: WorkConfig = field(default_factory=WorkConfig)
     claude: ClaudeConfig = field(default_factory=ClaudeConfig)
+    codex: CodexConfig = field(default_factory=CodexConfig)
 
     @property
     def trunk(self) -> str:
@@ -685,6 +693,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path, repo: Path | None = None) 
         actions=_actions(table.get("actions"), source),
         work=_work(table.get("work"), source),
         claude=_claude(table.get("claude"), repo_root, source),
+        codex=_codex(table.get("codex"), source),
     )
 
 
@@ -811,24 +820,41 @@ def _claude(table: object, repo_root: Path, source: Path | None) -> ClaudeConfig
         return ClaudeConfig()
     if not isinstance(table, dict):
         raise ConfigError(f"{where} must be a table")
-    command = table.get("command", "claude")
-    if not isinstance(command, str) or not command.strip() or "\n" in command:
-        raise ConfigError(f"{where}: command must be one line naming Claude")
+    command = _agent_command(table, "claude", where)
     mode = table.get("permission_mode")
     if mode is not None and mode not in PERMISSION_MODES:
         raise ConfigError(f"{where}: permission_mode must be one of {', '.join(PERMISSION_MODES)}")
     model = table.get("model")
-    if model is not None and not settings.clean_model(model):
-        raise ConfigError(f"{where}: model {model!r} is not one the board can launch")
+    if model is not None and (
+        not settings.clean_model(model)
+        or agents.of_model(settings.clean_model(model)) != agents.CLAUDE
+    ):
+        raise ConfigError(f"{where}: model {model!r} is not a Claude model the board can launch")
     brief_dir = table.get("brief_dir")
     if brief_dir is not None and (not isinstance(brief_dir, str) or not brief_dir):
         raise ConfigError(f"{where}: brief_dir must name a directory")
     return ClaudeConfig(
-        command=command.strip(),
+        command=command,
         permission_mode=mode,
         model=settings.clean_model(model) if model else None,
         brief_dir=_resolve(brief_dir, repo_root) if brief_dir else None,
     )
+
+
+def _agent_command(table: dict, default: str, where: str) -> str:
+    command = table.get("command", default)
+    if not isinstance(command, str) or not command.strip() or "\n" in command:
+        raise ConfigError(f"{where}: command must be one line naming {default}")
+    return command.strip()
+
+
+def _codex(table: object, source: Path | None) -> CodexConfig:
+    where = f"{source or '<config>'} [codex]"
+    if table is None:
+        return CodexConfig()
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where} must be a table")
+    return CodexConfig(command=_agent_command(table, "codex", where))
 
 
 def _work(table: object, source: Path | None) -> WorkConfig:

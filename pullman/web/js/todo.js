@@ -16,7 +16,7 @@ function modelName(id) {
   return found ? found.label : id;
 }
 
-// The empty value means "Claude's default" on the board and "the board's default"
+// The empty value means the installed agent's default on the board and "the board's default"
 // on a card. It is the first option in both.
 function modelOptions(selected, emptyLabel) {
   const opts = [{ id: "", label: emptyLabel }].concat(boardModels());
@@ -35,7 +35,8 @@ function renderModels() {
   const boardSel = el("boardmodel");
   if (boardSel) {
     const current = (STATE && STATE.settings && STATE.settings.model) || "";
-    const wanted = modelOptions(current, "Claude default");
+    const wanted = modelOptions(current,
+      (STATE && STATE.settings && STATE.settings.default_model_label) || "Claude default");
     if (boardSel.innerHTML !== wanted) boardSel.innerHTML = wanted;
     // A touched dropdown keeps its own value, so the board's answer is written on.
     if (!BOARD_SETTING_BUSY.has("model") && boardSel.value !== current) boardSel.value = current;

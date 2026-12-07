@@ -94,7 +94,7 @@ class Board:
         self.features = features.of(cfg)
         # Must run before anything names a session.
         sessions.adopt(cfg.name)
-        claude.adopt(cfg.claude, cfg.trunk_red.session_env if cfg.trunk_red else ())
+        claude.adopt(cfg.claude, cfg.trunk_red.session_env if cfg.trunk_red else (), cfg.codex)
         self.cache = Cache(name=cfg.name, workers=BACKGROUND_WORKERS)
         self._memo: tuple[float, int, dict] | None = None
         self._memo_lock = threading.Lock()
@@ -522,9 +522,8 @@ class Board:
                 # the page never offers an option that would be ignored.
                 "settings": {
                     "model": settings.model(),
-                    "models": [
-                        {"id": m, "label": settings.MODEL_LABELS.get(m, m)} for m in settings.MODELS
-                    ],
+                    "models": settings.model_choices(),
+                    "default_model_label": settings.default_label(),
                     **self._prompt_settings(),
                     **self._lane_settings(),
                     "editor": settings.editor(),

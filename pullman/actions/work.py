@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .. import account_moves, attention, backends, backlog, sessions, settings, todos
+from .. import account_moves, agents, attention, backends, backlog, sessions, settings, todos
 from .claude import (
     CLAUDE_BOOT_TIMEOUT,
     _brief,
     _claude_command,
     mark_fresh,
+    next_agent,
     resumable_conversation,
 )
 from .common import ActionError, ActionResult
@@ -126,7 +127,8 @@ def _todo_start(repo_root: Path, item: dict, prefix: str | None) -> tuple[Action
     # first because `_claude_command` silently starts fresh when nothing is found.
     home = todos.main_checkout(repo_root)
     resuming = resumable_conversation(item["id"], "work", home)
-    lead = "" if item.get("plain") or not prefix else prefix
+    agent = next_agent(item["id"], "work", item.get("model"))
+    lead = "" if item.get("plain") or not prefix else agents.skill_call(prefix, agent)
     prompt = lead + item["prompt"] if first_time or not resuming else None
     try:
         work_command, work_home = _claude_command(
@@ -140,7 +142,7 @@ def _todo_start(repo_root: Path, item: dict, prefix: str | None) -> tuple[Action
             if lead:
                 message = f"started — {lead.strip()} is planning"
             else:
-                message = "started — Claude has the prompt"
+                message = f"started — {agent.capitalize()} has the prompt"
         elif started and resuming:
             message = "brought back — its conversation resumed"
         elif started:

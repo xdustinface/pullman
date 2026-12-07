@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# Codex sessions: which agent a model names, the models offered, the launch and resume
+# lines, and how a Codex launch learns its conversation id.
+set -u
+
+# shellcheck source=tests/lib.sh
+. "$(dirname "$0")/lib.sh"
+
+probe() {
+    local what="$1" script="$2" out
+    out=$(PYTHONPATH="$BOARD" python3 -c "$HARNESS
+$script" 2>&1)
+    if [ "$out" = "ok" ]; then pass "$what"; else fail "$what (got: $out)"; fi
+}
+
+# Fakes Codex's store under a throwaway home. The agent commands print the words they
+# were handed, so a launch line can be run and read back.
+HARNESS='
+import json, pathlib, subprocess, tempfile, time, uuid
+import pullman.actions.claude
+from pullman import actions, agents, conversations, sessions, settings, state, workflow
+from pullman.config import ClaudeConfig, CodexConfig
+
+sessions.adopt("rocket")
+home = pathlib.Path(tempfile.mkdtemp())
+state.adopt(home / "state")
+agents.CODEX_HOME = home / ".codex"
+PRINT = "python3 -c \"import json, sys; print(json.dumps(sys.argv[1:]))\""
+actions.claude.adopt(ClaudeConfig(command=PRINT + " claude"), (), CodexConfig(command=PRINT + " codex"))
+tree = home / "tree"
+tree.mkdir()
+
+def run(line, where=tree):
+    out = subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=where).stdout
+    return json.loads(out)
+
+def rollout(cwd, prompt, started=None, thread=None):
+    """Writes a Codex conversation started in `cwd` on `prompt`, returning its stored id."""
+    thread = thread or str(uuid.uuid4())
+    started = time.time() if started is None else started
+    day = agents._sessions_dir() / time.strftime("%Y/%m/%d", time.localtime(started))
+    day.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(started))
+    lines = [
+        {"type": "session_meta", "payload": {"id": thread, "cwd": str(cwd), "timestamp": stamp + ".000Z"}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user",
+            "content": [{"type": "input_text", "text": "<environment_context>x</environment_context>"}]}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user",
+            "content": [{"type": "input_text", "text": prompt}]}},
+    ]
+    path = day / ("rollout-" + stamp.replace(chr(58), "-") + "-" + thread + ".jsonl")
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    return agents.CODEX_PREFIX + thread
+
+def live(pr, kind):
+    return sessions.Session(sessions.session_name(pr, kind), pr, kind, 0.0)
+'
+
+section "a model names its agent"
+
+probe "Codex values pass the allow-list in full, and nothing else does" '
+for good in ("codex", "codex:gpt-6-luna", "codex:gpt-5.6-terra", "opus", "claude-opus-5-5"):
+    if settings.clean_model(good) != good:
+        raise SystemExit("refused " + good)
+for bad in ("codex:", "codex:GPT 6", "codex:x;rm -rf ~", "codex:$(id)", "gpt-6-luna", "codex-luna"):
+    if settings.clean_model(bad) is not None:
+        raise SystemExit("accepted " + repr(bad))
+if (agents.of_model("codex"), agents.of_model("codex:gpt-6-luna"), agents.of_model("opus")) != ("codex", "codex", "claude"):
+    raise SystemExit("a model names the wrong agent")
+if agents.codex_model("codex") is not None or agents.codex_model("codex:gpt-6-luna") != "gpt-6-luna":
+    raise SystemExit("the model passed to Codex is wrong")
+print("ok")'
+
+probe "the pickers offer only installed agents, with Codex models read from its catalog" '
+(agents.CODEX_HOME).mkdir()
+(agents.CODEX_HOME / "models_cache.json").write_text(json.dumps({"models": [
+    {"slug": "gpt-6-luna", "display_name": "GPT-6-Luna", "visibility": "list"},
+    {"slug": "gpt-reserve", "display_name": "Hidden", "visibility": "hide"},
+    {"slug": "bad slug; rm", "display_name": "Bad", "visibility": "list"},
+]}))
+def offered(claude, codex):
+    agents.adopt(claude, codex)
+    return [c["id"] for c in settings.model_choices()], settings.default_label()
+both = offered("python3", "python3")
+if both != (list(settings.MODELS) + ["codex", "codex:gpt-6-luna"], "Claude default"):
+    raise SystemExit("with both installed: " + repr(both))
+if settings.model_label("codex:gpt-6-luna") != "Codex · GPT-6-Luna":
+    raise SystemExit("the catalog name is not shown: " + settings.model_label("codex:gpt-6-luna"))
+only = offered("no-such-claude-here", "python3")
+if only != (["codex", "codex:gpt-6-luna"], "Codex default") or agents.of_model(None) != "codex":
+    raise SystemExit("without Claude: " + repr(only))
+neither = offered("no-such-claude-here", "no-such-codex-here")
+if neither != (list(settings.MODELS), "Claude default"):
+    raise SystemExit("with neither found, the board stopped offering Claude: " + repr(neither))
+(agents.CODEX_HOME / "models_cache.json").write_text("not json")
+agents.adopt("python3", "python3")
+if [c["id"] for c in settings.model_choices()][-1] != "codex":
+    raise SystemExit("an unreadable catalog should still offer the Codex default")
+print("ok")'
+
+probe "a skill call is written the way each agent calls skills, and a plain prompt is left alone" '
+cases = [
+    ("/converge 12", "codex", "$converge 12"), ("$converge 12", "claude", "/converge 12"),
+    ("/check 7", "claude", "/check 7"), ("fix the build", "codex", "fix the build"),
+    ("/", "codex", "/"), ("/ spaced", "codex", "/ spaced"), ("$5 tip", "codex", "$5 tip"),
+]
+for text, agent, want in cases:
+    if agents.skill_call(text, agent) != want:
+        raise SystemExit(repr(text) + " for " + agent + " became " + repr(agents.skill_call(text, agent)))
+print("ok")'
+
+section "launching and resuming Codex"
+
+probe "a Codex model starts Codex on the prompt, with its model and the board identity, and records the launch" '
+settings.set_model("codex:gpt-6-luna")
+line, where = actions.claude._claude_command("7", "main", tree, False, prompt="$check 7")
+if where != tree or run(line) != ["codex", "-m", "gpt-6-luna", "--", "$check 7"]:
+    raise SystemExit("launched " + repr(run(line)))
+if "PULLMAN_BOARD=rocket" not in line or "PULLMAN_STATE_DIR=" not in line:
+    raise SystemExit("the board identity is missing: " + line[:100])
+launch = workflow.codex_launch("7", "main")
+if not launch or launch["cwd"] != str(tree) or launch["probe"] != "$check 7":
+    raise SystemExit("the launch was not recorded: " + repr(launch))
+if actions.claude.session_agent("7", "main") != "codex":
+    raise SystemExit("the session is not known to run Codex")
+settings.set_model("codex")
+bare, _ = actions.claude._claude_command("8", "main", tree, False)
+if run(bare) != ["codex"]:
+    raise SystemExit("the Codex default passed flags: " + repr(run(bare)))
+print("ok")'
+
+probe "prompts off starts Codex without approvals, and the board sessions stay on Claude" '
+settings.set_model("codex")
+settings.set_prompts("off")
+line, _ = actions.claude._claude_command("7", "main", tree, True)
+if run(line) != ["codex", "--dangerously-bypass-approvals-and-sandbox"]:
+    raise SystemExit("prompts off: " + repr(run(line)))
+settings.set_model("codex:gpt-6-luna")
+ask, _ = actions.claude._claude_command(sessions.ASK_ID, sessions.ASK_KIND, tree, True)
+got = run(ask)
+if got[0] != "claude" or any("codex" in word for word in got):
+    raise SystemExit("the ask session ran " + repr(got))
+print("ok")'
+
+probe "the poll finds a launch its conversation, and the next open resumes it in Codex whatever is picked" '
+settings.set_model("codex")
+line, _ = actions.claude._claude_command("7", "main", tree, False, prompt="ship it")
+if conversations.follow([live("7", "main")]):
+    raise SystemExit("an id was claimed before Codex wrote one")
+other = home / "elsewhere"
+other.mkdir()
+rollout(other, "ship it")
+rollout(tree, "ship it", started=time.time() - 3600)
+cid = rollout(tree, "ship it")
+moved = conversations.follow([live("7", "main")])
+if moved != {"rocket-pr-7": cid} or workflow.claude_id("7", "main") != cid:
+    raise SystemExit("followed " + repr(moved))
+if workflow.codex_launch("7", "main") is not None:
+    raise SystemExit("the launch still waits after its id was found")
+settings.set_model("opus")
+line, where = actions.claude._claude_command("7", "main", home, False)
+if where != tree or run(line, where) != ["codex", "resume", cid.split(":")[1]]:
+    raise SystemExit("resumed " + repr(run(line, where)) + " in " + str(where))
+if actions.claude.conversation_age("7", "main", tree) is None or not actions.claude.conversation_exists(cid):
+    raise SystemExit("the Codex conversation is not seen as resumable")
+print("ok")'
+
+probe "two launches in one directory each claim the conversation holding their own prompt" '
+settings.set_model("codex")
+actions.claude._claude_command("a1b2c3d4e5f6", "work", tree, False, prompt="first task")
+actions.claude._claude_command("f6e5d4c3b2a1", "work", tree, False, prompt="second task")
+second = rollout(tree, "second task")
+first = rollout(tree, "first task", started=time.time() + 1)
+conversations.follow([live("a1b2c3d4e5f6", "work"), live("f6e5d4c3b2a1", "work")])
+got = (workflow.claude_id("a1b2c3d4e5f6", "work"), workflow.claude_id("f6e5d4c3b2a1", "work"))
+if got != (first, second):
+    raise SystemExit("swapped: " + repr(got))
+print("ok")'
+
+probe "a launch not yet written starts Codex again from its first launch time, never a stale resume" '
+settings.set_model("codex")
+actions.claude._claude_command("9", "main", tree, False)
+at = workflow.codex_launch("9", "main")["at"]
+time.sleep(0.01)
+settings.set_model("opus")
+line, _ = actions.claude._claude_command("9", "main", tree, False)
+if run(line) != ["codex"] or workflow.codex_launch("9", "main")["at"] != at:
+    raise SystemExit("relaunched " + repr(run(line)) + " and moved the launch time")
+cid = rollout(tree, "late first message")
+line, _ = actions.claude._claude_command("9", "main", tree, False)
+if run(line) != ["codex", "resume", cid.split(":")[1]]:
+    raise SystemExit("the written conversation was not resumed: " + repr(run(line)))
+print("ok")'
+
+probe "a Codex conversation that is gone gives way to a new Claude one, never a Claude id that names Codex" '
+gone = agents.CODEX_PREFIX + str(uuid.uuid4())
+workflow.set_claude_id("11", "main", gone)
+settings.set_model("opus")
+line, _ = actions.claude._claude_command("11", "main", tree, False)
+cid = workflow.claude_id("11", "main")
+if cid == gone or cid.startswith("codex") or "--session-id " + cid not in line:
+    raise SystemExit("launched " + line[-160:])
+if gone not in workflow.superseded_ids("11", "main"):
+    raise SystemExit("the Codex conversation was not kept as replaced")
+print("ok")'
+
+section "typing into Codex"
+
+probe "the board reads Codex input line and waits for its ready hint, not a menu" '
+idle = "  >_ OpenAI Codex (v0.162.0)\n\n› Ask Codex to do anything\n\n  GPT-6 medium · ~/tree\n  ? for shortcuts\n"
+typed = idle.replace("Ask Codex to do anything", "$check 7")
+if sessions.input_line(typed) != "› $check 7":
+    raise SystemExit("input line: " + repr(sessions.input_line(typed)))
+if not any(m in idle for m in sessions.READY_MARKERS):
+    raise SystemExit("an idle Codex is not seen as ready")
+menu = "  Trust this folder?\n\n› 1. Trust and continue\n  2. Quit\n\n  enter continue · esc quit\n"
+if any(m in menu for m in sessions.READY_MARKERS):
+    raise SystemExit("a Codex menu is taken for a ready prompt")
+print("ok")'
+
+finish

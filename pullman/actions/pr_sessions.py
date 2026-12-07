@@ -4,10 +4,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .. import account_moves, attention, backends, sessions, todos, workflow
+from .. import account_moves, agents, attention, backends, sessions, todos, workflow
 from ..config import ActionsConfig, expand, template_fields
 from ..model import find_pull
-from .claude import CLAUDE_BOOT_TIMEOUT, _claude_command, mark_fresh, resumable_conversation
+from .claude import (
+    CLAUDE_BOOT_TIMEOUT,
+    _claude_command,
+    mark_fresh,
+    resumable_conversation,
+    session_agent,
+)
 from .common import ActionError, ActionResult, pr_number
 
 # A `typed` action types the command `[actions]` names for it. `review` starts
@@ -218,6 +224,9 @@ def session_action(
             f"#{pr}'s session is restarting on the new account — try again shortly", 409
         )
     command, where = _claude_command(pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid)
+    if send:
+        # Both agents read the same skills, and each calls one its own way.
+        send = agents.skill_call(send, session_agent(pr, spec["kind"]))
     try:
         if spec["fresh"] or wanted_cid:
             refuse_busy_replace(pr, spec["kind"], engine, bool(payload.get("force")))

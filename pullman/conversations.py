@@ -12,7 +12,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import workflow
+from . import agents, workflow
 from .providers import UnreadableState
 
 # Claude's per-process conversation records. Module globals so tests can repoint them.
@@ -168,14 +168,24 @@ def follow(live) -> dict[str, str]:
 
     Only a live process can be read, so this runs on the poll. Anything unanswerable keeps
     the remembered id. A new id is followed only once its transcript exists, since a Claude
-    refused for a duplicate id still writes a pid file naming a fresh one.
+    refused for a duplicate id still writes a pid file naming a fresh one. A Codex launch
+    learns its id here, once Codex has written the conversation.
     """
     running = _scan()
     moved: dict[str, str] = {}
+    waiting = []
+    claimed: set[str] = set()
     for session in live:
         try:
+            launch = workflow.codex_launch(session.pr, session.kind)
             remembered = workflow.claude_id(session.pr, session.kind)
+            if launch is not None:
+                waiting.append((session, launch))
+                continue
             if not remembered:
+                continue
+            if agents.of_conversation(remembered) == agents.CODEX:
+                claimed.add(remembered)
                 continue
             current = _current_id(running.get(remembered, []))
             if current is None or current == remembered or not _has_transcript(current):
@@ -184,6 +194,17 @@ def follow(live) -> dict[str, str]:
         except UnreadableState:
             continue
         moved[session.name] = current
+    # Oldest launch first, so it claims the oldest conversation in a shared directory.
+    for session, launch in sorted(waiting, key=lambda pair: agents.launch_time(pair[1])):
+        found = agents.find_launched(launch, claimed)
+        if found is None:
+            continue
+        try:
+            workflow.set_claude_id(session.pr, session.kind, found)
+        except UnreadableState:
+            continue
+        claimed.add(found)
+        moved[session.name] = found
     return moved
 
 

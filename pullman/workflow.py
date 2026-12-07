@@ -196,7 +196,30 @@ def set_claude_id(pr: str, kind: str, cid: str) -> None:
         at[previous] = time.time()
         record["superseded_at"] = at
     held[kind] = cid
+    # The launch that waited for an id has one now, or was replaced by this one.
+    (record.get("codex_launch") or {}).pop(kind, None)
     _store(pr, record)
+
+
+def codex_launch(pr: str, kind: str) -> dict | None:
+    """The Codex launch still waiting to learn its conversation id: `at`, `cwd` and `probe`."""
+    held = (_load(pr).get("codex_launch") or {}).get(kind)
+    return held if isinstance(held, dict) else None
+
+
+def set_codex_launch(pr: str, kind: str, at: float, cwd: Path, probe: str) -> None:
+    """Records a Codex launch, so its conversation id can be found once Codex writes it."""
+    record = _load(pr)
+    record.setdefault("codex_launch", {})[kind] = {"at": at, "cwd": str(cwd), "probe": probe}
+    _store(pr, record)
+
+
+def clear_codex_launch(pr: str, kind: str) -> None:
+    """Forgets a waiting Codex launch, because another launch replaced it."""
+    record = _load(pr)
+    if kind in (record.get("codex_launch") or {}):
+        del record["codex_launch"][kind]
+        _store(pr, record)
 
 
 def superseded_ids(pr: str, kind: str) -> list[str]:
