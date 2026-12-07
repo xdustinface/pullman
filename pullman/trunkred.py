@@ -130,9 +130,10 @@ def store(record: dict) -> None:
 
 
 def lead_name(exists: Callable[[str], bool]) -> str:
-    """Returns the lead's session name: the old one while a lead started under it still exists."""
+    """Returns the lead's session name: the old one while only a lead started under it exists."""
     old = sessions.fixed_name(sessions.OLD_TRUNK_RED_KIND)
-    return old if exists(old) else sessions.fixed_name(sessions.TRUNK_RED_KIND)
+    new = sessions.fixed_name(sessions.TRUNK_RED_KIND)
+    return old if exists(old) and not exists(new) else new
 
 
 def observe_lead(engine: object, name: str) -> str:

@@ -427,6 +427,10 @@ print("shown", shown(NEW))
 print("files", (workflow.directory() / "trunk-red.json").exists(),
       json.loads(old_path.read_text())["lead"]["spawns"] == [t - 100],
       trunkred.load()["lead"]["spawns"][-1] == t + 701)
+
+eng.held[OLD] = {"ended": True, "view": RESTING, "quiet": 0.0}
+s = trunkred.supervise(board, engine=eng, now=t + 702)
+print("both", shown(OLD, NEW), s["lead"], eng.started)
 PY
 )
 expect "adopted [] [] working wait" "a lead still running under its old name is the lead: no second one starts and it is not ended"
@@ -436,6 +440,7 @@ expect "nudged nudge ['rocket-dev-red-lead']" "a resting old lead is nudged unde
 expect "replaced ['rocket-dev-red-lead'] ['rocket-trunk-red-lead'] working" "then the ended old lead is ended for good and one lead starts under the new name"
 expect "shown rocket-trunk-red-lead" "which the page is handed from then on"
 expect "files True True True" "only the record under the new name is written, and it is the one read once it exists"
+expect "both rocket-trunk-red-lead working ['rocket-trunk-red-lead']" "an old lead left beside the new one never takes the lead back, so no second start follows"
 
 if command -v node >/dev/null 2>&1; then
 	echo "== the band line =="
