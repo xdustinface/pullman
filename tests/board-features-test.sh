@@ -482,7 +482,7 @@ console.log("no viewer", button(), prCard(pr).includes(" · draft"));
 STATE.project.viewer = pr.author;
 const asked = [], posted = [];
 let answer = false;
-confirm = m => { asked.push(m); return answer; };
+askConfirm = async m => { asked.push(m); return answer; };
 fetch = async (url, opts) => { posted.push(`${url} ${opts.body}`); return { ok: true, status: 200, json: async () => ({ ok: true, message: "ok" }) }; };
 toast = () => {};
 poll = () => {};

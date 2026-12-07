@@ -1049,7 +1049,7 @@ async function backlogAction(what, id) {
   if (what === "remove") {
     const item = ((BACKLOG_DATA && BACKLOG_DATA.items) || []).find(i => i.id === id);
     const what_ = item ? `\n\n“${item.prompt.slice(0, 160)}${item.prompt.length > 160 ? "…" : ""}”` : "";
-    if (!confirm(`Remove this queued prompt?${what_}`)) return;
+    if (!await askConfirm(`Remove this queued prompt?${what_}`, { ok: "Remove", danger: true })) return;
     if (await backlogPost({ action: "remove", id })) renderBacklog();
     return;
   }

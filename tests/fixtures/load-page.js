@@ -167,8 +167,6 @@ function loadPage({ search = "" } = {}) {
     cancelAnimationFrame: clearTimeout,
     fetch: async () => { throw new Error("fetch is not stubbed in this harness"); },
     EventSource: class { close() {} },
-    confirm: () => false,
-    alert: () => {},
     open: () => null,
     getSelection: () => null,
     devicePixelRatio: 1,
