@@ -8,14 +8,14 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 DOC="$ROOT/docs/configuration.md"
 [[ -f $DOC ]] || { fail "$DOC is missing"; finish; }
 
-# The keys `parse` reads from the top-level table, plus every feature section.
+# The keys the parser reads from the top-level table, plus every feature section.
 keys=$(PYTHONPATH="$BOARD" python3 - <<'PY'
 import inspect
 import re
 
 from pullman import config
 
-source = inspect.getsource(config.parse)
+source = inspect.getsource(config._identity) + inspect.getsource(config._build)
 keys = set(re.findall(r'\btable\.get\("([a-z_]+)"', source)) | set(config.SECTIONS)
 print("\n".join(sorted(keys)))
 PY
@@ -24,7 +24,7 @@ PY
 # Named, so a parser change that hides the keys from the scan cannot pass silently.
 for known in name github pools providers claude; do
   printf '%s\n' "$keys" | contains -x "$known" \
-    || fail "the scan of config.parse no longer finds '$known'. Update how this test reads the keys."
+    || fail "the scan of the config parser no longer finds '$known'. Update how this test reads the keys."
 done
 
 while IFS= read -r key; do
@@ -33,7 +33,7 @@ while IFS= read -r key; do
   if grep -qE "^#+ \`(\[\[?)?${key}(\]\]?)?\`" "$DOC"; then
     pass "$key is documented"
   else
-    fail "config.parse reads '$key', but docs/configuration.md has no heading for it. Add a section explaining it."
+    fail "the config parser reads '$key', but docs/configuration.md has no heading for it. Add a section explaining it."
   fi
 done <<<"$keys"
 
