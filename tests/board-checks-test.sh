@@ -36,6 +36,33 @@ for c in list_checks(rollup, 10, ("unit", "deploy")):
     print(c["name"], c["state"], c["workflow"], c["url"], c["started"] is not None, c["completed"] is not None)
 print("coarse", [check_state(c) for c in rollup])
 print("not a list", list_checks(None, 10))
+
+from pullman.config import GitHubConfig
+from pullman.providers.github import to_pull_request
+
+def job(name, conclusion, workflow, run_id, minute, job_id=1):
+    return run(name, conclusion, workflowName=workflow, startedAt=f"2026-07-20T00:{minute:02d}:00Z",
+               completedAt=f"2026-07-20T00:{minute + 1:02d}:00Z",
+               detailsUrl=f"https://example.invalid/actions/runs/{run_id}/job/{job_id}")
+
+reruns = [
+    job("reconcile", "FAILURE", "Hygiene", 101, 0),
+    job("reconcile", "SUCCESS", "Hygiene", 103, 20),
+    job("reconcile", "SUCCESS", "Hygiene", 102, 10),
+    job("Ubuntu", "SKIPPED", "CI", 201, 0),
+    job("Ubuntu / spv", "SUCCESS", "CI", 202, 10),
+    job("unit", "FAILURE", "Tests", 301, 0, job_id=1),
+    job("unit", "SUCCESS", "Tests", 301, 10, job_id=2),
+    job("Draft Gate", "SUCCESS", "CI", 202, 10),
+    job("Draft Gate", "FAILURE", "Pre-commit", 401, 10),
+    run("codecov", "FAILURE", startedAt="2026-07-20T00:00:00Z"),
+    run("codecov", "SUCCESS", startedAt="2026-07-20T00:30:00Z"),
+]
+pr = to_pull_request({"number": 1, "statusCheckRollup": reruns}, GitHubConfig(repo="a/b"))
+for c in pr.check_list:
+    print("latest", c["workflow"], c["name"], c["state"], c["url"])
+print("latest count", len(pr.check_list))
+print("latest verdict", pr.checks, pr.checks_failing)
 PY
 )
 expect "unit failed CI https://example.invalid/unit True True" "a failed check keeps its workflow, its log link and its times"
@@ -51,6 +78,18 @@ if [[ $(grep -c "^unit " <<<"$OUT") == 1 ]]; then pass "a reported required chec
 expect "coarse ['failed', 'running', 'running', 'passed', 'passed', 'passed', 'failed', None, 'running']" \
     "the verdict's coarse states are unchanged"
 expect "not a list ()" "a missing rollup lists nothing"
+expect "latest Hygiene reconcile passed https://example.invalid/actions/runs/103/job/1" \
+    "a workflow run again on the same commit lists only its newest run"
+expect "latest CI Ubuntu / spv passed https://example.invalid/actions/runs/202/job/1" \
+    "the newest run's jobs are listed"
+if grep -q "^latest CI Ubuntu skipped" <<<"$OUT"; then fail "a job only an older run of its workflow had is still listed"; else pass "a job only an older run of its workflow had is left out"; fi
+expect "latest Tests unit passed https://example.invalid/actions/runs/301/job/2" \
+    "a job rerun within one run lists only its later attempt"
+expect "latest None codecov passed None" "a check reported twice outside Actions lists only its later report"
+expect "latest Pre-commit Draft Gate failed https://example.invalid/actions/runs/401/job/1" \
+    "a check of the same name in another workflow is kept apart"
+expect "latest count 6" "nothing else is listed"
+expect "latest verdict failed ('Draft Gate',)" "a failure in an older run no longer counts toward the verdict"
 
 have node "the page's own functions cannot be run" || finish
 
