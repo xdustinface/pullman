@@ -9,7 +9,8 @@ By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report a 
 - Python 3.11 or newer. Pullman uses the standard library only, so there is nothing to install for it to run.
 - `git` and the [GitHub CLI](https://cli.github.com/) (`gh`).
 - Node.js 22 or newer. The tests run the page's JavaScript under node.
-- [zmx](https://github.com/neurosnap/zmx) for the one test that drives a real session backend. Without it that check is skipped.
+- [zmx](https://github.com/neurosnap/zmx) for the tests that drive a real session backend (`tests/board-backends-test.sh` and `tests/board-two-boards-test.sh`).
+- [Codex](https://github.com/openai/codex) (`npm install -g @openai/codex`) for the test that checks the agent driver's fixtures against its schema.
 - [pre-commit](https://pre-commit.com/) for the lint hooks.
 
 ## Setup
@@ -43,7 +44,7 @@ pytest tests                           # the same scripts as pytest cases
 pytest tests -k routes                 # select by name
 ```
 
-A missing tool, such as `node` or `zmx`, makes a check skip. `PULLMAN_TEST_STRICT=1` turns every skip into a failure, and CI runs that way. `pytest tests` always runs strict.
+A missing tool, such as `node`, `zmx` or `codex`, makes a check skip. `PULLMAN_TEST_STRICT=1` turns every skip into a failure, and CI runs that way. `pytest tests` and the pre-push hook always run strict, so they pass only with node, zmx and Codex installed. `bash tests/run.sh` without `PULLMAN_TEST_STRICT` is the only run that skips a missing tool.
 
 ## Lint
 
