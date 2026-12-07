@@ -146,11 +146,11 @@ def poll(server) -> dict:
             if sess.name in printed_before:
                 busy.add(pr)
         if sess.kind == sessions.WORK_KIND:
-            work[pr] = session_state(ended[sess.name], quiet)
+            work[pr] = session_state(ended[sess.name], quiet, waiting[sess.name] is not None)
             folded[sess.pr] = pr
             continue
         if sess.kind == "converge":
-            state_now = session_state(ended[sess.name], quiet)
+            state_now = session_state(ended[sess.name], quiet, waiting[sess.name] is not None)
             if state_now == "idle" and (by_pr[pr].get("pr_run") or {}).get("running"):
                 try:
                     cid = workflow.claude_id(pr, "converge")
@@ -197,14 +197,17 @@ def poll(server) -> dict:
     }
 
 
-def session_state(ended: bool, quiet: float | None) -> str:
+def session_state(ended: bool, quiet: float | None, waiting: bool) -> str:
     """Returns `running`, `idle` or `ended`.
 
-    A working Claude prints continuously, so silence past `CONVERGE_QUIET_SECONDS` means the
-    session sits at its prompt.
+    `waiting` is the attention watch's reading that the screen sits at its prompt. It wins over
+    recent output, since opening a session repaints it. Otherwise a working Claude prints
+    continuously, so silence past `CONVERGE_QUIET_SECONDS` means the session is idle.
     """
     if ended:
         return "ended"
+    if waiting:
+        return "idle"
     return "running" if quiet is not None and quiet < CONVERGE_QUIET_SECONDS else "idle"
 
 

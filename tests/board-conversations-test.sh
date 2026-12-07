@@ -446,4 +446,22 @@ for want in "agent_counts: True" "working: running" "stalled: stalled" "unknown:
     fi
 done
 
+echo "== a session at its prompt is idle, however recently it printed =="
+# Opening a session repaints it, so fresh output alone must not read as a running converge.
+out=$(py "
+from pullman import workflow_poll
+state = workflow_poll.session_state
+print('printing:', state(False, 0.0, False))
+print('quiet:', state(False, workflow_poll.CONVERGE_QUIET_SECONDS, False))
+print('repainted:', state(False, 0.0, True))
+print('ended:', state(True, 0.0, True))
+")
+for want in "printing: running" "quiet: idle" "repainted: idle" "ended: ended"; do
+    if printf '%s\n' "$out" | contains -x "$want"; then
+        pass "$want"
+    else
+        fail "$want (got: $out)"
+    fi
+done
+
 finish

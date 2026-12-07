@@ -107,13 +107,15 @@ check_noise_seconds = 5.0
 # A check that stays pending until the author confirms a self-review with a
 # comment, such as a hygiene bot. It needs verdict = "checks", and is not counted
 # there. A pull request whose other checks pass, that is not a draft and has no
-# changes requested, reads "waiting on self-review" until the bot adds `label`.
+# changes requested, reads "waiting on self-review" while the bot has
+# `waiting_label` on it. The check can stay pending for other reasons, such as a
+# missing approval, so only the bot's label says a self-review is still owed.
 # On your own pull requests, the PR view offers a Self-reviewed button that posts
 # `comment` under your GitHub name.
 # [github.self_review]
-# check   = "PR Hygiene"
-# comment = "/self-reviewed"
-# label   = "ready-for-human"
+# check         = "PR Hygiene"
+# comment       = "/self-reviewed"
+# waiting_label = "waiting-self-review"
 
 # ---------------------------------------------------------------------------
 # Pull requests waiting on your review, behind a switch in the merge queue.

@@ -537,7 +537,7 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         and not draft
         and review != "CHANGES_REQUESTED"
         and cfg.self_review is not None
-        and cfg.self_review.label not in names
+        and cfg.self_review.waiting_label in names
     ):
         checks = "self_review"
     elif unreviewed and checks == "none":
