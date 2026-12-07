@@ -32,6 +32,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import (
     account_auto,
+    account_moves,
     adbpair,
     attention,
     backends,
@@ -78,6 +79,8 @@ TOKEN_PARAM = "t"  # noqa: S105 - a query parameter name, not a secret
 # Several times per waiter poll, so the board takes a freed lane before a queued
 # build that re-checks every few seconds claims it.
 LANE_CAP_TICK_SECONDS = 0.25
+# Past the kill's own deadline, so a view waits out any move that recreates its session.
+MOVE_ATTACH_WAIT = 15.0
 MAX_BODY_BYTES = 64 * 1024
 # Below the body cap, so an oversized paste gets its own refusal message.
 MAX_PASTE_CHARS = 32 * 1024
@@ -989,6 +992,13 @@ class BoardHandler(BaseHTTPRequestHandler):
         Both the history and the stream call this, so whichever runs first opens it.
         The history's padding and resume cursor are measured against this terminal.
         """
+        # A move kills the session, then creates it again. Attaching in that gap would have zmx
+        # create a bare shell under the name, which the move then refuses to start in.
+        deadline = time.monotonic() + MOVE_ATTACH_WAIT
+        while account_moves.is_moving(name) and time.monotonic() < deadline:
+            if backends.current().exists(name):
+                break
+            time.sleep(0.2)
         # The browser's last size, so attaching does not resize the pty and force a repaint.
         cols, rows = engine.preferred_size()
         # Mouse-reporting requests are stripped so click-and-drag selects text.

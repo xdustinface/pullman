@@ -248,9 +248,10 @@ def move_in_background(
 
     def run() -> None:
         try:
-            # Checked again: someone may have opened it since it was judged at rest.
+            # Checked again: someone may have opened it since it was judged at rest. A session
+            # the limit cut off moves while read, since it is stalled until it does.
             term = term_manager.get(sess.name)
-            if term and term.has_readers:
+            if term and term.has_readers and not carry_on:
                 return
             # A background task's notification can start a turn after the verdict.
             # Killing it then would cut the turn off, so it stays owed for the next poll.

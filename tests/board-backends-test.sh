@@ -339,6 +339,45 @@ if not pad or "size[0]" not in pad.group(1):
 print("ok")
 '
 
+probe "a view waits out an account move recreating its session, and only that" '
+import types
+from pullman import account_moves, backends, server
+
+opened, asked = [], []
+class Terms:
+    def open(self, name, argv, size, strip_mouse):
+        opened.append((name, len(asked)))
+        return "term"
+class Engine:
+    def preferred_size(self): return (80, 24)
+    def attach_argv(self, name): return ["zmx", "attach", name]
+gone_for = [0]
+class Fresh:
+    def exists(self, name):
+        asked.append(name)
+        return len(asked) > gone_for[0]
+backends.current = lambda: Fresh()
+me = types.SimpleNamespace(server=types.SimpleNamespace(terminals=Terms()))
+attach = lambda: server.BoardHandler._attached_terminal(me, "rocket-pr-1", Engine())
+
+attach()
+if opened[-1] != ("rocket-pr-1", 0):
+    raise SystemExit("a session nobody is moving waited before attaching: " + repr(opened))
+
+account_moves.claim("rocket-pr-1")
+gone_for[0] = 2
+attach()
+if opened[-1] != ("rocket-pr-1", 3):
+    raise SystemExit("a view attached before the moved session was there again: " + repr(opened))
+
+asked.clear(); gone_for[0] = 10**6
+server.MOVE_ATTACH_WAIT = 0.3
+attach()
+if len(opened) != 3:
+    raise SystemExit("a move that never brings the session back held the view forever")
+account_moves.release("rocket-pr-1")
+print("ok")'
+
 section "a pinned card's session is never reclaimed, and no count ever kills"
 
 # Both reap rules, closed pull request and TTL, spare a pinned card, and the
