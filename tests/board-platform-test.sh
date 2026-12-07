@@ -420,9 +420,10 @@ JS
         *) [ -n "$line" ] && fail "unexpected output: $line" ;;
         esac
     done <<<"$OUT"
-    grep -qF 'el("pv-editor").hidden = !editor || !(pr && pr.worktree);' "$PAGE_SRC" \
-        && pass "the pull request view offers Open in only for a branch with a worktree" \
-        || fail "the editor button is drawn for a pull request with no worktree"
+    grep -qF 'el("pv-editor").hidden = !editor || !pr;' "$PAGE_SRC" \
+        && grep -qF '"Checks the branch out into a new worktree, then opens it"' "$PAGE_SRC" \
+        && pass "the pull request view offers Open in on every pull request, and says when it checks the branch out first" \
+        || fail "the editor button is withheld from a pull request with no worktree"
 fi
 
 finish
