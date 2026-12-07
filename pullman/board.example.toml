@@ -11,13 +11,15 @@
 #
 # Paths expand `$VAR` and `~`, and a relative path resolves against `repo_root`.
 #
-# Your own settings go in a personal file, `~/.config/pullman/<name>.toml` after
-# the board's `name`, which the board merges over the repo's `.pullman.toml` (or
-# over the file `--config` names). Tables merge key by key, and any other value
-# it sets replaces the project's. It may set every key but `name` and
-# `repo_root`. The sections that usually belong there: `[state]`, `[theme]`,
-# `[sessions]`, `[claude]`, `[accounts]`, `[coordinator]` and the devices under
-# `[appruns]`.
+# Your own settings go in a personal file, `~/.config/pullman/<name>.toml`,
+# which the board merges over the repo's `.pullman.toml` (or over the file
+# `--config` names). It is named after the board's `name`, not after the
+# checkout directory like the personal file that stands alone above, so the two
+# differ when `name` is not the directory's name. Tables merge key by key, and
+# any other value it sets replaces the project's. It may set every key but
+# `name` and `repo_root`. The sections that usually belong there: `[state]`,
+# `[theme]`, `[sessions]`, `[claude]`, `[accounts]`, `[coordinator]` and the
+# devices under `[appruns]`.
 
 # Shown in the header, and names this board's cache directory and every session
 # it starts (`<name>-pr-<n>`, `<name>-work-<id>`, `<name>-ask`, ...), so two
