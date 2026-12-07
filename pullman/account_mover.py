@@ -171,7 +171,10 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
     for sess in live_sessions:
         if sess.name not in facts or facts[sess.name][0]:
             continue
-        cid = workflow.claude_id(sess.pr, sess.kind)
+        try:
+            cid = workflow.claude_id(sess.pr, sess.kind)
+        except UnreadableState:
+            continue
         if agents.of_conversation(cid) == agents.CODEX:
             rollout = agents.codex_rollout(cid)
             if rollout and account_moves.limit_hit(rollout, agents.CODEX):
