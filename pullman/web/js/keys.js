@@ -73,12 +73,14 @@ function chordsOf(binding) {
   return mods.has("mod") ? [join("ctrl"), join("meta")] : [join(null)];
 }
 
-/* The key a press names, by its position for letters and digits so Shift and Alt
-   never change it. Null for a lone modifier. */
+/* The key a press names, or null for a lone modifier. A letter or digit is read as
+   typed, so it follows the keyboard layout. When Shift or Alt turned it into another
+   character, the key's position names it instead. */
 function eventKey(ev) {
+  const key = String(ev.key || "").toLowerCase();
+  if (/^[a-z0-9]$/.test(key)) return key;
   const at = /^(?:Key([A-Z])|Digit(\d))$/.exec(ev.code || "");
   if (at) return (at[1] || at[2]).toLowerCase();
-  const key = String(ev.key || "").toLowerCase();
   if (["meta", "control", "shift", "alt", "os", ""].includes(key)) return null;
   return key === " " ? "space" : key;
 }
