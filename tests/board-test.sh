@@ -4186,11 +4186,11 @@ fi
 
 section "the page takes every colour from the palette"
 
-# A colour literal cannot follow the theme, so outside the `:root` blocks every
+# A colour literal cannot follow the theme, so outside the palette blocks every
 # colour in the stylesheet is a `var()`.
 STRAY=$(awk '
     # The palette blocks themselves, which is the one place a hex belongs.
-    /^:root/ { in_root = 1 }
+    /^(:root|\[data-palette=|\[data-theme="night"\]\[data-palette=)/ { in_root = 1 }
     in_root && /^}/ { in_root = 0; next }
     in_root { next }
     # Three or more hex digits that end the word, spelled out rather than with

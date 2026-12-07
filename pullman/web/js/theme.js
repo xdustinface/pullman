@@ -7,6 +7,12 @@ var THEME_MODES = ["system", "day", "night"];
 // the board reads the ids from.
 var PALETTES = [
   { id: "pullman", label: "Pullman" },
+  { id: "moss", label: "Moss" },
+  { id: "github", label: "GitHub" },
+  { id: "graphite", label: "Graphite" },
+  { id: "contrast", label: "High contrast" },
+  { id: "nord", label: "Nord" },
+  { id: "cvd", label: "Colour-blind safe" },
 ];
 
 /* The theme a mode paints: `system` follows the machine's appearance. */
