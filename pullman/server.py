@@ -183,12 +183,13 @@ class BoardServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
     def __init__(self, address: tuple[str, int], board: Board, token: str, once: bool) -> None:
+        # Before binding, since a refused bind calls `server_close`.
+        self.closed = threading.Event()
         super().__init__(address, BoardHandler)
         self.board = board
         self.token = token
         self.once = once
         self.served = threading.Event()
-        self.closed = threading.Event()
         self.terminals = terminals.Terminals()
         self.last_maintenance = 0.0
         # Sessions that printed something between the last two workflow polls.
