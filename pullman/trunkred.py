@@ -130,10 +130,15 @@ def store(record: dict) -> None:
 
 
 def lead_name(exists: Callable[[str], bool]) -> str:
-    """Returns the lead's session name: the old one while only a lead started under it exists."""
+    """Returns the lead's session name: the old one while only a lead started under it exists.
+
+    An account move kills the old lead before it starts it again, so a move in progress
+    keeps the old name as the lead and no second lead starts in the gap.
+    """
     old = sessions.fixed_name(sessions.OLD_TRUNK_RED_KIND)
     new = sessions.fixed_name(sessions.TRUNK_RED_KIND)
-    return old if exists(old) and not exists(new) else new
+    held = exists(old) or account_moves.is_moving(old)
+    return old if held and not exists(new) else new
 
 
 def observe_lead(engine: object, name: str) -> str:

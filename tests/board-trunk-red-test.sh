@@ -367,7 +367,7 @@ expect "reaped ['rocket-pr-7']" "a closed-PR or idle reap never takes the lead, 
 echo "== a lead started before the rename =="
 OUT=$(py <<'PY'
 import json, os, pathlib, sys
-from pullman import config, sessions, state, trunkred, workflow
+from pullman import account_moves, config, sessions, state, trunkred, workflow
 from pullman.snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-e")
@@ -420,6 +420,13 @@ print("old-record", s["step"], eng.prompts)
 s = trunkred.supervise(board, engine=eng, now=t + 700)
 print("nudged", s["step"], eng.prompts)
 
+account_moves.claim(OLD)
+moved = eng.held.pop(OLD)
+s = trunkred.supervise(board, engine=eng, now=t + 700)
+print("moving", eng.started, s["lead"], s["step"])
+account_moves.release(OLD)
+eng.held[OLD] = moved
+
 eng.held[OLD]["ended"] = True
 s = trunkred.supervise(board, engine=eng, now=t + 701)
 print("replaced", eng.killed, eng.started, s["lead"])
@@ -437,6 +444,7 @@ expect "adopted [] [] working wait" "a lead still running under its old name is 
 expect "shown rocket-dev-red-lead" "and the page is handed its old name, so its terminal opens"
 expect "old-record wait []" "the record under its old name is read, so a resting lead is not told again of a claim it knows"
 expect "nudged nudge ['rocket-dev-red-lead']" "a resting old lead is nudged under its own name"
+expect "moving [] moving wait" "an old lead killed mid account move is still the lead, so no second one starts in the gap"
 expect "replaced ['rocket-dev-red-lead'] ['rocket-trunk-red-lead'] working" "then the ended old lead is ended for good and one lead starts under the new name"
 expect "shown rocket-trunk-red-lead" "which the page is handed from then on"
 expect "files True True True" "only the record under the new name is written, and it is the one read once it exists"
