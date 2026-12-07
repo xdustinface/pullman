@@ -68,10 +68,11 @@ jobs:
             --verify-tag --title "Pullman $version" --notes-file "$RUNNER_TEMP/notes.md"
 
   # Off until the project is published: the repository variable PUBLISH_PYPI turns
-  # it on. RELEASE.md says how.
+  # it on. RELEASE.md says how. It waits for the GitHub release, because PyPI takes
+  # each version once and a failed release is redone from a new commit.
   pypi:
     if: vars.PUBLISH_PYPI == 'true'
-    needs: build
+    needs: [build, github-release]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
