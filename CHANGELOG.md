@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to Pullman are recorded in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0 a minor release may change config keys or behaviour, and its entry says how to migrate.
+
+## [Unreleased]
+
+The first release will be 0.1.0. It contains everything below.
+
+### Added
+
+- A local ops board for one GitHub repo in a single page: build lanes, the pull request queue, worktrees, agent sessions, the pull requests waiting for review, and recently merged and closed pull requests.
+- Pull request cards with each check as a strip that unfolds, the last commit, the author when several people have pull requests open, the self-review and converge states, and a Mark ready button for drafts.
+- Buttons on a card that type a configured command into the pull request's session, with `{pr}`, `{base}` and `{branch}` filled in. A button without a command is not shown.
+- Agent sessions in Claude Code or Codex, kept alive by zmx: one per pull request, work sessions started from a prompt, an Ask session and an optional coordinator. The page shows each session's transcript and context size.
+- Several Claude Code accounts, with a session moved to another account when it hits a usage limit.
+- Open a worktree in a chosen editor, and check a pull request out first when it has no worktree.
+- Optional features, each turned on by its own config section and invisible without it: a gate with its verdicts, GitHub checks as the verdict, a trunk-red lead, build pools and leases, app runs on devices, process and machine vitals, custom providers, and the coordinator.
+- Config in `.pullman.toml` at the project root or in `~/.config/pullman/<repo>.toml`. `pullman/board.example.toml` lists every key with its default.
+- Per-board names, so several boards on one machine keep separate sessions, state, cookies and temp files. State lives in `~/.local/state/pullman/<name>`.
+- Memory, swap, clipboard and reveal support on macOS and Linux, and a neutral theme with a configurable accent and fonts.
+- An optional native macOS app per project around the same server.
+- A `pullman` command, `python3 -m pullman` and `bin/pullman`, on Python 3.11 or newer with no runtime dependencies.
+
+### Security
+
+- The server binds to loopback only. Every request needs the board token or a session cookie derived from it, the `Host` header must name the board, and a write must be JSON and may come only from the board's own origin.
+- The page runs under a Content-Security-Policy that allows only the board's own scripts, and links taken from pull request text are checked before they render.
