@@ -803,9 +803,15 @@ class BoardHandler(BaseHTTPRequestHandler):
         pull = board.pull(number) or {}
         if pull.get("worktree"):
             return Path(pull["worktree"])
+        # A fork's branch name says nothing about a local branch of that name.
+        if pull.get("fork"):
+            return None
         branch = branch or str(pull.get("branch") or "").strip()
         if not branch and board.github is not None:
-            branch = str((board.github.lookup(number) or {}).get("headRefName") or "").strip()
+            found = board.github.lookup(number) or {}
+            if found.get("isCrossRepository"):
+                return None
+            branch = str(found.get("headRefName") or "").strip()
         if not branch:
             return None
         for tree in board.snapshot().get("worktrees") or []:

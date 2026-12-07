@@ -971,12 +971,12 @@ class Snap:
         return self._s
 
 class Gh:
-    def __init__(self, branch):
-        self.branch = branch
+    def __init__(self, branch, fork=False):
+        self.branch, self.fork = branch, fork
         self.asked = 0
     def lookup(self, number):
         self.asked += 1
-        return {'headRefName': self.branch} if self.branch else None
+        return {'headRefName': self.branch, 'isCrossRepository': self.fork} if self.branch else None
 
 class Board(Snap):
     def __init__(self, pulls, trees, gh):
@@ -1005,6 +1005,11 @@ print('healed', resolve(None, Board([], trees, gh), '948'), gh.asked)
 gh = Gh('feat/branch-with-no-tree')
 print('none', resolve(None, Board([], trees, gh), '948'))
 print('nogh', resolve(None, Board([], trees, None), '948'))
+
+# a fork's branch name never picks a local tree of the same name
+forked = [{'number': 948, 'branch': 'other', 'fork': True}]
+print('fork', resolve(None, Board(forked, trees, Gh(None)), '948'))
+print('fork-gh', resolve(None, Board([], trees, Gh('other', fork=True)), '948'))
 
 # 4. a pull opened after the snapshot: in neither cached list, so its branch
 # comes from GitHub and its worktree from git itself
@@ -1054,6 +1059,9 @@ echo "$out" | contains "^none None" \
 echo "$out" | contains "^nogh None" \
 	&& pass "and a board with no GitHub provider answers rather than raising" \
 	|| fail "no-provider route: $out"
+echo "$out" | contains "^fork None" && echo "$out" | contains "^fork-gh None" \
+	&& pass "a fork's pull request never resolves to a local tree that shares its branch name" \
+	|| fail "fork route: $out"
 echo "$out" | contains "^fresh /tmp/share-take-in 1" \
 	&& pass "a pull opened after the snapshot resolves its worktree from GitHub's branch and git's own list" \
 	|| fail "fresh pull route: $out"
