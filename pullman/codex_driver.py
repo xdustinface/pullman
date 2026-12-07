@@ -842,7 +842,9 @@ class CodexDriver:
         elif kind == "contextCompaction" and not backfill:
             self._emit("notice", level="info", text="Codex compacted the conversation.")
         elif tool := _tool(item):
-            fields = {"status": TOOL_ENDS.get(item.get("status"), "completed"), **tool}
+            # Web searches and image views carry no status. An unknown status is not success.
+            status = item.get("status")
+            fields = {"status": TOOL_ENDS.get(status, "failed") if status else "completed", **tool}
             if kind == "commandExecution":
                 fields.update(exit_code=item.get("exitCode"), output=item.get("aggregatedOutput"))
             self._emit("tool.end", turn=turn, item=item.get("id"), **fields, **extra)
@@ -875,7 +877,8 @@ class CodexDriver:
             self._emit("notice", level="warning", text=f"The earlier history is missing: {exc}")
         for turn in reversed(missed):
             for item in turn.get("items") or ():
-                if item.get("id") not in logged:
+                # An unfinished item ends live, through `item/completed`.
+                if item.get("id") not in logged and item.get("status") != "inProgress":
                     self._item_done(turn.get("id"), item, backfill=True)
             if turn.get("status") == "inProgress":
                 self.turn = turn.get("id")
