@@ -50,6 +50,8 @@ ACCENT_NIGHT = "#79aaf2"
 FONT_TOKENS = {"font_ui": "ui", "font_mono": "mono", "font_display": "disp"}
 # A `[theme.day]` or `[theme.night]` key: a stylesheet custom property without its `--`.
 THEME_TOKEN_RE = re.compile(r"[a-z][a-z0-9-]*")
+# The board writes `[theme]` values into a stylesheet, where these would end a declaration or rule.
+CSS_VALUE_BREAKS = frozenset(";{}")
 
 DEFAULT_FILENAME = ".pullman.toml"
 # Compatibility: the project file's old name, read second. Goes before publication.
@@ -689,12 +691,15 @@ def parse(raw: bytes, source: Path | None, cwd: Path, repo: Path | None = None) 
 def _theme(table: dict, source: Path | None) -> ThemeConfig:
     """`[theme]`'s fonts and its `[theme.day]` and `[theme.night]` token tables."""
     where = f"{source or '<config>'}: [theme]"
+    for key in ("accent_day", "accent_night"):
+        if key in table and not _css_value(table[key]):
+            raise ConfigError(f"{where} {key} must be a CSS colour")
     fonts = []
     for key, token in FONT_TOKENS.items():
         value = table.get(key)
         if value is None:
             continue
-        if not isinstance(value, str) or not value.strip():
+        if not _css_value(value):
             raise ConfigError(f"{where} {key} must be a CSS font-family list")
         fonts.append((token, value))
     tokens = {}
@@ -709,10 +714,14 @@ def _theme(table: dict, source: Path | None) -> ThemeConfig:
                     "stylesheet custom property without its `--`, and the accent "
                     "through accent_day and accent_night"
                 )
-            if not isinstance(value, str) or not value.strip():
+            if not _css_value(value):
                 raise ConfigError(f"{where}.{which}: {name} must be a CSS value")
         tokens[which] = tuple(fonts) + tuple(entries.items())
     return ThemeConfig(day=tokens["day"], night=tokens["night"])
+
+
+def _css_value(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and not CSS_VALUE_BREAKS & set(value)
 
 
 def _terminal(table: object, source: Path | None) -> str | tuple[str, ...]:

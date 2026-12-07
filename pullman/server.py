@@ -102,6 +102,21 @@ CONTENT_SECURITY_POLICY = (
 )
 
 
+def project_css(cfg) -> str:
+    """Returns the project's accent and `[theme]` tokens as a stylesheet, one rule per theme.
+
+    The day rule leaves the night theme alone, so a token only day sets never shows at night.
+    """
+    rules = []
+    for selector, accent, tokens in (
+        (':root:not([data-theme="night"])', cfg.accent_day, cfg.theme.day),
+        (':root[data-theme="night"]', cfg.accent_night, cfg.theme.night),
+    ):
+        body = "".join(f"  --{name}: {value};\n" for name, value in (*tokens, ("accent", accent)))
+        rules.append(f"{selector} {{\n{body}}}\n")
+    return "".join(rules)
+
+
 def page_version() -> str:
     """Returns a fingerprint of the page and its assets from their sizes and mtimes.
 
@@ -1249,6 +1264,10 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _open_editor(self, payload: dict) -> None:
         self._reply(open_in_editor(payload))
 
+    def _project_css(self, _query: dict) -> None:
+        """Serves the project's `[theme]` as a stylesheet, so the first paint is in its colours."""
+        self._send(HTTPStatus.OK, project_css(self.server.board.cfg).encode(), ASSET_TYPES[".css"])
+
     def _healthz(self, _query: dict) -> None:
         self._json(HTTPStatus.OK, {"ok": True, "project": self.server.board.cfg.name})
 
@@ -1262,6 +1281,7 @@ class BoardHandler(BaseHTTPRequestHandler):
     # Exact paths only. Any other GET with an `ASSET_TYPES` suffix is an asset.
     GET_ROUTES: ClassVar[dict[str, Callable[[BoardHandler, dict], None]]] = {
         "/": _page,
+        "/project.css": _project_css,
         "/api/sessions": _sessions_list,
         "/api/workflow": _workflow,
         "/api/review": _review,
