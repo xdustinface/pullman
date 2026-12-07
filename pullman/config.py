@@ -866,6 +866,8 @@ def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitH
         raise ConfigError(f'{where}: author must name a GitHub login, such as "@me"')
     required = names("required_checks")
     self_review = _self_review(table.get("self_review"), where)
+    if self_review is not None and verdict != "checks":
+        raise ConfigError(f'{where}: self_review applies only under verdict = "checks"')
     if self_review is not None and self_review.check in required:
         raise ConfigError(f"{where}: the self_review check cannot also be a required check")
     return GitHubConfig(

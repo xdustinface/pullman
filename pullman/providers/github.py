@@ -74,6 +74,8 @@ class GitHubPRProvider:
         self._lookups: dict[str, dict] = {}
         self._details: dict[str, dict] = {}
         self._searches: dict[str, tuple[float, list | dict]] = {}
+        # The login `gh` posts as. Read only with a self-review table, which needs it.
+        self.viewer: str | None = None
 
     def search(self, query: str) -> list[dict]:
         """Returns issues and pull requests in any state matching free text, newest first.
@@ -191,6 +193,8 @@ class GitHubPRProvider:
         return row
 
     def read(self) -> dict:
+        if self.cfg.self_review is not None and self.viewer is None:
+            self.viewer = self._read_viewer()
         author = ["--author", self.cfg.author] if self.cfg.author else []
         raw = run(
             [
@@ -216,6 +220,14 @@ class GitHubPRProvider:
         if not isinstance(payload, list):
             raise RuntimeError("gh returned something other than a list of pull requests")
         return {"repo": self.cfg.repo, "pulls": payload}
+
+    def _read_viewer(self) -> str | None:
+        """Returns the login `gh` is signed in as, or None if `gh` did not say."""
+        try:
+            login = run(["gh", "api", "user", "--jq", ".login"], timeout=30).strip()
+        except RuntimeError:
+            return None
+        return login or None
 
     def lookup(self, number: str) -> dict | None:
         """Returns one pull request by number, for pulls outside the open list.

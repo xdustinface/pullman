@@ -666,6 +666,10 @@ class BoardHandler(BaseHTTPRequestHandler):
         pull = board.pull(number)
         if not pull or pull.get("verdict") != "checks_self_review":
             raise ActionError(f"#{number} is not waiting on a self-review", 409)
+        if board.github.viewer is None:
+            raise ActionError("the board has not read your GitHub login yet", 409)
+        if pull.get("author") != board.github.viewer:
+            raise ActionError(f"#{number} is not yours, so the board will not post on it", 409)
         comment = github.self_review.comment
         try:
             run(["gh", "pr", "comment", number, "--repo", github.repo, "--body", comment])

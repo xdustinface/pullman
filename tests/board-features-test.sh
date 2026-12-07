@@ -367,7 +367,12 @@ const shown = () => { renderPRView(); return el("pv-self-review").hidden ? "hidd
 pr.verdict = "checks_self_review";
 console.log("unset", shown());
 STATE.project.self_review_comment = "/self-reviewed";
+console.log("no viewer", shown());
+STATE.project.viewer = pr.author;
 console.log("waiting", shown(), "|", verdictWord(pr));
+STATE.project.viewer = "someone-else";
+console.log("not yours", shown(), "|", verdictWord(pr));
+STATE.project.viewer = pr.author;
 pr.verdict = "checks_passed";
 console.log("passed", shown());
 JS
@@ -375,6 +380,9 @@ JS
 	expect "unset hidden" "a board with no self-review draws no Self-reviewed button"
 	expect "waiting shown Posts /self-reviewed on the pull request, after a confirm | waiting on self-review · approved" \
 		"a pull request waiting on its self-review offers the button, and its card says what it waits on"
+	expect "no viewer hidden" "while the board does not know who the viewer is, no button is drawn"
+	expect "not yours hidden | waiting on self-review · approved" \
+		"another author's pull request has no button, but its card still says it waits on a self-review"
 	expect "passed hidden" "and one that is not waiting on a self-review has no button"
 
 	draw_unread() {
@@ -436,12 +444,17 @@ cfg = config.parse(text.encode(), None, work / "repo")
 print("as shipped", " ".join(on(cfg)))
 # Uncommenting every documented section and key turns every feature on.
 full = re.sub(r"(?m)^# (?=\[|[a-z_]+ *=)", "", text)
-cfg = config.parse(full.encode(), None, work / "repo")
+# The self-review table needs verdict = "checks", so it is read apart from the artifact verdict.
+self_review = re.search(r"(?m)^\[github\.self_review\]\n(?:[a-z_]+ *=.*\n)+", full).group(0)
+cfg = config.parse(full.replace(self_review, "").encode(), None, work / "repo")
 print("uncommented", sorted(k for k, v in features.of(cfg).items() if not v) or "all on", cfg.github.verdict)
+checks = full.replace("verdict = \"artifacts\"", "verdict = \"checks\"")
+print("self_review", config.parse(checks.encode(), None, work / "repo").github.self_review.check)
 print("enabled lines", len(re.findall(r"(?m)^#? *enabled *= *true", text)))
 ')
 expect "as shipped check_verdicts github" "as shipped, the example turns on the merge queue, judged by its checks, and nothing else"
 expect "uncommented ['check_verdicts'] artifacts" "and every commented section in it is valid config that turns its feature on, the one verdict source it names among them"
+expect "self_review PR Hygiene" "and its self-review table is valid config under the checks verdict"
 expect "enabled lines 0" "it never needs enabled = true, since a section turns its feature on"
 
 section "the full config's block offers the buttons, commands and verdicts"
@@ -561,6 +574,8 @@ print("self_review gap", verdict("self_review = { check = \"PR Hygiene\", commen
 print("self_review blank", verdict("self_review = { check = \"PR Hygiene\", comment = \" \", label = \"x\" }\n"))
 print("self_review kind", verdict("self_review = \"PR Hygiene\"\n"))
 print("self_review required", verdict("required_checks = [\"PR Hygiene\"]\n" + self_review))
+print("self_review none", verdict("verdict = \"none\"\n" + self_review))
+print("self_review artifacts", verdict(self_review + gate))
 ')
 expect "default ('checks', False, True)" "with no gate labels, GitHub checks decide the verdict"
 expect "labelled ('artifacts', True, False)" "with gate labels, local gate artifacts do"
@@ -581,6 +596,10 @@ expect "self_review blank refused: comment must be one line of text" "as is one 
 expect "self_review kind refused: self_review must be a table" "and one that is not a table"
 expect "self_review required refused: the self_review check cannot also be a required check" \
 	"a self-review check that is also required is refused, since it is never counted"
+expect 'self_review none refused: self_review applies only under verdict = "checks"' \
+	"a self-review table under any other verdict is refused, since nothing there would read it"
+expect 'self_review artifacts refused: self_review applies only under verdict = "checks"' \
+	"as it is under the artifact verdict gate labels choose"
 
 # A fake `gh` answers the list with one pull request per case, all based on
 # main unless named. It records its arguments, so the author filter is visible.
@@ -588,6 +607,7 @@ mkdir -p "$WORK/bin"
 cat >"$WORK/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$GH_ARGS"
+if [ "$1 $2" = "api user" ]; then printf '%s\n' "${GH_VIEWER-dev}"; exit; fi
 cat "$GH_PULLS"
 SH
 chmod +x "$WORK/bin/gh"
@@ -620,6 +640,7 @@ json.dump([
     pull(34, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], reviewDecision="CHANGES_REQUESTED"),
     pull(35, [run("unit"), run("PR Hygiene", "FAILURE")]),
     pull(36, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], isDraft=True),
+    pull(37, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], author={"login": "other"}),
 ], open(sys.argv[1], "w"))
 PY
 
@@ -637,7 +658,7 @@ print("panel", data["verdict"], data["required_checks"], snap["project"]["trunk_
 print("features", snap["features"]["gate_verdicts"], snap["features"]["check_verdicts"])
 print("items", [i["title"] for i in snap["items"] if "conflicts" in i["title"]])
 print("self_review items", [i["title"] for i in snap["items"] if "self-review" in i["title"]])
-print("self_review comment", snap["project"]["self_review_comment"])
+print("self_review comment", snap["project"]["self_review_comment"], snap["project"]["viewer"])
 board.close()
 '
 }
@@ -665,7 +686,8 @@ expect "panel checks ['lint', 'ci/legacy'] ['v*-dev']" "and the panel names them
 if grep -q -- "--author" "$WORK/gh-args"; then fail "gh got --author with no author configured"; else pass "with no author, gh lists every author's pull requests"; fi
 
 expect "31 checks_running active - False" "without a self-review table, a pending self-review check is a check still running"
-expect "self_review comment None" "and the page is given no self-review comment"
+expect "self_review comment None None" "and the page is given no self-review comment and no viewer"
+if grep -q "^api user" "$WORK/gh-args"; then fail "gh was asked for the viewer with no self-review table"; else pass "and gh is never asked who the viewer is"; fi
 
 OUT=$(board_of $'[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nlabel = "ready-for-human"')
 expect "31 checks_self_review active - False" "self_review: with every other check passed, a pending self-review check waits on the author"
@@ -674,9 +696,10 @@ expect "33 checks_failed active unit False" "a failing check still fails, the se
 expect "34 checks_passed active - False" "changes requested mean work is left, so it does not wait on a self-review"
 expect "35 checks_failed active PR Hygiene False" "a self-review check that failed still shows as a failure"
 expect "36 checks_passed green - False" "a draft does not wait on a self-review"
-expect "self_review items [\"#31 is waiting on its author's self-review\"]" \
-	"a pull request waiting on a self-review is listed for attention"
-expect "self_review comment /self-reviewed" "and the page is given the comment its button posts"
+expect "37 checks_self_review active - False" "another author's pull request waits on its self-review too"
+expect "self_review items [\"#37 is waiting on its author's self-review\", \"#31 is waiting on its author's self-review\"]" \
+	"a pull request waiting on a self-review is listed for attention, whoever wrote it"
+expect "self_review comment /self-reviewed dev" "and the page is given the comment its button posts and the login gh posts as"
 
 OUT=$(EXTRA=$'[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nlabel = "ready-for-human"' GH_PULLS="$WORK/pulls.json" GH_ARGS="$WORK/gh-args" PATH="$WORK/bin:$PATH" TMPDIR="$WORK" py '
 import os, types
@@ -695,6 +718,10 @@ def sign(pr):
 open(os.environ["GH_ARGS"], "w").close()
 print("posted", sign("31"), "|", [a for a in open(os.environ["GH_ARGS"]).read().splitlines() if "comment" in a])
 print("not waiting", sign("32"))
+print("not yours", sign("37"))
+board.github.viewer = None
+print("no viewer", sign("31"))
+board.github.viewer = "dev"
 os.environ["PATH"] = "/nonexistent"
 print("gh down", sign("31"))
 board.close()
@@ -706,6 +733,9 @@ plain.close()
 expect "posted posted /self-reviewed on #31 | ['pr comment 31 --repo a/b --body /self-reviewed']" \
 	"the self-review posts the configured comment on the pull request through gh"
 expect "not waiting refused #32 is not waiting on a self-review" "a pull request not waiting on one is refused"
+expect "not yours refused #37 is not yours, so the board will not post on it" \
+	"another author's pull request is refused, so a stale page cannot post under your name"
+expect "no viewer refused the board has not read your GitHub login yet" "as is any, while the board does not know who you are"
 expect "gh down refused the self-review on #31 failed: gh is not on PATH" "a gh that cannot run is reported, not swallowed"
 expect "unconfigured refused this board has no [github.self_review] configured" "and a board without a self-review table refuses it"
 

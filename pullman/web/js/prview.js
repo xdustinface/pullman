@@ -1310,8 +1310,9 @@ function renderPRView() {
     el("pv-gate").title = feature("gate") ? `Runs ${STATE.project.gate_run} in the branch's worktree` : "";
   }
   if (el("pv-self-review")) {
-    const comment = (STATE.project || {}).self_review_comment;
-    el("pv-self-review").hidden = !(comment && pr && pr.verdict === "checks_self_review");
+    const { self_review_comment: comment, viewer } = STATE.project || {};
+    el("pv-self-review").hidden =
+      !(comment && pr && pr.verdict === "checks_self_review" && viewer && pr.author === viewer);
     el("pv-self-review").title = comment ? `Posts ${comment} on the pull request, after a confirm` : "";
   }
   if (el("pv-editor")) {
