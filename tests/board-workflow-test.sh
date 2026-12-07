@@ -1239,11 +1239,18 @@ rows = [
     {'pid': 32, 'ppid': 31, 'command': '/Users/x/.rustup/toolchains/stable/bin/rust-analyzer'},
     {'pid': 33, 'ppid': 32, 'command': 'rust-analyzer-proc-macro-srv'},
     {'pid': 34, 'ppid': 31, 'command': 'caffeinate -i -t 300'},
+    {'pid': 35, 'ppid': 31, 'command': '/Applications/Patchly.app/Contents/MacOS/patchly-desktop --mcp'},
+    {'pid': 36, 'ppid': 31, 'command': 'npm exec @playwright/mcp@latest'},
+    {'pid': 40, 'ppid': 0, 'command': 'bash -lc claude'},
+    {'pid': 41, 'ppid': 40, 'command': 'claude --resume jkl'},
+    {'pid': 42, 'ppid': 41, 'command': '/bin/zsh -c source ~/.claude/shell-snapshots/snapshot-zsh-1.sh && eval sleep 600'},
+    {'pid': 43, 'ppid': 41, 'command': 'npm exec @playwright/mcp@latest'},
 ]
 c, busy = m.claude_under(rows, 1); print('quiet', c['pid'], busy)
 c, busy = m.claude_under(rows, 10); print('busy', c['pid'], busy)
 c, busy = m.claude_under(rows, 20); print('none', c, busy)
 c, busy = m.claude_under(rows, 30); print('helpers', c['pid'], busy)
+c, busy = m.claude_under(rows, 40); print('shell', c['pid'], busy)
 print('model', m.model_of(rows[1]['command']), m.model_of('claude --model=sonnet'), m.model_of('claude'))
 ")
 expect "empty False" "an empty input box is not a draft"
@@ -1251,7 +1258,8 @@ expect "typed True" "and text left in it is"
 expect "quiet 2 False" "a Claude with nothing under it is at rest"
 expect "busy 11 True" "a Claude with a build running under it is not, and is found by its path too"
 expect "none None False" "a shell with no Claude in it is recognised as such"
-expect "helpers 31 False" "a language server or caffeinate under a Claude is not work, or the session would never move"
+expect "helpers 31 False" "a language server, an MCP server or caffeinate under a Claude is not work, or the session would never move"
+expect "shell 41 True" "a background shell beside an MCP server is work"
 expect "model opus sonnet None" "the model a running Claude was launched with is carried over"
 
 out=$(py "
@@ -1384,7 +1392,7 @@ rows = []
 for n in names[:3]:
     rows += [{'pid': pid[n], 'ppid': 1, 'command': 'bash'},
              {'pid': pid[n] + 1, 'ppid': pid[n], 'command': 'claude --model opus --resume x'}]
-rows.append({'pid': pid['rocket-pr-3'] + 2, 'ppid': pid['rocket-pr-3'] + 1, 'command': 'cargo build'})
+rows.append({'pid': pid['rocket-pr-3'] + 2, 'ppid': pid['rocket-pr-3'] + 1, 'command': 'zsh -c cargo build'})
 m.process_table = lambda: rows
 
 class Engine:
@@ -1611,7 +1619,7 @@ rows = []
 for n in names:
     rows += [{'pid': pid[n], 'ppid': 1, 'command': 'bash'},
              {'pid': pid[n] + 1, 'ppid': pid[n], 'command': 'claude --resume x'}]
-rows.append({'pid': pid['rocket-pr-902-merge'] + 2, 'ppid': pid['rocket-pr-902-merge'] + 1, 'command': 'cargo build'})
+rows.append({'pid': pid['rocket-pr-902-merge'] + 2, 'ppid': pid['rocket-pr-902-merge'] + 1, 'command': 'zsh -c cargo build'})
 m.process_table = lambda: rows
 
 class Engine:
