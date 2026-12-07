@@ -907,6 +907,39 @@ button { font: inherit; color: inherit; }
 .card .st { margin-top: 6px; font-family: var(--mono); font-size: 11px; font-weight: 600; }
 .bucket.stale .card .st { font-size: 10px; font-weight: 400; color: var(--mut); }
 .card .foot { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+/* A pull request's checks: a tick per check, and the list folded behind it. */
+.ckstrip { display: flex; align-items: center; gap: 8px; width: 100%; margin: 5px 0 2px; padding: 3px 0;
+  background: none; border: 0; cursor: pointer; color: var(--mut); font: 600 10.5px var(--mono); }
+.ckstrip:hover .lbl { color: var(--ink); }
+.ckticks { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; height: 6px; min-width: 0; }
+.ckticks i { border-radius: 2px; background: var(--line2); }
+.ckticks i.passed { background: var(--ok); }
+.ckticks i.failed { background: var(--bad); }
+.ckticks i.running { background: var(--warn); animation: ckpulse 1.4s ease-in-out infinite; }
+.ckticks i.pending { background: color-mix(in srgb, var(--warn) 35%, var(--line2)); }
+.ckticks i.skipped { background: color-mix(in srgb, var(--idle) 30%, transparent); }
+@keyframes ckpulse { 50% { opacity: .35; } }
+.ckstrip .lbl, .ckstrip .chev { flex: none; }
+.ckstrip .chev, .ckrow .chev { transition: transform .15s; }
+.ckstrip[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.cklist { margin: 4px 0 6px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surf); overflow: hidden; cursor: default; }
+.ckrow { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 8px; font-size: 11.5px;
+  border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); text-align: left; }
+.ckrow:first-child { border-top: 0; }
+.ckrow .nm { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ckrow .nm .wf { color: var(--faint); }
+.ckrow .w { color: var(--faint); font: 10.5px var(--mono); white-space: nowrap; }
+.ckrow .cklog { color: var(--accent); font-size: 10.5px; text-decoration: none; white-space: nowrap; }
+.ckrow.more { color: var(--mut); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.ckrow.more:hover { background: var(--surf2); }
+.ckglyph { width: 12px; height: 12px; flex: none; }
+.ckspin { transform-origin: 8px 8px; animation: ckspin 1s linear infinite; }
+@keyframes ckspin { to { transform: rotate(360deg); } }
+.bucket.stale .card .checks { display: none; }
+.rhero .ckstrip { font-size: 12px; margin-top: 10px; }
+.rhero .ckticks { height: 9px; gap: 3px; }
+#pv-checks-list .cklist { margin: 0; }
+#pv-checks-list .ckrow { font-size: 12.5px; padding: 6px 10px; }
 .card .foot .chip { font-size: 9.5px; }
 .bucket.stale .card .foot { display: none; }
 .card a.open { text-decoration: none; }

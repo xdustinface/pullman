@@ -909,7 +909,7 @@ if have node "the verdict cannot be drawn"; then
 		page_js - --search "$1" 2>&1 <<'JS'
 STATE = makeFixture(false);
 renderQueueColumns();
-const cards = id => [...el(id).innerHTML.matchAll(/prnum">#(\d+)<\/span>[\s\S]*?(?:<div class="st t-(\w+)">([^<]*)<\/div>)?\s*<div class="foot"/g)]
+const cards = id => [...el(id).innerHTML.matchAll(/prnum">#(\d+)<\/span>[\s\S]*?(?:<div class="st t-(\w+)">([^<]*)<\/div>)?\s*(?:<div class="checks">[\s\S]*?)?<div class="foot"/g)]
   .map(m => `#${m[1]} ${m[2] || "-"} ${(m[3] || "").split(" · ").filter(w => !/behind|computing/.test(w)).join(" · ") || "-"}`);
 console.log("review|" + cards("b-ready").join("|"));
 console.log("active|" + cards("b-active").join("|"));

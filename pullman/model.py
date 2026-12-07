@@ -187,6 +187,8 @@ class PullRequest:
     checks_detail: str | None = None
     # The names of the checks that failed, when `checks` is `failed`.
     checks_failing: tuple[str, ...] = ()
+    # Every check on the head commit, each `{name, workflow, state, started, completed, url}`.
+    check_list: tuple[dict, ...] = ()
     # APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or None when no review is required.
     review: str | None = None
     # A fork's head branch is not the local branch of the same name.

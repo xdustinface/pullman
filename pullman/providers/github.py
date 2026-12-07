@@ -326,17 +326,88 @@ def check_name(check: dict) -> str:
     return str(check.get("name") or check.get("context") or "")
 
 
-def check_state(check: dict) -> str | None:
-    """Returns `running`, `failed` or `passed` for one check, or None for any other state."""
+def run_state(check: dict) -> str | None:
+    """Returns one check's state as the check list draws it, or None for any other state.
+
+    The states are `failed`, `running`, `queued`, `pending`, `passed` and `skipped`.
+    """
     state = str(check.get("conclusion") or check.get("state") or "").upper()
     status = str(check.get("status") or "").upper()
-    if status in ("IN_PROGRESS", "QUEUED", "PENDING", "WAITING") or state == "PENDING":
+    if status == "IN_PROGRESS":
         return "running"
+    if status in ("QUEUED", "PENDING", "WAITING"):
+        return "queued"
+    if state == "PENDING":
+        return "pending"
     if state in ("FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "ERROR"):
         return "failed"
-    if state in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+    if state == "SKIPPED":
+        return "skipped"
+    if state in ("SUCCESS", "NEUTRAL"):
         return "passed"
     return None
+
+
+VERDICT_STATE = {
+    "running": "running",
+    "queued": "running",
+    "pending": "running",
+    "failed": "failed",
+    "passed": "passed",
+    "skipped": "passed",
+}
+
+
+def check_state(check: dict) -> str | None:
+    """Returns `running`, `failed` or `passed` for one check, or None for any other state."""
+    return VERDICT_STATE.get(run_state(check) or "")
+
+
+def is_noise(check: dict, noise_seconds: float) -> bool:
+    """Whether a check finished in under `noise_seconds`, too fast for a real failure."""
+    started = parse_ts(check.get("startedAt"))
+    completed = parse_ts(check.get("completedAt"))
+    return started is not None and completed is not None and (completed - started) < noise_seconds
+
+
+def list_checks(
+    rollup: object, noise_seconds: float, required: tuple[str, ...] = ()
+) -> tuple[dict, ...]:
+    """Returns every check for the page's check list: its name, state, times and log link.
+
+    A failure dropped as noise is left out, as `summarise_checks` leaves it out.
+    A required check not reported yet is listed as `pending`.
+    """
+    checks = [c for c in rollup if isinstance(c, dict)] if isinstance(rollup, list) else []
+    out = []
+    for check in checks:
+        state = run_state(check)
+        if state is None or (state == "failed" and is_noise(check, noise_seconds)):
+            continue
+        out.append(
+            {
+                "name": check_name(check) or "unnamed",
+                "workflow": str(check.get("workflowName") or "") or None,
+                "state": state,
+                "started": parse_ts(check.get("startedAt")),
+                "completed": parse_ts(check.get("completedAt")),
+                "url": str(check.get("detailsUrl") or check.get("targetUrl") or "") or None,
+            }
+        )
+    reported = {check_name(c) for c in checks}
+    out.extend(
+        {
+            "name": name,
+            "workflow": None,
+            "state": "pending",
+            "started": None,
+            "completed": None,
+            "url": None,
+        }
+        for name in required
+        if name not in reported
+    )
+    return tuple(out)
 
 
 def summarise_checks(
@@ -360,13 +431,7 @@ def summarise_checks(
             running += 1
             continue
         if state == "failed":
-            started = parse_ts(check.get("startedAt"))
-            completed = parse_ts(check.get("completedAt"))
-            if (
-                started is not None
-                and completed is not None
-                and (completed - started) < noise_seconds
-            ):
+            if is_noise(check, noise_seconds):
                 dropped += 1
                 continue
             failed.append(check_name(check) or "unnamed")
@@ -459,6 +524,7 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         checks=checks,
         checks_detail=checks_detail,
         checks_failing=failing,
+        check_list=list_checks(rollup, cfg.check_noise_seconds, cfg.required_checks),
         review=review,
         fork=bool(raw.get("isCrossRepository")),
     )

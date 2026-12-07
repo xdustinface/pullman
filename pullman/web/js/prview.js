@@ -822,6 +822,21 @@ function renderPRDesc(number, detail) {
   });
 }
 
+/* The PR view's check strip, with its list as a drawer over the terminal. Written
+   only when the checks or the open state change, so a poll keeps the list's scroll. */
+function renderPRChecks(list) {
+  const strip = el("pv-checks"), drawer = el("pv-checks-list");
+  if (!strip || !drawer) return;
+  const key = checksKey(PRVIEW, true);
+  const open = CHECKS_OPEN.has(key) && list.length > 0;
+  const sig = JSON.stringify([key, list, open, CHECKS_ALL.has(key)]);
+  if (strip.dataset.sig === sig) return;
+  strip.dataset.sig = sig;
+  strip.innerHTML = checksStrip(list, key);
+  drawer.hidden = !open;
+  drawer.innerHTML = open ? `<div class="prpane">${checksList(list, key)}</div>` : "";
+}
+
 /* The prompt backlog for this session, read when the drawer opens. It owns a
    textarea being typed into, so only its own actions redraw it. */
 let BACKLOG_SUBJECT = null;
@@ -1198,6 +1213,7 @@ function renderPRView() {
             <button class="rbtn tiny" id="pv-backlog-toggle" style="margin-left:6px"></button>
             <button class="rbtn tiny" id="pv-past-toggle" style="margin-left:6px" hidden></button>
           </div>
+          <div id="pv-checks"></div>
           <div class="prheadbar">
             <div class="prheads" id="pv-heads"></div>
             <button class="rbtn tiny" id="pv-history-toggle" title="This branch's recent commits">History</button>
@@ -1210,6 +1226,7 @@ function renderPRView() {
           <div class="prdesc" id="pv-stack" hidden></div>
           <div class="prdesc" id="pv-backlog" hidden></div>
           <div class="prdesc" id="pv-past" hidden></div>
+          <div class="prdesc" id="pv-checks-list" hidden></div>
         </div>
         <div class="rlogwrap term">
           <header><span class="t">Session</span>
@@ -1298,6 +1315,7 @@ function renderPRView() {
   el("pv-state").textContent = state;
   // Written on every poll, since a branch can start conflicting while it is open.
   if (el("pv-conflict")) el("pv-conflict").innerHTML = gone ? "" : conflictChip(pr);
+  renderPRChecks(gone ? [] : (pr && pr.check_list) || []);
   // Redrawn on every poll, since samples keep arriving while the view is open.
   labelBacklogToggle();
   renderPastSessions();
