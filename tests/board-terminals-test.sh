@@ -510,13 +510,13 @@ section "the trace records nothing unless asked for"
 # Tracing keeps everything a session prints, secrets included, so it is opt-in.
 probe "with no switch set nothing is traced, and the switch turns it on" '
 import os, pathlib, subprocess, sys, tempfile
-env = {k: v for k, v in os.environ.items() if k not in ("PULLMAN_TRACE", "PATCHLY_BOARD_TRACE")}
+env = {k: v for k, v in os.environ.items() if k != "PULLMAN_TRACE"}
 ask = "from pullman import terminals; print(terminals.TRACE_ENABLED)"
 got = [subprocess.run([sys.executable, "-c", ask], env=dict(env, **extra), text=True,
                       capture_output=True).stdout.strip()
-       for extra in ({}, {"PULLMAN_TRACE": "0"}, {"PULLMAN_TRACE": "1"}, {"PATCHLY_BOARD_TRACE": "1"})]
-if got != ["False", "False", "True", "True"]:
-    raise SystemExit("unset, 0, 1 and the old name gave " + repr(got))
+       for extra in ({}, {"PULLMAN_TRACE": "0"}, {"PULLMAN_TRACE": "1"})]
+if got != ["False", "False", "True"]:
+    raise SystemExit("unset, 0 and 1 gave " + repr(got))
 
 from pullman import cache, terminals
 with tempfile.TemporaryDirectory() as tmp:

@@ -54,19 +54,13 @@ THEME_TOKEN_RE = re.compile(r"[a-z][a-z0-9-]*")
 CSS_VALUE_BREAKS = frozenset(";{}")
 
 DEFAULT_FILENAME = ".pullman.toml"
-# Compatibility: the project file's old name, read second. Goes before publication.
-LEGACY_FILENAME = ".board.toml"
 # A personal file, `<repo>.toml`, configures a repo that holds no file of its own. Over a
 # project file it is `<name>.toml`, after the board's name, and adds to that file.
 USER_CONFIG_DIR = Path("~/.config/pullman")
 # Keys a personal file over a project file cannot set: `name` is how that personal file is
 # found, and `repo_root` is the checkout the project file belongs to.
 PROJECT_ONLY_KEYS = ("name", "repo_root")
-# Compatibility: the old personal directory, read after `USER_CONFIG_DIR`. Goes before publication.
-LEGACY_USER_CONFIG_DIR = Path("~/.config/ops-board")
 CONFIG_ENV = "PULLMAN_CONFIG"
-# Compatibility: the old name of `CONFIG_ENV`, still read. Goes before publication.
-LEGACY_CONFIG_ENV = "OPS_BOARD_CONFIG"
 
 
 class ConfigError(Exception):
@@ -602,15 +596,13 @@ def candidate_paths(explicit: str | None, cwd: Path) -> list[tuple[Path, Path | 
     if explicit:
         return [(Path(_expand(explicit)), None)]
     paths: list[tuple[Path, Path | None]] = []
-    env = os.environ.get(CONFIG_ENV) or os.environ.get(LEGACY_CONFIG_ENV)
+    env = os.environ.get(CONFIG_ENV)
     if env:
         paths.append((Path(_expand(env)), None))
     # The main checkout's, so a linked worktree finds the same files.
     main = todos.main_checkout(git_root(cwd)).resolve()
     paths.append((main / DEFAULT_FILENAME, None))
-    paths.append((main / LEGACY_FILENAME, None))
-    for personal in (USER_CONFIG_DIR, LEGACY_USER_CONFIG_DIR):
-        paths.append((Path(_expand(str(personal))) / f"{main.name}.toml", main))
+    paths.append((Path(_expand(str(USER_CONFIG_DIR))) / f"{main.name}.toml", main))
     return paths
 
 

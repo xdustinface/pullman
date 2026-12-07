@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Guard that no tracked file names the first downstream project, outside the
-# readers of its old names that stay until publication.
+# few places that still need to until publication.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -10,18 +10,9 @@ WORD="patch""ly"
 
 # Every entry goes before publication.
 ALLOWED=(
-    CLAUDE.md                       # names the consumer and its old names
-    pullman/actions/runs.py         # reads the old environment names
-    pullman/cli.py                  # reads the old environment names
-    pullman/shell/app.sh            # reads the old environment names
-    pullman/shell/signing.sh        # reads the old environment names
-    pullman/state.py                # moves the old state directory
-    pullman/terminals.py            # reads the old environment names
-    pullman/workflow_poll.py        # reads the old environment names
-    tests/board-rename-test.sh      # tests the old names
-    tests/board-state-root-test.sh  # tests the old state directory
-    tests/board-terminals-test.sh   # tests the old environment names
-    tests/lib.sh                    # clears the old environment names
+    CLAUDE.md                 # names the consumer
+    pullman/actions/runs.py   # exports the old app-run environment names
+    pullman/shell/signing.sh  # names the existing signing identity
 )
 
 # Prints each tracked file under <root> whose path or content holds the word, outside ALLOWED.
@@ -42,14 +33,14 @@ OUT=$(leaks "$ROOT")
     fail "tracked files name the downstream project: $(echo "$OUT" | tr '\n' ' ')"
 
 REPO="$PULLMAN_TEST_HOME/names-repo"
-mkdir -p "$REPO/tests" "$REPO/docs"
+mkdir -p "$REPO/pullman/shell" "$REPO/docs"
 git -C "$REPO" init -q
 echo "see Patch""ly" >"$REPO/docs/notes.md"
 echo "x" >"$REPO/docs/${WORD}-notes.md"
-echo "$WORD" >"$REPO/tests/lib.sh"
+echo "$WORD" >"$REPO/pullman/shell/signing.sh"
 echo "nothing" >"$REPO/README.md"
 echo "$WORD" >"$REPO/untracked.md"
-git -C "$REPO" add docs tests README.md
+git -C "$REPO" add docs pullman README.md
 OUT=$(leaks "$REPO" | tr '\n' ' ')
 [ "$OUT" = "docs/notes.md docs/${WORD}-notes.md " ] &&
     pass "and the guard finds the word in any case, in a path too, skipping allowed and untracked files" ||

@@ -2239,37 +2239,6 @@ case "$OUT" in
     *) fail "unset state dir should refuse (got: $OUT)" ;;
 esac
 
-# State that lived beside the main checkout carries forward into the new directory.
-LEGACY="$WORK/legacy-checkout"
-mkdir -p "$LEGACY/.board-state"
-printf '[{"id":"abc1","prompt":"from the old home"}]' > "$LEGACY/.board-todos.json"
-printf '[{"id":"abc2","prompt":"binned earlier"}]' > "$LEGACY/.board-todos-removed.json"
-printf '{"claude":{"review":"conv-old"}}' > "$LEGACY/.board-state/pr-77.json"
-
-OUT=$(state_py "
-r = state.adopt(pathlib.Path('$STATE_HOME/moved'), legacy_root=pathlib.Path('$LEGACY'))
-print('carried', len(r.carried))
-print('todo', todos.load()[0]['prompt'])
-print('trash', (todos.restore('abc2') or {}).get('prompt'))
-print('id', workflow.claude_id('77', 'review'))
-print('original-kept', pathlib.Path('$LEGACY/.board-todos.json').exists())
-todos.add('added since the move')
-r2 = state.adopt(pathlib.Path('$STATE_HOME/moved'), legacy_root=pathlib.Path('$LEGACY'))
-print('second-run', len(r2.carried), todos.load()[0]['prompt'])
-")
-[ "$(echo "$OUT" | sed -n 1p)" = "carried 3" ] \
-    && pass "all three old stores are carried into the new directory" || fail "carry: $OUT"
-[ "$(echo "$OUT" | sed -n 2p)" = "todo from the old home" ] \
-    && pass "a saved prompt survives the move" || fail "carried todo: $OUT"
-[ "$(echo "$OUT" | sed -n 3p)" = "trash binned earlier" ] \
-    && pass "so does the trash, so an undo still works after the move" || fail "carried trash: $OUT"
-[ "$(echo "$OUT" | sed -n 4p)" = "id conv-old" ] \
-    && pass "and the conversation id, which is the pointer that must not break" || fail "carried id: $OUT"
-[ "$(echo "$OUT" | sed -n 5p)" = "original-kept True" ] \
-    && pass "the old copy is left in place, so a bad move is recoverable" || fail "original: $OUT"
-[ "$(echo "$OUT" | sed -n 6p)" = "second-run 0 added since the move" ] \
-    && pass "a second run carries nothing and never stomps newer state" || fail "second run: $OUT"
-
 if [ -d "$WORK/repo/.git" ]; then
     git -C "$WORK/repo" worktree add -q "$WORK/wt" -b board-state-probe >/dev/null 2>&1
     OUT=$(PYTHONPATH="$BOARD" python3 -c "
