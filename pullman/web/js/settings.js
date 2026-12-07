@@ -383,8 +383,10 @@ function rebind(id, binding) {
   if (within(binding, before)) { SETTINGS_FOLD = null; renderSettings(); return; }
   const conflict = keyConflict(id, binding);
   if (conflict) {
-    // A swap is offered only when the other command's new keys clash with nothing either.
-    const swap = conflict.kind === "taken" && !keyConflict(conflict.other.id, before, { [id]: binding });
+    // A swap is offered only when both commands' new keys clash with nothing after it.
+    const swap = conflict.kind === "taken"
+      && !keyConflict(conflict.other.id, before, { [id]: binding })
+      && !keyConflict(id, binding, { [conflict.other.id]: before });
     SETTINGS_FOLD = { kind: "key", id, keys: binding, conflict, swap };
     renderSettings();
     return;
