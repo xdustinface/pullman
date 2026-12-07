@@ -102,7 +102,7 @@ def refuse_busy_replace(pr: str, kind: str, engine: object, force: bool) -> None
     name = sessions.session_name(pr, kind)
     if not engine.exists(name):
         return
-    ok, why = attention.ready_for_a_prompt(engine.screen(name))
+    ok, why = attention.ready_for_a_prompt(engine.screen(name), session_agent(pr, kind))
     if ok:
         return
     raise ActionError(

@@ -14,6 +14,7 @@ from .claude import (
     next_agent,
     record_launch,
     resumable_conversation,
+    session_agent,
 )
 from .common import ActionError, ActionResult
 from .pr_sessions import park_sessions
@@ -349,7 +350,8 @@ def _backlog_run(subject: str, force: bool) -> ActionResult:
     if account_moves.is_moving(name):
         raise ActionError("that session is restarting on the new account — try again shortly", 409)
     if not force:
-        ok, why = attention.ready_for_a_prompt(engine.screen(name))
+        pr, kind = sessions.parse_name(name)
+        ok, why = attention.ready_for_a_prompt(engine.screen(name), session_agent(pr, kind))
         if not ok:
             raise ActionError(f"the session is busy: {why}", 409)
     item = queued[0]

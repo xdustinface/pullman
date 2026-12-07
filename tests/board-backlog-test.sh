@@ -283,6 +283,14 @@ good = Fake(resting)
 print('sent', run(good), good.sent)
 print('queue', [i['prompt'] for i in backlog.load(s)['items']])
 print('names', actions.work.backlog_session('work-abc123'), actions.work.backlog_session('pr-77'))
+from pullman import agents, workflow
+workflow.set_claude_id('abc123', 'work', agents.CODEX_PREFIX + '0' * 8 + '-0000-0000-0000-' + '0' * 12)
+backlog.add(s, 'third')
+codex_menu = '› 1. Yes, proceed (y)' + chr(10) + '  Press enter to confirm or esc to cancel'
+codex_rest = '› Ask Codex to do anything' + chr(10) + '  ? for shortcuts'
+print('codex-menu', run(Fake(codex_menu)))
+print('codex-claude-screen', run(Fake(resting)))
+print('codex-rest', run(Fake(codex_rest)))
 " running)
 echo "$out" | contains "^busy refused:the session is busy: it is working" \
     && pass "Run is refused while the session is working" || fail "busy: $out"
@@ -293,6 +301,11 @@ echo "$out" | contains "^forced ok:" \
 # It goes as one paste, so a newline does not submit half of it.
 echo "$out" | contains -F "forced ok:sent to the session:rocket-work-abc123 [('rocket-work-abc123', 'first\\nline two')]" \
     && pass "and the prompt goes as written, newline and all" || fail "as written: $out"
+echo "$out" | contains "^codex-menu refused:the session is busy: it is waiting on a choice" \
+    && pass "a Codex session at an approval is refused as waiting on a choice" || fail "codex menu: $out"
+echo "$out" | contains "^codex-claude-screen refused:the session is busy: it is working" \
+    && echo "$out" | contains "^codex-rest ok:sent to the session" \
+    && pass "and its screen is read the way Codex draws it" || fail "codex rest: $out"
 echo "$out" | contains "^lost refused:the prompt did not reach the session, so it stays queued" \
     && pass "a prompt that does not land is said so" || fail "lost: $out"
 [ "$(echo "$out" | sed -n '/^kept-after-lost/p')" = "kept-after-lost ['second']" ] \

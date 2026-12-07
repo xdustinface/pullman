@@ -1,9 +1,10 @@
 """Detects sessions waiting on a person, and for how long.
 
-Silence is not the signal: Claude prints nothing for minutes while it waits on a build or a
-subagent. The screen is. A running turn draws a spinner above its input box and lists background
-tasks below its status row, and a selection menu means a run has stopped. The input caret alone
-proves nothing, since the box is drawn while a turn runs too.
+Silence is not the signal: an agent prints nothing for minutes while it waits on a build or a
+subagent. The screen is, and it is read the way the session's own agent draws it. A running
+Claude turn draws a spinner above its input box and lists background tasks below its status row,
+and a selection menu means a run has stopped. The input caret alone proves nothing, since the box
+is drawn while a turn runs too.
 
 The clock measures how long a session has been classified as waiting. Opening a session repaints
 it, so a clock driven by output would restart whenever somebody looked.
@@ -12,6 +13,8 @@ it, so a clock driven by output would restart whenever somebody looked.
 from __future__ import annotations
 
 import re
+
+from . import agents
 
 # How long a session must wait before it is flagged. Longer than the gap between tool calls.
 IDLE_SECONDS = 60.0
@@ -27,31 +30,50 @@ SPINNER = re.compile(r"^[^\s⏺] \S.*…\s*\(")
 # A menu awaiting a choice. Both are required, so merely printing the words does not count.
 SELECT_MARKERS = ("Enter to select", "Esc to cancel")
 # Codex at rest: its shortcut hint under the input row, which it draws only for an empty input.
-# A running turn's status row sits just above the input row and offers to interrupt it.
+# It draws the hint while a turn runs too, so its status row above the input row is read as
+# well: the elapsed time and the key that interrupts the turn.
 CODEX_CARET = "›"
 CODEX_HINT = "? for shortcuts"
-CODEX_WORKING = "esc to interrupt"
-# How many rows above Codex's input row are read for that status row.
-CODEX_STATUS_ROWS = 3
+CODEX_WORKING = re.compile(r"\((?:\d+h )?(?:\d+m )?\d+s • .+ to interrupt\)")
+# How many rows above Codex's input row are read for that status row. Queued prompts are
+# listed between the two.
+CODEX_STATUS_ROWS = 12
+# Codex replaces its input row with a view while it waits on an answer, and the view's caret
+# marks the chosen option. These footers name the view: an approval or a popup, a question or
+# a tool's form, a picker, and the folder-trust screen.
+CODEX_MENU_HINTS = ("to confirm or", "to submit", "enter select", "enter continue")
+
+# What a screen shows: a prompt at rest, or a choice awaiting an answer. Anything else is work.
+AT_REST = "at rest"
+CHOOSING = "choosing"
 
 
-def waiting_for_a_human(screen: str) -> bool:
-    """Whether this screen has stopped and wants an answer.
+def waiting_for_a_human(screen: str, agent: str = agents.CLAUDE) -> bool:
+    """Whether this screen, drawn by `agent`, has stopped and wants an answer."""
+    return _reading(screen, agent) is not None
 
-    Task markers count only below the status row, since earlier output on the pane contains them.
-    """
+
+def _reading(screen: str, agent: str) -> str | None:
+    """Returns `AT_REST` or `CHOOSING` for a session waiting on a person, None otherwise."""
     if not screen:
-        return False
-    if all(marker in screen for marker in SELECT_MARKERS):
-        return True
+        return None
     rows = [row for row in screen.splitlines() if row.strip()]
+    if agent == agents.CODEX:
+        return _codex_reading(rows)
+    return _claude_reading(screen, rows)
+
+
+def _claude_reading(screen: str, rows: list[str]) -> str | None:
+    """Task markers count only below the status row, since earlier output on the pane has them."""
+    if all(marker in screen for marker in SELECT_MARKERS):
+        return CHOOSING
     status = max((i for i, row in enumerate(rows) if STATUS_ROW in row), default=None)
     if status is None:
-        # No status row: Codex, a shell, a pager or a program starting up, not Claude at rest.
-        return _codex_waiting(rows)
+        # No status row: a shell, a pager or a program starting up, not Claude at rest.
+        return None
     if any(row.strip().startswith(TASK_MARKERS) for row in rows[status + 1 :]):
-        return False
-    return not _spinning(rows[:status])
+        return None
+    return None if _spinning(rows[:status]) else AT_REST
 
 
 def _spinning(rows: list[str]) -> bool:
@@ -68,26 +90,37 @@ def _spinning(rows: list[str]) -> bool:
     return bool(SPINNER.match(above))
 
 
-def _codex_waiting(rows: list[str]) -> bool:
-    """Whether these rows show Codex at rest: its hint below the input row, and no running turn."""
-    carets = [i for i, row in enumerate(rows) if row.strip().startswith(CODEX_CARET)]
-    caret = carets[-1] if carets else None
-    if caret is None or not any(CODEX_HINT in row for row in rows[caret + 1 :]):
-        return False
+def _codex_reading(rows: list[str]) -> str | None:
+    """Reads Codex's last caret row: an option in a view, or its input row.
+
+    Only rows below that caret name a view, since the transcript above echoes every prompt
+    behind the same caret.
+    """
+    caret = max(
+        (i for i, row in enumerate(rows) if row.strip().startswith(CODEX_CARET)), default=None
+    )
+    if caret is None:
+        return None
+    below = rows[caret + 1 :]
+    if any(hint in row for row in below for hint in CODEX_MENU_HINTS):
+        return CHOOSING
+    if not any(CODEX_HINT in row for row in below):
+        return None
     above = rows[max(caret - CODEX_STATUS_ROWS, 0) : caret]
-    return not any(CODEX_WORKING in row for row in above)
+    return None if any(CODEX_WORKING.search(row) for row in above) else AT_REST
 
 
-def ready_for_a_prompt(screen: str) -> tuple[bool, str]:
+def ready_for_a_prompt(screen: str, agent: str = agents.CLAUDE) -> tuple[bool, str]:
     """Returns whether a prompt typed now would be read as a new instruction, and why not.
 
     Stricter than `waiting_for_a_human`: typing at a selection menu answers the menu instead of
     queueing the prompt. The two refusals are named apart, since waiting behind work is fine to
     override and answering a menu is not.
     """
-    if not waiting_for_a_human(screen):
+    reading = _reading(screen, agent)
+    if reading is None:
         return False, "it is working"
-    if all(marker in screen for marker in SELECT_MARKERS):
+    if reading == CHOOSING:
         return False, "it is waiting on a choice, and a prompt would answer it"
     return True, ""
 
@@ -102,8 +135,15 @@ class Watch:
         # Every session observed since the board started.
         self._known: set[str] = set()
 
-    def observe(self, name: str, screen: str, now: float, quiet: float | None = None) -> None:
-        """Record what this session's screen says it is doing at `now`.
+    def observe(
+        self,
+        name: str,
+        screen: str,
+        now: float,
+        quiet: float | None = None,
+        agent: str = agents.CLAUDE,
+    ) -> None:
+        """Record what this session's screen, drawn by `agent`, says it is doing at `now`.
 
         `quiet` is how long the session has printed nothing. It only dates the first
         observation, so a session that already sat at its prompt before the board started
@@ -111,7 +151,7 @@ class Watch:
         """
         first = name not in self._known
         self._known.add(name)
-        if not waiting_for_a_human(screen):
+        if not waiting_for_a_human(screen, agent):
             self._since.pop(name, None)
             return
         # Keep the existing start time: it is the clock.
