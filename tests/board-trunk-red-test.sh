@@ -438,6 +438,12 @@ print("files", (workflow.directory() / "trunk-red.json").exists(),
 eng.held[OLD] = {"ended": True, "view": RESTING, "quiet": 0.0}
 s = trunkred.supervise(board, engine=eng, now=t + 702)
 print("both", shown(OLD, NEW), s["lead"], eng.started)
+
+account_moves.claim(NEW)
+eng.held.pop(NEW)
+s = trunkred.supervise(board, engine=eng, now=t + 703)
+print("new-moving", eng.killed, eng.started, s["lead"], s["step"])
+account_moves.release(NEW)
 PY
 )
 expect "adopted [] [] working wait" "a lead still running under its old name is the lead: no second one starts and it is not ended"
@@ -449,6 +455,7 @@ expect "replaced ['rocket-dev-red-lead'] ['rocket-trunk-red-lead'] working" "the
 expect "shown rocket-trunk-red-lead" "which the page is handed from then on"
 expect "files True True True" "only the record under the new name is written, and it is the one read once it exists"
 expect "both rocket-trunk-red-lead working ['rocket-trunk-red-lead']" "an old lead left beside the new one never takes the lead back, so no second start follows"
+expect "new-moving ['rocket-dev-red-lead'] ['rocket-trunk-red-lead'] moving wait" "a new lead killed mid account move stays the lead beside an ended old one, so no second one starts in the gap"
 
 if command -v node >/dev/null 2>&1; then
 	echo "== the band line =="
