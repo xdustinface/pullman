@@ -658,6 +658,7 @@ print("panel", data["verdict"], data["required_checks"], snap["project"]["trunk_
 print("features", snap["features"]["gate_verdicts"], snap["features"]["check_verdicts"])
 print("items", [i["title"] for i in snap["items"] if "conflicts" in i["title"]])
 print("self_review items", [i["title"] for i in snap["items"] if "self-review" in i["title"]])
+print("self_review why", next((i["why"] for i in snap["items"] if i["key"] == "self-review-31"), None))
 print("self_review comment", snap["project"]["self_review_comment"], snap["project"]["viewer"])
 board.close()
 '
@@ -700,6 +701,12 @@ expect "37 checks_self_review active - False" "another author's pull request wai
 expect "self_review items [\"#37 is waiting on its author's self-review\", \"#31 is waiting on its author's self-review\"]" \
 	"a pull request waiting on a self-review is listed for attention, whoever wrote it"
 expect "self_review comment /self-reviewed dev" "and the page is given the comment its button posts and the login gh posts as"
+expect "self_review why every check passed on the head commit, and PR Hygiene waits on the author's self-review. Posting /self-reviewed on the pull request clears it." \
+	"its entry says what passed and what clears it"
+
+OUT=$(board_of $'required_checks = ["unit"]\n[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nlabel = "ready-for-human"')
+expect "self_review why the required checks (unit) passed on the head commit, and PR Hygiene waits on the author's self-review. Posting /self-reviewed on the pull request clears it." \
+	"and with required checks, it names those rather than claiming every check passed"
 
 OUT=$(EXTRA=$'[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nlabel = "ready-for-human"' GH_PULLS="$WORK/pulls.json" GH_ARGS="$WORK/gh-args" PATH="$WORK/bin:$PATH" TMPDIR="$WORK" py '
 import os, types
