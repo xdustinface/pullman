@@ -8,6 +8,7 @@ the server, prints the tokenised URL and opens it. A first word from
 from __future__ import annotations
 
 import argparse
+import contextlib
 import errno
 import json
 import os
@@ -168,7 +169,13 @@ def _watch_parent(httpd) -> None:
         while os.getppid() == LAUNCH_PARENT and LAUNCH_PARENT != 1:
             time.sleep(PARENT_POLL_SECONDS)
 
-    print("pullman: the app that started this board is gone, stopping", file=sys.stderr, flush=True)
+    # The app read this stderr and died with it, so the note can fail to land.
+    with contextlib.suppress(OSError):
+        print(
+            "pullman: the app that started this board is gone, stopping",
+            file=sys.stderr,
+            flush=True,
+        )
     # Not an exit, so the serving loop's `finally` releases the socket and state lock.
     httpd.shutdown()
 

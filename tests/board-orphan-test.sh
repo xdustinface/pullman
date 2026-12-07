@@ -53,20 +53,25 @@ await_file() {
 }
 
 cat > "$WORK/parent.py" <<'PARENT'
-"""Stand in for the native shell: spawn the board and hold its stdin open."""
+"""Stand in for the native shell: spawn the board, hold its stdin open and read its stderr."""
+import shutil
 import subprocess
 import sys
+import threading
 import time
 
 board, state, flags = sys.argv[1], sys.argv[2], sys.argv[3:]
 argv = [sys.executable, board, "--no-open", "--port", "0",
         "--state-dir", state, *flags]
-with open(state + "/err.log", "wb") as err:
-    # The kernel closes the write end when this process dies, however it dies.
-    child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=err, stderr=err)
+# The kernel closes both pipes when this process dies, however it dies, so the
+# board's last words go to a stderr nobody reads any more.
+child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.PIPE)
 with open(state + "/board.pid", "w") as fh:
     fh.write(str(child.pid))
-time.sleep(100000)
+with open(state + "/err.log", "wb", buffering=0) as err:
+    threading.Thread(target=shutil.copyfileobj, args=(child.stderr, err, 1), daemon=True).start()
+    time.sleep(100000)
 PARENT
 
 start_board() {
@@ -114,6 +119,8 @@ echo "== and the test is only meaningful because the flag is what does it =="
 CTRL_PARENT=$(start_board "$WORK/control")
 await_file "$WORK/control/board.pid" 25
 CTRL_BOARD=$(cat "$WORK/control/board.pid" 2>/dev/null)
+# Once it serves, or its startup lines fail to write and end it for another reason.
+await_line "$WORK/control/err.log" " on http://" 25
 kill -9 "$CTRL_PARENT" 2>/dev/null
 if [ -n "$CTRL_BOARD" ] && ! await_gone "$CTRL_BOARD" 6; then
 	pass "without it the board survives, so the check above is real"
@@ -145,5 +152,13 @@ grep -q -- '--exit-with-parent' "$SHELL_SRC" \
 grep -q "process.standardInput = lifelinePipe" "$SHELL_SRC" \
 	&& pass "and hands it the pipe the guarantee depends on" \
 	|| fail "the shell does not give the child the lifeline pipe"
+
+RUST_SRC="$PKG/shell/tauri/src/main.rs"
+grep -q -- '"--exit-with-parent"' "$RUST_SRC" \
+	&& pass "the Tauri shell starts its board with the flag" \
+	|| fail "the Tauri shell does not pass --exit-with-parent"
+grep -q '\.stdin(Stdio::piped())' "$RUST_SRC" \
+	&& pass "and holds a pipe on its stdin" \
+	|| fail "the Tauri shell does not give the child a stdin pipe to hold"
 
 finish

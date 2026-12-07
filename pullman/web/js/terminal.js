@@ -564,10 +564,19 @@ function startsWindowDrag(ev) {
   return !!(target.closest(WINDOW_DRAG_BARS) && !target.closest(WINDOW_DRAG_KEEPS));
 }
 
-document.addEventListener("mousedown", ev => {
-  const shell = window.webkit && window.webkit.messageHandlers
+// How this window is dragged: the Tauri shell's window API, the Swift shell's
+// message handler, or nothing in a browser.
+function windowDragger() {
+  const tauri = window.__TAURI__ && window.__TAURI__.window;
+  if (tauri) return () => tauri.getCurrentWindow().startDragging();
+  const swift = window.webkit && window.webkit.messageHandlers
     && window.webkit.messageHandlers[WINDOW_DRAG_MESSAGE];
-  if (shell && startsWindowDrag(ev)) shell.postMessage(null);
+  return swift ? () => swift.postMessage(null) : null;
+}
+
+document.addEventListener("mousedown", ev => {
+  const drag = windowDragger();
+  if (drag && startsWindowDrag(ev)) drag();
 });
 
 // The selection as text that pastes cleanly. `TERM.getSelection()` returns the

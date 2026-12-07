@@ -9,8 +9,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 HTML="$PAGE_SRC"
 SHELL_SRC="$PKG/shell/BoardShell.swift"
+TAURI_SRC="$PKG/shell/tauri/src/macos.rs"
 
-for f in "$HTML" "$SHELL_SRC"; do
+for f in "$HTML" "$SHELL_SRC" "$TAURI_SRC"; do
   [[ -f $f ]] || { fail "$f is missing"; finish; }
 done
 
@@ -38,6 +39,12 @@ grep -qF 'keyEquivalent: "w"' "$SHELL_SRC" &&
 
 grep -qF 'performClose' "$SHELL_SRC" &&
   fail "$SHELL_SRC has a Close item, but the board window is meant to be closed by quitting, not by ⌘W"
+
+grep -qE '(Cmd|CmdOrCtrl|Super)\+W"' "$TAURI_SRC" &&
+  fail "$TAURI_SRC binds ⌘W in the menu bar, which takes it from the page and closes the board window"
+
+grep -qF 'close_window' "$TAURI_SRC" &&
+  fail "$TAURI_SRC has a Close item, but the board window is meant to be closed by quitting, not by ⌘W"
 
 [ "$FAILURES" -eq 0 ] && pass "⌘W closes the innermost view, never the board"
 finish

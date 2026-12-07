@@ -2950,6 +2950,10 @@ for item in 'Selector(("undo:")), keyEquivalent: "z"' 'Selector(("redo:")), keyE
     grep -qF "$item" "$SHELL_SRC" && pass "the Edit menu carries $item" \
         || fail "the Edit menu lost $item"
 done
+for item in 'PredefinedMenuItem::undo(' 'PredefinedMenuItem::redo(' '"pasteAsPlainText:"' '"delete:"'; do
+    grep -qF "$item" "$PKG/shell/tauri/src/macos.rs" && pass "the Tauri Edit menu carries $item" \
+        || fail "the Tauri Edit menu lost $item"
+done
 # A dropped path assigned to `value` would wipe the prompt's undo history.
 awk '/^function insertAtCaret/,/^\}/' "$PAGE_SRC" | contains -F 'execCommand("insertText"' \
     && pass "a dropped path is inserted on the prompt's undo stack" \
@@ -3110,6 +3114,12 @@ shell_name=$(sed -n 's/^ *static let windowDragMessage = "\(.*\)"$/\1/p' "$PKG/s
 [ -n "$page_name" ] && [ "$page_name" = "$shell_name" ] \
     && pass "the page and the shell name the drag message the same" \
     || fail "the drag message differs between the page ('$page_name') and the shell ('$shell_name')"
+# The Tauri page reaches the window API through `withGlobalTauri`, and the drag is
+# the one call its origin is granted.
+grep -q '"withGlobalTauri": true' "$PKG/shell/tauri/tauri.conf.json" \
+    && grep -qF '"core:window:allow-start-dragging"' "$PKG/shell/tauri/src/main.rs" \
+    && pass "the Tauri shell exposes its window API to the page and lets it start a drag" \
+    || fail "the Tauri page cannot reach startDragging, or is not allowed to call it"
 
 section "opening a pull request shows its running converge"
 
@@ -3213,6 +3223,9 @@ section "the board app may reach the phones on the local network"
 grep -q '<key>NSLocalNetworkUsageDescription</key>' "$PKG/shell/build.sh" \
     && pass "the board app asks macOS for Local Network access, so the adb server it starts can reach a phone" \
     || fail "the board app no longer asks for Local Network access"
+grep -q '<key>NSLocalNetworkUsageDescription</key>' "$PKG/shell/tauri/Info.plist" \
+    && pass "and so does the Tauri app" \
+    || fail "the Tauri app does not ask for Local Network access"
 
 section "the runner warns when the phone it would run on is not there"
 
