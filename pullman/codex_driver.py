@@ -1,0 +1,881 @@
+"""Drives Codex through `codex app-server`, translating its JSON-RPC into the agent contract.
+
+The driver joins the shared Codex daemon through `codex app-server proxy`. The proxy relays the
+daemon's control socket byte for byte, and that socket speaks WebSocket, so the proxy's stdio
+carries WebSocket frames rather than JSON lines. When the proxy cannot connect, the driver starts
+a private `codex app-server`, which speaks JSON lines over stdio, and says so in a `notice`.
+"""
+
+from __future__ import annotations
+
+import base64
+import collections
+import contextlib
+import hashlib
+import itertools
+import json
+import os
+import select
+import struct
+import subprocess
+import threading
+import time
+from importlib import metadata
+from pathlib import Path
+
+from . import agents
+from .agent_driver import (
+    DECISIONS,
+    AgentError,
+    EventLog,
+    Listener,
+    checked_session,
+    load_meta,
+    log_path,
+    save_meta,
+)
+
+CODEX_ARGV = ("codex",)
+REQUEST_TIMEOUT = 30.0
+HANDSHAKE_TIMEOUT = 10.0
+# Fixed by RFC 6455 for the handshake's accept key.
+WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+HEADER_LIMIT = 16384
+# How far back a reattach reads the turns it missed.
+BACKFILL_PAGE = 20
+BACKFILL_PAGES = 5
+
+APPROVAL_POLICIES = ("untrusted", "on-request", "never")
+# A thread takes the sandbox as a mode name, a turn as a policy object of this type.
+SANDBOXES = {
+    "read-only": "readOnly",
+    "workspace-write": "workspaceWrite",
+    "danger-full-access": "dangerFullAccess",
+}
+
+APPROVALS = {
+    "item/commandExecution/requestApproval": "command",
+    "item/fileChange/requestApproval": "file_change",
+    "item/permissions/requestApproval": "permissions",
+    "item/tool/requestUserInput": "question",
+}
+CODEX_DECISIONS = {
+    "accept": "accept",
+    "accept_session": "acceptForSession",
+    "decline": "decline",
+    "cancel": "cancel",
+}
+TURN_ENDS = {"completed": "completed", "interrupted": "interrupted", "failed": "failed"}
+TOOL_ENDS = {"completed": "completed", "failed": "failed", "declined": "declined"}
+
+
+def _client_info() -> dict:
+    try:
+        release = metadata.version("pullman-board")
+    except metadata.PackageNotFoundError:
+        release = "0"
+    return {"name": "pullman", "title": "Pullman", "version": release}
+
+
+class _Pipe:
+    """A child's stdin and stdout as bytes, with a deadline on reads and one writer at a time."""
+
+    def __init__(self, proc: subprocess.Popen):
+        self._in = proc.stdin.fileno()
+        self._out = proc.stdout.fileno()
+        self._buf = bytearray()
+        self._write_lock = threading.Lock()
+
+    def write(self, data: bytes) -> None:
+        view = memoryview(data)
+        with self._write_lock:
+            while view:
+                view = view[os.write(self._in, view) :]
+
+    def _fill(self, deadline: float | None) -> None:
+        if deadline is not None:
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([self._out], [], [], left)[0]:
+                raise TimeoutError
+        chunk = os.read(self._out, 65536)
+        if not chunk:
+            raise EOFError
+        self._buf += chunk
+
+    def exact(self, size: int, deadline: float | None = None) -> bytes:
+        while len(self._buf) < size:
+            self._fill(deadline)
+        data = bytes(self._buf[:size])
+        del self._buf[:size]
+        return data
+
+    def until(self, sep: bytes, deadline: float | None = None, limit: int = 0) -> bytes:
+        start = 0
+        while (at := self._buf.find(sep, start)) < 0:
+            if limit and len(self._buf) > limit:
+                raise ValueError("no end of header")
+            start = max(0, len(self._buf) - len(sep) + 1)
+            self._fill(deadline)
+        data = bytes(self._buf[: at + len(sep)])
+        del self._buf[: at + len(sep)]
+        return data
+
+
+class _Lines:
+    """JSON-RPC as one JSON document per line, as a private `codex app-server` speaks it."""
+
+    def __init__(self, pipe: _Pipe):
+        self.pipe = pipe
+
+    def handshake(self, deadline: float) -> None:
+        pass
+
+    def send(self, text: str) -> None:
+        self.pipe.write(text.encode() + b"\n")
+
+    def recv(self) -> str | None:
+        try:
+            return self.pipe.until(b"\n").decode()
+        except EOFError:
+            return None
+
+
+def ws_frame(opcode: int, payload: bytes, mask: bool = True) -> bytes:
+    """Returns one final WebSocket frame. A client masks every frame it sends."""
+    head = bytearray([0x80 | opcode])
+    bit = 0x80 if mask else 0
+    size = len(payload)
+    if size < 126:
+        head.append(bit | size)
+    elif size < 1 << 16:
+        head += bytes([bit | 126]) + struct.pack(">H", size)
+    else:
+        head += bytes([bit | 127]) + struct.pack(">Q", size)
+    if not mask:
+        return bytes(head) + payload
+    key = os.urandom(4)
+    return bytes(head) + key + _masked(payload, key)
+
+
+def ws_accept(key: str) -> str:
+    """Returns the `Sec-WebSocket-Accept` a server must answer `key` with."""
+    digest = hashlib.sha1((key + WEBSOCKET_GUID).encode()).digest()  # noqa: S324 - RFC 6455
+    return base64.b64encode(digest).decode()
+
+
+def _masked(payload: bytes, key: bytes) -> bytes:
+    size = len(payload)
+    if not size:
+        return b""
+    stream = (key * (size // 4 + 1))[:size]
+    return (int.from_bytes(payload, "big") ^ int.from_bytes(stream, "big")).to_bytes(size, "big")
+
+
+class _WebSocket:
+    """JSON-RPC as WebSocket text messages, as the daemon's control socket speaks it."""
+
+    def __init__(self, pipe: _Pipe):
+        self.pipe = pipe
+
+    def handshake(self, deadline: float) -> None:
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.pipe.write(
+            (
+                "GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n"
+                "Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+                f"Sec-WebSocket-Key: {key}\r\n\r\n"
+            ).encode()
+        )
+        try:
+            head = self.pipe.until(b"\r\n\r\n", deadline, HEADER_LIMIT).decode("latin-1")
+        except TimeoutError:
+            raise AgentError("the proxy did not answer the WebSocket handshake") from None
+        except ValueError:
+            raise AgentError("the proxy answered with something other than HTTP") from None
+        status, *lines = head.split("\r\n")
+        if status.split(" ")[1:2] != ["101"]:
+            raise AgentError(f"the proxy answered {status.strip()!r}")
+        headers = {}
+        for line in lines:
+            name, _, value = line.partition(":")
+            headers[name.strip().lower()] = value.strip()
+        if headers.get("sec-websocket-accept") != ws_accept(key):
+            raise AgentError("the proxy's WebSocket handshake did not match")
+
+    def send(self, text: str) -> None:
+        self.pipe.write(ws_frame(0x1, text.encode()))
+
+    def recv(self) -> str | None:
+        parts: list[bytes] = []
+        while True:
+            try:
+                first, second = self.pipe.exact(2)
+            except EOFError:
+                return None
+            size = second & 0x7F
+            if size == 126:
+                (size,) = struct.unpack(">H", self.pipe.exact(2))
+            elif size == 127:
+                (size,) = struct.unpack(">Q", self.pipe.exact(8))
+            key = self.pipe.exact(4) if second & 0x80 else b""
+            payload = self.pipe.exact(size)
+            if key:
+                payload = _masked(payload, key)
+            opcode = first & 0x0F
+            if opcode == 0x8:
+                return None
+            if opcode == 0x9:
+                self.pipe.write(ws_frame(0xA, payload))
+                continue
+            if opcode == 0xA:
+                continue
+            parts.append(payload)
+            if first & 0x80:
+                return b"".join(parts).decode()
+
+
+def _state_of(status: dict | None) -> str:
+    kind = (status or {}).get("type")
+    if kind == "active":
+        flags = status.get("activeFlags") or []
+        if "waitingOnApproval" in flags:
+            return "waiting_approval"
+        if "waitingOnUserInput" in flags:
+            return "waiting_input"
+        return "working"
+    return "error" if kind == "systemError" else "idle"
+
+
+def _text_of(content: list | None) -> str:
+    return "\n".join(
+        part.get("text", "") for part in content or () if part.get("type") == "text"
+    ).strip()
+
+
+def _tool(item: dict) -> dict | None:
+    """Returns a tool item's `kind` and `title`, or None for an item that is not a tool call."""
+    kind = item.get("type")
+    if kind == "commandExecution":
+        return {"kind": "command", "title": item.get("command") or "", "cwd": item.get("cwd")}
+    if kind == "fileChange":
+        changes = [
+            {"path": c.get("path"), "change": (c.get("kind") or {}).get("type")}
+            for c in item.get("changes") or ()
+        ]
+        return {
+            "kind": "file_change",
+            "title": ", ".join(c["path"] or "" for c in changes),
+            "changes": changes,
+        }
+    if kind == "mcpToolCall":
+        return {"kind": "mcp", "title": f"{item.get('server')}/{item.get('tool')}"}
+    if kind == "dynamicToolCall":
+        return {"kind": "tool", "title": item.get("tool") or ""}
+    if kind == "webSearch":
+        return {"kind": "web_search", "title": item.get("query") or ""}
+    if kind == "collabAgentToolCall":
+        return {"kind": "agent", "title": str(item.get("tool") or "")}
+    if kind == "imageView":
+        return {"kind": "image", "title": item.get("path") or ""}
+    return None
+
+
+def _tokens(usage: dict | None) -> dict:
+    usage = usage or {}
+    return {
+        "input": usage.get("inputTokens"),
+        "cached_input": usage.get("cachedInputTokens"),
+        "output": usage.get("outputTokens"),
+        "reasoning_output": usage.get("reasoningOutputTokens"),
+        "total": usage.get("totalTokens"),
+    }
+
+
+def _limits(snapshot: dict | None) -> dict:
+    snapshot = snapshot or {}
+
+    def window(value: dict | None) -> dict | None:
+        if not value:
+            return None
+        return {
+            "used_percent": value.get("usedPercent"),
+            "window_minutes": value.get("windowDurationMins"),
+            "resets_at": value.get("resetsAt"),
+        }
+
+    return {
+        "plan": snapshot.get("planType"),
+        "primary": window(snapshot.get("primary")),
+        "secondary": window(snapshot.get("secondary")),
+        "reached": snapshot.get("rateLimitReachedType"),
+    }
+
+
+def _choices(method: str, params: dict) -> list[str]:
+    if method == "item/tool/requestUserInput":
+        return ["accept", "decline"]
+    if method == "item/permissions/requestApproval":
+        return ["accept", "accept_session", "decline"]
+    offered = params.get("availableDecisions")
+    if not isinstance(offered, list):
+        return list(DECISIONS)
+    ours = {codex: name for name, codex in CODEX_DECISIONS.items()}
+    return [ours[d] for d in offered if isinstance(d, str) and d in ours]
+
+
+def _answer(method: str, params: dict, decision: str, answers: dict | None) -> dict:
+    """Returns the result Codex expects for `decision` on a server request of `method`."""
+    accepted = decision in ("accept", "accept_session")
+    if method == "item/permissions/requestApproval":
+        if not accepted:
+            return {"permissions": {}}
+        scope = "session" if decision == "accept_session" else "turn"
+        return {"permissions": params.get("permissions") or {}, "scope": scope}
+    if method == "item/tool/requestUserInput":
+        if not accepted:
+            return {"answers": {}}
+        if not isinstance(answers, dict) or not answers:
+            raise AgentError("an answer to a question needs answers")
+        return {
+            "answers": {
+                str(key): {"answers": [value] if isinstance(value, str) else list(value)}
+                for key, value in answers.items()
+            }
+        }
+    return {"decision": CODEX_DECISIONS[decision]}
+
+
+class CodexDriver:
+    """One Codex conversation driven through `codex app-server`, logged per session."""
+
+    agent = agents.CODEX
+
+    def __init__(
+        self,
+        session: str,
+        *,
+        codex: tuple[str, ...] | list[str] = CODEX_ARGV,
+        proxy_argv: list[str] | None = None,
+        stdio_argv: list[str] | None = None,
+        listener: Listener | None = None,
+        timeout: float = REQUEST_TIMEOUT,
+    ):
+        self.session = checked_session(session)
+        self.log = EventLog(log_path(session))
+        self.proxy_argv = list(proxy_argv or [*codex, "app-server", "proxy"])
+        self.stdio_argv = list(stdio_argv or [*codex, "app-server"])
+        self.listener = listener
+        self.timeout = timeout
+        self.transport: str | None = None
+        self.thread: str | None = None
+        self.turn: str | None = None
+        self.cwd: Path | None = None
+        self.model: str | None = None
+        self.mode: dict = {}
+        self._state = "exited"
+        self._proc: subprocess.Popen | None = None
+        self._channel: _Lines | _WebSocket | None = None
+        self._lock = threading.Lock()
+        self._next_id = 0
+        self._waiting: dict[int, list] = {}
+        self._pending: dict[str, tuple] = {}
+        self._stderr: collections.deque[str] = collections.deque(maxlen=20)
+
+    @classmethod
+    def reattach(cls, session: str, **kwargs) -> CodexDriver:
+        """Resumes the conversation `session` last held, continuing its log."""
+        meta = load_meta(session)
+        if meta.get("agent") != agents.CODEX or not meta.get("conversation"):
+            raise AgentError(f"{session} holds no Codex conversation to reattach to")
+        driver = cls(session, **kwargs)
+        driver.open(Path(meta["cwd"]), meta["conversation"], meta.get("model"), meta.get("mode"))
+        return driver
+
+    # -- the contract ---------------------------------------------------------
+
+    def open(
+        self,
+        cwd: Path,
+        conversation: str | None = None,
+        model: str | None = None,
+        mode: dict | None = None,
+    ) -> str:
+        if model is not None:
+            self.set_model(model)
+        if mode is not None:
+            self.set_mode(mode)
+        thread_id = (conversation or "").removeprefix(agents.CODEX_PREFIX)
+        if conversation and not agents.CODEX_ID_RE.fullmatch(thread_id):
+            raise AgentError(f"not a Codex conversation id: {conversation!r}")
+        self._connect(Path(cwd))
+        params = {"cwd": str(cwd), **self._settings(thread=True)}
+        if conversation:
+            params.update(threadId=thread_id, excludeTurns=True)
+            result = self._request("thread/resume", params)
+        else:
+            result = self._request("thread/start", params)
+        thread = result.get("thread") or {}
+        if not thread.get("id"):
+            raise AgentError("Codex opened a thread without an id")
+        self.thread, self.cwd = thread["id"], Path(cwd)
+        save_meta(
+            self.session,
+            {
+                "agent": self.agent,
+                "conversation": agents.CODEX_PREFIX + self.thread,
+                "cwd": str(cwd),
+                "model": self.model,
+                "mode": self.mode,
+            },
+        )
+        if conversation:
+            self._backfill()
+        self._set_state(_state_of(thread.get("status")))
+        return agents.CODEX_PREFIX + self.thread
+
+    def send(self, text: str, skill: str | None = None) -> None:
+        if skill:
+            text = f"/{skill} {text}".rstrip()
+        params = {
+            "threadId": self._thread(),
+            "input": [{"type": "text", "text": agents.skill_call(text, agents.CODEX)}],
+            **self._settings(thread=False),
+        }
+        turn = (self._request("turn/start", params).get("turn") or {}).get("id")
+        if turn:
+            self.turn = turn
+
+    def steer(self, text: str) -> None:
+        if not self.turn:
+            raise AgentError("no turn is running to steer")
+        self._request(
+            "turn/steer",
+            {
+                "threadId": self._thread(),
+                "expectedTurnId": self.turn,
+                "input": [{"type": "text", "text": agents.skill_call(text, agents.CODEX)}],
+            },
+        )
+
+    def interrupt(self) -> None:
+        if self.turn:
+            self._request("turn/interrupt", {"threadId": self._thread(), "turnId": self.turn})
+
+    def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
+        if decision not in DECISIONS:
+            raise AgentError(f"unknown decision {decision!r}")
+        held = self._pending.get(request)
+        if held is None:
+            raise AgentError("that request is no longer waiting")
+        rpc_id, method, params = held
+        result = _answer(method, params, decision, answers)
+        self._pending.pop(request, None)
+        self._send({"id": rpc_id, "result": result})
+        self._emit("approval.resolved", request=request, decision=decision)
+
+    def set_model(self, model: str | None) -> None:
+        """Takes the board's model value, `codex` or `codex:<model>`, for the next turn."""
+        if model and (
+            agents.of_model(model) != agents.CODEX
+            or (model != agents.CODEX and agents.codex_model(model) is None)
+        ):
+            raise AgentError(f"{model!r} is not a Codex model")
+        self.model = model or None
+
+    def set_mode(self, mode: dict) -> None:
+        """Takes `approval_policy` and `sandbox`, applied from the next turn on."""
+        unknown = set(mode) - {"approval_policy", "sandbox"}
+        if unknown:
+            raise AgentError(f"Codex has no mode setting {sorted(unknown)[0]!r}")
+        policy, sandbox = mode.get("approval_policy"), mode.get("sandbox")
+        if policy is not None and policy not in APPROVAL_POLICIES:
+            raise AgentError(f"unknown approval policy {policy!r}")
+        if sandbox is not None and sandbox not in SANDBOXES:
+            raise AgentError(f"unknown sandbox {sandbox!r}")
+        self.mode = {key: value for key, value in mode.items() if value is not None}
+
+    def models(self) -> list[dict]:
+        self._connect(None)
+        found, cursor = [], None
+        for _ in range(50):
+            result = self._request("model/list", {"cursor": cursor} if cursor else {})
+            for model in result.get("data") or ():
+                slug = model.get("model") or model.get("id")
+                if model.get("hidden") or not slug or not agents.CODEX_MODEL_RE.fullmatch(slug):
+                    continue
+                found.append(
+                    {
+                        "id": agents.CODEX_PREFIX + slug,
+                        "label": model.get("displayName") or slug,
+                        "default": bool(model.get("isDefault")),
+                        "efforts": [
+                            effort.get("reasoningEffort")
+                            for effort in model.get("supportedReasoningEfforts") or ()
+                        ],
+                    }
+                )
+            cursor = result.get("nextCursor")
+            if not cursor:
+                break
+        return found
+
+    def detach(self) -> None:
+        self._close()
+
+    def stop(self) -> None:
+        if self._proc is not None:
+            try:
+                self.interrupt()
+                if self.thread:
+                    self._request("thread/unsubscribe", {"threadId": self.thread})
+            except AgentError:
+                pass
+        self._close()
+        self.turn = None
+        self._set_state("exited")
+
+    def history(self, after: int = 0) -> list[dict]:
+        return self.log.read(after)
+
+    def state(self) -> str:
+        return self._state
+
+    # -- the connection -------------------------------------------------------
+
+    def _connect(self, cwd: Path | None) -> None:
+        if self._proc is not None and self._proc.poll() is None:
+            return
+        try:
+            self._spawn(self.proxy_argv, _WebSocket, cwd)
+            self.transport = "proxy"
+            return
+        except AgentError as exc:
+            self._close()
+            reason = exc
+        try:
+            self._spawn(self.stdio_argv, _Lines, cwd)
+        except AgentError:
+            self._close()
+            raise
+        self.transport = "stdio"
+        self._emit(
+            "notice",
+            level="warning",
+            text=f"Codex's shared daemon was not reachable ({reason}), "
+            "so this session runs its own app-server.",
+        )
+
+    def _spawn(self, argv: list[str], channel, cwd: Path | None) -> None:
+        try:
+            proc = subprocess.Popen(  # noqa: S603 - argv chosen by the board, never the page
+                argv,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                bufsize=0,
+                cwd=cwd if cwd and cwd.is_dir() else None,
+            )
+        except OSError as exc:
+            raise AgentError(f"could not start {argv[0]}: {exc.strerror or exc}") from exc
+        self._proc = proc
+        self._stderr.clear()
+        threading.Thread(target=self._drain, args=(proc,), daemon=True).start()
+        connection = channel(_Pipe(proc))
+        try:
+            connection.handshake(time.monotonic() + HANDSHAKE_TIMEOUT)
+        except (EOFError, OSError):
+            raise AgentError(self._gone(proc, "it closed before the handshake")) from None
+        self._channel = connection
+        threading.Thread(target=self._read, args=(proc, connection), daemon=True).start()
+        self._request("initialize", {"clientInfo": _client_info()})
+        self._send({"method": "initialized"})
+
+    def _gone(self, proc: subprocess.Popen, fallback: str) -> str:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=1)
+        said = next((line for line in reversed(self._stderr) if line.strip()), "")
+        return said.strip() or fallback
+
+    def _drain(self, proc: subprocess.Popen) -> None:
+        for raw in proc.stderr:
+            self._stderr.append(raw.decode(errors="replace"))
+
+    def _close(self) -> None:
+        proc, self._proc, self._channel = self._proc, None, None
+        self._fail_waiting("the connection to Codex was closed")
+        self._pending.clear()
+        if proc is None:
+            return
+        with contextlib.suppress(OSError):
+            proc.stdin.close()
+        proc.terminate()
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+    def _fail_waiting(self, reason: str) -> None:
+        with self._lock:
+            waiting, self._waiting = self._waiting, {}
+        for waiter in waiting.values():
+            waiter[1] = {"error": {"message": reason}}
+            waiter[0].set()
+
+    def _send(self, message: dict) -> None:
+        channel = self._channel
+        if channel is None:
+            raise AgentError("Codex is not connected")
+        try:
+            channel.send(json.dumps(message, separators=(",", ":")))
+        except OSError as exc:
+            raise AgentError("Codex's app-server is gone") from exc
+
+    def _request(self, method: str, params: dict) -> dict:
+        with self._lock:
+            self._next_id += 1
+            rpc_id = self._next_id
+            waiter: list = [threading.Event(), None]
+            self._waiting[rpc_id] = waiter
+        try:
+            self._send({"id": rpc_id, "method": method, "params": params})
+        except AgentError:
+            with self._lock:
+                self._waiting.pop(rpc_id, None)
+            raise
+        if not waiter[0].wait(self.timeout):
+            with self._lock:
+                self._waiting.pop(rpc_id, None)
+            raise AgentError(f"Codex did not answer {method} in time")
+        reply = waiter[1]
+        if "error" in reply:
+            error = reply["error"] if isinstance(reply["error"], dict) else {}
+            raise AgentError(f"Codex refused {method}: {error.get('message') or 'no reason given'}")
+        result = reply.get("result")
+        return result if isinstance(result, dict) else {}
+
+    def _read(self, proc: subprocess.Popen, channel) -> None:
+        while True:
+            try:
+                text = channel.recv()
+            except (EOFError, OSError, ValueError):
+                text = None
+            if text is None:
+                break
+            try:
+                message = json.loads(text)
+            except ValueError:
+                continue
+            if not isinstance(message, dict):
+                continue
+            try:
+                self._on_message(message)
+            except Exception as exc:  # noqa: BLE001 - one odd message must not end the session
+                self._emit("notice", level="error", text=f"Pullman could not read Codex: {exc}")
+        if proc is self._proc:
+            reason = self._gone(proc, "Codex's app-server exited")
+            self._proc = self._channel = None
+            self._fail_waiting(reason)
+            self._pending.clear()
+            self.turn = None
+            # Before a conversation opens, the failed request reports the exit itself.
+            if self.thread is not None:
+                self._emit("notice", level="error", text=reason)
+                self._set_state("exited")
+
+    def _thread(self) -> str:
+        if not self.thread:
+            raise AgentError("no conversation is open")
+        return self.thread
+
+    def _settings(self, thread: bool) -> dict:
+        """Returns the model and mode as a thread or a turn takes them."""
+        settings: dict = {}
+        slug = agents.codex_model(self.model)
+        if slug:
+            settings["model"] = slug
+        if self.mode.get("approval_policy"):
+            settings["approvalPolicy"] = self.mode["approval_policy"]
+        sandbox = self.mode.get("sandbox")
+        if sandbox and thread:
+            settings["sandbox"] = sandbox
+        elif sandbox:
+            settings["sandboxPolicy"] = {"type": SANDBOXES[sandbox]}
+        return settings
+
+    # -- translation ----------------------------------------------------------
+
+    def _emit(self, kind: str, /, **fields) -> dict:
+        event = self.log.append(self.session, kind, fields)
+        if self.listener is not None:
+            # A listener's failure is its own and must not stop the log.
+            with contextlib.suppress(Exception):
+                self.listener(event)
+        return event
+
+    def _set_state(self, state: str) -> None:
+        if state != self._state:
+            self._state = state
+            self._emit("state", state=state)
+
+    def _on_message(self, message: dict) -> None:
+        if "method" in message and "id" in message:
+            self._on_request(message["id"], message["method"], message.get("params") or {})
+        elif "method" in message:
+            self._on_notification(message["method"], message.get("params") or {})
+        elif "id" in message:
+            with self._lock:
+                waiter = self._waiting.pop(message["id"], None)
+            if waiter is not None:
+                waiter[1] = message
+                waiter[0].set()
+
+    def _on_request(self, rpc_id, method: str, params: dict) -> None:
+        kind = APPROVALS.get(method)
+        if kind is None:
+            self._send(
+                {
+                    "id": rpc_id,
+                    "error": {"code": -32601, "message": f"Pullman does not handle {method}"},
+                }
+            )
+            self._emit("notice", level="warning", text=f"Codex asked for {method}, declined.")
+            return
+        if params.get("threadId") not in (None, self.thread):
+            return
+        key = str(rpc_id)
+        self._pending[key] = (rpc_id, method, params)
+        fields = {
+            "request": key,
+            "kind": kind,
+            "turn": params.get("turnId"),
+            "item": params.get("itemId"),
+            "choices": _choices(method, params),
+        }
+        if kind == "command":
+            fields.update(title=params.get("command") or "", cwd=params.get("cwd"))
+        elif kind == "file_change":
+            fields.update(title="Apply file changes", grant_root=params.get("grantRoot"))
+        elif kind == "permissions":
+            fields.update(title="Grant permissions", permissions=params.get("permissions"))
+        else:
+            questions = [
+                {
+                    "id": q.get("id"),
+                    "header": q.get("header"),
+                    "question": q.get("question"),
+                    "options": [o.get("label") for o in q.get("options") or ()],
+                    "other": bool(q.get("isOther")),
+                    "secret": bool(q.get("isSecret")),
+                }
+                for q in params.get("questions") or ()
+            ]
+            fields.update(title=(questions[0]["header"] if questions else ""), questions=questions)
+        if params.get("reason"):
+            fields["reason"] = params["reason"]
+        self._emit("approval.request", **fields)
+
+    def _on_notification(self, method: str, params: dict) -> None:
+        if params.get("threadId") not in (None, self.thread):
+            return
+        turn = params.get("turnId")
+        if method == "thread/status/changed":
+            self._set_state(_state_of(params.get("status")))
+        elif method == "turn/started":
+            self.turn = (params.get("turn") or {}).get("id") or self.turn
+            self._emit("turn.start", turn=self.turn)
+        elif method == "turn/completed":
+            done = params.get("turn") or {}
+            if done.get("id") == self.turn:
+                self.turn = None
+            fields = {"turn": done.get("id"), "status": TURN_ENDS.get(done.get("status"), "failed")}
+            if done.get("error"):
+                fields["error"] = done["error"].get("message")
+            self._emit("turn.end", **fields)
+        elif method == "item/started":
+            item = params.get("item") or {}
+            tool = _tool(item)
+            if tool:
+                self._emit("tool.start", turn=turn, item=item.get("id"), **tool)
+        elif method == "item/completed":
+            self._item_done(turn, params.get("item") or {})
+        elif method == "item/agentMessage/delta":
+            self._emit("message.delta", turn=turn, item=params.get("itemId"), text=params["delta"])
+        elif method in ("item/commandExecution/outputDelta", "item/fileChange/outputDelta"):
+            self._emit("tool.output", turn=turn, item=params.get("itemId"), text=params["delta"])
+        elif method == "thread/tokenUsage/updated":
+            usage = params.get("tokenUsage") or {}
+            self._emit(
+                "usage",
+                turn=turn,
+                tokens=_tokens(usage.get("total")),
+                last=_tokens(usage.get("last")),
+                context_window=usage.get("modelContextWindow"),
+            )
+        elif method == "account/rateLimits/updated":
+            self._emit("usage", limits=_limits(params.get("rateLimits")))
+        elif method == "serverRequest/resolved":
+            key = str(params.get("requestId"))
+            if self._pending.pop(key, None) is not None:
+                self._emit("approval.resolved", request=key, decision=None)
+        elif method == "error":
+            error = params.get("error") or {}
+            level = "warning" if params.get("willRetry") else "error"
+            text = error.get("message") or "Codex reported an error"
+            self._emit("notice", level=level, text=text)
+        elif method in ("warning", "configWarning", "deprecationNotice"):
+            text = params.get("message") or params.get("summary") or ""
+            self._emit("notice", level="warning", text=text)
+        elif method == "thread/closed":
+            self.turn = None
+            self._set_state("exited")
+
+    def _item_done(self, turn: str | None, item: dict, backfill: bool = False) -> None:
+        kind, extra = item.get("type"), {"backfill": True} if backfill else {}
+        if kind in ("agentMessage", "userMessage"):
+            assistant = kind == "agentMessage"
+            text = (item.get("text") or "") if assistant else _text_of(item.get("content"))
+            fields = {"role": "assistant" if assistant else "user", "text": text}
+            if assistant and item.get("phase"):
+                fields["phase"] = item["phase"]
+            self._emit("message", turn=turn, item=item.get("id"), **fields, **extra)
+        elif kind == "contextCompaction" and not backfill:
+            self._emit("notice", level="info", text="Codex compacted the conversation.")
+        elif tool := _tool(item):
+            fields = {"status": TOOL_ENDS.get(item.get("status"), "completed"), **tool}
+            if kind == "commandExecution":
+                fields.update(exit_code=item.get("exitCode"), output=item.get("aggregatedOutput"))
+            self._emit("tool.end", turn=turn, item=item.get("id"), **fields, **extra)
+
+    def _backfill(self) -> None:
+        """Logs the finished messages and tool calls of turns the log does not hold.
+
+        Those happened while nobody here listened, such as in Codex's own terminal. Turns are
+        read newest first and the reading stops at the first turn the log saw end.
+        """
+        events = self.log.read()
+        ended = {e.get("turn") for e in events if e.get("type") == "turn.end"}
+        logged = {e.get("item") for e in events if e.get("type") in ("message", "tool.end")}
+        missed: list[dict] = []
+        cursor = None
+        try:
+            for _ in range(BACKFILL_PAGES):
+                params = {"threadId": self.thread, "sortDirection": "desc"}
+                params.update(limit=BACKFILL_PAGE, itemsView="full")
+                if cursor:
+                    params["cursor"] = cursor
+                page = self._request("thread/turns/list", params)
+                turns = page.get("data") or []
+                fresh = list(itertools.takewhile(lambda t: t.get("id") not in ended, turns))
+                missed += fresh
+                cursor = page.get("nextCursor")
+                if len(fresh) < len(turns) or not cursor:
+                    break
+        except AgentError as exc:
+            self._emit("notice", level="warning", text=f"The earlier history is missing: {exc}")
+        for turn in reversed(missed):
+            for item in turn.get("items") or ():
+                if item.get("id") not in logged:
+                    self._item_done(turn.get("id"), item, backfill=True)
+            if turn.get("status") == "inProgress":
+                self.turn = turn.get("id")

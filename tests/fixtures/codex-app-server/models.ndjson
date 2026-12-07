@@ -1,0 +1,10 @@
+{"dir":"out","msg":{"id":1,"method":"initialize","params":{"clientInfo":{"name":"pullman","title":"Pullman","version":"0.1.0"}}}}
+{"dir":"in","msg":{"id":1,"result":{"userAgent":"pullman/0.162.0 (Mac OS 26.1; arm64) (pullman; 0.1.0)","codexHome":"/home/rocket/.codex","platformFamily":"unix","platformOs":"macos"}}}
+{"dir":"out","msg":{"method":"initialized"}}
+{"dir":"out","msg":{"id":2,"method":"model/list","params":{}}}
+{"dir":"in","msg":{"id":2,"result":{"data":[{"id":"gpt-6-luna","model":"gpt-6-luna","upgrade":null,"displayName":"GPT-6-Luna","description":"GPT-6-Luna for invented tests.","hidden":false,"supportedReasoningEfforts":[{"reasoningEffort":"low","description":"Quick"},{"reasoningEffort":"high","description":"Deep"}],"defaultReasoningEffort":"low","inputModalities":["text"],"supportsPersonality":false,"isDefault":true},{"id":"gpt-reserve","model":"gpt-reserve","upgrade":null,"displayName":"Reserve","description":"Reserve for invented tests.","hidden":true,"supportedReasoningEfforts":[{"reasoningEffort":"low","description":"Quick"},{"reasoningEffort":"high","description":"Deep"}],"defaultReasoningEffort":"low","inputModalities":["text"],"supportsPersonality":false,"isDefault":false}],"nextCursor":"page-2"}}}
+{"dir":"out","msg":{"id":3,"method":"model/list","params":{"cursor":"page-2"}}}
+{"dir":"in","msg":{"id":3,"result":{"data":[{"id":"gpt-6-terra","model":"gpt-6-terra","upgrade":null,"displayName":"GPT-6-Terra","description":"GPT-6-Terra for invented tests.","hidden":false,"supportedReasoningEfforts":[{"reasoningEffort":"low","description":"Quick"},{"reasoningEffort":"high","description":"Deep"}],"defaultReasoningEffort":"low","inputModalities":["text"],"supportsPersonality":false,"isDefault":false}],"nextCursor":null}}}
+{"dir":"out","msg":{"id":4,"method":"thread/resume","params":{"cwd":"/work/rocket","threadId":"7f000000-0000-7000-8000-000000000000","excludeTurns":true}}}
+{"dir":"in","msg":{"id":4,"error":{"code":-32600,"message":"no rollout found for thread id 7f000000-0000-7000-8000-000000000000"}}}
+{"dir":"out","msg":{"id":5,"method":"thread/start","params":{"cwd":"/work/rocket"}}}

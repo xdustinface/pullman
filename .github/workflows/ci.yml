@@ -78,6 +78,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/zmx"
           tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/zmx" zmx
           echo "$RUNNER_TEMP/zmx" >>"$GITHUB_PATH"
+      # board-agent-driver-test.sh checks its recorded fixtures against the schema this
+      # Codex generates, and strict mode would fail the skip without it. Bump it to see
+      # whether a newer Codex still speaks the protocol the driver expects.
+      - name: Install Codex
+        run: npm install -g @openai/codex@0.162.0
       # lib.sh gives each test its own git identity, this covers anything outside it.
       - run: |
           git config --global user.name "Pullman CI"
