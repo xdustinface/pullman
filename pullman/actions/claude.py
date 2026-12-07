@@ -152,7 +152,16 @@ def conversation_exists(cid: str) -> bool:
 def resumable_conversation(
     pr: str, kind: str, cwd: Path, home: Path | None = None, cid: str | None = None
 ) -> bool:
-    """Whether the board remembers an id for this kind and Claude still has it on disk."""
+    """Whether a launch of this kind resumes a conversation its agent still has on disk.
+
+    A Codex launch still waiting for its id decides first, as `_record_conversation` does.
+    """
+    try:
+        launch = None if cid else workflow.codex_launch(pr, kind)
+    except UnreadableState as exc:
+        raise ActionError(str(exc), 409) from exc
+    if launch is not None:
+        return agents.find_launched(launch, workflow.codex_ids()) is not None
     return conversation_age(pr, kind, cwd, home, cid) is not None
 
 

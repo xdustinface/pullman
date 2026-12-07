@@ -209,6 +209,26 @@ if run(line) != ["codex", "resume", cid.split(":")[1]]:
     raise SystemExit("the written conversation was not resumed: " + repr(run(line)))
 print("ok")'
 
+probe "a work start resumes a Codex conversation the poll has not claimed yet, without its prompt" '
+import pullman.actions.work
+from pullman import todos
+class Engine:
+    def available(self): return True
+    def ensure(self, pr, cwd, cmd, kind):
+        self.cmd, self.cwd = cmd, cwd
+        return ("rocket-work-" + pr, True)
+engine = Engine()
+actions.work.backends.current = lambda: engine
+settings.set_model("codex")
+item = todos.add("open the search pull request")
+actions.work.todo_action(tree, {"action": "start", "id": item["id"]})
+cid = rollout(tree, "open the search pull request")
+res, _ = actions.work.todo_action(tree, {"action": "start", "id": item["id"]})
+got = run(engine.cmd, engine.cwd)
+if got != ["codex", "resume", cid.split(":")[1]] or not res.message.startswith("brought back"):
+    raise SystemExit("restarted with " + repr(got) + ": " + res.message)
+print("ok")'
+
 probe "a launch Codex never wrote gives way to a new Claude conversation once Claude is picked" '
 older = str(uuid.uuid4())
 workflow.set_claude_id("12", "main", older)
