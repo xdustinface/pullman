@@ -666,11 +666,11 @@ class Fake:
     def send(self, name, text): pass
     def wait_until_ready(self, name, timeout): return True
 
-def act(engine, action, cwd=Path('$WORK'), **extra):
+def act(engine, action, cwd=Path('$WORK'), acts=TOOLBOX, **extra):
     payload = {'pr': '9', 'action': action}
     payload.update(extra)
     try:
-        r = actions.pr_sessions.session_action(Path('/main'), payload, cwd=cwd, engine=engine, actions=TOOLBOX)
+        r = actions.pr_sessions.session_action(Path('/main'), payload, cwd=cwd, engine=engine, actions=acts)
         return 'ok:' + r.command[0]
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc) + ':retry=' + str(exc.retry)
@@ -706,6 +706,10 @@ todos.main_checkout = lambda root: Path('/checkout')
 fake = Fake()
 act(fake, 'open', cwd=None)
 print('no-worktree-opens-in', fake.ensured_in)
+# A configured button's session shares the main checkout with the pull request's other sessions.
+audit = config.ActionsConfig({'audit': '/pr-audit {pr}'}, (config.ActionButton('audit', 'PR Audit'),))
+print('button-beside-main', act(Fake(kinds=['main'], dirs={'rocket-pr-9': '/checkout'}), 'audit', cwd=None, acts=audit))
+print('main-beside-button', act(Fake(kinds=['audit'], dirs={'rocket-pr-9-audit': '/checkout'}), 'open', cwd=None, acts=audit))
 ")
 echo "$out" | contains "^converge-on-review refused:#9's review session is already in that worktree" \
 	&& pass "converge refuses to stand beside a live review, and names it" || fail "collide: $out"
@@ -736,6 +740,10 @@ echo "$out" | contains "^below-merged ok:rocket-pr-9-converge" \
 echo "$out" | contains -x "no-worktree-opens-in /checkout" \
 	&& pass "a pull request with no worktree opens its session in the main checkout, not the board's own tree" \
 	|| fail "fallback: $out"
+echo "$out" | contains "^button-beside-main ok:rocket-pr-9-audit" \
+	&& pass "a configured button opens beside the pull request's session in the main checkout" || fail "button: $out"
+echo "$out" | contains "^main-beside-button ok:rocket-pr-9$" \
+	&& pass "and a live button session does not hold the main checkout against it" || fail "beside button: $out"
 
 echo
 echo "== replacing a busy session is refused, and can be insisted past =="

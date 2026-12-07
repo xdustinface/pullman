@@ -29,6 +29,10 @@ SESSION_ACTIONS = {
 }
 
 
+# Any other kind is a configured button's session.
+BUILTIN_KINDS = frozenset(spec["kind"] for spec in SESSION_ACTIONS.values())
+
+
 # These refuse when there is nothing to reopen, rather than open an empty session.
 REOPEN_ACTIONS = ("reopen-review", "reopen-converge")
 
@@ -62,12 +66,16 @@ def worktree_holder(pr: str, kind: str, engine: object, where: Path) -> str | No
     """Returns the kind of another live session of this pull request in `where`, or None.
 
     Two sessions in one worktree are two writers. The same kind is the session
-    itself, not a collision. A session whose directory cannot be read counts as
-    in `where`, since a second writer is the worse mistake.
+    itself, not a collision. A configured button's session neither holds a
+    worktree nor is refused by one, because it opens in the main checkout, which
+    every pull request's button sessions share anyway. A session whose directory
+    cannot be read counts as in `where`, since a second writer is the worse mistake.
     """
+    if kind not in BUILTIN_KINDS:
+        return None
     target = where.resolve()
     for other in sorted(live_kinds(pr, engine)):
-        if other == kind:
+        if other == kind or other not in BUILTIN_KINDS:
             continue
         launched, _ = engine.launched(sessions.session_name(pr, other))
         if launched is None or launched.resolve() == target:
@@ -120,8 +128,8 @@ def action_spec(action: str, actions: ActionsConfig) -> dict:
     """Returns how `action` runs: a built-in `SESSION_ACTIONS` entry or a configured button.
 
     A configured button gets a fresh session of its own kind in the main checkout,
-    so it never sits beside a converge in the branch's worktree. It leaves the
-    recorded review verdict alone.
+    so it never sits beside a converge in the branch's worktree. It may run beside
+    the pull request's other sessions there. It leaves the recorded review verdict alone.
     """
     if action in SESSION_ACTIONS:
         return SESSION_ACTIONS[action]
