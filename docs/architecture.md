@@ -1,0 +1,119 @@
+# Architecture
+
+Pullman is one Python process per repo. It reads the state of your repo and your machine through providers, joins their readings into one snapshot, and serves that snapshot and a page to your browser over loopback. Sessions run in zmx, outside the process, so they survive the board.
+
+```mermaid
+flowchart LR
+    subgraph board[pullman process]
+        providers[Providers] --> cache[Cache]
+        cache --> snapshot[Snapshot]
+        snapshot --> server[HTTP server on 127.0.0.1]
+        server --> actions[Actions]
+    end
+    gh[gh] --> providers
+    git[git] --> providers
+    files[lane, lease and run files] --> providers
+    ps[ps] --> providers
+    scripts[your scripts] --> providers
+    server <--> page[Page in the browser]
+    actions --> zmx[zmx sessions]
+    zmx --> server
+    board --> state[(State directory)]
+```
+
+## The code
+
+Everything is in the `pullman` package:
+
+- `cli.py` parses the command line, loads the config, claims the state directory and starts the server.
+- `config.py` reads and validates the TOML file into frozen dataclasses. `features.py` turns the config into the map of features that are on.
+- `providers/` holds one module per source: GitHub, worktrees, slots and leases pools, processes, app runs, accounts, the trunk-red record, the review list and command providers.
+- `snapshot.py` builds the snapshot from the providers and joins them: a pull request's verdict, its distance from trunk, its column.
+- `server.py` is the HTTP surface. `actions/` holds what a button does: start a session, run a gate, reorder the queue, switch an account.
+- `backends.py` and `sessions.py` drive zmx and name the sessions. `terminals.py` attaches a pseudo-terminal to a session for the page.
+- `web/` is the page: `index.html`, `board.css` and classic scripts in `web/js/`, loaded in order with no build step. `web/vendor/` holds xterm.js.
+- `prompts/` holds the built-in briefs for the ask, coordinator and trunk lead sessions.
+- `shell/` holds the macOS app: one Swift file and its build script.
+
+## Providers and the cache
+
+Each config section that turns on a feature adds a provider. A provider reads one source, such as `gh pr list`, `git worktree list`, a directory of lane files or the process table.
+
+Providers never run on the request path. The cache refreshes each one in a background thread pool once its reading is older than its time to live, and the request is answered with the last reading and its age. A slow source therefore makes the board stale, never slow. Readings are also saved to disk in the board's temp directory, so a restarted board shows the last state at once.
+
+A provider that is absent, still loading or failing is reported as exactly that. The page draws an absent feature as nothing, a loading one as loading, and a failing one with its error and the age of its last good reading. It never fills a gap with an invented value.
+
+## The snapshot
+
+The snapshot is one JSON document: the board's name and features, every panel's reading with its timestamp, the pull requests with their columns, the sessions and what needs your attention. `pullman --dump-state` prints it.
+
+The page polls `/api/state` every two seconds. The server sends an `ETag`, so an unchanged board answers `304 Not Modified` and costs almost nothing. Some parts, such as review verdicts and a pull request's detail, have routes of their own.
+
+## The page
+
+The page is static: markup, one stylesheet and plain scripts that share globals, with no framework and no bundler. It renders the snapshot into the header, the machine column, the merge queue and the work column, and opens the pull request view, the runner page and dialogs over them.
+
+`?fixture=1` loads `web/js/fixture.js`, a made-up board, instead of polling. That is how the page is styled and screenshotted without a live board, and it works when the page is opened straight from disk.
+
+## Sessions
+
+A session is a Claude Code or Codex process that [zmx](https://github.com/neurosnap/zmx) holds. zmx keeps one small daemon per session behind a plain byte pipe, so a session keeps running when the board stops or the browser tab closes.
+
+Sessions are named after the board:
+
+| Session | Name |
+|---------|------|
+| A pull request's main session | `<name>-pr-<n>` |
+| A pull request's review, converge or custom button session | `<name>-pr-<n>-<kind>` |
+| Work started from a prompt | `<name>-work-<id>` |
+| Ask | `<name>-ask` |
+| The coordinator | `<name>-coordinator` |
+| The trunk lead | `<name>-dev-red-lead` |
+
+zmx lists every board's sessions, so the name is what tells them apart. A board only ever touches sessions that carry its own name.
+
+To start a session, the board runs the agent in a login shell through `zmx run`. A work prompt is handed to the agent on its command line. A button's command is typed into the session once its input box is drawn. The board records each session's conversation id, so a later press resumes the same conversation. It also sets `PULLMAN_BOARD` (the board's name) and `PULLMAN_STATE_DIR` (its state directory) in the session's environment, so tools the session runs can find the board.
+
+The page shows a session through a pseudo-terminal the board opens on `zmx attach`. Output goes to the browser as server-sent events, keystrokes come back as POSTs, and xterm.js draws the screen. Closing the view only detaches. The board also reads each session's screen to tell when it is waiting on you, and flags it.
+
+## The state directory
+
+Everything the board must not lose sits in one directory, `~/.local/state/pullman/<name>` by default. It is outside every checkout, so a board started from any worktree finds the same state.
+
+| File | What it holds |
+|------|---------------|
+| `board.lock` | The running board: see below |
+| `pool.lock` | Held while a board owns this name's sessions |
+| `todos.json` | Saved work prompts |
+| `todos-removed.json` | Removed prompts, for undo |
+| `backlog/` | Prompts queued behind a running session |
+| `workflow/` | Review verdicts, gate runs and conversation ids per pull request, and the coordinator's report and state in `workflow/coordinator/` |
+| `launch-prompts/` | The prompt each session was started with |
+| `drops/` | Files dropped or pasted into a session's terminal, removed again after a while |
+| `settings.json` | Settings changed on the page, such as the Prompts chip, the default model and the editor |
+| `account-*.json` | Account switches in progress, with `[accounts]` |
+| `zmx-size.json` | The terminal size the browser last reported |
+
+Settings live on the server, not in the browser, so the page, the app and every tab see one value.
+
+Caches that are safe to lose (provider readings, transcripts, app run records) go to a temp directory private to your user, `$TMPDIR/pullman-<uid>/<name>/`.
+
+## `board.lock`
+
+A running board holds an exclusive lock on `board.lock` for its whole life, and writes into it, as JSON:
+
+| Key | Meaning |
+|-----|---------|
+| `pid` | The board's process id |
+| `started_at` | When it started, in epoch seconds |
+| `url` | The URL it serves, with its token |
+| `name` | The board's name |
+| `root` | The repo's main checkout |
+
+The kernel releases the lock when the process dies, so a crash never leaves the directory stuck. A second board on the same directory, or for the same name, is refused and told who holds it. The file is readable only by you, because the URL carries the token.
+
+Other tools find a running board through this file, or through `PULLMAN_BOARD` and `PULLMAN_STATE_DIR` inside a session the board started.
+
+## The macOS app
+
+`pullman/shell/build.sh` compiles a small Swift app around one board. It starts `pullman --no-open --port 0 --exit-with-parent` with the clone, the checkout and the interpreter it was built with, and shows the page in a web view. The board watches the pipe it was started with and stops when the app goes away, even after a crash.

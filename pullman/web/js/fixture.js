@@ -77,6 +77,12 @@ function makeFixture(calm) {
     if (!features.gate) project.gate_run = null;
     return snap;
   };
+  // A work card as `todos.load` returns it, with the snapshot's session stamps.
+  const work = (id, title, extra = {}) => Object.assign({
+    id, prompt: title, title, plain: false, model: null, pinned: false, created_at: ago(h(30)),
+    started_at: null, session: extra.started_at ? `rocket-work-${id}` : null,
+    running: false, session_unknown: false,
+  }, extra);
   const extras = () => ({
     features,
     // Other people's pull requests that `[review] command` says wait on the reader.
@@ -704,6 +710,20 @@ function makeFixture(calm) {
     items, worktrees, pulls,
     // Built as the snapshot builds it, so the shape cannot drift.
     branch_prs: Object.fromEntries(pulls.filter(p => p.branch).map(p => [p.branch, { number: p.number, url: p.url, title: p.title }])),
+    todos: [
+      work("1a2b3c4d5e6f", "Send rate-limit headers from the public API", { started_at: ago(m(18)), running: true }),
+      work("2b3c4d5e6f70", "Add a health check endpoint for the load balancer", { started_at: ago(m(41)), running: true }),
+      work("3c4d5e6f7081", "Invoice export: write the CSV rows", { started_at: ago(h(2)), running: true }),
+      work("4d5e6f708192", "Find the slow queries behind the search page", { started_at: ago(h(26)) }),
+      work("5e6f708192a3", "Let the invoice PDF follow dark mode", { model: "opus" }),
+    ],
+    // What `/api/workflow` would answer. The invoice card opened #415, so it is drawn on that card.
+    workflow_api: {
+      workflow: { 415: { work_session: "running" } },
+      work_folded: { "3c4d5e6f7081": "415" },
+      work_attention: { "2b3c4d5e6f70": ago(m(6)) },
+      busy: [], pins: [],
+    },
   };
   return configured(Object.assign(snap, extras(), { panels: Object.assign(snap.panels, extraPanels()) }));
 }

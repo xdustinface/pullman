@@ -1,0 +1,59 @@
+# FAQ
+
+## Does Pullman send anything anywhere?
+
+No. Pullman talks to GitHub only through your own `gh`, and to nothing else. It has no telemetry and no account. The commands your config names, and the agents in your sessions, do whatever they do.
+
+## Do I need Claude Code to use it?
+
+No. Without zmx and Claude Code, the board still shows the merge queue, worktrees, build lanes and every other panel you configure. Only the session buttons refuse. Codex works as a session agent too, once it is installed, though Ask, the coordinator and the trunk lead always run Claude.
+
+## Does it work without GitHub?
+
+Yes. Leave out `[github]` and the board shows what is left: worktrees, build lanes, processes, app runs and your own panels. The other panels take the merge queue's width.
+
+## Does it run on Windows?
+
+Not today. Pullman runs on macOS and Linux. It relies on Unix file locks and pseudo-terminals, and sessions need zmx, which has no Windows equivalent yet.
+
+## Why is a pull request in progress when its checks are green?
+
+A pull request sits in Review when its verdict passes and no reviewer has asked for changes. So changes requested keep it in progress even with green checks. With `required_checks`, only the named checks count. With `verdict = "artifacts"`, the local gate records decide, and GitHub's checks are shown but not counted. A pull request that has not moved in `stale_days` goes behind the Stale switch instead.
+
+Review is not the same as ready to merge. A draft, a stacked pull request, a conflict or a review GitHub still requires holds it back from that.
+
+## Why does the merge queue say its reading is minutes old?
+
+`gh pr list` takes seconds, so the board refreshes it in the background every `[github] cache_seconds` and serves the last reading with its age. When a refresh fails, the merge queue keeps the last good reading and shows why it is stale. The Refresh button asks for a new reading now.
+
+## What happens to my sessions when I stop the board?
+
+Nothing. zmx holds them, so they keep running. The next board for the same `name` finds them again, and its terminal attaches to the same screen.
+
+## Can I run two boards?
+
+Yes, one per repo. Give each a different `name` (the default is the directory name, so two different repos already differ) and a different port, or `--port 0`. Their sessions, state, cookies and temp files are all keyed by the name, so they never touch each other's. Two boards for the same name are refused.
+
+## Can I open the board from my phone or another computer?
+
+Not directly. The server listens on loopback only, by design, because the board can run commands as you. If you need it elsewhere, reach it through a tunnel you already trust, such as SSH port forwarding, and keep the token secret.
+
+## Where are my saved prompts?
+
+In the state directory, `~/.local/state/pullman/<name>/todos.json`. A removed prompt goes to `todos-removed.json` first, so you can undo the removal.
+
+## How do I start over?
+
+Stop the board and delete its state directory, `~/.local/state/pullman/<name>`. That drops saved prompts, verdicts and conversation ids. The sessions themselves live in zmx: list them with `zmx list` and end the ones named `<name>-...` that you no longer want.
+
+## What do the buttons in the pull request view type?
+
+Whatever `[actions]` says. Pullman ships no commands of its own for them. A button with no command is not drawn. See [Configuration](configuration.md#actions).
+
+## The page is blank or says it has no cookie
+
+The board restarted, so it has a new token and the old cookie no longer matches. Open the URL it printed last, or set `PULLMAN_TOKEN` to keep one URL across restarts.
+
+## How do I see the page without a running board?
+
+Open `pullman/web/index.html?fixture=1` straight from disk. It shows a made-up board, the same one in the README's screenshot. Add `&scenario=calm` for a quieter one.

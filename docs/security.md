@@ -1,0 +1,91 @@
+# Security model
+
+Pullman can start builds and type into Claude sessions that act with your permissions. Anyone who can drive the board can therefore run commands as you. The board is guarded as a privileged local surface for that reason, and this page explains what guards it, what it trusts, and what it leaves to you.
+
+## What Pullman protects against
+
+- **Other machines.** The server listens on `127.0.0.1` only.
+- **Web pages open in your browser.** A page on another site cannot read the board or make it act: no cross-site request, DNS rebinding trick or embedded frame gets through. See [The server](#the-server).
+- **Other users on the same machine.** They cannot reach the board without its token, and the files that carry secrets are private to you.
+- **Content from pull requests.** Titles, descriptions, branch names and check output come from people you may not trust. The page escapes them and refuses links that could run script.
+
+## What Pullman does not protect against
+
+- **Programs running as your user.** They can read your files, including the board's token, and drive your sessions directly through zmx. Pullman cannot defend against your own account.
+- **Someone who has the board URL with its token.** The token is the key. Do not paste the URL into chats or tickets.
+- **A config you did not write.** A config names commands the board runs. See [The config is code](#the-config-is-code).
+- **What an agent decides to do.** A session can do whatever its permission mode allows. See [Claude sessions](#claude-sessions).
+
+## The server
+
+Every request passes these checks, in order:
+
+1. **The `Host` header** must name a loopback address and the board's own port. This blocks DNS rebinding, where a hostile site points its own name at `127.0.0.1`.
+2. **The token.** Every request carries the board's token, or the session cookie made from it. Anything else gets `401`, and a browser without the cookie gets a page that says how to get in, without the link.
+3. **A POST must be `application/json`.** A cross-origin form cannot send that type without a CORS preflight, and the board never answers one.
+4. **A POST that carries an `Origin`** must carry the board's own.
+
+No CORS header is ever sent. An action whose feature the config does not turn on is refused, whatever the page asks.
+
+## The token and the cookie
+
+By default the board makes a fresh random token (24 bytes) on every launch and prints the URL that carries it. When the browser opens that URL, the board answers with a cookie and redirects to a URL without the token, so the token leaves the address bar and the browser history.
+
+The cookie:
+
+- holds an HMAC of the token, never the token itself,
+- is `HttpOnly`, so the page's own scripts cannot read it,
+- is `SameSite=Strict`, so the browser never sends it with a request another site starts,
+- is named after the board, because cookies are scoped by host and not by port, so two boards on one machine never overwrite each other's.
+
+It has no `Secure` flag, because the board serves plain HTTP on loopback and a secure cookie would never be sent. A new token makes every old cookie useless.
+
+`PULLMAN_TOKEN` sets a token of your own, so one URL keeps working across restarts. It must be at least 16 characters, because it stays valid, and guessable, for as long as you keep it. Treat it like a password.
+
+## The page
+
+The server sends a strict Content-Security-Policy with the page:
+
+```
+default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none';
+form-action 'none'; frame-ancestors 'none'
+```
+
+Only the board's own script files run. No inline script, no event-handler attribute and no script from anywhere else. The page cannot be framed by another site.
+
+On top of that, the page escapes every value it draws from the snapshot. A link from a pull request becomes a link only when its scheme is `http`, `https` or `mailto`. A `javascript:` link would run inside the board, where it could type into every session, so the page decodes the URL the way a browser does before it checks the scheme.
+
+## Files on disk
+
+- **`board.lock`** in the state directory is mode `0600`, because it records the URL with its token.
+- **The temp directory**, `$TMPDIR/pullman-<uid>/`, is created `0700`. The board refuses to use it if it is not a directory owned by you that nobody else can write to, since on a shared temp folder another user could create it first and read what the board writes there.
+- **The state directory** holds your saved prompts, review verdicts and conversation ids. It is created with your umask, like any other directory you create.
+- **Terminal traces** record every byte a session's terminal sends, which can include secrets. They are off unless you set `PULLMAN_TRACE=1`.
+
+## The config is code
+
+The config names commands the board runs as you: `[gate] run`, `[review] command`, `[[providers]] command`, `[trunk_red] script`, `[accounts] command`, the `[appruns]` runner and a pool's `control` script. The `[actions]` commands are typed into sessions.
+
+So a `.pullman.toml` in a repo you clone is as trusted as that repo's `Makefile` or build scripts. Read it before you start a board on a repo you do not trust. A personal config in `~/.config/pullman/` takes effect only when the repo holds no `.pullman.toml` of its own.
+
+Values that reach a shell are checked against an allow-list rather than quoted and hoped for: the model, the permission mode, session names, button ids and device ids. A command is one line, and its template names only `{pr}`, `{base}` and `{branch}`.
+
+## Claude sessions
+
+A session is Claude Code (or Codex) running in your checkout, as you. It can read and change your files, run commands and use your `git` and `gh` logins, within whatever its permission mode allows.
+
+By default a session starts with Claude's normal prompting: it asks before it runs a command or changes a file, and the request shows in its terminal, which the board flags as waiting on you. `[claude] permission_mode` sets another mode for every session the board starts, such as `acceptEdits`, which lets Claude edit files without asking but still asks before running commands.
+
+The **Prompts** chip in the header switches prompts off or on for this board, over the config:
+
+- **Off** starts later sessions with `bypassPermissions`. Claude then runs commands and changes files without asking. Codex starts without its approvals and its sandbox.
+- **On** drops a configured `bypassPermissions`, so sessions ask again.
+
+The choice applies to sessions started after the switch. A running session keeps the mode it started with.
+
+Prompts off is what makes sessions run unattended, which the coordinator and the trunk lead are built for. It also means a session acts on whatever it reads, including text in a pull request someone else wrote. Turn prompts off only on a machine and a repo where you accept that a session can do anything your account can.
+
+Each session gets `PULLMAN_BOARD` and `PULLMAN_STATE_DIR` in its environment. The state directory does not hold the token, but `board.lock` inside it does, and a session runs as you, so it can read it. Running sessions as you is the point, and nothing in Pullman tries to sandbox them from your own files.
+
+The ask and coordinator briefs tell those sessions what they may do, such as never changing anything from the ask session. A brief is an instruction to the model, not an enforcement. The permission mode is what Claude enforces.

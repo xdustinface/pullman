@@ -1,0 +1,167 @@
+# Getting started
+
+This guide takes you from nothing to a running board for one repo. The examples use a repo `acme/rocket` with its trunk on `main`, checked out at `~/src/rocket`.
+
+## Requirements
+
+- **Python 3.11 or newer.** Pullman uses only the standard library.
+- **git.**
+- **The [GitHub CLI](https://cli.github.com/)**, logged in with `gh auth login`. The merge queue reads your pull requests through it.
+- **macOS or Linux.**
+
+For sessions, the part of Pullman that runs Claude for you:
+
+- **[zmx](https://github.com/neurosnap/zmx)** on your `PATH`. It holds each session, so a session outlives the board and the browser tab.
+- **[Claude Code](https://docs.anthropic.com/en/docs/claude-code)**, the `claude` command, logged in. Codex is optional: once it is installed, its models join the model picker.
+
+Without zmx the board still shows everything it reads. Only the session buttons refuse.
+
+## Install
+
+Clone Pullman anywhere:
+
+```bash
+git clone https://github.com/xdustinface/pullman.git ~/pullman
+```
+
+That is all Pullman needs. You can run it straight from the clone with `python3 ~/pullman`. If you want a `pullman` command on your `PATH`, pick one:
+
+- `pipx install ~/pullman` installs it as a command of its own.
+- `ln -s ~/pullman/bin/pullman ~/.local/bin/pullman` links the clone's launcher, so a `git pull` in the clone updates it.
+
+The rest of this guide writes `pullman`. Read it as `python3 ~/pullman` if you did neither.
+
+## Your first config
+
+In the root of your checkout, create `.pullman.toml`:
+
+```toml
+name = "rocket"
+
+[github]
+repo = "acme/rocket"
+trunk = "main"
+```
+
+- `name` names the board. It shows in the header and keys everything the board owns: its sessions, its state directory, its cookie and its temp files. Use lowercase letters, digits and hyphens, at most 32. Leave it out and the checkout's directory name is used.
+- `[github]` turns on the merge queue. `repo` is the `owner/name` the pull requests come from, and `trunk` the branch they merge into.
+
+Commit the file if your team shares it, or keep it out of the repo. Pullman looks for its config in this order and takes the first one it finds:
+
+1. The file `--config` names.
+2. The file `PULLMAN_CONFIG` names.
+3. `.pullman.toml` at the root of the checkout you start it in.
+4. `~/.config/pullman/<repo>.toml`, where `<repo>` is the directory name of the repo's main checkout, here `~/.config/pullman/rocket.toml`.
+
+A personal file in `~/.config/pullman/` configures the main checkout it is named after, so a board started from any linked worktree of that repo finds it too.
+
+[`pullman/board.example.toml`](../pullman/board.example.toml) lists every key with its default and what it does. [Configuration](configuration.md) explains each section.
+
+## Run it
+
+From inside the checkout:
+
+```bash
+cd ~/src/rocket
+pullman
+```
+
+The board prints where its state lives and the URL it serves:
+
+```
+pullman: state in /home/you/.local/state/pullman/rocket
+pullman: rocket on http://127.0.0.1:8787/?t=<token>
+```
+
+and opens that URL in your browser. The page trades the token for a cookie and drops it from the address bar. From then on `http://127.0.0.1:8787/` works in that browser for as long as the board runs.
+
+The token is new on every launch, so the cookie stops working when the board restarts. Open the newly printed URL, or set `PULLMAN_TOKEN` to a secret of your own (at least 16 characters) to keep one URL across restarts:
+
+```bash
+export PULLMAN_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+```
+
+Stop the board with `Ctrl+C`. Your sessions keep running in zmx, and the next board picks them up.
+
+### Command line options
+
+| Option | What it does |
+|--------|--------------|
+| `--config <path>` | Read this config instead of searching for one |
+| `--state-dir <path>` | Keep state here for this launch, over `[state] dir` |
+| `--port <n>` | Listen on this loopback port. Default 8787. `0` picks a free one |
+| `--no-open` | Do not open a browser |
+| `--dump-state` | Print one snapshot as JSON and exit, refreshing every provider first. It works beside a running board |
+| `--once` | Serve one request, then exit |
+| `--exit-with-parent` | Stop when the process that started the board goes away |
+
+## What you see
+
+With only `[github]` configured, the board has three parts:
+
+- **The header** names the board, the repo and its trunk, and holds the model picker, the Prompts chip, Ask and New.
+- **The merge queue** sorts every open pull request into **Review** (ready for a look) and **In progress** (still moving). A card shows the checks, how far behind trunk the branch is, conflicts and labels. Click a card for the pull request view, with its checks, its commits and the session terminal.
+- **The work column** lists the prompts you saved and the sessions they started.
+
+Which pull requests count as ready depends on the verdict source, `[github] verdict`. By default it is the pull request's GitHub checks on its head commit: all passing is green. See [Configuration](configuration.md#github).
+
+## Sessions
+
+A session is a Claude Code conversation that the board starts and zmx holds. Every pull request gets one long-lived session, named `<name>-pr-<number>`, that you open from its card. Work you start from a prompt gets a session of its own, `<name>-work-<id>`, in the main checkout. Ask is a single standing session, `<name>-ask`, for quick questions.
+
+The terminal for a session opens inside the page. On macOS the board can also open it in an iTerm window. On Linux, name your terminal emulator in `[sessions] terminal` to get the same.
+
+By default a session starts with Claude's normal permission prompts: it asks before it runs a command or changes a file. The **Prompts** chip in the header switches that off or on for the sessions this board starts next. Read [Security](security.md#claude-sessions) before you switch prompts off.
+
+## Turn on more
+
+Each feature is a config section. Add one, restart the board, and its panel or buttons appear. A few to start with:
+
+```toml
+# Show which worktrees exist and which are dirty.
+[worktrees]
+
+# The commands the pull request buttons type into its session.
+[actions]
+review = "/check {pr}"
+fix    = "/fix"
+rebase = "/rebase {base}"
+
+# Type every new work prompt after a planning command.
+[work]
+prefix = "/pr "
+```
+
+A button types its command into the pull request's session exactly as written, so the commands must exist for the agent you run, such as Claude Code skills you have installed. `{pr}`, `{base}` and `{branch}` are filled in from the pull request.
+
+To turn a feature off again without deleting its section, set `enabled = false` in it. See [Configuration](configuration.md) for every section.
+
+## Several boards
+
+Run one board per repo. Each reads its own config, keeps its own state in `~/.local/state/pullman/<name>`, and names its sessions after itself, so two boards on one machine never touch each other's. Give each its own port with `--port`, or `--port 0` for any free one.
+
+A second board for the same `name` refuses to start, and says which process holds it.
+
+## The macOS app
+
+On macOS, Pullman can wrap a board in a small native window, one app per project. It needs the Xcode command line tools for `swiftc`.
+
+```bash
+bash ~/pullman/pullman/shell/build.sh ~/src/rocket
+```
+
+This builds `Pullman · rocket.app` into `~/pullman/pullman/shell/build/`. Set `PULLMAN_APP_OUT` to build it elsewhere, such as `/Applications`. The app starts the board on a free port and stops it when you quit. It has the paths to the clone, the checkout and the Python interpreter built in, so rebuild it if you move any of them. `PULLMAN_PYTHON` picks the interpreter.
+
+## Troubleshooting
+
+**`no board config found`.** Pullman lists every path it tried. Create `.pullman.toml` in the checkout, or pass `--config`.
+
+**`port 8787 is not available`.** Another board or program has the port. Pass `--port` with another number, or `--port 0`.
+
+**The board says it is already running.** A board with the same `name` holds the state directory. The message names its process and URL. Open that one, or stop it first.
+
+**The merge queue is empty or shows an error.** Run `gh pr list --repo acme/rocket` yourself. If that fails, log in with `gh auth login`. The board shows the last good reading with its age while `gh` fails.
+
+**A session button does nothing.** Check that `zmx` and `claude` are on the `PATH` of the shell you started the board from.
+
+**The page says it has no cookie.** The board restarted with a new token. Open the URL it printed last, or set `PULLMAN_TOKEN`.
