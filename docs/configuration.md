@@ -1,0 +1,401 @@
+# Configuration
+
+Pullman reads one TOML file per board. This page explains every section. [`pullman/board.example.toml`](../pullman/board.example.toml) holds the same keys as a commented template you can copy.
+
+## Where the file lives
+
+Pullman takes the first of these that exists:
+
+1. The path `--config` names.
+2. The path `PULLMAN_CONFIG` names.
+3. `.pullman.toml` at the root of the checkout the board starts in.
+4. `~/.config/pullman/<repo>.toml`, where `<repo>` is the directory name of the repo's main checkout.
+
+A file in `~/.config/pullman/` configures the main checkout it is named after, so it works from every linked worktree of that repo, and the repo itself never holds it.
+
+The board reads its config once, when it starts. Restart it after an edit.
+
+## How sections turn features on
+
+A section's presence turns its feature on. A feature whose section is absent is not drawn: no panel, no button, and the server refuses its actions. A broken value stops the board at start with a message naming the file, the section and the key.
+
+These sections also take `enabled = false`, which turns the feature off without deleting the section: `[github]`, `[worktrees]`, `[gate]`, `[processes]`, `[appruns]`, `[accounts]`, `[trunk_red]`, `[coordinator]`, `[review]`, and each `[[pools]]` and `[[providers]]` entry.
+
+Paths expand `$VAR` and `~`. A relative path resolves against `repo_root`, except `[state] dir`.
+
+## `name`
+
+The board's name, shown in the header. It names everything the board owns: its sessions (`<name>-pr-<n>`, `<name>-work-<id>`, `<name>-ask`, ...), its state directory, its cookie and its temp directory. Two boards on one machine must have different names.
+
+1 to 32 lowercase letters, digits or hyphens, starting with a letter or digit. Default: the repo directory's name.
+
+## `repo_root`
+
+The repository the board reports on, relative to the config file. Default `.`, the file's own directory. A personal file in `~/.config/pullman/` defaults to the main checkout it is named after.
+
+## `[state]`
+
+Where the board keeps everything it must not lose: saved prompts and their trash, prompt backlogs, each session's conversation id, review verdicts and gate logs.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `dir` | `~/.local/state/pullman/<name>` | The state directory. Use an absolute path or `~`: it is never resolved against `repo_root`, so it cannot land inside a checkout |
+
+`--state-dir` overrides it for one launch. `PULLMAN_STATE_ROOT` moves the default root for every board.
+
+## `[theme]`
+
+The page's accent and fonts. The status colours (healthy, waiting, stuck) are fixed, so every board reads the same way. The accent means project identity and "running", never status.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `accent_day` | `#2659b8` | The accent in the day theme |
+| `accent_night` | `#79aaf2` | The accent in the night theme |
+| `font_ui` | system UI font | CSS font-family list for text |
+| `font_mono` | system monospace font | CSS font-family list for code and numbers |
+| `font_display` | system UI font | CSS font-family list for headings |
+
+`[theme.day]` and `[theme.night]` override the page's own colour tokens per theme. A key is a custom property from `pullman/web/board.css` without its `--`, such as `bg`, `surf`, `ink`, `mut`, `line`, `ok`, `warn` or `bad`. Keep text at a 4.5:1 contrast ratio on its background.
+
+```toml
+[theme.night]
+bg = "#0f1115"
+```
+
+## `[sessions]`
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `terminal` | `"iterm"` on macOS, `"none"` on Linux | The window a session opens in when you ask for one outside the page. `"none"` hides that action. A list of arguments runs that emulator, with `"{command}"` replaced by the session's command, word for word, with no shell in between |
+
+```toml
+[sessions]
+terminal = ["kitty", "{command}"]
+```
+
+## `[github]`
+
+Open pull requests, read with `gh`, and the merge queue. Leave it out for a repo with no remote. The other panels then take its width.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `repo` | required | `owner/name` |
+| `trunk` | `"main"` | The branch a pull request's distance is measured against |
+| `trunk_patterns` | `[]` | More branches a pull request may target without counting as stacked, such as `["release-*"]`. Only `*` and `?` are wildcards |
+| `author` | every author | Only this author's pull requests, such as `"@me"` |
+| `verdict` | see below | Where a pull request's verdict comes from: `"checks"`, `"artifacts"` or `"none"` |
+| `required_checks` | every check | With `verdict = "checks"`, only these checks have to pass |
+| `cache_seconds` | `120` | How long a `gh pr list` reading is served before a background refresh |
+| `stale_days` | `30` | A pull request that has not moved in this many days is stale |
+| `behind_warn` | `25` | A gate that passed this many commits behind trunk needs a fresh run |
+| `limit` | `100` | How many open pull requests to ask for |
+| `check_noise_seconds` | `5.0` | A check that fails faster than this is infrastructure noise, not a test result |
+
+The verdict decides which column a pull request sits in:
+
+- `"checks"` reads its GitHub checks on the head commit. Passing is green, failing is red, and a pull request with no checks is never green. This is the default when `[gate]` names no labels.
+- `"artifacts"` reads the local gate records `[gate] labels` names. This is the default when it names some, and it is refused without them.
+- `"none"` gives no verdict. A pull request up for review sits in Review, and a draft or one with changes requested stays in progress.
+
+With `"checks"` or `"none"`, GitHub's review decision counts too: a required review holds a pull request back from ready, and changes requested keep it in progress.
+
+### `[github.self_review]`
+
+A check that stays pending until the author confirms a self-review with a comment, such as a hygiene bot. It needs `verdict = "checks"`, and its check cannot also be a required check. On your own pull requests, the pull request view offers a Self-reviewed button that posts `comment`.
+
+| Key | Meaning |
+|-----|---------|
+| `check` | The check's name |
+| `comment` | The comment that confirms the self-review |
+| `waiting_label` | The label the bot puts on a pull request while it waits |
+
+All three are required.
+
+## `[review]`
+
+Pull requests waiting on your review, behind the merge queue's To review switch. Needs `[github]`.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `command` | required | A command, as a list of arguments, that prints a JSON list such as `[{"number": 412, "why": "approved, self-reviewed"}]`. `why` is optional |
+| `ttl` | `300` | Seconds between runs |
+
+The command runs in the main checkout. With `[github] author` set, each listed pull request is read on its own, so the list can show other people's work. [`examples/review-self-reviewed.py`](../examples/review-self-reviewed.py) is one such command.
+
+## `[worktrees]`
+
+Which worktrees exist, and whether each is dirty. An empty `[worktrees]` turns it on with the defaults.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `dirty_check` | `"background"` | `"background"` inspects each worktree off the request path. `"off"` skips it, and then no worktree is ever reported as gated |
+| `cache_seconds` | `15` | How long the worktree list is cached |
+| `dirty_cache_seconds` | `60` | How long each worktree's dirty state is cached |
+
+## `[gate]`
+
+What the Run gate button runs, and how gate records are read. A gate run records itself as a JSON file under `dir` in the worktree. The board calls a worktree gated once every label has a passing record for its exact tree.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `run` | none | The command Run gate starts in the pull request's worktree, in a login shell. Without it there is no Run gate button, and the board still reads records a gate run elsewhere left |
+| `dir` | `".gate-runs"` | Where a gate run records itself, relative to each worktree |
+| `labels` | `[]` | The labels a worktree needs a passing record for before it counts as gated. Empty means the board never claims anything is verified |
+| `copy_command` | none | A command the board offers to copy to run the gate. `{worktree}` expands to the worktree's path. The board never runs it |
+| `verify_command` | none | A command the board offers to copy to check a gate record. Never run either |
+| `tier_script` | none | A script that answers whether a fast pass is enough for a worktree |
+| `tiered_labels` | `[]` | The labels `tier_script` judges. Every other pass is a plain pass |
+| `push_subset_label` | none | The label a push hook also records. Such a pass ran only part of the gate, so it vouches for nothing until the gate itself runs |
+| `blocked_exit` | none | The exit code (1 to 255) a gate uses to say it was refused before it ran |
+| `superseded_exit` | none | The exit code (1 to 255) a gate uses to say a newer run replaced it |
+
+Without `blocked_exit` and `superseded_exit`, every non-zero exit is a failure.
+
+## `[actions]`
+
+What the pull request view's buttons type into the pull request's session. A button with no command is not drawn, so with no section the view offers only the plain session button.
+
+| Key | Meaning |
+|-----|---------|
+| `preset` | `"claude-toolbox"` fills all five buttons with a set of skill calls. A key set beside it replaces that one |
+| `review` | Review. Starts a fresh conversation, so it judges the current diff |
+| `fix` | Fix. Runs in the review's session, because it acts on what the review found |
+| `converge` | Converge. Runs in the branch's worktree, so it needs one |
+| `rebase` | Rebase |
+| `merge` | Merge. Runs in the main checkout, since merging may remove the worktree |
+
+A command can use `{pr}` (the number), `{base}` (the branch it targets) and `{branch}` (its own branch). It must be one line. An empty string removes a button the preset would draw. A command that starts with `/` or `$` calls a skill: it is typed as `/name` into Claude and as `$name` into Codex.
+
+```toml
+[actions]
+review = "/check {pr}"
+rebase = "/rebase {base}"
+merge  = "/merge {pr}"
+```
+
+### `[[actions.buttons]]`
+
+Buttons of your own, drawn after Rebase. Each press starts a fresh session of the button's own, `<name>-pr-<n>-<id>`, in the main checkout and types the command into it.
+
+| Key | Meaning |
+|-----|---------|
+| `id` | 1 to 12 lowercase letters. It names the session, so it cannot be another button's key, `open`, `main`, `work` or a board session's name |
+| `label` | The button's text |
+| `command` | What it types, with the same `{pr}`, `{base}` and `{branch}` |
+| `hint` | Optional text shown on hover |
+
+```toml
+[[actions.buttons]]
+id      = "audit"
+label   = "Audit"
+command = "/audit {pr}"
+hint    = "Read-only audit of the change"
+```
+
+## `[work]`
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `prefix` | none | Text typed before a new work prompt, such as a command that plans, branches and opens a pull request. With a prefix, the New dialog offers a switch to use it. Without one, a prompt goes into a plain session as it is |
+
+A work session starts in the main checkout, so a prefix that creates its own worktree keeps the checkout clean.
+
+## `[claude]`
+
+How the board launches Claude.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `command` | `"claude"` | The command that starts Claude |
+| `permission_mode` | none | Passed as `--permission-mode`: `default`, `acceptEdits`, `plan`, `auto`, `dontAsk` or `bypassPermissions`. Unset, Claude prompts as it normally does |
+| `model` | Claude's own default | The model a session gets when neither its card nor the header's model picker names one: `fable`, `opus`, `sonnet`, `haiku` or a full model id |
+| `brief_dir` | none | A directory with your own `ask.md`, `coordinator.md` or `trunk-red-lead.md`, used before the board's built-in briefs |
+
+The header's Prompts chip overrides `permission_mode` for this board. Switching prompts off starts later sessions with `bypassPermissions`. Switching them on drops a configured `bypassPermissions`. The choice is stored in the state directory. See [Security](security.md#claude-sessions).
+
+## `[codex]`
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `command` | `"codex"` | The command that starts Codex |
+
+With Codex installed, its models join the model picker, and a session on a Codex model runs Codex. Ask, the coordinator and the trunk lead always run Claude. With the Prompts chip off, Codex starts without approvals or sandbox. Otherwise its own `~/.codex/config.toml` decides.
+
+## `[[pools]]`
+
+Shared resources your build scripts hand out. Each `[[pools]]` entry is one pool, of one of two kinds:
+
+- `kind = "slots"` is a counting semaphore: a directory of `slot-N` lane files and `wait-PID` tickets that your build script writes. The first slots pool is the build lanes panel, and each further one draws beneath it as a compact strip.
+- `kind = "leases"` hands out one device per holder, as `lease-<key>` files.
+
+| Key | Kinds | Default | Meaning |
+|-----|-------|---------|---------|
+| `kind` | both | required | `"slots"` or `"leases"` |
+| `name` | both | required | The pool's name, unique on this board |
+| `dir` | both | required | The directory the pool's files live in |
+| `total` | slots | required | How many lanes, at least 1 |
+| `reserve` | slots | `0` | Lanes held back for interactive builds, from the top |
+| `control` | slots | none | Your lane script. The queue controls appear only when it has a `reprioritize` subcommand |
+| `control_pool` | slots | none | How the control script names this pool, passed as `--pool`. Without it a second pool's queue is read-only |
+| `long_hold_seconds` | slots | `1800` | A lane held longer than this is flagged. Nothing is killed |
+| `slow_wait_seconds` | slots | `600` | A waiter queued longer than this is flagged |
+| `typical_samples` | slots | `8` | How many recent holds of a label make up its typical duration |
+| `history_lines` | slots | `5000` | How many log lines to search for them |
+| `key` | leases | `"key"` | What the part after `lease-` means, used as the row label |
+| `fields` | leases | `[]` | The lease file's lines in order. Line one is always the owner pid |
+| `release_command` | leases | `[]` | A command offered to copy when a lease is found leaked. `{key}` is the lease key. Never run |
+
+A lane file holds the pid, start time, label, worktree and branch of its holder. A lease whose owner pid is dead is reported as leaked.
+
+## `[processes]`
+
+Build work running outside the lanes. The lane pool only bounds builds that ask it for a lane. This panel reads the process table and reports each matched build whose ancestry reaches no lane holder.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `cache_seconds` | `10` | How long a `ps` reading is cached. It is refreshed in the background |
+| `patterns` | built-in set | Replaces the build patterns. The built-in set covers rustc, clippy-driver, cargo, the Swift and Kotlin compilers, xcodebuild, the Gradle and Kotlin daemons, and Cargo's test and bench binaries |
+| `extra_patterns` | `[]` | Added to the patterns |
+| `daemon_patterns` | Gradle, Kotlin and sccache daemons | Build daemons that idle between builds by design, matched as substrings of the command line |
+| `active_cpu_percent` | `5.0` | A process above this CPU counts as building |
+| `young_seconds` | `180` | A process newer than this is not judged by CPU yet |
+| `remnant_idle_seconds` | `600` | How long a quiet process may idle before it is a leftover |
+| `alert_unslotted` | `3` | How many running builds outside the lanes an alarm needs |
+| `alarm_load_per_core` | `4.0` | Load average per core that raises an alarm |
+| `alarm_cpu_percent` | `400.0` | Total CPU outside the lanes that raises an alarm. 400 is four cores' worth |
+| `alarm_rss_gb` | `8.0` | Total resident memory outside the lanes that raises an alarm |
+| `alarm_pressure_level` | `4` | Memory pressure that raises an alarm: 1 normal, 2 warning, 4 critical |
+| `agent_process` | `"claude"` | The agent process a build's ancestry is checked for first |
+| `terminal_markers` | `/usr/bin/login`, iTerm, Terminal | How a login shell reaches a terminal on this platform |
+| `gradle_markers` | `["gradle"]` | What a lane holder's process tree must mention for a busy Gradle daemon to count as working for it |
+| `top` | `8` | Rows shown. The counts always cover everything |
+| `wedge_cpu_percent` | `1.0` | A lane past its `long_hold_seconds` whose whole process tree is under this CPU is reported wedged |
+
+A pattern's first word names the executable and must equal its basename, unless it contains a `/`, in which case it matches the command line as a path. Every later word must appear in the command line. So `rustc` catches any rustc and `java GradleDaemon` catches only that JVM.
+
+An alarm needs at least `alert_unslotted` running builds and one of the load, CPU, memory or pressure signals. Parked daemons and idle leftovers never raise one.
+
+### `[[processes.interactive_apps]]`
+
+An app a person builds from, such as an IDE. A busy build whose ancestry reaches the app is shown in a reserved lane. None are configured by default.
+
+| Key | Meaning |
+|-----|---------|
+| `name` | The app's name. Required, and not `terminal` |
+| `match` | Required. Patterns that match the application itself, never a toolchain it bundles |
+| `label` | The lane's label. Default `"<name> build"` |
+| `services` | Processes the app builds through that match no build pattern |
+
+```toml
+[[processes.interactive_apps]]
+name     = "Xcode"
+match    = ["Xcode.app/Contents/MacOS/Xcode"]
+services = ["XCBBuildService", "SWBBuildService"]
+```
+
+## `[accounts]`
+
+The Claude account every session uses, and each account's limits. The header gets a chip naming the account in use, and the chip opens a panel listing them all. Picking one starts new sessions on it at once and moves running ones over as each comes to rest.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `command` | required | An external account tool that answers `status --json`, `use <name>` and `refresh` |
+| `ttl` | `5` | Seconds between status reads |
+| `switch_at` | none | Switch automatically once the account in use reaches this share of its weekly limit, in percent. Above 20, at most 100 |
+
+An automatic switch picks the logged-in account with the least weekly use, as long as it is at least 20 points below `switch_at`. A session cut off by a usage limit switches at once.
+
+All account logic lives in the tool. A tool whose `status --json` also reports `switched_at` (epoch seconds) and `switched_to` lets the board follow a switch made elsewhere. One whose `use` takes `--since <epoch>` keeps two boards sharing the tool from switching at once.
+
+## `[trunk_red]`
+
+A broken trunk: the repo's record of claims against it, and optionally a session that fixes them.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `script` | required | A script that answers `--repo <checkout> list --json` with the open claims. It runs in the main checkout |
+| `lead` | `false` | Keep one Claude session, `<name>-dev-red-lead`, fixing every open claim. It restarts with a growing delay if it dies |
+| `ttl` | `15` | Seconds between reads |
+| `session_env` | `{}` | Environment variables set on the lead's launch line, such as `{ ROCKET_TRUNK_RED = "1" }` |
+
+With the section, the header shows a band while the trunk is red.
+
+## `[coordinator]`
+
+One always-running session, `<name>-coordinator`, that steers every open pull request towards merge. It runs in the main checkout, briefed by `prompts/coordinator.md` (or your own in `[claude] brief_dir`). The board restarts it with a growing delay if it dies, and resumes its conversation.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `every_minutes` | `30` | The board wakes the session when a pull request enters a state with something to do, at most this often |
+| `heartbeat_minutes` | `120` | Wake it after this long with nothing to do. At least `every_minutes` |
+| `model` | the board's default | The model it runs on |
+| `health_every_minutes` | `60` | How often the board checks the machine's health |
+| `swap_alarm_gb` | `16` | Swap use that counts as a problem |
+| `disk_alarm_gb` | `50` | Free disk below which it counts as a problem |
+| `fresh_above_tokens` | `200000` | Once its conversation holds this much context, its next wake starts a fresh conversation |
+
+A health problem shows on the Coordinator button and is handed to the session once. The session writes its report to `workflow/coordinator/report.json` in the state directory, and the header shows it.
+
+## `[appruns]`
+
+A Run button that builds a pull request onto a device, a runner page with each lane's live log, and a device picker. Leave it out and none of those are drawn.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `runner` | none | Your runner script. The Run button starts it. Without it the runner page is read-only |
+| `dir` | a private temp directory for the board | Where the runner records each lane |
+| `ttl` | `3` | Seconds between reads |
+
+The runner is started with `--platform <platform>`, `--pr <n>` or `--ref <ref>`, and `--device <id>` when a device was picked. `PULLMAN_RUN_LANE`, `PULLMAN_RUN_DIR` and `PULLMAN_RUN_HOME` are set. It writes `run-<lane>`, `history-<lane>` and `run-<lane>.log` into `PULLMAN_RUN_DIR`. `board.example.toml` describes their formats.
+
+### `[appruns.lanes.<id>]`
+
+One table per thing that can run at once, such as a phone and a desktop build. At least one is required. The id is lowercase letters, digits and hyphens.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `label` | the id | What the runner page and the picker call the lane |
+| `platform` | the id | What the runner is told to build, as `--platform` |
+| `source` | `"runner"` with a runner and no listed devices | Where devices come from: `"runner"` runs `<runner> devices --json`, `"adb"` lists the phones adb has attached and this machine's emulators |
+| `devices` | `[]` | Devices this lane always offers, as `{ id, name, virtual, devicectl }` tables |
+| `pr_labels` | `[]` | A pull request with one of these labels runs on this lane first |
+| `default` | `false` | The lane a pull request runs on otherwise. At most one |
+| `pair` | `false` | Offer to pair a phone by QR code for wireless debugging. `adb` lanes only |
+| `preferred` | none | Part of a device id to offer first |
+| `hide_avd_prefixes` | `[]` | Emulators to leave out, by name prefix. `adb` lanes only |
+| `empty_log_note` | none | What the runner page says while the app has written nothing yet |
+
+A device `id` is 1 to 64 letters, digits or `. _ : -`. `devicectl` names an Apple device as `xcrun devicectl list devices` lists it, so its state can be read.
+
+## `[[providers]]`
+
+Anything else worth watching. A command that prints one JSON object becomes a panel in the machine column, in config order.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `name` | required | The provider's name |
+| `command` | required | The command, as a list of arguments. It runs from where the board was started |
+| `ttl` | `300` | Seconds between runs |
+| `title` | the name | The panel's title |
+
+Every key of the output is optional:
+
+```json
+{"title": "Nightly", "status": "red", "tone": "bad",
+ "summary": "Running the browser suite.",
+ "rows": [{"label": "unit", "value": "green", "tone": "ok", "detail": "at 1a2b3c", "at": 1764000000}],
+ "link": {"url": "https://ci.example.com/run/42", "label": "Open the run"}}
+```
+
+`tone` is `ok`, `warn` or `bad`. A row's `value` is drawn as a chip in its tone, and `at` (epoch seconds) as an age. A link must be `http` or `https`. Output in any other shape is shown as a fault, not drawn.
+
+## Environment variables
+
+| Variable | Meaning |
+|----------|---------|
+| `PULLMAN_CONFIG` | The config file, when `--config` is not given |
+| `PULLMAN_TOKEN` | A fixed board token of at least 16 characters, so one URL keeps working across restarts |
+| `PULLMAN_STATE_ROOT` | The root every board's state directory sits under. Default `~/.local/state/pullman` |
+| `PULLMAN_TRACE` | `1` records every terminal stream byte for byte under the temp directory, for debugging. Off by default, because it records any secret shown in a terminal |
+| `PULLMAN_PYTHON` | The interpreter the macOS app is built with |
+| `PULLMAN_APP_OUT` | Where the macOS app is built |
