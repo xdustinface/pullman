@@ -24,7 +24,7 @@ const SETTINGS_FIX = {
   accounts: '[accounts]\ncommand = "~/bin/claude-accounts"',
 };
 
-const THEME_LABELS = { system: "System", day: "Day", night: "Night" };
+const MODE_LABELS = { system: "System", day: "Day", night: "Night" };
 
 function settingsNow() {
   const s = (STATE && STATE.settings) || {};
@@ -33,7 +33,8 @@ function settingsNow() {
     prompts: boardSetting("prompts") === "off" ? "off" : "on",
     editor: boardSetting("editor") || "",
     lanes: BOARD_LANES_BUSY || s.lanes || null,
-    theme: boardSetting("theme") || "system",
+    mode: boardSetting("mode") || "system",
+    palette: boardSetting("palette") || PALETTES[0].id,
   };
 }
 
@@ -43,7 +44,7 @@ function resetTo(key, label) {
   return was !== undefined && was !== settingsNow()[key] ? label(was) : null;
 }
 
-function settingRow({ id, label, help, control = "", meta = [], reset = null, off = null, fold = "" }) {
+function settingRow({ id, label, help, control = "", wide = "", meta = [], reset = null, off = null, fold = "" }) {
   const metaLine = meta.length || reset
     ? `<div class="meta"><span class="grow">${meta.join(" · ")}</span>`
       + (reset ? `<button class="linkbtn" data-settings="reset" data-key="${id}"
@@ -58,7 +59,8 @@ function settingRow({ id, label, help, control = "", meta = [], reset = null, of
     : "";
   return `<div class="srow${off ? " off" : ""}" data-row="${id}">`
     + `<div><div class="lbl">${esc(label)}</div>${help ? `<div class="help">${esc(help)}</div>` : ""}</div>`
-    + `<div class="ctl">${off ? "" : control}</div>${off ? "" : metaLine}${unset}${fold}</div>`;
+    + `<div class="ctl">${off ? "" : control}</div>${wide ? `<div class="wide">${wide}</div>` : ""}`
+    + `${off ? "" : metaLine}${unset}${fold}</div>`;
 }
 
 function segmented(key, value, options) {
@@ -185,19 +187,39 @@ function accountsRows() {
   })];
 }
 
+/* A card per palette, drawn in that palette's own colours by its `data-palette`. */
+function paletteCards(chosen) {
+  return `<div class="swatches" role="radiogroup" aria-label="Theme">` + PALETTES.map(p =>
+    `<button class="swatch" role="radio" data-palette="${p.id}" data-settings="pick" data-key="palette"`
+    + ` data-value="${p.id}" aria-checked="${p.id === chosen}">`
+    + `<span class="sw-board"><span class="sw-card"><b>Aa</b><i class="sw-accent"></i></span>`
+    + `<span class="sw-dots"><i class="sw-ok"></i><i class="sw-warn"></i><i class="sw-bad"></i></span></span>`
+    + `<span class="sw-name">${esc(p.label)}</span></button>`).join("") + `</div>`;
+}
+
 function appearanceRows(now) {
   const accent = ((STATE && STATE.project) || {}).accent || {};
-  const rows = [settingRow({
-    id: "theme", label: "Theme",
-    help: "System follows the machine's appearance. Kept with the board, so the app window keeps it across launches.",
-    control: segmented("theme", now.theme, THEME_CHOICES.map(t => [t, THEME_LABELS[t]])),
-    meta: ["applies now"],
-    reset: resetTo("theme", v => THEME_LABELS[v]),
-  })];
+  const paletteName = id => (PALETTES.find(p => p.id === id) || {}).label || id;
+  const rows = [
+    settingRow({
+      id: "palette", label: "Theme",
+      help: "The board's colours. Each theme has a day and a night version, which Mode picks between.",
+      wide: paletteCards(now.palette),
+      meta: ["applies now"],
+      reset: resetTo("palette", paletteName),
+    }),
+    settingRow({
+      id: "mode", label: "Mode",
+      help: "System follows the machine's appearance. Kept with the board, so the app window keeps it across launches.",
+      control: segmented("mode", now.mode, THEME_MODES.map(m => [m, MODE_LABELS[m]])),
+      meta: ["applies now"],
+      reset: resetTo("mode", v => MODE_LABELS[v]),
+    }),
+  ];
   if (accent.day || accent.night) {
     rows.push(settingRow({
       id: "accent", label: "Project colour",
-      help: "Part of the project's identity, so it lives in the repo's file.",
+      help: "Part of the project's identity, so it lives in the repo's file. It replaces the theme's own accent.",
       control: `<span class="mono t-mut">${esc([accent.day && `${accent.day} day`, accent.night && `${accent.night} night`].filter(Boolean).join(", "))}</span>`,
       meta: [`${fromConfig("[theme] accent_day, accent_night")}, change it in the repo's file`],
     }));
@@ -330,12 +352,17 @@ function askFewerLanes(wanted, running) {
   renderSettings();
 }
 
-/* Picking a theme also ends the hold `?theme=` put on the page, even when the
-   board already has that theme. */
-function pickTheme(value) {
+/* Picking a mode also ends the hold `?theme=` put on the page, even when the board
+   already has that mode. */
+function pickMode(value) {
   unpinTheme();
-  if (value === settingsNow().theme) { setTheme(value); return null; }
-  return setBoardSetting("theme", value, renderSettings);
+  if (value === settingsNow().mode) { setTheme(value); return null; }
+  return setBoardSetting("mode", value, renderSettings);
+}
+
+function pickPalette(value) {
+  const label = (PALETTES.find(p => p.id === value) || {}).label || value;
+  return setBoardSetting("palette", value, renderSettings, { said: `the board uses the ${label} theme` });
 }
 
 /* Saves the shortcuts with `changes` applied, saying `said` with an Undo. */
@@ -376,10 +403,11 @@ function settingsAction(act) {
     el("settings-body").scrollTop = 0;
   } else if (what === "pick") {
     const key = act.dataset.key, value = act.dataset.value;
-    if (value === settingsNow()[key] && key !== "theme") return;
+    if (value === settingsNow()[key] && key !== "mode") return;
     if (key === "prompts" && value === "off") { SETTINGS_FOLD = { kind: "prompts" }; renderSettings(); }
     else if (key === "prompts") setPrompts(value);
-    else if (key === "theme") pickTheme(value);
+    else if (key === "mode") pickMode(value);
+    else if (key === "palette") pickPalette(value);
   } else if (what === "prompts-off") setPrompts("off");
   else if (what === "cancel") { SETTINGS_FOLD = null; renderSettings(); }
   else if (what === "step") {
@@ -397,7 +425,8 @@ function settingsAction(act) {
     const key = act.dataset.key, was = SETTINGS_INITIAL[key];
     if (key === "prompts") { if (was === "off") askPromptsOff(); else setPrompts("on"); }
     else if (key === "lanes") setBoardLanes(was);
-    else if (key === "theme") pickTheme(was);
+    else if (key === "mode") pickMode(was);
+    else if (key === "palette") pickPalette(was);
     else setBoardSetting(key, was, renderSettings);
   } else if (what === "record") {
     SETTINGS_RECORDING = act.dataset.id;

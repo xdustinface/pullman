@@ -1,5 +1,5 @@
-"""Board-wide preferences: session model, permission prompts, lane count, editor, theme
-and shortcuts.
+"""Board-wide preferences: session model, permission prompts, lane count, editor, mode,
+palette and shortcuts.
 
 Stored server-side, not in `localStorage`, because the server builds each session's
 launch command, the native shell and browser tabs must all see one value, and the
@@ -8,8 +8,10 @@ app window forgets its `localStorage` on every launch.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
+from pathlib import Path
 
 from . import agents, lanes, platforms, todos
 from .providers import write_json
@@ -197,25 +199,61 @@ def set_editor(value: object) -> str | None:
     return editor()
 
 
-# `system` follows the machine's appearance and is the default, so it is never stored.
-THEMES = ("system", "day", "night")
+# Day, night, or `system` to follow the machine's appearance. `system` is the
+# default, so it is never stored.
+MODES = ("system", "day", "night")
 
 
-def clean_theme(value: object) -> str | None:
-    """Returns an allowed theme, or `None`."""
-    return value if value in THEMES else None
+def clean_mode(value: object) -> str | None:
+    """Returns an allowed mode, or `None`."""
+    return value if value in MODES else None
 
 
-def theme() -> str:
-    """Returns the board's theme, `system` when none is chosen."""
-    return clean_theme(load().get("theme")) or "system"
+def mode() -> str:
+    """Returns the board's mode, `system` when none is chosen."""
+    return clean_mode(load().get("mode")) or "system"
 
 
-def set_theme(value: object) -> str:
-    chosen = clean_theme(value)
+def set_mode(value: object) -> str:
+    chosen = clean_mode(value)
     if chosen is None:
-        raise ValueError(f"theme must be one of {', '.join(THEMES)}")
-    store("theme", None if chosen == "system" else chosen)
+        raise ValueError(f"mode must be one of {', '.join(MODES)}")
+    store("mode", None if chosen == "system" else chosen)
+    return chosen
+
+
+_STYLESHEET = Path(__file__).parent / "web" / "board.css"
+
+
+@functools.cache
+def palettes() -> tuple[str, ...]:
+    """Returns the page's colour palettes, the default first, as `board.css` declares them.
+
+    A palette is its blocks in the stylesheet and its entry in `PALETTES` in `web/js/theme.js`,
+    so the board reads the ids from the page instead of keeping a list of its own.
+    """
+    try:
+        found = re.findall(r'\[data-palette="(\w+)"\] \{', _STYLESHEET.read_text("utf-8"))
+    except OSError:
+        found = []
+    return tuple(dict.fromkeys(found)) or ("pullman",)
+
+
+def clean_palette(value: object) -> str | None:
+    """Returns an allowed palette, or `None`."""
+    return value if value in palettes() else None
+
+
+def palette() -> str:
+    """Returns the board's palette, the first one when none is chosen."""
+    return clean_palette(load().get("palette")) or palettes()[0]
+
+
+def set_palette(value: object) -> str:
+    chosen = clean_palette(value)
+    if chosen is None:
+        raise ValueError(f"palette must be one of {', '.join(palettes())}")
+    store("palette", None if chosen == palettes()[0] else chosen)
     return chosen
 
 

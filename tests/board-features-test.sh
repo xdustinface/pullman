@@ -469,14 +469,15 @@ from pullman import server, settings, snapshot
 from pullman.actions.common import ActionError
 from pullman.actions.preferences import settings_action
 settings.save({})
-print("cold", settings.theme(), settings.keys())
-print("night", settings_action({"theme": "night"}).message, settings.load().get("theme"))
-print("system", settings_action({"theme": "system"}).message, "theme" in settings.load())
+print("cold", settings.mode(), settings.palette(), settings.keys())
+print("night", settings_action({"mode": "night"}).message, settings.load().get("mode"))
+print("system", settings_action({"mode": "system"}).message, "mode" in settings.load())
+print("palette", settings_action({"palette": "pullman"}).message, "palette" in settings.load())
 print("keys", [settings.clean_key(k) for k in ("Shift+Mod+Enter", "meta+w", "f5", "alt+,")])
 print("bad keys", [settings.clean_key(k) for k in ("k", "ctrl+r", "ctrl+shift+r", "mod+mod+k", "hyper+k", "meta+home", "")])
 settings_action({"keys": {"ask": "Meta+J"}})
 print("stored", settings.keys())
-for bad in ({"theme": "dusk"}, {"keys": {"ask": "ctrl+r"}}, {"keys": {"nope": "meta+j"}}, {"keys": ["meta+j"]}):
+for bad in ({"mode": "dusk"}, {"palette": "neon"}, {"keys": {"ask": "ctrl+r"}}, {"keys": {"nope": "meta+j"}}, {"keys": ["meta+j"]}):
     try:
         settings_action(bad)
         print("accepted", bad)
@@ -487,27 +488,28 @@ settings.set_model("haiku")
 settings_action({"keys": {}})
 print("cleared", sorted(settings.load()))
 cfg = load("name = \"rocket\"\n[claude]\nmodel = \"sonnet\"\npermission_mode = \"acceptEdits\"\n")
-settings.set_theme("day")
+settings.set_mode("day")
 board = snapshot.Board(cfg)
 got = board.snapshot(blocking=True)["settings"]
 board.close()
-print("snapshot", got["theme"], got["keys"], got["config_model"], got["config_permission_mode"])
+print("snapshot", got["mode"], got["palette"], got["keys"], got["config_model"], got["config_permission_mode"])
 sent = []
 fake = types.SimpleNamespace(_send=lambda status, body, kind: sent.append((int(status), body.decode(), kind)))
 server.BoardHandler._board_theme_js(fake, {})
 print("script", sent)
 ')
-expect "cold system {}" "with nothing stored the theme follows the system and every shortcut is on its default"
-expect "night the board stays night night" "a theme is stored with the board"
+expect "cold system pullman {}" "with nothing stored the mode follows the system, the palette is Pullman and every shortcut is on its default"
+expect "night the board stays night night" "a mode is stored with the board"
 expect "system the board follows the system appearance False" "and System, the default, is stored as nothing"
+expect "palette theme saved False" "and so is the default palette"
 expect "keys ['mod+shift+enter', 'meta+w', 'f5', 'alt+,']" "a shortcut is stored in one spelling, its modifiers in order"
 expect "bad keys [None, None, None, None, None, None, None]" "a bare key, a Ctrl letter the terminal needs and a malformed key are refused"
 expect "stored {'ask': 'meta+j'}" "a moved shortcut is stored"
-[ "$(printf '%s\n' "$OUT" | grep -c '^refused setting$')" = 4 ] && pass "an unknown theme, command or key is refused" || fail "setting refusals: $OUT"
+[ "$(printf '%s\n' "$OUT" | grep -c '^refused setting$')" = 5 ] && pass "an unknown mode, palette, command or key is refused" || fail "setting refusals: $OUT"
 expect "kept {'ask': 'meta+j'}" "and a refusal leaves what was stored"
 expect "cleared ['model']" "every setter writes through one store, so clearing the shortcuts keeps the model"
-expect "snapshot day {} sonnet acceptEdits" "the snapshot carries the theme, the shortcuts and the config's fallbacks"
-expect "script [(200, 'window.BOARD_THEME = \"day\";\n', 'text/javascript; charset=utf-8')]" "the board serves its theme as a script for the first paint"
+expect "snapshot day pullman {} sonnet acceptEdits" "the snapshot carries the mode, the palette, the shortcuts and the config's fallbacks"
+expect "script [(200, 'window.BOARD_THEME = {\"mode\": \"day\", \"palette\": \"pullman\"};\n', 'text/javascript; charset=utf-8')]" "the board serves its mode and palette as a script for the first paint"
 
 PAGE_HEAD=$(sed -n '/<head>/,/<\/head>/p' "$PKG/web/index.html")
 if printf '%s\n' "$PAGE_HEAD" | grep -A1 'src="board-theme.js"' | contains -F 'src="js/theme.js"'; then
@@ -522,8 +524,14 @@ from pullman import settings
 page = open(sys.argv[1]).read()
 table = page[page.index("const KEYMAP = ["):page.index("];", page.index("const KEYMAP = ["))]
 print("ids", tuple(re.findall(r"id: \"(\w+)\"", table)) == settings.SHORTCUTS)
-' "$PKG/web/js/keys.js" 2>&1)
+theme = open(sys.argv[2]).read()
+registry = theme[theme.index("var PALETTES = ["):theme.index("];", theme.index("var PALETTES = ["))]
+css = open(sys.argv[3]).read()
+blocks = re.findall(r"\[data-palette=\"(\w+)\"\] \{", css)
+print("palettes", tuple(re.findall(r"id: \"(\w+)\"", registry)) == settings.palettes() == tuple(dict.fromkeys(blocks)))
+' "$PKG/web/js/keys.js" "$PKG/web/js/theme.js" "$PKG/web/board.css" 2>&1)
 expect "ids True" "the page's keymap and the board's list of shortcuts name the same commands"
+expect "palettes True" "the page's palettes and the stylesheet's blocks, which the board reads, name the same palettes"
 
 if have node "the Settings screen cannot be driven"; then
 	if OUT=$(page_js "$FIXTURES/board-settings-harness.js" 2>&1); then

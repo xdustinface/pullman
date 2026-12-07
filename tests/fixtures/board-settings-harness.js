@@ -120,19 +120,35 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     pane().includes("no build lane pool") && pane().includes("[[pools]]") && pane().includes("data-copy=")
       && nav().includes("not set up"), null);
 
-  // -- the theme -------------------------------------------------------------
+  // -- mode and palette ------------------------------------------------------
   check("System follows the machine", resolveTheme("system") === "day" && resolveTheme("night") === "night", null);
-  STATE.settings.theme = "night";
+  STATE.settings.mode = "night";
   renderSettings();
-  check("the board's theme is painted and cached",
+  check("the board's mode is painted and cached",
     document.documentElement.getAttribute("data-theme") === "night" && localStorage.getItem("board.theme") === "night",
     document.documentElement.getAttribute("data-theme"));
+  check("and so is its palette",
+    document.documentElement.getAttribute("data-palette") === "pullman" && localStorage.getItem("board.palette") === "pullman",
+    document.documentElement.getAttribute("data-palette"));
   openSettings("appearance");
-  act("pick", { key: "theme", value: "system" });
+  check("Theme offers a card per palette, drawn in its own colours, apart from Mode",
+    PALETTES.every(p => pane().includes(`class="swatch" role="radio" data-palette="${p.id}"`))
+      && pane().includes('data-key="mode" data-value="system"'), null);
+  act("pick", { key: "mode", value: "system" });
   check("picking System paints at once, before the board answers",
-    THEME_CHOICE === "system" && document.documentElement.getAttribute("data-theme") === "day", THEME_CHOICE);
+    THEME_MODE === "system" && document.documentElement.getAttribute("data-theme") === "day", THEME_MODE);
   await new Promise(r => setTimeout(r, 0));
-  check("and stores it with the board", JSON.stringify(posted.pop()) === JSON.stringify({ theme: "system" }), posted);
+  check("and stores it with the board", JSON.stringify(posted.pop()) === JSON.stringify({ mode: "system" }), posted);
+  STATE.project = { accent: { day: null, night: null } };
+  applyThemeTokens(STATE.project);
+  check("with no accent configured the palette's own shows",
+    !("--accent" in document.documentElement.style), { ...document.documentElement.style });
+  check("and Appearance names no project colour", openSettings("appearance") === undefined
+    && !pane().includes("Project colour"), null);
+  STATE.project = { accent: { day: "#123456", night: null } };
+  applyThemeTokens(STATE.project);
+  check("a configured accent is set over the palette's", document.documentElement.style["--accent"] === "#123456",
+    { ...document.documentElement.style });
 
   console.log(fails ? `\n${fails} failed` : "\nall settings checks passed");
   process.exit(fails ? 1 : 0);

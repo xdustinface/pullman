@@ -78,25 +78,31 @@ function termTheme() {
   };
 }
 
-/* Paints the theme `choice` names, `system`, `day` or `night`, and caches it for a
+/* Paints `mode` (`system`, `day` or `night`) in `palette`, and caches both for a
    page opened without the board. */
-function setTheme(choice) {
-  THEME_CHOICE = THEME_CHOICES.includes(choice) ? choice : "system";
-  document.documentElement.setAttribute("data-theme", THEME_PINNED || resolveTheme(THEME_CHOICE));
-  try { localStorage.setItem("board.theme", THEME_CHOICE); } catch (e) {}
+function setTheme(mode = THEME_MODE, palette = THEME_PALETTE) {
+  THEME_MODE = THEME_MODES.includes(mode) ? mode : "system";
+  THEME_PALETTE = knownPalette(palette) ? palette : PALETTES[0].id;
+  document.documentElement.setAttribute("data-theme", THEME_PINNED || resolveTheme(THEME_MODE));
+  document.documentElement.setAttribute("data-palette", THEME_PALETTE);
+  try {
+    localStorage.setItem("board.theme", THEME_MODE);
+    localStorage.setItem("board.palette", THEME_PALETTE);
+  } catch (e) {}
   applyThemeTokens();
-  // After the attribute is set, since the new values hang off it.
+  // After the attributes are set, since the new values hang off them.
   applyTermTheme();
 }
-setTheme(THEME_CHOICE);
+setTheme();
 
-/* Takes the board's theme, picked in another window or before a reload. */
+/* Takes the board's mode and palette, picked in another window or before a reload. */
 function syncTheme() {
-  const board = boardSetting("theme");
-  if (board && board !== THEME_CHOICE) setTheme(board);
+  const mode = boardSetting("mode") || THEME_MODE;
+  const palette = boardSetting("palette") || THEME_PALETTE;
+  if (mode !== THEME_MODE || palette !== THEME_PALETTE) setTheme(mode, palette);
 }
 
-/* A picked theme ends the hold `?theme=` put on the page. */
+/* A picked mode ends the hold `?theme=` put on the page. */
 function unpinTheme() {
   if (!THEME_PINNED) return;
   THEME_PINNED = null;
@@ -107,7 +113,7 @@ function unpinTheme() {
 
 if (window.matchMedia) {
   const dark = window.matchMedia("(prefers-color-scheme: dark)");
-  const follow = () => { if (THEME_CHOICE === "system") setTheme("system"); };
+  const follow = () => { if (THEME_MODE === "system") setTheme(); };
   if (dark.addEventListener) dark.addEventListener("change", follow);
 }
 

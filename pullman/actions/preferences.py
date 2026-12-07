@@ -1,4 +1,4 @@
-"""Board-wide preferences: the session model, prompts, build lanes, editor, theme and shortcuts."""
+"""Board-wide preferences: the session model, prompts, build lanes, editor, look and shortcuts."""
 
 from __future__ import annotations
 
@@ -21,8 +21,10 @@ def settings_action(payload: dict, pool: object = None) -> ActionResult:
         return _prompts_action(payload)
     if "editor" in payload:
         return _editor_action(payload)
-    if "theme" in payload:
-        return _theme_action(payload)
+    if "mode" in payload:
+        return _mode_action(payload)
+    if "palette" in payload:
+        return _palette_action(payload)
     if "keys" in payload:
         return _keys_action(payload)
     if "model" not in payload:
@@ -58,13 +60,22 @@ def _editor_action(payload: dict) -> ActionResult:
     return ActionResult(True, 0, f"worktrees will open in {found[0]}", [])
 
 
-def _theme_action(payload: dict) -> ActionResult:
+def _mode_action(payload: dict) -> ActionResult:
     try:
-        chosen = settings.set_theme(payload.get("theme"))
+        chosen = settings.set_mode(payload.get("mode"))
     except ValueError as exc:
         raise ActionError(str(exc)) from exc
     said = "follows the system appearance" if chosen == "system" else f"stays {chosen}"
     return ActionResult(True, 0, f"the board {said}", [])
+
+
+def _palette_action(payload: dict) -> ActionResult:
+    """Picks the colour palette. The page names it in its own toast."""
+    try:
+        settings.set_palette(payload.get("palette"))
+    except ValueError as exc:
+        raise ActionError(str(exc)) from exc
+    return ActionResult(True, 0, "theme saved", [])
 
 
 def _keys_action(payload: dict) -> ActionResult:

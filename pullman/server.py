@@ -110,14 +110,17 @@ def project_css(cfg) -> str:
     """Returns the project's accent and `[theme]` tokens as a stylesheet, one rule per theme.
 
     The day rule leaves the night theme alone, so a token only day sets never shows at night.
+    An accent the config leaves out is left out here too, so the palette's own shows.
     """
     rules = []
     for selector, accent, tokens in (
         (':root:not([data-theme="night"])', cfg.accent_day, cfg.theme.day),
         (':root[data-theme="night"]', cfg.accent_night, cfg.theme.night),
     ):
-        body = "".join(f"  --{name}: {value};\n" for name, value in (*tokens, ("accent", accent)))
-        rules.append(f"{selector} {{\n{body}}}\n")
+        chosen = [*tokens, ("accent", accent)] if accent else list(tokens)
+        if chosen:
+            body = "".join(f"  --{name}: {value};\n" for name, value in chosen)
+            rules.append(f"{selector} {{\n{body}}}\n")
     return "".join(rules)
 
 
@@ -1328,12 +1331,13 @@ class BoardHandler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.OK, project_css(self.server.board.cfg).encode(), ASSET_TYPES[".css"])
 
     def _board_theme_js(self, _query: dict) -> None:
-        """Serves the board's theme as a script the page runs before its first paint.
+        """Serves the board's mode and palette as a script the page runs before its first paint.
 
         The app window forgets `localStorage` on every launch, so only the board can
-        tell a fresh window which theme was picked.
+        tell a fresh window which look was picked.
         """
-        body = f"window.BOARD_THEME = {json.dumps(settings.theme())};\n"
+        look = {"mode": settings.mode(), "palette": settings.palette()}
+        body = f"window.BOARD_THEME = {json.dumps(look)};\n"
         self._send(HTTPStatus.OK, body.encode(), ASSET_TYPES[".js"])
 
     def _healthz(self, _query: dict) -> None:

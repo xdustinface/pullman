@@ -41,7 +41,7 @@ name = "my-project"
 
 # Optional accent colour. It means project identity and "running", never status:
 # the healthy / waiting / stuck ramp is fixed so that two projects' boards read
-# the same way.
+# the same way. Left out, the board uses the accent of the theme picked in Settings.
 # [theme]
 # accent_day   = "#2659b8"
 # accent_night = "#79aaf2"

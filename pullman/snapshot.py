@@ -534,7 +534,8 @@ class Board:
                     **self._lane_settings(),
                     "editor": settings.editor(),
                     "editors": settings.installed_editors(),
-                    "theme": settings.theme(),
+                    "mode": settings.mode(),
+                    "palette": settings.palette(),
                     "keys": settings.keys(),
                     # What applies with nothing set on the board, which Settings names.
                     "config_model": self.cfg.claude.model,

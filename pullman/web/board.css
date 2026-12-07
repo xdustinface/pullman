@@ -1,6 +1,12 @@
-/* Pullman's palette. Every text colour holds WCAG AA (4.5:1) on every ground
-   it sits on, in both themes. `[theme.day]` and `[theme.night]` override it. */
-:root {
+/* The palettes. Each is a day block and a night block of colour tokens on its
+   `data-palette`, plus an entry in `PALETTES` in `js/theme.js`. The board reads
+   the ids from the day blocks. The blocks also match a swatch card carrying the
+   name, so the card shows that palette. A new palette goes after this one, so it
+   wins at equal specificity, and keeps every text colour at WCAG AA (4.5:1).
+
+   Pullman, the default, also covers the root. `[theme.day]` and `[theme.night]`
+   override its colours. */
+:root, [data-palette="pullman"] {
   --bg:      #f3f4f6;
   --canvas:  #e9ecf0;
   --surf:    #ffffff;
@@ -14,6 +20,7 @@
   --line2:   #c9ced6;
   --shadow:  0 10px 26px -18px rgba(26, 30, 36, .5);
   --shadow-lg: 0 24px 60px -28px rgba(26, 30, 36, .65);
+  --scrim:   rgba(8, 12, 16, .45);
 
   /* Identity and "running", never status. `[theme]` accents override it. */
   --accent:  #2659b8;
@@ -42,17 +49,9 @@
   --idle-wash: color-mix(in srgb, var(--idle) 12%, transparent);
   --accent-wash: color-mix(in srgb, var(--accent) 13%, transparent);
 
-  --r-sm: 6px;
-  --r:    10px;
-  --r-lg: 14px;
-
-  /* `[theme] font_ui`, `font_mono` and `font_display` replace these. */
-  --ui:   system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-  --disp: var(--ui);
 }
 
-:root[data-theme="night"] {
+:root[data-theme="night"], [data-theme="night"][data-palette="pullman"], [data-theme="night"] [data-palette="pullman"] {
   --bg:      #0f1115;
   --canvas:  #0b0d10;
   --surf:    #171a1f;
@@ -86,6 +85,18 @@
   --bad-wash:  color-mix(in srgb, var(--bad) 17%, transparent);
   --idle-wash: color-mix(in srgb, var(--idle) 14%, transparent);
   --accent-wash: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+/* Shared by every palette. */
+:root {
+  --r-sm: 6px;
+  --r:    10px;
+  --r-lg: 14px;
+
+  /* `[theme] font_ui`, `font_mono` and `font_display` replace these. */
+  --ui:   system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --disp: var(--ui);
 }
 
 * { box-sizing: border-box; }
@@ -648,7 +659,7 @@ button { font: inherit; color: inherit; }
 .rhist:last-child { border-bottom: 0; }
 .rempty { padding: 16px 15px; color: var(--mut); font-size: 12.5px; line-height: 1.6; }
 
-.palette { position: fixed; inset: 0; z-index: 50; background: rgba(8,12,16,.45); display: flex; align-items: flex-start; justify-content: center; padding-top: 11vh; }
+.palette { position: fixed; inset: 0; z-index: 50; background: var(--scrim); display: flex; align-items: flex-start; justify-content: center; padding-top: 11vh; }
 .pbox { width: min(700px, 92vw); background: var(--surf); border: 1px solid var(--line2); border-radius: var(--r-lg); box-shadow: var(--shadow-lg); overflow: hidden; }
 .pbox input { width: 100%; border: 0; border-bottom: 1px solid var(--line); background: var(--surf); color: var(--ink); padding: 15px 18px; font-size: 16px; font-family: inherit; }
 .pbox input:focus { outline: 0; }
@@ -1107,3 +1118,22 @@ table.keys button.kbd:hover { border-color: var(--accent); }
 table.keys tr.foldtr td { padding: 0 0 10px; }
 table.keys tr.hasfold td { border-bottom: 0; }
 table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
+.srow .wide { grid-column: 1 / -1; margin-top: 6px; }
+
+/* A palette's card is drawn in that palette's own tokens, so it previews it. */
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+.swatch { display: grid; gap: 7px; width: 148px; padding: 7px; border: 1px solid var(--line2);
+  border-radius: var(--r); background: var(--surf); color: var(--ink); font-family: inherit; cursor: pointer;
+  text-align: left; }
+.swatch:hover { border-color: var(--accent); }
+.swatch[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.swatch .sw-board { display: grid; gap: 6px; padding: 8px; border-radius: var(--r-sm); background: var(--bg); }
+.swatch .sw-card { display: flex; align-items: center; gap: 8px; padding: 5px 7px; border-radius: 5px;
+  background: var(--surf); border: 1px solid var(--line); }
+.swatch .sw-card b { font-size: 12px; color: var(--ink); }
+.swatch .sw-accent { flex: 1; height: 6px; border-radius: 3px; background: var(--accent); }
+.swatch .sw-dots { display: flex; gap: 5px; }
+.swatch .sw-dots i { width: 8px; height: 8px; border-radius: 50%; }
+.swatch .sw-ok { background: var(--ok); } .swatch .sw-warn { background: var(--warn); }
+.swatch .sw-bad { background: var(--bad); }
+.swatch .sw-name { font-size: 12px; font-weight: 600; padding: 0 2px; }
