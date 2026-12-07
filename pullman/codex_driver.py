@@ -872,15 +872,20 @@ class CodexDriver:
                 fields.update(exit_code=item.get("exitCode"), output=item.get("aggregatedOutput"))
             self._emit("tool.end", turn=turn, item=item.get("id"), **fields, **extra)
 
+    def _logged(self) -> tuple[set, set]:
+        """Returns the ids of the turns the log saw end and of the items it holds finished."""
+        events = self.log.read()
+        ended = {e.get("turn") for e in events if e.get("type") == "turn.end"}
+        logged = {e.get("item") for e in events if e.get("type") in ("message", "tool.end")}
+        return ended, logged
+
     def _backfill(self) -> None:
         """Logs the finished messages, tool calls and turn ends of turns the log does not hold.
 
         Those happened while nobody here listened, such as in Codex's own terminal. Turns are
         read newest first and the reading stops at the first turn the log saw end.
         """
-        events = self.log.read()
-        ended = {e.get("turn") for e in events if e.get("type") == "turn.end"}
-        logged = {e.get("item") for e in events if e.get("type") in ("message", "tool.end")}
+        ended, _ = self._logged()
         missed: list[dict] = []
         cursor = None
         try:
@@ -898,12 +903,14 @@ class CodexDriver:
                     break
         except AgentError as exc:
             self._emit("notice", level="warning", text=f"The earlier history is missing: {exc}")
+        # The reader logs in order, so what Codex sent live before the last page is in the log now.
+        ended, logged = self._logged()
         for turn in reversed(missed):
             for item in turn.get("items") or ():
                 # An unfinished item ends live, through `item/completed`.
                 if item.get("id") not in logged and item.get("status") != "inProgress":
                     self._item_done(turn.get("id"), item, backfill=True)
-            if turn.get("status") in TURN_ENDS:
+            if turn.get("status") in TURN_ENDS and turn.get("id") not in ended:
                 fields = {"turn": turn.get("id"), "status": TURN_ENDS[turn["status"]]}
                 if turn.get("error"):
                     fields["error"] = turn["error"].get("message")

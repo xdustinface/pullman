@@ -200,12 +200,13 @@ if [m["method"] for m in sent() if m.get("method") == "thread/turns/list"] != ["
 fresh = driver.history(after=seen)
 if fresh[0]["seq"] != seen + 1:
     raise SystemExit("the log restarted its numbering")
-backfill = [(e["role"], e["text"]) for e in fresh if e.get("backfill") and e["type"] == "message"]
-if backfill != [("user", "Also update the changelog."), ("assistant", "The changelog has a line for the fix.")]:
-    raise SystemExit("backfilled " + repr(backfill))
-ends = [(e["turn"], e["status"], e.get("backfill")) for e in fresh if e["type"] == "turn.end"]
-if ends != [("0b9e6a52-5e3f-7061-9c4d-7e0f9a8b3c42", "completed", True)]:
-    raise SystemExit("backfilled the turn ends " + repr(ends))
+# The reply and the turn end also arrive live while the history is on its way.
+said = [(e["role"], e["text"], bool(e.get("backfill"))) for e in fresh if e["type"] == "message"]
+if said != [("assistant", "The changelog has a line for the fix.", False), ("user", "Also update the changelog.", True)]:
+    raise SystemExit("logged the missed messages as " + repr(said))
+ends = [(e["turn"], e["status"], bool(e.get("backfill"))) for e in fresh if e["type"] == "turn.end"]
+if ends != [("0b9e6a52-5e3f-7061-9c4d-7e0f9a8b3c42", "completed", False)]:
+    raise SystemExit("logged the missed turn ends as " + repr(ends))
 live_ends = lambda: [e for e in of(driver, "turn.end", seen) if not e.get("backfill")]
 driver.send("Rename the flag to --fast.")
 asks = lambda: of(driver, "approval.request", seen)
@@ -233,7 +234,7 @@ driver.approve(grant["request"], "accept")
 wait_for(driver, "the partial reply", lambda e: e["type"] == "message.delta" and e["seq"] > seen)
 driver.steer("Keep the help text short.")
 driver.interrupt()
-wait_for(driver, "the interrupted turn", lambda e: e["type"] == "turn.end" and e["seq"] > seen and not e.get("backfill"))
+wait_for(driver, "the interrupted turn", lambda e: e["type"] == "turn.end" and e["turn"] == T3)
 elsewhere = asks()[3]
 resolved = [(e["request"], e["decision"]) for e in of(driver, "approval.resolved", seen)]
 if resolved != [(change["request"], "accept_session"), (question["request"], "accept"), (grant["request"], "accept"), (elsewhere["request"], None)]:
@@ -246,7 +247,7 @@ else:
     raise SystemExit("answered a request the TUI had already answered")
 if not any("item/tool/call" in e["text"] for e in of(driver, "notice", seen)):
     raise SystemExit("the unhandled request went unmentioned")
-if [e["status"] for e in live_ends()] != ["interrupted"] or of(driver, "tool.end", seen)[-1]["status"] != "declined":
+if [e["status"] for e in live_ends()] != ["completed", "interrupted"] or of(driver, "tool.end", seen)[-1]["status"] != "declined":
     raise SystemExit("ended " + repr(live_ends()))
 if answer(0)["result"] != {"decision": "acceptForSession"} or answer(1)["result"] != {"answers": {"alias": {"answers": ["Keep it"]}}}:
     raise SystemExit("answers " + repr(sent()))

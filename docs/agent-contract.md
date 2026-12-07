@@ -76,7 +76,7 @@ Every event is appended to `agents/<session>.ndjson` in the board's state direct
 
 Beside the log, `agents/<session>.json` records what a reattach needs: the agent, its conversation id, the directory, the model and the mode. `CodexDriver.reattach(session)` reads it and resumes the conversation.
 
-While no board listened, the conversation may have gone on, for example in Codex's own terminal. On reattach, the driver logs every finished message and tool call of the turns the log never saw end, and the end of each such turn that has finished, all marked `backfill: true`. A turn ended this way is not read again on the next reattach. Deltas from that time are not recovered. Opening a conversation the log has never seen replays its recent turns the same way.
+While no board listened, the conversation may have gone on, for example in Codex's own terminal. On reattach, the driver logs every finished message and tool call of the turns the log never saw end, and the end of each such turn that has finished, all marked `backfill: true`. Any of these that also arrives live while the history is read is logged once, without the mark. A turn ended this way is not read again on the next reattach. Deltas from that time are not recovered. Opening a conversation the log has never seen replays its recent turns the same way.
 
 Codex saves a conversation only once it has had a turn, so one opened and left without a prompt cannot be resumed.
 
