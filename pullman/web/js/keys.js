@@ -36,12 +36,15 @@ const FIXED_KEYS = [
 ];
 
 // Keys the system, the browser or the app's Edit menu hold, with who holds them.
-const RESERVED_KEYS = {
+// Each is stored as the presses `chordsOf` names, so a binding in any modifier order matches.
+const RESERVED_KEYS = {};
+for (const [binding, holder] of Object.entries({
   "meta+v": "Paste", "meta+x": "Cut", "meta+shift+z": "Redo", "meta+alt+v": "Paste as plain text",
   "meta+t": "the browser's new tab", "meta+l": "the browser's address bar", "meta+p": "Print",
   "meta+0": "the zoom reset",
-};
-for (const k of FIXED_KEYS) for (const chord of k.chords || []) RESERVED_KEYS[chord] = k.label;
+}).concat(FIXED_KEYS.flatMap(k => (k.chords || []).map(chord => [chord, k.label])))) {
+  for (const chord of chordsOf(binding)) RESERVED_KEYS[chord] = holder;
+}
 
 const KEY_MAC = /Mac|iPhone|iPad/.test((typeof navigator !== "undefined" && navigator.platform) || "");
 // The keys `settings.clean_key` accepts, so the page never offers one the board refuses.

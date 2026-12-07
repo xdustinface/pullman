@@ -55,6 +55,9 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("a bare key is refused, since it would be typed", conflict("ask", "k") === "fixed", conflict("ask", "k"));
   check("a key the system holds is refused", conflict("ask", "meta+v") === "fixed"
     && keyConflict("ask", "meta+v").text === "⌘V is Paste.", keyConflict("ask", "meta+v"));
+  check("a held key with two modifiers is refused in any order", conflict("ask", "shift+meta+z") === "fixed"
+    && conflict("new", "meta+shift+z") === "fixed" && conflict("settings", "alt+meta+v") === "fixed",
+    keyConflict("ask", "shift+meta+z"));
   check("a fixed key is refused", conflict("ask", "meta+c") === "fixed", conflict("ask", "meta+c"));
   check("a key the board cannot keep is refused", conflict("ask", "meta+home") === "fixed", conflict("ask", "meta+home"));
   check("another command's key in the same place is taken",
