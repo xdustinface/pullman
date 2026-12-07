@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import (
     account_auto,
+    agents,
     backends,
     backlog,
     conversations,
@@ -23,7 +24,8 @@ from . import (
     workflow,
 )
 from .account_mover import advance_account_move
-from .actions.common import reap_detached
+from .actions.claude import session_agent
+from .actions.common import ActionError, reap_detached
 from .providers import UnreadableState
 
 MAINTENANCE_INTERVAL = 300.0
@@ -90,6 +92,14 @@ def session_facts(engine, live_sessions: list) -> dict[str, tuple[bool, float | 
         return dict(pool.map(read, live_sessions))
 
 
+def drawn_by(sess: sessions.Session) -> str:
+    """Returns the agent a session runs, or Claude when the board's state cannot be read."""
+    try:
+        return session_agent(sess.pr, sess.kind)
+    except ActionError:
+        return agents.CLAUDE
+
+
 def poll(server) -> dict:
     """Returns where each pull request stands: reviews running, verdicts, gates.
 
@@ -122,7 +132,7 @@ def poll(server) -> dict:
     quiet_for = {name: f[1] for name, f in facts.items()}
     waiting: dict[str, float | None] = {}
     for sess in live_sessions:
-        watch.observe(sess.name, facts[sess.name][2], now, quiet_for[sess.name])
+        watch.observe(sess.name, facts[sess.name][2], now, quiet_for[sess.name], drawn_by(sess))
         waiting[sess.name] = watch.waiting_since(sess.name, now)
     watch.forget({s.name for s in live_sessions})
     account_move = advance_account_move(server, engine, live_sessions, facts, waiting)

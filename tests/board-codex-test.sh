@@ -367,24 +367,186 @@ print("ok")'
 
 section "typing into Codex"
 
-probe "the board reads Codex input line, sees it at rest by its hint, and never a working turn or a menu" '
+probe "the board reads Codex input line, and never takes a menu for a ready prompt" '
 idle = "  >_ OpenAI Codex (v0.162.0)\n\n› Ask Codex to do anything\n\n  GPT-6 medium · ~/tree\n  ? for shortcuts\n"
 typed = idle.replace("Ask Codex to do anything", "$check 7")
 if sessions.input_line(typed) != "› $check 7":
     raise SystemExit("input line: " + repr(sessions.input_line(typed)))
-if not any(m in idle for m in sessions.READY_MARKERS):
+inline = idle.replace("? for shortcuts", "").replace("~/tree", "~/tree · ← for agents")
+if not all(any(m in screen for m in sessions.READY_MARKERS) for screen in (idle, inline)):
     raise SystemExit("an idle Codex is not seen as ready")
 menu = "  Trust this folder?\n\n› 1. Trust and continue\n  2. Quit\n\n  enter continue · esc quit\n"
 if any(m in menu for m in sessions.READY_MARKERS):
     raise SystemExit("a Codex menu is taken for a ready prompt")
+print("ok")'
+
+section "a Codex session waiting on a person"
+
+# Screens as Codex 0.162 draws them, captured from a live session or its own snapshots.
+SCREENS='
 from pullman import attention
-if not attention.ready_for_a_prompt(idle)[0]:
-    raise SystemExit("an idle Codex reads as busy: " + repr(attention.ready_for_a_prompt(idle)))
-working = idle.replace("\n\n› Ask", "\n• Working (4s • esc to interrupt)\n\n› Ask")
-if attention.waiting_for_a_human(working) or attention.waiting_for_a_human(typed.replace("  ? for shortcuts\n", "")):
-    raise SystemExit("a working or drafting Codex reads as waiting")
-if attention.waiting_for_a_human(menu):
-    raise SystemExit("a Codex menu reads as a prompt at rest")
+FOOTER = "\n  GPT-6-Astra low · ~/tree · Create note.txt with hi\n  ← for agents · ? for shortcuts\n"
+IDLE = """› Create note.txt containing hi.
+
+• Created note.txt containing hi.
+
+  Worked for 21s • 12:55 AM
+
+
+› Ask Codex to do anything
+""" + FOOTER
+# Codex keeps its shortcut hint while a turn runs, so only the status row tells the two apart.
+WORKING = """› Create note.txt containing hi.
+
+
+• Working (1s • esc to interrupt)
+
+
+› Ask Codex to do anything
+""" + FOOTER
+QUEUED = """› Create note.txt containing hi.
+
+• Investigating rendering code (1h 02m 05s • esc to interrupt)
+
+• Queued follow-up inputs
+  ↳ $check 7
+  ↳ Also look at the tests.
+  ↳ And the docs.
+  ↳ Then stop.
+    ⇧← edit last queued message
+
+› Ask Codex to do anything
+""" + FOOTER
+DRAFT = IDLE.replace("› Ask Codex to do anything", "› $check 7").replace("  ← for agents · ? for shortcuts\n", "")
+# With `--no-alt-screen` the hints join the status line, and only an empty input gets the agents
+# hint. A streaming reply can hide the status row, but the status line spinner stays.
+INLINE = "\n  GPT-6-Astra low · ~/tree · Create note2.txt · ← for agents\n"
+INLINE_IDLE = IDLE.replace(FOOTER, INLINE)
+INLINE_STREAMING = """• I will run sleep 15, then create
+
+
+› Ask Codex to do anything
+
+  GPT-6-Astra low · ~/tree · ⠸ · ← for agents
+"""
+INLINE_QUEUED = QUEUED.replace(FOOTER, INLINE)
+INLINE_DRAFT = IDLE.replace("› Ask Codex to do anything", "› a draft").replace(
+    FOOTER, "\n  GPT-6-Astra low · ~/tree · Create note2.txt             Plan mode\n")
+APPROVAL = """• Running touch note.txt
+
+
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: The workspace is read-only, so this command requires write approval.
+
+  $ touch note.txt
+
+
+› 1. Yes, proceed (y)
+  2. Yes, and do not ask again for commands that start with `touch note.txt` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel
+"""
+QUESTION = """› Ask me whether the plan should use red or blue.
+
+
+
+  Question 1/1 (1 unanswered)
+  Should the plan use red or blue?
+
+  › 1. Red                Use red for the plan.
+    2. Blue               Use blue for the plan.
+    3. None of the above  Optionally, add details in notes (tab)
+
+  tab to add notes | enter to submit answer | esc to interrupt
+"""
+FREEFORM = """  Question 2/2 (2 unanswered)
+  Share details.
+  › Type your answer (optional)
+  enter to submit all | ⌃p / ⌃n change question | esc to interrupt
+"""
+FORM = """  Field 1/1
+  Allow Calendar to create an event
+  › 1. Allow   Run the tool and continue
+    2. Cancel  Cancel this tool call
+  enter to submit | esc to cancel
+"""
+PLAN = """• Proposed Plan
+
+  1. Append bye as a new line at the end of README.md.
+
+  Worked for 4s • 12:56 AM
+
+
+  Implement this plan?
+
+
+› 1. Yes, implement this plan          Switch to Default and start coding
+  2. Yes, clear context and implement  Start a fresh thread (current context: 2% used)
+  3. No, stay in Plan mode             Continue planning with the model
+
+  enter select · esc back
+"""
+TRUST = """  Trust this folder? Codex can read, edit, and run files here, subject to your permission settings.
+
+› 1. Trust and continue
+  2. Back to Agent Command Center
+
+  enter continue · esc back
+"""
+'
+
+probe "Codex at its prompt reads as waiting on either screen, and a running turn never does" "$SCREENS"'
+for name, screen in (("idle", IDLE), ("idle inline", INLINE_IDLE),
+                     ("idle titled inline", INLINE_IDLE.replace("Create note2.txt", "Press enter to submit the search form"))):
+    if attention.ready_for_a_prompt(screen, agents.CODEX) != (True, ""):
+        raise SystemExit("an " + name + " Codex reads as busy")
+for name, screen in (("working", WORKING), ("queued", QUEUED), ("drafting", DRAFT),
+                     ("streaming inline", INLINE_STREAMING), ("queued inline", INLINE_QUEUED),
+                     ("drafting inline", INLINE_DRAFT),
+                     ("titled", WORKING.replace("Create note.txt with hi", "Add a button to submit the form")),
+                     ("titled inline", INLINE_QUEUED.replace("Create note2.txt", "Add a button to submit the form")),
+                     ("menu-titled inline", INLINE_QUEUED.replace("Create note2.txt", "Press enter to submit the search form"))):
+    if attention.waiting_for_a_human(screen, agents.CODEX):
+        raise SystemExit("a " + name + " Codex reads as waiting")
+    if attention.ready_for_a_prompt(screen, agents.CODEX) != (False, "it is working"):
+        raise SystemExit("a " + name + " Codex is not refused as working")
+print("ok")'
+
+probe "an approval, a question, a form, a plan popup and the trust screen wait on a choice a prompt must not answer" "$SCREENS"'
+for name, screen in (("approval", APPROVAL), ("question", QUESTION), ("free-form question", FREEFORM),
+                     ("form", FORM), ("plan popup", PLAN), ("trust screen", TRUST)):
+    if not attention.waiting_for_a_human(screen, agents.CODEX):
+        raise SystemExit("a Codex " + name + " does not read as waiting")
+    ok, why = attention.ready_for_a_prompt(screen, agents.CODEX)
+    if ok or "choice" not in why:
+        raise SystemExit("a Codex " + name + " would take a prompt: " + repr((ok, why)))
+print("ok")'
+
+probe "a screen is read the way its session agent draws it, and the poll asks the session which agent it runs" "$SCREENS"'
+for screen in (IDLE, APPROVAL, PLAN):
+    if attention.waiting_for_a_human(screen):
+        raise SystemExit("a Codex screen read as Claude claims a wait: " + screen[-60:])
+claude_menu = "  4. Type something.\nEnter to select · ↑/↓ to navigate · Esc to cancel\n"
+if attention.waiting_for_a_human(WORKING.replace("• Created", claude_menu), agents.CODEX):
+    raise SystemExit("Claude menu text in a Codex transcript reads as a Codex choice")
+if attention.waiting_for_a_human(claude_menu, agents.CODEX) or not attention.waiting_for_a_human(claude_menu):
+    raise SystemExit("a Claude menu is read the Codex way")
+w = attention.Watch(idle_seconds=60.0)
+w.observe("s", IDLE, 1000.0, agent=agents.CODEX)
+w.observe("t", IDLE, 1000.0)
+if w.waiting_since("s", 1061.0) != 1000.0 or w.waiting_since("t", 1061.0) is not None:
+    raise SystemExit("the watch did not read each screen by its agent")
+from pullman import workflow_poll
+workflow.set_claude_id("12", "main", rollout(tree, "hi"))
+workflow.set_codex_launch("13", "review", time.time(), tree, "hi")
+workflow.set_claude_id("14", "main", str(uuid.uuid4()))
+got = [workflow_poll.drawn_by(live(pr, kind)) for pr, kind in (("12", "main"), ("13", "review"), ("14", "main"), ("15", "main"))]
+if got != ["codex", "codex", "claude", "claude"]:
+    raise SystemExit("drawn by " + repr(got))
 print("ok")'
 
 finish
