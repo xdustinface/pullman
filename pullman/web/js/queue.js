@@ -21,9 +21,11 @@ function baseChip(pr) {
   return ` <span class="basechip${stacked ? " stacked" : ""}">→ ${esc(pr.base)}</span>`;
 }
 
-/* A draft, with the button that marks it ready for review. */
+/* A draft, with the button that marks it ready for review when it is the viewer's own. */
 function draftMark(pr) {
   if (!pr.draft) return "";
+  const viewer = (STATE.project || {}).viewer;
+  if (!viewer || pr.author !== viewer) return " · draft";
   return ` · draft <button class="readybtn" data-pr-ready="${pr.number}"`
     + ` title="Mark it ready for review on GitHub">mark ready</button>`;
 }

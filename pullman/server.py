@@ -700,6 +700,10 @@ class BoardHandler(BaseHTTPRequestHandler):
         pull = board.pull(number)
         if not pull or not pull.get("draft"):
             raise ActionError(f"#{number} is not a draft", 409)
+        if board.github.viewer is None:
+            raise ActionError("the board has not read your GitHub login yet", 409)
+        if pull.get("author") != board.github.viewer:
+            raise ActionError(f"#{number} is not yours, so the board will not mark it ready", 409)
         try:
             run(["gh", "pr", "ready", number, "--repo", board.cfg.github.repo])
         except RuntimeError as exc:

@@ -391,9 +391,15 @@ STATE.project.trunk = "main";
 const pr = STATE.pulls.find(p => p.number === 412);
 const button = () => prCard(pr).includes(`data-pr-ready="412"`) ? "button" : "none";
 pr.draft = false;
+STATE.project.viewer = pr.author;
 console.log("ready", button());
 pr.draft = true;
 console.log("draft", button());
+STATE.project.viewer = "someone-else";
+console.log("not yours", button());
+STATE.project.viewer = null;
+console.log("no viewer", button(), prCard(pr).includes(" · draft"));
+STATE.project.viewer = pr.author;
 const asked = [], posted = [];
 let answer = false;
 confirm = m => { asked.push(m); return answer; };
@@ -414,7 +420,9 @@ poll = () => {};
 JS
 )
 	expect "ready none" "a pull request that is not a draft has no Mark ready button"
-	expect "draft button" "a draft card offers the Mark ready button"
+	expect "draft button" "a draft of your own offers the Mark ready button"
+	expect "not yours none" "another author's draft has no button, so one click cannot mark it ready under your name"
+	expect "no viewer none true" "while the board does not know who the viewer is, no button is drawn, but the card still says draft"
 	expect "trunk 0 1" "a draft on the trunk is marked ready without a confirm"
 	expect "stacked declined 1 1 true" "a stacked draft asks first, naming its base, and declining sends nothing"
 	expect 'stacked confirmed 2 /api/pr/ready {"pr":"412"} /api/pr/ready {"pr":"412"}' "and confirming marks it ready"
@@ -721,8 +729,7 @@ expect "panel checks ['lint', 'ci/legacy'] ['v*-dev']" "and the panel names them
 if grep -q -- "--author" "$WORK/gh-args"; then fail "gh got --author with no author configured"; else pass "with no author, gh lists every author's pull requests"; fi
 
 expect "31 checks_running active - False" "without a self-review table, a pending self-review check is a check still running"
-expect "self_review comment None None" "and the page is given no self-review comment and no viewer"
-if grep -q "^api user" "$WORK/gh-args"; then fail "gh was asked for the viewer with no self-review table"; else pass "and gh is never asked who the viewer is"; fi
+expect "self_review comment None dev" "and the page is given no self-review comment, but still the login gh posts as"
 
 OUT=$(board_of $'[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nlabel = "ready-for-human"')
 expect "31 checks_self_review active - False" "self_review: with every other check passed, a pending self-review check waits on the author"
@@ -798,6 +805,11 @@ open(os.environ["GH_ARGS"], "w").close()
 print("draft", ready("27"), "|", [a for a in open(os.environ["GH_ARGS"]).read().splitlines() if "ready" in a])
 print("not draft", ready("21"))
 print("unknown", ready("99"))
+board.github.viewer = "other"
+print("not yours", ready("27"))
+board.github.viewer = None
+print("no viewer", ready("27"))
+board.github.viewer = "dev"
 os.environ["PATH"] = "/nonexistent"
 print("gh down", ready("27"))
 board.close()
@@ -805,6 +817,9 @@ board.close()
 expect "draft #27 is ready for review | ['pr ready 27 --repo a/b']" "a draft is marked ready for review through gh"
 expect "not draft refused #21 is not a draft" "a pull request that is not a draft is refused"
 expect "unknown refused #99 is not a draft" "as is one the board does not know"
+expect "not yours refused #27 is not yours, so the board will not mark it ready" \
+	"another author's draft is refused, so a stale page cannot mark it ready under your name"
+expect "no viewer refused the board has not read your GitHub login yet" "as is any, while the board does not know who you are"
 expect "gh down refused marking #27 ready failed: gh is not on PATH" "a gh that cannot run is reported, not swallowed"
 
 OUT=$(board_of $'trunk_patterns = ["v*-dev"]')
