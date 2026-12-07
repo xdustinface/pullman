@@ -26,6 +26,13 @@ CARET = "❯"
 SPINNER = re.compile(r"^[^\s⏺] \S.*…\s*\(")
 # A menu awaiting a choice. Both are required, so merely printing the words does not count.
 SELECT_MARKERS = ("Enter to select", "Esc to cancel")
+# Codex at rest: its shortcut hint under the input row, which it draws only for an empty input.
+# A running turn's status row sits just above the input row and offers to interrupt it.
+CODEX_CARET = "›"
+CODEX_HINT = "? for shortcuts"
+CODEX_WORKING = "esc to interrupt"
+# How many rows above Codex's input row are read for that status row.
+CODEX_STATUS_ROWS = 3
 
 
 def waiting_for_a_human(screen: str) -> bool:
@@ -40,8 +47,8 @@ def waiting_for_a_human(screen: str) -> bool:
     rows = [row for row in screen.splitlines() if row.strip()]
     status = max((i for i, row in enumerate(rows) if STATUS_ROW in row), default=None)
     if status is None:
-        # No status row: a shell, a pager or a program starting up, not Claude at rest.
-        return False
+        # No status row: Codex, a shell, a pager or a program starting up, not Claude at rest.
+        return _codex_waiting(rows)
     if any(row.strip().startswith(TASK_MARKERS) for row in rows[status + 1 :]):
         return False
     return not _spinning(rows[:status])
@@ -59,6 +66,16 @@ def _spinning(rows: list[str]) -> bool:
     # Above the caret is the box's top rule, then whatever the box sits under.
     above = next((row for row in reversed(rows[: max(caret - 1, 0)]) if not row[:1].isspace()), "")
     return bool(SPINNER.match(above))
+
+
+def _codex_waiting(rows: list[str]) -> bool:
+    """Whether these rows show Codex at rest: its hint below the input row, and no running turn."""
+    carets = [i for i, row in enumerate(rows) if row.strip().startswith(CODEX_CARET)]
+    caret = carets[-1] if carets else None
+    if caret is None or not any(CODEX_HINT in row for row in rows[caret + 1 :]):
+        return False
+    above = rows[max(caret - CODEX_STATUS_ROWS, 0) : caret]
+    return not any(CODEX_WORKING in row for row in above)
 
 
 def ready_for_a_prompt(screen: str) -> tuple[bool, str]:

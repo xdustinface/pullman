@@ -206,7 +206,7 @@ print("ok")'
 
 section "typing into Codex"
 
-probe "the board reads Codex input line and waits for its ready hint, not a menu" '
+probe "the board reads Codex input line, sees it at rest by its hint, and never a working turn or a menu" '
 idle = "  >_ OpenAI Codex (v0.162.0)\n\n› Ask Codex to do anything\n\n  GPT-6 medium · ~/tree\n  ? for shortcuts\n"
 typed = idle.replace("Ask Codex to do anything", "$check 7")
 if sessions.input_line(typed) != "› $check 7":
@@ -216,6 +216,14 @@ if not any(m in idle for m in sessions.READY_MARKERS):
 menu = "  Trust this folder?\n\n› 1. Trust and continue\n  2. Quit\n\n  enter continue · esc quit\n"
 if any(m in menu for m in sessions.READY_MARKERS):
     raise SystemExit("a Codex menu is taken for a ready prompt")
+from pullman import attention
+if not attention.ready_for_a_prompt(idle)[0]:
+    raise SystemExit("an idle Codex reads as busy: " + repr(attention.ready_for_a_prompt(idle)))
+working = idle.replace("\n\n› Ask", "\n• Working (4s • esc to interrupt)\n\n› Ask")
+if attention.waiting_for_a_human(working) or attention.waiting_for_a_human(typed.replace("  ? for shortcuts\n", "")):
+    raise SystemExit("a working or drafting Codex reads as waiting")
+if attention.waiting_for_a_human(menu):
+    raise SystemExit("a Codex menu reads as a prompt at rest")
 print("ok")'
 
 finish
