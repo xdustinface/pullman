@@ -318,10 +318,10 @@ function mountTerminal(session, force) {
       termCopy();
       return false;
     }
-    // A board shortcut held with ⌘ is never typed into the session. `preventDefault`
-    // leaves the page's own listener running. One without ⌘ goes to the session,
+    // A board shortcut held with ⌘ or Alt is never typed into the session. `preventDefault`
+    // leaves the page's own listener running. One without either goes to the session,
     // so a Ctrl key always reaches it.
-    if (ev.metaKey && KEYMAP.some(s => !s.field && shortcutIs(s.id, ev, s.id === "undo"))) {
+    if ((ev.metaKey || ev.altKey) && KEYMAP.some(s => !s.field && shortcutIs(s.id, ev, s.id === "undo"))) {
       ev.preventDefault();
       return false;
     }
