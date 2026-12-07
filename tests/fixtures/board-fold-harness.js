@@ -98,6 +98,9 @@ check("a merged card carries its folded run, and only its own", () => {
   const card = n => prCard({ number: n, state: "MERGED", title: "merged pull" });
   eq(card(7).includes(`data-id="${RUN.id}"`), true, "the merged card hid the run folded into it");
   eq(card(8).includes("foldwork"), false, "a merged card drew a run that is not its own");
+  WFLOW = { 7: { attention: 50 } };
+  WORK_ATTENTION = { [RUN.id]: 50 };
+  eq(card(7).includes("waiting"), true, "a waiting session was silent on its merged card");
 });
 
 check("the row reports its own wait only where the card is not already reporting it", () => {

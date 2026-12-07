@@ -108,7 +108,7 @@ function prCard(pr, extraClass, note) {
         ${leave}</div>
       <h5>${esc(pr.title)}</h5>
       ${/* A work card folds into this card while it is drawn, so its row shows here. */
-        foldedRows(pr.number)}</div>`;
+        foldedRows(pr.number, false)}</div>`;
   }
   const tone = VERDICT_TONE[pr.verdict] || "idle";
   const behind = pr.behind_trunk == null ? "" : `${pr.behind_trunk} behind`;
