@@ -442,12 +442,13 @@ function foldedState(t) {
     : { tone: "idle", word: "session ended — Open resumes it" };
 }
 
-/* The work cards folded into this pull request's card, as compact rows. */
-function foldedRows(number) {
+/* The work cards folded into this pull request's card, as compact rows.
+   `cardShowsWait` is false for a card that draws no waiting chip of its own. */
+function foldedRows(number, cardShowsWait = true) {
   const todos = ((STATE && STATE.todos) || []).filter(t => String(WORK_FOLDED[t.id] || "") === String(number));
   if (!todos.length) return "";
   // Only when the card's own waiting chip is not already showing the same wait.
-  const cardWaits = !!((WFLOW[String(number)] || {}).attention);
+  const cardWaits = cardShowsWait && !!((WFLOW[String(number)] || {}).attention);
   return todos.map(t => {
     const stalled = cardWaits ? null : (WORK_ATTENTION[t.id] || null);
     const st = foldedState(t);
