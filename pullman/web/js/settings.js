@@ -7,7 +7,7 @@
 // ---------------------------------------------------------------------------
 let SETTINGS_SECTION = "agents";
 // A confirm or a choice unfolded under its row: `{kind: "prompts"}`,
-// `{kind: "lanes", value, picks, running}` or `{kind: "key", id, keys, conflict}`.
+// `{kind: "lanes", value, picks, running}` or `{kind: "key", id, keys, conflict, swap}`.
 let SETTINGS_FOLD = null;
 // The shortcut waiting for its new keys.
 let SETTINGS_RECORDING = null;
@@ -246,12 +246,12 @@ function shortcutsPane() {
       const c = fold.conflict;
       html += `<tr class="foldtr"><td colspan="3"><div class="sfold">
         <div class="head">${esc(c.text)}</div>
-        <div class="composenote">${c.kind === "taken"
+        <div class="composenote">${fold.swap
           ? `Swapping gives “${esc(c.other.label)}” ${esc(keyLabel(binding))} instead.`
           : `Click the key cap to try other keys. Cancel keeps ${esc(keyLabel(binding))}.`}</div>
         <div class="composeacts"><span class="sp"></span>
           <button class="rbtn" data-settings="cancel">Cancel</button>
-          ${c.kind === "taken" ? `<button class="rbtn go" data-settings="swap">Swap with “${esc(c.other.label)}”</button>` : ""}</div>
+          ${fold.swap ? `<button class="rbtn go" data-settings="swap">Swap with “${esc(c.other.label)}”</button>` : ""}</div>
       </div></td></tr>`;
     }
     return html;
@@ -383,7 +383,9 @@ function rebind(id, binding) {
   if (within(binding, before)) { SETTINGS_FOLD = null; renderSettings(); return; }
   const conflict = keyConflict(id, binding);
   if (conflict) {
-    SETTINGS_FOLD = { kind: "key", id, keys: binding, conflict };
+    // A swap is offered only when the other command's new keys clash with nothing either.
+    const swap = conflict.kind === "taken" && !keyConflict(conflict.other.id, before, { [id]: binding });
+    SETTINGS_FOLD = { kind: "key", id, keys: binding, conflict, swap };
     renderSettings();
     return;
   }
@@ -433,7 +435,7 @@ function settingsAction(act) {
     SETTINGS_FOLD = null;
     renderSettings();
   } else if (what === "keyreset") rebind(act.dataset.id, shortcut(act.dataset.id).keys);
-  else if (what === "swap" && SETTINGS_FOLD && SETTINGS_FOLD.kind === "key") {
+  else if (what === "swap" && SETTINGS_FOLD && SETTINGS_FOLD.swap) {
     const me = shortcut(SETTINGS_FOLD.id), other = SETTINGS_FOLD.conflict.other;
     const mine = bindingOf(me.id), theirs = SETTINGS_FOLD.keys;
     saveKeys({ [me.id]: theirs, [other.id]: mine },

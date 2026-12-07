@@ -52,8 +52,9 @@ function shortcut(id) {
   return KEYMAP.find(s => s.id === id) || null;
 }
 
-/* The keys `id` runs on: the board's override, else the default. */
-function bindingOf(id) {
+/* The keys `id` runs on: its entry in `changes`, else the board's override, else the default. */
+function bindingOf(id, changes) {
+  if (changes && id in changes) return changes[id];
   return (boardSetting("keys") || {})[id] || (shortcut(id) || {}).keys || "";
 }
 
@@ -124,8 +125,9 @@ function shortcutLabel(id) {
 const KEY_OVERLAP = (a, b) => a === b || a === "Anywhere" || b === "Anywhere";
 
 /* Why `binding` cannot go to `id`, as `{kind, text, other}`, or null when it is free.
-   `kind` is `taken` by another command (a swap can fix it), `fixed` or `terminal`. */
-function keyConflict(id, binding) {
+   `kind` is `taken` by another command, `fixed` or `terminal`. Every other command is
+   read on its keys in `changes`, when it has an entry there. */
+function keyConflict(id, binding, changes) {
   const me = shortcut(id);
   const { mods, key } = splitBinding(binding);
   const label = keyLabel(binding);
@@ -142,7 +144,7 @@ function keyConflict(id, binding) {
   const held = chords.find(c => RESERVED_KEYS[c]);
   if (held) return { kind: "fixed", text: `${label} is ${RESERVED_KEYS[held]}.` };
   const other = KEYMAP.find(s => s.id !== id && s.shares !== id && me.shares !== s.id
-    && KEY_OVERLAP(s.where, me.where) && chordsOf(bindingOf(s.id)).some(c => chords.includes(c)));
+    && KEY_OVERLAP(s.where, me.where) && chordsOf(bindingOf(s.id, changes)).some(c => chords.includes(c)));
   if (other) return { kind: "taken", text: `${label} already runs “${other.label}”.`, other };
   return null;
 }
@@ -151,7 +153,7 @@ function keyConflict(id, binding) {
 function keysWith(changes) {
   const next = {};
   for (const s of KEYMAP) {
-    const binding = s.id in changes ? changes[s.id] : bindingOf(s.id);
+    const binding = bindingOf(s.id, changes);
     if (binding !== s.keys) next[s.id] = binding;
   }
   return next;
