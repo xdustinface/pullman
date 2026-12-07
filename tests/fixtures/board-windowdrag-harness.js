@@ -59,5 +59,17 @@ check("a gap in the deck below the band is the page's own", startsWindowDrag(pre
 check("a right press never drags", startsWindowDrag(press(band, { button: 2 })), false);
 check("a double press is left to the page", startsWindowDrag(press(band, { detail: 2 })), false);
 
+// Each shell is asked in its own way, and a browser is never asked at all.
+const calls = [];
+check("a browser has nothing to drag", windowDragger(), null);
+window.webkit = { messageHandlers: { [WINDOW_DRAG_MESSAGE]: { postMessage: m => calls.push(["swift", m]) } } };
+windowDragger()();
+check("the Swift shell is sent its message", JSON.stringify(calls.pop()), JSON.stringify(["swift", null]));
+window.__TAURI__ = { window: { getCurrentWindow: () => ({ startDragging: () => calls.push(["tauri"]) }) } };
+windowDragger()();
+check("the Tauri shell starts the drag through its window API", JSON.stringify(calls.pop()), JSON.stringify(["tauri"]));
+delete window.webkit;
+delete window.__TAURI__;
+
 console.log(fails ? "\n" + fails + " failed" : "\nall window-drag checks passed");
 process.exit(fails ? 1 : 0);

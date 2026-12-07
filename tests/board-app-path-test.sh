@@ -54,6 +54,29 @@ grep -q 'codesign --verify --strict "$app"' "$BUILD" ||
 
 [ "$FAILURES" -eq 0 ] && pass "shell bakes its env, and signs a bundle nothing is added to after ($(tr '\n' ' ' <<<"$swift_keys"))"
 
+section "the Tauri shell bakes the same values at compile time"
+
+RUST="$PKG/shell/tauri/src/main.rs"
+TAURI_BUILD="$PKG/shell/tauri/build.sh"
+rust_keys="$(sed -n 's/.*option_env!("\(PULLMAN_SHELL_[A-Z_]*\)").*/\1/p' "$RUST" | sort -u)"
+tauri_keys="$(grep -v '^[[:space:]]*#' "$TAURI_BUILD" | sed -n 's/^ *\(PULLMAN_SHELL_[A-Z_]*\)=.*/\1/p' | sort -u)"
+if [ -z "$rust_keys" ]; then
+	fail "$RUST reads no baked values, which cannot be right"
+elif [ "$rust_keys" = "$tauri_keys" ]; then
+	pass "every value the Tauri shell reads is baked, and nothing else ($(tr '\n' ' ' <<<"$rust_keys"))"
+else
+	fail "the Tauri shell reads [$(tr '\n' ' ' <<<"$rust_keys")] but the build bakes [$(tr '\n' ' ' <<<"$tauri_keys")]"
+fi
+grep -qF 'command.env("PATH", path)' "$RUST" ||
+	fail "$RUST does not set the board's PATH, so it inherits launchd's"
+# The stamp sits beside the app, so writing it can never break the seal.
+grep -qF 'stamp_file="$out_dir/' "$TAURI_BUILD" ||
+	fail "the Tauri build stamp is not kept beside the app"
+grep -qF 'codesign --verify --strict "$app"' "$TAURI_BUILD" ||
+	fail "the Tauri build never verifies the signature it made, so a broken seal is silent"
+grep -qF 'board_signing_identity' "$TAURI_BUILD" ||
+	fail "the Tauri build does not sign with the Swift shell's identity, so grants are lost"
+
 section "each project gets its own app, named and rooted by its config"
 
 WORK=$(mktemp -d "$TMPDIR/app.XXXXXX")
@@ -93,6 +116,10 @@ if out=$(PULLMAN_APP_BUNDLE_ID='gold rocket' dry "$WORK/rocket"); then
 else
 	pass "a malformed bundle id is refused"
 fi
+tauri=$(bash "$TAURI_BUILD" --dry-run "$WORK/rocket-wt" 2>&1)
+[ "$(grep -v '^app:' <<<"$tauri")" = "$(grep -v '^app:' <<<"$rocket")" ] &&
+	pass "the Tauri shell builds the same app for the same project" ||
+	fail "the Tauri shell would build: $tauri"
 if out=$(dry "$WORK/bare"); then
 	fail "a checkout with no config still built: $out"
 else

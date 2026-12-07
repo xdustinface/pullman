@@ -153,4 +153,12 @@ grep -q "process.standardInput = lifelinePipe" "$SHELL_SRC" \
 	&& pass "and hands it the pipe the guarantee depends on" \
 	|| fail "the shell does not give the child the lifeline pipe"
 
+RUST_SRC="$PKG/shell/tauri/src/main.rs"
+grep -q -- '"--exit-with-parent"' "$RUST_SRC" \
+	&& pass "the Tauri shell starts its board with the flag" \
+	|| fail "the Tauri shell does not pass --exit-with-parent"
+grep -q '\.stdin(Stdio::piped())' "$RUST_SRC" \
+	&& pass "and holds a pipe on its stdin" \
+	|| fail "the Tauri shell does not give the child a stdin pipe to hold"
+
 finish
