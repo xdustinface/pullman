@@ -11,6 +11,7 @@ import calendar
 import json
 import re
 import shutil
+import subprocess
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -98,7 +99,15 @@ def _read_codex_models() -> list[tuple[str, str]]:
         catalog = json.loads((CODEX_HOME / "models_cache.json").read_text("utf-8"))
     except (OSError, ValueError):
         return []
-    models = catalog.get("models") if isinstance(catalog, dict) else None
+    if not isinstance(catalog, dict):
+        return []
+    written_by = _version(str(catalog.get("client_version") or ""))
+    running = _codex_version()
+    if written_by and running and written_by > running:
+        # A newer Codex on this machine (the desktop app, its background server) wrote the
+        # catalog. Its new models are refused for the older CLI the board launches.
+        return []
+    models = catalog.get("models")
     found = []
     for entry in models if isinstance(models, list) else []:
         if not isinstance(entry, dict) or entry.get("visibility") != "list":
@@ -107,6 +116,38 @@ def _read_codex_models() -> list[tuple[str, str]]:
         if isinstance(slug, str) and CODEX_MODEL_RE.fullmatch(slug):
             found.append((CODEX_PREFIX + slug, str(entry.get("display_name") or slug)))
     return found
+
+
+_VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+_CLI_VERSION: dict[tuple[str, int], tuple[int, ...] | None] = {}
+
+
+def _version(text: str) -> tuple[int, ...] | None:
+    found = _VERSION_RE.search(text)
+    return tuple(int(part) for part in found.groups()) if found else None
+
+
+def _codex_version() -> tuple[int, ...] | None:
+    """Returns the version of the Codex CLI the board launches, or None when unknown.
+
+    Asked once per installed binary, so an upgrade is noticed without running it on every poll.
+    """
+    path = shutil.which(_COMMANDS[CODEX].split()[0])
+    if path is None:
+        return None
+    try:
+        key = (path, Path(path).resolve().stat().st_mtime_ns)
+    except OSError:
+        return None
+    if key not in _CLI_VERSION:
+        try:
+            done = subprocess.run(  # noqa: S603 - fixed argv
+                [path, "--version"], capture_output=True, text=True, timeout=10, check=False
+            )
+            _CLI_VERSION[key] = _version(done.stdout) if done.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError):
+            _CLI_VERSION[key] = None
+    return _CLI_VERSION[key]
 
 
 def of_conversation(cid: str | None) -> str:

@@ -93,6 +93,19 @@ if only != both or agents.of_model(None) != "claude":
 neither = offered("no-such-claude-here", "no-such-codex-here")
 if neither != (list(settings.MODELS), "Claude default"):
     raise SystemExit("with neither found, the board stopped offering Claude: " + repr(neither))
+bin_dir = home / "bin"
+bin_dir.mkdir()
+cli = bin_dir / "codex-cli"
+cli.write_text("#!/bin/sh\necho codex-cli 0.162.0\n")
+cli.chmod(0o755)
+def catalog_from(client):
+    (agents.CODEX_HOME / "models_cache.json").write_text(json.dumps({"client_version": client, "models": [
+        {"slug": "gpt-6-luna", "display_name": "GPT-6-Luna", "visibility": "list"}]}))
+    return offered("python3", str(cli))[0][-1]
+if catalog_from("0.174.0") != "codex":
+    raise SystemExit("a catalog a newer Codex wrote offered models the installed CLI cannot run")
+if catalog_from("0.162.0") != "codex:gpt-6-luna" or catalog_from("0.150.1") != "codex:gpt-6-luna":
+    raise SystemExit("a catalog the installed CLI can run was dropped")
 (agents.CODEX_HOME / "models_cache.json").write_text("not json")
 agents.adopt("python3", "python3")
 if [c["id"] for c in settings.model_choices()][-1] != "codex":
