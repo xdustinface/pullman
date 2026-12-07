@@ -351,8 +351,9 @@ def _problems(cfg: config.BoardConfig) -> dict[str, str]:
     if cfg.accounts is not None:
         note("accounts", _program_problem(str(cfg.accounts.command)))
     if cfg.trunk_red is not None:
-        script = _program_problem(cfg.trunk_red.script, todos.main_checkout(root))
-        note("trunk_red", _program_problem("python3") or script)
+        script = todos.main_checkout(root) / cfg.trunk_red.script
+        problem = None if script.is_file() else f"{script} does not exist"
+        note("trunk_red", _program_problem("python3") or problem)
     if cfg.coordinator is not None:
         note("coordinator", _command_problem(cfg.claude.command))
     if cfg.gate is not None and cfg.gate.run is not None:

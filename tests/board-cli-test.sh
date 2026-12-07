@@ -184,9 +184,9 @@ cat >>"$CFG" <<'EOF'
 command = "tools/accounts"
 
 [trunk_red]
-script = "scripts/trunk-red.py"
+script = "trunk-red.py"
 EOF
-mkdir -p "$REPO/scripts" && touch "$REPO/scripts/trunk-red.py"
+touch "$REPO/trunk-red.py"
 out="$(cd "$REPO" && pullman doctor --json 2>&1)"
 rc=$?
 [ "$rc" = 1 ] && pass "exit 1 when a configured script is missing" || fail "doctor exited $rc: $out"
