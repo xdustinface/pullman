@@ -21,6 +21,13 @@ function baseChip(pr) {
   return ` <span class="basechip${stacked ? " stacked" : ""}">→ ${esc(pr.base)}</span>`;
 }
 
+/* Who opened the pull request. Named only while more than one person has one open,
+   since on a one-author board it would repeat the same login on every card. */
+function authorMark(pr) {
+  if (!SHOW_AUTHORS || !pr.author) return "";
+  return ` · <span title="Opened by ${esc(pr.author)}">${esc(pr.author)}</span>`;
+}
+
 /* A draft, with the button that marks it ready for review when it is the viewer's own. */
 function draftMark(pr) {
   if (!pr.draft) return "";
@@ -131,7 +138,7 @@ function prCard(pr, extraClass, note) {
       style="cursor:pointer" title="${esc(feature("gate_verdicts") || feature("check_verdicts") ? pr.verdict_detail : pr.title)}">
     <div class="n"><button
       class="pinbtn${pinned ? " on" : ""}" data-pr-pin="${pr.number}"
-      title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_GLYPH}</button>${prNumber(pr.number)}${draftMark(pr)}${baseChip(pr)}${conflictChip(pr)}</div>
+      title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_GLYPH}</button>${prNumber(pr.number)}${authorMark(pr)}${draftMark(pr)}${baseChip(pr)}${conflictChip(pr)}</div>
     <h5>${esc(pr.title)}</h5>
     ${note ? `<div class="why">${esc(note)}</div>` : ""}
     ${branchLine(pr)}
@@ -154,6 +161,9 @@ let STACKED_HIDDEN = false;
 // Whether the queue shows only the pull requests waiting on the reader's review.
 // A per-reader choice that, like the stale column, is not remembered across loads.
 let REVIEW_ONLY = false;
+
+// Whether the cards name their author. Set on every draw of the columns.
+let SHOW_AUTHORS = false;
 
 function isStacked(p) {
   return !!p.base && !isTrunk(p.base);
@@ -433,6 +443,9 @@ function renderQueueColumns() {
   }
   const data = gh.data || {};
   const reviewing = REVIEW_ONLY && feature("to_review");
+  // The review list's note already says whose each card is.
+  SHOW_AUTHORS = !reviewing && new Set((STATE.pulls || [])
+    .filter(p => (!p.state || p.state === "OPEN") && p.author).map(p => p.author)).size > 1;
   el("buckets").classList.toggle("reviewonly", reviewing);
   el("h-ready").textContent = reviewing ? "To review" : "Review";
   el("stale-toggle").hidden = reviewing;
