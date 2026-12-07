@@ -80,19 +80,27 @@ def save(values: dict) -> None:
     write_json(_path(), values, pretty=True)
 
 
+def store(key: str, value: object) -> None:
+    """Writes one preference, or removes it for `None`, keeping every other one.
+
+    Every setter goes through here with a value its `clean_*` check already passed.
+    """
+    values = load()
+    if value is None:
+        values.pop(key, None)
+    else:
+        values[key] = value
+    save(values)
+
+
 def model() -> str | None:
     """The board's default model, or `None` to leave the flag off."""
     return clean_model(load().get("model"))
 
 
 def set_model(value: object) -> str | None:
-    values = load()
     chosen = clean_model(value)
-    if chosen:
-        values["model"] = chosen
-    else:
-        values.pop("model", None)
-    save(values)
+    store("model", chosen)
     return chosen
 
 
@@ -109,9 +117,7 @@ def prompts() -> str | None:
 def set_prompts(value: object) -> str:
     if value not in PROMPTS:
         raise ValueError(f"prompts must be one of {', '.join(PROMPTS)}")
-    values = load()
-    values["prompts"] = value
-    save(values)
+    store("prompts", value)
     return value
 
 
@@ -133,14 +139,9 @@ def lane_total(pool_total: int) -> int:
 
 
 def set_lane_total(value: object, pool_total: int) -> int | None:
-    values = load()
     chosen = clean_lanes(value, pool_total)
-    if chosen is None or chosen == pool_total:
-        # Storing the default would pin the count if the pool were resized.
-        values.pop("lanes", None)
-    else:
-        values["lanes"] = chosen
-    save(values)
+    # Storing the default would pin the count if the pool were resized.
+    store("lanes", None if chosen == pool_total else chosen)
     return chosen
 
 
@@ -184,15 +185,11 @@ def editor() -> str | None:
 
 def set_editor(value: object) -> str | None:
     """Stores an installed editor, or clears the choice for `None` or an empty value."""
-    values = load()
     if value:
         found = editor_app(value)
         if found is None:
             raise ValueError(f"{value!r} is not an editor the board can open")
         if not platforms.app_installed(found[1]):
             raise ValueError(f"{found[0]} is not installed on this machine")
-        values["editor"] = value
-    else:
-        values.pop("editor", None)
-    save(values)
+    store("editor", value or None)
     return editor()
