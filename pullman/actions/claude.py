@@ -214,12 +214,18 @@ def session_agent(pr: str, kind: str) -> str:
 
 
 def next_agent(pr: str, kind: str, model: object) -> str:
-    """Returns the agent a launch of this kind starts when it resumes nothing."""
+    """Returns the agent a launch of this kind starts when it resumes nothing.
+
+    A waiting Codex launch is resumed once Codex wrote its conversation, and otherwise
+    started again only while a Codex model is still picked.
+    """
     try:
-        waiting = workflow.codex_launch(pr, kind) is not None
+        launch = workflow.codex_launch(pr, kind)
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
-    return agents.CODEX if waiting else _agent_for(kind, model)
+    if launch is not None and agents.find_launched(launch) is not None:
+        return agents.CODEX
+    return _agent_for(kind, model)
 
 
 def _codex_launch(model: object = None, resume: str | None = None) -> str:
@@ -367,10 +373,15 @@ def _record_conversation(
     launch = None if cid or fresh else workflow.codex_launch(pr, kind)
     if launch is not None:
         found = agents.find_launched(launch)
-        if found is None:
+        if found is not None:
+            workflow.set_claude_id(pr, kind, found)
+        elif _agent_for(kind, model) == agents.CODEX:
             # Codex never wrote it, so it starts again under the same launch record.
             return f"{_codex_launch(model)}{first}", cwd, None
-        workflow.set_claude_id(pr, kind, found)
+        else:
+            # Claude is picked now. The id recorded before that launch is older than the
+            # launch, so a new Claude conversation starts instead of resuming it.
+            fresh = True
     cid = cid or (None if fresh else workflow.claude_id(pr, kind))
     forget_launch = partial(workflow.clear_codex_launch, pr, kind)
     # A conversation resumes in the agent that holds it, whatever is picked now.

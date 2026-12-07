@@ -182,14 +182,36 @@ settings.set_model("codex")
 actions.claude._claude_command("9", "main", tree, False)
 at = workflow.codex_launch("9", "main")["at"]
 time.sleep(0.01)
-settings.set_model("opus")
+settings.set_model("codex:gpt-6-luna")
 line, _ = actions.claude._claude_command("9", "main", tree, False)
-if run(line) != ["codex"] or workflow.codex_launch("9", "main")["at"] != at:
+if run(line) != ["codex", "-m", "gpt-6-luna"] or workflow.codex_launch("9", "main")["at"] != at:
     raise SystemExit("relaunched " + repr(run(line)) + " and moved the launch time")
 cid = rollout(tree, "late first message")
+settings.set_model("opus")
 line, _ = actions.claude._claude_command("9", "main", tree, False)
 if run(line) != ["codex", "resume", cid.split(":")[1]]:
     raise SystemExit("the written conversation was not resumed: " + repr(run(line)))
+print("ok")'
+
+probe "a launch Codex never wrote gives way to a new Claude conversation once Claude is picked" '
+older = str(uuid.uuid4())
+workflow.set_claude_id("12", "main", older)
+transcript = actions.claude._conversation_path(tree, older)
+transcript.parent.mkdir(parents=True, exist_ok=True)
+transcript.write_text("{}\n")
+settings.set_model("codex")
+actions.claude._claude_command("12", "main", tree, True)
+if workflow.codex_launch("12", "main") is None:
+    raise SystemExit("the Codex launch was not recorded")
+settings.set_model("opus")
+if actions.claude.next_agent("12", "main", None) != "claude":
+    raise SystemExit("the next launch is still taken for Codex")
+line, _ = actions.claude._claude_command("12", "main", tree, False)
+cid = workflow.claude_id("12", "main")
+if workflow.codex_launch("12", "main") is not None or cid == older or older in line:
+    raise SystemExit("launched " + line[-160:])
+if "--session-id " + cid not in line or run(line)[0] != "claude":
+    raise SystemExit("no new Claude conversation: " + line[-160:])
 print("ok")'
 
 probe "a Codex conversation that is gone gives way to a new Claude one, never a Claude id that names Codex" '
