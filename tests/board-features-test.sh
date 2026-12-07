@@ -813,14 +813,14 @@ expect "31 checks_running active - False" "without a self-review table, a pendin
 expect "self_review comment None dev" "and the page is given no self-review comment, but still the login gh posts as"
 
 OUT=$(board_of $'[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nwaiting_label = "waiting-self-review"')
-expect "31 checks_self_review active - False" "self_review: with every other check passed, a pending self-review check waits on the author"
+expect "31 checks_self_review green - False" "self_review: with every other check passed, a pending self-review check waits on the author, in the review column but never ready"
 expect "32 checks_passed green - True" "a pending self-review check without the waiting label owes no self-review, so it is green and ready"
 expect "38 checks_passed green - True" "as is one the bot has not labelled at all"
 expect "33 checks_failed active unit False" "a failing check still fails, the self-review check not counted"
 expect "34 checks_passed active - False" "changes requested mean work is left, so it does not wait on a self-review"
 expect "35 checks_failed active PR Hygiene False" "a self-review check that failed still shows as a failure"
 expect "36 checks_passed green - False" "a draft does not wait on a self-review"
-expect "37 checks_self_review active - False" "another author's pull request waits on its self-review too"
+expect "37 checks_self_review green - False" "another author's pull request waits on its self-review too"
 expect "self_review items [\"#37 is waiting on its author's self-review\", \"#31 is waiting on its author's self-review\"]" \
 	"a pull request waiting on a self-review is listed for attention, whoever wrote it"
 expect "self_review comment /self-reviewed dev" "and the page is given the comment its button posts and the login gh posts as"
