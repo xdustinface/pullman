@@ -26,7 +26,7 @@ TICKET_FIELDS = 9
 TICKET_MARKER = "v=2"
 
 # Priority is stored as a rank (2, 1, 0) or a word. Anything else reads as `unknown`.
-# `dev-red` is the word a slot script wrote before the rename to trunk-red.
+# `dev-red` is the word a slot script wrote before the rename to trunk-red, read until publication.
 PRIORITY_NAMES = {
     "2": "trunk-red",
     "1": "high",
