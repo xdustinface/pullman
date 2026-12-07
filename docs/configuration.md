@@ -314,7 +314,7 @@ A broken trunk: the repo's record of claims against it, and optionally a session
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `script` | required | A script that answers `--repo <checkout> list --json` with the open claims. It runs in the main checkout |
-| `lead` | `false` | Keep one Claude session, `<name>-dev-red-lead`, fixing every open claim. It restarts with a growing delay if it dies |
+| `lead` | `false` | Keep one Claude session, `<name>-trunk-red-lead`, fixing every open claim. It restarts with a growing delay if it dies |
 | `ttl` | `15` | Seconds between reads |
 | `session_env` | `{}` | Environment variables set on the lead's launch line, such as `{ ROCKET_TRUNK_RED = "1" }` |
 
