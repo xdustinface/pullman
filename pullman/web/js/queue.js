@@ -89,7 +89,8 @@ function prNumber(number) {
     + ` title="Copy #${number}" aria-label="Copy #${number}">${COPY_GLYPH}</button>`;
 }
 
-function prCard(pr, extraClass) {
+// `note` is a line under the title, such as why the pull request waits on the reader.
+function prCard(pr, extraClass, note) {
   // A merged card stays while it has live sessions. They end on Remove, or once the board
   // finds them all at rest.
   const gone = pr.state && pr.state !== "OPEN";
@@ -130,6 +131,7 @@ function prCard(pr, extraClass) {
           : `<button class="dismiss" data-pr-dismiss="${pr.number}" title="Remove this card and end its sessions">✕</button>`
       }` : ""}</div>
     <h5>${esc(pr.title)}</h5>
+    ${note ? `<div class="why">${esc(note)}</div>` : ""}
     ${branchLine(pr)}
     ${gone ? "" : wfStrip(pr.number)}
     ${/* On a merged card too: a folded work card is the way back to its session. */
@@ -146,6 +148,10 @@ function prCard(pr, extraClass) {
 let STALE_HIDDEN = true;
 // Shown by default: a stacked pull request is live work.
 let STACKED_HIDDEN = false;
+
+// Whether the queue shows only the pull requests waiting on the reader's review.
+// A per-reader choice that, like the stale column, is not remembered across loads.
+let REVIEW_ONLY = false;
 
 function isStacked(p) {
   return !!p.base && !isTrunk(p.base);
@@ -338,6 +344,51 @@ function renderStaleToggle(count) {
   btn.setAttribute("aria-pressed", STALE_HIDDEN ? "true" : "false");
 }
 
+function toggleReview() {
+  REVIEW_ONLY = !REVIEW_ONLY;
+  renderMergeQueue();
+}
+
+function renderReviewToggle(count) {
+  const btn = el("review-toggle");
+  if (!btn) return;
+  btn.hidden = !feature("to_review");
+  btn.textContent = REVIEW_ONLY ? "Show queue" : `To review ${count}`;
+  btn.title = REVIEW_ONLY
+    ? "Show the merge queue's columns again"
+    : `Show only the ${count} pull request${count === 1 ? "" : "s"} waiting on your review`;
+  btn.setAttribute("aria-pressed", REVIEW_ONLY ? "true" : "false");
+}
+
+/* The review list in place of the columns: what `[review] command` names, each
+   card saying whose it is and why it waits on the reader. */
+function renderReviewList() {
+  const rv = panel("review");
+  const data = rv.data || {};
+  const why = data.why || {};
+  const all = STATE.review_pulls || [];
+  const scores = searchScores((el("mqq") || {}).value || "", all);
+  const pulls = !scores ? all
+    : all.filter(p => scores.has(p.number)).sort((a, b) => scores.get(b.number) - scores.get(a.number));
+  el("c-ready").textContent = pulls.length;
+  el("mq-sum").textContent = data.loading
+    ? "asking which pull requests need your review…"
+    : `${all.length} waiting on your review`;
+  let html = panelNotes(rv);
+  if (data.loading) {
+    html += `<div class="note"><b>Running the review command.</b> `
+      + `It reads every open pull request, so it can take a while.</div>`;
+  }
+  const note = p => [p.author ? `by ${p.author}` : "", why[String(p.number)] || ""]
+    .filter(Boolean).join(" · ");
+  html += pulls.length
+    ? stableOrder("toreview", pulls).map(p => prCard(p, "", note(p))).join("")
+    : scores
+      ? `<div class="empty">nothing waiting on your review matches that</div>`
+      : `<div class="empty">nothing is waiting on your review</div>`;
+  el("b-ready").innerHTML = html;
+}
+
 // Split the open pull requests into the columns, each exactly once. Pure, so the
 // invariant can be tested.
 function partitionPulls(pulls, inFlow, stackedTest) {
@@ -379,6 +430,17 @@ function renderQueueColumns() {
     return;
   }
   const data = gh.data || {};
+  const reviewing = REVIEW_ONLY && feature("to_review");
+  el("buckets").classList.toggle("reviewonly", reviewing);
+  el("h-ready").textContent = reviewing ? "To review" : "Review";
+  el("stale-toggle").hidden = reviewing;
+  renderReviewToggle((STATE.review_pulls || []).length);
+  if (reviewing) {
+    el("stacked-toggle").hidden = true;
+    holdDeckWhileReading();
+    renderReviewList();
+    return;
+  }
   // A removal waiting out its grace is drawn as already gone.
   const all = (STATE.pulls || []).filter(p => !PENDING_DISMISS.has(String(p.number))
     && !REMOVING.has(String(p.number)));

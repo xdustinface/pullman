@@ -54,11 +54,12 @@ function scoreTerm(p, term) {
 
 /* Ranks pull requests for a query, shared by every search on the page. Returns
    a Map of number to score, or null for an empty query. Every term must match,
-   so a second word narrows. A "#" is dropped, since the number is stored bare. */
-function searchScores(query) {
+   so a second word narrows. A "#" is dropped, since the number is stored bare.
+   Searches the board's own pull requests unless given others. */
+function searchScores(query, pulls) {
   const q = (query || "").replace(/#/g, "").toLowerCase().split(/\s+/).filter(Boolean);
   if (!q.length) return null;
-  const pulls = (STATE && STATE.pulls) || [];
+  pulls = pulls || (STATE && STATE.pulls) || [];
   const hits = [];
   for (const p of pulls) {
     let total = 0;

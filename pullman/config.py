@@ -242,6 +242,17 @@ class ProcessConfig:
 
 
 @dataclass(frozen=True)
+class ReviewConfig:
+    """The command that names the open pull requests waiting on the operator's review.
+
+    It prints a JSON list of `{"number": <int>, "why": "<reason>"}`.
+    """
+
+    command: tuple[str, ...]
+    ttl: float = 300.0
+
+
+@dataclass(frozen=True)
 class ExecProviderConfig:
     name: str
     command: tuple[str, ...]
@@ -474,6 +485,7 @@ class BoardConfig:
     trunk_red: TrunkRedConfig | None = None
     coordinator: CoordinatorConfig | None = None
     providers: tuple[ExecProviderConfig, ...] = field(default_factory=tuple)
+    review: ReviewConfig | None = None
     actions: ActionsConfig = field(default_factory=ActionsConfig)
     work: WorkConfig = field(default_factory=WorkConfig)
     claude: ClaudeConfig = field(default_factory=ClaudeConfig)
@@ -622,6 +634,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path, repo: Path | None = None) 
     accounts = _accounts(on["accounts"], repo_root)
     trunk_red = _trunk_red(on["trunk_red"], source)
     coordinator = _coordinator(on["coordinator"])
+    review = _review(on["review"], github, source)
     providers = tuple(
         _exec_provider(entry, i, source)
         for i, entry in enumerate(table.get("providers", []))
@@ -653,6 +666,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path, repo: Path | None = None) 
         trunk_red=trunk_red,
         coordinator=coordinator,
         providers=providers,
+        review=review,
         actions=_actions(table.get("actions"), source),
         work=_work(table.get("work"), source),
         claude=_claude(table.get("claude"), repo_root, source),
@@ -720,6 +734,7 @@ SECTIONS = (
     "accounts",
     "trunk_red",
     "coordinator",
+    "review",
 )
 
 
@@ -1240,6 +1255,17 @@ def _command(table: dict, where: str) -> tuple[str, ...]:
     if not isinstance(command, list) or not command or not all(isinstance(c, str) for c in command):
         raise ConfigError(f"{where}: command must be a non-empty list of strings")
     return tuple(_expand(c) for c in command)
+
+
+def _review(table: object, github: GitHubConfig | None, source: Path | None) -> ReviewConfig | None:
+    where = f"{source or '<config>'} [review]"
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where} must be a table")
+    if github is None:
+        raise ConfigError(f"{where} needs [github], which reads the pull requests it names")
+    return ReviewConfig(command=_command(table, where), ttl=float(table.get("ttl", 300)))
 
 
 def _exec_provider(table: object, index: int, source: Path | None) -> ExecProviderConfig:

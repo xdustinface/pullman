@@ -694,6 +694,175 @@ JS
 	expect "unknown false" "and calls nothing stacked while the trunk is unknown"
 fi
 
+section "[review]: the pull requests waiting on the operator's review"
+
+OUT=$(py '
+github = "name = \"rocket\"\n[github]\nrepo = \"a/b\"\n"
+print("on", "to_review" in on(load(github + "[review]\ncommand = [\"x\"]\n")))
+print("off", "to_review" in on(load(github + "[review]\nenabled = false\ncommand = [\"x\"]\n")))
+for name, text in (
+    ("no github", "name = \"rocket\"\n[review]\ncommand = [\"x\"]\n"),
+    ("string", github + "[review]\ncommand = \"x\"\n"),
+    ("empty", github + "[review]\ncommand = []\n"),
+    ("missing", github + "[review]\nttl = 5\n"),
+):
+    try:
+        load(text)
+        print(name, "loaded")
+    except config.ConfigError as exc:
+        print(name, "refused:", str(exc).split("[review]", 1)[1].lstrip(": "))
+')
+expect "on True" "[review] turns on the review switch"
+expect "off False" "and enabled = false turns it off"
+expect "no github refused: needs [github], which reads the pull requests it names" "a review command without [github] is refused"
+expect "string refused: command must be a non-empty list of strings" "a command that is a plain string is refused"
+expect "empty refused: command must be a non-empty list of strings" "an empty command is refused"
+expect "missing refused: missing required key 'command'" "a section without a command is refused"
+
+OUT=$(py '
+from pullman.providers.review import flagged, MAX_FLAGGED
+def check(name, payload):
+    try:
+        print(name, flagged(payload))
+    except ValueError as exc:
+        print(name, "refused:", exc)
+check("good", [{"number": 5, "why": " approved "}, {"number": 6}, {"number": 5, "why": "again"}, {"number": 7, "why": ""}])
+check("object", {"number": 5})
+check("bool", [{"number": True}])
+check("string", [{"number": "5"}])
+check("zero", [{"number": 0}])
+check("why", [{"number": 5, "why": 3}])
+check("bare", [5])
+check("many", [{"number": n + 1} for n in range(MAX_FLAGGED + 1)])
+')
+expect "good [{'number': 5, 'why': 'approved'}, {'number': 6, 'why': None}, {'number': 7, 'why': None}]" \
+	"a review list keeps each pull request once, its first reason trimmed, and an empty reason as none"
+expect "object refused: the answer must be a JSON list" "an answer that is not a list is refused"
+expect "bool refused: entry #1 number must be a pull request number" "a number that is a boolean is refused"
+expect "string refused: entry #1 number must be a pull request number" "a number written as a string is refused"
+expect "zero refused: entry #1 number must be a pull request number" "a number that cannot be a pull request is refused"
+expect "why refused: entry #1 why must be a string" "a reason that is not a string is refused"
+expect "bare refused: entry #1 must be an object" "a bare number is refused"
+expect "many refused: the answer names 201, more than 200" "a runaway answer is refused rather than drawn"
+
+# The fake `gh` answers with the author's own pull requests when asked for them
+# and with every author's otherwise, so a review list read from the wrong one shows.
+mkdir -p "$WORK/rbin"
+cat >"$WORK/rbin/gh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$GH_ARGS"
+case " $* " in
+*" --author "*) cat "$GH_MINE" ;;
+*) cat "$GH_ALL" ;;
+esac
+SH
+chmod +x "$WORK/rbin/gh"
+python3 - "$WORK" <<'PY'
+import json, pathlib, sys
+work = pathlib.Path(sys.argv[1])
+def pull(number, author):
+    return {"number": number, "title": f"pull {number}", "url": f"https://example.invalid/{number}",
+            "headRefName": f"feat/{number}", "headRefOid": f"{number:040d}", "baseRefName": "main",
+            "isDraft": False, "author": {"login": author}, "createdAt": "2026-07-01T00:00:00Z",
+            "updatedAt": "2099-07-20T00:00:00Z", "mergeable": "MERGEABLE", "labels": [],
+            "additions": 1, "deletions": 0, "statusCheckRollup": [], "state": "OPEN"}
+mine = [pull(41, "me")]
+(work / "mine.json").write_text(json.dumps(mine))
+(work / "all.json").write_text(json.dumps(mine + [pull(42, "ann"), pull(43, "bo"), pull(44, "cy")]))
+# 45 is no longer open, as when it merged after the command last ran.
+(work / "flagged.json").write_text(json.dumps([{"number": 43, "why": "approved, self-reviewed"}, {"number": 42}, {"number": 45}]))
+PY
+printf '#!/bin/sh\npwd >"%s/review-cwd"\ncat "%s/flagged.json"\n' "$WORK" "$WORK" >"$WORK/flag.sh"
+printf '#!/bin/sh\necho "no token" >&2\nexit 3\n' >"$WORK/broken.sh"
+chmod +x "$WORK/flag.sh" "$WORK/broken.sh"
+
+review_board() {
+	EXTRA="$1" GH_ALL="$WORK/all.json" GH_MINE="$WORK/mine.json" GH_ARGS="$WORK/review-args" \
+		PATH="$WORK/rbin:$PATH" TMPDIR="$WORK" py '
+import os
+from pullman import snapshot
+board = snapshot.Board(load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\ncache_seconds = 0\n" + os.environ["EXTRA"]))
+snap = board.snapshot(blocking=True)
+panel = snap["panels"]["review"]
+print("pulls", [p["number"] for p in snap["pulls"]])
+print("review", [(p["number"], p["author"]) for p in snap["review_pulls"]])
+print("panel", panel["present"], (panel["data"] or {}).get("why"), (panel["data"] or {}).get("missing"), panel["error"])
+asked = pathlib.Path(os.environ["GH_ARGS"]).read_text().splitlines()
+print("asked", sum("--author" in a for a in asked), sum("--author" not in a for a in asked))
+print("lookup", (board.pull("42") or {}).get("number"), (board.pull("41") or {}).get("number"), board.pull("44"))
+board.close()
+'
+}
+
+: >"$WORK/review-args"
+OUT=$(review_board $'author = "@me"\n[review]\ncommand = ["'"$WORK"$'/flag.sh"]\nttl = 0')
+expect "pulls [41]" "with an author set, the board's own list stays the author's"
+expect "review [(43, 'bo'), (42, 'ann')]" "and the review list holds the named pull requests, read from every author's, newest first"
+expect "panel True {'43': 'approved, self-reviewed'} [45] None" "the panel carries each reason, and names one no longer open rather than drawing it"
+expect "lookup 42 41 None" "a pull request waiting on review opens like the board's own, and one never named does not"
+expect "asked 1 1" "the author's list and every author's are each read once"
+if [ "$(cat "$WORK/review-cwd")" = "$(cd "$WORK/repo" && pwd -P)" ]; then
+	pass "the review command runs in the main checkout"
+else
+	fail "the review command ran in $(cat "$WORK/review-cwd")"
+fi
+
+: >"$WORK/review-args"
+OUT=$(review_board $'[review]\ncommand = ["'"$WORK"$'/flag.sh"]\nttl = 0')
+expect "review [(43, 'bo'), (42, 'ann')]" "with no author, the review list comes from the board's own list"
+expect "asked 0 1" "and gh is asked only once"
+
+OUT=$(review_board $'author = "@me"\n[review]\ncommand = ["'"$WORK"$'/broken.sh"]\nttl = 0')
+expect "review []" "a failing review command lists nothing"
+if printf '%s\n' "$OUT" | contains -F "no token"; then pass "and the panel says why it failed"; else fail "the failure is not reported: $OUT"; fi
+
+OUT=$(review_board 'author = "@me"')
+expect "review []" "a board without [review] has no review list"
+expect "panel False None None None" "and its review panel is absent"
+
+if have node "the review list cannot be drawn"; then
+	draw_review() {
+		page_js - --search "$1" 2>&1 <<'JS'
+STATE = makeFixture(false);
+const nums = id => [...el(id).innerHTML.matchAll(/prnum">#(\d+)</g)].map(m => m[1]).join(",") || "none";
+const show = tag => console.log(tag, el("review-toggle").hidden, JSON.stringify(el("review-toggle").textContent),
+  String(el("buckets").classList).includes("reviewonly"), el("h-ready").textContent, el("stale-toggle").hidden, nums("b-ready"));
+renderQueueColumns();
+show("off");
+toggleReview();
+show("on");
+console.log("why", el("b-ready").innerHTML.includes('<div class="why">by alice · approved by manki-review, self-reviewed</div>'),
+  JSON.stringify(el("mq-sum").textContent), el("c-ready").textContent);
+el("mqq").value = "address";
+renderQueueColumns();
+show("search");
+el("mqq").value = "nothing like it";
+renderQueueColumns();
+console.log("nomatch", /matches that/.test(el("b-ready").innerHTML));
+el("mqq").value = "";
+STATE.review_pulls = [Object.assign({}, STATE.review_pulls[0], { author: "<b>x</b>" })];
+renderQueueColumns();
+console.log("escaped", el("b-ready").innerHTML.includes("by &lt;b&gt;x&lt;/b&gt;"));
+STATE.review_pulls = [];
+renderQueueColumns();
+console.log("empty", /nothing is waiting on your review/.test(el("b-ready").innerHTML));
+toggleReview();
+show("back");
+JS
+	}
+	OUT=$(draw_review '?fixture=1')
+	expect 'off false "To review 2" false Review false 412,409' "the switch names how many wait on review, and the queue is drawn as usual"
+	expect 'on false "Show queue" true To review true 431,427' "switched on, the columns become one list of the pull requests waiting on review"
+	expect 'why true "2 waiting on your review" 2' "each card says whose it is and why it waits, and the header counts them"
+	expect 'search false "Show queue" true To review true 427' "search narrows the review list"
+	expect "nomatch true" "and says when nothing in it matches"
+	expect "escaped true" "the note is escaped"
+	expect "empty true" "an empty review list says nothing is waiting"
+	expect 'back false "To review 0" false Review false 412,409' "switched off, the columns come back"
+	OUT=$(draw_review '?fixture=1&features=github')
+	expect 'off true "To review 0" false Review false 412,409' "a board without [review] draws no switch"
+fi
+
 section "the full config supplies the machine panel"
 
 # The full config supplies the reserved lanes, IDE builds and process

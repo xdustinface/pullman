@@ -29,6 +29,8 @@ def of(cfg: BoardConfig) -> dict[str, bool]:
         "gate_verdicts": cfg.verdict == "artifacts",
         "check_verdicts": cfg.verdict == "checks",
         "work_prefix": cfg.work.prefix is not None,
+        # Not `review`, which is the Review action's button.
+        "to_review": cfg.review is not None,
     }
     on["machine"] = on["lanes"] or on["leases"] or on["processes"] or on["providers"]
     for key in ACTION_KEYS:

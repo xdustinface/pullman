@@ -23,7 +23,7 @@ function makeFixture(calm) {
   // Every feature is on unless `?features=a,b` names a subset.
   const ALL_FEATURES = ["github", "worktrees", "lanes", "leases", "processes", "providers", "appruns",
     "app_run", "app_pair", "accounts", "trunk_red", "coordinator", "gate", "gate_verdicts", "work_prefix", "machine",
-    "review", "fix", "converge", "rebase", "merge"];
+    "to_review", "review", "fix", "converge", "rebase", "merge"];
   const only = qs("features");
   const wanted = only === null ? ALL_FEATURES : only.split(",").filter(Boolean);
   const features = Object.fromEntries(ALL_FEATURES.map(f => [f, wanted.includes(f)]));
@@ -31,6 +31,7 @@ function makeFixture(calm) {
   const PANEL_FEATURE = {
     lanes: "lanes", lanes_extra: "lanes", history: "lanes", pools: "leases", processes: "processes",
     worktrees: "worktrees", github: "github", accounts: "accounts", appruns: "appruns", trunk_red: "trunk_red",
+    review: "to_review",
   };
   // `?verdict=checks` or `?verdict=none` swaps the local gate verdict source.
   const verdict = qs("verdict") || "artifacts";
@@ -43,6 +44,7 @@ function makeFixture(calm) {
     }
     if (!features.coordinator) delete snap.coordinator;
     if (!features.appruns) { snap.appRunLanes = []; snap.devices = {}; }
+    if (!features.to_review) snap.review_pulls = [];
     if (!features.providers) for (const key of Object.keys(snap.panels)) if (key.startsWith("exec:")) delete snap.panels[key];
     if (!features.lanes) snap.capabilities = {};
     for (const key of Object.keys(project.actions)) if (!features[key]) delete project.actions[key];
@@ -52,6 +54,19 @@ function makeFixture(calm) {
   };
   const extras = () => ({
     features,
+    // Other people's pull requests that `[review] command` says wait on the reader.
+    review_pulls: [
+      { number: 431, title: "fix(sync): retry a stalled header download", branch: "fix/header-retry", base: "main",
+        url: "#", draft: false, author: "alice", updated_ts: ago(h(2)), additions: 96, deletions: 14,
+        labels: ["ready-for-human"], mergeable: "MERGEABLE", behind_trunk: 2, worktree: null,
+        verdict: "no_worktree", verdict_detail: "there is no local worktree on this branch, so its gate state is unknown",
+        bucket: "green", checks: "passed", review: "REVIEW_REQUIRED" },
+      { number: 427, title: "feat(wallet): label every address it hands out", branch: "feat/address-labels", base: "main",
+        url: "#", draft: false, author: "bob", updated_ts: ago(d(1)), additions: 410, deletions: 52,
+        labels: [], mergeable: "MERGEABLE", behind_trunk: 9, worktree: null,
+        verdict: "no_worktree", verdict_detail: "there is no local worktree on this branch, so its gate state is unknown",
+        bucket: "green", checks: "passed", review: "REVIEW_REQUIRED" },
+    ],
     // What `/api/devices` would answer, since the demo has no server.
     appRunLanes: [
       { id: "web", label: "Browser", platform: "web", pr_labels: ["web"], default: true, pair: false,
@@ -79,6 +94,10 @@ function makeFixture(calm) {
     },
   });
   const extraPanels = () => ({
+    review: panelOf("review", "to review", {
+      why: { 431: "approved by manki-review, self-reviewed", 427: "approved by manki-review, self-reviewed at its head" },
+      missing: [], loading: false,
+    }, { ttl: 300 }),
     appruns: panelOf("appruns", "app runs", { runs: [
       { platform: "web", pr: 412, branch: "feat/api-search-pagination", sha: "a1b2c3d", phase: "done",
         step: "running", live: false, since: ago(m(9)), notes: [], history: [], log: ["build ok", "serving on :8080"] },

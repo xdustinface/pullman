@@ -481,8 +481,11 @@ function prActionHint(spec, pr) {
   return typed ? `${spec.hint}. Types ${typed}` : spec.hint;
 }
 
+// A pull request waiting on the reader's review opens the same view.
 function prByNumber(number) {
-  return ((STATE && STATE.pulls) || []).find(p => String(p.number) === String(number)) || null;
+  const same = p => String(p.number) === String(number);
+  return ((STATE && STATE.pulls) || []).find(same)
+    || ((STATE && STATE.review_pulls) || []).find(same) || null;
 }
 
 /* The open view lives in the URL hash so a refresh returns to it. `replaceState`

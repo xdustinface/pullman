@@ -127,6 +127,7 @@ document.addEventListener("click", ev => {
   }
   if (ev.target.closest("[data-stacked]")) { toggleStacked(); return; }
   if (ev.target.closest("[data-stale]")) { toggleStale(); return; }
+  if (ev.target.closest("[data-review-only]")) { toggleReview(); return; }
   const closed = ev.target.closest("[data-closed]");
   if (closed) { closedAction(closed.dataset.closed); return; }
   if (ev.target.closest("#askbtn")) { openAsk(false); return; }
