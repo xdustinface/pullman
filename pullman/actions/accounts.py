@@ -22,7 +22,7 @@ def account_action(
     """
     op = payload.get("op")
     if op == "refresh":
-        started = provider.refresh()
+        started = provider.refresh(codex=True)
         return ActionResult(
             True,
             0,

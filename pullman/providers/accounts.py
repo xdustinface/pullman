@@ -62,12 +62,13 @@ class AccountsProvider:
         out = run(argv, timeout=240)
         return out.strip().splitlines()[-1] if out.strip() else f"switched to {name}"
 
-    def refresh(self) -> bool:
-        """Starts a detached limits check of every account and of Codex.
+    def refresh(self, codex: bool = False) -> bool:
+        """Starts a detached limits check of every account, and with `codex` of Codex too.
 
-        False when nothing started, because every check is already running.
+        False when nothing started, because every check is already running. Codex is
+        asked only on request, since its check starts a `codex app-server`.
         """
-        started = self.codex.check() if _codex_installed() else False
+        started = self.codex.check() if codex and _codex_installed() else False
         if self.refreshing():
             return started
         self._refresh = subprocess.Popen(  # noqa: S603 - the command is the board's config

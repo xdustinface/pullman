@@ -445,14 +445,18 @@ def settle():
         if not provider.read()["refreshing"]:
             return
         time.sleep(0.05)
-if not provider.refresh() or not provider.read()["refreshing"]:
+provider.refresh()
+if provider.read()["codex"]["checking"]:
+    raise SystemExit("the automatic refresh started Codex")
+settle()
+if not provider.refresh(codex=True) or not provider.read()["refreshing"]:
     raise SystemExit("the refresh did not start")
 settle()
 got = provider.read()["codex"]
 if got["limits"]["seven_day"]["used_percentage"] != 64.0 or got["plan_type"] != "pro":
     raise SystemExit("the live check is not newer than the rollout: " + repr(got))
 os.environ["FAKE_CODEX"] = "refuse"
-provider.refresh()
+provider.refresh(codex=True)
 settle()
 got = provider.read()["codex"]
 if "not signed in" not in (got["check_failed"] or "") or got["limits"]["seven_day"]["used_percentage"] != 64.0:
