@@ -808,15 +808,15 @@ function pathLinks(row) {
 
 /* Hands a path to one of the board's desktop actions and toasts its answer.
    `failed` opens the toast when the board gives no reason of its own. */
-async function postPath(route, path, failed) {
+async function postJson(route, payload, failed) {
   try {
     const res = await fetch(route, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path }),
+      body: JSON.stringify(payload),
     });
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) toast(body.message || path);
+    if (res.ok && body.ok) toast(body.message || "done");
     else toast(body.error || `${failed} (${res.status})`, null, true);
   } catch (err) {
     toast(`${failed}: ${err}`, null, true);
@@ -824,7 +824,7 @@ async function postPath(route, path, failed) {
 }
 
 function revealPath(path) {
-  return postPath("/api/reveal", path, "that path could not be shown");
+  return postJson("/api/reveal", { path }, "that path could not be shown");
 }
 
 function closeTerminal() {
