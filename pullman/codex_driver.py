@@ -522,6 +522,10 @@ class CodexDriver:
 
     def detach(self) -> None:
         self._close()
+        # A private app-server runs the conversation itself, so closing it ends the conversation.
+        if self.transport == "stdio":
+            self.turn = None
+            self._set_state("exited")
 
     def stop(self) -> None:
         if self._proc is not None:

@@ -58,7 +58,7 @@ Each command is one JSON object with `command` naming it. `dispatch` in `agent_d
 | `approve` | `request`, `decision`, `answers`? | Answers an `approval.request` with `accept`, `accept_session`, `decline` or `cancel`. A question takes `answers` as `{question id: answer or list of answers}`. |
 | `set_model` | `model` | Picks the model for the next turn, as the board names models (`codex`, `codex:<model>`, or a Claude model). |
 | `set_mode` | `mode` | Changes how the agent asks for permission, from the next turn on (see below). |
-| `detach` | | Stops listening and leaves the conversation where it is. The next `open` of the session reattaches. |
+| `detach` | | Stops listening and leaves the conversation where it is. The next `open` of the session reattaches. A Codex session on its own private app-server has no daemon to keep the conversation, so its process ends, a running turn is lost and the state becomes `exited`. |
 | `stop` | | Ends the conversation's process. The state becomes `exited`. |
 | `history` | `after`? | Answers the logged events whose `seq` is above `after`. |
 
