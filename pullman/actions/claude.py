@@ -278,7 +278,7 @@ def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -
     if name:
         extra += f" --name {shlex.quote(name)}"
     # Applied here so an account-switch relaunch keeps it too.
-    env = _LEAD_ENV if kind == sessions.TRUNK_RED_KIND else ""
+    env = _LEAD_ENV if kind in (sessions.TRUNK_RED_KIND, sessions.OLD_TRUNK_RED_KIND) else ""
     return f"{board_env()} {CLAUDE_ENV_GUARD}{env} {claude_cmd()}{_model_flag(model)}{extra}"
 
 

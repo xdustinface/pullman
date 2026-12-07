@@ -26,15 +26,17 @@ TICKET_FIELDS = 9
 TICKET_MARKER = "v=2"
 
 # Priority is stored as a rank (2, 1, 0) or a word. Anything else reads as `unknown`.
+# `dev-red` is the word a slot script wrote before the rename to trunk-red.
 PRIORITY_NAMES = {
-    "2": "dev-red",
+    "2": "trunk-red",
     "1": "high",
     "0": "normal",
-    "dev-red": "dev-red",
+    "trunk-red": "trunk-red",
+    "dev-red": "trunk-red",
     "high": "high",
     "normal": "normal",
 }
-PRIORITY_RANK = {"dev-red": 0, "high": 1, "normal": 2}
+PRIORITY_RANK = {"trunk-red": 0, "high": 1, "normal": 2}
 NORMAL_RANK = PRIORITY_RANK["normal"]
 
 

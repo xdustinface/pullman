@@ -20,14 +20,19 @@ WORK_KIND = "work"
 # Sessions that belong to no card, each with one fixed name `<board>-<id>` outside both
 # namespaces, so no PR teardown or card reap can match it. Changing the trunk-red kind or id
 # would orphan a running lead, whose conversation is stored under them.
-TRUNK_RED_KIND = "devred"
-TRUNK_RED_ID = "dev-red-lead"
+TRUNK_RED_KIND = "trunkred"
+TRUNK_RED_ID = "trunk-red-lead"
+# The lead's kind and id before the rename, read until publication. A lead still running under
+# them stays the lead, so it is neither reaped nor joined by a second one.
+OLD_TRUNK_RED_KIND = "devred"
+OLD_TRUNK_RED_ID = "dev-red-lead"
 ASK_KIND = "ask"
 ASK_ID = "ask"
 COORD_KIND = "coordinator"
 COORD_ID = "coordinator"
 FIXED = {
     TRUNK_RED_KIND: TRUNK_RED_ID,
+    OLD_TRUNK_RED_KIND: OLD_TRUNK_RED_ID,
     ASK_KIND: ASK_ID,
     COORD_KIND: COORD_ID,
 }
