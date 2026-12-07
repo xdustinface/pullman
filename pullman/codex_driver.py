@@ -377,6 +377,7 @@ class CodexDriver:
         self._channel: _Lines | _WebSocket | None = None
         self._lock = threading.Lock()
         self._next_id = 0
+        self._conn = ""
         self._waiting: dict[int, list] = {}
         self._pending: dict[str, tuple] = {}
         self._stderr: collections.deque[str] = collections.deque(maxlen=20)
@@ -593,6 +594,7 @@ class CodexDriver:
         except OSError as exc:
             raise AgentError(f"could not start {argv[0]}: {exc.strerror or exc}") from exc
         self._proc = proc
+        self._conn = os.urandom(4).hex()
         self._stderr.clear()
         threading.Thread(target=self._drain, args=(proc,), daemon=True).start()
         connection = channel(_Pipe(proc))
@@ -618,7 +620,7 @@ class CodexDriver:
     def _close(self) -> None:
         proc, self._proc, self._channel = self._proc, None, None
         self._fail_waiting("the connection to Codex was closed")
-        self._pending.clear()
+        self._drop_pending()
         if proc is None:
             return
         with contextlib.suppress(OSError):
@@ -636,6 +638,12 @@ class CodexDriver:
         for waiter in waiting.values():
             waiter[1] = {"error": {"message": reason}}
             waiter[0].set()
+
+    def _drop_pending(self) -> None:
+        """Logs every unanswered request as resolved, since a closed connection cannot answer it."""
+        pending, self._pending = self._pending, {}
+        for key in pending:
+            self._emit("approval.resolved", request=key, decision=None)
 
     def _send(self, message: dict) -> None:
         channel = self._channel
@@ -692,7 +700,7 @@ class CodexDriver:
             reason = self._gone(proc, "Codex's app-server exited")
             self._proc = self._channel = None
             self._fail_waiting(reason)
-            self._pending.clear()
+            self._drop_pending()
             self.turn = None
             # Before a conversation opens, the failed request reports the exit itself.
             if self.thread is not None:
@@ -766,7 +774,7 @@ class CodexDriver:
             return
         if params.get("threadId") not in (None, self.thread):
             return
-        key = str(rpc_id)
+        key = self._request_key(rpc_id)
         self._pending[key] = (rpc_id, method, params)
         fields = {
             "request": key,
@@ -797,6 +805,10 @@ class CodexDriver:
         if params.get("reason"):
             fields["reason"] = params["reason"]
         self._emit("approval.request", **fields)
+
+    def _request_key(self, rpc_id) -> str:
+        """Returns the page's key for a Codex request. Codex numbers them anew per connection."""
+        return f"{self._conn}-{rpc_id}"
 
     def _on_notification(self, method: str, params: dict) -> None:
         if params.get("threadId") not in (None, self.thread):
@@ -838,7 +850,7 @@ class CodexDriver:
         elif method == "account/rateLimits/updated":
             self._emit("usage", limits=_limits(params.get("rateLimits")))
         elif method == "serverRequest/resolved":
-            key = str(params.get("requestId"))
+            key = self._request_key(params.get("requestId"))
             if self._pending.pop(key, None) is not None:
                 self._emit("approval.resolved", request=key, decision=None)
         elif method == "error":

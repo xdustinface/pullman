@@ -319,6 +319,29 @@ if [e["status"] for e in of(driver, "turn.end")] != ["completed"]:
     raise SystemExit("the turn before the exit was lost")
 print("ok")'
 
+probe "a closed connection resolves its open approvals, and the next connection never reuses their keys" '
+driver = CodexDriver("rocket-pr-6", **argvs("turn"))
+driver.open(pathlib.Path("/work/rocket"))
+driver.send("$check 7")
+old = wait_for(driver, "the approval", lambda e: e["type"] == "approval.request")
+driver.detach()
+if [(e["request"], e["decision"]) for e in of(driver, "approval.resolved")] != [(old["request"], None)]:
+    raise SystemExit("the detach left the approval open: " + repr(of(driver, "approval.resolved")))
+driver = CodexDriver("rocket-pr-6", **argvs("turn"))
+driver.open(pathlib.Path("/work/rocket"))
+driver.send("$check 7")
+new = wait_for(driver, "the new approval", lambda e: e["type"] == "approval.request" and e["request"] != old["request"])
+try:
+    driver.approve(old["request"], "accept")
+except AgentError:
+    pass
+else:
+    raise SystemExit("an approval from the closed connection answered " + new["request"])
+if any("result" in m for m in sent()):
+    raise SystemExit("answered a request: " + repr(sent()))
+driver.detach()
+print("ok")'
+
 probe "the WebSocket handshake matches the RFC, and the reader takes every frame size, unmasks, answers a ping and stops at close" '
 import types
 from pullman.codex_driver import _Pipe, _WebSocket, ws_accept, ws_frame

@@ -27,8 +27,8 @@ Every event is one JSON object with the same envelope:
 | `tool.start` | `turn`, `item`, `kind`, `title`, details | The agent started a tool call. |
 | `tool.output` | `turn`, `item`, `text` | Output the tool printed so far. |
 | `tool.end` | `turn`, `item`, `kind`, `title`, `status`, details, `backfill`? | The tool call ended: `completed`, `failed` or `declined`. |
-| `approval.request` | `request`, `kind`, `turn`, `item`, `title`, `choices`, `reason`?, details | The agent waits for a person. Answer with `approve`. |
-| `approval.resolved` | `request`, `decision` | The request was answered. `decision` is null when it was answered somewhere else, such as the agent's terminal. |
+| `approval.request` | `request`, `kind`, `turn`, `item`, `title`, `choices`, `reason`?, details | The agent waits for a person. Answer with `approve`. A `request` key is never reused within a session. |
+| `approval.resolved` | `request`, `decision` | The request was answered or can no longer be. `decision` is null when it was answered somewhere else, such as the agent's terminal, or when the connection to the agent closed first. |
 | `usage` | `tokens`, `last`, `context_window` or `limits` | Token use after a step, or the account's plan limits. |
 | `notice` | `level`, `text` | Something to show that is not part of the conversation. `level` is `info`, `warning` or `error`. |
 
