@@ -205,6 +205,15 @@ for label, screen in (('working', working), ('menu', menu), ('resting', resting)
                       ('shell', shell), ('transcript', transcript), ('blank', '')):
     print(label, attention.ready_for_a_prompt(screen))
 print('waiting-says-menu-is-ready', attention.waiting_for_a_human(menu))
+limit_menu = '''  What do you want to do?
+
+  ❯ 1. Stop and wait for limit to reset
+    2. Wait here, then continue automatically at Dec 10 at 3am
+    3. Switch to usage credits
+
+  Enter to confirm · Esc to cancel'''
+print('limit-menu', attention.ready_for_a_prompt(limit_menu), attention.choosing(limit_menu))
+print('choosing', attention.choosing(menu), attention.choosing(resting), attention.choosing(working))
 " 2>&1)
 [ "$(echo "$out" | sed -n 1p)" = "working (False, 'it is working')" ] \
     && pass "a session with a task running is refused, and told so" || fail "working: $out"
@@ -221,6 +230,13 @@ echo "$out" | sed -n 2p | contains "False, 'it is waiting on a choice" \
 [ "$(echo "$out" | sed -n 7p)" = "waiting-says-menu-is-ready True" ] \
     && pass "which is the whole point: the looser gate calls that menu ready" \
     || fail "premise: $out"
+echo "$out" | sed -n 8p | contains -F "limit-menu (False, 'it is waiting on a choice" \
+    && echo "$out" | sed -n 8p | contains -F ") True" \
+    && pass "the usage-limit menu, which says confirm rather than select, is a menu too" \
+    || fail "limit menu: $out"
+[ "$(echo "$out" | sed -n 9p)" = "choosing True False False" ] \
+    && pass "only a menu reads as choosing, never a prompt at rest or a running turn" \
+    || fail "choosing: $out"
 
 echo
 echo "== running a prompt through the session engine =="

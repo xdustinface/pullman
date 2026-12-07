@@ -520,7 +520,12 @@ def stuck(record: dict, name: str, transcript: Path | None, now: float | None = 
 
 
 def typed_but_not_sent(screen: str) -> bool:
-    """Whether text sits in the input box. Relaunching would throw it away."""
+    """Whether text sits in the input box. Relaunching would throw it away.
+
+    A menu replaces the input box, and its caret marks the chosen option, not typed text.
+    """
+    if attention.choosing(screen):
+        return False
     line = sessions.input_line(screen)
     return bool(line) and bool(line[len(sessions.PROMPT_CARET) :].strip())
 
@@ -637,8 +642,9 @@ def decide(
     """Returns the verdict for one session still owed a move, and why in plain words.
 
     Ordered so a session that can never move is reported as such, never as merely busy.
-    A session a usage limit `cut_off` skips the screen and settle checks: while it waits to
-    continue automatically, its screen can read as working, and its agents died with the turn.
+    A session a usage limit `cut_off` skips the reader, screen and settle checks: it is stalled
+    until it moves, so whoever reads it is waiting for the move too. While it waits to continue
+    automatically, its screen can read as working, and its agents died with the turn.
     """
     if ended or not running_claude:
         return DONE, "no Claude is running in it, so it starts afresh when opened"
@@ -646,7 +652,7 @@ def decide(
         return LEAVE, "it has no saved conversation to resume, so a restart would empty it"
     if not tree:
         return LEAVE, "the folder its conversation ran in is gone, so it could not be started again"
-    if reader:
+    if reader and not cut_off:
         return WAIT, "it is open in the board"
     if stuck:
         return MOVE, ""

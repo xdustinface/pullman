@@ -1295,7 +1295,17 @@ DRAFT='────
 ❯ fix the tile cache
 ────
   ⏵⏵ bypass permissions on'
-out=$(REST="$REST" WORKING="$WORKING" MENU="$MENU" DRAFT="$DRAFT" py "
+# What Claude shows once the limit stops a turn: its caret marks an option, not typed text.
+LIMIT_MENU='⏺ Teammate @law-usa-2 failed: You'"'"'ve hit your Fable limit · resets Dec 10 at 3am
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  What do you want to do?
+
+  ❯ 1. Stop and wait for limit to reset
+    2. Wait here, then continue automatically at Dec 10 at 3am
+    3. Switch to usage credits
+
+  Enter to confirm · Esc to cancel'
+out=$(REST="$REST" WORKING="$WORKING" MENU="$MENU" DRAFT="$DRAFT" LIMIT_MENU="$LIMIT_MENU" py "
 import os
 from pullman import account_moves as m
 at = dict(ended=False, running_claude=True, conversation=True, tree=True, reader=False, turn_open=False,
@@ -1317,9 +1327,11 @@ print('draft', v(screen=os.environ['DRAFT']))
 print('fresh', v(at_rest=False))
 # The reason for a session that can never move must not read like a wait.
 print('order', v(conversation=False, busy_below=True, reader=True))
-# Cut off by a usage limit: the screen and the settle time no longer hold it, nothing else changes.
-print('cut', v(cut_off=True, screen=os.environ['WORKING'], at_rest=False), v(cut_off=True, screen=os.environ['MENU']))
-print('cutkeeps', v(cut_off=True, screen=os.environ['DRAFT']), v(cut_off=True, reader=True),
+# Cut off by a usage limit: the screen, the settle time and a reader no longer hold it.
+print('cut', v(cut_off=True, screen=os.environ['WORKING'], at_rest=False), v(cut_off=True, screen=os.environ['MENU']),
+      v(cut_off=True, reader=True))
+print('cutmenu', v(cut_off=True, screen=os.environ['LIMIT_MENU']), v(screen=os.environ['LIMIT_MENU']))
+print('cutkeeps', v(cut_off=True, screen=os.environ['DRAFT']),
       v(cut_off=True, busy_below=True), v(cut_off=True, turn_open=True))
 ")
 expect() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
@@ -1337,14 +1349,17 @@ expect "menu wait" "one sitting on a menu waits, since its question would be los
 expect "draft wait" "one with a typed but unsent prompt waits"
 expect "fresh wait" "one that has only just finished waits until it has been at rest a while"
 expect "order leave" "a session that can never move says so, rather than promising a wait"
-expect "cut move move" "a session cut off by a usage limit moves whatever its screen shows and with no settle time"
-expect "cutkeeps wait wait wait wait" \
-	"but still waits for a typed prompt, a reader in the board, work running under it, or an open turn"
+expect "cut move move move" \
+	"a session cut off by a usage limit moves whatever its screen shows, with no settle time, and while open in the board"
+expect "cutmenu move wait" "the limit's own menu holds a cut-off session no longer, but still holds any other"
+expect "cutkeeps wait wait wait" "but still waits for a typed prompt, work running under it, or an open turn"
 
-out=$(py "
+out=$(LIMIT_MENU="$LIMIT_MENU" py "
+import os
 from pullman import account_moves as m
 print('empty', m.typed_but_not_sent('────' + chr(10) + '❯ ' + chr(10) + '────'))
 print('typed', m.typed_but_not_sent('❯ run the gate'))
+print('menu', m.typed_but_not_sent(os.environ['LIMIT_MENU']))
 rows = [
     {'pid': 1, 'ppid': 0, 'command': 'bash -lc claude'},
     {'pid': 2, 'ppid': 1, 'command': 'claude --permission-mode bypassPermissions --model opus --resume abc'},
@@ -1373,6 +1388,7 @@ print('model', m.model_of(rows[1]['command']), m.model_of('claude --model=sonnet
 ")
 expect "empty False" "an empty input box is not a draft"
 expect "typed True" "and text left in it is"
+expect "menu False" "a menu's highlighted option is not a draft, since a menu has no input box"
 expect "quiet 2 False" "a Claude with nothing under it is at rest"
 expect "busy 11 True" "a Claude with a build running under it is not, and is found by its path too"
 expect "none None False" "a shell with no Claude in it is recognised as such"
@@ -1887,7 +1903,7 @@ LIMITED='⏺ Agent "Reproduce duplicate computer pairing" failed: Agent terminat
     Continuing automatically at 6am · Esc to cancel · /usage-credits to continue now
   Model: Opus 5.5 | Ctx Used: 22.0% | Weekly: 100.0% | ⎇ dev
   ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 6 agents'
-out=$(REST="$REST" LIMITED="$LIMITED" py "
+out=$(REST="$REST" LIMITED="$LIMITED" DRAFT="$DRAFT" py "
 import json, os, threading, time, types, pathlib
 from datetime import datetime, timezone
 from pullman import account_auto, account_mover, backends, sessions, account_moves as m
@@ -1987,13 +2003,24 @@ deadline = time.time() + 5
 while time.time() < deadline and m.is_moving('rocket-pr-1'): time.sleep(0.02)
 print('realscreen', got['waiting'].get('rocket-pr-1'), moved, [t[:2] for t in typed][-1:])
 
+# Cut off and open in the board: stalled until it moves, so it moves while read.
+m.record_switch('open', 'work', now=switch_at + 4)
+started['rocket-pr-1'] = 4000.0
+moved.clear(); typed.clear()
+Terms.get = lambda self, name: types.SimpleNamespace(has_readers=True) if name == 'rocket-pr-1' else None
+server.account_watch.limits_checked_at = 0.0
+got = account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names})
+deadline = time.time() + 5
+while time.time() < deadline and m.is_moving('rocket-pr-1'): time.sleep(0.02)
+print('reader', got['waiting'].get('rocket-pr-1'), moved, [t[:2] for t in typed][-1:])
+
 # Owed as cut off but answered before its move, as when someone types into it: an ordinary move.
 m.record_switch('again', 'work', now=switch_at + 5)
 started['rocket-pr-1'] = 4000.0
-Terms.get = lambda self, name: types.SimpleNamespace(has_readers=True) if name == 'rocket-pr-1' else None
+drafted = dict(facts, **{'rocket-pr-1': (False, 0.0, os.environ['DRAFT'])})
 server.account_watch.limits_checked_at = 0.0
-held = account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names})
-print('reader', held['waiting'].get('rocket-pr-1'), 'rocket-pr-1' in m.pending()['cut_off'])
+held = account_mover.advance_account_move(server, Engine(), live, drafted, {n: None for n in names})
+print('draft', held['waiting'].get('rocket-pr-1'), 'rocket-pr-1' in m.pending()['cut_off'])
 Terms.get = lambda self, name: None
 with (d / 'rocket-pr-1.jsonl').open('a') as fh:
     fh.write(line({'type': 'user', 'message': {'content': 'go'}}) + line({'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}))
@@ -2032,7 +2059,9 @@ expect "once ['rocket-pr-1'] False" "a session cut off again after its revival i
 expect "left already restarted once since the last switch, so it is left alone" "and the page says so"
 expect "realscreen restarting now ['rocket-pr-1'] [('prompt', 'rocket-pr-1')]" \
 	"a session waiting to continue after a usage limit, with notifications queued and its agents dead, is moved and told to carry on"
-expect "reader it is open in the board True" "a cut-off session open in the board still waits for nobody to be reading it"
+expect "reader restarting now ['rocket-pr-1'] [('prompt', 'rocket-pr-1')]" \
+	"a cut-off session open in the board is moved anyway and told to carry on, since it is stalled until it moves"
+expect "draft a prompt is typed into it but not sent True" "while a prompt typed into a cut-off session still holds it"
 expect "resumed it has only just finished ['rocket-pr-1']" \
 	"and once it has answered since, it waits to settle like any other session and gets no prompt to carry on"
 expect "unprompted ['rocket-pr-1']" "a restart whose prompt to carry on did not land is reported"

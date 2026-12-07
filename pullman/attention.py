@@ -27,8 +27,10 @@ TASK_MARKERS = ("⏺", "◯")
 # ellipsis. A finished message starts with `⏺`, and Claude cuts a long one short with "… (".
 CARET = "❯"
 SPINNER = re.compile(r"^[^\s⏺] \S.*…\s*\(")
-# A menu awaiting a choice. Both are required, so merely printing the words does not count.
-SELECT_MARKERS = ("Enter to select", "Esc to cancel")
+# A menu awaiting a choice: one of the confirm hints and the cancel hint, both required so merely
+# printing the words does not count. The usage-limit menu says "confirm" where most say "select".
+SELECT_HINTS = ("Enter to select", "Enter to confirm")
+CANCEL_HINT = "Esc to cancel"
 # Codex at rest: a hint under the input row that it draws only for an empty input. The shortcut
 # hint on the alternate screen, the agents hint at the end of the status line without it.
 # It draws them while a turn runs too, so its status row above the input row is read as well:
@@ -64,6 +66,11 @@ def waiting_for_a_human(screen: str, agent: str = agents.CLAUDE) -> bool:
     return _reading(screen, agent) is not None
 
 
+def choosing(screen: str, agent: str = agents.CLAUDE) -> bool:
+    """Whether this screen, drawn by `agent`, shows a menu awaiting a choice."""
+    return _reading(screen, agent) == CHOOSING
+
+
 def _reading(screen: str, agent: str) -> str | None:
     """Returns `AT_REST` or `CHOOSING` for a session waiting on a person, None otherwise."""
     if not screen:
@@ -76,7 +83,7 @@ def _reading(screen: str, agent: str) -> str | None:
 
 def _claude_reading(screen: str, rows: list[str]) -> str | None:
     """Task markers count only below the status row, since earlier output on the pane has them."""
-    if all(marker in screen for marker in SELECT_MARKERS):
+    if CANCEL_HINT in screen and any(hint in screen for hint in SELECT_HINTS):
         return CHOOSING
     status = max((i for i, row in enumerate(rows) if STATUS_ROW in row), default=None)
     if status is None:
