@@ -326,17 +326,48 @@ def check_name(check: dict) -> str:
     return str(check.get("name") or check.get("context") or "")
 
 
-def check_state(check: dict) -> str | None:
-    """Returns `running`, `failed` or `passed` for one check, or None for any other state."""
+def run_state(check: dict) -> str | None:
+    """Returns one check's state as the check list draws it, or None for any other state.
+
+    The states are `failed`, `running`, `queued`, `pending`, `passed` and `skipped`.
+    """
     state = str(check.get("conclusion") or check.get("state") or "").upper()
     status = str(check.get("status") or "").upper()
-    if status in ("IN_PROGRESS", "QUEUED", "PENDING", "WAITING") or state == "PENDING":
+    if status == "IN_PROGRESS":
         return "running"
+    if status in ("QUEUED", "PENDING", "WAITING"):
+        return "queued"
+    if state == "PENDING":
+        return "pending"
     if state in ("FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "ERROR"):
         return "failed"
-    if state in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+    if state == "SKIPPED":
+        return "skipped"
+    if state in ("SUCCESS", "NEUTRAL"):
         return "passed"
     return None
+
+
+VERDICT_STATE = {
+    "running": "running",
+    "queued": "running",
+    "pending": "running",
+    "failed": "failed",
+    "passed": "passed",
+    "skipped": "passed",
+}
+
+
+def check_state(check: dict) -> str | None:
+    """Returns `running`, `failed` or `passed` for one check, or None for any other state."""
+    return VERDICT_STATE.get(run_state(check) or "")
+
+
+def is_noise(check: dict, noise_seconds: float) -> bool:
+    """Whether a check finished in under `noise_seconds`, too fast for a real failure."""
+    started = parse_ts(check.get("startedAt"))
+    completed = parse_ts(check.get("completedAt"))
+    return started is not None and completed is not None and (completed - started) < noise_seconds
 
 
 def summarise_checks(
@@ -360,13 +391,7 @@ def summarise_checks(
             running += 1
             continue
         if state == "failed":
-            started = parse_ts(check.get("startedAt"))
-            completed = parse_ts(check.get("completedAt"))
-            if (
-                started is not None
-                and completed is not None
-                and (completed - started) < noise_seconds
-            ):
+            if is_noise(check, noise_seconds):
                 dropped += 1
                 continue
             failed.append(check_name(check) or "unnamed")
