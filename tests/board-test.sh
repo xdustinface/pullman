@@ -4366,7 +4366,7 @@ if ! command -v node >/dev/null 2>&1; then
 else
     if OUT=$(page_js "$FIXTURES/board-accountplan-harness.js" 2>&1); then
         echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-        pass "an account says when it renews, when its plan has ended, and when its login has died"
+        pass "an account says when it renews, when its plan has ended, and when its login has died, and Codex shows its usage"
     else
         fail "account plan: $(echo "$OUT" | grep -A2 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi

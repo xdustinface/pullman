@@ -40,6 +40,8 @@ _start_lock = threading.Lock()
 CUT_PREVIOUS = "previous"
 CUT_ACTIVE = "active"
 CUT_UNKNOWN = "unknown"
+# A Codex session, which waits for Codex's own limit to reset.
+CUT_CODEX = "codex"
 
 
 @dataclass
@@ -223,6 +225,8 @@ def report(server) -> dict | None:
     for name, where in sorted(watch.cut_off.items()):
         if where == CUT_UNKNOWN:
             cut[name] = "what is running in it could not be read"
+        elif where == CUT_CODEX:
+            cut[name] = "it ran out of Codex usage, so it waits for Codex's limit to reset"
         elif where == CUT_ACTIVE:
             cut[name] = (
                 "it ran out on the account in use, so it moves once the board switches"

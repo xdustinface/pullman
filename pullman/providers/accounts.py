@@ -1,4 +1,4 @@
-"""The operator's Claude accounts, as the configured account tool reports them.
+"""The operator's Claude accounts, as the configured account tool reports them, and Codex's usage.
 
 The tool owns the logins. The board only runs its `status --json`, `use` and
 `refresh` commands. Moving running sessions to an account lives in `account_moves`.
@@ -10,6 +10,8 @@ import json
 import re
 import subprocess
 
+from .. import agents
+from ..account_codex import CodexUsage
 from ..config import AccountsConfig
 from . import run
 
@@ -24,6 +26,7 @@ class AccountsProvider:
         self.cfg = cfg
         self.name = "accounts"
         self._refresh: subprocess.Popen | None = None
+        self.codex = CodexUsage()
 
     def read(self) -> dict:
         raw = run([str(self.cfg.command), "status", "--json"], timeout=20)
@@ -34,10 +37,12 @@ class AccountsProvider:
         if not isinstance(payload, dict) or not isinstance(payload.get("accounts"), list):
             raise RuntimeError("the account tool's status has no accounts list")
         at, to = payload.get("switched_at"), payload.get("switched_to")
+        codex = self.codex.read() if _codex_installed() else None
         return {
             "active": payload.get("active"),
             "accounts": [a for a in payload["accounts"] if isinstance(a, dict)],
-            "refreshing": self.refreshing(),
+            "codex": codex,
+            "refreshing": self.refreshing() or bool(codex and codex["checking"]),
             # The last switch by anyone: this board, another board or a terminal.
             "switched_at": at if isinstance(at, int | float) and not isinstance(at, bool) else None,
             "switched_to": to if isinstance(to, str) and NAME.match(to) else None,
@@ -58,9 +63,13 @@ class AccountsProvider:
         return out.strip().splitlines()[-1] if out.strip() else f"switched to {name}"
 
     def refresh(self) -> bool:
-        """Starts a detached limits check of every account. False when one is already running."""
+        """Starts a detached limits check of every account and of Codex.
+
+        False when nothing started, because every check is already running.
+        """
+        started = self.codex.check() if _codex_installed() else False
         if self.refreshing():
-            return False
+            return started
         self._refresh = subprocess.Popen(  # noqa: S603 - the command is the board's config
             [str(self.cfg.command), "refresh"],
             stdin=subprocess.DEVNULL,
@@ -72,3 +81,7 @@ class AccountsProvider:
 
     def refreshing(self) -> bool:
         return self._refresh is not None and self._refresh.poll() is None
+
+
+def _codex_installed() -> bool:
+    return agents.CODEX in agents.installed()

@@ -1,8 +1,9 @@
-// Drives the page's `accountRenewal()` / `accountView()`, loaded by
+// Drives the page's `accountRenewal()` / `accountView()` / `codexRow()`, loaded by
 // load-page.js.
 //
 // An account shows its next billing day, says when its plan is no longer paid
 // (never for a profile not yet read), and asks for a login once it stops working.
+// Codex's usage is drawn as a row that picks nothing.
 let fails = 0;
 function check(name, got, want) {
   if (got === want) { console.log("  ok  " + name); return; }
@@ -53,5 +54,21 @@ check("a used up week holds it",
 check("a five hour window in an old snapshot never holds it",
   accountView({ ...base, plan_type: "claude_max",
     limits: { ...limits, five_hour: { used_percentage: 100, resets_at: t + 3600 } } }, t).blocked, false);
+
+const codex = (limits, extra = {}) => codexRow({ plan_type: "plus", checking: false, check_failed: null, limits, ...extra }, t);
+const week = { updated_at: t, seven_day: { used_percentage: 63, resets_at: t + 86400 * 2 } };
+check("Codex's weekly use is drawn with the account meter", codex(week).includes("<em>wk</em>") && codex(week).includes(">63%<"), true);
+check("and the row picks nothing", /data-to|role="radio"/.test(codex(week)), false);
+check("each window Codex reports gets a meter",
+  (codex({ ...week, five_hour: { used_percentage: 5, resets_at: t + 600 } }).match(/class="m"/g) || []).length, 2);
+check("a used up window says Codex is out until it resets",
+  codex({ updated_at: t, seven_day: { used_percentage: 100, resets_at: t + 3600 } }).includes(`<span class="tag out">out</span>`), true);
+check("a window whose reset has passed reads empty",
+  codex({ updated_at: t - 7200, seven_day: { used_percentage: 100, resets_at: t - 60 } }).includes(">0%<"), true);
+check("with nothing read yet the row offers a check",
+  codex(null).includes(`No usage read yet`) && codex(null).includes(`data-act="refresh"`), true);
+check("a failed live check is named on the row",
+  codex(week, { check_failed: "Codex did not answer" }).includes("The last check failed: Codex did not answer"), true);
+check("no Codex, no section", codexSection(null, t), "");
 
 process.exit(fails ? 1 : 0);
