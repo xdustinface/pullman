@@ -347,16 +347,27 @@ def _hold_legacy_pool(old_dir: Path, new_dir: Path, name: str) -> tuple[int, Pat
 
 def _refuse_live_board(state_dir: Path, name: str) -> None:
     """Raises `AlreadyRunning` when a live process holds `state_dir`'s `board.lock`."""
+    held = holder(state_dir)
+    if held is not None:
+        raise AlreadyRunning(state_dir, held, pool=name, legacy=True)
+
+
+def holder(state_dir: Path) -> dict | None:
+    """Returns what `board.lock` in `state_dir` says while a live board holds it, else None.
+
+    The `flock` decides, not the pid it names, since a pid left by a crash can be reused.
+    """
     try:
-        fd = os.open(state_dir / LOCK_FILE, os.O_RDWR)
+        fd = os.open(Path(state_dir).expanduser() / LOCK_FILE, os.O_RDWR)
     except FileNotFoundError:
-        return
+        return None
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError as exc:
-        raise AlreadyRunning(state_dir, _read_holder(fd), pool=name, legacy=True) from exc
+    except OSError:
+        return _read_holder(fd)
     finally:
         os.close(fd)
+    return None
 
 
 def _peek_holder(path: Path) -> dict:
