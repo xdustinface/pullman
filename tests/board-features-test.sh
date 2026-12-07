@@ -181,6 +181,14 @@ for prefix in ("/pr ", None):
     res, _ = actions.work.todo_action(tree, {"action": "start", "id": item_id}, prefix=prefix)
     held = todos.state_dir() / "launch-prompts" / f"{item_id}-work.txt"
     print("codex work", repr(prefix), held.read_text(), "|", " codex " in engine.cmd, "|", res.message)
+# Attached to a live Claude session, a Codex pick records no launch and types the Claude call.
+from pullman import workflow
+class Attached(Engine):
+    def ensure(self, pr, cwd, cmd, kind): return (f"rocket-pr-{pr}-{kind}", False)
+workflow.set_claude_id("8", "review", "11111111-2222-3333-4444-555555555555")
+engine = Attached()
+actions.pr_sessions.session_action(tree, {"pr": "8", "action": "fix"}, cwd=tree, engine=engine, pulls=pulls, actions=toolbox)
+print("codex attached", engine.sent, workflow.codex_launch("8", "review"))
 ')
 expect "review /check 7" "Review types the review command with the PR number"
 expect "fix /fix" "Fix types its command"
@@ -197,6 +205,7 @@ expect "codex fix \$fix True" "Fix goes into the Codex session the review starte
 expect "codex merge \$merge 7 restarted" "and so does Merge"
 expect "codex work '/pr ' \$pr ship the search page | True | started — \$pr is planning" "a work prefix calling a skill is written for Codex"
 expect "codex work None ship the search page | True | started — Codex has the prompt" "and a plain prompt goes to Codex verbatim"
+expect "codex attached /fix None" "a Codex pick never records a launch for a running Claude session it only attaches to"
 
 section "[gate]: what Run gate runs and how artifacts are read"
 

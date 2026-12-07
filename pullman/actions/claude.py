@@ -11,6 +11,8 @@ import re
 import shlex
 import time
 import uuid
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from .. import account_moves, agents, sessions, settings, todos, workflow
@@ -287,8 +289,40 @@ def _claude_command(
     A `prompt` is Claude's first message, submitted as it starts. An unreadable
     record or an unwritable prompt file raises `ActionError`, like any other refusal.
     """
+    command, where, record = _launch_command(pr, kind, cwd, fresh, home, model, cid, brief, prompt)
+    record_launch(record)
+    return command, where
+
+
+def _launch_command(
+    pr: str,
+    kind: str,
+    cwd: Path,
+    fresh: bool,
+    home: Path | None = None,
+    model: object = None,
+    cid: str | None = None,
+    brief: Path | None = None,
+    prompt: str | None = None,
+) -> tuple[str, Path, Callable[[], None] | None]:
+    """Returns `_claude_command`'s command and directory, and what to record once it runs.
+
+    A caller that may attach to a running session instead passes the record to
+    `record_launch` only when the command starts. A line that never ran must not
+    decide which agent or conversation the session holds.
+    """
     try:
         return _record_conversation(pr, kind, cwd, fresh, home, model, cid, brief, prompt)
+    except UnreadableState as exc:
+        raise ActionError(str(exc), 409) from exc
+
+
+def record_launch(record: Callable[[], None] | None) -> None:
+    """Records what a launch line from `_launch_command` started, once it ran."""
+    if record is None:
+        return
+    try:
+        record()
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
 
@@ -324,7 +358,7 @@ def _record_conversation(
     cid: str | None,
     brief: Path | None,
     prompt: str | None,
-) -> tuple[str, Path]:
+) -> tuple[str, Path, Callable[[], None] | None]:
     first = _prompt_words(pr, kind, prompt)
     # A caller's `cid` reaches a shell, so only an id the board recorded as superseded is used.
     if cid and cid not in workflow.superseded_ids(pr, kind):
@@ -335,36 +369,37 @@ def _record_conversation(
         found = agents.find_launched(launch)
         if found is None:
             # Codex never wrote it, so it starts again under the same launch record.
-            return f"{_codex_launch(model)}{first}", cwd
+            return f"{_codex_launch(model)}{first}", cwd, None
         workflow.set_claude_id(pr, kind, found)
     cid = cid or (None if fresh else workflow.claude_id(pr, kind))
+    forget_launch = partial(workflow.clear_codex_launch, pr, kind)
     # A conversation resumes in the agent that holds it, whatever is picked now.
     thread = agents.codex_id(cid)
     if thread:
         found = conversation_cwd(cid)
         if found is not None:
-            workflow.clear_codex_launch(pr, kind)
-            return f"{_codex_launch(resume=thread)}{first}", found
+            return f"{_codex_launch(resume=thread)}{first}", found, forget_launch
     elif cid:
         found = conversation_home(cid, cwd, home)
         if found is not None:
-            workflow.clear_codex_launch(pr, kind)
             # A resumed conversation keeps its model. The card and default only start one.
             kept = account_moves.conversation_model(_conversation_path(found, cid))
-            return f"{_claude_launch(kind, kept or model, brief)} --resume {cid}{first}", found
+            line = f"{_claude_launch(kind, kept or model, brief)} --resume {cid}{first}"
+            return line, found, forget_launch
     if _agent_for(kind, model) == agents.CODEX:
         # Codex names its conversation only once it runs, so the launch is recorded for
         # `conversations.follow` to find the id. The prompt's opening tells two launches apart.
         probe = " ".join((prompt or "").split())[: agents.PROMPT_PROBE]
-        workflow.set_codex_launch(pr, kind, time.time(), cwd, probe)
-        return f"{_codex_launch(model)}{first}", cwd
-    workflow.clear_codex_launch(pr, kind)
+        record = partial(workflow.set_codex_launch, pr, kind, time.time(), cwd, probe)
+        return f"{_codex_launch(model)}{first}", cwd, record
     cmd = _claude_launch(kind, model, brief)
+    record = forget_launch
     # Claude refuses `--session-id` for an id it already holds, so such an id is
     # replaced. The old id stays recorded as superseded. A Codex id is never reused.
     if not cid or agents.of_conversation(cid) == agents.CODEX or conversation_exists(cid):
         cid = str(uuid.uuid4())
-        workflow.set_claude_id(pr, kind, cid)
+        # Recording the new id also forgets a Codex launch it replaces.
+        record = partial(workflow.set_claude_id, pr, kind, cid)
     # The line stays in the shell's history, so a replay after Claude exits must
     # resume rather than reuse `--session-id` or send the first prompt again. Only
     # the arguments branch, keeping the line under the terminal's 1024-byte limit.
@@ -373,6 +408,7 @@ def _record_conversation(
         f"if [ -e {path} ]; then set -- --resume {cid}; "
         f'else set -- --session-id {cid}{first}; fi; {cmd} "$@"',
         cwd,
+        record,
     )
 
 

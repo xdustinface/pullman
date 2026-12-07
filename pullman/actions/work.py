@@ -9,8 +9,10 @@ from .claude import (
     CLAUDE_BOOT_TIMEOUT,
     _brief,
     _claude_command,
+    _launch_command,
     mark_fresh,
     next_agent,
+    record_launch,
     resumable_conversation,
 )
 from .common import ActionError, ActionResult
@@ -124,19 +126,20 @@ def _todo_start(repo_root: Path, item: dict, prefix: str | None) -> tuple[Action
         raise ActionError("that session is restarting on the new account — try again shortly", 409)
     # Work sessions run in the main checkout, never the board's own root, so
     # their transcripts are filed where every board looks. `resuming` is read
-    # first because `_claude_command` silently starts fresh when nothing is found.
+    # first because `_launch_command` silently starts fresh when nothing is found.
     home = todos.main_checkout(repo_root)
     resuming = resumable_conversation(item["id"], "work", home)
     agent = next_agent(item["id"], "work", item.get("model"))
     lead = "" if item.get("plain") or not prefix else agents.skill_call(prefix, agent)
     prompt = lead + item["prompt"] if first_time or not resuming else None
     try:
-        work_command, work_home = _claude_command(
+        work_command, work_home, record = _launch_command(
             item["id"], "work", home, fresh=False, model=item.get("model"), prompt=prompt
         )
         name, started = engine.ensure(item["id"], work_home, work_command, "work")
         if started:
             mark_fresh(name)
+            record_launch(record)
         todos.mark_started(item["id"], name)
         if started and first_time:
             if lead:

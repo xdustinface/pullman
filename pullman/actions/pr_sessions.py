@@ -9,8 +9,9 @@ from ..config import ActionsConfig, expand, template_fields
 from ..model import find_pull
 from .claude import (
     CLAUDE_BOOT_TIMEOUT,
-    _claude_command,
+    _launch_command,
     mark_fresh,
+    record_launch,
     resumable_conversation,
     session_agent,
 )
@@ -223,10 +224,9 @@ def session_action(
         raise ActionError(
             f"#{pr}'s session is restarting on the new account — try again shortly", 409
         )
-    command, where = _claude_command(pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid)
-    if send:
-        # Both agents read the same skills, and each calls one its own way.
-        send = agents.skill_call(send, session_agent(pr, spec["kind"]))
+    command, where, record = _launch_command(
+        pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid
+    )
     try:
         if spec["fresh"] or wanted_cid:
             refuse_busy_replace(pr, spec["kind"], engine, bool(payload.get("force")))
@@ -244,7 +244,11 @@ def session_action(
             name, started = engine.ensure(pr, where, command, spec["kind"])
         if started:
             mark_fresh(name)
+            record_launch(record)
         if send:
+            # Both agents read the same skills, and each calls one its own way. Read after
+            # the launch, since an attached session keeps the agent it already runs.
+            send = agents.skill_call(send, session_agent(pr, spec["kind"]))
             # Keystrokes sent before Claude draws its prompt are dropped.
             if started:
                 engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
