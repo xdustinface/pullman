@@ -1465,8 +1465,8 @@ class Board:
                         rank=12,
                         title=f"#{pull.number} is waiting on its author's self-review",
                         why=(
-                            f"every other check passed. {self_review.check} waits until the author "
-                            f"posts {self_review.comment} on the pull request."
+                            f"{pull.verdict_detail}. Posting {self_review.comment} on the pull "
+                            "request clears it."
                         ),
                         since=pull.updated_ts,
                         meta=pull.title,
