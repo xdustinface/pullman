@@ -111,13 +111,15 @@ print("ok")'
 
 section "launching and resuming Codex"
 
-probe "a Codex model starts Codex on the prompt, with its model and the board identity, and records the launch" '
+probe "a Codex model starts Codex on the prompt once, with its model and the board identity, and records the launch" '
 settings.set_model("codex:gpt-6-luna")
 line, where = actions.claude._claude_command("7", "main", tree, False, prompt="$check 7")
 if where != tree or run(line) != ["codex", "-m", "gpt-6-luna", "--", "$check 7"]:
     raise SystemExit("launched " + repr(run(line)))
 if "PULLMAN_BOARD=rocket" not in line or "PULLMAN_STATE_DIR=" not in line:
     raise SystemExit("the board identity is missing: " + line[:100])
+if run(line) != ["codex", "-m", "gpt-6-luna"]:
+    raise SystemExit("a replay from the shell history sent the first prompt again")
 launch = workflow.codex_launch("7", "main")
 if not launch or launch["cwd"] != str(tree) or launch["probe"] != "$check 7":
     raise SystemExit("the launch was not recorded: " + repr(launch))

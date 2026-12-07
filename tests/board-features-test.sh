@@ -179,7 +179,8 @@ for prefix in ("/pr ", None):
     item = todos.add("ship the search page")
     item_id = item["id"]
     res, _ = actions.work.todo_action(tree, {"action": "start", "id": item_id}, prefix=prefix)
-    held = todos.state_dir() / "launch-prompts" / f"{item_id}-work.txt"
+    # A Codex launch reads a prompt file of its own, which it removes as it starts.
+    held = next((todos.state_dir() / "launch-prompts").glob(f"{item_id}-work-*.txt"))
     print("codex work", repr(prefix), held.read_text(), "|", " codex " in engine.cmd, "|", res.message)
 # Attached to a live Claude session, a Codex pick records no launch and types the Claude call.
 from pullman import workflow

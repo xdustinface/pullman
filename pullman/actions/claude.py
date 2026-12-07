@@ -344,14 +344,37 @@ def _prompt_words(pr: str, kind: str, prompt: str | None) -> str:
     """
     if not prompt:
         return ""
-    path = todos.state_dir() / LAUNCH_PROMPTS_SUBDIR / f"{pr}-{kind}.txt"
+    path = _save_prompt(f"{pr}-{kind}", prompt)
+    # `--` keeps a prompt that starts with a dash from being read as a flag.
+    return f' -- "$(cat {shlex.quote(str(path))})"'
+
+
+def _save_prompt(name: str, prompt: str) -> Path:
+    """Writes a first prompt to the launch file `name` and returns its path."""
+    path = todos.state_dir() / LAUNCH_PROMPTS_SUBDIR / f"{name}.txt"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(prompt, "utf-8")
     except OSError as exc:
-        raise ActionError(f"the first prompt could not be saved for Claude: {exc}", 409) from exc
-    # `--` keeps a prompt that starts with a dash from being read as a flag.
-    return f' -- "$(cat {shlex.quote(str(path))})"'
+        raise ActionError(f"the first prompt could not be saved: {exc}", 409) from exc
+    return path
+
+
+def _codex_start(pr: str, kind: str, model: object, prompt: str | None) -> str:
+    """Returns the line that starts a new Codex conversation, on `prompt` when given.
+
+    The line stays in the shell's history, and it has no Codex id to resume. So it reads
+    the prompt from a file of this launch's own and removes it. A replay after Codex exits
+    never sends the first prompt again.
+    """
+    line = _codex_launch(model)
+    if not prompt:
+        return line
+    path = shlex.quote(str(_save_prompt(f"{pr}-{kind}-{uuid.uuid4().hex[:12]}", prompt)))
+    return (
+        f'if [ -e {path} ]; then set -- -- "$(cat {path})"; rm -f {path}; '
+        f'else set --; fi; {line} "$@"'
+    )
 
 
 def _record_conversation(
@@ -365,7 +388,6 @@ def _record_conversation(
     brief: Path | None,
     prompt: str | None,
 ) -> tuple[str, Path, Callable[[], None] | None]:
-    first = _prompt_words(pr, kind, prompt)
     # A caller's `cid` reaches a shell, so only an id the board recorded as superseded is used.
     if cid and cid not in workflow.superseded_ids(pr, kind):
         cid = None
@@ -377,7 +399,7 @@ def _record_conversation(
             workflow.set_claude_id(pr, kind, found)
         elif _agent_for(kind, model) == agents.CODEX:
             # Codex never wrote it, so it starts again under the same launch record.
-            return f"{_codex_launch(model)}{first}", cwd, None
+            return _codex_start(pr, kind, model, prompt), cwd, None
         else:
             # Claude is picked now. The id recorded before that launch is older than the
             # launch, so a new Claude conversation starts instead of resuming it.
@@ -389,20 +411,22 @@ def _record_conversation(
     if thread:
         found = conversation_cwd(cid)
         if found is not None:
-            return f"{_codex_launch(resume=thread)}{first}", found, forget_launch
+            line = f"{_codex_launch(resume=thread)}{_prompt_words(pr, kind, prompt)}"
+            return line, found, forget_launch
     elif cid:
         found = conversation_home(cid, cwd, home)
         if found is not None:
             # A resumed conversation keeps its model. The card and default only start one.
             kept = account_moves.conversation_model(_conversation_path(found, cid))
-            line = f"{_claude_launch(kind, kept or model, brief)} --resume {cid}{first}"
+            line = f"{_claude_launch(kind, kept or model, brief)} --resume {cid}"
+            line += _prompt_words(pr, kind, prompt)
             return line, found, forget_launch
     if _agent_for(kind, model) == agents.CODEX:
         # Codex names its conversation only once it runs, so the launch is recorded for
         # `conversations.follow` to find the id. The prompt's opening tells two launches apart.
         probe = " ".join((prompt or "").split())[: agents.PROMPT_PROBE]
         record = partial(workflow.set_codex_launch, pr, kind, time.time(), cwd, probe)
-        return f"{_codex_launch(model)}{first}", cwd, record
+        return _codex_start(pr, kind, model, prompt), cwd, record
     cmd = _claude_launch(kind, model, brief)
     record = forget_launch
     # Claude refuses `--session-id` for an id it already holds, so such an id is
@@ -415,6 +439,7 @@ def _record_conversation(
     # resume rather than reuse `--session-id` or send the first prompt again. Only
     # the arguments branch, keeping the line under the terminal's 1024-byte limit.
     path = shlex.quote(str(_conversation_path(cwd, cid)))
+    first = _prompt_words(pr, kind, prompt)
     return (
         f"if [ -e {path} ]; then set -- --resume {cid}; "
         f'else set -- --session-id {cid}{first}; fi; {cmd} "$@"',
