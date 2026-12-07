@@ -75,6 +75,10 @@ class ReviewProvider:
                 max_workers=min(READERS, len(numbers)), thread_name_prefix="board-review"
             ) as pool:
                 pulls = [pull for pull in pool.map(self._view, numbers) if pull is not None]
+            if not pulls:
+                raise RuntimeError(
+                    f"none of the {len(numbers)} pull requests to review could be read"
+                )
         return {"flagged": named, "pulls": pulls}
 
     def _view(self, number: str) -> dict | None:
