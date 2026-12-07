@@ -13,4 +13,4 @@ Source: [github.com/xtermjs/xterm.js](https://github.com/xtermjs/xterm.js). The 
 
 The `.map` files the scripts name in their last line are not vendored, so a browser's developer tools report them missing. That is harmless.
 
-To check a copy, run `shasum -a 256 web/vendor/*` and compare. To update one, take the same path from the new package (`npm pack @xterm/xterm@<version>`, then unpack it), and update the version and hash above.
+To check the copies against their releases, run `scripts/update-vendor.sh --check`. To move a package to a new version, run `scripts/update-vendor.sh <package>@<version>`, for example `scripts/update-vendor.sh @xterm/xterm@5.6.0`. It fetches each file from the registry, checks the tarball against the registry's integrity hash, copies it here and updates the version and sha256 in the table. Read the new release's licence and update `LICENSE-xterm.txt` by hand if it changed.

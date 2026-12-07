@@ -537,7 +537,7 @@ JS
 	expect "prefixed true" "and names the configured prefix on one that does"
 fi
 
-if grep -q 'patchly-gold' "$PKG/web/js/prview.js"; then
+if grep -qE 'github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' "$PKG/web/js/prview.js"; then
 	fail "the PR view links to one hard-coded repo"
 else
 	pass "the PR view names no repo of its own"

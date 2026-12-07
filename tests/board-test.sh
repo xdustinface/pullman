@@ -3188,8 +3188,8 @@ openViewForHash("work=rocket-coordinator");
 check("and so does a reload on the coordinator", opened.pop(), "coordinator false");
 openViewForHash("work=rocket-work-a26aeb60a56e");
 check("a work session's hash still opens that session", opened.pop(), "work rocket-work-a26aeb60a56e");
-openViewForHash("work=patchly-ask");
-check("another board's ask session is not this board's", opened.pop(), "work patchly-ask");
+openViewForHash("work=comet-ask");
+check("another board's ask session is not this board's", opened.pop(), "work comet-ask");
 openViewForHash("runner=mac; alert(1)");
 check("a hash that is not a lane name opens nothing", opened.length + "/" + hash, "0/");
 process.exit(fails ? 1 : 0);
@@ -4536,8 +4536,14 @@ PY
 )
 [ "$OUT" = "{'pr_prefix': 'board-gates-pr-', 'ask': 'board-gates-ask', 'coordinator': 'board-gates-coordinator'}" ] &&
     pass "the snapshot names this board's sessions, after its config's name" || fail "snapshot sessions: $OUT"
-if grep -qE "patchly-(pr|work|ask|coordinator|dev-red)" "$PAGE_SRC"; then
-    fail "the page spells a session name itself: $(grep -oE "patchly-(pr|work|ask|coordinator|dev-red)[^\"]*" "$PAGE_SRC" | head -3)"
+# The fixture stands in for a snapshot, so it alone may spell its board's session names.
+SESSION_LITERAL="[\"'\`][a-z0-9-]+-(pr-[0-9]*|work-[0-9a-f]*|ask|coordinator|dev-red[a-z-]*)[\"'\`]"
+PAGE_FILES=("$PKG/web/index.html" "$PKG/web/board.css")
+for f in "$PKG"/web/js/*.js; do [ "$(basename "$f")" = fixture.js ] || PAGE_FILES+=("$f"); done
+if grep -qE "$SESSION_LITERAL" "${PAGE_FILES[@]}"; then
+    fail "the page spells a session name itself: $(grep -ohE "$SESSION_LITERAL" "${PAGE_FILES[@]}" | head -3)"
+elif ! grep -qE "$SESSION_LITERAL" "$PKG/web/js/fixture.js"; then
+    fail "the session name pattern no longer matches the fixture's names, so it guards nothing"
 else
     pass "and the page spells none of them itself"
 fi
