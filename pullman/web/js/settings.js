@@ -309,6 +309,9 @@ function openSettings(section) {
   if (el("settings").hidden) {
     SETTINGS_UNDER = location.hash.replace(/^#/, "");
     SETTINGS_INITIAL = settingsNow();
+    // A terminal left focused under the view would take every key pressed in Settings.
+    const focused = document.activeElement;
+    if (focused && focused !== document.body) focused.blur();
   }
   if (section && settingsSections().some(x => x.id === section)) SETTINGS_SECTION = section;
   el("settings").hidden = false;

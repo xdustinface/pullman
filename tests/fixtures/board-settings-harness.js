@@ -93,6 +93,13 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("Escape folds it away before it closes Settings", settingsEscape() && !SETTINGS_FOLD && !el("settings").hidden, null);
   closeInnermostView(true);
   check("Escape then closes Settings", el("settings").hidden, null);
+  const termInput = el("pv-term-input");
+  termInput.blur = () => { document.activeElement = document.body; };
+  document.activeElement = termInput;
+  openSettings();
+  check("opening Settings takes focus out of the terminal under it", document.activeElement !== termInput,
+    document.activeElement && document.activeElement.id);
+  closeSettings();
 
   STATE.settings.prompts = "on";
   openSettings("agents");
