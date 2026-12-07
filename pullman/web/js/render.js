@@ -57,6 +57,7 @@ async function poll() {
     FETCHED_AT = Date.now() / 1000;
     connection(true, `fixture · ${SCENARIO}`, "");
     render();
+    refreshWorkflow();
     return;
   }
   const seq = ++POLL_SEQ;

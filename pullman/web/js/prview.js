@@ -250,9 +250,12 @@ async function refreshWorkflow(force) {
   // Only the request is guarded. Renders run below, so their errors reach the
   // page's reporter instead of this `catch`.
   try {
-    const res = await fetchWithin("/api/workflow",
-      { cache: "no-store" }, POLL_TIMEOUT_MS);
-    if (res.ok) body = await res.json();
+    if (FIXTURE) body = FIXTURE_STATE.workflow_api || {};
+    else {
+      const res = await fetchWithin("/api/workflow",
+        { cache: "no-store" }, POLL_TIMEOUT_MS);
+      if (res.ok) body = await res.json();
+    }
   } catch (err) { /* the queue keeps its last colouring */ }
   // Always, or a flag left set would stop the refresh for the life of the page.
   finally {
