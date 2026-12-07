@@ -1234,16 +1234,21 @@ def _interactive_apps(entries: object) -> tuple[InteractiveApp, ...]:
     return tuple(apps)
 
 
+def _command(table: dict, where: str) -> tuple[str, ...]:
+    """A table's `command`: a non-empty argv list, each word with `$VAR` and `~` expanded."""
+    command = _require(table, "command", where)
+    if not isinstance(command, list) or not command or not all(isinstance(c, str) for c in command):
+        raise ConfigError(f"{where}: command must be a non-empty list of strings")
+    return tuple(_expand(c) for c in command)
+
+
 def _exec_provider(table: object, index: int, source: Path | None) -> ExecProviderConfig:
     where = f"{source or '<config>'} [[providers]] #{index + 1}"
     if not isinstance(table, dict):
         raise ConfigError(f"{where}: must be a table")
-    command = _require(table, "command", where)
-    if not isinstance(command, list) or not command or not all(isinstance(c, str) for c in command):
-        raise ConfigError(f"{where}: command must be a non-empty list of strings")
     return ExecProviderConfig(
         name=str(_require(table, "name", where)),
-        command=tuple(_expand(c) for c in command),
+        command=_command(table, where),
         ttl=float(table.get("ttl", 300)),
         title=str(table["title"]) if table.get("title") else None,
     )
