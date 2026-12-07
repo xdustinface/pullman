@@ -500,14 +500,16 @@ TRUST = """  Trust this folder? Codex can read, edit, and run files here, subjec
 '
 
 probe "Codex at its prompt reads as waiting on either screen, and a running turn never does" "$SCREENS"'
-for name, screen in (("idle", IDLE), ("idle inline", INLINE_IDLE)):
+for name, screen in (("idle", IDLE), ("idle inline", INLINE_IDLE),
+                     ("idle titled inline", INLINE_IDLE.replace("Create note2.txt", "Press enter to submit the search form"))):
     if attention.ready_for_a_prompt(screen, agents.CODEX) != (True, ""):
         raise SystemExit("an " + name + " Codex reads as busy")
 for name, screen in (("working", WORKING), ("queued", QUEUED), ("drafting", DRAFT),
                      ("streaming inline", INLINE_STREAMING), ("queued inline", INLINE_QUEUED),
                      ("drafting inline", INLINE_DRAFT),
                      ("titled", WORKING.replace("Create note.txt with hi", "Add a button to submit the form")),
-                     ("titled inline", INLINE_QUEUED.replace("Create note2.txt", "Add a button to submit the form"))):
+                     ("titled inline", INLINE_QUEUED.replace("Create note2.txt", "Add a button to submit the form")),
+                     ("menu-titled inline", INLINE_QUEUED.replace("Create note2.txt", "Press enter to submit the search form"))):
     if attention.waiting_for_a_human(screen, agents.CODEX):
         raise SystemExit("a " + name + " Codex reads as waiting")
     if attention.ready_for_a_prompt(screen, agents.CODEX) != (False, "it is working"):
