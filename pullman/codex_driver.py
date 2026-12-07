@@ -408,6 +408,8 @@ class CodexDriver:
         if conversation and not agents.CODEX_ID_RE.fullmatch(thread_id):
             raise AgentError(f"not a Codex conversation id: {conversation!r}")
         self._connect(Path(cwd))
+        # A running turn is adopted again from the thread, by `_backfill` or by `turn/started`.
+        self.turn = None
         params = {"cwd": str(cwd), **self._settings(thread=True)}
         # The reader drops messages for any other thread, so it must know the new id before it
         # reads what follows the reply.
@@ -530,9 +532,9 @@ class CodexDriver:
 
     def detach(self) -> None:
         self._close()
+        self.turn = None
         # A private app-server runs the conversation itself, so closing it ends the conversation.
         if self.transport == "stdio":
-            self.turn = None
             self._set_state("exited")
 
     def stop(self) -> None:
