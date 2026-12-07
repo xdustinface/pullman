@@ -28,10 +28,10 @@ If the workflow fails, fix the cause on `main` with a pull request, delete the t
 
 Pullman is published to PyPI as `pullman-board`, because the name `pullman` is taken there. The command it installs is still `pullman`.
 
-The `Release` workflow holds a `pypi` job that is switched off with `if: false` until the project is published. It uses [trusted publishing](https://docs.pypi.org/trusted-publishers/), so no API token is stored anywhere. To switch it on:
+The `Release` workflow holds a `pypi` job that stays switched off until the project is published. It runs only when the repository variable `PUBLISH_PYPI` is `true`. It uses [trusted publishing](https://docs.pypi.org/trusted-publishers/), so no API token is stored anywhere. To switch it on:
 
 1. On PyPI, add a trusted publisher for `pullman-board`: this repository, workflow `release.yml`, environment `pypi`. For the first release add it as a pending publisher, which creates the project on first upload.
 2. In the repository settings, create the `pypi` environment and limit it to tags matching `v*`. Add required reviewers if a person should approve each upload.
-3. Remove the `if: false` line from the `pypi` job in `.github/workflows/release.yml`.
+3. In the repository settings, under **Secrets and variables**, **Actions**, **Variables**, set `PUBLISH_PYPI` to `true`.
 
 From then on each release tag uploads the same files to PyPI that it attaches to the GitHub release. PyPI never accepts the same version twice, so a broken upload needs a new patch release.
