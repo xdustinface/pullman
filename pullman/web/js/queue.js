@@ -21,6 +21,13 @@ function baseChip(pr) {
   return ` <span class="basechip${stacked ? " stacked" : ""}">→ ${esc(pr.base)}</span>`;
 }
 
+/* A draft, with the button that marks it ready for review. */
+function draftMark(pr) {
+  if (!pr.draft) return "";
+  return ` · draft <button class="readybtn" data-pr-ready="${pr.number}"`
+    + ` title="Mark it ready for review on GitHub">mark ready</button>`;
+}
+
 /* A branch that no longer merges into its base. A badge rather than a status word,
    because nothing else about the branch can proceed until it is resolved. */
 function conflictChip(pr) {
@@ -122,7 +129,7 @@ function prCard(pr, extraClass, note) {
       style="cursor:pointer" title="${esc(feature("gate_verdicts") || feature("check_verdicts") ? pr.verdict_detail : pr.title)}">
     <div class="n"><button
       class="pinbtn${pinned ? " on" : ""}" data-pr-pin="${pr.number}"
-      title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_GLYPH}</button>${prNumber(pr.number)}${pr.draft ? " · draft" : ""}${baseChip(pr)}${conflictChip(pr)}</div>
+      title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_GLYPH}</button>${prNumber(pr.number)}${draftMark(pr)}${baseChip(pr)}${conflictChip(pr)}</div>
     <h5>${esc(pr.title)}</h5>
     ${note ? `<div class="why">${esc(note)}</div>` : ""}
     ${branchLine(pr)}

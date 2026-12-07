@@ -385,6 +385,40 @@ JS
 		"another author's pull request has no button, but its card still says it waits on a self-review"
 	expect "passed hidden" "and one that is not waiting on a self-review has no button"
 
+	OUT=$(page_js - --search '?fixture=1' 2>&1 <<'JS'
+STATE = makeFixture(false);
+STATE.project.trunk = "main";
+const pr = STATE.pulls.find(p => p.number === 412);
+const button = () => prCard(pr).includes(`data-pr-ready="412"`) ? "button" : "none";
+pr.draft = false;
+console.log("ready", button());
+pr.draft = true;
+console.log("draft", button());
+const asked = [], posted = [];
+let answer = false;
+confirm = m => { asked.push(m); return answer; };
+fetch = async (url, opts) => { posted.push(`${url} ${opts.body}`); return { ok: true, status: 200, json: async () => ({ ok: true, message: "ok" }) }; };
+toast = () => {};
+poll = () => {};
+(async () => {
+  pr.base = "main";
+  await readyPR(412);
+  console.log("trunk", asked.length, posted.length);
+  pr.base = "feat/lower";
+  await readyPR(412);
+  console.log("stacked declined", asked.length, posted.length, asked[0].includes("feat/lower"));
+  answer = true;
+  await readyPR(412);
+  console.log("stacked confirmed", asked.length, posted.join(" "));
+})();
+JS
+)
+	expect "ready none" "a pull request that is not a draft has no Mark ready button"
+	expect "draft button" "a draft card offers the Mark ready button"
+	expect "trunk 0 1" "a draft on the trunk is marked ready without a confirm"
+	expect "stacked declined 1 1 true" "a stacked draft asks first, naming its base, and declining sends nothing"
+	expect 'stacked confirmed 2 /api/pr/ready {"pr":"412"} /api/pr/ready {"pr":"412"}' "and confirming marks it ready"
+
 	draw_unread() {
 		page_js - 2>&1 <<'JS'
 STATE = { project: { repo: "acme/rocket", trunk: "dev" }, features: {}, pulls: [] };
@@ -745,6 +779,33 @@ expect "not yours refused #37 is not yours, so the board will not post on it" \
 expect "no viewer refused the board has not read your GitHub login yet" "as is any, while the board does not know who you are"
 expect "gh down refused the self-review on #31 failed: gh is not on PATH" "a gh that cannot run is reported, not swallowed"
 expect "unconfigured refused this board has no [github.self_review] configured" "and a board without a self-review table refuses it"
+
+OUT=$(GH_PULLS="$WORK/pulls.json" GH_ARGS="$WORK/gh-args" PATH="$WORK/bin:$PATH" TMPDIR="$WORK" py '
+import os, types
+from pullman import server, snapshot
+from pullman.actions.common import ActionError
+board = snapshot.Board(load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\ncache_seconds = 0\n"))
+board.snapshot(blocking=True)
+replies = []
+handler = types.SimpleNamespace(server=types.SimpleNamespace(board=board), _json=lambda status, body: replies.append(body["message"]))
+def ready(pr):
+    try:
+        server.BoardHandler._ready(handler, {"pr": pr})
+        return replies[-1]
+    except ActionError as exc:
+        return f"refused {exc}"
+open(os.environ["GH_ARGS"], "w").close()
+print("draft", ready("27"), "|", [a for a in open(os.environ["GH_ARGS"]).read().splitlines() if "ready" in a])
+print("not draft", ready("21"))
+print("unknown", ready("99"))
+os.environ["PATH"] = "/nonexistent"
+print("gh down", ready("27"))
+board.close()
+')
+expect "draft #27 is ready for review | ['pr ready 27 --repo a/b']" "a draft is marked ready for review through gh"
+expect "not draft refused #21 is not a draft" "a pull request that is not a draft is refused"
+expect "unknown refused #99 is not a draft" "as is one the board does not know"
+expect "gh down refused marking #27 ready failed: gh is not on PATH" "a gh that cannot run is reported, not swallowed"
 
 OUT=$(board_of $'trunk_patterns = ["v*-dev"]')
 expect "28 checks_passed green - True" "a base matching a trunk pattern is not stacked, and can be ready"
