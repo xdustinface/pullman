@@ -8,7 +8,7 @@
 // The board stores only the bindings moved off these defaults, and `settings.SHORTCUTS`
 // lists the same ids. A `field` command answers only inside its own text box.
 const KEYMAP = [
-  { id: "ask", label: "Ask a question", where: "Board", keys: "mod+k" },
+  { id: "ask", label: "Ask a question", where: "Anywhere", keys: "mod+k" },
   { id: "runpr", label: "Run a PR", where: "App runner", keys: "mod+k", shares: "ask" },
   { id: "new", label: "New work prompt", where: "Anywhere", keys: "mod+n" },
   { id: "close", label: "Close the open view", where: "Anywhere", keys: "meta+w",
