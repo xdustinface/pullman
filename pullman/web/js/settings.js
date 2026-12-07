@@ -330,6 +330,8 @@ function closeSettings() {
 /* Folds away what Escape should close inside Settings first. Whether it did. */
 function settingsEscape() {
   if (el("settings").hidden || !SETTINGS_FOLD) return false;
+  // A view open over Settings closes first.
+  if (["compose", "trashdim", "closeddim", "palette"].some(id => !el(id).hidden)) return false;
   SETTINGS_FOLD = null;
   renderSettings();
   return true;
