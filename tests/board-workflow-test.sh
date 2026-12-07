@@ -1539,9 +1539,8 @@ print('moved', moved, m.pending()['moved'])
 third = advance(handler.server, Engine(), live, facts, waiting)
 gate.set()
 deadline = time.time() + 5
-while time.time() < deadline and len(moved) < 2:
+while time.time() < deadline and not (len(moved) > 1 and not m.is_moving(moved[1][0])):
     time.sleep(0.02)
-time.sleep(0.1)
 print('next', [n for n, _ in moved], sorted(m.pending()['sessions']))
 # An unreadable process table or session root is no evidence the Claude has gone.
 m.process_table = lambda: None
