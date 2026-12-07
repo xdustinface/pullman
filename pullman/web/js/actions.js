@@ -319,9 +319,20 @@ document.addEventListener("click", ev => {
     choosePR(number);
     return;
   }
-  // The card is the affordance, but a link inside it still means that link.
+  const checks = ev.target.closest("[data-checks]");
+  if (checks) {
+    toggleChecks(CHECKS_OPEN, checks.dataset.checks);
+    return;
+  }
+  const allChecks = ev.target.closest("[data-checks-all]");
+  if (allChecks) {
+    toggleChecks(CHECKS_ALL, allChecks.dataset.checksAll);
+    return;
+  }
+  // The card is the affordance, but a link inside it still means that link, and
+  // its check list is read rather than clicked through.
   const card = ev.target.closest("[data-pr-open]");
-  if (card && !ev.target.closest("a, button")) {
+  if (card && !ev.target.closest("a, button, .cklist")) {
     openPRView(card.dataset.prOpen);
     return;
   }

@@ -37,7 +37,26 @@ function makeFixture(calm) {
   const verdict = qs("verdict") || "artifacts";
   features.check_verdicts = verdict === "checks";
   if (verdict !== "artifacts") features.gate_verdicts = false;
+  // A check list shaped like the server's, built from the verdict word each pull carries.
+  const JOBS = ["Format", "Clippy", "Documentation", "MSRV", "Ubuntu / unit", "Ubuntu / integration",
+    "macOS / unit", "macOS / integration", "Windows / unit", "Coverage", "Security audit", "pre-commit"];
+  const checkList = p => {
+    if (p.check_list || p.checks === "none") return p.check_list || [];
+    const failing = p.checks === "failed" ? (p.checks_failing || []) : [];
+    const names = JOBS.concat(failing.filter(n => !JOBS.includes(n)));
+    const at = ago(m(40));
+    return names.map((name, i) => {
+      const state = failing.includes(name) ? "failed"
+        : p.checks !== "running" || i < 5 ? (i === 10 ? "skipped" : "passed")
+        : i < 7 ? "running" : "queued";
+      const done = state === "passed" || state === "failed";
+      return { name, workflow: name === "pre-commit" ? "Pre-commit" : "CI", state,
+        started: state === "queued" || state === "skipped" ? null : at + i * 9,
+        completed: done ? at + i * 9 + 60 + i * 47 : null, url: state === "queued" ? null : "#" };
+    });
+  };
   const configured = snap => {
+    snap.pulls = snap.pulls.map(p => Object.assign({}, p, { check_list: checkList(p) }));
     if (verdict !== "artifacts") judgeByGitHub(snap, verdict);
     for (const [name, f] of Object.entries(PANEL_FEATURE)) {
       if (!features[f] && snap.panels[name]) snap.panels[name] = { name, title: name, present: false, reason: null };

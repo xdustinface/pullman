@@ -370,6 +370,46 @@ def is_noise(check: dict, noise_seconds: float) -> bool:
     return started is not None and completed is not None and (completed - started) < noise_seconds
 
 
+def list_checks(
+    rollup: object, noise_seconds: float, required: tuple[str, ...] = ()
+) -> tuple[dict, ...]:
+    """Returns every check for the page's check list: its name, state, times and log link.
+
+    A failure dropped as noise is left out, as `summarise_checks` leaves it out.
+    A required check not reported yet is listed as `pending`.
+    """
+    checks = [c for c in rollup if isinstance(c, dict)] if isinstance(rollup, list) else []
+    out = []
+    for check in checks:
+        state = run_state(check)
+        if state is None or (state == "failed" and is_noise(check, noise_seconds)):
+            continue
+        out.append(
+            {
+                "name": check_name(check) or "unnamed",
+                "workflow": str(check.get("workflowName") or "") or None,
+                "state": state,
+                "started": parse_ts(check.get("startedAt")),
+                "completed": parse_ts(check.get("completedAt")),
+                "url": str(check.get("detailsUrl") or check.get("targetUrl") or "") or None,
+            }
+        )
+    reported = {check_name(c) for c in checks}
+    out.extend(
+        {
+            "name": name,
+            "workflow": None,
+            "state": "pending",
+            "started": None,
+            "completed": None,
+            "url": None,
+        }
+        for name in required
+        if name not in reported
+    )
+    return tuple(out)
+
+
 def summarise_checks(
     rollup: object, noise_seconds: float, required: tuple[str, ...] = ()
 ) -> tuple[str, str | None, tuple[str, ...]]:
@@ -484,6 +524,7 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         checks=checks,
         checks_detail=checks_detail,
         checks_failing=failing,
+        check_list=list_checks(rollup, cfg.check_noise_seconds, cfg.required_checks),
         review=review,
         fork=bool(raw.get("isCrossRepository")),
     )

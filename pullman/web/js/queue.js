@@ -138,6 +138,7 @@ function prCard(pr, extraClass, note) {
     ${wfStrip(pr.number)}
     ${foldedRows(pr.number)}
     ${state ? `<div class="st t-${tone}">${esc(state)}</div>` : ""}
+    ${cardChecks(pr)}
     <div class="foot">${stalled ? `<span class="chip accent" title="Its sessions have all been sitting at their prompt this long. Opening it does not reset this — only firing a prompt, or the session starting work again, does.">waiting ${ageSpan(stalled, "waitchip", true)}</span>` : ""}<span class="chip mono">+${pr.additions} −${pr.deletions}</span>
       <span class="chip mono">${ageSpan(pr.updated_ts, "", true)}</span>
       ${(pr.labels || []).slice(0, 3).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
