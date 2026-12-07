@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from . import account_moves, attention, backends, sessions, workflow
@@ -37,7 +38,9 @@ RESPAWN_WINDOW_SECONDS = 3600.0
 SWEEP_EVERY_SECONDS = 300.0
 
 # Renaming this file drops the lead's spawn history and the converges already restarted.
-RECORD = "dev-red.json"
+RECORD = "trunk-red.json"
+# The record's name before the rename, read until publication while the new one is missing.
+OLD_RECORD = "dev-red.json"
 
 
 # -- the items at the top of the board ------------------------------------------
@@ -106,8 +109,11 @@ def _record_path() -> Path:
 
 
 def load() -> dict:
+    path = _record_path()
+    if not path.exists():
+        path = workflow.directory() / OLD_RECORD
     try:
-        held = json.loads(_record_path().read_text("utf-8"))
+        held = json.loads(path.read_text("utf-8"))
     except (OSError, ValueError):
         return {}
     return held if isinstance(held, dict) else {}
@@ -121,6 +127,18 @@ def store(record: dict) -> None:
 
 
 # -- the lead -------------------------------------------------------------------
+
+
+def lead_name(exists: Callable[[str], bool]) -> str:
+    """Returns the lead's session name: the old one while only a lead started under it exists.
+
+    An account move kills a lead before it starts it again, so a move in progress keeps
+    that lead's name and no second lead starts in the gap.
+    """
+    old = sessions.fixed_name(sessions.OLD_TRUNK_RED_KIND)
+    new = sessions.fixed_name(sessions.TRUNK_RED_KIND)
+    held = exists(old) or account_moves.is_moving(old)
+    return old if held and not (exists(new) or account_moves.is_moving(new)) else new
 
 
 def observe_lead(engine: object, name: str) -> str:
@@ -281,7 +299,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
     engine = engine if engine is not None else backends.current()
     record = load()
     memory = record.setdefault("lead", {})
-    name = sessions.fixed_name(sessions.TRUNK_RED_KIND)
+    name = lead_name(engine.exists)
     lead = "moving" if account_moves.is_moving(name) else observe_lead(engine, name)
     step = lead_step(open_ids, lead, memory, now)
     if step == "spawn":
@@ -291,6 +309,9 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         # pushes the next one back rather than retrying every tick.
         store(record)
         try:
+            # A dead lead under the old name is never reaped, so it goes before the new one starts.
+            if name != sessions.fixed_name(sessions.TRUNK_RED_KIND):
+                engine.kill(name)
             work.start_trunk_red_lead(
                 board.cfg.repo_root,
                 launch_message(open_ids, board.trunk_red.checkout, trunk),
@@ -299,7 +320,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
             memory.pop("error", None)
             lead = "working"
             print(f"board: {trunk} is red ({', '.join(open_ids)}), started its lead", flush=True)
-        except common.ActionError as exc:
+        except (common.ActionError, sessions.SessionError) as exc:
             memory["error"] = str(exc)
     elif step == "nudge":
         memory.update(told=open_ids, told_at=now)

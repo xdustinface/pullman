@@ -22,4 +22,4 @@ Patchly (`~/GIT/patchly`) is the first consumer. Its `scripts/board` is a stale 
 - `board.lock` in the state directory: `pid`, `started_at`, `url`, `name` (the board's name) and `root` (the resolved main checkout).
 - `PULLMAN_BOARD` (the board's name) and `PULLMAN_STATE_DIR` (its absolute state directory) in the environment of every session the board launches.
 
-The old names are still read until publication: `.board.toml`, `~/.config/ops-board/`, `OPS_BOARD_CONFIG`, the `PATCHLY_BOARD_*` variables and the move out of `~/.local/state/ops-board/`. Each reader says so in a comment.
+The old names are still read until publication: `.board.toml`, `~/.config/ops-board/`, `OPS_BOARD_CONFIG`, the `PATCHLY_BOARD_*` variables, the move out of `~/.local/state/ops-board/`, and the trunk-red lead's old session `<board>-dev-red-lead` (kind `devred`), record `dev-red.json` and slot priority word `dev-red`. Each reader says so in a comment.

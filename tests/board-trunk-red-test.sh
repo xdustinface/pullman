@@ -156,7 +156,7 @@ expect "held ['z', 'y']" "and then waits on every open claim rather than on noth
 expect "ready [] False" "a run that did not stop base-broken waits on nothing"
 
 echo "== the lead session =="
-config "$CHECKOUT" "$RED"$'\nlead = true\nttl = 0\nsession_env = { ROCKET_DEV_RED = "1", NOTE = "a b" }'
+config "$CHECKOUT" "$RED"$'\nlead = true\nttl = 0\nsession_env = { ROCKET_TRUNK_RED = "1", NOTE = "a b" }'
 OUT=$(py <<'PY'
 import json, os, pathlib, sys
 import pullman.actions.claude
@@ -210,8 +210,8 @@ claims("ios-a")
 s = tick(t + 1)
 print("appears", len(eng.started), eng.started[0][0], eng.started[0][1] == str(board.trunk_red.checkout))
 print("briefed", str(trunkred.brief()) in eng.prompts[0], "ios-a" in eng.prompts[0], "red main" in eng.prompts[0])
-print("env", " ROCKET_DEV_RED=1 NOTE='a b' " in eng.commands[0], eng.commands[0].index("ROCKET_DEV_RED=1") < eng.commands[0].index(" " + actions.claude.claude_cmd() + " "))
-print("ask env", "ROCKET_DEV_RED" in actions.claude._claude_launch(sessions.ASK_KIND))
+print("env", " ROCKET_TRUNK_RED=1 NOTE='a b' " in eng.commands[0], eng.commands[0].index("ROCKET_TRUNK_RED=1") < eng.commands[0].index(" " + actions.claude.claude_cmd() + " "))
+print("ask env", "ROCKET_TRUNK_RED" in actions.claude._claude_launch(sessions.ASK_KIND))
 s = tick(t + 31)
 print("alive", len(eng.started), s["lead"])
 
@@ -248,7 +248,7 @@ eng.up = False
 s = tick(t + 2000)
 print("fixed", len(eng.started), s["step"])
 
-# A record that could not be read is never taken for a green dev.
+# A record that could not be read is never taken for a green trunk.
 claims_file.write_text("not json")
 eng.up = False
 s = tick(t + 9000)
@@ -256,7 +256,7 @@ print("unreadable", len(eng.started), "error" in s and s.get("open") is None)
 PY
 )
 expect "none 0 wait" "no lead is started while no claim is open"
-expect "appears 1 rocket-dev-red-lead True" "a claim appearing starts exactly one lead, in the main checkout"
+expect "appears 1 rocket-trunk-red-lead True" "a claim appearing starts exactly one lead, in the main checkout"
 expect "briefed True True True" "and hands it the checked-in brief, the claims and the trunk"
 expect "env True True" "and launches Claude with session_env set, each value quoted, so everything it runs inherits it"
 expect "ask env False" "no other session gets it"
@@ -347,12 +347,12 @@ import pathlib, sys
 from pullman import backends, sessions, state
 state.adopt(pathlib.Path(sys.argv[1]) / "state-d")
 print("name", sessions.session_name(sessions.TRUNK_RED_ID, sessions.TRUNK_RED_KIND))
-print("parse", sessions.parse_name("rocket-dev-red-lead"))
+print("parse", sessions.parse_name("rocket-trunk-red-lead"), sessions.parse_name("rocket-dev-red-lead"))
 class Pool(backends.PoolPolicy):
     def __init__(self):
         self.killed = []
-        self.held = [sessions.Session("rocket-dev-red-lead", "dev-red-lead", "devred", 1.0),
-                     sessions.Session("rocket-pr-7", "7", "main", 1.0)]
+        self.held = [sessions.Session(n, *sessions.parse_name(n), 1.0)
+                     for n in ("rocket-trunk-red-lead", "rocket-dev-red-lead", "rocket-pr-7")]
     def live(self): return self.held
     def kill(self, name): self.killed.append(name)
 pool = Pool()
@@ -360,9 +360,102 @@ pool.reap(open_prs=set(), ttl=1.0, now=10_000.0)
 print("reaped", pool.killed)
 PY
 )
-expect "name rocket-dev-red-lead" "the lead has one fixed name, the one it had as the dev-red lead, so a running lead is still found"
-expect "parse ('dev-red-lead', 'devred')" "which parses back as the board's own, so its terminal can be opened"
-expect "reaped ['rocket-pr-7']" "a closed-PR or idle reap never takes the lead"
+expect "name rocket-trunk-red-lead" "the lead has one fixed name"
+expect "parse ('trunk-red-lead', 'trunkred') ('dev-red-lead', 'devred')" "which parses back as the board's own, as does its name before the rename, so either terminal can be opened"
+expect "reaped ['rocket-pr-7']" "a closed-PR or idle reap never takes the lead, under either name"
+
+echo "== a lead started before the rename =="
+OUT=$(py <<'PY'
+import json, os, pathlib, sys
+from pullman import account_moves, config, sessions, state, trunkred, workflow
+from pullman.snapshot import Board
+work = pathlib.Path(sys.argv[1])
+state.adopt(work / "state-e")
+board = Board(config.load(str(work / "board.toml")))
+board.snapshot = lambda **_: {"pulls": []}
+pathlib.Path(os.environ["FAKE_CLAIMS"]).write_text(json.dumps(
+    [{"id": "ios-a", "status": "confirmed", "half": "ios", "owner_alive": True, "targets": []}]))
+
+WORKING = "────\n❯\n────\n  ⏵⏵ bypass permissions on\n⏺ Running the gate"
+RESTING = "────\n❯\n────\n  ⏵⏵ bypass permissions on"
+OLD, NEW = "rocket-dev-red-lead", "rocket-trunk-red-lead"
+
+class Engine:
+    def __init__(self, held):
+        self.held, self.started, self.killed, self.prompts = held, [], [], []
+    def available(self): return True
+    def exists(self, name): return name in self.held
+    def exited(self, name): return self.held[name]["ended"]
+    def screen(self, name): return self.held[name]["view"]
+    def silent_for(self, name): return self.held[name]["quiet"]
+    def kill(self, name):
+        self.killed.append(name)
+        self.held.pop(name, None)
+    def ensure(self, pr, cwd, command, kind):
+        name = sessions.session_name(pr, kind)
+        self.started.append(name)
+        self.held[name] = {"ended": False, "view": WORKING, "quiet": 0.0}
+        return name, True
+    def wait_until_ready(self, name, timeout): return True
+    def send_prompt(self, name, text, prefix=""):
+        self.prompts.append(name)
+        return True
+
+def shown(*names):
+    board._sessions_live = lambda: [sessions.Session(n, *sessions.parse_name(n), 1.0) for n in names]
+    return board._trunk_red_panel(blocking=True).data["lead_session"]
+
+t = 3_000_000.0
+old_path = workflow.directory() / "dev-red.json"
+old_path.parent.mkdir(parents=True, exist_ok=True)
+old_path.write_text(json.dumps({"lead": {"spawns": [t - 100], "told": ["ios-a"], "told_at": t - 30}}))
+eng = Engine({OLD: {"ended": False, "view": WORKING, "quiet": 0.0}})
+
+s = trunkred.supervise(board, engine=eng, now=t)
+print("adopted", eng.started, eng.killed, s["lead"], s["step"])
+print("shown", shown(OLD))
+eng.held[OLD].update(view=RESTING, quiet=120.0)
+s = trunkred.supervise(board, engine=eng, now=t + 5)
+print("old-record", s["step"], eng.prompts)
+s = trunkred.supervise(board, engine=eng, now=t + 700)
+print("nudged", s["step"], eng.prompts)
+
+account_moves.claim(OLD)
+moved = eng.held.pop(OLD)
+s = trunkred.supervise(board, engine=eng, now=t + 700)
+print("moving", eng.started, s["lead"], s["step"])
+account_moves.release(OLD)
+eng.held[OLD] = moved
+
+eng.held[OLD]["ended"] = True
+s = trunkred.supervise(board, engine=eng, now=t + 701)
+print("replaced", eng.killed, eng.started, s["lead"])
+print("shown", shown(NEW))
+print("files", (workflow.directory() / "trunk-red.json").exists(),
+      json.loads(old_path.read_text())["lead"]["spawns"] == [t - 100],
+      trunkred.load()["lead"]["spawns"][-1] == t + 701)
+
+eng.held[OLD] = {"ended": True, "view": RESTING, "quiet": 0.0}
+s = trunkred.supervise(board, engine=eng, now=t + 702)
+print("both", shown(OLD, NEW), s["lead"], eng.started)
+
+account_moves.claim(NEW)
+eng.held.pop(NEW)
+s = trunkred.supervise(board, engine=eng, now=t + 703)
+print("new-moving", eng.killed, eng.started, s["lead"], s["step"])
+account_moves.release(NEW)
+PY
+)
+expect "adopted [] [] working wait" "a lead still running under its old name is the lead: no second one starts and it is not ended"
+expect "shown rocket-dev-red-lead" "and the page is handed its old name, so its terminal opens"
+expect "old-record wait []" "the record under its old name is read, so a resting lead is not told again of a claim it knows"
+expect "nudged nudge ['rocket-dev-red-lead']" "a resting old lead is nudged under its own name"
+expect "moving [] moving wait" "an old lead killed mid account move is still the lead, so no second one starts in the gap"
+expect "replaced ['rocket-dev-red-lead'] ['rocket-trunk-red-lead'] working" "then the ended old lead is ended for good and one lead starts under the new name"
+expect "shown rocket-trunk-red-lead" "which the page is handed from then on"
+expect "files True True True" "only the record under the new name is written, and it is the one read once it exists"
+expect "both rocket-trunk-red-lead working ['rocket-trunk-red-lead']" "an old lead left beside the new one never takes the lead back, so no second start follows"
+expect "new-moving ['rocket-dev-red-lead'] ['rocket-trunk-red-lead'] moving wait" "a new lead killed mid account move stays the lead beside an ended old one, so no second one starts in the gap"
 
 if command -v node >/dev/null 2>&1; then
 	echo "== the band line =="

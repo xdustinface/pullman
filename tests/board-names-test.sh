@@ -19,7 +19,6 @@ ALLOWED=(
     pullman/terminals.py            # reads the old environment names
     pullman/workflow_poll.py        # reads the old environment names
     tests/board-rename-test.sh      # tests the old names
-    tests/board-sessions-test.sh    # scrubbed by its own pull request
     tests/board-state-root-test.sh  # tests the old state directory
     tests/board-terminals-test.sh   # tests the old environment names
     tests/lib.sh                    # clears the old environment names

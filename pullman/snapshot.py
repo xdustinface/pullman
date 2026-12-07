@@ -260,7 +260,9 @@ class Board:
                 "trunk": trunk,
                 "claims": (entry.value or {}).get("claims") or [],
                 "lead_enabled": self.trunk_red.cfg.lead,
-                "lead_session": sessions.fixed_name(sessions.TRUNK_RED_KIND),
+                "lead_session": trunkred.lead_name(
+                    {s.name for s in self._sessions_live()}.__contains__
+                ),
                 "supervisor": self.trunk_red_status,
             },
         )
