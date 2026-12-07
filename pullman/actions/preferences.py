@@ -28,7 +28,7 @@ def settings_action(payload: dict, pool: object = None) -> ActionResult:
     if wanted and not settings.clean_model(wanted):
         raise ActionError(f"{wanted!r} is not a model the board can launch")
     chosen = settings.set_model(wanted)
-    label = settings.MODEL_LABELS.get(chosen, "your Claude default")
+    label = settings.model_label(chosen) if chosen else f"your {settings.default_label()}"
     return ActionResult(True, 0, f"new sessions will run on {label}", [])
 
 

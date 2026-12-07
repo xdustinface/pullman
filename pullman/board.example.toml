@@ -173,13 +173,15 @@ check_noise_seconds = 5.0
 # superseded_exit = 71
 
 # ---------------------------------------------------------------------------
-# What the PR view's buttons type into the PR's Claude session.
+# What the PR view's buttons type into the PR's agent session.
 # ---------------------------------------------------------------------------
 # A button with no command is not drawn, so with no section the PR view offers
-# only the plain Claude button. `{pr}` is the pull request's number, `{base}` the
+# only the plain session button. `{pr}` is the pull request's number, `{base}` the
 # branch it targets and `{branch}` its own branch. The `claude-toolbox` preset
-# fills all five with a set of Claude slash commands, and a key set beside it replaces
-# that one. An empty string removes it.
+# fills all five with a set of skill calls, and a key set beside it replaces
+# that one. An empty string removes it. A command starting with `/` or `$` calls
+# a skill, typed as `/name` into Claude and `$name` into Codex. Both read the
+# same skills, so install each one for every agent you use.
 # [actions]
 # preset   = "claude-toolbox"
 # review   = "/check {pr}"
@@ -203,7 +205,8 @@ check_noise_seconds = 5.0
 # ---------------------------------------------------------------------------
 # With a prefix the New dialog offers a switch to type the prompt after it, such
 # as a command that plans, branches and opens a pull request. Without one the
-# prompt goes into a plain Claude session as it is.
+# prompt goes into a plain session as it is. A prefix calling a skill is typed
+# the way the session's agent calls skills, like the actions above.
 # [work]
 # prefix = "/pr "
 
@@ -222,6 +225,16 @@ check_noise_seconds = 5.0
 # permission_mode = "acceptEdits"
 # model           = "sonnet"
 # brief_dir       = "docs/briefs"
+
+# ---------------------------------------------------------------------------
+# How the board launches Codex.
+# ---------------------------------------------------------------------------
+# With Codex installed, its models join the model dropdowns, and a session whose
+# model is a Codex one runs Codex. The ask, coordinator and trunk-red lead
+# sessions always run Claude. With the Prompts chip off, Codex starts without
+# approvals or sandbox. Otherwise its own ~/.codex/config.toml decides.
+# [codex]
+# command = "codex"
 
 # ---------------------------------------------------------------------------
 # Pools. `slots` is a counting semaphore (lane files plus a wait queue);

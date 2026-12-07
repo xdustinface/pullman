@@ -207,6 +207,29 @@ for prefix in ("/pr ", None):
     res, _ = actions.work.todo_action(tree, {"action": "start", "id": item_id}, prefix=prefix)
     held = todos.state_dir() / "launch-prompts" / f"{item_id}-work.txt"
     print("work", repr(prefix), held.read_text(), "|", "$(cat" in engine.cmd, engine.sent, "|", res.message)
+# With a Codex model the same skills are called the way Codex calls them.
+from pullman import settings
+settings.set_model("codex")
+for action in ("review", "fix", "merge"):
+    engine = Engine()
+    actions.pr_sessions.session_action(tree, {"pr": "7", "action": action}, cwd=tree, engine=engine, pulls=pulls, actions=toolbox)
+    print("codex", action, engine.sent, "codex" in engine.cmd.split() if hasattr(engine, "cmd") else "restarted")
+actions.work.backends.current = lambda: engine
+for prefix in ("/pr ", None):
+    item = todos.add("ship the search page")
+    item_id = item["id"]
+    res, _ = actions.work.todo_action(tree, {"action": "start", "id": item_id}, prefix=prefix)
+    # A Codex launch reads a prompt file of its own, which it removes as it starts.
+    held = next((todos.state_dir() / "launch-prompts").glob(f"{item_id}-work-*.txt"))
+    print("codex work", repr(prefix), held.read_text(), "|", " codex " in engine.cmd, "|", res.message)
+# Attached to a live Claude session, a Codex pick records no launch and types the Claude call.
+from pullman import workflow
+class Attached(Engine):
+    def ensure(self, pr, cwd, cmd, kind): return (f"rocket-pr-{pr}-{kind}", False)
+workflow.set_claude_id("8", "review", "11111111-2222-3333-4444-555555555555")
+engine = Attached()
+actions.pr_sessions.session_action(tree, {"pr": "8", "action": "fix"}, cwd=tree, engine=engine, pulls=pulls, actions=toolbox)
+print("codex attached", engine.sent, workflow.codex_launch("8", "review"))
 ')
 expect "review /check 7" "Review types the review command with the PR number"
 expect "fix /fix" "Fix types its command"
@@ -222,6 +245,12 @@ expect "unknown base 409 None" "a template naming a branch the board has not rea
 expect "open None" "the plain Claude button needs no command"
 expect "work '/pr ' /pr ship the search page | True None | started — /pr is planning" "new work launches Claude on the configured prefix and the prompt, typing nothing"
 expect "work None ship the search page | True None | started — Claude has the prompt" "and with no prefix the prompt goes in verbatim"
+expect "codex review \$check 7 restarted" "with a Codex model, Review calls the same skill the way Codex does"
+expect "codex fix \$fix True" "Fix goes into the Codex session the review started"
+expect "codex merge \$merge 7 restarted" "and so does Merge"
+expect "codex work '/pr ' \$pr ship the search page | True | started — \$pr is planning" "a work prefix calling a skill is written for Codex"
+expect "codex work None ship the search page | True | started — Codex has the prompt" "and a plain prompt goes to Codex verbatim"
+expect "codex attached /fix None" "a Codex pick never records a launch for a running Claude session it only attaches to"
 
 section "[gate]: what Run gate runs and how artifacts are read"
 

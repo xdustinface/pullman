@@ -12,6 +12,7 @@ import re
 import time
 from pathlib import Path
 
+from . import agents
 from .providers import UnreadableState, read_state, write_json
 
 # Holds conversation ids, review verdicts and gate logs across reboots. A lost conversation id
@@ -196,7 +197,71 @@ def set_claude_id(pr: str, kind: str, cid: str) -> None:
         at[previous] = time.time()
         record["superseded_at"] = at
     held[kind] = cid
+    # The launch that waited for an id has one now, or was replaced by this one.
+    (record.get("codex_launch") or {}).pop(kind, None)
     _store(pr, record)
+
+
+def codex_launch(pr: str, kind: str) -> dict | None:
+    """The Codex launch still waiting to learn its conversation id: `at`, `cwd` and `probe`."""
+    held = (_load(pr).get("codex_launch") or {}).get(kind)
+    return held if isinstance(held, dict) else None
+
+
+def set_codex_launch(pr: str, kind: str, at: float, cwd: Path, probe: str) -> None:
+    """Records a Codex launch, so its conversation id can be found once Codex writes it."""
+    record = _load(pr)
+    record.setdefault("codex_launch", {})[kind] = {"at": at, "cwd": str(cwd), "probe": probe}
+    _store(pr, record)
+
+
+def clear_codex_launch(pr: str, kind: str) -> None:
+    """Forgets a waiting Codex launch, because another launch replaced it."""
+    record = _load(pr)
+    if kind in (record.get("codex_launch") or {}):
+        del record["codex_launch"][kind]
+        _store(pr, record)
+
+
+def _records():
+    """Yields every PR's id and record. An unreadable record is skipped."""
+    try:
+        paths = list(directory().glob("pr-*.json"))
+    except OSError:
+        return
+    for path in paths:
+        pr = path.stem[len("pr-") :]
+        try:
+            yield pr, _load(pr)
+        except UnreadableState:
+            continue
+
+
+def codex_ids() -> set[str]:
+    """Every Codex conversation the records hold, current or replaced.
+
+    A Codex launch learns its id by looking, so it must never take one of these.
+    """
+    held: set[str] = set()
+    for _, record in _records():
+        ids = list((record.get("claude") or {}).values())
+        ids += [c for kept in (record.get("superseded") or {}).values() for c in kept or []]
+        held.update(c for c in ids if isinstance(c, str) and agents.codex_id(c))
+    return held
+
+
+def codex_probes(pr: str, kind: str) -> list[str]:
+    """The first-prompt openings of every other Codex launch still waiting for its id.
+
+    A conversation holding one of these belongs to that launch, so this one must not take it.
+    """
+    probes = []
+    for other, record in _records():
+        for held_kind, launch in (record.get("codex_launch") or {}).items():
+            probe = launch.get("probe") if isinstance(launch, dict) else None
+            if probe and isinstance(probe, str) and (other, held_kind) != (str(pr), kind):
+                probes.append(probe)
+    return probes
 
 
 def superseded_ids(pr: str, kind: str) -> list[str]:

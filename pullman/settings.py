@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import lanes, platforms, todos
+from . import agents, lanes, platforms, todos
 from .providers import write_json
 
 # Claude CLI model aliases. An allow-list because the chosen value is interpolated
@@ -33,9 +33,35 @@ def _path():
 
 
 def clean_model(value: object) -> str | None:
-    """Returns an allowed alias or model id, or `None` for no `--model` flag."""
+    """Returns an allowed Claude alias or model id, or a Codex model value, else `None`."""
     text = str(value or "").strip().lower()
-    return text if text in MODELS or _MODEL_ID.fullmatch(text) else None
+    if text in MODELS or _MODEL_ID.fullmatch(text):
+        return text
+    return agents.clean_codex_model(text)
+
+
+def model_choices() -> list[dict]:
+    """Returns the models the pickers offer: Claude's always, and Codex's when it is installed.
+
+    Claude is never dropped, because the board's PATH can miss a `claude` the login shell finds.
+    """
+    choices = [{"id": m, "label": MODEL_LABELS[m]} for m in MODELS]
+    if agents.CODEX in agents.installed():
+        choices.append({"id": agents.CODEX, "label": "Codex"})
+        choices += [{"id": m, "label": f"Codex · {label}"} for m, label in agents.codex_models()]
+    return choices
+
+
+def model_label(model: str | None) -> str:
+    """Returns the name the pickers show for `model`, or the default's name for none."""
+    if not model:
+        return default_label()
+    return next((c["label"] for c in model_choices() if c["id"] == model), model)
+
+
+def default_label() -> str:
+    """Names what a session runs on when nothing picks a model."""
+    return "Codex default" if agents.of_model(None) == agents.CODEX else "Claude default"
 
 
 def load() -> dict:

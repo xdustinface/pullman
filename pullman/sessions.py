@@ -36,10 +36,13 @@ FIXED = {
 FALLBACK_SIZE = (230, 50)
 # Signs of a drawn prompt in a captured pane. The status-line markers still match when the caret
 # has scrolled out of the capture.
-READY_MARKERS = ("❯", "bypass permissions", "Model:")
+# Codex draws its shortcut hint under an empty input line, and never over a menu.
+READY_MARKERS = ("❯", "bypass permissions", "Model:", "? for shortcuts")
 READY_POLL_SECONDS = 0.25
-# The input box's caret. A typed line still on that row means the submit did not take.
+# The input box's caret, Claude's then Codex's. A typed line still on that row means the
+# submit did not take.
 PROMPT_CARET = "❯"
+PROMPT_CARETS = (PROMPT_CARET, "›")
 # The rule drawn above and below the input box.
 BOX_BORDER = "─"
 # How long to wait for typed text to appear in the input box, and to leave it again. Generous,
@@ -75,7 +78,7 @@ def input_line(pane: str) -> str:
     a border below, only the caret row is read, so output under it is never taken for input.
     """
     rows = pane.splitlines()
-    carets = [i for i, row in enumerate(rows) if row.strip().startswith(PROMPT_CARET)]
+    carets = [i for i, row in enumerate(rows) if row.strip().startswith(PROMPT_CARETS)]
     if not carets:
         return ""
     below = rows[carets[-1] :]
