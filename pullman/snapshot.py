@@ -114,7 +114,7 @@ class Board:
         self.github = GitHubPRProvider(cfg.github) if cfg.github else None
         # `[review]` needs `[github]`, which config refuses to load without.
         self.review = (
-            ReviewProvider(cfg.review, self.github, cfg.repo_root)
+            ReviewProvider(cfg.review, self.github, todos.main_checkout(cfg.repo_root))
             if cfg.review and self.github
             else None
         )
