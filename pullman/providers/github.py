@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 from ..config import GitHubConfig, SelfReviewConfig
@@ -363,6 +364,45 @@ def check_state(check: dict) -> str | None:
     return VERDICT_STATE.get(run_state(check) or "")
 
 
+RUN_ID = re.compile(r"/actions/runs/(\d+)")
+
+
+def run_id(check: dict) -> int | None:
+    """Returns the Actions workflow run a check belongs to, read from its log link."""
+    match = RUN_ID.search(str(check.get("detailsUrl") or ""))
+    return int(match.group(1)) if match else None
+
+
+def latest_checks(rollup: object) -> object:
+    """Returns the rollup with every check another report of it has replaced left out.
+
+    GitHub runs a workflow again on the same commit when its pull request is labelled,
+    edited or marked ready, and the rollup holds every run. Only a workflow's newest run
+    is kept, and of a check reported twice under one name, only the later report.
+    A check without a name cannot be matched to another, so it is always kept.
+    """
+    if not isinstance(rollup, list):
+        return rollup
+    checks = [c for c in rollup if isinstance(c, dict)]
+    newest: dict[str, int] = {}
+    for check in checks:
+        workflow, run = check.get("workflowName"), run_id(check)
+        if workflow and run is not None:
+            newest[workflow] = max(run, newest.get(workflow, run))
+    latest: dict[tuple[str, str | int], dict] = {}
+    for check in checks:
+        workflow, run = check.get("workflowName"), run_id(check)
+        if workflow and run is not None and run != newest[workflow]:
+            continue
+        key = (str(workflow or ""), check_name(check) or id(check))
+        held = latest.get(key)
+        if held is None or (parse_ts(check.get("startedAt")) or 0) >= (
+            parse_ts(held.get("startedAt")) or 0
+        ):
+            latest[key] = check
+    return list(latest.values())
+
+
 def is_noise(check: dict, noise_seconds: float) -> bool:
     """Whether a check finished in under `noise_seconds`, too fast for a real failure."""
     started = parse_ts(check.get("startedAt"))
@@ -476,7 +516,9 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     updated = parse_ts(raw.get("updatedAt"))
     author = raw.get("author")
     labels = raw.get("labels")
-    rollup, unreviewed = without_self_review(raw.get("statusCheckRollup"), cfg.self_review)
+    rollup, unreviewed = without_self_review(
+        latest_checks(raw.get("statusCheckRollup")), cfg.self_review
+    )
     checks, checks_detail, failing = summarise_checks(
         rollup, cfg.check_noise_seconds, cfg.required_checks
     )
