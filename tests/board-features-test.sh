@@ -776,7 +776,9 @@ mine = [pull(41, "me")]
 PY
 printf '#!/bin/sh\npwd >"%s/review-cwd"\ncat "%s/flagged.json"\n' "$WORK" "$WORK" >"$WORK/flag.sh"
 printf '#!/bin/sh\necho "no token" >&2\nexit 3\n' >"$WORK/broken.sh"
-chmod +x "$WORK/flag.sh" "$WORK/broken.sh"
+# The fake `gh pr view` fails for 47, which `all.json` does not hold.
+printf '#!/bin/sh\necho %s\n' "'[{\"number\": 43}, {\"number\": 47}, {\"number\": 42}]'" >"$WORK/unreadable.sh"
+chmod +x "$WORK/flag.sh" "$WORK/broken.sh" "$WORK/unreadable.sh"
 
 review_board() {
 	EXTRA="$1" GH_ALL="$WORK/all.json" GH_MINE="$WORK/mine.json" GH_ARGS="$WORK/review-args" \
@@ -813,6 +815,10 @@ fi
 OUT=$(review_board $'[review]\ncommand = ["'"$WORK"$'/flag.sh"]\nttl = 0')
 expect "review [(43, 'bo'), (42, 'ann')]" "with no author, the review list comes from the board's own list"
 expect "asked 0 [] 1" "and gh is asked only for the one list"
+
+OUT=$(review_board $'author = "@me"\n[review]\ncommand = ["'"$WORK"$'/unreadable.sh"]\nttl = 0')
+expect "review [(43, 'bo'), (42, 'ann')]" "a pull request that cannot be read leaves the others listed"
+expect "panel True {} [47] None" "and the panel names it as missing rather than failing"
 
 OUT=$(review_board $'author = "@me"\n[review]\ncommand = ["'"$WORK"$'/broken.sh"]\nttl = 0')
 expect "review []" "a failing review command lists nothing"

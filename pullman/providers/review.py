@@ -74,5 +74,15 @@ class ReviewProvider:
             with ThreadPoolExecutor(
                 max_workers=min(READERS, len(numbers)), thread_name_prefix="board-review"
             ) as pool:
-                pulls = list(pool.map(self.github.view, numbers))
+                pulls = [pull for pull in pool.map(self._view, numbers) if pull is not None]
         return {"flagged": named, "pulls": pulls}
+
+    def _view(self, number: str) -> dict | None:
+        """Returns one pull request, or None when it cannot be read.
+
+        A failed read leaves only that one out, and the panel names it as missing.
+        """
+        try:
+            return self.github.view(number)
+        except (RuntimeError, OSError):
+            return None
