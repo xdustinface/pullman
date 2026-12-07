@@ -266,13 +266,14 @@ def doctor(args: argparse.Namespace) -> int:
         else:
             checks.append({"name": name, "state": "off", "detail": "not configured"})
     ok = all(c["state"] != "broken" for c in checks)
+    state_dir = state_dir_of(cfg, args.state_dir)
 
     if args.json:
         report = {
             "config": str(cfg.source) if cfg.source else None,
             "name": cfg.name,
             "repo_root": str(cfg.repo_root),
-            "state_dir": str(cfg.state_dir),
+            "state_dir": str(state_dir),
             "permission_mode": cfg.claude.permission_mode,
             "ok": ok,
             "checks": checks,
@@ -280,7 +281,7 @@ def doctor(args: argparse.Namespace) -> int:
         print(json.dumps(report, indent=2))
     else:
         print(f"config     {cfg.source}")
-        print(f"board      {cfg.name}, state in {cfg.state_dir}")
+        print(f"board      {cfg.name}, state in {state_dir}")
         for check in checks:
             line = f"{check['state']:<7}  {check['name']:<14} {check['detail']}"
             print(line.rstrip())

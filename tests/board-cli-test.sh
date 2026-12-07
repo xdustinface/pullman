@@ -112,6 +112,11 @@ report = json.load(sys.stdin)
 assert report["config"] == sys.argv[1], report["config"]
 assert report["name"] == "payload", report["name"]
 ' "$PERSONAL" && pass "and doctor reads it from the repo" || fail "doctor: $out"
+out="$(cd "$PERSONAL_REPO" && pullman doctor --json --state-dir "$T/elsewhere" 2>&1)"
+printf '%s' "$out" | python3 -c '
+import json, sys
+assert json.load(sys.stdin)["state_dir"] == sys.argv[1]
+' "$T/elsewhere" && pass "and reports the state directory --state-dir names" || fail "doctor --state-dir: $out"
 out="$(cd "$PERSONAL_REPO" && pullman init --yes --personal 2>&1)"
 [ $? = 1 ] && pass "a second --personal refuses too" || fail "second --personal: $out"
 
