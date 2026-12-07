@@ -783,33 +783,7 @@ class Board:
                 "no GitHub repo is configured, so open pull requests cannot be shown",
             )
         cfg = self.cfg.github
-        raw = entry.value or {}
-        pulls = []
-        by_branch = {w.branch: w for w in worktrees if w.branch}
-        by_head = {w.head: w for w in worktrees if w.head}
-        for record in raw.get("pulls") or []:
-            pull = to_pull_request(record, cfg)
-            if pull is None:
-                continue
-            # A fork's branch name says nothing about a local branch of that name,
-            # so a fork's pull request is matched by head commit only.
-            worktree = (None if pull.fork else by_branch.get(pull.branch)) or by_head.get(
-                pull.head_sha
-            )
-            pull = attach_worktree(pull, worktree, cfg, now)
-            if worktree is not None and pull.branch:
-                run = prruns.load(worktree.path, pull.branch, worktree.tree_hash)
-                if run is not None:
-                    pull = dataclasses.replace(pull, pr_run=run)
-            local = getattr(worktree, "head", None) if worktree is not None else None
-            pull = dataclasses.replace(
-                pull,
-                local_head={"sha": local} if local else None,
-                remote_head={"sha": pull.head_sha} if pull.head_sha else None,
-            )
-            pulls.append(pull)
-        pulls = describe_heads(pulls, self.cfg.repo_root)
-        pulls.sort(key=lambda p: -p.number)
+        pulls = self._cards((entry.value or {}).get("pulls") or [], worktrees, now)
         panel = Panel(
             name="github",
             title="merge queue",
@@ -832,6 +806,37 @@ class Board:
             },
         )
         return pulls, panel
+
+    def _cards(self, records: list, worktrees: list, now: float) -> list[PullRequest]:
+        """Returns `gh`'s pull request records as cards joined to their worktrees, newest first."""
+        cfg = self.cfg.github
+        pulls = []
+        by_branch = {w.branch: w for w in worktrees if w.branch}
+        by_head = {w.head: w for w in worktrees if w.head}
+        for record in records:
+            pull = to_pull_request(record, cfg)
+            if pull is None:
+                continue
+            # A fork's branch name says nothing about a local branch of that name,
+            # so a fork's pull request is matched by head commit only.
+            worktree = (None if pull.fork else by_branch.get(pull.branch)) or by_head.get(
+                pull.head_sha
+            )
+            pull = attach_worktree(pull, worktree, cfg, now)
+            if worktree is not None and pull.branch:
+                run = prruns.load(worktree.path, pull.branch, worktree.tree_hash)
+                if run is not None:
+                    pull = dataclasses.replace(pull, pr_run=run)
+            local = getattr(worktree, "head", None) if worktree is not None else None
+            pull = dataclasses.replace(
+                pull,
+                local_head={"sha": local} if local else None,
+                remote_head={"sha": pull.head_sha} if pull.head_sha else None,
+            )
+            pulls.append(pull)
+        pulls = describe_heads(pulls, self.cfg.repo_root)
+        pulls.sort(key=lambda p: -p.number)
+        return pulls
 
     def _session_held_pulls(self, pulls: list) -> list:
         """Returns merged or closed pulls whose board sessions are still alive.
