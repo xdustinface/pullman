@@ -1694,6 +1694,9 @@ def branch_history(root, pull: dict, remote: str = "origin") -> list[dict] | Non
 
 
 PASSING = ("verified", "checks_passed")
+# Green because the next step is a human review, but not mergeable until the
+# self-review check passes.
+AWAITING_REVIEW = ("checks_self_review",)
 
 
 def check_detail(pull: PullRequest, cfg) -> str:
@@ -1762,7 +1765,7 @@ def bucket_for(pull: PullRequest, verdict: str, cfg, now: float) -> str:
     With no verdict source, a pull request is green once it is neither a draft
     nor sent back with changes requested.
     """
-    if verdict in PASSING and not on_author(pull, cfg):
+    if verdict in (*PASSING, *AWAITING_REVIEW) and not on_author(pull, cfg):
         return "green"
     if idle_days(pull, now) >= cfg.stale_days:
         return "stale"
@@ -1778,7 +1781,7 @@ def is_ready(pull: PullRequest, cfg: BoardConfig) -> bool:
     trunk. Under a GitHub verdict a required review holds it back but trunk distance
     does not, since the checks ran on the merge result.
     """
-    if pull.bucket != "green" or pull.draft:
+    if pull.bucket != "green" or pull.draft or pull.verdict in AWAITING_REVIEW:
         return False
     if cfg.github and pull.base and not cfg.github.is_trunk(pull.base):
         return False
