@@ -93,6 +93,19 @@ if only != both or agents.of_model(None) != "claude":
 neither = offered("no-such-claude-here", "no-such-codex-here")
 if neither != (list(settings.MODELS), "Claude default"):
     raise SystemExit("with neither found, the board stopped offering Claude: " + repr(neither))
+bin_dir = home / "bin"
+bin_dir.mkdir()
+cli = bin_dir / "codex-cli"
+cli.write_text("#!/bin/sh\necho codex-cli 0.162.0\n")
+cli.chmod(0o755)
+def catalog_from(client):
+    (agents.CODEX_HOME / "models_cache.json").write_text(json.dumps({"client_version": client, "models": [
+        {"slug": "gpt-6-luna", "display_name": "GPT-6-Luna", "visibility": "list"}]}))
+    return offered("python3", str(cli))[0][-1]
+if catalog_from("0.174.0") != "codex":
+    raise SystemExit("a catalog a newer Codex wrote offered models the installed CLI cannot run")
+if catalog_from("0.162.0") != "codex:gpt-6-luna" or catalog_from("0.150.1") != "codex:gpt-6-luna":
+    raise SystemExit("a catalog the installed CLI can run was dropped")
 (agents.CODEX_HOME / "models_cache.json").write_text("not json")
 agents.adopt("python3", "python3")
 if [c["id"] for c in settings.model_choices()][-1] != "codex":
@@ -115,11 +128,11 @@ section "launching and resuming Codex"
 probe "a Codex model starts Codex on the prompt once, with its model and the board identity, and records the launch" '
 settings.set_model("codex:gpt-6-luna")
 line, where = actions.claude._claude_command("7", "main", tree, False, prompt="$check 7")
-if where != tree or run(line) != ["codex", "--no-alt-screen", "-m", "gpt-6-luna", "--", "$check 7"]:
+if where != tree or run(line) != ["codex", "--no-alt-screen", "--no-daemon", "-m", "gpt-6-luna", "--", "$check 7"]:
     raise SystemExit("launched " + repr(run(line)))
 if "PULLMAN_BOARD=rocket" not in line or "PULLMAN_STATE_DIR=" not in line:
     raise SystemExit("the board identity is missing: " + line[:100])
-if run(line) != ["codex", "--no-alt-screen", "-m", "gpt-6-luna"]:
+if run(line) != ["codex", "--no-alt-screen", "--no-daemon", "-m", "gpt-6-luna"]:
     raise SystemExit("a replay from the shell history sent the first prompt again")
 launch = workflow.codex_launch("7", "main")
 if not launch or launch["cwd"] != str(tree) or launch["probe"] != "$check 7":
@@ -128,7 +141,7 @@ if actions.claude.session_agent("7", "main") != "codex":
     raise SystemExit("the session is not known to run Codex")
 settings.set_model("codex")
 bare, _ = actions.claude._claude_command("8", "main", tree, False)
-if run(bare) != ["codex", "--no-alt-screen"]:
+if run(bare) != ["codex", "--no-alt-screen", "--no-daemon"]:
     raise SystemExit("the Codex default passed flags: " + repr(run(bare)))
 print("ok")'
 
@@ -136,7 +149,7 @@ probe "prompts off starts Codex without approvals, and the board sessions stay o
 settings.set_model("codex")
 settings.set_prompts("off")
 line, _ = actions.claude._claude_command("7", "main", tree, True)
-if run(line) != ["codex", "--no-alt-screen", "--dangerously-bypass-approvals-and-sandbox"]:
+if run(line) != ["codex", "--no-alt-screen", "--no-daemon", "--dangerously-bypass-approvals-and-sandbox"]:
     raise SystemExit("prompts off: " + repr(run(line)))
 settings.set_model("codex:gpt-6-luna")
 ask, _ = actions.claude._claude_command(sessions.ASK_ID, sessions.ASK_KIND, tree, True)
@@ -162,7 +175,7 @@ if workflow.codex_launch("7", "main") is not None:
     raise SystemExit("the launch still waits after its id was found")
 settings.set_model("opus")
 line, where = actions.claude._claude_command("7", "main", home, False)
-if where != tree or run(line, where) != ["codex", "resume", "--no-alt-screen", cid.split(":")[1]]:
+if where != tree or run(line, where) != ["codex", "resume", "--no-alt-screen", "--no-daemon", cid.split(":")[1]]:
     raise SystemExit("resumed " + repr(run(line, where)) + " in " + str(where))
 if actions.claude.conversation_age("7", "main", tree) is None or not actions.claude.conversation_exists(cid):
     raise SystemExit("the Codex conversation is not seen as resumable")
@@ -190,7 +203,7 @@ conversations.follow([live("a0a0a0a0a0a0", "work")])
 if workflow.claude_id("a0a0a0a0a0a0", "work") != held:
     raise SystemExit("the prompted launch did not learn its id")
 line, _ = actions.claude._claude_command("b0b0b0b0b0b0", "work", tree, False)
-if workflow.claude_id("b0b0b0b0b0b0", "work") == held or run(line) != ["codex", "--no-alt-screen"]:
+if workflow.claude_id("b0b0b0b0b0b0", "work") == held or run(line) != ["codex", "--no-alt-screen", "--no-daemon"]:
     raise SystemExit("took the parked session conversation: " + repr(run(line)))
 print("ok")'
 
@@ -216,12 +229,12 @@ at = workflow.codex_launch("9", "main")["at"]
 time.sleep(0.01)
 settings.set_model("codex:gpt-6-luna")
 line, _ = actions.claude._claude_command("9", "main", tree, False)
-if run(line) != ["codex", "--no-alt-screen", "-m", "gpt-6-luna"] or workflow.codex_launch("9", "main")["at"] != at:
+if run(line) != ["codex", "--no-alt-screen", "--no-daemon", "-m", "gpt-6-luna"] or workflow.codex_launch("9", "main")["at"] != at:
     raise SystemExit("relaunched " + repr(run(line)) + " and moved the launch time")
 cid = rollout(tree, "late first message")
 settings.set_model("opus")
 line, _ = actions.claude._claude_command("9", "main", tree, False)
-if run(line) != ["codex", "resume", "--no-alt-screen", cid.split(":")[1]]:
+if run(line) != ["codex", "resume", "--no-alt-screen", "--no-daemon", cid.split(":")[1]]:
     raise SystemExit("the written conversation was not resumed: " + repr(run(line)))
 print("ok")'
 
@@ -241,7 +254,7 @@ actions.work.todo_action(tree, {"action": "start", "id": item["id"]})
 cid = rollout(tree, "open the search pull request")
 res, _ = actions.work.todo_action(tree, {"action": "start", "id": item["id"]})
 got = run(engine.cmd, engine.cwd)
-if got != ["codex", "resume", "--no-alt-screen", cid.split(":")[1]] or not res.message.startswith("brought back"):
+if got != ["codex", "resume", "--no-alt-screen", "--no-daemon", cid.split(":")[1]] or not res.message.startswith("brought back"):
     raise SystemExit("restarted with " + repr(got) + ": " + res.message)
 print("ok")'
 

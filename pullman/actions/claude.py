@@ -253,6 +253,9 @@ def _codex_launch(model: object = None, resume: str | None = None) -> str:
     if resume:
         words.append("resume")
     words.append("--no-alt-screen")
+    # The shared background server can differ in version or features from this CLI, and then
+    # Codex stops on a menu before the session starts.
+    words.append("--no-daemon")
     if permission_mode() == PROMPTS_OFF_MODE:
         words.append("--dangerously-bypass-approvals-and-sandbox")
     chosen = None if resume else agents.codex_model(_chosen_model(model))
