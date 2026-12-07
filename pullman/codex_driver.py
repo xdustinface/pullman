@@ -409,14 +409,22 @@ class CodexDriver:
             raise AgentError(f"not a Codex conversation id: {conversation!r}")
         self._connect(Path(cwd))
         params = {"cwd": str(cwd), **self._settings(thread=True)}
-        if conversation:
-            params.update(threadId=thread_id, excludeTurns=True)
-            result = self._request("thread/resume", params)
-        else:
-            result = self._request("thread/start", params)
-        thread = result.get("thread") or {}
-        if not thread.get("id"):
-            raise AgentError("Codex opened a thread without an id")
+        # The reader drops messages for any other thread, so it must know the new id before it
+        # reads what follows the reply.
+        previous = self.thread
+        try:
+            if conversation:
+                self.thread = thread_id
+                params.update(threadId=thread_id, excludeTurns=True)
+                result = self._request("thread/resume", params)
+            else:
+                result = self._request("thread/start", params, on_result=self._adopt_thread)
+            thread = result.get("thread") or {}
+            if not thread.get("id"):
+                raise AgentError("Codex opened a thread without an id")
+        except AgentError:
+            self.thread = previous
+            raise
         self.thread, self.cwd = thread["id"], Path(cwd)
         # Applied before `_backfill`, so a live change arriving during its round trip stays.
         self._set_state(_state_of(thread.get("status")))
@@ -636,11 +644,12 @@ class CodexDriver:
         except OSError as exc:
             raise AgentError("Codex's app-server is gone") from exc
 
-    def _request(self, method: str, params: dict) -> dict:
+    def _request(self, method: str, params: dict, on_result=None) -> dict:
+        """Sends a request and returns its result. `on_result` runs on the reader thread first."""
         with self._lock:
             self._next_id += 1
             rpc_id = self._next_id
-            waiter: list = [threading.Event(), None]
+            waiter: list = [threading.Event(), None, on_result]
             self._waiting[rpc_id] = waiter
         try:
             self._send({"id": rpc_id, "method": method, "params": params})
@@ -688,6 +697,11 @@ class CodexDriver:
                 self._emit("notice", level="error", text=reason)
                 self._set_state("exited")
 
+    def _adopt_thread(self, result: dict) -> None:
+        thread_id = (result.get("thread") or {}).get("id")
+        if thread_id:
+            self.thread = thread_id
+
     def _thread(self) -> str:
         if not self.thread:
             raise AgentError("no conversation is open")
@@ -732,6 +746,8 @@ class CodexDriver:
             with self._lock:
                 waiter = self._waiting.pop(message["id"], None)
             if waiter is not None:
+                if waiter[2] is not None and isinstance(message.get("result"), dict):
+                    waiter[2](message["result"])
                 waiter[1] = message
                 waiter[0].set()
 
