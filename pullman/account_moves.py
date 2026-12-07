@@ -532,21 +532,10 @@ def process_table() -> list[dict] | None:
     return rows or None
 
 
-# Children a Claude keeps for itself rather than for a task. A language server comes
-# back with a restart and `caffeinate` exits on its own. Any other child counts as work.
-HELPERS = frozenset(
-    {
-        "caffeinate",
-        "clangd",
-        "gopls",
-        "jdtls",
-        "kotlin-lsp",
-        "pyright-langserver",
-        "rust-analyzer",
-        "sourcekit-lsp",
-        "typescript-language-server",
-    }
-)
+# Claude runs every Bash command, foreground or background, through the user's shell. Its
+# other children (MCP servers, language servers, `caffeinate`) are its own, live as long as
+# it does and come back with a restart, so only a shell child counts as work.
+SHELLS = frozenset({"bash", "dash", "fish", "ksh", "sh", "zsh"})
 
 
 def _program(command: str) -> str:
@@ -569,7 +558,7 @@ def started_before(rows: list[dict], roots: dict[str, int | None], at: float) ->
 
 
 def claude_under(rows: list[dict], root: int | None) -> tuple[dict | None, bool]:
-    """Returns the outermost Claude under `root`, and whether a non-`HELPERS` child runs under it.
+    """Returns the outermost Claude under `root`, and whether a `SHELLS` child runs under it.
 
     Such a child, like a background build, is unseen work that dies with the session.
     """
@@ -584,7 +573,7 @@ def claude_under(rows: list[dict], root: int | None) -> tuple[dict | None, bool]
     )
     if outer is None:
         return None, False
-    busy = any(r["ppid"] == outer["pid"] and _program(r["command"]) not in HELPERS for r in rows)
+    busy = any(r["ppid"] == outer["pid"] and _program(r["command"]) in SHELLS for r in rows)
     return outer, busy
 
 
