@@ -1,6 +1,6 @@
 # Pullman: project instructions
 
-Pullman is a local ops board for a GitHub repo: build lanes, the PR queue, worktrees, Claude sessions and the merge queue in one page. It is stdlib Python with no runtime dependencies, in the `pullman` package (distribution `pullman-board` in `pyproject.toml`, console script `pullman`). Run it from inside a project checkout with `python3 ~/GIT/pullman` (the root `__main__.py`), `bin/pullman` or `python3 -m pullman`, which reads that project's `.pullman.toml`, or `~/.config/pullman/<repo>.toml` for a repo that holds no file of its own (see `pullman/board.example.toml`). One board runs per project repo, never one board across repos.
+Pullman is a local ops board for a GitHub repo: build lanes, the PR queue, worktrees, Claude sessions and the merge queue in one page. It is stdlib Python with no runtime dependencies, in the `pullman` package (distribution `pullman-board` in `pyproject.toml`, console script `pullman`). Run it from inside a project checkout with `python3 ~/GIT/pullman` (the root `__main__.py`), `bin/pullman` or `python3 -m pullman`, which reads the main checkout's `.pullman.toml` with the personal `~/.config/pullman/<name>.toml` merged over it, or `~/.config/pullman/<repo>.toml` alone for a repo that holds no file of its own (see `pullman/board.example.toml`). One board runs per project repo, never one board across repos.
 
 ## Working here
 

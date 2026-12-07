@@ -56,8 +56,12 @@ CSS_VALUE_BREAKS = frozenset(";{}")
 DEFAULT_FILENAME = ".pullman.toml"
 # Compatibility: the project file's old name, read second. Goes before publication.
 LEGACY_FILENAME = ".board.toml"
-# A personal file, `<repo>.toml`, configures a repo that holds no file of its own.
+# A personal file, `<repo>.toml`, configures a repo that holds no file of its own. Over a
+# project file it is `<name>.toml`, after the board's name, and adds to that file.
 USER_CONFIG_DIR = Path("~/.config/pullman")
+# Keys a personal file over a project file cannot set: `name` is how that personal file is
+# found, and `repo_root` is the checkout the project file belongs to.
+PROJECT_ONLY_KEYS = ("name", "repo_root")
 # Compatibility: the old personal directory, read after `USER_CONFIG_DIR`. Goes before publication.
 LEGACY_USER_CONFIG_DIR = Path("~/.config/ops-board")
 CONFIG_ENV = "PULLMAN_CONFIG"
@@ -505,6 +509,8 @@ class BoardConfig:
     # board was started.
     state_dir: Path = Path()
     source: Path | None = None
+    # Every file read, in merge order: `source` first, then the personal file over it.
+    sources: tuple[Path, ...] = ()
     accent_day: str = ACCENT_DAY
     accent_night: str = ACCENT_NIGHT
     theme: ThemeConfig = ThemeConfig()
@@ -599,23 +605,29 @@ def candidate_paths(explicit: str | None, cwd: Path) -> list[tuple[Path, Path | 
     env = os.environ.get(CONFIG_ENV) or os.environ.get(LEGACY_CONFIG_ENV)
     if env:
         paths.append((Path(_expand(env)), None))
-    root = git_root(cwd)
-    paths.append((root / DEFAULT_FILENAME, None))
-    paths.append((root / LEGACY_FILENAME, None))
-    # Named after the main checkout, so a linked worktree finds the same file.
-    main = todos.main_checkout(root).resolve()
+    # The main checkout's, so a linked worktree finds the same files.
+    main = todos.main_checkout(git_root(cwd)).resolve()
+    paths.append((main / DEFAULT_FILENAME, None))
+    paths.append((main / LEGACY_FILENAME, None))
     for personal in (USER_CONFIG_DIR, LEGACY_USER_CONFIG_DIR):
         paths.append((Path(_expand(str(personal))) / f"{main.name}.toml", main))
     return paths
 
 
 def load(explicit: str | None = None, cwd: Path | None = None) -> BoardConfig:
-    """Read the first config that exists, or raise with the paths that were tried."""
+    """Reads the first config that exists, or raises with the paths that were tried.
+
+    A personal file found for a repo is the whole config. Any other file gets the
+    personal file named after its board merged over it.
+    """
     cwd = (cwd or Path.cwd()).resolve()
     tried = candidate_paths(explicit, cwd)
     for path, repo in tried:
         if path.is_file():
-            return parse(path.read_bytes(), path, cwd, repo=repo)
+            table = _decode(path.read_bytes(), path)
+            if repo is not None:
+                return _build(table, path, cwd, repo)
+            return _overlaid(table, path, cwd)
     listed = "\n  ".join(str(path) for path, _ in tried)
     raise ConfigError(
         "no board config found. Tried:\n  "
@@ -626,13 +638,55 @@ def load(explicit: str | None = None, cwd: Path | None = None) -> BoardConfig:
     )
 
 
+def _overlaid(table: dict, source: Path, cwd: Path) -> BoardConfig:
+    """Builds the config from `table` with the personal file of its board's name over it."""
+    _, name = _identity(table, source, cwd, None)
+    personal = Path(_expand(str(USER_CONFIG_DIR))) / f"{name}.toml"
+    if not personal.is_file() or personal.resolve() == source.resolve():
+        return _build(table, source, cwd, None)
+    overlay = _decode(personal.read_bytes(), personal)
+    for key in PROJECT_ONLY_KEYS:
+        if key in overlay:
+            raise ConfigError(f"{personal}: {key} can only be set in {source}")
+    try:
+        return _build(_merge(table, overlay), source, cwd, None, personal)
+    except ConfigError as exc:
+        merged = str(exc)
+    try:
+        _build(table, source, cwd, None)
+    except ConfigError as exc:
+        if str(exc) == merged:
+            raise
+    # The project file alone builds, or fails differently, so the personal file's keys broke it.
+    owned = merged.removeprefix(str(source))
+    raise ConfigError(f"{personal}{owned}" if owned != merged else f"{personal}: {merged}")
+
+
+def _merge(base: dict, over: dict) -> dict:
+    """Returns `base` with `over` on top. Tables merge key by key, other values are replaced."""
+    merged = dict(base)
+    for key, value in over.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
 def parse(raw: bytes, source: Path | None, cwd: Path, repo: Path | None = None) -> BoardConfig:
     """Builds the config. With no `repo_root` key, the repo is `repo`, else the file's folder."""
+    return _build(_decode(raw, source), source, cwd, repo)
+
+
+def _decode(raw: bytes, source: Path | None) -> dict:
     try:
-        table = tomllib.loads(raw.decode("utf-8"))
+        return tomllib.loads(raw.decode("utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         raise ConfigError(f"{source or '<config>'}: {exc}") from exc
 
+
+def _identity(table: dict, source: Path | None, cwd: Path, repo: Path | None) -> tuple[Path, str]:
+    """Returns the repo the config describes and the board's name."""
     base = source.parent.resolve() if source else cwd
     if repo is not None and "repo_root" not in table:
         repo_root = repo
@@ -645,7 +699,13 @@ def parse(raw: bytes, source: Path | None, cwd: Path, repo: Path | None = None) 
             f"{source or '<config>'}: name '{name}' must be 1 to 32 lowercase letters, "
             "digits or hyphens, starting with a letter or digit. Set `name` to one."
         )
+    return repo_root, name
 
+
+def _build(
+    table: dict, source: Path | None, cwd: Path, repo: Path | None, overlay: Path | None = None
+) -> BoardConfig:
+    repo_root, name = _identity(table, source, cwd, repo)
     theme = table.get("theme") or {}
     # Not resolved against `repo_root`, so the state directory never lands inside a checkout.
     stored = table.get("state") or {}
@@ -690,6 +750,7 @@ def parse(raw: bytes, source: Path | None, cwd: Path, repo: Path | None = None) 
         repo_root=repo_root,
         state_dir=state_dir,
         source=source,
+        sources=tuple(path for path in (source, overlay) if path is not None),
         accent_day=str(theme.get("accent_day", ACCENT_DAY)),
         accent_night=str(theme.get("accent_night", ACCENT_NIGHT)),
         theme=_theme(theme, source),

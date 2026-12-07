@@ -76,6 +76,85 @@ done
 expect "pool ['lanes', 'machine'] []" "a pool entry follows the same rule, and the machine panel with it"
 expect "bad enabled True" "an enabled flag that is not a boolean is refused rather than guessed at"
 
+section "a personal file merges over the project's"
+
+git -C "$WORK/repo" commit -q --allow-empty -m init
+git -C "$WORK/repo" worktree add -q "$WORK/repo-wt" -b side
+OUT=$(py '
+import os
+for var in ("PULLMAN_CONFIG", "OPS_BOARD_CONFIG"):
+    os.environ.pop(var, None)
+mine = pathlib.Path.home() / ".config" / "pullman"
+mine.mkdir(parents=True, exist_ok=True)
+personal = mine / "rocket.toml"
+repo = (work / "repo").resolve()
+project = repo / ".pullman.toml"
+project.write_text("name = \"rocket\"\n[github]\nrepo = \"acme/rocket\"\nauthor = \"@me\"\n[claude]\npermission_mode = \"acceptEdits\"\nmodel = \"sonnet\"\n[processes]\nextra_patterns = [\"from-project\"]\n[worktrees]\n[accounts]\nttl = 9\n")
+personal.write_text("[claude]\npermission_mode = \"plan\"\n[processes]\nextra_patterns = [\"from-personal\"]\n[worktrees]\nenabled = false\n[accounts]\ncommand = \"~/bin/acct\"\n")
+cfg = config.load(cwd=repo)
+print("merged", cfg.claude.permission_mode, cfg.claude.model, cfg.github.repo, cfg.github.author)
+print("arrays", "from-personal" in cfg.processes.patterns, "from-project" in cfg.processes.patterns)
+print("off", cfg.worktrees)
+print("accounts", cfg.accounts.command == pathlib.Path.home() / "bin" / "acct", cfg.accounts.ttl)
+print("sources", cfg.source == project, cfg.sources == (project, personal))
+
+(work / "repo-wt" / ".pullman.toml").write_text("name = \"branch-copy\"\n")
+cfg = config.load(cwd=work / "repo-wt")
+print("worktree", cfg.source == project, cfg.repo_root == repo, cfg.name, len(cfg.sources))
+
+elsewhere = work / "elsewhere.toml"
+elsewhere.write_text("name = \"rocket\"\nrepo_root = \"repo\"\n")
+cfg = config.load(str(elsewhere))
+print("explicit", cfg.claude.permission_mode, cfg.sources == (elsewhere, personal))
+solo = mine / "solo.toml"
+solo.write_text("name = \"solo\"\n")
+print("itself", config.load(str(solo)).sources == (solo,))
+
+project.unlink()
+(work / "repo-wt" / ".pullman.toml").unlink()
+alone = mine / "repo.toml"
+alone.write_text("name = \"rocket\"\n")
+cfg = config.load(cwd=repo)
+print("alone", cfg.sources == (alone,), cfg.accounts is None)
+alone.unlink()
+
+def error(own, over):
+    project.write_text("name = \"rocket\"\n" + own)
+    personal.write_text(over)
+    try:
+        config.load(cwd=repo)
+    except config.ConfigError as exc:
+        return str(exc)
+    return "loaded"
+msg = error("", "[claude]\npermission_mode = \"sideways\"\n")
+print("bad-value", msg.startswith(str(personal)), "permission_mode" in msg, str(project) not in msg)
+print("bad-unnamed", error("", "[coordinator]\nevery_minutes = 0\n") == f"{personal}: [coordinator] every_minutes must be above zero")
+msg = error("[claude]\npermission_mode = \"sideways\"\n", "[coordinator]\nevery_minutes = 5\n")
+print("project-own", msg.startswith(str(project)), "permission_mode" in msg)
+print("needs-both", error("[accounts]\nttl = 3\n", "[accounts]\ncommand = \"acct\"\n"))
+print("name", error("", "name = \"other\"\n") == f"{personal}: name can only be set in {project}")
+print("repo_root", error("", "repo_root = \"/elsewhere\"\n") == f"{personal}: repo_root can only be set in {project}")
+print("syntax", error("", "[claude\n").startswith(f"{personal}: "))
+personal.unlink()
+solo.unlink()
+')
+expect "merged plan sonnet acme/rocket @me" "a personal table merges key by key into the project's"
+expect "arrays True False" "and a personal array replaces the project's whole"
+expect "off None" "a personal enabled = false turns a project's section off"
+expect "accounts True 9.0" "a personal key completes a project section that needs it, its path expanded"
+expect "sources True True" "the config names both files it read, the project's first"
+expect "worktree True True rocket 2" "from a linked worktree, the main checkout's file is read, never the worktree's"
+expect "explicit plan True" "a file --config names gets the personal file of its name over it"
+expect "itself True" "and a --config file that is that personal file is read once"
+expect "alone True True" "with no project file the personal file is the whole config, with nothing merged over it"
+expect "bad-value True True True" "an error from a personal key names the personal file, not the project's"
+expect "bad-unnamed True" "even where the check itself names no file"
+expect "project-own True True" "an error the project file makes on its own still names the project file"
+expect "needs-both loaded" "a project section the personal file completes is no error"
+expect "name True" "the personal file cannot rename the board it is found by"
+expect "repo_root True" "nor point it at another repo"
+expect "syntax True" "a personal file that is not TOML is named"
+
 section "the snapshot carries it"
 
 OUT=$(py '
