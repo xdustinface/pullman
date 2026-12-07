@@ -1289,4 +1289,40 @@ JS
 	expect 'header "" false' "and the header drops its gate clause, the caveat saying nothing verifies a pull request"
 fi
 
+section "a card names its author only when several people have pull requests open"
+
+if have node "the queue cannot be drawn"; then
+	OUT=$(page_js - --search '?fixture=1' 2>&1 <<'JS'
+STATE = makeFixture(false);
+const cards = () => el("b-ready").innerHTML + el("b-active").innerHTML + el("b-stale").innerHTML;
+const named = who => cards().includes(`<span title="Opened by ${who}">${who}</span>`);
+renderQueueColumns();
+console.log("many", named("alice"), named("bob"), named("dev"));
+const first = STATE.pulls[0];
+STATE.pulls = STATE.pulls.map(p => Object.assign({}, p, { author: p === first ? "<b>x</b>" : "dev" }));
+renderQueueColumns();
+console.log("escaped", named("&lt;b&gt;x&lt;/b&gt;"), cards().includes("<b>x</b>"));
+STATE.pulls = STATE.pulls.map(p => Object.assign({}, p, { author: "alice" }));
+renderQueueColumns();
+console.log("one", /Opened by/.test(cards()));
+STATE.pulls = STATE.pulls.map(p => p.number === first.number ? Object.assign({}, p, { author: "bob", state: "MERGED" }) : p);
+renderQueueColumns();
+console.log("merged", /Opened by/.test(cards()));
+STATE.pulls[1] = Object.assign({}, STATE.pulls[1], { author: "" });
+renderQueueColumns();
+console.log("blank", /Opened by/.test(cards()));
+toggleReview();
+STATE.pulls = STATE.pulls.map(p => Object.assign({}, p, { author: p.number % 2 ? "alice" : "bob", state: "OPEN" }));
+renderQueueColumns();
+console.log("review", /Opened by/.test(el("b-ready").innerHTML), el("b-ready").innerHTML.includes("by alice"));
+JS
+)
+	expect "many true true true" "with several authors, every card says whose it is"
+	expect "escaped true false" "and the login is escaped"
+	expect "one false" "with one author, no card repeats the same login"
+	expect "merged false" "a merged pull request is not an author with one open"
+	expect "blank false" "and a pull request with no login names nobody"
+	expect "review false true" "the review list keeps its own byline rather than naming the author twice"
+fi
+
 finish

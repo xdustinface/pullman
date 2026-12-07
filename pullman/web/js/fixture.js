@@ -449,9 +449,9 @@ function makeFixture(calm) {
       bucket: "active", checks: "running" }),
     pr(410, "refactor(api): share one database connection pool", "refactor/shared-db-pool", {
       updated_ts: ago(d(1)), additions: 304, deletions: 288, labels: ["backend"], behind_trunk: 9,
-      mergeable: "UNKNOWN", bucket: "active", checks: "passed", review: "REVIEW_REQUIRED" }),
+      mergeable: "UNKNOWN", bucket: "active", checks: "passed", review: "REVIEW_REQUIRED", author: "alice" }),
     pr(407, "feat(jobs): retry failed webhook deliveries with backoff", "feat/webhook-retry", {
-      updated_ts: ago(d(3)), additions: 412, deletions: 60, behind_trunk: null, bucket: "active" }),
+      updated_ts: ago(d(3)), additions: 412, deletions: 60, behind_trunk: null, bucket: "active", author: "bob" }),
     pr(356, "feat(search): typo-tolerant search", "feat/fuzzy-search", {
       updated_ts: ago(d(38)), additions: 2140, deletions: 310, labels: ["backend", "web"], behind_trunk: 74,
       mergeable: "CONFLICTING", worktree: wt("fuzzy-search"), bucket: "stale", checks: "failed",
