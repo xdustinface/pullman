@@ -130,7 +130,7 @@ def session_name(pr: str | int, kind: str = "main") -> str:
         raise SessionError("a session belongs to a pull request number")
     if kind == "main":
         return f"{pr_prefix()}{pr}"
-    if not _pr_kind(kind):
+    if not is_pr_kind(kind):
         raise SessionError(f"'{kind}' is not a session kind")
     return f"{pr_prefix()}{pr}-{kind}"
 
@@ -146,7 +146,7 @@ def _work_id(wid: str) -> bool:
     return bool(WORK_ID_RE.fullmatch(wid)) and wid not in FIXED.values()
 
 
-def _pr_kind(kind: str) -> bool:
+def is_pr_kind(kind: str) -> bool:
     """A suffixed kind. `main` is spelled without one, so `-main` is not ours."""
     reserved = {"main", WORK_KIND, *FIXED, *FIXED.values()}
     return bool(KIND_RE.fullmatch(kind)) and kind not in reserved
@@ -172,4 +172,4 @@ def parse_name(name: str) -> tuple[str, str] | None:
         return None
     if not kind:
         return (pr, "main")
-    return (pr, kind) if _pr_kind(kind) else None
+    return (pr, kind) if is_pr_kind(kind) else None

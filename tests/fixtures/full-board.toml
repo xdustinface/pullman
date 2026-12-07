@@ -19,6 +19,11 @@ enabled  = true
 [actions]
 preset = "claude-toolbox"
 
+[[actions.buttons]]
+id      = "audit"
+label   = "PR Audit"
+command = "/pr-audit {pr}"
+
 [work]
 prefix = "/pr "
 

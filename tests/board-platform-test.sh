@@ -285,7 +285,8 @@ check(
     == ["kitty", "--hold", *session],
 )
 opened = WORK / "opened"
-emulator = tool("fake-term", f'echo "$@" >"{opened}"')
+# Renamed into place, so the poll below never reads the file half written.
+emulator = tool("fake-term", f'echo "$@" >"{opened}.tmp" && mv "{opened}.tmp" "{opened}"')
 platforms.open_terminal((str(emulator), "-e", "{command}"), session)
 for _ in range(100):
     if opened.exists():

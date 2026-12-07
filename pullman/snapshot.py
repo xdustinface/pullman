@@ -457,6 +457,10 @@ class Board:
                     "accent": {"day": self.cfg.accent_day, "night": self.cfg.accent_night},
                     "theme": {"day": dict(self.cfg.theme.day), "night": dict(self.cfg.theme.night)},
                     "actions": dict(self.cfg.actions.commands),
+                    "buttons": [
+                        {"id": b.id, "label": b.label, "hint": b.hint}
+                        for b in self.cfg.actions.buttons
+                    ],
                     "work_prefix": self.cfg.work.prefix,
                     "self_review_comment": self.cfg.github.self_review.comment
                     if self.cfg.github and self.cfg.github.self_review
