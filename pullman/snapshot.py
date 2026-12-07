@@ -923,28 +923,25 @@ class Board:
                 continue
             seen.add(number)
             # In the background, so a restart with many merged cards does not hold the first poll.
+            # An open answer is held for the list TTL too, so a session on an open pull outside
+            # the open list costs one read per TTL rather than one per poll.
             entry = self.cache.get(
-                f"closed-pr-{number}",
-                float("inf"),
-                lambda number=number: self._closed_pull(number),
+                f"held-pr-{number}",
+                self.cfg.github.cache_seconds,
+                lambda number=number: self._held_pull(number),
                 background=True,
                 blocking=blocking,
             )
             pull = entry.value and to_pull_request(entry.value, self.cfg.github)
-            if pull:
+            if pull and pull.state != "OPEN":
                 out.append(pull)
         return out
 
-    def _closed_pull(self, number: str) -> dict:
-        """Returns a merged or closed pull request's fields, or raises so the next poll asks again.
-
-        An open answer raises too, so a pull merged after this read still gets its card.
-        """
+    def _held_pull(self, number: str) -> dict:
+        """Returns a session-held pull request's fields, or raises so the next poll asks again."""
         raw = self.github.lookup(number)
         if not raw:
             raise RuntimeError(f"gh could not read #{number}")
-        if str(raw.get("state") or "OPEN").upper() == "OPEN":
-            raise RuntimeError(f"#{number} is still open")
         return raw
 
     def _pr_run_items(self, worktrees: list, pulls: list) -> list:

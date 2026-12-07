@@ -3925,7 +3925,7 @@ else
 fi
 
 # A restart finds every merged pull request's sessions at once, one GitHub read each.
-printf 'name = "board-held"\nrepo_root = "%s"\n[github]\nrepo = "o/r"\n' "$REPO" >"$WORK/held.toml"
+printf 'name = "board-held"\nrepo_root = "%s"\n[github]\nrepo = "o/r"\ncache_seconds = 2\n' "$REPO" >"$WORK/held.toml"
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/held.toml" <<'PY' 2>&1
 import pathlib, sys, threading, time
 from pullman import config, sessions, state
@@ -3942,15 +3942,17 @@ asked = []
 lock = threading.Lock()
 
 
-def lookup(number):
+def view(number):
     with lock:
         asked.append(number)
     time.sleep(0.3)
     state_now = answers[number]
-    return state_now and {"number": int(number), "title": f"t{number}", "state": state_now}
+    if not state_now:
+        raise RuntimeError("gh failed")
+    return {"number": int(number), "title": f"t{number}", "state": state_now}
 
 
-board.github.lookup = lookup
+board.github.view = view
 
 
 def held():
@@ -3973,9 +3975,20 @@ if held() != [7]:
 if time.monotonic() - started > 0.9:
     bad.append("the lookups ran one after another")
 
-# A merged answer is final. An open or failed one is asked again, since it can still merge.
+# An open answer is held for the list TTL rather than asked on every poll. A failed one is
+# asked again at once.
 with lock:
     asked.clear()
+deadline = time.monotonic() + 0.5
+while time.monotonic() < deadline:
+    held()
+    time.sleep(0.05)
+if "8" in asked:
+    bad.append("an open pull was read again within the list TTL")
+if "9" not in asked:
+    bad.append("a failed read was not asked again")
+
+# A merged answer is final. An open one is asked again after the TTL, since it can still merge.
 answers.update({"8": "MERGED", "9": "CLOSED"})
 deadline = time.monotonic() + 5
 while time.monotonic() < deadline and held() != [7, 8, 9]:
