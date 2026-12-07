@@ -91,25 +91,14 @@ function prNumber(number) {
 
 // `note` is a line under the title, such as why the pull request waits on the reader.
 function prCard(pr, extraClass, note) {
-  // A merged card stays while it has live sessions. They end on Remove, or once the board
-  // finds them all at rest.
-  const gone = pr.state && pr.state !== "OPEN";
-  const goneWord = pr.state === "MERGED" ? "Merged" : "Closed";
-  const goneClass = pr.state === "MERGED" ? "merged" : "closedpr";
-  const tone = VERDICT_TONE[pr.verdict] || "idle";
-  const behind = pr.behind_trunk == null ? "" : `${pr.behind_trunk} behind`;
-  // A merged card's colour is its state, so it has no status line. A conflict has
-  // its own badge and is not repeated here.
-  const state = gone
-    ? ""
-    : [verdictWord(pr), behind,
-       pr.mergeable === "UNKNOWN" ? "merge state computing" : ""]
-      .filter(Boolean).join(" · ");
   // The whole card opens the pull request. Links inside it stop the click, so they
   // still go to GitHub.
-  const wf = wfDisplay(pr.number);
   const pinned = PINS.has(String(pr.number));
-  if (gone) {
+  // A merged card stays while it has live sessions. They end on Remove, or once the board
+  // finds them all at rest. Its colour is its state, so it has no status line.
+  if (pr.state && pr.state !== "OPEN") {
+    const goneWord = pr.state === "MERGED" ? "Merged" : "Closed";
+    const goneClass = pr.state === "MERGED" ? "merged" : "closedpr";
     const leave = WF_BUSY.has(String(pr.number))
       ? `<span class="stillworking" title="Its session is still printing. The exit ends every session this pull request has, so it waits until the work has stopped.">still working</span>`
       : `<button class="dismiss" data-pr-dismiss="${pr.number}" title="Remove this card and end its sessions">✕</button>`;
@@ -121,23 +110,24 @@ function prCard(pr, extraClass, note) {
       ${/* A work card folds into this card while it is drawn, so its row shows here. */
         foldedRows(pr.number)}</div>`;
   }
+  const tone = VERDICT_TONE[pr.verdict] || "idle";
+  const behind = pr.behind_trunk == null ? "" : `${pr.behind_trunk} behind`;
+  // A conflict has its own badge and is not repeated here.
+  const state = [verdictWord(pr), behind,
+                 pr.mergeable === "UNKNOWN" ? "merge state computing" : ""]
+    .filter(Boolean).join(" · ");
+  const wf = wfDisplay(pr.number);
   const stalled = (WFLOW[String(pr.number)] || {}).attention || null;
-  return `<div class="card ${extraClass || ""} ${stalled ? "waiting" : ""} ${gone ? goneClass : wf ? "wf-" + wf.tone : ""}" data-pr-open="${pr.number}"
+  return `<div class="card ${extraClass || ""} ${stalled ? "waiting" : ""} ${wf ? "wf-" + wf.tone : ""}" data-pr-open="${pr.number}"
       style="cursor:pointer" title="${esc(feature("gate_verdicts") || feature("check_verdicts") ? pr.verdict_detail : pr.title)}">
     <div class="n"><button
       class="pinbtn${pinned ? " on" : ""}" data-pr-pin="${pr.number}"
-      title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_GLYPH}</button>${prNumber(pr.number)}${pr.draft ? " · draft" : ""}${baseChip(pr)}${conflictChip(pr)}${
-      gone ? `<span class="chip ${goneClass}">${goneWord}</span>${
-        WF_BUSY.has(String(pr.number))
-          ? `<span class="stillworking" title="Its session is still printing. The exit ends every session this pull request has, so it waits until the work has stopped.">still working</span>`
-          : `<button class="dismiss" data-pr-dismiss="${pr.number}" title="Remove this card and end its sessions">✕</button>`
-      }` : ""}</div>
+      title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_GLYPH}</button>${prNumber(pr.number)}${pr.draft ? " · draft" : ""}${baseChip(pr)}${conflictChip(pr)}</div>
     <h5>${esc(pr.title)}</h5>
     ${note ? `<div class="why">${esc(note)}</div>` : ""}
     ${branchLine(pr)}
-    ${gone ? "" : wfStrip(pr.number)}
-    ${/* On a merged card too: a folded work card is the way back to its session. */
-      foldedRows(pr.number)}
+    ${wfStrip(pr.number)}
+    ${foldedRows(pr.number)}
     ${state ? `<div class="st t-${tone}">${esc(state)}</div>` : ""}
     <div class="foot">${stalled ? `<span class="chip accent" title="Its sessions have all been sitting at their prompt this long. Opening it does not reset this — only firing a prompt, or the session starting work again, does.">waiting ${ageSpan(stalled, "waitchip", true)}</span>` : ""}<span class="chip mono">+${pr.additions} −${pr.deletions}</span>
       <span class="chip mono">${ageSpan(pr.updated_ts, "", true)}</span>
