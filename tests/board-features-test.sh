@@ -799,6 +799,11 @@ board.close()
 }
 
 : >"$WORK/review-args"
+OUT=$(review_board $'author = "@me"\n[review]\ncommand = ["'"$WORK"$'/broken.sh"]\nttl = 0')
+expect "review []" "a failing review command with no earlier list lists nothing"
+if printf '%s\n' "$OUT" | contains -F "no token"; then pass "and the panel says why it failed"; else fail "the failure is not reported: $OUT"; fi
+
+: >"$WORK/review-args"
 OUT=$(review_board $'author = "@me"\n[review]\ncommand = ["'"$WORK"$'/flag.sh"]\nttl = 0')
 expect "pulls [41]" "with an author set, the board's own list stays the author's"
 expect "review [(43, 'bo'), (42, 'ann')]" "and the review list holds the named pull requests, each read on its own, newest first"
@@ -820,8 +825,10 @@ OUT=$(review_board $'author = "@me"\n[review]\ncommand = ["'"$WORK"$'/unreadable
 expect "review [(43, 'bo'), (42, 'ann')]" "a pull request that cannot be read leaves the others listed"
 expect "panel True {} [47] None" "and the panel names it as missing rather than failing"
 
+# Each run persists the last good review list, so a failing command keeps whatever an
+# earlier run read.
 OUT=$(review_board $'author = "@me"\n[review]\ncommand = ["'"$WORK"$'/broken.sh"]\nttl = 0')
-expect "review []" "a failing review command lists nothing"
+expect "review [(43, 'bo'), (42, 'ann')]" "a failing review command keeps the last good list"
 if printf '%s\n' "$OUT" | contains -F "no token"; then pass "and the panel says why it failed"; else fail "the failure is not reported: $OUT"; fi
 
 OUT=$(review_board 'author = "@me"')
