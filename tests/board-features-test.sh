@@ -689,11 +689,11 @@ gh = cfg.github
 print("keys", gh.author, gh.required_checks, [b for b in ("dev", "v2-dev", "v2-dev-x", "main", "feat/v2-dev", None) if gh.is_trunk(b)])
 print("bracket", verdict("trunk_patterns = [\"v[0-9]-dev\"]\n"))
 print("no github", load("name = \"rocket\"\n" + gate).verdict, load("name = \"rocket\"\n").verdict)
-self_review = "[github.self_review]\ncheck = \"PR Hygiene\"\ncomment = \"/self-reviewed\"\nlabel = \"ready-for-human\"\n"
+self_review = "[github.self_review]\ncheck = \"PR Hygiene\"\ncomment = \"/self-reviewed\"\nwaiting_label = \"waiting-self-review\"\n"
 print("self_review", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n" + self_review).github.self_review)
 print("no self_review", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n").github.self_review)
 print("self_review gap", verdict("self_review = { check = \"PR Hygiene\", comment = \"/self-reviewed\" }\n"))
-print("self_review blank", verdict("self_review = { check = \"PR Hygiene\", comment = \" \", label = \"x\" }\n"))
+print("self_review blank", verdict("self_review = { check = \"PR Hygiene\", comment = \" \", waiting_label = \"x\" }\n"))
 print("self_review kind", verdict("self_review = \"PR Hygiene\"\n"))
 print("self_review required", verdict("required_checks = [\"PR Hygiene\"]\n" + self_review))
 print("self_review none", verdict("verdict = \"none\"\n" + self_review))
@@ -710,10 +710,10 @@ expect "unknown refused: verdict must be one of artifacts, checks, none (got 'ci
 expect "keys @me ('lint',) ['dev', 'v2-dev']" "author, required checks and trunk patterns are read, a pattern matching whole branch names"
 expect "bracket refused: trunk_patterns take only * and ? as wildcards" "a bracket pattern the page could not match is refused"
 expect "no github artifacts none" "without [github], gate labels still judge worktrees"
-expect "self_review SelfReviewConfig(check='PR Hygiene', comment='/self-reviewed', label='ready-for-human')" \
+expect "self_review SelfReviewConfig(check='PR Hygiene', comment='/self-reviewed', waiting_label='waiting-self-review')" \
 	"a self-review table names its check, its comment and the label that accepts it"
 expect "no self_review None" "and a board without one has none"
-expect "self_review gap refused: label must be one line of text" "a self-review missing a key is refused"
+expect "self_review gap refused: waiting_label must be one line of text" "a self-review missing a key is refused"
 expect "self_review blank refused: comment must be one line of text" "as is one with a blank value"
 expect "self_review kind refused: self_review must be a table" "and one that is not a table"
 expect "self_review required refused: the self_review check cannot also be a required check" \
@@ -756,13 +756,14 @@ json.dump([
     pull(29, [run("unit")], mergeable="CONFLICTING"),
     pull(30, [{"__typename": "StatusContext", "context": "ci/legacy", "state": "FAILURE"}],
          updatedAt="2020-01-01T00:00:00Z"),
-    pull(31, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")]),
-    pull(32, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], labels=[{"name": "ready-for-human"}]),
-    pull(33, [run("unit", "FAILURE"), run("PR Hygiene", None, "IN_PROGRESS")]),
-    pull(34, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], reviewDecision="CHANGES_REQUESTED"),
+    pull(31, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], labels=[{"name": "waiting-self-review"}]),
+    pull(32, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], labels=[{"name": "too-many-open-prs"}]),
+    pull(33, [run("unit", "FAILURE"), run("PR Hygiene", None, "IN_PROGRESS")], labels=[{"name": "waiting-self-review"}]),
+    pull(34, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], reviewDecision="CHANGES_REQUESTED", labels=[{"name": "waiting-self-review"}]),
     pull(35, [run("unit"), run("PR Hygiene", "FAILURE")]),
-    pull(36, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], isDraft=True),
-    pull(37, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], author={"login": "other"}),
+    pull(36, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], isDraft=True, labels=[{"name": "waiting-self-review"}]),
+    pull(37, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], author={"login": "other"}, labels=[{"name": "waiting-self-review"}]),
+    pull(38, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")]),
 ], open(sys.argv[1], "w"))
 PY
 
@@ -811,9 +812,10 @@ if grep -q -- "--author" "$WORK/gh-args"; then fail "gh got --author with no aut
 expect "31 checks_running active - False" "without a self-review table, a pending self-review check is a check still running"
 expect "self_review comment None dev" "and the page is given no self-review comment, but still the login gh posts as"
 
-OUT=$(board_of $'[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nlabel = "ready-for-human"')
+OUT=$(board_of $'[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nwaiting_label = "waiting-self-review"')
 expect "31 checks_self_review active - False" "self_review: with every other check passed, a pending self-review check waits on the author"
-expect "32 checks_passed green - True" "and once its label is on, the pull request is green and ready"
+expect "32 checks_passed green - True" "a pending self-review check without the waiting label owes no self-review, so it is green and ready"
+expect "38 checks_passed green - True" "as is one the bot has not labelled at all"
 expect "33 checks_failed active unit False" "a failing check still fails, the self-review check not counted"
 expect "34 checks_passed active - False" "changes requested mean work is left, so it does not wait on a self-review"
 expect "35 checks_failed active PR Hygiene False" "a self-review check that failed still shows as a failure"
@@ -825,11 +827,11 @@ expect "self_review comment /self-reviewed dev" "and the page is given the comme
 expect "self_review why every check passed on the head commit, and PR Hygiene waits on the author's self-review. Posting /self-reviewed on the pull request clears it." \
 	"its entry says what passed and what clears it"
 
-OUT=$(board_of $'required_checks = ["unit"]\n[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nlabel = "ready-for-human"')
+OUT=$(board_of $'required_checks = ["unit"]\n[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nwaiting_label = "waiting-self-review"')
 expect "self_review why the required checks (unit) passed on the head commit, and PR Hygiene waits on the author's self-review. Posting /self-reviewed on the pull request clears it." \
 	"and with required checks, it names those rather than claiming every check passed"
 
-OUT=$(EXTRA=$'[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nlabel = "ready-for-human"' GH_PULLS="$WORK/pulls.json" GH_ARGS="$WORK/gh-args" PATH="$WORK/bin:$PATH" TMPDIR="$WORK" py '
+OUT=$(EXTRA=$'[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nwaiting_label = "waiting-self-review"' GH_PULLS="$WORK/pulls.json" GH_ARGS="$WORK/gh-args" PATH="$WORK/bin:$PATH" TMPDIR="$WORK" py '
 import os, types
 from pullman import server, snapshot
 from pullman.actions.common import ActionError

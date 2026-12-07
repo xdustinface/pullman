@@ -79,12 +79,13 @@ VERDICTS = ("artifacts", "checks", "none")
 class SelfReviewConfig:
     """A check that stays pending until the author confirms a self-review with a comment.
 
-    `label` is what the check's bot adds once it accepts the self-review.
+    `waiting_label` is what the check's bot puts on a pull request while it waits on the
+    self-review. The check also stays pending for other reasons, such as a missing approval.
     """
 
     check: str
     comment: str
-    label: str
+    waiting_label: str
 
 
 @dataclass(frozen=True)
@@ -979,7 +980,7 @@ def _self_review(table: object, where: str) -> SelfReviewConfig | None:
     if not isinstance(table, dict):
         raise ConfigError(f"{where}: self_review must be a table")
     values = {}
-    for key in ("check", "comment", "label"):
+    for key in ("check", "comment", "waiting_label"):
         value = table.get(key)
         if not isinstance(value, str) or not value.strip() or "\n" in value:
             raise ConfigError(f"{where} self_review: {key} must be one line of text")
