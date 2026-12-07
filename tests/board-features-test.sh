@@ -385,6 +385,9 @@ console.log("pr", ids.filter(i => !el(i).hidden).join(" ") || "none");
 const body = el("prviewbody").innerHTML;
 console.log("typed", body.includes("Types /check 412"), body.includes("Types /rebase main"), el("pv-merge").title, "|", el("pv-gate").title);
 console.log("custom", body.includes('id="pv-act-audit"') && body.includes(">PR Audit</button>"), body.includes("Read-only audit of the pull request. Types /pr-audit 412"));
+WFLOW["412"] = { superseded: { audit: ["a1"], review: ["r1"] } };
+el("pv-past").hidden = false; renderPastSessions();
+console.log("past", el("pv-past-toggle").textContent, (el("pv-past").innerHTML.match(/data-past="[^"]*"/g) || []).join(" "));
 renderMachine(); renderWorkPrefix();
 console.log("deck", el("panel-machine").hidden, el("panel-mq").hidden, String(el("deckmain").classList) || "none",
   el("todo-pr-label").hidden, el("todo-pr-prefix").textContent || "none", el("chrome-fixture").hidden);
@@ -395,6 +398,7 @@ JS
 	expect "pr pv-act-review pv-act-fix pv-act-converge pv-act-rebase pv-merge pv-gate pv-devrun pv-device" \
 		"with every feature on, the PR view draws every button and the device picker"
 	expect "custom true true" "a configured button is drawn after Rebase with its label, and says the command it types"
+	expect 'past Hide earlier (1) data-past="review"' "and its replaced conversations get no Bring back, which no action could serve"
 	expect "typed true true Types /merge 412 | Runs make gate in the branch's worktree" "and each one says the command it types or runs"
 	expect "deck false false none false /pr false" "the machine panel, merge queue, prefix switch and demo switch are all drawn"
 	expect "machine false true" "and the machine panel says nothing about what is not configured"

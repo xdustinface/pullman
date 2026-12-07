@@ -1053,15 +1053,18 @@ async function backlogAction(what, id) {
 }
 
 /* The conversations a fresh Review or Converge replaced, so the reader can get
-   back to one. Hidden behind a toggle while there are none. */
+   back to one. Hidden behind a toggle while there are none. Only kinds with a
+   reopen action are listed, so a configured button's replaced conversations are not. */
 function renderPastSessions() {
   const toggle = el("pv-past-toggle");
   const pane = el("pv-past");
   if (!toggle || !pane) return;
   const flow = WFLOW[String(PRVIEW)] || {};
   const replacedAt = flow.superseded_at || {};
-  const rows = Object.entries(flow.superseded || {}).flatMap(([kind, ids]) =>
-    (ids || []).map(cid => ({ kind, cid, at: replacedAt[cid] })));
+  const reopens = kind => REOPENABLE.some(r => r.kind === kind && r.action.startsWith("reopen-"));
+  const rows = Object.entries(flow.superseded || {})
+    .filter(([kind]) => reopens(kind))
+    .flatMap(([kind, ids]) => (ids || []).map(cid => ({ kind, cid, at: replacedAt[cid] })));
   toggle.hidden = !rows.length;
   if (!rows.length) { pane.hidden = true; return; }
   toggle.textContent = pane.hidden
