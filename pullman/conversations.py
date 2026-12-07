@@ -105,7 +105,10 @@ def _transcript(cid: str | None) -> Path | None:
         return None
     path = _TRANSCRIPTS.get(cid)
     if path is None:
-        path = next(iter(PROJECTS_DIR.glob(f"*/{cid}.jsonl")), None)
+        if agents.of_conversation(cid) == agents.CODEX:
+            path = agents.codex_rollout(cid)
+        else:
+            path = next(iter(PROJECTS_DIR.glob(f"*/{cid}.jsonl")), None)
         if path is None:
             return None
         _TRANSCRIPTS[cid] = path
@@ -128,6 +131,8 @@ def context_tokens(cid: str | None) -> int | None:
             tail = fh.read().decode("utf-8", errors="replace")
     except OSError:
         return None
+    if agents.of_conversation(cid) == agents.CODEX:
+        return _codex_context(tail)
     for line in reversed(tail.splitlines()):
         if '"usage"' not in line:
             continue
@@ -147,6 +152,35 @@ def context_tokens(cid: str | None) -> int | None:
     return None
 
 
+def _codex_payload(obj: object, kind: str) -> dict | None:
+    """Returns a rollout record's payload when it is of this `type`, else None."""
+    payload = obj.get("payload") if isinstance(obj, dict) else None
+    return payload if isinstance(payload, dict) and payload.get("type") == kind else None
+
+
+def _codex_context(tail: str) -> int | None:
+    """Returns the context Codex last counted in a rollout's tail, or None.
+
+    Read as Codex's own meter reads it, from `total_tokens`. A count Codex estimates after
+    compacting carries nothing else.
+    """
+    for line in reversed(tail.splitlines()):
+        if '"token_count"' not in line:
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        payload = _codex_payload(entry, "token_count")
+        if payload is None:
+            continue
+        # The first count of a session carries no `info` yet.
+        last = (payload.get("info") or {}).get("last_token_usage")
+        if isinstance(last, dict):
+            return int(last.get("total_tokens") or 0)
+    return None
+
+
 def last_written(cid: str | None) -> float | None:
     """Returns when this conversation, or any subagent it started, last wrote a transcript.
 
@@ -155,7 +189,9 @@ def last_written(cid: str | None) -> float | None:
     path = _transcript(cid)
     if path is None:
         return None
-    files = [path, *(f for f in (path.parent / cid / "subagents").rglob("*") if f.is_file())]
+    files = [path]
+    if agents.of_conversation(cid) == agents.CLAUDE:
+        files += [f for f in (path.parent / cid / "subagents").rglob("*") if f.is_file()]
     stamps = []
     for f in files:
         with contextlib.suppress(OSError):
@@ -494,36 +530,101 @@ def screen_from_replay(data: bytes) -> str:
     return "".join(ch if ch == "\n" or ch >= " " else "\n" for ch in text)
 
 
+def _records(path: Path):
+    """Yields each JSON record of a transcript file, skipping lines that do not parse.
+
+    Raises OSError when the file cannot be read.
+    """
+    with path.open("r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            try:
+                yield json.loads(line)
+            except ValueError:
+                continue
+
+
+def _claude_entries(cid: str) -> list[tuple[str, str]]:
+    """Returns a Claude conversation's `(role, text)` messages, oldest first."""
+    if not CONVERSATION_RE.fullmatch(cid):
+        return []
+    matches = sorted(PROJECTS_DIR.glob(f"*/{cid}.jsonl"))
+    if not matches:
+        return []
+    # Newest, if the id exists under several launch directories.
+    path = max(matches, key=lambda p: p.stat().st_mtime if p.exists() else 0)
+    try:
+        return [e for e in map(_entry_text, _records(path)) if e is not None]
+    except OSError:
+        return []
+
+
+# Codex files its own context as user messages, each block one whole tagged element.
+_CODEX_CONTEXT = re.compile(r"<([a-z_]+)[\s>].*</\1>", re.S)
+# Pasted images arrive as an opening and a closing tag around the picture.
+_CODEX_MACHINERY = ("# AGENTS.md instructions", "<image ", "</image>")
+
+
+def _codex_entry(obj: object) -> tuple[str, str] | None:
+    """Returns `(role, text)` from a rollout record's message text only, else None."""
+    payload = _codex_payload(obj, "message")
+    if payload is None or obj.get("type") != "response_item":
+        return None
+    role = payload.get("role")
+    content = payload.get("content")
+    if role not in ("user", "assistant") or not isinstance(content, list):
+        return None
+    blocks = [
+        block["text"].strip()
+        for block in content
+        if isinstance(block, dict) and isinstance(block.get("text"), str)
+    ]
+    if role == "user":
+        blocks = [
+            b
+            for b in blocks
+            if not b.startswith(_CODEX_MACHINERY) and not _CODEX_CONTEXT.fullmatch(b)
+        ]
+    text = "\n\n".join(b for b in blocks if b)
+    return (role, text) if text else None
+
+
+def _codex_entries(cid: str) -> list[tuple[str, str]]:
+    """Returns a Codex conversation's `(role, text)` messages, oldest first.
+
+    The rollout is only appended to. A turn taken back stays in it, followed by a record
+    saying how many of the latest turns were dropped.
+    """
+    path = _transcript(cid)
+    if path is None:
+        return []
+    entries: list[tuple[str, str]] = []
+    try:
+        for obj in _records(path):
+            rollback = _codex_payload(obj, "thread_rolled_back")
+            turns = rollback.get("num_turns") if rollback else None
+            if isinstance(turns, int) and turns > 0:
+                starts = [i for i, (role, _) in enumerate(entries) if role == "user"]
+                del entries[starts[-turns] if turns <= len(starts) else 0 :]
+                continue
+            entry = _codex_entry(obj)
+            if entry is not None:
+                entries.append(entry)
+    except OSError:
+        return []
+    return entries
+
+
 def transcript_text(cid: str, screen: str = "", width: int = 0) -> str:
     """Returns the conversation as `--resume` would reprint it, rendered for a terminal.
 
     A pty's scrollback misses the middle of long messages. Lines end in `\r\n` for a raw
     terminal. Empty when nothing is found, so the caller can fall back.
     """
-    if not cid or not CONVERSATION_RE.fullmatch(cid):
+    if not cid:
         return ""
-    matches = sorted(PROJECTS_DIR.glob(f"*/{cid}.jsonl"))
-    if not matches:
-        return ""
-    # Newest, if the id exists under several launch directories.
-    path = max(matches, key=lambda p: p.stat().st_mtime if p.exists() else 0)
-    parts: list[str] = []
-    try:
-        with path.open("r", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                try:
-                    entry = _entry_text(json.loads(line))
-                except ValueError:
-                    continue
-                if entry is None:
-                    continue
-                role, text = entry
-                if role == "user":
-                    parts.append(f"\x1b[1m❯ {text}\x1b[0m")
-                else:
-                    parts.append(text)
-    except OSError:
-        return ""
+    codex = agents.of_conversation(cid) == agents.CODEX
+    entries = _codex_entries(cid) if codex else _claude_entries(cid)
+    parts = [f"\x1b[1m❯ {text}\x1b[0m" if role == "user" else text for role, text in entries]
     if not parts:
         return ""
     rendered = "\n\n".join(parts)

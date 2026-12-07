@@ -34,8 +34,8 @@ def run(line, where=tree):
     out = subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=where).stdout
     return json.loads(out)
 
-def rollout(cwd, prompt, started=None, thread=None):
-    """Writes a Codex conversation started in `cwd` on `prompt`, returning its stored id."""
+def rollout(cwd, prompt, started=None, thread=None, more=()):
+    """Writes a Codex conversation started in `cwd` on `prompt`, then `more` records, returning its stored id."""
     thread = thread or str(uuid.uuid4())
     started = time.time() if started is None else started
     day = agents._sessions_dir() / time.strftime("%Y/%m/%d", time.localtime(started))
@@ -47,6 +47,7 @@ def rollout(cwd, prompt, started=None, thread=None):
             "content": [{"type": "input_text", "text": "<environment_context>x</environment_context>"}]}},
         {"type": "response_item", "payload": {"type": "message", "role": "user",
             "content": [{"type": "input_text", "text": prompt}]}},
+        *more,
     ]
     path = day / ("rollout-" + stamp.replace(chr(58), "-") + "-" + thread + ".jsonl")
     path.write_text("".join(json.dumps(line) + "\n" for line in lines))
@@ -114,11 +115,11 @@ section "launching and resuming Codex"
 probe "a Codex model starts Codex on the prompt once, with its model and the board identity, and records the launch" '
 settings.set_model("codex:gpt-6-luna")
 line, where = actions.claude._claude_command("7", "main", tree, False, prompt="$check 7")
-if where != tree or run(line) != ["codex", "-m", "gpt-6-luna", "--", "$check 7"]:
+if where != tree or run(line) != ["codex", "--no-alt-screen", "-m", "gpt-6-luna", "--", "$check 7"]:
     raise SystemExit("launched " + repr(run(line)))
 if "PULLMAN_BOARD=rocket" not in line or "PULLMAN_STATE_DIR=" not in line:
     raise SystemExit("the board identity is missing: " + line[:100])
-if run(line) != ["codex", "-m", "gpt-6-luna"]:
+if run(line) != ["codex", "--no-alt-screen", "-m", "gpt-6-luna"]:
     raise SystemExit("a replay from the shell history sent the first prompt again")
 launch = workflow.codex_launch("7", "main")
 if not launch or launch["cwd"] != str(tree) or launch["probe"] != "$check 7":
@@ -127,7 +128,7 @@ if actions.claude.session_agent("7", "main") != "codex":
     raise SystemExit("the session is not known to run Codex")
 settings.set_model("codex")
 bare, _ = actions.claude._claude_command("8", "main", tree, False)
-if run(bare) != ["codex"]:
+if run(bare) != ["codex", "--no-alt-screen"]:
     raise SystemExit("the Codex default passed flags: " + repr(run(bare)))
 print("ok")'
 
@@ -135,7 +136,7 @@ probe "prompts off starts Codex without approvals, and the board sessions stay o
 settings.set_model("codex")
 settings.set_prompts("off")
 line, _ = actions.claude._claude_command("7", "main", tree, True)
-if run(line) != ["codex", "--dangerously-bypass-approvals-and-sandbox"]:
+if run(line) != ["codex", "--no-alt-screen", "--dangerously-bypass-approvals-and-sandbox"]:
     raise SystemExit("prompts off: " + repr(run(line)))
 settings.set_model("codex:gpt-6-luna")
 ask, _ = actions.claude._claude_command(sessions.ASK_ID, sessions.ASK_KIND, tree, True)
@@ -161,7 +162,7 @@ if workflow.codex_launch("7", "main") is not None:
     raise SystemExit("the launch still waits after its id was found")
 settings.set_model("opus")
 line, where = actions.claude._claude_command("7", "main", home, False)
-if where != tree or run(line, where) != ["codex", "resume", cid.split(":")[1]]:
+if where != tree or run(line, where) != ["codex", "resume", "--no-alt-screen", cid.split(":")[1]]:
     raise SystemExit("resumed " + repr(run(line, where)) + " in " + str(where))
 if actions.claude.conversation_age("7", "main", tree) is None or not actions.claude.conversation_exists(cid):
     raise SystemExit("the Codex conversation is not seen as resumable")
@@ -189,7 +190,7 @@ conversations.follow([live("a0a0a0a0a0a0", "work")])
 if workflow.claude_id("a0a0a0a0a0a0", "work") != held:
     raise SystemExit("the prompted launch did not learn its id")
 line, _ = actions.claude._claude_command("b0b0b0b0b0b0", "work", tree, False)
-if workflow.claude_id("b0b0b0b0b0b0", "work") == held or run(line) != ["codex"]:
+if workflow.claude_id("b0b0b0b0b0b0", "work") == held or run(line) != ["codex", "--no-alt-screen"]:
     raise SystemExit("took the parked session conversation: " + repr(run(line)))
 print("ok")'
 
@@ -215,12 +216,12 @@ at = workflow.codex_launch("9", "main")["at"]
 time.sleep(0.01)
 settings.set_model("codex:gpt-6-luna")
 line, _ = actions.claude._claude_command("9", "main", tree, False)
-if run(line) != ["codex", "-m", "gpt-6-luna"] or workflow.codex_launch("9", "main")["at"] != at:
+if run(line) != ["codex", "--no-alt-screen", "-m", "gpt-6-luna"] or workflow.codex_launch("9", "main")["at"] != at:
     raise SystemExit("relaunched " + repr(run(line)) + " and moved the launch time")
 cid = rollout(tree, "late first message")
 settings.set_model("opus")
 line, _ = actions.claude._claude_command("9", "main", tree, False)
-if run(line) != ["codex", "resume", cid.split(":")[1]]:
+if run(line) != ["codex", "resume", "--no-alt-screen", cid.split(":")[1]]:
     raise SystemExit("the written conversation was not resumed: " + repr(run(line)))
 print("ok")'
 
@@ -240,7 +241,7 @@ actions.work.todo_action(tree, {"action": "start", "id": item["id"]})
 cid = rollout(tree, "open the search pull request")
 res, _ = actions.work.todo_action(tree, {"action": "start", "id": item["id"]})
 got = run(engine.cmd, engine.cwd)
-if got != ["codex", "resume", cid.split(":")[1]] or not res.message.startswith("brought back"):
+if got != ["codex", "resume", "--no-alt-screen", cid.split(":")[1]] or not res.message.startswith("brought back"):
     raise SystemExit("restarted with " + repr(got) + ": " + res.message)
 print("ok")'
 
@@ -275,6 +276,80 @@ if cid == gone or cid.startswith("codex") or "--session-id " + cid not in line:
     raise SystemExit("launched " + line[-160:])
 if gone not in workflow.superseded_ids("11", "main"):
     raise SystemExit("the Codex conversation was not kept as replaced")
+print("ok")'
+
+section "reading a Codex conversation"
+
+# Invented records in the shapes Codex writes, with a helper per kind.
+CODEX_RECORDS='
+def said(role, *texts, phase=None):
+    kind = "output_text" if role == "assistant" else "input_text"
+    payload = {"type": "message", "role": role, "content": [{"type": kind, "text": t} for t in texts]}
+    if phase:
+        payload["phase"] = phase
+    return {"type": "response_item", "payload": payload}
+
+def event(kind, **fields):
+    return {"type": "event_msg", "payload": {"type": kind, **fields}}
+
+def counted(total, inp=0):
+    usage = {"input_tokens": inp, "cached_input_tokens": 0, "output_tokens": total - inp, "total_tokens": total}
+    return event("token_count", info={"total_token_usage": usage, "last_token_usage": usage, "model_context_window": 258400})
+'
+
+probe "a Codex transcript shows what was said and hides Codex context, tools and turns taken back" "$CODEX_RECORDS"'
+records = [
+    said("developer", "<permissions instructions>secret rules</permissions instructions>"),
+    said("user", "# AGENTS.md instructions for /tree\n\n<INSTRUCTIONS>house rules</INSTRUCTIONS>"),
+    event("user_message", message="the first ask"),
+    {"type": "response_item", "payload": {"type": "reasoning", "summary": [], "encrypted_content": "zzz"}},
+    said("assistant", "looking around first", phase="commentary"),
+    {"type": "response_item", "payload": {"type": "function_call", "name": "exec_command", "arguments": "{\"cmd\": \"ls\"}", "call_id": "c1"}},
+    {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "c1", "output": "tool noise"}},
+    {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "input": "more noise", "call_id": "c2"}},
+    said("assistant", "the **first** answer", phase="final_answer"),
+    said("user", "<image name=[Image #1] path=\"/tmp/x.png\">", "</image>", "a regretted ask"),
+    {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_image", "image_url": "data:"}]}},
+    said("assistant", "a regretted answer"),
+    event("thread_rolled_back", num_turns=1),
+    said("user", "<turn_aborted>\nThe user interrupted.\n</turn_aborted>"),
+    said("user", "#5192 needs a look"),
+    "not json",
+    said("assistant", "the last word"),
+]
+cid = rollout(tree, "the first ask", more=records)
+t = conversations.transcript_text(cid)
+order = [t.find(s) for s in ("❯ the first ask", "looking around first", " answer", "❯ #5192 needs a look", "the last word")]
+if min(order) < 0 or order != sorted(order):
+    raise SystemExit("said, in order: " + repr(order) + " " + repr(t))
+hidden = ("environment_context", "AGENTS.md", "house rules", "secret rules", "tool noise", "more noise", "exec_command",
+          "zzz", "Image #1", "regretted", "interrupted", "**")
+if any(h in t for h in hidden):
+    raise SystemExit("leaked " + repr([h for h in hidden if h in t]))
+if t.count("the first ask") != 1 or "saved conversation above" not in t or "\n" in t.replace("\r\n", ""):
+    raise SystemExit("not drawn for the terminal: " + repr(t))
+for bad in (agents.CODEX_PREFIX + str(uuid.uuid4()), "codex:../../etc/passwd", "codex:"):
+    if conversations.transcript_text(bad) != "":
+        raise SystemExit("rendered " + repr(bad))
+print("ok")'
+
+probe "a Codex context is its last count, and a count with nothing counted yet is passed over" "$CODEX_RECORDS"'
+import os
+fresh = rollout(tree, "hello", more=[event("token_count", info=None, rate_limits={})])
+if conversations.context_tokens(fresh) is not None:
+    raise SystemExit("a count with no info read as " + repr(conversations.context_tokens(fresh)))
+used = rollout(tree, "hello", more=[counted(900, 800), said("assistant", "hi"), counted(1500, 1400), event("token_count", info=None)])
+if conversations.context_tokens(used) != 1500:
+    raise SystemExit("context " + repr(conversations.context_tokens(used)))
+squeezed = rollout(tree, "hello", more=[counted(90000, 89000), {"type": "compacted", "payload": {"message": ""}}, counted(23164)])
+if conversations.context_tokens(squeezed) != 23164:
+    raise SystemExit("after compacting " + repr(conversations.context_tokens(squeezed)))
+if conversations.context_tokens(agents.CODEX_PREFIX + str(uuid.uuid4())) is not None:
+    raise SystemExit("a missing rollout has a context")
+path = agents.codex_rollout(used)
+os.utime(path, (1000.0, 1000.0))
+if conversations.last_written(used) != 1000.0:
+    raise SystemExit("last written " + repr(conversations.last_written(used)))
 print("ok")'
 
 section "typing into Codex"
