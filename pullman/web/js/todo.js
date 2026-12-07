@@ -376,8 +376,8 @@ async function todoAction(kind, id, confirmed = null) {
   } else if (kind === "rename") {
     const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
     if (!item) { toast("that card is not on the board any more", null, true); return; }
-    const title = prompt("Name this card. Leave it empty to go back to the prompt.",
-      item.title || "");
+    const title = await askText("Name this card. Leave it empty to go back to the prompt.",
+      item.title || "", { ok: "Rename" });
     if (title === null) return;
     payload = { action: "rename", id, title };
   } else if (kind === "pin") {
@@ -392,7 +392,7 @@ async function todoAction(kind, id, confirmed = null) {
     const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
     const what = item ? `\n\n“${item.prompt.slice(0, 160)}${item.prompt.length > 160 ? "…" : ""}”` : "";
     const live = item && item.running ? "\n\nIts session keeps running — this only removes the card." : "";
-    if (!confirm(`Remove this saved prompt?${what}${live}`)) return;
+    if (!await askConfirm(`Remove this saved prompt?${what}${live}`, { ok: "Remove", danger: true })) return;
     if (confirmed) confirmed();
     payload = { action: "remove", id };
   }

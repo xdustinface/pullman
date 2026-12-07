@@ -23,6 +23,62 @@ el("toast-undo").addEventListener("click", () => {
   if (fn) fn();
 });
 
+/* The page's own confirm and prompt. A desktop shell's web view may not draw the
+   native ones, and Tauri's on macOS answers every confirm with false unseen. */
+let ASK_OPEN = null;
+
+// Resolves to true or false, or with `value` set, to the text entered or null.
+function askOpen(text, { ok = "OK", cancel = "Cancel", danger = false, value = null } = {}) {
+  // A second question answers the first with a cancel.
+  askClose(false);
+  const typing = value !== null;
+  const input = el("ask-input");
+  el("ask-text").textContent = text;
+  input.hidden = !typing;
+  input.value = typing ? value : "";
+  el("ask-ok").textContent = ok;
+  el("ask-ok").className = `rbtn ${danger ? "stop" : "go"}`;
+  el("ask-cancel").textContent = cancel;
+  el("ask-card").setAttribute("role", typing ? "dialog" : "alertdialog");
+  const back = document.activeElement;
+  el("askdim").hidden = false;
+  if (typing) { input.focus(); input.select(); } else el("ask-ok").focus();
+  return new Promise(resolve => { ASK_OPEN = { resolve, typing, back }; });
+}
+
+function askClose(yes) {
+  const open = ASK_OPEN;
+  if (!open) return;
+  ASK_OPEN = null;
+  el("askdim").hidden = true;
+  if (open.back && typeof open.back.focus === "function") open.back.focus();
+  open.resolve(open.typing ? (yes ? el("ask-input").value : null) : yes);
+}
+
+function askConfirm(text, opts = {}) { return askOpen(text, { ...opts, value: null }); }
+function askText(label, value = "", opts = {}) { return askOpen(label, { ...opts, value: String(value) }); }
+
+el("ask-ok").addEventListener("click", () => askClose(true));
+el("ask-cancel").addEventListener("click", () => askClose(false));
+// Capture phase, so no key reaches the board's shortcuts or the view behind.
+document.addEventListener("keydown", ev => {
+  if (!ASK_OPEN) return;
+  ev.stopPropagation();
+  if (ev.key === "Escape") {
+    ev.preventDefault();
+    askClose(false);
+  } else if (ev.key === "Enter" && !ev.isComposing) {
+    ev.preventDefault();
+    askClose(ev.target !== el("ask-cancel"));
+  } else if (ev.key === "Tab") {
+    ev.preventDefault();
+    const stops = [el("ask-input"), el("ask-cancel"), el("ask-ok")].filter(n => !n.hidden);
+    const at = stops.indexOf(document.activeElement);
+    const step = ev.shiftKey ? stops.length - 1 : 1;
+    stops[at < 0 ? (ev.shiftKey ? stops.length - 1 : 0) : (at + step) % stops.length].focus();
+  }
+}, true);
+
 /* Every escaped script error is shown. One kills only the function it is in,
    and inside an `async` function it never reaches the console, so the board
    would otherwise look healthy while part of it has stopped working. */
@@ -86,9 +142,9 @@ async function readyPR(number) {
   const pr = prByNumber(key);
   if (pr && isStacked(pr)) {
     const trunk = (STATE.project || {}).trunk || "the trunk";
-    if (!confirm(`#${key} is stacked on ${pr.base}, which is not merged yet. Marking it ready`
+    if (!await askConfirm(`#${key} is stacked on ${pr.base}, which is not merged yet. Marking it ready`
       + ` asks for a review now, and merging it lands in ${pr.base} rather than ${trunk}.`
-      + ` Mark it ready anyway?`)) return;
+      + ` Mark it ready anyway?`, { ok: "Mark ready" })) return;
   }
   READY_PENDING.add(key);
   try {
@@ -287,15 +343,16 @@ document.addEventListener("click", ev => {
   if (ev.target.closest("[data-pv-self-review]")) {
     const pr = PRVIEW;
     const comment = (STATE.project || {}).self_review_comment;
-    if (!comment || !confirm(`Post ${comment} on #${pr}? It goes out under your GitHub name.`)) return;
-    fetch("/api/pr/self-review", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pr }),
-    }).then(async res => {
-      const body = await res.json().catch(() => ({}));
-      toast(body.message || body.error || "self-review answered", null, !res.ok);
-    }).catch(err => toast(`the board could not post the self-review: ${err}`, null, true));
+    if (!comment) return;
+    askConfirm(`Post ${comment} on #${pr}? It goes out under your GitHub name.`, { ok: "Post" })
+      .then(yes => yes && fetch("/api/pr/self-review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pr }),
+      }).then(async res => {
+        const body = await res.json().catch(() => ({}));
+        toast(body.message || body.error || "self-review answered", null, !res.ok);
+      })).catch(err => toast(`the board could not post the self-review: ${err}`, null, true));
     return;
   }
   if (ev.target.closest("[data-pv-editor]")) {

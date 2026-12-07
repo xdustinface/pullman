@@ -265,7 +265,7 @@ if command -v node >/dev/null 2>&1; then
     RM=$(page_js - 2>&1 <<'JS'
 STATE = { todos: [{ id: "a1", prompt: "the prompt", running: false }] };
 let answer = false, left = 0, posted = 0;
-confirm = () => answer;
+askConfirm = async () => answer;
 toast = () => {};
 poll = async () => {};
 render = () => {};
@@ -281,6 +281,17 @@ JS
 )
     [ "$RM" = "0,0 1,1" ] && pass "a cancelled Remove keeps the card open, a confirmed one leaves it" \
         || fail "remove inside a card (got: $RM)"
+
+    # A desktop web view may not draw `confirm` or `prompt`, so the page asks in its own dialog.
+    if OUT=$(page_js "$FIXTURES/board-ask-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "the page's own confirm and prompt answer like the native ones and keep the keyboard"
+    else
+        fail "page dialogs: $(echo "$OUT" | grep -A1 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
+    fi
+    grep -nE '(^|[^.[:alnum:]_]|window\.)(alert|confirm|prompt)\(' "$PKG"/web/js/*.js \
+        && fail "the page calls a native dialog, which a desktop web view may never show" \
+        || pass "the page calls no native dialog"
 fi
 
 section "the clean-tree hash shortcut, against gate_tree_hash"
