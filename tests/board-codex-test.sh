@@ -177,6 +177,20 @@ if got != (first, second):
     raise SystemExit("swapped: " + repr(got))
 print("ok")'
 
+probe "a launch with no prompt never takes a conversation a parked session already holds" '
+settings.set_model("codex")
+actions.claude._claude_command("b0b0b0b0b0b0", "work", tree, False)
+time.sleep(0.01)
+actions.claude._claude_command("a0a0a0a0a0a0", "work", tree, False, prompt="task a")
+held = rollout(tree, "task a")
+conversations.follow([live("a0a0a0a0a0a0", "work")])
+if workflow.claude_id("a0a0a0a0a0a0", "work") != held:
+    raise SystemExit("the prompted launch did not learn its id")
+line, _ = actions.claude._claude_command("b0b0b0b0b0b0", "work", tree, False)
+if workflow.claude_id("b0b0b0b0b0b0", "work") == held or run(line) != ["codex"]:
+    raise SystemExit("took the parked session conversation: " + repr(run(line)))
+print("ok")'
+
 probe "a launch not yet written starts Codex again from its first launch time, never a stale resume" '
 settings.set_model("codex")
 actions.claude._claude_command("9", "main", tree, False)

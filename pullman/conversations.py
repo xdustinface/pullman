@@ -174,7 +174,6 @@ def follow(live) -> dict[str, str]:
     running = _scan()
     moved: dict[str, str] = {}
     waiting = []
-    claimed: set[str] = set()
     for session in live:
         try:
             launch = workflow.codex_launch(session.pr, session.kind)
@@ -185,7 +184,6 @@ def follow(live) -> dict[str, str]:
             if not remembered:
                 continue
             if agents.of_conversation(remembered) == agents.CODEX:
-                claimed.add(remembered)
                 continue
             current = _current_id(running.get(remembered, []))
             if current is None or current == remembered or not _has_transcript(current):
@@ -194,6 +192,8 @@ def follow(live) -> dict[str, str]:
         except UnreadableState:
             continue
         moved[session.name] = current
+    # Sessions share the main checkout, so a parked session's conversation is claimed too.
+    claimed = workflow.codex_ids() if waiting else set()
     # Oldest launch first, so it claims the oldest conversation in a shared directory.
     for session, launch in sorted(waiting, key=lambda pair: agents.launch_time(pair[1])):
         found = agents.find_launched(launch, claimed)

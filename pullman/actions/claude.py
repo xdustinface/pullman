@@ -223,7 +223,7 @@ def next_agent(pr: str, kind: str, model: object) -> str:
         launch = workflow.codex_launch(pr, kind)
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
-    if launch is not None and agents.find_launched(launch) is not None:
+    if launch is not None and agents.find_launched(launch, workflow.codex_ids()) is not None:
         return agents.CODEX
     return _agent_for(kind, model)
 
@@ -372,7 +372,7 @@ def _record_conversation(
     # A Codex launch still waiting for its id is newer than the recorded conversation.
     launch = None if cid or fresh else workflow.codex_launch(pr, kind)
     if launch is not None:
-        found = agents.find_launched(launch)
+        found = agents.find_launched(launch, workflow.codex_ids())
         if found is not None:
             workflow.set_claude_id(pr, kind, found)
         elif _agent_for(kind, model) == agents.CODEX:

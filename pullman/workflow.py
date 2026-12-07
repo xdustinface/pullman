@@ -12,6 +12,7 @@ import re
 import time
 from pathlib import Path
 
+from . import agents
 from .providers import UnreadableState, read_state, write_json
 
 # Holds conversation ids, review verdicts and gate logs across reboots. A lost conversation id
@@ -220,6 +221,28 @@ def clear_codex_launch(pr: str, kind: str) -> None:
     if kind in (record.get("codex_launch") or {}):
         del record["codex_launch"][kind]
         _store(pr, record)
+
+
+def codex_ids() -> set[str]:
+    """Every Codex conversation the records hold, current or replaced.
+
+    A Codex launch learns its id by looking, so it must never take one of these.
+    An unreadable record is skipped.
+    """
+    held: set[str] = set()
+    try:
+        paths = list(directory().glob("pr-*.json"))
+    except OSError:
+        return held
+    for path in paths:
+        try:
+            record = _load(path.stem[len("pr-") :])
+        except UnreadableState:
+            continue
+        ids = list((record.get("claude") or {}).values())
+        ids += [c for kept in (record.get("superseded") or {}).values() for c in kept or []]
+        held.update(c for c in ids if isinstance(c, str) and agents.codex_id(c))
+    return held
 
 
 def superseded_ids(pr: str, kind: str) -> list[str]:
