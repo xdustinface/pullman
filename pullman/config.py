@@ -627,11 +627,18 @@ def load(explicit: str | None = None, cwd: Path | None = None) -> BoardConfig:
 
 def parse(raw: bytes, source: Path | None, cwd: Path, repo: Path | None = None) -> BoardConfig:
     """Builds the config. With no `repo_root` key, the repo is `repo`, else the file's folder."""
+    return _build(_decode(raw, source), source, cwd, repo)
+
+
+def _decode(raw: bytes, source: Path | None) -> dict:
     try:
-        table = tomllib.loads(raw.decode("utf-8"))
+        return tomllib.loads(raw.decode("utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         raise ConfigError(f"{source or '<config>'}: {exc}") from exc
 
+
+def _identity(table: dict, source: Path | None, cwd: Path, repo: Path | None) -> tuple[Path, str]:
+    """Returns the repo the config describes and the board's name."""
     base = source.parent.resolve() if source else cwd
     if repo is not None and "repo_root" not in table:
         repo_root = repo
@@ -644,7 +651,11 @@ def parse(raw: bytes, source: Path | None, cwd: Path, repo: Path | None = None) 
             f"{source or '<config>'}: name '{name}' must be 1 to 32 lowercase letters, "
             "digits or hyphens, starting with a letter or digit. Set `name` to one."
         )
+    return repo_root, name
 
+
+def _build(table: dict, source: Path | None, cwd: Path, repo: Path | None) -> BoardConfig:
+    repo_root, name = _identity(table, source, cwd, repo)
     theme = table.get("theme") or {}
     # Not resolved against `repo_root`, so the state directory never lands inside a checkout.
     stored = table.get("state") or {}
