@@ -73,7 +73,9 @@ def build_parser() -> argparse.ArgumentParser:
         choices=config.PERMISSION_MODES,
         help=f"how Claude sessions ask before acting (default: {DEFAULT_MODE})",
     )
-    init.add_argument("--force", action="store_true", help="overwrite an existing config")
+    init.add_argument(
+        "--force", action="store_true", help="write even when a config already exists"
+    )
 
     doctor = sub.add_parser("doctor", help="say which features are on, off or broken")
     add_config_args(doctor)
@@ -134,6 +136,10 @@ def init(args: argparse.Namespace) -> int:
     if target.exists() and not args.force:
         _say(f"{target} already exists. Pass --force to overwrite it.")
         return 1
+    current = _config_read(cwd)
+    if current is not None and current.resolve() != target.resolve() and not args.force:
+        _say(f"a board started here already reads {current}. Pass --force to write {target}.")
+        return 1
 
     repo, trunk = _github_of(main)
     name = _board_name(repo.split("/")[1] if repo else main.name)
@@ -156,13 +162,18 @@ def init(args: argparse.Namespace) -> int:
     print(f"pullman: wrote {target}")
     if repo is None:
         print("pullman: found no GitHub repo, so [github] is left commented out")
-    read = next((p for p, _ in config.candidate_paths(None, cwd) if p.is_file()), None)
+    read = _config_read(cwd)
     if read is None:
         print(f"pullman: a board started in {cwd} does not find it until it is committed")
     elif read.resolve() != target.resolve():
         print(f"pullman: a board started here reads {read} first")
     print("pullman: run `pullman doctor` to check it, then `pullman` to start the board")
     return 0
+
+
+def _config_read(cwd: Path) -> Path | None:
+    """Returns the config file a board started in `cwd` reads, or None when there is none."""
+    return next((p for p, _ in config.candidate_paths(None, cwd) if p.is_file()), None)
 
 
 def _github_of(main: Path) -> tuple[str | None, str]:

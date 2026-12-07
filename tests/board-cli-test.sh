@@ -119,6 +119,11 @@ assert json.load(sys.stdin)["state_dir"] == sys.argv[1]
 ' "$T/elsewhere" && pass "and reports the state directory --state-dir names" || fail "doctor --state-dir: $out"
 out="$(cd "$PERSONAL_REPO" && pullman init --yes --personal 2>&1)"
 [ $? = 1 ] && pass "a second --personal refuses too" || fail "second --personal: $out"
+out="$(cd "$PERSONAL_REPO" && pullman init --yes 2>&1)"
+rc=$?
+[ "$rc" = 1 ] && [ ! -e "$PERSONAL_REPO/.pullman.toml" ] && printf '%s' "$out" | contains "$PERSONAL" &&
+    pass "init refuses to put a repo file in front of the personal one, naming it" ||
+    fail "init over a personal config exited $rc: $out"
 
 section "init asks for the permission mode on a terminal"
 
