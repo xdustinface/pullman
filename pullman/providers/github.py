@@ -74,7 +74,7 @@ class GitHubPRProvider:
         self._lookups: dict[str, dict] = {}
         self._details: dict[str, dict] = {}
         self._searches: dict[str, tuple[float, list | dict]] = {}
-        # The login `gh` posts as. Read only with a self-review table, which needs it.
+        # The login `gh` posts as, so the board acts only on the viewer's own pull requests.
         self.viewer: str | None = None
 
     def search(self, query: str) -> list[dict]:
@@ -193,7 +193,7 @@ class GitHubPRProvider:
         return row
 
     def read(self) -> dict:
-        if self.cfg.self_review is not None and self.viewer is None:
+        if self.viewer is None:
             self.viewer = self._read_viewer()
         author = ["--author", self.cfg.author] if self.cfg.author else []
         raw = run(

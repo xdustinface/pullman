@@ -440,6 +440,9 @@ button { font: inherit; color: inherit; }
   opacity: 0.28; filter: grayscale(1); line-height: 1; }
 .pinbtn:hover { opacity: 0.75; filter: none; }
 .pinbtn.on { opacity: 1; filter: none; }
+.readybtn { background: none; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px;
+  margin-left: 4px; cursor: pointer; font: inherit; color: var(--mut); }
+.readybtn:hover { color: var(--ink); border-color: var(--mut); }
 .pinmark { font-size: 10.5px; }
 
 /* `minmax(0, 1fr)` is load-bearing: a row defaults to its content's height, and the

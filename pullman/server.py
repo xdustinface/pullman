@@ -693,6 +693,24 @@ class BoardHandler(BaseHTTPRequestHandler):
         board.cache.expire("github")
         self._json(HTTPStatus.OK, {"ok": True, "message": f"posted {comment} on #{number}"})
 
+    def _ready(self, payload: dict) -> None:
+        """Marks a draft pull request ready for review."""
+        number = pr_number(payload.get("pr"))
+        board = self.server.board
+        pull = board.pull(number)
+        if not pull or not pull.get("draft"):
+            raise ActionError(f"#{number} is not a draft", 409)
+        if board.github.viewer is None:
+            raise ActionError("the board has not read your GitHub login yet", 409)
+        if pull.get("author") != board.github.viewer:
+            raise ActionError(f"#{number} is not yours, so the board will not mark it ready", 409)
+        try:
+            run(["gh", "pr", "ready", number, "--repo", board.cfg.github.repo])
+        except RuntimeError as exc:
+            raise ActionError(f"marking #{number} ready failed: {exc}", 502) from exc
+        board.cache.expire("github")
+        self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is ready for review"})
+
     # Session kind to the action that resumes it. `main`'s open already resumes,
     # and a kind absent here is not reopened on restore.
     _RESTORE_ACTIONS = {"main": "open", "review": "reopen-review", "converge": "reopen-converge"}
@@ -1339,6 +1357,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/pr/restore": _restore_pr,
         "/api/pr/park": _park,
         "/api/pr/self-review": _self_review,
+        "/api/pr/ready": _ready,
         "/api/backlog": _backlog_post,
         "/api/todo": _todo,
         "/api/account": _account,
