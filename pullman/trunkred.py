@@ -59,31 +59,32 @@ def items(now: float, claims: list[dict], trunk: str, script: str) -> list[Item]
     out = []
     for claim in claims:
         alive = bool(claim.get("owner_alive"))
-        owner = "its owner session is " + ("alive" if alive else "gone")
+        # A claim read from CI has no owner session, so it says nothing about one.
+        owned = "owner_alive" in claim
+        owner = f"Its owner session is {'alive' if alive else 'gone'}." if owned else ""
         fix = f"Fix PR #{claim['fix_pr']}. " if claim.get("fix_pr") else ""
         checks = _checks(claim)
         if claim.get("status") == "suspected":
             title = f"{trunk} may be red: {checks}"
             why = (
-                f"Claimed, not yet reproduced on {trunk}, and {owner}. Other branches are not "
+                f"Claimed, not yet reproduced on {trunk}. {owner} Other branches are not "
                 "to fix it, and no gate waives it until it is confirmed."
             )
-            if not alive:
+            if owned and not alive:
                 why += " A claim whose owner is gone is free for the next session to take."
         elif now - (claim.get("confirmed_at") or now) > CONFIRMED_TTL_SECONDS:
             title = f"{trunk} is red and its fix is overdue: {checks}"
             why = (
                 f"{fix}Confirmed over {CONFIRMED_TTL_SECONDS // 3600}h ago and still unfixed, "
-                "so gates no longer waive it and every branch reaching it fails again. "
-                f"{owner.capitalize()}."
+                f"so gates no longer waive it and every branch reaching it fails again. {owner}"
             )
         else:
             title = f"{trunk} is red: {checks}"
             why = (
                 f"{fix}Confirmed on {trunk}. Gates waive a claimed test or hook and pause a half "
-                f"that cannot compile, so nobody fixes it on their own branch. "
-                f"{owner.capitalize()}."
+                f"that cannot compile, so nobody fixes it on their own branch. {owner}"
             )
+        why = " ".join(why.split())
         issue = f" · issue #{claim['issue']}" if claim.get("issue") else ""
         out.append(
             Item(
@@ -193,10 +194,11 @@ def brief() -> Path:
     return claude.brief_file(claude.TRUNK_RED_BRIEF)
 
 
-def launch_message(open_ids: list[str], checkout: Path, trunk: str) -> str:
+def launch_message(open_ids: list[str], checkout: Path, trunk: str, script: Path) -> str:
     return (
         f"You are the lead fixing a red {trunk}. Read {brief()} and follow it to the end. "
-        f"Open claims right now: {', '.join(open_ids)}. Main checkout: {checkout}."
+        f"Open claims right now: {', '.join(open_ids)}. Main checkout: {checkout}. "
+        f"Trunk-red script: {script}."
     )
 
 
@@ -314,7 +316,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
                 engine.kill(name)
             work.start_trunk_red_lead(
                 board.cfg.repo_root,
-                launch_message(open_ids, board.trunk_red.checkout, trunk),
+                launch_message(open_ids, board.trunk_red.checkout, trunk, board.trunk_red.script),
                 engine,
             )
             memory.pop("error", None)

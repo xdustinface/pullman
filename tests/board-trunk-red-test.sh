@@ -67,7 +67,7 @@ expect "unconfigured False True False" "a board whose config never asked has the
 
 for bad in '[dev_red]
 lead = true' '[trunk_red]
-lead = true' "$RED
+script = ""' "$RED
 session_env = { \"1X\" = \"1\" }"; do
 	config "$BARE" "$bad"
 	OUT=$(py <<'PY'
@@ -84,9 +84,20 @@ PY
 	"[dev_red]"*) expect 'refused [dev_red] is now [trunk_red], and it names its script, which was scripts/dev-red.py when unset: script = "scripts/dev-red.py"' \
 		"the old [dev_red] section is refused, naming its new name and the script it used to default to" ;;
 	*session_env*) expect 'refused session_env must be a table of NAME = "value"' "a session_env name that is no shell variable is refused" ;;
-	*) expect "refused script is required, the record's script that answers \`list --json\`" "[trunk_red] with no script is refused: there is no default" ;;
+	*) expect "refused script must name the record's script that answers \`list --json\`" "[trunk_red] with an empty script is refused" ;;
 	esac
 done
+
+config "$BARE" '[trunk_red]
+lead = true'
+OUT=$(py <<'PY'
+import pathlib, sys
+from pullman import config
+script = pathlib.Path(config.load(str(pathlib.Path(sys.argv[1]) / "board.toml")).trunk_red.script)
+print("default", script.is_absolute(), script.name, script.is_file())
+PY
+)
+expect "default True ci_red.py True" "[trunk_red] naming no script reads CI through the built-in ci_red.py"
 
 config "$BARE" "$RED"
 OUT=$(py <<'PY'
@@ -118,11 +129,102 @@ print("present", p.present, p.ok, p.title, p.data["trunk"], [c["id"] for c in p.
 items = trunkred.items(time.time(), p.data["claims"], board.cfg.trunk, board.cfg.trunk_red.script)
 print("item", items[0].title, "alive" in items[0].why, "#77" in items[0].why, "on main" in items[0].why)
 print("command", items[0].key, items[0].command)
+ci = trunkred.items(time.time(), [{"id": "ci-ci", "status": "suspected", "half": "CI", "targets": []}], "main", "s")
+print("ownerless", "owner" in ci[0].why, "  " in ci[0].why)
 PY
 )
 expect "present True True main red main ['ios-a'] False" "open claims come through the script, a fixed or malformed one never does"
 expect "item main is red: ios: T/testA True True True" "and each open claim is an item at the top of the board, naming the trunk"
 expect "command trunk-red-ios-a python3 scripts/trunk-red.py show ios-a" "offering the configured script's own show command"
+expect "ownerless False False" "a claim with no owner session, as CI's are, says nothing about one"
+
+echo "== the built-in script reads GitHub CI =="
+mkdir -p "$WORK/bin"
+# Answers the three reads from the files the test writes, logs every call, and fails on demand.
+cat >"$WORK/bin/gh" <<'PY'
+#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_GH_LOG"], "a") as log:
+    log.write(" ".join(args) + "\n")
+if os.environ.get("FAKE_GH_FAIL"):
+    sys.exit("HTTP 401: Bad credentials")
+if args[:2] == ["repo", "view"]:
+    print("main")
+elif args[:2] == ["run", "list"]:
+    print(open(os.environ["FAKE_RUNS"]).read())
+elif args[:2] == ["run", "view"]:
+    print(json.dumps({"jobs": json.load(open(os.environ["FAKE_JOBS"])).get(args[2], [])}))
+elif args[:2] != ["run", "rerun"]:
+    sys.exit(f"unexpected gh {args}")
+PY
+chmod +x "$WORK/bin/gh"
+OUT=$(PATH="$WORK/bin:$PATH" FAKE_GH_LOG="$WORK/gh.log" FAKE_RUNS="$WORK/runs.json" FAKE_JOBS="$WORK/jobs.json" \
+	py <<'PY'
+import json, os, pathlib, subprocess, sys
+from pullman import config
+work = pathlib.Path(sys.argv[1])
+
+def run(id, workflow, conclusion, minute, attempt=1, status="completed"):
+    return {"databaseId": id, "workflowName": workflow, "status": status, "conclusion": conclusion,
+            "attempt": attempt, "createdAt": f"2026-12-07T10:{minute:02d}:00Z",
+            "updatedAt": f"2026-12-07T10:{minute + 1:02d}:00Z", "url": f"u/{id}", "headSha": f"s{id}"}
+
+(work / "jobs.json").write_text(json.dumps({str(i): [
+    {"name": "lint", "conclusion": "success"},
+    {"name": "test (3.11)", "conclusion": "failure"},
+    {"name": "test (3.13)", "conclusion": "timed_out"},
+] for i in range(1, 20)}))
+
+def ci(*args, runs=None, check=True):
+    if runs is not None:
+        (work / "runs.json").write_text(json.dumps(runs))
+    proc = subprocess.run(["python3", config.CI_RED_SCRIPT, "--repo", str(work), *args],
+                          capture_output=True, text=True)
+    return proc
+
+def claims(runs):
+    return json.loads(ci("list", "--json", runs=runs).stdout)
+
+def brief(c):
+    return f"{c['id']}:{c['status']}:{c['failed_runs']}:{c['run']}"
+
+print("green", claims([run(2, "CI", "success", 10), run(1, "CI", "failure", 5)]))
+one = claims([run(2, "CI", "failure", 10), run(1, "CI", "success", 5)])[0]
+print("one", brief(one), one["half"], one["confirmed_at"], [t["target"] for t in one["targets"]])
+two = claims([run(3, "CI", "failure", 20), run(2, "CI", "failure", 10), run(1, "CI", "failure", 0, status="completed")])[0]
+print("two", brief(two), two["created_at"] == 1796637600.0, two["confirmed_at"] == 1796638260.0)
+print("rerun", [brief(c) for c in claims([run(4, "CI", "failure", 10, attempt=2)])])
+print("pending", [brief(c) for c in claims([
+    run(5, "CI", "", 30, status="in_progress"), run(4, "CI", "cancelled", 20), run(3, "CI", "failure", 10)])])
+print("workflows", [brief(c) for c in claims([
+    run(6, "Tauri shell", "failure", 30), run(5, "CI", "success", 20), run(4, "CI", "failure", 10)])])
+print("text", ci("list", runs=[run(7, "CI", "success", 10)]).stdout.strip())
+
+os.environ["FAKE_GH_FAIL"] = "1"
+failed = ci("list", "--json")
+print("gh down", failed.returncode, failed.stdout == "", "401" in failed.stderr)
+del os.environ["FAKE_GH_FAIL"]
+
+shown = ci("show", "ci-ci", runs=[run(8, "CI", "failure", 10)])
+print("show", shown.returncode, "gh run view 8 --log-failed" in shown.stdout)
+missing = ci("show", "ci-nope")
+print("missing", missing.returncode, "open are ci-ci" in missing.stderr)
+released = ci("release", "ci-ci")
+print("release", released.returncode, "run rerun 8 --failed" in (work / "gh.log").read_text())
+PY
+)
+expect "green []" "a trunk whose every workflow last passed has no claim"
+expect "one ci-ci:suspected:1:2 CI None ['test (3.11)', 'test (3.13)']" "one failed run is a suspected claim per workflow, naming its failed jobs"
+expect "two ci-ci:confirmed:3:3 True True" "failed runs in a row confirm it, dated from the first failure and confirmed at the second"
+expect "rerun ['ci-ci:confirmed:1:4']" "a failed re-run confirms it too"
+expect "pending ['ci-ci:suspected:1:3']" "a run still going or cancelled decides nothing, so the last finished one does"
+expect "workflows ['ci-tauri-shell:suspected:1:6']" "each workflow is judged on its own runs"
+expect "text main is green" "the plain listing says the trunk is green"
+expect "gh down 1 True True" "a failed read exits non-zero, so the board never reads it as no claims"
+expect "show 0 True" "show names the run and how to read its failed logs"
+expect "missing 1 True" "show refuses a claim that is not open, listing the open ones"
+expect "release 0 True" "release re-runs the failed jobs, so a flake settles in CI"
 
 echo "== which claims a base-broken stop waits on =="
 OUT=$(py <<'PY'
@@ -209,7 +311,7 @@ print("none", len(eng.started), s["step"])
 claims("ios-a")
 s = tick(t + 1)
 print("appears", len(eng.started), eng.started[0][0], eng.started[0][1] == str(board.trunk_red.checkout))
-print("briefed", str(trunkred.brief()) in eng.prompts[0], "ios-a" in eng.prompts[0], "red main" in eng.prompts[0])
+print("briefed", str(trunkred.brief()) in eng.prompts[0], "ios-a" in eng.prompts[0], "red main" in eng.prompts[0], f"script: {board.trunk_red.script}." in eng.prompts[0])
 print("env", " ROCKET_TRUNK_RED=1 NOTE='a b' " in eng.commands[0], eng.commands[0].index("ROCKET_TRUNK_RED=1") < eng.commands[0].index(" " + actions.claude.claude_cmd() + " "))
 print("ask env", "ROCKET_TRUNK_RED" in actions.claude._claude_launch(sessions.ASK_KIND))
 s = tick(t + 31)
@@ -257,7 +359,7 @@ PY
 )
 expect "none 0 wait" "no lead is started while no claim is open"
 expect "appears 1 rocket-trunk-red-lead True" "a claim appearing starts exactly one lead, in the main checkout"
-expect "briefed True True True" "and hands it the checked-in brief, the claims and the trunk"
+expect "briefed True True True True" "and hands it the checked-in brief, the claims, the trunk and the script"
 expect "env True True" "and launches Claude with session_env set, each value quoted, so everything it runs inherits it"
 expect "ask env False" "no other session gets it"
 expect "alive 1 working" "a lead that is alive is never started again"
