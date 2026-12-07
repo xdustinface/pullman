@@ -1,7 +1,9 @@
-"""Board-wide preferences: session model, permission prompts, lane count and editor.
+"""Board-wide preferences: session model, permission prompts, lane count, editor, theme
+and shortcuts.
 
 Stored server-side, not in `localStorage`, because the server builds each session's
-launch command and the native shell and browser tabs must all see one value.
+launch command, the native shell and browser tabs must all see one value, and the
+app window forgets its `localStorage` on every launch.
 """
 
 from __future__ import annotations
@@ -193,3 +195,81 @@ def set_editor(value: object) -> str | None:
             raise ValueError(f"{found[0]} is not installed on this machine")
     store("editor", value or None)
     return editor()
+
+
+# `system` follows the machine's appearance and is the default, so it is never stored.
+THEMES = ("system", "day", "night")
+
+
+def clean_theme(value: object) -> str | None:
+    """Returns an allowed theme, or `None`."""
+    return value if value in THEMES else None
+
+
+def theme() -> str:
+    """Returns the board's theme, `system` when none is chosen."""
+    return clean_theme(load().get("theme")) or "system"
+
+
+def set_theme(value: object) -> str:
+    chosen = clean_theme(value)
+    if chosen is None:
+        raise ValueError(f"theme must be one of {', '.join(THEMES)}")
+    store("theme", None if chosen == "system" else chosen)
+    return chosen
+
+
+# The commands a shortcut can be moved to other keys for. The page's keymap holds
+# their labels and default keys. Only keys moved off their default are stored.
+SHORTCUTS = ("ask", "runpr", "new", "close", "undo", "start", "save", "queue", "settings")
+
+_MODIFIERS = ("mod", "meta", "ctrl", "alt", "shift")
+_KEY = re.compile(
+    r"[a-z0-9]|f(?:[1-9]|1[0-2])|enter|space|tab|backspace|delete|escape"
+    r"|arrow(?:up|down|left|right)|[,./;'\[\]\\`=-]"
+)
+
+
+def clean_key(value: object) -> str | None:
+    """Returns a shortcut such as `mod+shift+k` when it is well formed and safe, else `None`.
+
+    `mod` is ⌘ or Ctrl, `meta` is ⌘ alone and `ctrl` is Ctrl alone. A shortcut needs
+    one of them or Alt, or a function key, so it is never typed into a text box. Ctrl
+    with a letter and nothing else is refused, because a terminal session reads it.
+    """
+    *mods, key = str(value or "").strip().lower().split("+")
+    held = set(mods)
+    if not _KEY.fullmatch(key) or len(held) != len(mods) or not held <= set(_MODIFIERS):
+        return None
+    if not held & {"mod", "meta", "ctrl", "alt"} and not re.fullmatch(r"f\d+", key):
+        return None
+    if held & {"ctrl"} and not held & {"mod", "meta", "alt"} and re.fullmatch(r"[a-z]", key):
+        return None
+    return "+".join([m for m in _MODIFIERS if m in held] + [key])
+
+
+def clean_keys(value: object) -> dict[str, str] | None:
+    """Returns the shortcut overrides as `{command: key}`, or `None` when any is not allowed."""
+    if not isinstance(value, dict):
+        return None
+    cleaned = {}
+    for command, key in value.items():
+        chosen = clean_key(key)
+        if command not in SHORTCUTS or chosen is None:
+            return None
+        cleaned[command] = chosen
+    return cleaned
+
+
+def keys() -> dict[str, str]:
+    """Returns the shortcuts moved off their default keys, as `{command: key}`."""
+    return clean_keys(load().get("keys")) or {}
+
+
+def set_keys(value: object) -> dict[str, str]:
+    """Replaces every shortcut override. An empty map puts each one back on its default."""
+    chosen = clean_keys(value)
+    if chosen is None:
+        raise ValueError("a shortcut names an unknown command or keys the board cannot use")
+    store("keys", chosen or None)
+    return chosen

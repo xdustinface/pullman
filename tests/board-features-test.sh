@@ -447,7 +447,7 @@ for bad in ("permission_mode = \"yolo\"", "model = \"gpt\"", "command = \"\""):
         print("refused claude")
 ')
 expect "bare claude False False" "with no [claude], sessions launch plain claude with Claude's normal prompting and no model flag"
-expect "chip on" "and the header chip says prompts are on"
+expect "chip on" "and the snapshot says prompts are on"
 expect "switch sessions started from now on will act without asking" "switching prompts off says it applies to sessions started from now on"
 expect "after claude --permission-mode bypassPermissions off" "and from then on sessions start without prompts, with the chip saying so"
 expect "refused junk" "a prompts value that is neither on nor off is refused"
@@ -461,23 +461,82 @@ expect "brief fallback True" "a brief brief_dir does not hold comes from the boa
 expect "brief own True" "one it holds is used first"
 [ "$(printf '%s\n' "$OUT" | grep -c '^refused claude$')" = 3 ] && pass "a [claude] value that cannot be launched is refused" || fail "claude refusals: $OUT"
 
-if have node "the prompts chip cannot be drawn"; then
-	OUT=$(page_js - <<'JS'
-STATE = { settings: { prompts: "on" } };
-renderPrompts();
-console.log("on", el("promptsbtn").hidden, el("promptsbtn").textContent, "|", el("prompts-switch").textContent);
-STATE.settings.prompts = "off";
-renderPrompts();
-console.log("off", el("promptsbtn").textContent, "|", el("prompts-switch").textContent);
-JS
-)
-	expect "on false Prompts on | Turn prompts off" "the header chip names the current mode and the panel offers the other"
-	expect "off Prompts off | Turn prompts on" "and follows the board when prompts are off"
-	if grep -q "applies to sessions started after it" "$PKG/web/index.html"; then
-		pass "the panel says the switch reaches sessions started afterwards"
+section "Settings: one store for every board preference, and the screen"
+
+OUT=$(py '
+import types
+from pullman import server, settings, snapshot
+from pullman.actions.common import ActionError
+from pullman.actions.preferences import settings_action
+settings.save({})
+print("cold", settings.theme(), settings.keys())
+print("night", settings_action({"theme": "night"}).message, settings.load().get("theme"))
+print("system", settings_action({"theme": "system"}).message, "theme" in settings.load())
+print("keys", [settings.clean_key(k) for k in ("Shift+Mod+Enter", "meta+w", "f5", "alt+,")])
+print("bad keys", [settings.clean_key(k) for k in ("k", "ctrl+r", "ctrl+shift+r", "mod+mod+k", "hyper+k", "meta+home", "")])
+settings_action({"keys": {"ask": "Meta+J"}})
+print("stored", settings.keys())
+for bad in ({"theme": "dusk"}, {"keys": {"ask": "ctrl+r"}}, {"keys": {"nope": "meta+j"}}, {"keys": ["meta+j"]}):
+    try:
+        settings_action(bad)
+        print("accepted", bad)
+    except ActionError:
+        print("refused setting")
+print("kept", settings.keys())
+settings.set_model("haiku")
+settings_action({"keys": {}})
+print("cleared", sorted(settings.load()))
+cfg = load("name = \"rocket\"\n[claude]\nmodel = \"sonnet\"\npermission_mode = \"acceptEdits\"\n")
+settings.set_theme("day")
+board = snapshot.Board(cfg)
+got = board.snapshot(blocking=True)["settings"]
+board.close()
+print("snapshot", got["theme"], got["keys"], got["config_model"], got["config_permission_mode"])
+sent = []
+fake = types.SimpleNamespace(_send=lambda status, body, kind: sent.append((int(status), body.decode(), kind)))
+server.BoardHandler._board_theme_js(fake, {})
+print("script", sent)
+')
+expect "cold system {}" "with nothing stored the theme follows the system and every shortcut is on its default"
+expect "night the board stays night night" "a theme is stored with the board"
+expect "system the board follows the system appearance False" "and System, the default, is stored as nothing"
+expect "keys ['mod+shift+enter', 'meta+w', 'f5', 'alt+,']" "a shortcut is stored in one spelling, its modifiers in order"
+expect "bad keys [None, None, None, None, None, None, None]" "a bare key, a Ctrl letter the terminal needs and a malformed key are refused"
+expect "stored {'ask': 'meta+j'}" "a moved shortcut is stored"
+[ "$(printf '%s\n' "$OUT" | grep -c '^refused setting$')" = 4 ] && pass "an unknown theme, command or key is refused" || fail "setting refusals: $OUT"
+expect "kept {'ask': 'meta+j'}" "and a refusal leaves what was stored"
+expect "cleared ['model']" "every setter writes through one store, so clearing the shortcuts keeps the model"
+expect "snapshot day {} sonnet acceptEdits" "the snapshot carries the theme, the shortcuts and the config's fallbacks"
+expect "script [(200, 'window.BOARD_THEME = \"day\";\n', 'text/javascript; charset=utf-8')]" "the board serves its theme as a script for the first paint"
+
+PAGE_HEAD=$(sed -n '/<head>/,/<\/head>/p' "$PKG/web/index.html")
+if printf '%s\n' "$PAGE_HEAD" | grep -A1 'src="board-theme.js"' | contains -F 'src="js/theme.js"'; then
+	pass "the page loads the board's theme straight before the script that paints it"
+else
+	fail "board-theme.js is not loaded straight before js/theme.js in the page's head"
+fi
+
+OUT=$(PYTHONPATH="$BOARD" python3 -c '
+import re, sys
+from pullman import settings
+page = open(sys.argv[1]).read()
+table = page[page.index("const KEYMAP = ["):page.index("];", page.index("const KEYMAP = ["))]
+print("ids", tuple(re.findall(r"id: \"(\w+)\"", table)) == settings.SHORTCUTS)
+' "$PKG/web/js/keys.js" 2>&1)
+expect "ids True" "the page's keymap and the board's list of shortcuts name the same commands"
+
+if have node "the Settings screen cannot be driven"; then
+	if OUT=$(page_js "$FIXTURES/board-settings-harness.js" 2>&1); then
+		pass "the Settings screen, its keymap and the theme work as drawn ($(printf '%s\n' "$OUT" | grep -c '^ok') checks)"
 	else
-		fail "the prompts panel does not say when the switch applies"
+		fail "settings: $(printf '%s\n' "$OUT" | grep -v '^ok' | tr '\n' ' ')"
 	fi
+	grep -qE 'id="(boardmodel|boardlanes|boardeditor|promptsbtn|chrome-theme)"' "$PKG/web/index.html" &&
+		fail "a header control Settings replaced is still on the page" ||
+		pass "the header's model, lanes, editor, prompts and theme controls live only in Settings"
+	grep -qE '\b(confirm|prompt|alert)\(' "$PKG/web/js/settings.js" &&
+		fail "Settings asks through a native dialog" ||
+		pass "Settings confirms in place, never through a native dialog"
 fi
 
 section "the page draws only what the config turns on"
@@ -498,7 +557,7 @@ el("pv-past").hidden = false; renderPastSessions();
 console.log("past", el("pv-past-toggle").textContent, (el("pv-past").innerHTML.match(/data-past="[^"]*"/g) || []).join(" "));
 renderMachine(); renderWorkPrefix();
 console.log("deck", el("panel-machine").hidden, el("panel-mq").hidden, String(el("deckmain").classList) || "none",
-  el("todo-pr-label").hidden, el("todo-pr-prefix").textContent || "none", el("chrome-fixture").hidden);
+  el("todo-pr-label").hidden, el("todo-pr-prefix").textContent || "none", el("chrome").hidden);
 console.log("machine", /not configured/.test(el("machine").innerHTML), el("machine").innerHTML.length > 0);
 JS
 	}
@@ -595,7 +654,7 @@ console.log("unread", el("pv-gh").hidden, el("pv-gh").href);
 STATE.project.repo = null;
 renderPRView();
 console.log("norepo", el("pv-gh").hidden);
-console.log("fixture", el("chrome-fixture").hidden);
+console.log("fixture", el("chrome").hidden);
 JS
 	}
 	OUT=$(draw_unread)

@@ -534,6 +534,11 @@ class Board:
                     **self._lane_settings(),
                     "editor": settings.editor(),
                     "editors": settings.installed_editors(),
+                    "theme": settings.theme(),
+                    "keys": settings.keys(),
+                    # What applies with nothing set on the board, which Settings names.
+                    "config_model": self.cfg.claude.model,
+                    "config_permission_mode": self.cfg.claude.permission_mode,
                 },
                 "branch_prs": {
                     p.branch: {"number": p.number, "url": p.url, "title": p.title}

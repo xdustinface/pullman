@@ -92,9 +92,9 @@ grep -qF 'PENDING_DISMISS.has(String(p.number))' "$HTML" ||
   fail "a pending removal is not hidden from the deck, so the card stays until it really goes"
 
 # ⌘Z belongs to the deck and to text boxes, not to a session's terminal.
-awk '/⌘Z takes back a removal/,/^  \}/' "$HTML" | contains -F 'el("prview").hidden' ||
+awk '/Undo takes back a removal/,/^  \}/' "$HTML" | contains -F 'el("prview").hidden' ||
   fail "⌘Z fires over a session, where the keystroke belongs to whatever is running"
-awk '/⌘Z takes back a removal/,/^  \}/' "$HTML" | contains -F '!isTyping(ev.target)' ||
+awk '/Undo takes back a removal/,/^  \}/' "$HTML" | contains -F '!isTyping(ev.target)' ||
   fail "⌘Z fires inside a text box, where it already means undo the typing"
 pass "a removal waits out its grace and can be taken back"
 

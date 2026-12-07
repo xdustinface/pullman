@@ -41,6 +41,7 @@ from . import (
     coordinator,
     features,
     sessions,
+    settings,
     state,
     terminals,
     todos,
@@ -1326,6 +1327,15 @@ class BoardHandler(BaseHTTPRequestHandler):
         """Serves the project's `[theme]` as a stylesheet, so the first paint is in its colours."""
         self._send(HTTPStatus.OK, project_css(self.server.board.cfg).encode(), ASSET_TYPES[".css"])
 
+    def _board_theme_js(self, _query: dict) -> None:
+        """Serves the board's theme as a script the page runs before its first paint.
+
+        The app window forgets `localStorage` on every launch, so only the board can
+        tell a fresh window which theme was picked.
+        """
+        body = f"window.BOARD_THEME = {json.dumps(settings.theme())};\n"
+        self._send(HTTPStatus.OK, body.encode(), ASSET_TYPES[".js"])
+
     def _healthz(self, _query: dict) -> None:
         self._json(HTTPStatus.OK, {"ok": True, "project": self.server.board.cfg.name})
 
@@ -1340,6 +1350,7 @@ class BoardHandler(BaseHTTPRequestHandler):
     GET_ROUTES: ClassVar[dict[str, Callable[[BoardHandler, dict], None]]] = {
         "/": _page,
         "/project.css": _project_css,
+        "/board-theme.js": _board_theme_js,
         "/api/sessions": _sessions_list,
         "/api/workflow": _workflow,
         "/api/review": _review,

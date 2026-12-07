@@ -1,0 +1,139 @@
+// Drives the Settings screen, the keymap and the theme, loaded by load-page.js.
+//
+// Every change goes to `/api/settings`, so `fetch` records what was posted and
+// answers as the board would.
+let fails = 0;
+function check(name, ok, got) {
+  if (ok) { console.log("ok   " + name); return; }
+  fails++;
+  console.log("FAIL " + name + " (got " + JSON.stringify(got) + ")");
+}
+
+const posted = [];
+fetch = async (url, opts) => {
+  if (opts && opts.method === "POST") posted.push(JSON.parse(opts.body));
+  return { ok: true, status: 200, json: async () => ({ ok: true, message: "saved" }) };
+};
+poll = () => {};
+const press = (key, mods = {}) => ({
+  key, code: /^[a-z]$/.test(key) ? `Key${key.toUpperCase()}` : "", ...mods,
+});
+const pane = () => el("settings-pane").innerHTML;
+const nav = () => el("settings-nav").innerHTML;
+const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...data } });
+
+(async () => {
+  STATE = makeFixture(false);
+  // The stand-in DOM starts every element shown, so the views Settings sits among are shut.
+  for (const id of ["compose", "trashdim", "closeddim", "palette", "runner", "prview", "settings"]) el(id).hidden = true;
+
+  // -- the keymap ------------------------------------------------------------
+  check("a shortcut is shown in the platform's own marks",
+    shortcutLabel("ask") === "⌘K" && shortcutLabel("save") === "⇧⌘↩" && shortcutLabel("settings") === "⌘,",
+    [shortcutLabel("ask"), shortcutLabel("save"), shortcutLabel("settings")]);
+  check("⌘K and Ctrl-K both ask, but not with Shift held",
+    shortcutIs("ask", press("k", { metaKey: true })) && shortcutIs("ask", press("k", { ctrlKey: true }))
+      && !shortcutIs("ask", press("k", { metaKey: true, shiftKey: true })), null);
+  check("close is ⌘W alone, never Ctrl-W, which deletes a word in the terminal",
+    shortcutIs("close", press("w", { metaKey: true })) && !shortcutIs("close", press("w", { ctrlKey: true })), null);
+  check("undo claims ⇧⌘Z too when asked to", shortcutIs("undo", press("z", { metaKey: true, shiftKey: true }), true)
+    && !shortcutIs("undo", press("z", { metaKey: true, shiftKey: true })), null);
+  check("settings open on ⌘,", shortcutIs("settings", { key: ",", metaKey: true }), null);
+  check("a press reads its letter by position, so Alt and Shift never change it",
+    bindingFromEvent({ key: "˚", code: "KeyK", altKey: true, metaKey: true }) === "alt+meta+k"
+      && bindingFromEvent({ key: "Meta", metaKey: true }) === null,
+    bindingFromEvent({ key: "˚", code: "KeyK", altKey: true, metaKey: true }));
+
+  STATE.settings.keys = { ask: "meta+j" };
+  check("the board's override moves a shortcut",
+    shortcutIs("ask", press("j", { metaKey: true })) && !shortcutIs("ask", press("k", { metaKey: true }))
+      && shortcutIs("runpr", press("k", { metaKey: true })) && shortcutLabel("ask") === "⌘J", shortcutLabel("ask"));
+  STATE.settings.keys = {};
+
+  const conflict = (id, keys) => (keyConflict(id, keys) || { kind: null }).kind;
+  check("a Ctrl letter is left to the terminal", conflict("ask", "ctrl+r") === "terminal", conflict("ask", "ctrl+r"));
+  check("a bare key is refused, since it would be typed", conflict("ask", "k") === "fixed", conflict("ask", "k"));
+  check("a key the system holds is refused", conflict("ask", "meta+v") === "fixed"
+    && keyConflict("ask", "meta+v").text === "⌘V is Paste.", keyConflict("ask", "meta+v"));
+  check("a fixed key is refused", conflict("ask", "meta+c") === "fixed", conflict("ask", "meta+c"));
+  check("a key the board cannot keep is refused", conflict("ask", "meta+home") === "fixed", conflict("ask", "meta+home"));
+  check("another command's key in the same place is taken",
+    conflict("settings", "meta+n") === "taken" && keyConflict("settings", "meta+n").other.id === "new", null);
+  check("Ask and Run a PR share ⌘K, since the runner covers the board", conflict("ask", "mod+k") === null, null);
+  check("the same keys in places that never meet are free", conflict("queue", "mod+n") === "taken"
+    && conflict("start", "meta+j") === null && conflict("queue", "meta+enter") === null, conflict("queue", "meta+enter"));
+
+  // -- the screen ------------------------------------------------------------
+  openViewForHash("settings=shortcuts");
+  check("the view hash opens Settings on its section",
+    !el("settings").hidden && SETTINGS_SECTION === "shortcuts" && pane().includes(">Fixed<"), SETTINGS_SECTION);
+  check("every rebindable command is listed with its keys",
+    KEYMAP.every(s => pane().includes(`data-id="${s.id}"`)) && pane().includes("Shares ⌘K with Ask a question"), null);
+  check("the app window's own keys show only inside it", !pane().includes("Full screen"), null);
+
+  act("record", { id: "settings" });
+  check("a key cap waits for the new keys", pane().includes("Press the new keys"), null);
+  rebind("settings", "meta+n");
+  check("a taken key unfolds the conflict instead of saving",
+    SETTINGS_FOLD && SETTINGS_FOLD.kind === "key" && SETTINGS_FOLD.conflict.kind === "taken", SETTINGS_FOLD);
+  check("and offers the swap", pane().includes("Swap with “New work prompt”") && posted.length === 0, posted);
+  act("swap");
+  await new Promise(r => setTimeout(r, 0));
+  check("the swap stores both, and nothing on its default",
+    JSON.stringify(posted.pop()) === JSON.stringify({ keys: { new: "mod+,", settings: "meta+n" } }), posted);
+  STATE.settings.keys = {};
+  rebind("ask", "meta+k");
+  check("a press the current keys already answer changes nothing", posted.length === 0 && !SETTINGS_FOLD, posted);
+  rebind("ask", "ctrl+r");
+  check("a terminal key unfolds why", SETTINGS_FOLD && SETTINGS_FOLD.conflict.kind === "terminal"
+    && pane().includes("goes to the terminal"), SETTINGS_FOLD);
+  check("Escape folds it away before it closes Settings", settingsEscape() && !SETTINGS_FOLD && !el("settings").hidden, null);
+  closeInnermostView(true);
+  check("Escape then closes Settings", el("settings").hidden, null);
+
+  STATE.settings.prompts = "on";
+  openSettings("agents");
+  check("Agents shows the model and where its fallback comes from",
+    pane().includes('data-setting="model"') && pane().includes("Sonnet, from <code class=\"cfg\">[claude] model</code>"), null);
+  act("pick", { key: "prompts", value: "off" });
+  check("turning prompts off asks first, under its row, and saves nothing yet",
+    SETTINGS_FOLD.kind === "prompts" && pane().includes("Turn prompts off?") && posted.length === 0, posted);
+  act("prompts-off");
+  await new Promise(r => setTimeout(r, 0));
+  check("confirming saves it", JSON.stringify(posted.pop()) === JSON.stringify({ prompts: "off" }), posted);
+  check("and offers a reset to the value Settings opened with", pane().includes("Reset to On"), null);
+
+  openSettings("lanes");
+  check("Build lanes shows the count and what agents get",
+    pane().includes("4 of 6 lanes, 3 for agents") && laneAgents(2) === 1, null);
+  askFewerLanes(2, [{ n: 3, occupied: true, label: "cargo-release", worktree: "/w/tenant", since: 1 }]);
+  check("lowering past a running build asks which to stop, under the row",
+    pane().includes("Fewer build lanes") && pane().includes("Apply, stopping nothing"), null);
+  SETTINGS_FOLD.picks.add(3);
+  act("lanes-apply");
+  await new Promise(r => setTimeout(r, 0));
+  check("and applies with the ticked builds", JSON.stringify(posted.pop()) === JSON.stringify({ lanes: 2, stop: [3] }), posted);
+
+  delete STATE.settings.lanes_max;
+  renderSettings();
+  check("a board without lanes says so, with the lines that turn them on",
+    pane().includes("no build lane pool") && pane().includes("[[pools]]") && pane().includes("data-copy=")
+      && nav().includes("not set up"), null);
+
+  // -- the theme -------------------------------------------------------------
+  check("System follows the machine", resolveTheme("system") === "day" && resolveTheme("night") === "night", null);
+  STATE.settings.theme = "night";
+  renderSettings();
+  check("the board's theme is painted and cached",
+    document.documentElement.getAttribute("data-theme") === "night" && localStorage.getItem("board.theme") === "night",
+    document.documentElement.getAttribute("data-theme"));
+  openSettings("appearance");
+  act("pick", { key: "theme", value: "system" });
+  check("picking System paints at once, before the board answers",
+    THEME_CHOICE === "system" && document.documentElement.getAttribute("data-theme") === "day", THEME_CHOICE);
+  await new Promise(r => setTimeout(r, 0));
+  check("and stores it with the board", JSON.stringify(posted.pop()) === JSON.stringify({ theme: "system" }), posted);
+
+  console.log(fails ? `\n${fails} failed` : "\nall settings checks passed");
+  process.exit(fails ? 1 : 0);
+})();

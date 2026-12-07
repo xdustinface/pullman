@@ -318,9 +318,10 @@ function mountTerminal(session, force) {
       termCopy();
       return false;
     }
-    // ⌘W closes the view, so it is never typed into Claude. `preventDefault` leaves
-    // the page's own listener running.
-    if (ev.metaKey && !ev.ctrlKey && !ev.altKey && ev.key.toLowerCase() === "w") {
+    // A board shortcut held with ⌘ is never typed into the session. `preventDefault`
+    // leaves the page's own listener running. One without ⌘ goes to the session,
+    // so a Ctrl key always reaches it.
+    if (ev.metaKey && KEYMAP.some(s => !s.field && shortcutIs(s.id, ev, s.id === "undo"))) {
       ev.preventDefault();
       return false;
     }

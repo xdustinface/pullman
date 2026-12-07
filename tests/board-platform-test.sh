@@ -401,15 +401,18 @@ grep -q 'if (!TERM || !desktopCan("reveal")) return undefined;' "$PAGE_SRC" &&
 if have node "the editor picker cannot be driven"; then
     OUT=$(page_js - 2>&1 <<'JS'
 const check = (name, ok) => console.log((ok ? "ok   " : "FAIL ") + name);
+el("settings").hidden = true;
 STATE = { settings: { editor: null, editors: [] } };
-renderEditor();
-check("a machine with no editor hides the picker", el("boardeditor").hidden && boardEditor() === null);
+openSettings("sessions");
+check("a machine with no editor offers no picker and says why",
+  !el("settings-pane").innerHTML.includes("data-setting=\"editor\"")
+    && el("settings-pane").innerHTML.includes("No editor the board can open") && boardEditor() === null);
 STATE = { settings: { editor: "cursor", editors: [{ id: "zed", label: "Zed" }, { id: "cursor", label: "Cursor" }] } };
-renderEditor();
-const sel = el("boardeditor");
+renderSettings();
+const picker = el("settings-pane").innerHTML;
 check(
   "the picker offers each installed editor and shows the chosen one",
-  !sel.hidden && sel.value === "cursor" && (sel.innerHTML.match(/<option/g) || []).length === 2
+  (picker.match(/<option/g) || []).length === 2 && picker.includes('value="cursor" selected')
     && boardEditor().label === "Cursor",
 );
 JS

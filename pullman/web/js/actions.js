@@ -272,15 +272,6 @@ document.addEventListener("click", ev => {
     choosePR(pick.dataset.runnerPr);
     return;
   }
-  const laneAct = ev.target.closest("[data-lane]");
-  if (laneAct) {
-    const wanted = LANE_PENDING && LANE_PENDING.wanted;
-    const stop = LANE_PENDING ? [...LANE_PENDING.lanes] : [];
-    const apply = laneAct.dataset.lane === "apply";
-    closeLaneDialog();
-    if (apply && wanted) setBoardLanes(wanted, stop, true);
-    return;
-  }
   if (ev.target.closest("[data-pv=close]")) { closePRView(); return; }
   const viewKind = ev.target.closest("[data-view-kind]");
   if (viewKind) {

@@ -22,7 +22,7 @@ TABLES = ("GET_ROUTES", "POST_ROUTES", "RAW_POST_ROUTES")
 # Every route the board answers, so a dropped one fails here.
 WANT = {
     "GET_ROUTES": {
-        "/", "/project.css", "/api/sessions", "/api/workflow", "/api/review", "/api/backlog",
+        "/", "/project.css", "/board-theme.js", "/api/sessions", "/api/workflow", "/api/review", "/api/backlog",
         "/api/pr-detail", "/api/pr-commits", "/api/devices", "/api/adb-pair", "/api/term",
         "/api/term/history", "/api/state", "/api/history", "/api/search", "/api/closed",
         "/api/clipboard/files", "/api/healthz",

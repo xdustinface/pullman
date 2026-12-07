@@ -1,7 +1,7 @@
 "use strict";
 
 // ---------------------------------------------------------------------------
-// Page chrome: theme + the fixture switch.
+// Page chrome: theme and the fixture switch.
 // ---------------------------------------------------------------------------
 const qs = k => new URLSearchParams(location.search).get(k);
 const el = id => document.getElementById(id);
@@ -78,24 +78,41 @@ function termTheme() {
   };
 }
 
-function setTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme);
-  try { localStorage.setItem("board.theme", theme); } catch (e) {}
-  const url = new URL(location.href);
-  url.searchParams.set("theme", theme);
-  history.replaceState(null, "", url);
-  el("chrome-theme").textContent = theme;
+/* Paints the theme `choice` names, `system`, `day` or `night`, and caches it for a
+   page opened without the board. */
+function setTheme(choice) {
+  THEME_CHOICE = THEME_CHOICES.includes(choice) ? choice : "system";
+  document.documentElement.setAttribute("data-theme", THEME_PINNED || resolveTheme(THEME_CHOICE));
+  try { localStorage.setItem("board.theme", THEME_CHOICE); } catch (e) {}
   applyThemeTokens();
   // After the attribute is set, since the new values hang off it.
   applyTermTheme();
 }
-// Adopts what the head script resolved, so the two never disagree.
-setTheme(document.documentElement.getAttribute("data-theme") === "night" ? "night" : "day");
-el("chrome-theme").addEventListener("click", () =>
-  setTheme(document.documentElement.getAttribute("data-theme") === "night" ? "day" : "night"));
+setTheme(THEME_CHOICE);
+
+/* Takes the board's theme, picked in another window or before a reload. */
+function syncTheme() {
+  const board = boardSetting("theme");
+  if (board && board !== THEME_CHOICE) setTheme(board);
+}
+
+/* A picked theme ends the hold `?theme=` put on the page. */
+function unpinTheme() {
+  if (!THEME_PINNED) return;
+  THEME_PINNED = null;
+  const url = new URL(location.href);
+  url.searchParams.delete("theme");
+  history.replaceState(null, "", url);
+}
+
+if (window.matchMedia) {
+  const dark = window.matchMedia("(prefers-color-scheme: dark)");
+  const follow = () => { if (THEME_CHOICE === "system") setTheme("system"); };
+  if (dark.addEventListener) dark.addEventListener("change", follow);
+}
 
 // Cycles busy, calm, then back to live.
-el("chrome-fixture").hidden = !FIXTURE;
+el("chrome").hidden = !FIXTURE;
 el("chrome-fixture").textContent = `fixture · ${SCENARIO}`;
 el("chrome-fixture").addEventListener("click", () => {
   const url = new URL(location.href);

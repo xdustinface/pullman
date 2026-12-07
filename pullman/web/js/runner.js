@@ -431,26 +431,6 @@ document.addEventListener("input", ev => {
     closedAction("filter");
     return;
   }
-  if (ev.target && ev.target.id === "boardmodel") {
-    setBoardModel(ev.target.value);
-    return;
-  }
-  if (ev.target && ev.target.id === "boardeditor") {
-    setBoardSetting("editor", ev.target.value, renderEditor);
-    return;
-  }
-  if (ev.target && ev.target.id === "boardlanes") {
-    setBoardLanes(ev.target.value);
-    return;
-  }
-  const pick = ev.target && ev.target.closest && ev.target.closest("[data-lane-pick]");
-  if (pick && LANE_PENDING) {
-    const lane = Number(pick.dataset.lanePick);
-    if (pick.checked) LANE_PENDING.lanes.add(lane); else LANE_PENDING.lanes.delete(lane);
-    const n = LANE_PENDING.lanes.size;
-    el("lane-apply").textContent = n ? `Stop ${n} and apply` : "Apply, stopping nothing";
-    return;
-  }
   if (ev.target && ev.target.id === "logfilter") {
     LOG_FILTER = ev.target.value;
     renderRunner(true);
@@ -459,6 +439,18 @@ document.addEventListener("input", ev => {
     if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
   }
 });
+/* Closes the view in front, never the board. Escape also shuts the accounts list. */
+function closeInnermostView(escape) {
+  if (!el("compose").hidden) todoAction("close");
+  else if (!el("trashdim").hidden) todoAction("trashclose");
+  else if (!el("closeddim").hidden) closedAction("close");
+  else if (!el("palette").hidden) closePalette();
+  else if (!el("settings").hidden) closeSettings();
+  else if (!el("runner").hidden) closeRunner();
+  else if (!escape && !el("prview").hidden) closePRView();
+  else if (escape && ACCOUNT_OPEN) closeAccounts();
+}
+
 document.addEventListener("keydown", ev => {
   if (ev.key === "Escape" && ev.target && ev.target.id === "mqq" && ev.target.value) {
     ev.target.value = "";
@@ -479,57 +471,53 @@ document.addEventListener("keydown", ev => {
       return;
     }
   }
-  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k" && !el("runner").hidden) {
+  // Before the board's own keys, because a sheet's keys may share them.
+  if (!el("compose").hidden && (shortcutIs("start", ev) || shortcutIs("save", ev))) {
+    ev.preventDefault();
+    todoAction(shortcutIs("save", ev) ? "add" : "addstart");
+    return;
+  }
+  if (shortcutIs("runpr", ev) && !el("runner").hidden) {
     ev.preventDefault();
     openPalette();
     return;
   }
-  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k" && !ev.shiftKey && !ev.altKey) {
+  if (shortcutIs("ask", ev)) {
     ev.preventDefault();
     openAsk(false);
     return;
   }
   // Compose works from any view: a thought is often caught while looking at
   // something else. The default is refused, since a browser would open a window.
-  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "n" && !ev.shiftKey && !ev.altKey) {
+  if (shortcutIs("new", ev)) {
     ev.preventDefault();
     if (el("compose").hidden) todoAction("open");
     return;
   }
-  // ⌘Z takes back a removal, only on the deck and never while typing. Claimed even
+  if (shortcutIs("settings", ev)) {
+    ev.preventDefault();
+    openSettings();
+    return;
+  }
+  // Undo takes back a removal, only on the deck and never while typing. Claimed even
   // with nothing to undo, or the app's Undo menu reaches a text box already left.
-  if (ev.metaKey && !ev.ctrlKey && !ev.altKey
-      && ev.key.toLowerCase() === "z"
-      && el("prview").hidden && el("runner").hidden && el("compose").hidden
+  if (shortcutIs("undo", ev, true)
+      && el("prview").hidden && el("runner").hidden && el("compose").hidden && el("settings").hidden
       && !isTyping(ev.target)) {
     ev.preventDefault();
     if (!ev.shiftKey && PENDING_DISMISS.size) undoLastDismiss();
     return;
   }
-  // ⌘W closes the innermost open view. Meta only: Ctrl-W deletes a word in a
-  // readline prompt, inside the very terminals the board drives.
-  if (ev.metaKey && !ev.ctrlKey && !ev.altKey && ev.key.toLowerCase() === "w") {
+  // Close shuts the innermost open view. On ⌘ alone by default: Ctrl-W deletes a
+  // word in a readline prompt, inside the very terminals the board drives.
+  if (shortcutIs("close", ev)) {
     ev.preventDefault();
-    if (!el("compose").hidden) todoAction("close");
-    else if (!el("trashdim").hidden) todoAction("trashclose");
-    else if (!el("closeddim").hidden) closedAction("close");
-    else if (!el("palette").hidden) closePalette();
-    else if (!el("runner").hidden) closeRunner();
-    else if (!el("prview").hidden) closePRView();
+    closeInnermostView();
     return;
   }
   if (ev.key === "Escape") {
-    if (!el("compose").hidden) todoAction("close");
-    else if (!el("trashdim").hidden) todoAction("trashclose");
-    else if (!el("closeddim").hidden) closedAction("close");
-    else if (!el("palette").hidden) closePalette();
-    else if (!el("runner").hidden) closeRunner();
-    else if (ACCOUNT_OPEN) closeAccounts();
-    return;
-  }
-  if (!el("compose").hidden && (ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
-    ev.preventDefault();
-    todoAction(ev.shiftKey ? "add" : "addstart");
+    if (settingsEscape()) return;
+    closeInnermostView(true);
     return;
   }
   if (el("palette").hidden) return;
