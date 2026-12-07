@@ -220,6 +220,7 @@ async function openBoardSession(route, what, fresh) {
 
 function openWorkSession(session) {
   el("compose").hidden = true;
+  if (!el("settings").hidden) closeSettings();
   composeReset();
   PRVIEW = "work:" + session;
   setViewHash(`work=${session}`);
