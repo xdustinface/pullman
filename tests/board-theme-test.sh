@@ -151,6 +151,9 @@ for body, why in (
     ('[theme.night]\nbg = 3', "a value that is not a string"),
     ('day = "dark"', "a theme that is not a table"),
     ("font_mono = 12", "a font that is not a family list"),
+    ('[theme.day]\nbg = "#000; color: red"', "a value that would end its declaration"),
+    ('font_ui = "Inter } body { x: y"', "a font that would end its rule"),
+    ('accent_night = "#000 }"', "an accent that would end its rule"),
 ):
     try:
         theme(body)
@@ -161,6 +164,37 @@ for body, why in (
 PY
 )
 report "$OUT"
+
+section "the page is in the project's colours from its first paint"
+
+OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
+import os
+
+from pullman import config, server
+
+cfg = config.parse(
+    b'name = "demo"\n[theme]\naccent_day = "#506b3d"\naccent_night = "#85aa5d"\n'
+    b'font_ui = "Inter, sans-serif"\n[theme.day]\nbg = "#fafafa"\n',
+    None,
+    os.getcwd(),
+)
+css = server.project_css(cfg)
+day, night = css.split(':root[data-theme="night"]')
+ok = day.startswith(':root:not([data-theme="night"]) {') and "--bg: #fafafa;" in day
+print(("ok   " if ok else "FAIL ") + f"day's tokens apply to the day theme alone: {day!r}")
+ok = "--accent: #506b3d;" in day and "--accent: #85aa5d;" in night
+print(("ok   " if ok else "FAIL ") + "each theme carries its own accent")
+ok = "--ui: Inter, sans-serif;" in night and "--bg" not in night
+print(("ok   " if ok else "FAIL ") + f"night carries the fonts but none of day's tokens: {night!r}")
+PY
+)
+report "$OUT"
+# After board.css, so the project's rules win over the page's own at equal specificity.
+if grep -A1 'href="board.css"' "$PKG/web/index.html" | grep -q 'href="project.css"'; then
+    pass "the page links the project's stylesheet straight after its own"
+else
+    fail "the page does not link project.css straight after board.css"
+fi
 
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
