@@ -104,8 +104,12 @@ impl Server {
         let Some(mut child) = self.child.lock().unwrap().take() else {
             return;
         };
-        if let Ok(pid) = libc::pid_t::try_from(child.id()) {
-            // SAFETY: the pid is our own unreaped child, so it cannot be reused.
+        // A server that died on its own was already reaped by `exit_status`, and
+        // its pid may since belong to another process.
+        if let Ok(None) = child.try_wait()
+            && let Ok(pid) = libc::pid_t::try_from(child.id())
+        {
+            // SAFETY: `try_wait` saw it running, so it is our own unreaped child.
             unsafe { libc::kill(pid, libc::SIGTERM) };
         }
         if wait_until_exit(&mut child, Duration::from_secs(3)).is_none() {
