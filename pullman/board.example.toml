@@ -104,12 +104,12 @@ limit = 100
 # (a workflow that could not start), not as a test result.
 check_noise_seconds = 5.0
 
-# A check that stays pending until the author signs off with a comment, such as
-# a hygiene bot waiting on a self-review. With "checks", it is not counted. A pull
+# A check that stays pending until the author confirms a self-review with a
+# comment, such as a hygiene bot. With "checks", it is not counted. A pull
 # request whose other checks pass, that is not a draft and has no changes
-# requested, reads "waiting on sign-off" until the bot adds `label`. Its PR view
-# offers a Sign off button that posts `comment` under your GitHub name.
-# [github.signoff]
+# requested, reads "waiting on self-review" until the bot adds `label`. Its PR view
+# offers a Self-reviewed button that posts `comment` under your GitHub name.
+# [github.self_review]
 # check   = "PR Hygiene"
 # comment = "/self-reviewed"
 # label   = "ready-for-human"

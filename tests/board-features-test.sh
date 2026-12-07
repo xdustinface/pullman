@@ -363,19 +363,19 @@ JS
 STATE = makeFixture(false);
 PRVIEW = 412; el("pv-device").options = [];
 const pr = STATE.pulls.find(p => p.number === 412);
-const shown = () => { renderPRView(); return el("pv-signoff").hidden ? "hidden" : `shown ${el("pv-signoff").title}`; };
-pr.verdict = "checks_signoff";
+const shown = () => { renderPRView(); return el("pv-self-review").hidden ? "hidden" : `shown ${el("pv-self-review").title}`; };
+pr.verdict = "checks_self_review";
 console.log("unset", shown());
-STATE.project.signoff_comment = "/self-reviewed";
+STATE.project.self_review_comment = "/self-reviewed";
 console.log("waiting", shown(), "|", verdictWord(pr));
 pr.verdict = "checks_passed";
 console.log("passed", shown());
 JS
 )
-	expect "unset hidden" "a board with no sign-off draws no Sign off button"
-	expect "waiting shown Posts /self-reviewed on the pull request, after a confirm | waiting on sign-off · approved" \
-		"a pull request waiting on its sign-off offers the button, and its card says what it waits on"
-	expect "passed hidden" "and one that is not waiting on a sign-off has no button"
+	expect "unset hidden" "a board with no self-review draws no Self-reviewed button"
+	expect "waiting shown Posts /self-reviewed on the pull request, after a confirm | waiting on self-review · approved" \
+		"a pull request waiting on its self-review offers the button, and its card says what it waits on"
+	expect "passed hidden" "and one that is not waiting on a self-review has no button"
 
 	draw_unread() {
 		page_js - 2>&1 <<'JS'
@@ -554,13 +554,13 @@ gh = cfg.github
 print("keys", gh.author, gh.required_checks, [b for b in ("dev", "v2-dev", "v2-dev-x", "main", "feat/v2-dev", None) if gh.is_trunk(b)])
 print("bracket", verdict("trunk_patterns = [\"v[0-9]-dev\"]\n"))
 print("no github", load("name = \"rocket\"\n" + gate).verdict, load("name = \"rocket\"\n").verdict)
-signoff = "[github.signoff]\ncheck = \"PR Hygiene\"\ncomment = \"/self-reviewed\"\nlabel = \"ready-for-human\"\n"
-print("signoff", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n" + signoff).github.signoff)
-print("no signoff", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n").github.signoff)
-print("signoff gap", verdict("signoff = { check = \"PR Hygiene\", comment = \"/self-reviewed\" }\n"))
-print("signoff blank", verdict("signoff = { check = \"PR Hygiene\", comment = \" \", label = \"x\" }\n"))
-print("signoff kind", verdict("signoff = \"PR Hygiene\"\n"))
-print("signoff required", verdict("required_checks = [\"PR Hygiene\"]\n" + signoff))
+self_review = "[github.self_review]\ncheck = \"PR Hygiene\"\ncomment = \"/self-reviewed\"\nlabel = \"ready-for-human\"\n"
+print("self_review", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n" + self_review).github.self_review)
+print("no self_review", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n").github.self_review)
+print("self_review gap", verdict("self_review = { check = \"PR Hygiene\", comment = \"/self-reviewed\" }\n"))
+print("self_review blank", verdict("self_review = { check = \"PR Hygiene\", comment = \" \", label = \"x\" }\n"))
+print("self_review kind", verdict("self_review = \"PR Hygiene\"\n"))
+print("self_review required", verdict("required_checks = [\"PR Hygiene\"]\n" + self_review))
 ')
 expect "default ('checks', False, True)" "with no gate labels, GitHub checks decide the verdict"
 expect "labelled ('artifacts', True, False)" "with gate labels, local gate artifacts do"
@@ -573,14 +573,14 @@ expect "unknown refused: verdict must be one of artifacts, checks, none (got 'ci
 expect "keys @me ('lint',) ['dev', 'v2-dev']" "author, required checks and trunk patterns are read, a pattern matching whole branch names"
 expect "bracket refused: trunk_patterns take only * and ? as wildcards" "a bracket pattern the page could not match is refused"
 expect "no github artifacts none" "without [github], gate labels still judge worktrees"
-expect "signoff SignoffConfig(check='PR Hygiene', comment='/self-reviewed', label='ready-for-human')" \
-	"a sign-off table names its check, its comment and the label that accepts it"
-expect "no signoff None" "and a board without one has none"
-expect "signoff gap refused: label must be one line of text" "a sign-off missing a key is refused"
-expect "signoff blank refused: comment must be one line of text" "as is one with a blank value"
-expect "signoff kind refused: signoff must be a table" "and one that is not a table"
-expect "signoff required refused: the signoff check cannot also be a required check" \
-	"a sign-off check that is also required is refused, since it is never counted"
+expect "self_review SelfReviewConfig(check='PR Hygiene', comment='/self-reviewed', label='ready-for-human')" \
+	"a self-review table names its check, its comment and the label that accepts it"
+expect "no self_review None" "and a board without one has none"
+expect "self_review gap refused: label must be one line of text" "a self-review missing a key is refused"
+expect "self_review blank refused: comment must be one line of text" "as is one with a blank value"
+expect "self_review kind refused: self_review must be a table" "and one that is not a table"
+expect "self_review required refused: the self_review check cannot also be a required check" \
+	"a self-review check that is also required is refused, since it is never counted"
 
 # A fake `gh` answers the list with one pull request per case, all based on
 # main unless named. It records its arguments, so the author filter is visible.
@@ -636,8 +636,8 @@ data = snap["panels"]["github"]["data"]
 print("panel", data["verdict"], data["required_checks"], snap["project"]["trunk_patterns"])
 print("features", snap["features"]["gate_verdicts"], snap["features"]["check_verdicts"])
 print("items", [i["title"] for i in snap["items"] if "conflicts" in i["title"]])
-print("signoff items", [i["title"] for i in snap["items"] if "sign-off" in i["title"]])
-print("signoff comment", snap["project"]["signoff_comment"])
+print("self_review items", [i["title"] for i in snap["items"] if "self-review" in i["title"]])
+print("self_review comment", snap["project"]["self_review_comment"])
 board.close()
 '
 }
@@ -664,21 +664,21 @@ expect "21 checks_running active - False" "so a pull request missing a required 
 expect "panel checks ['lint', 'ci/legacy'] ['v*-dev']" "and the panel names them"
 if grep -q -- "--author" "$WORK/gh-args"; then fail "gh got --author with no author configured"; else pass "with no author, gh lists every author's pull requests"; fi
 
-expect "31 checks_running active - False" "without a sign-off table, a pending sign-off check is a check still running"
-expect "signoff comment None" "and the page is given no sign-off comment"
+expect "31 checks_running active - False" "without a self-review table, a pending self-review check is a check still running"
+expect "self_review comment None" "and the page is given no self-review comment"
 
-OUT=$(board_of $'[github.signoff]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nlabel = "ready-for-human"')
-expect "31 checks_signoff active - False" "signoff: with every other check passed, a pending sign-off check waits on the author"
+OUT=$(board_of $'[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nlabel = "ready-for-human"')
+expect "31 checks_self_review active - False" "self_review: with every other check passed, a pending self-review check waits on the author"
 expect "32 checks_passed green - True" "and once its label is on, the pull request is green and ready"
-expect "33 checks_failed active unit False" "a failing check still fails, the sign-off check not counted"
-expect "34 checks_passed active - False" "changes requested mean work is left, so it does not wait on a sign-off"
-expect "35 checks_failed active PR Hygiene False" "a sign-off check that failed still shows as a failure"
-expect "36 checks_passed green - False" "a draft does not wait on a sign-off"
-expect "signoff items [\"#31 is waiting on its author's sign-off\"]" \
-	"a pull request waiting on a sign-off is listed for attention"
-expect "signoff comment /self-reviewed" "and the page is given the comment its button posts"
+expect "33 checks_failed active unit False" "a failing check still fails, the self-review check not counted"
+expect "34 checks_passed active - False" "changes requested mean work is left, so it does not wait on a self-review"
+expect "35 checks_failed active PR Hygiene False" "a self-review check that failed still shows as a failure"
+expect "36 checks_passed green - False" "a draft does not wait on a self-review"
+expect "self_review items [\"#31 is waiting on its author's self-review\"]" \
+	"a pull request waiting on a self-review is listed for attention"
+expect "self_review comment /self-reviewed" "and the page is given the comment its button posts"
 
-OUT=$(EXTRA=$'[github.signoff]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nlabel = "ready-for-human"' GH_PULLS="$WORK/pulls.json" GH_ARGS="$WORK/gh-args" PATH="$WORK/bin:$PATH" TMPDIR="$WORK" py '
+OUT=$(EXTRA=$'[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nlabel = "ready-for-human"' GH_PULLS="$WORK/pulls.json" GH_ARGS="$WORK/gh-args" PATH="$WORK/bin:$PATH" TMPDIR="$WORK" py '
 import os, types
 from pullman import server, snapshot
 from pullman.actions.common import ActionError
@@ -688,7 +688,7 @@ replies = []
 handler = types.SimpleNamespace(server=types.SimpleNamespace(board=board), _json=lambda status, body: replies.append(body["message"]))
 def sign(pr):
     try:
-        server.BoardHandler._signoff(handler, {"pr": pr})
+        server.BoardHandler._self_review(handler, {"pr": pr})
         return replies[-1]
     except ActionError as exc:
         return f"refused {exc}"
@@ -704,10 +704,10 @@ print("unconfigured", sign("31"))
 plain.close()
 ')
 expect "posted posted /self-reviewed on #31 | ['pr comment 31 --repo a/b --body /self-reviewed']" \
-	"the sign-off posts the configured comment on the pull request through gh"
-expect "not waiting refused #32 is not waiting on a sign-off" "a pull request not waiting on one is refused"
-expect "gh down refused the sign-off on #31 failed: gh is not on PATH" "a gh that cannot run is reported, not swallowed"
-expect "unconfigured refused this board has no [github.signoff] configured" "and a board without a sign-off table refuses it"
+	"the self-review posts the configured comment on the pull request through gh"
+expect "not waiting refused #32 is not waiting on a self-review" "a pull request not waiting on one is refused"
+expect "gh down refused the self-review on #31 failed: gh is not on PATH" "a gh that cannot run is reported, not swallowed"
+expect "unconfigured refused this board has no [github.self_review] configured" "and a board without a self-review table refuses it"
 
 OUT=$(board_of $'trunk_patterns = ["v*-dev"]')
 expect "28 checks_passed green - True" "a base matching a trunk pattern is not stacked, and can be ready"

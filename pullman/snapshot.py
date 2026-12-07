@@ -458,8 +458,8 @@ class Board:
                     "theme": {"day": dict(self.cfg.theme.day), "night": dict(self.cfg.theme.night)},
                     "actions": dict(self.cfg.actions.commands),
                     "work_prefix": self.cfg.work.prefix,
-                    "signoff_comment": self.cfg.github.signoff.comment
-                    if self.cfg.github and self.cfg.github.signoff
+                    "self_review_comment": self.cfg.github.self_review.comment
+                    if self.cfg.github and self.cfg.github.self_review
                     else None,
                     "gate_run": self.cfg.gate.run if self.cfg.gate else None,
                     "sessions": {
@@ -1453,19 +1453,19 @@ class Board:
             "checks": ("passed its checks", "its checks run again on the rebased branch"),
             "none": ("is up for review", "it needs a fresh look after that"),
         }[self.cfg.verdict]
-        signoff = self.cfg.github.signoff if self.cfg.github else None
+        self_review = self.cfg.github.self_review if self.cfg.github else None
         for pull in pulls:
-            if signoff is not None and pull.verdict == "checks_signoff":
+            if self_review is not None and pull.verdict == "checks_self_review":
                 items.append(
                     Item(
-                        key=f"signoff-{pull.number}",
+                        key=f"self-review-{pull.number}",
                         severity="attention",
                         kind="pr",
                         rank=12,
-                        title=f"#{pull.number} is waiting on its author's sign-off",
+                        title=f"#{pull.number} is waiting on its author's self-review",
                         why=(
-                            f"every other check passed. {signoff.check} waits until the author "
-                            f"posts {signoff.comment} on the pull request."
+                            f"every other check passed. {self_review.check} waits until the author "
+                            f"posts {self_review.comment} on the pull request."
                         ),
                         since=pull.updated_ts,
                         meta=pull.title,
@@ -1688,9 +1688,9 @@ def check_detail(pull: PullRequest, cfg) -> str:
         "failed": f"failing on the head commit: {', '.join(pull.checks_failing)}",
         "running": "a check is still running, or has not reported, on the head commit",
         "none": "GitHub reports no checks on the head commit, so nothing has verified it",
-        "signoff": f"{which} passed on the head commit, and "
-        f"{cfg.signoff.check if cfg.signoff else 'the sign-off check'} waits on the author's "
-        "sign-off",
+        "self_review": f"{which} passed on the head commit, and "
+        f"{cfg.self_review.check if cfg.self_review else 'the self-review check'} waits on "
+        "the author's self-review",
     }[pull.checks]
     return f"{detail}. {pull.checks_detail}" if pull.checks_detail else detail
 

@@ -656,21 +656,21 @@ class BoardHandler(BaseHTTPRequestHandler):
         suffix = f" — ended {len(names)} session{'s' if len(names) != 1 else ''}" if names else ""
         self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} removed{suffix}"})
 
-    def _signoff(self, payload: dict) -> None:
-        """Posts the configured sign-off comment on a pull request waiting for it."""
+    def _self_review(self, payload: dict) -> None:
+        """Posts the configured self-review comment on a pull request waiting for it."""
         number = pr_number(payload.get("pr"))
         board = self.server.board
         github = board.cfg.github
-        if github is None or github.signoff is None:
-            raise ActionError("this board has no [github.signoff] configured", 409)
+        if github is None or github.self_review is None:
+            raise ActionError("this board has no [github.self_review] configured", 409)
         pull = board.pull(number)
-        if not pull or pull.get("verdict") != "checks_signoff":
-            raise ActionError(f"#{number} is not waiting on a sign-off", 409)
-        comment = github.signoff.comment
+        if not pull or pull.get("verdict") != "checks_self_review":
+            raise ActionError(f"#{number} is not waiting on a self-review", 409)
+        comment = github.self_review.comment
         try:
             run(["gh", "pr", "comment", number, "--repo", github.repo, "--body", comment])
         except RuntimeError as exc:
-            raise ActionError(f"the sign-off on #{number} failed: {exc}", 502) from exc
+            raise ActionError(f"the self-review on #{number} failed: {exc}", 502) from exc
         board.cache.expire("github")
         self._json(HTTPStatus.OK, {"ok": True, "message": f"posted {comment} on #{number}"})
 
@@ -1284,7 +1284,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/pr/pin": _pin,
         "/api/pr/restore": _restore_pr,
         "/api/pr/park": _park,
-        "/api/pr/signoff": _signoff,
+        "/api/pr/self-review": _self_review,
         "/api/backlog": _backlog_post,
         "/api/todo": _todo,
         "/api/account": _account,

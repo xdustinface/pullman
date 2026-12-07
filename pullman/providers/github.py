@@ -11,7 +11,7 @@ import datetime as dt
 import json
 from concurrent.futures import ThreadPoolExecutor
 
-from ..config import GitHubConfig, SignoffConfig
+from ..config import GitHubConfig, SelfReviewConfig
 from ..model import PullRequest
 from . import run
 
@@ -371,17 +371,19 @@ def summarise_checks(
     return "none", note, ()
 
 
-def without_signoff(rollup: object, signoff: SignoffConfig | None) -> tuple[object, bool]:
-    """Returns the rollup without the sign-off check, and whether that check has not passed.
+def without_self_review(
+    rollup: object, self_review: SelfReviewConfig | None
+) -> tuple[object, bool]:
+    """Returns the rollup without the self-review check, and whether that check has not passed.
 
-    A failed sign-off check stays in the rollup, so the failure still shows.
+    A failed self-review check stays in the rollup, so the failure still shows.
     """
-    if signoff is None or not isinstance(rollup, list):
+    if self_review is None or not isinstance(rollup, list):
         return rollup, False
     held = [
         c
         for c in rollup
-        if isinstance(c, dict) and check_name(c) == signoff.check and check_state(c) != "failed"
+        if isinstance(c, dict) and check_name(c) == self_review.check and check_state(c) != "failed"
     ]
     rest = [c for c in rollup if not any(c is h for h in held)]
     return rest, any(check_state(c) != "passed" for c in held)
@@ -395,7 +397,7 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     updated = parse_ts(raw.get("updatedAt"))
     author = raw.get("author")
     labels = raw.get("labels")
-    rollup, unsigned = without_signoff(raw.get("statusCheckRollup"), cfg.signoff)
+    rollup, unreviewed = without_self_review(raw.get("statusCheckRollup"), cfg.self_review)
     checks, checks_detail, failing = summarise_checks(
         rollup, cfg.check_noise_seconds, cfg.required_checks
     )
@@ -406,18 +408,18 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     )
     review = str(raw.get("reviewDecision") or "") or None
     draft = bool(raw.get("isDraft"))
-    # Only a pull request with nothing else left to do waits on its author's sign-off.
+    # Only a pull request with nothing else left to do waits on its author's self-review.
     # An empty rest leaves nothing to pass, and the held-out check is never reported as absent.
     if (
-        unsigned
+        unreviewed
         and checks in ("passed", "none")
         and not draft
         and review != "CHANGES_REQUESTED"
-        and cfg.signoff is not None
-        and cfg.signoff.label not in names
+        and cfg.self_review is not None
+        and cfg.self_review.label not in names
     ):
-        checks = "signoff"
-    elif unsigned and checks == "none":
+        checks = "self_review"
+    elif unreviewed and checks == "none":
         checks = "running"
     return PullRequest(
         number=number,

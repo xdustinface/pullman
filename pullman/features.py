@@ -52,7 +52,7 @@ ROUTE_FEATURES = {
     "/api/pr-detail": "github",
     "/api/search": "github",
     "/api/closed": "github",
-    "/api/pr/signoff": "github",
+    "/api/pr/self-review": "github",
 }
 
 
