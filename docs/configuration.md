@@ -320,7 +320,7 @@ A broken trunk: the repo's record of claims against it, and optionally a session
 
 With the section, the header shows a band while the trunk is red.
 
-The built-in script reads GitHub CI through `gh`, so a repo needs no claim record of its own. Each workflow whose latest finished push run on the default branch failed is one claim, `ci-<workflow>`, listing its failed jobs. One failed run is `suspected`. Two in a row, or a failed re-run, make it `confirmed`. The claim closes once the workflow passes again. `release <id>` re-runs the failed jobs, for a failure that does not reproduce. Each read makes two GitHub calls, plus one per red workflow, so set `ttl` to a minute or so.
+The built-in script reads GitHub CI through `gh`, so a repo needs no claim record of its own. Each workflow whose latest finished push run on the default branch failed is one claim, `ci-<workflow>`, listing its failed jobs. One failed run is `suspected`. Two in a row, or a failed re-run, make it `confirmed`. The claim closes once the workflow passes again. `release <id>` re-runs the failed jobs, for a failure that does not reproduce. Each read makes two GitHub calls, plus one per workflow and one per red workflow, so set `ttl` to a minute or so.
 
 ## `[coordinator]`
 

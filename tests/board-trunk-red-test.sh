@@ -140,7 +140,7 @@ expect "ownerless False False" "a claim with no owner session, as CI's are, says
 
 echo "== the built-in script reads GitHub CI =="
 mkdir -p "$WORK/bin"
-# Answers the four reads from the files the test writes, logs every call, and fails on demand.
+# Answers the five reads from the files the test writes, logs every call, and fails on demand.
 cat >"$WORK/bin/gh" <<'PY'
 #!/usr/bin/env python3
 import json, os, sys
@@ -151,8 +151,13 @@ if os.environ.get("FAKE_GH_FAIL"):
     sys.exit("HTTP 401: Bad credentials")
 if args[:2] == ["repo", "view"]:
     print("main")
+elif args[:2] == ["workflow", "list"]:
+    runs = json.load(open(os.environ["FAKE_RUNS"]))
+    print(json.dumps([{"id": name} for name in dict.fromkeys(r["workflowName"] for r in runs)]))
 elif args[:2] == ["run", "list"]:
-    print(open(os.environ["FAKE_RUNS"]).read())
+    runs = json.load(open(os.environ["FAKE_RUNS"]))
+    runs = [r for r in runs if r["workflowName"] == args[args.index("--workflow") + 1]]
+    print(json.dumps(runs[:int(args[args.index("--limit") + 1])]))
 elif args[:2] == ["run", "view"]:
     print(json.dumps({"jobs": json.load(open(os.environ["FAKE_JOBS"])).get(args[2], [])}))
 elif args[0] == "api":
@@ -206,6 +211,8 @@ print("workflows", [brief(c) for c in claims([
 print("rerunning", [brief(c) for c in claims([
     run(8, "CI", "", 10, attempt=2, status="in_progress"), run(7, "CI", "success", 5)])],
     "run view 8 --attempt 1 --json jobs" in (work / "gh.log").read_text())
+print("crowded", [brief(c) for c in claims(
+    [run(100 + i, "CI", "success", 50) for i in range(120)] + [run(9, "Tauri shell", "failure", 0)])])
 print("text", ci("list", runs=[run(7, "CI", "success", 10)]).stdout.strip())
 
 os.environ["FAKE_GH_FAIL"] = "1"
@@ -228,6 +235,7 @@ expect "rerun ['ci-ci:confirmed:1:4']" "a failed re-run confirms it too"
 expect "pending ['ci-ci:suspected:1:3']" "a run still going or cancelled decides nothing, so the last finished one does"
 expect "workflows ['ci-tauri-shell:suspected:1:6']" "each workflow is judged on its own runs"
 expect "rerunning ['ci-ci:suspected:1:8'] True" "a re-run still going keeps the claim open, as the failed attempt it repeats"
+expect "crowded ['ci-tauri-shell:suspected:1:9']" "a workflow that runs rarely stays red behind many runs of another"
 expect "text main is green" "the plain listing says the trunk is green"
 expect "gh down 1 True True" "a failed read exits non-zero, so the board never reads it as no claims"
 expect "show 0 True" "show names the run and how to read its failed logs"

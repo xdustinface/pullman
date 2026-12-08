@@ -111,20 +111,25 @@ def read_claims(repo: str) -> tuple[str, list[dict]]:
     """Returns the trunk and its open claims."""
     trunk = gh(repo, "repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name")
     trunk = trunk.strip()
-    raw = gh(
-        repo,
-        "run",
-        "list",
-        "--branch",
-        trunk,
-        "--event",
-        "push",
-        "--limit",
-        str(RUN_LIMIT),
-        "--json",
-        RUN_FIELDS,
-    )
-    runs = [finished_attempt(repo, run) for run in json.loads(raw)]
+    # Read per workflow, so a workflow that runs rarely is not crowded out by busier ones.
+    runs = []
+    for workflow in json.loads(gh(repo, "workflow", "list", "--json", "id")):
+        raw = gh(
+            repo,
+            "run",
+            "list",
+            "--workflow",
+            str(workflow["id"]),
+            "--branch",
+            trunk,
+            "--event",
+            "push",
+            "--limit",
+            str(RUN_LIMIT),
+            "--json",
+            RUN_FIELDS,
+        )
+        runs += [finished_attempt(repo, run) for run in json.loads(raw)]
     claims = []
     for workflow, streak in sorted(red_streaks(runs).items()):
         latest = streak[0]

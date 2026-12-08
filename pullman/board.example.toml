@@ -432,8 +432,8 @@ check_noise_seconds = 5.0
 # run in the main checkout, never in the tree the board runs from. Unset, it is
 # the built-in ci_red.py: each workflow whose last push run on the default
 # branch failed is one claim, closed once it passes again. It needs `gh` signed
-# in, and a `ttl` of a minute or so keeps it to two GitHub calls a minute. The
-# band then says when the trunk is red.
+# in, and a `ttl` of a minute or so keeps it to a few GitHub calls a minute:
+# two, plus one per workflow. The band then says when the trunk is red.
 # `lead = true` has the board keep one Claude session (`<name>-trunk-red-lead`,
 # briefed by prompts/trunk-red-lead.md) fixing every open claim, starting it
 # again with a growing delay if it dies, and restart each converge that stopped
