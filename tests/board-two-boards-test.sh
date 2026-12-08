@@ -201,41 +201,54 @@ spread=$(sed -n 2p <<<"$out")
 # Starts board <name> with <config lines> and <flags>, and prints the port it bound,
 # or its exit code and output when it refused to start.
 cat >"$PULLMAN_TEST_HOME/ports.py" <<'PY'
-import os, re, socket, subprocess, sys, time
+import fcntl, os, re, socket, subprocess, sys, time
 
 from pullman import server
 
 board, root, home, name, lines, hold, *flags = sys.argv[1:]
-held = []
-for port in (server.PORT_RANGE if hold == "range" else [int(p) for p in hold.split()]):
-    sock = socket.socket()
-    # As the server does. On macOS, without it a port another program holds on
-    # every address (sharingd on 8771) cannot be held here, yet the board binds it.
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    try:
-        sock.bind(("127.0.0.1", port))
-        sock.listen()
-        held.append(sock)
-    except OSError:
-        sock.close()
+# Runs of this test on one machine take turns, or one holding the whole range would
+# leave another's board no port at all.
+turn = open("/tmp/pullman-test-ports.lock", "w")
+fcntl.flock(turn, fcntl.LOCK_EX)
 d = os.path.join(home, "ports", name)
 os.makedirs(d, exist_ok=True)
 with open(os.path.join(d, "board.toml"), "w") as fh:
     fh.write(f'name = "{name}"\nrepo_root = "{root}"\n{lines}\n')
-with open(os.path.join(d, "err.log"), "w") as err:
-    proc = subprocess.Popen(
-        [sys.executable, board, "--config", os.path.join(d, "board.toml"),
-         "--state-dir", os.path.join(d, "state"), "--no-open", *flags],
-        stdin=subprocess.DEVNULL, stdout=err, stderr=err)
-deadline = time.time() + 30
-while time.time() < deadline:
-    log = open(os.path.join(d, "err.log")).read()
-    bound = re.search(r" on http://127\.0\.0\.1:(\d+)/", log)
-    if bound or proc.poll() is not None:
+for attempt in range(5):
+    held, unheld = [], set()
+    for port in (server.PORT_RANGE if hold == "range" else [int(p) for p in hold.split()]):
+        sock = socket.socket()
+        # As the server does. On macOS, without it a port another program holds on
+        # every address (sharingd on 8771) cannot be held here, yet the board binds it.
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind(("127.0.0.1", port))
+            sock.listen()
+            held.append(sock)
+        except OSError:
+            sock.close()
+            unheld.add(port)
+    with open(os.path.join(d, "err.log"), "w") as err:
+        proc = subprocess.Popen(
+            [sys.executable, board, "--config", os.path.join(d, "board.toml"),
+             "--state-dir", os.path.join(d, "state"), "--no-open", *flags],
+            stdin=subprocess.DEVNULL, stdout=err, stderr=err)
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        log = open(os.path.join(d, "err.log")).read()
+        bound = re.search(r" on http://127\.0\.0\.1:(\d+)/", log)
+        if bound or proc.poll() is not None:
+            break
+        time.sleep(0.1)
+    proc.kill()
+    proc.wait()
+    for sock in held:
+        sock.close()
+    # A port we could not hold belongs to another program. If the board got one, that
+    # program held it only briefly, such as another run of this test, so try again.
+    if not (bound and int(bound.group(1)) in unheld):
         break
-    time.sleep(0.1)
-proc.kill()
-proc.wait()
+    time.sleep(0.5)
 print(f"port {bound.group(1)}" if bound else f"exit {proc.returncode}", log.replace("\n", " "))
 PY
 ports() { PYTHONPATH="$BOARD" python3 "$PULLMAN_TEST_HOME/ports.py" "$BOARD" "$ROOT" "$PULLMAN_TEST_HOME" "$@"; }
