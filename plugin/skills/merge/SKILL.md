@@ -92,7 +92,7 @@ For each stacked pull request:
 GitHub closes an issue named with a closing keyword only when the pull request merges into the default branch. When `baseRefName` is the default branch, GitHub has done it, so only report. Otherwise close them here.
 
 1. From the title and body, take each issue named with a closing keyword (`close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves`, `resolved`, then `#N` or `owner/repo#N`). Never close an issue named with "part of", "towards" or a plain mention.
-2. For each: `gh issue view N --json state,labels,body`. Skip one already closed. Leave one open and report it if it is labelled as an epic or still has unchecked task items beyond this pull request. Otherwise close it: `gh issue close N --reason completed --comment "Resolved by #<pr>, merged into <baseRefName>."`
+2. For each: `gh issue view N [-R owner/repo] --json state,labels,body`, passing `-R owner/repo` for an `owner/repo#N` reference, since without it `gh` reads issue N of this repository. Skip one already closed. Leave one open and report it if it is labelled as an epic or still has unchecked task items beyond this pull request. Otherwise close it with the same `-R`: `gh issue close N [-R owner/repo] --reason completed --comment "Resolved by <url>, merged into <baseRefName>."`
 
 Run this step whenever the pull request is merged, even if a cleanup step stopped.
 
