@@ -593,7 +593,9 @@ class BoardHandler(BaseHTTPRequestHandler):
             time.time(),
             gh.trunk_patterns if gh else (),
         )
-        prompt = coordinator.launch_message(lines, todos.main_checkout(board.cfg.repo_root))
+        prompt = coordinator.launch_message(
+            lines, todos.main_checkout(board.cfg.repo_root), merge=cfg.merge
+        )
         result = start_coordinator(
             board.cfg.repo_root, prompt, fresh=bool(payload.get("fresh")), model=cfg.model
         )
