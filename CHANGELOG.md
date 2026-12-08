@@ -19,6 +19,7 @@ The first release will be 0.1.0. It contains everything below.
 - Agent sessions in Claude Code or Codex, kept alive by zmx: one per pull request, work sessions started from a prompt, an Ask session and an optional coordinator. The page shows each session's transcript and context size.
 - Converge parks the pull request's other sessions in its worktree before it starts, so pressing Converge with the main session open works. A busy session is parked only on a second press, or when the converge was asked for from that session.
 - Several Claude Code accounts, with a session moved to another account when it hits a usage limit. A moved session resumes without stopping on Claude's "This session belongs to another account" dialog.
+- Codex's 5-hour and weekly usage beside the Claude accounts, read from Codex's own session files under `CODEX_HOME` and checked live by the refresh button. A Codex session that hits its usage limit is reported as cut off.
 - Open a worktree in a chosen editor, and check a pull request out first when it has no worktree.
 - Optional features, each turned on by its own config section and invisible without it: a gate with its verdicts, GitHub checks as the verdict, a trunk-red lead, build pools and leases, app runs on devices, process and machine vitals, custom providers, and the coordinator.
 - `[coordinator] merge = true` lets the coordinator merge what the board's merge queue holds, one pull request at a time, instead of leaving every merge to you.
