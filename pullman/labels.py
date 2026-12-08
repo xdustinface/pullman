@@ -10,6 +10,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from . import sessions, workflow
+from .providers import UnreadableState
+
 # Where the external label tool writes one file per conversation id. A module global so a test
 # can point it at its own directory.
 LABELS_DIR = Path.home() / ".claude" / "session-labels"
@@ -50,3 +53,14 @@ def branch(conversation_id: str) -> str:
     match.
     """
     return _field(conversation_id, "branch")
+
+
+def work_branch(card: dict) -> str:
+    """Returns the branch the work card's session labelled, or empty."""
+    if not card.get("session"):
+        return ""
+    try:
+        cid = workflow.claude_id(str(card.get("id") or ""), sessions.WORK_KIND)
+    except UnreadableState:
+        return ""
+    return branch(cid or "")

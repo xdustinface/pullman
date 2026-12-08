@@ -237,17 +237,11 @@ def work_waits(cards: list[dict], worktrees: list[dict], by_pr: dict[str, dict])
     trees = {w["branch"]: w for w in worktrees if w.get("branch")}
     out: dict[str, dict] = {}
     for card in cards:
-        tid = str(card.get("id") or "")
-        if not card.get("session"):
-            continue
-        try:
-            cid = workflow.claude_id(tid, sessions.WORK_KIND)
-        except UnreadableState:
-            continue
-        branch = labels.branch(cid) if cid else ""
+        branch = labels.work_branch(card)
         tree = trees.get(branch)
         if tree is None or branch in taken:
             continue
+        tid = str(card.get("id") or "")
         run = prruns.load(tree["path"], branch, tree.get("tree_hash"))
         if run and not run.get("dead") and run.get("phase") == "awaiting-approval":
             out[tid] = {"plan": True}
