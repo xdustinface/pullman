@@ -31,8 +31,6 @@ prefix = "/pr "
 run               = "just gate"
 dir               = ".gate-runs"
 labels            = ["ios", "hooks", "android"]
-copy_command      = "just gate   # in {worktree}"
-verify_command    = "bash scripts/gate-verify.sh --dir {worktree} ios hooks android"
 tier_script       = "scripts/gate-tier.sh"
 tiered_labels     = ["ios", "android"]
 push_subset_label = "hooks"
@@ -64,7 +62,6 @@ name   = "simulators"
 dir    = "sims"
 key    = "udid"
 fields = ["pid", "epoch", "worktree"]
-release_command = ["bash", "scripts/sim-pool.sh", "release", "--udid", "{key}"]
 
 [[pools]]
 kind   = "leases"
@@ -72,7 +69,6 @@ name   = "emulators"
 dir    = "emus"
 key    = "slot"
 fields = ["pid", "epoch"]
-release_command = ["bash", "scripts/emu-pool.sh", "release", "--slot", "{key}"]
 
 [processes]
 enabled = true

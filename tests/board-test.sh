@@ -150,7 +150,6 @@ name = "simulators"
 dir = "$LEASES_SIM"
 key = "udid"
 fields = ["pid", "epoch", "worktree"]
-release_command = ["bash", "sim-lease.sh", "release", "--udid", "{key}"]
 
 [[pools]]
 kind = "leases"
@@ -158,7 +157,6 @@ name = "emulators"
 dir = "$LEASES_EMU"
 key = "slot"
 fields = ["pid", "epoch"]
-release_command = ["bash", "emu-lease.sh", "release", "--slot", "{key}"]
 EOF
 
 if dump "$WORK/pools.toml" "$WORK/pools.json"; then
@@ -365,7 +363,6 @@ repo_root = "$REPO"
 [gate]
 dir = ".gate-runs"
 labels = ["ios"]
-copy_command = "make check   # in {worktree}"
 tier_script = "scripts/gate-tier.sh"
 tiered_labels = ["ios", "android"]
 push_subset_label = "hooks"
@@ -599,7 +596,6 @@ cache_seconds = 0
 
 [gate]
 labels = ["ios"]
-copy_command = "make check   # in {worktree}"
 
 [[providers]]
 name = "extra"

@@ -796,7 +796,7 @@ print("trunk_red", red.script, red.lead, red.session_env, full.github.verdict)
 # The full config without the block, its gate keys still under [worktrees].
 text = (fixtures / "full-board.toml").read_text()
 today = text[:text.index("# -- the block")] + text[text.index("# -- end of the block"):]
-today = today.replace("[worktrees]\nenabled  = true\n", "[worktrees]\nenabled  = true\ngate_dir = \".gate-runs\"\ngates = [\"ios\"]\ngate_command = \"x\"\nverify_command = \"y\"\n")
+today = today.replace("[worktrees]\nenabled  = true\n", "[worktrees]\nenabled  = true\ngate_dir = \".gate-runs\"\ngates = [\"ios\"]\n")
 try:
     load(today)
     print("today accepted")
