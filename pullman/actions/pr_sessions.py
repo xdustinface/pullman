@@ -451,9 +451,15 @@ def park_sessions(engine: object, match, drivers=None) -> list[str]:
 
 
 def end_session(engine: object, name: str, drivers=None) -> None:
-    """Ends the session `name` in whichever view runs it."""
-    if drivers is not None and drivers.end(name):
-        return
+    """Ends the session `name` in whichever view runs it.
+
+    A driver that cannot be stopped raises `SessionError`, as a terminal that cannot be killed does.
+    """
+    try:
+        if drivers is not None and drivers.end(name):
+            return
+    except AgentError as exc:
+        raise sessions.SessionError(str(exc)) from exc
     engine.kill(name)
 
 
