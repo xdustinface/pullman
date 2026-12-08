@@ -518,13 +518,13 @@ button { font: inherit; color: inherit; }
 .acct-chip:hover { background: var(--surf3); }
 .acct-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .acct-chip .who { font-size: 12.5px; font-weight: 600; color: var(--accent); white-space: nowrap; }
-.acct-chip .met { display: flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 11px;
+.acct-chip .met, .agus .met { display: flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 11px;
   color: var(--mut); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.acct-chip .met em { font-style: normal; font-size: 9.5px; color: var(--faint); }
-.acct-chip .met .bar { width: 22px; flex: none; }
-.acct-chip .met .pct.warn { color: var(--warn); }
-.acct-chip .met .pct.bad { color: var(--bad); font-weight: 600; }
-.acct-chip .met + .met { padding-left: 9px; border-left: 1px solid var(--line2); }
+.acct-chip .met em, .agus .met em { font-style: normal; font-size: 9.5px; color: var(--faint); }
+.acct-chip .met .bar, .agus .met .bar { width: 22px; flex: none; }
+.acct-chip .met .pct.warn, .agus .met .pct.warn { color: var(--warn); }
+.acct-chip .met .pct.bad, .agus .met .pct.bad { color: var(--bad); font-weight: 600; }
+.acct-chip .met + .met, .agus .met + .met { padding-left: 9px; border-left: 1px solid var(--line2); }
 .acct-chip .caret { font-size: 10px; line-height: 1; color: var(--faint); }
 .acct-chip.open { border-color: color-mix(in srgb, var(--accent) 50%, var(--line2)); background: var(--accent-wash); }
 /* An exhausted active account stalls every session, so it shows on the chip. */
@@ -817,6 +817,143 @@ button { font: inherit; color: inherit; }
 .pvterm .xterm-viewport { height: 100% !important; }
 .pvterm .xterm-viewport::-webkit-scrollbar { width: 9px; }
 .pvterm .xterm-viewport::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 5px; }
+/* The agent view, in the session box in place of the terminal. Finished turns are one
+   line each, the open turn reads in full, and requests block in a bar at the top. */
+.agview { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.agview code { font-family: var(--mono); font-size: .92em; background: var(--surf3); padding: 0 4px; border-radius: 4px; color: var(--ink); }
+.agview .sp { flex: 1; }
+.agscroll { overflow-y: auto; min-height: 0; }
+.agscroll::-webkit-scrollbar { width: 9px; }
+.agscroll::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 5px; }
+#agv-past { flex: none; max-height: 42%; padding: 12px 0 4px; border-bottom: 1px solid var(--line); }
+#agv-past[hidden] { display: none; }
+#agv-past .agturn { margin-bottom: 6px; }
+#agv-tx { flex: 1; padding: 12px 0 10px; }
+.agcol { width: min(900px, calc(100% - 40px)); margin: 0 auto; }
+.agdock { flex: none; padding: 10px 0 12px; border-top: 1px solid var(--line); }
+
+.agview .block { flex: none; padding: 10px 14px 12px; border-bottom: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); background: var(--warn-wash); }
+.agview .block[hidden] { display: none; }
+.agview .blockh { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 12.5px; color: var(--ink2); }
+.agview .blockh b { color: var(--warn); font-weight: 600; }
+.agview .blockh .rbtn.stop { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.agkeys { display: flex; gap: 12px; font-size: 11px; color: var(--faint); }
+.agview .kbd { padding: 0 5px; font-size: 10px; line-height: 1.45; }
+.agview .blockrow { display: grid; gap: 6px; }
+.agview .brow { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 3px 12px; align-items: center; padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line)); border-radius: var(--r-sm); background: var(--surf); }
+.agview .brow.focus { border-color: var(--accent); box-shadow: var(--shadow); }
+.agview .brow .k { font-size: 11px; font-weight: 600; color: var(--warn); }
+.agview .brow .what { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+.agview .brow .what .q { font-size: 13px; color: var(--ink); }
+.agview .brow .what code { font-size: 12px; padding: 2px 6px; }
+.agview .brow .acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.agview .brow .acts .rbtn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12px; }
+.agview .brow .acts .rbtn.go .kbd { background: transparent; border-color: color-mix(in srgb, var(--accent-ink) 45%, transparent); color: var(--accent-ink); }
+.agview .brow .acts .rbtn.no { color: var(--bad); }
+.agview .brow.focus .acts .rbtn:not(.go) .kbd { border-color: var(--accent); color: var(--accent); }
+.agview .brow .acts input { width: 190px; padding: 4px 8px; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf2);
+  color: var(--ink); font: inherit; font-size: 12px; }
+.agview .brow .acts input:focus { outline: none; border-color: var(--accent); }
+.agview .brow .rests { grid-column: 2; font-size: 12px; line-height: 1.5; color: var(--mut);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.agview .brow .rests b { color: var(--ink2); font-weight: 600; }
+.agview .brow .where { grid-column: 2; font-family: var(--mono); font-size: 10.5px; color: var(--faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.agturn { border: 1px solid var(--line); border-radius: var(--r); background: var(--surf); margin-bottom: 8px; overflow: hidden; }
+.agturn.cur { border-color: var(--line2); }
+.agturn .trow { display: grid; grid-template-columns: 16px 62px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; width: 100%; padding: 9px 12px;
+  border: 0; background: none; text-align: left; cursor: pointer; font: inherit; color: var(--ink); }
+.agturn .trow:hover { background: var(--surf2); }
+.agview .chev { color: var(--faint); font-size: 11px; transition: transform .15s; }
+.agturn.open > .trow .chev, .agview .grp.open > .grph .chev, .agview .tl.open > .tlh .chev { transform: rotate(90deg); }
+.agturn .trow .n { font-size: 11.5px; color: var(--mut); font-weight: 600; white-space: nowrap; }
+.agturn .trow .n .mono { font-weight: 400; color: var(--faint); font-size: 10.5px; }
+.agturn .trow .what { min-width: 0; }
+.agturn .trow .ask { display: block; font-size: 12px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agturn .trow .got { display: block; font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agturn .trow .facts { font-family: var(--mono); font-size: 10.5px; color: var(--faint); white-space: nowrap; text-align: right; }
+.agturn .trow .facts .files { display: block; margin-top: 2px; }
+.agturn .tbody { padding: 4px 14px 12px 40px; border-top: 1px solid var(--line); }
+.agturn .tbody > * + * { margin-top: 8px; }
+
+.agview .um { padding: 9px 12px; margin-top: 10px; background: var(--surf); border: 1px solid var(--line); border-radius: var(--r);
+  font-size: 13.5px; line-height: 1.5; color: var(--ink); white-space: pre-wrap; }
+.agview .um .who { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; font-size: 11px; color: var(--faint); }
+.agview .um .who b { color: var(--mut); font-weight: 600; }
+.agview .um.steer { border-style: dashed; }
+.agview .skill { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-wash);
+  padding: 1px 5px; border-radius: 4px; }
+.agview .am { font-size: 13.5px; line-height: 1.55; color: var(--ink); }
+.agview .am p { margin: 0 0 6px; }
+.agview .am p:last-child { margin-bottom: 0; }
+.agview .am ul { margin: 0 0 6px; padding-left: 20px; }
+.agview .am pre { margin: 0 0 6px; padding: 7px 10px; font-family: var(--mono); font-size: 11.5px; background: var(--surf2);
+  border: 1px solid var(--line); border-radius: var(--r-sm); white-space: pre-wrap; }
+.agview .am.live > :last-child::after { content: ""; display: inline-block; width: 7px; height: 14px; margin-left: 2px; vertical-align: -2px;
+  background: var(--accent); opacity: .7; animation: agcaret 1s steps(2) infinite; }
+@keyframes agcaret { 50% { opacity: 0; } }
+.agquiet { font-size: 11.5px; color: var(--faint); display: flex; align-items: center; gap: 8px; padding: 2px 6px; }
+.agquiet.warn, .agquiet.warning { color: var(--warn); }
+.agquiet.error { color: var(--bad); }
+.agquiet b { color: var(--ink2); font-weight: 500; }
+.agdone { display: flex; align-items: baseline; gap: 8px; padding: 3px 6px; font-size: 12px; color: var(--mut); }
+.agdone .v { flex: none; width: 56px; }
+.agdone b { color: var(--ink2); font-weight: 600; }
+
+.agview .grph, .agview .tlh { display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 6px; border: 0; background: none;
+  border-radius: var(--r-sm); cursor: pointer; text-align: left; min-width: 0; font: inherit; font-size: 12px; color: var(--mut); }
+.agview .grph:hover, .agview .tlh:hover { background: var(--surf3); }
+.agview .grph .chev { margin-left: auto; }
+.agview .grp.open > .grph { color: var(--ink2); }
+.agview .grpb { padding-left: 14px; border-left: 2px solid var(--line); margin: 2px 0 4px 8px; }
+.agview .tlh .v { flex: none; width: 56px; }
+.agview .tlh .t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--mono); font-size: 11.5px; color: var(--ink2); }
+.agview .tl.k-agent > .tlh .t { font-family: var(--ui); font-size: 12.5px; }
+.agview .tlh .m { flex: none; margin-left: auto; padding-left: 8px; font-family: var(--mono); font-size: 10.5px; color: var(--faint); white-space: nowrap; }
+.agview .tlh .m.bad { color: var(--bad); }
+.agview .tlb { margin: 2px 0 6px 70px; }
+.agout { margin: 0; max-height: 220px; overflow: auto; padding: 8px 10px; font-family: var(--mono); font-size: 11px;
+  line-height: 1.5; color: var(--ink2); background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
+  white-space: pre-wrap; word-break: break-word; }
+.agcwd { margin-top: 3px; font-family: var(--mono); font-size: 10.5px; color: var(--faint); }
+.agfiles { font-family: var(--mono); font-size: 11px; color: var(--ink2); margin-bottom: 4px; }
+.agfiles .ch { display: inline-block; width: 52px; color: var(--faint); }
+/* A subagent: one block under the tool call that started it. */
+.agsub { margin: 2px 0 6px 70px; padding: 4px 0 4px 10px; border-left: 2px solid var(--line2); }
+.agsub .tlh .v { width: 50px; }
+.agsub .res { margin: 5px 0 2px 6px; font-size: 12.5px; line-height: 1.5; color: var(--ink2); }
+.agsub .res b { font-size: 11px; color: var(--faint); font-weight: 600; display: block; margin-bottom: 1px; }
+
+.agview .cpnote { font-size: 11.5px; color: var(--mut); margin: 0 0 6px; display: flex; gap: 8px; align-items: center; }
+.agview .cp { position: relative; border: 1px solid var(--line2); border-radius: var(--r); background: var(--surf); }
+.agview .cp:focus-within { border-color: var(--accent); }
+.agview .cp textarea { display: block; width: 100%; min-height: 46px; max-height: 160px; resize: none; padding: 10px 12px 4px;
+  border: 0; background: transparent; color: var(--ink); font-family: inherit; font-size: 13.5px; line-height: 1.5; }
+.agview .cp textarea:focus { outline: none; }
+.agview .cpbar { display: flex; align-items: center; gap: 8px; padding: 5px 8px 7px; }
+.agview .cpbar select.rbtn { padding: 3px 6px; font-size: 11.5px; max-width: 190px; }
+.agview .cpbar .hint { font-size: 11px; color: var(--faint); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.agview .cpbar > :not(.hint):not(.sp) { flex-shrink: 0; }
+.agview .cpbar .rbtn.stop { display: inline-flex; align-items: center; gap: 6px; }
+.agview .cpbar .rbtn[hidden] { display: none; }
+.agview .cpq { padding: 6px 12px 0; display: grid; gap: 3px; }
+.agview .cpq[hidden] { display: none; }
+.agus { display: inline-flex; align-items: center; gap: 9px; }
+.agus .met { font-size: 11px; }
+.agview .sk { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); z-index: 30; padding: 5px; border: 1px solid var(--line2);
+  border-radius: var(--r); background: var(--surf); box-shadow: var(--shadow-lg); }
+.agview .sk[hidden] { display: none; }
+.agview .sk button { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--r-sm);
+  background: none; text-align: left; cursor: pointer; font: inherit; font-size: 12.5px; color: var(--ink2); }
+.agview .sk button[data-on="1"], .agview .sk button:hover { background: var(--accent-wash); }
+.agview .sk button .n { font-family: var(--mono); font-weight: 600; color: var(--accent); min-width: 92px; }
+.agview .sk button .d { color: var(--mut); font-size: 11.5px; }
+.agview .sk .skh { padding: 3px 8px 5px; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+.pvagent { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--faint); }
+.pvagent[hidden] { display: none; }
 .wfstrip { font-size: 11.5px; font-weight: 600; margin: 3px 0 1px; }
 .foldwork { margin: 5px 0 1px; padding: 4px 8px; border: 1px solid var(--line);
   border-left: 2px solid var(--warn); border-radius: var(--r-sm); background: var(--surf2);

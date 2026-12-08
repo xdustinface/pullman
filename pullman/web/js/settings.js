@@ -257,7 +257,7 @@ function shortcutsPane() {
     return html;
   }).join("");
   const inApp = document.documentElement.classList.contains("shell");
-  const fixed = FIXED_KEYS.filter(k => !k.app || inApp).map(k =>
+  const fixed = FIXED_KEYS.filter(k => (!k.app || inApp) && (!k.agent || agentViewOn())).map(k =>
     `<tr><td>${esc(k.label)}</td><td class="where">${esc(k.where)}</td>`
     + `<td class="k"><span class="kbd">${esc(k.keys || keyLabel(k.binding))}</span></td></tr>`).join("");
   return `<table class="keys"><thead><tr><th>Command</th><th>Where it works</th><th>Keys</th></tr></thead>`

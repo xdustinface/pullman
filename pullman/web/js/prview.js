@@ -562,6 +562,8 @@ async function openPRView(number) {
   setViewHash(`pr=${PRVIEW}`);
   el("prview").hidden = false;
   renderPRView();
+  // `?agent=claude` or `?agent=codex` opens the fixture's agent view, for screenshots.
+  if (FIXTURE && qs("agent")) { openAgentFixture(qs("agent")); return; }
   // Attach what this pull request already has and start nothing, so browsing leaves
   // no Claude running. A running converge comes first, then newest first.
   try {
@@ -1279,6 +1281,9 @@ function renderPRView() {
             <button class="rbtn tiny" id="pv-editor" data-pv-editor hidden></button>
             <button class="rbtn tiny" id="pv-self-review" data-pv-self-review hidden>Self-reviewed</button>
             <button class="rbtn tiny" id="pv-merge" data-merge="${PRVIEW}">Merge…</button>
+            <span class="pvagent" id="pv-agent" hidden>Agent view
+              <button class="rbtn tiny" data-pv-agent="claude">Claude</button>
+              <button class="rbtn tiny" data-pv-agent="codex">Codex</button></span>
             <button class="rbtn tiny" id="pv-park" data-pr-park="${PRVIEW}"
               title="Close this pull request's sessions and free their memory. The card stays, and opening it resumes each conversation where it stopped.">Park</button>
             <button class="rbtn tiny" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
@@ -1372,6 +1377,7 @@ function renderPRView() {
     if (b && a.id !== "open" && !a.custom)
       b.hidden = !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree));
   }
+  if (el("pv-agent")) el("pv-agent").hidden = !agentViewOn();
   if (el("pv-device")) el("pv-device").hidden = !feature("app_run");
   if (el("pv-devrun")) el("pv-devrun").hidden = !feature("app_run");
   if (el("pv-gate")) {

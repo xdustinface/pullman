@@ -834,6 +834,8 @@ function revealPath(path) {
 }
 
 function closeTerminal() {
+  // The session box shows a terminal or the agent view, never both.
+  closeAgentView();
   // Held before teardown, since `TERM_SESSION` is cleared below and the loss
   // reports need the session name.
   const closing = TERM_SESSION;

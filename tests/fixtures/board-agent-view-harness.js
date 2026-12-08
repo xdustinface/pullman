@@ -1,0 +1,314 @@
+// The agent view's checks, run by `tests/board-agent-view-test.sh` against the page's
+// scripts with `?fixture=1`. Each prints `ok <name>` or `FAIL <name>: <detail>`.
+const check = (name, ok, detail) => console.log(ok ? `ok ${name}` : `FAIL ${name}: ${detail === undefined ? "" : JSON.stringify(detail)}`);
+const text = html => String(html).replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+const sent = [];
+agentCommand = c => sent.push(c);
+STATE = makeFixture(false);
+PRVIEW = "431";
+for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
+
+// A conversation built event by event, numbered as the driver numbers them.
+let SEQ = 0;
+const E = (type, fields = {}) => Object.assign({ seq: ++SEQ, at: 1000 + SEQ, session: "s", type }, fields);
+const mount = (agent, events, extra = {}) => {
+  sent.length = 0;
+  mountAgentView(el("pv-term"), Object.assign({ session: "s", agent, events, model: "m1",
+    models: [["m1", "One"], ["m2", "Two"]], skills: [["pr", "Open a PR"], ["fixup", "Fix comments"]] }, extra));
+  return AGENT_VIEW;
+};
+const key = (k, more = {}) => agentKey(Object.assign({ key: k, target: { tagName: "BODY" }, preventDefault() {} }, more));
+const bar = () => el("agv-bar").innerHTML;
+const open = () => el("agv-col").innerHTML;
+const past = () => el("agv-pastcol").innerHTML;
+
+// --- every event kind --------------------------------------------------------
+SEQ = 0;
+const base = [
+  E("state", { state: "working" }),
+  E("turn.start", { turn: "t1" }),
+  E("message", { turn: "t1", item: "u1", role: "user", text: "/pr Make it **fast**" }),
+  E("message.delta", { turn: "t1", item: "m1", text: "Looking " }),
+  E("message.delta", { turn: "t1", item: "m1", text: "now." }),
+];
+let v = mount("claude", base);
+check("a delta streams into one live message", /class="am live"/.test(open()) && text(open()).includes("Looking now."), open());
+check("the prompt shows its skill as a token", open().includes('<span class="skill">/pr</span>'), open());
+check("the state chip says working", text(el("agv-note").innerHTML).includes("working"), el("agv-note").innerHTML);
+agentEvents([
+  E("message", { turn: "t1", item: "m1", role: "assistant", text: "Looking now, `fast` it is." }),
+  E("tool.start", { turn: "t1", item: "c1", kind: "command", title: "make test", cwd: "/w" }),
+  E("tool.output", { turn: "t1", item: "c1", text: "ok 1\n" }),
+]);
+check("a whole message replaces its deltas", !/class="am live"/.test(open()) && open().includes("<code>fast</code>"), open());
+check("a running command spins and says running", open().includes("ckspin") && text(open()).includes("make test running"), text(open()));
+agentEvents([E("tool.end", { turn: "t1", item: "c1", kind: "command", title: "make test", cwd: "/w", status: "failed", exit_code: 2, output: "ok 1\nboom" })]);
+check("a failed command shows its exit code", text(open()).includes("exit 2"), text(open()));
+agentAct("fold", { key: "c1", open: "0" });
+check("an opened command shows its output and directory", open().includes("boom") && open().includes("in /w"), open());
+agentEvents([
+  E("notice", { level: "warning", text: "Model set to `m2`." }),
+  E("usage", { turn: "t1", tokens: { total: 50000 }, cost_usd: 0.42, total_cost_usd: 1.5, context_window: 200000 }),
+  E("message", { turn: "t1", item: "m2", role: "assistant", text: "Done, all green." }),
+  E("turn.end", { turn: "t1", status: "completed" }),
+  E("state", { state: "idle" }),
+]);
+check("a notice shows in the turn", /agquiet warning/.test(open()) && open().includes("<code>m2</code>"), open());
+check("Claude's usage is the context and the cost", text(el("agv-usage").innerHTML) === "ctx 25% cost $1.50", text(el("agv-usage").innerHTML));
+check("an idle agent says it is ready", text(el("agv-note").innerHTML) === "idle Ready for a message", text(el("agv-note").innerHTML));
+agentEvents([E("notice", { level: "error", text: "lost the connection" })]);
+check("a notice between turns shows under the last one", /agquiet error/.test(open()) && open().includes("lost the connection"), open());
+agentEvents(base);
+check("events already held are skipped by seq", v.events.length === SEQ, [v.events.length, SEQ]);
+
+// --- folding turns and steps -----------------------------------------------------
+SEQ = 0;
+const turnA = [
+  E("turn.start", { turn: "a" }),
+  E("message", { turn: "a", item: "ua", role: "user", text: "First ask" }),
+  E("tool.start", { turn: "a", item: "a1", kind: "tool", title: "Read src/x.rs" }),
+  E("tool.end", { turn: "a", item: "a1", kind: "tool", title: "Read src/x.rs", status: "completed" }),
+  E("tool.start", { turn: "a", item: "a2", kind: "file_change", title: "src/x.rs", changes: [{ path: "src/x.rs", change: "update" }] }),
+  E("tool.end", { turn: "a", item: "a2", kind: "file_change", title: "src/x.rs", changes: [{ path: "src/x.rs", change: "update" }], status: "completed" }),
+  E("usage", { turn: "a", tokens: { total: 10 }, cost_usd: 1.25, context_window: 100 }),
+  E("message", { turn: "a", item: "ma", role: "assistant", text: "Fixed x.\n\nMore detail." }),
+  E("turn.end", { turn: "a", status: "completed" }),
+];
+const turnB = [
+  E("turn.start", { turn: "b" }),
+  E("message", { turn: "b", item: "ub", role: "user", text: "Second ask" }),
+  E("message", { turn: "b", item: "mb", role: "assistant", text: "On it." }),
+  E("tool.start", { turn: "b", item: "b1", kind: "command", title: "cargo test", cwd: "/w" }),
+  E("tool.end", { turn: "b", item: "b1", kind: "command", title: "cargo test", cwd: "/w", status: "completed", exit_code: 0 }),
+  E("tool.start", { turn: "b", item: "b2", kind: "command", title: "cargo fmt", cwd: "/w" }),
+  E("tool.end", { turn: "b", item: "b2", kind: "command", title: "cargo fmt", cwd: "/w", status: "completed", exit_code: 0 }),
+  E("tool.start", { turn: "b", item: "b3", kind: "tool", title: "Grep TODO" }),
+  E("tool.end", { turn: "b", item: "b3", kind: "tool", title: "Grep TODO", status: "completed" }),
+  E("tool.start", { turn: "b", item: "b4", kind: "file_change", title: "a.rs, b.rs", changes: [{ path: "a.rs", change: "update" }, { path: "b.rs", change: "add" }] }),
+  E("tool.end", { turn: "b", item: "b4", kind: "file_change", title: "a.rs, b.rs", changes: [{ path: "a.rs", change: "update" }, { path: "b.rs", change: "add" }], status: "completed" }),
+  E("message", { turn: "b", item: "mb2", role: "assistant", text: "Between." }),
+  E("tool.start", { turn: "b", item: "b5", kind: "command", title: "make lint", cwd: "/w" }),
+];
+v = mount("claude", turnA.concat(turnB));
+const line = text(past());
+check("a finished turn is one line with ask, outcome and facts",
+  line.includes("Turn 1") && line.includes("First ask") && line.includes("Fixed x.") && !line.includes("More detail")
+  && line.includes("2 tools · 8.0s · $1.25") && line.includes("x.rs"), line);
+check("a finished turn starts folded", !past().includes('class="tbody"'), past());
+agentAct("fold", { key: "a", open: "0" });
+check("a folded turn opens on a click, its steps folded too", past().includes('class="tbody"')
+  && text(past()).includes("Read a file, edited a file") && text(past()).includes("More detail."), text(past()));
+agentAct("fold", { key: "a", open: "1" });
+check("an opened turn folds again", !past().includes('class="tbody"'), past());
+check("the open turn reads in full", open().includes('class="tbody"') && text(open()).includes("On it."), text(open()));
+check("steps between two messages fold into one line",
+  text(open()).includes("Ran 2 commands, searched once, edited 2 files") && !text(open()).includes("cargo fmt"), text(open()));
+check("a lone step is its own row, not a group", text(open()).includes("Ran make lint running"), text(open()));
+agentAct("fold", { key: "b:b1", open: "0" });
+check("a folded run of steps opens on a click", text(open()).includes("cargo fmt") && text(open()).includes("Edited a.rs, b.rs 2 files"), text(open()));
+agentEvents([
+  E("tool.end", { turn: "b", item: "b5", kind: "command", title: "make lint", cwd: "/w", status: "completed", exit_code: 0 }),
+  E("tool.start", { turn: "b", item: "b6", kind: "web_search", title: "rust backoff" }),
+]);
+check("the live run of steps starts open", /class="grp open"[^]*rust backoff/.test(open()) && text(open()).includes("Ran a command, searched the web"), text(open()));
+agentEvents([
+  E("tool.end", { turn: "b", item: "b6", kind: "web_search", title: "rust backoff", status: "completed" }),
+  E("turn.end", { turn: "b", status: "interrupted" }),
+]);
+check("an interrupted turn says so, with what it last said", text(open()).includes("Interrupted. Between."), text(open()));
+check("the last run folds once the turn ends", /data-key="b:b5" data-open="0"/.test(open()), open());
+agentEvents([
+  E("turn.start", { turn: "c" }),
+  E("message", { turn: "c", item: "uc", role: "user", text: "Third" }),
+  E("turn.end", { turn: "c", status: "failed", error: "rate limited" }),
+]);
+check("a failed turn gives the error", text(open()).includes("Failed: rate limited"), text(open()));
+check("earlier turns move into the strip", (past().match(/class="agturn/g) || []).length === 2, past());
+
+// --- a subagent ------------------------------------------------------------------
+SEQ = 0;
+v = mount("claude", [
+  E("turn.start", { turn: "s" }),
+  E("message", { turn: "s", item: "us", role: "user", text: "Review it" }),
+  E("tool.start", { turn: "s", item: "ag", kind: "agent", title: "Review the change" }),
+  E("tool.start", { turn: "s", item: "k1", parent: "ag", kind: "tool", title: "Read docs/sync.md" }),
+  E("tool.end", { turn: "s", item: "k1", parent: "ag", kind: "tool", title: "Read docs/sync.md", status: "completed" }),
+  E("tool.start", { turn: "s", item: "k2", parent: "ag", kind: "command", title: "gh pr view", cwd: "/w" }),
+]);
+const turnS = agentCurrent(v.m);
+check("a subagent's steps stay out of the turn's own items", turnS.items.length === 1 && turnS.items[0].sub.length === 2,
+  turnS.items.map(i => i.id));
+check("a running subagent starts open with its steps under it",
+  /class="tl k-agent open"[^]*class="agsub"/.test(open()) && text(open()).includes("Agent Review the change running › Read docs/sync.md 1.0s › Ran gh pr view running"), text(open()));
+check("a subagent's steps count toward the turn", agentToolCount(turnS) === 3, agentToolCount(turnS));
+agentEvents([
+  E("tool.end", { turn: "s", item: "k2", parent: "ag", kind: "command", title: "gh pr view", cwd: "/w", status: "completed", exit_code: 0 }),
+  E("tool.end", { turn: "s", item: "ag", kind: "agent", title: "Review the change", status: "completed", output: "Sound, but `docs` disagree." }),
+]);
+check("a finished subagent folds to one line with its step count", !/k-agent open/.test(open()) && text(open()).includes("Review the change 2 tools"), text(open()));
+agentAct("fold", { key: "ag", open: "0" });
+check("an opened subagent gives its answer", open().includes("Its answer") && open().includes("<code>docs</code>"), open());
+
+// --- the request bar -------------------------------------------------------------
+const question = { id: "q1", header: "Timeout", question: "30s or 20s?", other: true, secret: false,
+  options: [{ label: "30s", description: "keep" }, { label: "20s", description: "change" }, { label: "Setting", description: "both" }] };
+const asking = agent => {
+  SEQ = 0;
+  return [
+    E("state", { state: "working" }),
+    E("turn.start", { turn: "r" }),
+    E("message", { turn: "r", item: "ur", role: "user", text: "Fix and push" }),
+    E("message", { turn: "r", item: "mr", role: "assistant", text: "Tests pass.\n\nPushing now." }),
+    E("tool.start", { turn: "r", item: "p", kind: "command", title: "git push origin x", cwd: "/w" }),
+    E("approval.request", Object.assign({ request: "r1", turn: "r", item: "p", kind: "command", title: "git push origin x", cwd: "/w",
+      choices: agent === "codex" ? ["accept", "accept_session", "decline", "cancel"] : ["accept", "accept_session", "decline"] },
+      agent === "codex" ? { reason: "So CI reruns." } : {})),
+    E("approval.request", { request: "r2", turn: "r", item: "q", kind: "question", title: "Timeout", choices: ["accept", "decline"], questions: [question] }),
+    E("state", { state: "waiting_approval" }),
+  ];
+};
+v = mount("claude", asking("claude"));
+const b = text(bar());
+check("the bar says the agent is stopped until you answer", b.startsWith("Claude is stopped until you answer 2 requests from turn 1"), b);
+check("the bar holds the approval with its answers and keys",
+  b.includes("Run git push origin x Allow y Allow git push this session a Deny n"), b);
+check("the bar holds the question with numbered options and its own answer",
+  b.includes("Timeout 30s or 20s? 1 30s 2 20s 3 Setting") && bar().includes('data-agother="r2"'), b);
+check("a request says what it rests on, once", (b.match(/It said\. Tests pass\. Pushing now\./g) || []).length === 1, b);
+check("a command says where it runs", b.includes("in /w"), b);
+check("the first request starts focused", /class="brow focus" data-agfocus="0"/.test(bar()), bar());
+check("the turn points at the bar while it waits", text(open()).includes("Waiting on you: approval for git push origin x , at the top.")
+  && text(open()).includes("needs approval"), text(open()));
+check("the composer says a message now waits for the turn", text(el("agv-note").innerHTML).includes("A message now is sent once this turn ends."), el("agv-note").innerHTML);
+
+check("y allows", key("y") && sent.pop().decision === "accept");
+check("a allows for the session", key("a") && JSON.stringify(sent.pop()) === '{"command":"approve","request":"r1","decision":"accept_session"}');
+check("n denies", key("n") && sent.pop().decision === "decline");
+check("x is not Claude's to take", !key("x") && !sent.length, sent);
+check("2 picks the question's second option",
+  key("2") && JSON.stringify(sent.pop()) === '{"command":"approve","request":"r2","decision":"accept","answers":{"q1":"20s"}}');
+check("4 is past the options and does nothing", !key("4") && !sent.length, sent);
+check("Tab moves the focus to the next request", key("Tab") && v.focus === 1 && /class="brow focus" data-agfocus="1"/.test(bar()), v.focus);
+check("Shift-Tab moves it back", key("Tab", { shiftKey: true }) && v.focus === 0, v.focus);
+key("Tab");
+check("y reaches the approval from a focused question", key("y") && sent.pop().request === "r1");
+let focused = null;
+v.host.querySelector = sel => (sel === '[data-agother="r2"]' ? { focus() { focused = sel; } } : null);
+check("o puts the cursor in the question's own answer", key("o") && focused === '[data-agother="r2"]', focused);
+agentAct("other", { req: "r2", text: "  25s  " });
+check("an own answer is sent trimmed", JSON.stringify(sent.pop()) === '{"command":"approve","request":"r2","decision":"accept","answers":{"q1":"25s"}}');
+check("an empty own answer sends nothing", (agentAct("other", { req: "r2", text: "  " }), !sent.length), sent);
+check("Esc stops the turn", key("Escape") && JSON.stringify(sent.pop()) === '{"command":"interrupt"}');
+check("keys typed into a field are left alone", !key("y", { target: { tagName: "TEXTAREA" } }) && !sent.length, sent);
+check("keys with a modifier are left alone", !key("y", { metaKey: true }) && !sent.length, sent);
+el("settings").hidden = false;
+check("keys are left alone while another view is in front", !key("y") && !sent.length, sent);
+el("settings").hidden = true;
+agentAct("approve", { req: "r1", dec: "accept" });
+check("a click on an answer sends it", sent.pop().decision === "accept");
+agentAct("answer", { req: "r2", opt: "0" });
+check("a click on an option answers with its label", sent.pop().answers.q1 === "30s");
+
+agentEvents([
+  E("approval.resolved", { request: "r1", decision: "accept_session" }),
+  E("tool.end", { turn: "r", item: "p", kind: "command", title: "git push origin x", cwd: "/w", status: "completed", exit_code: 0 }),
+  E("approval.resolved", { request: "r2", decision: null }),
+  E("state", { state: "working" }),
+]);
+check("the bar empties once every request is resolved", el("agv-bar").hidden && bar() === "", bar());
+check("keys answer nothing with nothing pending", !key("y") && !sent.length, sent);
+check("an approved command shows as its tool row", text(open()).includes("Ran git push origin x") && !text(open()).includes("needs approval"), text(open()));
+check("a question answered elsewhere says so", text(open()).includes("Answered Timeout: answered elsewhere, or no longer asked"), text(open()));
+
+v = mount("codex", asking("codex"));
+check("Codex's bar offers its own words and x", text(bar()).includes("Run y Run, and allow git push this session a Decline n Decline and stop x"), text(bar()));
+check("Codex's reason is what the command rests on", text(bar()).includes("Why it asks. So CI reruns."), text(bar()));
+check("x declines and stops for Codex", key("x") && sent.pop().decision === "cancel");
+
+// A request holding two questions sends both answers together.
+SEQ = 0;
+v = mount("codex", [
+  E("turn.start", { turn: "w" }),
+  E("approval.request", { request: "r9", turn: "w", item: "w1", kind: "question", choices: ["accept", "decline"],
+    questions: [question, { id: "q2", header: "Name", question: "Its name?", options: [], other: true, secret: true }] }),
+  E("state", { state: "waiting_input" }),
+]);
+check("the first of two questions shows first", text(bar()).includes("30s or 20s? 1 of 2"), text(bar()));
+key("1");
+check("one answer of two sends nothing yet", !sent.length && text(bar()).includes("Its name? 2 of 2") && bar().includes('type="password"'), text(bar()));
+agentAct("other", { req: "r9", text: "rocket" });
+check("the last answer sends them all", JSON.stringify(sent.pop()) === '{"command":"approve","request":"r9","decision":"accept","answers":{"q1":"30s","q2":"rocket"}}');
+
+// --- queue for Claude, steer for Codex -------------------------------------------
+SEQ = 0;
+const idle = [E("turn.start", { turn: "i" }), E("turn.end", { turn: "i", status: "completed" }), E("state", { state: "idle" })];
+v = mount("claude", idle);
+check("an idle composer sends", el("agv-send").textContent === "Send" && el("agv-stop").hidden, el("agv-send").textContent);
+check("Esc does nothing with no turn running", !key("Escape") && !sent.length, sent);
+agentSubmit("  /fixup now ");
+check("a message to an idle agent starts a turn", JSON.stringify(sent.pop()) === '{"command":"send","text":"/fixup now"}');
+agentSubmit("   ");
+check("an empty message sends nothing", !sent.length, sent);
+agentEvents([E("state", { state: "working" })]);
+check("a busy Claude composer queues", el("agv-send").textContent === "Queue" && el("agv-hint").textContent === "Sent when this turn ends"
+  && !el("agv-stop").hidden, el("agv-send").textContent);
+agentSubmit("and the docs");
+check("a message to a busy Claude is sent to wait its turn", JSON.stringify(sent.pop()) === '{"command":"steer","text":"and the docs"}');
+check("it waits in the composer as queued", !el("agv-queued").hidden && text(el("agv-queued").innerHTML) === "Queued: and the docs", el("agv-queued").innerHTML);
+agentEvents([E("turn.start", { turn: "j" }), E("message", { turn: "j", item: "uj", role: "user", text: "and the docs" })]);
+check("the queued message leaves once Claude takes it", el("agv-queued").hidden && !v.queued.length, v.queued);
+
+v = mount("codex", [E("turn.start", { turn: "k" }), E("message", { turn: "k", item: "uk", role: "user", text: "go" }),
+  E("state", { state: "working" })]);
+check("a busy Codex composer steers", el("agv-send").textContent === "Steer" && el("agv-hint").textContent === "Added to the running turn", el("agv-send").textContent);
+agentSubmit("use 20s");
+check("a message to a busy Codex steers the turn", JSON.stringify(sent.pop()) === '{"command":"steer","text":"use 20s"}' && !v.queued.length, v.queued);
+agentEvents([E("message", { turn: "k", item: "st", role: "user", text: "use 20s" })]);
+check("a steered message shows in the turn, marked", /class="um steer"/.test(open()) && text(open()).includes("steered the running turn"), open());
+
+// --- the composer's pickers and skills -------------------------------------------
+agentAct("model", { value: "m2" });
+check("the model picker sends set_model", JSON.stringify(sent.pop()) === '{"command":"set_model","model":"m2"}');
+agentAct("mode", { value: "never|read-only" });
+check("Codex's mode is an approval policy and a sandbox",
+  JSON.stringify(sent.pop()) === '{"command":"set_mode","mode":{"approval_policy":"never","sandbox":"read-only"}}');
+el("agv-in").value = "$fi";
+agentRenderSkills();
+check("Codex skills come up on $", !el("agv-skills").hidden && text(el("agv-skills").innerHTML) === "Skills $fixup Fix comments", el("agv-skills").innerHTML);
+el("agv-in").value = "/fi";
+agentRenderSkills();
+check("Codex skills do not come up on /", el("agv-skills").hidden);
+v = mount("claude", idle);
+agentAct("mode", { value: "plan" });
+check("Claude's mode is a permission mode", JSON.stringify(sent.pop()) === '{"command":"set_mode","mode":{"permission_mode":"plan"}}');
+el("agv-in").value = "/";
+agentRenderSkills();
+check("Claude skills come up on /", text(el("agv-skills").innerHTML) === "Skills /pr Open a PR /fixup Fix comments", el("agv-skills").innerHTML);
+agentAct("skill", { skill: "pr" });
+check("picking a skill fills it in", el("agv-in").value === "/pr ", el("agv-in").value);
+
+// --- Codex's usage, the fixture and Settings -------------------------------------
+SEQ = 0;
+v = mount("codex", [E("turn.start", { turn: "u" }),
+  E("usage", { turn: "u", tokens: { total: 900000 }, last: { total: 25800 }, context_window: 258000 }),
+  E("usage", { limits: { primary: { used_percent: 91, window_minutes: 300 }, secondary: { used_percent: 12, window_minutes: 10080 } } }),
+  E("turn.end", { turn: "u", status: "completed" })]);
+check("Codex's usage is the context and the plan's limits", text(el("agv-usage").innerHTML) === "ctx 10% 5h 91% wk 12%"
+  && /pct bad/.test(el("agv-usage").innerHTML), el("agv-usage").innerHTML);
+check("a Codex turn line names the limit it left", text(open()).includes("5h 91%"), text(open()));
+for (const agent of ["claude", "codex"]) {
+  openAgentFixture(agent);
+  const m = AGENT_VIEW.m;
+  check(`the ${agent} fixture opens stopped on two requests`, m.state === "waiting_approval" && agentPending(m).length === 2
+    && m.turns.length === 3, [m.state, agentPending(m).length]);
+  agentCommand = c => agentEvents(agentFixtureReply(AGENT_VIEW, c));
+  key("y");
+  key("1");
+  check(`the ${agent} fixture answers both`, !agentPending(AGENT_VIEW.m).length && AGENT_VIEW.m.state === "working", AGENT_VIEW.m.state);
+  key("Escape");
+  check(`the ${agent} fixture stops on Esc`, AGENT_VIEW.m.state === "idle" && agentCurrent(AGENT_VIEW.m).status === "interrupted", AGENT_VIEW.m.state);
+  agentCommand = c => sent.push(c);
+}
+check("Settings lists the view's keys while it can be opened", text(shortcutsPane()).includes("Stop the agent's turn Agent view Esc"), text(shortcutsPane()));
+agentViewOn = () => false;
+check("Settings hides the view's keys while it cannot be opened", !text(shortcutsPane()).includes("Agent view"), text(shortcutsPane()));
