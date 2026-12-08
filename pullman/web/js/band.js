@@ -155,6 +155,8 @@ function renderWorkPrefix() {
 // A switch reaches only a Claude started after it, so the board restarts each
 // running session once it is at rest, and the chip says how far that got.
 const ACCOUNT_STALE = 35 * 60;
+// The plan's limit windows by their short name, shortest first.
+const ACCOUNT_WINDOWS = [["5h", "five_hour"], ["wk", "seven_day"]];
 const ACCOUNT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const ACCOUNT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // Any other type on a read profile means the subscription ran out. Empty means unread.
@@ -291,8 +293,8 @@ function accountLoginRow(out) {
 function codexRow(c, t) {
   const l = c.limits || {};
   const stale = !!l.updated_at && t - l.updated_at > ACCOUNT_STALE;
-  const ws = [["5h", l.five_hour], ["wk", l.seven_day]].filter(([, w]) => w)
-    .map(([key, w]) => [key, accountWindow(w, t)]);
+  const ws = ACCOUNT_WINDOWS.filter(([, name]) => l[name])
+    .map(([key, name]) => [key, accountWindow(l[name], t)]);
   const out = ws.map(([, w]) => w).find(w => w.pct >= 100);
   const plan = c.plan_type ? `<span class="plan">${esc(c.plan_type)}</span>` : "";
   const tag = out ? `<span class="tag out">out</span>` : "";

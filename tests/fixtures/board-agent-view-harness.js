@@ -48,13 +48,16 @@ agentAct("fold", { key: "c1", open: "0" });
 check("an opened command shows its output and directory", open().includes("boom") && open().includes("in /w"), open());
 agentEvents([
   E("notice", { level: "warning", text: "Model set to `m2`." }),
-  E("usage", { turn: "t1", tokens: { total: 50000 }, cost_usd: 0.42, total_cost_usd: 1.5, context_window: 200000 }),
+  E("usage", { turn: "t1", last: { total: 50000 } }),
+  E("usage", { limits: { seven_day: { used_percentage: 72, resets_at: null } } }),
+  E("usage", { turn: "t1", tokens: { total: 150000 }, cost_usd: 0.42, total_cost_usd: 1.5, context_window: 200000 }),
   E("message", { turn: "t1", item: "m2", role: "assistant", text: "Done, all green." }),
   E("turn.end", { turn: "t1", status: "completed" }),
   E("state", { state: "idle" }),
 ]);
 check("a notice shows in the turn", /agquiet warning/.test(open()) && open().includes("<code>m2</code>"), open());
-check("Claude's usage is the context and the cost", text(el("agv-usage").innerHTML) === "ctx 25% cost $1.50", text(el("agv-usage").innerHTML));
+check("Claude's usage is the context of its last request, the cost and its limits, the turn's total left out",
+  text(el("agv-usage").innerHTML) === "ctx 25% cost $1.50 wk 72%" && /pct warn/.test(el("agv-usage").innerHTML), el("agv-usage").innerHTML);
 check("an idle agent says it is ready", text(el("agv-note").innerHTML) === "idle Ready for a message", text(el("agv-note").innerHTML));
 agentEvents([E("notice", { level: "error", text: "lost the connection" })]);
 check("a notice between turns shows under the last one", /agquiet error/.test(open()) && open().includes("lost the connection"), open());
@@ -316,13 +319,22 @@ check("picking a skill fills it in", el("agv-in").value === "/pr ", el("agv-in")
 
 // --- Codex's usage, the fixture and Settings -------------------------------------
 SEQ = 0;
-v = mount("codex", [E("turn.start", { turn: "u" }),
+const later = now() + 3600;
+v = mount("codex", [
+  E("usage", { limits: { plan: "pro", five_hour: { used_percentage: 87, resets_at: later }, seven_day: { used_percentage: 12, resets_at: later } } }),
+  E("turn.start", { turn: "u" }),
   E("usage", { turn: "u", tokens: { total: 900000 }, last: { total: 25800 }, context_window: 258000 }),
-  E("usage", { limits: { primary: { used_percent: 91, window_minutes: 300 }, secondary: { used_percent: 12, window_minutes: 10080 } } }),
-  E("turn.end", { turn: "u", status: "completed" })]);
-check("Codex's usage is the context and the plan's limits", text(el("agv-usage").innerHTML) === "ctx 10% 5h 91% wk 12%"
-  && /pct bad/.test(el("agv-usage").innerHTML), el("agv-usage").innerHTML);
-check("a Codex turn line names the limit it left", text(open()).includes("5h 91%"), text(open()));
+  E("usage", { limits: { plan: "pro", five_hour: { used_percentage: 91, resets_at: later }, seven_day: { used_percentage: 12, resets_at: later } } }),
+  E("turn.end", { turn: "u", status: "completed" }),
+  E("turn.start", { turn: "w" }),
+  E("usage", { limits: { plan: "pro", five_hour: { used_percentage: 3, resets_at: later + 18000 }, seven_day: { used_percentage: 13, resets_at: later } } }),
+  E("turn.end", { turn: "w", status: "completed" })]);
+check("Codex's usage is the context and the plan's limits", text(el("agv-usage").innerHTML) === "ctx 10% 5h 3% wk 13%", el("agv-usage").innerHTML);
+check("a Codex turn says how much of the shortest limit it used", agentTurnSpend(v.m.turns[0]) === "5h +4%", agentTurnSpend(v.m.turns[0]));
+check("a turn line counts a window that reset during the turn from the reset", text(open()).includes("5h +3%"), text(open()));
+agentEvents([E("usage", { limits: { five_hour: { used_percentage: 95, resets_at: later }, seven_day: { used_percentage: 100, resets_at: now() - 60 } } })]);
+check("a limit near its end reads as the accounts row reads it, and one past its reset is empty",
+  text(el("agv-usage").innerHTML) === "ctx 10% 5h 95% wk 0%" && /pct bad/.test(el("agv-usage").innerHTML), el("agv-usage").innerHTML);
 for (const agent of ["claude", "codex"]) {
   openAgentFixture(agent);
   const m = AGENT_VIEW.m;
