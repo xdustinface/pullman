@@ -318,10 +318,10 @@ function heldTrunkRedClaims(named) {
 
 /* Converge stops that only a person can clear, and what that person does. */
 const CONVERGE_FAILED = {
-  "base-conflict": "converge stopped: its base moved and conflicts, rebase the branch",
-  "fix-failed": "converge stopped: its fixer died, check the worktree",
-  "gate-failed": "converge stopped: its gate agent died, check the worktree",
-  "verdict-failed": "converge stopped: its verdict agent died, check the worktree",
+  "base-conflict": "converge stopped: conflicts with its base, rebase it",
+  "fix-failed": "converge stopped: fixer died, check the worktree",
+  "gate-failed": "converge stopped: gate agent died, check the worktree",
+  "verdict-failed": "converge stopped: verdict agent died, check the worktree",
 };
 
 function wfDisplay(number) {
