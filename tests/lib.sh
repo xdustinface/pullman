@@ -169,6 +169,7 @@ chmod +x "$PULLMAN_TEST_HOME"/bin/*
 # The real zmx, codex and claude are taken off PATH, not just shadowed: a
 # directory that holds one is replaced by a mirror of its other entries. A test
 # must never reach a real session, an agent's login or its quota.
+_PULLMAN_MIRRORS=""
 _pullman_path="$PULLMAN_TEST_HOME/bin"
 _pullman_seen=":"
 IFS=: read -r -a _pullman_dirs <<<"$PATH"
@@ -184,13 +185,36 @@ for _pullman_dir in "${_pullman_dirs[@]}"; do
         if [ -z "$_pullman_mirror" ]; then
             _pullman_mirror="$(mktemp -d "$PULLMAN_TEST_HOME/path.XXXXXX")"
             ln -s "$_pullman_dir"/* "$_pullman_mirror/"
+            _PULLMAN_MIRRORS="$_PULLMAN_MIRRORS$_pullman_dir=$_pullman_mirror
+"
         fi
         rm -f "$_pullman_mirror/$_pullman_tool"
     done
     _pullman_path="$_pullman_path:${_pullman_mirror:-$_pullman_dir}"
 done
-export PATH="$_pullman_path"
+export PATH="$_pullman_path" _PULLMAN_MIRRORS
 unset _pullman_path _pullman_seen _pullman_dirs _pullman_dir _pullman_mirror _pullman_tool _pullman_var
+
+# A login shell (`bash -lc`, which sessions and gates run in) gets the machine's
+# PATH back from /etc/profile. This profile swaps each mirrored directory back
+# to its mirror and puts the sandbox's directories first again.
+cat >"$HOME/.bash_profile" <<'EOF'
+_pullman_first=""
+_pullman_rest=""
+IFS=: read -r -a _pullman_dirs <<<"$PATH"
+for _pullman_dir in "${_pullman_dirs[@]}"; do
+    while IFS= read -r _pullman_mirror; do
+        case "$_pullman_mirror" in "$_pullman_dir="*) _pullman_dir="${_pullman_mirror#*=}" ;; esac
+    done <<<"$_PULLMAN_MIRRORS"
+    case ":$_pullman_first:$_pullman_rest:" in *":$_pullman_dir:"*) continue ;; esac
+    case "$_pullman_dir/" in
+    "$PULLMAN_TEST_HOME"/*) _pullman_first="$_pullman_first:$_pullman_dir" ;;
+    *) _pullman_rest="$_pullman_rest:$_pullman_dir" ;;
+    esac
+done
+PATH="${_pullman_first#:}$_pullman_rest"
+unset _pullman_first _pullman_rest _pullman_dirs _pullman_dir _pullman_mirror
+EOF
 
 # Returns the real <tool> the machine has, or nothing.
 _pullman_real() {
