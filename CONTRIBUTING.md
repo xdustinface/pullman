@@ -1,0 +1,77 @@
+# Contributing to Pullman
+
+Thanks for your interest in Pullman. This guide covers the local setup, the checks a change has to pass and the rules the code follows.
+
+By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report a security problem privately as [SECURITY.md](SECURITY.md) describes, never in a public issue.
+
+## Prerequisites
+
+- Python 3.11 or newer. Pullman uses the standard library only, so there is nothing to install for it to run.
+- `git` and the [GitHub CLI](https://cli.github.com/) (`gh`).
+- Node.js 22 or newer. The tests run the page's JavaScript under node.
+- [zmx](https://github.com/neurosnap/zmx) for the tests that drive a real session backend (`tests/board-backends-test.sh` and `tests/board-two-boards-test.sh`).
+- [Codex](https://github.com/openai/codex) (`npm install -g @openai/codex`) for the test that checks the agent driver's fixtures against its schema.
+- [pre-commit](https://pre-commit.com/) for the lint hooks.
+
+## Setup
+
+Clone the repository, then install the hooks from inside the clone:
+
+```sh
+pre-commit install --hook-type pre-commit --hook-type pre-push
+```
+
+To run the board from the clone, start it from inside the checkout of the project it should watch:
+
+```sh
+cd ~/src/rocket
+python3 ~/src/pullman            # the clone's root __main__.py
+~/src/pullman/bin/pullman        # the launcher, also through a symlink
+```
+
+`python3 -m pip install -e .` installs the `pullman` command from the clone, and `python3 -m pullman` then works from anywhere. The board reads the project's `.pullman.toml`, or `~/.config/pullman/<repo>.toml` for a project that keeps no file of its own. [`pullman/board.example.toml`](pullman/board.example.toml) lists every key.
+
+`?fixture=1` on the page URL loads made-up demo data, so the page also opens straight from disk without a server.
+
+## Tests
+
+The tests are the shell scripts `tests/board*-test.sh`. Each one sources `tests/lib.sh`, which seals the run off from your machine: a temporary `HOME`, state directory and temp directory, and a fake `zmx`. A test never touches your real boards or sessions.
+
+```sh
+bash tests/run.sh                      # every script
+bash tests/run.sh board-routes-test.sh # one script
+pytest tests                           # the same scripts as pytest cases
+pytest tests -k routes                 # select by name
+```
+
+A missing tool, such as `node`, `zmx` or `codex`, makes a check skip. `PULLMAN_TEST_STRICT=1` turns every skip into a failure, and CI runs that way. `pytest tests` and the pre-push hook always run strict, so they pass only with node, zmx and Codex installed. `bash tests/run.sh` without `PULLMAN_TEST_STRICT` is the only run that skips a missing tool.
+
+## Lint
+
+pre-commit runs `ruff check`, `ruff format --check` and `shellcheck` on each commit, and the whole test suite on push. Run everything CI runs before you open a pull request:
+
+```sh
+pre-commit run --all-files --hook-stage pre-push
+```
+
+## How the code is put together
+
+- **Standard library only.** Pullman has no runtime dependencies. Do not add one.
+- **Relative imports.** The package imports itself with relative imports only, so it runs the same from the clone and from an install.
+- **Package data.** Files the code reads at run time (`web/`, `prompts/`, `shell/`, `attach-session.sh`, `board.example.toml`) sit inside the `pullman` package and are listed as package data in `pyproject.toml`. A new file of that kind needs an entry there too.
+- **No build step for the page.** The page is `pullman/web/index.html` (markup only), `pullman/web/board.css` and classic scripts in `pullman/web/js/`, loaded in order by plain `<script src>` tags. Their top-level names are globals shared across the files. `web/js/fixture.js` loads only with `?fixture=1`.
+- **Content-Security-Policy.** The server sends `script-src 'self'`. So no inline `<script>` and no `on…=` attribute, in the markup or in HTML the scripts build. Escape any text that comes from GitHub or from a session before it reaches the page.
+- **Every feature is optional.** A feature whose config section is absent is not drawn and runs no command.
+- **Tests go through the public surface.** A page test loads `pullman/web/js/*.js` through `tests/fixtures/load-page.js` and stubs a page name by assigning to it, never by redeclaring it.
+
+## Commits and pull requests
+
+- One topic per pull request, on its own branch.
+- Commit messages, branch names and pull request titles use [Conventional Commits](https://www.conventionalcommits.org/) with one of these types: `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `refactor`, `test`. A check enforces the type on the pull request title.
+- Keep the subject at about 50 characters and never over 72. Say what the change does, and leave the how and why for the body.
+- Add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for a change a user would notice.
+- Pull requests are squash-merged, so the title becomes the commit on `main`.
+
+## License
+
+Pullman is licensed under the [Apache License 2.0](LICENSE). A contribution you submit is licensed under the same terms, as section 5 of the license describes.

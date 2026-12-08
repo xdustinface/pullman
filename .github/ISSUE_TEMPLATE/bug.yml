@@ -1,0 +1,59 @@
+name: Bug report
+description: Something on the board is wrong, missing or broken.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. For a security problem, use the private reporting link instead, as SECURITY.md describes.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start the board in a checkout of acme/rocket.
+        2. Open a pull request whose check fails.
+        3. The card shows ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Pullman version
+      description: The release, or the commit if you run from a clone (`git rev-parse --short HEAD`).
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Linux
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Python version and browser
+      placeholder: Python 3.13, Firefox 140
+  - type: textarea
+    id: config
+    attributes:
+      label: Config
+      description: The relevant sections of your `.pullman.toml`. Remove anything private first.
+      render: toml
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Output from the terminal that runs the board, or errors from the browser console.
+      render: text

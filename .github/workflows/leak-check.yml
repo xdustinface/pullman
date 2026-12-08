@@ -1,0 +1,64 @@
+name: Leak check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$tarball" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/$tarball"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$tarball" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          echo "$RUNNER_TEMP/gitleaks" >>"$GITHUB_PATH"
+      - name: gitleaks
+        run: gitleaks dir --no-banner --redact --config .gitleaks.toml .
+      # The terms are private, so they are masked before anything runs and only the
+      # files that hold one are named. A pull request from a fork gets no secrets.
+      - name: Denylisted terms
+        env:
+          LEAK_DENYLIST: ${{ secrets.LEAK_DENYLIST }}
+        run: |
+          if [ -z "$LEAK_DENYLIST" ]; then
+            echo "::notice::LEAK_DENYLIST is not set, so the denylist check is skipped"
+            exit 0
+          fi
+          terms="$RUNNER_TEMP/denylist"
+          # A blank line would be an empty pattern, which matches every line.
+          printf '%s\n' "$LEAK_DENYLIST" | tr -d '\r' | grep -v '^[[:space:]]*$' >"$terms" || true
+          while IFS= read -r term; do echo "::add-mask::$term"; done <"$terms"
+          if [ ! -s "$terms" ]; then
+            echo "::notice::LEAK_DENYLIST holds no terms, so the denylist check is skipped"
+            exit 0
+          fi
+          status=0
+          if names="$(git ls-files | grep -i -F -f "$terms")"; then
+            echo "::error::File names that hold a denylisted term:"
+            printf '%s\n' "$names"
+            status=1
+          fi
+          if files="$(git grep -I -i -l -F -f "$terms")"; then
+            echo "::error::Files whose content holds a denylisted term:"
+            printf '%s\n' "$files"
+            status=1
+          fi
+          exit "$status"

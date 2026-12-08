@@ -1,0 +1,15 @@
+# The default rules, minus false positives in files whose content is known.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Third-party code shipped as is, minified"
+paths = ['''(^|/)pullman/web/vendor/''']
+
+[[allowlists]]
+description = "Made-up lease keys and waiter ids in the demo data"
+targetRules = ["generic-api-key"]
+regexes = [
+  '''^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$''',
+  '''^waiter-[0-9]+$''',
+]

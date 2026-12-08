@@ -1,0 +1,4 @@
+# GitHub adds a "Report a security vulnerability" link to the issue chooser on its
+# own, because the repo has a SECURITY.md and private vulnerability reporting is on.
+# A link here would need the repo's absolute URL, which changes when it moves.
+blank_issues_enabled: false
