@@ -787,7 +787,7 @@ if not {"rocket-cl-7", "rocket-pr-4"} <= set(board.facts(time.time())):
 joined.stop()
 print("ok")'
 
-probe "the board streams a session's history then its live events, runs each command through its route, and the card waits on the driver's state" '
+probe "the board streams a session's history then its live events, runs each command and a move through its route, and the card waits on the driver's state" '
 import http.client, threading, types
 from pullman import attention, server, sessions, workflow_poll
 sessions.adopt("rocket")
@@ -868,10 +868,15 @@ for command in commands:
 if [c[0] for c in stub.calls] != [c["command"] for c in commands] or stub.calls[0] != ("send", "go", "check"):
     raise SystemExit("the driver got " + repr(stub.calls))
 for body, want in (({"session": "rocket-pr-3", "command": "open", "cwd": "/"}, 409), ({"session": "rocket-pr-3", "command": "history"}, 409),
-                   ({"session": "rocket-pr-9", "command": "stop"}, 409), ({"session": "../x", "command": "stop"}, 400)):
+                   ({"session": "rocket-pr-9", "command": "stop"}, 409), ({"session": "../x", "command": "stop"}, 400),
+                   ({"session": "rocket-pr-3", "command": "move", "view": "tui"}, 400),
+                   ({"session": "rocket-ask", "command": "move", "view": "agent"}, 409)):
     status, answer = post(body)
     if status != want or "error" not in answer:
         raise SystemExit(repr(body) + " answered " + repr((status, answer)))
+status, answer = post({"session": "rocket-pr-3", "command": "move", "view": "agent"})
+if (status, answer.get("view")) != (200, "agent") or len(stub.calls) != len(commands):
+    raise SystemExit("a session already in the agent view moved: " + repr((status, answer)))
 post({"session": "rocket-pr-2", "command": "stop"})
 httpd.shutdown()
 print("ok")'
@@ -941,6 +946,8 @@ working.backends.current = lambda: engine
 toolbox = config.ActionsConfig(config.ACTION_PRESETS["claude-toolbox"])
 pulls = [{"number": 7, "branch": "feat/x", "base": "dev", "state": "OPEN"}]
 settings.set_session_view("agent")
+# Settings are kept in the state directory, so a model an earlier probe chose is dropped.
+settings.set_model(None)
 
 def press(action, force=False, board=None, cwd=WORK):
     payload = {"pr": "7", "action": action, "force": force}
@@ -985,7 +992,7 @@ except ActionError:
     pass
 print("ok")'
 
-probe "with the agent view chosen, open, rebase, review, fix and converge start and drive Claude through a driver, as the terminal launch would, and a message resumes an exited one unless another session holds its worktree" "$LAUNCH"'
+probe "with the agent view chosen, open, rebase, review, fix and converge start and drive Claude through a driver, as the terminal launch would, and an exited one resumes unless another session holds its worktree" "$LAUNCH"'
 launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
 settings.set_model("haiku")
 settings.set_prompts("on")
@@ -1036,7 +1043,7 @@ converge.stop()
 saved = launching._conversation_path(WORK, ran)
 saved.parent.mkdir(parents=True, exist_ok=True)
 saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
-pr_sessions.reopen_in_driver(WORK, "rocket-pr-7-converge", engine, board)
+pr_sessions.switch_view(WORK, "rocket-pr-7-converge", "agent", engine, board)
 back = board.running("rocket-pr-7-converge")
 if back is None or back.conversation != ran or flag(started()[-1]["argv"], "--resume") != ran:
     raise SystemExit("a message to the exited converge started " + repr(started()[-1]["argv"]))
@@ -1044,17 +1051,11 @@ saved = launching._conversation_path(WORK, cid)
 saved.parent.mkdir(parents=True, exist_ok=True)
 saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
 try:
-    pr_sessions.reopen_in_driver(WORK, "rocket-pr-7", engine, board)
+    pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", engine, board)
     raise SystemExit("main resumed beside the converge in its worktree")
 except ActionError as exc:
     if "converge session works in that worktree" not in str(exc):
         raise SystemExit("the refusal of main was " + str(exc))
-for name, live in (("rocket-pr-9", Engine()), ("rocket-pr-7", type("Held", (Engine,), {"exists": lambda self, n: True})())):
-    try:
-        pr_sessions.reopen_in_driver(WORK, name, live, board)
-        raise SystemExit(name + " was reopened")
-    except ActionError:
-        pass
 back.stop()
 board.end("rocket-pr-7-review")
 print("ok")'
@@ -1114,6 +1115,93 @@ stub.now = "idle"
 working.backlog_action({"action": "run", "subject": "pr-7"}, board)
 if stub.calls != [("steer", "first"), ("send", "second")] or backlog.load("pr-7")["items"]:
     raise SystemExit("the session got " + repr(stub.calls))
+print("ok")'
+
+# A terminal backend that holds sessions, and records when each starts and ends.
+TERMINALS='
+class Term(Engine):
+    def __init__(self, screen=""):
+        super().__init__()
+        self.held, self.lines, self.order, self.text = {}, [], [], screen
+    def exists(self, name): return name in self.held
+    def launched(self, name): return (self.held.get(name), None)
+    def screen(self, name): return self.text
+    def kill_and_wait(self, name):
+        self.order.append(("ended", name, len(started())))
+        self.held.pop(name, None)
+    def ensure(self, pr, where, command, kind):
+        name = sessions.session_name(pr, kind)
+        # The driver must be gone before the terminal starts on its conversation.
+        self.order.append(("started", name, released(name)))
+        self.held[name] = where
+        self.lines.append(command)
+        return name, True
+'
+
+probe "Open in terminal and Open in agent view move a Claude session on its conversation, never with two processes on it" "$LAUNCH$TERMINALS"'
+launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
+board = Drivers({"claude": {"timeout": 5}})
+term = Term()
+press("open", board=board)
+cid = workflow.claude_id("7", "main")
+saved = launching._conversation_path(WORK, cid)
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
+settled(board.running("rocket-pr-7"), "idle")
+pr_sessions.switch_view(WORK, "rocket-pr-7", "terminal", term, board)
+if board.running("rocket-pr-7") or term.order != [("started", "rocket-pr-7", True)] or f"--resume {cid}" not in term.lines[0]:
+    raise SystemExit("to the terminal: " + repr(term.order) + " " + repr(term.lines))
+if board.describe("rocket-pr-7") != {"view": "terminal"} or workflow.claude_id("7", "main") != cid:
+    raise SystemExit("the terminal session reads as " + repr(board.describe("rocket-pr-7")))
+pr_sessions.switch_view(WORK, "rocket-pr-7", "terminal", term, board)
+if len(term.lines) != 1:
+    raise SystemExit("a session already in the terminal was started again")
+try:
+    pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board)
+    raise SystemExit("a busy terminal was ended without asking")
+except ActionError as exc:
+    if not exc.retry or "rocket-pr-7" not in term.held:
+        raise SystemExit("the refusal was " + str(exc))
+before = len(started())
+pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, force=True)
+back = board.running("rocket-pr-7")
+if term.order[-1] != ("ended", "rocket-pr-7", before) or len(started()) != before + 1 or "rocket-pr-7" in term.held:
+    raise SystemExit("to the agent view: " + repr(term.order))
+if back is None or back.conversation != cid or flag(started()[-1]["argv"], "--resume") != cid:
+    raise SystemExit("the agent view resumed " + repr(started()[-1]["argv"]))
+pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board)
+if len(started()) != before + 1:
+    raise SystemExit("a session already in the agent view was started again")
+for name, view in (("rocket-pr-9", "agent"), ("rocket-ask", "agent"), ("rocket-pr-7", "tui")):
+    try:
+        pr_sessions.switch_view(WORK, name, view, term, board)
+        raise SystemExit(name + " moved to " + view)
+    except ActionError:
+        pass
+back.stop()
+print("ok")'
+
+probe "a Codex session moves both ways on its thread, with the board environment" "$LAUNCH$TERMINALS"'
+from pullman import agents
+thread = "0b9e6a52-3c1d-7e4f-9a2b-5c8d7e6f1a20"
+day = agents._sessions_dir() / "2026" / "12" / "01"
+day.mkdir(parents=True, exist_ok=True)
+(day / f"rollout-2026-12-01T10-00-00-{thread}.jsonl").write_text(json.dumps({"type": "session_meta", "payload": {"id": thread, "cwd": str(WORK)}}) + "\n")
+workflow.set_claude_id("7", "main", agents.CODEX_PREFIX + thread)
+board = Drivers({"codex": argvs("resume")})
+term = Term()
+term.held["rocket-pr-7"] = WORK
+pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, force=True)
+driver = board.running("rocket-pr-7")
+resumed = request("thread/resume")["params"]
+if driver is None or resumed["threadId"] != thread or resumed["config"].get("shell_environment_policy.set.PULLMAN_BOARD") != "rocket":
+    raise SystemExit("the agent view resumed " + repr(resumed))
+if term.order != [("ended", "rocket-pr-7", 0)] or workflow.claude_id("7", "main") != agents.CODEX_PREFIX + thread:
+    raise SystemExit("the terminal was not ended first: " + repr(term.order))
+pr_sessions.switch_view(WORK, "rocket-pr-7", "terminal", term, board, force=True)
+line = term.lines[-1]
+if board.running("rocket-pr-7") or " resume " not in f" {line} " or not line.endswith(thread) or "PULLMAN_BOARD=rocket" not in line:
+    raise SystemExit("the terminal ran " + line)
 print("ok")'
 
 probe "a running session stays in its view, and a new one follows Settings" "$LAUNCH"'

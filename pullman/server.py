@@ -70,8 +70,8 @@ from .actions.pr_sessions import (
     dismiss_sessions,
     live_sessions,
     park_sessions,
-    reopen_in_driver,
     session_action,
+    switch_view,
 )
 from .actions.preferences import settings_action
 from .actions.queue import reprioritize
@@ -1185,19 +1185,28 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _agent_command(self, payload: dict) -> None:
         """Runs one of the page's commands on a driver session and answers its result.
 
-        A message to a session whose agent exited resumes its conversation first.
+        A message to a session whose agent exited resumes its conversation first. `move` moves
+        the session to the view it names, on the same conversation.
         """
         name = self._wanted_session(payload.get("session", ""))
-        drivers = self.server.drivers
-        if payload.get("command") == "send" and drivers.running(name) is None:
-            board = self.server.board
-            reopen_in_driver(board.cfg.repo_root, name, backends.current(), drivers)
+        drivers, engine, board = self.server.drivers, backends.current(), self.server.board
+        command = payload.get("command")
+        if command == "move":
+            view, force = str(payload.get("view") or ""), bool(payload.get("force"))
+            switch_view(board.cfg.repo_root, name, view, engine, drivers, force)
+            board.forget_sessions()
+            self._json(HTTPStatus.OK, {"ok": True, "session": name, **drivers.describe(name)})
+            return
+        if command == "send" and drivers.running(name) is None:
+            if engine.exists(name):
+                raise ActionError("that session runs in a terminal now, open it there", 409)
+            switch_view(board.cfg.repo_root, name, "agent", engine, drivers)
             board.forget_sessions()
         try:
             result = drivers.command(name, payload)
         except AgentError as exc:
             raise ActionError(str(exc), HTTPStatus.CONFLICT) from exc
-        if payload.get("command") in AGENT_ANSWERS:
+        if command in AGENT_ANSWERS:
             self.server.attention.rearm(name, time.time())
         self._json(HTTPStatus.OK, {"ok": True, "result": result})
 
