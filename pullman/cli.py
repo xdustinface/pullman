@@ -63,6 +63,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     state_dir = commands.state_dir_of(cfg, args.state_dir)
+    # Before the pool lock, which would otherwise create the root with the umask.
+    try:
+        if state.private_dir(state.state_root()):
+            print(f"pullman: made {state.state_root()} private (mode 0700)", file=sys.stderr)
+    except OSError as exc:
+        print(f"pullman: cannot use the state directory: {exc}", file=sys.stderr)
+        return 2
     # Claimed only when serving, so `--dump-state` is never blocked by a running board.
     # The session pool is locked before the state directory is adopted: `--state-dir`
     # cannot move it, a reaped session cannot be recovered, and claiming it moves a
@@ -94,6 +101,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"pullman: cannot use the state directory: {exc}", file=sys.stderr)
         return 2
     print(f"pullman: state in {report.dir}", file=sys.stderr)
+    if report.tightened:
+        print(f"pullman: made {report.dir} private (mode 0700)", file=sys.stderr)
     if report.carried:
         print(
             f"pullman: carried forward {', '.join(report.carried)} from "

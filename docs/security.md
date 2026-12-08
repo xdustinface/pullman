@@ -60,7 +60,7 @@ On top of that, the page escapes every value it draws from the snapshot. A link 
 
 - **`board.lock`** in the state directory is mode `0600`, because it records the URL with its token.
 - **The temp directory**, `$TMPDIR/pullman-<uid>/`, is created `0700`. The board refuses to use it if it is not a directory owned by you that nobody else can write to, since on a shared temp folder another user could create it first and read what the board writes there.
-- **The state directory** holds your saved prompts, review verdicts and conversation ids. It is created with your umask, like any other directory you create.
+- **The state directory** holds your saved prompts, review verdicts and conversation ids. It and the state root above it are created `0700`. One that already exists and is more open is tightened to `0700` on start, and the board says so. The board refuses to start if another user owns either. Files inside keep their modes, since nobody else can reach them through a private directory. A symlinked state directory is checked and tightened at its target.
 - **Terminal traces** record every byte a session's terminal sends, which can include secrets. They are off unless you set `PULLMAN_TRACE=1`.
 
 ## The config is code

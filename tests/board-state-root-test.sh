@@ -107,4 +107,57 @@ for case in \
 	[ "$got" = "$want" ] && pass "$what" || fail "$what (got: $got)"
 done
 
+
+# Other users must not read saved prompts, verdicts or conversation ids.
+WORK=$(mktemp -d)
+private_py() {
+	PYTHONPATH="$BOARD" PULLMAN_STATE_ROOT="$WORK/root" python3 -c "
+import os, pathlib, stat
+from pullman import state
+work = pathlib.Path('$WORK')
+mode = lambda p: oct(stat.S_IMODE(p.stat().st_mode))
+$1" 2>&1
+}
+out=$(private_py "
+fresh = state.private_dir(state.state_root())
+report = state.adopt(state.default_dir('probe'))
+print(fresh, mode(state.state_root()), mode(report.dir), report.created, report.tightened)")
+[ "$out" = "False 0o700 0o700 True False" ] \
+	&& pass "a new state root and state directory are created 0700" || fail "fresh: $out"
+
+out=$(private_py "
+(work / 'open').mkdir(mode=0o755)
+os.chmod(work / 'open', 0o755)
+(work / 'open' / 'todos.json').write_text('[]')
+os.chmod(work / 'open' / 'todos.json', 0o644)
+report = state.adopt(work / 'open')
+print(report.tightened, mode(work / 'open'), mode(work / 'open' / 'todos.json'))")
+[ "$out" = "True 0o700 0o644" ] \
+	&& pass "an existing 0755 state directory is tightened, and the files in it are left alone" \
+	|| fail "tighten: $out"
+
+# Another user's directory cannot be made without root, so this process is told it
+# runs as a different uid: the directory it finds is then owned by someone else.
+out=$(private_py "
+(work / 'foreign').mkdir(mode=0o755)
+real = os.getuid()
+os.getuid = lambda: real + 1
+try:
+    state.adopt(work / 'foreign'); print('ACCEPTED')
+except PermissionError:
+    print('refused', mode(work / 'foreign'))")
+[ "$out" = "refused 0o755" ] \
+	&& pass "a state directory another user owns is refused and left as it is" || fail "foreign: $out"
+
+out=$(private_py "
+(work / 'target').mkdir(mode=0o755)
+os.chmod(work / 'target', 0o755)
+(work / 'link').symlink_to(work / 'target')
+report = state.adopt(work / 'link')
+print(report.tightened, mode(work / 'target'), (work / 'link').is_symlink())")
+[ "$out" = "True 0o700 True" ] \
+	&& pass "a symlinked state directory has its target tightened, and the link stays" \
+	|| fail "symlink: $out"
+rm -rf "$WORK"
+
 finish

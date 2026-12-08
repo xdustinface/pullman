@@ -13,6 +13,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -86,6 +87,23 @@ class StateReport:
     dir: Path
     created: bool
     carried: tuple[str, ...]
+    tightened: bool = False
+
+
+def private_dir(path: Path) -> bool:
+    """Creates `path` 0700, or makes an existing one 0700. Returns whether it was tightened.
+
+    Raises `PermissionError` when another user owns the directory. A symlink is
+    followed, so the mode checked and changed is its target's.
+    """
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    held = path.stat()
+    if held.st_uid != os.getuid():
+        raise PermissionError(f"{path} is owned by another user, so the board will not use it")
+    if not stat.S_IMODE(held.st_mode) & 0o077:
+        return False
+    path.chmod(0o700)
+    return True
 
 
 def default_dir(name: str) -> Path:
@@ -101,14 +119,14 @@ def adopt(state_dir: Path, legacy_root: Path | None = None) -> StateReport:
     """
     state_dir = Path(state_dir).expanduser()
     created = not state_dir.exists()
-    state_dir.mkdir(parents=True, exist_ok=True)
+    tightened = private_dir(state_dir)
     carried = _carry_forward(state_dir, legacy_root) if legacy_root else ()
     todos.STATE_DIR = state_dir
     workflow.WORKFLOW_DIR = state_dir / WORKFLOW_SUBDIR
     backlog.BACKLOG_DIR = state_dir / BACKLOG_SUBDIR
     global DROPS_DIR
     DROPS_DIR = state_dir / DROPS_SUBDIR
-    return StateReport(dir=state_dir, created=created, carried=carried)
+    return StateReport(dir=state_dir, created=created, carried=carried, tightened=tightened)
 
 
 def store_drop(name: str, chunks: Iterable[bytes]) -> Path:
