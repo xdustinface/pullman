@@ -32,11 +32,11 @@ Without a number and without such a review, stop and say: "Usage: `/pullman:merg
 
 1. Find the main checkout: `git rev-parse --path-format=absolute --git-common-dir` names its `.git` directory, and the main checkout is the directory that holds it. Call it `MAIN`. Run git commands as `git -C <MAIN> …` unless a step names another checkout. Never hard-code a path.
 2. `git -C <MAIN> fetch origin --prune`, since other merges may have landed.
-3. `gh pr view <pr> --json number,title,url,state,isDraft,mergeable,mergeStateStatus,baseRefName,headRefName,headRefOid,body`. Keep `headRefOid`: it is what gets merged.
+3. `gh pr view <pr> --json number,title,url,state,isDraft,mergeable,mergeStateStatus,baseRefName,headRefName,headRefOid,isCrossRepository,body`. Keep `headRefOid`: it is what gets merged. When `isCrossRepository` is true, the head branch lives in the contributor's fork, and a branch of the same name here or on `origin` is a different branch. Then skip every step that acts on `headRefName`: item 6 below, the conflict rebase and the local branch check in step 2, and steps 6, 8, 10 and 11. Report that the fork's branch is the contributor's to delete.
 4. Read the repository's settings: `gh repo view --json defaultBranchRef,squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed,deleteBranchOnMerge`.
 5. Run `pullman context --json` in `MAIN` and keep `trunk` and `trunk_red.script`. If `pullman` is missing or fails, treat both as unset and say so.
 6. List the pull requests stacked on this one, before its branch disappears: `gh pr list --state open --base <headRefName> --json number,title,headRefName`.
-7. Find out whether this pull request is itself stacked: `gh pr list --state open --head <baseRefName> --json number,title`. A result means its base is another open pull request, not the trunk.
+7. Find out whether this pull request is itself stacked: `gh pr list --state open --head <baseRefName> --json number,title,isCrossRepository`. A result whose `isCrossRepository` is false means its base is another open pull request, not the trunk. Ignore a fork's pull request, since its head is a branch of the fork that only shares the name.
 
 ## Step 2: Check before touching anything
 
@@ -47,7 +47,7 @@ Stop at the first rule that applies.
 - **Closed without merging.** Stop and report it.
 - **Draft.** Stop and tell the user to mark it ready first.
 - **Unknown mergeability.** GitHub computes `mergeable` in the background. Wait a few seconds and read it again, up to three times. If it never settles, stop.
-- **Conflicting** (`mergeable` is `CONFLICTING` or `mergeStateStatus` is `DIRTY`). Never resolve conflicts as part of a merge. Run `/pullman:rebase <baseRefName> <headRefName>`, tell the user the merge waits for that rebase, and stop.
+- **Conflicting** (`mergeable` is `CONFLICTING` or `mergeStateStatus` is `DIRTY`). Never resolve conflicts as part of a merge. Run `/pullman:rebase <baseRefName> <headRefName>`, tell the user the merge waits for that rebase, and stop. For a fork's pull request, stop and say the contributor has to rebase it.
 - **Local branch differs from the remote.** If the branch exists locally, compare it: `git -C <MAIN> rev-list --left-right --count refs/heads/<headRefName>...refs/remotes/origin/<headRefName>`.
   - Ahead only: push the local commits with `git -C <worktree> push` from the branch's worktree, then read `mergeable` and `headRefOid` again. Report the commits you pushed. If the push is refused, stop.
   - Behind, or diverged both ways: stop and report the counts. The remote has commits the local branch lacks, and that is the user's to reconcile.
@@ -144,7 +144,7 @@ One line per action:
 - Trunk-red claims: each claim and its outcome, or `none`. Only when `trunk_red.script` is set.
 - Stacked pull requests: each retargeted and rebased, or left for the user, or `none`.
 - Linked issues: each closed, already closed, or left open with the reason, or `none`.
-- Remote branch: deleted, already gone, or kept because commits landed after the merge (with their subjects).
+- Remote branch: deleted, already gone, kept because commits landed after the merge (with their subjects), or left to the contributor because it lives in a fork.
 - Local base: fast-forwarded, or left as it was and why.
 - Head check: `head still <short id> at teardown`, or `teardown stopped: <n> commits landed after the merge` with their subjects.
 - Worktree: removed, none, kept because it is dirty (with the paths), or skipped because it is the main checkout.
