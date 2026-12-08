@@ -40,7 +40,7 @@ To act on a pull request, POST `{"pr": "<n>", "action": "<action>", "attach": fa
 
 Merge only on a pass whose message says merging is on. Without that sentence, never merge, whatever an earlier pass said.
 
-- Merge only a pull request in the board's merge queue: its number is in `.summary.ready` of `/api/state`. The queue already requires passing checks, a clean merge into the trunk and no outstanding required review. One you report as merge-ready on other grounds stays with the operator.
+- Merge only a pull request in the board's merge queue: its number is in `.summary.ready` of `/api/state`. The queue requires a clean merge into the trunk and the board's verdict, but under `verdict = "none"` it reads no CI and under `verdict = "artifacts"` no GitHub review. So check the pull request yourself too: its `.checks` is `passed` or `none`, and its `.review` is neither `REVIEW_REQUIRED` nor `CHANGES_REQUESTED`. One you report as merge-ready on other grounds stays with the operator.
 - Just before, check again that its head equals its worktree's `HEAD`, then POST the `merge` action for it.
 - Merge one at a time, in your merge order. Start the next only once the last has left scope, because each merge moves the trunk under the rest.
 - Log each merge in `actions.log` and name it in `summary`. A merge session that stops or asks goes into `needs_you`. Never restart it with `force`.
