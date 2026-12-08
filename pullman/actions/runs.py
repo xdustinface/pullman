@@ -9,6 +9,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -238,11 +239,13 @@ def runner_env(cfg: AppRunConfig, runner: Path, lane: str | None = None) -> dict
     `PULLMAN_RUN_LANE` names the lane, since two lanes can share a platform.
     `PULLMAN_RUN_HOME` is the runner's real folder, since it runs from a copy.
     `PULLMAN_RUN_LOG_ATTACHED` says stdout already is the log.
+    `PULLMAN_RUN_PYTHON` is the board's interpreter, for a runner that calls `pullman`.
     """
     env = {
         "PULLMAN_RUN_DIR": str(cfg.dir),
         "PULLMAN_RUN_HOME": str(runner.parent),
         "PULLMAN_RUN_LOG_ATTACHED": "1",
+        "PULLMAN_RUN_PYTHON": sys.executable,
     }
     if lane is not None:
         env["PULLMAN_RUN_LANE"] = lane

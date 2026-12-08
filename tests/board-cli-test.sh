@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The `pullman` subcommands (commands.py): init, doctor, context, locate, open, stop and request.
+# The `pullman` subcommands (commands.py): init, doctor, context, locate, open, stop, restart
+# and request.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -517,8 +518,89 @@ case "${url:-}" in
 http://127.0.0.1:*) pass "locate finds the served board's URL" ;;
 *) fail "locate never found the board: $(cat "$T/serve.log")" ;;
 esac
+
+section "restart execs the board in place, on a worktree's Pullman or its launch code"
+
+lock_field() { (cd "$LOCAL" && pullman locate --json 2>/dev/null) | python3 -c "import json, sys; print(json.load(sys.stdin)[sys.argv[1]])" "$1"; }
+# A worktree of the served repo holding a copy of this Pullman, one a broken copy and one a copy without `restart.py`.
+git -C "$LOCAL" worktree add -q --detach "$T/run-good"
+git -C "$LOCAL" worktree add -q --detach "$T/run-broken"
+git -C "$LOCAL" worktree add -q --detach "$T/run-empty"
+git -C "$LOCAL" worktree add -q --detach "$T/run-old"
+for tree in "$T/run-good" "$T/run-broken" "$T/run-old" "$T/outside"; do
+    mkdir -p "$tree" && cp "$BOARD/__main__.py" "$tree/" && cp -R "$PKG" "$tree/pullman"
+done
+printf 'raise SystemExit("broken on purpose")\n' >>"$T/run-broken/pullman/cli.py"
+rm "$T/run-old/pullman/restart.py"
+started="$(lock_field started_at)"
+for case in "outside|is not a worktree of" "run-empty|holds no Pullman to run" \
+    "run-old|holds a Pullman too old to restart in place" \
+    "run-broken|its code fails to start (exit 1): broken on purpose"; do
+    out="$(cd "$LOCAL" && pullman restart --from "$T/${case%%|*}" 2>&1)"
+    [ $? = 1 ] && printf '%s' "$out" | contains "${case#*|}" && [ "$(lock_field started_at)" = "$started" ] &&
+        pass "${case%%|*}: refused, and the board serves on untouched" || fail "restart ${case%%|*}: $out"
+done
+out="$(cd "$LOCAL" && pullman restart --from "$T/run-good" 2>&1)"
+[ $? = 0 ] && [ "$(lock_field home)" = "$(cd "$T/run-good" && pwd -P)" ] && [ "$(lock_field pid)" = "$SERVER" ] &&
+    [ "$(lock_field url)" = "$url" ] && [ "$(lock_field started_at)" != "$started" ] &&
+    pass "the board runs the worktree's code, with the same pid and URL" || fail "restart --from: $out"
+contains "runs the Pullman in $(cd "$T/run-good" && pwd -P)" <<<"$out" && pass "and says what it runs" ||
+    fail "restart did not say what it runs: $out"
+out="$(cd "$LOCAL" && pullman restart 2>&1)"
+[ $? = 0 ] && [ "$(lock_field home)" = "$(cd "$BOARD" && pwd -P)" ] && [ "$(lock_field pid)" = "$SERVER" ] &&
+    pass "a bare restart goes back to the launch code" || fail "restart: $out"
+grep -c "restarting on" "$T/serve.log" | grep -qx 2 && pass "and the log names each restart" ||
+    fail "serve.log: $(cat "$T/serve.log")"
+(cd "$LOCAL" && pullman restart --from "$T/run-good" >"$T/first.out" 2>&1) &
+first=$!
+out="$(cd "$LOCAL" && pullman restart 2>&1)"
+second=$?
+wait "$first"
+[ $? = 0 ] && [ "$second" = 0 ] && grep -c "restarting on" "$T/serve.log" | grep -qx 4 &&
+    pass "two restarts at once both land, one after the other" ||
+    fail "concurrent restarts: $(cat "$T/first.out") / $out / $(cat "$T/serve.log")"
+
+out="$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
+import os, subprocess, sys, time
+from pullman import restart
+
+child = subprocess.Popen(["sleep", "0.1"])
+os.environ[restart.ADOPT_ENV] = f"{child.pid} junk"
+restart.adopt()
+time.sleep(1)
+try:
+    os.kill(child.pid, 0)
+    print("zombie", restart.ADOPT_ENV in os.environ)
+except ProcessLookupError:
+    print("reaped", restart.ADOPT_ENV in os.environ)
+
+sys.argv = ["/x/pullman/__main__.py", "--port", "8800", "--config", "c.toml", "--once", "--state-dir=/s", "--port=1"]
+sys.orig_argv = ["python3", "-X", "dev", "-m", "pullman", *sys.argv[1:]]
+print(restart.launch_prefix()[1:], restart.board_args(9000), restart.config_args())
+os.environ[restart.LAUNCH_ENV] = '["/bin/py", "/clone"]'
+os.environ[restart.KEPT_TOKEN_ENV] = "kept"
+restart.adopt()
+print(restart.launch_prefix(), restart.launcher(None) == restart.launch_prefix(), restart.kept_token(),
+      restart.LAUNCH_ENV in os.environ or restart.KEPT_TOKEN_ENV in os.environ)
+PY
+)"
+line() { sed -n "$1p" <<<"$out"; }
+[ "$(line 1)" = "reaped False" ] &&
+    pass "an adopted child is reaped once it exits, and the list is not handed on" || fail "adopt: $out"
+[ "$(line 2)" = "['-X', 'dev', '-m', 'pullman'] ['--config', 'c.toml', '--once', '--state-dir=/s', '--no-open', '--port', '9000'] ['--config', 'c.toml', '--state-dir=/s']" ] &&
+    pass "the launch command keeps the interpreter's flags, the board's arguments its port, and the test run its config" ||
+    fail "launch_prefix: $out"
+[ "$(line 3)" = "['/bin/py', '/clone'] True kept False" ] &&
+    pass "a restarted board keeps its launch command and token, and hands neither to its children" ||
+    fail "launch: $out"
+
 out="$(cd "$LOCAL" && pullman stop 2>&1)"
 [ $? = 0 ] && ! kill -0 "$SERVER" 2>/dev/null && pass "stop ends it" || fail "stop: $out"
+began=$SECONDS
+out="$(cd "$LOCAL" && pullman restart 2>&1)"
+rc=$?
+[ "$rc" = 4 ] && [ $((SECONDS - began)) -lt 15 ] && printf '%s' "$out" | contains "nothing to restart" &&
+    pass "restart with no board running says so promptly" || fail "restart with no board: $rc $out"
 
 
 section "request converge asks the running board, as the card's button does"

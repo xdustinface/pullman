@@ -44,6 +44,7 @@ from . import (
     coordinator,
     drivers,
     features,
+    restart,
     sessions,
     settings,
     state,
@@ -223,6 +224,9 @@ class BoardServer(ThreadingHTTPServer):
         # When merged pull requests' sessions were last checked for being at rest.
         self.merged_checked_at = 0.0
         self.account_watch = account_auto.Watch()
+        # The argv the board execs once it stops serving, and what it runs.
+        self.restart: tuple[list[str], str] | None = None
+        self.restart_lock = threading.Lock()
         # The cookie value is derived from the token, so the token never leaves in a
         # cookie, and a stable token keeps a bookmark working across restarts.
         self.session = hmac.new(
@@ -546,7 +550,12 @@ class BoardHandler(BaseHTTPRequestHandler):
         cfg = board.cfg.appruns
         if cfg is None:
             raise ActionError("the app runner is not configured", 409)
-        result = start_run(cfg, board.cfg.repo_root, payload)
+        # Held so a restart cannot exec while the previous run is waited out, which
+        # would drop this run unstarted.
+        with self.server.restart_lock:
+            if self.server.restart is not None:
+                raise ActionError("the board is restarting. Run it again once it is back", 409)
+            result = start_run(cfg, board.cfg.repo_root, payload)
         # The run writes its first status at once, so the next poll shows it starting.
         board.cache.expire("appruns")
         self._reply(
@@ -1391,6 +1400,30 @@ class BoardHandler(BaseHTTPRequestHandler):
             HTTPStatus.OK if result.ok else HTTPStatus.CONFLICT,
         )
 
+    def _restart(self, payload: dict) -> None:
+        """Restarts the board in place on a worktree's Pullman, or on its launch code.
+
+        The target is test-run first, so a broken one is refused while this board serves.
+        """
+        board = self.server.board
+        home = restart.target(board.cfg.repo_root, payload.get("home"))
+        launch = restart.launcher(home)
+        busy = ActionError("the board is already restarting", HTTPStatus.SERVICE_UNAVAILABLE, True)
+        if self.server.restart is not None:
+            raise busy
+        restart.preflight(launch)
+        where = str(home) if home else "its launch code"
+        with self.server.restart_lock:
+            if self.server.restart is not None:
+                raise busy
+            port = self.server.server_address[1]
+            self.server.restart = ([*launch, *restart.board_args(port)], where)
+        # A client gone before the reply must not leave the restart recorded but never run.
+        try:
+            self._json(HTTPStatus.OK, {"ok": True, "message": f"restarting on {where}"})
+        finally:
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+
     def _refresh(self, payload: dict) -> None:
         name = str(payload.get("provider") or "").strip()
         if not name:
@@ -1523,6 +1556,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/agent": _agent_command,
         "/api/gate": _gate,
         "/api/refresh": _refresh,
+        "/api/restart": _restart,
         "/api/clipboard": _clipboard,
         "/api/reveal": _reveal,
         "/api/pr/open-editor": _open_editor,

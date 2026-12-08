@@ -33,6 +33,21 @@ python3 ~/src/pullman            # the clone's root __main__.py
 
 `?fixture=1` on the page URL loads made-up demo data, so the page also opens straight from disk without a server.
 
+### Running a pull request on your own board
+
+A board for Pullman's own repo can run a pull request's code: Run on the card restarts that board in place on the pull request's head, and Stop puts it back on the code it was launched with. The board keeps its process, port and token, so the app window and the open page carry on, and the page reloads on the new code. Add this to the board's config, such as `~/.config/pullman/pullman.toml`:
+
+```toml
+[appruns]
+runner = "scripts/run-board.sh"
+
+[appruns.lanes.board]
+label = "This board"
+devices = [{ id = "board", name = "This board" }]
+```
+
+The runner checks the head out in `.claude/worktrees/run-board` and asks the board to restart there with `pullman restart --from <worktree>`. Before restarting, the board test-runs the new code by having it read the config, and refuses code that fails. It also refuses a head too old to hold `pullman restart`, which could never put the board back, so rebase such a pull request first. A pull request that crashes later shows the app's "board stopped" message, and opening the app again starts it on its launch code. `pullman restart` with no `--from` goes back by hand, and is also how to reload a board after pulling.
+
 ## Tests
 
 The tests are the shell scripts `tests/board*-test.sh`. Each one sources `tests/lib.sh`, which seals the run off from your machine: a temporary `HOME`, state directory and temp directory, and a fake `zmx`. Your real `codex` and `claude` are taken off `PATH`. A test never touches your real boards, sessions or agent logins.

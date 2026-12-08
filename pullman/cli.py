@@ -17,7 +17,7 @@ import threading
 import time
 import webbrowser
 
-from . import commands, config, server, state, todos
+from . import commands, config, restart, server, state, todos
 from .snapshot import Board
 
 
@@ -60,6 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv and argv[0] in commands.NAMES:
         return commands.main(argv)
     args = build_parser().parse_args(argv)
+    restart.adopt()
     try:
         cfg = config.load(args.config)
     except config.ConfigError as exc:
@@ -105,6 +106,14 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write("\n")
             return 0
         return _serve(board, args)
+    except restart.Restart as again:
+        # After the server and the board let go of the port, the locks and the cache.
+        board.close()
+        try:
+            restart.replace(again)
+        except OSError as exc:
+            print(f"pullman: the board could not restart: {exc}", file=sys.stderr)
+        return 1
     finally:
         board.close()
 
@@ -176,14 +185,20 @@ def _watch_parent(httpd) -> None:
 
 def _serve(board: Board, args: argparse.Namespace) -> int:
     try:
-        token = _configured_token()
+        configured = _configured_token()
     except ValueError as exc:
         print(f"pullman: {exc}", file=sys.stderr)
         return 2
+    token = configured or restart.kept_token()
 
     # Locks the adopted directory, which `--state-dir` may have moved from `cfg.state_dir`.
     try:
-        state.hold(todos.state_dir(), board.cfg.name, todos.main_checkout(board.cfg.repo_root))
+        state.hold(
+            todos.state_dir(),
+            board.cfg.name,
+            todos.main_checkout(board.cfg.repo_root),
+            home=restart.home(),
+        )
     except state.AlreadyRunning as exc:
         print(f"pullman: {exc.explain()}", file=sys.stderr)
         return 3
@@ -211,7 +226,7 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
         )
     state.note_url(url)
     print(f"pullman: {board.cfg.name} on {url}", file=sys.stderr)
-    if token:
+    if configured:
         print(
             f"pullman: the token comes from {TOKEN_ENV}, so this URL keeps working across "
             "restarts.",
@@ -234,4 +249,7 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
         print("\npullman: stopped", file=sys.stderr)
     finally:
         httpd.server_close()
+    if httpd.restart is not None:
+        argv, where = httpd.restart
+        raise restart.Restart(argv, restart.environment(httpd.token), where)
     return 0

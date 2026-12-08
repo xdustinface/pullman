@@ -25,10 +25,14 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import backends, config, features, platforms, server, sessions, stamp, state, todos
 
-NAMES = ("init", "doctor", "context", "locate", "open", "stop", "request", "stamp")
+NAMES = ("init", "doctor", "context", "locate", "open", "stop", "restart", "request", "stamp")
 
 # How long `stop` waits for the board to let go of its lock.
 STOP_WAIT_SECONDS = 10.0
+# How long `restart` waits for a board to ask, and for it to come back.
+RESTART_WAIT_SECONDS = 60.0
+# How long a board that is mid-restart may hold no lock before it counts as not running.
+RESTART_GAP_SECONDS = 5.0
 
 MODE_HINTS = {
     "default": "asks before editing files or running commands",
@@ -125,6 +129,17 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "locate":
             command.add_argument("--json", action="store_true", help="print board.lock as JSON")
 
+    restart = sub.add_parser(
+        "restart", help="restart the running board in place, on its own code or a worktree's"
+    )
+    add_config_args(restart)
+    restart.add_argument(
+        "--from",
+        dest="from_dir",
+        help="a worktree of this repo holding the Pullman to run (default: the code the "
+        "board was launched with)",
+    )
+
     request = sub.add_parser(
         "request", help="ask the running board to start a pull request's session"
     )
@@ -162,6 +177,7 @@ def main(argv: list[str]) -> int:
         "locate": locate,
         "open": open_board,
         "stop": stop,
+        "restart": restart_board,
         "request": request,
         "stamp": stamp.run,
     }[args.command](args)
@@ -642,6 +658,80 @@ def stop(args: argparse.Namespace) -> int:
     return 0
 
 
+def restart_board(args: argparse.Namespace) -> int:
+    """Asks the running board to restart on `--from`'s Pullman, and waits until it is back.
+
+    Exits 0 once it serves again, 2 when the config does not load, `NO_BOARD` when none
+    runs, else 1.
+    """
+    try:
+        cfg = config.load(args.config)
+    except config.ConfigError as exc:
+        _say(str(exc))
+        return 2
+    state_dir = state_dir_of(cfg, args.state_dir)
+    body = {"home": str(Path(args.from_dir).expanduser().resolve())} if args.from_dir else {}
+    deadline = time.monotonic() + RESTART_WAIT_SECONDS
+    try:
+        # A board in the middle of a restart holds no lock, so it is waited for.
+        held = _await_board(state_dir, min(deadline, time.monotonic() + RESTART_GAP_SECONDS))
+        if held is None:
+            _say(f"no board named {cfg.name} is running, so there is nothing to restart")
+            return NO_BOARD
+        ok, text = _post(held["url"], "/api/restart", body)
+        reply = _reply(text)
+        if not ok and (reply is None or reply.get("retry") is True):
+            # Another restart got there first, and its exec drops a request still in flight
+            # without a reply. Ask again once that one is back.
+            held = _await_board(state_dir, deadline, newer_than=held.get("started_at"))
+            if held is not None:
+                ok, text = _post(held["url"], "/api/restart", body)
+        if not ok:
+            _say(f"the board refused to restart: {_reply_field(text, 'error') or text}")
+            return 1
+        back = _await_board(state_dir, deadline, newer_than=held.get("started_at"))
+    except OSError as exc:
+        _say(f"the board lock could not be read: {exc}")
+        return 1
+    if back is None:
+        _say(
+            f"the board did not come back within {RESTART_WAIT_SECONDS:g}s. If its app says "
+            "the board stopped, open the app again to start it on its launch code"
+        )
+        return 1
+    _note(f"the board named {cfg.name} runs the Pullman in {back.get('home', 'its launch code')}")
+    return 0
+
+
+def _await_board(state_dir: Path, deadline: float, newer_than: object = None) -> dict | None:
+    """Returns the board's lock once it serves, and started after `newer_than` when given.
+
+    Returns None at `deadline`.
+    """
+    while True:
+        held = state.holder(state_dir)
+        fresh = held is not None and held.get("started_at") != newer_than
+        if fresh and isinstance(held.get("url"), str) and held["url"]:
+            return held
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.2)
+
+
+def _reply(text: str) -> dict | None:
+    """Returns the board's JSON reply, or None when it sent none."""
+    try:
+        reply = json.loads(text)
+    except ValueError:
+        return None
+    return reply if isinstance(reply, dict) else None
+
+
+def _reply_field(text: str, key: str) -> object:
+    """Returns `key` from the board's JSON reply, or None."""
+    return (_reply(text) or {}).get(key)
+
+
 # -- request ------------------------------------------------------------------
 
 
@@ -828,13 +918,13 @@ def _trivial(args: argparse.Namespace, pr: str, root: Path, base: str) -> bool:
     return False
 
 
-def _post_session(url: str, pr: str, action: str) -> int:
-    """Posts to the board's `/api/session` as the card's button does."""
+def _post(url: str, route: str, body: dict) -> tuple[bool, str]:
+    """Posts `body` to the board's `route`. Returns whether it answered ok, and its reply."""
     parts = urlsplit(url)
     token = (parse_qs(parts.query).get(server.TOKEN_PARAM) or [""])[0]
     req = urllib.request.Request(  # noqa: S310 - the board's own http URL
-        f"{parts.scheme}://{parts.netloc}/api/session",
-        data=json.dumps({"pr": pr, "action": action, "attach": False}).encode(),
+        f"{parts.scheme}://{parts.netloc}{route}",
+        data=json.dumps(body).encode(),
         method="POST",
         headers={"Content-Type": "application/json", server.TOKEN_HEADER: token},
     )
@@ -851,6 +941,12 @@ def _post_session(url: str, pr: str, action: str) -> int:
         ok = json.loads(text).get("ok") is True
     except (ValueError, AttributeError):
         ok = False
+    return ok, text
+
+
+def _post_session(url: str, pr: str, action: str) -> int:
+    """Posts to the board's `/api/session` as the card's button does."""
+    ok, text = _post(url, "/api/session", {"pr": pr, "action": action, "attach": False})
     if not ok:
         _say(f"the board refused to start it: {text}")
         return 1

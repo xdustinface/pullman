@@ -160,6 +160,7 @@ A running board holds an exclusive `flock` on `board.lock` in its state director
 | `url` | string or null | The URL it serves, with its token as the `t` query parameter. Null for a moment while it starts |
 | `name` | string | The board's name |
 | `root` | string | The repo's main checkout, as an absolute resolved path |
+| `home` | string | The folder holding the `pullman` package the board runs, as an absolute resolved path. `pullman restart --from` changes it |
 
 The lock decides whether a board runs, not the pid, since a pid left by a crash can be reused. To check, open the file and try a non-blocking exclusive `flock`. If it fails, a board holds it and the file's content is current. If it succeeds, no board runs: release it and ignore the content. `pullman locate --json` does this for you.
 
@@ -323,6 +324,21 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
 | `1` | No board runs, the board has no URL yet, no browser could be opened (`open`), or the board did not stop in time (`stop`) |
 | `2` | The config does not load, or `board.lock` cannot be read |
 
+### `pullman restart`
+
+```
+pullman restart [--from <worktree>]
+```
+
+Restarts the running board in place, so it keeps its process, its URL and its token. With `--from`, the board runs the Pullman in that worktree of its own repo, which must hold `pullman/restart.py`. Without it, the board goes back to the code it was launched with. It waits up to 60 seconds for the board to serve again. A board in the middle of another restart is waited for first.
+
+| Exit | Meaning |
+|------|---------|
+| `0` | The board serves again |
+| `1` | The board refused the restart, did not come back in time, or `board.lock` cannot be read |
+| `2` | The config does not load |
+| `4` | No board runs for this repo |
+
 ### `pullman stamp`
 
 Writes the branch's [run record](#run-records) in a worktree.
@@ -453,6 +469,7 @@ The `[appruns]` runner is started as `<runner> --platform <platform> (--pr <n> |
 | `PULLMAN_RUN_LANE` | The lane it runs for |
 | `PULLMAN_RUN_HOME` | The runner's own directory. The board runs a copy, so this is where its siblings are |
 | `PULLMAN_RUN_LOG_ATTACHED` | `1`: its standard output already is the log |
+| `PULLMAN_RUN_PYTHON` | The board's Python interpreter, for a runner that calls `pullman` |
 
 Per lane, it writes into `PULLMAN_RUN_DIR`:
 
