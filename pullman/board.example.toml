@@ -132,6 +132,21 @@ check_noise_seconds = 5.0
 # comment       = "/self-reviewed"
 # waiting_label = "waiting-self-review"
 
+# A bot that reviews every pull request on GitHub. Converge then follows its
+# review instead of running its own: it waits for the bot's `check` on the pushed
+# head, fixes what holds up, and gates on CI. `also` names bots read whenever
+# they have spoken but never waited for. `ci_skip` names checks the CI gate
+# leaves out besides `check`, such as one that waits on a human. `request` is
+# the comment converge posts to ask for a review when the bot has not reviewed
+# the head on its own, as on a draft or a paused pull request.
+# `pullman context` prints it for converge to read.
+# [github.review_bot]
+# login   = "manki-review"
+# check   = "Manki"
+# also    = ["coderabbitai"]
+# ci_skip = ["PR Hygiene"]
+# request = "/manki review"
+
 # ---------------------------------------------------------------------------
 # Pull requests waiting on your review, behind a switch in the merge queue.
 # ---------------------------------------------------------------------------

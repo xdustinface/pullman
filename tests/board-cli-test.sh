@@ -248,6 +248,12 @@ repo = "acme/rocket"
 trunk = "develop"
 trunk_patterns = ["v*-dev", "release/*"]
 
+[github.review_bot]
+login = "manki-review"
+check = "Manki"
+ci_skip = ["PR Hygiene"]
+request = "/manki review"
+
 [gate]
 run = "just gate"
 labels = ["fast", "full"]
@@ -269,6 +275,12 @@ trunk_patterns: v*-dev, release/*
 gate.run: just gate --all
 gate.labels: fast, full
 trunk_red.script: scripts/trunk-red.py
+review_bot.repo: acme/rocket
+review_bot.login: manki-review
+review_bot.check: Manki
+review_bot.also:
+review_bot.ci_skip: PR Hygiene
+review_bot.request: /manki review
 sources: $CTX_ROOT/.pullman.toml, $CTX_OVERLAY"
 [ "$out" = "$want" ] && pass "from a linked worktree, key: value lines naming the main checkout" ||
     fail "context: $(printf '%s' "$out" | tr '\n' '|') wanted $(printf '%s' "$want" | tr '\n' '|')"
@@ -286,6 +298,7 @@ assert got == {
     "trunk_patterns": ["v*-dev", "release/*"],
     "gate": {"run": "just gate --all", "labels": ["fast", "full"]},
     "trunk_red": {"script": "scripts/trunk-red.py"},
+    "review_bot": {"repo": "acme/rocket", "login": "manki-review", "check": "Manki", "also": [], "ci_skip": ["PR Hygiene"], "request": "/manki review"},
     "sources": [root + "/.pullman.toml", overlay],
 }, got
 ' "$CTX_ROOT" "$CTX_OVERLAY" "$T/ctx-state" && pass "--json takes --config and --state-dir" ||
@@ -299,6 +312,7 @@ import json, sys
 got = json.load(sys.stdin)
 assert got["trunk"] is None and got["trunk_patterns"] == [], got
 assert got["gate"] == {"run": None, "labels": []} and got["trunk_red"] == {"script": None}, got
+assert got["review_bot"] is None, got
 ' && pass "an unconfigured section reads as null or empty, never a made-up default" ||
     fail "context --json bare: $out"
 out="$(cd "$CTX" && pullman context 2>&1)"

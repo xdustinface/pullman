@@ -867,6 +867,15 @@ print("self_review kind", verdict("self_review = \"PR Hygiene\"\n"))
 print("self_review required", verdict("required_checks = [\"PR Hygiene\"]\n" + self_review))
 print("self_review none", verdict("verdict = \"none\"\n" + self_review))
 print("self_review artifacts", verdict(self_review + gate))
+bot = "[github.review_bot]\nlogin = \"manki-review\"\ncheck = \"Manki\"\nalso = [\"coderabbitai\"]\nci_skip = [\"PR Hygiene\"]\nrequest = \"/manki review\"\n"
+print("review_bot", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n" + bot).github.review_bot)
+print("review_bot bare", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n[github.review_bot]\nlogin = \"m\"\ncheck = \"M\"\n").github.review_bot)
+print("no review_bot", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n").github.review_bot)
+print("review_bot gap", verdict("review_bot = { login = \"m\" }\n"))
+print("review_bot quote", verdict("review_bot = { login = \"m\", check = \"it\x27s\" }\n"))
+print("review_bot also", verdict("review_bot = { login = \"m\", check = \"M\", also = \"coderabbitai\" }\n"))
+print("review_bot kind", verdict("review_bot = \"manki-review\"\n"))
+print("review_bot request", verdict("review_bot = { login = \"m\", check = \"M\", request = \"\" }\n"))
 ')
 expect "default ('checks', False, True)" "with no gate labels, GitHub checks decide the verdict"
 expect "labelled ('artifacts', True, False)" "with gate labels, local gate artifacts do"
@@ -891,6 +900,15 @@ expect 'self_review none refused: self_review applies only under verdict = "chec
 	"a self-review table under any other verdict is refused, since nothing there would read it"
 expect 'self_review artifacts refused: self_review applies only under verdict = "checks"' \
 	"as it is under the artifact verdict gate labels choose"
+expect "review_bot ReviewBotConfig(login='manki-review', check='Manki', also=('coderabbitai',), ci_skip=('PR Hygiene',), request='/manki review')" \
+	"a review-bot table names the bot, its check, the bots read beside it, the checks CI leaves out and how to ask it to review"
+expect "review_bot bare ReviewBotConfig(login='m', check='M', also=(), ci_skip=(), request=None)" "and needs only the bot and its check"
+expect "no review_bot None" "and a board without one has none"
+expect "review_bot gap refused: check must be one line of text with no quote" "a review bot missing its check is refused"
+expect "review_bot quote refused: check must be one line of text with no quote" "as is a quote, which converge's shell commands cannot carry"
+expect "review_bot also refused: also must be a list of names with no quote" "and an also that is not a list"
+expect "review_bot kind refused: review_bot must be a table" "and one that is not a table"
+expect "review_bot request refused: request must be one line of text with no quote" "and a blank request"
 
 # A fake `gh` answers the list with one pull request per case, all based on
 # main unless named. It records its arguments, so the author filter is visible.

@@ -84,6 +84,23 @@ class SelfReviewConfig:
 
 
 @dataclass(frozen=True)
+class ReviewBotConfig:
+    """A bot on GitHub that reviews every pull request, which converge follows instead of reviewing.
+
+    `login` is the bot's GitHub login and `check` the check run it gives its verdict through.
+    `also` names bots read when they have spoken but never waited for. `ci_skip` names checks
+    the CI gate leaves out besides `check`, such as one that waits on a human. `request` is the
+    comment that asks the bot to review, posted when it has not reviewed the head on its own.
+    """
+
+    login: str
+    check: str
+    also: tuple[str, ...] = ()
+    ci_skip: tuple[str, ...] = ()
+    request: str | None = None
+
+
+@dataclass(frozen=True)
 class GitHubConfig:
     repo: str
     trunk: str = "main"
@@ -105,6 +122,7 @@ class GitHubConfig:
     # noise (a workflow that could not start), not a test result.
     check_noise_seconds: float = 5.0
     self_review: SelfReviewConfig | None = None
+    review_bot: ReviewBotConfig | None = None
 
     def is_trunk(self, branch: str | None) -> bool:
         """Whether `branch` is the trunk or matches one of `trunk_patterns`."""
@@ -1026,6 +1044,7 @@ def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitH
         limit=int(table.get("limit", 100)),
         check_noise_seconds=float(table.get("check_noise_seconds", 5.0)),
         self_review=self_review,
+        review_bot=_review_bot(table.get("review_bot"), where),
     )
 
 
@@ -1041,6 +1060,36 @@ def _self_review(table: object, where: str) -> SelfReviewConfig | None:
             raise ConfigError(f"{where} self_review: {key} must be one line of text")
         values[key] = value.strip()
     return SelfReviewConfig(**values)
+
+
+def _review_bot(table: object, where: str) -> ReviewBotConfig | None:
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where}: review_bot must be a table")
+
+    # Converge puts these in shell commands inside single quotes.
+    def word(value: object) -> bool:
+        return isinstance(value, str) and bool(value.strip()) and not set(value) & {"'", "\n"}
+
+    for key in ("login", "check"):
+        if not word(table.get(key)):
+            raise ConfigError(f"{where} review_bot: {key} must be one line of text with no quote")
+    lists = {}
+    for key in ("also", "ci_skip"):
+        value = table.get(key, [])
+        if not isinstance(value, list) or not all(word(v) for v in value):
+            raise ConfigError(f"{where} review_bot: {key} must be a list of names with no quote")
+        lists[key] = tuple(v.strip() for v in value)
+    request = table.get("request")
+    if request is not None and not word(request):
+        raise ConfigError(f"{where} review_bot: request must be one line of text with no quote")
+    return ReviewBotConfig(
+        login=table["login"].strip(),
+        check=table["check"].strip(),
+        request=request.strip() if request else None,
+        **lists,
+    )
 
 
 def _pool(table: object, repo_root: Path, index: int, source: Path | None) -> PoolConfig:
