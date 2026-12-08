@@ -64,6 +64,16 @@ def wait_for(driver, what, test):
 def of(driver, kind, after=0):
     return [e for e in driver.history(after) if e["type"] == kind]
 
+def settled(driver, want):
+    """Returns the state once it reads `want`, or after 5 s.
+
+    The Claude driver learns a state over its socket, a moment after the host logs it.
+    """
+    end = time.time() + 5
+    while driver.state() != want and time.time() < end:
+        time.sleep(0.02)
+    return driver.state()
+
 CLAUDE = pathlib.Path(os.environ["FIXTURES"]) / "claude-stream"
 SID = "5e55a0d1-0001-4abc-8def-000000000001"
 WORK = home / "work"
@@ -436,12 +446,12 @@ driver.send("7", skill="check")
 ask = wait_for(driver, "the approval", lambda e: e["type"] == "approval.request")
 if (ask["kind"], ask["title"], ask["cwd"], ask["choices"]) != ("command", "touch made.txt", str(WORK), list(DECISIONS)):
     raise SystemExit("asked " + repr(ask))
-if driver.state() != "waiting_approval":
+if settled(driver, "waiting_approval") != "waiting_approval":
     raise SystemExit("waiting for an approval reads as " + driver.state())
 driver.approve(ask["request"], "accept")
 end = wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
 states = [e["state"] for e in of(driver, "state")]
-if states != ["idle", "working", "waiting_approval", "working", "idle"] or driver.state() != "idle":
+if states != ["idle", "working", "waiting_approval", "working", "idle"] or settled(driver, "idle") != "idle":
     raise SystemExit("states " + repr(states))
 messages = [(e["role"], e["text"], e["turn"]) for e in of(driver, "message")]
 prompt = "Run the shell command `touch made.txt` with the Bash tool, then say done in one word."
@@ -478,7 +488,7 @@ driver = ClaudeDriver.reattach("rocket-cl-1", **fake("turn"))
 if any("argv" in m for m in sent()) or driver.conversation != saved["cid"]:
     raise SystemExit("started a second claude, or joined " + str(driver.conversation))
 ask = wait_for(driver, "the approval logged with no board", lambda e: e["type"] == "approval.request" and e["seq"] > saved["seen"])
-if ask["title"] != "touch other.txt" or driver.state() != "waiting_approval":
+if ask["title"] != "touch other.txt" or settled(driver, "waiting_approval") != "waiting_approval":
     raise SystemExit("asked " + repr(ask) + " in " + driver.state())
 again = subprocess.run([sys.executable, "-m", "pullman.agenthost", "--state-dir", os.environ["AGENT_STATE"], "--session", "rocket-cl-1", "--cwd", str(WORK)], capture_output=True, text=True)
 if again.returncode != 1 or "already runs" not in again.stdout:
@@ -509,7 +519,7 @@ ask = wait_for(driver, "the question", lambda e: e["type"] == "approval.request"
 question = {"id": "Which colour do you want?", "header": "Colour", "question": "Which colour do you want?", "options": ["Red", "Blue"], "other": True, "secret": False, "multiple": False}
 if (ask["kind"], ask["title"], ask["choices"], ask["questions"]) != ("question", "Colour", ["accept", "decline"], [question]):
     raise SystemExit("asked " + repr(ask))
-if driver.state() != "waiting_input" or of(driver, "tool.start"):
+if settled(driver, "waiting_input") != "waiting_input" or of(driver, "tool.start"):
     raise SystemExit("a question reads as " + driver.state() + " with tools " + repr(of(driver, "tool.start")))
 try:
     driver.approve(ask["request"], "accept")
@@ -553,7 +563,7 @@ end = time.time() + 5
 while len(of(driver, "turn.end")) < 3 and time.time() < end:
     time.sleep(0.02)
 ends = of(driver, "turn.end")
-if [e["status"] for e in ends] != ["interrupted", "completed", "completed"] or driver.state() != "idle":
+if [e["status"] for e in ends] != ["interrupted", "completed", "completed"] or settled(driver, "idle") != "idle":
     raise SystemExit("ended " + repr(ends) + " in " + driver.state())
 users = [(e["text"], e["turn"]) for e in of(driver, "message") if e["role"] == "user"]
 if users != [("Count slowly from 1 to 200, one number per line.", ends[0]["turn"]), ("Then say queued.", ends[1]["turn"]), ("Say ok.", ends[2]["turn"])]:
@@ -588,7 +598,7 @@ if [e["status"] for e in of(driver, "turn.end")] != ["completed"] or of(driver, 
     raise SystemExit("the turn before the exit was lost: " + repr(driver.history()))
 if [(e["level"], e["text"]) for e in of(driver, "notice")] != [("error", "API Error: the connection broke")]:
     raise SystemExit("noticed " + repr(of(driver, "notice")))
-if not gone("rocket-cl-4", pid) or driver.state() != "exited":
+if not gone("rocket-cl-4", pid) or settled(driver, "exited") != "exited":
     raise SystemExit("the host outlived its claude in " + driver.state())
 idle = ClaudeDriver("rocket-cl-9", **fake("resume"))
 if idle.models() != want or "--no-session-persistence" not in argv() or "--session-id" in argv() or agent_driver.socket_path("rocket-cl-9").exists():
