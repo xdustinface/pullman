@@ -198,7 +198,13 @@ check("o puts the cursor in the question's own answer", key("o") && focused === 
 agentAct("other", { req: "r2", text: "  25s  " });
 check("an own answer is sent trimmed", JSON.stringify(sent.pop()) === '{"command":"approve","request":"r2","decision":"accept","answers":{"q1":"25s"}}');
 check("an empty own answer sends nothing", (agentAct("other", { req: "r2", text: "  " }), !sent.length), sent);
-check("Esc stops the turn", key("Escape") && JSON.stringify(sent.pop()) === '{"command":"interrupt"}');
+check("Esc stops the turn", (closeInnermostView(true), JSON.stringify(sent.pop()) === '{"command":"interrupt"}'));
+el("palette").hidden = false;
+closeInnermostView(true);
+check("Esc closes a palette over a busy turn and leaves the turn running", el("palette").hidden && !sent.length, sent);
+ACCOUNT_OPEN = true;
+closeInnermostView(true);
+check("Esc closes the accounts list over a busy turn and leaves the turn running", !ACCOUNT_OPEN && !sent.length, sent);
 check("keys typed into a field are left alone", !key("y", { target: { tagName: "TEXTAREA" } }) && !sent.length, sent);
 check("keys are left alone while a picker has focus", !key("n", { target: { tagName: "SELECT" } }) && !sent.length, sent);
 check("keys with a modifier are left alone", !key("y", { metaKey: true }) && !sent.length, sent);
@@ -260,7 +266,7 @@ SEQ = 0;
 const idle = [E("turn.start", { turn: "i" }), E("turn.end", { turn: "i", status: "completed" }), E("state", { state: "idle" })];
 v = mount("claude", idle);
 check("an idle composer sends", el("agv-send").textContent === "Send" && el("agv-stop").hidden, el("agv-send").textContent);
-check("Esc does nothing with no turn running", !key("Escape") && !sent.length, sent);
+check("Esc does nothing with no turn running", (closeInnermostView(true), !sent.length), sent);
 agentSubmit("  /fixup now ");
 check("a message to an idle agent starts a turn", JSON.stringify(sent.pop()) === '{"command":"send","text":"/fixup now"}');
 agentSubmit("   ");
@@ -321,7 +327,7 @@ for (const agent of ["claude", "codex"]) {
   key("y");
   key("1");
   check(`the ${agent} fixture answers both`, !agentPending(AGENT_VIEW.m).length && AGENT_VIEW.m.state === "working", AGENT_VIEW.m.state);
-  key("Escape");
+  closeInnermostView(true);
   check(`the ${agent} fixture stops on Esc`, AGENT_VIEW.m.state === "idle" && agentCurrent(AGENT_VIEW.m).status === "interrupted", AGENT_VIEW.m.state);
   agentCommand = c => sent.push(c);
 }

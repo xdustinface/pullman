@@ -449,7 +449,8 @@ function frontView() {
   return open ? open[0] : null;
 }
 
-/* Closes the view in front, never the board. Escape also shuts the accounts list. */
+/* Closes the view in front, never the board. Escape also shuts the accounts list, and
+   with nothing else to close it stops a busy agent's turn. */
 function closeInnermostView(escape) {
   const close = {
     compose: () => todoAction("close"), trash: () => todoAction("trashclose"),
@@ -458,6 +459,7 @@ function closeInnermostView(escape) {
   }[frontView()];
   if (close) close();
   else if (escape && ACCOUNT_OPEN) closeAccounts();
+  else if (escape && agentViewLive()) agentAct("interrupt");
 }
 
 document.addEventListener("keydown", ev => {

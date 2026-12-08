@@ -727,11 +727,6 @@ function agentFieldKey(ev) {
 function agentKey(ev) {
   if (!agentViewLive() || ev.metaKey || ev.ctrlKey || ev.altKey) return false;
   const v = AGENT_VIEW;
-  if (ev.key === "Escape") {
-    if (!AGENT_BUSY.has(v.m.state) || ACCOUNT_OPEN) return false;
-    agentAct("interrupt");
-    return true;
-  }
   // A focused select would also take the key as type-ahead and change the model or mode.
   const tag = String((ev.target && ev.target.tagName) || "").toLowerCase();
   if (isTyping(ev.target) || tag === "select") return false;
