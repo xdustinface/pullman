@@ -564,6 +564,15 @@ pr_is false OPEN
 out="$(cd "$T" && pullman request converge --pr 7 --root "$REQ" 2>&1)"
 [ $? = 1 ] && printf '%s' "$out" | contains "is on main, not #7's branch feat" &&
     pass "a root on another branch is refused, since it would judge the wrong diff" || fail "wrong root: $out"
+echo '{"isDraft":false,"baseRefName":"main","headRefName":"feat","isCrossRepository":true,"state":"OPEN"}' >"$T/gh-pr.json"
+req --dry-run
+[ "$rc" = 1 ] && printf '%s' "$out" | contains "is on feat, not #7's branch pr-7" &&
+    pass "a fork's head named like our branch does not pass for it" || fail "fork on our branch: $rc $out"
+git -C "$REQ" worktree add -q "$T/req-pr-7" -b pr-7 feat
+out="$(cd "$T" && pullman request converge --pr 7 --root "$T/req-pr-7" --dry-run 2>&1)"
+[ $? = 0 ] && printf '%s' "$out" | contains "would start a converge on #7" &&
+    pass "a fork is converged in the board's pr-<n> worktree" || fail "fork worktree: $out"
+pr_is false OPEN
 
 echo '[{"number": 5, "isCrossRepository": true}, {"number": 6, "isCrossRepository": false}]' >"$T/gh-below.json"
 req --force

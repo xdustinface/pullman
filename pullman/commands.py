@@ -559,9 +559,8 @@ def request(args: argparse.Namespace) -> int:
     url = _board_url(args, root)
     if isinstance(url, int):
         return url
-    meta = _json_output(
-        ["gh", "pr", "view", pr, "--json", "isDraft,baseRefName,headRefName,state"], root
-    )
+    fields = "isDraft,baseRefName,headRefName,isCrossRepository,state"
+    meta = _json_output(["gh", "pr", "view", pr, "--json", fields], root)
     if not isinstance(meta, dict):
         _say(f"#{pr} could not be read from GitHub")
         return 1
@@ -625,7 +624,9 @@ def _converge_refusal(args: argparse.Namespace, pr: str, root: Path, meta: dict)
         _note(f"#{pr} is {meta.get('state')}, so there is nothing to converge")
         return SKIPPED
     # The diff is measured in `root`, so a root on another branch would judge the wrong work.
-    head = meta.get("headRefName")
+    # A fork's head is checked out as `pr-<n>`, as `WorktreesProvider.add_for_pull` does, since
+    # its branch name says nothing about our local branch of that name.
+    head = f"pr-{pr}" if meta.get("isCrossRepository") else meta.get("headRefName")
     here = _output(["git", "rev-parse", "--abbrev-ref", "HEAD"], root)
     if head and here != head:
         _say(
