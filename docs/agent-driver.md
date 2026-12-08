@@ -1,4 +1,4 @@
-# The agent contract
+# The agent driver
 
 A second way to show a session (issue #61): the board drives the agent through its programmatic interface and draws the conversation itself, instead of showing the agent's terminal. This document is the contract between the board and the page for that view. One contract covers both agents, so the page never needs to know which one it talks to, except where the agents really differ (see the end).
 

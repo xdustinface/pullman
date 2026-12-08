@@ -28,6 +28,7 @@ The first release will be 0.1.0. It contains everything below.
 - Six colour themes beside Pullman's own, picked in Settings: Moss, GitHub, Graphite, High contrast, Nord and Colour-blind safe, each with a day and a night version that keeps text at WCAG AA.
 - An optional native macOS app per project around the same server.
 - A `pullman` command, `python3 -m pullman` and `bin/pullman`, on Python 3.11 or newer with no runtime dependencies.
+- A contract for outside tools in `docs/contract.md`: run records, `board.lock`, `POST /api/session`, session names and environment, and the `pullman` subcommands with their exit codes.
 
 ### Security
 

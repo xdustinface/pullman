@@ -1,0 +1,452 @@
+# The Pullman contract, version 1
+
+This is what tools outside Pullman can rely on: the files a run writes for the board to read, how the board finds and identifies itself, the one HTTP route a tool may call, and the `pullman` subcommands with their exit codes. The Claude Code plugin is written against it, and so can any other tool.
+
+How the board drives an agent inside a session is a separate document, [The agent driver](agent-driver.md).
+
+## Version and compatibility
+
+This is version 1. A run record says which version it follows in its `schema` field.
+
+Within version 1, Pullman only adds. It may add a field to a file or a reply, a stop reason, a subcommand, a flag or a session kind. So a reader must ignore fields it does not know, and treat an unknown stop reason as "stopped" rather than fail.
+
+Anything else is a new version: removing or renaming a field, changing what a field or an exit code means, moving a file, or changing a session name. A new version is announced in the changelog.
+
+## Run records
+
+A run record says what a pull request's run is doing: planning, implementing, converging or publishing, and how it ended. The run writes it, and the board reads it to draw the run on the pull request's card. A record is advisory. It never proves that anything passed.
+
+### Where it lives
+
+One file per branch, in the branch's worktree:
+
+```
+<worktree>/.pr-runs/<branch>.json
+```
+
+`/` in the branch name becomes `__`, so `feat/search` is `.pr-runs/feat__search.json`. A detached HEAD is named `detached-<short sha>`. The board also reads `.converge-runs/` when `.pr-runs/` has no record for the branch.
+
+The file is rewritten whole on every update. Write it atomically (to a temporary file, then rename) so the board never reads half a record. `pullman stamp` does this, and adds `.pr-runs/` to the repo's `info/exclude` so the record never makes the worktree dirty.
+
+### Fields
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `schema` | integer | `1`. The board ignores a record with any other value |
+| `branch` | string | The branch, as git names it. The board ignores a record whose `branch` is not the worktree's branch |
+| `head_sha` | string | The commit the run last saw |
+| `tree_hash` | string | The [tree hash](#the-tree-hash) of the worktree when the record was written |
+| `stage` | string | `plan`, `implement`, `converge` or `publish` |
+| `phase` | string | Where the run is within its stage. See below |
+| `cycle` | integer or null | The converge cycle the run is in |
+| `budget` | integer or null | How many cycles the run may spend before it asks |
+| `stop` | string or null | Why the run stopped. Null while it runs. See [Stop reasons](#stop-reasons) |
+| `owner_pid` | integer | The process whose death means the run died |
+| `started_at` | string | When the run started, ISO 8601 in UTC, such as `2026-12-08T14:32:10Z` |
+| `updated_at` | string | When the record was last written, in the same form |
+| `finished_at` | string or null | When the run stopped |
+| `review_scope` | string or null | What the run reviews, in words |
+| `areas_reviewed` | list of strings | The review areas the run covered |
+| `classification` | object or null | How the areas were chosen. See below |
+| `verdict` | string or null | The review verdict: `READY` or `ADDRESS_FIRST` |
+| `summary` | string or null | The verdict's summary |
+| `blockers` | list | What stands between the branch and `READY`, each `{"summary", "file", "line"}`. `file` and `line` may be null. The board reads them but does not show them |
+| `needs_input` | list | Questions the run needs a person to answer, each an object with a `title` or `question` |
+| `pending` | list of strings | Work the run left open |
+| `history` | list of strings | One line per thing the run did |
+| `gate` | object or null | The gate's result: `passed`, `summary`, `failures`, and `devRedClaims`, the ids of the broken-trunk claims it hit |
+| `commits` | list | Commits the run made |
+| `skipped` | list | Findings the run chose not to act on |
+
+`pullman stamp` also writes `what_this_does`, `versions` and `what_to_test` from the verdict, and `result_error` when it could not read the result file it was given. The board does not read them.
+
+`classification` is `{"source", "reviewed", "skipped", "paired_correctness", "summary"}`. A `source` of `"classifier"` means a classifier chose the areas. `reviewed` lists the areas it chose, and `skipped` lists the ones it left out, each `{"key", "why"}`. Any other `source` means the run reviewed everything by default.
+
+The phases `pullman stamp` knows, with the stage each belongs to:
+
+| Phase | Stage |
+|-------|-------|
+| `planning`, `awaiting-approval` | `plan` |
+| `implementing` | `implement` |
+| `review`, `fix`, `gate`, `verdict` | `converge` |
+| `pushing`, `done` | `publish` |
+
+A run may use another phase name. The board shows it as written. It reads one phase by name: `awaiting-approval`, which it lists as a plan waiting for approval.
+
+### Running, finished or dead
+
+The board decides a run's state from `stop` and `owner_pid`:
+
+- **Running**: `stop` is null and `owner_pid` is a live process.
+- **Finished**: `stop` is set. `owner_pid` no longer matters.
+- **Dead**: `stop` is null and `owner_pid` is not a live process. The run died without saying why, so the board asks you to look at the worktree before running anything again.
+
+A record with no `owner_pid` is neither running nor dead. Keep `owner_pid` on the process that lives as long as the run, not on a short helper.
+
+### Stale records
+
+A record is judged only once the run is finished or dead. A running run commits fixes, so its tree moves all the time.
+
+A finished or dead record is **stale** when the worktree no longer has the tree the record names:
+
+- The worktree is clean and its tree hash differs from `tree_hash`. The board says the tree has moved since the run finished, or died.
+- The worktree has uncommitted changes or untracked files. The board says so.
+
+The board computes the worktree's hash only for a clean worktree, so any uncommitted or untracked file makes a settled record stale. A stale record still shows, marked stale, and its verdict no longer counts.
+
+A fresh `READY` or `ADDRESS_FIRST` verdict in a finished record stands in for the pull request's review verdict when the review session has none, or only a stale one.
+
+### Stop reasons
+
+`stop` is a short kebab-case word. The board shows any value. It acts on these:
+
+| Stop | What the board does |
+|------|---------------------|
+| `ready` | Shows beside the review tick how many review areas the run covered: all of them, `k of N`, or that the scope was not recorded. The `verdict` says whether the branch is ready, not the stop |
+| `needs-input` | Flags the card: the run waits on a decision. The first `needs_input` question is shown |
+| `needs-approval` | Flags the card: the run spent its cycle budget short of `READY` |
+| `not-converging` | Flags the card as stuck: a blocker survived a fix, so running again will not settle it |
+| `gate-blocked` | The coordinator reports a `READY` run whose gate could not run |
+| `base-broken` | The run stopped because the trunk itself is broken. The header band counts it. With a trunk lead, the board restarts the converge once every claim it waits on is fixed |
+
+A `base-broken` record names the claims it waits on in `gate.devRedClaims`, or in `pending` lines that start `claimed as <id>, <id>:`. A record that names none waits on every open claim.
+
+The converge run in the plugin also stops with `base-conflict`, `decision-unapplied`, `fix-failed`, `gate-failed` and `verdict-failed`. The board shows them as written. A stamp from the `planning`, `awaiting-approval`, `implementing` or `pushing` phase, or with `stop = pr-opened`, is not written over a record a converge has filled, so a late stamp from before review cannot erase a verdict.
+
+## The tree hash
+
+The tree hash names one exact state of a worktree. A run record and a gate artifact carry it, so the board can tell whether they still describe the tree on disk.
+
+It is the SHA-256, in lowercase hex, of these three parts, concatenated:
+
+1. The output of `git rev-parse HEAD`: the sha and a newline.
+2. The lines of `git status --porcelain --untracked-files=all`, sorted bytewise, each ending in a newline.
+3. One line per changed or untracked path, sorted bytewise by path: `<blob id> <path>\n` for a file, where the blob id is what `git hash-object` gives, or `symlink <target> <path>\n` for a symbolic link. The paths come from `git status --porcelain -z --untracked-files=all`, which writes them unquoted. For a rename or a copy only the new path is listed. A deleted path has no line here, since its status line already carries it.
+
+A clean worktree has no parts 2 and 3, so its hash is `sha256("<HEAD sha>\n")`. Gitignored paths are left out, so build output never moves the hash. Run `git status` with `--no-optional-locks`, so hashing never takes the index lock from a concurrent commit.
+
+Pullman's implementation is `tree_hash` in `pullman/providers/worktrees.py`. The reference vectors, one per kind of change, are in [`tests/board-tree-hash-test.sh`](../tests/board-tree-hash-test.sh). Check another implementation against those, not against digests copied elsewhere.
+
+## Review verdicts
+
+A review session prints its verdict on its screen, and the board reads it from there. A verdict line is:
+
+```
+READY TO MERGE
+ADDRESS FIRST
+```
+
+- The line may start with decoration: bullets, indentation, `**` for bold, or anything else that is not a letter or digit.
+- `Verdict:` may come before the words, with any spacing around the colon, a capital or small `v`, and bold or italic markers (`*`, `_`) on the label, so `**Verdict:** READY TO MERGE` and `**Verdict**: READY TO MERGE` both count. Nothing else may sit between the label and the words.
+- The words are upper case, exactly as shown. Prose that says "ready to merge" never counts.
+- The screen must also show `Verification:` somewhere, optionally in bold, in any case. A review prints it under every real verdict, which tells a verdict apart from the review discussing verdicts while it works.
+- When several verdict lines show, the last one wins.
+
+`READY TO MERGE` reads as `ready`, and `ADDRESS FIRST` as `address`. The board records the verdict with the head commit it was given for, and marks it stale once the head moves.
+
+A converge run reports its verdict in its run record instead, as `READY` or `ADDRESS_FIRST` in `verdict`. See [Run records](#run-records).
+
+## `board.lock`
+
+A running board holds an exclusive `flock` on `board.lock` in its state directory for its whole life, and writes one JSON object into it:
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `pid` | integer | The board's process id |
+| `started_at` | number | When it started, in seconds since the epoch |
+| `url` | string or null | The URL it serves, with its token as the `t` query parameter. Null for a moment while it starts |
+| `name` | string | The board's name |
+| `root` | string | The repo's main checkout, as an absolute resolved path |
+
+The lock decides whether a board runs, not the pid, since a pid left by a crash can be reused. To check, open the file and try a non-blocking exclusive `flock`. If it fails, a board holds it and the file's content is current. If it succeeds, no board runs: release it and ignore the content. `pullman locate --json` does this for you.
+
+The file is mode `0600` because the URL carries the token.
+
+## `POST /api/session`
+
+The one route a tool may call. It does what a pull request's button does: opens the pull request's session, or starts one of its actions in it.
+
+### Finding and calling the board
+
+Read the URL from `board.lock`, or from `pullman locate`. Send:
+
+```
+POST <scheme>://<host>:<port>/api/session
+Content-Type: application/json
+X-Board-Token: <the t parameter of the URL>
+
+{"pr": 412, "action": "converge"}
+```
+
+- `Content-Type` must be `application/json`.
+- `X-Board-Token` carries the token. A `?t=<token>` query parameter works too, but keeps the token in logs.
+- The `Host` header must be the host and port of the URL. An HTTP client sets it right when it uses the URL as given.
+- Leave out `Origin`. When it is present, it must be the board's own.
+- Bypass any HTTP proxy. The board listens on loopback.
+
+### Payload
+
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `pr` | required | The pull request's number, as a number or a string, with or without a leading `#` |
+| `action` | `"open"` | `open`, `review`, `fix`, `converge`, `rebase`, `merge`, `reopen-review`, `reopen-converge`, or the `id` of a button in `[[actions.buttons]]` |
+| `attach` | `false` | Also open the session in a terminal window, as `[sessions] terminal` says. A tool should leave it false |
+| `force` | `false` | Replace the session even when it is busy |
+| `in_kind` | none | For `merge`: the live session kind to type the merge into, when it is live |
+| `cid` | none | A conversation id this session replaced earlier, to bring that conversation back |
+
+`open` attaches to the pull request's main session, starting it if needed. The other actions type the command `[actions]` names for them. `review`, `converge` and a configured button start a fresh conversation, and `fix` and `rebase` resume the one there. `merge` types into a live session of the pull request when there is one, and starts a fresh one otherwise. A session runs in the pull request's worktree when it has one, and in the main checkout otherwise. `converge` needs the worktree. `merge` and configured buttons always start in the main checkout.
+
+### Reply
+
+Success is `200` with:
+
+```json
+{"ok": true, "message": "converge on #412", "session": "rocket-pr-412-converge"}
+```
+
+A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry": true` when sending the same request again with `"force": true` would override it. Nothing has run when the board refuses, except a `409` for a zmx failure. That one can come after the session was restarted and its review verdict cleared.
+
+| Status | Why |
+|--------|-----|
+| `400` | `pr` is not a number, `action` is unknown, or the body is not a JSON object |
+| `401` | The token is missing or wrong |
+| `403` | The `Host`, `Content-Type` or `Origin` is not acceptable |
+| `404` | The config gives the action no command |
+| `409` | The board will not do it now. The `error` says why: zmx is not installed, the pull request is stacked on another open one (converge only), it has no worktree (converge only), another of its sessions already works in that worktree, the command needs a branch the board has not read yet, a session is moving to another Claude account, there is no saved conversation to bring back, `cid` names a conversation this session never replaced, zmx failed, or the session is busy (with `retry`) |
+| `500` | The board hit an error of its own |
+
+## Session environment
+
+Every session the board starts has these in its environment:
+
+| Variable | Meaning |
+|----------|---------|
+| `PULLMAN_BOARD` | The board's name |
+| `PULLMAN_STATE_DIR` | The board's state directory, an absolute path. Its `board.lock` finds the board |
+
+A tool running inside a session should find its board through `PULLMAN_STATE_DIR` first, and from the config only when that finds no board. zmx sets `ZMX_SESSION` to the session's name, which tells a tool which session it runs in.
+
+## Session names
+
+zmx lists every board's sessions, so each name starts with the board's name:
+
+| Session | Name |
+|---------|------|
+| A pull request's main session | `<name>-pr-<n>` |
+| Another session of a pull request | `<name>-pr-<n>-<kind>` |
+| Work started from a prompt | `<name>-work-<id>` |
+| Ask | `<name>-ask` |
+| The coordinator | `<name>-coordinator` |
+| The trunk lead | `<name>-trunk-red-lead` |
+
+- `<name>` is the board's name: 1 to 32 lowercase letters, digits or hyphens, starting with a letter or digit.
+- `<n>` is the pull request's number.
+- `<kind>` is 1 to 12 lowercase letters. The board's own kinds are `review`, `converge` and `merge`. Any other kind is the `id` of a configured button. `main`, `work` and the fixed names above are never a kind.
+- `<id>` is 4 to 32 lowercase letters or digits.
+
+A board touches only sessions whose names it parses as its own. A tool should not start a session with a name of this shape, since the board treats it as its own.
+
+## The `pullman` command
+
+`pullman` with no subcommand serves the board. Every subcommand that finds a board takes `--config <path>` and `--state-dir <path>`, and finds it the way serving it would. Errors and warnings go to standard error, prefixed `pullman:`, or `pullman stamp:` from `pullman stamp`. Everything else goes to standard output: output meant for a program, and the lines `init`, `stop` and `request converge` print to say what they did, prefixed `pullman:`. That includes why `request converge` skipped (exit `3`).
+
+### `pullman` (serve)
+
+| Exit | Meaning |
+|------|---------|
+| `0` | The board stopped normally |
+| `2` | The config does not load, the state directory cannot be used, the port is taken, or `PULLMAN_TOKEN` is too short |
+| `3` | Another board already holds this name or state directory |
+
+### `pullman init`
+
+Writes a config for the repo it runs in: `.pullman.toml`, or `~/.config/pullman/<repo>.toml` with `--personal`. `--yes` takes every default, `--permission-mode` sets `[claude] permission_mode`, and `--force` overwrites.
+
+| Exit | Meaning |
+|------|---------|
+| `0` | Written |
+| `1` | A config already exists, or a board started here already reads another one, and `--force` was not given |
+| `2` | Not inside a git checkout, the config it would write does not load, or it cannot be written |
+
+### `pullman doctor`
+
+Says which features are on, off or broken. `--json` prints `{"config", "sources", "name", "repo_root", "state_dir", "permission_mode", "ok", "checks"}`, where each check is `{"name", "state", "detail"}` and `state` is `on`, `off` or `broken`.
+
+| Exit | Meaning |
+|------|---------|
+| `0` | Nothing is broken |
+| `1` | Something is broken, or the config does not load |
+
+### `pullman context`
+
+Prints what the config says about this repo, for a tool that needs the trunk or the gate without parsing TOML. `--json` prints:
+
+```json
+{
+  "name": "rocket",
+  "state_dir": "/home/you/.local/state/pullman/rocket",
+  "root": "/home/you/src/rocket",
+  "trunk": "main",
+  "trunk_patterns": [],
+  "gate": {"run": null, "labels": []},
+  "trunk_red": {"script": null},
+  "sources": ["/home/you/src/rocket/.pullman.toml"]
+}
+```
+
+`root` is the main checkout. `trunk` is null without `[github]`. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
+
+| Exit | Meaning |
+|------|---------|
+| `0` | Printed |
+| `2` | The config does not load |
+
+### `pullman locate`, `open` and `stop`
+
+`locate` prints the running board's URL, or with `--json` the content of `board.lock`. `open` opens the URL in a browser. `stop` sends the board `SIGTERM` and waits up to 10 seconds for it to release its lock.
+
+| Exit | Meaning |
+|------|---------|
+| `0` | Done |
+| `1` | No board runs, the board has no URL yet, no browser could be opened (`open`), or the board did not stop in time (`stop`) |
+| `2` | The config does not load, or `board.lock` cannot be read |
+
+### `pullman stamp`
+
+Writes the branch's [run record](#run-records) in a worktree.
+
+```
+pullman stamp --root <worktree> --phase <phase> [options]
+pullman stamp --root <worktree> --clear
+```
+
+| Flag | Meaning |
+|------|---------|
+| `--root` | The worktree the run works in. Required |
+| `--phase` | Where the run is. Required unless `--clear` |
+| `--stage` | The stage. Default: the one `--phase` belongs to, else `unknown` |
+| `--cycle` | The converge cycle |
+| `--budget` | The cycle budget. Default: the one already recorded |
+| `--pid` | The process whose death means the run died. Default: the process that ran `pullman stamp` |
+| `--scope` | What the run reviews, in words |
+| `--areas` | The areas it reviews, comma-separated |
+| `--stop` | Why the run stopped. A stop marks the run finished |
+| `--result` | A JSON file holding the converge workflow's result, merged into the record |
+| `--clear` | Remove the branch's record instead |
+
+Each stamp writes a whole new record. It always keeps `started_at` and `budget` from the previous one. While the run goes on (the previous record has no `stop` and the same `owner_pid`), it also keeps `cycle`, `review_scope`, `areas_reviewed`, `result_error` and every field a `--result` sets, unless this stamp sets them again. A `--result` replaces all the result fields at once.
+
+The `--result` file is the workflow's result object. Every field is optional:
+
+| Field | Goes to |
+|-------|---------|
+| `verdict.verdict`, `verdict.summary`, `verdict.whatThisDoes`, `verdict.versions`, `verdict.whatToTest` | `verdict`, `summary`, `what_this_does`, `versions`, `what_to_test` |
+| `verdict.blockers` | `blockers`. A blocker may be an object `{"summary", "file", "line"}` (`title` stands in for `summary`) or a string, whose leading `path:line` becomes `file` and `line` |
+| `reviewScope` | `review_scope` |
+| `classification.areas` (each `{"key", "include", "why"}`), `classification.pairCorrectness`, `classification.summary` | `classification`, with `source` `"classifier"`. The included areas also become `areas_reviewed` |
+| `areasReviewed` | `areas_reviewed`, when the classification named none |
+| `pending`, `history`, `needsInput`, `commits`, `skipped` | `pending`, `history`, `needs_input`, `commits`, `skipped` |
+| `cycles`, `budget` | `cycle`, `budget` |
+| `gate.passed`, `gate.summary`, `gate.failures`, `gate.devRedClaims` | `gate` |
+
+| Exit | Meaning |
+|------|---------|
+| `0` | Written or removed. Also `0`, with a warning, when the tree could not be hashed or the stamp is from before a converge that already filled the record. Bookkeeping never fails a run |
+| `1` | The record could not be written or removed |
+| `2` | `--root` is not a directory, or `--phase` is missing |
+
+### `pullman request converge`
+
+Asks the running board to start a converge on a pull request, exactly as its Converge button does, after checking that the pull request is worth one.
+
+```
+pullman request converge --pr <n> [--root <worktree>] [--base <branch>]
+                         [--max-lines 20] [--max-files 3] [--force] [--dry-run]
+```
+
+It finds the board through `PULLMAN_STATE_DIR` first, then from the config in `--root`. It reads the pull request with `gh`, and requires `--root` (default: the current directory) to be on the pull request's branch. Then it skips the pull request when:
+
+- it is not open,
+- it is a draft (unless `--force`),
+- its base is the branch of another open pull request, so it is stacked (even with `--force`),
+- its diff against `origin/<base>` only moves files, only touches documentation, or changes at most `--max-lines` lines across at most `--max-files` files (unless `--force`).
+
+Otherwise it posts to [`/api/session`](#post-apisession) with `"attach": false`. `--dry-run` decides and reports, and posts nothing. Run from inside that pull request's own converge session, it refuses, since the board would answer by restarting that same session.
+
+| Exit | Meaning |
+|------|---------|
+| `0` | Started, or with `--dry-run`, it would be |
+| `1` | Refused: a bad `--pr` or `--root`, the worktree is on another branch, GitHub or `board.lock` could not be read, the request came from that pull request's converge session, or the board refused |
+| `3` | Skipped on purpose. The message says why |
+| `4` | No board runs for this repo, or it is still starting |
+
+## Not used by the plugin yet
+
+These are part of version 1 too, but no plugin skill reads or writes them yet. They are how the board reads tools you configure.
+
+### The accounts tool
+
+`[accounts] command` names a tool that answers three subcommands:
+
+- `status --json` prints `{"active", "accounts", "switched_at", "switched_to"}`. Each account is an object with `name`, and optionally `active`, `logged_in`, `email`, `plan`, `plan_type`, `subscribed_at`, `probe_failed_at` and `limits`. `limits` holds `updated_at` (epoch seconds) and `five_hour` and `seven_day` windows, each `{"used_percentage", "resets_at"}`. `switched_at` (epoch seconds) and `switched_to` name the last switch by anyone, and are optional.
+- `use <name>` switches to that account, and prints a line saying so. With `--since <epoch>`, it must refuse when another switch landed after that time. The board allows up to 240 seconds.
+- `refresh` checks every account's limits. The board starts it detached and does not read its output.
+
+An account name is lowercase letters, digits and `. _ + @ -`, starting with a letter or digit. A non-zero exit is a failure.
+
+### Build lanes
+
+A `kind = "slots"` pool is a directory your build script manages. The board reads it without taking the script's lock, so every file must parse while half written, and an unreadable lane counts as held.
+
+- `slot-<n>`, for `n` from 1 to `total`, exists while lane `n` is held. Its lines: holder pid, start epoch, label, worktree, branch. The last two may be empty. A label starting `board: lane cap` is a lane the board holds back on purpose.
+- `wait-<pid>` is a queued build. Its lines: pid, arrival epoch, label, priority, worktree, branch, the lane cap the waiter sees, `v=2` when the waiter re-reads its priority, and optionally the epoch it ranks from. Priority is `trunk-red`, `high` or `normal`, or `2`, `1` or `0`.
+- `history.log` gets one line per event: `<YYYY-MM-DDTHH:MM:SS> <event> key=value ...`, local time. A `label=` runs to the end of the line, or to a following ` branch=`. Values like `90s` read as seconds. The board reads `release` events for each label's typical hold.
+
+With `control`, the board calls `<control> reprioritize [--pool <control_pool>] --pid <pid> --arrival <epoch> --priority <priority>` to reorder the queue, and shows its last output line. It offers this only when the script's text contains `reprioritize`, and for a second pool only when it also takes `--pool`.
+
+### Leases
+
+A `kind = "leases"` pool holds one `lease-<key>` file per lease. Its lines are the pool's `fields`, `["pid", "epoch"]` by default. The `pid` field is the owner, and a lease whose owner is not a live process is leaked. Other fields are shown as they are.
+
+### Gate artifacts
+
+A gate run records itself as one JSON file in `[gate] dir` (default `.gate-runs/`) in the worktree. Any file name ending `.json` works. The board reads these fields:
+
+| Field | Meaning |
+|-------|---------|
+| `label` | Which gate this is. Required |
+| `tree_hash` | The [tree hash](#the-tree-hash) the gate ran on |
+| `post_run_tree_hash` | The tree hash after it ran. When it differs, the gate changed the tree it was testing |
+| `head_sha` | The commit it ran on |
+| `end_ts` | When it ended, as text that sorts by time |
+| `exit_code` | Its exit code. `0` or absent passes |
+| `could_not_run` | True when it never got to test anything |
+| `outcome` | `"superseded"` when a newer run replaced it |
+| `skipped` | True when it had nothing in scope |
+| `skipped_hooks` | Hooks that matched no file |
+| `gate_tier` | `fast` or `full`, for a tiered label. Absent means `full` |
+| `command` | The command it ran |
+
+For each label in `[gate] labels`, the board looks for a record whose `tree_hash` is the clean worktree's hash. With no record for the label at all, the label is unverified. With records, but none for this tree, it is stale. A matching record is judged in this order: `mutated`, `blocked` (`could_not_run`), `superseded`, `failed` (a non-zero `exit_code`), unverified (a push-stage run of `push_subset_label`), `skipped`, unverified (a fast pass the tier script says is not enough), then `verified`. A worktree with any uncommitted or untracked file is unverified.
+
+### App runs
+
+The `[appruns]` runner is started as `<runner> --platform <platform> (--pr <n> | --ref <ref>) [--device <id>]`, with these in its environment:
+
+| Variable | Meaning |
+|----------|---------|
+| `PULLMAN_RUN_DIR` | Where it writes its files |
+| `PULLMAN_RUN_LANE` | The lane it runs for |
+| `PULLMAN_RUN_HOME` | The runner's own directory. The board runs a copy, so this is where its siblings are |
+| `PULLMAN_RUN_LOG_ATTACHED` | `1`: its standard output already is the log |
+
+Per lane, it writes into `PULLMAN_RUN_DIR`:
+
+- `run-<lane>`: one line each, in this order: pid, start epoch, pr, sha, branch, device, worktree, config, phase, step. `-` or an empty line means none. The phases `failed`, `closed` and `stopped` end a run. A run whose pid is dead in any other phase except `running` is shown as abandoned.
+- `history-<lane>`: one line per finished run, `epoch|pr|sha|branch|ok`, with `ok` `1` for success.
+- `run-<lane>.log`: the log. A line starting `app-run: streaming` marks where the build ends and the app's own output starts. A line holding `vitals cpu=<n> mem=<n> avail=<n> threads=<n> thermal=<word>` is charted.
+
+Stop sends `SIGTERM` to the process group of the pid in `run-<lane>`.
+
+`<runner> devices --json` prints a JSON array of devices, each `{"id", "name", "platform", "state"}`, optionally with `virtual` and `lane`. `id` is 1 to 64 letters, digits or `. _ : -`. `state` is `available`, `unavailable` or `unknown`.

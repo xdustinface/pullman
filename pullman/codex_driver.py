@@ -1,4 +1,4 @@
-"""Drives Codex through `codex app-server`, translating its JSON-RPC into the agent contract.
+"""Drives Codex through `codex app-server`, translating its JSON-RPC into the agent driver protocol.
 
 The driver joins the shared Codex daemon through `codex app-server proxy`. The proxy relays the
 daemon's control socket byte for byte, and that socket speaks WebSocket, so the proxy's stdio
