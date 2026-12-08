@@ -165,15 +165,15 @@ pullman stamp --root "$WT" --phase gate --pid 1
     pass "so does a stamp from another owner" || fail "record: $(cat "$RECORD")"
 
 pullman stamp --root "$WT" --phase verdict --pid $$ --result "$T/bad.json"
-pullman stamp --root "$WT" --phase fix --pid $$
+pullman stamp --root "$WT" --phase fix --pid $$ --areas spec
 field "$RECORD" result_error | contains "could not read" && pass "a result error lasts for the run too" ||
     fail "record: $(cat "$RECORD")"
-printf '{"verdict": {"verdict": "ADDRESS FIRST", "blockers": ["one"]}}' >"$T/result2.json"
+printf '{"verdict": {"verdict": "ADDRESS FIRST", "blockers": ["one"]}, "areasReviewed": ["spec", "tests"]}' >"$T/result2.json"
 pullman stamp --root "$WT" --phase verdict --pid $$ --result "$T/result.json"
 pullman stamp --root "$WT" --phase verdict --pid $$ --result "$T/result2.json"
 [ "$(field "$RECORD" verdict)" = "'ADDRESS FIRST'" ] && [ "$(field "$RECORD" classification)" = None ] &&
     [ "$(field "$RECORD" needs_input)" = "[]" ] && [ "$(field "$RECORD" gate)" = None ] &&
-    [ "$(field "$RECORD" result_error)" = None ] &&
+    [ "$(field "$RECORD" result_error)" = None ] && [ "$(field "$RECORD" areas_reviewed)" = "['spec', 'tests']" ] &&
     pass "a new result replaces every field the last one set, and clears the error" ||
     fail "record: $(cat "$RECORD")"
 

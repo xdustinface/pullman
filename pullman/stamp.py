@@ -265,7 +265,8 @@ def _merge_result(record: dict, path: Path) -> None:
     elif result.get("reviewScope"):
         record["classification"] = {"source": "unclassified", "reviewed": [], "skipped": []}
     # Only a classified run names its areas in `classification`. Any other run lists them here.
-    if isinstance(result.get("areasReviewed"), list) and not record["areas_reviewed"]:
+    classified = bool((record["classification"] or {}).get("reviewed"))
+    if isinstance(result.get("areasReviewed"), list) and not classified:
         record["areas_reviewed"] = [a for a in result["areasReviewed"] if isinstance(a, str)]
 
     for key, source in (
