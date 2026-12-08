@@ -1333,6 +1333,18 @@ if pr_sessions.opens_in_driver("rocket-pr-7", False, Engine(), None):
     raise SystemExit("a board without drivers chose one")
 print("ok")'
 
+probe "the last words of an exited agent wait for its stderr to be read to the end" '
+import collections, threading
+proc = agent_driver.start_child([sys.executable, "-c", "import sys; sys.stderr.write(\"no such conversation\\n\")"], None)
+lines = collections.deque(maxlen=20)
+# A busy machine schedules the reader late, well after the process has exited.
+proc.wait()
+threading.Timer(0.3, agent_driver.drain, args=(proc, lines)).start()
+said = agent_driver.last_words(proc, lines, "it exited")
+if said != "no such conversation":
+    raise SystemExit("the last words were " + repr(said))
+print("ok")'
+
 section "the recorded fixtures against the installed Codex's schema"
 
 # Last, since it leaves the real codex on PATH for the rest of the run.
