@@ -48,6 +48,7 @@ EMPTY_RESULT = {
     "commits": [],
     "skipped": [],
 }
+GATE_KINDS = ("ci", "local")
 # Within a run, a field this stamp does not set keeps its recorded value.
 CARRIED = ("cycle", "review_scope", "areas_reviewed", "result_error", *EMPTY_RESULT)
 # A blocker's leading `path:line`, or a bare path. A path has a slash or a file extension.
@@ -67,6 +68,12 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     parser.add_argument("--cycle", type=int, help="the converge cycle the run is in")
     parser.add_argument(
         "--budget", type=int, help="the cycle budget (default: the one already recorded)"
+    )
+    parser.add_argument(
+        "--gate-kind",
+        choices=GATE_KINDS,
+        help="ci when the gate is the pull request's CI, else local "
+        "(default: the one already recorded)",
     )
     parser.add_argument(
         "--pid",
@@ -191,6 +198,7 @@ def _int(value: object) -> int | None:
 def _record(args: argparse.Namespace, root: Path, branch: str, digest: str, previous: dict) -> dict:
     now = _now()
     budget = args.budget if args.budget is not None else _int(previous.get("budget"))
+    gate_kind = args.gate_kind or previous.get("gate_kind")
     pid = args.pid if args.pid is not None else os.getppid()
     record = {
         "schema": prruns.SCHEMA,
@@ -201,6 +209,7 @@ def _record(args: argparse.Namespace, root: Path, branch: str, digest: str, prev
         "phase": args.phase,
         "cycle": None,
         "budget": budget,
+        "gate_kind": gate_kind if gate_kind in GATE_KINDS else None,
         "stop": args.stop or None,
         "owner_pid": pid,
         "started_at": previous.get("started_at") or now,
@@ -290,6 +299,8 @@ def _merge_result(record: dict, path: Path) -> None:
         record["cycle"] = result["cycles"]
     if result.get("budget") is not None:
         record["budget"] = result["budget"]
+    if result.get("gateKind") in GATE_KINDS:
+        record["gate_kind"] = result["gateKind"]
     gate = result.get("gate")
     if isinstance(gate, dict):
         record["gate"] = {

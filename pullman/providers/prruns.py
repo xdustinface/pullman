@@ -132,6 +132,8 @@ def load(worktree_path: str, branch: str, worktree_tree_hash: str | None) -> dic
         "phase": str(raw.get("phase") or "") or None,
         "cycle": raw.get("cycle") if isinstance(raw.get("cycle"), int) else None,
         "budget": raw.get("budget") if isinstance(raw.get("budget"), int) else None,
+        # A gate on the pull request's CI. Any other value, or none, is a local gate.
+        "gate_kind": "ci" if raw.get("gate_kind") == "ci" else "local",
         "stop": stop,
         "verdict": str(raw.get("verdict") or "") or None,
         "running": running,

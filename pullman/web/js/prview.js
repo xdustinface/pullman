@@ -326,6 +326,16 @@ const CONVERGE_FAILED = {
   "gate-failed": "converge stopped: gate agent died, check the worktree",
   "verdict-failed": "converge stopped: verdict agent died, check the worktree",
 };
+// The same stops for a run whose gate is the pull request's CI.
+const CONVERGE_FAILED_CI = {
+  "gate-failed": "converge stopped: CI agent died, check the worktree",
+};
+
+/* The phase a run record names. A gate on the pull request's CI reads as CI, since
+   "gate" reads as a local build. */
+function wfPhase(cv) {
+  return cv.phase === "gate" && cv.gate_kind === "ci" ? "CI" : cv.phase;
+}
 
 function wfDisplay(number) {
   const wf = WFLOW[String(number)];
@@ -365,8 +375,9 @@ function wfDisplay(number) {
   if (parked === "needs-approval")
     return { tone: "warn", label: "converge: cycle budget spent — approve more or take over", ticks, rank: 2 };
   // A dead agent leaves a dirty tree, which reads as stale, so only a commit past the run clears it.
-  if (cv && !cv.moved && CONVERGE_FAILED[cv.stop])
-    return { tone: "bad", label: CONVERGE_FAILED[cv.stop], ticks, rank: 2 };
+  const failed = cv && !cv.moved
+    && ((cv.gate_kind === "ci" && CONVERGE_FAILED_CI[cv.stop]) || CONVERGE_FAILED[cv.stop]);
+  if (failed) return { tone: "bad", label: failed, ticks, rank: 2 };
   // A settled artifact outranks a live session, which stays open and printing long
   // after the verdict. Liveness can contradict a run that claims it died
   // (`workAlive` below), never one that finished.
@@ -385,22 +396,22 @@ function wfDisplay(number) {
     // Detail from the artifact only while it agrees the run is live. Otherwise it
     // describes the previous run.
     const where = cv && cv.running && cv.cycle
-      ? `cycle ${cv.cycle}/${cv.budget || "?"} · ${cv.phase || "running"}`
-      : cv && cv.running ? (cv.phase || cv.stage || "running") : null;
+      ? `cycle ${cv.cycle}/${cv.budget || "?"} · ${wfPhase(cv) || "running"}`
+      : cv && cv.running ? (wfPhase(cv) || cv.stage || "running") : null;
     const age = cv && cv.running ? wfStampAge(cv) : "";
     return { tone: "warn", label: where ? `converge — ${where}…${age}` : "converge running…", ticks, rank: 3 };
   }
   // The work session ranks below converge, the more specific claim, and above anything
   // settled. The stage comes from the artifact and liveness from the session.
   if (ws === "running") {
-    const stage = cv && cv.running ? (cv.phase || cv.stage) : null;
+    const stage = cv && cv.running ? (wfPhase(cv) || cv.stage) : null;
     const age = cv && cv.running ? wfStampAge(cv) : "";
     return { tone: "warn", label: stage ? `work session — ${esc(stage)}…${age}` : "a work session is working on this…", ticks, rank: 3 };
   }
   // A live run whose transcripts have not been written for an hour, judged by the
   // server, since the session waits at its prompt while the workflow works.
   if (cs === "stalled") {
-    const where = cv && (cv.phase || cv.stage) || "its run";
+    const where = cv && (wfPhase(cv) || cv.stage) || "its run";
     return { tone: "warn", label: `converge at ${esc(where)} has stopped moving${wfStampAge(cv)}`, ticks, rank: 2 };
   }
   if (cs === "idle")

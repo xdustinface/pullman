@@ -102,6 +102,8 @@ def classify(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] = ())
         return f"{tag} converge spent its cycle budget short of ready"
     if stop == "not-converging":
         return f"{tag} converge is contested: a blocker came back unchanged"
+    if stop == "gate-blocked" and run.get("gate_kind") == "ci":
+        return f"{tag} converge READY but its CI could not run: re-run its CI"
     if stop == "gate-blocked":
         return f"{tag} converge READY but its gate is blocked ({pull.get('verdict')}): re-gate it"
     if ready:

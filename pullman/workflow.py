@@ -425,6 +425,7 @@ def snapshot(
                     "phase",
                     "cycle",
                     "budget",
+                    "gate_kind",
                     "stop",
                     "verdict",
                     "running",
