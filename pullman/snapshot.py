@@ -8,7 +8,6 @@ and bucket) live here too.
 from __future__ import annotations
 
 import dataclasses
-import re
 import subprocess
 import threading
 import time
@@ -1367,21 +1366,3 @@ def verdict_line(
             )
         )
     return segments
-
-
-def _slug(name: str) -> str:
-    """Returns a pool name as a lowercase key fragment."""
-    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "pool"
-
-
-def fmt_short(seconds: float | None) -> str:
-    if seconds is None:
-        return "—"
-    seconds = max(0, int(round(seconds)))
-    if seconds < 60:
-        return f"{seconds}s"
-    if seconds < 3600:
-        return f"{round(seconds / 60)}m"
-    if seconds < 86400:
-        return f"{seconds // 3600}h"
-    return f"{seconds // 86400}d"
