@@ -301,9 +301,9 @@ check_noise_seconds = 5.0
 # dir = "$TMPDIR/my-simulators"
 # What the part after `lease-` means, used as the label on each row.
 # key = "udid"
-# The lease file's lines, in order. Line one is always the owner pid, whose
-# liveness decides whether a lease is real or leaked. Anything past `pid` and
-# `epoch` is shown as-is.
+# The lease file's lines, in order (default `["pid", "epoch"]`). The line named
+# `pid` holds the owner pid, wherever it sits, and its liveness decides whether
+# a lease is real or leaked. Any field besides `pid` and `epoch` is shown as-is.
 # fields = ["pid", "epoch", "worktree"]
 
 # ---------------------------------------------------------------------------
