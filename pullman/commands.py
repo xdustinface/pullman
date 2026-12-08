@@ -1,4 +1,4 @@
-"""The `pullman` subcommands: `init`, `doctor`, `context`, `locate`, `open` and `stop`.
+"""The `pullman` subcommands: `init`, `doctor`, `context`, `locate`, `open`, `stop` and `request`.
 
 Each finds the board the way serving it does, from the same config and state directory.
 """
@@ -6,6 +6,7 @@ Each finds the board the way serving it does, from the same config and state dir
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -15,12 +16,15 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 import webbrowser
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
-from . import backends, config, features, platforms, sessions, state, todos
+from . import backends, config, features, platforms, server, sessions, state, todos
 
-NAMES = ("init", "doctor", "context", "locate", "open", "stop")
+NAMES = ("init", "doctor", "context", "locate", "open", "stop", "request")
 
 # How long `stop` waits for the board to let go of its lock.
 STOP_WAIT_SECONDS = 10.0
@@ -34,6 +38,20 @@ MODE_HINTS = {
     "bypassPermissions": "never asks, runs everything",
 }
 DEFAULT_MODE = "default"
+
+# What `request` can ask the board to start in a pull request's session.
+REQUEST_ACTIONS = ("converge",)
+# `request` exits with these when it chose not to ask, or found no board to ask.
+SKIPPED = 3
+NO_BOARD = 4
+# Set in every session a board starts, naming that board's state directory.
+STATE_DIR_ENV = "PULLMAN_STATE_DIR"
+# Below both, a pull request is the reader's own call rather than a converge.
+SMALL_LINES = 20
+SMALL_FILES = 3
+# Paths that leave a diff documentation only, matched against `git diff --numstat` paths.
+DOC_PATTERNS = ("*.md", "*.mdx", "*.rst", "*.txt", "docs/*", "*/docs/*", "LICENSE*", "*.md *")
+REQUEST_TIMEOUT_SECONDS = 60.0
 
 GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
 
@@ -95,6 +113,31 @@ def build_parser() -> argparse.ArgumentParser:
         add_config_args(command)
         if name == "locate":
             command.add_argument("--json", action="store_true", help="print board.lock as JSON")
+
+    request = sub.add_parser(
+        "request", help="ask the running board to start a pull request's session"
+    )
+    request.add_argument("action", choices=REQUEST_ACTIONS, help="what to start")
+    add_config_args(request)
+    request.add_argument("--pr", required=True, help="the pull request's number")
+    request.add_argument("--root", help="the pull request's worktree (default: this directory)")
+    request.add_argument("--base", help="what it merges into (default: read from the pull request)")
+    request.add_argument(
+        "--max-lines",
+        type=int,
+        default=SMALL_LINES,
+        help=f"lines changed at or below which it is left to you (default: {SMALL_LINES})",
+    )
+    request.add_argument(
+        "--max-files",
+        type=int,
+        default=SMALL_FILES,
+        help=f"files touched at or below which it is left to you (default: {SMALL_FILES})",
+    )
+    request.add_argument(
+        "--force", action="store_true", help="start it even for a draft or a small diff"
+    )
+    request.add_argument("--dry-run", action="store_true", help="decide and report, post nothing")
     return parser
 
 
@@ -107,6 +150,7 @@ def main(argv: list[str]) -> int:
         "locate": locate,
         "open": open_board,
         "stop": stop,
+        "request": request,
     }[args.command](args)
 
 
@@ -481,4 +525,200 @@ def stop(args: argparse.Namespace) -> int:
             return 1
         time.sleep(0.1)
     print(f"pullman: stopped the board named {cfg.name} (pid {pid})")
+    return 0
+
+
+# -- request ------------------------------------------------------------------
+
+
+def _note(message: str) -> None:
+    print(f"pullman: {message}")
+
+
+def request(args: argparse.Namespace) -> int:
+    """Asks the running board to start `args.action` on a pull request, as its button does.
+
+    Exits 0 when started (or when it would be, with `--dry-run`), `SKIPPED` when the
+    pull request is left alone on purpose, `NO_BOARD` when no board runs, else 1.
+    """
+    pr = args.pr.removeprefix("#")
+    if not (pr.isascii() and pr.isdigit()):
+        _say("--pr must be a pull request number")
+        return 1
+    root = Path(args.root).expanduser() if args.root else Path.cwd()
+    if not root.is_dir():
+        _say(f"{root} is not a directory")
+        return 1
+    # The board answers by restarting this session, which would ask again, forever.
+    if os.environ.get("ZMX_SESSION", "").endswith(f"-pr-{pr}-{args.action}"):
+        _say(
+            f"this is already #{pr}'s board {args.action} session, so the run belongs here. "
+            "Asking the board would restart this session and loop"
+        )
+        return 1
+    url = _board_url(args, root)
+    if isinstance(url, int):
+        return url
+    meta = _json_output(
+        ["gh", "pr", "view", pr, "--json", "isDraft,baseRefName,headRefName,state"], root
+    )
+    if not isinstance(meta, dict):
+        _say(f"#{pr} could not be read from GitHub")
+        return 1
+    refused = _converge_refusal(args, pr, root, meta)
+    if refused is not None:
+        return refused
+    if args.dry_run:
+        _note(f"would start a {args.action} on #{pr}")
+        return 0
+    return _post_session(url, pr, args.action)
+
+
+def _json_output(argv: list[str], cwd: Path) -> object:
+    """Returns the command's stdout parsed as JSON, or None when it fails or is not JSON."""
+    out = _output(argv, cwd)
+    try:
+        return json.loads(out) if out else None
+    except ValueError:
+        return None
+
+
+def _board_url(args: argparse.Namespace, root: Path) -> str | int:
+    """Returns the running board's URL, or the exit code to stop with.
+
+    A session the board started names its state directory. Anywhere else the board is
+    found from the config, as `locate` finds it.
+    """
+    env_dir = os.environ.get(STATE_DIR_ENV)
+    try:
+        held = state.holder(Path(env_dir)) if env_dir else None
+        if held is None:
+            cfg = config.load(args.config, cwd=root)
+            state_dir = state_dir_of(cfg, args.state_dir)
+            held = state.holder(state_dir)
+            if held is None:
+                _say(
+                    f"no board named {cfg.name} is running, so there is no board run to start "
+                    f"(nothing holds {state_dir / state.LOCK_FILE})"
+                )
+                return NO_BOARD
+    except config.ConfigError as exc:
+        _say(f"no board can be found for {root}, so there is no board run to start: {exc}")
+        return NO_BOARD
+    except OSError as exc:
+        _say(f"the board lock could not be read: {exc}")
+        return 1
+    url = held.get("url")
+    if not isinstance(url, str) or not url:
+        _say("the board is still starting and has no URL yet, so it cannot be asked")
+        return NO_BOARD
+    return url
+
+
+def _converge_refusal(args: argparse.Namespace, pr: str, root: Path, meta: dict) -> int | None:
+    """Returns the exit code when the pull request is not to be converged now, else None."""
+    if meta.get("state") != "OPEN":
+        _note(f"#{pr} is {meta.get('state')}, so there is nothing to converge")
+        return SKIPPED
+    # The diff is measured in `root`, so a root on another branch would judge the wrong work.
+    head = meta.get("headRefName")
+    here = _output(["git", "rev-parse", "--abbrev-ref", "HEAD"], root)
+    if head and here != head:
+        _say(
+            f"{root} is on {here or 'no branch'}, not #{pr}'s branch {head}. Pass "
+            f"--root <the worktree of {head}>, or give the pull request a worktree first"
+        )
+        return 1
+    if not args.force and meta.get("isDraft") is True:
+        _note(f"#{pr} is a draft, so its work is not finished. Skipping")
+        return SKIPPED
+    base = args.base or str(meta.get("baseRefName") or "")
+    # Not even with --force: the base moves under it until the pull request below merges.
+    below = _json_output(
+        ["gh", "pr", "list", "--head", base, "--state", "open", "--json", "number"], root
+    )
+    if isinstance(below, list) and below and isinstance(below[0], dict):
+        _note(
+            f"#{pr} is stacked on #{below[0].get('number')} ({base}), so it is converged once "
+            "it targets the trunk. Skipping"
+        )
+        return SKIPPED
+    if not args.force and _trivial(args, pr, root, base):
+        return SKIPPED
+    return None
+
+
+def _trivial(args: argparse.Namespace, pr: str, root: Path, base: str) -> bool:
+    """Whether the diff only moves files, only touches docs, or is under the size limits."""
+    if _output(["git", "rev-parse", "--verify", "--quiet", f"origin/{base}"], root) is None:
+        _note(f"origin/{base} is not here to compare against, so nothing is assumed trivial")
+        return False
+    # `...` diffs from the merge base, so work that landed on the base meanwhile is not counted.
+    stat = _output(["git", "diff", "--find-renames", "--numstat", f"origin/{base}...HEAD"], root)
+    if stat is None:
+        return False
+    if not stat:
+        _note(f"the diff against origin/{base} is empty")
+        return False
+    files = lines = 0
+    docs = moved = True
+    for row in stat.splitlines():
+        added, _, rest = row.partition("\t")
+        deleted, _, path = rest.partition("\t")
+        if not path:
+            continue
+        files += 1
+        # A binary file has no line counts, and is neither docs, a move nor small.
+        if added == "-" or deleted == "-":
+            docs = moved = False
+            lines += args.max_lines + 1
+            continue
+        lines += int(added) + int(deleted)
+        moved = moved and added == "0" and deleted == "0"
+        docs = docs and any(fnmatch.fnmatchcase(path, pattern) for pattern in DOC_PATTERNS)
+    if files == 0:
+        return False
+    if moved:
+        _note(f"#{pr} only moves files, with no line changed. Leaving it to you")
+        return True
+    if docs:
+        _note(f"#{pr} only touches documentation. Leaving it to you")
+        return True
+    if lines <= args.max_lines and files <= args.max_files:
+        _note(
+            f"#{pr} is {lines} line(s) across {files} file(s), within the "
+            f"{args.max_lines}/{args.max_files} limit. Leaving it to you"
+        )
+        return True
+    _note(f"#{pr} changes {lines} line(s) across {files} file(s)")
+    return False
+
+
+def _post_session(url: str, pr: str, action: str) -> int:
+    """Posts to the board's `/api/session` as the card's button does."""
+    parts = urlsplit(url)
+    token = (parse_qs(parts.query).get(server.TOKEN_PARAM) or [""])[0]
+    req = urllib.request.Request(  # noqa: S310 - the board's own http URL
+        f"{parts.scheme}://{parts.netloc}/api/session",
+        data=json.dumps({"pr": pr, "action": action, "attach": False}).encode(),
+        method="POST",
+        headers={"Content-Type": "application/json", server.TOKEN_HEADER: token},
+    )
+    # The board listens on loopback, which a configured proxy cannot reach.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(req, timeout=REQUEST_TIMEOUT_SECONDS) as res:
+            text = res.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        text = exc.read().decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError) as exc:
+        text = str(exc)
+    try:
+        ok = json.loads(text).get("ok") is True
+    except (ValueError, AttributeError):
+        ok = False
+    if not ok:
+        _say(f"the board refused to start it: {text}")
+        return 1
+    _note(f"{action} started on #{pr}. It is on the board's card, open it there")
     return 0

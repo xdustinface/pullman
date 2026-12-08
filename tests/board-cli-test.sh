@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The `pullman` subcommands (commands.py): init, doctor, context, locate, open and stop.
+# The `pullman` subcommands (commands.py): init, doctor, context, locate, open, stop and request.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -9,13 +9,16 @@ FAKES="$T/bin"
 mkdir -p "$FAKES"
 export PATH="$FAKES:$PATH"
 
-# `gh` answers `repo view` from $T/gh-repo.json when it exists, and `auth status`
-# with success while $T/gh-logged-in exists.
+# `gh` answers `repo view` from $T/gh-repo.json when it exists, `auth status`
+# with success while $T/gh-logged-in exists, `pr view` from $T/gh-pr.json and
+# `pr list` from $T/gh-below.json, else with no pull requests.
 cat >"$FAKES/gh" <<EOF
 #!/bin/sh
 case "\$1 \$2" in
 "repo view") [ -f "$T/gh-repo.json" ] && cat "$T/gh-repo.json" && exit 0; exit 1 ;;
 "auth status") [ -f "$T/gh-logged-in" ] && exit 0; echo "not logged in" >&2; exit 1 ;;
+"pr view") cat "$T/gh-pr.json" && exit 0; exit 1 ;;
+"pr list") cat "$T/gh-below.json" 2>/dev/null || echo '[]'; exit 0 ;;
 esac
 echo "fake gh: refused \$*" >&2
 exit 1
@@ -404,6 +407,204 @@ esac
 out="$(cd "$LOCAL" && pullman stop 2>&1)"
 [ $? = 0 ] && ! kill -0 "$SERVER" 2>/dev/null && pass "stop ends it" || fail "stop: $out"
 
+
+section "request converge asks the running board, as the card's button does"
+
+# A repo whose board is `req`, with a worktree on `feat`, the pull request's branch.
+REQ="$T/req"
+make_repo "$REQ" "" ""
+printf 'name = "req"\n' >"$REQ/.pullman.toml"
+mkdir -p "$REQ/src"
+seq 1 40 >"$REQ/src/app.py"
+git -C "$REQ" add -A && git -C "$REQ" commit -q -m base
+git -C "$REQ" update-ref refs/remotes/origin/main HEAD
+git -C "$REQ" branch -q -M main
+WT="$T/req-wt"
+git -C "$REQ" worktree add -q "$WT" -b feat
+REQ_LOG="$T/req-posts"
+
+# `gh pr view` answers for an open, ready pull request on feat into main.
+pr_is() { printf '{"isDraft":%s,"baseRefName":"main","headRefName":"feat","state":"%s"}' "$1" "$2" >"$T/gh-pr.json"; }
+pr_is false OPEN
+
+# Resets feat to main, then <command> changes the worktree and it is committed.
+branch_with() {
+    git -C "$WT" checkout -q -B feat main
+    (cd "$WT" && eval "$1")
+    git -C "$WT" add -A && git -C "$WT" commit -q --allow-empty -m change
+}
+branch_with 'seq 1 60 >>src/app.py'
+
+# Serves `/api/session` and holds the lock in <state dir> as a board does. Each post
+# is logged to $REQ_LOG, and answered with $T/req-reply ("<status> <json>") when it exists.
+cat >"$T/fake-board.py" <<'PY'
+import http.server, json, pathlib, sys
+from pullman import state
+state_dir, root, log, reply = (pathlib.Path(a) for a in sys.argv[1:5])
+class Board(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        with log.open("a") as out:
+            out.write(json.dumps({"port": self.server.server_port, "path": self.path,
+                                  "token": self.headers.get("X-Board-Token"),
+                                  "type": self.headers.get("Content-Type"),
+                                  "body": json.loads(body)}) + "\n")
+        status, text = reply.read_text().split(" ", 1) if reply.exists() else ("200", '{"ok": true}')
+        data = text.encode()
+        self.send_response(int(status))
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+    def log_message(self, *_):
+        pass
+httpd = http.server.HTTPServer(("127.0.0.1", 0), Board)
+port = httpd.server_port
+state.hold(state_dir, "req", root, url=f"http://127.0.0.1:{port}/?t=tok{port}")
+(state_dir / "port").write_text(str(port))
+httpd.serve_forever()
+PY
+# Starts a fake board holding <state dir>, and sets BOARD_PORT to its port.
+fake_board() {
+    rm -f "$1/port"
+    PYTHONPATH="$BOARD" python3 "$T/fake-board.py" "$1" "$REQ" "$REQ_LOG" "$T/req-reply" &
+    local pid=$!
+    disown "$pid"
+    on_exit "kill $pid 2>/dev/null"
+    for _ in $(seq 100); do [ -s "$1/port" ] && break; sleep 0.1; done
+    BOARD_PORT="$(cat "$1/port")"
+}
+# Runs `pullman request converge --pr 7` from the worktree with <args>, setting out and rc.
+req() {
+    rm -f "$REQ_LOG"
+    out="$(cd "$WT" && pullman request converge --pr 7 "$@" 2>&1)"
+    rc=$?
+}
+# Whether the one post went to the board on <port>, with its token and the button's payload.
+posted_to() {
+    [ -f "$REQ_LOG" ] && python3 -c '
+import json, sys
+posts = [json.loads(line) for line in open(sys.argv[1])]
+port = int(sys.argv[2])
+assert posts == [{"port": port, "path": "/api/session", "token": f"tok{port}",
+                  "type": "application/json",
+                  "body": {"pr": "7", "action": "converge", "attach": False}}], posts
+' "$REQ_LOG" "$1"
+}
+
+req
+[ "$rc" = 4 ] && printf '%s' "$out" | contains "no board named req is running" && [ ! -f "$REQ_LOG" ] &&
+    pass "no board: exit 4, saying so, and nothing is posted" || fail "no board exited $rc: $out"
+req --dry-run
+[ "$rc" = 4 ] && pass "and --dry-run still needs a board" || fail "--dry-run with no board exited $rc: $out"
+out="$(cd "$T" && pullman request converge --pr 7 --root "$T" 2>&1)"
+[ $? = 4 ] && printf '%s' "$out" | contains "no board config found" &&
+    pass "a directory with no config finds no board" || fail "no config: $out"
+
+fake_board "$PULLMAN_STATE_ROOT/req"
+MAIN_PORT="$BOARD_PORT"
+req
+[ "$rc" = 0 ] && posted_to "$MAIN_PORT" && printf '%s' "$out" | contains "converge started on #7" &&
+    pass "from a linked worktree, the config's board gets the button's request with its token" ||
+    fail "request exited $rc: $out, posts $(cat "$REQ_LOG" 2>&1)"
+out="$(cd "$T" && pullman request converge --pr '#7' --root "$WT" --dry-run 2>&1)"
+[ $? = 0 ] && printf '%s' "$out" | contains "would start a converge on #7" &&
+    pass "--root names the worktree, a leading # is allowed, and --dry-run says what it would do" ||
+    fail "--root --dry-run: $out"
+
+mkdir -p "$T/session-state"
+fake_board "$T/session-state"
+SESSION_PORT="$BOARD_PORT"
+PULLMAN_STATE_DIR="$T/session-state" req
+[ "$rc" = 0 ] && posted_to "$SESSION_PORT" && pass "PULLMAN_STATE_DIR names the board ahead of the config" ||
+    fail "PULLMAN_STATE_DIR: $rc $out $(cat "$REQ_LOG" 2>&1)"
+PULLMAN_STATE_DIR="$T/no-such-dir" req
+[ "$rc" = 0 ] && posted_to "$MAIN_PORT" && pass "a PULLMAN_STATE_DIR no board holds falls back to the config" ||
+    fail "empty PULLMAN_STATE_DIR: $rc $out"
+
+for s in req-pr-7-converge other-pr-7-converge; do
+    ZMX_SESSION="$s" req
+    [ "$rc" = 1 ] && [ ! -f "$REQ_LOG" ] && printf '%s' "$out" | contains "would restart this session" &&
+        pass "refuses inside $s, which the board would restart" || fail "inside $s: $rc $out"
+done
+for s in req-pr-77-converge req-pr-7 req-pr-7-converge-x; do
+    ZMX_SESSION="$s" req --dry-run
+    [ "$rc" = 0 ] && pass "does not mistake $s for #7's converge session" || fail "from $s: $rc $out"
+done
+
+for bad in abc 7a ""; do
+    req_bad="$(cd "$WT" && pullman request converge --pr "$bad" 2>&1)"
+    [ $? = 1 ] && printf '%s' "$req_bad" | contains "must be a pull request number" &&
+        pass "--pr '$bad' is refused" || fail "--pr '$bad': $req_bad"
+done
+out="$(cd "$WT" && pullman request review --pr 7 2>&1)"
+[ $? = 2 ] && pass "only converge can be requested" || fail "request review: $out"
+
+for st in MERGED CLOSED; do
+    pr_is false "$st"
+    req --force
+    [ "$rc" = 3 ] && [ ! -f "$REQ_LOG" ] && printf '%s' "$out" | contains "#7 is $st, so there is nothing to converge" &&
+        pass "a $st pull request is skipped, even with --force" || fail "$st: $rc $out"
+done
+pr_is true OPEN
+req
+[ "$rc" = 3 ] && printf '%s' "$out" | contains "#7 is a draft" && pass "a draft is skipped" || fail "draft: $rc $out"
+req --force
+[ "$rc" = 0 ] && posted_to "$MAIN_PORT" && pass "unless --force" || fail "draft --force: $rc $out"
+pr_is false OPEN
+
+out="$(cd "$T" && pullman request converge --pr 7 --root "$REQ" 2>&1)"
+[ $? = 1 ] && printf '%s' "$out" | contains "is on main, not #7's branch feat" &&
+    pass "a root on another branch is refused, since it would judge the wrong diff" || fail "wrong root: $out"
+
+echo '[{"number": 6}]' >"$T/gh-below.json"
+req --force
+[ "$rc" = 3 ] && [ ! -f "$REQ_LOG" ] && printf '%s' "$out" | contains "stacked on #6 (main)" &&
+    pass "a pull request stacked on another open one is skipped, even with --force" || fail "stacked: $rc $out"
+rm "$T/gh-below.json"
+req --base side --dry-run
+[ "$rc" = 0 ] && printf '%s' "$out" | contains "origin/side is not here to compare against" &&
+    pass "--base names the base, and a base not fetched assumes nothing is trivial" || fail "--base: $rc $out"
+
+branch_with 'mkdir -p docs && seq 1 80 >docs/guide.md && seq 1 30 >README.md'
+req
+[ "$rc" = 3 ] && printf '%s' "$out" | contains "only touches documentation" &&
+    pass "a docs-only diff is left to the reader, whatever its size" || fail "docs: $rc $out"
+branch_with 'git mv src/app.py src/main.py'
+req
+[ "$rc" = 3 ] && printf '%s' "$out" | contains "only moves files" &&
+    pass "a rename-only diff is left to the reader" || fail "rename: $rc $out"
+branch_with 'printf "a\nb\n" >>src/app.py && echo x >src/new.py'
+req
+[ "$rc" = 3 ] && printf '%s' "$out" | contains "is 3 line(s) across 2 file(s), within the 20/3 limit" &&
+    pass "a small diff is left to the reader, saying the limit" || fail "small: $rc $out"
+req --max-lines 2
+[ "$rc" = 0 ] && posted_to "$MAIN_PORT" && pass "--max-lines lowers the limit" || fail "--max-lines: $rc $out"
+req --max-files 1 --dry-run
+[ "$rc" = 0 ] && printf '%s' "$out" | contains "changes 3 line(s) across 2 file(s)" &&
+    pass "and --max-files" || fail "--max-files: $rc $out"
+req --force --dry-run
+[ "$rc" = 0 ] && ! printf '%s' "$out" | contains "line(s)" && pass "--force skips the size rules" ||
+    fail "small --force: $rc $out"
+branch_with 'printf "\000\001" >src/blob.bin'
+req --dry-run
+[ "$rc" = 0 ] && pass "a binary file is never small" || fail "binary: $rc $out"
+branch_with 'true'
+req --dry-run
+[ "$rc" = 0 ] && printf '%s' "$out" | contains "the diff against origin/main is empty" &&
+    pass "an empty diff is not assumed trivial" || fail "empty: $rc $out"
+
+branch_with 'seq 1 60 >>src/app.py'
+echo '409 {"error": "a stacked pull request is converged once it targets the trunk"}' >"$T/req-reply"
+req
+[ "$rc" = 1 ] && printf '%s' "$out" | contains "the board refused to start it: " &&
+    printf '%s' "$out" | contains "once it targets the trunk" &&
+    pass "a refusal from the board is exit 1, with its reason" || fail "refused: $rc $out"
+echo '200 {"ok": false, "message": "zmx said no"}' >"$T/req-reply"
+req
+[ "$rc" = 1 ] && printf '%s' "$out" | contains "zmx said no" && pass "and so is an answer that is not ok" ||
+    fail "not ok: $rc $out"
+rm "$T/req-reply"
 
 out="$(cd "$GHREPO" && pullman --help 2>&1)"
 printf '%s' "$out" | contains -- "--no-open" && printf '%s' "$out" | contains "commands: init, doctor" &&
