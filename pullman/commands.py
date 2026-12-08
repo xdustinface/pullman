@@ -828,13 +828,13 @@ def _trivial(args: argparse.Namespace, pr: str, root: Path, base: str) -> bool:
     return False
 
 
-def _post_session(url: str, pr: str, action: str) -> int:
-    """Posts to the board's `/api/session` as the card's button does."""
+def _post(url: str, route: str, body: dict) -> tuple[bool, str]:
+    """Posts `body` to the board's `route`. Returns whether it answered ok, and its reply."""
     parts = urlsplit(url)
     token = (parse_qs(parts.query).get(server.TOKEN_PARAM) or [""])[0]
     req = urllib.request.Request(  # noqa: S310 - the board's own http URL
-        f"{parts.scheme}://{parts.netloc}/api/session",
-        data=json.dumps({"pr": pr, "action": action, "attach": False}).encode(),
+        f"{parts.scheme}://{parts.netloc}{route}",
+        data=json.dumps(body).encode(),
         method="POST",
         headers={"Content-Type": "application/json", server.TOKEN_HEADER: token},
     )
@@ -851,6 +851,12 @@ def _post_session(url: str, pr: str, action: str) -> int:
         ok = json.loads(text).get("ok") is True
     except (ValueError, AttributeError):
         ok = False
+    return ok, text
+
+
+def _post_session(url: str, pr: str, action: str) -> int:
+    """Posts to the board's `/api/session` as the card's button does."""
+    ok, text = _post(url, "/api/session", {"pr": pr, "action": action, "attach": False})
     if not ok:
         _say(f"the board refused to start it: {text}")
         return 1
