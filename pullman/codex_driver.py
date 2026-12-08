@@ -69,7 +69,7 @@ TURN_ENDS = {"completed": "completed", "interrupted": "interrupted", "failed": "
 TOOL_ENDS = {"completed": "completed", "failed": "failed", "declined": "declined"}
 
 
-def _client_info() -> dict:
+def client_info() -> dict:
     try:
         release = metadata.version("pullman-board")
     except metadata.PackageNotFoundError:
@@ -77,7 +77,7 @@ def _client_info() -> dict:
     return {"name": "pullman", "title": "Pullman", "version": release}
 
 
-class _Pipe:
+class Pipe:
     """A child's stdin and stdout as bytes, with a deadline on reads and one writer at a time."""
 
     def __init__(self, proc: subprocess.Popen):
@@ -121,10 +121,10 @@ class _Pipe:
         return data
 
 
-class _Lines:
+class Lines:
     """JSON-RPC as one JSON document per line, as a private `codex app-server` speaks it."""
 
-    def __init__(self, pipe: _Pipe):
+    def __init__(self, pipe: Pipe):
         self.pipe = pipe
 
     def handshake(self, deadline: float) -> None:
@@ -133,9 +133,10 @@ class _Lines:
     def send(self, text: str) -> None:
         self.pipe.write(text.encode() + b"\n")
 
-    def recv(self) -> str | None:
+    def recv(self, deadline: float | None = None) -> str | None:
+        """Returns the next line, or None once the server closed. Raises `TimeoutError`."""
         try:
-            return self.pipe.until(b"\n").decode()
+            return self.pipe.until(b"\n", deadline).decode()
         except EOFError:
             return None
 
@@ -174,7 +175,7 @@ def _masked(payload: bytes, key: bytes) -> bytes:
 class _WebSocket:
     """JSON-RPC as WebSocket text messages, as the daemon's control socket speaks it."""
 
-    def __init__(self, pipe: _Pipe):
+    def __init__(self, pipe: Pipe):
         self.pipe = pipe
 
     def handshake(self, deadline: float) -> None:
@@ -374,7 +375,7 @@ class CodexDriver:
         self.mode: dict = {}
         self._state = "exited"
         self._proc: subprocess.Popen | None = None
-        self._channel: _Lines | _WebSocket | None = None
+        self._channel: Lines | _WebSocket | None = None
         self._lock = threading.Lock()
         self._next_id = 0
         self._conn = ""
@@ -569,7 +570,7 @@ class CodexDriver:
             self._close()
             reason = exc
         try:
-            self._spawn(self.stdio_argv, _Lines, cwd)
+            self._spawn(self.stdio_argv, Lines, cwd)
         except AgentError:
             self._close()
             raise
@@ -597,14 +598,14 @@ class CodexDriver:
         self._conn = os.urandom(4).hex()
         self._stderr.clear()
         threading.Thread(target=self._drain, args=(proc,), daemon=True).start()
-        connection = channel(_Pipe(proc))
+        connection = channel(Pipe(proc))
         try:
             connection.handshake(time.monotonic() + HANDSHAKE_TIMEOUT)
         except (EOFError, OSError):
             raise AgentError(self._gone(proc, "it closed before the handshake")) from None
         self._channel = connection
         threading.Thread(target=self._read, args=(proc, connection), daemon=True).start()
-        self._request("initialize", {"clientInfo": _client_info()})
+        self._request("initialize", {"clientInfo": client_info()})
         self._send({"method": "initialized"})
 
     def _gone(self, proc: subprocess.Popen, fallback: str) -> str:
