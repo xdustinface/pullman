@@ -1047,6 +1047,7 @@ class CodexDriver(Emitter):
             if said:
                 fields["output"] = "\n\n".join(said)
             # No `subAgentActivity` reports the end of a collab subagent, so its state here does.
+            # Every other `CollabAgentStatus` in the app-server schema means the subagent stopped.
             for child, state in states.items():
                 if state.get("status") not in (None, "pendingInit", "running"):
                     self._forget(child)
