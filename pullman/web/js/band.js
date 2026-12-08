@@ -83,7 +83,7 @@ function trunkRedLine(p, pulls, now) {
   const fixes = [...new Set(claims.map(c => c.fix_pr).filter(Boolean))];
   if (fixes.length) bits.push("fix " + fixes.map(n => `#${n}`).join(" "));
   if (waiting.length) bits.push(`${waiting.length} converge${waiting.length === 1 ? "" : "s"} waiting`);
-  const ids = claims.map(c => `${c.id} (${c.status}${c.owner_alive ? "" : ", owner gone"})`);
+  const ids = claims.map(c => `${c.id} (${c.status}${c.owner_alive === false ? ", owner gone" : ""})`);
   const title = (ids.length ? "Open claims: " + ids.join(", ") + ". " : "")
     + (sup.error ? `Last lead start failed: ${sup.error}. ` : "")
     + (data.lead_enabled ? "Click to open the lead session." : "");

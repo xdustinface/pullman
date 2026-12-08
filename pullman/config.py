@@ -353,9 +353,10 @@ class TrunkRedConfig:
     """The repo's record of breakages on the trunk itself, and the session that fixes them.
 
     `script` answers `list --json` and is read from the main checkout, so a board on an older
-    branch still sees the current record. `lead` lets the board spawn the session owning every
-    open claim and restart converges that waited on one. It is off by default, so a board a
-    test starts never spawns a real session. `session_env` is set on the lead's launch line.
+    branch still sees the current record. Unset, it is `ci_red.py`, which reads GitHub CI.
+    `lead` lets the board spawn the session owning every open claim and restart converges that
+    waited on one. It is off by default, so a board a test starts never spawns a real session.
+    `session_env` is set on the lead's launch line.
     """
 
     script: str
@@ -1276,6 +1277,8 @@ def _accounts(table: object, repo_root: Path) -> AccountsConfig | None:
     )
 
 
+CI_RED_SCRIPT = str(Path(__file__).with_name("ci_red.py"))
+
 # A name `session_env` may set: a shell variable, since it goes on a launch line.
 ENV_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
@@ -1286,10 +1289,11 @@ def _trunk_red(table: object, source: Path | None) -> TrunkRedConfig | None:
         return None
     if not isinstance(table, dict):
         raise ConfigError(f"{where} must be a table")
-    script = table.get("script")
+    builtin = "script" not in table
+    script = table.get("script", CI_RED_SCRIPT)
     if not isinstance(script, str) or not script:
         raise ConfigError(
-            f"{where}: script is required, the record's script that answers `list --json`"
+            f"{where}: script must name the record's script that answers `list --json`"
         )
     env = table.get("session_env", {})
     if not isinstance(env, dict) or not all(
@@ -1299,7 +1303,7 @@ def _trunk_red(table: object, source: Path | None) -> TrunkRedConfig | None:
     return TrunkRedConfig(
         script=script,
         lead=bool(table.get("lead", False)),
-        ttl=float(table.get("ttl", 15.0)),
+        ttl=float(table.get("ttl", 60.0 if builtin else 15.0)),
         session_env=tuple(env.items()),
     )
 

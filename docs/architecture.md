@@ -68,7 +68,7 @@ Sessions are named after the board:
 | Work started from a prompt | `<name>-work-<id>` |
 | Ask | `<name>-ask` |
 | The coordinator | `<name>-coordinator` |
-| The trunk lead | `<name>-dev-red-lead` |
+| The trunk lead | `<name>-trunk-red-lead` |
 
 zmx lists every board's sessions, so the name is what tells them apart. A board only ever touches sessions that carry its own name.
 

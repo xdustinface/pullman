@@ -430,8 +430,12 @@ check_noise_seconds = 5.0
 # A red trunk: the repo's claim record, and the session that fixes it.
 # ---------------------------------------------------------------------------
 # `script` answers `--repo <checkout> list --json` with the open claims, and is
-# run in the main checkout, never in the tree the board runs from. It has no
-# default: the section needs it. The band then says when the trunk is red.
+# run in the main checkout, never in the tree the board runs from. Unset, it is
+# the built-in ci_red.py: each workflow whose last push run on the default
+# branch failed is one claim, closed once it passes again. It needs `gh` signed
+# in, and its `ttl` defaults to 60 seconds to keep it to a few GitHub calls a
+# minute: two, plus one per workflow and one per red workflow. With your own
+# `script` the default is 15. The band then says when the trunk is red.
 # `lead = true` has the board keep one Claude session (`<name>-trunk-red-lead`,
 # briefed by prompts/trunk-red-lead.md) fixing every open claim, starting it
 # again with a growing delay if it dies, and restart each converge that stopped
@@ -441,7 +445,7 @@ check_noise_seconds = 5.0
 # [trunk_red]
 # script      = "scripts/trunk-red.py"
 # lead        = false
-# ttl         = 15
+# ttl         = 15            # 60 with the built-in script
 # session_env = { MY_PROJECT_TRUNK_RED = "1" }
 
 # ---------------------------------------------------------------------------
