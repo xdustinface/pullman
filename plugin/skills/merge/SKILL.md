@@ -98,7 +98,9 @@ Run this step whenever the pull request is merged, even if a cleanup step stoppe
 
 ## Step 8: Delete the remote branch
 
-If the repository deletes branches on merge, the branch may already be gone, which counts as done. Otherwise `git -C <MAIN> push origin --delete <headRefName>`. Then `git -C <MAIN> fetch origin --prune`.
+If the repository deletes branches on merge, the branch may already be gone, which counts as done. Otherwise delete it only if it still points at the merged head: `git -C <MAIN> push --force-with-lease=<headRefName>:<headRefOid> origin --delete <headRefName>`. Then `git -C <MAIN> fetch origin --prune`.
+
+If the lease is refused, a commit landed on the remote branch after the merge. Keep the branch and, after the fetch, report those commits: `git -C <MAIN> log <headRefOid>..origin/<headRefName>`.
 
 ## Step 9: Bring the local base up to date
 
@@ -142,7 +144,7 @@ One line per action:
 - Trunk-red claims: each claim and its outcome, or `none`. Only when `trunk_red.script` is set.
 - Stacked pull requests: each retargeted and rebased, or left for the user, or `none`.
 - Linked issues: each closed, already closed, or left open with the reason, or `none`.
-- Remote branch: deleted, or already gone.
+- Remote branch: deleted, already gone, or kept because commits landed after the merge (with their subjects).
 - Local base: fast-forwarded, or left as it was and why.
 - Head check: `head still <short id> at teardown`, or `teardown stopped: <n> commits landed after the merge` with their subjects.
 - Worktree: removed, none, kept because it is dirty (with the paths), or skipped because it is the main checkout.
