@@ -222,4 +222,4 @@ The pull request opens ready for review unless `--draft` was given or work is st
 - **No review in this run.** The converge handed to the board is a separate session doing a separate job.
 - **No gate and no application build.** Step 6 draws the line.
 - **Never merges.** An open pull request is something to review.
-- **Never asks for permission to go on**, except through Step 5 and the two stops in Step 7.
+- **Never asks for permission to go on**, except when no task is given, when Step 2 finds an open pull request already doing the work, through Step 5, at the two stops in Step 7 and at its `ready-to-push` stop.
