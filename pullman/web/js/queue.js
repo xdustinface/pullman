@@ -134,12 +134,13 @@ function prCard(pr, extraClass, note) {
       ${/* A work card folds into this card while it is drawn, so its row shows here. */
         foldedRows(pr.number, false)}</div>`;
   }
-  const old = passTooOld(pr);
-  const tone = old ? "warn" : VERDICT_TONE[pr.verdict] || "idle";
+  const tone = VERDICT_TONE[pr.verdict] || "idle";
   const behind = pr.behind_trunk == null ? ""
-    : `${pr.behind_trunk} behind${old ? ", pass too old to trust" : ""}`;
-  // A conflict has its own badge and is not repeated here.
-  const state = [verdictWord(pr), behind,
+    : passTooOld(pr)
+    ? `<span class="t-warn" title="The gate passed this far behind ${esc(pr.base || "the trunk")}, too far to say how the merged result behaves.">${pr.behind_trunk} behind</span>`
+    : `${pr.behind_trunk} behind`;
+  // A conflict has its own badge and is not repeated here. `behind` is markup already.
+  const state = [esc(verdictWord(pr)), behind,
                  pr.mergeable === "UNKNOWN" ? "merge state computing" : ""]
     .filter(Boolean).join(" · ");
   const wf = wfDisplay(pr.number);
@@ -154,7 +155,7 @@ function prCard(pr, extraClass, note) {
     ${branchLine(pr)}
     ${wfStrip(pr.number)}
     ${foldedRows(pr.number)}
-    ${state ? `<div class="st t-${tone}">${esc(state)}</div>` : ""}
+    ${state ? `<div class="st t-${tone}">${state}</div>` : ""}
     ${cardChecks(pr)}
     <div class="foot">${stalled ? `<span class="chip accent" title="Its sessions have all been sitting at their prompt this long. Opening it does not reset this — only firing a prompt, or the session starting work again, does.">waiting ${ageSpan(stalled, "waitchip", true)}</span>` : ""}<span class="chip mono">+${pr.additions} −${pr.deletions}</span>
       <span class="chip mono">${ageSpan(pr.updated_ts, "", true)}</span>

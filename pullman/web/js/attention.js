@@ -45,7 +45,7 @@ function foldsIntoCard(id) {
 function workWaitNote(wait) {
   if (!wait) return "";
   if (wait.plan)
-    return "<span style='color:var(--warn)'>plan waiting for your approval</span>, open it to read the plan";
+    return "<span style='color:var(--warn)'>plan waiting for your approval</span>, open it to approve the plan";
   if (!wait.verdict) return "";
   const word = esc(VERDICT_WORD[wait.verdict] || "gate failed");
   return `<span style='color:var(--bad)'>${word}</span>${wait.detail ? `, ${esc(wait.detail)}` : ""}`;

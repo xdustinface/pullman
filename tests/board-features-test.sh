@@ -667,17 +667,16 @@ JS
 	too_old() {
 		page_js - --search "$1" 2>&1 <<'JS'
 STATE = makeFixture(false);
-const state = n => (/<div class="st t-(\w+)">([^<]*)</.exec(prCard(STATE.pulls.find(p => p.number === n))) || []).slice(1).join(" ");
-console.log("old", state(403));
-console.log("fresh", state(409));
+const warned = n => /<span class="t-warn"[^>]*>\d+ behind<\/span>/.test(prCard(STATE.pulls.find(p => p.number === n)));
+console.log("old", warned(403));
+console.log("fresh", warned(409));
 JS
 	}
 	OUT=$(too_old '?fixture=1')
-	expect "old warn gated · 31 behind, pass too old to trust" \
-		"a gate pass too many commits behind the trunk says it is too old to trust, as a warning"
-	expect "fresh ok gated · 6 behind" "a pass close to the trunk reads as a pass"
+	expect "old true" "a gate pass too many commits behind the trunk shows its distance as a warning"
+	expect "fresh false" "a pass close to the trunk does not"
 	OUT=$(too_old '?fixture=1&verdict=checks')
-	expect "old ok checks passing · 31 behind" "checks run on the merged result, so their pass is never called too old"
+	expect "old false" "checks run on the merged result, so their pass is never called too old"
 
 	draw_unread() {
 		page_js - 2>&1 <<'JS'
@@ -1112,7 +1111,7 @@ if have node "the verdict cannot be drawn"; then
 		page_js - --search "$1" 2>&1 <<'JS'
 STATE = makeFixture(false);
 renderQueueColumns();
-const cards = id => [...el(id).innerHTML.matchAll(/prnum">#(\d+)<\/span>[\s\S]*?(?:<div class="st t-(\w+)">([^<]*)<\/div>)?\s*(?:<div class="checks">[\s\S]*?)?<div class="foot"/g)]
+const cards = id => [...el(id).innerHTML.matchAll(/prnum">#(\d+)<\/span>[\s\S]*?(?:<div class="st t-(\w+)">([\s\S]*?)<\/div>)?\s*(?:<div class="checks">[\s\S]*?)?<div class="foot"/g)]
   .map(m => `#${m[1]} ${m[2] || "-"} ${(m[3] || "").split(" · ").filter(w => !/behind|computing/.test(w)).join(" · ") || "-"}`);
 console.log("review|" + cards("b-ready").join("|"));
 console.log("active|" + cards("b-active").join("|"));
@@ -1133,7 +1132,7 @@ JS
 	expect 'sum "" false Nothing verifies a pull request on this board: one up for review waits in Review, and a draft or one with changes requested stays in progress.' \
 		"and the banner says nothing verifies one"
 	OUT=$(draw_verdict '?fixture=1')
-	expect "review|#412 ok gated|#409 ok gated|#403 warn gated" "artifacts: only gated pull requests wait in Review, as before"
+	expect "review|#412 ok gated|#409 ok gated|#403 ok gated" "artifacts: only gated pull requests wait in Review, as before"
 	expect 'sum "2 gated — none reviewed yet" false Green here means a local gate artifact matches this exact tree. GitHub checks are shown but are not the source of truth.' \
 		"and the banner speaks of the gate"
 	OUT=$(page_js - 2>&1 <<'JS'
