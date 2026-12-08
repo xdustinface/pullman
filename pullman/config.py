@@ -1116,6 +1116,7 @@ def _pool(table: object, repo_root: Path, index: int, source: Path | None) -> Po
         control_pool=str(table["control_pool"]) if table.get("control_pool") else None,
         key=str(table.get("key", "key")),
         fields=tuple(str(f) for f in table.get("fields", [])),
+        # `release_command` is ignored if set. This note can go before publication.
         long_hold_seconds=float(table.get("long_hold_seconds", 1800)),
         typical_samples=int(table.get("typical_samples", 8)),
         history_lines=int(table.get("history_lines", 5000)),
@@ -1178,6 +1179,7 @@ def _gate(table: object, repo_root: Path, source: Path | None) -> GateConfig | N
             raise ConfigError(f"{where}: {key} must be an exit code from 1 to 255")
         return value
 
+    # `copy_command` and `verify_command` are ignored if set. This note can go before publication.
     tier_script = text("tier_script")
     return GateConfig(
         run=text("run"),

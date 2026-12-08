@@ -354,6 +354,7 @@ print("plain on", features.of(plain)["gate"], features.of(plain)["gate_verdicts"
 print("no labels", features.of(load("name = \"rocket\"\n[gate]\nrun = \"x\"\n"))["gate_verdicts"])
 print("off", load("name = \"rocket\"\n[gate]\nenabled = false\nrun = \"x\"\n").gate)
 print("absent", load("name = \"rocket\"\n[worktrees]\n").gate)
+print("dropped keys", load("name = \"rocket\"\n[gate]\nlabels = [\"t\"]\ncopy_command = \"x\"\nverify_command = \"y\"\n").gate.labels)
 try:
     load("name = \"rocket\"\n[worktrees]\ngates = [\"ios\"]\ngate_dir = \".g\"\n")
     print("moved accepted")
@@ -373,6 +374,7 @@ expect "plain on False True" "a gate with no run command draws no Run gate butto
 expect "no labels False" "a gate with no labels gives no verdict to show"
 expect "off None" "[gate] enabled = false turns the gate off"
 expect "absent None" "a board with worktrees but no gate requires no labels"
+expect "dropped keys ('t',)" "a config still setting the dropped copy_command and verify_command loads and ignores them"
 expect "moved gate_dir is now [gate] dir, gates is now [gate] labels" \
 	"a gate key still under [worktrees] is refused with where it moved, rather than the gate silently going"
 [ "$(printf '%s\n' "$OUT" | grep -c '^refused$')" = 4 ] && pass "a [gate] value of the wrong kind is refused" || fail "gate refusals: $OUT"

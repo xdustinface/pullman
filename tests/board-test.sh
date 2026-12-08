@@ -801,16 +801,8 @@ if dump "$WORK/procs.toml" "$WORK/procs.out"; then
     check "$WORK/procs.out" \
         "[d['panels']['processes']['data'][k] for k in ('active_count','daemon_count','remnant_count')] == [4, 1, 1]" \
         "split into what is building, what is parked, and what is left over"
-    check "$WORK/procs.out" "d['summary']['unslotted'] == 4" \
-        "the summary carries the builds that are running, never the parked and the dead"
-    check "$WORK/procs.out" \
-        "any(s['n'] == 4 and s['label'] == 'building outside the cap' for s in d['summary']['verdict'])" \
-        "the verdict line claims only what is measured to be running"
     check "$WORK/procs.out" "d['panels']['processes']['data']['level'] == 'informational'" \
         "a healthy machine reports the work outside the cap without alarming"
-    check "$WORK/procs.out" \
-        "[s['tone'] for s in d['summary']['verdict'] if 'outside the cap' in s['label']] == ['idle']" \
-        "the verdict chip is muted to match"
     check "$WORK/procs.out" "d['panels']['processes']['data']['cores'] is not None" \
         "the core count and load per core are carried for the panel's meta line"
 fi
@@ -820,9 +812,6 @@ sed 's/^alarm_cpu_percent = 100000$/alarm_cpu_percent = 1/' "$WORK/procs.toml" >
 if dump "$WORK/procs-alarm.toml" "$WORK/procs-alarm.out"; then
     check "$WORK/procs-alarm.out" "d['panels']['processes']['data']['level'] == 'alarm'" \
         "crossing a footprint floor turns the same work into an alarm"
-    check "$WORK/procs-alarm.out" \
-        "[s['tone'] for s in d['summary']['verdict'] if 'outside the cap' in s['label']] == ['bad']" \
-        "the verdict chip goes loud with it"
 fi
 
 section "a machine with two lane pools reports both, and never as one"
@@ -927,15 +916,6 @@ if dump "$WORK/two-pools.toml" "$WORK/two-pools.out"; then
         "[h['name'] for h in ${U}['unslotted']] == ['cargo']" \
         "so only the build that truly holds no lane is reported outside the cap"
 
-    V="[s for s in d['summary']['verdict'] if 'analyzer' in (s['label'] or '')]"
-    check "$WORK/two-pools.out" "len($V) == 1 and ${V}[0]['tone'] == 'idle'" \
-        "a busy second pool earns one muted chip, never a share of the headline"
-    check "$WORK/two-pools.out" "${V}[0]['label'] == '2/2 analyzer lanes busy'" \
-        "which says how much of that pool is busy in its own words"
-    check "$WORK/two-pools.out" "${V}[0]['sub'] == '1 waiting'" "and that someone is queued for it"
-    check "$WORK/two-pools.out" \
-        "[s['label'] for s in d['summary']['verdict'] if 'lanes running' in (s['label'] or '')] == ['of 4 lanes running']" \
-        "the headline still counts the primary pool alone, never the two added together"
 
     Q="[q for q in d['capabilities']['queues'] if q['name'] == 'analyzer lanes'][0]['control']"
     check "$WORK/two-pools.out" "${Q}['reprioritize'] is False" \
@@ -975,9 +955,6 @@ rm -f "$ASLOTS"/slot-* "$ASLOTS"/wait-*
 if dump "$WORK/two-pools.toml" "$WORK/two-idle.out"; then
     check "$WORK/two-idle.out" "d['panels']['lanes_extra']['present'] is True" \
         "an idle second pool is still reported present"
-    check "$WORK/two-idle.out" \
-        "[s for s in d['summary']['verdict'] if 'analyzer' in (s['label'] or '')] == []" \
-        "but earns no verdict chip at all, since nothing is happening in it"
 fi
 
 section "the human's own build is visible in the lane they look at"
@@ -1460,8 +1437,6 @@ if dump "$WORK/procs.toml" "$WORK/procs-fail.out"; then
         "a failed ps still reports the panel as present"
     check "$WORK/procs-fail.out" "'cannot read' in (d['panels']['processes']['error'] or '')" \
         "carrying the error rather than an empty list"
-    check "$WORK/procs-fail.out" "d['summary']['unslotted'] == 0" \
-        "and claims nothing about what is running"
 fi
 rm -f "$WORK/bin/ps"
 

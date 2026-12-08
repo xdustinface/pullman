@@ -266,12 +266,3 @@ class LaneActivity:
     # A compile client waits on a busy sccache server. That is a queue, not a
     # wedge: a dead server compiles nothing for anyone.
     served: bool = False
-
-
-@dataclass(frozen=True)
-class VerdictSegment:
-    tone: str
-    n: int | None
-    label: str
-    sub: str | None = None
-    sub_since: float | None = None

@@ -182,8 +182,6 @@ function makeFixture(calm) {
     const ready = snap.pulls.filter(p => p.bucket === "green" && !p.draft && p.base === project.trunk
       && p.mergeable === "MERGEABLE" && p.review !== "REVIEW_REQUIRED").map(p => p.number);
     snap.summary.ready = ready;
-    snap.summary.verdict = snap.summary.verdict.map(seg =>
-      seg.label === "ready to merge" ? Object.assign({}, seg, { n: ready.length, tone: ready.length ? "ok" : "idle" }) : seg);
     Object.assign(snap.panels.github.data, { verdict: mode, required_checks: [] });
   };
 
@@ -331,15 +329,7 @@ function makeFixture(calm) {
           repo: "acme/rocket", trunk: "main", count: 3, loading: false, stale_days: 30, behind_warn: 25,
         }, { ttl: 120, ts: ago(20) }),
       },
-      summary: {
-        verdict: [
-          { tone: "ok", n: 2, label: "ready to merge", sub: null, sub_since: null },
-          { tone: "idle", n: null, label: "nobody is waiting", sub: null, sub_since: null },
-          { tone: "accent", n: 1, label: "of 4 lanes running", sub: null, sub_since: null },
-          { tone: "idle", n: 2, label: "building outside the cap", sub: null, sub_since: null },
-        ],
-        ready: [412, 409], lanes_running: 1, lanes_total: 4, waiting: 0, unslotted: 2,
-      },
+      summary: { ready: [412, 409] },
       worktrees, pulls,
       branch_prs: Object.fromEntries(pulls.filter(p => p.branch).map(p => [p.branch, { number: p.number, url: p.url, title: p.title }])),
     };
@@ -633,16 +623,7 @@ function makeFixture(calm) {
       }, { ttl: 120, ts: ago(310), stale: true, ok: false,
            error: "gh pr list: HTTP 401: Bad credentials" }),
     },
-    summary: {
-      verdict: [
-        { tone: "ok", n: 2, label: "ready to merge", sub: null, sub_since: null },
-        { tone: "warn", n: 3, label: "waiting", sub: "worst", sub_since: ago(m(12) + 40) },
-        { tone: "accent", n: 2, label: "of 4 lanes running", sub: null, sub_since: null },
-        { tone: "bad", n: 5, label: "building outside the cap", sub: null, sub_since: null },
-        { tone: "idle", n: null, label: "2/2 analyzer lanes busy", sub: "1 waiting", sub_since: null },
-      ],
-      ready: [412, 409], lanes_running: 2, lanes_total: 3, waiting: 3, unslotted: 9,
-    },
+    summary: { ready: [412, 409] },
     worktrees, pulls,
     // Built as the snapshot builds it, so the shape cannot drift.
     branch_prs: Object.fromEntries(pulls.filter(p => p.branch).map(p => [p.branch, { number: p.number, url: p.url, title: p.title }])),
