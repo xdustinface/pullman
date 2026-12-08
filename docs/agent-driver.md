@@ -136,6 +136,7 @@ The driver speaks JSON-RPC to `codex app-server`. It joins the shared daemon (on
 | `item/started`, `item/completed` for tool items | `tool.start`, `tool.end` |
 | `item/started` for a `subAgentActivity` of kind `started` | `tool.start` of kind `agent`, named after the subagent's `agentPath` |
 | a `subAgentActivity` of kind `completed` or `interrupted` | `tool.end` of that `agent` call, with the subagent's last message as `output` |
+| a `collabAgentToolCall` | `tool.start` and `tool.end` of kind `agent`, named after its `tool`. A `spawnAgent` call is the `parent` of the subagents it starts, and a call that waited on subagents ends with what each said last as `output` |
 | the tool items, output and approval requests on a subagent's own thread | the same events, with `parent` |
 | `item/commandExecution/outputDelta`, `item/fileChange/outputDelta` | `tool.output` |
 | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval`, `item/tool/requestUserInput` | `approval.request`, answered by `approve` |
@@ -146,7 +147,9 @@ The driver speaks JSON-RPC to `codex app-server`. It joins the shared daemon (on
 
 Any other request Codex sends (`item/tool/call`, `mcpServer/elicitation/request` and the account requests) is refused with JSON-RPC error `-32601` and a `notice`, so Codex never waits on an answer that cannot come.
 
-A Codex subagent runs in a thread of its own, which the daemon reports on the same connection. The driver follows the threads the conversation's `subAgentActivity` items name, and a subagent waiting on a person makes the session wait too. The `collabAgentToolCall` items that message or wait on a subagent show as `agent` calls of their own, named after the tool. A reattach does not follow the subagents of the connection before it, and a backfilled `agent` call ends without an `output`, since the conversation's history holds none of the subagent's work.
+A Codex subagent runs in a thread of its own. Codex 0.174 names it in one of two ways, depending on the tool the model used: a `subAgentActivity` item, or a `spawnAgent` collab tool call with the thread in `receiverThreadIds`. The driver follows the threads both name, and a subagent waiting on a person makes the session wait too.
+
+The daemon reports a subagent's thread only to the connection that spawned it. So a reattach reads each subagent its backfill finds. A finished one ends its open `agent` call with its last message as `output`, read with `thread/turns/list` on its thread. A running one is resumed with `thread/resume` on its thread, which sends its events to the new connection, and the steps it finished unheard are logged inside its call.
 
 ### Fixtures and the schema check
 
@@ -156,6 +159,7 @@ A Codex subagent runs in a thread of its own, which the daemon reports on the sa
 - `resume.ndjson`: resuming that thread and reading back a turn made elsewhere, a file change approval, a question, a permissions request, a request the board does not handle, an approval answered elsewhere, steering and an interrupt.
 - `models.ndjson`: a model list over two pages, and a resume Codex refuses.
 - `subagent.ndjson`: recorded from Codex 0.174 with multi-agent on, a turn that spawns a subagent to run a command, waits for it, then adds one file and changes another.
+- `reattach-subagent.ndjson`: built from the messages of `resume.ndjson` and `subagent.ndjson`. A reattach during a turn with one subagent that finished unheard and one still running, then a subagent spawned through the collab tool and a wait that reads its answer.
 
 `tests/board-agent-driver-test.sh` checks every fixture message against the schema the installed Codex generates (`codex app-server generate-json-schema`), so a protocol change shows up as a failing test rather than a broken view. It then drives `CodexDriver` against `tests/fixtures/codex-app-server.py`, a stand-in app-server that replays a fixture, so the tests need neither Codex nor a network.
 

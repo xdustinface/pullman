@@ -705,6 +705,35 @@ if changes != want or next(e for e in starts if e["kind"] == "file_change")["cha
 driver.stop()
 print("ok")'
 
+probe "a restarted board follows the subagents that started before it, and fills each agent call's answer" '
+left_by_a_board("rocket-pr-11")
+seen = agent_driver.EventLog(agent_driver.log_path("rocket-pr-11")).seq
+driver = CodexDriver.reattach("rocket-pr-11", **argvs("reattach-subagent"))
+wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end" and e["seq"] > seen and not e.get("backfill"))
+CH1 = "0b9e6a52-9004-7004-8a00-000000000004"
+if request("thread/resume")["params"]["threadId"] != TH or [m["params"] for m in sent() if m.get("method") == "thread/resume"][1] != {"threadId": CH1, "excludeTurns": True}:
+    raise SystemExit("resumed " + repr([m["params"] for m in sent() if m.get("method") == "thread/resume"]))
+fresh = driver.history(after=seen)
+calls = [(e["type"], e["item"], e.get("parent"), e.get("output"), bool(e.get("backfill"))) for e in fresh if e["type"] in ("tool.start", "tool.end")]
+want = [
+    # Finished while nobody listened: its answer is read from the subagent.
+    ("tool.end", "call_rocketsub0009", None, "notes read", True),
+    # Still running: its call opens, its finished work is logged inside it, and it ends live.
+    ("tool.start", "call_rocketsub0001", None, None, True),
+    ("tool.end", "exec-0b9e6a52-9006-7006-8a00-000000000006", "call_rocketsub0001", "hi\n", True),
+    ("tool.end", "call_rocketsub0001", None, "finished", False),
+    # Spawned through the collab tool: its subagent sits inside the spawn, and the wait carries its answer.
+    ("tool.end", "call_rocketsub0030", None, None, False),
+    ("tool.end", "exec-0b9e6a52-9a26-7a26-8a00-00000000aa26", "call_rocketsub0030", "hi\n", False),
+    ("tool.end", "call_rocketsub0031", None, "all good", False),
+]
+if calls != want:
+    raise SystemExit("logged " + repr(calls))
+if "finished" in [e.get("text") for e in fresh if e["type"] == "message"]:
+    raise SystemExit("the subagent said its answer into the conversation")
+driver.stop()
+print("ok")'
+
 probe "a Claude subagent's tool calls and approvals sit inside its agent call, which ends with its answer, and an edit carries its diff" '
 # The recorded paths moved into a real directory, where the file the subagent writes already exists.
 script = home / "subagent.ndjson"
