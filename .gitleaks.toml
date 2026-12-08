@@ -13,3 +13,8 @@ regexes = [
   '''^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$''',
   '''^waiter-[0-9]+$''',
 ]
+
+[[allowlists]]
+description = "Keyboard shortcut bindings, such as `mod+shift+enter`"
+targetRules = ["generic-api-key"]
+regexes = ['''^(?:(?:mod|meta|ctrl|alt|shift)\+)+[a-z0-9,.]+$''']
