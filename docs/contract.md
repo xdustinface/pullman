@@ -50,7 +50,7 @@ The file is rewritten whole on every update. Write it atomically (to a temporary
 | `classification` | object or null | How the areas were chosen. See below |
 | `verdict` | string or null | The review verdict: `READY` or `ADDRESS_FIRST` |
 | `summary` | string or null | The verdict's summary |
-| `blockers` | list | What stands between the branch and `READY`, each `{"summary", "file", "line"}`. `file` and `line` may be null |
+| `blockers` | list | What stands between the branch and `READY`, each `{"summary", "file", "line"}`. `file` and `line` may be null. The board reads them but does not show them |
 | `needs_input` | list | Questions the run needs a person to answer, each an object with a `title` or `question` |
 | `pending` | list of strings | Work the run left open |
 | `history` | list of strings | One line per thing the run did |
@@ -105,7 +105,7 @@ A fresh `READY` or `ADDRESS_FIRST` verdict in a finished record stands in for th
 | `ready` | Shows beside the review tick how many review areas the run covered: all of them, `k of N`, or that the scope was not recorded. The `verdict` says whether the branch is ready, not the stop |
 | `needs-input` | Flags the card: the run waits on a decision. The first `needs_input` question is shown |
 | `needs-approval` | Flags the card: the run spent its cycle budget short of `READY` |
-| `not-converging` | Flags the card as stuck: a blocker survived a fix, so running again will not settle it. The first blocker is shown |
+| `not-converging` | Flags the card as stuck: a blocker survived a fix, so running again will not settle it |
 | `gate-blocked` | The coordinator reports a `READY` run whose gate could not run |
 | `base-broken` | The run stopped because the trunk itself is broken. The header band counts it. With a trunk lead, the board restarts the converge once every claim it waits on is fixed |
 
