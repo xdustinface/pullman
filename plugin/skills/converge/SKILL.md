@@ -162,7 +162,7 @@ Stamping never fails a run. A missed stamp shows a stale phase, which the record
 
 These steps can end in a question, so they run here, once, before the workflow.
 
-1. **Is the pull request stacked?** `gh pr list --head <base branch> --state open --json number --jq '.[0].number // empty'`. A number means the base is another open pull request's branch. Stop, say `#<n> is stacked on #<below>, so it converges once it targets the trunk`, and run nothing else.
+1. **Resolve the target, then ask whether it is stacked.** The pull request is `<n>` from the session name, or the one found in "Where it runs". `gh pr view <n> --json headRefName,baseRefName` gives its branch and its base branch, and the worktree is the one `git worktree list` shows on that branch. The `base` argument is `origin/<base branch>`. Then `gh pr list --head <base branch> --state open --json number --jq '.[0].number // empty'`. A number means the base is another open pull request's branch. Stop, say `#<n> is stacked on #<below>, so it converges once it targets the trunk`, and run nothing else.
 2. **Read the repository's Pullman config, once.** It names the review bot and the gate, so one read serves both:
 
    ```bash
@@ -209,7 +209,7 @@ Ask **all of a cycle's questions in one `AskUserQuestion`**, up to four at a tim
 
 - **Children:** `gh pr list --state open --base <branch>` lists pull requests stacked on this one, which is where another session most often builds a parent's open item.
 - **Keyword:** `gh pr list --state open --search "<keyword>"` finds the same work on any base.
-- **Rulings:** `git grep -n -i "<keyword>" origin/<trunk> --` over the places the repository records its decisions, when it has any.
+- **Rulings:** `git grep -n -i "<keyword>" origin/<trunk> --` over the places the repository records its decisions, when it has any. `trunk` comes from `pullman context --json`.
 
 A hit changes the question. Build on it, or ask by number ("#N already does this. Keep it, or redo it here?"). If you ask anyway, put what the search found into the question.
 
