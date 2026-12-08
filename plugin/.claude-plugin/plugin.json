@@ -1,7 +1,7 @@
 {
   "name": "pullman",
   "version": "0.1.0",
-  "description": "The skills Pullman's pull request buttons type: rebase a branch and fix review findings.",
+  "description": "The skills Pullman's pull request buttons type.",
   "author": {
     "name": "Pullman contributors"
   },
