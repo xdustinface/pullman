@@ -22,7 +22,7 @@ cat >"$WORK/bin/adb" <<'STUB'
 echo "adb $*" >>"$TOOL_LOG"
 printf 'List of devices attached\n'
 printf 'adb-0123456789ab-ajqUCh (2)._adb-tls-connect._tcp device product:test_device model:Test_Phone_A device:test_device transport_id:1\n'
-printf '192.168.1.123:41707    device product:test_device model:Test_Phone_A device:test_device transport_id:3\n'
+printf '192.0.2.123:41707    device product:test_device model:Test_Phone_A device:test_device transport_id:3\n'
 printf 'R5CT10XYZ              unauthorized usb:1-1 transport_id:4\n'
 printf 'emulator-5554          device product:sdk model:sdk device:emu transport_id:5\n'
 STUB

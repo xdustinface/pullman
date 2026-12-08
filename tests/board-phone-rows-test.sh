@@ -29,19 +29,19 @@ def row(serial, tags=None):
 # One handset, reached by mDNS and by address.
 check(
     "one phone on two transports collapses to the mDNS one",
-    [row(MDNS), row("192.168.1.145:42011")],
+    [row(MDNS), row("192.0.2.145:42011")],
     [MDNS],
 )
 
 # Order is adb's, so the picker does not reshuffle between polls.
 check(
     "the surviving row keeps adb's ordering",
-    [row("192.168.1.145:42011"), row(MDNS), row("10.0.0.9:5555")],
+    [row("192.0.2.145:42011"), row(MDNS), row("10.0.0.9:5555")],
     [MDNS],
 )
 
 # A phone reached only by address is still a phone.
-check("a lone address transport is kept", [row("192.168.1.145:42011")], ["192.168.1.145:42011"])
+check("a lone address transport is kept", [row("192.0.2.145:42011")], ["192.0.2.145:42011"])
 
 check("a lone mDNS transport is kept", [row(MDNS)], [MDNS])
 
@@ -57,23 +57,23 @@ check(
 # device is worse than showing one twice.
 check(
     "an unattributable address is left alone",
-    [row(MDNS), row(OTHER_MDNS), row("192.168.1.145:42011")],
-    [MDNS, OTHER_MDNS, "192.168.1.145:42011"],
+    [row(MDNS), row(OTHER_MDNS), row("192.0.2.145:42011")],
+    [MDNS, OTHER_MDNS, "192.0.2.145:42011"],
 )
 
 # Different hardware never merges, however it is reached.
 PIXEL = {"product": "husky", "model": "Pixel_8_Pro", "device": "husky"}
 check(
     "different phones on address transports are both kept",
-    [row("192.168.1.145:42011"), row("192.168.1.7:5555", PIXEL)],
-    ["192.168.1.145:42011", "192.168.1.7:5555"],
+    [row("192.0.2.145:42011"), row("192.0.2.7:5555", PIXEL)],
+    ["192.0.2.145:42011", "192.0.2.7:5555"],
 )
 
 # Missing tags must not collapse everything into one bucket of empty strings.
 check(
     "untagged transports are not merged with each other",
-    [row("192.168.1.5:5555", {}), row("192.168.1.6:5555", {})],
-    ["192.168.1.5:5555", "192.168.1.6:5555"],
+    [row("192.0.2.5:5555", {}), row("192.0.2.6:5555", {})],
+    ["192.0.2.5:5555", "192.0.2.6:5555"],
 )
 
 check("nothing attached is nothing offered", [], [])

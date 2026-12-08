@@ -237,15 +237,12 @@ def runner_env(cfg: AppRunConfig, runner: Path, lane: str | None = None) -> dict
     `PULLMAN_RUN_DIR` holds each lane's status, history and log.
     `PULLMAN_RUN_LANE` names the lane, since two lanes can share a platform.
     `PULLMAN_RUN_HOME` is the runner's real folder, since it runs from a copy.
-    `PULLMAN_RUN_LOG_ATTACHED` says stdout already is the log. The
-    `PATCHLY_APP_RUN_*` pair repeats two of these under other names.
+    `PULLMAN_RUN_LOG_ATTACHED` says stdout already is the log.
     """
     env = {
         "PULLMAN_RUN_DIR": str(cfg.dir),
         "PULLMAN_RUN_HOME": str(runner.parent),
         "PULLMAN_RUN_LOG_ATTACHED": "1",
-        "PATCHLY_APP_RUN_HOME": str(runner.parent),
-        "PATCHLY_APP_RUN_LOG_ATTACHED": "1",
     }
     if lane is not None:
         env["PULLMAN_RUN_LANE"] = lane

@@ -2,7 +2,7 @@
 
 The command prints a JSON list, one entry per pull request:
 
-    [{"number": 1611, "why": "approved by manki-review, self-reviewed"}]
+    [{"number": 123, "why": "approved by manki-review, self-reviewed"}]
 
 `why` is optional. The command runs in the main checkout. With `[github] author` set, the
 board's own list holds only that author's pull requests, so each one named here is read on
