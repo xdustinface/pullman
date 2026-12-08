@@ -23,32 +23,15 @@ from . import backlog, todos, workflow
 
 # Under the user's state root, because no checkout owns it.
 DEFAULT_ROOT = "~/.local/state/pullman"
-# Compatibility: the root before the rename, moved on start. Goes before publication.
-LEGACY_ROOT = "~/.local/state/ops-board"
 
 # Moves the whole root. Tests point it somewhere disposable, because the pool
 # lock ignores `--state-dir` and would otherwise land beside the real boards.
 ROOT_ENV = "PULLMAN_STATE_ROOT"
-# Compatibility: the old name of `ROOT_ENV`, still read. Goes before publication.
-LEGACY_ROOT_ENV = "PATCHLY_BOARD_STATE_ROOT"
 
 
 def state_root() -> Path:
     """Returns the root every board's directory and pool lock sit under."""
-    chosen = os.environ.get(ROOT_ENV) or os.environ.get(LEGACY_ROOT_ENV)
-    return Path(os.path.expanduser(chosen or DEFAULT_ROOT))
-
-
-def legacy_dir(name: str) -> Path | None:
-    """Returns this board's directory under the old root while it is still a real directory.
-
-    None once it has moved (a symlink is left behind), when it never existed, or
-    when an environment variable chose the root, since nothing then moves.
-    """
-    if os.environ.get(ROOT_ENV) or os.environ.get(LEGACY_ROOT_ENV):
-        return None
-    old = Path(os.path.expanduser(LEGACY_ROOT)) / name
-    return old if old.is_dir() and not old.is_symlink() else None
+    return Path(os.path.expanduser(os.environ.get(ROOT_ENV) or DEFAULT_ROOT))
 
 
 TODOS_FILE = "todos.json"
@@ -71,14 +54,6 @@ DROP_NAME_MAX = 96
 # somewhere nobody chose.
 DROPS_DIR: Path | None = None
 
-# Checkout-relative store paths paired with their state-directory names. They are
-# copied, not moved, on first use so a failed carry-forward can be re-run.
-LEGACY_LAYOUT = (
-    (".board-todos.json", TODOS_FILE),
-    (".board-todos-removed.json", TRASH_FILE),
-    (".board-state", WORKFLOW_SUBDIR),
-)
-
 
 @dataclass(frozen=True)
 class StateReport:
@@ -86,7 +61,6 @@ class StateReport:
 
     dir: Path
     created: bool
-    carried: tuple[str, ...]
     tightened: bool = False
 
 
@@ -111,22 +85,20 @@ def default_dir(name: str) -> Path:
     return state_root() / name
 
 
-def adopt(state_dir: Path, legacy_root: Path | None = None) -> StateReport:
-    """Points every durable store at `state_dir`, carrying old state in once.
+def adopt(state_dir: Path) -> StateReport:
+    """Points every durable store at `state_dir`.
 
-    Must run before any store is read or written. `legacy_root` is the checkout
-    holding the old layout; `None` skips the carry-forward.
+    Must run before any store is read or written.
     """
     state_dir = Path(state_dir).expanduser()
     created = not state_dir.exists()
     tightened = private_dir(state_dir)
-    carried = _carry_forward(state_dir, legacy_root) if legacy_root else ()
     todos.STATE_DIR = state_dir
     workflow.WORKFLOW_DIR = state_dir / WORKFLOW_SUBDIR
     backlog.BACKLOG_DIR = state_dir / BACKLOG_SUBDIR
     global DROPS_DIR
     DROPS_DIR = state_dir / DROPS_SUBDIR
-    return StateReport(dir=state_dir, created=created, carried=carried, tightened=tightened)
+    return StateReport(dir=state_dir, created=created, tightened=tightened)
 
 
 def store_drop(name: str, chunks: Iterable[bytes]) -> Path:
@@ -165,25 +137,6 @@ def _sweep_drops() -> None:
                     shutil.rmtree(home, ignore_errors=True)
 
 
-def _carry_forward(state_dir: Path, legacy_root: Path) -> tuple[str, ...]:
-    """Copies in what the old checkout-relative layout still holds.
-
-    Anything already in the state directory wins, so a second run is a no-op.
-    """
-    carried: list[str] = []
-    for old, new in LEGACY_LAYOUT:
-        source, target = legacy_root / old, state_dir / new
-        if target.exists() or not source.exists():
-            continue
-        with contextlib.suppress(OSError):
-            if source.is_dir():
-                shutil.copytree(source, target)
-            else:
-                shutil.copy2(source, target)
-            carried.append(new)
-    return tuple(carried)
-
-
 def is_empty(state_dir: Path | None = None) -> bool:
     """Whether this directory holds nothing the board would have written.
 
@@ -203,15 +156,11 @@ def is_empty(state_dir: Path | None = None) -> bool:
 class AlreadyRunning(Exception):
     """Another board already holds this state directory or session pool."""
 
-    def __init__(
-        self, state_dir: Path, holder: dict, pool: str | None = None, legacy: bool = False
-    ) -> None:
+    def __init__(self, state_dir: Path, holder: dict, pool: str | None = None) -> None:
         self.state_dir = state_dir
         self.holder = holder
         # Set when the pool lock refused, which a fresh `--state-dir` must not bypass.
         self.pool = pool
-        # Compatibility: a board from before the rename holds it. Goes before publication.
-        self.legacy = legacy
         super().__init__(f"another board is already using {state_dir}")
 
     def explain(self) -> str:
@@ -223,14 +172,6 @@ class AlreadyRunning(Exception):
             mins = max(0, int((time.time() - started) / 60))
             since = f", running for {mins} min" if mins else ", just started"
         where = f"\n  It is serving {url}" if url else ""
-        if self.legacy:
-            return (
-                f"a board from before the rename to Pullman is still running on {self.state_dir}\n"
-                f"  Holder: pid {pid if pid else 'unknown'}{since}.{where}\n"
-                "  Pullman would reap the same sessions, and it moves that directory to its own\n"
-                "  root on the first start, which cannot happen while the old board runs.\n"
-                "  Quit the running board first."
-            )
         if self.pool:
             return (
                 f"another board already holds {self.pool}'s sessions\n"
@@ -290,31 +231,15 @@ def _write_holder(fd: int, url: str | None) -> None:
     os.fsync(fd)
 
 
-def hold_pool(name: str) -> Path | None:
+def hold_pool(name: str) -> None:
     """Claims the sessions named after `name` for this process, or raises `AlreadyRunning`.
 
     Sessions are named after the config's `name`, so two boards of the same name
     reap the same pool whatever their state directories. The lock therefore sits
     under the default root by name, never under the adopted directory.
-
-    Returns the old directory when this start moved it under the new root.
     """
     global _POOL_LOCK_FD
-    new_dir = state_root() / name
-    old_dir = legacy_dir(name)
-    if old_dir is None:
-        fd, moved = _lock_pool(new_dir, name), None
-    else:
-        fd, moved = _hold_legacy_pool(old_dir, new_dir, name)
-    os.ftruncate(fd, 0)
-    os.write(fd, json.dumps({"pid": os.getpid(), "started_at": time.time(), "url": None}).encode())
-    os.fsync(fd)
-    _POOL_LOCK_FD = fd
-    return moved
-
-
-def _lock_pool(pool_dir: Path, name: str, legacy: bool = False) -> int:
-    path = pool_dir / POOL_LOCK_FILE
+    path = state_root() / name / POOL_LOCK_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
     try:
@@ -322,52 +247,11 @@ def _lock_pool(pool_dir: Path, name: str, legacy: bool = False) -> int:
     except OSError as exc:
         holder = _read_holder(fd)
         os.close(fd)
-        if legacy:
-            holder = _peek_holder(pool_dir / LOCK_FILE) or holder
-        raise AlreadyRunning(pool_dir, holder, pool=name, legacy=legacy) from exc
-    return fd
-
-
-# Compatibility: the old directory's pool lock, held for life when both directories
-# exist, so a board from before the rename cannot start beside this one. Goes before publication.
-_LEGACY_POOL_LOCK_FD: int | None = None
-
-
-def _hold_legacy_pool(old_dir: Path, new_dir: Path, name: str) -> tuple[int, Path | None]:
-    """Compatibility: moves `old_dir` to `new_dir` under its pool lock. Goes before publication.
-
-    The old pool lock is taken first, so no board of the old layout can start
-    mid-move. Its `board.lock` is then probed, since a running board writes there.
-    A symlink at the old path keeps tools that still read it working.
-    """
-    global _LEGACY_POOL_LOCK_FD
-    old_fd = _lock_pool(old_dir, name, legacy=True)
-    try:
-        _refuse_live_board(old_dir, name)
-        if new_dir.exists():
-            fd = _lock_pool(new_dir, name)
-            _LEGACY_POOL_LOCK_FD, old_fd = old_fd, None
-            return fd, None
-        new_dir.parent.mkdir(parents=True, exist_ok=True)
-        os.rename(old_dir, new_dir)
-        try:
-            os.symlink(new_dir, old_dir)
-        except OSError:
-            os.rename(new_dir, old_dir)
-            raise
-        # The descriptor follows the file, which now sits under `new_dir`.
-        fd, old_fd = old_fd, None
-        return fd, old_dir
-    finally:
-        if old_fd is not None:
-            os.close(old_fd)
-
-
-def _refuse_live_board(state_dir: Path, name: str) -> None:
-    """Raises `AlreadyRunning` when a live process holds `state_dir`'s `board.lock`."""
-    held = holder(state_dir)
-    if held is not None:
-        raise AlreadyRunning(state_dir, held, pool=name, legacy=True)
+        raise AlreadyRunning(path.parent, holder, pool=name) from exc
+    os.ftruncate(fd, 0)
+    os.write(fd, json.dumps({"pid": os.getpid(), "started_at": time.time(), "url": None}).encode())
+    os.fsync(fd)
+    _POOL_LOCK_FD = fd
 
 
 def holder(state_dir: Path) -> dict | None:
@@ -386,17 +270,6 @@ def holder(state_dir: Path) -> dict | None:
     finally:
         os.close(fd)
     return None
-
-
-def _peek_holder(path: Path) -> dict:
-    try:
-        fd = os.open(path, os.O_RDONLY)
-    except OSError:
-        return {}
-    try:
-        return _read_holder(fd)
-    finally:
-        os.close(fd)
 
 
 def note_url(url: str) -> None:

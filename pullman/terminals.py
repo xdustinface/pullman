@@ -39,11 +39,7 @@ RUNAWAY_BACKLOG_BYTES = 64 * 1024 * 1024
 READER_GRACE_SECONDS = 30.0
 # Byte-exact copy of what each stream sent, under `<tmp>/pullman-<uid>/trace/`, for diagnosing
 # transcript loss. Off by default because it records any secret echoed to a terminal.
-TRACE_ENABLED = "1" in (
-    os.environ.get("PULLMAN_TRACE"),
-    # Compatibility: the old name, still read. Goes before publication.
-    os.environ.get("PATCHLY_BOARD_TRACE"),
-)
+TRACE_ENABLED = os.environ.get("PULLMAN_TRACE") == "1"
 # Per-session trace size. The trace rolls over into a pair of files, so the most recent output
 # is always kept.
 TRACE_MAX_BYTES = 16 * 1024 * 1024

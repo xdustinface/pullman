@@ -39,7 +39,7 @@ board_app_resolve() {
     # imports `tomllib`, which is 3.11+. So `/usr/bin/env python3` produces a board
     # that runs from a shell and dies from the Dock, which is the worst shape of bug
     # to ship. Prove the candidate can do what the board needs before writing it.
-    python_bin="${PULLMAN_PYTHON:-${PATCHLY_BOARD_PYTHON:-$(command -v python3 || true)}}"
+    python_bin="${PULLMAN_PYTHON:-$(command -v python3 || true)}"
     if [ -z "$python_bin" ]; then
         echo "board-app: no python3 found. The board needs one with tomllib (3.11+)." >&2
         return 1
@@ -80,8 +80,7 @@ PY
         echo "board-app: '$bundle_id' is not a bundle id. Use reverse-DNS letters, digits and hyphens." >&2
         return 2
     fi
-    # Compatibility: the PATCHLY_BOARD_* names are still read. They go before publication.
-    out_dir="${PULLMAN_APP_OUT:-${PATCHLY_BOARD_APP_OUT:-$default_out}}"
+    out_dir="${PULLMAN_APP_OUT:-$default_out}"
 
     # Bake this shell's PATH in for the same reason, one layer out: the interpreter
     # is only the first thing launchd's PATH hides. The board itself shells out to

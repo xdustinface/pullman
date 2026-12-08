@@ -72,43 +72,26 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     # Claimed only when serving, so `--dump-state` is never blocked by a running board.
     # The session pool is locked before the state directory is adopted: `--state-dir`
-    # cannot move it, a reaped session cannot be recovered, and claiming it moves a
-    # directory left under the old root.
+    # cannot move it, and a reaped session cannot be recovered.
     if not args.dump_state:
         try:
-            moved = state.hold_pool(cfg.name)
+            state.hold_pool(cfg.name)
         except state.AlreadyRunning as exc:
             print(f"pullman: {exc.explain()}", file=sys.stderr)
             return 3
         except OSError as exc:
             print(f"pullman: cannot use the state directory: {exc}", file=sys.stderr)
             return 2
-        if moved:
-            print(
-                f"pullman: moved {moved} to {state.default_dir(cfg.name)}, "
-                "and left a link at the old path",
-                file=sys.stderr,
-            )
-    elif state_dir == state.default_dir(cfg.name) and not state_dir.exists():
-        # Compatibility: a dump reads a directory not yet moved in place. Goes before publication.
-        state_dir = state.legacy_dir(cfg.name) or state_dir
 
-    # Before anything reads or writes, so every store resolves the same root. Old
-    # stores in the main checkout are carried in once, on the first run.
+    # Before anything reads or writes, so every store resolves the same root.
     try:
-        report = state.adopt(state_dir, legacy_root=todos.main_checkout(cfg.repo_root))
+        report = state.adopt(state_dir)
     except OSError as exc:
         print(f"pullman: cannot use the state directory: {exc}", file=sys.stderr)
         return 2
     print(f"pullman: state in {report.dir}", file=sys.stderr)
     if report.tightened:
         print(f"pullman: made {report.dir} private (mode 0700)", file=sys.stderr)
-    if report.carried:
-        print(
-            f"pullman: carried forward {', '.join(report.carried)} from "
-            f"{todos.main_checkout(cfg.repo_root)}",
-            file=sys.stderr,
-        )
 
     board = Board(cfg)
     try:
@@ -124,15 +107,13 @@ def main(argv: list[str] | None = None) -> int:
 
 # A stable token keeps one bookmarkable URL across restarts.
 TOKEN_ENV = "PULLMAN_TOKEN"  # noqa: S105 - a variable name, not a secret
-# Compatibility: the old name of `TOKEN_ENV`, still read. Goes before publication.
-LEGACY_TOKEN_ENV = "PATCHLY_BOARD_TOKEN"  # noqa: S105 - a variable name, not a secret
 # A stable token is guessable for as long as it lives, so a short one is refused.
 TOKEN_MIN_LENGTH = 16
 
 
 def _configured_token() -> str | None:
     """Returns the operator's own token, or None to mint a fresh one for this launch."""
-    token = (os.environ.get(TOKEN_ENV) or os.environ.get(LEGACY_TOKEN_ENV) or "").strip()
+    token = os.environ.get(TOKEN_ENV, "").strip()
     if not token:
         return None
     if len(token) < TOKEN_MIN_LENGTH:

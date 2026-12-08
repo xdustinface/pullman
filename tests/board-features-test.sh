@@ -82,8 +82,7 @@ git -C "$WORK/repo" commit -q --allow-empty -m init
 git -C "$WORK/repo" worktree add -q "$WORK/repo-wt" -b side
 OUT=$(py '
 import os
-for var in ("PULLMAN_CONFIG", "OPS_BOARD_CONFIG"):
-    os.environ.pop(var, None)
+os.environ.pop("PULLMAN_CONFIG", None)
 mine = pathlib.Path.home() / ".config" / "pullman"
 mine.mkdir(parents=True, exist_ok=True)
 personal = mine / "rocket.toml"
