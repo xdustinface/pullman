@@ -105,6 +105,14 @@ function prNumber(number) {
     + ` title="Copy #${number}" aria-label="Copy #${number}">${COPY_GLYPH}</button>`;
 }
 
+/* Whether a green gate pass ran too many commits behind the trunk to say anything about
+   the merged result. */
+function passTooOld(pr) {
+  const warn = (panel("github").data || {}).behind_warn;
+  return feature("gate_verdicts") && pr.bucket === "green" && pr.mergeable !== "CONFLICTING"
+    && pr.behind_trunk != null && warn != null && pr.behind_trunk >= warn;
+}
+
 // `note` is a line under the title, such as why the pull request waits on the reader.
 function prCard(pr, extraClass, note) {
   // The whole card opens the pull request. Links inside it stop the click, so they
@@ -126,8 +134,10 @@ function prCard(pr, extraClass, note) {
       ${/* A work card folds into this card while it is drawn, so its row shows here. */
         foldedRows(pr.number, false)}</div>`;
   }
-  const tone = VERDICT_TONE[pr.verdict] || "idle";
-  const behind = pr.behind_trunk == null ? "" : `${pr.behind_trunk} behind`;
+  const old = passTooOld(pr);
+  const tone = old ? "warn" : VERDICT_TONE[pr.verdict] || "idle";
+  const behind = pr.behind_trunk == null ? ""
+    : `${pr.behind_trunk} behind${old ? ", pass too old to trust" : ""}`;
   // A conflict has its own badge and is not repeated here.
   const state = [verdictWord(pr), behind,
                  pr.mergeable === "UNKNOWN" ? "merge state computing" : ""]

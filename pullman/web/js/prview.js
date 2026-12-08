@@ -19,6 +19,8 @@ let WFLOW = {};
 /* Todo id -> when its session started waiting. Keyed by the card, since the pull
    request a work session opened is a separate card with its own marker. */
 let WORK_ATTENTION = {};
+// What a work card's own worktree waits on, by todo id: a plan to approve or a failed gate.
+let WORK_WAITS = {};
 /* Todo id -> the pull request its work session opened, where the server knows it. The
    card folds into that pull request's card only while that card is on screen
    (FOLD_HOSTS). */
@@ -268,13 +270,14 @@ async function refreshWorkflow(force) {
   // on its own.
   const fresh = JSON.stringify([body.workflow || {}, body.busy || [],
                                 body.pins || [], body.work_attention || {},
-                                body.work_folded || {}, body.account_move || null,
+                                body.work_folded || {}, body.work_waits || {}, body.account_move || null,
                                 body.account_watch || null]);
   if (fresh === WFLOW_SIG) return;
   WFLOW_SIG = fresh;
   WFLOW = body.workflow || {};
   WORK_ATTENTION = body.work_attention || {};
   WORK_FOLDED = body.work_folded || {};
+  WORK_WAITS = body.work_waits || {};
   WF_BUSY = new Set((body.busy || []).map(String));
   PINS = withPendingPins((body.pins || []).map(String));
   ACCOUNT_MOVE = body.account_move || null;

@@ -444,6 +444,10 @@ function makeFixture(calm) {
       updated_ts: ago(d(2)), additions: 640, deletions: 121, labels: ["web", "backend"], behind_trunk: 6,
       worktree: wt("sidebar-width"), verdict: "verified",
       verdict_detail: "the `test` gate passed on this exact tree", bucket: "green", checks: "passed" }),
+    pr(403, "feat(api): rate-limit the export endpoint", "feat/api-export-rate-limit", {
+      updated_ts: ago(d(3)), additions: 158, deletions: 22, labels: ["backend"], behind_trunk: 31,
+      worktree: wt("export-rate-limit"), verdict: "verified",
+      verdict_detail: "the `test` gate passed on this exact tree", bucket: "green", checks: "passed" }),
     pr(405, "feat(web): rebuild the settings page", "feat/web-settings-page", {
       updated_ts: ago(d(4)), additions: 1880, deletions: 96, labels: ["web"], behind_trunk: 41,
       worktree: wt("settings-page"), verdict: "skipped",
@@ -735,6 +739,10 @@ function makeFixture(calm) {
       },
       work_folded: { "3c4d5e6f7081": "415" },
       work_attention: { "2b3c4d5e6f70": ago(m(6)) },
+      work_waits: {
+        "1a2b3c4d5e6f": { plan: true },
+        "4d5e6f708192": { verdict: "failed", detail: "the `lint` gate exited 1" },
+      },
       busy: [], pins: [],
     },
   };

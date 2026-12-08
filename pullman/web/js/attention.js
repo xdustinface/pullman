@@ -41,6 +41,16 @@ function foldsIntoCard(id) {
   return !!pr && FOLD_HOSTS.has(String(pr));
 }
 
+/* The state line for a work card whose worktree waits on the reader, or "". */
+function workWaitNote(wait) {
+  if (!wait) return "";
+  if (wait.plan)
+    return "<span style='color:var(--warn)'>plan waiting for your approval</span>, open it to read the plan";
+  if (!wait.verdict) return "";
+  const word = esc(VERDICT_WORD[wait.verdict] || "gate failed");
+  return `<span style='color:var(--bad)'>${word}</span>${wait.detail ? `, ${esc(wait.detail)}` : ""}`;
+}
+
 function renderWork() {
   const all = (STATE && STATE.todos) || [];
   // One search narrows both this panel and the pull request columns.
@@ -63,6 +73,7 @@ function renderWork() {
 
   const row = (t, tone, note) => {
     const stalled = WORK_ATTENTION[t.id] || null;
+    note = workWaitNote(WORK_WAITS[t.id]) || note;
     return `
     <div class="att ${tone} ${stalled ? "waiting" : ""}" data-todo="opensession" data-id="${esc(t.id)}" style="cursor:pointer">
       <div class="rail"></div>

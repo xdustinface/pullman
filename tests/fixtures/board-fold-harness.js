@@ -31,6 +31,7 @@ function setUp({ folded = {}, hosts = [], todos = [RUN, SAVED] } = {}) {
   STATE = { todos };
   WFLOW = {};
   WORK_ATTENTION = {};
+  WORK_WAITS = {};
   WORK_FOLDED = folded;
   FOLD_HOSTS = new Set(hosts.map(String));
 }
@@ -109,6 +110,28 @@ check("the row reports its own wait only where the card is not already reporting
   eq(foldedRows(7).includes("waiting"), true, "a waiting session was silent on the card");
   WFLOW = { 7: { attention: 50 } };
   eq(foldedRows(7).includes("waiting"), false, "the same wait was reported twice on one card");
+});
+
+// --- what an unattributed run's own worktree waits on ----------------------
+check("a plan waiting for approval says so on the run's card, in place of running", () => {
+  setUp();
+  WORK_WAITS = { [RUN.id]: { plan: true } };
+  const html = panelHtml();
+  eq(html.includes("plan waiting for your approval"), true, "the card never said the plan waits");
+  eq(html.includes("open it to follow along"), false, "the card still read as merely running");
+});
+
+check("a failed gate in its worktree says so, with the gate's own detail", () => {
+  setUp();
+  WORK_WAITS = { [RUN.id]: { verdict: "failed", detail: "the `lint` gate exited 1" } };
+  const html = panelHtml();
+  eq(html.includes("gate failed</span>, the `lint` gate exited 1"), true, "the card hid the failed gate");
+  eq(html.includes("plan waiting"), false, "a gate failure read as a plan");
+});
+
+check("a card whose worktree waits on nothing keeps its usual state", () => {
+  setUp();
+  eq(panelHtml().includes("open it to follow along"), true, "the running card lost its state");
 });
 
 if (failures) {

@@ -3726,11 +3726,40 @@ if attribute(work, two) != "8":
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\ntopic=fix/a-thing\n")
 if attribute(work, branchy) is not None:
     raise SystemExit("a topic that happens to read like a branch must fold nothing")
+
+# A work card with no pull request shows what its own worktree waits on: the branch its
+# session labelled, read like a pull request's run.
+import json, os
+tree = pathlib.Path(tempfile.mkdtemp())
+(tree / ".pr-runs").mkdir()
+def stamp(phase):
+    (tree / ".pr-runs" / "feat__plan.json").write_text(json.dumps(
+        {"schema": 1, "branch": "feat/plan", "stage": "pr", "phase": phase, "stop": None,
+         "owner_pid": os.getpid(), "tree_hash": "t1"}))
+cards = [{"id": work.pr, "session": work.name}, {"id": "ffffffffffff", "session": None}]
+def worktree(verdict):
+    return [{"path": str(tree), "branch": "feat/plan", "tree_hash": "t1", "verdict": verdict,
+             "verdict_detail": "the `lint` gate exited 1"}]
+waits = workflow_poll.work_waits
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=feat/plan\ntopic=t\n")
+stamp("awaiting-approval")
+if waits(cards, worktree("verified"), {}) != {work.pr: {"plan": True}}:
+    raise SystemExit("a /pr plan waiting for approval must reach its work card")
+stamp("implementing")
+if waits(cards, worktree("failed"), {}) != {work.pr: {"verdict": "failed", "detail": "the `lint` gate exited 1"}}:
+    raise SystemExit("a failed gate in the card's worktree must reach the card, with its detail")
+if waits(cards, worktree("verified"), {}):
+    raise SystemExit("a worktree waiting on nothing must say nothing")
+if waits(cards, worktree("failed"), {"9": {"number": 9, "branch": "feat/plan"}}):
+    raise SystemExit("a worktree with an open pull request leaves it to that card")
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=feat/other\ntopic=t\n")
+if waits(cards, worktree("failed"), {}):
+    raise SystemExit("another branch's worktree is not the card's")
 print("ok")
 PROBE
 )
 if [ "$OUT" = "ok" ]; then
-    pass "a labelled work session is attributed to its pull request, stamp time and all"
+    pass "a labelled work session is attributed to its pull request, stamp time and all, and an unattributed card hears what its worktree waits on"
 else
     fail "work-session attribution: $OUT"
 fi
