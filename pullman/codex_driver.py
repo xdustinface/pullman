@@ -628,19 +628,26 @@ class CodexDriver(Emitter):
         self._request("initialize", {"clientInfo": client_info()})
         self._send({"method": "initialized"})
 
-    def _ask_limits(self) -> None:
-        """Asks for the plan's limits without waiting, so they show before the first turn."""
+    def _ask(self, method: str, take, params: dict | None = None) -> None:
+        """Sends a request without waiting for it. `take` gets its result on the reader thread."""
 
-        def take(reply: dict) -> None:
+        def taken(reply: dict) -> None:
             result = reply.get("result")
             if isinstance(result, dict):
-                self._emit_limits(rate_limit_snapshot(result))
+                take(result)
 
-        rpc_id, _ = self._replies.open(take)
+        rpc_id, _ = self._replies.open(taken)
+        message = {"id": rpc_id, "method": method}
+        if params is not None:
+            message["params"] = params
         try:
-            self._send({"id": rpc_id, "method": "account/rateLimits/read"})
+            self._send(message)
         except AgentError:
             self._replies.drop(rpc_id)
+
+    def _ask_limits(self) -> None:
+        """Asks for the plan's limits without waiting, so they show before the first turn."""
+        self._ask("account/rateLimits/read", lambda r: self._emit_limits(rate_limit_snapshot(r)))
 
     def _emit_limits(self, snapshot: dict | None) -> None:
         limits = _limits(snapshot)
