@@ -591,6 +591,9 @@ show({ present: true, data: { trunk: "main", lead_enabled: true, supervisor: { l
 show({ present: true, data: { trunk: "main", lead_enabled: true, supervisor: { lead: "ended", next_spawn_at: 1060 },
   claims: [{ id: "a", status: "confirmed" }] } });
 show({ present: true, data: { trunk: "main", claims: [], lead_enabled: true, supervisor: {} } }, [{ pr_run: { stop: "base-broken" } }]);
+console.log("titles", trunkRedLine({ present: true, data: { trunk: "main", supervisor: {}, claims: [
+  { id: "ci-ci", status: "suspected" }, { id: "a", status: "confirmed", owner_alive: false },
+  { id: "b", status: "confirmed", owner_alive: true }] } }, [], 1000).title);
 // The page with no [trunk_red] at all: no band button, and no word about it.
 STATE = { project: { trunk: "main" }, features: {}, panels: {}, pulls: [] };
 renderTrunkRed();
@@ -602,6 +605,7 @@ PAGEJS
 	expect "|main red · 2 claims (1 suspected) · lead working · fix #77 · 1 converge waiting" "a red trunk is one line naming it: claims, lead, fix PRs, waiting converges"
 	expect "|main red · 1 claim · lead restarts in 60s" "a dead lead says when it comes back"
 	expect "waiting|main fixed · 1 converge waiting" "a fixed trunk with converges still to restart says so"
+	expect "titles Open claims: ci-ci (suspected), a (confirmed, owner gone), b (confirmed). " "only a claim whose owner died says owner gone, never one read from CI"
 	expect "absent button true" "and without [trunk_red] the band draws no button"
 else
 	skip "node is not installed, so the band line cannot be driven"
