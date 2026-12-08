@@ -213,6 +213,9 @@ class ClaudeSession(Emitter):
             raise AgentError("this session already runs Claude")
         check_conversation(conversation)
         check_model(model)
+        # Claude works in its process's cwd, so a missing one would start it in the host's.
+        if not Path(cwd).is_dir():
+            raise AgentError(f"{cwd} is not a directory")
         self.mode = check_mode(mode or {})
         self.model = model or None
         resume = bool(conversation) and conversations.has_transcript(conversation)
