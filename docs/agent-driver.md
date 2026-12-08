@@ -2,7 +2,7 @@
 
 A second way to show a session (issue #61): the board drives the agent through its programmatic interface and draws the conversation itself, instead of showing the agent's terminal. This document is the contract between the board and the page for that view. One contract covers both agents, so the page never needs to know which one it talks to, except where the agents really differ (see the end).
 
-The code is `pullman/agent_driver.py` (the `AgentDriver` protocol, the names below, the event log), `pullman/codex_driver.py` (the Codex driver), `pullman/claude_driver.py` (the Claude driver) and `pullman/agenthost.py` (the host process a Claude conversation runs in). The page's view of a session is `pullman/web/js/agent.js`. It opens only in the page's fixture (`?fixture=1&agent=claude#pr=431`, or `agent=codex`), since the board does not serve the events yet, and nothing is wired into the settings.
+The code is `pullman/agent_driver.py` (the `AgentDriver` protocol, the names below, the event log), `pullman/codex_driver.py` (the Codex driver), `pullman/claude_driver.py` (the Claude driver), `pullman/agenthost.py` (the host process a Claude conversation runs in) and `pullman/drivers.py` (the board's driver sessions). The page's view of a session is `pullman/web/js/agent.js`. The board serves a session's events and takes its commands (see [On the board](#on-the-board)), but the view does not use them yet. It opens only in the page's fixture (`?fixture=1&agent=claude#pr=431`, or `agent=codex`), and nothing is wired into the settings.
 
 ## Events to the page
 
@@ -24,10 +24,10 @@ Every event is one JSON object with the same envelope:
 | `turn.end` | `turn`, `status`, `error`?, `backfill`? | The turn ended: `completed`, `interrupted` or `failed`. |
 | `message.delta` | `turn`, `item`, `text` | A piece of a message still being written. |
 | `message` | `turn`, `item`, `role`, `text`, `phase`?, `backfill`? | A whole message. `role` is `user` or `assistant`. Codex marks assistant messages `commentary` or `final_answer` in `phase`. |
-| `tool.start` | `turn`, `item`, `kind`, `title`, details | The agent started a tool call. |
-| `tool.output` | `turn`, `item`, `text` | Output the tool printed so far. |
-| `tool.end` | `turn`, `item`, `kind`, `title`, `status`, details, `backfill`? | The tool call ended: `completed`, `failed` or `declined`. |
-| `approval.request` | `request`, `kind`, `turn`, `item`, `title`, `choices`, `reason`?, details | The agent waits for a person. Answer with `approve`. A `request` key is never reused within a session. |
+| `tool.start` | `turn`, `item`, `kind`, `title`, `parent`?, details | The agent started a tool call. |
+| `tool.output` | `turn`, `item`, `text`, `parent`? | Output the tool printed so far. |
+| `tool.end` | `turn`, `item`, `kind`, `title`, `status`, `parent`?, `output`?, details, `backfill`? | The tool call ended: `completed`, `failed` or `declined`. |
+| `approval.request` | `request`, `kind`, `turn`, `item`, `title`, `choices`, `parent`?, `reason`?, details | The agent waits for a person. Answer with `approve`. A `request` key is never reused within a session. |
 | `approval.resolved` | `request`, `decision` | The request was answered or can no longer be. `decision` is null when it was answered somewhere else, such as the agent's terminal, or when the connection to the agent closed first. |
 | `usage` | `tokens`, `last`, `context_window` or `limits` | Token use after a step, or the account's plan limits. |
 | `notice` | `level`, `text` | Something to show that is not part of the conversation. `level` is `info`, `warning` or `error`. |
@@ -41,9 +41,11 @@ The states are:
 - `exited`: the conversation's process is gone. Opening it again resumes it.
 - `error`: the agent reported that it cannot go on.
 
-Tool kinds are `command` (details `cwd`, and on `tool.end` also `exit_code` and `output`), `file_change` (details `changes`, each `{path, change}`), `mcp`, `tool`, `web_search`, `agent` and `image`.
+Tool kinds are `command` (details `cwd`, and on `tool.end` also `exit_code` and `output`), `file_change` (details `changes`, each `{path, change, added?, removed?, diff?}`), `mcp`, `tool`, `web_search`, `agent` and `image`.
 
-An `agent` tool call runs a subagent. Its `tool.end` may carry `output`, the subagent's answer. A tool event with `parent` is one of the subagent's own steps, and `parent` is the `item` of the `agent` call that started it. The page draws those steps inside that call's block. Neither driver sends `parent` yet.
+A file change carries `diff` and the `added` and `removed` line counts wherever the agent says what it changes, which is every change from Codex and Claude's `Edit`, `MultiEdit` and `Write`. `diff` is the hunks of a unified diff, from the first `@@` line on, without file headers. An added file is all `+` lines and a deleted one all `-` lines. Claude's edits name the text they replace rather than its lines, so their hunks count lines from the start of that text. A `Write` over an existing file is diffed against the file as it was when the call started.
+
+An `agent` tool call runs a subagent. Its `tool.end` may carry `output`, the subagent's answer. A tool event or `approval.request` with `parent` is one of the subagent's own steps, and `parent` is the `item` of the `agent` call that started it. The page draws those steps inside that call's block. The subagent's messages, turns and states stay out of the conversation, and its steps carry the `turn` of the conversation's own turn.
 
 Approval kinds are `command` (details `cwd`), `file_change` (detail `grant_root` from Codex, `changes` from Claude), `permissions` (detail `permissions`, as the agent asked for them) and `question` (detail `questions`, each `{id, header, question, options, other, secret}`, with `options` a list of label strings, and `multiple` from Claude when more than one option may be picked). `choices` lists the decisions the agent offers, from `accept`, `accept_session`, `decline` and `cancel`.
 
@@ -76,13 +78,24 @@ The contract keeps these differences instead of hiding them:
 
 Every event is appended to `agents/<session>.ndjson` in the board's state directory before the page sees it, one JSON object per line. The log is the history: `history` reads it, and a board that restarts opens the same file and keeps numbering after its last `seq`. A line cut short by a crash is skipped, and the next event starts on a line of its own.
 
-Beside the log, `agents/<session>.json` records what a reattach needs: the agent, its conversation id, the directory, the model and the mode. `CodexDriver.reattach(session)` and `ClaudeDriver.reattach(session)` read it and resume the conversation.
+Beside the log, `agents/<session>.json` records what a reattach needs: the agent, its conversation id, the directory, the model and the mode. `CodexDriver.reattach(session)` and `ClaudeDriver.reattach(session)` read it and resume the conversation. `ClaudeDriver.rejoin(session)` only joins a host that still runs, and logs the session `exited` when none does.
 
 While no board listened, the conversation may have gone on, for example in Codex's own terminal. On reattach, the driver logs every finished message and tool call of the turns the log never saw end, and the end of each such turn that has finished, all marked `backfill: true`. Any of these that also arrives live while the history is read is logged once, without the mark. A turn ended this way is not read again on the next reattach. Deltas from that time are not recovered. Opening a conversation the log has never seen replays its recent turns the same way.
 
 Codex saves a conversation only once it has had a turn, so one opened and left without a prompt cannot be resumed.
 
 A Claude conversation is logged by its host, which runs on while no board listens, so nothing is missed and there is no backfill. A conversation that went on in Claude's terminal while no host ran is not read back yet.
+
+## On the board
+
+`Drivers` in `pullman/drivers.py` holds the board's driver sessions. As the board starts, it joins every session in `agents/` whose log does not end in `exited`: a Claude session's running host by its socket, and a Codex thread through the shared daemon with `thread/resume`. A Claude session whose host is gone, or a Codex thread that cannot be resumed, gets `exited` logged and is not held. While a Claude host holds `agents/<session>.lock`, only the host writes the log, so the board never logs `exited` for it.
+
+Two routes serve the page, behind the same guards as every other route: the board's token or cookie, and for a POST a JSON body and no foreign `Origin`.
+
+- `GET /api/agent?session=<name>&after=<seq>` streams the session's events as server-sent events. It sends the logged events after `after`, then each new one as it is logged. Every event is one `data:` line with the event's JSON, and its `id:` is the event's `seq`, so a browser that reconnects sends `Last-Event-ID` and gets what it missed. The stream reads the log itself, so it holds every event once and in order, including those of a session no driver runs.
+- `POST /api/agent` with `{"session", "command", ...}` runs `send`, `steer`, `interrupt`, `approve`, `set_model`, `set_mode` or `stop` on the session's driver and answers `{"ok": true, "result": ...}`. A refused command, another command, or a session with no agent running is answered 409 with the reason.
+
+A driver session's card shows it waiting on a person from its `state`, the way a terminal session's card reads it from the screen. `idle`, `waiting_approval`, `waiting_input` and `error` count as waiting, as a screen at rest or at a choice does, and `working` counts as printing. The board's attention watch times both kinds of session alike. A session open both as a terminal and through a driver is read from its terminal.
 
 ## Codex
 
@@ -102,6 +115,9 @@ The driver speaks JSON-RPC to `codex app-server`. It joins the shared daemon (on
 | `item/agentMessage/delta` | `message.delta` |
 | `item/completed` for `userMessage` and `agentMessage` | `message` |
 | `item/started`, `item/completed` for tool items | `tool.start`, `tool.end` |
+| `item/started` for a `subAgentActivity` of kind `started` | `tool.start` of kind `agent`, named after the subagent's `agentPath` |
+| a `subAgentActivity` of kind `completed` or `interrupted` | `tool.end` of that `agent` call, with the subagent's last message as `output` |
+| the tool items, output and approval requests on a subagent's own thread | the same events, with `parent` |
 | `item/commandExecution/outputDelta`, `item/fileChange/outputDelta` | `tool.output` |
 | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval`, `item/tool/requestUserInput` | `approval.request`, answered by `approve` |
 | `serverRequest/resolved` | `approval.resolved` with no decision, when another client answered first |
@@ -110,6 +126,8 @@ The driver speaks JSON-RPC to `codex app-server`. It joins the shared daemon (on
 
 Any other request Codex sends (`item/tool/call`, `mcpServer/elicitation/request` and the account requests) is refused with JSON-RPC error `-32601` and a `notice`, so Codex never waits on an answer that cannot come.
 
+A Codex subagent runs in a thread of its own, which the daemon reports on the same connection. The driver follows the threads the conversation's `subAgentActivity` items name, and a subagent waiting on a person makes the session wait too. The `collabAgentToolCall` items that message or wait on a subagent show as `agent` calls of their own, named after the tool. A reattach does not follow the subagents of the connection before it, and a backfilled `agent` call ends without an `output`, since the conversation's history holds none of the subagent's work.
+
 ### Fixtures and the schema check
 
 `tests/fixtures/codex-app-server/` holds exchanges recorded from a real app-server, with the content replaced by invented text and ids. Each line is `{"dir": "in" | "out", "msg": ...}`: `in` is what Codex sends, `out` what the client sends.
@@ -117,6 +135,7 @@ Any other request Codex sends (`item/tool/call`, `mcpServer/elicitation/request`
 - `turn.ndjson`: a new thread and one turn, with a command approval, command output, usage and plan limits.
 - `resume.ndjson`: resuming that thread and reading back a turn made elsewhere, a file change approval, a question, a permissions request, a request the board does not handle, an approval answered elsewhere, steering and an interrupt.
 - `models.ndjson`: a model list over two pages, and a resume Codex refuses.
+- `subagent.ndjson`: recorded from Codex 0.174 with multi-agent on, a turn that spawns a subagent to run a command, waits for it, then adds one file and changes another.
 
 `tests/board-agent-driver-test.sh` checks every fixture message against the schema the installed Codex generates (`codex app-server generate-json-schema`), so a protocol change shows up as a failing test rather than a broken view. It then drives `CodexDriver` against `tests/fixtures/codex-app-server.py`, a stand-in app-server that replays a fixture, so the tests need neither Codex nor a network.
 
@@ -137,6 +156,8 @@ The host writes the event log itself and serves `agents/<session>.sock` in the s
 | `stream_event` text deltas | `message.delta`, with the item `<message id>:<block index>` |
 | `assistant` text blocks | `message` with role `assistant` |
 | `assistant` `tool_use` blocks, `user` `tool_result` blocks | `tool.start`, `tool.end` (`declined` when the person refused it) |
+| the same with `parent_tool_use_id`, from a subagent | the same events, with that id as `parent`. The subagent's text stays out. |
+| the `tool_use_result` of an `Agent` or `Task` call | that call's `output`, from its `content` |
 | `control_request` `can_use_tool` | `approval.request`, answered by `approve` with a `control_response` |
 | `control_cancel_request` | `approval.resolved` with no decision |
 | `result` | `usage`, then `turn.end` |
@@ -154,5 +175,6 @@ The control protocol is not documented as public. The first `system/init` lists 
 - `ask.ndjson`: a question answered.
 - `interrupt.ndjson`: `set_model`, `set_permission_mode`, a message queued while a turn runs, an interrupt, and the queued message running next.
 - `resume.ndjson`: resuming the conversation from `turn.ndjson` for one more turn.
+- `subagent.ndjson`: a subagent that reads a file, edits it and writes another, each edit approved, then a command in the conversation itself.
 
 `tests/fixtures/claude-stream.py` is a stand-in `claude` that replays one of them. It can also refuse a resume, die once its script ends, leave out a capability or send a request the host does not handle.

@@ -21,6 +21,7 @@ import hmac
 import json
 import re
 import secrets
+import shlex
 import threading
 import time
 import traceback
@@ -35,11 +36,13 @@ from . import (
     account_auto,
     account_moves,
     adbpair,
+    agents,
     attention,
     backends,
     backlog,
     conversations,
     coordinator,
+    drivers,
     features,
     sessions,
     settings,
@@ -72,6 +75,7 @@ from .actions.preferences import settings_action
 from .actions.queue import reprioritize
 from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import backlog_action, start_ask, start_coordinator, todo_action
+from .agent_driver import AgentError, LogTail, log_path
 from .providers import UnreadableState, run
 from .providers.github import CLOSED_FILTERS
 from .snapshot import HISTORY_LIMIT, Board, branch_history
@@ -89,6 +93,12 @@ MAX_PASTE_CHARS = 32 * 1024
 # Uploads stream to disk and are swept after `state.DROP_TTL_SECONDS`.
 MAX_DROP_BYTES = 1024 * 1024 * 1024
 DROP_CHUNK_BYTES = 1024 * 1024
+# How often an agent's event stream rereads its log without being woken, and how long it stays
+# silent before it writes a heartbeat, which is how it notices a closed tab.
+AGENT_POLL_SECONDS = 1.0
+AGENT_HEARTBEAT_SECONDS = 15.0
+# The page's commands that answer a person, after which the session is no longer waiting.
+AGENT_ANSWERS = ("send", "steer", "approve")
 WEB = Path(__file__).resolve().parent / "web"
 PAGE = WEB / "index.html"
 # The only suffixes served from `web/`. Not `mimetypes`, which reads system tables
@@ -192,6 +202,12 @@ class BoardServer(ThreadingHTTPServer):
         self.once = once
         self.served = threading.Event()
         self.terminals = terminals.Terminals()
+        self.drivers = drivers.Drivers(
+            {
+                agents.CODEX: {"codex": shlex.split(agents.command(agents.CODEX))},
+                agents.CLAUDE: {"claude": shlex.split(agents.command(agents.CLAUDE))},
+            }
+        )
         self.last_maintenance = 0.0
         # Sessions that printed something between the last two workflow polls.
         self.printed_last: set[str] = set()
@@ -1090,6 +1106,56 @@ class BoardHandler(BaseHTTPRequestHandler):
             # Always, or a gone reader lets the buffer grow to its hard cap.
             term.drop_reader(rid)
 
+    def _agent_stream(self, query: dict) -> None:
+        """Streams a driver session's events as server-sent events: its history, then live.
+
+        Each event's id is its `seq`, so a browser that reconnects resumes after the last one it
+        got. The log is the source, so the stream holds every event once and in order.
+        """
+        name = self._wanted_session((query.get("session") or [""])[0])
+        resume = self.headers.get("Last-Event-ID") or (query.get("after") or ["0"])[0]
+        try:
+            after = max(0, int(resume))
+        except ValueError as exc:
+            raise ActionError("after must be a number") from exc
+        tail = LogTail(log_path(name))
+        board = self.server.drivers
+        seen = board.version(name)
+
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.close_connection = True
+        self.end_headers()
+
+        written = time.monotonic()
+        try:
+            while not self.server.closed.is_set():
+                events = tail.read(after)
+                for event in events:
+                    after = event["seq"]
+                    self.wfile.write(f"id: {after}\ndata: {json.dumps(event)}\n\n".encode())
+                if events or time.monotonic() - written >= AGENT_HEARTBEAT_SECONDS:
+                    if not events:
+                        self.wfile.write(b": .\n\n")
+                    self.wfile.flush()
+                    written = time.monotonic()
+                seen = board.wait(name, seen, AGENT_POLL_SECONDS)
+        except OSError:
+            pass
+
+    def _agent_command(self, payload: dict) -> None:
+        """Runs one of the page's commands on a driver session and answers its result."""
+        name = self._wanted_session(payload.get("session", ""))
+        try:
+            result = self.server.drivers.command(name, payload)
+        except AgentError as exc:
+            raise ActionError(str(exc), HTTPStatus.CONFLICT) from exc
+        if payload.get("command") in AGENT_ANSWERS:
+            self.server.attention.rearm(name, time.time())
+        self._json(HTTPStatus.OK, {"ok": True, "result": result})
+
     def _term_history(self, query: dict) -> None:
         """Serves what the session printed before the current pty attached.
 
@@ -1369,6 +1435,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/adb-pair": _adb_pair_status,
         "/api/term": _term_stream,
         "/api/term/history": _term_history,
+        "/api/agent": _agent_stream,
         "/api/state": _state,
         "/api/history": _history,
         "/api/search": _search,
@@ -1399,6 +1466,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/term/note": _term_note,
         "/api/term/resize": _term_resize,
         "/api/term/paste": _term_paste,
+        "/api/agent": _agent_command,
         "/api/gate": _gate,
         "/api/refresh": _refresh,
         "/api/clipboard": _clipboard,
@@ -1458,6 +1526,8 @@ def serve(
     threading.Thread(
         target=_keep_lane_cap, args=(httpd,), name="board-lane-cap", daemon=True
     ).start()
+    # Its own thread, since resuming each Codex thread takes a round trip to the daemon.
+    threading.Thread(target=httpd.drivers.reattach_all, name="board-drivers", daemon=True).start()
     if board.trunk_red is not None and board.trunk_red.cfg.lead:
         threading.Thread(
             target=_keep_trunk_red, args=(httpd,), name="board-trunk-red", daemon=True

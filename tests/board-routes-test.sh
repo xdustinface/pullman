@@ -25,7 +25,7 @@ WANT = {
         "/", "/project.css", "/board-theme.js", "/api/sessions", "/api/workflow", "/api/review", "/api/backlog",
         "/api/pr-detail", "/api/pr-commits", "/api/devices", "/api/adb-pair", "/api/term",
         "/api/term/history", "/api/state", "/api/history", "/api/search", "/api/closed",
-        "/api/clipboard/files", "/api/healthz",
+        "/api/clipboard/files", "/api/healthz", "/api/agent",
     },
     "POST_ROUTES": {
         "/api/reprioritize", "/api/run", "/api/run/stop", "/api/pr/dismiss", "/api/pr/pin",
@@ -33,7 +33,7 @@ WANT = {
         "/api/adb-pair", "/api/settings", "/api/session", "/api/ask", "/api/coordinator",
         "/api/term/input", "/api/term/note", "/api/term/resize", "/api/term/paste",
         "/api/gate", "/api/refresh", "/api/clipboard", "/api/reveal", "/api/pr/open-editor",
-        "/api/pr/self-review", "/api/pr/ready",
+        "/api/pr/self-review", "/api/pr/ready", "/api/agent",
     },
     "RAW_POST_ROUTES": {"/api/drop"},
 }

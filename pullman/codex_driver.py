@@ -32,6 +32,7 @@ from .agent_driver import (
     Pipe,
     Replies,
     checked_session,
+    counted_change,
     drain,
     end_child,
     last_words,
@@ -39,6 +40,7 @@ from .agent_driver import (
     log_path,
     save_meta,
     start_child,
+    unified_diff,
 )
 
 CODEX_ARGV = ("codex",)
@@ -73,6 +75,7 @@ CODEX_DECISIONS = {
 }
 TURN_ENDS = {"completed": "completed", "interrupted": "interrupted", "failed": "failed"}
 TOOL_ENDS = {"completed": "completed", "failed": "failed", "declined": "declined"}
+WAITING = ("waiting_approval", "waiting_input")
 
 
 def client_info() -> dict:
@@ -201,10 +204,7 @@ def _tool(item: dict) -> dict | None:
     if kind == "commandExecution":
         return {"kind": "command", "title": item.get("command") or "", "cwd": item.get("cwd")}
     if kind == "fileChange":
-        changes = [
-            {"path": c.get("path"), "change": (c.get("kind") or {}).get("type")}
-            for c in item.get("changes") or ()
-        ]
+        changes = [_change(c) for c in item.get("changes") or ()]
         return {
             "kind": "file_change",
             "title": ", ".join(c["path"] or "" for c in changes),
@@ -218,9 +218,33 @@ def _tool(item: dict) -> dict | None:
         return {"kind": "web_search", "title": item.get("query") or ""}
     if kind == "collabAgentToolCall":
         return {"kind": "agent", "title": str(item.get("tool") or "")}
+    if kind == "subAgentActivity" and item.get("kind") == "started":
+        return _agent_call(item)
     if kind == "imageView":
         return {"kind": "image", "title": item.get("path") or ""}
     return None
+
+
+def _change(change: dict) -> dict:
+    """Returns one change of a `fileChange` item, with its diff and line counts.
+
+    Codex gives an update as hunks, and an added or deleted file as its whole content.
+    """
+    kind = (change.get("kind") or {}).get("type")
+    found = {"path": change.get("path"), "change": kind}
+    diff = change.get("diff")
+    if not isinstance(diff, str):
+        return found
+    if kind == "add":
+        diff = unified_diff("", diff)
+    elif kind == "delete":
+        diff = unified_diff(diff, "")
+    return counted_change(found, diff)
+
+
+def _agent_call(item: dict) -> dict:
+    """Returns the agent call a `subAgentActivity` item stands for, named after the subagent."""
+    return {"kind": "agent", "title": str(item.get("agentPath") or "").rsplit("/", 1)[-1]}
 
 
 def _tokens(usage: dict | None) -> dict:
@@ -322,6 +346,14 @@ class CodexDriver(Emitter):
         self._conn = ""
         self._pending: dict[str, tuple] = {}
         self._stderr: collections.deque[str] = collections.deque(maxlen=20)
+        # The main thread's own state, which a subagent waiting on a person overrides.
+        self._main_state = "exited"
+        # Each subagent's thread, with the agent call that started it and the turn it ran in.
+        self._children: dict[str, tuple[str, str | None]] = {}
+        self._child_states: dict[str, str] = {}
+        # The last message of each subagent, by its agent call, and the calls already ended.
+        self._answers: dict[str, str] = {}
+        self._agents_ended: set[str] = set()
 
     @classmethod
     def reattach(cls, session: str, **kwargs) -> CodexDriver:
@@ -330,7 +362,14 @@ class CodexDriver(Emitter):
         if meta.get("agent") != agents.CODEX or not meta.get("conversation"):
             raise AgentError(f"{session} holds no Codex conversation to reattach to")
         driver = cls(session, **kwargs)
-        driver.open(Path(meta["cwd"]), meta["conversation"], meta.get("model"), meta.get("mode"))
+        try:
+            driver.open(
+                Path(meta["cwd"]), meta["conversation"], meta.get("model"), meta.get("mode")
+            )
+        except AgentError:
+            # The caller never receives this driver, so its connection would outlive the board.
+            driver._close()
+            raise
         return driver
 
     # -- the contract ---------------------------------------------------------
@@ -371,7 +410,7 @@ class CodexDriver(Emitter):
             raise
         self.thread, self.cwd = thread["id"], Path(cwd)
         # Applied before `_backfill`, so a live change arriving during its round trip stays.
-        self._set_state(_state_of(thread.get("status")))
+        self._settle(_state_of(thread.get("status")))
         save_meta(
             self.session,
             {
@@ -477,7 +516,7 @@ class CodexDriver(Emitter):
         self.turn = None
         # A private app-server runs the conversation itself, so closing it ends the conversation.
         if self.transport == "stdio":
-            self._set_state("exited")
+            self._settle("exited")
 
     def stop(self) -> None:
         if self._proc is not None:
@@ -489,7 +528,7 @@ class CodexDriver(Emitter):
                 pass
         self._close()
         self.turn = None
-        self._set_state("exited")
+        self._settle("exited")
 
     def history(self, after: int = 0) -> list[dict]:
         return self.log.read(after)
@@ -545,6 +584,9 @@ class CodexDriver(Emitter):
         proc, self._proc, self._channel = self._proc, None, None
         self._fail_waiting("the connection to Codex was closed")
         self._drop_pending()
+        # A new connection hears no more from the subagents of this one.
+        self._children.clear()
+        self._child_states.clear()
         if proc is not None:
             end_child(proc)
 
@@ -610,7 +652,7 @@ class CodexDriver(Emitter):
             # Before a conversation opens, the failed request reports the exit itself.
             if self.thread is not None:
                 self._emit("notice", level="error", text=reason)
-                self._set_state("exited")
+                self._settle("exited")
 
     def _adopt_thread(self, reply: dict) -> None:
         result = reply.get("result")
@@ -659,17 +701,20 @@ class CodexDriver(Emitter):
             )
             self._emit("notice", level="warning", text=f"Codex asked for {method}, declined.")
             return
-        if params.get("threadId") not in (None, self.thread):
+        child = self._children.get(params.get("threadId"))
+        if child is None and params.get("threadId") not in (None, self.thread):
             return
         key = self._request_key(rpc_id)
         self._pending[key] = (rpc_id, method, params)
         fields = {
             "request": key,
             "kind": kind,
-            "turn": params.get("turnId"),
+            "turn": child[1] if child else params.get("turnId"),
             "item": params.get("itemId"),
             "choices": _choices(method, params),
         }
+        if child:
+            fields["parent"] = child[0]
         if kind == "command":
             fields.update(title=params.get("command") or "", cwd=params.get("cwd"))
         elif kind == "file_change":
@@ -698,11 +743,20 @@ class CodexDriver(Emitter):
         return f"{self._conn}-{rpc_id}"
 
     def _on_notification(self, method: str, params: dict) -> None:
+        # Request keys are per connection, so a subagent's request resolves here too.
+        if method == "serverRequest/resolved":
+            key = self._request_key(params.get("requestId"))
+            if self._pending.pop(key, None) is not None:
+                self._emit("approval.resolved", request=key, decision=None)
+            return
+        if params.get("threadId") in self._children:
+            self._on_child(params["threadId"], method, params)
+            return
         if params.get("threadId") not in (None, self.thread):
             return
         turn = params.get("turnId")
         if method == "thread/status/changed":
-            self._set_state(_state_of(params.get("status")))
+            self._settle(_state_of(params.get("status")))
         elif method == "turn/started":
             self.turn = (params.get("turn") or {}).get("id") or self.turn
             self._emit("turn.start", turn=self.turn)
@@ -715,10 +769,7 @@ class CodexDriver(Emitter):
                 fields["error"] = done["error"].get("message")
             self._emit("turn.end", **fields)
         elif method == "item/started":
-            item = params.get("item") or {}
-            tool = _tool(item)
-            if tool:
-                self._emit("tool.start", turn=turn, item=item.get("id"), **tool)
+            self._item_started(turn, params.get("item") or {})
         elif method == "item/completed":
             self._item_done(turn, params.get("item") or {})
         elif method == "item/agentMessage/delta":
@@ -736,10 +787,6 @@ class CodexDriver(Emitter):
             )
         elif method == "account/rateLimits/updated":
             self._emit("usage", limits=_limits(params.get("rateLimits")))
-        elif method == "serverRequest/resolved":
-            key = self._request_key(params.get("requestId"))
-            if self._pending.pop(key, None) is not None:
-                self._emit("approval.resolved", request=key, decision=None)
         elif method == "error":
             error = params.get("error") or {}
             level = "warning" if params.get("willRetry") else "error"
@@ -750,11 +797,87 @@ class CodexDriver(Emitter):
             self._emit("notice", level="warning", text=text)
         elif method == "thread/closed":
             self.turn = None
-            self._set_state("exited")
+            self._settle("exited")
 
-    def _item_done(self, turn: str | None, item: dict, backfill: bool = False) -> None:
+    def _on_child(self, thread: str, method: str, params: dict) -> None:
+        """Shows a subagent's tool calls inside the agent call that started it.
+
+        Its messages stay out of the conversation, and its last one becomes that call's output.
+        """
+        parent, turn = self._children[thread]
+        if method == "item/started":
+            self._item_started(turn, params.get("item") or {}, parent)
+        elif method == "item/completed":
+            self._item_done(turn, params.get("item") or {}, parent=parent)
+        elif method in ("item/commandExecution/outputDelta", "item/fileChange/outputDelta"):
+            item = params.get("itemId")
+            self._emit("tool.output", turn=turn, item=item, text=params["delta"], parent=parent)
+        elif method == "thread/status/changed":
+            self._child_states[thread] = _state_of(params.get("status"))
+            self._settle()
+
+    def _settle(self, main: str | None = None) -> None:
+        """Sets the state to the main thread's, or to a subagent's that waits on a person."""
+        if main is not None:
+            self._main_state = main
+        waiting = [s for s in self._child_states.values() if s in WAITING]
+        if waiting and self._main_state == "working":
+            self._set_state(waiting[0])
+        else:
+            self._set_state(self._main_state)
+
+    def _item_started(self, turn: str | None, item: dict, parent: str | None = None) -> None:
+        child = item.get("agentThreadId")
+        if item.get("type") == "subAgentActivity" and item.get("kind") == "started" and child:
+            self._children[child] = (item.get("id"), turn)
+        tool = _tool(item)
+        if tool:
+            extra = {"parent": parent} if parent else {}
+            self._emit("tool.start", turn=turn, item=item.get("id"), **tool, **extra)
+
+    def _agent_done(self, turn: str | None, item: dict, extra: dict) -> None:
+        """Ends an agent call once its subagent finished, with the subagent's last message.
+
+        The call's own item ends as soon as the subagent is spawned. A backfill knows nothing of
+        the subagent's work, so it ends the call there, without an answer.
+        """
+        if item.get("kind") == "started":
+            if extra.get("backfill"):
+                self._emit(
+                    "tool.end",
+                    turn=turn,
+                    item=item.get("id"),
+                    status="completed",
+                    **_agent_call(item),
+                    **extra,
+                )
+            return
+        child = self._children.get(item.get("agentThreadId"))
+        if item.get("kind") not in ("completed", "interrupted") or child is None:
+            return
+        call = child[0]
+        if call in self._agents_ended:
+            return
+        self._agents_ended.add(call)
+        fields = {"status": "completed" if item["kind"] == "completed" else "failed"}
+        answer = self._answers.pop(call, None)
+        if answer:
+            fields["output"] = answer
+        self._emit("tool.end", turn=child[1], item=call, **_agent_call(item), **fields, **extra)
+
+    def _item_done(
+        self, turn: str | None, item: dict, backfill: bool = False, parent: str | None = None
+    ) -> None:
         kind, extra = item.get("type"), {"backfill": True} if backfill else {}
-        if kind in ("agentMessage", "userMessage"):
+        if parent:
+            extra["parent"] = parent
+        if kind == "subAgentActivity":
+            self._agent_done(turn, item, extra)
+        elif kind == "agentMessage" and parent:
+            self._answers[parent] = item.get("text") or ""
+        elif kind == "userMessage" and parent:
+            return
+        elif kind in ("agentMessage", "userMessage"):
             assistant = kind == "agentMessage"
             text = (item.get("text") or "") if assistant else _text_of(item.get("content"))
             fields = {"role": "assistant" if assistant else "user", "text": text}

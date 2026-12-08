@@ -59,6 +59,8 @@ CODEX_MENU_FOOTERS = (
 # What a screen shows: a prompt at rest, or a choice awaiting an answer. Anything else is work.
 AT_REST = "at rest"
 CHOOSING = "choosing"
+# The driver states that wait on a person, as a screen at rest or at a choice does.
+DRIVER_WAITING = ("idle", "waiting_approval", "waiting_input", "error")
 
 
 def waiting_for_a_human(screen: str, agent: str = agents.CLAUDE) -> bool:
@@ -169,9 +171,18 @@ class Watch:
         observation, so a session that already sat at its prompt before the board started
         has waited since its last output, not since the restart.
         """
+        self.observe_waiting(name, waiting_for_a_human(screen, agent), now, quiet)
+
+    def observe_state(self, name: str, state: str, now: float, quiet: float | None = None) -> None:
+        """Record what a driver session's `state` says it is doing at `now`, as `observe` does."""
+        self.observe_waiting(name, state in DRIVER_WAITING, now, quiet)
+
+    def observe_waiting(
+        self, name: str, waiting: bool, now: float, quiet: float | None = None
+    ) -> None:
         first = name not in self._known
         self._known.add(name)
-        if not waiting_for_a_human(screen, agent):
+        if not waiting:
             self._since.pop(name, None)
             return
         # Keep the existing start time: it is the clock.

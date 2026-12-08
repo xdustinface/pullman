@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import difflib
+import fcntl
 import json
 import os
 import re
@@ -52,6 +54,8 @@ COMMANDS = (
     "history",
 )
 DECISIONS = ("accept", "accept_session", "decline", "cancel")
+# The commands the page sends to a running session. `open`, `detach` and `history` are the board's.
+PAGE_COMMANDS = ("send", "steer", "interrupt", "approve", "set_model", "set_mode", "stop")
 
 AGENTS_SUBDIR = "agents"
 # macOS caps a unix socket path at 104 bytes, its terminating zero included.
@@ -70,6 +74,8 @@ class AgentDriver(Protocol):
 
     agent: str
     session: str
+    # Called with each event as it is logged.
+    listener: Listener | None
 
     def open(
         self,
@@ -176,6 +182,22 @@ def socket_path(session: str) -> Path:
     return path
 
 
+def lock_path(session: str) -> Path:
+    return agents_dir() / f"{checked_session(session)}.lock"
+
+
+def hold_lock(path: Path):
+    """Returns the open lock file at `path`, or None when another process holds it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    held = path.open("a")
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        held.close()
+        return None
+    return held
+
+
 def meta_path(session: str) -> Path:
     return agents_dir() / f"{checked_session(session)}.json"
 
@@ -253,11 +275,68 @@ def read_events(path: Path, after: int = 0) -> list[dict]:
     Another process may own the log, and opening an `EventLog` would mend a torn last line that
     is only half written.
     """
-    try:
-        raw = Path(path).read_bytes()
-    except FileNotFoundError:
-        return []
-    return [event for event in _parse_events(raw) if event["seq"] > after]
+    return LogTail(path).read(after)
+
+
+class LogTail:
+    """Reads a session's log on from where its last read stopped.
+
+    Only whole lines are taken, so a line still being written is read once it is complete.
+    """
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.offset = 0
+
+    def read(self, after: int = 0) -> list[dict]:
+        """Returns the events logged since the last read whose `seq` is above `after`."""
+        try:
+            with self.path.open("rb") as log:
+                log.seek(self.offset)
+                raw = log.read()
+        except FileNotFoundError:
+            return []
+        whole = raw.rfind(b"\n") + 1
+        self.offset += whole
+        return [event for event in _parse_events(raw[:whole]) if event["seq"] > after]
+
+
+def last_state(events: list[dict]) -> str | None:
+    """Returns the state the last `state` event among `events` reports, or None."""
+    return next((e.get("state") for e in reversed(events) if e.get("type") == "state"), None)
+
+
+def settle_exited(session: str) -> None:
+    """Logs `exited` for a session whose process is gone, unless its log already ends so.
+
+    Does nothing while a Claude host holds the session's lock, since that host owns the log.
+    """
+    held = hold_lock(lock_path(session))
+    if held is None:
+        return
+    with held:
+        if last_state(read_events(log_path(session))) not in (None, "exited"):
+            EventLog(log_path(session)).append(session, "state", {"state": "exited"})
+
+
+def unified_diff(before: str, after: str) -> str:
+    """Returns the hunks of a unified diff from `before` to `after`, without file headers."""
+    rows = difflib.unified_diff(before.splitlines(), after.splitlines(), lineterm="")
+    return "".join(f"{row}\n" for row in list(rows)[2:])
+
+
+def counted_change(change: dict, diff: str) -> dict:
+    """Returns `change` with its hunks as `diff` and the lines they add and remove."""
+    rows = diff.splitlines()
+    # Hunks only, so a file header the agent put first is left out.
+    start = next((i for i, row in enumerate(rows) if row.startswith("@@")), len(rows))
+    hunks = rows[start:]
+    return {
+        **change,
+        "added": sum(row.startswith("+") for row in hunks),
+        "removed": sum(row.startswith("-") for row in hunks),
+        "diff": "".join(f"{row}\n" for row in hunks),
+    }
 
 
 Listener = Callable[[dict], None]

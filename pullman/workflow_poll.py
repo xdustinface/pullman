@@ -127,10 +127,18 @@ def poll(server) -> dict:
     for sess in live_sessions:
         watch.observe(sess.name, facts[sess.name][2], now, quiet_for[sess.name], drawn_by(sess))
         waiting[sess.name] = watch.waiting_since(sess.name, now)
-    watch.forget({s.name for s in live_sessions})
+    driver_facts = server.drivers.facts(now)
+    driven = driven_sessions(driver_facts, {s.name for s in live_sessions}, now)
+    for sess in driven:
+        state, quiet = driver_facts[sess.name]
+        watch.observe_state(sess.name, state, now, quiet)
+        waiting[sess.name] = watch.waiting_since(sess.name, now)
+        ended[sess.name], quiet_for[sess.name] = False, quiet
+    watch.forget({s.name for s in live_sessions + driven})
+    # Account moves and merged cards restart and end terminal sessions only.
     account_move = advance_account_move(server, engine, live_sessions, facts, waiting)
     gone = set(merged_cards.end_finished(server, engine, live_sessions, facts, waiting, by_pr))
-    live_sessions = [s for s in live_sessions if s.name not in gone]
+    live_sessions = [s for s in live_sessions if s.name not in gone] + driven
     work_attention = {
         s.pr: waiting[s.name]
         for s in live_sessions
@@ -173,7 +181,7 @@ def poll(server) -> dict:
         head = str(by_pr[pr].get("head_sha") or "")
         if review.get("verdict") and review.get("sha") == head:
             continue
-        if ended[sess.name]:
+        if ended[sess.name] or sess in driven:
             continue
         live[pr] = engine.text(sess.name)
         if quiet is not None and quiet >= CONVERGE_QUIET_SECONDS:
@@ -199,6 +207,19 @@ def poll(server) -> dict:
         "account_move": account_move,
         "account_watch": account_auto.report(server),
     }
+
+
+def driven_sessions(driver_facts: dict, terminal: set[str], now: float) -> list[sessions.Session]:
+    """Returns the board's sessions among `driver_facts`, other than any `terminal` one.
+
+    A session open in both views is read from its terminal.
+    """
+    found = []
+    for name in driver_facts:
+        parsed = sessions.parse_name(name)
+        if parsed and name not in terminal:
+            found.append(sessions.Session(name=name, pr=parsed[0], kind=parsed[1], touched=now))
+    return found
 
 
 def session_state(ended: bool, quiet: float | None, waiting: bool) -> str:
