@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Claude Code plugin in plugin/ and the marketplace that lists it: valid
-# manifests, a version in step with pyproject.toml, well-formed skills, and no
-# personal paths.
+# manifests, a version in step with pyproject.toml, well-formed skills, no
+# personal paths, and a converge loop that names only files the plugin ships.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -100,6 +100,21 @@ for path in sorted(p for p in plugin.rglob("*") if p.is_file()):
         if personal in content:
             found.append(f"{path.relative_to(root)} holds the personal path {personal}")
 
+for path in sorted((plugin / "bin").glob("*")):
+    if not path.stat().st_mode & 0o111:
+        found.append(f"plugin/bin/{path.name} is not executable")
+
+converge = plugin / "skills" / "converge"
+loop = converge / "loop.js"
+if loop.is_file():
+    source = loop.read_text()
+    for name in sorted(set(re.findall(r"\b([a-z-]+\.md)\b", source))):
+        if not ((converge / name).is_file() or (converge / "rubrics" / name).is_file()):
+            found.append(f"plugin/skills/converge/loop.js names {name}, which the skill does not ship")
+    for name in sorted(set(re.findall(r"\$\{BIN\}/([a-z-]+)", source))):
+        if not (plugin / "bin" / name).is_file():
+            found.append(f"plugin/skills/converge/loop.js runs bin/{name}, which the plugin does not ship")
+
 print("\n".join(found))
 PY
 }
@@ -162,6 +177,10 @@ skills = bad / "plugin" / "skills"
 (skills / "paths" / "SKILL.md").write_text(
     "---\nname: paths\ndescription: x\n---\n\nRun /Users/someone/x, ~/GIT/y and ~/.claude/scripts/z.\n"
 )
+(bad / "plugin" / "bin" / "converge-wait").chmod(0o644)
+(bad / "plugin" / "skills" / "converge" / "rubrics" / "spec.md").unlink()
+loop = bad / "plugin" / "skills" / "converge" / "loop.js"
+loop.write_text(loop.read_text() + "\nconst MISSING = `${BIN}/converge-missing`\n")
 PY
 OUT=$(problems "$BAD")
 for want in \
@@ -172,12 +191,22 @@ for want in \
     "plugin/skills/bare/SKILL.md has no frontmatter" \
     "plugin/skills/paths/SKILL.md holds the personal path /Users/" \
     "plugin/skills/paths/SKILL.md holds the personal path ~/GIT" \
-    "plugin/skills/paths/SKILL.md holds the personal path ~/.claude/scripts"; do
+    "plugin/skills/paths/SKILL.md holds the personal path ~/.claude/scripts" \
+    "plugin/bin/converge-wait is not executable" \
+    "plugin/skills/converge/loop.js names spec.md, which the skill does not ship" \
+    "plugin/skills/converge/loop.js runs bin/converge-missing, which the plugin does not ship"; do
     printf '%s\n' "$OUT" | contains -F -- "$want" && pass "finds: $want" || fail "missed: $want in: $OUT"
 done
 
 echo "{" >"$BAD/.claude-plugin/marketplace.json"
 problems "$BAD" | contains -F ".claude-plugin/marketplace.json is not valid JSON" &&
     pass "and a manifest that is not JSON" || fail "a broken marketplace.json went unnoticed"
+
+section "the converge loop, driven with stubbed agents"
+
+if have node "the converge loop cannot be run"; then
+    OUT=$(node "$TESTS/converge-loop-test.mjs" 2>&1) && pass "every loop case passes" ||
+        fail "the converge loop: $(printf '%s\n' "$OUT" | grep -B3 -A2 'FAIL' | head -40)"
+fi
 
 finish
