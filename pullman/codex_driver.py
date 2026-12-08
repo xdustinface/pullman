@@ -736,6 +736,12 @@ class CodexDriver(Emitter):
         return f"{self._conn}-{rpc_id}"
 
     def _on_notification(self, method: str, params: dict) -> None:
+        # Request keys are per connection, so a subagent's request resolves here too.
+        if method == "serverRequest/resolved":
+            key = self._request_key(params.get("requestId"))
+            if self._pending.pop(key, None) is not None:
+                self._emit("approval.resolved", request=key, decision=None)
+            return
         if params.get("threadId") in self._children:
             self._on_child(params["threadId"], method, params)
             return
@@ -774,10 +780,6 @@ class CodexDriver(Emitter):
             )
         elif method == "account/rateLimits/updated":
             self._emit("usage", limits=_limits(params.get("rateLimits")))
-        elif method == "serverRequest/resolved":
-            key = self._request_key(params.get("requestId"))
-            if self._pending.pop(key, None) is not None:
-                self._emit("approval.resolved", request=key, decision=None)
         elif method == "error":
             error = params.get("error") or {}
             level = "warning" if params.get("willRetry") else "error"
