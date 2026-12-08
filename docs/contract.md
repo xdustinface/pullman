@@ -335,7 +335,7 @@ pullman stamp --root <worktree> --clear
 | `--result` | A JSON file holding the converge workflow's result, merged into the record |
 | `--clear` | Remove the branch's record instead |
 
-Each stamp writes a whole new record. It keeps `started_at` and `budget` from the previous one, and nothing else.
+Each stamp writes a whole new record. It always keeps `started_at` and `budget` from the previous one. While the run goes on (the previous record has no `stop` and the same `owner_pid`), it also keeps `cycle`, `review_scope`, `areas_reviewed`, `result_error` and every field a `--result` sets, unless this stamp sets them again. A `--result` replaces all the result fields at once.
 
 The `--result` file is the workflow's result object. Every field is optional:
 
