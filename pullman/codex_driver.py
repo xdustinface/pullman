@@ -418,6 +418,10 @@ class CodexDriver(Emitter):
         # The last message of each subagent, by its agent call, and the calls already ended.
         self._answers: dict[str, str] = {}
         self._agents_ended: set[str] = set()
+        # The subagents not known to have ended, kept in the meta so a reattach follows them
+        # whatever turn started them. Each holds its turn and the item that started it.
+        self._running: dict[str, dict] = {}
+        self._meta_lock = threading.Lock()
 
     @classmethod
     def reattach(cls, session: str, **kwargs) -> CodexDriver:
@@ -456,6 +460,8 @@ class CodexDriver(Emitter):
         self._connect(Path(cwd))
         # A running turn is adopted again from the thread, by `_backfill` or by `turn/started`.
         self.turn = None
+        # Read before the thread opens, since a subagent it reports live is recorded at once.
+        self._running = self._recorded(agents.CODEX_PREFIX + thread_id) if conversation else {}
         params = {"cwd": str(cwd), **self._settings(thread=True)}
         # The reader drops messages for any other thread, so it must know the new id before it
         # reads what follows the reply.
@@ -476,17 +482,8 @@ class CodexDriver(Emitter):
         self.thread, self.cwd = thread["id"], Path(cwd)
         # Applied before `_backfill`, so a live change arriving during its round trip stays.
         self._settle(_state_of(thread.get("status")))
-        save_meta(
-            self.session,
-            {
-                "agent": self.agent,
-                "conversation": agents.CODEX_PREFIX + self.thread,
-                "cwd": str(cwd),
-                "model": self.model,
-                "mode": self.mode,
-                "env": self.env,
-            },
-        )
+        with self._meta_lock:
+            self._save_meta()
         if conversation:
             self._backfill()
         self._ask_limits()
@@ -644,6 +641,45 @@ class CodexDriver(Emitter):
         threading.Thread(target=self._read, args=(proc, connection), daemon=True).start()
         self._request("initialize", {"clientInfo": client_info()})
         self._send({"method": "initialized"})
+
+    def _recorded(self, conversation: str) -> dict[str, dict]:
+        """Returns the running subagents the meta records for `conversation`."""
+        try:
+            meta = load_meta(self.session)
+        except AgentError:
+            return {}
+        found = meta.get("subagents") if meta.get("conversation") == conversation else None
+        return {
+            child: held
+            for child, held in (found if isinstance(found, dict) else {}).items()
+            if isinstance(held, dict) and isinstance(held.get("item"), dict)
+        }
+
+    def _save_meta(self) -> None:
+        """Records what a reattach needs. The caller holds `_meta_lock`."""
+        save_meta(
+            self.session,
+            {
+                "agent": self.agent,
+                "conversation": agents.CODEX_PREFIX + (self.thread or ""),
+                "cwd": str(self.cwd) if self.cwd else None,
+                "model": self.model,
+                "mode": self.mode,
+                "env": self.env,
+                "subagents": dict(self._running),
+            },
+        )
+
+    def _remember(self, child: str, turn: str | None, item: dict) -> None:
+        started = {key: item[key] for key in ("type", "id", "agentPath") if key in item}
+        with self._meta_lock:
+            self._running[child] = {"turn": turn, "item": started}
+            self._save_meta()
+
+    def _forget(self, child: str | None) -> None:
+        with self._meta_lock:
+            if self._running.pop(child or "", None) is not None:
+                self._save_meta()
 
     def _ask(self, method: str, take, params: dict | None = None) -> None:
         """Sends a request without waiting for it. `take` gets its result on the reader thread."""
@@ -938,6 +974,7 @@ class CodexDriver(Emitter):
         fresh = [child for child in _spawned(item) if child not in self._children]
         for child in fresh:
             self._children[child] = (item.get("id"), turn)
+            self._remember(child, turn, item)
         return fresh
 
     def _item_started(self, turn: str | None, item: dict, parent: str | None = None) -> None:
@@ -957,6 +994,7 @@ class CodexDriver(Emitter):
         child = self._children.get(item.get("agentThreadId"))
         if item.get("kind") not in ("completed", "interrupted") or child is None:
             return
+        self._forget(item.get("agentThreadId"))
         call = child[0]
         if call in self._agents_ended:
             return
@@ -1047,6 +1085,7 @@ class CodexDriver(Emitter):
                     adopted[child] = item
                 if item.get("type") == "subAgentActivity" and item.get("kind") != "started":
                     adopted.pop(item.get("agentThreadId"), None)
+                    self._forget(item.get("agentThreadId"))
                     self._fill_answer(item.get("agentThreadId"))
                 # An unfinished item ends live, through `item/completed`.
                 if item.get("id") not in logged and item.get("status") != "inProgress":
@@ -1059,6 +1098,12 @@ class CodexDriver(Emitter):
             # A turn that ended live during the round trip has already left the state idle.
             if turn.get("status") == "inProgress" and self._state not in ("idle", "exited"):
                 self.turn = turn.get("id")
+        # A subagent started in a turn the log saw end is followed from the meta's record.
+        with self._meta_lock:
+            recorded = [(c, h) for c, h in self._running.items() if c not in self._children]
+        for child, held in recorded:
+            self._children[child] = (held["item"].get("id"), held.get("turn"))
+            adopted[child] = held["item"]
         for child, item in adopted.items():
             self._follow(child, item)
 
@@ -1090,6 +1135,7 @@ class CodexDriver(Emitter):
         try:
             latest = self._latest_turn(child)
             if (latest or {}).get("status") != "inProgress":
+                self._forget(child)
                 if opened:
                     self._agents_ended.add(call)
                     answer = self._answers.pop(call, None) or _last_words(latest)

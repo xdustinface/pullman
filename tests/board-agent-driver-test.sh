@@ -39,7 +39,8 @@ CMD = "/bin/zsh -lc '"'"'just test'"'"'"
 def argvs(script, refuse=False, then_exit=False):
     """Points both of the driver commands at the fake, replaying `script`."""
     RECORD.unlink(missing_ok=True)
-    fake = [sys.executable, os.environ["FIXTURES"] + "/codex-app-server.py", str(SCRIPTS / (script + ".ndjson")), "--record", str(RECORD)]
+    path = script if isinstance(script, pathlib.Path) else SCRIPTS / (script + ".ndjson")
+    fake = [sys.executable, os.environ["FIXTURES"] + "/codex-app-server.py", str(path), "--record", str(RECORD)]
     fake += ["--then-exit"] if then_exit else []
     return {"proxy_argv": fake + ["--ws"] + (["--refuse"] if refuse else []), "stdio_argv": fake, "timeout": 5}
 
@@ -241,7 +242,7 @@ driver.detach()
 if proc.poll() is None or driver.state() == "exited":
     raise SystemExit("a detach left the proxy running or ended the conversation")
 meta = agent_driver.load_meta("rocket-pr-7")
-if meta != {"agent": "codex", "conversation": cid, "cwd": "/work/rocket", "model": "codex:gpt-6-luna", "mode": {"approval_policy": "on-request", "sandbox": "workspace-write"}, "env": {}}:
+if meta != {"agent": "codex", "conversation": cid, "cwd": "/work/rocket", "model": "codex:gpt-6-luna", "mode": {"approval_policy": "on-request", "sandbox": "workspace-write"}, "env": {}, "subagents": {}}:
     raise SystemExit("meta " + repr(meta))
 print("ok")'
 
@@ -781,6 +782,8 @@ want = [
 ]
 if changes != want or next(e for e in starts if e["kind"] == "file_change")["changes"] != want:
     raise SystemExit("changes " + repr(changes))
+if agent_driver.load_meta("rocket-pr-3")["subagents"] != {}:
+    raise SystemExit("a subagent that ended is still recorded: " + repr(agent_driver.load_meta("rocket-pr-3")))
 driver.stop()
 print("ok")'
 
@@ -810,6 +813,38 @@ if calls != want:
     raise SystemExit("logged " + repr(calls))
 if "finished" in [e.get("text") for e in fresh if e["type"] == "message"]:
     raise SystemExit("the subagent said its answer into the conversation")
+driver.stop()
+print("ok")'
+
+probe "a restarted board follows a subagent still running from a turn the log saw end" '
+# The turn ends while its subagent runs on, and the board goes away.
+lines = (SCRIPTS / "subagent.ndjson").read_text().splitlines()
+started = max(i for i, line in enumerate(lines) if '"'"'"kind":"started"'"'"' in line)
+script = home / "spawn-and-leave.ndjson"
+script.write_text("\n".join(lines[: started + 1] + lines[-2:]) + "\n")
+driver = CodexDriver("rocket-pr-12", **argvs(script))
+driver.open(pathlib.Path("/work/rocket"))
+driver.send("Spawn one subagent.")
+wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+CH1, CALL = "0b9e6a52-9004-7004-8a00-000000000004", "call_rocketsub0001"
+recorded = agent_driver.load_meta("rocket-pr-12")["subagents"]
+if list(recorded) != [CH1] or recorded[CH1]["item"]["id"] != CALL:
+    raise SystemExit("recorded " + repr(recorded))
+driver.detach()
+seen = driver.log.seq
+driver = CodexDriver.reattach("rocket-pr-12", **argvs("reattach-ended-turn"))
+wait_for(driver, "the end of the agent call", lambda e: e["type"] == "tool.end" and e["item"] == CALL)
+if [m["params"]["threadId"] for m in sent() if m.get("method") == "thread/resume"] != ["0b9e6a52-9001-7001-8a00-000000000001", CH1]:
+    raise SystemExit("resumed " + repr([m["params"] for m in sent() if m.get("method") == "thread/resume"]))
+calls = [(e["type"], e["item"], e.get("parent"), e.get("output"), bool(e.get("backfill"))) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
+want = [
+    ("tool.end", "exec-0b9e6a52-9006-7006-8a00-000000000006", CALL, "hi\n", True),
+    ("tool.end", CALL, None, "finished", False),
+]
+if calls != want:
+    raise SystemExit("logged " + repr(calls))
+if agent_driver.load_meta("rocket-pr-12")["subagents"] != {}:
+    raise SystemExit("a subagent that ended is still recorded: " + repr(agent_driver.load_meta("rocket-pr-12")))
 driver.stop()
 print("ok")'
 
