@@ -43,7 +43,7 @@ Without a number and without such a review, stop and say: "Usage: `/pullman:merg
 Stop at the first rule that applies.
 
 - **Stacked on another open pull request.** Merging now folds this branch into the parent's branch instead of the trunk, and the parent still has to land. Stop and say so, naming the parent. Merge only if the user then explicitly asks to fold it into the parent.
-- **Already merged.** Skip the merge and go to step 4 for the cleanup.
+- **Already merged.** Skip the merge. Read the merge commit as in step 4, item 4, then continue with step 5.
 - **Closed without merging.** Stop and report it.
 - **Draft.** Stop and tell the user to mark it ready first.
 - **Unknown mergeability.** GitHub computes `mergeable` in the background. Wait a few seconds and read it again, up to three times. If it never settles, stop.
