@@ -555,17 +555,18 @@ class ClaudeSession(Emitter):
         if status == "failed":
             errors = message.get("errors") or []
             error = message.get("result") or (errors[0] if errors else message.get("subtype"))
-        if self.turn is None:
+        turn, self.turn = self.turn, None
+        self._blocks.clear()
+        # The state settles first, so a reader woken by `turn.end` already sees the session idle.
+        self._settle()
+        if turn is None:
             if error:
                 self._emit("notice", level="error", text=str(error))
         else:
-            fields = {"turn": self.turn, "status": status}
+            fields = {"turn": turn, "status": status}
             if error:
                 fields["error"] = str(error)
             self._emit("turn.end", **fields)
-        self.turn = None
-        self._blocks.clear()
-        self._settle()
 
     def _on_request(self, request_id, request: dict) -> None:
         if request.get("subtype") != "can_use_tool" or not isinstance(request_id, str):
