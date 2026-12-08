@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import functools
 import json
 import os
 import select
@@ -489,24 +490,28 @@ class ClaudeSession(Emitter):
         turns, usage = self._transcript_turns(conversations.claude_records(self.conversation))
         events = self.log.read()
         logged = {e.get("item") for e in events if e.get("type") in ("message", "tool.end")}
-        held = [i for i, t in enumerate(turns) if any(f.get("item") in logged for _, f in t)]
+        held = [i for i, t in enumerate(turns) if any(f.get("item") in logged for _, f, _ in t)]
         missed = turns[held[-1] + 1 if held else 0 :][-BACKFILL_TURNS:]
-        for kind, fields in (event for turn in missed for event in turn):
-            self._emit(kind, **fields, backfill=True)
+        for kind, fields, more in (event for turn in missed for event in turn):
+            self._emit(kind, **fields, **(more() if more else {}), backfill=True)
         if missed and usage:
             self._emit("usage", last=usage, context_window=self._context_window(), backfill=True)
 
     def _transcript_turns(self, records: list[dict]) -> tuple[list[list[tuple]], dict | None]:
-        """Returns the turns transcript `records` hold, each as its `(kind, fields)` events,
-        and the tokens of the last request."""
+        """Returns the turns transcript `records` hold, each as its `(kind, fields, more)` events,
+        and the tokens of the last request.
+
+        `more` returns a tool call's remaining `tool.end` fields, or is None. It is deferred
+        because a `Write` diff can be slow, and only the turns the log lacks need one.
+        """
         turns: list[dict] = []
         uses: dict[str, dict] = {}
         blocks: dict[str, int] = {}
         usage = None
 
-        def add(kind: str, /, **fields) -> None:
+        def add(kind: str, more=None, /, **fields) -> None:
             if turns:
-                turns[-1]["events"].append((kind, {"turn": turns[-1]["id"], **fields}))
+                turns[-1]["events"].append((kind, {"turn": turns[-1]["id"], **fields}, more))
 
         for rec in records:
             if rec.get("isSidechain") or rec.get("isCompactSummary"):
@@ -534,13 +539,9 @@ class ClaudeSession(Emitter):
             results = [p for p in parts if isinstance(p, dict) and p.get("type") == "tool_result"]
             for block in results:
                 use = uses.pop(block.get("tool_use_id"), None)
-                if use is None:
-                    continue
-                result = rec.get("toolUseResult")
-                written = result if isinstance(result, dict) else {}
-                tool = self._tool(use.get("name") or "", use.get("input") or {}, written)
-                decision = (rec.get("permissionDecision") or {}).get("decision")
-                add("tool.end", item=use.get("id"), **_tool_end(tool, block, result, decision))
+                if use is not None:
+                    more = functools.partial(self._transcript_tool_end, use, block, rec)
+                    add("tool.end", more, item=use.get("id"))
             entry = conversations.entry_text(rec)
             if entry is None:
                 continue
@@ -552,8 +553,19 @@ class ClaudeSession(Emitter):
                 turns.append({"id": turn, "events": [], "status": "completed"})
                 add("message", item=rec.get("uuid"), role="user", text=entry[1])
         for turn in turns:
-            turn["events"].append(("turn.end", {"turn": turn["id"], "status": turn["status"]}))
+            turn["events"].append(
+                ("turn.end", {"turn": turn["id"], "status": turn["status"]}, None)
+            )
         return [turn["events"] for turn in turns], usage
+
+    def _transcript_tool_end(self, use: dict, block: dict, rec: dict) -> dict:
+        """Returns the `tool.end` fields, other than its turn and item, of the tool call `use`
+        that the transcript record `rec` answers with its `tool_result` `block`."""
+        result = rec.get("toolUseResult")
+        written = result if isinstance(result, dict) else {}
+        tool = self._tool(use.get("name") or "", use.get("input") or {}, written)
+        decision = (rec.get("permissionDecision") or {}).get("decision")
+        return _tool_end(tool, block, result, decision)
 
     # -- translation ----------------------------------------------------------
 
@@ -853,6 +865,8 @@ class ClaudeSession(Emitter):
             before = written.get("originalFile")
             if isinstance(before, str):
                 change["change"] = "update"
+                if len(before) > DIFF_READ_LIMIT:
+                    return change
             diff = unified_diff(before or "", str(given.get("content") or ""))
         elif name == "Write":
             target = self.cwd / path if self.cwd and path else None
