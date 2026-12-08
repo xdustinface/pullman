@@ -46,6 +46,16 @@ function conflictChip(pr) {
     + ` until that is resolved. Rebase it, or merge ${esc(base)} in.">conflicts</span>`;
 }
 
+/* The lines the pull request adds and removes, coloured like GitHub's own count. */
+function diffStat(pr, cls = "") {
+  if (!pr) return "";
+  const add = Number(pr.additions) || 0;
+  const del = Number(pr.deletions) || 0;
+  const n = v => v.toLocaleString("en-US");
+  return `<span class="diffstat${cls ? " " + cls : ""}" title="${n(add)} lines added, ${n(del)} removed">`
+    + `<span class="add">+${n(add)}</span> <span class="del">−${n(del)}</span></span>`;
+}
+
 // Shared by the cards and both hero variants, so they truncate a branch alike.
 function branchLine(pr) {
   if (!pr.branch) return "";
@@ -157,7 +167,7 @@ function prCard(pr, extraClass, note) {
     ${foldedRows(pr.number)}
     ${state ? `<div class="st t-${tone}">${state}</div>` : ""}
     ${cardChecks(pr)}
-    <div class="foot">${stalled ? `<span class="chip accent" title="Its sessions have all been sitting at their prompt this long. Opening it does not reset this — only firing a prompt, or the session starting work again, does.">waiting ${ageSpan(stalled, "waitchip", true)}</span>` : ""}<span class="chip mono">+${pr.additions} −${pr.deletions}</span>
+    <div class="foot">${stalled ? `<span class="chip accent" title="Its sessions have all been sitting at their prompt this long. Opening it does not reset this — only firing a prompt, or the session starting work again, does.">waiting ${ageSpan(stalled, "waitchip", true)}</span>` : ""}${diffStat(pr, "chip mono")}
       <span class="chip mono">${ageSpan(pr.updated_ts, "", true)}</span>
       ${(pr.labels || []).slice(0, 3).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
       ${extLink(pr.url, `class="chip open"`, "GitHub ↗", "")}</div></div>`;

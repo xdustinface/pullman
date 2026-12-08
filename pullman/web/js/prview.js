@@ -1238,6 +1238,7 @@ function renderPRView() {
           <div class="rk" id="pv-branch"></div>
           <h3 id="pv-title"></h3>
           <div class="rbr">
+            <span id="pv-diff"></span>
             <span id="pv-state"></span>
             <span id="pv-conflict"></span>
             <button class="rbtn tiny" id="pv-desc-toggle" style="margin-left:10px">Show description</button>
@@ -1347,6 +1348,7 @@ function renderPRView() {
   el("pv-state").textContent = state;
   // Written on every poll, since a branch can start conflicting while it is open.
   if (el("pv-conflict")) el("pv-conflict").innerHTML = gone ? "" : conflictChip(pr);
+  if (el("pv-diff")) el("pv-diff").innerHTML = gone ? "" : diffStat(pr);
   renderPRChecks(gone ? [] : (pr && pr.check_list) || []);
   // Redrawn on every poll, since samples keep arriving while the view is open.
   labelBacklogToggle();
