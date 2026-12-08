@@ -1103,7 +1103,7 @@ const LATE_PACKS = EVERY_AREA.length
   ? [{ key: 'critical', areas: EVERY_AREA, files: EVERY_AREA_FILES, model: 'sonnet', selfRefute: true, criticalOnly: true }]
   : []
 
-// A commit message never holds a run at any cycle. `/merge` squashes, so a branch's own commits
+// A commit message never holds a run at any cycle. A squash merge drops a branch's own commits, so they
 // never reach the base, and a fixer cannot reword one without rewriting pushed history. Measured:
 // "the commit body credits an AI agent" came back six times in a single run.
 const blocksAt = (f, cyc) => f.category !== 'commit' && (f.severity === 'critical' || cyc <= FULL_BAR_CYCLES)
@@ -3041,7 +3041,7 @@ const summaryBlock = summaryLines.join('\n')
 summaryLines.forEach((l) => log(l))
 
 // A `ready` finish is the moment the branch stops being work and starts being a proposal, so it owes
-// whoever reads it next the same human-facing pair `/check` prints: what the change does, and how to
+// whoever reads it next the same human-facing pair a review prints: what the change does, and how to
 // exercise it by hand. The verdict agent wrote both from its cold read of the settled diff, so this
 // is only a fixed skeleton around text that already exists — composed here, and not by the caller,
 // for the same reason `summaryBlock` is.

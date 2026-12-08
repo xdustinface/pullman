@@ -76,7 +76,7 @@ const BASE_ARGS = {
   cwd: '/tmp/fake-worktree',
   pluginRoot: '/tmp/fake-plugin',
   base: 'origin/dev',
-  gate: 'just gate',
+  gate: 'make check',
   depth: 'standard',
   cycleCap: 5,
   ownerPid: 1,
@@ -328,7 +328,7 @@ console.log('\n7. An identical gate failure twice still stops as not-converging'
 // An iOS-only branch, exactly the shape of the run that produced this guard.
 const IOS_BRANCH = {
   ...BASE_ARGS,
-  branchFiles: ['apps/ios/Patchly/Map/FindPinClusterStyle.swift', 'apps/ios/PatchlyTests/ClusterTests.swift'],
+  branchFiles: ['apps/ios/Rocket/Map/PinClusterStyle.swift', 'apps/ios/RocketTests/ClusterTests.swift'],
 }
 
 // Answers every label the same way, so each case varies only in what the fixer reports back.
@@ -358,7 +358,7 @@ console.log('\n8. A fix crossing into a sibling app stops the run and names the 
       fixed({
         addressed: ['ported the predicate'],
         commits: ['abc123'],
-        touchedFiles: ['apps/android/app/src/main/java/gold/patchly/app/map/marker/ClusterStyle.kt'],
+        touchedFiles: ['apps/android/app/src/main/java/com/acme/rocket/map/marker/ClusterStyle.kt'],
       }),
       cap
     ),
@@ -385,8 +385,8 @@ console.log('\n9. A fix that stays inside the branch does not fire')
         // A new test file inside the branch's own area, plus a shared crate and a doc. None of these
         // is a crossing: only sibling deliverables are guarded.
         touchedFiles: [
-          'apps/ios/PatchlyTests/NewCaseTests.swift',
-          'crates/patchly-core/src/cluster.rs',
+          'apps/ios/RocketTests/NewCaseTests.swift',
+          'crates/rocket-core/src/cluster.rs',
           'docs/decisions/stacks.md',
           'Cargo.lock',
         ],
@@ -1127,7 +1127,7 @@ console.log('\n37. Both build waits keep the sentinel in the file they poll')
       check(who + ': nothing follows the wrapper', t.trim() === '', JSON.stringify(t))
     }
 
-    // A loop typed into the Bash call is what Patchly's lane guard refuses once the same call also
+    // A loop typed into the Bash call is what a repository's command guard may refuse once the same call also
     // reads the log, so no worked example may show one.
     const loops = p.match(/\b(while|until)\b[^\n]*;\s*do\b/g) || []
     check(who + ': shows no inline wait loop', loops.length === 0, loops.join(' | '))
