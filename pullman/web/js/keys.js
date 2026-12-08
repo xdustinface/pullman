@@ -39,7 +39,7 @@ const FIXED_KEYS = [
 // Each is stored as the presses `chordsOf` names, so a binding in any modifier order matches.
 const RESERVED_KEYS = {};
 for (const [binding, holder] of Object.entries({
-  "meta+v": "Paste", "meta+x": "Cut", "meta+shift+z": "Redo", "meta+alt+v": "Paste as plain text",
+  "meta+v": "Paste", "meta+x": "Cut", "meta+shift+z": "Redo", "meta+alt+shift+v": "Paste as plain text",
   "meta+t": "the browser's new tab", "meta+l": "the browser's address bar", "meta+p": "Print",
   "meta+0": "the zoom reset",
 }).concat(FIXED_KEYS.flatMap(k => (k.chords || []).map(chord => [chord, k.label])))) {

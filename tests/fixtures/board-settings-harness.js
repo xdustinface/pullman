@@ -68,8 +68,10 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("a key the system holds is refused", conflict("ask", "meta+v") === "fixed"
     && keyConflict("ask", "meta+v").text === "⌘V is Paste.", keyConflict("ask", "meta+v"));
   check("a held key with two modifiers is refused in any order", conflict("ask", "shift+meta+z") === "fixed"
-    && conflict("new", "meta+shift+z") === "fixed" && conflict("settings", "alt+meta+v") === "fixed",
+    && conflict("new", "meta+shift+z") === "fixed" && conflict("settings", "shift+alt+meta+v") === "fixed",
     keyConflict("ask", "shift+meta+z"));
+  check("plain-text paste holds ⌘⌥⇧V, leaving ⌘⌥V free", conflict("ask", "meta+alt+shift+v") === "fixed"
+    && keyConflict("ask", "meta+alt+v") === null, keyConflict("ask", "meta+alt+v"));
   STATE.settings.keys = { undo: "meta+u" };
   const undoFree = conflict("new", "meta+z");
   STATE.settings.keys = {};
