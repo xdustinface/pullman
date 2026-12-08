@@ -147,6 +147,17 @@ rc=$?
     [ "$(tail -n 1 "$RUNS/history-board" | cut -d'|' -f2-)" = "99|||0" ] && [ "$(lock_home)" = "$BOARD" ] &&
     pass "a pull request origin lacks fails, and the board is left alone" ||
     fail "rc $rc: $(cat "$RUNS/run-board")"
+[ "$(post /api/run '{"platform": "board", "pr": "7"}')" = True ] && await_phase running &&
+    [ "$(lock_home)" = "$TREE" ] || fail "the run to replace never ran: $(cat "$RUNS/run-board.log")"
+first="$(field 1)"
+post /api/run '{"platform": "board", "pr": "99"}' >/dev/null
+for _ in $(seq 300); do
+    [ "$(field 1)" != "$first" ] && [ "$(field 9)" = failed ] && break
+    sleep 0.1
+done
+await_exit "$(field 1)" && [ "$(field 9)" = failed ] && [ "$(field 3)" = 99 ] && [ "$(lock_home)" = "$BOARD" ] &&
+    pass "a run that fails after replacing another puts the board back" ||
+    fail "after the failed replacement: $(lock_home) $(cat "$RUNS/run-board")"
 out="$(cd "$REPO" && bash "$SCRIPTS/run-board.sh" --platform board 2>&1)"
 [ $? = 2 ] && contains "PULLMAN_RUN_DIR set, and --pr or --ref" <<<"$out" &&
     pass "without a pull request or a ref it refuses" || fail "no target: $out"

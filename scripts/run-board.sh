@@ -67,6 +67,12 @@ fail() {
 	echo "run-board: $*"
 	status failed "$*"
 	history 0
+	# A run this one replaced left the board on this checkout, which may now hold
+	# another commit. No run is live to put it back, so this one does.
+	if [ "$(board_home)" = "$TREE" ]; then
+		echo "run-board: putting the board back on its launch code"
+		"$PY" "$CODE" restart 2>&1
+	fi
 	exit 1
 }
 
