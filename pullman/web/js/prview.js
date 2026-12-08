@@ -1172,7 +1172,9 @@ function renderPRView() {
     if (coord) {
       el("pv-title").textContent = "Coordinator";
       el("pv-backlog-toggle").hidden = true;
-      el("pv-state").textContent = "steers every open pull request towards merge, woken by the board when one changes. It lists what is ready and in which order, and never merges.";
+      const merges = !!(STATE && STATE.coordinator && STATE.coordinator.merge);
+      el("pv-state").textContent = "steers every open pull request towards merge, woken by the board when one changes. It lists what is ready and in which order, and "
+        + (merges ? "merges the merge queue one at a time." : "never merges.");
       return;
     }
     if (ask) {
