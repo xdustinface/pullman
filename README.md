@@ -25,7 +25,7 @@ Pullman runs on your own machine, next to your checkout. It reads your open pull
 
 ## Quick start
 
-You need Python 3.11 or newer, `git`, and the [GitHub CLI](https://cli.github.com/) logged in with `gh auth login`. Sessions also need [zmx](https://github.com/neurosnap/zmx) and [Claude Code](https://docs.anthropic.com/en/docs/claude-code). Pullman runs on macOS and Linux.
+You need Python 3.11 or newer, `git`, and the [GitHub CLI](https://cli.github.com/) logged in with `gh auth login`. Sessions also need [Claude Code](https://docs.anthropic.com/en/docs/claude-code), and [zmx](https://github.com/neurosnap/zmx) when they run in a terminal rather than the agent view. Pullman runs on macOS and Linux.
 
 1. **Get Pullman.** Clone it anywhere:
 

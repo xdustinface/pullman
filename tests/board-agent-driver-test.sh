@@ -1384,6 +1384,59 @@ if said != "no such conversation":
     raise SystemExit("the last words were " + repr(said))
 print("ok")'
 
+NO_ZMX_PATH="$(path_without_zmx)"
+export NO_ZMX_PATH
+probe "without zmx the agent view opens, sends to, parks and moves driver sessions, and only a terminal launch refuses" "$LAUNCH"'
+os.environ["PATH"] = os.environ["NO_ZMX_PATH"]
+engine = working.backends.ZmxBackend()
+working.backends.current = lambda: engine
+if engine.available() or engine.live() or engine.exists("rocket-pr-7"):
+    raise SystemExit("zmx is still on PATH, or a machine without it lists sessions")
+launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
+board = Drivers({"claude": {"timeout": 5}, "codex": argvs("turn")})
+pulls.append({"number": 12, "branch": "feat/y", "base": "dev", "state": "OPEN"})
+def press(action, pr="12"):
+    payload = {"pr": pr, "action": action}
+    return pr_sessions.session_action(WORK, payload, cwd=WORK, engine=engine, pulls=pulls, actions=toolbox, drivers=board)
+press("open")
+press("rebase")
+main = board.running("rocket-pr-12")
+if main is None or said(1) != ["/rebase dev"]:
+    raise SystemExit("the rebase sent " + repr(said()))
+settings.set_model("codex:gpt-6-luna")
+item = todos.add("Rename the flag to --fast.")
+_, name = working.todo_action(WORK, {"action": "start", "id": item["id"]}, drivers=board)
+if board.running(name) is None:
+    raise SystemExit("the work card did not start")
+working.todo_action(WORK, {"action": "park", "id": item["id"]}, drivers=board)
+if board.running(name) is not None:
+    raise SystemExit("park left the work session running")
+settled(main, "idle")
+try:
+    pr_sessions.switch_view(WORK, "rocket-pr-12", "terminal", engine, board)
+    raise SystemExit("a session moved to a terminal with no zmx to hold it")
+except ActionError as exc:
+    if str(exc) != "zmx is not installed, so the board cannot hold sessions" or board.running("rocket-pr-12") is not main:
+        raise SystemExit("the move to a terminal was refused with " + str(exc))
+cid = main.conversation
+main.stop()
+saved = launching._conversation_path(WORK, cid)
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
+pr_sessions.switch_view(WORK, "rocket-pr-12", "agent", engine, board)
+back = board.running("rocket-pr-12")
+if back is None or back.conversation != cid:
+    raise SystemExit("the exited session did not resume in the agent view")
+settings.set_session_view("terminal")
+try:
+    press("open", pr="8")
+    raise SystemExit("a terminal launch went ahead without zmx")
+except ActionError as exc:
+    if str(exc) != "zmx is not installed, so the board cannot hold sessions":
+        raise SystemExit("the terminal launch was refused with " + str(exc))
+back.stop()
+print("ok")'
+
 section "the recorded fixtures against the installed Codex's schema"
 
 # Last, since it leaves the real codex on PATH for the rest of the run.

@@ -11,10 +11,10 @@ This guide takes you from nothing to a running board for one repo. The examples 
 
 For sessions, the part of Pullman that runs Claude for you:
 
-- **[zmx](https://github.com/neurosnap/zmx)** on your `PATH`. It holds each session, so a session outlives the board and the browser tab.
+- **[zmx](https://github.com/neurosnap/zmx)** on your `PATH`. It holds each session in a terminal, so a session outlives the board and the browser tab. Only the terminal view needs it: with **Agent view** chosen under Session view in Settings, sessions run without zmx.
 - **[Claude Code](https://docs.anthropic.com/en/docs/claude-code)**, the `claude` command, logged in. Codex is optional: once it is installed, its models join the model picker.
 
-Without zmx the board still shows everything it reads. Only the session buttons refuse.
+Without zmx the board still shows everything it reads, and sessions run in the agent view. Only a terminal launch refuses.
 
 ## Install
 

@@ -350,6 +350,9 @@ class ZmxBackend(PoolPolicy):
         now = time.time()
         if self._rows_cache is not None and (now - self._rows_at) < self.ROWS_TTL:
             return self._rows_cache
+        # A machine without zmx holds no terminal sessions, and the agent view runs without it.
+        if not self.available():
+            return []
         rows = []
         for line in self._run("list").splitlines():
             fields = dict(part.split("=", 1) for part in line.strip().split("\t") if "=" in part)
@@ -580,6 +583,10 @@ class ZmxBackend(PoolPolicy):
         except OSError:
             return False
         return True
+
+
+# Only the terminal view needs zmx, so its absence is a note rather than a fault.
+NO_ZMX = "zmx is not on PATH, which only the terminal view needs. The agent view runs without it"
 
 
 def current() -> SessionBackend:

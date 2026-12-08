@@ -111,6 +111,8 @@ With **Agent view** chosen in Settings, the pull request's buttons (open, review
 
 A running session stays in the view it runs in: a button that adds to it (open, fix, rebase) goes to that view, whichever Settings now chooses. A button that replaces it (review, converge, merge, a configured one) ends it and starts the new session in the chosen view. Converge parks the driver sessions in its worktree as it parks terminal ones, and Park and Remove end them too. Stopping a Claude session waits until its host has exited, so a conversation is never held by two processes. The ask session follows Settings the same way, with its brief and its `--name`, and Fresh chat replaces it in the chosen view. The coordinator and the trunk-red lead always run in a terminal, because they run unattended and the board briefs and watches them there.
 
+Only the terminal view needs zmx. Without it, sessions in the agent view open, take commands, park and move as they do with it. A terminal launch, a move into a terminal and the board's own sessions are refused with "zmx is not installed", the board says at startup that only the terminal view needs zmx, and `pullman doctor` lists `terminal_view` as `off` rather than broken.
+
 A review run through a driver gets its verdict from what the agent said in its latest turn, through the same parser that reads a terminal's screen.
 
 ### Moving between views

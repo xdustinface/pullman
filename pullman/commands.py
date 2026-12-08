@@ -407,10 +407,14 @@ def doctor(args: argparse.Namespace) -> int:
         status = "broken" if problem else "on"
         return {"name": name, "state": status, "detail": problem or detail}
 
-    sessions_problem = None if backends.current().available() else "zmx is not on PATH"
+    zmx = backends.current().available()
     checks = [
         check("git", _program_problem("git")),
-        check("sessions", sessions_problem, "zmx"),
+        {
+            "name": "terminal_view",
+            "state": "on" if zmx else "off",
+            "detail": "zmx" if zmx else backends.NO_ZMX,
+        },
         check(
             "claude",
             _command_problem(cfg.claude.command),

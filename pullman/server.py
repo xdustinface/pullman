@@ -794,11 +794,10 @@ class BoardHandler(BaseHTTPRequestHandler):
                 "sessions — parking them would remove it. Use Remove for that.",
                 409,
             )
-        engine = backends.current()
-        if not engine.available():
-            raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
         ended = park_sessions(
-            engine, lambda s: s.pr == number and s.kind != sessions.WORK_KIND, self.server.drivers
+            backends.current(),
+            lambda s: s.pr == number and s.kind != sessions.WORK_KIND,
+            self.server.drivers,
         )
         board.forget_sessions()
         if not ended:

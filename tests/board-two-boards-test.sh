@@ -292,6 +292,17 @@ case "$out" in
 *) fail "a taken configured port: $out" ;;
 esac
 
+out=$(PATH="$(path_without_zmx)" ports rocket "" "")
+case "$out" in
+"port "*"zmx is not on PATH, which only the terminal view needs"*) pass "a board without zmx starts, and says only the terminal view needs it" ;;
+*) fail "a board without zmx: $out" ;;
+esac
+out=$(ports rocket "" "")
+case "$out" in
+*"zmx is not on PATH"*) fail "a board with zmx said it was missing: $out" ;;
+*) pass "a board with zmx says nothing about it" ;;
+esac
+
 out=$(ports rocket 'port = "8800"' "")
 case "$out" in
 "exit 2 "*"port must be a whole number from 0 to 65535"*) pass "a port that is not a number is refused" ;;
