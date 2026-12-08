@@ -4,14 +4,14 @@
 // So it is wrapped in an async Function here, exactly as the runtime does, and every agent call is
 // answered from a scripted table keyed by label. Nothing spawns, builds or touches a repo.
 //
-// Run: node workflows/tests/converge-loop-test.mjs
+// Run: node tests/converge-loop-test.mjs
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SRC = fs.readFileSync(path.join(HERE, '..', 'converge.js'), 'utf8').replace(/^export const meta/m, 'const meta')
+const SRC = fs.readFileSync(path.join(HERE, '..', 'plugin', 'skills', 'converge', 'loop.js'), 'utf8').replace(/^export const meta/m, 'const meta')
 
 const run = async ({ args, answer }) => {
   const calls = []
@@ -74,6 +74,7 @@ const run = async ({ args, answer }) => {
 
 const BASE_ARGS = {
   cwd: '/tmp/fake-worktree',
+  pluginRoot: '/tmp/fake-plugin',
   base: 'origin/dev',
   gate: 'just gate',
   depth: 'standard',
@@ -1113,7 +1114,7 @@ console.log('\n37. Both build waits keep the sentinel in the file they poll')
     check(who + ': forbids a stdout redirect', p.includes('`>` redirect'))
     check(who + ': forbids a trailing ampersand', p.includes('trailing `&`'))
     check(who + ': carries the decoupled-stream branch', p.includes('__CONVERGE_STREAM_DECOUPLED'))
-    check(who + ': waits through the wait script', p.includes('scripts/converge-wait.sh "<'))
+    check(who + ': waits through the wait script', p.includes('bin/converge-wait "<'))
     // A nine-minute sleep outlived the five-minute prompt cache, so every wake-up rewrote the context.
     check(who + ': says the wait returns inside the cache lifetime', p.includes('about four and a half minutes') && !p.includes('nine minutes'))
 
@@ -1696,7 +1697,7 @@ console.log('\n60. The base check rides on every fixer and the gate, and on no r
       return undefined
     },
   })
-  const CMD = 'converge-base-check.sh --root /tmp/fake-worktree --base origin/dev'
+  const CMD = 'converge-base-check --root /tmp/fake-worktree --base origin/dev'
   const carries = (c) => c.prompt.includes(CMD)
   const fixers = calls.filter((c) => c.label.startsWith('fix:'))
   const gates = calls.filter((c) => c.label.startsWith('gate:'))
@@ -1965,18 +1966,17 @@ console.log('\n70. Every fixer pushes its own commits and waits on the verdict, 
       return undefined
     },
   })
-  const PUSH = 'push.sh --dir /tmp/fake-worktree origin HEAD'
-  const WAIT = 'push.sh --wait --dir /tmp/fake-worktree'
+  const PUSH = 'git -C /tmp/fake-worktree push origin HEAD'
   const fixers = calls.filter((c) => c.label.startsWith('fix:'))
   const others = calls.filter((c) => !c.label.startsWith('fix:'))
   check('two fixers ran', fixers.length === 2, fixers.map((c) => c.label).join())
-  check('every fixer pushes, then waits, then checks the base', fixers.every((c) => {
-    const p = c.prompt.indexOf(PUSH), w = c.prompt.indexOf(WAIT), b = c.prompt.indexOf('converge-base-check.sh')
-    return p >= 0 && p < w && w < b
+  check('every fixer pushes, then checks the base', fixers.every((c) => {
+    const p = c.prompt.indexOf(PUSH), b = c.prompt.indexOf('converge-base-check')
+    return p >= 0 && p < b
   }))
   check('no fixer is told never to push', !fixers.some((c) => /DO NOT push\. /.test(c.prompt)))
-  check('a push is never forced', !fixers.some((c) => /push\.sh[^\n]*--force/.test(c.prompt)))
-  check('no other agent pushes', others.length > 0 && !others.some((c) => c.prompt.includes('push.sh')), others.filter((c) => c.prompt.includes('push.sh')).map((c) => c.label).join())
+  check('a push is never forced', !fixers.some((c) => /push origin[^\n]*--force/.test(c.prompt)))
+  check('no other agent pushes', others.length > 0 && !others.some((c) => c.prompt.includes('push origin')), others.filter((c) => c.prompt.includes('push origin')).map((c) => c.label).join())
   check('a refused push does not stop the run', result.stop === 'ready', 'stop=' + result.stop)
   check('and is named in the history with its reason', result.history.some((h) => /not pushed \(rejected: fetch first\)/.test(h)), JSON.stringify(result.history))
   check('a landed push is not', result.history.filter((h) => /not pushed/.test(h)).length === 1, JSON.stringify(result.history))
@@ -2139,8 +2139,8 @@ console.log('\n73. An approving bot skips every local reviewer, and CI is the ga
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
   check('ran only the wait and the gate', labels.join(',') === 'bot:wait:1,gate:1', labels.join(','))
   check('the first wait carries the opening stamp', /--phase review --cycle 1/.test(promptAt(calls, 'bot:wait:1')))
-  check('the wait reads the head with the bot named', /converge-bot-review\.py --repo o\/r --pr 7 --bot manki-review --check 'Manki' --also coderabbitai --root \/tmp\/fake-worktree --wait 270/.test(promptAt(calls, 'bot:wait:1')))
-  check('the gate is CI less the bot and the skipped checks', /converge-ci\.py --repo o\/r --pr 7 --root \/tmp\/fake-worktree --skip 'Manki' --skip 'PR Hygiene'/.test(promptAt(calls, 'gate:1')))
+  check('the wait reads the head with the bot named', /converge-bot-review --repo o\/r --pr 7 --bot manki-review --check 'Manki' --also coderabbitai --root \/tmp\/fake-worktree --wait 270/.test(promptAt(calls, 'bot:wait:1')))
+  check('the gate is CI less the bot and the skipped checks', /converge-ci --repo o\/r --pr 7 --root \/tmp\/fake-worktree --skip 'Manki' --skip 'PR Hygiene'/.test(promptAt(calls, 'gate:1')))
   check('the verdict is the approval', /manki-review approved abcdef123/.test(result.summaryBlock), result.summaryBlock)
   check('no body report, since no verdict agent wrote one', result.readyReport === null)
   check('the CI gate is returned as ci for the closing stamp', result.gateKind === 'ci', 'gateKind=' + result.gateKind)
@@ -2167,7 +2167,7 @@ console.log('\n74. A bot run fixes and replies to bot items, and asks before tou
   check('the judge saw every item with its source', /thread:T1 \(bot, manki-review, thread\)[\s\S]*review:99 \(maintainer, zoco, review\)/.test(promptAt(calls, 'bot:judge:1')))
   check('the fixer got the bot item with its thread', /manki-review thread T1[\s\S]*Thread: T1 \(bot\)/.test(fix), fix)
   check('the fixer did not get the maintainer item', !/zoco/.test(fix))
-  check('the fixer posts the reject reply after its push', /thread T2: "The map is behind `state` already\."/.test(fix) && fix.indexOf('push.sh') < fix.indexOf('thread T2'))
+  check('the fixer posts the reject reply after its push', /thread T2: "The map is behind `state` already\."/.test(fix) && fix.indexOf('push origin HEAD') < fix.indexOf('thread T2'))
   check('the fixer never resolves', /Never resolve a thread/.test(fix))
   const q = result.needsInput.find((n) => n.finding === 'zoco review 99')
   check('the maintainer review became a question keyed on its id', !!q, JSON.stringify(result.needsInput))

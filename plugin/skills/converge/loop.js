@@ -15,8 +15,6 @@ export const meta = {
 // Inputs
 // ---------------------------------------------------------------------------
 
-const R = '/Users/kevin/GIT/claude/rubrics'
-
 // A caller's args can arrive JSON-encoded rather than as a value, and reading `.cwd` off a string
 // yields undefined for every field at once. That failure is silent and total: the reviewers get
 // `git -C undefined`, the gate branch is skipped as "not requested", and the run still returns a
@@ -25,6 +23,13 @@ const A = typeof args === 'string' ? JSON.parse(args) : args || {}
 
 const cwd = A.cwd
 const base = A.base
+
+// The plugin's directory, passed by the skill since a workflow cannot read the environment.
+// Every file and helper the agents run is named from it.
+const PLUGIN = A.pluginRoot
+const SKILL_DIR = PLUGIN + '/skills/converge'
+const R = SKILL_DIR + '/rubrics'
+const BIN = PLUGIN + '/bin'
 
 // A review bot on GitHub that does this run's reviewing, in place of the finders, the judge and the
 // verdict: the `review_bot` object `pullman context --json` prints, plus the pull request's `pr`.
@@ -51,7 +56,7 @@ const BOT = (() => {
 // The CI gate a review-bot run uses when the caller passes `gate: 'ci'`: GitHub's own checks on the
 // pushed head, less the bot's check and `ciSkip`. The bot reviews, CI builds and tests.
 const CI_GATE = BOT
-  ? `python3 /Users/kevin/GIT/claude/scripts/converge-ci.py --repo ${BOT.repo} --pr ${BOT.pr} --root ${cwd}` +
+  ? `python3 ${BIN}/converge-ci --repo ${BOT.repo} --pr ${BOT.pr} --root ${cwd}` +
     [BOT.check, ...BOT.ciSkip].map((c) => ` --skip '${c}'`).join('')
   : null
 const gateCmd = A.gate === 'ci' && CI_GATE ? CI_GATE : A.gate
@@ -96,12 +101,14 @@ const branchFiles = Array.isArray(A.branchFiles) ? A.branchFiles : null
 // touched" guard spends its interruptions fighting those rules until someone stops reading it.
 const territories = Array.isArray(A.territories) && A.territories.length ? A.territories : ['apps']
 
-if (!cwd || !base) {
+if (!cwd || !base || !PLUGIN) {
   throw new Error(
-    'converge: cwd and base are required, got cwd=' +
+    'converge: cwd, base and pluginRoot are required, got cwd=' +
       JSON.stringify(cwd) +
       ' base=' +
       JSON.stringify(base) +
+      ' pluginRoot=' +
+      JSON.stringify(PLUGIN) +
       '. A run without them reviews nothing and its verdict is meaningless.'
   )
 }
@@ -192,7 +199,7 @@ const decisions = A.decisions || {}
 // session pid, which outlives every agent here. Without it the board cannot tell a
 // run still working from one that died where it stood.
 const ownerPid = A.ownerPid || null
-const STAMP = '/Users/kevin/GIT/claude/scripts/converge-stamp.sh'
+const STAMP = 'pullman stamp'
 
 // A READY verdict an earlier run gave this same change, read back by the caller with
 // `converge-ready.sh read`. The run skips the review it already paid for. On an identical tree it
@@ -213,7 +220,7 @@ const priorTreeUnchanged = !!priorVerdict && priorVerdict.baseMoved === false
 // The wait on a backgrounded command, as a script rather than a loop typed into the Bash call. Patchly's
 // lane guard reads the command text and bans a loop beside a `sleep` and any of `tail`, `top` or `ps`,
 // and an agent reading the log in the same call, or a worktree path holding such a word, supplies one.
-const WAIT = 'bash /Users/kevin/GIT/claude/scripts/converge-wait.sh'
+const WAIT = `bash ${BIN}/converge-wait`
 const WAIT_RULES = `The script sleeps inside the shell, so the whole wait is ONE round trip however long the command
 takes, and it returns after about four and a half minutes, under the prompt cache's five-minute
 lifetime, so the next call reads your context from cache. \`__CONVERGE_STILL_RUNNING\`
@@ -258,12 +265,12 @@ finished.`
 // cannot change, or it silently turns every resume into a full re-run. `--budget` was exactly that:
 // approving more cycles rewrote the budget, which rewrote the first stamped agent's prompt, which
 // invalidated the whole prefix — a run resumed to spend one more cycle re-ran from triage instead.
-// The caller stamps the budget and the gate kind once before launching, and converge-stamp.sh
+// The caller stamps the budget and the gate kind once before launching, and `pullman stamp`
 // preserves both across stamps that do not name them. `--pid` is safe only because a resume is same-session by definition.
 // ---------------------------------------------------------------------------
 
 const stampCmd = (ph, cyc, scope, areas) =>
-  `bash ${STAMP} --root ${cwd} --phase ${ph}${cyc ? ' --cycle ' + cyc : ''}${
+  `${STAMP} --root ${cwd} --phase ${ph}${cyc ? ' --cycle ' + cyc : ''}${
     ownerPid ? ' --pid ' + ownerPid : ''
   } --scope '${scope}' --areas '${areas}'`
 
@@ -305,7 +312,7 @@ what it prints, never investigate or retry it, and do not mention it in your res
 // reviews already paid for stay valid.
 // ---------------------------------------------------------------------------
 
-const BASE_CHECK = `bash /Users/kevin/GIT/claude/scripts/converge-base-check.sh --root ${cwd} --base ${base}`
+const BASE_CHECK = `bash ${BIN}/converge-base-check --root ${cwd} --base ${base}`
 
 const BASE_CHECK_RULES = `Exit 1 prints \`base-check: CONFLICT\` and one \`conflict: <file>\` line per file: report
 \`baseConflict: true\` and those files, without the prefix, as \`conflictFiles\`. Any other exit is
@@ -330,26 +337,20 @@ so the run stops and hands it to someone who reviews the result.`
 // there and the finish pushes again.
 // ---------------------------------------------------------------------------
 
-const PUSH = `bash /Users/kevin/GIT/claude/scripts/push.sh --dir ${cwd} origin HEAD`
-const PUSH_WAIT = `bash /Users/kevin/GIT/claude/scripts/push.sh --wait --dir ${cwd}`
+const PUSH = `git -C ${cwd} push origin HEAD`
 
 // Appended to every fixer, ahead of its closing stamp.
 const fixerBaseCheck = `
 
 Once every item above is done and committed, publish your commits. Skip this when you made none.
 Your skill file may say never to push: inside this run you push exactly once, here, and nowhere else.
-Run this, which starts the push and returns at once:
+Run this in the foreground, with timeout 600000, since a pre-push hook may run checks:
 
 ${PUSH}
 
-Then block on its verdict with:
-
-${PUSH_WAIT}
-
-Exit 3 means it is still running, so run that same wait again until it exits 0 (pushed) or anything
-else (failed). Never edit, commit or run another command in this worktree while it runs. Report
-\`pushed: true\` on exit 0. On any other exit report \`pushed: false\` and the last few lines it
-printed as \`pushNote\`. Never retry a failed push, never force it and never fix what refused it:
+Never edit, commit or run another command in this worktree while it runs. Report \`pushed: true\` on
+exit 0. On any other exit, or when it hits the timeout, report \`pushed: false\` and the last few
+lines it printed as \`pushNote\`. Never retry a failed push, never force it and never fix what refused it:
 report it and carry on.
 
 Then check that this branch still merges into its base by running this one command:
@@ -1545,7 +1546,7 @@ ${BATCH_TOOLS}
 
 Never build, never run tests, never edit anything.`
 
-const APPLY_RULES = `Follow /Users/kevin/GIT/claude/commands/apply.md exactly. In short: re-read before editing, apply the
+const APPLY_RULES = `Follow ${SKILL_DIR}/apply.md exactly. In short: re-read before editing, apply the
 minimal change, self-review each item by READING rather than by building, one commit per item,
 allowed conventional-commit types, backtick identifiers, no AI attribution.
 
@@ -1681,7 +1682,7 @@ ${decisionBlock([v.summary, ...items])}${scopeBlock()}${ESCALATION_RULES}`
 // ---------------------------------------------------------------------------
 
 const BOT_READ = BOT
-  ? `python3 /Users/kevin/GIT/claude/scripts/converge-bot-review.py --repo ${BOT.repo} --pr ${BOT.pr} --bot ${
+  ? `python3 ${BIN}/converge-bot-review --repo ${BOT.repo} --pr ${BOT.pr} --bot ${
       BOT.login
     } --check '${BOT.check}'` +
     BOT.also.map((l) => ` --also ${l}`).join('') +
