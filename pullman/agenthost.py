@@ -36,6 +36,8 @@ HOSTED = ("send", "steer", "interrupt", "approve", "set_model", "set_mode", "sto
 BACKLOG = 10000
 # How long a closing host waits for the answers still being worked out.
 DRAIN_TIMEOUT = 10.0
+# What `Host._run` returns for an answer it has already queued itself.
+_QUEUED = object()
 
 
 class _Client:
@@ -155,12 +157,14 @@ class Host:
         with self._lock:
             self._busy += 1
         try:
-            reply = {"id": message.get("id"), "result": self._run(client, message)}
+            result = self._run(client, message)
+            reply = None if result is _QUEUED else {"id": message.get("id"), "result": result}
         except AgentError as exc:
             reply = {"id": message.get("id"), "error": str(exc)}
         except Exception as exc:  # noqa: BLE001 - the board gets every failure as an answer
             reply = {"id": message.get("id"), "error": f"the Claude host failed: {exc}"}
-        client.put(reply)
+        if reply is not None:
+            client.put(reply)
         with self._idle:
             self._busy -= 1
             self._idle.notify_all()
@@ -168,9 +172,11 @@ class Host:
     def _run(self, client: _Client, message: dict):
         command = message.get("command")
         if command == "attach":
+            # Queued under the lock, so every event broadcast to the client comes after it.
             with self._lock:
                 self._subscribed.add(client)
-                return self.info()
+                client.put({"id": message.get("id"), "result": self.info()})
+            return _QUEUED
         if command == "info":
             return self.info()
         if command == "models":

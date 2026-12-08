@@ -877,22 +877,28 @@ class ClaudeDriver:
             return False
         self._sock = sock
         threading.Thread(target=self._read, args=(sock,), daemon=True).start()
+
+        def take_state(reply: dict) -> None:
+            # Runs on the reader thread, so a `state` event that follows the answer wins.
+            result = reply.get("result")
+            if isinstance(result, dict):
+                self._state = result.get("state") or "exited"
+
         try:
-            info = self._call("attach")
+            info = self._call("attach", on_reply=take_state)
         except AgentError:
             self.detach()
             return False
         self._info = info
         self.conversation = info.get("conversation")
-        self._state = info.get("state") or "exited"
         return True
 
-    def _call(self, command: str, **args):
+    def _call(self, command: str, on_reply=None, **args):
         """Sends `command` to the host and returns its answer. A refusal raises `AgentError`."""
         sock = self._sock
         if sock is None:
             raise AgentError("no conversation is open")
-        number, waiter = self._replies.open()
+        number, waiter = self._replies.open(on_reply)
         line = json.dumps({"id": number, "command": command, **args}) + "\n"
         try:
             with self._write_lock:
