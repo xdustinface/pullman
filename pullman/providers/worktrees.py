@@ -490,18 +490,20 @@ def _dirty_lines(root: Path, records: bytes) -> list[bytes]:
             entries.append((rel, os.readlink(full)))
         elif os.path.isfile(full):
             entries.append((rel, None))
+    # Paths go as arguments, which git takes literally. `--stdin-paths` would C-unquote
+    # a leading `"` and drop a trailing CR. Chunks keep the argv under ARG_MAX.
     files = [rel for rel, target in entries if target is None]
-    stdin = b"".join(rel + b"\n" for rel in files)
-    blobs = iter(
-        _git_bytes(root, "hash-object", "--stdin-paths", stdin=stdin).split() if files else ()
-    )
+    hashed: list[bytes] = []
+    for start in range(0, len(files), 500):
+        hashed += _git_bytes(root, "hash-object", "--", *files[start : start + 500]).split()
+    blobs = iter(hashed)
     return [
         (b"symlink " + target if target is not None else next(blobs)) + b" " + rel + b"\n"
         for rel, target in entries
     ]
 
 
-def _git_bytes(root: Path, *args: str, stdin: bytes | None = None) -> bytes:
+def _git_bytes(root: Path, *args: str | bytes) -> bytes:
     """Runs git in `root` and returns its raw stdout, raising `RuntimeError` on failure.
 
     Raw bytes, because the digest covers paths exactly as git prints them.
@@ -509,7 +511,6 @@ def _git_bytes(root: Path, *args: str, stdin: bytes | None = None) -> bytes:
     try:
         proc = subprocess.run(  # noqa: S603 - an argv list, never a shell
             ["git", "-C", str(root), *args],
-            input=stdin,
             capture_output=True,
             timeout=30,
             check=False,
