@@ -464,10 +464,10 @@ state.hold(state_dir, "req", root, url=f"http://127.0.0.1:{port}/?t=tok{port}")
 (state_dir / "port").write_text(str(port))
 httpd.serve_forever()
 PY
-# Starts a fake board holding <state dir>, and sets BOARD_PORT to its port.
+# Starts a fake board holding <state dir> for <root> (default $REQ), and sets BOARD_PORT to its port.
 fake_board() {
     rm -f "$1/port"
-    PYTHONPATH="$BOARD" python3 "$T/fake-board.py" "$1" "$REQ" "$REQ_LOG" "$T/req-reply" &
+    PYTHONPATH="$BOARD" python3 "$T/fake-board.py" "$1" "${2:-$REQ}" "$REQ_LOG" "$T/req-reply" &
     local pid=$!
     disown "$pid"
     on_exit "kill $pid 2>/dev/null"
@@ -521,6 +521,14 @@ PULLMAN_STATE_DIR="$T/session-state" req
 PULLMAN_STATE_DIR="$T/no-such-dir" req
 [ "$rc" = 0 ] && posted_to "$MAIN_PORT" && pass "a PULLMAN_STATE_DIR no board holds falls back to the config" ||
     fail "empty PULLMAN_STATE_DIR: $rc $out"
+PULLMAN_STATE_DIR="$T/session-state" req --state-dir "$PULLMAN_STATE_ROOT/req"
+[ "$rc" = 0 ] && posted_to "$MAIN_PORT" && pass "an explicit --state-dir wins over PULLMAN_STATE_DIR" ||
+    fail "--state-dir in a session: $rc $out"
+mkdir -p "$T/other-state"
+fake_board "$T/other-state" "$T"
+PULLMAN_STATE_DIR="$T/other-state" req
+[ "$rc" = 0 ] && posted_to "$MAIN_PORT" && pass "a PULLMAN_STATE_DIR board of another repo falls back to the config" ||
+    fail "PULLMAN_STATE_DIR of another repo: $rc $out"
 
 for s in req-pr-7-converge other-pr-7-converge; do
     ZMX_SESSION="$s" req

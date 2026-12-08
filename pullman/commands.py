@@ -586,12 +586,16 @@ def _json_output(argv: list[str], cwd: Path) -> object:
 def _board_url(args: argparse.Namespace, root: Path) -> str | int:
     """Returns the running board's URL, or the exit code to stop with.
 
-    A session the board started names its state directory. Anywhere else the board is
-    found from the config, as `locate` finds it.
+    A session the board started names its state directory, which is used unless
+    `--config` or `--state-dir` is given or that board serves another repo. Otherwise
+    the board is found from the config, as `locate` finds it.
     """
     env_dir = os.environ.get(STATE_DIR_ENV)
     try:
-        held = state.holder(Path(env_dir)) if env_dir else None
+        explicit = args.config or args.state_dir
+        held = state.holder(Path(env_dir)) if env_dir and not explicit else None
+        if held is not None and held.get("root") != str(todos.main_checkout(root).resolve()):
+            held = None
         if held is None:
             cfg = config.load(args.config, cwd=root)
             state_dir = state_dir_of(cfg, args.state_dir)
