@@ -69,7 +69,7 @@ function shownSession() {
 /* The conversation `events` describe: its state, its turns with their items, the
    requests by id in arrival order, and the latest usage. */
 function agentFold(events) {
-  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [] };
+  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], skills: [] };
   const tools = {}, msgs = {};
   const turnOf = (id, at) => {
     let t = m.turns.find(x => x.id === id);
@@ -129,6 +129,8 @@ function agentFold(events) {
       if (ev.context_window) m.usage = Object.assign({}, m.usage, { window: ev.context_window });
       if (ev.total_cost_usd != null) m.cost = ev.total_cost_usd;
       if (t && ev.cost_usd != null) t.cost = (t.cost || 0) + ev.cost_usd;
+    } else if (ev.type === "skills") {
+      m.skills = ev.skills || [];
     } else if (ev.type === "notice") {
       const note = { t: "note", id: `note:${ev.seq}`, level: ev.level, text: ev.text };
       (t && t.status === "running" ? t.items : m.notes).push(note);
@@ -474,14 +476,14 @@ function agentUsageHTML(m) {
 // The view
 // ---------------------------------------------------------------------------
 /* Mounts the view in `host` for one session. `opts` carries `session`, `agent`
-   (`claude` or `codex`), `model`, `mode`, the `models` and `skills` it offers, and
-   the `events` logged so far. */
+   (`claude` or `codex`), `model`, `mode`, the `models` it offers, and the `events`
+   logged so far. */
 function mountAgentView(host, opts) {
   closeTerminal();
   const spec = AGENT_SPECS[opts.agent] || AGENT_SPECS.claude;
   AGENT_VIEW = {
     pr: PRVIEW, session: opts.session, agent: opts.agent, spec, host,
-    model: opts.model, mode: spec.modeValue(opts.mode), models: opts.models || [], skills: opts.skills || [],
+    model: opts.model, mode: spec.modeValue(opts.mode), models: opts.models || [],
     events: [], m: agentFold([]), open: new Set(), focus: 0, queued: [], answers: {}, answered: {}, skill: 0,
   };
   host.innerHTML = `<div class="agview">
@@ -549,6 +551,8 @@ function agentEvents(list) {
   }
   v.m = agentFold(v.events);
   agentRender();
+  // A new list reaches a list already open.
+  if (fresh.some(ev => ev.type === "skills")) agentRenderSkills();
 }
 
 /* Keeps a scroller at its bottom while the reader is already there. */
@@ -832,12 +836,14 @@ function agentClick(ev) {
 // ---------------------------------------------------------------------------
 // The skill list and the keys
 // ---------------------------------------------------------------------------
-/* The skills matching what the composer holds, or null when it is not a skill yet. */
+/* The skills matching what the composer holds, then the commands, or null when it
+   is not a skill yet. */
 function agentSkillMatches() {
   const v = AGENT_VIEW;
   const typed = el("agv-in").value;
   if (!v || typed[0] !== v.spec.sigil || !/^.[\w:-]*$/.test(typed)) return null;
-  return v.skills.filter(([name]) => name.startsWith(typed.slice(1)));
+  const found = v.m.skills.filter(s => String(s.name).startsWith(typed.slice(1)));
+  return found.filter(s => s.kind !== "command").concat(found.filter(s => s.kind === "command"));
 }
 
 function agentRenderSkills() {
@@ -847,9 +853,15 @@ function agentRenderSkills() {
   box.hidden = !list || !list.length;
   if (box.hidden) return;
   v.skill = Math.min(v.skill, list.length - 1);
-  box.innerHTML = `<div class="skh">Skills</div>` + list.map(([name, what], i) =>
-    `<button data-agact="skill" data-skill="${esc(name)}" data-on="${i === v.skill ? 1 : 0}">`
-    + `<span class="n">${esc(v.spec.sigil + name)}</span><span class="d">${esc(what)}</span></button>`).join("");
+  const group = s => (s.kind === "command" ? "Commands" : "Skills");
+  box.innerHTML = list.map((s, i) => {
+    const head = !i || group(list[i - 1]) !== group(s) ? `<div class="skh">${group(s)}</div>` : "";
+    return head
+      + `<button data-agact="skill" data-skill="${esc(s.name)}" data-on="${i === v.skill ? 1 : 0}">`
+      + `<span class="n">${esc(v.spec.sigil + s.name)}</span><span class="d" title="${esc(s.description || "")}">${esc(s.description || "")}</span></button>`;
+  }).join("");
+  const on = box.querySelector('[data-on="1"]');
+  if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest" });
 }
 
 /* Keys inside the view's own fields: the composer and a question's own answer. */
@@ -868,7 +880,7 @@ function agentFieldKey(ev) {
     if (step) { v.skill = (v.skill + step) % list.length; agentRenderSkills(); ev.preventDefault(); return; }
     if (ev.key === "Enter" || ev.key === "Tab") {
       ev.preventDefault();
-      agentAct("skill", { skill: list[v.skill][0] });
+      agentAct("skill", { skill: list[v.skill].name });
       return;
     }
     if (ev.key === "Escape") { el("agv-skills").hidden = true; ev.stopPropagation(); return; }

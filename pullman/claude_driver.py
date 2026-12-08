@@ -45,6 +45,7 @@ from .agent_driver import (
     read_events,
     save_meta,
     settle_exited,
+    skill_entry,
     socket_path,
     start_child,
     unified_diff,
@@ -138,6 +139,26 @@ def _models(info: dict) -> list[dict]:
         found.append(
             {"id": value, "label": model.get("displayName") or value, "default": is_default}
         )
+    return found
+
+
+def _offered(commands, kinds: dict[str, str]) -> list[dict]:
+    """Returns the slash commands and skills Claude offers, as a `skills` event lists them.
+
+    `commands` holds each one's name and description. `kinds` says which names are skills,
+    which only a `system/init` tells.
+    """
+    found = []
+    for command in commands if isinstance(commands, list) else ():
+        if not isinstance(command, dict) or not isinstance(command.get("name"), str):
+            continue
+        said = command.get("menuDescription")
+        if not isinstance(said, str) or not said:
+            # Claude ends a description with where the command comes from, such as " (user)".
+            ending = command.get("descriptionEnding")
+            said = str(command.get("description") or "")
+            said = said.removesuffix(ending) if isinstance(ending, str) else said
+        found.append(skill_entry(command["name"], said, kinds.get(command["name"])))
     return found
 
 
@@ -239,6 +260,9 @@ class ClaudeSession(Emitter):
         self._windows: dict[str, int] = {}
         self._model: str | None = None
         self._limits: dict = {}
+        # The commands Claude offers, with descriptions, and which kind each name is.
+        self._commands: list = []
+        self._kinds: dict[str, str] = {}
         self._message: str | None = None
         self._blocks: dict[str, int] = {}
         self._tools: dict[str, dict] = {}
@@ -276,6 +300,8 @@ class ClaudeSession(Emitter):
         self.info = self._start(argv, Path(cwd))
         self.conversation, self.cwd = cid, Path(cwd)
         self._set_state("idle")
+        self._commands = self.info.get("commands") or []
+        self._list_skills()
         self._save()
         return cid
 
@@ -515,11 +541,24 @@ class ClaudeSession(Emitter):
             if not self._checked:
                 self._checked = True
                 self._check_capabilities(message)
+            kinds = {}
+            for kind, key in (("command", "slash_commands"), ("skill", "skills")):
+                kinds.update(
+                    {name: kind for name in message.get(key) or () if isinstance(name, str)}
+                )
+            self._kinds = kinds
+            self._list_skills()
+        elif subtype == "commands_changed":
+            self._commands = message.get("commands") or []
+            self._list_skills()
         elif subtype == "compact_boundary":
             self._emit("notice", level="info", text="Claude compacted the conversation.")
         elif subtype == "api_retry":
             error = message.get("error") or "the API failed"
             self._emit("notice", level="warning", text=f"Claude is retrying: {error}")
+
+    def _list_skills(self) -> None:
+        self._set_skills(_offered(self._commands, self._kinds))
 
     def _check_capabilities(self, init: dict) -> None:
         version = init.get("claude_code_version") or "this version"

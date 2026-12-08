@@ -7,6 +7,8 @@ Each script line is `{"dir": "in" | "out", "msg": ...}`. An "in" message is sent
 comes up. An "out" one is what the client must send next: the same method, or for an answer to
 one of our requests the same id. Request ids the client picks are carried into our responses. A
 client message that does not match ends the run with a non-zero exit and the reason on stderr.
+A `skills/list` the script does not expect is refused, as by a Codex without it, since most
+scripts were recorded before the client asked for skills.
 
 --ws speaks WebSocket, as the daemon's socket does through `codex app-server proxy`. It pings
 once after the handshake and splits long messages into two frames. --refuse fails at once, like
@@ -149,6 +151,9 @@ def main() -> None:
             conn.send(want)
             continue
         got = conn.recv()
+        while got.get("method") == "skills/list" and want.get("method") != "skills/list":
+            conn.send({"id": got["id"], "error": {"code": -32601, "message": "not in the script"}})
+            got = conn.recv()
         if "method" in want:
             if got.get("method") != want["method"]:
                 die(f"expected {want['method']}, got {json.dumps(got)[:200]}")

@@ -31,6 +31,7 @@ Every event is one JSON object with the same envelope:
 | `approval.resolved` | `request`, `decision` | The request was answered or can no longer be. `decision` is null when it was answered somewhere else, such as the agent's terminal, or when the connection to the agent closed first. |
 | `usage` | `turn`?, `last`?, `tokens`?, `context_window`?, `cost_usd`?, `total_cost_usd`? or `limits` | Token use after a request or a turn, or the account's plan limits (see [Where the agents differ](#where-the-agents-differ)). |
 | `notice` | `level`, `text` | Something to show that is not part of the conversation. `level` is `info`, `warning` or `error`. |
+| `skills` | `skills` | What the agent can be called with, each `{name, description, kind?}`. The latest replaces any before it. |
 
 The states are:
 
@@ -46,6 +47,8 @@ Tool kinds are `command` (details `cwd`, and on `tool.end` also `exit_code` and 
 A file change carries `diff` and the `added` and `removed` line counts wherever the agent says what it changes, which is every change from Codex and Claude's `Edit`, `MultiEdit` and `Write`. `diff` is the hunks of a unified diff, from the first `@@` line on, without file headers. An added file is all `+` lines and a deleted one all `-` lines. Claude's edits name the text they replace rather than its lines, so their hunks count lines from the start of that text. A `Write` over an existing file is diffed against the file as it was when the call started.
 
 An `agent` tool call runs a subagent. Its `tool.end` may carry `output`, the subagent's answer. A tool event or `approval.request` with `parent` is one of the subagent's own steps, and `parent` is the `item` of the `agent` call that started it. The page draws those steps inside that call's block. The subagent's messages, turns and states stay out of the conversation, and its steps carry the `turn` of the conversation's own turn.
+
+The agent reports its `skills` as a conversation opens and again whenever the list changes, and only names it reports itself are listed. A `description` is one line. `kind` is `skill` or `command`, since Claude takes both after a `/`. Codex has only skills. Claude says which is which only as a turn starts, so its first list, sent before any turn, has no `kind`, and neither has a command it adds until the next turn begins. The page offers the list in the composer, behind `$` for Codex and `/` for Claude.
 
 Approval kinds are `command` (details `cwd`), `file_change` (detail `grant_root` from Codex, `changes` from Claude), `permissions` (detail `permissions`, as the agent asked for them) and `question` (detail `questions`, each `{id, header, question, options, other, secret}`, with `options` a list of label strings, and `multiple` from Claude when more than one option may be picked). `choices` lists the decisions the agent offers, from `accept`, `accept_session`, `decline` and `cancel`.
 
@@ -143,6 +146,7 @@ The driver speaks JSON-RPC to `codex app-server`. It joins the shared daemon (on
 | `serverRequest/resolved` | `approval.resolved` with no decision, when another client answered first |
 | `thread/tokenUsage/updated` | `usage` with `tokens`, `last` and `context_window` |
 | `account/rateLimits/read` after `open`, `account/rateLimits/updated` | `usage` with `limits` |
+| `skills/list` for the thread's directory after `open`, and again on `skills/changed` | `skills`, the enabled ones once each, described by their `interface.shortDescription`, `shortDescription` or `description` |
 | `error`, `warning`, `configWarning`, `deprecationNotice` | `notice` |
 
 Any other request Codex sends (`item/tool/call`, `mcpServer/elicitation/request` and the account requests) is refused with JSON-RPC error `-32601` and a `notice`, so Codex never waits on an answer that cannot come.
@@ -160,6 +164,9 @@ The daemon reports a subagent's thread only to the connection that spawned it. S
 - `models.ndjson`: a model list over two pages, and a resume Codex refuses.
 - `subagent.ndjson`: recorded from Codex 0.174 with multi-agent on, a turn that spawns a subagent to run a command, waits for it, then adds one file and changes another.
 - `reattach-subagent.ndjson`: built from the messages of `resume.ndjson` and `subagent.ndjson`. A reattach during a turn with one subagent that finished unheard and one still running, then a subagent spawned through the collab tool and a wait that reads its answer.
+- `skills.ndjson`: recorded from Codex 0.174, the skills of a new thread's directory, then a repo skill added and the list read again after `skills/changed`. A disabled skill and a name listed twice are made up.
+
+The other fixtures were recorded before the driver asked for skills, so the stand-in app-server refuses a `skills/list` its script does not expect, as a Codex without it would.
 
 `tests/board-agent-driver-test.sh` checks every fixture message against the schema the installed Codex generates (`codex app-server generate-json-schema`), so a protocol change shows up as a failing test rather than a broken view. It then drives `CodexDriver` against `tests/fixtures/codex-app-server.py`, a stand-in app-server that replays a fixture, so the tests need neither Codex nor a network.
 
@@ -171,11 +178,12 @@ The host writes the event log itself and serves `agents/<session>.sock` in the s
 
 | Claude message | Contract |
 | --- | --- |
-| `control_request` `initialize` | sent on starting, answered with the models and the version |
+| `control_request` `initialize` | sent on starting, answered with the models, the version and the slash commands, which become the first `skills`. Each is described by its `menuDescription`, else by its `description` without the `descriptionEnding` that names where it comes from. |
 | a `user` line | `send`, and `steer` while a turn runs |
 | `control_request` `interrupt`, `set_model`, `set_permission_mode` | `interrupt`, `set_model`, `set_mode` |
 | closing stdin | `stop` |
-| `system/init` | `turn.start`, since Claude sends it as each turn begins. Its `uuid` is the turn's id. The first is checked for `capabilities`. |
+| `system/init` | `turn.start`, since Claude sends it as each turn begins. Its `uuid` is the turn's id. The first is checked for `capabilities`. Its `skills` and `slash_commands` give each entry of `skills` its `kind`. |
+| `system/commands_changed` | `skills`, from its `commands` |
 | a replayed `user` message (`isReplay`) | `message` with role `user` |
 | `stream_event` text deltas | `message.delta`, with the item `<message id>:<block index>` |
 | `assistant` text blocks | `message` with role `assistant` |
@@ -202,5 +210,6 @@ The control protocol is not documented as public. The first `system/init` lists 
 - `interrupt.ndjson`: `set_model`, `set_permission_mode`, a message queued while a turn runs, an interrupt, and the queued message running next.
 - `resume.ndjson`: resuming the conversation from `turn.ndjson` for one more turn.
 - `subagent.ndjson`: a subagent that reads a file, edits it and writes another, each edit approved, then a command in the conversation itself.
+- `skills.ndjson`: two turns, with a project skill added between them, which Claude reports in `system/commands_changed` during the second. The commands are replaced by a few of each kind.
 
 `tests/fixtures/claude-stream.py` is a stand-in `claude` that replays one of them. It can also refuse a resume, die once its script ends, leave out a capability or send a request the host does not handle.

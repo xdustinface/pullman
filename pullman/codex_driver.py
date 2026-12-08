@@ -41,6 +41,7 @@ from .agent_driver import (
     load_meta,
     log_path,
     save_meta,
+    skill_entry,
     start_child,
     unified_diff,
 )
@@ -322,6 +323,21 @@ def _limits(snapshot: dict | None) -> dict | None:
     return {"plan": snapshot.get("planType"), **windows} if windows else None
 
 
+def skills_of(result: dict) -> list[dict]:
+    """Returns the enabled skills a `skills/list` result names, each once."""
+    found, seen = [], set()
+    for entry in result.get("data") or ():
+        for skill in (entry.get("skills") if isinstance(entry, dict) else None) or ():
+            name = skill.get("name") if isinstance(skill, dict) else None
+            if not isinstance(name, str) or name in seen or not skill.get("enabled", True):
+                continue
+            seen.add(name)
+            face = skill.get("interface") or {}
+            said = face.get("shortDescription") or skill.get("shortDescription")
+            found.append(skill_entry(name, str(said or skill.get("description") or ""), "skill"))
+    return found
+
+
 def _choices(method: str, params: dict) -> list[str]:
     if method == "item/tool/requestUserInput":
         return ["accept", "decline"]
@@ -474,6 +490,7 @@ class CodexDriver(Emitter):
         if conversation:
             self._backfill()
         self._ask_limits()
+        self._ask_skills()
         return agents.CODEX_PREFIX + self.thread
 
     def send(self, text: str, skill: str | None = None) -> None:
@@ -648,6 +665,12 @@ class CodexDriver(Emitter):
     def _ask_limits(self) -> None:
         """Asks for the plan's limits without waiting, so they show before the first turn."""
         self._ask("account/rateLimits/read", lambda r: self._emit_limits(rate_limit_snapshot(r)))
+
+    def _ask_skills(self) -> None:
+        """Asks for the skills of the conversation's directory without waiting."""
+        if self.cwd is not None:
+            cwds = {"cwds": [str(self.cwd)]}
+            self._ask("skills/list", lambda r: self._set_skills(skills_of(r)), cwds)
 
     def _emit_limits(self, snapshot: dict | None) -> None:
         limits = _limits(snapshot)
@@ -869,6 +892,8 @@ class CodexDriver(Emitter):
             )
         elif method == "account/rateLimits/updated":
             self._emit_limits(params.get("rateLimits"))
+        elif method == "skills/changed":
+            self._ask_skills()
         elif method == "error":
             error = params.get("error") or {}
             level = "warning" if params.get("willRetry") else "error"

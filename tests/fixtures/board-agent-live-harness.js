@@ -58,12 +58,18 @@ agentEvents = list => { draws++; drawEvents(list); };
   mountTerminal("rocket-pr-7", true);
   check("opening the session again keeps its stream", streams.length === 1 && first.readyState === 1, streams.length);
 
-  deliver(first, E("state", { state: "idle" }), E("turn.start", { turn: "t1" }),
+  deliver(first, E("state", { state: "idle" }), E("skills", { skills: [{ name: "release-notes", description: "Draft release notes", kind: "skill" }] }),
+    E("turn.start", { turn: "t1" }),
     E("message", { turn: "t1", item: "u1", role: "user", text: "Rename the flag" }),
     E("message.delta", { turn: "t1", item: "m1", text: "On it" }));
   draws = 0;
   await later(5);
-  check("events that arrive together are drawn once", draws === 1 && AGENT_VIEW.events.length === 4, [draws, AGENT_VIEW.events.length]);
+  check("events that arrive together are drawn once", draws === 1 && AGENT_VIEW.events.length === 5, [draws, AGENT_VIEW.events.length]);
+  el("agv-in").value = "$re";
+  agentRenderSkills();
+  check("the composer offers the skills the session's stream lists", !el("agv-skills").hidden
+    && el("agv-skills").innerHTML.includes("$release-notes") && el("agv-skills").innerHTML.includes("Draft release notes"), el("agv-skills").innerHTML);
+  el("agv-in").value = "";
   deliver(first, E("message.delta", { turn: "t1", item: "m1", text: "." }));
   await later(5);
 
