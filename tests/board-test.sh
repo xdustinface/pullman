@@ -3338,6 +3338,61 @@ expect "same False False" "a stopped run on its own tree is neither stale nor mo
 expect "dirty True False" "a dirty tree makes it stale, but not moved"
 expect "moved True True" "a commit past it makes it both"
 
+section "a finished run in a dirty worktree is stale only when its tree moved"
+
+OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/dirty-run" <<'PROBE'
+import json, pathlib, subprocess, sys
+from pullman import config
+from pullman.providers import prruns
+from pullman.providers.worktrees import WorktreeProvider, tree_hash
+
+repo = pathlib.Path(sys.argv[1])
+repo.mkdir(parents=True)
+git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
+git("init", "-q", "-b", "feat/x")
+(repo / "a.txt").write_text("one\n")
+(repo / ".gitignore").write_text(".pr-runs/\n")
+git("add", "-A")
+git("commit", "-qm", "one")
+(repo / "notes.txt").write_text("untracked\n")
+
+provider = WorktreeProvider(repo, config.WorktreeConfig(), "main", config.GateConfig(labels=("ci",)))
+tree = {"path": str(repo), "head": git("rev-parse", "HEAD").stdout.decode().strip(), "branch": "feat/x"}
+
+def view():
+    w = provider.judge(tree, provider.cleanliness([str(repo)])[str(repo)])
+    return w, prruns.load(str(repo), "feat/x", w.tree_hash, w.head)
+
+w, _ = view()
+if w.tree_hash is not None:
+    raise SystemExit("a dirty tree with no run record must not be hashed")
+(repo / ".pr-runs").mkdir()
+record = {"schema": 1, "branch": "feat/x", "stop": "fix-failed", "tree_hash": tree_hash(repo),
+          "head_sha": tree["head"]}
+(repo / ".pr-runs" / "feat__x.json").write_text(json.dumps(record))
+w, run = view()
+if w.tree_hash != record["tree_hash"]:
+    raise SystemExit(f"the provider hashed the dirty tree to {w.tree_hash}, not {record['tree_hash']}")
+if run["stale"]:
+    raise SystemExit(f"a finished run on its own dirty tree read stale: {run['stale_reason']}")
+if "untracked files" not in w.verdict_detail:
+    raise SystemExit(f"the hash must not let an untracked tree's gates be judged: {w.verdict_detail}")
+(repo / "notes.txt").write_text("changed again\n")
+_, run = view()
+if not run["stale"] or "moved" not in run["stale_reason"] or run["moved"]:
+    raise SystemExit(f"an edit after the run must read stale, but not committed past: {run}")
+git("add", "-A")
+git("commit", "-qm", "two")
+tree["head"] = git("rev-parse", "HEAD").stdout.decode().strip()
+_, run = view()
+if not run["moved"]:
+    raise SystemExit(f"a commit past the run must read moved: {run}")
+print("ok")
+PROBE
+)
+[ "$OUT" = "ok" ] && pass "a finished run on its own dirty tree is current, stale once the tree changes, and moved once committed past" ||
+    fail "dirty-tree staleness: $OUT"
+
 section "every pull request lands in exactly one column"
 
 if ! command -v node >/dev/null 2>&1; then

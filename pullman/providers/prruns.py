@@ -58,11 +58,14 @@ def record_paths(worktree_path: str | Path, branch: str) -> list[Path]:
     return [Path(worktree_path) / directory / f"{slug}.json" for directory in RUN_DIRS]
 
 
-def load(worktree_path: str, branch: str, worktree_tree_hash: str | None) -> dict | None:
+def load(
+    worktree_path: str, branch: str, worktree_tree_hash: str | None, head: str | None = None
+) -> dict | None:
     """Returns the normalised run view for one branch, or None when it has no artifact.
 
-    `worktree_tree_hash` is None for a dirty tree. `.converge-runs` is read as a
-    fallback directory name for the same artifact.
+    `worktree_tree_hash` is None when the worktree has not been hashed, and `head` is the
+    worktree's HEAD when known. `.converge-runs` is read as a fallback directory name for
+    the same artifact.
     """
     raw = None
     for path in record_paths(worktree_path, branch):
@@ -94,11 +97,14 @@ def load(worktree_path: str, branch: str, worktree_tree_hash: str | None) -> dic
         recorded = str(raw.get("tree_hash") or "")
         settled = "died" if dead else "finished"
         if recorded and worktree_tree_hash and recorded != worktree_tree_hash:
-            stale = moved = True
+            stale = True
             stale_reason = f"the tree has moved since this run {settled}"
+            # A record without its head, or a caller without one, falls back to the tree.
+            recorded_head = str(raw.get("head_sha") or "")
+            moved = recorded_head != head if recorded_head and head else True
         elif recorded and worktree_tree_hash is None:
             stale = True
-            stale_reason = "the worktree has uncommitted changes"
+            stale_reason = "the worktree's tree has not been read, so it cannot be compared"
 
     blockers = [
         {

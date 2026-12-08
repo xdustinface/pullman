@@ -899,7 +899,7 @@ class Board:
             )
             pull = attach_worktree(pull, worktree, cfg, now)
             if worktree is not None and pull.branch:
-                run = prruns.load(worktree.path, pull.branch, worktree.tree_hash)
+                run = prruns.load(worktree.path, pull.branch, worktree.tree_hash, worktree.head)
                 if run is not None:
                     pull = dataclasses.replace(pull, pr_run=run)
             local = getattr(worktree, "head", None) if worktree is not None else None
