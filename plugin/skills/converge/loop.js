@@ -61,30 +61,6 @@ const CI_GATE = BOT
   : null
 const gateCmd = A.gate === 'ci' && CI_GATE ? CI_GATE : A.gate
 
-// The same gate taken in watchable steps, where the repo offers them: the JSON its gate script prints
-// for `plan` (Patchly's `scripts/gate.sh plan`), resolved by the caller. A start that runs the
-// up-front checks and hands the halves to a detached supervisor, a wait that returns each time a half
-// finishes, and a verdict. Each half then lands in /workflows as its own row and log line instead of
-// one opaque agent blocking for the whole run. Anything malformed falls back to the single command,
-// which is what every repo without such a script gets.
-const parseGateSteps = (raw) => {
-  let p = raw
-  if (typeof p === 'string') {
-    try {
-      p = JSON.parse(p)
-    } catch {
-      return null
-    }
-  }
-  if (!p || typeof p !== 'object') return null
-  const cmd = (k) => typeof p[k] === 'string' && p[k].trim() !== ''
-  if (!cmd('start') || !cmd('wait') || !cmd('verdict')) return null
-  if (!Array.isArray(p.halves) || !p.halves.length || !p.halves.every((h) => typeof h === 'string' && h)) return null
-  // The env var a start reads as a request for the full tier, with the reason as its value.
-  const fullOptIn = typeof p.full_opt_in === 'string' && /^[A-Z_][A-Z0-9_]*$/.test(p.full_opt_in) ? p.full_opt_in : null
-  return { start: p.start, wait: p.wait, verdict: p.verdict, halves: p.halves, fullOptIn }
-}
-const gateSteps = BOT ? null : parseGateSteps(A.gateSteps)
 const blockersOnly = A.blockersOnly !== false
 
 // The branch's own file list, from `git diff --name-only <base>...HEAD`, taken by the CALLER before
@@ -200,22 +176,6 @@ const decisions = A.decisions || {}
 // run still working from one that died where it stood.
 const ownerPid = A.ownerPid || null
 const STAMP = 'pullman stamp'
-
-// A READY verdict an earlier run gave this same change, read back by the caller with
-// `converge-ready.sh read`. The run skips the review it already paid for. On an identical tree it
-// starts at the gate. When the base moved under the change, it re-takes the verdict first, so the
-// rebased tree gets one cold read. Only an explicit `baseMoved: false` skips that read.
-// Anything short of a complete READY verdict is ignored and the run reviews as usual.
-const READY_RECORD = '/Users/kevin/GIT/claude/scripts/converge-ready.sh'
-
-const priorVerdict =
-  !BOT &&
-  A.priorVerdict &&
-  A.priorVerdict.verdict === 'READY' &&
-  ['summary', 'whatThisDoes', 'whatToTest'].every((k) => typeof A.priorVerdict[k] === 'string' && A.priorVerdict[k])
-    ? A.priorVerdict
-    : null
-const priorTreeUnchanged = !!priorVerdict && priorVerdict.baseMoved === false
 
 // The wait on a backgrounded command, as a script rather than a loop typed into the Bash call. Patchly's
 // lane guard reads the command text and bans a loop beside a `sleep` and any of `tail`, `top` or `ps`,
@@ -493,12 +453,6 @@ const GATE = {
     // branch cannot contain must not be handed to a fixer, which is what the loop does with every
     // other kind. See the environment branch in the loop.
     environment: { type: 'boolean' },
-    // Whether the failure is the base branch's own, recorded in the repo's dev-red claim record, rather
-    // than this branch's. Never handed to a fixer: one session fixes a base breakage once, on its own
-    // branch, and every other branch's fix of the same lines is what made them conflict when one merged.
-    devRed: { type: 'boolean' },
-    // The claims covering it, which the board waits on before it restarts this run.
-    devRedClaims: { type: 'array', items: { type: 'string' } },
     // The base check's answer, taken before the gate ran. True means the gate never ran.
     baseConflict: { type: 'boolean' },
     conflictFiles: { type: 'array', items: { type: 'string' } },
@@ -515,7 +469,6 @@ const FINAL = {
     whatThisDoes: { type: 'string' },
     versions: { type: 'string' },
     whatToTest: { type: 'string' },
-    fullGate: { type: 'string' },
   },
 }
 
@@ -812,7 +765,7 @@ count by shading them.`
 // readers at Opus, so a broken triage can never talk the run into reviewing a subtle change with
 // one agent, or into putting a checklist-grade reader on code that needed reasoning.
 let triage = null
-if ((!forcedDepth || !forcedStrength) && !priorVerdict && !BOT) {
+if ((!forcedDepth || !forcedStrength) && !BOT) {
   try {
     triage = await agent(
       // Being first, triage carries the run's opening board stamp. The depth is not known until it
@@ -855,12 +808,6 @@ if (triage) {
       ' (' +
       triage.why +
       ')'
-  )
-} else if (priorVerdict) {
-  log(
-    priorTreeUnchanged
-      ? 'Verdict: reusing the READY verdict an earlier run gave this same change, starting at the gate'
-      : 'Review: reusing an earlier run\'s review of this same change, re-taking the verdict on the moved base'
   )
 } else if (BOT) {
   log('Review: by ' + BOT.login + ' on GitHub, through its ' + BOT.check + ' check, no local reviewers')
@@ -1636,11 +1583,6 @@ These are real defects, not style opinions: the code does not build, or its test
 the cause, never the symptom. Do not delete, skip, or weaken a test to make it pass. If a test is
 genuinely wrong, say so in \`skipped\` with your reasoning rather than quietly changing it.
 
-If this worktree has \`scripts/dev-red.py\`, first run \`python3 scripts/dev-red.py list\`. A failure
-on a test or hook a listed claim names is the base branch's own and another session is fixing it:
-never fix it here and never ask about it in \`needsInput\`. Report it in \`skipped\` naming the claim,
-and fix only the rest.
-
 ${APPLY_RULES}
 
 This is the ONE exception to the no-tests rule above: you MAY run the specific failing test, and only
@@ -1926,18 +1868,6 @@ const gateNote =
       ') runs after this verdict, so whether the branch compiles and\nits tests pass is not yours to establish. Never withhold READY for want of that evidence. A defect\nyou can see by READING the code is still a blocker.'
     : 'No verification gate will be run on this branch, by request. That is not a defect and must not\naffect your verdict.'
 
-// Only a gate offering a full tier gets this paragraph, so every other prompt stays byte-identical.
-const fullGateNote =
-  gateSteps && gateSteps.fullOptIn
-    ? `
-That gate runs a fast tier by default: compile, lint, unit tests and a launch check. UI test suites
-and emulator launches run later on the base branch, and launch-critical files already force the full
-tier by themselves. Set fullGate to a one-line reason only when this change carries a risk that only
-those UI suites or an emulator launch would catch, such as a reworked screen flow, navigation, a
-sheet or presentation change, or a rendering change. Leave it unset otherwise.
-`
-    : ''
-
 // Lifted out of the loop so the loop body stays short enough to guard. Nothing here varies by
 // cycle, which is also why the stamp it rides on carries no cycle number.
 const verdictPrompt = () => `Give the final merge-readiness verdict on this change.
@@ -1963,7 +1893,7 @@ treat the branch's own commit messages as evidence that anything was already che
 claiming to handle a case is a claim, never a verification.
 
 ${gateNote}
-${fullGateNote}
+
 Never build or run tests yourself.
 
 Return READY only if you would merge it as it stands. When you return ADDRESS_FIRST, every blocker
@@ -2365,58 +2295,6 @@ const conflicted = (r, where) => {
 const changedTheTree = (fixed) =>
   ((fixed && fixed.commits) || []).length > 0 || ((fixed && fixed.touchedFiles) || []).length > 0
 
-// A breakage on the base branch itself fails every branch whose gate reaches it. Fixed by each branch's
-// own fixer, the same lines got fixed several times over, and the first merge left every other branch
-// conflicting. A repo that ships a claim record (Patchly's scripts/dev-red.py, protocol in its
-// docs/contributing.md "When `dev` is red") lets one session claim the breakage and the rest stand
-// down, and this is where a gate learns which of its failures are claimed.
-const DEV_RED_QUESTION = `
-Then, ONLY if this worktree has \`scripts/dev-red.py\`, a THIRD question: is any failure the base
-branch's own rather than this branch's? Skip this entirely when that file does not exist, and leave
-\`devRed\` unset.
-
-A failure ${base} owns is never \`environment\`, never this branch's to fix, and never a question for
-anyone. The claim record says who fixes it: you either name the claim that covers it or make one, and
-the run stops until that fix lands.
-
-- A half whose verdict reads \`DEV-RED\`, or a gate that left with exit 73 (\`GATE_DEV_RED_EXIT\`),
-  was held back by a claimed base breakage. Its \`DEV-RED\` lines name the claims. Set
-  \`devRed: true\`.
-- For each half reported FAIL, run \`python3 scripts/dev-red.py match --log <that half's log>\`. Each
-  line it prints is a claim the log names: \`<id> <status> <checks> <owner>\`. A failure a claim
-  names is the base's, whatever its status. The one exception is a \`suspected\` claim whose owner
-  reads \`gone\`: it was abandoned, so claim the check afresh as below, which replaces it.
-- A failure no claim names is the base's own when it names no file and no test this branch's diff
-  (\`git diff --name-only ${base}...HEAD\`) touches:
-  - a lint, format or static-analysis rule (a pre-commit hook, clippy, ktlint, detekt, swiftlint) on a
-    file outside the diff. These rules read the file they name, so a branch that did not touch it
-    cannot have broken it. Always the base's.
-  - a failing test, when neither its test file nor the code it exercises is in the diff.
-  - a compile error, when every file it names is outside the diff.
-  When a failure names any file in the diff, it is the branch's own, whatever else is true.
-
-  Claim each base-owned failure at once, before another session starts fixing it, then set
-  \`devRed: true\`:
-
-    python3 scripts/dev-red.py claim <short-slug> --half <ios|hooks|android> \\
-        --kind <test|hook|compile> --target <test id or hook id> --owner-pid ${ownerPid || '$PPID'}
-
-  \`--target\` is an XCTest id (\`PatchlyTests/Class/testMethod\`) on ios, a Gradle filter
-  (\`gold.patchly.app.FooTest.method\`) on android, and a nextest test name or a pre-commit hook id
-  on hooks. Several failing checks of one kind in one half go in one claim: repeat \`--target\`. A
-  compile claim takes no target. Exit 4 means another session claimed it first. That is the same
-  outcome: its message names the claim, so report that id. Never claim a failure in a file this
-  branch changed, and never confirm, take over, fix or resolve a claim: the session that owns a red
-  base does all of that.
-
-Put every claim id that covers a failure in \`devRedClaims\`. When EVERY failure is covered, set
-\`devRed: true\`. When some failure is the branch's own, set \`devRed: false\`, list only the
-branch's own failures in \`failures\`, and name the claimed ones in \`summary\`.
-
-\`dev-red.py\` and that \`git diff\` are the only commands allowed here beyond those named above. A
-claim is the one write, and it lands outside the worktree, so it edits nothing in the branch.
-`
-
 // Lifted out of the loop so the same text serves the first attempt and the one retry a dead agent
 // gets. Nothing in it varies by cycle, which is why the stamp it rides on is the only cycle-aware
 // part of the call.
@@ -2480,7 +2358,7 @@ code failure wins: \`environment: false\`, and list it.
 
 Getting this wrong towards \`false\` costs one wasted fix attempt. Getting it wrong towards \`true\`
 lets a real failure through, so when a failure names a file in this branch, it is not environment.
-` + DEV_RED_QUESTION + (note || '')
+` + (note || '')
 const gatePrompt = (note) => gateBaseCheck + gateRunPrompt(gateCmd, note)
 
 // An agent that died is not a gate that failed, and the difference is usually the whole answer: the
@@ -2498,160 +2376,8 @@ command it started may well have finished. Run the command again exactly as inst
 than assuming a full fresh run is needed: if it returns quickly because it recognised the tree and
 reused what the first attempt produced, that is a real result and you report it as one.`
 
-// ---------------------------------------------------------------------------
-// The stepped gate: start, one wait for every half, verdict
-// ---------------------------------------------------------------------------
-
-const GATE_WAIT = {
-  type: 'object',
-  required: ['ending', 'halves'],
-  properties: {
-    ending: { enum: ['running', 'done', 'died'] },
-    halves: {
-      type: 'array',
-      items: {
-        type: 'object',
-        required: ['label', 'state', 'finished'],
-        properties: {
-          label: { type: 'string' },
-          state: { type: 'string' },
-          finished: { type: 'boolean' },
-        },
-      },
-    },
-  },
-}
-
-// How many times one wait agent runs the wait before it reports the gate still running. Each call
-// sleeps in the shell for up to four and a half minutes, under the five-minute prompt cache so a
-// wake-up rereads the agent's context rather than writing it again. So this is roughly two hours of
-// gate per agent, longer than any measured gate, and a wait that hits it is reported rather than
-// looped on forever.
-const GATE_WAIT_REPEATS = 28
-
-// One wait agent covers the whole gate run, and a successor starts only when an agent spent all its
-// repeats with a half still running. The cap turns a gate that keeps doing that into an environment
-// failure rather than an unbounded string of agents.
-const GATE_WAIT_CAP = 8
-
-const gateWaitPrompt = (known) => `Work in ${cwd}. A gate is running in the background, started by an
-earlier step. Your only job is to wait until every half of it has finished and report what it printed.
-
-Run this command in ONE Bash call, in the foreground (do NOT use \`run_in_background\`), with
-\`timeout: 600000\`:
-
-  ${gateSteps.wait} --known "${known.join(' ')}"
-
-It sleeps inside the shell until a half not named in \`--known\` finishes, the run ends, or about four
-and a half minutes pass, then prints one line per half (\`<label>: <state>\`) and a last line
-\`gate-wait: running\`, \`gate-wait: done\` or \`gate-wait: died\`. Sleeping in the shell costs nothing,
-which is why it is one call rather than a loop of short ones.
-
-While the last line is \`gate-wait: running\`, run the command again, with \`--known\` naming every half
-whose state no longer starts with \`running\`, space-separated, so the next call waits on the halves still
-going. Keep calling it until the last line is \`gate-wait: done\` or \`gate-wait: died\`, up to
-${GATE_WAIT_REPEATS} calls in all, then report. Do not report between calls.
-
-Report \`ending\` from the last line of your last call, and every half's line from that same call: \`label\`, \`state\` (the text after
-\`<label>: \`), and \`finished\`, which is false only when the state starts with \`running\`.
-
-Run nothing else. Do not fix anything, do not edit, do not commit, do not push, and never stop, kill or
-restart the gate: it outlives you on purpose.`
-
-const GATE_START_NOTE = `
-
-This command is the first step of a gate run in steps. It makes the gate's up-front checks and, when
-they pass, hands the halves to a background supervisor and exits 0, which is a pass for this step:
-the halves themselves are reported by later steps. A non-zero exit means a check refused the run
-before any half started.`
-
-const GATE_VERDICT_NOTE = `
-
-This command is the last step of a gate run in steps, and every half has already finished: it prints
-the per-half verdict and leaves with the gate's exit code. Each half's own log is named on a
-\`==> gate: [<label>] log:\` line; read the failures from the log of the half reported FAIL. A half
-reported STOPPED was ended because another half failed first, and is not a failure of its own.`
-
-// One step agent, retried once if it dies. A death costs nothing here that a retry must repay: the
-// halves run under a supervisor no agent owns, so a dead start or wait left the gate running, and the
-// retry reads the same state the first attempt would have.
-//
-// Start and wait run on Haiku: each runs one command and reports what it printed. The verdict step
-// stays on Sonnet, because it reads the failing half's log and classifies the failure.
-const gateStep = async (name, prompt, schema, model, cycle) => {
-  const opts = { label: 'gate:' + name + ':' + cycle, phase: 'Gate', schema, model }
-  const first = await agent(prompt, opts)
-  if (first) return first
-  log('Cycle ' + cycle + ': the gate ' + name + ' agent died, retrying it once')
-  return await agent(prompt + GATE_DIED_NOTE, { ...opts, label: opts.label + ':retry' })
-}
-
-// The gate's first agent opens with the board stamp and, after a fresh READY verdict, saves that
-// verdict so a later run on the same change can start here. A reused verdict is already saved.
-const gateOpening = (cycle) =>
-  stampFirst('gate', cycle) +
-  (verdict && verdict.verdict === 'READY' && !verdictReused
-    ? `Then run this second command, copied exactly as written, heredoc included:
-
-bash ${READY_RECORD} record --root ${cwd} --base ${base} <<'CONVERGE_READY_VERDICT'
-${JSON.stringify(verdict)}
-CONVERGE_READY_VERDICT
-
-It saves the verdict for a later run, under the same bookkeeping rules as the command above.
-
-`
-    : '')
-
-// The start command, asking for the full tier when the verdict gave a reason for it. The reason is
-// single-quoted for the shell and flattened to one bounded line.
-const fullGateStart = () => {
-  const reason = verdict && typeof verdict.fullGate === 'string' ? verdict.fullGate.replace(/\s+/g, ' ').trim().slice(0, 200) : ''
-  if (!gateSteps.fullOptIn || !reason) return gateSteps.start
-  return gateSteps.fullOptIn + "='" + reason.replace(/'/g, "'\\''") + "' " + gateSteps.start
-}
-
-// The stepped gate, answering in the same shape as the single gate agent so everything after it in
-// the loop is unchanged. Null means a step agent died twice.
-const runSteppedGate = async (cycle) => {
-  const started = await gateStep(
-    'start',
-    gateOpening(cycle) + gateBaseCheck + gateRunPrompt(fullGateStart(), GATE_START_NOTE),
-    GATE,
-    'haiku',
-    cycle
-  )
-  if (!started) return null
-  if (!started.passed) {
-    log('Cycle ' + cycle + ': gate start refused — ' + started.summary)
-    return started
-  }
-  const known = []
-  let ending = 'running'
-  for (let waits = 0; ending === 'running'; waits++) {
-    if (waits >= GATE_WAIT_CAP) {
-      const still = gateSteps.halves.filter((h) => !known.includes(h))
-      return {
-        passed: false,
-        environment: true,
-        summary: 'the gate was still running after ' + waits + ' waits (' + still.join(', ') + ')',
-        failures: still.map((h) => h + ' never finished'),
-      }
-    }
-    const pendingHalves = gateSteps.halves.filter((h) => !known.includes(h))
-    const w = await gateStep('wait:' + pendingHalves.join('+'), gateWaitPrompt(known), GATE_WAIT, 'haiku', cycle)
-    if (!w) return null
-    for (const h of gateSteps.halves) {
-      const line = (w.halves || []).find((x) => x.label === h)
-      if (line && line.finished && !known.includes(h)) {
-        known.push(h)
-        log('Cycle ' + cycle + ': gate ' + h + ': ' + line.state)
-      }
-    }
-    ending = w.ending
-  }
-  if (ending === 'died') log('Cycle ' + cycle + ': the gate run ended before every half reported')
-  return await gateStep('verdict', gateRunPrompt(gateSteps.verdict, GATE_VERDICT_NOTE), GATE, 'sonnet', cycle)
-}
+// The gate's first agent opens with the board stamp.
+const gateOpening = (cycle) => stampFirst('gate', cycle)
 
 // ---------------------------------------------------------------------------
 // The loop. Gate and verdict are INSIDE it: a failed gate and an ADDRESS_FIRST
@@ -2659,20 +2385,8 @@ const runSteppedGate = async (cycle) => {
 // ---------------------------------------------------------------------------
 
 // Where the next lap starts. Normally 'review', because a fix is code no reviewer has seen. It is
-// 'gate' after a gate failure the fixer left the tree unchanged for (see that branch below), and on a
-// run handed a READY verdict for this same tree. 'verdict' on a run handed one for this same change
-// on a base that has since moved.
-let entry = priorVerdict ? (priorTreeUnchanged ? 'gate' : 'verdict') : 'review'
-// Cleared the moment a verdict agent runs, since that verdict is this run's own and gets saved.
-let verdictReused = !!priorVerdict
-if (priorVerdict) {
-  verdict = priorVerdict
-  history.push(
-    priorTreeUnchanged
-      ? 'cycle 1: reused a READY verdict from an earlier run on the same change'
-      : 'cycle 1: reused the review from an earlier run on the same change, re-took the verdict'
-  )
-}
+// 'gate' after a gate failure the fixer left the tree unchanged for (see that branch below).
+let entry = 'review'
 
 // What the bot said on the lap that reached the verdict, in place of a verdict agent's summary.
 let botApproval = null
@@ -2967,7 +2681,6 @@ while (cycle < budget) {
     phase('Verdict')
     log('Cycle ' + cycle + ': review clean, taking the verdict')
 
-    verdictReused = false
     verdict = await agent(stampFirst('verdict', null) + verdictPrompt(), {
       label: 'verdict:' + cycle,
       phase: 'Verdict',
@@ -3048,34 +2761,29 @@ while (cycle < budget) {
     break
   }
 
-  if (gateSteps) {
-    log('Cycle ' + cycle + ': verdict READY, running the gate in steps (' + gateSteps.halves.join(', ') + ')')
-    gate = await runSteppedGate(cycle)
-  } else {
-    log('Cycle ' + cycle + ': verdict READY, running ' + gateCmd)
-    gate = await agent(gateOpening(cycle) + gatePrompt(), {
-      label: 'gate:' + cycle,
+  log('Cycle ' + cycle + ': verdict READY, running ' + gateCmd)
+  gate = await agent(gateOpening(cycle) + gatePrompt(), {
+    label: 'gate:' + cycle,
+    phase: 'Gate',
+    schema: GATE,
+    model: 'sonnet',
+  })
+
+  if (!gate && !gateAgentRetried) {
+    gateAgentRetried = true
+    log('Cycle ' + cycle + ': the gate agent died, retrying it once before calling the run an error')
+    history.push('cycle ' + cycle + ': the gate agent died, retried')
+    gate = await agent(gateOpening(cycle) + gatePrompt(GATE_DIED_NOTE), {
+      label: 'gate:' + cycle + ':retry',
       phase: 'Gate',
       schema: GATE,
       model: 'sonnet',
     })
-
-    if (!gate && !gateAgentRetried) {
-      gateAgentRetried = true
-      log('Cycle ' + cycle + ': the gate agent died, retrying it once before calling the run an error')
-      history.push('cycle ' + cycle + ': the gate agent died, retried')
-      gate = await agent(gateOpening(cycle) + gatePrompt(GATE_DIED_NOTE), {
-        label: 'gate:' + cycle + ':retry',
-        phase: 'Gate',
-        schema: GATE,
-        model: 'sonnet',
-      })
-    }
   }
 
   if (!gate) {
     stop = 'gate-failed'
-    pending = [gateSteps ? 'a gate step agent died twice' : 'the gate agent died']
+    pending = ['the gate agent died']
     history.push('cycle ' + cycle + ': the gate agent died')
     break
   }
@@ -3088,19 +2796,6 @@ while (cycle < budget) {
     stop = 'ready'
     history.push('cycle ' + cycle + ': READY, gate green')
     log('Cycle ' + cycle + ': READY, gate green')
-    break
-  }
-
-  // A failure that is the base branch's own, claimed in the repo's dev-red record. Never a fixer's: the
-  // claimant fixes it once on its own branch, and a second fix here is exactly what used to leave every
-  // branch conflicting when the first one merged. Never a re-gate either, and never a question: the
-  // session that owns a red base fixes it, and the board restarts this run once the claim is fixed.
-  if (gate.devRed) {
-    const claims = nonEmpty(gate.devRedClaims) || []
-    log('Cycle ' + cycle + ': the gate failed on ' + base + ', not on this branch: ' + gate.summary)
-    stop = 'base-broken'
-    pending = [(claims.length ? 'claimed as ' + claims.join(', ') + ': ' : 'claim not named: ') + gate.summary]
-    history.push('cycle ' + cycle + ': ' + base + ' is broken where this branch gates, waiting on its claimed fix')
     break
   }
 
@@ -3256,10 +2951,6 @@ const OUTCOMES = {
     'BLOCKED',
     base + ' moved and now conflicts with this branch — rebase it, then start a fresh run rather than resuming',
   ],
-  'base-broken': [
-    'WAITING',
-    base + ' itself is broken where this branch gates, and the breakage is claimed. Nothing to fix here and nothing to answer: this run is restarted, rebased onto ' + base + ', once the claim is fixed',
-  ],
   'gate-blocked': [
     'BLOCKED',
     'the branch is verdict-READY but the gate could not run on this machine — clear that, then resume',
@@ -3304,19 +2995,12 @@ const summaryLines = [
               ? 'passed'
               : // "could not run" and "ran and failed" are the same field and opposite facts about the
                 // branch, so they must not read alike. Only one of them says anything about the code.
-                (gate.devRed
-                  ? 'BASE BROKEN — '
-                  : gate.environment
-                    ? 'COULD NOT RUN HERE — '
-                    : 'FAILED — ') + gate.summary),
+                (gate.environment ? 'COULD NOT RUN HERE — ' : 'FAILED — ') + gate.summary),
   // Always a verdict line, even when no verdict agent ran. Omitting it on a gate-failed run leaves
   // the reader to infer the outcome from an absence, which reads as "probably fine".
   '  Verdict:   ' +
     (verdict
-      ? verdict.verdict +
-        (verdictReused ? ' (reused from an earlier run on this same change)' : '') +
-        ' — ' +
-        verdict.summary
+      ? verdict.verdict + ' — ' + verdict.summary
       : 'not reached — the run ended before the verdict pass'),
   '  Fixed:     ' + applied.length + ' finding(s) in ' + commits.length + ' commit(s)',
 ]
@@ -3419,5 +3103,4 @@ return {
   pending,
   gate,
   verdict,
-  reusedVerdict: verdictReused,
 }
