@@ -60,6 +60,19 @@ def left_by_a_board(session):
     log.append(session, "turn.end", {"turn": T1, "status": "completed"})
     log.append(session, "state", {"state": "idle"})
 
+def spawn_and_leave(session):
+    """Leaves `session` as a board that went away holds it: a turn ended while its subagent runs on."""
+    lines = (SCRIPTS / "subagent.ndjson").read_text().splitlines()
+    started = max(i for i, line in enumerate(lines) if '"'"'"kind":"started"'"'"' in line)
+    script = home / "spawn-and-leave.ndjson"
+    script.write_text("\n".join(lines[: started + 1] + lines[-2:]) + "\n")
+    driver = CodexDriver(session, **argvs(script))
+    driver.open(pathlib.Path("/work/rocket"))
+    driver.send("Spawn one subagent.")
+    wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+    driver.detach()
+    return driver.log.seq
+
 def wait_for(driver, what, test):
     end = time.time() + 5
     while time.time() < end:
@@ -819,21 +832,11 @@ driver.stop()
 print("ok")'
 
 probe "a restarted board follows a subagent still running from a turn the log saw end" '
-# The turn ends while its subagent runs on, and the board goes away.
-lines = (SCRIPTS / "subagent.ndjson").read_text().splitlines()
-started = max(i for i, line in enumerate(lines) if '"'"'"kind":"started"'"'"' in line)
-script = home / "spawn-and-leave.ndjson"
-script.write_text("\n".join(lines[: started + 1] + lines[-2:]) + "\n")
-driver = CodexDriver("rocket-pr-12", **argvs(script))
-driver.open(pathlib.Path("/work/rocket"))
-driver.send("Spawn one subagent.")
-wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+seen = spawn_and_leave("rocket-pr-12")
 CH1, CALL = "0b9e6a52-9004-7004-8a00-000000000004", "call_rocketsub0001"
 recorded = agent_driver.load_meta("rocket-pr-12")["subagents"]
 if list(recorded) != [CH1] or recorded[CH1]["item"]["id"] != CALL:
     raise SystemExit("recorded " + repr(recorded))
-driver.detach()
-seen = driver.log.seq
 driver = CodexDriver.reattach("rocket-pr-12", **argvs("reattach-ended-turn"))
 wait_for(driver, "the end of the agent call", lambda e: e["type"] == "tool.end" and e["item"] == CALL)
 if [m["params"]["threadId"] for m in sent() if m.get("method") == "thread/resume"] != ["0b9e6a52-9001-7001-8a00-000000000001", CH1]:
