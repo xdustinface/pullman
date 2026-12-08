@@ -70,10 +70,12 @@ The board prints where its state lives and the URL it serves:
 
 ```
 pullman: state in /home/you/.local/state/pullman/rocket
-pullman: rocket on http://127.0.0.1:8787/?t=<token>
+pullman: rocket on http://127.0.0.1:8839/?t=<token>
 ```
 
-and opens that URL in your browser. The page trades the token for a cookie and drops it from the address bar. From then on `http://127.0.0.1:8787/` works in that browser for as long as the board runs.
+and opens that URL in your browser. The page trades the token for a cookie and drops it from the address bar. From then on `http://127.0.0.1:8839/` works in that browser for as long as the board runs.
+
+The port comes from the board's `name`, so `rocket` gets 8839 on every start and on every machine, and two boards almost never pick the same one. When that port is taken, the board takes the next free one from 8700 to 8849 and says so. Set `port` in the config or pass `--port` to choose one yourself.
 
 The token is new on every launch, so the cookie stops working when the board restarts. Open the newly printed URL, or set `PULLMAN_TOKEN` to a secret of your own (at least 16 characters) to keep one URL across restarts:
 
@@ -89,7 +91,7 @@ Stop the board with `Ctrl+C`. Your sessions keep running in zmx, and the next bo
 |--------|--------------|
 | `--config <path>` | Read this config instead of searching for one |
 | `--state-dir <path>` | Keep state here for this launch, over `[state] dir` |
-| `--port <n>` | Listen on this loopback port. Default 8787. `0` picks a free one |
+| `--port <n>` | Listen on this loopback port, over `port` in the config. Default: one derived from `name` in 8700 to 8849. `0` picks any free one |
 | `--no-open` | Do not open a browser |
 | `--dump-state` | Print one snapshot as JSON and exit, refreshing every provider first. It works beside a running board |
 | `--once` | Serve one request, then exit |
@@ -138,7 +140,7 @@ To turn a feature off again without deleting its section, set `enabled = false` 
 
 ## Several boards
 
-Run one board per repo. Each reads its own config, keeps its own state in `~/.local/state/pullman/<name>`, and names its sessions after itself, so two boards on one machine never touch each other's. Give each its own port with `--port`, or `--port 0` for any free one.
+Run one board per repo. Each reads its own config, keeps its own state in `~/.local/state/pullman/<name>`, and names its sessions after itself, so two boards on one machine never touch each other's. Each also gets its own port from its name, so their URLs differ without any setup.
 
 A second board for the same `name` refuses to start, and says which process holds it.
 
@@ -156,7 +158,7 @@ This builds `Pullman · rocket.app` into `~/pullman/pullman/shell/build/`. Set `
 
 **`no board config found`.** Pullman lists every path it tried. Create `.pullman.toml` in the checkout, or pass `--config`.
 
-**`port 8787 is not available`.** Another board or program has the port. Pass `--port` with another number, or `--port 0`.
+**`port 8839 is not available`.** Another board or program has the port you chose with `--port` or `port`. Pass `--port` with another number, or `--port 0`. A port the board derived itself never stops it: it moves on to the next free one.
 
 **The board says it is already running.** A board with the same `name` holds the state directory. The message names its process and URL. Open that one, or stop it first.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Two boards on one machine (sessions.py, backends.py).
+# Two boards on one machine (sessions.py, backends.py, server.py).
 #
 # zmx lists every board's sessions, and each board's cleanup ends the ones it
 # reads as its own and unwanted. The boards are `rocket` and `rocket-work`,
@@ -178,5 +178,107 @@ if use_real_zmx "two boards cannot be shown sharing one session daemon"; then
         pass "and never the other board's for the same number" ||
         fail "rocket-work after: $(as_board rocket-work 'print(live())')"
 fi
+
+section "each board gets its own port from its name"
+
+out=$(PYTHONHASHSEED=1 PYTHONPATH="$BOARD" python3 -c '
+from pullman import server
+ports = server.default_ports("rocket")
+print(ports[0], sorted(ports) == list(server.PORT_RANGE), ports[ports.index(server.PORT_RANGE[-1]) - len(ports) + 1])
+print(len({server.default_ports(f"board-{i}")[0] for i in range(100)}))')
+again=$(PYTHONHASHSEED=2 PYTHONPATH="$BOARD" python3 -c '
+from pullman import server
+print(server.default_ports("rocket")[0])')
+first=$(sed -n 1p <<<"$out")
+[ "${first%% *}" = "$again" ] && pass "a name gets the same port in every process" ||
+    fail "rocket's port moved between runs: ${first%% *} then $again"
+[ "${first#* }" = "True 8700" ] && pass "and tries every port in the range once, wrapping past the end" ||
+    fail "the order of ports to try: $first"
+spread=$(sed -n 2p <<<"$out")
+[ "$spread" -ge 60 ] && pass "different names spread over the range ($spread ports for 100 names)" ||
+    fail "100 names share only $spread ports"
+
+# Starts board <name> with <config lines> and <flags>, and prints the port it bound,
+# or its exit code and output when it refused to start.
+cat >"$PULLMAN_TEST_HOME/ports.py" <<'PY'
+import os, re, socket, subprocess, sys, time
+
+from pullman import server
+
+board, root, home, name, lines, hold, *flags = sys.argv[1:]
+held = []
+for port in (server.PORT_RANGE if hold == "range" else [int(p) for p in hold.split()]):
+    sock = socket.socket()
+    try:
+        sock.bind(("127.0.0.1", port))
+        sock.listen()
+        held.append(sock)
+    except OSError:
+        sock.close()
+d = os.path.join(home, "ports", name)
+os.makedirs(d, exist_ok=True)
+with open(os.path.join(d, "board.toml"), "w") as fh:
+    fh.write(f'name = "{name}"\nrepo_root = "{root}"\n{lines}\n')
+with open(os.path.join(d, "err.log"), "w") as err:
+    proc = subprocess.Popen(
+        [sys.executable, board, "--config", os.path.join(d, "board.toml"),
+         "--state-dir", os.path.join(d, "state"), "--no-open", *flags],
+        stdin=subprocess.DEVNULL, stdout=err, stderr=err)
+deadline = time.time() + 30
+while time.time() < deadline:
+    log = open(os.path.join(d, "err.log")).read()
+    bound = re.search(r" on http://127\.0\.0\.1:(\d+)/", log)
+    if bound or proc.poll() is not None:
+        break
+    time.sleep(0.1)
+proc.kill()
+proc.wait()
+print(f"port {bound.group(1)}" if bound else f"exit {proc.returncode}", log.replace("\n", " "))
+PY
+ports() { PYTHONPATH="$BOARD" python3 "$PULLMAN_TEST_HOME/ports.py" "$BOARD" "$ROOT" "$PULLMAN_TEST_HOME" "$@"; }
+
+assert_isolated
+rocket=$(PYTHONPATH="$BOARD" python3 -c 'from pullman import server; print(server.default_ports("rocket")[0])')
+out=$(ports rocket "" "$rocket")
+case "$out" in
+"port $rocket "*) fail "the board bound its own port while something else held it: $out" ;;
+"port 87"* | "port 88"*) case "$out" in
+    *"port $rocket is taken"*) pass "a board whose port is taken binds the next free one, and says so" ;;
+    *) fail "the board moved to another port without saying why: $out" ;;
+    esac ;;
+*) fail "a board whose port is taken did not start: $out" ;;
+esac
+
+out=$(ports rocket "" range)
+case "$out" in
+"exit 2 "*"no port 8700-8849 is available"*"Pass --port"*)
+    pass "with the whole range taken it refuses, and names --port" ;;
+*) fail "the whole range taken: $out" ;;
+esac
+
+free=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+out=$(ports rocket "port = $free" "")
+case "$out" in
+"port $free "*) pass "port in the config wins over the name" ;;
+*) fail "the config's port $free was not used: $out" ;;
+esac
+
+out=$(ports rocket "port = $rocket" "$rocket" --port "$free")
+case "$out" in
+"port $free "*) pass "and --port wins over the config" ;;
+*) fail "--port $free did not win over the config's taken port: $out" ;;
+esac
+
+out=$(ports rocket "port = $rocket" "$rocket")
+case "$out" in
+"exit 2 "*"port $rocket is not available"*) pass "a chosen port that is taken is refused, not moved" ;;
+*) fail "a taken configured port: $out" ;;
+esac
+
+out=$(ports rocket 'port = "8800"' "")
+case "$out" in
+"exit 2 "*"port must be a whole number from 0 to 65535"*) pass "a port that is not a number is refused" ;;
+*) fail "a text port: $out" ;;
+esac
 
 finish

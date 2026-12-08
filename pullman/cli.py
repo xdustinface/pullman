@@ -20,8 +20,6 @@ import webbrowser
 from . import commands, config, server, state, todos
 from .snapshot import Board
 
-DEFAULT_PORT = 8787
-
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -30,7 +28,13 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=f"commands: {', '.join(commands.NAMES)}. Run `pullman <command> --help` for one.",
     )
     commands.add_config_args(parser)
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="port to bind on loopback")
+    parser.add_argument(
+        "--port",
+        type=int,
+        help="port to bind on loopback, 0 for any free one (default: port in the config, else "
+        f"one derived from the board's name in {server.PORT_RANGE[0]}-{server.PORT_RANGE[-1]}, "
+        "or the next free one there)",
+    )
     parser.add_argument("--no-open", action="store_true", help="do not open a browser")
     parser.add_argument(
         "--exit-with-parent",
@@ -184,19 +188,27 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
         print(f"pullman: {exc.explain()}", file=sys.stderr)
         return 3
 
+    port = board.cfg.port if args.port is None else args.port
     try:
-        httpd = server.serve(board, args.port, once=args.once, token=token)
+        httpd = server.serve(board, port, once=args.once, token=token)
     except OSError as exc:
         if exc.errno in (errno.EADDRINUSE, errno.EACCES):
+            first, last = server.PORT_RANGE[0], server.PORT_RANGE[-1]
+            tried = f"port {port} is not" if port is not None else f"no port {first}-{last} is"
             print(
-                f"pullman: port {args.port} is not available ({exc.strerror}). "
-                "Pass --port to pick another one.",
+                f"pullman: {tried} available ({exc.strerror}). Pass --port to pick another one.",
                 file=sys.stderr,
             )
             return 2
         raise
 
     url = httpd.url
+    preferred = server.default_ports(board.cfg.name)[0]
+    if port is None and httpd.server_address[1] != preferred:
+        print(
+            f"pullman: port {preferred} is taken, so the board took the next free one",
+            file=sys.stderr,
+        )
     state.note_url(url)
     print(f"pullman: {board.cfg.name} on {url}", file=sys.stderr)
     if token:

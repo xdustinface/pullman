@@ -49,7 +49,7 @@ You need Python 3.11 or newer, `git`, and the [GitHub CLI](https://cli.github.co
    python3 ~/pullman
    ```
 
-   Pullman prints a URL with a token and opens it in your browser. The browser swaps the token for a cookie, so `http://127.0.0.1:8787/` keeps working in that browser while the board runs. The token is new on every launch unless you set `PULLMAN_TOKEN`.
+   Pullman prints a URL with a token and opens it in your browser. The browser swaps the token for a cookie, so the plain URL keeps working in that browser while the board runs. The port comes from the board's name, so it stays the same across restarts. The token is new on every launch unless you set `PULLMAN_TOKEN`.
 
 Prefer a `pullman` command on your `PATH`? Install the clone with `pipx install ~/pullman`, or link `~/pullman/bin/pullman` into a directory on your `PATH`. Full walkthrough: **[Getting started](docs/getting-started.md)**.
 

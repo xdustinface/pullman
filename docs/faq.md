@@ -32,7 +32,7 @@ Nothing. zmx holds them, so they keep running. The next board for the same `name
 
 ## Can I run two boards?
 
-Yes, one per repo. Give each a different `name` (the default is the directory name, so two different repos already differ) and a different port, or `--port 0`. Their sessions, state, cookies and temp files are all keyed by the name, so they never touch each other's. Two boards for the same name are refused.
+Yes, one per repo. Give each a different `name` (the default is the directory name, so two different repos already differ) and each gets its own port from its name. Their sessions, state, cookies and temp files are all keyed by the name, so they never touch each other's. Two boards for the same name are refused.
 
 ## Can I open the board from my phone or another computer?
 

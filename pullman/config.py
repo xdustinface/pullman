@@ -503,6 +503,8 @@ class BoardConfig:
     source: Path | None = None
     # Every file read, in merge order: `source` first, then the personal file over it.
     sources: tuple[Path, ...] = ()
+    # None derives the port from `name`.
+    port: int | None = None
     # `None` leaves the accent to the palette.
     accent_day: str | None = None
     accent_night: str | None = None
@@ -697,6 +699,10 @@ def _build(
     table: dict, source: Path | None, cwd: Path, repo: Path | None, overlay: Path | None = None
 ) -> BoardConfig:
     repo_root, name = _identity(table, source, cwd, repo)
+    port = table.get("port")
+    if port is not None and (type(port) is not int or not 0 <= port <= 65535):
+        raise ConfigError(f"{source or '<config>'}: port must be a whole number from 0 to 65535")
+
     theme = table.get("theme") or {}
     # Not resolved against `repo_root`, so the state directory never lands inside a checkout.
     stored = table.get("state") or {}
@@ -742,6 +748,7 @@ def _build(
         state_dir=state_dir,
         source=source,
         sources=tuple(path for path in (source, overlay) if path is not None),
+        port=port,
         accent_day=str(theme["accent_day"]) if "accent_day" in theme else None,
         accent_night=str(theme["accent_night"]) if "accent_night" in theme else None,
         theme=_theme(theme, source),
