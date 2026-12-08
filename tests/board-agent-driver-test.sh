@@ -647,4 +647,84 @@ if agent_driver.load_meta("rocket-cl-6")["cwd"] != str(decoy) or driver.state() 
 driver.stop()
 print("ok")'
 
+section "subagents and file changes"
+
+probe "a Codex subagent's tool calls sit inside its agent call, which ends with its answer, and a file change carries its diff" '
+driver = CodexDriver("rocket-pr-3", **argvs("subagent"))
+driver.open(pathlib.Path("/work/rocket"))
+driver.send("Spawn one subagent.")
+end = wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+CALL = "call_rocketsub0001"
+starts, ends = of(driver, "tool.start"), of(driver, "tool.end")
+call = next(e for e in starts if e["item"] == CALL)
+if (call["kind"], call["title"], "parent" in call) != ("agent", "echo_task", False):
+    raise SystemExit("the agent call started as " + repr(call))
+inside = [(e["type"], e["title"], e["turn"], e.get("output")) for e in starts + ends if e.get("parent") == CALL]
+if inside != [("tool.start", "/bin/zsh -lc '"'"'echo hi'"'"'", end["turn"], None), ("tool.end", "/bin/zsh -lc '"'"'echo hi'"'"'", end["turn"], "hi\n")]:
+    raise SystemExit("inside the agent call " + repr(inside))
+done = next(e for e in ends if e["item"] == CALL)
+if (done["status"], done["output"]) != ("completed", "finished") or done["seq"] < max(e["seq"] for e in ends if e.get("parent") == CALL):
+    raise SystemExit("the agent call ended as " + repr(done))
+# The subagent'"'"'s own messages, turn and states stay out of the conversation.
+said = [e["text"] for e in of(driver, "message")]
+if len(said) != 3 or said[-1] != "done" or "finished" in said or "finished" in "".join(e["text"] for e in of(driver, "message.delta")):
+    raise SystemExit("messages " + repr(said))
+if len(of(driver, "turn.start")) != 1 or len(of(driver, "turn.end")) != 1 or [e["state"] for e in of(driver, "state")] != ["idle", "working", "idle"]:
+    raise SystemExit("logged " + repr([e["type"] for e in driver.history()]))
+changes = next(e for e in ends if e["kind"] == "file_change")["changes"]
+want = [
+    {"path": "/work/rocket/done.txt", "change": "add", "added": 1, "removed": 0, "diff": "@@ -0,0 +1 @@\n+ok\n"},
+    {"path": "/work/rocket/notes.txt", "change": "update", "added": 1, "removed": 1, "diff": "@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n"},
+]
+if changes != want or next(e for e in starts if e["kind"] == "file_change")["changes"] != want:
+    raise SystemExit("changes " + repr(changes))
+driver.stop()
+print("ok")'
+
+probe "a Claude subagent's tool calls and approvals sit inside its agent call, which ends with its answer, and an edit carries its diff" '
+# The recorded paths moved into a real directory, where the file the subagent writes already exists.
+script = home / "subagent.ndjson"
+script.write_text((CLAUDE / "subagent.ndjson").read_text().replace("/work/rocket", str(WORK)))
+(WORK / "done.txt").write_text("old\nline\n")
+RECORD.unlink(missing_ok=True)
+claude = [sys.executable, os.environ["FIXTURES"] + "/claude-stream.py", str(script), "--record", str(RECORD)]
+driver = ClaudeDriver("rocket-cl-10", claude=claude, timeout=5)
+driver.open(WORK)
+driver.send("Use the Agent tool.")
+asks = []
+end = time.time() + 10
+while len(asks) < 2 and time.time() < end:
+    fresh = [e for e in of(driver, "approval.request") if e["request"] not in [a["request"] for a in asks]]
+    for ask in fresh:
+        asks.append(ask)
+        driver.approve(ask["request"], "accept")
+    time.sleep(0.02)
+wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+CALL = "toolu_01RocketSub0001"
+call = next(e for e in of(driver, "tool.start") if e["item"] == CALL)
+if (call["kind"], call["title"], "parent" in call) != ("agent", "Edit notes.txt and create done.txt", False):
+    raise SystemExit("the agent call started as " + repr(call))
+inside = [(e["type"], e["title"].replace(str(WORK), "~")) for e in driver.history() if e.get("parent") == CALL]
+want = [("tool.start", "Read ~/notes.txt"), ("tool.end", "Read ~/notes.txt"), ("tool.start", "~/notes.txt"), ("approval.request", "~/notes.txt"),
+        ("tool.end", "~/notes.txt"), ("tool.start", "~/done.txt"), ("approval.request", "~/done.txt"), ("tool.end", "~/done.txt")]
+if inside != want or [a["parent"] for a in asks] != [CALL, CALL]:
+    raise SystemExit("inside the agent call " + repr(inside))
+done = next(e for e in of(driver, "tool.end") if e["item"] == CALL)
+if (done["status"], done["output"]) != ("completed", "finished"):
+    raise SystemExit("the agent call ended as " + repr(done))
+if [e["text"] for e in of(driver, "message") if e["role"] == "assistant"] != ["done"] or [e["text"] for e in of(driver, "message.delta")] != ["done"]:
+    raise SystemExit("a subagent message reached the conversation: " + repr(of(driver, "message")))
+if "parent" in of(driver, "tool.start")[-1]:
+    raise SystemExit("the main conversation'"'"'s own command carries a parent")
+edit, write = (e["changes"] for e in of(driver, "tool.end") if e["kind"] == "file_change")
+if [{k: c[k] for k in ("change", "added", "removed", "diff")} for c in edit + write] != [
+    {"change": "update", "added": 1, "removed": 1, "diff": "@@ -1 +1 @@\n-two\n+TWO\n"},
+    {"change": "update", "added": 1, "removed": 2, "diff": "@@ -1,2 +1 @@\n-old\n-line\n+ok\n"},
+]:
+    raise SystemExit("changes " + repr(edit + write))
+if asks[0]["changes"] != edit:
+    raise SystemExit("the approval shows " + repr(asks[0]["changes"]))
+driver.stop()
+print("ok")'
+
 finish

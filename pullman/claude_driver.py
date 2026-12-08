@@ -32,6 +32,7 @@ from .agent_driver import (
     Pipe,
     Replies,
     checked_session,
+    counted_change,
     drain,
     end_child,
     last_words,
@@ -39,8 +40,10 @@ from .agent_driver import (
     log_path,
     read_events,
     save_meta,
+    settle_exited,
     socket_path,
     start_child,
+    unified_diff,
 )
 
 CLAUDE_ARGV = ("claude",)
@@ -73,6 +76,8 @@ CAPABILITIES = {
 QUESTION_TOOL = "AskUserQuestion"
 # The tools that change files, and the change each makes.
 EDIT_TOOLS = {"Edit": "update", "MultiEdit": "update", "NotebookEdit": "update", "Write": "add"}
+# A file Claude overwrites is read for its diff only up to this size.
+DIFF_READ_LIMIT = 1024 * 1024
 # The argument that best names what a tool call is about, in order of preference.
 TOOL_SUBJECTS = ("file_path", "notebook_path", "pattern", "path", "url", "query", "skill")
 
@@ -431,8 +436,14 @@ class ClaudeSession(Emitter):
                 self._emit("approval.resolved", request=message["request_id"], decision=None)
                 self._settle()
             return
-        # A subagent's own traffic stays inside its tool call.
-        if message.get("parent_tool_use_id"):
+        parent = message.get("parent_tool_use_id")
+        if parent:
+            # Of a subagent's own traffic only its tool calls are shown, inside the call that
+            # started it. Its answer arrives as that call's result.
+            if kind == "assistant":
+                self._on_assistant(message.get("message") or {}, parent)
+            elif kind == "user":
+                self._on_user(message)
             return
         if kind == "system":
             self._on_system(message)
@@ -489,20 +500,22 @@ class ClaudeSession(Emitter):
                 item = f"{msg}:{event.get('index', 0)}"
                 self._emit("message.delta", turn=self.turn, item=item, text=delta["text"])
 
-    def _on_assistant(self, message: dict) -> None:
+    def _on_assistant(self, message: dict, parent: str | None = None) -> None:
         msg = message.get("id") or ""
         for block in message.get("content") or ():
             # Claude sends each block of a message on its own, in order, so a count is its index.
             index = self._blocks.get(msg, 0)
             self._blocks[msg] = index + 1
             kind = block.get("type")
-            if kind == "text" and block.get("text"):
+            if kind == "text" and block.get("text") and not parent:
                 item = f"{msg}:{index}"
                 self._emit(
                     "message", turn=self.turn, item=item, role="assistant", text=block["text"]
                 )
             elif kind == "tool_use" and block.get("name") != QUESTION_TOOL:
                 tool = self._tool(block.get("name") or "", block.get("input") or {})
+                if parent:
+                    tool["parent"] = parent
                 self._tools[block.get("id")] = tool
                 self._emit("tool.start", turn=self.turn, item=block.get("id"), **tool)
 
@@ -516,13 +529,14 @@ class ClaudeSession(Emitter):
             return
         for block in content if isinstance(content, list) else ():
             if isinstance(block, dict) and block.get("type") == "tool_result":
-                self._tool_done(block, message.get("tool_result_meta") or ())
+                self._tool_done(block, message)
 
-    def _tool_done(self, block: dict, metas) -> None:
+    def _tool_done(self, block: dict, message: dict) -> None:
         item = block.get("tool_use_id")
         tool = self._tools.pop(item, None)
         if tool is None:
             return
+        metas = message.get("tool_result_meta") or ()
         meta = next((m for m in metas if isinstance(m, dict) and m.get("id") == item), {})
         if (meta.get("permission_decision") or {}).get("decision") == "reject":
             status = "declined"
@@ -534,6 +548,13 @@ class ClaudeSession(Emitter):
             fields.update(
                 exit_code=0 if status == "completed" else _exit_code(output), output=output
             )
+        elif tool["kind"] == "agent":
+            # The result also holds the agent's id and usage. Its `content` is the answer alone.
+            result = message.get("tool_use_result")
+            answer = result.get("content") if isinstance(result, dict) else None
+            output = _text_of(answer) if answer else _text_of(block.get("content"))
+            if output:
+                fields["output"] = output
         self._emit("tool.end", turn=self.turn, item=item, **fields)
 
     def _on_result(self, message: dict) -> None:
@@ -599,7 +620,8 @@ class ClaudeSession(Emitter):
             fields.update(kind="question", title=title, questions=questions)
             fields["choices"] = ["accept", "decline"]
         else:
-            tool = self._tool(name, given)
+            # The call's own `tool.start` came first, and it knows the subagent that made it.
+            tool = self._tools.get(request.get("tool_use_id")) or self._tool(name, given)
             kind = tool["kind"] if tool["kind"] in ("command", "file_change") else "permissions"
             fields.update(tool, kind=kind)
             if kind == "permissions":
@@ -618,13 +640,10 @@ class ClaudeSession(Emitter):
             return {"kind": "command", "title": given.get("command") or "", "cwd": str(self.cwd)}
         if name in EDIT_TOOLS:
             path = given.get("file_path") or given.get("notebook_path") or ""
-            change = EDIT_TOOLS[name]
-            if change == "add" and self.cwd and path and (self.cwd / path).exists():
-                change = "update"
             return {
                 "kind": "file_change",
                 "title": path,
-                "changes": [{"path": path, "change": change}],
+                "changes": [self._change(name, path, given)],
             }
         if name.startswith("mcp__"):
             _, server, tool = (name.split("__", 2) + ["", ""])[:3]
@@ -635,6 +654,46 @@ class ClaudeSession(Emitter):
             return {"kind": "agent", "title": given.get("description") or name}
         subject = next((given[k] for k in TOOL_SUBJECTS if isinstance(given.get(k), str)), "")
         return {"kind": "tool", "title": f"{name} {subject}".strip()}
+
+    def _change(self, name: str, path: str, given: dict) -> dict:
+        """Returns a file change with its diff and line counts, where the tool's input has them.
+
+        Claude's edits name the text they replace, not its lines, so an edit's hunks count lines
+        from the start of that text.
+        """
+        change = {"path": path, "change": EDIT_TOOLS[name]}
+        if name == "Edit":
+            diff = unified_diff(
+                str(given.get("old_string") or ""), str(given.get("new_string") or "")
+            )
+        elif name == "MultiEdit":
+            edits = [e for e in given.get("edits") or () if isinstance(e, dict)]
+            diff = "".join(
+                unified_diff(str(e.get("old_string") or ""), str(e.get("new_string") or ""))
+                for e in edits
+            )
+        elif name == "Write":
+            target = self.cwd / path if self.cwd and path else None
+            before = ""
+            if target is not None and target.exists():
+                change["change"] = "update"
+                before = _readable(target)
+                if before is None:
+                    return change
+            diff = unified_diff(before, str(given.get("content") or ""))
+        else:
+            return change
+        return counted_change(change, diff)
+
+
+def _readable(path: Path) -> str | None:
+    """Returns a text file's content, or None when it is too large, not text or unreadable."""
+    try:
+        if path.stat().st_size > DIFF_READ_LIMIT:
+            return None
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
 
 
 def _session_rules(request: dict) -> list[dict]:
@@ -732,6 +791,17 @@ class ClaudeDriver:
         self._sock: socket.socket | None = None
         self._write_lock = threading.Lock()
         self._replies = Replies()
+
+    @classmethod
+    def rejoin(cls, session: str, **kwargs) -> ClaudeDriver:
+        """Joins the host `session` still runs, never starting one.
+
+        A session whose host is gone reads as `exited`, and its log says so too.
+        """
+        driver = cls(session, **kwargs)
+        if not driver._attach():
+            settle_exited(session)
+        return driver
 
     @classmethod
     def reattach(cls, session: str, **kwargs) -> ClaudeDriver:

@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import fcntl
 import json
 import os
 import queue
@@ -27,11 +26,9 @@ import threading
 from pathlib import Path
 
 from . import state
-from .agent_driver import AgentError, dispatch, socket_path
+from .agent_driver import PAGE_COMMANDS, AgentError, dispatch, hold_lock, lock_path, socket_path
 from .claude_driver import CLAUDE_ARGV, HOST_PYTHONPATH, REQUEST_TIMEOUT, ClaudeSession
 
-# Commands the host runs on its session. `open`, `detach` and `history` are the board's own.
-HOSTED = ("send", "steer", "interrupt", "approve", "set_model", "set_mode", "stop")
 # Events held for a connection that reads too slowly, before it is dropped.
 BACKLOG = 10000
 # How long a closing host waits for the answers still being worked out.
@@ -181,7 +178,7 @@ class Host:
             return self.info()
         if command == "models":
             return self.session.models()
-        if command in HOSTED:
+        if command in PAGE_COMMANDS:
             return dispatch(self.session, message)
         raise AgentError(f"the Claude host does not take {command!r}")
 
@@ -190,17 +187,6 @@ class Host:
             self._subscribed.discard(client)
             if client in self._clients:
                 self._clients.remove(client)
-
-
-def _hold_lock(path: Path):
-    """Returns the open lock file of the session, or None when another host holds it."""
-    held = path.open("a")
-    try:
-        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        held.close()
-        return None
-    return held
 
 
 def _restore_pythonpath() -> None:
@@ -228,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         path = socket_path(args.session)
         path.parent.mkdir(parents=True, exist_ok=True)
-        lock = _hold_lock(path.with_suffix(".lock"))
+        lock = hold_lock(lock_path(args.session))
         if lock is None:
             raise AgentError(f"a Claude host already runs for {args.session}")
         session = ClaudeSession(args.session, claude=args.claude, timeout=args.timeout)
