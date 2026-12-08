@@ -985,7 +985,7 @@ except ActionError:
     pass
 print("ok")'
 
-probe "with the agent view chosen, open, rebase, review, fix and converge start and drive Claude through a driver, as the terminal launch would, and a message resumes an exited one" "$LAUNCH"'
+probe "with the agent view chosen, open, rebase, review, fix and converge start and drive Claude through a driver, as the terminal launch would, and a message resumes an exited one unless another session holds its worktree" "$LAUNCH"'
 launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
 settings.set_model("haiku")
 settings.set_prompts("on")
@@ -1040,6 +1040,15 @@ pr_sessions.reopen_in_driver(WORK, "rocket-pr-7-converge", engine, board)
 back = board.running("rocket-pr-7-converge")
 if back is None or back.conversation != ran or flag(started()[-1]["argv"], "--resume") != ran:
     raise SystemExit("a message to the exited converge started " + repr(started()[-1]["argv"]))
+saved = launching._conversation_path(WORK, cid)
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
+try:
+    pr_sessions.reopen_in_driver(WORK, "rocket-pr-7", engine, board)
+    raise SystemExit("main resumed beside the converge in its worktree")
+except ActionError as exc:
+    if "converge session works in that worktree" not in str(exc):
+        raise SystemExit("the refusal of main was " + str(exc))
 for name, live in (("rocket-pr-9", Engine()), ("rocket-pr-7", type("Held", (Engine,), {"exists": lambda self, n: True})())):
     try:
         pr_sessions.reopen_in_driver(WORK, name, live, board)

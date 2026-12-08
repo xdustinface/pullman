@@ -415,7 +415,8 @@ def reopen_in_driver(repo_root: Path, name: str, engine: object, drivers) -> Non
     """Resumes the conversation of a driver session whose process ended, through a driver.
 
     The agent view offers this for an `exited` session, so a message there resumes it. A
-    session that runs in a terminal now, or has no saved conversation, is refused.
+    session that runs in a terminal now, has no saved conversation, or whose worktree another
+    session of the pull request works in, is refused.
     """
     parsed = sessions.parse_name(name)
     if parsed is None or parsed[1] in sessions.FIXED:
@@ -426,6 +427,13 @@ def reopen_in_driver(repo_root: Path, name: str, engine: object, drivers) -> Non
     launch = plan_launch(*parsed, drivers.launched(name) or home, False, home)
     if not launch.resume:
         raise ActionError("that session has no saved conversation to resume", 409)
+    holders = worktree_holders(parsed[0], parsed[1], engine, launch.cwd, drivers)
+    if holders:
+        raise ActionError(
+            f"#{parsed[0]}'s {', '.join(holders)} session works in that worktree, "
+            "so this one stays ended",
+            409,
+        )
     launch_driver(drivers, launch)
 
 
