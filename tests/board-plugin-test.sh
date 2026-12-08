@@ -202,6 +202,46 @@ echo "{" >"$BAD/.claude-plugin/marketplace.json"
 problems "$BAD" | contains -F ".claude-plugin/marketplace.json is not valid JSON" &&
     pass "and a manifest that is not JSON" || fail "a broken marketplace.json went unnoticed"
 
+section "the converge helper scripts"
+
+SCRIPTS="$ROOT/plugin/scripts"
+H="$PULLMAN_TEST_HOME/helpers"
+git init -q --bare "$H/origin.git"
+git clone -q "$H/origin.git" "$H/wt" 2>/dev/null
+printf 'one\n' >"$H/wt/a.txt"
+git -C "$H/wt" add a.txt
+git -C "$H/wt" commit -qm one
+git -C "$H/wt" push -q origin HEAD:main
+git -C "$H/wt" checkout -q -b feat
+printf 'feature\n' >"$H/wt/a.txt"
+git -C "$H/wt" commit -qam feature
+check_base() {
+    OUT=$(bash "$SCRIPTS/converge-base-check" --root "$H/wt" --base origin/main 2>&1) && RC=0 || RC=$?
+}
+check_base
+[ "$RC" = 0 ] && pass "a branch that merges cleanly exits 0" || fail "clean merge: exit $RC, $OUT"
+
+git clone -q "$H/origin.git" "$H/other" 2>/dev/null
+printf 'trunk\n' >"$H/other/a.txt"
+git -C "$H/other" commit -qam trunk
+git -C "$H/other" push -q origin HEAD:main
+check_base
+[ "$RC" = 1 ] && printf '%s\n' "$OUT" | contains -Fx "conflict: a.txt" &&
+    pass "a base that moved into a conflict exits 1 after fetching it, and names the file" ||
+    fail "conflict: exit $RC, $OUT"
+OUT=$(bash "$SCRIPTS/converge-base-check" --root "$H/wt" --base origin/missing 2>&1) && RC=0 || RC=$?
+[ "$RC" = 2 ] && pass "a base that does not resolve exits 2, never a conflict" || fail "missing base: $OUT"
+
+printf 'built\n__CONVERGE_RC=3\n' >"$H/done.output"
+[ "$(bash "$SCRIPTS/converge-wait" "$H/done.output")" = "__CONVERGE_RC=3" ] &&
+    pass "the wait prints a finished command's exit code" || fail "wait on a finished command"
+printf 'built\n[exited with code 0]\n' >"$H/decoupled.output"
+[ "$(bash "$SCRIPTS/converge-wait" "$H/decoupled.output")" = "__CONVERGE_STREAM_DECOUPLED" ] &&
+    pass "and says so when the command exited without its sentinel" || fail "wait on a decoupled command"
+printf 'building\n' >"$H/running.output"
+[ "$(CONVERGE_WAIT_SECS=1 CONVERGE_WAIT_POLL=1 bash "$SCRIPTS/converge-wait" "$H/running.output")" = "__CONVERGE_STILL_RUNNING" ] &&
+    pass "and returns still running once its window passes" || fail "wait on a running command"
+
 section "the converge loop, driven with stubbed agents"
 
 if have node "the converge loop cannot be run"; then
