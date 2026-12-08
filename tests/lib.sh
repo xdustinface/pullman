@@ -167,7 +167,6 @@ chmod +x "$PULLMAN_TEST_HOME"/bin/*
 
 # The real zmx is taken off PATH, not just shadowed: a directory that holds it is
 # replaced by a mirror of its other entries.
-_PULLMAN_REAL_ZMX=""
 _pullman_path="$PULLMAN_TEST_HOME/bin"
 _pullman_seen=":"
 IFS=: read -r -a _pullman_dirs <<<"$PATH"
@@ -176,7 +175,7 @@ for _pullman_dir in "${_pullman_dirs[@]}"; do
     _pullman_seen="$_pullman_seen$_pullman_dir:"
     [ -n "$_pullman_dir" ] || continue
     if [ -x "$_pullman_dir/zmx" ]; then
-        [ -n "$_PULLMAN_REAL_ZMX" ] || _PULLMAN_REAL_ZMX="$_pullman_dir/zmx"
+        [ -n "${_PULLMAN_REAL_zmx:-}" ] || _PULLMAN_REAL_zmx="$_pullman_dir/zmx"
         _pullman_mirror="$(mktemp -d "$PULLMAN_TEST_HOME/path.XXXXXX")"
         ln -s "$_pullman_dir"/* "$_pullman_mirror/"
         rm -f "$_pullman_mirror/zmx"
@@ -186,6 +185,12 @@ for _pullman_dir in "${_pullman_dirs[@]}"; do
 done
 export PATH="$_pullman_path"
 unset _pullman_path _pullman_seen _pullman_dirs _pullman_dir _pullman_mirror
+
+# Returns the real <tool> the machine has, or nothing.
+_pullman_real() {
+    local var="_PULLMAN_REAL_$1"
+    printf '%s' "${!var:-}"
+}
 
 # Whether <path> is <dir> or inside it.
 _pullman_within() {
@@ -210,34 +215,54 @@ assert_isolated() {
     [ -z "${ZMX_SESSION:-}" ] || _pullman_abort "ZMX_SESSION is still set"
     case "$(command -v zmx)" in
     "$PULLMAN_TEST_HOME/bin/zmx") ;;
-    "$PULLMAN_TEST_HOME/real-zmx/zmx") [ "${_PULLMAN_REAL_ZMX_ON:-}" = 1 ] ||
+    "$PULLMAN_TEST_HOME/real/zmx") _pullman_using_real zmx ||
         _pullman_abort "the real zmx is on PATH without an isolated socket dir" ;;
     *) _pullman_abort "zmx resolves to $(command -v zmx), not the fake" ;;
     esac
     return 0
 }
+
+# Whether the test opted into the real <tool> with use_real.
+_pullman_using_real() {
+    local var="_PULLMAN_REAL_ON_$1"
+    [ "${!var:-}" = 1 ]
+}
 assert_isolated
 
-# Puts the real zmx on PATH, or skips and returns non-zero unless its own
-# `version` reports the sandbox's socket and log dirs.
-use_real_zmx() {
-    [ -n "$_PULLMAN_REAL_ZMX" ] || {
-        skip "zmx is not installed, so $1"
+# Puts the real <tool> on PATH ahead of the fakes, or skips with <reason> and
+# returns non-zero when the machine does not have it.
+use_real() {
+    local tool="$1" real
+    real="$(_pullman_real "$tool")"
+    [ -n "$real" ] || {
+        skip "$tool is not installed, so $2"
         return 1
     }
-    local about socket logs
-    about="$("$_PULLMAN_REAL_ZMX" version 2>/dev/null)"
-    socket="$(printf '%s\n' "$about" | sed -n 's/^socket_dir[[:space:]]*//p')"
-    logs="$(printf '%s\n' "$about" | sed -n 's/^log_dir[[:space:]]*//p')"
-    if [ "$socket" != "$ZMX_DIR" ] || ! _pullman_within "$logs" "$ZMX_DIR"; then
-        skip "this zmx does not keep its sockets and logs in ZMX_DIR, so it cannot be isolated and $1"
-        return 1
-    fi
-    mkdir -p "$PULLMAN_TEST_HOME/real-zmx"
-    ln -sf "$_PULLMAN_REAL_ZMX" "$PULLMAN_TEST_HOME/real-zmx/zmx"
-    export PATH="$PULLMAN_TEST_HOME/real-zmx:$PATH"
-    _PULLMAN_REAL_ZMX_ON=1
+    mkdir -p "$PULLMAN_TEST_HOME/real"
+    ln -sf "$real" "$PULLMAN_TEST_HOME/real/$tool"
+    case ":$PATH:" in
+    *":$PULLMAN_TEST_HOME/real:"*) ;;
+    *) export PATH="$PULLMAN_TEST_HOME/real:$PATH" ;;
+    esac
+    printf -v "_PULLMAN_REAL_ON_$tool" 1
     assert_isolated
+}
+
+# `use_real zmx`, which also skips unless the real zmx's own `version` reports
+# the sandbox's socket and log dirs.
+use_real_zmx() {
+    local real about socket logs
+    real="$(_pullman_real zmx)"
+    if [ -n "$real" ]; then
+        about="$("$real" version 2>/dev/null)"
+        socket="$(printf '%s\n' "$about" | sed -n 's/^socket_dir[[:space:]]*//p')"
+        logs="$(printf '%s\n' "$about" | sed -n 's/^log_dir[[:space:]]*//p')"
+        if [ "$socket" != "$ZMX_DIR" ] || ! _pullman_within "$logs" "$ZMX_DIR"; then
+            skip "this zmx does not keep its sockets and logs in ZMX_DIR, so it cannot be isolated and $1"
+            return 1
+        fi
+    fi
+    use_real zmx "$1"
 }
 
 # -- cleanup -----------------------------------------------------------------
@@ -248,13 +273,14 @@ _PULLMAN_EXIT_HOOKS=()
 on_exit() { _PULLMAN_EXIT_HOOKS+=("$1"); }
 
 _pullman_exit() {
-    local rc=$? hook name
+    local rc=$? hook name zmx
     for hook in ${_PULLMAN_EXIT_HOOKS[@]+"${_PULLMAN_EXIT_HOOKS[@]}"}; do
         eval "$hook" || true
     done
-    if [ "${_PULLMAN_REAL_ZMX_ON:-}" = 1 ] && [ -d "$ZMX_DIR" ]; then
-        for name in $(ZMX_DIR="$ZMX_DIR" "$_PULLMAN_REAL_ZMX" list --short 2>/dev/null); do
-            ZMX_DIR="$ZMX_DIR" "$_PULLMAN_REAL_ZMX" kill "$name" >/dev/null 2>&1 || true
+    if _pullman_using_real zmx && [ -d "$ZMX_DIR" ]; then
+        zmx="$(_pullman_real zmx)"
+        for name in $(ZMX_DIR="$ZMX_DIR" "$zmx" list --short 2>/dev/null); do
+            ZMX_DIR="$ZMX_DIR" "$zmx" kill "$name" >/dev/null 2>&1 || true
         done
     fi
     chmod -R u+rwx "$PULLMAN_TEST_HOME" 2>/dev/null
