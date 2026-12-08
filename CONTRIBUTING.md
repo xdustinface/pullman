@@ -64,6 +64,15 @@ pre-commit run --all-files --hook-stage pre-push
 - **Every feature is optional.** A feature whose config section is absent is not drawn and runs no command.
 - **Tests go through the public surface.** A page test loads `pullman/web/js/*.js` through `tests/fixtures/load-page.js` and stubs a page name by assigning to it, never by redeclaring it.
 
+## The Claude Code plugin
+
+The skills the board's buttons type live in `plugin/`, one per directory as `plugin/skills/<name>/SKILL.md`. `plugin/.claude-plugin/plugin.json` is the plugin's manifest, and `.claude-plugin/marketplace.json` at the repository root lists it, so a clone is its own marketplace.
+
+- A skill reads the board's settings, such as the trunk and the gate command, from `pullman context --json`. It never hard-codes a project's branch, gate or paths.
+- `${CLAUDE_PLUGIN_ROOT}` is replaced in a skill's text, but it is not set in the shell the Bash tool runs. A helper script goes in `plugin/bin/`, which is on that shell's `PATH` while the plugin is enabled.
+- To try a change, start a session with the plugin loaded from the clone: `claude --plugin-dir plugin`. An installed plugin is a copy and does not see your edits.
+- `plugin.json` carries the same version as `pyproject.toml`. `tests/board-plugin-test.sh` checks that, the manifests and every skill's frontmatter.
+
 ## Commits and pull requests
 
 - One topic per pull request, on its own branch.

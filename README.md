@@ -125,6 +125,25 @@ permission_mode = "acceptEdits"
 
 See [Configuration](docs/configuration.md) for every section.
 
+## The Claude Code plugin
+
+Pullman ships the skills its buttons type as a Claude Code plugin. So far it holds `rebase` and `fix`. Install it from your clone:
+
+```bash
+claude plugin marketplace add ~/pullman
+claude plugin install pullman@pullman
+```
+
+Its skills are namespaced, so they never clash with your own. Point the buttons at them:
+
+```toml
+[actions]
+rebase = "/pullman:rebase {base}"
+fix = "/pullman:fix"
+```
+
+The install is a copy. After you pull a new Pullman, run `claude plugin marketplace update pullman` and `claude plugin update pullman@pullman`.
+
 ## Security
 
 The board can start builds and type into Claude sessions that act with your permissions, so it is guarded as a privileged local surface. It listens on loopback only, checks the `Host` header, needs a per-launch token or the cookie made from it on every request, refuses cross-origin writes, and serves the page under a strict Content-Security-Policy. Claude sessions start with Claude's normal permission prompts unless you turn them off. See the [Security model](docs/security.md).

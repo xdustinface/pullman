@@ -1,12 +1,12 @@
 # Releasing Pullman
 
-Pullman follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The version lives in one place, `version` in `pyproject.toml`. A release is a `vX.Y.Z` tag on `main` whose number matches it.
+Pullman follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The version lives in `pyproject.toml`, and the plugin's `plugin.json` carries the same number. A release is a `vX.Y.Z` tag on `main` whose number matches it.
 
 ## Cut a release
 
 1. **Pick the number.** In the 0.x series a release that changes config keys or behaviour a user relies on bumps the minor version. A release of fixes only bumps the patch version.
 2. **Open a release pull request** from a branch named `chore/release-X.Y.Z` with:
-   - `version = "X.Y.Z"` in `pyproject.toml`,
+   - `version = "X.Y.Z"` in `pyproject.toml` and `"version": "X.Y.Z"` in `plugin/.claude-plugin/plugin.json`,
    - the `## [Unreleased]` entries in `CHANGELOG.md` moved under a new `## [X.Y.Z] - YYYY-MM-DD` heading, with an empty `## [Unreleased]` left above it.
 
    Title it `chore: release X.Y.Z`. Merge it once CI is green.
