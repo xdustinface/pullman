@@ -200,6 +200,7 @@ check("an own answer is sent trimmed", JSON.stringify(sent.pop()) === '{"command
 check("an empty own answer sends nothing", (agentAct("other", { req: "r2", text: "  " }), !sent.length), sent);
 check("Esc stops the turn", key("Escape") && JSON.stringify(sent.pop()) === '{"command":"interrupt"}');
 check("keys typed into a field are left alone", !key("y", { target: { tagName: "TEXTAREA" } }) && !sent.length, sent);
+check("keys are left alone while a picker has focus", !key("n", { target: { tagName: "SELECT" } }) && !sent.length, sent);
 check("keys with a modifier are left alone", !key("y", { metaKey: true }) && !sent.length, sent);
 el("settings").hidden = false;
 check("keys are left alone while another view is in front", !key("y") && !sent.length, sent);

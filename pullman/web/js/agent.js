@@ -728,7 +728,9 @@ function agentKey(ev) {
     agentAct("interrupt");
     return true;
   }
-  if (isTyping(ev.target)) return false;
+  // A focused select would also take the key as type-ahead and change the model or mode.
+  const tag = String((ev.target && ev.target.tagName) || "").toLowerCase();
+  if (isTyping(ev.target) || tag === "select") return false;
   const reqs = agentPending(v.m);
   if (ev.key === v.spec.sigil) { el("agv-in").focus(); return true; }
   if (!reqs.length) return false;
