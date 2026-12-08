@@ -214,9 +214,6 @@ panel = Panel(name='lanes', title='compile lane', present=True, data={'slots': s
 fake = types.SimpleNamespace(cfg=types.SimpleNamespace(processes=types.SimpleNamespace(
     wedge_cpu_percent=1.0, gradle_markers=('gradle',))), slots=True,
     _pool_cfg=lambda title: cfg)
-fake._long_hold_item = lambda *a, **k: snapshot.Board._long_hold_item(fake, *a, **k)
-items = snapshot.Board._pool_items(fake, panel, {}, primary=True, now=time.time())
-print('items', [i.key for i in items])
 
 rows = [{'pid': by_n[3].pid, 'ppid': 1, 'command': 'board', 'cpu': 0.0, 'time': 0.0},
         {'pid': 1, 'ppid': 1, 'command': 'xcodebuild', 'cpu': 0.0, 'time': 0.0}]
@@ -224,7 +221,6 @@ seen = snapshot.Board._lane_activity(fake, rows, panel, time.time())
 print('activity', sorted(seen), [a.wedged for a in seen.values()])
 ")
 expect "flag True False" "a lane carrying the board's hold label is marked held, an ordinary build is not"
-expect "items ['lane-1-long']" "so the long-held card is raised for the build alone, never for the hold"
-expect "activity ['1'] [True]" "and only the build's tree is measured, so the hold can never read as wedged"
+expect "activity ['1'] [True]" "so only the build's tree is measured, and the hold can never read as wedged"
 
 finish

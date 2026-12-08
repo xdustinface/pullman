@@ -31,9 +31,8 @@ from . import (
 )
 from .actions import claude
 from .cache import Cache
-from .config import BoardConfig, PoolConfig
+from .config import BoardConfig
 from .model import (
-    Item,
     LaneActivity,
     Panel,
     PullRequest,
@@ -84,38 +83,6 @@ CONVERSATION_FOLLOW_SECONDS = 10.0
 # At least one thread per background key that can refresh at once. A key with no
 # free thread serves its stale value until one frees up.
 BACKGROUND_WORKERS = 8
-
-# Converge stops that only a person can clear: severity, rank, what happened and what to do.
-FAILED_STOPS = {
-    "base-conflict": (
-        "stuck",
-        4,
-        "its base moved and now conflicts with it",
-        "Rebase the branch onto its base and resolve the conflict, then start a fresh converge "
-        "rather than resuming this one.",
-    ),
-    "fix-failed": (
-        "attention",
-        7,
-        "its fixer agent died",
-        "The fixer may have left edits half made. Check the worktree before anything else, "
-        "then start the converge again.",
-    ),
-    "gate-failed": (
-        "attention",
-        7,
-        "its gate agent died",
-        "The gate may have stopped partway and left a partial run in the tree. Check the "
-        "worktree before anything else, then start the converge again.",
-    ),
-    "verdict-failed": (
-        "attention",
-        7,
-        "its verdict agent died",
-        "No verdict came back, so the branch is not known to be ready. Check the worktree "
-        "before anything else, then start the converge again.",
-    ),
-}
 
 
 class Board:
@@ -463,8 +430,6 @@ class Board:
                 blocking=blocking,
             )
 
-        items = self._items(now, panels, worktrees, open_pulls)
-        items = sorted([*items, *self._pr_run_items(worktrees, open_pulls)], key=lambda i: i.rank)
         # The count, not the truncated list, and only active builds: parked
         # daemons and remnants are not work happening outside the cap.
         outside = (panels["processes"].data or {}).get("active_count") or 0
@@ -521,7 +486,6 @@ class Board:
                 "panels": panels,
                 "summary": {
                     "verdict": verdict_line(
-                        items,
                         ready,
                         green_not_ready,
                         waiters,
@@ -531,14 +495,12 @@ class Board:
                         outside_level,
                         extra_pools=[_pool_summary(panel) for panel in extra_lane_panels],
                     ),
-                    "stuck": [i.key for i in items if i.severity == "stuck"],
                     "ready": [p.number for p in ready],
                     "lanes_running": len(running),
                     "lanes_total": len(slots),
                     "waiting": len(waiters),
                     "unslotted": outside,
                 },
-                "items": items,
                 "worktrees": worktrees,
                 "pulls": pulls,
                 # Apart from `pulls`, so nothing steers, gates or readies someone else's work.
@@ -987,121 +949,6 @@ class Board:
             raise RuntimeError(f"gh could not read #{number}")
         return raw
 
-    def _pr_run_items(self, worktrees: list, pulls: list) -> list:
-        """Returns pipeline runs parked on a human, as attention items.
-
-        Worktrees without an open pull are scanned too, since a run awaiting plan
-        approval exists before its pull request.
-        """
-        items: list[Item] = []
-        seen: set[str] = set()
-        for pull in pulls:
-            if pull.pr_run and pull.branch:
-                seen.add(pull.branch)
-                item = self._pr_run_item(pull.pr_run, f"#{pull.number}", pull.branch, pull.url)
-                if item:
-                    items.append(item)
-        for w in worktrees:
-            if not w.branch or w.branch in seen:
-                continue
-            run = prruns.load(w.path, w.branch, w.tree_hash)
-            if run:
-                item = self._pr_run_item(run, w.branch, w.branch, None)
-                if item:
-                    items.append(item)
-        return items
-
-    def _pr_run_item(self, run: dict, label: str, branch: str, url: str | None):
-        stop = run.get("stop")
-        at = run.get("at")
-        key = f"prrun-{branch}"
-        if stop == "not-converging":
-            blockers = run.get("blockers") or []
-            first = blockers[0]["summary"] if blockers else ""
-            return Item(
-                key=key,
-                severity="stuck",
-                kind="prrun",
-                rank=4,
-                title=f"{label} converge is contested — do not re-run",
-                why=(
-                    "a blocker came back unchanged after a fix attempt, so the fixer and the "
-                    "rubric disagree and re-running cannot settle it"
-                    + (f". First blocker: {first}" if first else "")
-                ),
-                since=at,
-                url=url,
-            )
-        if stop == "needs-input":
-            questions = run.get("questions") or []
-            return Item(
-                key=key,
-                severity="attention",
-                kind="prrun",
-                rank=8,
-                title=f"{label} converge is waiting on a decision",
-                why=(
-                    questions[0]
-                    if questions
-                    else "the fixer hit a design decision and refused to guess"
-                )
-                + " — answer in its session",
-                since=at,
-                url=url,
-            )
-        if stop == "needs-approval":
-            budget = run.get("budget")
-            spent = f"its {budget}-cycle budget" if budget else "its cycle budget"
-            return Item(
-                key=key,
-                severity="attention",
-                kind="prrun",
-                rank=9,
-                title=f"{label} converge spent {spent} short of ready",
-                why="approve more cycles in its session, or take the branch over",
-                since=at,
-                url=url,
-            )
-        failed = FAILED_STOPS.get(stop)
-        if failed and not run.get("moved"):
-            severity, rank, what, why = failed
-            return Item(
-                key=key,
-                severity=severity,
-                kind="prrun",
-                rank=rank,
-                title=f"{label} converge stopped: {what}",
-                why=why,
-                since=at,
-                url=url,
-            )
-        if run.get("dead"):
-            return Item(
-                key=key,
-                severity="attention",
-                kind="prrun",
-                rank=7,
-                title=f"{label} {run.get('stage') or 'a run'} died mid-run",
-                why=(
-                    "the run stopped stamping and its owner process is gone, so the worktree "
-                    "state is unknown — look at it before re-running anything"
-                ),
-                since=at,
-                url=url,
-            )
-        if run.get("phase") == "awaiting-approval":
-            return Item(
-                key=key,
-                severity="attention",
-                kind="prrun",
-                rank=7,
-                title=f"a /pr plan on {branch} is waiting for approval",
-                why="no code exists yet; the run is parked until the plan is read in its session",
-                since=at,
-                url=url,
-            )
-        return None
-
     def _state_view(self) -> dict:
         """Returns where the durable state lives and whether it is empty."""
         return {"dir": str(todos.state_dir()), "empty": state.is_empty()}
@@ -1258,381 +1105,6 @@ class Board:
             self._live_sessions = (now, live)
         self._live_read_ok = True
         return live
-
-    def _long_hold_item(
-        self, slot, where: str, wedge: LaneActivity | None, cfg, lane_name: str, prefix: str
-    ) -> Item:
-        """Returns an item for a lane past its pool's mark, as wedged or merely slow."""
-        mark = fmt_short(cfg.long_hold_seconds)
-        if wedge is None:
-            return Item(
-                key=f"{prefix}lane-{slot.n}-long",
-                severity="attention",
-                kind="lane",
-                rank=11,
-                title=f"{lane_name} has been held a long time",
-                why=(
-                    f"pid {slot.pid} has held it for longer than this pool's {mark} mark. "
-                    "A running build cannot be handed over, so nothing can free it but the "
-                    "build itself."
-                ),
-                since=slot.since,
-                meta=where,
-                command=f"ps -o etime=,command= -p {slot.pid}",
-            )
-        spent = (
-            f"{wedge.cpu_seconds:.0f}s of CPU time in total"
-            if wedge.cpu_seconds is not None
-            else "no measurable CPU time"
-        )
-        target = wedge.idle_pid if wedge.idle_pid is not None else slot.pid
-        deepest = (
-            f"The deepest idle process under it is {wedge.idle_name} (pid {wedge.idle_pid}), "
-            "which is the one to kill: killing the wrapper holding the lane would leak the "
-            "lane instead of freeing it."
-            if wedge.idle_pid is not None and wedge.idle_depth > 0
-            else "Nothing is left under it, so the holder itself is all there is to kill."
-        )
-        return Item(
-            key=f"{prefix}lane-{slot.n}-long",
-            severity="stuck",
-            kind="lane",
-            rank=5,
-            title=f"{lane_name} is over budget and nothing in it is running",
-            why=(
-                f"pid {slot.pid} is past this pool's {mark} mark and its whole process tree "
-                f"({wedge.processes} process(es)) is using {wedge.cpu_percent:.1f}% CPU, with "
-                f"{spent}. That is what a wedged build looks like rather than a slow one. "
-                + deepest
-            ),
-            since=slot.since,
-            meta=wedge.idle_command or where,
-            command=f"kill {target}",
-        )
-
-    # -- what needs a decision ---------------------------------------------
-
-    def _pool_items(self, panel: Panel, wedged: dict, *, primary: bool, now: float) -> list[Item]:
-        """Returns the items one slots pool's lanes and queue raise.
-
-        Keys carry the pool name for every pool but the primary, so two pools'
-        lane 2 never share a key.
-        """
-        items: list[Item] = []
-        data = panel.data or {}
-        cfg = self._pool_cfg(panel.title)
-        prefix = "" if primary else f"{_slug(panel.title)}-"
-
-        def lane_name(n: int) -> str:
-            return f"Lane {n}" if primary else f"Lane {n} of {panel.title}"
-
-        for slot in data.get("slots") or []:
-            if not slot.occupied:
-                continue
-            if slot.pid is None:
-                items.append(
-                    Item(
-                        key=f"{prefix}lane-{slot.n}-malformed",
-                        severity="attention",
-                        kind="lane",
-                        rank=13,
-                        title=f"{lane_name(slot.n)} is held by something the board cannot name",
-                        why=f"{slot.malformed}. The lane is taken either way.",
-                        since=slot.since,
-                    )
-                )
-                continue
-            age = None if slot.since is None else max(0.0, now - slot.since)
-            where = f"{slot.label or 'unlabelled'} · {slot.worktree or 'unknown worktree'}"
-            if slot.alive is False:
-                items.append(
-                    Item(
-                        key=f"{prefix}lane-{slot.n}",
-                        severity="attention",
-                        kind="lane",
-                        rank=10,
-                        title=f"{lane_name(slot.n)} is held by a process that is gone",
-                        why=(
-                            f"pid {slot.pid} exited without releasing it. The next build "
-                            "to ask for a lane reclaims it automatically, so this only "
-                            "costs while nothing is building."
-                        ),
-                        since=slot.since,
-                        meta=where,
-                    )
-                )
-            elif slot.held:
-                # Held on purpose by the board, so its age is not news.
-                continue
-            elif age is not None and age > cfg.long_hold_seconds:
-                items.append(
-                    self._long_hold_item(
-                        slot, where, wedged.get(str(slot.n)), cfg, lane_name(slot.n), prefix
-                    )
-                )
-
-        for waiter in data.get("waiters") or []:
-            if not waiter.alive or waiter.arrival is None:
-                continue
-            if max(0.0, now - waiter.arrival) < cfg.slow_wait_seconds:
-                continue
-            items.append(
-                Item(
-                    key=f"{prefix}waiter-{waiter.pid}",
-                    severity="attention",
-                    kind="queue",
-                    rank=12,
-                    title=(
-                        f"{waiter.label or 'a build'} has been waiting for "
-                        + ("a lane" if primary else f"a lane in {panel.title}")
-                    ),
-                    why=(
-                        f"pid {waiter.pid} is number {waiter.rank} in the queue "
-                        f"at {waiter.priority} priority."
-                    ),
-                    since=waiter.arrival,
-                    meta=waiter.branch or waiter.worktree,
-                )
-            )
-        return items
-
-    def _items(
-        self, now: float, panels: dict[str, Panel], worktrees: list, pulls: list
-    ) -> list[Item]:
-        items: list[Item] = trunkred.items(
-            now,
-            (panels["trunk_red"].data or {}).get("claims") or [],
-            self.cfg.trunk,
-            self.cfg.trunk_red.script if self.cfg.trunk_red else "",
-        )
-        processes = panels["processes"].data or {}
-        activity = processes.get("lane_activity") or {}
-        gate_cfg = self.cfg.gate
-        by_path = {w.path: w for w in worktrees}
-
-        for panel in [panels["lanes"], *(panels["lanes_extra"].data or [])]:
-            if not panel.present:
-                continue
-            items.extend(
-                self._pool_items(
-                    panel,
-                    {n: a for n, a in (activity.get(panel.title) or {}).items() if a.wedged},
-                    primary=panel.name == "lanes",
-                    now=now,
-                )
-            )
-
-        outside = processes.get("active_count") or 0
-        # Only the alarm state raises a card. Uncapped work on a coping machine is
-        # shown in the panel only.
-        if outside and processes.get("level") == "alarm":
-            running = [h for h in (processes.get("unslotted") or []) if h.activity == ACTIVE]
-            where = ", ".join(sorted({h.worktree or h.name for h in running}))
-            builds = "build is" if outside == 1 else "builds are"
-            items.append(
-                Item(
-                    key="processes-unslotted",
-                    severity="stuck",
-                    kind="process",
-                    rank=4,
-                    title=f"{outside} {builds} running outside the cap while the machine struggles",
-                    why=(
-                        "These builds hold no lane, so the cap never saw them and the lanes "
-                        "above read calm while they run. "
-                        + (processes.get("level_reason") or "The machine is under strain.")
-                    ),
-                    meta=where or None,
-                    command="ps -Aww -o pid,ppid,pcpu,rss,command | sort -k3 -rn | head -20",
-                )
-            )
-        # Leftovers are worth reaping but never urgent: nothing waits on them.
-        leftovers = processes.get("remnant_count") or 0
-        pids = processes.get("remnant_pids") or []
-        if leftovers and pids:
-            held = processes.get("remnant_rss_mb") or 0
-            items.append(
-                Item(
-                    key="processes-remnants",
-                    severity="attention",
-                    kind="process",
-                    rank=16,
-                    title=(
-                        f"{leftovers} idle leftover{'' if leftovers == 1 else 's'} "
-                        f"{'is' if leftovers == 1 else 'are'} holding {fmt_mb(held)}"
-                    ),
-                    why=(
-                        "Each one is idle and has lost the caller that was waiting on it, so "
-                        "nothing will collect its output. Killing them frees the memory and "
-                        "affects nothing else."
-                    ),
-                    meta=", ".join(
-                        sorted(
-                            {
-                                h.worktree or h.name
-                                for h in (processes.get("unslotted") or [])
-                                if h.activity == REMNANT
-                            }
-                        )
-                    )
-                    or None,
-                    command="kill " + " ".join(str(pid) for pid in pids),
-                )
-            )
-
-        for panel in panels["pools"].data or []:
-            data = panel.data or {}
-            pool = next((p for p in self.cfg.pools if p.name == panel.title), None)
-            for lease in data.get("leases") or []:
-                if lease.owner is None or lease.alive is not False:
-                    continue
-                items.append(
-                    Item(
-                        key=f"lease-{panel.title}-{lease.key}",
-                        severity="stuck",
-                        kind="lease",
-                        rank=2,
-                        title=f"A {panel.title} lease is held by a process that is gone",
-                        why=(
-                            f"{lease.key} is leased to pid {lease.owner}, which is not running. "
-                            "Until it is released the device is unavailable to everything else."
-                        ),
-                        since=lease.since,
-                        meta=", ".join(f"{k} {v}" for k, v in lease.extra.items()) or None,
-                        command=release_command(pool, lease.key),
-                    )
-                )
-
-        for worktree in worktrees:
-            if worktree.verdict in ("failed", "mutated"):
-                items.append(
-                    Item(
-                        key=f"gate-{worktree.name}",
-                        severity="stuck",
-                        kind="gate",
-                        rank=1,
-                        title=f"The gate in {worktree.name} is red",
-                        why=worktree.verdict_detail,
-                        meta=worktree.branch,
-                        command=template(
-                            gate_cfg.verify_command if gate_cfg else None, worktree.path
-                        ),
-                    )
-                )
-
-        passed, after = {
-            "artifacts": ("passed its gate", "the gate has to run again after that"),
-            "checks": ("passed its checks", "its checks run again on the rebased branch"),
-            "none": ("is up for review", "it needs a fresh look after that"),
-        }[self.cfg.verdict]
-        self_review = self.cfg.github.self_review if self.cfg.github else None
-        for pull in pulls:
-            if self_review is not None and pull.verdict == "checks_self_review":
-                items.append(
-                    Item(
-                        key=f"self-review-{pull.number}",
-                        severity="attention",
-                        kind="pr",
-                        rank=12,
-                        title=f"#{pull.number} is waiting on its author's self-review",
-                        why=(
-                            f"{pull.verdict_detail}. Posting {self_review.comment} on the pull "
-                            "request clears it."
-                        ),
-                        since=pull.updated_ts,
-                        meta=pull.title,
-                        url=pull.url,
-                    )
-                )
-            if pull.bucket != "green":
-                continue
-            worktree = by_path.get(pull.worktree) if pull.worktree else None
-            base = pull.base or self.cfg.github.trunk
-            if pull.mergeable == "CONFLICTING":
-                items.append(
-                    Item(
-                        key=f"pr-{pull.number}",
-                        severity="stuck",
-                        kind="pr",
-                        rank=3,
-                        title=f"#{pull.number} {passed} but conflicts with {base}",
-                        why=(
-                            f"{base} moved underneath it. It cannot be merged until the "
-                            f"conflict is resolved, and {after}."
-                        ),
-                        since=pull.updated_ts,
-                        meta=pull.title,
-                        url=pull.url,
-                        command=(
-                            f"git -C {worktree.path} rebase origin/{base}" if worktree else None
-                        ),
-                    )
-                )
-            elif (
-                self.cfg.verdict == "artifacts"
-                and pull.behind_trunk is not None
-                and pull.behind_trunk >= self.cfg.github.behind_warn
-            ):
-                items.append(
-                    Item(
-                        key=f"pr-{pull.number}",
-                        severity="attention",
-                        kind="pr",
-                        rank=16,
-                        title=f"#{pull.number} passed its gate, {pull.behind_trunk} commits ago",
-                        why=(
-                            f"the gate passed on a tree {pull.behind_trunk} commits behind "
-                            f"{self.cfg.github.trunk}, so it says nothing about how the "
-                            "merged result behaves."
-                        ),
-                        since=pull.updated_ts,
-                        meta=pull.title,
-                        url=pull.url,
-                        command=template(gate_cfg.copy_command if gate_cfg else None, worktree.path)
-                        if worktree
-                        else None,
-                    )
-                )
-
-        for worktree in worktrees:
-            if worktree.verdict != "stale":
-                continue
-            pull = next((p for p in pulls if p.worktree == worktree.path), None)
-            if pull is None:
-                continue
-            items.append(
-                Item(
-                    key=f"gate-stale-{worktree.name}",
-                    severity="attention",
-                    kind="gate",
-                    rank=14,
-                    title=f"The gate artifact in {worktree.name} no longer matches the tree",
-                    why=worktree.verdict_detail + ". A stale artifact is not a pass.",
-                    meta=worktree.branch,
-                    url=pull.url,
-                    command=template(gate_cfg.copy_command if gate_cfg else None, worktree.path),
-                )
-            )
-
-        for pull in pulls:
-            if pull.bucket != "stale":
-                continue
-            items.append(
-                Item(
-                    key=f"pr-idle-{pull.number}",
-                    severity="attention",
-                    kind="pr",
-                    rank=30,
-                    title=f"#{pull.number} has not moved in {idle_days(pull, now):.0f} days",
-                    why=f"{behind_word(pull.behind_trunk, self.cfg.github.trunk)}, "
-                    f"{mergeable_word(pull.mergeable)}",
-                    since=pull.updated_ts,
-                    meta=pull.title,
-                    url=pull.url,
-                )
-            )
-
-        items.sort(key=lambda i: (i.rank, i.since if i.since is not None else float("inf")))
-        return items
 
 
 # -- joins and derivations --------------------------------------------------
@@ -1844,32 +1316,6 @@ def is_ready(pull: PullRequest, cfg: BoardConfig) -> bool:
     return behind is not None and behind < (cfg.github.behind_warn if cfg.github else 25)
 
 
-def release_command(pool: PoolConfig | None, key: str) -> str | None:
-    if pool is None or not pool.release_command:
-        return None
-    return " ".join(part.replace("{key}", key) for part in pool.release_command)
-
-
-def template(command: str | None, worktree: str) -> str | None:
-    if not command:
-        return None
-    return command.replace("{worktree}", worktree)
-
-
-def behind_word(behind: int | None, trunk: str) -> str:
-    if behind is None:
-        return f"its distance from {trunk} is unknown, because it has no local branch"
-    return f"{behind} commits behind {trunk}"
-
-
-def mergeable_word(state: str) -> str:
-    return {
-        "MERGEABLE": "no conflicts",
-        "CONFLICTING": "conflicts with trunk",
-        "UNKNOWN": "GitHub is still working out whether it merges",
-    }.get(state, state.lower())
-
-
 def _pool_summary(panel: Panel) -> dict:
     """Returns a further slots pool's busy, total and waiting counts."""
     data = panel.data or {}
@@ -1884,7 +1330,6 @@ def _pool_summary(panel: Panel) -> dict:
 
 
 def verdict_line(
-    items,
     ready,
     green_not_ready,
     waiters,
@@ -1894,14 +1339,8 @@ def verdict_line(
     unslotted_level="quiet",
     extra_pools=(),
 ) -> list[VerdictSegment]:
-    """Returns the summary line: what is stuck and what is ready to merge."""
-    stuck = [i for i in items if i.severity == "stuck"]
-    segments = [
-        VerdictSegment("bad", len(stuck), "stuck")
-        if stuck
-        else VerdictSegment("ok", None, "nothing is stuck")
-    ]
-    segments.append(VerdictSegment("ok" if ready else "idle", len(ready), "ready to merge"))
+    """Returns the summary line: what is ready to merge and how the lanes are used."""
+    segments = [VerdictSegment("ok" if ready else "idle", len(ready), "ready to merge")]
     if green_not_ready:
         segments.append(VerdictSegment("warn", len(green_not_ready), "green but not mergeable"))
     if waiters:
@@ -1933,13 +1372,6 @@ def verdict_line(
 def _slug(name: str) -> str:
     """Returns a pool name as a lowercase key fragment."""
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "pool"
-
-
-def fmt_mb(mb: float | None) -> str:
-    """Formats megabytes, switching to GB from 1024 MB."""
-    if mb is None:
-        return "—"
-    return f"{mb / 1024.0:.1f} GB" if mb >= 1024 else f"{round(mb)} MB"
 
 
 def fmt_short(seconds: float | None) -> str:

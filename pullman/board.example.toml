@@ -171,11 +171,6 @@ check_noise_seconds = 5.0
 # The labels a worktree must have a green artifact for before the board calls
 # it gated. An empty list means the board never claims anything is verified.
 # labels = ["test"]
-# Commands the board offers to copy. It never runs them. `{worktree}` expands to
-# the worktree's path. Leave them out and the board names the problem without
-# claiming to know how your project fixes it.
-# copy_command   = "make test   # in {worktree}"
-# verify_command = "bash scripts/verify-gate.sh --dir {worktree} test"
 # A gate that runs a fast or a full tier: the script answers whether a fast pass
 # is enough for a worktree, and only `tiered_labels` are judged by it. Leave
 # both out and every pass is a plain pass.
@@ -313,9 +308,6 @@ check_noise_seconds = 5.0
 # liveness decides whether a lease is real or leaked. Anything past `pid` and
 # `epoch` is shown as-is.
 # fields = ["pid", "epoch", "worktree"]
-# Offered for the operator to copy when a lease is found leaked. `{key}` is the
-# lease key. The board never runs it.
-# release_command = ["bash", "scripts/simulators.sh", "release", "--udid", "{key}"]
 
 # ---------------------------------------------------------------------------
 # Build work running outside the lane cap.

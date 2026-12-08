@@ -269,27 +269,6 @@ class LaneActivity:
 
 
 @dataclass(frozen=True)
-class Item:
-    """A computed thing a human has to decide about.
-
-    `command` is a shell command offered for the user to copy. The board never runs it.
-    """
-
-    key: str
-    severity: str
-    kind: str
-    rank: int
-    title: str
-    why: str
-    # An absolute epoch, never an age, so the payload and its ETag stay stable
-    # while the page recomputes ages each second.
-    since: float | None = None
-    meta: str | None = None
-    command: str | None = None
-    url: str | None = None
-
-
-@dataclass(frozen=True)
 class VerdictSegment:
     tone: str
     n: int | None

@@ -185,15 +185,6 @@ function makeFixture(calm) {
     snap.summary.verdict = snap.summary.verdict.map(seg =>
       seg.label === "ready to merge" ? Object.assign({}, seg, { n: ready.length, tone: ready.length ? "ok" : "idle" }) : seg);
     Object.assign(snap.panels.github.data, { verdict: mode, required_checks: [] });
-    const passed = mode === "checks" ? "passed its checks" : "is up for review";
-    const after = mode === "checks" ? "its checks run again on the rebased branch" : "it needs a fresh look after that";
-    snap.items = snap.items.filter(i => i.kind !== "pr" || !/conflicts/.test(i.title));
-    for (const p of snap.pulls.filter(p => p.bucket === "green" && p.mergeable === "CONFLICTING")) {
-      snap.items.unshift({ key: `pr-${p.number}`, severity: "stuck", kind: "pr", rank: 3,
-        title: `#${p.number} ${passed} but conflicts with ${p.base}`,
-        why: `${p.base} moved underneath it. It cannot be merged until the conflict is resolved, and ${after}.`,
-        since: p.updated_ts, meta: p.title, command: null, url: p.url });
-    }
   };
 
   if (calm) {
@@ -342,20 +333,13 @@ function makeFixture(calm) {
       },
       summary: {
         verdict: [
-          { tone: "ok", n: null, label: "nothing is stuck", sub: null, sub_since: null },
           { tone: "ok", n: 2, label: "ready to merge", sub: null, sub_since: null },
           { tone: "idle", n: null, label: "nobody is waiting", sub: null, sub_since: null },
           { tone: "accent", n: 1, label: "of 4 lanes running", sub: null, sub_since: null },
           { tone: "idle", n: 2, label: "building outside the cap", sub: null, sub_since: null },
         ],
-        stuck: [], ready: [412, 409], lanes_running: 1, lanes_total: 4, waiting: 0, unslotted: 2,
+        ready: [412, 409], lanes_running: 1, lanes_total: 4, waiting: 0, unslotted: 2,
       },
-      items: [
-        { key: "processes-remnants", severity: "attention", kind: "process", rank: 16,
-          title: "1 idle leftover is holding 382 MB",
-          why: "Each one is idle and has lost the caller that was waiting on it, so nothing will collect its output. Killing them frees the memory and affects nothing else.",
-          since: null, meta: "health-check", command: "kill 8199", url: null },
-      ],
       worktrees, pulls,
       branch_prs: Object.fromEntries(pulls.filter(p => p.branch).map(p => [p.branch, { number: p.number, url: p.url, title: p.title }])),
     };
@@ -473,65 +457,6 @@ function makeFixture(calm) {
     pr(331, "feat(web): drag-and-drop file upload", "feat/web-file-upload", {
       updated_ts: ago(d(51)), additions: 1620, deletions: 84, labels: ["web", "backend"], behind_trunk: 280,
       mergeable: "CONFLICTING", bucket: "stale" }),
-  ];
-
-  const items = [
-    { key: "processes-unslotted", severity: "stuck", kind: "process", rank: 4,
-      title: "5 builds are running outside the cap while the machine struggles",
-      why: "These builds hold no lane, so the cap never saw them and the lanes above read calm while they run. Machine overloaded: load 499 on 12 cores and memory pressure is critical. Uncapped builds are using about 4 of the 12 cores and holding 7.0 GB.",
-      since: null, meta: "streaming-export, cache-warmup, event-replay, audit-log, node",
-      command: "ps -Aww -o pid,ppid,pcpu,rss,command | sort -k3 -rn | head -20", url: null },
-    { key: "analyzer-lanes-lane-1-long", severity: "stuck", kind: "lane", rank: 5,
-      title: "Lane 1 of analyzer lanes is over budget and nothing in it is running",
-      why: "pid 44120 is past this pool's 3m mark and its whole process tree (2 process(es)) is using 0.0% CPU, with 4s of CPU time in total. That is what a wedged build looks like rather than a slow one. The deepest idle process under it is node (pid 44133), which is the one to kill: killing the wrapper holding the lane would leak the lane instead of freeing it.",
-      since: ago(m(6) + 12),
-      meta: "node node_modules/.bin/eslint --format=unix web/src",
-      command: "kill 44133", url: null },
-    { key: "lane-2-long", severity: "stuck", kind: "lane", rank: 5,
-      title: "Lane 2 is over budget and nothing in it is running",
-      why: "pid 39880 is past this pool's 30m mark and its whole process tree (3 process(es)) is using 0.0% CPU, with 31s of CPU time in total. That is what a wedged build looks like rather than a slow one. The deepest idle process under it is sccache (pid 41902), which is the one to kill: killing the wrapper holding the lane would leak the lane instead of freeing it.",
-      since: ago(m(41) + 30),
-      meta: "sccache /Users/dev/.rustup/bin/rustc --crate-name rocket_core",
-      command: "kill 41902", url: null },
-    { key: "gate-ci-cache-keys", severity: "stuck", kind: "gate", rank: 1,
-      title: "The gate in ci-cache-keys is red",
-      why: "the `lint` gate exited 1", since: null, meta: "fix/ci-cache-keys",
-      command: "bash scripts/check-gates.sh --dir " + wt("ci-cache-keys") + " test lint", url: null },
-    { key: "lease-databases-3", severity: "stuck", kind: "lease", rank: 2,
-      title: "A databases lease is held by a process that is gone",
-      why: "3 is leased to pid 29551, which is not running. Until it is released the device is unavailable to everything else.",
-      since: ago(h(3) + m(12)), meta: null,
-      command: "bash scripts/db-pool.sh release --slot 3", url: null },
-    { key: "pr-356", severity: "stuck", kind: "pr", rank: 3,
-      title: "#356 passed its gate but conflicts with main",
-      why: "main moved underneath it. It cannot be merged until the conflict is resolved, and the gate has to run again after that.",
-      since: ago(d(38)), meta: "feat(search): typo-tolerant search",
-      command: "git -C " + wt("fuzzy-search") + " rebase origin/main", url: "#" },
-    { key: "prrun-feat/tenant-accounts", severity: "stuck", kind: "prrun", rank: 4,
-      title: "#401 converge stopped: its base moved and now conflicts with it",
-      why: "Rebase the branch onto its base and resolve the conflict, then start a fresh converge rather than resuming this one.",
-      since: ago(h(2) + m(20)), meta: null, command: null, url: "#" },
-    { key: "lane-3", severity: "attention", kind: "lane", rank: 10,
-      title: "Lane 3 is held by a process that is gone",
-      why: "pid 31022 exited without releasing it. The next build to ask for a lane reclaims it automatically, so this only costs while nothing is building.",
-      since: ago(m(41) + 5), meta: "cargo-release · tenant-accounts", command: null, url: null },
-    { key: "waiter-40218", severity: "attention", kind: "queue", rank: 12,
-      title: "make check has been waiting for a lane",
-      why: "pid 40218 is number 1 in the queue at high priority.",
-      since: ago(m(12) + 40), meta: "fix/ui-sidebar-width", command: null, url: null },
-    { key: "gate-stale-tenant-accounts", severity: "attention", kind: "gate", rank: 14,
-      title: "The gate artifact in tenant-accounts no longer matches the tree",
-      why: "the `test` gate is stale: it ran 19 commits ago. A stale artifact is not a pass.",
-      since: null, meta: "feat/tenant-accounts",
-      command: "make check   # in " + wt("tenant-accounts"), url: "#" },
-    { key: "processes-remnants", severity: "attention", kind: "process", rank: 16,
-      title: "2 idle leftovers are holding 900 MB",
-      why: "Each one is idle and has lost the caller that was waiting on it, so nothing will collect its output. Killing them frees the memory and affects nothing else.",
-      since: null, meta: "rustc, health-check", command: "kill 61880 61989", url: null },
-    { key: "pr-idle-348", severity: "attention", kind: "pr", rank: 30,
-      title: "#348 has not moved in 44 days",
-      why: "190 commits behind main, conflicts with trunk", since: ago(d(44)),
-      meta: "fix(web): narrow screens — width caps + modal cleanup", command: null, url: "#" },
   ];
 
   const snap = {
@@ -706,17 +631,15 @@ function makeFixture(calm) {
     },
     summary: {
       verdict: [
-        { tone: "bad", n: 4, label: "stuck", sub: null, sub_since: null },
         { tone: "ok", n: 2, label: "ready to merge", sub: null, sub_since: null },
         { tone: "warn", n: 3, label: "waiting", sub: "worst", sub_since: ago(m(12) + 40) },
         { tone: "accent", n: 2, label: "of 4 lanes running", sub: null, sub_since: null },
         { tone: "bad", n: 5, label: "building outside the cap", sub: null, sub_since: null },
         { tone: "idle", n: null, label: "2/2 analyzer lanes busy", sub: "1 waiting", sub_since: null },
       ],
-      stuck: ["processes-unslotted", "lane-2-long", "gate-ci-cache-keys", "lease-databases-3", "pr-356"],
       ready: [412, 409], lanes_running: 2, lanes_total: 3, waiting: 3, unslotted: 9,
     },
-    items, worktrees, pulls,
+    worktrees, pulls,
     // Built as the snapshot builds it, so the shape cannot drift.
     branch_prs: Object.fromEntries(pulls.filter(p => p.branch).map(p => [p.branch, { number: p.number, url: p.url, title: p.title }])),
     todos: [

@@ -126,17 +126,9 @@ state.adopt(work / "state-a")
 board = Board(config.load(str(work / "board.toml")))
 p = board._trunk_red_panel(blocking=True)
 print("present", p.present, p.ok, p.title, p.data["trunk"], [c["id"] for c in p.data["claims"]], p.data["lead_enabled"])
-items = trunkred.items(time.time(), p.data["claims"], board.cfg.trunk, board.cfg.trunk_red.script)
-print("item", items[0].title, "alive" in items[0].why, "#77" in items[0].why, "on main" in items[0].why)
-print("command", items[0].key, items[0].command)
-ci = trunkred.items(time.time(), [{"id": "ci-ci", "status": "suspected", "half": "CI", "targets": []}], "main", "s")
-print("ownerless", "owner" in ci[0].why, "  " in ci[0].why)
 PY
 )
 expect "present True True main red main ['ios-a'] False" "open claims come through the script, a fixed or malformed one never does"
-expect "item main is red: ios: T/testA True True True" "and each open claim is an item at the top of the board, naming the trunk"
-expect "command trunk-red-ios-a python3 scripts/trunk-red.py show ios-a" "offering the configured script's own show command"
-expect "ownerless False False" "a claim with no owner session, as CI's are, says nothing about one"
 
 echo "== the built-in script reads GitHub CI =="
 mkdir -p "$WORK/bin"

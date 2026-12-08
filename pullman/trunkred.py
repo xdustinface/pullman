@@ -1,4 +1,4 @@
-"""Breakages claimed on the trunk: the stuck items the board shows, and the lead that fixes them.
+"""Breakages claimed on the trunk, and the lead that fixes them.
 
 Claims come from the repo's `[trunk_red] script`, read through `providers.trunkred`.
 With `[trunk_red] lead = true` the board keeps one lead session alive while any claim
@@ -17,11 +17,7 @@ from pathlib import Path
 
 from . import account_moves, attention, backends, sessions, workflow
 from .actions import claude, common, pr_sessions, work
-from .model import Item
 from .providers import write_json
-
-# Mirrors the record's script: past this a confirmed claim stops waiving anything.
-CONFIRMED_TTL_SECONDS = 48 * 3600
 
 TICK_SECONDS = 30.0
 # Silence at the prompt needed before the lead counts as resting, so a pause
@@ -41,65 +37,6 @@ SWEEP_EVERY_SECONDS = 300.0
 RECORD = "trunk-red.json"
 # The record's name before the rename, read until publication while the new one is missing.
 OLD_RECORD = "dev-red.json"
-
-
-# -- the items at the top of the board ------------------------------------------
-
-
-def _checks(claim: dict) -> str:
-    targets = claim.get("targets") or []
-    if any(t.get("kind") == "compile" for t in targets):
-        return f"{claim.get('half')} does not compile"
-    names = [t.get("target", "?") for t in targets]
-    return f"{claim.get('half')}: " + ", ".join(names)
-
-
-def items(now: float, claims: list[dict], trunk: str, script: str) -> list[Item]:
-    """One stuck item per open claim on `trunk`, each offering `script show <id>`."""
-    out = []
-    for claim in claims:
-        alive = bool(claim.get("owner_alive"))
-        # A claim read from CI has no owner session, so it says nothing about one.
-        owned = "owner_alive" in claim
-        owner = f"Its owner session is {'alive' if alive else 'gone'}." if owned else ""
-        fix = f"Fix PR #{claim['fix_pr']}. " if claim.get("fix_pr") else ""
-        checks = _checks(claim)
-        if claim.get("status") == "suspected":
-            title = f"{trunk} may be red: {checks}"
-            why = (
-                f"Claimed, not yet reproduced on {trunk}. {owner} Other branches are not "
-                "to fix it, and no gate waives it until it is confirmed."
-            )
-            if owned and not alive:
-                why += " A claim whose owner is gone is free for the next session to take."
-        elif now - (claim.get("confirmed_at") or now) > CONFIRMED_TTL_SECONDS:
-            title = f"{trunk} is red and its fix is overdue: {checks}"
-            why = (
-                f"{fix}Confirmed over {CONFIRMED_TTL_SECONDS // 3600}h ago and still unfixed, "
-                f"so gates no longer waive it and every branch reaching it fails again. {owner}"
-            )
-        else:
-            title = f"{trunk} is red: {checks}"
-            why = (
-                f"{fix}Confirmed on {trunk}. Gates waive a claimed test or hook and pause a half "
-                f"that cannot compile, so nobody fixes it on their own branch. {owner}"
-            )
-        why = " ".join(why.split())
-        issue = f" · issue #{claim['issue']}" if claim.get("issue") else ""
-        out.append(
-            Item(
-                key=f"trunk-red-{claim['id']}",
-                severity="stuck",
-                kind="trunk-red",
-                rank=0,
-                title=title,
-                why=why,
-                since=claim.get("created_at"),
-                meta=claim["id"] + issue,
-                command=f"python3 {script} show {claim['id']}",
-            )
-        )
-    return out
 
 
 # -- what the board remembers between ticks -------------------------------------

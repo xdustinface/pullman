@@ -338,8 +338,6 @@ full = load("""name = "rocket"
 run = "make check"
 dir = ".checks"
 labels = ["unit", "lint"]
-copy_command = "make check  # in {worktree}"
-verify_command = "make verify {worktree}"
 tier_script = "tools/tier.sh"
 tiered_labels = ["unit"]
 push_subset_label = "lint"
@@ -347,7 +345,7 @@ blocked_exit = 75
 superseded_exit = 76
 """)
 g = full.gate
-print("full", g.run, g.dir, g.labels, g.copy_command, g.verify_command, g.tier_script == (work / "repo").resolve() / "tools/tier.sh", g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit)
+print("full", g.run, g.dir, g.labels, g.tier_script == (work / "repo").resolve() / "tools/tier.sh", g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit)
 print("full on", features.of(full)["gate"])
 plain = load("name = \"rocket\"\n[gate]\nlabels = [\"test\"]\n")
 g = plain.gate
@@ -368,7 +366,7 @@ for bad in ("blocked_exit = 0", "blocked_exit = \"70\"", "labels = \"unit\"", "r
     except config.ConfigError:
         print("refused")
 ')
-expect "full make check .checks ('unit', 'lint') make check  # in {worktree} make verify {worktree} True ('unit',) lint 75 76" "every [gate] key is read"
+expect "full make check .checks ('unit', 'lint') True ('unit',) lint 75 76" "every [gate] key is read"
 expect "full on True" "and a run command turns on the Run gate button"
 expect "plain None .gate-runs ('test',) None () None None None" "unset tier and exit keys mean plain pass and fail"
 expect "plain on False True" "a gate with no run command draws no Run gate button, but its labels still give verdicts"
@@ -817,7 +815,7 @@ expect "hooks pushed ('unverified', None)" "one recorded by a push does not"
 expect "ios fast ('verified', 'fast')" "a fast ios pass on a tree that needs no more verifies, as a fast tier"
 expect "android full ('verified', 'full')" "an android pass with no tier counts as full"
 expect "red ('failed', 'full')" "a non-zero exit fails"
-expect "today gate_dir is now [gate] dir, gates is now [gate] labels, gate_command is now [gate] copy_command, verify_command is now [gate] verify_command" \
+expect "today gate_dir is now [gate] dir, gates is now [gate] labels" \
 	"the same file with its gate keys still under [worktrees] is refused, naming where each moved"
 expect "codes 70 71" "and a run exiting 70 reads as blocked and 71 as superseded, as before"
 expect "trunk_red scripts/dev-red.py True (('ROCKET_DEV_RED', '1'),) artifacts" \
@@ -936,9 +934,7 @@ for p in snap["pulls"]:
 data = snap["panels"]["github"]["data"]
 print("panel", data["verdict"], data["required_checks"], snap["project"]["trunk_patterns"])
 print("features", snap["features"]["gate_verdicts"], snap["features"]["check_verdicts"])
-print("items", [i["title"] for i in snap["items"] if "conflicts" in i["title"]])
-print("self_review items", [i["title"] for i in snap["items"] if "self-review" in i["title"]])
-print("self_review why", next((i["why"] for i in snap["items"] if i["key"] == "self-review-31"), None))
+print("self_review why", next((p["verdict_detail"] for p in snap["pulls"] if p["number"] == 31), None))
 print("self_review comment", snap["project"]["self_review_comment"], snap["project"]["viewer"])
 board.close()
 '
@@ -956,7 +952,6 @@ expect "29 checks_passed green - False" "a conflict is never ready"
 expect "30 checks_failed stale ci/legacy False" "a commit status counts as a check, and a quiet pull request without a pass goes stale"
 expect "panel checks [] []" "the merge queue panel says where its verdict comes from"
 expect "features False True" "and the snapshot turns on the check verdicts alone"
-expect "items ['#29 passed its checks but conflicts with main']" "a conflicting green pull request is named for its checks, not a gate"
 if grep -q -- "--author @me" "$WORK/gh-args"; then pass "author is passed to gh pr list in the one call"; else fail "gh never got --author: $(cat "$WORK/gh-args")"; fi
 : >"$WORK/gh-args"
 
@@ -978,14 +973,12 @@ expect "34 checks_passed active - False" "changes requested mean work is left, s
 expect "35 checks_failed active PR Hygiene False" "a self-review check that failed still shows as a failure"
 expect "36 checks_passed green - False" "a draft does not wait on a self-review"
 expect "37 checks_self_review green - False" "another author's pull request waits on its self-review too"
-expect "self_review items [\"#37 is waiting on its author's self-review\", \"#31 is waiting on its author's self-review\"]" \
-	"a pull request waiting on a self-review is listed for attention, whoever wrote it"
 expect "self_review comment /self-reviewed dev" "and the page is given the comment its button posts and the login gh posts as"
-expect "self_review why every check passed on the head commit, and PR Hygiene waits on the author's self-review. Posting /self-reviewed on the pull request clears it." \
-	"its entry says what passed and what clears it"
+expect "self_review why every check passed on the head commit, and PR Hygiene waits on the author's self-review" \
+	"its card says what passed and what it waits on"
 
 OUT=$(board_of $'required_checks = ["unit"]\n[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nwaiting_label = "waiting-self-review"')
-expect "self_review why the required checks (unit) passed on the head commit, and PR Hygiene waits on the author's self-review. Posting /self-reviewed on the pull request clears it." \
+expect "self_review why the required checks (unit) passed on the head commit, and PR Hygiene waits on the author's self-review" \
 	"and with required checks, it names those rather than claiming every check passed"
 
 OUT=$(EXTRA=$'[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nwaiting_label = "waiting-self-review"' GH_PULLS="$WORK/pulls.json" GH_ARGS="$WORK/gh-args" PATH="$WORK/bin:$PATH" TMPDIR="$WORK" py '
@@ -1086,7 +1079,6 @@ expect "25 none active - False" "changes requested keep it in progress"
 expect "26 none green - False" "a review GitHub still requires holds it back"
 expect "27 none active - False" "a draft stays in progress"
 expect "features False False" "and both verdict features are off"
-expect "items ['#29 is up for review but conflicts with main']" "a conflict is named for the review it awaits"
 
 OUT=$(board_of $'verdict = "artifacts"\n[gate]\nlabels = ["test"]')
 expect "21 no_worktree active - False" "artifacts: GitHub checks are not the verdict, and no worktree means no gate state"
