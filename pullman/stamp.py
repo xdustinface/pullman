@@ -120,7 +120,16 @@ def run(args: argparse.Namespace) -> int:
         _merge_result(record, Path(args.result))
     try:
         target.parent.mkdir(exist_ok=True)
+    except OSError as exc:
+        _say(f"cannot write {target}: {exc}")
+        return 1
+    # The exclude only keeps the worktree clean. A common git dir the run cannot write
+    # must not cost the record.
+    try:
         _exclude(root, target)
+    except OSError as exc:
+        _say(f"cannot add {target.parent.name}/ to info/exclude: {exc}")
+    try:
         write_json(target, record, pretty=True)
     except OSError as exc:
         _say(f"cannot write {target}: {exc}")
