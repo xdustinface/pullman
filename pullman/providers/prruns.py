@@ -15,6 +15,8 @@ from pathlib import Path
 from . import pid_alive
 
 SCHEMA = 1
+# Where a run record lives in its worktree, newest name first.
+RUN_DIRS = (".pr-runs", ".converge-runs")
 MAX_BLOCKERS = 8
 MAX_QUESTIONS = 4
 # How a `base-broken` stop names the claims holding it in `pending`.
@@ -47,16 +49,23 @@ def _epoch(value: object) -> float | None:
         return None
 
 
+def record_paths(worktree_path: str | Path, branch: str) -> list[Path]:
+    """The paths a branch's run record may sit at, the one `pullman stamp` writes first.
+
+    A branch's `/` becomes `__`, since a file name cannot hold it.
+    """
+    slug = branch.replace("/", "__")
+    return [Path(worktree_path) / directory / f"{slug}.json" for directory in RUN_DIRS]
+
+
 def load(worktree_path: str, branch: str, worktree_tree_hash: str | None) -> dict | None:
     """Returns the normalised run view for one branch, or None when it has no artifact.
 
     `worktree_tree_hash` is None for a dirty tree. `.converge-runs` is read as a
     fallback directory name for the same artifact.
     """
-    slug = branch.replace("/", "__")
     raw = None
-    for directory in ("pr-runs", "converge-runs"):
-        path = Path(worktree_path) / f".{directory}" / f"{slug}.json"
+    for path in record_paths(worktree_path, branch):
         try:
             raw = json.loads(path.read_text("utf-8"))
             break
