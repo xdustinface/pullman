@@ -589,6 +589,11 @@ line() { sed -n "$1p" <<<"$out"; }
 
 out="$(cd "$LOCAL" && pullman stop 2>&1)"
 [ $? = 0 ] && ! kill -0 "$SERVER" 2>/dev/null && pass "stop ends it" || fail "stop: $out"
+began=$SECONDS
+out="$(cd "$LOCAL" && pullman restart 2>&1)"
+rc=$?
+[ "$rc" = 4 ] && [ $((SECONDS - began)) -lt 15 ] && printf '%s' "$out" | contains "nothing to restart" &&
+    pass "restart with no board running says so promptly" || fail "restart with no board: $rc $out"
 
 
 section "request converge asks the running board, as the card's button does"

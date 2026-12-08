@@ -31,6 +31,8 @@ NAMES = ("init", "doctor", "context", "locate", "open", "stop", "restart", "requ
 STOP_WAIT_SECONDS = 10.0
 # How long `restart` waits for a board to ask, and for it to come back.
 RESTART_WAIT_SECONDS = 60.0
+# How long a board that is mid-restart may hold no lock before it counts as not running.
+RESTART_GAP_SECONDS = 5.0
 
 MODE_HINTS = {
     "default": "asks before editing files or running commands",
@@ -671,7 +673,7 @@ def restart_board(args: argparse.Namespace) -> int:
     deadline = time.monotonic() + RESTART_WAIT_SECONDS
     try:
         # A board in the middle of a restart holds no lock, so it is waited for.
-        held = _await_board(state_dir, deadline)
+        held = _await_board(state_dir, min(deadline, time.monotonic() + RESTART_GAP_SECONDS))
         if held is None:
             _say(f"no board named {cfg.name} is running, so there is nothing to restart")
             return NO_BOARD
