@@ -21,12 +21,12 @@ Three rules hold throughout:
 
 `$ARGUMENTS` may hold a pull request number, such as `123` or `#123`, and a merge method: `--squash`, `--merge` or `--rebase`. The method may come without a number.
 
-Without a number, use the pull request that `/pullman:check` reviewed most recently in this conversation, taken from its `PR #<number>: <title>` header. Only a check that ran in this conversation counts, never a pull request that was only mentioned. Say which pull request you are merging and restate that review's verdict before doing anything else.
+Without a number, use the pull request reviewed most recently in this conversation. Only a review that ran in this conversation counts, never a pull request that was only mentioned. Say which pull request you are merging and restate that review's verdict before doing anything else.
 
-- If that verdict was `ADDRESS FIRST`, do not merge. List its blockers and ask the user to confirm or pass the number.
+- If that review's verdict was `ADDRESS FIRST`, or it found other findings it says must be fixed before merging, do not merge. List its blockers and ask the user to confirm or pass the number.
 - If commits landed on the branch after that review, say the review no longer covers the head and ask before merging.
 
-Without a number and without such a review, stop and say: "Usage: `/pullman:merge <pr-number> [--squash|--merge|--rebase]`. No number was given and no `/pullman:check` ran in this conversation."
+Without a number and without such a review, stop and say: "Usage: `/pullman:merge <pr-number> [--squash|--merge|--rebase]`. No number was given and no pull request was reviewed in this conversation."
 
 ## Step 1: Read the pull request and the repository
 
