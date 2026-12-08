@@ -127,19 +127,22 @@ See [Configuration](docs/configuration.md) for every section.
 
 ## The Claude Code plugin
 
-Pullman ships the skills its buttons type as a Claude Code plugin. Each skill in `plugin/skills/` runs as `/pullman:<name>`. Install it from your clone:
+Pullman ships the skills its buttons and its New dialog type as a Claude Code plugin. Each skill in `plugin/skills/` runs as `/pullman:<name>`. Install it from your clone:
 
 ```bash
 claude plugin marketplace add ~/pullman
 claude plugin install pullman@pullman
 ```
 
-Its skills are namespaced, so they never clash with your own. Point the buttons at them:
+Its skills are namespaced, so they never clash with your own. Point the buttons and new work at them:
 
 ```toml
 [actions]
 rebase = "/pullman:rebase {base}"
 fix = "/pullman:fix"
+
+[work]
+prefix = "/pullman:pr "
 ```
 
 The skills read the project's trunk and gate with `pullman context --json`, so they need a `pullman` command on your `PATH` (`pipx install ~/pullman` or the `bin/pullman` link above).
