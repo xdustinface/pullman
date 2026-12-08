@@ -1434,7 +1434,10 @@ try:
 except ActionError as exc:
     if str(exc) != "zmx is not installed, so the board cannot hold sessions":
         raise SystemExit("the terminal launch was refused with " + str(exc))
-back.stop()
+parked = pr_sessions.park_sessions(engine, lambda s: s.pr == "12" and s.kind != sessions.WORK_KIND, board)
+if parked != ["rocket-pr-12"] or board.running("rocket-pr-12") is not None:
+    raise SystemExit("the pull request park ended " + repr(parked))
+pr_sessions.end_session(engine, "rocket-pr-12", board)
 print("ok")'
 
 section "the recorded fixtures against the installed Codex's schema"

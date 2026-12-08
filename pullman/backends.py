@@ -440,6 +440,9 @@ class ZmxBackend(PoolPolicy):
         return ["bash", "-lc", command]
 
     def kill(self, name: str) -> None:
+        # Without zmx no terminal holds the session, so there is nothing to end.
+        if not self.available():
+            return
         self._run("kill", name, "--force")
         self.invalidate()
 
