@@ -105,6 +105,14 @@ function prNumber(number) {
     + ` title="Copy #${number}" aria-label="Copy #${number}">${COPY_GLYPH}</button>`;
 }
 
+/* Whether a green gate pass ran too many commits behind the trunk to say anything about
+   the merged result. */
+function passTooOld(pr) {
+  const warn = (panel("github").data || {}).behind_warn;
+  return feature("gate_verdicts") && pr.bucket === "green" && pr.mergeable !== "CONFLICTING"
+    && pr.behind_trunk != null && warn != null && pr.behind_trunk >= warn;
+}
+
 // `note` is a line under the title, such as why the pull request waits on the reader.
 function prCard(pr, extraClass, note) {
   // The whole card opens the pull request. Links inside it stop the click, so they
@@ -127,9 +135,12 @@ function prCard(pr, extraClass, note) {
         foldedRows(pr.number, false)}</div>`;
   }
   const tone = VERDICT_TONE[pr.verdict] || "idle";
-  const behind = pr.behind_trunk == null ? "" : `${pr.behind_trunk} behind`;
-  // A conflict has its own badge and is not repeated here.
-  const state = [verdictWord(pr), behind,
+  const behind = pr.behind_trunk == null ? ""
+    : passTooOld(pr)
+    ? `<span class="t-warn" title="The gate passed this far behind ${esc(pr.base || "the trunk")}, too far to say how the merged result behaves.">${pr.behind_trunk} behind</span>`
+    : `${pr.behind_trunk} behind`;
+  // A conflict has its own badge and is not repeated here. `behind` is markup already.
+  const state = [esc(verdictWord(pr)), behind,
                  pr.mergeable === "UNKNOWN" ? "merge state computing" : ""]
     .filter(Boolean).join(" · ");
   const wf = wfDisplay(pr.number);
@@ -144,7 +155,7 @@ function prCard(pr, extraClass, note) {
     ${branchLine(pr)}
     ${wfStrip(pr.number)}
     ${foldedRows(pr.number)}
-    ${state ? `<div class="st t-${tone}">${esc(state)}</div>` : ""}
+    ${state ? `<div class="st t-${tone}">${state}</div>` : ""}
     ${cardChecks(pr)}
     <div class="foot">${stalled ? `<span class="chip accent" title="Its sessions have all been sitting at their prompt this long. Opening it does not reset this — only firing a prompt, or the session starting work again, does.">waiting ${ageSpan(stalled, "waitchip", true)}</span>` : ""}<span class="chip mono">+${pr.additions} −${pr.deletions}</span>
       <span class="chip mono">${ageSpan(pr.updated_ts, "", true)}</span>

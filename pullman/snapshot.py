@@ -19,6 +19,7 @@ from . import (
     conversations,
     coordinator,
     features,
+    labels,
     lanes,
     platforms,
     sessions,
@@ -762,7 +763,10 @@ class Board:
         return entry.value or {}
 
     def _interesting(self, trees: list[dict]) -> list[str]:
-        """Returns the worktrees worth a status call: those with a PR or a lane record."""
+        """Returns the worktrees worth a status call.
+
+        Those are the ones with a PR, a lane record or a work card's labelled branch.
+        """
         by_branch = {t.get("branch"): t["path"] for t in trees if t.get("branch")}
         wanted: list[str] = []
         pulls = self.cache.peek("github") or None
@@ -783,6 +787,11 @@ class Board:
         if not wanted:
             # Nothing points anywhere yet, so fall back to every worktree.
             wanted = [t["path"] for t in trees]
+        else:
+            for card in self._work_cards():
+                path = by_branch.get(labels.work_branch(card))
+                if path and path not in wanted:
+                    wanted.append(path)
         return wanted[:MAX_CLEAN_CHECKS]
 
     # -- pull requests -----------------------------------------------------
@@ -961,13 +970,17 @@ class Board:
             "merge": self.cfg.coordinator.merge,
         }
 
-    def _todos_view(self) -> list[dict]:
-        """Returns the saved prompts, each stamped with whether its session is live."""
+    def _work_cards(self) -> list[dict]:
+        """Returns the saved prompts, or none when their file is unreadable."""
         # An unreadable card file draws as empty. The board log and any change to it say why.
         try:
-            items = todos.load()
+            return todos.load()
         except UnreadableState:
-            items = []
+            return []
+
+    def _todos_view(self) -> list[dict]:
+        """Returns the saved prompts, each stamped with whether its session is live."""
+        items = self._work_cards()
         live = {s.name for s in self._sessions_live()}
         for item in items:
             item["running"] = bool(item.get("session")) and item["session"] in live

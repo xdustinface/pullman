@@ -3638,11 +3638,40 @@ if attribute(work, two) != "8":
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\ntopic=fix/a-thing\n")
 if attribute(work, branchy) is not None:
     raise SystemExit("a topic that happens to read like a branch must fold nothing")
+
+# A work card with no pull request shows what its own worktree waits on: the branch its
+# session labelled, read like a pull request's run.
+import json, os
+tree = pathlib.Path(tempfile.mkdtemp())
+(tree / ".pr-runs").mkdir()
+def stamp(phase):
+    (tree / ".pr-runs" / "feat__plan.json").write_text(json.dumps(
+        {"schema": 1, "branch": "feat/plan", "stage": "pr", "phase": phase, "stop": None,
+         "owner_pid": os.getpid(), "tree_hash": "t1"}))
+cards = [{"id": work.pr, "session": work.name}, {"id": "ffffffffffff", "session": None}]
+def worktree(verdict):
+    return [{"path": str(tree), "branch": "feat/plan", "tree_hash": "t1", "verdict": verdict,
+             "verdict_detail": "the `lint` gate exited 1"}]
+waits = workflow_poll.work_waits
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=feat/plan\ntopic=t\n")
+stamp("awaiting-approval")
+if waits(cards, worktree("verified"), {}) != {work.pr: {"plan": True}}:
+    raise SystemExit("a /pr plan waiting for approval must reach its work card")
+stamp("implementing")
+if waits(cards, worktree("failed"), {}) != {work.pr: {"verdict": "failed", "detail": "the `lint` gate exited 1"}}:
+    raise SystemExit("a failed gate in the card's worktree must reach the card, with its detail")
+if waits(cards, worktree("verified"), {}):
+    raise SystemExit("a worktree waiting on nothing must say nothing")
+if waits(cards, worktree("failed"), {"9": {"number": 9, "branch": "feat/plan"}}):
+    raise SystemExit("a worktree with an open pull request leaves it to that card")
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=feat/other\ntopic=t\n")
+if waits(cards, worktree("failed"), {}):
+    raise SystemExit("another branch's worktree is not the card's")
 print("ok")
 PROBE
 )
 if [ "$OUT" = "ok" ]; then
-    pass "a labelled work session is attributed to its pull request, stamp time and all"
+    pass "a labelled work session is attributed to its pull request, stamp time and all, and an unattributed card hears what its worktree waits on"
 else
     fail "work-session attribution: $OUT"
 fi
@@ -3874,6 +3903,57 @@ PY
     pass "the worktree fleet is read off the poll, and an empty scan is not banked"
 else
     fail "worktree panel: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
+fi
+
+# A work card's worktree has no pull request and no lane, yet its gate verdict reaches the card,
+# so the cleanliness scan must cover the branch the card's session labelled.
+if OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1
+import pathlib, sys, tempfile, time
+from pullman import config, labels, sessions, state, todos, workflow, workflow_poll
+from pullman.cache import Entry
+from pullman.snapshot import Board
+
+cfg = config.load(pathlib.Path(sys.argv[1]))
+state.adopt(pathlib.Path(tempfile.mkdtemp()))
+labels.LABELS_DIR = pathlib.Path(tempfile.mkdtemp())
+board = Board(cfg)
+
+trees = [{"path": f"/w/{b}", "branch": f"feat/{b}", "head": "h", "detached": False}
+         for b in ("pr", "plan", "idle")]
+board.worktrees.read = lambda: {"worktrees": trees}
+asked = []
+def cleanliness(paths):
+    asked.extend(paths)
+    return {p: {"clean": False, "dirty": False, "untracked": True, "error": None} for p in paths}
+board.worktrees.cleanliness = cleanliness
+board.cache._entries["github"] = Entry(value={"pulls": [{"headRefName": "feat/pr"}]}, ts=time.time())
+
+card = todos.add("plan the thing")
+todos.mark_started(card["id"], "board-work-x")
+workflow.set_claude_id(card["id"], sessions.WORK_KIND, "conv-scan")
+(labels.LABELS_DIR / "conv-scan").write_text("activity=pr\nbranch=feat/plan\ntopic=t\n")
+idle = todos.add("never started")
+
+snap = board.snapshot(blocking=True)
+board.close()
+bad = []
+if sorted(asked) != ["/w/plan", "/w/pr"]:
+    bad.append(f"the scan asked for {sorted(asked)}, not the pull request's and the work card's trees")
+judged = {w["branch"]: w for w in snap["worktrees"]}
+if "not been read" in judged["feat/plan"]["verdict_detail"]:
+    bad.append("the work card's worktree was judged without its cleanliness")
+if labels.work_branch(idle) or labels.work_branch({"id": card["id"]}):
+    bad.append("a card with no session must name no branch")
+if workflow_poll.work_waits(snap["todos"], snap["worktrees"], {}):
+    bad.append("an unverified worktree must put nothing on the card")
+if bad:
+    sys.exit("; ".join(bad))
+print("ok")
+PY
+    ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
+    pass "a work card's labelled worktree is scanned, so its gate verdict can reach the card"
+else
+    fail "work card scan: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
 fi
 
 # A restart finds every merged pull request's sessions at once, one GitHub read each.

@@ -662,6 +662,20 @@ JS
 	expect "stacked declined 1 1 true" "a stacked draft asks first, naming its base, and declining sends nothing"
 	expect 'stacked confirmed 2 /api/pr/ready {"pr":"412"} /api/pr/ready {"pr":"412"}' "and confirming marks it ready"
 
+	too_old() {
+		page_js - --search "$1" 2>&1 <<'JS'
+STATE = makeFixture(false);
+const warned = n => /<span class="t-warn"[^>]*>\d+ behind<\/span>/.test(prCard(STATE.pulls.find(p => p.number === n)));
+console.log("old", warned(403));
+console.log("fresh", warned(409));
+JS
+	}
+	OUT=$(too_old '?fixture=1')
+	expect "old true" "a gate pass too many commits behind the trunk shows its distance as a warning"
+	expect "fresh false" "a pass close to the trunk does not"
+	OUT=$(too_old '?fixture=1&verdict=checks')
+	expect "old false" "checks run on the merged result, so their pass is never called too old"
+
 	draw_unread() {
 		page_js - 2>&1 <<'JS'
 STATE = { project: { repo: "acme/rocket", trunk: "dev" }, features: {}, pulls: [] };
@@ -1089,7 +1103,7 @@ if have node "the verdict cannot be drawn"; then
 		page_js - --search "$1" 2>&1 <<'JS'
 STATE = makeFixture(false);
 renderQueueColumns();
-const cards = id => [...el(id).innerHTML.matchAll(/prnum">#(\d+)<\/span>[\s\S]*?(?:<div class="st t-(\w+)">([^<]*)<\/div>)?\s*(?:<div class="checks">[\s\S]*?)?<div class="foot"/g)]
+const cards = id => [...el(id).innerHTML.matchAll(/prnum">#(\d+)<\/span>[\s\S]*?(?:<div class="st t-(\w+)">([\s\S]*?)<\/div>)?\s*(?:<div class="checks">[\s\S]*?)?<div class="foot"/g)]
   .map(m => `#${m[1]} ${m[2] || "-"} ${(m[3] || "").split(" · ").filter(w => !/behind|computing/.test(w)).join(" · ") || "-"}`);
 console.log("review|" + cards("b-ready").join("|"));
 console.log("active|" + cards("b-active").join("|"));
@@ -1097,20 +1111,20 @@ console.log("sum", JSON.stringify(el("mq-sum").textContent), el("mq-caveat").hid
 JS
 	}
 	OUT=$(draw_verdict '?fixture=1&verdict=checks')
-	expect "review|#412 ok checks passing · approved|#409 ok checks passing|#401 ok checks passing|#410 ok checks passing · review required" \
+	expect "review|#412 ok checks passing · approved|#409 ok checks passing|#403 ok checks passing|#401 ok checks passing|#410 ok checks passing · review required" \
 		"checks: passing pull requests wait in Review, worded with their checks and review"
 	expect "active|#405 bad checks failing (unit (node 20)) · changes requested|#415 warn checks running|#407 idle no checks" \
 		"failing, running and missing checks sit in progress, a failure naming its check"
-	expect 'sum "2 passing — none reviewed yet" false Green here means every GitHub check passed on the head commit. A pull request with no checks is never green.' \
+	expect 'sum "3 passing — none reviewed yet" false Green here means every GitHub check passed on the head commit. A pull request with no checks is never green.' \
 		"and the banner says the checks decide"
 	OUT=$(draw_verdict '?fixture=1&verdict=none')
-	expect "review|#412 idle approved|#409 idle -|#401 idle -|#415 idle -|#410 idle review required|#407 - -" \
+	expect "review|#412 idle approved|#409 idle -|#403 idle -|#401 idle -|#415 idle -|#410 idle review required|#407 - -" \
 		"none: every pull request up for review waits in Review"
 	expect "active|#405 idle changes requested" "and one with changes requested stays in progress"
 	expect 'sum "" false Nothing verifies a pull request on this board: one up for review waits in Review, and a draft or one with changes requested stays in progress.' \
 		"and the banner says nothing verifies one"
 	OUT=$(draw_verdict '?fixture=1')
-	expect "review|#412 ok gated|#409 ok gated" "artifacts: only gated pull requests wait in Review, as before"
+	expect "review|#412 ok gated|#409 ok gated|#403 ok gated" "artifacts: only gated pull requests wait in Review, as before"
 	expect 'sum "2 gated — none reviewed yet" false Green here means a local gate artifact matches this exact tree. GitHub checks are shown but are not the source of truth.' \
 		"and the banner speaks of the gate"
 	OUT=$(page_js - 2>&1 <<'JS'
@@ -1296,16 +1310,16 @@ show("back");
 JS
 	}
 	OUT=$(draw_review '?fixture=1')
-	expect 'off false "To review 2" false Review false 412,409' "the switch names how many wait on review, and the queue is drawn as usual"
+	expect 'off false "To review 2" false Review false 412,409,403' "the switch names how many wait on review, and the queue is drawn as usual"
 	expect 'on false "Show queue" true To review true 431,427' "switched on, the columns become one list of the pull requests waiting on review"
 	expect 'why true "2 waiting on your review" 2' "each card says whose it is and why it waits, and the header counts them"
 	expect 'search false "Show queue" true To review true 427' "search narrows the review list"
 	expect "nomatch true" "and says when nothing in it matches"
 	expect "escaped true" "the note is escaped"
 	expect "empty true" "an empty review list says nothing is waiting"
-	expect 'back false "To review 0" false Review false 412,409' "switched off, the columns come back"
+	expect 'back false "To review 0" false Review false 412,409,403' "switched off, the columns come back"
 	OUT=$(draw_review '?fixture=1&features=github')
-	expect 'off true "To review 0" false Review false 412,409' "a board without [review] draws no switch"
+	expect 'off true "To review 0" false Review false 412,409,403' "a board without [review] draws no switch"
 fi
 
 section "examples/review-self-reviewed.py: approved by the bot and self-reviewed by the author"

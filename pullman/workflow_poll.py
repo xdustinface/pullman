@@ -26,7 +26,7 @@ from . import (
 from .account_mover import advance_account_move
 from .actions.claude import session_agent
 from .actions.common import ActionError, reap_detached
-from .providers import UnreadableState
+from .providers import UnreadableState, prruns
 
 MAINTENANCE_INTERVAL = 300.0
 # Small, since each read mostly waits on a subprocess on an already busy machine.
@@ -98,7 +98,8 @@ def poll(server) -> dict:
     Pane text is captured only for review sessions with no verdict for the current head yet.
     """
     maintain(server)
-    pulls = server.board.snapshot().get("pulls") or []
+    snap = server.board.snapshot()
+    pulls = snap.get("pulls") or []
     engine = backends.current()
     live: dict[str, str] = {}
     converge: dict[str, str] = {}
@@ -194,6 +195,7 @@ def poll(server) -> dict:
         "busy": sorted(busy),
         "work_attention": work_attention,
         "work_folded": folded,
+        "work_waits": work_waits(snap.get("todos") or [], snap.get("worktrees") or [], by_pr),
         "account_move": account_move,
         "account_watch": account_auto.report(server),
     }
@@ -222,6 +224,30 @@ def quiet_run_state(cid: str | None, now: float) -> str:
     if written is not None and now - written >= CONVERGE_STALL_SECONDS:
         return "stalled"
     return "running"
+
+
+def work_waits(cards: list[dict], worktrees: list[dict], by_pr: dict[str, dict]) -> dict:
+    """Returns what each work card's worktree waits on, by todo id.
+
+    The worktree is the branch the card's session labelled, and only one with no open pull
+    request counts, since that pull request's card shows it. `plan` is a `/pr` plan waiting
+    for approval. `verdict` and `detail` are a gate that failed in it.
+    """
+    taken = {str(p.get("branch") or "") for p in by_pr.values()}
+    trees = {w["branch"]: w for w in worktrees if w.get("branch")}
+    out: dict[str, dict] = {}
+    for card in cards:
+        branch = labels.work_branch(card)
+        tree = trees.get(branch)
+        if tree is None or branch in taken:
+            continue
+        tid = str(card.get("id") or "")
+        run = prruns.load(tree["path"], branch, tree.get("tree_hash"))
+        if run and not run.get("dead") and run.get("phase") == "awaiting-approval":
+            out[tid] = {"plan": True}
+        elif tree.get("verdict") in ("failed", "mutated"):
+            out[tid] = {"verdict": tree["verdict"], "detail": tree.get("verdict_detail") or ""}
+    return out
 
 
 def attributed_pr(sess: sessions.Session, by_pr: dict[str, dict]) -> str | None:
