@@ -1,7 +1,7 @@
 ---
 name: rebase
 description: Rebase a branch onto its base branch, resolve merge conflicts carefully or ask when unsure, push with a lease, and have an independent agent verify that nothing was lost.
-argument-hint: "[base-branch] [feature-branch]"
+argument-hint: "[base-branch] [feature-branch] [--upstream <commit>]"
 disable-model-invocation: true
 ---
 
@@ -13,15 +13,17 @@ Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contribu
 
 ## Arguments
 
-`$ARGUMENTS` may hold up to two branch names:
+`$ARGUMENTS` may hold up to two branch names and one option:
 
 1. **Base branch** (optional): the branch to rebase onto.
 2. **Feature branch** (optional): the branch to rebase. Without it, use the branch checked out here.
+3. **`--upstream <commit>`** (optional): replay only the feature branch's commits after this commit, called `UPSTREAM` below. Use it when the branch was stacked on another branch that has since been squash or rebase merged. That branch's original commits differ from what landed on the base, so a plain rebase would replay them again.
 
 Examples:
 
 - `/pullman:rebase main` rebases the current branch onto `main`.
 - `/pullman:rebase feat/parser feat/parser-errors` rebases `feat/parser-errors` onto `feat/parser`.
+- `/pullman:rebase main feat/parser-errors --upstream 1a2b3c4` moves the commits of `feat/parser-errors` after `1a2b3c4` onto `main`.
 
 ## Phase 1: Determine the branches
 
@@ -32,7 +34,7 @@ Examples:
 
    If neither gives a branch, ask the user. Never guess.
 3. Fetch the remote (`git fetch origin`). If `origin/<BASE>` exists, use it as `BASE` from here on, so a stale local copy of the base is never used.
-4. Check that both branches exist (`git rev-parse --verify`). If one does not, stop and say which.
+4. Check that both branches exist (`git rev-parse --verify`), and the `--upstream` commit when one was given. If one does not, stop and say which.
 
 ## Phase 2: Find the checkout
 
@@ -56,14 +58,14 @@ Run every later git command as `git -C <WORKDIR> …`.
 Record three reference points first. They are commit ids, so they survive the rebase and any worktree removal:
 
 - `PRE_REBASE_TIP`: `git -C <WORKDIR> rev-parse <FEATURE>`
-- `OLD_MERGE_BASE`: `git -C <WORKDIR> merge-base <BASE> <FEATURE>`
+- `OLD_MERGE_BASE`: `git -C <WORKDIR> merge-base <BASE> <FEATURE>`, or `git -C <WORKDIR> merge-base <UPSTREAM> <FEATURE>` when `--upstream` was given. The feature branch's own commits are the ones after it.
 - `NEW_BASE_TIP`: `git -C <WORKDIR> rev-parse <BASE>`
 
 Also record `OLD_REMOTE_TIP`, the commit the remote branch points at now (`git -C <WORKDIR> rev-parse origin/<FEATURE>`), if the branch has one.
 
 If it has one, check `git -C <WORKDIR> merge-base --is-ancestor <OLD_REMOTE_TIP> <FEATURE>`. If that fails, the remote holds commits the local branch lacks, such as a fix pushed from another machine, a suggestion committed on GitHub or an "Update branch" merge. Stop and tell the user, since rebasing and pushing would drop them.
 
-Run `git -C <WORKDIR> rebase <BASE>`.
+Run `git -C <WORKDIR> rebase <BASE>`, or `git -C <WORKDIR> rebase --onto <BASE> <OLD_MERGE_BASE>` when `--upstream` was given.
 
 - **No conflicts**: go to Phase 5. A clean replay can still drop or change a hunk, so it is verified too.
 - **Conflicts**: go to Phase 4.
