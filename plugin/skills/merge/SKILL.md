@@ -47,7 +47,7 @@ Stop at the first rule that applies.
 - **Closed without merging.** Stop and report it.
 - **Draft.** Stop and tell the user to mark it ready first.
 - **Unknown mergeability.** GitHub computes `mergeable` in the background. Wait a few seconds and read it again, up to three times. If it never settles, stop.
-- **Conflicting** (`mergeable` is `CONFLICTING` or `mergeStateStatus` is `DIRTY`). Never resolve conflicts as part of a merge. Run `/pullman:rebase <baseRefName> <headRefName>`, tell the user the merge waits for that rebase, and stop. For a fork's pull request, stop and say the contributor has to rebase it.
+- **Conflicting** (`mergeable` is `CONFLICTING` or `mergeStateStatus` is `DIRTY`). Never resolve conflicts as part of a merge. Run the `rebase` skill with the arguments `<baseRefName> <headRefName>` the way step 10 describes, tell the user the merge waits for that rebase, and stop. For a fork's pull request, stop and say the contributor has to rebase it.
 - **Local branch differs from the remote.** If the branch exists locally, compare it: `git -C <MAIN> rev-list --left-right --count refs/heads/<headRefName>...refs/remotes/origin/<headRefName>`.
   - Ahead only: push the local commits with `git -C <worktree> push` from the branch's worktree, then read `mergeable` and `headRefOid` again. Report the commits you pushed. If the push is refused, stop.
   - Behind, or diverged both ways: stop and report the counts. The remote has commits the local branch lacks, and that is the user's to reconcile.
@@ -112,7 +112,7 @@ A fetch moves `origin/<baseRefName>` but not the local branch.
 
 ## Step 10: Rebase the stacked pull requests
 
-Each retargeted pull request still carries the merged branch's commits. A squash or rebase merge rewrote them, so a plain rebase would replay them again. For each, run `/pullman:rebase <baseRefName> <child branch> --upstream <headRefOid>`, which replays only the child's own commits, verifies the replay and pushes with a lease. If it stops on a conflict it cannot resolve, or its verification finds problems, leave that pull request for the user and move on.
+Each retargeted pull request still carries the merged branch's commits. A squash or rebase merge rewrote them, so a plain rebase would replay them again. For each, run the `rebase` skill with the arguments `<baseRefName> <child branch> --upstream <headRefOid>`. It replays only the child's own commits, verifies the replay and pushes with a lease. That skill starts only from a typed command, so read `rebase/SKILL.md` in the parent of this skill's base directory and follow it in this session. Do not hand it to a subagent, since the skill spawns its own verifying agent. If the rebase stops on a conflict it cannot resolve, or its verification finds problems, leave that pull request for the user and move on.
 
 ## Step 11: Remove the worktree and the local branch
 
