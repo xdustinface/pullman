@@ -345,9 +345,9 @@ check_noise_seconds = 5.0
 # daemon_patterns = ["GradleDaemon", "KotlinCompileDaemon", "sccache --start-server"]
 
 # When running builds outside the cap raise an alarm. Parked daemons and idle
-# leftovers never do: a leftover gets a nudge with the command to clear it.
-# Count alone never alarms either. Work outside the cap on a machine that is
-# coping is shown, and alarms only while the machine is in trouble.
+# leftovers never do. Count alone never alarms either. Work outside the cap on
+# a machine that is coping is shown, and alarms only while the machine is in
+# trouble.
 #
 # An alarm needs one of these signals, and at least `alert_unslotted` builds.
 # alert_unslotted = 3
