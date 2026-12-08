@@ -61,6 +61,8 @@ Record three reference points first. They are commit ids, so they survive the re
 
 Also record `OLD_REMOTE_TIP`, the commit the remote branch points at now (`git -C <WORKDIR> rev-parse origin/<FEATURE>`), if the branch has one.
 
+If it has one, check `git -C <WORKDIR> merge-base --is-ancestor <OLD_REMOTE_TIP> <FEATURE>`. If that fails, the remote holds commits the local branch lacks, such as a fix pushed from another machine, a suggestion committed on GitHub or an "Update branch" merge. Stop and tell the user, since rebasing and pushing would drop them.
+
 Run `git -C <WORKDIR> rebase <BASE>`.
 
 - **No conflicts**: go to Phase 5. A clean replay can still drop or change a hunk, so it is verified too.
