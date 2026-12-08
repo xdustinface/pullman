@@ -100,10 +100,12 @@ def _at_rest(
     possible, and this restarts nothing.
     """
     name = sess.name
+    if account_moves.is_moving(name):
+        return False
     if name in driver_facts:
         state, quiet = driver_facts[name]
         return state in DRIVER_AT_REST and quiet >= MERGED_REST_SECONDS
-    if name not in facts or account_moves.is_moving(name):
+    if name not in facts:
         return False
     launched_in, root = engine.launched(name)
     ended = facts[name][0]
