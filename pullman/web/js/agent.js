@@ -42,11 +42,23 @@ const AGENT_STATE_TONE = { working: "accent", waiting_approval: "warn", waiting_
 
 // The mounted view, or null. One at a time, in the PR view's session box.
 let AGENT_VIEW = null;
+// The board's driver sessions by name, each `{agent, model, mode}`, as the board last
+// reported them.
+let AGENT_SESSIONS = {};
+// The mounted view's event stream, and the events it delivered that are not drawn yet.
+let AGENT_STREAM = null;
+let AGENT_INBOX = [];
+// How long a stream the browser gave up on waits before it is opened again.
+const AGENT_RETRY_MS = 2000;
 
-/* Whether the agent view can be opened. Only the fixture reaches it until the
-   board can drive a session. */
+/* Whether new sessions start in the agent view, as Settings chose. */
 function agentViewOn() {
-  return FIXTURE;
+  return boardSetting("session_view") === "agent";
+}
+
+/* The session the session box shows, in either view, or "". */
+function shownSession() {
+  return TERM_SESSION || (AGENT_VIEW && AGENT_VIEW.session) || "";
 }
 
 // ---------------------------------------------------------------------------
@@ -505,6 +517,7 @@ function mountAgentView(host, opts) {
 }
 
 function closeAgentView() {
+  agentUnfollow();
   if (!AGENT_VIEW) return;
   AGENT_VIEW.host.removeEventListener("click", agentClick);
   AGENT_VIEW.host.removeEventListener("keydown", agentFieldKey);
@@ -587,13 +600,107 @@ function agentRender() {
 }
 
 // ---------------------------------------------------------------------------
+// The board's sessions
+// ---------------------------------------------------------------------------
+/* Takes the board's driver sessions. A session the terminal shows moves to the agent
+   view once the board reports it driven. */
+function setAgentSessions(found) {
+  AGENT_SESSIONS = found || {};
+  if (TERM_SESSION && AGENT_SESSIONS[TERM_SESSION]) mountAgentSession(TERM_SESSION);
+}
+
+/* Records which view the board shows session `name` in, from `info.view`. An answer that
+   names the view, such as a launch's, is newer than the last poll. */
+function noteSessionView(name, info) {
+  if (!name || !info || !info.view) return;
+  if (info.view === "agent") AGENT_SESSIONS[name] = info;
+  else delete AGENT_SESSIONS[name];
+}
+
+/* Opens a driver session in the session box and follows its events. */
+function mountAgentSession(session) {
+  const host = el("pv-term");
+  if (!host || (AGENT_VIEW && AGENT_VIEW.session === session && AGENT_STREAM)) return;
+  const info = AGENT_SESSIONS[session] || {};
+  mountAgentView(host, { session, agent: info.agent, model: info.model || "", mode: info.mode,
+    models: agentModels(info.agent, info.model) });
+  agentFollow(AGENT_VIEW);
+}
+
+/* The models the view's picker offers for `agent`, as `[value, label]`. The empty value
+   is the agent's own default, and the session's model is offered even when the board's
+   list lacks it. */
+function agentModels(agent, model) {
+  const codex = id => id === "codex" || id.startsWith("codex:");
+  const listed = ((STATE && STATE.settings && STATE.settings.models) || [])
+    .filter(c => codex(c.id) === (agent === "codex")).map(c => [c.id, c.label]);
+  if (model && !listed.some(([id]) => id === model)) listed.push([model, model]);
+  return [["", `${(AGENT_SPECS[agent] || AGENT_SPECS.claude).name} default`], ...listed];
+}
+
+/* Follows the view's session from the last event it holds. The browser reconnects a
+   dropped stream by itself and resumes after the last id it got. A stream it gave up
+   on is opened again. */
+function agentFollow(v) {
+  if (FIXTURE || !v) return;
+  agentDrain();
+  if (AGENT_STREAM) AGENT_STREAM.close();
+  const last = v.events.length ? v.events[v.events.length - 1].seq : 0;
+  const stream = new EventSource(`/api/agent?session=${encodeURIComponent(v.session)}&after=${last}`);
+  AGENT_STREAM = stream;
+  stream.onmessage = ev => {
+    if (AGENT_STREAM !== stream) return;
+    try { AGENT_INBOX.push(JSON.parse(ev.data)); } catch (err) { return; }
+    // A history arrives as thousands of events, and each draw folds them all, so
+    // whatever arrived together is drawn once.
+    if (AGENT_INBOX.length === 1) setTimeout(agentDrain, 0);
+  };
+  stream.onerror = () => {
+    if (AGENT_STREAM !== stream || stream.readyState !== EventSource.CLOSED) return;
+    setTimeout(() => { if (AGENT_STREAM === stream && AGENT_VIEW === v) agentFollow(v); }, AGENT_RETRY_MS);
+  };
+}
+
+function agentDrain() {
+  const list = AGENT_INBOX;
+  AGENT_INBOX = [];
+  if (list.length) agentEvents(list);
+}
+
+function agentUnfollow() {
+  if (AGENT_STREAM) AGENT_STREAM.close();
+  AGENT_STREAM = null;
+  AGENT_INBOX = [];
+}
+
+// ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
-/* Sends one contract command to the session's driver. The board's wiring replaces
-   this. Until then only the fixture answers. */
-function agentCommand(command) {
-  if (FIXTURE && AGENT_VIEW) { agentEvents(agentFixtureReply(AGENT_VIEW, command)); return; }
-  toast("this view is not connected to a session yet", null, true);
+/* Sends one contract command to the session's driver. Its effect arrives as events. */
+async function agentCommand(command) {
+  const v = AGENT_VIEW;
+  if (!v) return;
+  if (FIXTURE) { agentEvents(agentFixtureReply(v, command)); return; }
+  let said;
+  try {
+    const res = await fetch("/api/agent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ session: v.session }, command)),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.ok) return;
+    said = body.error || `the session refused ${command.command} (${res.status})`;
+  } catch (err) {
+    said = `the board could not reach the session: ${err}`;
+  }
+  toast(said, null, true);
+  // A message the agent never took leaves the queue above the composer.
+  const at = command.command === "steer" ? v.queued.indexOf(command.text) : -1;
+  if (at >= 0) {
+    v.queued.splice(at, 1);
+    if (AGENT_VIEW === v) agentRender();
+  }
 }
 
 /* Sends what the composer holds: a new turn when the agent is free, else steered into
@@ -781,6 +888,6 @@ document.addEventListener("keydown", agentKey);
 
 /* Opens the fixture's session of `agent` in the PR view, for screenshots. */
 function openAgentFixture(agent) {
-  if (!agentViewOn() || !el("pv-term")) return;
+  if (!FIXTURE || !el("pv-term")) return;
   mountAgentView(el("pv-term"), makeAgentFixture(agent));
 }

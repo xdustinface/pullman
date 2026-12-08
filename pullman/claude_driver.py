@@ -36,9 +36,11 @@ from .agent_driver import (
     counted_change,
     drain,
     end_child,
+    hold_lock,
     is_number,
     last_words,
     load_meta,
+    lock_path,
     log_path,
     read_events,
     save_meta,
@@ -67,6 +69,8 @@ REQUEST_TIMEOUT = 30.0
 START_TIMEOUT = 60.0
 # How long a stopped Claude gets to finish writing its transcript before it is ended.
 STOP_GRACE = 5.0
+# How long a host whose Claude ended may take to answer its last requests and exit.
+DRAIN_GRACE = 10.0
 # Each model's context window, by the start of its id, for the turns before Claude's first `result`
 # reports it. Neither the stream nor the `initialize` answer names it sooner.
 CONTEXT_WINDOWS = {
@@ -936,11 +940,17 @@ class ClaudeDriver:
         self._replies.fail_all({"error": "detached from the Claude host"})
 
     def stop(self) -> None:
+        """Ends the conversation's Claude and waits for its host to exit.
+
+        Another process may resume the conversation once this returns, so Claude must be gone.
+        """
         if self._sock is not None or self._attach():
             with contextlib.suppress(AgentError):
                 self._call("stop")
         self.detach()
         self._state = "exited"
+        if not self._host_gone(STOP_GRACE + DRAIN_GRACE):
+            raise AgentError(f"the Claude host of {self.session} did not exit")
 
     def history(self, after: int = 0) -> list[dict]:
         return read_events(log_path(self.session), after)
@@ -1000,6 +1010,18 @@ class ClaudeDriver:
             raise AgentError(said.removeprefix("error: "))
         proc.kill()
         raise AgentError("the Claude host did not start in time")
+
+    def _host_gone(self, timeout: float) -> bool:
+        """Waits up to `timeout` seconds for the session's host to let go of its lock."""
+        deadline = time.monotonic() + timeout
+        while True:
+            held = hold_lock(lock_path(self.session))
+            if held is not None:
+                held.close()
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.05)
 
     def _attach(self) -> bool:
         """Connects to the session's host. False when no host runs."""

@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .. import account_moves, agents, attention, backends, sessions, todos, workflow
+from .. import account_moves, agents, attention, backends, sessions, settings, todos, workflow
+from ..agent_driver import AgentError
 from ..config import ActionsConfig, expand, template_fields
 from ..model import find_pull
 from .claude import (
     CLAUDE_BOOT_TIMEOUT,
     _launch_command,
+    launch_driver,
     mark_fresh,
+    plan_launch,
     record_launch,
     resumable_conversation,
     session_agent,
@@ -53,23 +56,40 @@ RESUMABLE_KINDS = ("main", "review", "converge")
 MERGE_HOSTS = ("converge", "review", "main")
 
 
-def merge_host_kind(pr: str, wanted: str, engine: object) -> str | None:
+# What a driver session is doing when it cannot be ended quietly, by its state.
+DRIVER_BUSY = {
+    "working": "it is working",
+    "waiting_approval": "it waits for an approval",
+    "waiting_input": "it waits for an answer",
+}
+
+
+def merge_host_kind(pr: str, wanted: str, engine: object, drivers=None) -> str | None:
     """Returns the live session kind to merge in, or None to open a merge session.
 
     `wanted`, the kind on screen, wins when it is live.
     """
-    live = live_kinds(pr, engine)
+    live = live_kinds(pr, engine, drivers)
     if wanted in live:
         return wanted
     return next((kind for kind in MERGE_HOSTS if kind in live), None)
 
 
-def live_kinds(pr: str, engine: object) -> set[str]:
+def live_sessions(engine: object, drivers=None) -> list[sessions.Session]:
+    """Returns the board's live sessions, in a terminal or run by `drivers`."""
+    return engine.live() + (drivers.live() if drivers is not None else [])
+
+
+def live_kinds(pr: str, engine: object, drivers=None) -> set[str]:
     """Returns the session kinds live for this pull request, work sessions excluded."""
-    return {s.kind for s in engine.live() if s.pr == pr and s.kind != sessions.WORK_KIND}
+    return {
+        s.kind
+        for s in live_sessions(engine, drivers)
+        if s.pr == pr and s.kind != sessions.WORK_KIND
+    }
 
 
-def worktree_holders(pr: str, kind: str, engine: object, where: Path) -> list[str]:
+def worktree_holders(pr: str, kind: str, engine: object, where: Path, drivers=None) -> list[str]:
     """Returns the kinds of this pull request's other live sessions in `where`.
 
     Two sessions in one worktree are two writers. The same kind is the session
@@ -82,31 +102,46 @@ def worktree_holders(pr: str, kind: str, engine: object, where: Path) -> list[st
         return []
     target = where.resolve()
     held = []
-    for other in sorted(live_kinds(pr, engine)):
+    for other in sorted(live_kinds(pr, engine, drivers)):
         if other == kind or other not in BUILTIN_KINDS:
             continue
-        launched, _ = engine.launched(sessions.session_name(pr, other))
+        name = sessions.session_name(pr, other)
+        if drivers is not None and drivers.running(name) is not None:
+            launched = drivers.launched(name)
+        else:
+            launched, _ = engine.launched(name)
         if launched is None or launched.resolve() == target:
             held.append(other)
     return held
 
 
 def refuse_busy_replace(
-    pr: str, kind: str, engine: object, force: bool, ending: str = "replace it"
+    pr: str,
+    kind: str,
+    engine: object,
+    force: bool,
+    ending: str = "replace it",
+    drivers=None,
 ) -> None:
     """Refuses to end this session while it is busy, unless `force` is set.
 
     An idle session is ended silently. `ready_for_a_prompt` is the check, not
     `waiting_for_a_human`, because a session mid-turn or showing a menu must not
     be ended either. An unreadable screen or a booting session counts as busy.
-    `ending` names what a second press does to it.
+    A driver session is busy while it works or waits on a person. `ending` names
+    what a second press does to it.
     """
     if force:
         return
     name = sessions.session_name(pr, kind)
-    if not engine.exists(name):
-        return
-    ok, why = attention.ready_for_a_prompt(engine.screen(name), session_agent(pr, kind))
+    driver = drivers.running(name) if drivers is not None else None
+    if driver is not None:
+        why = DRIVER_BUSY.get(driver.state())
+        ok = why is None
+    elif engine.exists(name):
+        ok, why = attention.ready_for_a_prompt(engine.screen(name), session_agent(pr, kind))
+    else:
+        ok = True
     if ok:
         return
     raise ActionError(
@@ -182,12 +217,14 @@ def session_action(
     engine: object | None = None,
     pulls: list[dict] | None = None,
     actions: ActionsConfig | None = None,
+    drivers=None,
 ) -> ActionResult:
     """Opens a pull request's Claude session, or types a command into it.
 
     `cwd` is the pull request's worktree when known. Without one the session
     opens in the main checkout, never `repo_root`, which may be another
-    branch's worktree.
+    branch's worktree. A running session stays in the view it runs in, and a new
+    one starts in the view Settings chose: a terminal, or a driver of `drivers`.
     """
     pr = pr_number(payload.get("pr"))
     action = str(payload.get("action", "open")).strip()
@@ -212,14 +249,16 @@ def session_action(
     if action == "merge":
         # A live session of this pull request runs the merge instead of a new one.
         # `where` only matters when a session is created, so the reused one keeps its shell.
-        chosen = merge_host_kind(pr, str(payload.get("in_kind", "")).strip(), engine)
+        chosen = merge_host_kind(pr, str(payload.get("in_kind", "")).strip(), engine, drivers)
         if chosen:
             spec = {"kind": chosen, "fresh": False}
     at_home = spec.get("home") == "repo"
     where = home if at_home or not (cwd and cwd.is_dir()) else cwd
     # A second session in the same worktree would be a second writer. `merge`
     # is exempt because it redirects into the live session instead.
-    holders = [] if action == "merge" else worktree_holders(pr, spec["kind"], engine, where)
+    holders = (
+        [] if action == "merge" else worktree_holders(pr, spec["kind"], engine, where, drivers)
+    )
     if holders and spec["kind"] == "converge":
         # A converge parks the sessions in its way, since it is the next step
         # for that branch. A holder's own request is its consent to end.
@@ -231,6 +270,7 @@ def session_action(
                 engine,
                 bool(payload.get("force")) or asker == sessions.session_name(pr, holder),
                 ending="park it and start the converge",
+                drivers=drivers,
             )
     elif holders:
         raise ActionError(
@@ -256,44 +296,41 @@ def session_action(
 
     # During an account move the session's name is briefly gone, so opening it
     # would create a duplicate.
-    if account_moves.is_moving(sessions.session_name(pr, spec["kind"])):
+    name = sessions.session_name(pr, spec["kind"])
+    if account_moves.is_moving(name):
         raise ActionError(
             f"#{pr}'s session is restarting on the new account — try again shortly", 409
         )
-    command, where, record = _launch_command(
-        pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid
-    )
     replacing = spec["fresh"] or bool(wanted_cid)
+    driven = opens_in_driver(name, replacing, engine, drivers)
+    if not driven:
+        command, where, record = _launch_command(
+            pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid
+        )
     try:
         if replacing:
-            refuse_busy_replace(pr, spec["kind"], engine, bool(payload.get("force")))
+            refuse_busy_replace(
+                pr, spec["kind"], engine, bool(payload.get("force")), drivers=drivers
+            )
         # Parked only once nothing can refuse.
-        park_sessions(engine, lambda s: s.pr == pr and s.kind in holders)
-        if replacing:
-            # The recorded verdict belongs to the review being replaced.
-            if spec["fresh"] and not spec.get("keeps_review"):
-                workflow.clear_review(pr)
-            # Restart rather than ensure, which would attach to the running conversation.
-            name = engine.restart(pr, where, command, spec["kind"])
-            started = True
-            if wanted_cid:
-                workflow.set_claude_id(pr, spec["kind"], wanted_cid)
+        park_sessions(engine, lambda s: s.pr == pr and s.kind in holders, drivers)
+        # The recorded verdict belongs to the review being replaced.
+        if replacing and spec["fresh"] and not spec.get("keeps_review"):
+            workflow.clear_review(pr)
+        if driven:
+            launch = None
+            if replacing or drivers.running(name) is None:
+                launch = plan_launch(pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid)
+            _open_in_driver(name, launch, wanted_cid, send, engine, drivers)
         else:
-            # `ensure` relaunches an idle session so Claude reprints at this
-            # terminal's size. A busy session or a drafted prompt is attached instead.
-            name, started = engine.ensure(pr, where, command, spec["kind"])
-        if started:
-            mark_fresh(name)
-            record_launch(record)
-        if send:
-            # Both agents read the same skills, and each calls one its own way. Read after
-            # the launch, since an attached session keeps the agent it already runs.
-            send = agents.skill_call(send, session_agent(pr, spec["kind"]))
-            # Keystrokes sent before Claude draws its prompt are dropped.
-            if started:
-                engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
-            engine.send(name, send)
+            if replacing and drivers is not None:
+                drivers.end(name)
+            name, send = _open_in_terminal(
+                pr, spec["kind"], where, command, record, replacing, wanted_cid, send, engine
+            )
     except sessions.SessionError as exc:
+        raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
+    except AgentError as exc:
         raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
 
     return ActionResult(
@@ -304,19 +341,129 @@ def session_action(
     )
 
 
-def park_sessions(engine: object, match) -> list[str]:
+def opens_in_driver(name: str, replacing: bool, engine: object, drivers) -> bool:
+    """Whether a session action on `name` goes to a driver rather than a terminal.
+
+    A running session stays in the view it runs in, and a new one starts in the view
+    Settings chose.
+    """
+    if drivers is None:
+        return False
+    if not replacing and drivers.running(name) is not None:
+        return True
+    if not replacing and engine.exists(name):
+        return False
+    return settings.session_view() == "agent"
+
+
+def _open_in_driver(
+    name: str, launch, wanted_cid: str | None, send: str | None, engine, drivers
+) -> None:
+    """Starts `launch` through a driver, then sends `send` to the session.
+
+    A `launch` of None leaves the driver that runs `name` as it is.
+    """
+    if launch is not None:
+        # One view per session: a terminal it ran in before ends first.
+        if engine.exists(name):
+            engine.kill(name)
+        launch_driver(drivers, launch)
+        if wanted_cid:
+            workflow.set_claude_id(launch.pr, launch.kind, wanted_cid)
+    if send:
+        send_to_driver(drivers.running(name), send)
+
+
+def _open_in_terminal(
+    pr: str,
+    kind: str,
+    where: Path,
+    command: str,
+    record,
+    replacing: bool,
+    wanted_cid: str | None,
+    send: str | None,
+    engine: object,
+) -> tuple[str, str | None]:
+    """Opens the session in a terminal, types `send` into it, and returns its name and what
+    was typed."""
+    if replacing:
+        # Restart rather than ensure, which would attach to the running conversation.
+        name = engine.restart(pr, where, command, kind)
+        started = True
+        if wanted_cid:
+            workflow.set_claude_id(pr, kind, wanted_cid)
+    else:
+        # `ensure` relaunches an idle session so Claude reprints at this
+        # terminal's size. A busy session or a drafted prompt is attached instead.
+        name, started = engine.ensure(pr, where, command, kind)
+    if started:
+        mark_fresh(name)
+        record_launch(record)
+    if send:
+        # Both agents read the same skills, and each calls one its own way. Read after
+        # the launch, since an attached session keeps the agent it already runs.
+        send = agents.skill_call(send, session_agent(pr, kind))
+        # Keystrokes sent before Claude draws its prompt are dropped.
+        if started:
+            engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
+        engine.send(name, send)
+    return name, send
+
+
+def reopen_in_driver(repo_root: Path, name: str, engine: object, drivers) -> None:
+    """Resumes the conversation of a driver session whose process ended, through a driver.
+
+    The agent view offers this for an `exited` session, so a message there resumes it. A
+    session that runs in a terminal now, or has no saved conversation, is refused.
+    """
+    parsed = sessions.parse_name(name)
+    if parsed is None or parsed[1] in sessions.FIXED:
+        raise ActionError(f"{name} is not a session the agent view can resume", 409)
+    if engine.exists(name):
+        raise ActionError("that session runs in a terminal now, open it there", 409)
+    home = todos.main_checkout(repo_root)
+    launch = plan_launch(*parsed, drivers.launched(name) or home, False, home)
+    if not launch.resume:
+        raise ActionError("that session has no saved conversation to resume", 409)
+    launch_driver(drivers, launch)
+
+
+def send_to_driver(driver, text: str) -> None:
+    """Sends `text` to a driver session, added to the running turn when one runs."""
+    if driver is None:
+        raise ActionError("the session ended before the command could reach it", 409)
+    if driver.state() in DRIVER_BUSY:
+        driver.steer(text)
+    else:
+        driver.send(text)
+
+
+def park_sessions(engine: object, match, drivers=None) -> list[str]:
     """Ends the live sessions `match` selects, and returns their names.
 
     Only the process ends. The conversation id is kept, so the next open resumes it.
     """
-    names = [s.name for s in engine.live() if match(s)]
-    for name in names:
-        engine.kill(name)
-    return names
+    held = [s.name for s in live_sessions(engine, drivers) if match(s)]
+    for name in held:
+        end_session(engine, name, drivers)
+    return held
+
+
+def end_session(engine: object, name: str, drivers=None) -> None:
+    """Ends the session `name` in whichever view runs it."""
+    if drivers is not None and drivers.end(name):
+        return
+    engine.kill(name)
 
 
 def dismiss_sessions(
-    engine: object, number: str, title: str, branch: str | None, held: list | None = None
+    engine: object,
+    number: str,
+    title: str,
+    branch: str | None,
+    held: list | None = None,
+    drivers=None,
 ) -> list[str]:
     """Ends a merged or closed pull request's sessions and files it in the trash.
 
@@ -325,10 +472,10 @@ def dismiss_sessions(
     `UnreadableState` before ending anything when the trash cannot be read.
     """
     if held is None:
-        held = [s for s in engine.live() if s.pr == number]
+        held = [s for s in live_sessions(engine, drivers) if s.pr == number]
     workflow.remember_dismissed(
         number, title, [s.kind for s in held if s.kind in RESUMABLE_KINDS], branch=branch
     )
     for sess in held:
-        engine.kill(sess.name)
+        end_session(engine, sess.name, drivers)
     return [s.name for s in held]

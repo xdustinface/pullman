@@ -17,6 +17,7 @@ from functools import partial
 from pathlib import Path
 
 from .. import account_moves, agents, sessions, settings, todos, workflow
+from ..agent_driver import AgentDriver, AgentError
 from ..config import ClaudeConfig, CodexConfig
 from ..providers import UnreadableState
 from .common import ActionError
@@ -298,6 +299,21 @@ def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -
     )
 
 
+def claude_argv(kind: str, brief: Path | None = None) -> list[str]:
+    """Returns the command a driver runs Claude with for a session, as `_claude_launch` does.
+
+    The model, the permission mode and the conversation are the driver's to add.
+    """
+    env = [*CLAUDE_ENV_SET, *board_env_pairs(), *_session_env(kind)]
+    return [
+        "env",
+        *(word for name in CLAUDE_ENV_UNSET for word in ("-u", name)),
+        *(f"{name}={value}" for name, value in env),
+        *shlex.split(_CLAUDE.command),
+        *_claude_args(kind, brief),
+    ]
+
+
 def _claude_args(kind: str, brief: Path | None) -> list[str]:
     """Returns the brief and name flags of a session's Claude.
 
@@ -530,6 +546,53 @@ def _plan_conversation(
         # Recording the new id also forgets a Codex launch it replaces.
         record = partial(workflow.set_claude_id, pr, kind, cid)
     return plan(agents.CLAUDE, cwd, cid, model=model, record=record)
+
+
+def driver_mode(agent: str) -> dict:
+    """Returns the mode a driver opens a conversation in, from the board's prompts setting.
+
+    Prompts off never asks, as in the terminal. Otherwise Codex's own config decides.
+    """
+    mode = permission_mode()
+    if agent == agents.CODEX:
+        off = mode == PROMPTS_OFF_MODE
+        return {"approval_policy": "never", "sandbox": "danger-full-access"} if off else {}
+    return {"permission_mode": mode} if mode else {}
+
+
+def launch_driver(drivers, launch: Launch) -> AgentDriver:
+    """Opens `launch` through a driver of the board's `drivers`, and starts it on its prompt.
+
+    The driver gets what the terminal line carries: the board's environment, Claude's brief,
+    the model and the prompts setting. Refusals raise `ActionError`.
+    """
+    name = sessions.session_name(launch.pr, launch.kind)
+    if launch.agent == agents.CODEX:
+        model = None if launch.conversation else _chosen_model(launch.model)
+        args: dict = {"env": dict(board_env_pairs())}
+    else:
+        model = _claude_model(launch.model)
+        args = {"claude": claude_argv(launch.kind, launch.brief)}
+    try:
+        driver, cid = drivers.launch(
+            name,
+            launch.agent,
+            launch.cwd,
+            launch.conversation,
+            model,
+            driver_mode(launch.agent),
+            **args,
+        )
+        record = launch.record
+        if not launch.conversation:
+            # Codex names a new conversation as it opens, so its id is recorded at once.
+            record = partial(workflow.set_claude_id, launch.pr, launch.kind, cid)
+        record_launch(record)
+        if launch.prompt:
+            driver.send(launch.prompt)
+    except AgentError as exc:
+        raise ActionError(f"the session could not be started: {exc}", 409) from exc
+    return driver
 
 
 def _terminal_line(launch: Launch) -> str:

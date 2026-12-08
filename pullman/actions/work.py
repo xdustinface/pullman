@@ -5,19 +5,22 @@ from __future__ import annotations
 from pathlib import Path
 
 from .. import account_moves, agents, attention, backends, backlog, sessions, settings, todos
+from ..agent_driver import AgentError
 from .claude import (
     CLAUDE_BOOT_TIMEOUT,
     _brief,
     _claude_command,
     _launch_command,
+    launch_driver,
     mark_fresh,
     next_agent,
+    plan_launch,
     record_launch,
     resumable_conversation,
     session_agent,
 )
 from .common import ActionError, ActionResult
-from .pr_sessions import park_sessions
+from .pr_sessions import DRIVER_BUSY, opens_in_driver, park_sessions, send_to_driver
 
 
 def _refuse_long_prompt(prompt: str) -> None:
@@ -31,12 +34,12 @@ def _refuse_long_prompt(prompt: str) -> None:
 
 
 def todo_action(
-    repo_root: Path, payload: dict, prefix: str | None = None
+    repo_root: Path, payload: dict, prefix: str | None = None, drivers=None
 ) -> tuple[ActionResult, str | None]:
     """Applies an action to the saved-prompt list, returning the result and any started session.
 
     A session starts in the main checkout, since `[work] prefix` is expected to
-    create its own worktree.
+    create its own worktree. `drivers` runs it when Settings chose the agent view.
     """
     action = str(payload.get("action", "")).strip()
     if action == "add":
@@ -50,7 +53,7 @@ def todo_action(
             model=settings.clean_model(payload.get("model")),
         )
         if payload.get("start"):
-            return _todo_start(repo_root, item, prefix)
+            return _todo_start(repo_root, item, prefix, drivers)
         return ActionResult(True, 0, "saved", []), None
     if action == "remove":
         removed = todos.remove(str(payload.get("id", "")))
@@ -99,7 +102,7 @@ def todo_action(
         item = next((i for i in todos.load() if i["id"] == wanted), None)
         if item is None:
             raise ActionError("no saved prompt with that id")
-        return _todo_start(repo_root, item, prefix)
+        return _todo_start(repo_root, item, prefix, drivers)
     if action == "park":
         wanted = str(payload.get("id", ""))
         item = next((i for i in todos.load() if i["id"] == wanted), None)
@@ -108,13 +111,15 @@ def todo_action(
         engine = backends.current()
         if not engine.available():
             raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
-        ended = park_sessions(engine, lambda s: s.name == item.get("session"))
+        ended = park_sessions(engine, lambda s: s.name == item.get("session"), drivers)
         # The card keeps `started_at`, so the next start resumes instead of retyping the prompt.
         return ActionResult(True, 0, "parked" if ended else "nothing to park", []), None
     raise ActionError("action must be add, edit, remove, rename, pin, restore, start or park")
 
 
-def _todo_start(repo_root: Path, item: dict, prefix: str | None) -> tuple[ActionResult, str]:
+def _todo_start(
+    repo_root: Path, item: dict, prefix: str | None, drivers=None
+) -> tuple[ActionResult, str]:
     """Starts this prompt's session, or resumes its conversation.
 
     Claude starts on the prompt only when the conversation is new or could not be found.
@@ -123,7 +128,8 @@ def _todo_start(repo_root: Path, item: dict, prefix: str | None) -> tuple[Action
     if not engine.available():
         raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
     first_time = not item.get("started_at")
-    if account_moves.is_moving(sessions.session_name(item["id"], "work")):
+    name = sessions.session_name(item["id"], "work")
+    if account_moves.is_moving(name):
         raise ActionError("that session is restarting on the new account — try again shortly", 409)
     # Work sessions run in the main checkout, never the board's own root, so
     # their transcripts are filed where every board looks. `resuming` is read
@@ -134,13 +140,22 @@ def _todo_start(repo_root: Path, item: dict, prefix: str | None) -> tuple[Action
     lead = "" if item.get("plain") or not prefix else agents.skill_call(prefix, agent)
     prompt = lead + item["prompt"] if first_time or not resuming else None
     try:
-        work_command, work_home, record = _launch_command(
-            item["id"], "work", home, fresh=False, model=item.get("model"), prompt=prompt
-        )
-        name, started = engine.ensure(item["id"], work_home, work_command, "work")
-        if started:
-            mark_fresh(name)
-            record_launch(record)
+        if opens_in_driver(name, False, engine, drivers):
+            started = drivers.running(name) is None
+            if started:
+                model = item.get("model")
+                launch_driver(
+                    drivers,
+                    plan_launch(item["id"], "work", home, False, model=model, prompt=prompt),
+                )
+        else:
+            work_command, work_home, record = _launch_command(
+                item["id"], "work", home, fresh=False, model=item.get("model"), prompt=prompt
+            )
+            name, started = engine.ensure(item["id"], work_home, work_command, "work")
+            if started:
+                mark_fresh(name)
+                record_launch(record)
         todos.mark_started(item["id"], name)
         if started and first_time:
             if lead:
@@ -295,8 +310,11 @@ def backlog_session(subject: str) -> str:
     return sessions.session_name(subject[len("pr-") :], "main")
 
 
-def backlog_action(payload: dict) -> ActionResult:
-    """Applies an action to a session's prompt queue: add, edit, remove, move, run or restore."""
+def backlog_action(payload: dict, drivers=None) -> ActionResult:
+    """Applies an action to a session's prompt queue: add, edit, remove, move, run or restore.
+
+    `run` sends the top prompt to a session in either view, a driver of `drivers` included.
+    """
     action = str(payload.get("action", "")).strip()
     if action not in BACKLOG_ACTIONS:
         raise ActionError(f"action must be one of {', '.join(BACKLOG_ACTIONS)}")
@@ -328,10 +346,10 @@ def backlog_action(payload: dict) -> ActionResult:
             return ActionResult(True, 0, "back at the top", [])
     except backlog.BacklogError as exc:
         raise ActionError(str(exc)) from exc
-    return _backlog_run(subject, bool(payload.get("force")))
+    return _backlog_run(subject, bool(payload.get("force")), drivers)
 
 
-def _backlog_run(subject: str, force: bool) -> ActionResult:
+def _backlog_run(subject: str, force: bool, drivers=None) -> ActionResult:
     """Types the top prompt into the session, then takes it off the queue.
 
     The prompt is removed only after the send succeeds, so a failed send loses nothing.
@@ -340,6 +358,18 @@ def _backlog_run(subject: str, force: bool) -> ActionResult:
     if not queued:
         raise ActionError("there is nothing queued to run")
     name = backlog_session(subject)
+    driver = drivers.running(name) if drivers is not None else None
+    if driver is not None:
+        if not force and driver.state() in DRIVER_BUSY:
+            raise ActionError(f"the session is busy: {DRIVER_BUSY[driver.state()]}", 409)
+        try:
+            send_to_driver(driver, queued[0]["prompt"])
+        except AgentError as exc:
+            raise ActionError(
+                f"the prompt did not reach the session, so it stays queued: {exc}", 409
+            ) from exc
+        backlog.pop_top(subject)
+        return ActionResult(True, 0, "sent to the session", [name])
     engine = backends.current()
     if not engine.available():
         raise ActionError("zmx is not installed, so the board cannot reach the session", 409)

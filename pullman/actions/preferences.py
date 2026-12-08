@@ -1,4 +1,5 @@
-"""Board-wide preferences: the session model, prompts, build lanes, editor, look and shortcuts."""
+"""Board-wide preferences: the session model, prompts, session view, build lanes, editor, look and
+shortcuts."""
 
 from __future__ import annotations
 
@@ -19,6 +20,8 @@ def settings_action(payload: dict, pool: object = None) -> ActionResult:
         return _lanes_action(payload, pool)
     if "prompts" in payload:
         return _prompts_action(payload)
+    if "session_view" in payload:
+        return _session_view_action(payload)
     if "editor" in payload:
         return _editor_action(payload)
     if "mode" in payload:
@@ -46,6 +49,16 @@ def _prompts_action(payload: dict) -> ActionResult:
         raise ActionError(str(exc)) from exc
     said = "ask before acting" if chosen == "on" else "act without asking"
     return ActionResult(True, 0, f"sessions started from now on will {said}", [])
+
+
+def _session_view_action(payload: dict) -> ActionResult:
+    """Chooses how sessions started from now on show. A running session keeps its view."""
+    try:
+        chosen = settings.set_session_view(payload.get("session_view"))
+    except ValueError as exc:
+        raise ActionError(str(exc)) from exc
+    said = "in the agent view" if chosen == "agent" else "in their terminal"
+    return ActionResult(True, 0, f"sessions started from now on show {said}", [])
 
 
 def _editor_action(payload: dict) -> ActionResult:

@@ -8,6 +8,7 @@ and bucket) live here too.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import subprocess
 import threading
 import time
@@ -86,6 +87,9 @@ BACKGROUND_WORKERS = 8
 
 class Board:
     """Owns the providers and the cache, and produces snapshots."""
+
+    # The server's driver sessions, which count as live beside the terminal ones.
+    drivers = None
 
     def __init__(self, cfg: BoardConfig) -> None:
         self.cfg = cfg
@@ -500,6 +504,7 @@ class Board:
                     "models": settings.model_choices(),
                     "default_model_label": settings.default_label(),
                     **self._prompt_settings(),
+                    "session_view": settings.session_view(),
                     **self._lane_settings(),
                     "editor": settings.editor(),
                     "editors": settings.installed_editors(),
@@ -1084,9 +1089,11 @@ class Board:
         self.cache.get(
             "conversations",
             CONVERSATION_FOLLOW_SECONDS,
-            lambda: conversations.follow(live),
+            functools.partial(conversations.follow, live),
             background=True,
         )
+        if self.drivers is not None:
+            live = live + self.drivers.live()
         if epoch == self._sessions_epoch:
             self._live_sessions = (now, live)
         self._live_read_ok = True

@@ -350,6 +350,7 @@ async function todoAction(kind, id, confirmed = null) {
       body: JSON.stringify(payload),
     });
     const body = await res.json().catch(() => ({}));
+    if (res.ok) noteSessionView(body.session, body);
     const undo = body.removed ? () => todoAction("restore", body.removed) : null;
     // A start from the sheet offers the way in rather than taking the reader there.
     const started = res.ok && body.session && kind === "addstart";

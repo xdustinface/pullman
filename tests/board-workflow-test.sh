@@ -1097,7 +1097,7 @@ server.session_action = lambda root, payload, cwd=None, pulls=None, **_: (
     seen.append(cwd) or types.SimpleNamespace(ok=True, message='', command=['pr-431-converge']))
 fresh.cfg = types.SimpleNamespace(repo_root=pathlib.Path('/tmp'), actions=None)
 fresh.forget_sessions = lambda: None
-handler = types.SimpleNamespace(server=types.SimpleNamespace(board=fresh))
+handler = types.SimpleNamespace(server=types.SimpleNamespace(board=fresh, drivers=server.drivers.Drivers()))
 handler._pull_worktree = lambda *a: server.BoardHandler._pull_worktree(handler, *a)
 handler._json = lambda status, body: None
 handler._reply = lambda *a: server.BoardHandler._reply(handler, *a)
@@ -1282,7 +1282,7 @@ workflow.remember_dismissed('542', 'a merged fix', ['converge'], 'fix/duplicate-
 print('existing', actions.claude.conversation_cwd(cid), actions.claude.conversation_cwd(cid, existing_only=False) == gone)
 
 opened = []
-def fake_session_action(root, payload, cwd=None):
+def fake_session_action(root, payload, cwd=None, **_):
     # converge refuses exactly as the real one does without a worktree
     if not (cwd and cwd.is_dir()):
         raise actions.common.ActionError('converge needs the branch' + chr(39) + 's worktree and this pull request has none')
@@ -1296,7 +1296,7 @@ class Board:
     def snapshot(self): return {'pulls': [], 'worktrees': []}
     def forget_sessions(self): pass
 replies = []
-handler = types.SimpleNamespace(server=types.SimpleNamespace(board=Board()))
+handler = types.SimpleNamespace(server=types.SimpleNamespace(board=Board(), drivers=server.drivers.Drivers()))
 handler._RESTORE_ACTIONS = server.BoardHandler._RESTORE_ACTIONS
 handler._pull_worktree = lambda *a: server.BoardHandler._pull_worktree(handler, *a)
 handler._recreate_conversation_folder = server.BoardHandler._recreate_conversation_folder

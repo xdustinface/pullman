@@ -7,11 +7,13 @@ and this registry only wakes the readers when a driver reports something new.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import threading
 import time
+from pathlib import Path
 
-from . import agents
+from . import agents, sessions
 from .agent_driver import (
     PAGE_COMMANDS,
     AgentDriver,
@@ -30,6 +32,7 @@ from .codex_driver import CodexDriver
 # How each agent's session is joined again after a board restart. A Claude host that is gone is
 # not started again, and a Codex thread is resumed through the shared daemon.
 REJOIN = {agents.CLAUDE: ClaudeDriver.rejoin, agents.CODEX: CodexDriver.reattach}
+DRIVERS = {agents.CLAUDE: ClaudeDriver, agents.CODEX: CodexDriver}
 
 
 class Drivers:
@@ -84,6 +87,89 @@ class Drivers:
     def get(self, session: str) -> AgentDriver | None:
         with self._changed:
             return self._drivers.get(session)
+
+    def running(self, session: str) -> AgentDriver | None:
+        """Returns the driver of `session` while its conversation's process runs, else None."""
+        driver = self.get(session)
+        return driver if driver is not None and driver.state() != "exited" else None
+
+    def launch(
+        self,
+        session: str,
+        agent: str,
+        cwd: Path,
+        conversation: str | None = None,
+        model: str | None = None,
+        mode: dict | None = None,
+        **args,
+    ) -> tuple[AgentDriver, str]:
+        """Opens `conversation`, or a new one, for `session` through a new driver of `agent`.
+
+        Ends the session's running driver first. `args` go to the driver over the board's own
+        options for that agent. Returns the driver and the conversation's id.
+        """
+        self.end(session)
+        options = {**self.options.get(agent, {}), **args}
+        driver = DRIVERS[agent](
+            session, listener=functools.partial(self._heard, session), **options
+        )
+        try:
+            cid = driver.open(cwd, conversation, model, mode)
+        except AgentError:
+            # Nobody holds this driver, so a connection it made would outlive the launch.
+            with contextlib.suppress(AgentError):
+                driver.detach()
+            raise
+        self.add(session, driver)
+        return driver, cid
+
+    def end(self, session: str) -> bool:
+        """Stops the conversation `session` runs and lets go of its driver. Whether one ran."""
+        with self._changed:
+            driver = self._drivers.pop(session, None)
+        if driver is None or driver.state() == "exited":
+            return False
+        driver.stop()
+        return True
+
+    def live(self) -> list[sessions.Session]:
+        """Returns the board's sessions whose conversation runs, newest first."""
+        with self._changed:
+            held = list(self._drivers.items())
+            last = dict(self._last)
+        found = []
+        for name, driver in held:
+            parsed = sessions.parse_name(name)
+            if parsed and driver.state() != "exited":
+                touched = last.get(name, 0.0)
+                found.append(
+                    sessions.Session(name=name, pr=parsed[0], kind=parsed[1], touched=touched)
+                )
+        return sorted(found, key=lambda s: s.touched, reverse=True)
+
+    def describe(self, session: str) -> dict:
+        """Returns the view `session` shows in, and for a running driver its agent, model and
+        mode, as the page reads them."""
+        if self.running(session) is None:
+            return {"view": "terminal"}
+        try:
+            meta = load_meta(session)
+        except AgentError:
+            meta = {}
+        return {
+            "view": "agent",
+            "agent": meta.get("agent"),
+            "model": meta.get("model"),
+            "mode": meta.get("mode") or {},
+        }
+
+    def launched(self, session: str) -> Path | None:
+        """Returns the directory the conversation of `session` runs in, or None."""
+        try:
+            cwd = load_meta(session).get("cwd")
+        except AgentError:
+            return None
+        return Path(cwd) if cwd else None
 
     def command(self, session: str, command: dict) -> object:
         """Runs a command from the page on the session's driver and returns its answer."""

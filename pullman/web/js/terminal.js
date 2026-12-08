@@ -171,6 +171,8 @@ function termEncode(text) {
 }
 
 function mountTerminal(session, force) {
+  // A session the board drives through its agent's events has no terminal to show.
+  if (AGENT_SESSIONS[session]) { mountAgentSession(session); return; }
   const host = el("pv-term");
   if (!host || typeof Terminal === "undefined") return;
   // Reuse only when nothing replaced the session behind the name. Review recreates

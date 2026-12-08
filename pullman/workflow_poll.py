@@ -26,6 +26,7 @@ from . import (
 from .account_mover import advance_account_move
 from .actions.claude import session_agent
 from .actions.common import ActionError, reap_detached
+from .agent_driver import log_path, said_last_turn
 from .providers import UnreadableState, prruns
 
 MAINTENANCE_INTERVAL = 300.0
@@ -181,9 +182,10 @@ def poll(server) -> dict:
         head = str(by_pr[pr].get("head_sha") or "")
         if review.get("verdict") and review.get("sha") == head:
             continue
-        if ended[sess.name] or sess in driven:
+        if ended[sess.name]:
             continue
-        live[pr] = engine.text(sess.name)
+        # A driver session's verdict is in what the agent said, a terminal's on its screen.
+        live[pr] = said_last_turn(log_path(sess.name)) if sess in driven else engine.text(sess.name)
         if quiet is not None and quiet >= CONVERGE_QUIET_SECONDS:
             idle.add(pr)
     server.printed_last = printing
@@ -206,6 +208,8 @@ def poll(server) -> dict:
         "work_waits": work_waits(snap.get("todos") or [], snap.get("worktrees") or [], by_pr),
         "account_move": account_move,
         "account_watch": account_auto.report(server),
+        # Which sessions the page shows in the agent view, with their agent, model and mode.
+        "agent_sessions": {s.name: server.drivers.describe(s.name) for s in driven},
     }
 
 
