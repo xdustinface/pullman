@@ -231,6 +231,8 @@ def start_ask(
         raise ActionError(
             "the ask session is restarting on the new account, try again shortly", 409
         )
+    if not engine.available():
+        raise ActionError("no session backend is installed, so the board cannot hold sessions", 409)
     home = todos.main_checkout(repo_root)
     brief = _brief(sessions.ASK_KIND)
     driven = opens_in_driver(name, fresh, engine, drivers)
@@ -241,10 +243,6 @@ def start_ask(
                 launch = plan_launch(sessions.ASK_ID, sessions.ASK_KIND, home, fresh, brief=brief)
                 _open_in_driver(name, launch, None, None, engine, drivers)
         else:
-            if not engine.available():
-                raise ActionError(
-                    "no session backend is installed, so the board cannot hold sessions", 409
-                )
             command, where = _claude_command(
                 sessions.ASK_ID, sessions.ASK_KIND, home, fresh=fresh, brief=brief
             )

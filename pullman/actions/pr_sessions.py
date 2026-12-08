@@ -146,9 +146,9 @@ def refuse_busy_replace(
         ok = True
     if ok:
         return
+    who = f"the {kind} session" if kind in sessions.FIXED else f"#{pr}'s {kind} session"
     raise ActionError(
-        f"#{pr}'s {kind} session is busy: {why}. Press again to {ending}, "
-        "or open it to see what it is doing.",
+        f"{who} is busy: {why}. Press again to {ending}, or open it to see what it is doing.",
         409,
         retry=True,
     )

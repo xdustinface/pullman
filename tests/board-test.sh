@@ -4545,6 +4545,15 @@ led = actions.accounts.move_command(sessions.Session(sessions.fixed_name(session
                                             sessions.TRUNK_RED_KIND, 1.0), home, home, None)
 print('trunkred', ' ROCKET_TRUNK_RED=1 ' in led[0], f'--resume {lead}' in led[0],
       'ROCKET_TRUNK_RED' not in moved[0])
+class NoZmx(Engine):
+    def available(self): return False
+    def exists(self, name): raise sessions.SessionError('zmx could not be run')
+class NoDriver:
+    def running(self, name): return None
+try:
+    actions.work.start_ask(home, engine=NoZmx(), drivers=NoDriver())
+except actions.common.ActionError as exc:
+    print('no zmx', exc)
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "first rocket-ask ask session started True" ] \
     && pass "Ask starts its session in the main checkout" || fail "ask start: $OUT"
@@ -4569,6 +4578,9 @@ echo "$OUT" | contains -x "fits True" \
     && pass "a move to another account resumes it and keeps the brief" || fail "ask move: $OUT"
 [ "$(echo "$OUT" | sed -n 7p)" = "reaped ['rocket-pr-7']" ] \
     && pass "and no closed-PR or idle reap ever takes it" || fail "ask reap: $OUT"
+echo "$OUT" | contains -x "no zmx no session backend is installed, so the board cannot hold sessions" \
+    && pass "without zmx, Ask says no session backend is installed, whichever view Settings chose" \
+    || fail "ask without zmx: $OUT"
 
 # A terminal cuts a typed line past 1024 bytes, so the brief rides as a file.
 OUT=$(HOME=/Users/someone PYTHONPATH="$BOARD" python3 -c "
