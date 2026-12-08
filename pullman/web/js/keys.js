@@ -148,6 +148,8 @@ function keyConflict(id, binding, changes) {
   const chords = chordsOf(binding);
   const held = chords.find(c => RESERVED_KEYS[c]);
   if (held) return { kind: "fixed", text: `${label} is ${RESERVED_KEYS[held]}.` };
+  // The Edit menu holds ⌘Z too. Only `undo` may share it, since it answers outside text boxes.
+  if (id !== "undo" && chords.includes("meta+z")) return { kind: "fixed", text: `${label} is Undo.` };
   const other = KEYMAP.find(s => s.id !== id && s.shares !== id && me.shares !== s.id
     && KEY_OVERLAP(s.where, me.where) && chordsOf(bindingOf(s.id, changes)).some(c => chords.includes(c)));
   if (other) return { kind: "taken", text: `${label} already runs “${other.label}”.`, other };

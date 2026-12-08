@@ -70,6 +70,12 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("a held key with two modifiers is refused in any order", conflict("ask", "shift+meta+z") === "fixed"
     && conflict("new", "meta+shift+z") === "fixed" && conflict("settings", "alt+meta+v") === "fixed",
     keyConflict("ask", "shift+meta+z"));
+  STATE.settings.keys = { undo: "meta+u" };
+  const undoFree = conflict("new", "meta+z");
+  STATE.settings.keys = {};
+  check("⌘Z is refused to every command but undo, wherever undo sits",
+    conflict("ask", "meta+z") === "fixed" && keyConflict("ask", "meta+z").text === "⌘Z is Undo."
+      && undoFree === "fixed" && conflict("undo", "mod+z") === null, { ask: conflict("ask", "meta+z"), undoFree });
   check("a fixed key is refused", conflict("ask", "meta+c") === "fixed", conflict("ask", "meta+c"));
   check("a key the board cannot keep is refused", conflict("ask", "meta+home") === "fixed", conflict("ask", "meta+home"));
   check("another command's key in the same place is taken",
