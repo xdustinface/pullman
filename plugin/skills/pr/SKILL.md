@@ -181,7 +181,7 @@ A dirty working tree is not a stop. Push the commits that exist, open the pull r
    when the work has no issue.>
 
    ---
-   Not yet reviewed. Start a converge from the Pullman board to review and fix it.
+   Not yet reviewed when opened.
    ```
 
    Write it yourself. You just built the change, so you know what it does.
