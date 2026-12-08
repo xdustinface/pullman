@@ -671,3 +671,181 @@ function makeFixture(calm) {
   };
   return configured(Object.assign(snap, extras(), { panels: Object.assign(snap.panels, extraPanels()) }));
 }
+
+// ---------------------------------------------------------------------------
+// The agent view's sessions, as the driver's events (`docs/agent-driver.md`).
+// ---------------------------------------------------------------------------
+/* Pull request 431's session driven by `agent` (`claude` or `codex`): two finished
+   turns, and a third stopped on an approval and a question. */
+function makeAgentFixture(agent) {
+  const codex = agent === "codex";
+  const NOW = Date.parse("2026-07-26T14:32:10+10:00") / 1000;
+  const cwd = "/Users/dev/repo/.claude/worktrees/fix-header-retry";
+  const session = "rocket-pr-431";
+  const events = [];
+  let seq = 0, clock = 0, turn = null, item = 0, cost = 0;
+  const ev = (type, fields) => events.push(Object.assign({ seq: ++seq, at: clock, session, type }, fields));
+  const next = () => `i${++item}`;
+  const start = (id, at, text) => {
+    clock = at; turn = id;
+    ev("state", { state: "working" });
+    ev("turn.start", { turn });
+    ev("message", { turn, item: next(), role: "user", text });
+  };
+  const say = (wait, text, phase) => {
+    clock += wait;
+    ev("message", Object.assign({ turn, item: next(), role: "assistant", text }, codex ? { phase } : {}));
+  };
+  const tool = (wait, kind, title, details = {}, end = {}, took = 1, parent = null) => {
+    clock += wait;
+    const id = next();
+    const own = Object.assign({ turn, item: id, kind, title }, parent ? { parent } : {}, details);
+    ev("tool.start", own);
+    clock += took;
+    ev("tool.end", Object.assign({}, own, { status: "completed" }, end));
+    return id;
+  };
+  const command = (wait, cmd, output, took, end = {}, parent) =>
+    tool(wait, "command", cmd, { cwd }, Object.assign({ exit_code: 0, output }, end), took, parent);
+  const read = (wait, path, parent) => codex
+    ? command(wait, `sed -n '1,220p' ${path}`, "", 0.1, {}, parent)
+    : tool(wait, "tool", `Read ${path}`, {}, {}, 0.1, parent);
+  const grep = (wait, pattern, parent) => codex
+    ? command(wait, `rg -n "${pattern}"`, "", 0.2, {}, parent)
+    : tool(wait, "tool", `Grep ${pattern}`, {}, {}, 0.2, parent);
+  // Claude edits one file per call. Codex patches several in one.
+  const edit = (wait, paths) => {
+    const changes = paths.map(path => ({ path, change: "update" }));
+    if (codex) tool(wait, "file_change", paths.join(", "), { changes });
+    else changes.forEach((c, i) => tool(i ? 2 : wait, "file_change", c.path, { changes: [c] }));
+  };
+  const spend = (turnCost, tokens) => {
+    cost += turnCost;
+    if (codex) {
+      ev("usage", { turn, tokens: { total: tokens * 3 }, last: { total: tokens }, context_window: 258000 });
+      ev("usage", { limits: { plan: "pro", primary: { used_percent: 38, window_minutes: 300, resets_at: NOW + 7800 },
+        secondary: { used_percent: 12, window_minutes: 10080, resets_at: NOW + 410000 } } });
+    } else {
+      ev("usage", { turn, tokens: { input: tokens - 900, cached_input: tokens - 4000, output: 900, total: tokens },
+        cost_usd: turnCost, total_cost_usd: +cost.toFixed(2), context_window: 200000 });
+    }
+  };
+  const end = (at, turnCost, tokens) => {
+    clock = at;
+    spend(turnCost, tokens);
+    ev("turn.end", { turn, status: "completed" });
+    ev("state", { state: "idle" });
+  };
+  const sigil = codex ? "$" : "/";
+  const headers = "crates/sync/src/headers.rs", tests = "crates/sync/tests/header_sync.rs", peer = "crates/net/src/peer.rs";
+  const testOk = "running 14 tests\n..............\ntest result: ok. 14 passed; 0 failed; 0 ignored; finished in 0.21s";
+  const testFail = "running 14 tests\ntest headers::tests::header_sync_retries_after_stall ... FAILED\n\n"
+    + "thread 'headers::tests::header_sync_retries_after_stall' panicked at crates/sync/tests/header_sync.rs:61:5:\n"
+    + "assertion failed: started.elapsed() < Duration::from_secs(32)\n  left: 32.41s\n\n"
+    + "test result: FAILED. 13 passed; 1 failed; 0 ignored; finished in 33.12s";
+
+  const t1 = NOW - 3 * 3600 - 12 * 60;
+  start("t1", t1, `${sigil}pr Retry a stalled header download: when no peer sends a header for 30s, drop it and ask the next one, up to 3 tries.`);
+  say(5, "I'll start with how header requests are tracked today.", "commentary");
+  read(2, headers); grep(3, "fn request_headers"); read(3, peer);
+  say(46, "Plan: stamp each request with when it was sent, mark a peer stalled after `STALL_TIMEOUT`, and hand its request to the next peer. After three tries the sync reports an error.", "commentary");
+  edit(150, [headers, peer, tests]);
+  command(300, "cargo test --lib header_sync", testOk.replace("0.21s", "31.40s"), 34);
+  command(120, "git push -u origin fix/header-retry", "To github.com:acme/rocket.git\n * [new branch]      fix/header-retry -> fix/header-retry", 2.1);
+  command(50, "gh pr create --fill --base main", "https://github.com/acme/rocket/pull/431", 3.3);
+  say(28, "Opened #431: a stalled peer is dropped after 30s and the request moves on, up to three tries.", "final_answer");
+  end(t1 + 760, 1.92, 41000);
+
+  const t2 = NOW - 82 * 60;
+  start("t2", t2, "alice asks for a backoff between retries instead of retrying at once. Address it and push.");
+  read(4, headers);
+  edit(74, [headers]);
+  command(41, "cargo test --lib header_sync", testOk.replace("0.21s", "31.52s"), 33.8);
+  command(13, "git push", "To github.com:acme/rocket.git\n   a41d77e..6c1e0a2  fix/header-retry -> fix/header-retry", 1.9);
+  say(17, "Retries now back off 1s, 2s, 4s. Pushed as `6c1e0a2`.", "final_answer");
+  end(t2 + 185, 0.58, 52000);
+
+  start("t3", NOW - 30 * 60, "CI's macOS job fails `header_sync_retries_after_stall`. Fix it, then push.");
+  say(4, "Let me reproduce it first.", "commentary");
+  command(2, "cargo test --lib header_sync", testFail, 33.4, { status: "failed", exit_code: 101 });
+  say(2, "The test sleeps 31s on the real clock and asserts the retry came within 32s. A loaded macOS runner wakes the stall check late, so the retry lands past that window. I'll give `HeaderSync` a clock the test can move instead.", "commentary");
+  read(4, headers);
+  edit(30, [headers, tests]);
+  command(21, "cargo test --lib header_sync", testOk, 2.1);
+  clock += 5;
+  const review = next();
+  const reviewer = { turn, item: review, kind: "agent", title: "Review the retry change" };
+  ev("tool.start", reviewer);
+  read(2, headers, review); grep(4, "STALL_TIMEOUT", review); read(3, "docs/sync.md", review);
+  command(6, "gh pr view 431 --json body", "{\"body\": \"Drops a peer that sends no header for 20s and asks the next one…\"}", 1.2, {}, review);
+  clock += 26;
+  ev("tool.end", Object.assign({}, reviewer, { status: "completed",
+    output: "The change is sound: the stall check reads the injected clock and the test no longer sleeps. One mismatch: `STALL_TIMEOUT` is 30s in `headers.rs`, but the PR description and `docs/sync.md` say 20s." }));
+  say(9, "The test now passes in 0.2s instead of sleeping for 31s, so I'll push it.\n\nThe reviewer also found that the PR description and `docs/sync.md` say the stall timeout is 20s, while the code uses 30s. Only you can say which is meant, so I'm asking that alongside the push.", "commentary");
+  spend(0.57, 84200);
+  clock += 3;
+  const push = next();
+  const ask = { turn, item: push, kind: "command", title: "git push origin fix/header-retry", cwd };
+  ev("tool.start", ask);
+  ev("approval.request", Object.assign({ request: "r1" }, ask, codex
+    ? { reason: "Push the test fix to the PR branch so CI reruns.", choices: ["accept", "accept_session", "decline", "cancel"] }
+    : { choices: ["accept", "accept_session", "decline"] }));
+  ev("approval.request", { request: "r2", kind: "question", turn, item: next(), title: "Stall timeout", choices: ["accept", "decline"],
+    questions: [{ id: "q1", header: "Stall timeout", other: true, secret: false,
+      question: "The code drops a stalled peer after 30s. The PR description and docs/sync.md say 20s. Which is right?",
+      options: [
+        { label: "30s, fix the description and docs", description: "What the code and CI have run so far." },
+        { label: "20s, change the code", description: "Faster failover, more retries on slow peers." },
+        { label: "Make it a setting", description: "Add `sync.stall_timeout`, default 30s." }] }] });
+  ev("state", { state: "waiting_approval" });
+
+  const skills = [["pr", "Plan, implement, push and open the PR"], ["fixup", "Fix unresolved review comments"],
+    ["check", "Review the PR for merge-readiness"], ["converge", "Review and fix until READY"],
+    ["rebase", "Rebase onto the base branch"], ["merge", "Merge, then tear down the worktree"]];
+  return codex
+    ? { session, agent, events, skills, model: "codex:gpt-5.5-codex",
+      models: [["codex:gpt-5.5-codex", "GPT-5.5 Codex"], ["codex:gpt-5.5", "GPT-5.5"], ["codex:gpt-5.5-mini", "GPT-5.5 mini"]],
+      mode: { approval_policy: "on-request", sandbox: "workspace-write" } }
+    : { session, agent, events, skills, model: "opus",
+      models: [["opus", "Opus 5.5"], ["sonnet", "Sonnet 5.5"], ["haiku", "Haiku 5.5"]],
+      mode: { permission_mode: "acceptEdits" } };
+}
+
+/* The events a driver would send back for `cmd`, so the fixture's view answers. A new
+   turn starts and then waits, since nothing really runs. */
+function agentFixtureReply(view, cmd) {
+  const m = view.m;
+  const last = view.events[view.events.length - 1] || { seq: 0, at: 0 };
+  let seq = last.seq, at = last.at;
+  const out = [];
+  const ev = (type, fields) => out.push(Object.assign({ seq: ++seq, at: at += 2, session: view.session, type }, fields));
+  const cur = agentCurrent(m);
+  const open = () => agentPending(m).filter(r => !out.some(e => e.type === "approval.resolved" && e.request === r.request));
+  const stop = () => {
+    for (const r of open()) ev("approval.resolved", { request: r.request, decision: null });
+    ev("turn.end", { turn: cur.id, status: "interrupted" });
+    ev("state", { state: "idle" });
+  };
+  if (cmd.command === "approve") {
+    const r = m.reqs[cmd.request];
+    ev("approval.resolved", { request: r.request, decision: cmd.decision });
+    if (r.kind === "command") {
+      const yes = cmd.decision === "accept" || cmd.decision === "accept_session";
+      ev("tool.end", Object.assign({ turn: r.turn, item: r.item, kind: r.kind, title: r.title, status: yes ? "completed" : "declined" },
+        yes ? { exit_code: 0, output: "To github.com:acme/rocket.git\n   6c1e0a2..9b3f4d7  fix/header-retry -> fix/header-retry" } : {}));
+    }
+    const left = open();
+    if (cmd.decision === "cancel") stop();
+    else ev("state", { state: !left.length ? "working" : left[0].kind === "question" ? "waiting_input" : "waiting_approval" });
+  } else if (cmd.command === "interrupt" && cur) {
+    stop();
+  } else if (cmd.command === "send") {
+    const turn = `t${m.turns.length + 1}`;
+    ev("state", { state: "working" });
+    ev("turn.start", { turn });
+    ev("message", { turn, item: `${turn}-prompt`, role: "user", text: cmd.text });
+  } else if (cmd.command === "steer" && view.agent === "codex" && cur) {
+    ev("message", { turn: cur.id, item: `steer-${seq + 1}`, role: "user", text: cmd.text });
+  }
+  return out;
+}

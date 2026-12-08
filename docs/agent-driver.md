@@ -2,7 +2,7 @@
 
 A second way to show a session (issue #61): the board drives the agent through its programmatic interface and draws the conversation itself, instead of showing the agent's terminal. This document is the contract between the board and the page for that view. One contract covers both agents, so the page never needs to know which one it talks to, except where the agents really differ (see the end).
 
-The code is `pullman/agent_driver.py` (the `AgentDriver` protocol, the names below, the event log), `pullman/codex_driver.py` (the Codex driver), `pullman/claude_driver.py` (the Claude driver) and `pullman/agenthost.py` (the host process a Claude conversation runs in). Nothing is wired into the page or the settings yet.
+The code is `pullman/agent_driver.py` (the `AgentDriver` protocol, the names below, the event log), `pullman/codex_driver.py` (the Codex driver), `pullman/claude_driver.py` (the Claude driver) and `pullman/agenthost.py` (the host process a Claude conversation runs in). The page's view of a session is `pullman/web/js/agent.js`. It opens only in the page's fixture (`?fixture=1&agent=claude#pr=431`, or `agent=codex`), since the board does not serve the events yet, and nothing is wired into the settings.
 
 ## Events to the page
 
@@ -43,7 +43,9 @@ The states are:
 
 Tool kinds are `command` (details `cwd`, and on `tool.end` also `exit_code` and `output`), `file_change` (details `changes`, each `{path, change}`), `mcp`, `tool`, `web_search`, `agent` and `image`.
 
-Approval kinds are `command` (details `cwd`), `file_change` (detail `grant_root` from Codex, `changes` from Claude), `permissions` (detail `permissions`, as the agent asked for them) and `question` (detail `questions`, each `{id, header, question, options, other, secret}`, and `multiple` from Claude when more than one option may be picked). `choices` lists the decisions the agent offers, from `accept`, `accept_session`, `decline` and `cancel`.
+An `agent` tool call runs a subagent. Its `tool.end` may carry `output`, the subagent's answer. A tool event with `parent` is one of the subagent's own steps, and `parent` is the `item` of the `agent` call that started it. The page draws those steps inside that call's block. Neither driver sends `parent` yet.
+
+Approval kinds are `command` (details `cwd`), `file_change` (detail `grant_root` from Codex, `changes` from Claude), `permissions` (detail `permissions`, as the agent asked for them) and `question` (detail `questions`, each `{id, header, question, options, other, secret}`, with `options` a list of label strings, and `multiple` from Claude when more than one option may be picked). `choices` lists the decisions the agent offers, from `accept`, `accept_session`, `decline` and `cancel`.
 
 ## Commands from the page
 

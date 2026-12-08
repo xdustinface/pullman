@@ -273,6 +273,8 @@ document.addEventListener("click", ev => {
     return;
   }
   if (ev.target.closest("[data-pv=close]")) { closePRView(); return; }
+  const agentPick = ev.target.closest("[data-pv-agent]");
+  if (agentPick) { openAgentFixture(agentPick.dataset.pvAgent); return; }
   const viewKind = ev.target.closest("[data-view-kind]");
   if (viewKind) {
     const kind = viewKind.dataset.viewKind;

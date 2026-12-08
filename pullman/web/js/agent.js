@@ -1,0 +1,782 @@
+"use strict";
+
+// ---------------------------------------------------------------------------
+// The agent view: a session drawn from the driver's events (`docs/agent-driver.md`)
+// instead of from its terminal. Finished turns fold to one line each, the open turn
+// reads in full, and what waits on the reader sits in a bar at the top.
+// ---------------------------------------------------------------------------
+
+// What differs between the agents. The view names these and nothing else.
+const AGENT_SPECS = {
+  claude: {
+    name: "Claude", sigil: "/", busySend: "Queue", busyHint: "Sent when this turn ends",
+    busyNote: "A message now is sent once this turn ends.",
+    modes: [["default", "Ask before acting"], ["acceptEdits", "Accept edits"], ["plan", "Plan only"],
+      ["auto", "Auto"], ["dontAsk", "Refuse unless allowed"], ["bypassPermissions", "Never ask"]],
+    modeTitle: "Permission mode, from the next turn",
+    modeOf: value => ({ permission_mode: value }),
+    modeValue: mode => (mode || {}).permission_mode || "default",
+    run: "Allow", stop: "Deny",
+  },
+  codex: {
+    name: "Codex", sigil: "$", busySend: "Steer", busyHint: "Added to the running turn",
+    busyNote: "A message now is added to the running turn.",
+    modes: [["on-request|workspace-write", "On request · write"], ["untrusted|workspace-write", "Every command · write"],
+      ["never|workspace-write", "Never ask · write"], ["on-request|read-only", "On request · read only"],
+      ["never|danger-full-access", "Never ask · full access"]],
+    modeTitle: "Approval policy and sandbox, from the next turn",
+    modeOf: value => { const [approval_policy, sandbox] = value.split("|"); return { approval_policy, sandbox }; },
+    modeValue: mode => `${(mode || {}).approval_policy || "on-request"}|${(mode || {}).sandbox || "workspace-write"}`,
+    run: "Run", stop: "Decline",
+  },
+};
+
+// The single keys that answer a request, as `approve` decisions.
+const AGENT_DECISION_KEYS = { y: "accept", a: "accept_session", n: "decline", x: "cancel" };
+const AGENT_BUSY = new Set(["working", "waiting_approval", "waiting_input"]);
+const AGENT_STATE_WORD = {
+  working: "working", waiting_approval: "waiting on you", waiting_input: "waiting on you",
+  idle: "idle", exited: "exited", error: "error",
+};
+const AGENT_STATE_TONE = { working: "accent", waiting_approval: "warn", waiting_input: "warn", error: "bad" };
+
+// The mounted view, or null. One at a time, in the PR view's session box.
+let AGENT_VIEW = null;
+
+/* Whether the agent view can be opened. Only the fixture reaches it until the
+   board can drive a session. */
+function agentViewOn() {
+  return FIXTURE;
+}
+
+// ---------------------------------------------------------------------------
+// Folding the events into turns
+// ---------------------------------------------------------------------------
+/* The conversation `events` describe: its state, its turns with their items, the
+   requests by id in arrival order, and the latest usage. */
+function agentFold(events) {
+  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [] };
+  const tools = {}, msgs = {};
+  const turnOf = (id, at) => {
+    let t = m.turns.find(x => x.id === id);
+    if (!t) {
+      t = { id, n: m.turns.length + 1, at, end: null, status: "running", prompt: null, items: [],
+        cost: null, limits: null, error: null };
+      m.turns.push(t);
+    }
+    return t;
+  };
+  for (const ev of events) {
+    const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
+    if (ev.type === "state") m.state = ev.state;
+    else if (ev.type === "turn.end" && t) {
+      Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
+    } else if (ev.type === "message.delta" && t) {
+      let it = msgs[ev.item];
+      if (!it) { it = msgs[ev.item] = { t: "msg", id: ev.item, text: "", at: ev.at }; t.items.push(it); }
+      it.text += ev.text;
+      it.live = true;
+    } else if (ev.type === "message" && t && ev.role === "user") {
+      const it = { t: "user", id: ev.item, text: ev.text, at: ev.at };
+      // The first words of a turn are its prompt. Any later ones steered it.
+      if (!t.prompt && !t.items.length) t.prompt = it;
+      else t.items.push(Object.assign(it, { steer: true }));
+    } else if (ev.type === "message" && t) {
+      let it = msgs[ev.item];
+      if (!it) { it = msgs[ev.item] = { t: "msg", id: ev.item, at: ev.at }; t.items.push(it); }
+      Object.assign(it, { text: ev.text, live: false, phase: ev.phase || null });
+    } else if (ev.type.startsWith("tool.") && t) {
+      let tl = tools[ev.item];
+      if (!tl) {
+        tl = tools[ev.item] = { t: "tool", id: ev.item, status: "running", at: ev.at, end: null, output: "", sub: [] };
+        // A subagent's own steps name the tool call that started it.
+        const parent = ev.parent != null ? tools[ev.parent] : null;
+        (parent ? parent.sub : t.items).push(tl);
+      }
+      if (ev.type === "tool.output") { tl.output += ev.text; continue; }
+      const { type, seq, at, session, turn, item, parent, backfill, ...details } = ev;
+      Object.assign(tl, details);
+      if (type === "tool.end") tl.end = at;
+    } else if (ev.type === "approval.request") {
+      const { type, seq, session, ...r } = ev;
+      m.reqs[ev.request] = Object.assign(r, { decision: undefined });
+      m.order.push(ev.request);
+      if (tools[ev.item]) tools[ev.item].asked = ev.request;
+      if (t) t.items.push({ t: "req", id: `req:${ev.request}`, request: ev.request });
+    } else if (ev.type === "approval.resolved") {
+      const r = m.reqs[ev.request];
+      if (r) r.decision = ev.decision;
+    } else if (ev.type === "usage") {
+      if (ev.limits) m.limits = ev.limits;
+      if (ev.tokens || ev.last) m.usage = { tokens: ev.last || ev.tokens, window: ev.context_window || (m.usage || {}).window };
+      if (ev.total_cost_usd != null) m.cost = ev.total_cost_usd;
+      if (t && ev.cost_usd != null) t.cost = (t.cost || 0) + ev.cost_usd;
+    } else if (ev.type === "notice") {
+      const note = { t: "note", id: `note:${ev.seq}`, level: ev.level, text: ev.text };
+      (t && t.status === "running" ? t.items : m.notes).push(note);
+    }
+  }
+  return m;
+}
+
+const agentPending = m => m.order.map(id => m.reqs[id]).filter(r => r.decision === undefined);
+const agentCurrent = m => m.turns[m.turns.length - 1] || null;
+
+// ---------------------------------------------------------------------------
+// Words
+// ---------------------------------------------------------------------------
+const agentCap = s => s.replace(/^./, c => c.toUpperCase());
+const agentCount = (n, one, many) => (n === 1 ? one : many.replace("#", n));
+
+/* A duration in seconds, tenths under a minute as a test run reports them. */
+function agentDur(sec) {
+  if (sec == null || sec < 0) return "";
+  return sec < 60 ? `${sec.toFixed(1)}s` : fmtAge(sec);
+}
+
+/* A tool call's verb and subject. A plain tool names itself first, as in `Read path`. */
+function agentVerb(tl) {
+  if (tl.kind === "command") return ["Ran", tl.title];
+  if (tl.kind === "file_change") {
+    const change = ((tl.changes || [])[0] || {}).change;
+    return [{ add: "Created", delete: "Deleted" }[change] || "Edited", tl.title];
+  }
+  if (tl.kind === "agent") return ["Agent", tl.title];
+  if (tl.kind === "web_search") return ["Searched", tl.title];
+  if (tl.kind === "mcp") return ["Called", tl.title];
+  if (tl.kind === "image") return ["Viewed", tl.title];
+  const [name, ...rest] = String(tl.title || "").split(" ");
+  return [name, rest.join(" ")];
+}
+
+/* What a run of steps did, as one line: "Ran 2 commands, edited a file, ran a subagent". */
+function agentStepWords(tools) {
+  const count = test => tools.filter(test).length;
+  const name = tl => agentVerb(tl)[0];
+  const files = new Set(tools.filter(tl => tl.kind === "file_change").flatMap(tl => (tl.changes || []).map(c => c.path)));
+  const plain = tl => tl.kind === "tool" && !["Read", "Grep", "Glob"].includes(name(tl));
+  const parts = [
+    [count(tl => tl.kind === "command"), "ran a command", "ran # commands"],
+    [count(tl => tl.kind === "tool" && name(tl) === "Read"), "read a file", "read # files"],
+    [count(tl => tl.kind === "tool" && ["Grep", "Glob"].includes(name(tl))), "searched once", "searched # times"],
+    [files.size, "edited a file", "edited # files"],
+    [count(tl => tl.kind === "web_search"), "searched the web", "searched the web # times"],
+    [count(tl => tl.kind === "agent"), "ran a subagent", "ran # subagents"],
+    [count(tl => plain(tl) || tl.kind === "mcp" || tl.kind === "image"), "used a tool", "used # tools"],
+  ];
+  return agentCap(parts.filter(([n]) => n).map(([n, one, many]) => agentCount(n, one, many)).join(", "));
+}
+
+const agentToolCount = t => t.items.filter(i => i.t === "tool").reduce((n, tl) => n + 1 + tl.sub.length, 0);
+
+/* The files a turn changed, by base name, in the order it first touched them. */
+function agentFiles(t) {
+  const paths = t.items.filter(i => i.t === "tool" && i.kind === "file_change")
+    .flatMap(tl => (tl.changes || []).map(c => c.path));
+  return [...new Set(paths)].map(p => String(p).split("/").pop());
+}
+
+function agentStateChip(m) {
+  return `<span class="chip ${AGENT_STATE_TONE[m.state] || ""}">${esc(AGENT_STATE_WORD[m.state] || m.state)}</span>`;
+}
+
+/* What the agent is doing right now, in a few words. */
+function agentNowDoing(m) {
+  const t = agentCurrent(m);
+  const items = t ? t.items : [];
+  if (items.some(i => i.t === "msg" && i.live)) return "writing";
+  const running = [...items].reverse().find(i => i.t === "tool" && i.status === "running" && !i.asked);
+  if (running) return `running ${agentVerb(running)[1]}`;
+  const waiting = agentPending(m).length;
+  if (waiting) return `waiting for ${waiting === 1 ? "your answer" : `${waiting} answers`}`;
+  if (m.state === "exited") return "not running. A message resumes it";
+  if (m.state === "error") return "stopped on an error";
+  return AGENT_BUSY.has(m.state) ? "thinking" : "ready for a message";
+}
+
+/* What a finished turn came to: its last answer, or why it stopped. */
+function agentOutcome(t) {
+  const said = [...t.items].reverse().find(i => i.t === "msg" && i.text && i.phase !== "commentary")
+    || [...t.items].reverse().find(i => i.t === "msg" && i.text);
+  const line = said ? said.text.split("\n").find(l => l.trim()) || "" : "";
+  if (t.status === "failed") return `Failed${t.error ? `: ${t.error}` : "."}`;
+  if (t.status === "interrupted") return line ? `Interrupted. ${line}` : "Interrupted.";
+  return line || "Done.";
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+/* Whether the reader opened (`key`) or closed (`-key`) a fold, else `dflt`. */
+function agentOpen(key, dflt) {
+  const open = AGENT_VIEW ? AGENT_VIEW.open : new Set();
+  if (open.has(key)) return true;
+  if (open.has(`-${key}`)) return false;
+  return !!dflt;
+}
+
+function agentToolMeta(tl, m) {
+  if (tl.asked && m.reqs[tl.asked] && m.reqs[tl.asked].decision === undefined) return "needs approval";
+  if (tl.status === "running") return "running";
+  if (tl.status === "declined") return "declined";
+  const dur = tl.end != null ? agentDur(tl.end - tl.at) : "";
+  if (tl.kind === "agent") return [agentCount(tl.sub.length, "1 tool", "# tools"), dur].filter(Boolean).join(" · ");
+  if (tl.kind === "command") {
+    return [tl.exit_code != null && tl.exit_code !== 0 ? `exit ${tl.exit_code}` : "", dur].filter(Boolean).join(" · ");
+  }
+  if (tl.kind === "file_change" && (tl.changes || []).length > 1) return agentCount(tl.changes.length, "", "# files");
+  return dur;
+}
+
+function agentToolBody(tl, m) {
+  if (tl.kind === "agent") {
+    return `<div class="agsub">${tl.sub.map(s => agentToolRow(s, m, false)).join("")}`
+      + `${tl.output ? `<div class="res"><b>Its answer</b>${mdInline(tl.output)}</div>` : ""}</div>`;
+  }
+  const parts = [];
+  if (tl.kind === "file_change") {
+    parts.push(`<div class="agfiles">${(tl.changes || []).map(c =>
+      `<div><span class="ch">${esc(c.change || "update")}</span>${esc(c.path)}</div>`).join("")}</div>`);
+  }
+  if (tl.output) parts.push(`<pre class="agout">${esc(tl.output)}</pre>`);
+  if (tl.cwd) parts.push(`<div class="agcwd">in ${esc(tl.cwd)}</div>`);
+  return `<div class="tlb">${parts.join("") || `<div class="agquiet">No output.</div>`}</div>`;
+}
+
+/* One tool call. `dflt` is whether it starts open. */
+function agentToolRow(tl, m, dflt) {
+  const open = agentOpen(tl.id, dflt);
+  const [verb, subject] = agentVerb(tl);
+  const glyph = tl.status === "running" && !tl.asked ? checkGlyph("running")
+    : tl.status === "failed" ? checkGlyph("failed") : tl.status === "declined" ? checkGlyph("skipped") : "";
+  const meta = agentToolMeta(tl, m);
+  return `<div class="tl k-${esc(tl.kind)}${open ? " open" : ""}">`
+    + `<button class="tlh" data-agact="fold" data-key="${esc(tl.id)}" data-open="${open ? 1 : 0}">`
+    + `<span class="v">${esc(verb)}</span>${glyph}<span class="t">${esc(subject)}</span>`
+    + `<span class="m${tl.status === "failed" ? " bad" : ""}">${esc(meta)}</span><span class="chev">›</span></button>`
+    + `${open ? agentToolBody(tl, m) : ""}</div>`;
+}
+
+/* A run of steps between two messages, folded into one line. */
+function agentGroup(tools, key, m, live) {
+  const open = agentOpen(key, live);
+  const running = tools.some(tl => tl.status === "running" && !tl.asked);
+  const failed = tools.some(tl => tl.status === "failed");
+  return `<div class="grp${open ? " open" : ""}">`
+    + `<button class="grph" data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}">`
+    + `${running ? checkGlyph("running") : failed ? checkGlyph("failed") : ""}<span>${esc(agentStepWords(tools))}</span>`
+    + `<span class="chev">›</span></button>`
+    + `${open ? `<div class="grpb">${tools.map(tl => agentToolRow(tl, m, tl.status === "failed" || tl.kind === "agent")).join("")}</div>` : ""}</div>`;
+}
+
+function agentUserHTML(it, spec) {
+  const skill = new RegExp(`^(\\${spec.sigil}[\\w:-]+)`).exec(it.text);
+  const body = skill ? `<span class="skill">${esc(skill[1])}</span>${esc(it.text.slice(skill[1].length))}` : mdInline(it.text);
+  return `<div class="um${it.steer ? " steer" : ""}"><div class="who"><b>You</b>`
+    + `${it.steer ? `<span>${spec === AGENT_SPECS.codex ? "steered the running turn" : "sent while it worked"}</span>` : ""}`
+    + `<span class="mono">${esc(fmtClock(it.at))}</span></div>${body}</div>`;
+}
+
+const AGENT_DECIDED = {
+  accept: "allowed", accept_session: "allowed for this session", decline: "declined", cancel: "declined, turn stopped",
+};
+
+/* A request once it is settled, where no tool row already shows it. A null decision
+   was made elsewhere, so the reader's own pick may never have arrived. */
+function agentResolved(r) {
+  const answer = r.decision === "accept" && AGENT_VIEW && AGENT_VIEW.answered[r.request];
+  const word = answer || (r.decision ? AGENT_DECIDED[r.decision] : "answered elsewhere, or no longer asked");
+  if (r.kind === "question") {
+    const head = ((r.questions || [])[0] || {}).header || r.title || "Question";
+    return `<div class="agdone"><span class="v">Answered</span>${esc(head)}: <b>${esc(word)}</b></div>`;
+  }
+  return `<div class="agdone"><span class="v">Asked</span>${esc(r.title)}: <b>${esc(word)}</b></div>`;
+}
+
+/* A turn's items. Steps between two messages fold into one line, and the last run of
+   a live turn starts open. */
+function agentTurnBody(t, m, spec) {
+  const out = t.prompt ? [agentUserHTML(t.prompt, spec)] : [];
+  const live = t.status === "running";
+  let run = [];
+  const flush = last => {
+    if (run.length === 1) out.push(agentToolRow(run[0], m, run[0].kind === "agent" && run[0].status === "running"));
+    else if (run.length) out.push(agentGroup(run, `${t.id}:${run[0].id}`, m, live && last));
+    run = [];
+  };
+  for (const it of t.items) {
+    if (it.t === "tool") { run.push(it); continue; }
+    if (it.t === "req") {
+      const r = m.reqs[it.request];
+      const tool = t.items.find(i => i.t === "tool" && i.asked === it.request);
+      if (r.decision !== undefined && tool) continue;
+      flush(false);
+      out.push(r.decision === undefined
+        ? `<div class="agquiet warn">Waiting on you: ${r.kind === "question" ? "a question" : `approval for <code>${esc(r.title)}</code>`}, at the top.</div>`
+        : agentResolved(r));
+      continue;
+    }
+    flush(false);
+    if (it.t === "msg") out.push(`<div class="am${it.live ? " live" : ""}">${prMarkdown(it.text)}</div>`);
+    else if (it.t === "user") out.push(agentUserHTML(it, spec));
+    else if (it.t === "note") out.push(`<div class="agquiet ${esc(it.level || "")}">${mdInline(it.text)}</div>`);
+  }
+  flush(true);
+  return out.join("");
+}
+
+/* What a turn cost, or the plan limit it left, for the turn's line. */
+function agentTurnSpend(t) {
+  if (t.cost != null) return `$${t.cost.toFixed(2)}`;
+  const w = t.limits && t.limits.primary;
+  return w && w.used_percent != null ? `${agentWindowName(w.window_minutes)} ${Math.round(w.used_percent)}%` : "";
+}
+
+/* A turn as one line: what was asked, what came of it, and its facts. The open turn
+   starts unfolded. */
+function agentTurnHTML(t, m, spec, current) {
+  const open = agentOpen(t.id, current);
+  const files = agentFiles(t);
+  const ask = t.prompt ? t.prompt.text : "No prompt recorded.";
+  const got = t.status === "running" ? `${agentStateChip(m)} ${esc(agentCap(agentNowDoing(m)))}` : mdInline(agentOutcome(t));
+  const facts = [agentCount(agentToolCount(t), "1 tool", "# tools"),
+    t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
+  return `<div class="agturn${current ? " cur" : ""}${open ? " open" : ""}">`
+    + `<button class="trow" data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"><span class="chev">›</span>`
+    + `<span class="n">Turn ${t.n}<br><span class="mono">${esc(fmtClock(t.at))}</span></span>`
+    + `<span class="what"><span class="ask">${esc(ask)}</span><span class="got">${got}</span></span>`
+    + `<span class="facts">${esc(facts)}${files.length ? `<span class="files">${esc(files.join(", "))}</span>` : ""}</span></button>`
+    + `${open ? `<div class="tbody">${agentTurnBody(t, m, spec)}</div>` : ""}</div>`;
+}
+
+/* The words a decision button carries. A session-wide yes names what it covers. */
+function agentChoice(r, decision, spec) {
+  const run = r.kind === "command" ? spec.run : "Allow";
+  const scope = r.kind === "command" ? String(r.title || "").split(/\s+/).slice(0, 2).join(" ") : "";
+  if (decision === "accept") return esc(run);
+  if (decision === "accept_session") {
+    if (!scope) return `${esc(run)} for this session`;
+    return `${run === "Allow" ? "Allow" : `${esc(run)}, and allow`} <code>${esc(scope)}</code> this session`;
+  }
+  return decision === "cancel" ? `${esc(spec.stop)} and stop` : esc(spec.stop);
+}
+
+/* What a request rests on: the reason the agent gave, else what it said last before
+   asking, so it can be answered without reading the turn. */
+function agentRestsOn(r, m) {
+  if (r.reason) return `<b>Why it asks.</b> ${mdInline(r.reason)}`;
+  const t = m.turns.find(x => x.id === r.turn);
+  const at = t ? t.items.findIndex(i => i.t === "req" && i.request === r.request) : -1;
+  const said = at > 0 ? t.items.slice(0, at).reverse().find(i => i.t === "msg" && i.text) : null;
+  return said ? `<b>It said.</b> ${mdInline(said.text.replace(/\s*\n+\s*/g, " "))}` : "";
+}
+
+/* The question of a request still unanswered, with its place among the others. */
+function agentQuestion(r) {
+  const qs = r.questions || [];
+  const done = (AGENT_VIEW && AGENT_VIEW.answers[r.request]) || {};
+  const i = qs.findIndex(q => !(q.id in done));
+  return i < 0 ? null : { q: qs[i], i, of: qs.length };
+}
+
+/* An option's label. The Codex driver sends each option as a plain string. */
+const agentOptLabel = o => (typeof o === "string" ? o : (o || {}).label);
+
+const AGENT_REQ_LABEL = { command: "Run", file_change: "Edit", permissions: "Permission" };
+const agentKeycap = k => `<span class="kbd">${esc(k)}</span>`;
+
+/* One request in the bar: what it is, what it rests on, and every answer it takes. */
+function agentBarRow(r, i, m, spec, focused, said) {
+  // Requests asked together rest on the same words, so those show once.
+  let rests = agentRestsOn(r, m);
+  if (said.has(rests)) rests = "";
+  said.add(rests);
+  const where = r.cwd || r.grant_root;
+  const ctx = (rests ? `<div class="rests">${rests}</div>` : "") + (where ? `<div class="where">in ${esc(where)}</div>` : "");
+  let what;
+  if (r.kind === "question") {
+    const at = agentQuestion(r);
+    const q = at ? at.q : {};
+    const opts = (q.options || []).map((o, k) => `<button class="rbtn opt" data-agact="answer" data-req="${esc(r.request)}"`
+      + ` data-opt="${k}" title="${esc((o && o.description) || "")}">${k < 9 ? agentKeycap(k + 1) : ""}${esc(agentOptLabel(o))}</button>`).join("");
+    const own = q.other !== false || !(q.options || []).length
+      ? `<input data-agother="${esc(r.request)}" type="${q.secret ? "password" : "text"}" placeholder="Or your own answer (o)">` : "";
+    what = `<span class="q">${mdInline(q.question || r.title || "")}${at && at.of > 1 ? ` <span class="t-faint">${at.i + 1} of ${at.of}</span>` : ""}</span>`
+      + `<span class="acts">${opts}${own}</span>`;
+    return `<div class="brow${focused ? " focus" : ""}" data-agfocus="${i}"><span class="k">${esc(q.header || "Question")}</span>`
+      + `<div class="what">${what}</div>${ctx}</div>`;
+  }
+  const cls = { accept: "go", decline: "no", cancel: "no" };
+  const keyOf = Object.fromEntries(Object.entries(AGENT_DECISION_KEYS).map(([k, d]) => [d, k]));
+  what = `<code>${esc(r.title)}</code><span class="acts">${(r.choices || []).map(c =>
+    `<button class="rbtn ${cls[c] || ""}" data-agact="approve" data-req="${esc(r.request)}" data-dec="${esc(c)}">`
+    + `${agentChoice(r, c, spec)}${agentKeycap(keyOf[c])}</button>`).join("")}</span>`;
+  return `<div class="brow${focused ? " focus" : ""}" data-agfocus="${i}"><span class="k">${esc(AGENT_REQ_LABEL[r.kind] || "Allow")}</span>`
+    + `<div class="what">${what}</div>${ctx}</div>`;
+}
+
+/* The bar of requests: the agent is stopped until they are answered. */
+function agentBarHTML(m, spec, focus) {
+  const reqs = agentPending(m);
+  if (!reqs.length) return "";
+  const t = m.turns.find(x => x.id === reqs[0].turn);
+  const said = new Set();
+  const keys = `<span class="agkeys">${reqs.length > 1 ? `<span>${agentKeycap("tab")} next</span>` : ""}`
+    + `<span>${agentKeycap("y")} ${agentKeycap("a")} ${agentKeycap("n")} answer</span>`
+    + `${reqs.some(r => r.kind === "question") ? `<span>${agentKeycap("1")}–${agentKeycap("9")} pick</span><span>${agentKeycap("o")} own</span>` : ""}</span>`;
+  return `<div class="blockh"><b>${esc(spec.name)} is stopped until you answer</b>`
+    + `<span>${agentCount(reqs.length, "one request", "# requests")}${t ? ` from turn ${t.n}` : ""}</span>${keys}`
+    + `<button class="rbtn tiny stop" data-agact="interrupt">Stop the turn instead ${agentKeycap("esc")}</button></div>`
+    + `<div class="blockrow">${reqs.map((r, i) => agentBarRow(r, i, m, spec, i === focus, said)).join("")}</div>`;
+}
+
+/* A limit window's short name: `5h` for five hours, `wk` for a week. */
+function agentWindowName(minutes) {
+  if (!minutes) return "";
+  if (minutes === 10080) return "wk";
+  return minutes < 1440 ? `${Math.round(minutes / 60)}h` : `${Math.round(minutes / 1440)}d`;
+}
+
+/* Context used, then what the conversation cost (Claude) or the plan's limits (Codex). */
+function agentUsageHTML(m) {
+  const parts = [];
+  const u = m.usage;
+  if (u && u.window && u.tokens && u.tokens.total != null) {
+    const pct = Math.min(100, Math.round(u.tokens.total / u.window * 100));
+    parts.push(chipMeter("ctx", { pct }));
+  }
+  if (m.cost != null) parts.push(`<span class="met"><em>cost</em>$${m.cost.toFixed(2)}</span>`);
+  for (const w of [m.limits && m.limits.primary, m.limits && m.limits.secondary]) {
+    if (w && w.used_percent != null) parts.push(chipMeter(agentWindowName(w.window_minutes), { pct: Math.round(w.used_percent) }));
+  }
+  return parts.join("");
+}
+
+// ---------------------------------------------------------------------------
+// The view
+// ---------------------------------------------------------------------------
+/* Mounts the view in `host` for one session. `opts` carries `session`, `agent`
+   (`claude` or `codex`), `model`, `mode`, the `models` and `skills` it offers, and
+   the `events` logged so far. */
+function mountAgentView(host, opts) {
+  closeTerminal();
+  const spec = AGENT_SPECS[opts.agent] || AGENT_SPECS.claude;
+  AGENT_VIEW = {
+    pr: PRVIEW, session: opts.session, agent: opts.agent, spec, host,
+    model: opts.model, mode: spec.modeValue(opts.mode), models: opts.models || [], skills: opts.skills || [],
+    events: [], m: agentFold([]), open: new Set(), focus: 0, queued: [], answers: {}, answered: {}, skill: 0,
+  };
+  host.innerHTML = `<div class="agview">
+    <div class="block" id="agv-bar" hidden></div>
+    <div class="agscroll" id="agv-past"><div class="agcol" id="agv-pastcol"></div></div>
+    <div class="agscroll" id="agv-tx"><div class="agcol" id="agv-col"></div></div>
+    <div class="agdock"><div class="agcol">
+      <div class="cpnote" id="agv-note"></div>
+      <div class="cp">
+        <div class="cpq" id="agv-queued" hidden></div>
+        <div class="sk" id="agv-skills" hidden></div>
+        <textarea id="agv-in" rows="2" placeholder="Message ${esc(spec.name)}. ${esc(spec.sigil)} for a skill."></textarea>
+        <div class="cpbar">
+          <select class="rbtn tiny" id="agv-model" title="Model, from the next turn">${AGENT_VIEW.models.map(([v, l]) =>
+            `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select>
+          <select class="rbtn tiny" id="agv-mode" title="${esc(spec.modeTitle)}">${spec.modes.map(([v, l]) =>
+            `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select>
+          <span class="agus" id="agv-usage"></span>
+          <span class="sp"></span>
+          <span class="hint" id="agv-hint"></span>
+          <button class="rbtn tiny stop" id="agv-stop" data-agact="interrupt">Interrupt ${agentKeycap("esc")}</button>
+          <button class="rbtn tiny go" id="agv-send" data-agact="send">Send</button>
+        </div>
+      </div>
+    </div></div>
+  </div>`;
+  el("agv-model").value = AGENT_VIEW.model || "";
+  el("agv-mode").value = AGENT_VIEW.mode;
+  host.addEventListener("click", agentClick);
+  host.addEventListener("keydown", agentFieldKey);
+  el("agv-in").addEventListener("input", () => { if (AGENT_VIEW) { AGENT_VIEW.skill = 0; agentRenderSkills(); } });
+  el("agv-model").addEventListener("change", ev => agentAct("model", { value: ev.target.value }));
+  el("agv-mode").addEventListener("change", ev => agentAct("mode", { value: ev.target.value }));
+  agentEvents(opts.events || []);
+}
+
+function closeAgentView() {
+  if (!AGENT_VIEW) return;
+  AGENT_VIEW.host.removeEventListener("click", agentClick);
+  AGENT_VIEW.host.removeEventListener("keydown", agentFieldKey);
+  AGENT_VIEW = null;
+}
+
+/* Whether the view is mounted and in front, so its keys may answer. */
+function agentViewLive() {
+  return !!AGENT_VIEW && AGENT_VIEW.pr === PRVIEW && frontView() === "prview";
+}
+
+/* Takes events from the driver. One already held, by `seq`, is skipped, so history
+   and the live stream may overlap. */
+function agentEvents(list) {
+  const v = AGENT_VIEW;
+  if (!v) return;
+  const last = v.events.length ? v.events[v.events.length - 1].seq : 0;
+  const fresh = list.filter(ev => ev.seq > last);
+  if (!fresh.length && v.events.length) return;
+  v.events.push(...fresh);
+  // A queued message leaves the composer once the agent takes it.
+  for (const ev of fresh) {
+    if (ev.type === "message" && ev.role === "user") {
+      const at = v.queued.indexOf(ev.text);
+      if (at >= 0) v.queued.splice(at, 1);
+    }
+  }
+  v.m = agentFold(v.events);
+  agentRender();
+}
+
+/* Keeps a scroller at its bottom while the reader is already there. */
+function agentPinned(box, draw) {
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  const top = box.scrollTop;
+  draw();
+  box.scrollTop = atEnd ? box.scrollHeight : top;
+}
+
+function agentRender() {
+  const v = AGENT_VIEW;
+  if (!v) return;
+  const { m, spec } = v;
+  const reqs = agentPending(m);
+  v.focus = Math.min(v.focus, Math.max(0, reqs.length - 1));
+  const bar = el("agv-bar");
+  const html = agentBarHTML(m, spec, v.focus);
+  bar.hidden = !reqs.length;
+  if (bar.dataset.html !== html) {
+    // A field in the bar keeps what the reader typed, and its focus, across a redraw.
+    const typed = {};
+    bar.querySelectorAll("[data-agother]").forEach(n => { typed[n.dataset.agother] = n.value; });
+    const active = (document.activeElement && document.activeElement.dataset || {}).agother;
+    bar.innerHTML = html;
+    bar.dataset.html = html;
+    bar.querySelectorAll("[data-agother]").forEach(n => {
+      n.value = typed[n.dataset.agother] || "";
+      if (n.dataset.agother === active) n.focus();
+    });
+  }
+  // Finished turns stay in sight as one line each. Only the open turn scrolls.
+  const cur = agentCurrent(m);
+  const past = m.turns.filter(t => t !== cur);
+  el("agv-past").hidden = !past.length;
+  el("agv-pastcol").innerHTML = past.map(t => agentTurnHTML(t, m, spec, false)).join("");
+  agentPinned(el("agv-tx"), () => {
+    el("agv-col").innerHTML = (cur ? agentTurnHTML(cur, m, spec, true) : "")
+      + m.notes.map(n => `<div class="agquiet ${esc(n.level || "")}">${mdInline(n.text)}</div>`).join("");
+  });
+  const busy = AGENT_BUSY.has(m.state);
+  el("agv-note").innerHTML = reqs.length
+    ? `<span class="t-warn">Answer at the top to let it go on.</span><span>${esc(spec.busyNote)}</span>`
+    : `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`;
+  el("agv-stop").hidden = !busy;
+  el("agv-send").textContent = busy ? spec.busySend : "Send";
+  el("agv-hint").textContent = busy ? spec.busyHint : "↩ send · ⇧↩ new line";
+  el("agv-usage").innerHTML = agentUsageHTML(m);
+  el("agv-queued").hidden = !v.queued.length;
+  el("agv-queued").innerHTML = v.queued.map(t => `<div class="agquiet">Queued: <b>${esc(t)}</b></div>`).join("");
+}
+
+// ---------------------------------------------------------------------------
+// Commands
+// ---------------------------------------------------------------------------
+/* Sends one contract command to the session's driver. The board's wiring replaces
+   this. Until then only the fixture answers. */
+function agentCommand(command) {
+  if (FIXTURE && AGENT_VIEW) { agentEvents(agentFixtureReply(AGENT_VIEW, command)); return; }
+  toast("this view is not connected to a session yet", null, true);
+}
+
+/* Sends what the composer holds: a new turn when the agent is free, else steered into
+   the running turn. Claude takes a steered message once the turn ends, so it waits in
+   the composer until then. */
+function agentSubmit(text) {
+  const v = AGENT_VIEW;
+  text = String(text || "").trim();
+  if (!v || !text) return;
+  if (AGENT_BUSY.has(v.m.state)) {
+    if (v.agent !== "codex") v.queued.push(text);
+    agentCommand({ command: "steer", text });
+  } else {
+    agentCommand({ command: "send", text });
+  }
+  agentRender();
+}
+
+/* Records the answer to a request's current question. The last answer sends them all. */
+function agentAnswer(r, answer) {
+  const v = AGENT_VIEW;
+  const at = agentQuestion(r);
+  if (!at) return;
+  const answers = v.answers[r.request] = v.answers[r.request] || {};
+  answers[at.q.id] = answer;
+  v.answered[r.request] = (r.questions || []).filter(q => q.id in answers)
+    .map(q => (q.secret ? "(hidden)" : answers[q.id])).join(", ");
+  if (agentQuestion(r)) { agentRender(); return; }
+  // Cleared once sent, so a refused answer can be given again.
+  delete v.answers[r.request];
+  agentCommand({ command: "approve", request: r.request, decision: "accept", answers });
+}
+
+/* Runs one of the view's actions. `data` is the clicked element's dataset or the
+   key's equivalent. */
+function agentAct(act, data = {}) {
+  const v = AGENT_VIEW;
+  if (!v) return;
+  const r = data.req != null ? v.m.reqs[data.req] : null;
+  if (act === "fold") {
+    v.open.delete(data.key);
+    v.open.delete(`-${data.key}`);
+    v.open.add(data.open === "1" || data.open === 1 ? `-${data.key}` : data.key);
+    agentRender();
+  } else if (act === "approve" && r && r.decision === undefined && (r.choices || []).includes(data.dec)) {
+    agentCommand({ command: "approve", request: r.request, decision: data.dec });
+  } else if (act === "answer" && r && r.decision === undefined) {
+    const at = agentQuestion(r);
+    const opt = at && (at.q.options || [])[Number(data.opt)];
+    if (opt) agentAnswer(r, agentOptLabel(opt));
+  } else if (act === "other" && r && r.decision === undefined && String(data.text || "").trim()) {
+    agentAnswer(r, String(data.text).trim());
+  } else if (act === "interrupt" && AGENT_BUSY.has(v.m.state)) {
+    agentCommand({ command: "interrupt" });
+  } else if (act === "send") {
+    const box = el("agv-in");
+    agentSubmit(box.value);
+    box.value = "";
+    agentRenderSkills();
+  } else if (act === "skill") {
+    el("agv-in").value = `${v.spec.sigil}${data.skill} `;
+    agentRenderSkills();
+    el("agv-in").focus();
+  } else if (act === "model") {
+    v.model = data.value;
+    agentCommand({ command: "set_model", model: data.value });
+  } else if (act === "mode") {
+    v.mode = data.value;
+    agentCommand({ command: "set_mode", mode: v.spec.modeOf(data.value) });
+  } else if (act === "focus") {
+    v.focus = Number(data.focus) || 0;
+    agentRender();
+  }
+}
+
+function agentClick(ev) {
+  const b = ev.target.closest("[data-agact]");
+  if (b) { agentAct(b.dataset.agact, b.dataset); return; }
+  const row = ev.target.closest("[data-agfocus]");
+  if (row && !ev.target.closest("input")) agentAct("focus", { focus: row.dataset.agfocus });
+}
+
+// ---------------------------------------------------------------------------
+// The skill list and the keys
+// ---------------------------------------------------------------------------
+/* The skills matching what the composer holds, or null when it is not a skill yet. */
+function agentSkillMatches() {
+  const v = AGENT_VIEW;
+  const typed = el("agv-in").value;
+  if (!v || typed[0] !== v.spec.sigil || !/^.[\w:-]*$/.test(typed)) return null;
+  return v.skills.filter(([name]) => name.startsWith(typed.slice(1)));
+}
+
+function agentRenderSkills() {
+  const v = AGENT_VIEW;
+  const list = agentSkillMatches();
+  const box = el("agv-skills");
+  box.hidden = !list || !list.length;
+  if (box.hidden) return;
+  v.skill = Math.min(v.skill, list.length - 1);
+  box.innerHTML = `<div class="skh">Skills</div>` + list.map(([name, what], i) =>
+    `<button data-agact="skill" data-skill="${esc(name)}" data-on="${i === v.skill ? 1 : 0}">`
+    + `<span class="n">${esc(v.spec.sigil + name)}</span><span class="d">${esc(what)}</span></button>`).join("");
+}
+
+/* Keys inside the view's own fields: the composer and a question's own answer. */
+function agentFieldKey(ev) {
+  const v = AGENT_VIEW;
+  if (!v) return;
+  if (ev.target.dataset && ev.target.dataset.agother && ev.key === "Enter") {
+    ev.preventDefault();
+    agentAct("other", { req: ev.target.dataset.agother, text: ev.target.value });
+    return;
+  }
+  if (ev.target.id !== "agv-in") return;
+  const list = agentSkillMatches();
+  if (list && list.length && !el("agv-skills").hidden) {
+    const step = { ArrowDown: 1, ArrowUp: list.length - 1 }[ev.key];
+    if (step) { v.skill = (v.skill + step) % list.length; agentRenderSkills(); ev.preventDefault(); return; }
+    if (ev.key === "Enter" || ev.key === "Tab") {
+      ev.preventDefault();
+      agentAct("skill", { skill: list[v.skill][0] });
+      return;
+    }
+    if (ev.key === "Escape") { el("agv-skills").hidden = true; ev.stopPropagation(); return; }
+  }
+  if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+    ev.preventDefault();
+    agentAct("send");
+  }
+}
+
+/* Leaves a text field of the agent view on Escape, so a stray Esc while typing never
+   stops the turn. Returns whether it did. */
+function agentLeaveField(target) {
+  if (!AGENT_VIEW || !target || !/^(TEXTAREA|INPUT)$/.test(target.tagName)) return false;
+  if (!target.closest || !target.closest(".agview")) return false;
+  target.blur();
+  return true;
+}
+
+/* The view's single keys, outside any text field. Answers go to the focused request
+   when they fit it, else to the first request they fit. Returns whether `ev` was used. */
+function agentKey(ev) {
+  if (!agentViewLive() || ev.metaKey || ev.ctrlKey || ev.altKey) return false;
+  const v = AGENT_VIEW;
+  // A focused select would also take the key as type-ahead and change the model or mode.
+  const tag = String((ev.target && ev.target.tagName) || "").toLowerCase();
+  if (isTyping(ev.target) || tag === "select") return false;
+  const reqs = agentPending(v.m);
+  if (ev.key === v.spec.sigil) { el("agv-in").focus(); return true; }
+  if (!reqs.length) return false;
+  if (ev.key === "Tab") {
+    ev.preventDefault();
+    v.focus = (v.focus + (ev.shiftKey ? reqs.length - 1 : 1)) % reqs.length;
+    agentRender();
+    return true;
+  }
+  const mine = reqs[v.focus] || reqs[0];
+  const question = mine.kind === "question" ? mine : reqs.find(r => r.kind === "question");
+  const n = /^[1-9]$/.test(ev.key) ? Number(ev.key) : 0;
+  if (question && n) {
+    const at = agentQuestion(question);
+    if (!at || n > (at.q.options || []).length) return false;
+    agentAct("answer", { req: question.request, opt: n - 1 });
+    return true;
+  }
+  if (question && ev.key === "o") {
+    const box = v.host.querySelector(`[data-agother="${question.request}"]`);
+    if (!box) return false;
+    ev.preventDefault();
+    box.focus();
+    return true;
+  }
+  const decision = AGENT_DECISION_KEYS[ev.key];
+  if (!decision) return false;
+  const fits = r => r.kind !== "question" && (r.choices || []).includes(decision);
+  const target = fits(mine) ? mine : reqs.find(fits);
+  if (!target) return false;
+  agentAct("approve", { req: target.request, dec: decision });
+  return true;
+}
+
+document.addEventListener("keydown", agentKey);
+
+/* Opens the fixture's session of `agent` in the PR view, for screenshots. */
+function openAgentFixture(agent) {
+  if (!agentViewOn() || !el("pv-term")) return;
+  mountAgentView(el("pv-term"), makeAgentFixture(agent));
+}

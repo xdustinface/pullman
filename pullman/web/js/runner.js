@@ -439,16 +439,27 @@ document.addEventListener("input", ev => {
     if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
   }
 });
-/* Closes the view in front, never the board. Escape also shuts the accounts list. */
+// The views that cover the board, innermost first, each with the element that shows it.
+const FRONT_VIEWS = [["compose", "compose"], ["trash", "trashdim"], ["closed", "closeddim"],
+  ["palette", "palette"], ["settings", "settings"], ["runner", "runner"], ["prview", "prview"]];
+
+/* The name of the view in front, or null when only the board shows. */
+function frontView() {
+  const open = FRONT_VIEWS.find(([, id]) => !el(id).hidden);
+  return open ? open[0] : null;
+}
+
+/* Closes the view in front, never the board. Escape also shuts the accounts list, and
+   with nothing else to close it stops a busy agent's turn. */
 function closeInnermostView(escape) {
-  if (!el("compose").hidden) todoAction("close");
-  else if (!el("trashdim").hidden) todoAction("trashclose");
-  else if (!el("closeddim").hidden) closedAction("close");
-  else if (!el("palette").hidden) closePalette();
-  else if (!el("settings").hidden) closeSettings();
-  else if (!el("runner").hidden) closeRunner();
-  else if (!escape && !el("prview").hidden) closePRView();
+  const close = {
+    compose: () => todoAction("close"), trash: () => todoAction("trashclose"),
+    closed: () => closedAction("close"), palette: closePalette, settings: closeSettings,
+    runner: closeRunner, prview: escape ? null : closePRView,
+  }[frontView()];
+  if (close) close();
   else if (escape && ACCOUNT_OPEN) closeAccounts();
+  else if (escape && agentViewLive()) agentAct("interrupt");
 }
 
 document.addEventListener("keydown", ev => {
@@ -517,6 +528,7 @@ document.addEventListener("keydown", ev => {
   }
   if (ev.key === "Escape") {
     if (settingsEscape()) return;
+    if (agentLeaveField(ev.target)) return;
     closeInnermostView(true);
     return;
   }
