@@ -30,7 +30,7 @@ grep -qF 'addEventListener("pagehide", flushPendingDismissals)' "$HTML" ||
 grep -qF 'keepalive: true' "$HTML" ||
   fail "the parting request is not marked keepalive, so the browser drops it in flight"
 
-grep -qF 'left = [s.name for s in engine.live() if s.pr == number]' "$SERVER" ||
+grep -qF 'left = [s.name for s in live_sessions(engine, drivers) if s.pr == number]' "$SERVER" ||
   fail "the server no longer re-checks that the sessions it killed are actually gone"
 
 pass "a reload commits a pending removal, and a kill that failed says so"
@@ -171,7 +171,7 @@ printf '%s\n' "$dismiss_body" | contains -F 'workflow.remember_dismissed(' ||
 remember_line=$(printf '%s
 ' "$dismiss_body" | grep -n 'remember_dismissed' | cut -d: -f1 | head -1)
 kill_line=$(printf '%s
-' "$dismiss_body" | grep -n 'engine.kill(' | cut -d: -f1 | head -1)
+' "$dismiss_body" | grep -n 'end_session(' | cut -d: -f1 | head -1)
 [ -n "$remember_line" ] && [ -n "$kill_line" ] && [ "$remember_line" -lt "$kill_line" ] ||
   fail "the dismissal records its sessions after killing them, so it records nothing"
 

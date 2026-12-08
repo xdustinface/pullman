@@ -121,7 +121,22 @@ class PoolPolicy:
         ttl: float | None = None,
         now: float | None = None,
     ) -> list[str]:
-        """Kills sessions nobody can still want and returns their names. There is no count bound.
+        """Kills the sessions `reapable` picks from `live` and returns their names."""
+        killed: list[str] = []
+        for session in self.reapable(self.live(), open_prs=open_prs, ttl=ttl, now=now):
+            self.kill(session.name)
+            killed.append(session.name)
+        return killed
+
+    def reapable(
+        self,
+        found: list[sessions.Session],
+        *,
+        open_prs: set[str] | None = None,
+        ttl: float | None = None,
+        now: float | None = None,
+    ) -> list[sessions.Session]:
+        """Returns the sessions of `found` nobody can still want. There is no count bound.
 
         `open_prs` of None means the read failed, so the closed-PR rule is skipped. An
         unreadable card file or trash likewise spares every work session, and so does a
@@ -135,8 +150,8 @@ class PoolPolicy:
             pinned = remembered = None
         if not todos.saved():
             remembered = None
-        killed: list[str] = []
-        for session in self.live():
+        picked: list[sessions.Session] = []
+        for session in found:
             work = session.kind == sessions.WORK_KIND
             if work and remembered is None:
                 continue
@@ -150,9 +165,8 @@ class PoolPolicy:
             # out of the bounded trash and nobody can ask for it again.
             forgotten = work and session.pr not in remembered
             if closed or abandoned or forgotten:
-                self.kill(session.name)
-                killed.append(session.name)
-        return killed
+                picked.append(session)
+        return picked
 
     def ensure(
         self, pr: str | int, cwd: Path, command: str, kind: str = "main"

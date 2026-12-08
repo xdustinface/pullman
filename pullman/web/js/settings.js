@@ -31,6 +31,7 @@ function settingsNow() {
   return {
     model: boardSetting("model") || "",
     prompts: boardSetting("prompts") === "off" ? "off" : "on",
+    session_view: boardSetting("session_view") === "agent" ? "agent" : "terminal",
     editor: boardSetting("editor") || "",
     lanes: BOARD_LANES_BUSY || s.lanes || null,
     mode: boardSetting("mode") || "system",
@@ -134,9 +135,18 @@ function agentsRows(s, now) {
   ];
 }
 
+const SESSION_VIEW_LABELS = { terminal: "Terminal", agent: "Agent view" };
+
 function sessionsRows(s, now) {
   const editors = s.editors || [];
   return [settingRow({
+    id: "session_view", label: "Session view",
+    help: "Terminal shows each session in its agent's own terminal. Agent view draws the conversation "
+      + "on the page, with each approval and question as buttons. A running session keeps the view it started in.",
+    control: segmented("session_view", now.session_view, Object.entries(SESSION_VIEW_LABELS)),
+    meta: ["applies next session", "with nothing set: Terminal"],
+    reset: resetTo("session_view", v => SESSION_VIEW_LABELS[v]),
+  }), settingRow({
     id: "editor", label: "Open worktrees in",
     help: "Lists only the editors installed on this machine.",
     control: `<select class="rbtn tiny" data-setting="editor">` + editors.map(e =>
@@ -272,7 +282,8 @@ function settingsSections() {
   return [
     { id: "agents", label: "Agents", blurb: "What the board's sessions run on, and how much they may do without asking.",
       rows: agentsRows(s, now) },
-    { id: "sessions", label: "Sessions", blurb: "Where a pull request's worktree opens.", rows: sessionsRows(s, now) },
+    { id: "sessions", label: "Sessions", blurb: "How a session shows, and where a pull request's worktree opens.",
+      rows: sessionsRows(s, now) },
     { id: "lanes", label: "Build lanes", blurb: "How many builds may run at once on this machine.", rows: lanesRows(s, now) },
     { id: "accounts", label: "Accounts", blurb: "Which account every session uses.", rows: accountsRows() },
     { id: "appearance", label: "Appearance", blurb: "How the board looks in this window and every other.",
@@ -417,6 +428,7 @@ function settingsAction(act) {
     else if (key === "prompts") setPrompts(value);
     else if (key === "mode") pickMode(value);
     else if (key === "palette") pickPalette(value);
+    else if (key === "session_view") setBoardSetting(key, value, renderSettings);
   } else if (what === "prompts-off") setPrompts("off");
   else if (what === "cancel") { SETTINGS_FOLD = null; renderSettings(); }
   else if (what === "step") {

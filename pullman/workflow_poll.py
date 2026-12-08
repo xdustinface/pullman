@@ -26,6 +26,8 @@ from . import (
 from .account_mover import advance_account_move
 from .actions.claude import session_agent
 from .actions.common import ActionError, reap_detached
+from .actions.pr_sessions import end_session
+from .agent_driver import log_path, said_last_turn
 from .providers import UnreadableState, prruns
 
 MAINTENANCE_INTERVAL = 300.0
@@ -54,6 +56,7 @@ def maintain(server) -> None:
     server.last_maintenance = now
     engine = backends.current()
     killed = engine.reap(ttl=SESSION_TTL)
+    killed += _reap_driven(engine, server.drivers)
     gone = server.terminals.sweep()
     exited = reap_detached()
     # A trashed card keeps its backlog for as long as it can still be restored.
@@ -65,6 +68,19 @@ def maintain(server) -> None:
     if killed or gone or exited or dropped:
         ended = killed + gone + [f"pid {pid}" for pid in exited] + dropped
         print(f"board: reaped {', '.join(ended)}", flush=True)
+
+
+def _reap_driven(engine, drivers) -> list[str]:
+    """Ends the driver sessions `engine.reapable` picks, by the rules a terminal is reaped by."""
+    ended = []
+    for sess in engine.reapable(drivers.live(), ttl=SESSION_TTL):
+        try:
+            end_session(engine, sess.name, drivers)
+        except sessions.SessionError as exc:
+            print(f"board: could not reap {sess.name}: {exc}", flush=True)
+            continue
+        ended.append(sess.name)
+    return ended
 
 
 def session_facts(engine, live_sessions: list) -> dict[str, tuple[bool, float | None, str]]:
@@ -135,10 +151,15 @@ def poll(server) -> dict:
         waiting[sess.name] = watch.waiting_since(sess.name, now)
         ended[sess.name], quiet_for[sess.name] = False, quiet
     watch.forget({s.name for s in live_sessions + driven})
-    # Account moves and merged cards restart and end terminal sessions only.
+    # Account moves restart terminal sessions only.
     account_move = advance_account_move(server, engine, live_sessions, facts, waiting)
-    gone = set(merged_cards.end_finished(server, engine, live_sessions, facts, waiting, by_pr))
-    live_sessions = [s for s in live_sessions if s.name not in gone] + driven
+    live_sessions = live_sessions + driven
+    gone = set(
+        merged_cards.end_finished(
+            server, engine, live_sessions, facts, waiting, by_pr, driver_facts
+        )
+    )
+    live_sessions = [s for s in live_sessions if s.name not in gone]
     work_attention = {
         s.pr: waiting[s.name]
         for s in live_sessions
@@ -181,9 +202,10 @@ def poll(server) -> dict:
         head = str(by_pr[pr].get("head_sha") or "")
         if review.get("verdict") and review.get("sha") == head:
             continue
-        if ended[sess.name] or sess in driven:
+        if ended[sess.name]:
             continue
-        live[pr] = engine.text(sess.name)
+        # A driver session's verdict is in what the agent said, a terminal's on its screen.
+        live[pr] = said_last_turn(log_path(sess.name)) if sess in driven else engine.text(sess.name)
         if quiet is not None and quiet >= CONVERGE_QUIET_SECONDS:
             idle.add(pr)
     server.printed_last = printing
@@ -206,6 +228,8 @@ def poll(server) -> dict:
         "work_waits": work_waits(snap.get("todos") or [], snap.get("worktrees") or [], by_pr),
         "account_move": account_move,
         "account_watch": account_auto.report(server),
+        # Which sessions the page shows in the agent view, with their agent, model and mode.
+        "agent_sessions": {s.name: server.drivers.describe(s.name) for s in driven},
     }
 
 

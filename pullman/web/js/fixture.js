@@ -122,7 +122,7 @@ function makeFixture(calm) {
       prompts: "off", permission_mode: "bypassPermissions", config_permission_mode: null,
       editor: "zed", editors: [{ id: "zed", label: "Zed" }, { id: "default", label: "System default" }],
       ...(features.lanes ? { lanes: 4, lanes_max: 6, lanes_min: 2, lanes_agents: 3 } : {}),
-      mode: "system", palette: "pullman", keys: {},
+      mode: "system", palette: "pullman", keys: {}, session_view: "agent",
     },
     coordinator: {
       supervisor: { state: "running", passed_at: ago(m(4)) },

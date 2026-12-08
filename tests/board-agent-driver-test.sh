@@ -255,7 +255,7 @@ driver.detach()
 if proc.poll() is None or driver.state() == "exited":
     raise SystemExit("a detach left the proxy running or ended the conversation")
 meta = agent_driver.load_meta("rocket-pr-7")
-if meta != {"agent": "codex", "conversation": cid, "cwd": "/work/rocket", "model": "codex:gpt-6-luna", "mode": {"approval_policy": "on-request", "sandbox": "workspace-write"}}:
+if meta != {"agent": "codex", "conversation": cid, "cwd": "/work/rocket", "model": "codex:gpt-6-luna", "mode": {"approval_policy": "on-request", "sandbox": "workspace-write"}, "env": {}}:
     raise SystemExit("meta " + repr(meta))
 print("ok")'
 
@@ -874,6 +874,263 @@ for body, want in (({"session": "rocket-pr-3", "command": "open", "cwd": "/"}, 4
         raise SystemExit(repr(body) + " answered " + repr((status, answer)))
 post({"session": "rocket-pr-2", "command": "stop"})
 httpd.shutdown()
+print("ok")'
+
+probe "the poll reads a driver review's verdict from its latest turn, and the page learns which sessions show in the agent view" '
+import http.client, threading, types
+from pullman import attention, server, sessions, workflow, workflow_poll
+sessions.adopt("rocket")
+pulls = [{"number": 5, "head_sha": "abc", "branch": "b5", "state": "OPEN"}]
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root=WORK), features={}, accounts=None, forget_sessions=lambda: None,
+                              snapshot=lambda: {"pulls": pulls, "todos": [], "worktrees": []})
+httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+name = "rocket-pr-5-review"
+agent_driver.save_meta(name, {"agent": "claude", "conversation": SID, "cwd": str(WORK), "model": "haiku", "mode": {}})
+log = agent_driver.EventLog(agent_driver.log_path(name))
+def said(turn, text, role="assistant"):
+    log.append(name, "message", {"turn": turn, "item": text[:8], "role": role, "text": text})
+VERDICT = "**Verdict:** READY TO MERGE\n\n**Verification:** the tests pass."
+log.append(name, "turn.start", {"turn": "t0"})
+said("t0", VERDICT)
+log.append(name, "turn.end", {"turn": "t0", "status": "completed"})
+log.append(name, "turn.start", {"turn": "t1"})
+said("t1", VERDICT, role="user")
+said("t1", "Reading the diff.")
+httpd.drivers.add(name, types.SimpleNamespace(agent="claude", session=name, listener=None, state=lambda: "working"))
+polled = workflow_poll.poll(httpd)
+if polled["workflow"].get("5", {}).get("review") != "running":
+    raise SystemExit("an older turn or a user message gave a verdict: " + repr(polled["workflow"].get("5")))
+if polled["agent_sessions"] != {name: {"view": "agent", "agent": "claude", "model": "haiku", "mode": {}}}:
+    raise SystemExit("the page is told " + repr(polled["agent_sessions"]))
+said("t1", "Two small fixes.\n\n**Verdict:** ADDRESS FIRST\n\n**Verification:** ran the suite.")
+polled = workflow_poll.poll(httpd)
+if polled["workflow"]["5"].get("review") != "address" or workflow._load("5")["review"]["sha"] != "abc":
+    raise SystemExit("the verdict was not read from the driver: " + repr(polled["workflow"]["5"]))
+conn = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10)
+conn.request("GET", "/api/sessions?pr=5", headers={"X-Board-Token": "tok"})
+listed = json.loads(conn.getresponse().read())["sessions"]
+if [(s["name"], s["kind"], s["view"], s["agent"]) for s in listed] != [(name, "review", "agent", "claude")]:
+    raise SystemExit("the session list holds " + repr(listed))
+httpd.shutdown()
+print("ok")'
+
+section "launching sessions through a driver"
+
+# A board whose terminal backend refuses to start anything, so every launch must go to a driver.
+LAUNCH='
+from pullman import config, sessions, settings, todos, workflow
+from pullman.actions import claude as launching, pr_sessions, work as working
+from pullman.actions.common import ActionError
+from pullman.drivers import Drivers
+sessions.adopt("rocket")
+os.environ["CLAUDE_CODE_CHILD_SESSION"] = "1"
+
+class Engine:
+    def __init__(self): self.killed = []
+    def available(self): return True
+    def live(self): return []
+    def exists(self, name): return False
+    def launched(self, name): return (None, None)
+    def kill(self, name): self.killed.append(name)
+    def ensure(self, *args): raise SystemExit("a terminal was started")
+    def restart(self, *args): raise SystemExit("a terminal was restarted")
+
+engine = Engine()
+working.backends.current = lambda: engine
+toolbox = config.ActionsConfig(config.ACTION_PRESETS["claude-toolbox"])
+pulls = [{"number": 7, "branch": "feat/x", "base": "dev", "state": "OPEN"}]
+settings.set_session_view("agent")
+
+def press(action, force=False, board=None, cwd=WORK):
+    payload = {"pr": "7", "action": action, "force": force}
+    return pr_sessions.session_action(WORK, payload, cwd=cwd, engine=engine, pulls=pulls, actions=toolbox, drivers=board)
+
+def started():
+    return [m for m in sent() if "argv" in m]
+
+def said(count=0):
+    """Returns the messages the fake Claudes were sent, once there are `count` of them or after 5 s."""
+    end = time.time() + 5
+    while True:
+        found = [m["message"]["content"] for m in sent() if m.get("type") == "user"]
+        if len(found) >= count or time.time() > end:
+            return found
+        time.sleep(0.02)
+
+def released(session):
+    held = agent_driver.hold_lock(agent_driver.lock_path(session))
+    if held is not None:
+        held.close()
+    return held is not None
+'
+
+probe "Settings keeps the session view, terminal by default and never stored" '
+from pullman import settings
+from pullman.actions.common import ActionError
+from pullman.actions.preferences import settings_action
+settings.store("session_view", None)
+if settings.session_view() != "terminal":
+    raise SystemExit("the default view is " + settings.session_view())
+said = settings_action({"session_view": "agent"}).message
+if settings.session_view() != "agent" or settings.load().get("session_view") != "agent" or "agent view" not in said:
+    raise SystemExit("agent was not kept: " + said)
+settings_action({"session_view": "terminal"})
+if "session_view" in settings.load():
+    raise SystemExit("the default was stored")
+try:
+    settings_action({"session_view": "tui"})
+    raise SystemExit("an unknown view was taken")
+except ActionError:
+    pass
+print("ok")'
+
+probe "with the agent view chosen, open, rebase, review, fix and converge start and drive Claude through a driver, as the terminal launch would, and a message resumes an exited one unless another session holds its worktree" "$LAUNCH"'
+launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
+settings.set_model("haiku")
+settings.set_prompts("on")
+board = Drivers({"claude": {"timeout": 5}})
+res = press("open", board=board)
+main = board.running("rocket-pr-7")
+cid = workflow.claude_id("7", "main")
+first = started()[0]
+if res.command[0] != "rocket-pr-7" or main is None or main.conversation != cid:
+    raise SystemExit("open ran " + repr(res.command) + " holding " + repr(main and main.conversation))
+if flag(first["argv"], "--session-id") != cid or flag(first["argv"], "--model") != "haiku" or "--permission-mode" in first["argv"]:
+    raise SystemExit("Claude started with " + repr(first["argv"]))
+want = {"PULLMAN_BOARD": "rocket", "PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "CLAUDE_CODE_CHILD_SESSION": None}
+if first["env"] != want or agent_driver.load_meta("rocket-pr-7")["cwd"] != str(WORK):
+    raise SystemExit("Claude ran with " + repr(first["env"]) + " in " + agent_driver.load_meta("rocket-pr-7")["cwd"])
+press("rebase", board=board)
+if said(1) != ["/rebase dev"] or len(started()) != 1:
+    raise SystemExit("the rebase sent " + repr(said()) + " to " + str(len(started())) + " processes")
+settings.set_prompts("off")
+# The review runs in a worktree of its own, since main already holds this one.
+other = home / "review-tree"
+other.mkdir(exist_ok=True)
+press("review", board=board, cwd=other)
+review = board.running("rocket-pr-7-review")
+if review is None or flag(started()[-1]["argv"], "--permission-mode") != "bypassPermissions" or said(2)[-1] != "/check 7":
+    raise SystemExit("the review started with " + repr(started()[-1]["argv"]) + " and said " + repr(said()))
+if settled(review, "waiting_approval") != "waiting_approval":
+    raise SystemExit("the review never reached its approval")
+press("fix", board=board, cwd=other)
+if said(3)[-1] != "/fix" or len(started()) != 2:
+    raise SystemExit("the fix sent " + repr(said()) + " or replaced the review")
+try:
+    press("converge", board=board)
+    raise SystemExit("a converge ended a busy review without asking")
+except ActionError as exc:
+    if not exc.retry or "waits for an approval" not in str(exc):
+        raise SystemExit("the refusal was " + str(exc))
+press("converge", force=True, board=board)
+converge = board.running("rocket-pr-7-converge")
+if board.running("rocket-pr-7") or not released("rocket-pr-7"):
+    raise SystemExit("the converge left main running in its worktree")
+if converge is None or said(4)[-1] != "/converge" or converge.conversation in (review.conversation, cid):
+    raise SystemExit("the converge said " + repr(said()))
+if engine.killed:
+    raise SystemExit("terminals were ended: " + repr(engine.killed))
+ran = converge.conversation
+converge.stop()
+saved = launching._conversation_path(WORK, ran)
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
+pr_sessions.reopen_in_driver(WORK, "rocket-pr-7-converge", engine, board)
+back = board.running("rocket-pr-7-converge")
+if back is None or back.conversation != ran or flag(started()[-1]["argv"], "--resume") != ran:
+    raise SystemExit("a message to the exited converge started " + repr(started()[-1]["argv"]))
+saved = launching._conversation_path(WORK, cid)
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
+try:
+    pr_sessions.reopen_in_driver(WORK, "rocket-pr-7", engine, board)
+    raise SystemExit("main resumed beside the converge in its worktree")
+except ActionError as exc:
+    if "converge session works in that worktree" not in str(exc):
+        raise SystemExit("the refusal of main was " + str(exc))
+for name, live in (("rocket-pr-9", Engine()), ("rocket-pr-7", type("Held", (Engine,), {"exists": lambda self, n: True})())):
+    try:
+        pr_sessions.reopen_in_driver(WORK, name, live, board)
+        raise SystemExit(name + " was reopened")
+    except ActionError:
+        pass
+back.stop()
+board.end("rocket-pr-7-review")
+print("ok")'
+
+probe "a work card and a review on Codex start through the shared daemon, with the prompt, model, mode and the board environment" "$LAUNCH"'
+settings.set_model("codex:gpt-6-luna")
+settings.set_prompts("off")
+board = Drivers({"codex": argvs("turn")})
+item = todos.add("Rename the flag to --fast.")
+res, name = working.todo_action(WORK, {"action": "start", "id": item["id"]}, drivers=board)
+driver = board.running(name)
+cid = workflow.claude_id(item["id"], "work")
+params = request("thread/start")["params"]
+env = {"shell_environment_policy.set.PULLMAN_BOARD": "rocket", "shell_environment_policy.set.PULLMAN_STATE_DIR": str(todos.state_dir().resolve())}
+if driver is None or cid != "codex:" + TH or params.get("config") != env or params.get("model") != "gpt-6-luna":
+    raise SystemExit("the work card opened " + repr(cid) + " with " + repr(params))
+if (params["approvalPolicy"], params["sandbox"]) != ("never", "danger-full-access") or params["cwd"] != str(WORK):
+    raise SystemExit("Codex asks " + repr(params))
+if request("turn/start")["params"]["input"][0]["text"] != "Rename the flag to --fast." or workflow.codex_launch(item["id"], "work"):
+    raise SystemExit("the prompt was " + repr(request("turn/start")["params"]["input"]))
+if agent_driver.load_meta(name)["env"] != {"PULLMAN_BOARD": "rocket", "PULLMAN_STATE_DIR": str(todos.state_dir().resolve())}:
+    raise SystemExit("a reattach would lose the environment: " + repr(agent_driver.load_meta(name)))
+again, _ = working.todo_action(WORK, {"action": "start", "id": item["id"]}, drivers=board)
+if board.running(name) is not driver or len([m for m in sent() if m.get("method") == "thread/start"]) != 1:
+    raise SystemExit("a second start replaced the running session: " + again.message)
+working.todo_action(WORK, {"action": "park", "id": item["id"]}, drivers=board)
+if board.running(name) is not None:
+    raise SystemExit("park left the session running")
+board.options = {"codex": argvs("turn")}
+press("review", board=board)
+if board.running("rocket-pr-7-review") is None or request("turn/start")["params"]["input"][0]["text"] != "$check 7":
+    raise SystemExit("the review sent " + repr(request("turn/start")["params"]))
+board.end("rocket-pr-7-review")
+print("ok")'
+
+probe "a queued prompt runs in a driver session, and waits while it is busy unless forced" "$LAUNCH"'
+from pullman import backlog
+class Stub:
+    agent, session, listener = "claude", "rocket-pr-7", None
+    def __init__(self): self.calls, self.now = [], "working"
+    def state(self): return self.now
+    def send(self, text): self.calls.append(("send", text))
+    def steer(self, text): self.calls.append(("steer", text))
+stub = Stub()
+board = Drivers()
+board.add("rocket-pr-7", stub)
+backlog.add("pr-7", "first")
+backlog.add("pr-7", "second")
+try:
+    working.backlog_action({"action": "run", "subject": "pr-7"}, board)
+    raise SystemExit("a busy session took a queued prompt")
+except ActionError as exc:
+    if "it is working" not in str(exc) or stub.calls:
+        raise SystemExit("the refusal was " + str(exc))
+working.backlog_action({"action": "run", "subject": "pr-7", "force": True}, board)
+stub.now = "idle"
+working.backlog_action({"action": "run", "subject": "pr-7"}, board)
+if stub.calls != [("steer", "first"), ("send", "second")] or backlog.load("pr-7")["items"]:
+    raise SystemExit("the session got " + repr(stub.calls))
+print("ok")'
+
+probe "a running session stays in its view, and a new one follows Settings" "$LAUNCH"'
+import types
+class Live(Engine):
+    def __init__(self, live): super().__init__(); self.held = live
+    def exists(self, name): return name in self.held
+board = Drivers()
+running = Live({"rocket-pr-7"})
+if pr_sessions.opens_in_driver("rocket-pr-7", False, running, board) or not pr_sessions.opens_in_driver("rocket-pr-7", True, running, board):
+    raise SystemExit("a running terminal did not keep its view, or a replacement ignored Settings")
+settings.set_session_view("terminal")
+board.add("rocket-pr-7-review", types.SimpleNamespace(state=lambda: "idle", agent="claude"))
+if not pr_sessions.opens_in_driver("rocket-pr-7-review", False, Engine(), board) or pr_sessions.opens_in_driver("rocket-pr-7-review", True, Engine(), board):
+    raise SystemExit("a running driver session did not keep its view, or a replacement ignored Settings")
+if pr_sessions.opens_in_driver("rocket-pr-7", False, Engine(), None):
+    raise SystemExit("a board without drivers chose one")
 print("ok")'
 
 finish

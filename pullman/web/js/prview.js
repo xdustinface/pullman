@@ -266,6 +266,7 @@ async function refreshWorkflow(force) {
     WFLOW_NEXT_AT = performance.now() + Math.min(WFLOW_MAX_GAP_MS, took);
   }
   if (!body) return;
+  setAgentSessions(body.agent_sessions);
   // The whole answer, not just the workflow: which pull requests are busy changes
   // on its own.
   const fresh = JSON.stringify([body.workflow || {}, body.busy || [],
@@ -571,6 +572,7 @@ async function openPRView(number) {
     const body = await res.json();
     const running = !!(((prByNumber(number) || {}).pr_run || {}).running);
     const rank = s => (running && s.kind === "converge" ? 1 : 0);
+    for (const s of body.sessions || []) noteSessionView(s.name, s);
     const live = (body.sessions || []).slice()
       .sort((a, b) => rank(b) - rank(a) || b.touched - a.touched);
     PRVIEW_LIVE = live.map(s => s.kind);
@@ -695,7 +697,7 @@ async function showNoSession() {
     if (res.ok) saved = await res.json();
   } catch (err) { /* the plain message below still stands */ }
   // The reader may have moved on, or a terminal mounted during the fetch.
-  if (PRVIEW !== pr || TERM_SESSION || !host.isConnected) return;
+  if (PRVIEW !== pr || shownSession() || !host.isConnected) return;
   const ages = saved && saved.resumable && typeof saved.resumable === "object" ? saved.resumable : {};
   const buttons = reopenButtons(ages);
   const savedOutput = saved && saved.text && (saved.review || {}).verdict
@@ -1377,7 +1379,7 @@ function renderPRView() {
     if (b && a.id !== "open" && !a.custom)
       b.hidden = !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree));
   }
-  if (el("pv-agent")) el("pv-agent").hidden = !agentViewOn();
+  if (el("pv-agent")) el("pv-agent").hidden = !FIXTURE;
   if (el("pv-device")) el("pv-device").hidden = !feature("app_run");
   if (el("pv-devrun")) el("pv-devrun").hidden = !feature("app_run");
   if (el("pv-gate")) {
@@ -1483,7 +1485,7 @@ function applyPrActionBusy() {
    so it cannot disagree with the screen. */
 function openSessionKind(pr) {
   const prefix = sessionNames().pr_prefix;
-  const name = TERM_SESSION || "";
+  const name = shownSession();
   const m = prefix && name.startsWith(prefix) && /^(\d+)(?:-([a-z]+))?$/.exec(name.slice(prefix.length));
   if (!m || m[1] !== String(pr)) return "";
   return m[2] || "main";
@@ -1523,6 +1525,7 @@ async function prAction(action, cid) {
     }
     // Named with the pull request: the reader may be looking elsewhere by now.
     toast(ok ? body.message || `${action} on #${pr}` : body.error || `${action} failed`, null, !ok);
+    if (ok) noteSessionView(body.session, body);
     // Launching takes seconds and the reader may have opened another pull request,
     // so never mount this session under it.
     if (PRVIEW !== pr) return;

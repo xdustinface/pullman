@@ -12,18 +12,20 @@ import shlex
 import time
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
 from .. import account_moves, agents, sessions, settings, todos, workflow
+from ..agent_driver import AgentDriver, AgentError
 from ..config import ClaudeConfig, CodexConfig
 from ..providers import UnreadableState
 from .common import ActionError
 
 _CLAUDE = ClaudeConfig()
 _CODEX = CodexConfig()
-# `[trunk_red] session_env` as ` NAME=value` words, each value shell-quoted.
-_LEAD_ENV = ""
+# `[trunk_red] session_env` as `(NAME, value)` pairs.
+_LEAD_ENV: tuple[tuple[str, str], ...] = ()
 
 PROMPTS_OFF_MODE = "bypassPermissions"
 
@@ -37,7 +39,7 @@ def adopt(
     global _CLAUDE, _CODEX, _LEAD_ENV
     _CLAUDE = claude
     _CODEX = codex or CodexConfig()
-    _LEAD_ENV = "".join(f" {name}={shlex.quote(value)}" for name, value in lead_env)
+    _LEAD_ENV = tuple(lead_env)
     agents.adopt(_CLAUDE.command, _CODEX.command)
 
 
@@ -73,11 +75,20 @@ def claude_cmd() -> str:
 # A conversation resumed under another login stops on Claude's "This session belongs
 # to another account" dialog. The board resumes its sessions after every account
 # switch, so it turns the dialog off rather than leave each one waiting on it.
-CLAUDE_ENV_GUARD = (
-    "env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE_SESSION_ID "
-    "-u CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN "
-    "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 CLAUDE_CODE_NO_FLICKER=1 "
-    "CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1 CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1"
+CLAUDE_ENV_UNSET = (
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN",
+)
+CLAUDE_ENV_SET = (
+    ("CLAUDE_CODE_FORCE_SESSION_PERSISTENCE", "1"),
+    ("CLAUDE_CODE_NO_FLICKER", "1"),
+    ("CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT", "1"),
+    ("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "1"),
+)
+CLAUDE_ENV_GUARD = " ".join(
+    ["env", *(f"-u {name}" for name in CLAUDE_ENV_UNSET)]
+    + [f"{name}={value}" for name, value in CLAUDE_ENV_SET]
 )
 
 
@@ -215,10 +226,14 @@ def _model_flag(model: object) -> str:
 
     A Codex model falls back to `[claude] model`, for the sessions that always run Claude.
     """
-    chosen = _chosen_model(model)
-    if agents.of_model(chosen) != agents.CLAUDE:
-        chosen = _CLAUDE.model
+    chosen = _claude_model(model)
     return f" --model {chosen}" if chosen else ""
+
+
+def _claude_model(model: object) -> str | None:
+    """Returns the Claude model a session launches on, or None for Claude's default."""
+    chosen = _chosen_model(model)
+    return chosen if agents.of_model(chosen) == agents.CLAUDE else _CLAUDE.model
 
 
 def session_agent(pr: str, kind: str) -> str:
@@ -274,25 +289,61 @@ def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -
     """Returns the Claude launch line for a session, before any conversation flag.
 
     A `brief` is passed by file on every launch, a resume included. Inlined, it
-    could push the typed line past the terminal's 1024-byte limit. A fixed
-    `--name` lets other sessions message this one by the name its brief gives.
+    could push the typed line past the terminal's 1024-byte limit.
     """
-    extra = f" --append-system-prompt-file {shlex.quote(str(brief))}" if brief else ""
+    extra = shlex.join(_claude_args(kind, brief))
+    env = "".join(f" {name}={shlex.quote(value)}" for name, value in _session_env(kind))
+    return (
+        f"{board_env()} {CLAUDE_ENV_GUARD}{env} {claude_cmd()}{_model_flag(model)}"
+        f"{' ' + extra if extra else ''}"
+    )
+
+
+def claude_argv(kind: str, brief: Path | None = None) -> list[str]:
+    """Returns the command a driver runs Claude with for a session, as `_claude_launch` does.
+
+    The model, the permission mode and the conversation are the driver's to add.
+    """
+    env = [*CLAUDE_ENV_SET, *board_env_pairs(), *_session_env(kind)]
+    return [
+        "env",
+        *(word for name in CLAUDE_ENV_UNSET for word in ("-u", name)),
+        *(f"{name}={value}" for name, value in env),
+        *shlex.split(_CLAUDE.command),
+        *_claude_args(kind, brief),
+    ]
+
+
+def _claude_args(kind: str, brief: Path | None) -> list[str]:
+    """Returns the brief and name flags of a session's Claude.
+
+    A fixed `--name` lets other sessions message this one by the name its brief gives.
+    """
+    args = ["--append-system-prompt-file", str(brief)] if brief else []
     name = _fixed_name(kind)
-    if name:
-        extra += f" --name {shlex.quote(name)}"
-    # Applied here so an account-switch relaunch keeps it too.
-    env = _LEAD_ENV if kind in (sessions.TRUNK_RED_KIND, sessions.OLD_TRUNK_RED_KIND) else ""
-    return f"{board_env()} {CLAUDE_ENV_GUARD}{env} {claude_cmd()}{_model_flag(model)}{extra}"
+    return args + ["--name", name] if name else args
+
+
+def _session_env(kind: str) -> tuple[tuple[str, str], ...]:
+    """Returns the extra environment a session of this kind runs in."""
+    # Applied to every launch line, so an account-switch relaunch keeps it too.
+    return _LEAD_ENV if kind in (sessions.TRUNK_RED_KIND, sessions.OLD_TRUNK_RED_KIND) else ()
 
 
 def board_env() -> str:
-    """Returns the assignments that tell a session which board started it and where its state is.
+    """Returns the assignments that tell a session which board started it and where its state is."""
+    return " ".join(f"{name}={shlex.quote(value)}" for name, value in board_env_pairs())
+
+
+def board_env_pairs() -> list[tuple[str, str]]:
+    """Returns `board_env` as `(name, value)` pairs.
 
     Tools a session runs read `PULLMAN_BOARD` and `PULLMAN_STATE_DIR` to find the board.
     """
-    state_dir = shlex.quote(str(todos.state_dir().resolve()))
-    return f"PULLMAN_BOARD={shlex.quote(sessions.board())} PULLMAN_STATE_DIR={state_dir}"
+    return [
+        ("PULLMAN_BOARD", sessions.board()),
+        ("PULLMAN_STATE_DIR", str(todos.state_dir().resolve())),
+    ]
 
 
 def _fixed_name(kind: str) -> str | None:
@@ -340,8 +391,48 @@ def _launch_command(
     `record_launch` only when the command starts. A line that never ran must not
     decide which agent or conversation the session holds.
     """
+    launch = plan_launch(pr, kind, cwd, fresh, home, model, cid, brief, prompt)
+    return _terminal_line(launch), launch.cwd, launch.record
+
+
+@dataclass(frozen=True)
+class Launch:
+    """What a session's launch starts, before it becomes a terminal line or a driver's `open`.
+
+    `conversation` is the id resumed, or the id a new Claude conversation starts under. A new
+    Codex conversation has none until Codex names it. `model` is the card's model, or the one
+    a resumed Claude conversation already ran on. `record` is what to record once it runs.
+    """
+
+    pr: str
+    kind: str
+    agent: str
+    cwd: Path
+    conversation: str | None = None
+    resume: bool = False
+    model: object = None
+    brief: Path | None = None
+    prompt: str | None = None
+    record: Callable[[], None] | None = None
+
+
+def plan_launch(
+    pr: str,
+    kind: str,
+    cwd: Path,
+    fresh: bool,
+    home: Path | None = None,
+    model: object = None,
+    cid: str | None = None,
+    brief: Path | None = None,
+    prompt: str | None = None,
+) -> Launch:
+    """Decides which agent and conversation a launch of this kind starts, and where.
+
+    An unreadable record raises `ActionError`, like any other refusal.
+    """
     try:
-        return _record_conversation(pr, kind, cwd, fresh, home, model, cid, brief, prompt)
+        return _plan_conversation(pr, kind, cwd, fresh, home, model, cid, brief, prompt)
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
 
@@ -400,7 +491,7 @@ def _codex_start(pr: str, kind: str, model: object, prompt: str | None) -> str:
     )
 
 
-def _record_conversation(
+def _plan_conversation(
     pr: str,
     kind: str,
     cwd: Path,
@@ -410,7 +501,8 @@ def _record_conversation(
     cid: str | None,
     brief: Path | None,
     prompt: str | None,
-) -> tuple[str, Path, Callable[[], None] | None]:
+) -> Launch:
+    plan = partial(Launch, pr, kind, brief=brief, prompt=prompt)
     # A caller's `cid` reaches a shell, so only an id the board recorded as superseded is used.
     if cid and cid not in workflow.superseded_ids(pr, kind):
         cid = None
@@ -422,7 +514,7 @@ def _record_conversation(
             workflow.set_claude_id(pr, kind, found)
         elif _agent_for(kind, model) == agents.CODEX:
             # Codex never wrote it, so it starts again under the same launch record.
-            return _codex_start(pr, kind, model, prompt), cwd, None
+            return plan(agents.CODEX, cwd, model=model)
         else:
             # Claude is picked now. The id recorded before that launch is older than the
             # launch, so a new Claude conversation starts instead of resuming it.
@@ -430,27 +522,22 @@ def _record_conversation(
     cid = cid or (None if fresh else workflow.claude_id(pr, kind))
     forget_launch = partial(workflow.clear_codex_launch, pr, kind)
     # A conversation resumes in the agent that holds it, whatever is picked now.
-    thread = agents.codex_id(cid)
-    if thread:
+    if agents.codex_id(cid):
         found = conversation_cwd(cid)
         if found is not None:
-            line = f"{_codex_launch(resume=thread)}{_prompt_words(pr, kind, prompt)}"
-            return line, found, forget_launch
+            return plan(agents.CODEX, found, cid, resume=True, record=forget_launch)
     elif cid:
         found = conversation_home(cid, cwd, home)
         if found is not None:
             # A resumed conversation keeps its model. The card and default only start one.
             kept = account_moves.conversation_model(_conversation_path(found, cid))
-            line = f"{_claude_launch(kind, kept or model, brief)} --resume {cid}"
-            line += _prompt_words(pr, kind, prompt)
-            return line, found, forget_launch
+            return plan(agents.CLAUDE, found, cid, True, kept or model, record=forget_launch)
     if _agent_for(kind, model) == agents.CODEX:
         # Codex names its conversation only once it runs, so the launch is recorded for
         # `conversations.follow` to find the id. The prompt's opening tells two launches apart.
         probe = " ".join((prompt or "").split())[: agents.PROMPT_PROBE]
         record = partial(workflow.set_codex_launch, pr, kind, time.time(), cwd, probe)
-        return _codex_start(pr, kind, model, prompt), cwd, record
-    cmd = _claude_launch(kind, model, brief)
+        return plan(agents.CODEX, cwd, model=model, record=record)
     record = forget_launch
     # Claude refuses `--session-id` for an id it already holds, so such an id is
     # replaced. The old id stays recorded as superseded. A Codex id is never reused.
@@ -458,16 +545,74 @@ def _record_conversation(
         cid = str(uuid.uuid4())
         # Recording the new id also forgets a Codex launch it replaces.
         record = partial(workflow.set_claude_id, pr, kind, cid)
+    return plan(agents.CLAUDE, cwd, cid, model=model, record=record)
+
+
+def driver_mode(agent: str) -> dict:
+    """Returns the mode a driver opens a conversation in, from the board's prompts setting.
+
+    Prompts off never asks, as in the terminal. Otherwise Codex's own config decides.
+    """
+    mode = permission_mode()
+    if agent == agents.CODEX:
+        off = mode == PROMPTS_OFF_MODE
+        return {"approval_policy": "never", "sandbox": "danger-full-access"} if off else {}
+    return {"permission_mode": mode} if mode else {}
+
+
+def launch_driver(drivers, launch: Launch) -> AgentDriver:
+    """Opens `launch` through a driver of the board's `drivers`, and starts it on its prompt.
+
+    The driver gets what the terminal line carries: the board's environment, Claude's brief,
+    the model and the prompts setting. Refusals raise `ActionError`.
+    """
+    name = sessions.session_name(launch.pr, launch.kind)
+    if launch.agent == agents.CODEX:
+        model = None if launch.conversation else _chosen_model(launch.model)
+        args: dict = {"env": dict(board_env_pairs())}
+    else:
+        model = _claude_model(launch.model)
+        args = {"claude": claude_argv(launch.kind, launch.brief)}
+    try:
+        driver, cid = drivers.launch(
+            name,
+            launch.agent,
+            launch.cwd,
+            launch.conversation,
+            model,
+            driver_mode(launch.agent),
+            **args,
+        )
+        record = launch.record
+        if not launch.conversation:
+            # Codex names a new conversation as it opens, so its id is recorded at once.
+            record = partial(workflow.set_claude_id, launch.pr, launch.kind, cid)
+        record_launch(record)
+        if launch.prompt:
+            driver.send(launch.prompt)
+    except AgentError as exc:
+        raise ActionError(f"the session could not be started: {exc}", 409) from exc
+    return driver
+
+
+def _terminal_line(launch: Launch) -> str:
+    """Returns the line that runs `launch` in a terminal."""
+    pr, kind, cid, prompt = launch.pr, launch.kind, launch.conversation, launch.prompt
+    if launch.agent == agents.CODEX:
+        if cid:
+            return f"{_codex_launch(resume=agents.codex_id(cid))}{_prompt_words(pr, kind, prompt)}"
+        return _codex_start(pr, kind, launch.model, prompt)
+    cmd = _claude_launch(kind, launch.model, launch.brief)
+    if launch.resume:
+        return f"{cmd} --resume {cid}{_prompt_words(pr, kind, prompt)}"
     # The line stays in the shell's history, so a replay after Claude exits must
     # resume rather than reuse `--session-id` or send the first prompt again. Only
     # the arguments branch, keeping the line under the terminal's 1024-byte limit.
-    path = shlex.quote(str(_conversation_path(cwd, cid)))
+    path = shlex.quote(str(_conversation_path(launch.cwd, cid)))
     first = _prompt_words(pr, kind, prompt)
     return (
         f"if [ -e {path} ]; then set -- --resume {cid}; "
-        f'else set -- --session-id {cid}{first}; fi; {cmd} "$@"',
-        cwd,
-        record,
+        f'else set -- --session-id {cid}{first}; fi; {cmd} "$@"'
     )
 
 

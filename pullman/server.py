@@ -68,7 +68,9 @@ from .actions.gate import start_gate
 from .actions.pr_sessions import (
     RESUMABLE_KINDS,
     dismiss_sessions,
+    live_sessions,
     park_sessions,
+    reopen_in_driver,
     session_action,
 )
 from .actions.preferences import settings_action
@@ -208,6 +210,7 @@ class BoardServer(ThreadingHTTPServer):
                 agents.CLAUDE: {"claude": shlex.split(agents.command(agents.CLAUDE))},
             }
         )
+        board.drivers = self.drivers
         self.last_maintenance = 0.0
         # Sessions that printed something between the last two workflow polls.
         self.printed_last: set[str] = set()
@@ -577,15 +580,23 @@ class BoardHandler(BaseHTTPRequestHandler):
         tree = self._pull_worktree(board, pr_number(payload.get("pr")))
         snap = board.snapshot()
         pulls = (snap.get("pulls") or []) + (snap.get("review_pulls") or [])
+        drivers = self.server.drivers
         result = session_action(
-            board.cfg.repo_root, payload, cwd=tree, pulls=pulls, actions=board.cfg.actions
+            board.cfg.repo_root,
+            payload,
+            cwd=tree,
+            pulls=pulls,
+            actions=board.cfg.actions,
+            drivers=drivers,
         )
         board.forget_sessions()
+        name = result.command[0]
+        view = drivers.describe(name)
         # Only on request: commands typed into a session the operator already
-        # watches must not raise a second window.
-        if payload.get("attach", False):
-            attach_terminal(result.command[0], board.cfg.terminal)
-        self._reply(result, {"session": result.command[0]})
+        # watches must not raise a second window. A driver session has no terminal.
+        if payload.get("attach", False) and view["view"] == "terminal":
+            attach_terminal(name, board.cfg.terminal)
+        self._reply(result, {"session": name, **view})
 
     def _ask(self, payload: dict) -> None:
         """Opens the ask session, starting it or a fresh chat in it as asked."""
@@ -619,12 +630,18 @@ class BoardHandler(BaseHTTPRequestHandler):
         self._reply(result, {"session": result.command[0]})
 
     def _sessions_list(self, query: dict) -> None:
-        """Lists live sessions, optionally for one pull request."""
-        engine = backends.current()
+        """Lists live sessions in either view, optionally for one pull request."""
+        drivers = self.server.drivers
         wanted = str((query.get("pr") or [""])[0]).strip().lstrip("#")
         live = [
-            {"name": s.name, "pr": s.pr, "kind": s.kind, "touched": s.touched}
-            for s in engine.live()
+            {
+                "name": s.name,
+                "pr": s.pr,
+                "kind": s.kind,
+                "touched": s.touched,
+                **drivers.describe(s.name),
+            }
+            for s in live_sessions(backends.current(), drivers)
             if not wanted or s.pr == wanted
         ]
         self._json(HTTPStatus.OK, {"sessions": live})
@@ -632,11 +649,14 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _todo(self, payload: dict) -> None:
         """Adds or removes a saved prompt, or starts one as a work session."""
         cfg = self.server.board.cfg
-        result, session = todo_action(cfg.repo_root, payload, prefix=cfg.work.prefix)
+        drivers = self.server.drivers
+        result, session = todo_action(
+            cfg.repo_root, payload, prefix=cfg.work.prefix, drivers=drivers
+        )
         self.server.board.forget_sessions()
         extra = {}
         if session:
-            extra["session"] = session
+            extra.update(session=session, **drivers.describe(session))
         if str(payload.get("action", "")) == "remove" and result.command:
             extra["removed"] = result.command[0]
         self._reply(result, extra)
@@ -656,7 +676,7 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _backlog_post(self, payload: dict) -> None:
         """Changes a session's queue, or sends the top prompt into the session."""
         try:
-            result = backlog_action(payload)
+            result = backlog_action(payload, self.server.drivers)
         except backlog.BacklogError as exc:
             raise ActionError(str(exc)) from exc
         subject = backlog.clean_subject(payload.get("subject"))
@@ -682,12 +702,17 @@ class BoardHandler(BaseHTTPRequestHandler):
         board = self.server.board
         engine = backends.current()
         pull = board.pull(number)
+        drivers = self.server.drivers
         names = dismiss_sessions(
-            engine, number, str(payload.get("title", "")).strip(), (pull or {}).get("branch")
+            engine,
+            number,
+            str(payload.get("title", "")).strip(),
+            (pull or {}).get("branch"),
+            drivers=drivers,
         )
         self.server.board.forget_sessions()
         # A session that survives its kill brings the card back, so say so.
-        left = [s.name for s in engine.live() if s.pr == number]
+        left = [s.name for s in live_sessions(engine, drivers) if s.pr == number]
         if left:
             raise ActionError(
                 f"#{number} still has {len(left)} session"
@@ -759,7 +784,9 @@ class BoardHandler(BaseHTTPRequestHandler):
         engine = backends.current()
         if not engine.available():
             raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
-        ended = park_sessions(engine, lambda s: s.pr == number and s.kind != sessions.WORK_KIND)
+        ended = park_sessions(
+            engine, lambda s: s.pr == number and s.kind != sessions.WORK_KIND, self.server.drivers
+        )
         board.forget_sessions()
         if not ended:
             self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} had nothing running"})
@@ -793,7 +820,12 @@ class BoardHandler(BaseHTTPRequestHandler):
             if action is None:
                 continue
             try:
-                session_action(board.cfg.repo_root, {"pr": number, "action": action}, cwd=tree)
+                session_action(
+                    board.cfg.repo_root,
+                    {"pr": number, "action": action},
+                    cwd=tree,
+                    drivers=self.server.drivers,
+                )
                 opened.append(kind)
             except ActionError as err:
                 refused.append(f"{kind} ({err})")
@@ -801,7 +833,12 @@ class BoardHandler(BaseHTTPRequestHandler):
         # on a card that stays gone.
         if not opened:
             if not refused:
-                session_action(board.cfg.repo_root, {"pr": number, "action": "open"}, cwd=tree)
+                session_action(
+                    board.cfg.repo_root,
+                    {"pr": number, "action": "open"},
+                    cwd=tree,
+                    drivers=self.server.drivers,
+                )
                 opened.append("main")
             else:
                 raise ActionError(f"#{number} could not be put back: {'; '.join(refused)}", 409)
@@ -1146,10 +1183,18 @@ class BoardHandler(BaseHTTPRequestHandler):
             pass
 
     def _agent_command(self, payload: dict) -> None:
-        """Runs one of the page's commands on a driver session and answers its result."""
+        """Runs one of the page's commands on a driver session and answers its result.
+
+        A message to a session whose agent exited resumes its conversation first.
+        """
         name = self._wanted_session(payload.get("session", ""))
+        drivers = self.server.drivers
+        if payload.get("command") == "send" and drivers.running(name) is None:
+            board = self.server.board
+            reopen_in_driver(board.cfg.repo_root, name, backends.current(), drivers)
+            board.forget_sessions()
         try:
-            result = self.server.drivers.command(name, payload)
+            result = drivers.command(name, payload)
         except AgentError as exc:
             raise ActionError(str(exc), HTTPStatus.CONFLICT) from exc
         if payload.get("command") in AGENT_ANSWERS:

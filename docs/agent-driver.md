@@ -2,7 +2,7 @@
 
 A second way to show a session (issue #61): the board drives the agent through its programmatic interface and draws the conversation itself, instead of showing the agent's terminal. This document is the contract between the board and the page for that view. One contract covers both agents, so the page never needs to know which one it talks to, except where the agents really differ (see the end).
 
-The code is `pullman/agent_driver.py` (the `AgentDriver` protocol, the names below, the event log), `pullman/codex_driver.py` (the Codex driver), `pullman/claude_driver.py` (the Claude driver), `pullman/agenthost.py` (the host process a Claude conversation runs in) and `pullman/drivers.py` (the board's driver sessions). The page's view of a session is `pullman/web/js/agent.js`. The board serves a session's events and takes its commands (see [On the board](#on-the-board)), but the view does not use them yet. It opens only in the page's fixture (`?fixture=1&agent=claude#pr=431`, or `agent=codex`), and nothing is wired into the settings.
+The code is `pullman/agent_driver.py` (the `AgentDriver` protocol, the names below, the event log), `pullman/codex_driver.py` (the Codex driver), `pullman/claude_driver.py` (the Claude driver), `pullman/agenthost.py` (the host process a Claude conversation runs in) and `pullman/drivers.py` (the board's driver sessions). The page's view of a session is `pullman/web/js/agent.js`. **Session view** in Settings chooses it for the sessions the board starts next (see [On the board](#on-the-board)). The page's fixture opens it too, with `?fixture=1&agent=claude#pr=431`, or `agent=codex`.
 
 ## Events to the page
 
@@ -94,7 +94,21 @@ A Claude conversation is logged by its host, which runs on while no board listen
 Two routes serve the page, behind the same guards as every other route: the board's token or cookie, and for a POST a JSON body and no foreign `Origin`.
 
 - `GET /api/agent?session=<name>&after=<seq>` streams the session's events as server-sent events. It sends the logged events after `after`, then each new one as it is logged. Every event is one `data:` line with the event's JSON, and its `id:` is the event's `seq`, so a browser that reconnects sends `Last-Event-ID` and gets what it missed. The stream reads the log itself, so it holds every event once and in order, including those of a session no driver runs.
-- `POST /api/agent` with `{"session", "command", ...}` runs `send`, `steer`, `interrupt`, `approve`, `set_model`, `set_mode` or `stop` on the session's driver and answers `{"ok": true, "result": ...}`. A refused command, another command, or a session with no agent running is answered 409 with the reason.
+- `POST /api/agent` with `{"session", "command", ...}` runs `send`, `steer`, `interrupt`, `approve`, `set_model`, `set_mode` or `stop` on the session's driver and answers `{"ok": true, "result": ...}`. A refused command, another command, or a session with no agent running is answered 409 with the reason. A `send` to a session whose agent exited first resumes its saved conversation through a driver, as a launch would, so a message in the agent view brings it back.
+
+The page follows a session through `GET /api/agent` and sends each command through `POST /api/agent`. A stream the browser gave up on is opened again after the last event the page holds. The workflow poll names the sessions the page shows in the agent view, with their agent, model and mode, in `agent_sessions`, and so do `/api/sessions` and the answer to a launch, with `view` set to `agent` or `terminal`.
+
+### Launching
+
+With **Agent view** chosen in Settings, the pull request's buttons (open, review, fix, rebase, converge, merge and the configured ones) and a work card's start run their session through a driver instead of a terminal. `plan_launch` in `pullman/actions/claude.py` decides the agent, the directory, the conversation to resume or start and the model, for both views alike, and `launch_driver` opens it:
+
+- Claude runs as the terminal line runs it: the same environment (`PULLMAN_BOARD`, `PULLMAN_STATE_DIR` and the variables that keep its transcript saved), the same brief and `--name`, the model, and `--permission-mode` from the board's prompts setting.
+- Codex runs through the shared daemon, which runs the conversation's commands in its own environment. So the board sets `PULLMAN_BOARD` and `PULLMAN_STATE_DIR` through the thread's config (`shell_environment_policy.set`), records them in `agents/<session>.json` for a reattach, and opens the thread with the model. Prompts off opens it with approval policy `never` and sandbox `danger-full-access`.
+- A first prompt or a button's command is sent as the conversation's first message. A command for a session already working is added to its turn with `steer`.
+
+A running session stays in the view it runs in: a button that adds to it (open, fix, rebase) goes to that view, whichever Settings now chooses. A button that replaces it (review, converge, merge, a configured one) ends it and starts the new session in the chosen view. Converge parks the driver sessions in its worktree as it parks terminal ones, and Park and Remove end them too. Stopping a Claude session waits until its host has exited, so a conversation is never held by two processes. The ask session, the coordinator and the trunk-red lead always run in a terminal.
+
+A review run through a driver gets its verdict from what the agent said in its latest turn, through the same parser that reads a terminal's screen.
 
 A driver session's card shows it waiting on a person from its `state`, the way a terminal session's card reads it from the screen. `idle`, `waiting_approval`, `waiting_input` and `error` count as waiting, as a screen at rest or at a choice does, and `working` counts as printing. The board's attention watch times both kinds of session alike. A session open both as a terminal and through a driver is read from its terminal.
 

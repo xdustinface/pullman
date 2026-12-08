@@ -307,6 +307,50 @@ class LogTail:
         return [event for event in _parse_events(raw[:whole]) if event["seq"] > after]
 
 
+# How much of a log's end is read first when looking for its latest turn.
+TAIL_READ = 256 * 1024
+
+
+def last_turn(path: Path) -> list[dict]:
+    """Returns the logged events of the session's latest turn, from its `turn.start` on.
+
+    Read from the end of the log, since a log grows long and its latest turn is near the end.
+    """
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return []
+    span = TAIL_READ
+    while True:
+        start = max(0, size - span)
+        try:
+            with path.open("rb") as log:
+                log.seek(start)
+                raw = log.read(size - start)
+        except OSError:
+            return []
+        if start:
+            # The first line read is cut off.
+            raw = raw[raw.find(b"\n") + 1 :]
+        events = _parse_events(raw[: raw.rfind(b"\n") + 1])
+        starts = [i for i, event in enumerate(events) if event.get("type") == "turn.start"]
+        if starts:
+            return events[starts[-1] :]
+        if not start:
+            return events
+        span *= 4
+
+
+def said_last_turn(path: Path) -> str:
+    """Returns what the agent said in the session's latest turn, its messages one per line."""
+    said = [
+        event.get("text") or ""
+        for event in last_turn(path)
+        if event.get("type") == "message" and event.get("role") == "assistant"
+    ]
+    return "\n".join(said)
+
+
 def last_state(events: list[dict]) -> str | None:
     """Returns the state the last `state` event among `events` reports, or None."""
     return next((e.get("state") for e in reversed(events) if e.get("type") == "state"), None)

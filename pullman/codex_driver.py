@@ -349,9 +349,13 @@ class CodexDriver(Emitter):
         stdio_argv: list[str] | None = None,
         listener: Listener | None = None,
         timeout: float = REQUEST_TIMEOUT,
+        env: dict[str, str] | None = None,
     ):
         self.session = checked_session(session)
         self.log = EventLog(log_path(session))
+        # Set in the environment of every command the conversation runs. The shared daemon runs
+        # them, so its own environment is not the board's.
+        self.env = dict(env or {})
         self.proxy_argv = list(proxy_argv or [*codex, "app-server", "proxy"])
         self.stdio_argv = list(stdio_argv or [*codex, "app-server"])
         self.listener = listener
@@ -384,6 +388,7 @@ class CodexDriver(Emitter):
         meta = load_meta(session)
         if meta.get("agent") != agents.CODEX or not meta.get("conversation"):
             raise AgentError(f"{session} holds no Codex conversation to reattach to")
+        kwargs.setdefault("env", meta.get("env"))
         driver = cls(session, **kwargs)
         try:
             driver.open(
@@ -442,6 +447,7 @@ class CodexDriver(Emitter):
                 "cwd": str(cwd),
                 "model": self.model,
                 "mode": self.mode,
+                "env": self.env,
             },
         )
         if conversation:
@@ -721,6 +727,11 @@ class CodexDriver(Emitter):
             settings["sandbox"] = sandbox
         elif sandbox:
             settings["sandboxPolicy"] = {"type": SANDBOXES[sandbox]}
+        if self.env and thread:
+            # A dotted key sets one value of Codex's config, leaving the rest of the table alone.
+            settings["config"] = {
+                f"shell_environment_policy.set.{name}": value for name, value in self.env.items()
+            }
         return settings
 
     # -- translation ----------------------------------------------------------

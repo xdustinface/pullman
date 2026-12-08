@@ -18,15 +18,25 @@ from .providers import UnreadableState
 MERGED_REST_SECONDS = 600.0
 # Each check reads the whole process table, so it does not ride every poll.
 CHECK_SECONDS = 30.0
+# The driver states in which an agent has finished its turn and waits for nothing it started.
+DRIVER_AT_REST = ("idle", "error")
 
 
 def end_finished(
-    server, engine, live_sessions: list, facts: dict, waiting: dict, by_pr: dict
+    server,
+    engine,
+    live_sessions: list,
+    facts: dict,
+    waiting: dict,
+    by_pr: dict,
+    driver_facts: dict,
 ) -> list[str]:
     """Ends the sessions of each merged or closed pull request whose sessions are all at rest.
 
-    Returns the names ended. A pinned card is kept. A pull request whose record or trash
-    cannot be read keeps its sessions, as does every one when the process table cannot be read.
+    `live_sessions` holds terminal and driver sessions, and `driver_facts` is `Drivers.facts`
+    for the driver ones. Returns the names ended. A pinned card is kept. A pull request whose
+    record or trash cannot be read keeps its sessions, as does every one when the process table
+    cannot be read.
     """
     held: dict[str, list] = {}
     for sess in live_sessions:
@@ -48,11 +58,17 @@ def end_finished(
             if workflow._load(pr).get("pinned"):
                 continue
             if not all(
-                _at_rest(server, engine, s, facts, waiting, rows, repo_root, now) for s in group
+                _at_rest(server, engine, s, facts, waiting, driver_facts, rows, repo_root, now)
+                for s in group
             ):
                 continue
             ended += dismiss_sessions(
-                engine, pr, str(pull.get("title") or ""), pull.get("branch"), held=group
+                engine,
+                pr,
+                str(pull.get("title") or ""),
+                pull.get("branch"),
+                held=group,
+                drivers=server.drivers,
             )
         except (UnreadableState, sessions.SessionError) as exc:
             print(f"board: kept the sessions of merged #{pr}: {exc}", flush=True)
@@ -66,14 +82,27 @@ def end_finished(
 
 
 def _at_rest(
-    server, engine, sess, facts: dict, waiting: dict, rows: list, repo_root, now: float
+    server,
+    engine,
+    sess,
+    facts: dict,
+    waiting: dict,
+    driver_facts: dict,
+    rows: list,
+    repo_root,
+    now: float,
 ) -> bool:
     """Whether this session can end without cutting anything off.
 
-    The judgement an account move makes before a restart, with the conversation and folder
-    vouched for: they only decide whether a restart is possible, and this restarts nothing.
+    A driver session is at rest once its agent has finished and logged nothing for
+    `MERGED_REST_SECONDS`. A terminal session gets the judgement an account move makes before a
+    restart, with the conversation and folder vouched for: they only decide whether a restart is
+    possible, and this restarts nothing.
     """
     name = sess.name
+    if name in driver_facts:
+        state, quiet = driver_facts[name]
+        return state in DRIVER_AT_REST and quiet >= MERGED_REST_SECONDS
     if name not in facts or account_moves.is_moving(name):
         return False
     launched_in, root = engine.launched(name)

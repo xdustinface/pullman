@@ -1,0 +1,131 @@
+// The agent view wired to the board, run by `tests/board-agent-view-test.sh` against the page's
+// scripts without the fixture. Each check prints `ok <name>` or `FAIL <name>: <detail>`.
+const check = (name, ok, detail) => console.log(ok ? `ok ${name}` : `FAIL ${name}: ${detail === undefined ? "" : JSON.stringify(detail)}`);
+const later = ms => new Promise(done => setTimeout(done, ms));
+
+const streams = [];
+EventSource = class {
+  constructor(url) { this.url = url; this.readyState = 1; streams.push(this); }
+  close() { this.readyState = 2; }
+};
+EventSource.CLOSED = 2;
+const posts = [];
+let answer = { ok: true, status: 200, body: { ok: true, result: null } };
+fetch = async (url, opts) => {
+  posts.push([url, JSON.parse(opts.body)]);
+  const given = answer;
+  return { ok: given.ok, status: given.status, json: async () => given.body };
+};
+const toasts = [];
+toast = (text, undo, bad) => toasts.push([text, !!bad]);
+const saved = [];
+setBoardSetting = (key, value) => saved.push([key, value]);
+
+STATE = makeFixture(false);
+for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
+let SEQ = 0;
+const E = (type, fields = {}) => Object.assign({ seq: ++SEQ, at: 1000 + SEQ, session: "rocket-pr-7", type }, fields);
+const deliver = (stream, ...events) => events.forEach(ev => stream.onmessage({ data: JSON.stringify(ev) }));
+let draws = 0;
+const drawEvents = agentEvents;
+agentEvents = list => { draws++; drawEvents(list); };
+
+(async () => {
+  // --- the setting ------------------------------------------------------------
+  STATE.settings.session_view = "terminal";
+  check("the agent view is off while Settings chooses the terminal", !agentViewOn(), STATE.settings);
+  const row = settingsSections().find(x => x.id === "sessions").rows.join("");
+  check("Settings shows the session view as a choice of two", row.includes('data-key="session_view" data-value="terminal"')
+    && row.includes('data-key="session_view" data-value="agent"') && row.includes("Agent view"), row);
+  settingsAction({ dataset: { settings: "pick", key: "session_view", value: "agent" } });
+  check("picking the agent view saves it with the board", JSON.stringify(saved) === '[["session_view","agent"]]', saved);
+  STATE.settings.session_view = "agent";
+  check("the agent view is on once Settings chooses it", agentViewOn() && settingsNow().session_view === "agent", settingsNow());
+
+  // --- a terminal session moves to the agent view once the board drives it -------
+  PRVIEW = "7";
+  TERM_SESSION = "rocket-pr-7";
+  setAgentSessions({ "rocket-pr-7": { view: "agent", agent: "codex", model: "codex:gpt-6-luna",
+    mode: { approval_policy: "never", sandbox: "danger-full-access" } } });
+  const first = streams[0];
+  check("a driven session mounts the agent view and follows its events from the start",
+    AGENT_VIEW && AGENT_VIEW.session === "rocket-pr-7" && AGENT_VIEW.agent === "codex" && !TERM_SESSION
+    && streams.length === 1 && first.url === "/api/agent?session=rocket-pr-7&after=0", [streams.map(s => s.url), TERM_SESSION]);
+  // The fixture's board offers Claude's models only, so the session's own model is added.
+  check("the view offers the agent's default and the session's model, never the other agent's",
+    JSON.stringify(AGENT_VIEW.models.map(m => m[0])) === '["","codex:gpt-6-luna"]' && AGENT_VIEW.mode === "never|danger-full-access",
+    [AGENT_VIEW.models, AGENT_VIEW.mode]);
+  mountTerminal("rocket-pr-7", true);
+  check("opening the session again keeps its stream", streams.length === 1 && first.readyState === 1, streams.length);
+
+  deliver(first, E("state", { state: "idle" }), E("turn.start", { turn: "t1" }),
+    E("message", { turn: "t1", item: "u1", role: "user", text: "Rename the flag" }),
+    E("message.delta", { turn: "t1", item: "m1", text: "On it" }));
+  draws = 0;
+  await later(5);
+  check("events that arrive together are drawn once", draws === 1 && AGENT_VIEW.events.length === 4, [draws, AGENT_VIEW.events.length]);
+  deliver(first, E("message.delta", { turn: "t1", item: "m1", text: "." }));
+  await later(5);
+
+  // --- every command goes to the board ------------------------------------------
+  posts.length = 0;
+  const body = () => posts[posts.length - 1][1];
+  AGENT_VIEW.m.state = "idle";
+  agentSubmit("Rename it to --fast");
+  agentAct("interrupt");
+  check("a message to an idle agent is a send, and nothing is interrupted while it rests",
+    JSON.stringify(posts) === JSON.stringify([["/api/agent", { session: "rocket-pr-7", command: "send", text: "Rename it to --fast" }]]), posts);
+  deliver(first, E("state", { state: "working" }),
+    E("approval.request", { request: "r1", kind: "command", turn: "t1", item: "c1", title: "make test", choices: ["accept", "decline"] }),
+    E("approval.request", { request: "r2", kind: "question", turn: "t1", item: "q1", title: "Which?", choices: ["accept"],
+      questions: [{ id: "q", header: "Pick", question: "Which?", options: ["A", "B"] }] }));
+  await later(5);
+  agentSubmit("and the docs");
+  check("a message to a working agent steers it", body().command === "steer" && body().text === "and the docs", body());
+  agentAct("interrupt");
+  check("interrupt is posted", body().command === "interrupt", body());
+  agentAct("approve", { req: "r1", dec: "decline" });
+  check("an approval is posted with its decision", body().command === "approve" && body().request === "r1" && body().decision === "decline", body());
+  agentAct("answer", { req: "r2", opt: 1 });
+  check("a question's answer is posted", body().command === "approve" && JSON.stringify(body().answers) === '{"q":"B"}', body());
+  agentAct("model", { value: "codex:gpt-6-luna" });
+  check("a model is posted", body().command === "set_model" && body().model === "codex:gpt-6-luna", body());
+  agentAct("mode", { value: "on-request|read-only" });
+  check("a mode is posted as the agent takes it", body().command === "set_mode"
+    && JSON.stringify(body().mode) === '{"approval_policy":"on-request","sandbox":"read-only"}', body());
+  check("every command names the session", posts.every(([url, b]) => url === "/api/agent" && b.session === "rocket-pr-7"), posts);
+
+  // --- a refusal is said, and a refused message leaves the queue ---------------------
+  AGENT_VIEW.agent = "claude";
+  answer = { ok: false, status: 409, body: { error: "that session has no agent running" } };
+  toasts.length = 0;
+  agentSubmit("one more thing");
+  check("Claude queues a message while it works", AGENT_VIEW.queued.includes("one more thing"), AGENT_VIEW.queued);
+  await later(5);
+  check("a refused command is said", JSON.stringify(toasts) === '[["that session has no agent running",true]]', toasts);
+  check("a refused message leaves the queue", !AGENT_VIEW.queued.length, AGENT_VIEW.queued);
+  answer = { ok: true, status: 200, body: { ok: true } };
+
+  // --- the stream resumes after the last event it held ------------------------------
+  first.readyState = 2;
+  first.onerror();
+  await later(AGENT_RETRY_MS + 100);
+  const again = streams[streams.length - 1];
+  check("a stream the browser gave up on is opened again after the last event held",
+    streams.length === 2 && again.url === `/api/agent?session=rocket-pr-7&after=${SEQ}`, streams.map(s => s.url));
+  deliver(first, E("notice", { level: "info", text: "late" }));
+  await later(5);
+  check("a stream that was replaced is not read", !AGENT_VIEW.events.some(e => e.text === "late"), AGENT_VIEW.events.length);
+  deliver(again, AGENT_VIEW.events[AGENT_VIEW.events.length - 1], E("notice", { level: "info", text: "resumed" }));
+  await later(5);
+  check("an event already held is not drawn twice", AGENT_VIEW.events.length === SEQ - 1
+    && AGENT_VIEW.events.filter(e => e.text === "resumed").length === 1, [AGENT_VIEW.events.length, SEQ]);
+
+  // --- the session's view follows the board's answers ----------------------------------
+  noteSessionView("rocket-pr-7", { view: "terminal" });
+  check("an answer naming the terminal drops the session from the agent view's list", !AGENT_SESSIONS["rocket-pr-7"], AGENT_SESSIONS);
+  noteSessionView("rocket-pr-8", { view: "agent", agent: "claude" });
+  check("an answer naming the agent view adds the session", AGENT_SESSIONS["rocket-pr-8"].agent === "claude", AGENT_SESSIONS);
+  closeTerminal();
+  check("closing the view closes its stream", !AGENT_VIEW && again.readyState === 2 && !AGENT_STREAM, again.readyState);
+})();

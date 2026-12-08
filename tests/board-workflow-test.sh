@@ -1097,7 +1097,7 @@ server.session_action = lambda root, payload, cwd=None, pulls=None, **_: (
     seen.append(cwd) or types.SimpleNamespace(ok=True, message='', command=['pr-431-converge']))
 fresh.cfg = types.SimpleNamespace(repo_root=pathlib.Path('/tmp'), actions=None)
 fresh.forget_sessions = lambda: None
-handler = types.SimpleNamespace(server=types.SimpleNamespace(board=fresh))
+handler = types.SimpleNamespace(server=types.SimpleNamespace(board=fresh, drivers=server.drivers.Drivers()))
 handler._pull_worktree = lambda *a: server.BoardHandler._pull_worktree(handler, *a)
 handler._json = lambda status, body: None
 handler._reply = lambda *a: server.BoardHandler._reply(handler, *a)
@@ -1282,7 +1282,7 @@ workflow.remember_dismissed('542', 'a merged fix', ['converge'], 'fix/duplicate-
 print('existing', actions.claude.conversation_cwd(cid), actions.claude.conversation_cwd(cid, existing_only=False) == gone)
 
 opened = []
-def fake_session_action(root, payload, cwd=None):
+def fake_session_action(root, payload, cwd=None, **_):
     # converge refuses exactly as the real one does without a worktree
     if not (cwd and cwd.is_dir()):
         raise actions.common.ActionError('converge needs the branch' + chr(39) + 's worktree and this pull request has none')
@@ -1296,7 +1296,7 @@ class Board:
     def snapshot(self): return {'pulls': [], 'worktrees': []}
     def forget_sessions(self): pass
 replies = []
-handler = types.SimpleNamespace(server=types.SimpleNamespace(board=Board()))
+handler = types.SimpleNamespace(server=types.SimpleNamespace(board=Board(), drivers=server.drivers.Drivers()))
 handler._RESTORE_ACTIONS = server.BoardHandler._RESTORE_ACTIONS
 handler._pull_worktree = lambda *a: server.BoardHandler._pull_worktree(handler, *a)
 handler._recreate_conversation_folder = server.BoardHandler._recreate_conversation_folder
@@ -1796,6 +1796,7 @@ merged_cards.move_command = lambda sess, where, root, model: ('cmd', where)
 
 # 901 at rest. 902 one of two sessions runs a build. 903 open in the board.
 # 904 open. 905 at rest only briefly. 906 pinned. 907 mid-turn. 908 record unreadable.
+# 909 a driver session at rest. 910 a driver session mid-turn.
 names = ['rocket-pr-901-converge', 'rocket-pr-902-converge', 'rocket-pr-902-merge',
          'rocket-pr-903-review', 'rocket-pr-904-converge', 'rocket-pr-905-converge',
          'rocket-pr-906-converge', 'rocket-pr-907-converge', 'rocket-pr-908-converge']
@@ -1813,16 +1814,26 @@ class Engine:
         return [sessions.Session(name=n, pr=n.split('-')[2], kind=n.split('-')[3], touched=0.0) for n in self.alive]
     def launched(self, name): return (d, pid[name])
     def kill(self, name): self.alive.remove(name)
+class Drivers:
+    def __init__(self): self.alive = ['rocket-pr-909-converge', 'rocket-pr-910-review']
+    def live(self):
+        return [sessions.Session(name=n, pr=n.split('-')[2], kind=n.split('-')[3], touched=0.0) for n in self.alive]
+    def end(self, name):
+        if name not in self.alive:
+            return False
+        self.alive.remove(name)
+        return True
 class Terms:
     def get(self, name):
         return types.SimpleNamespace(has_readers=True) if name == 'rocket-pr-903-review' else None
 class Board:
     cfg = types.SimpleNamespace(repo_root=d)
     def forget_sessions(self): pass
-server = types.SimpleNamespace(terminals=Terms(), board=Board(), merged_checked_at=0.0)
+drivers = Drivers()
+server = types.SimpleNamespace(terminals=Terms(), board=Board(), merged_checked_at=0.0, drivers=drivers)
 engine = Engine()
 by_pr = {str(pr): {'number': pr, 'state': 'OPEN' if pr == 904 else 'MERGED', 'title': f'pull {pr}', 'branch': f'fix/{pr}'}
-         for pr in range(901, 909)}
+         for pr in range(901, 911)}
 workflow.set_pinned('906', True)
 workflow._record_path('908').write_text('{')
 facts = {n: (False, 0.0, os.environ['REST']) for n in names}
@@ -1830,12 +1841,15 @@ now = time.time()
 long_ago = now - merged_cards.MERGED_REST_SECONDS - 1
 waiting = {n: long_ago for n in names}
 waiting['rocket-pr-905-converge'] = now - 120
-check = lambda: merged_cards.end_finished(server, engine, engine.live(), facts, waiting, by_pr)
+driver_facts = {'rocket-pr-909-converge': ('idle', merged_cards.MERGED_REST_SECONDS + 1),
+                'rocket-pr-910-review': ('working', 0.0)}
+check = lambda: merged_cards.end_finished(
+    server, engine, engine.live() + drivers.live(), facts, waiting, by_pr, driver_facts)
 
 print('ended', check())
-print('alive', sorted(engine.alive))
+print('alive', sorted(engine.alive), drivers.alive)
 trash = workflow._dismissed()
-print('trash', [(e['pr'], e['title'], e['kinds'], e['branch']) for e in trash[:1]])
+print('trash', [(e['pr'], e['title'], e['kinds'], e['branch']) for e in trash[1:2]])
 waiting['rocket-pr-905-converge'] = long_ago
 print('throttled', check())
 server.merged_checked_at = 0.0
@@ -1850,9 +1864,9 @@ workflow._dismissed_path().write_text(kept)
 server.merged_checked_at = 0.0
 print('later', check())
 ")
-expect "ended ['rocket-pr-901-converge']" "a merged pull request whose sessions are all at rest has them ended"
-expect "alive ['rocket-pr-902-converge', 'rocket-pr-902-merge', 'rocket-pr-903-review', 'rocket-pr-904-converge', 'rocket-pr-905-converge', 'rocket-pr-906-converge', 'rocket-pr-907-converge', 'rocket-pr-908-converge']" \
-	"one still running something, one open in the board, an open one, one only briefly at rest, a pinned one, one mid-turn and one whose record is unreadable all keep their sessions"
+expect "ended ['rocket-pr-901-converge', 'rocket-pr-909-converge']" "a merged pull request whose sessions are all at rest has them ended, in either view"
+expect "alive ['rocket-pr-902-converge', 'rocket-pr-902-merge', 'rocket-pr-903-review', 'rocket-pr-904-converge', 'rocket-pr-905-converge', 'rocket-pr-906-converge', 'rocket-pr-907-converge', 'rocket-pr-908-converge'] ['rocket-pr-910-review']" \
+	"one still running something, one open in the board, an open one, one only briefly at rest, a pinned one, one mid-turn, one whose record is unreadable and a driver mid-turn all keep their sessions"
 expect "trash [('901', 'pull 901', ['converge'], 'fix/901')]" "the ended card goes to the trash, so it can be put back"
 expect "throttled []" "the check does not run again within its interval"
 expect "blind []" "a process table that could not be read ends nothing"

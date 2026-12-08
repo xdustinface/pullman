@@ -1,5 +1,5 @@
-"""Board-wide preferences: session model, permission prompts, lane count, editor, mode,
-palette and shortcuts.
+"""Board-wide preferences: session model, permission prompts, session view, lane count, editor,
+mode, palette and shortcuts.
 
 Stored server-side, not in `localStorage`, because the server builds each session's
 launch command, the native shell and browser tabs must all see one value, and the
@@ -122,6 +122,24 @@ def set_prompts(value: object) -> str:
     if value not in PROMPTS:
         raise ValueError(f"prompts must be one of {', '.join(PROMPTS)}")
     store("prompts", value)
+    return value
+
+
+# How a session shows: its agent's own terminal, or the agent view the board draws from the
+# agent's events. `terminal` is the default, so it is never stored.
+SESSION_VIEWS = ("terminal", "agent")
+
+
+def session_view() -> str:
+    """Returns how new sessions show, `terminal` when none is chosen."""
+    value = load().get("session_view")
+    return value if value in SESSION_VIEWS else "terminal"
+
+
+def set_session_view(value: object) -> str:
+    if value not in SESSION_VIEWS:
+        raise ValueError(f"session view must be one of {', '.join(SESSION_VIEWS)}")
+    store("session_view", None if value == "terminal" else value)
     return value
 
 
