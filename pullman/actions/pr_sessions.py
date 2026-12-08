@@ -307,6 +307,9 @@ def session_action(
         command, where, record = _launch_command(
             pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid
         )
+    launch = None
+    if driven and (replacing or drivers.running(name) is None):
+        launch = plan_launch(pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid)
     try:
         if replacing:
             refuse_busy_replace(
@@ -318,9 +321,6 @@ def session_action(
         if replacing and spec["fresh"] and not spec.get("keeps_review"):
             workflow.clear_review(pr)
         if driven:
-            launch = None
-            if replacing or drivers.running(name) is None:
-                launch = plan_launch(pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid)
             _open_in_driver(name, launch, wanted_cid, send, engine, drivers)
         else:
             if replacing and drivers is not None:
