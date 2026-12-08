@@ -70,7 +70,7 @@ Spawn one general-purpose agent, on the most capable model available. Its workin
 - **Run the full gate at most once, at the end, and only if nothing later runs it.**
   - If a pre-push hook runs the same checks as `GATE`, the push is the gate. Do not run it first as well.
   - If a later step will run the gate anyway, such as a review loop or the board's own gate run, leave it to that step.
-  - Otherwise, when `GATE` is set, run it once in the worktree after the last commit, in a login shell as the board does: `$SHELL -lc '<GATE>'`. Fix anything it finds in a follow-up commit.
+  - Otherwise, when `GATE` is set, run it once in the worktree after the last commit, in a bash login shell as the board does: `/bin/bash -lc 'cd "$1" && eval "$2"' gate <worktree> <GATE>`, passing the worktree and the command as arguments so a quote in either is never parsed as shell. Fix anything it finds in a follow-up commit.
   - When `GATE` is not set, run only the targeted checks, and report why: no gate is configured, or the config could not be read.
 - **Push after the last commit** with `git push`, so CI picks the fixes up. Stop at the last commit instead if the branch has no remote branch, or if the user or the repository says not to push without asking.
 
