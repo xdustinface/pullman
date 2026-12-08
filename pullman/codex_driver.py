@@ -24,6 +24,7 @@ from pathlib import Path
 from . import agents
 from .agent_driver import (
     DECISIONS,
+    LIMIT_WINDOWS,
     AgentError,
     Emitter,
     EventLog,
@@ -256,6 +257,40 @@ def _tokens(usage: dict | None) -> dict:
         "reasoning_output": usage.get("reasoningOutputTokens"),
         "total": usage.get("totalTokens"),
     }
+
+
+def _number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def limits_of(snapshot: dict, used: str, minutes: str, resets: str) -> dict:
+    """Returns a rate limit snapshot's windows by name, given the field names it uses.
+
+    Rollouts write snake_case fields and the app-server camelCase ones. Which slot holds which
+    window changed between Codex versions, so a window is named by its length, never its slot.
+    """
+    found = {}
+    for slot in ("primary", "secondary"):
+        window = snapshot.get(slot)
+        if not isinstance(window, dict) or not _number(window.get(used)):
+            continue
+        name = LIMIT_WINDOWS.get(window.get(minutes))
+        if name:
+            at = window.get(resets)
+            found[name] = {
+                "used_percentage": float(window[used]),
+                "resets_at": at if _number(at) else None,
+            }
+    return found
+
+
+def rate_limit_snapshot(result: dict) -> dict | None:
+    """Returns the account's own snapshot from an `account/rateLimits/read` result."""
+    by_id = result.get("rateLimitsByLimitId")
+    snapshot = by_id.get("codex") if isinstance(by_id, dict) else None
+    if not isinstance(snapshot, dict):
+        snapshot = result.get("rateLimits")
+    return snapshot if isinstance(snapshot, dict) else None
 
 
 def _limits(snapshot: dict | None) -> dict:

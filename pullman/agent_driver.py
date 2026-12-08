@@ -56,6 +56,8 @@ COMMANDS = (
 DECISIONS = ("accept", "accept_session", "decline", "cancel")
 # The commands the page sends to a running session. `open`, `detach` and `history` are the board's.
 PAGE_COMMANDS = ("send", "steer", "interrupt", "approve", "set_model", "set_mode", "stop")
+# The plan's limit windows by length in minutes, named as the account tool names Claude's.
+LIMIT_WINDOWS = {300: "five_hour", 10080: "seven_day"}
 
 AGENTS_SUBDIR = "agents"
 # macOS caps a unix socket path at 104 bytes, its terminating zero included.
