@@ -1,4 +1,4 @@
-"""The `pullman` subcommands: `init`, `doctor`, `locate`, `open` and `stop`.
+"""The `pullman` subcommands: `init`, `doctor`, `context`, `locate`, `open` and `stop`.
 
 Each finds the board the way serving it does, from the same config and state directory.
 """
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import backends, config, features, platforms, sessions, state, todos
 
-NAMES = ("init", "doctor", "locate", "open", "stop")
+NAMES = ("init", "doctor", "context", "locate", "open", "stop")
 
 # How long `stop` waits for the board to let go of its lock.
 STOP_WAIT_SECONDS = 10.0
@@ -82,6 +82,10 @@ def build_parser() -> argparse.ArgumentParser:
     add_config_args(doctor)
     doctor.add_argument("--json", action="store_true", help="print the report as JSON")
 
+    context = sub.add_parser("context", help="print what the config says about this repo")
+    add_config_args(context)
+    context.add_argument("--json", action="store_true", help="print it as JSON")
+
     for name, text in (
         ("locate", "print the running board's URL"),
         ("open", "open the running board in the browser"),
@@ -99,6 +103,7 @@ def main(argv: list[str]) -> int:
     return {
         "init": init,
         "doctor": doctor,
+        "context": context,
         "locate": locate,
         "open": open_board,
         "stop": stop,
@@ -300,6 +305,35 @@ def doctor(args: argparse.Namespace) -> int:
             line = f"{check['state']:<7}  {check['name']:<14} {check['detail']}"
             print(line.rstrip())
     return 0 if ok else 1
+
+
+def context(args: argparse.Namespace) -> int:
+    try:
+        cfg = config.load(args.config)
+    except config.ConfigError as exc:
+        _say(str(exc))
+        return 2
+    gate = cfg.gate or config.GateConfig()
+    report = {
+        "name": cfg.name,
+        "state_dir": str(state_dir_of(cfg, args.state_dir)),
+        "root": str(todos.main_checkout(cfg.repo_root)),
+        "trunk": cfg.github.trunk if cfg.github else None,
+        "trunk_patterns": list(cfg.github.trunk_patterns) if cfg.github else [],
+        "gate": {"run": gate.run, "labels": list(gate.labels)},
+        "trunk_red": {"script": cfg.trunk_red.script if cfg.trunk_red else None},
+        "sources": [str(path) for path in cfg.sources],
+    }
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+    for key, value in report.items():
+        fields = value.items() if isinstance(value, dict) else [("", value)]
+        for sub_key, item in fields:
+            label = f"{key}.{sub_key}" if sub_key else key
+            text = ", ".join(item) if isinstance(item, list) else (item or "")
+            print(f"{label}: {text}".rstrip())
+    return 0
 
 
 def _mode_text(mode: str | None) -> str:

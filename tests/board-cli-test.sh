@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The `pullman` subcommands (commands.py): init, doctor, locate, open and stop.
+# The `pullman` subcommands (commands.py): init, doctor, context, locate, open and stop.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -231,6 +231,84 @@ out="$(cd "$T" && pullman doctor --json 2>&1)"
 rc=$?
 [ "$rc" = 1 ] && printf '%s' "$out" | contains '"error": "no board config found' &&
     pass "no config at all is exit 1, and says so" || fail "doctor without a config exited $rc: $out"
+
+section "context prints what the config says, with no board running"
+
+CTX="$T/context"
+make_repo "$CTX" "" ""
+git -C "$CTX" worktree add -q "$T/context-wt" -b side
+cat >"$CTX/.pullman.toml" <<'EOF'
+name = "probe"
+
+[github]
+repo = "acme/rocket"
+trunk = "develop"
+trunk_patterns = ["v*-dev", "release/*"]
+
+[gate]
+run = "just gate"
+labels = ["fast", "full"]
+
+[trunk_red]
+script = "scripts/trunk-red.py"
+EOF
+CTX_OVERLAY="$HOME/.config/pullman/probe.toml"
+printf '[gate]\nrun = "just gate --all"\n' >"$CTX_OVERLAY"
+CTX_ROOT="$(cd "$CTX" && pwd -P)"
+out="$(cd "$T/context-wt" && pullman context 2>&1)"
+rc=$?
+[ "$rc" = 0 ] && pass "exit 0" || fail "context exited $rc: $out"
+want="name: probe
+state_dir: $PULLMAN_STATE_ROOT/probe
+root: $CTX_ROOT
+trunk: develop
+trunk_patterns: v*-dev, release/*
+gate.run: just gate --all
+gate.labels: fast, full
+trunk_red.script: scripts/trunk-red.py
+sources: $CTX_ROOT/.pullman.toml, $CTX_OVERLAY"
+[ "$out" = "$want" ] && pass "from a linked worktree, key: value lines naming the main checkout" ||
+    fail "context: $(printf '%s' "$out" | tr '\n' '|') wanted $(printf '%s' "$want" | tr '\n' '|')"
+
+out="$(cd "$T" && pullman context --json --config "$CTX/.pullman.toml" --state-dir "$T/ctx-state" 2>&1)"
+printf '%s' "$out" | python3 -c '
+import json, sys
+got = json.load(sys.stdin)
+root, overlay, state_dir = sys.argv[1:]
+assert got == {
+    "name": "probe",
+    "state_dir": state_dir,
+    "root": root,
+    "trunk": "develop",
+    "trunk_patterns": ["v*-dev", "release/*"],
+    "gate": {"run": "just gate --all", "labels": ["fast", "full"]},
+    "trunk_red": {"script": "scripts/trunk-red.py"},
+    "sources": [root + "/.pullman.toml", overlay],
+}, got
+' "$CTX_ROOT" "$CTX_OVERLAY" "$T/ctx-state" && pass "--json takes --config and --state-dir" ||
+    fail "context --json: $out"
+rm "$CTX_OVERLAY"
+
+printf 'name = "bare"\n' >"$CTX/.pullman.toml"
+out="$(cd "$CTX" && pullman context --json 2>&1)"
+printf '%s' "$out" | python3 -c '
+import json, sys
+got = json.load(sys.stdin)
+assert got["trunk"] is None and got["trunk_patterns"] == [], got
+assert got["gate"] == {"run": None, "labels": []} and got["trunk_red"] == {"script": None}, got
+' && pass "an unconfigured section reads as null or empty, never a made-up default" ||
+    fail "context --json bare: $out"
+out="$(cd "$CTX" && pullman context 2>&1)"
+printf '%s\n' "$out" | contains -x "gate.run:" && printf '%s\n' "$out" | contains -x "trunk:" &&
+    pass "and as an empty value in the text" || fail "context bare: $out"
+
+printf 'name = "Not A Name"\n' >"$CTX/.pullman.toml"
+out="$(cd "$CTX" && pullman context 2>&1)"
+rc=$?
+[ "$rc" = 2 ] && printf '%s' "$out" | contains "$CTX_ROOT/.pullman.toml: name" &&
+    pass "a bad config is exit 2, naming the file" || fail "context with a bad config exited $rc: $out"
+out="$(cd "$CTX" && pullman context --bogus 2>&1)"
+[ $? = 2 ] && pass "bad usage is exit 2" || fail "context --bogus: $out"
 
 section "locate, open and stop find the board by its lock"
 
