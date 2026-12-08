@@ -362,7 +362,14 @@ class CodexDriver(Emitter):
         if meta.get("agent") != agents.CODEX or not meta.get("conversation"):
             raise AgentError(f"{session} holds no Codex conversation to reattach to")
         driver = cls(session, **kwargs)
-        driver.open(Path(meta["cwd"]), meta["conversation"], meta.get("model"), meta.get("mode"))
+        try:
+            driver.open(
+                Path(meta["cwd"]), meta["conversation"], meta.get("model"), meta.get("mode")
+            )
+        except AgentError:
+            # The caller never receives this driver, so its connection would outlive the board.
+            driver._close()
+            raise
         return driver
 
     # -- the contract ---------------------------------------------------------
