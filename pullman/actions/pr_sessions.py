@@ -436,7 +436,8 @@ def switch_view(
         raise ActionError("the session is restarting on the new account, try again shortly", 409)
     refuse_busy_replace(pr, kind, engine, force, ending="move it", drivers=drivers)
     home = todos.main_checkout(repo_root)
-    where = drivers.launched(name) if driver is not None else engine.launched(name)[0]
+    # A driver's saved directory outlives its process, so an exited driver still resumes there.
+    where = engine.launched(name)[0] if in_terminal else drivers.launched(name)
     launch = plan_launch(pr, kind, where or home, False, home)
     # A launch on any other id would start a new conversation rather than move this one.
     if not launch.conversation or launch.conversation != workflow.claude_id(pr, kind):
