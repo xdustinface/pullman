@@ -235,7 +235,7 @@ check_noise_seconds = 5.0
 # prompt goes into a plain session as it is. A prefix calling a skill is typed
 # the way the session's agent calls skills, like the actions above.
 # [work]
-# prefix = "/pr "
+# prefix = "/pullman:pr "
 
 # ---------------------------------------------------------------------------
 # How the board launches Claude.
