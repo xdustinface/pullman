@@ -682,7 +682,7 @@ function agentUnfollow() {
 }
 
 /* Labels the session header's button that moves the shown session to the other view. The
-   board's own sessions, `fixed`, run only in a terminal. */
+   coordinator and the trunk-red lead, `fixed`, run only in a terminal. */
 function labelViewSwitch(fixed) {
   const b = el("pv-switch");
   if (!b) return;

@@ -156,6 +156,28 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("an answer naming the terminal drops the session from the agent view's list", !AGENT_SESSIONS["rocket-pr-7"], AGENT_SESSIONS);
   noteSessionView("rocket-pr-8", { view: "agent", agent: "claude" });
   check("an answer naming the agent view adds the session", AGENT_SESSIONS["rocket-pr-8"].agent === "claude", AGENT_SESSIONS);
+  // --- the ask session follows the board's view, the coordinator stays in a terminal ---------
+  const opened = [];
+  const openReal = openWorkSession;
+  openWorkSession = name => opened.push(name);
+  const ask = sessionNames().ask;
+  answer = { ok: true, status: 200, body: { ok: true, session: ask, view: "agent", agent: "claude", mode: {} } };
+  await openAsk(false);
+  check("the ask session opens in the agent view when the board runs it there",
+    (AGENT_SESSIONS[ask] || {}).agent === "claude" && JSON.stringify(opened) === JSON.stringify([ask]), [AGENT_SESSIONS, opened]);
+  openWorkSession = openReal;
+  const shown = TERM_SESSION;
+  for (const [kind, offered] of [["ask", true], ["coordinator", false]]) {
+    TERM_SESSION = sessionNames()[kind];
+    PRVIEW = "work:" + TERM_SESSION;
+    renderPRView();
+    check(`the ${kind} session ${offered ? "offers" : "never offers"} the other view`, el("pv-switch").hidden === !offered, el("pv-switch").hidden);
+    // The ask runs in the agent view here, where /resume does nothing.
+    check(`the ${kind} session's Fresh chat ${offered ? "never promises" : "promises"} /resume`,
+      el("pv-fresh").title.includes("/resume") === !offered, el("pv-fresh").title);
+  }
+  TERM_SESSION = shown;
+
   closeTerminal();
   check("closing the view closes its stream", !AGENT_VIEW && again.readyState === 2 && !AGENT_STREAM, again.readyState);
 })();

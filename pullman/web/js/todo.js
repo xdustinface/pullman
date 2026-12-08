@@ -212,6 +212,7 @@ async function openBoardSession(route, what, fresh) {
       return;
     }
     if (fresh) toast(body.message);
+    noteSessionView(body.session, body);
     openWorkSession(body.session);
   } catch (err) {
     toast(`the ${what} could not be opened: ${err.message || err}`, null, true);

@@ -11,6 +11,7 @@ from ..model import find_pull
 from .claude import (
     CLAUDE_BOOT_TIMEOUT,
     Launch,
+    _brief,
     _launch_command,
     _terminal_line,
     launch_driver,
@@ -56,6 +57,13 @@ RESUMABLE_KINDS = ("main", "review", "converge")
 # Live session kinds a merge is typed into, best first. The reviewing kinds
 # lead because their conversation already read the pull request.
 MERGE_HOSTS = ("converge", "review", "main")
+
+
+# The board's own sessions that never leave a terminal. The coordinator and the trunk-red lead
+# run unattended, and the board briefs them and watches them through their terminal. They stay
+# there until the agent view has carried real work for a while. The ask session is a plain
+# conversation, so it follows Settings like any other.
+TERMINAL_ONLY = frozenset(sessions.FIXED) - {sessions.ASK_KIND}
 
 
 def merge_host_kind(pr: str, wanted: str, engine: object, drivers=None) -> str | None:
@@ -418,7 +426,7 @@ def switch_view(
     if view not in settings.SESSION_VIEWS:
         raise ActionError(f"there is no {view!r} view", 400)
     parsed = sessions.parse_name(name)
-    if parsed is None or parsed[1] in sessions.FIXED:
+    if parsed is None or parsed[1] in TERMINAL_ONLY:
         raise ActionError(f"{name} runs only in a terminal", 409)
     pr, kind = parsed
     driver = drivers.running(name)
@@ -449,7 +457,7 @@ def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) 
     in_terminal = drivers.running(name) is None and engine.exists(name)
     # A driver's saved directory outlives its process, so an exited driver still resumes there.
     where = engine.launched(name)[0] if in_terminal else drivers.launched(name)
-    launch = plan_launch(pr, kind, where or home, False, home)
+    launch = plan_launch(pr, kind, where or home, False, home, brief=_brief(kind))
     # A launch on any other id would start a new conversation rather than move this one.
     if not launch.conversation or launch.conversation != workflow.claude_id(pr, kind):
         raise ActionError("that session has no conversation to move yet", 409)
