@@ -35,7 +35,7 @@ In scope:
 - Shell or argument injection in any command the board runs, including through branch names, PR titles or other text from GitHub.
 - Text from GitHub or from a session that reaches the page unescaped, a link that escapes the board's link checks, and any way around the page's Content-Security-Policy.
 - State, lock and temp files that another local user can read, replace or plant.
-- The optional macOS app in `pullman/shell/`.
+- The optional desktop app for macOS and Linux in `pullman/shell/`.
 
 Out of scope:
 
