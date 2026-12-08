@@ -361,6 +361,7 @@ def context(args: argparse.Namespace) -> int:
         _say(str(exc))
         return 2
     gate = cfg.gate or config.GateConfig()
+    bot = cfg.github.review_bot if cfg.github else None
     report = {
         "name": cfg.name,
         "state_dir": str(state_dir_of(cfg, args.state_dir)),
@@ -369,6 +370,16 @@ def context(args: argparse.Namespace) -> int:
         "trunk_patterns": list(cfg.github.trunk_patterns) if cfg.github else [],
         "gate": {"run": gate.run, "labels": list(gate.labels)},
         "trunk_red": {"script": cfg.trunk_red.script if cfg.trunk_red else None},
+        "review_bot": {
+            "repo": cfg.github.repo,
+            "login": bot.login,
+            "check": bot.check,
+            "also": list(bot.also),
+            "ci_skip": list(bot.ci_skip),
+            "request": bot.request,
+        }
+        if bot
+        else None,
         "sources": [str(path) for path in cfg.sources],
     }
     if args.json:
