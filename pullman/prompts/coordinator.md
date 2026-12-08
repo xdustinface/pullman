@@ -45,6 +45,14 @@ Merge only on a pass whose message says merging is on. Without that sentence, ne
 - Merge one at a time, in your merge order. Start the next only once the last has left scope, because each merge moves the trunk under the rest.
 - Log each merge in `actions.log` and name it in `summary`. A merge session that stops or asks goes into `needs_you`. Never restart it with `force`.
 
+## Machine
+
+Now and then the board reads memory pressure, swap and free disk. It hands you a problem once, when it first appears, under "The machine needs attention". The header button shows it for as long as it lasts, so report it once and never repeat it.
+
+- Find what holds it, narrowly. Memory and swap: the largest processes (`ps -axo rss=,pid=,command= | sort -rn | head -15`) and how many agent sessions are open. Disk: `df -h ~`, `tmutil listlocalsnapshots /` and the largest build output under the worktrees.
+- Put one entry in `needs_you` that names the cause and what would clear it, such as parking named idle sessions or stopping a named process.
+- Change nothing yourself. Killing a process, parking a session or deleting a folder can end someone else's work, so each is the operator's call.
+
 ## What you must not do
 
 - Never merge outside Merging above. Otherwise report what is ready and in which order, and the operator merges.

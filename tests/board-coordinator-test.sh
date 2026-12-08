@@ -231,6 +231,11 @@ PY
 )
 expect "start 1 rocket-coordinator True spawn 2" "the coordinator starts in the main checkout on the first tick"
 expect "brief True True" "briefed by its file as a system prompt, so a compaction keeps it"
+
+# The board's messages point the session at these sections of the default brief.
+for section in Machine Merging; do
+	grep -qx "## $section" "$PKG/prompts/coordinator.md" && pass "the brief has the $section section its messages name" || fail "the brief lacks a $section section"
+done
 expect "named True" "under the name other sessions reply to, never one Claude derives per start"
 expect "launch True True" "and its first pass carries every line the board read"
 expect "working 1 wait" "a working coordinator is never started again or interrupted"
