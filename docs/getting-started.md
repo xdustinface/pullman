@@ -125,18 +125,23 @@ Each feature is a config section. Add one, restart the board, and its panel or b
 # Show which worktrees exist and which are dirty.
 [worktrees]
 
-# The commands the pull request buttons type into its session.
+# The pull request buttons type the skills of Pullman's Claude Code plugin.
 [actions]
-review = "/check {pr}"
-fix    = "/fix"
-rebase = "/rebase {base}"
+preset = "pullman"
 
-# Type every new work prompt after a planning command.
+# Type every new work prompt after the plugin's skill that opens a pull request.
 [work]
-prefix = "/pr "
+prefix = "/pullman:pr "
 ```
 
-A button types its command into the pull request's session exactly as written, so the commands must exist for the agent you run, such as Claude Code skills you have installed. `{pr}`, `{base}` and `{branch}` are filled in from the pull request.
+A button types its command into the pull request's session exactly as written, so the commands must exist for the agent you run. The `pullman` preset needs the plugin, which you install from your clone:
+
+```bash
+claude plugin marketplace add ~/pullman
+claude plugin install pullman@pullman
+```
+
+`pullman init` sets the preset and that work prefix when the plugin is already installed, and `pullman doctor` says whether it is. You can also name your own commands instead, one per button, such as `review = "/check {pr}"`. `{pr}`, `{base}` and `{branch}` are filled in from the pull request.
 
 To turn a feature off again without deleting its section, set `enabled = false` in it. See [Configuration](configuration.md) for every section.
 

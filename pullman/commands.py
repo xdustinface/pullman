@@ -54,6 +54,16 @@ SMALL_FILES = 3
 DOC_PATTERNS = ("*.md", "*.mdx", "*.rst", "docs/*", "*/docs/*", "LICENSE*")
 REQUEST_TIMEOUT_SECONDS = 60.0
 
+# The Claude Code plugin in the repo's `plugin/`, and where Claude Code records the
+# plugins it installed, under the home directory.
+PLUGIN = "pullman"
+INSTALLED_PLUGINS = Path(".claude") / "plugins" / "installed_plugins.json"
+# The New-work prefix `pullman init` writes beside the plugin's preset: the plugin's
+# skill that takes a task to an open pull request.
+PLUGIN_WORK_PREFIX = "/pullman:pr "
+# Install scopes that hold for one project only, named by an entry's `projectPath`.
+PROJECT_SCOPES = ("project", "local")
+
 GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
 
 
@@ -199,7 +209,8 @@ def init(args: argparse.Namespace) -> int:
     mode = args.permission_mode or (
         DEFAULT_MODE if args.yes or not sys.stdin.isatty() else _ask_mode()
     )
-    text = _config_text(name, repo, trunk, mode)
+    plugin = plugin_installed(main)
+    text = _config_text(name, repo, trunk, mode, plugin is True)
     try:
         config.parse(text.encode(), target, cwd, repo=main if args.personal else None)
     except config.ConfigError as exc:
@@ -220,6 +231,15 @@ def init(args: argparse.Namespace) -> int:
         print(f"pullman: a board started in {cwd} does not find it until it is committed")
     elif read.resolve() != target.resolve():
         print(f"pullman: a board started here reads {read} first")
+    if plugin is True:
+        print(
+            "pullman: the Claude Code plugin is installed, so [actions] uses "
+            f'preset = "{config.PLUGIN_PRESET}" and [work] uses prefix = "{PLUGIN_WORK_PREFIX}"'
+        )
+    else:
+        why = "is not installed" if plugin is False else "may not be installed"
+        print(f"pullman: the Claude Code plugin {why}, so no PR buttons are set")
+        print(f"pullman: to use it, run {_plugin_install()}, then set {_PRESET_LINE}")
     print("pullman: run `pullman doctor` to check it, then `pullman` to start the board")
     return 0
 
@@ -273,7 +293,7 @@ def _ask_mode() -> str:
         print(f"  Pick a number from 1 to {len(config.PERMISSION_MODES)}, or a mode's name.")
 
 
-def _config_text(name: str, repo: str | None, trunk: str, mode: str) -> str:
+def _config_text(name: str, repo: str | None, trunk: str, mode: str, plugin: bool) -> str:
     if repo is None:
         github = (
             "# Add the repo to show its pull requests and the merge queue.\n"
@@ -281,6 +301,12 @@ def _config_text(name: str, repo: str | None, trunk: str, mode: str) -> str:
         )
     else:
         github = f'[github]\nrepo = "{repo}"\ntrunk = "{trunk}"\n'
+    preset = config.PLUGIN_PRESET
+    actions = (
+        "\n# The PR buttons and new work type the plugin's skills.\n"
+        f'[actions]\npreset = "{preset}"\n'
+        f'\n[work]\nprefix = "{PLUGIN_WORK_PREFIX}"\n'
+    )
     return (
         "# Every other key, with its default and what it turns on, is in\n"
         "# board.example.toml in the pullman package.\n"
@@ -289,7 +315,60 @@ def _config_text(name: str, repo: str | None, trunk: str, mode: str) -> str:
         "[claude]\n"
         f"# One of: {', '.join(config.PERMISSION_MODES)}.\n"
         f'permission_mode = "{mode}"\n'
+        f"{actions if plugin else ''}"
     )
+
+
+def plugin_installed(root: Path) -> bool | None:
+    """Whether Claude Code has the Pullman plugin for sessions in `root`, or None when unknown.
+
+    `claude plugin list --json` answers first, because it also knows whether the plugin
+    is enabled. Without it, Claude Code's record of installed plugins answers.
+    """
+    listed = _json_output(["claude", "plugin", "list", "--json"], root)
+    if isinstance(listed, list):
+        return any(
+            _plugin_for(entry, root) and entry.get("enabled") is not False
+            for entry in listed
+            if isinstance(entry, dict)
+        )
+    try:
+        plugins = json.loads((Path.home() / INSTALLED_PLUGINS).read_text())["plugins"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(plugins, dict):
+        return None
+    return any(
+        _plugin_for({**entry, "id": pid}, root)
+        for pid, entries in plugins.items()
+        if isinstance(entries, list)
+        for entry in entries
+        if isinstance(entry, dict)
+    )
+
+
+_PRESET_LINE = (
+    f'preset = "{config.PLUGIN_PRESET}" under [actions] '
+    f'and prefix = "{PLUGIN_WORK_PREFIX}" under [work]'
+)
+
+
+def _plugin_install() -> str:
+    """The commands that install the plugin, from this clone when Pullman runs from one."""
+    clone = Path(__file__).resolve().parent.parent
+    marketplace = clone / ".claude-plugin" / "marketplace.json"
+    source = str(clone) if marketplace.is_file() else "<a Pullman clone>"
+    return f"`claude plugin marketplace add {source}` and `claude plugin install {PLUGIN}@{PLUGIN}`"
+
+
+def _plugin_for(entry: dict, root: Path) -> bool:
+    """Whether an installed-plugin entry is the Pullman plugin and holds for `root`."""
+    if str(entry.get("id", "")).split("@")[0] != PLUGIN:
+        return False
+    if entry.get("scope") not in PROJECT_SCOPES:
+        return True
+    project = entry.get("projectPath")
+    return isinstance(project, str) and Path(project).resolve() == root.resolve()
 
 
 # -- doctor -------------------------------------------------------------------
@@ -322,6 +401,7 @@ def doctor(args: argparse.Namespace) -> int:
             f"permission mode {_mode_text(cfg.claude.permission_mode)}",
         ),
     ]
+    checks.append(_plugin_check(cfg))
     problems = _problems(cfg)
     for name, on in features.of(cfg).items():
         if on:
@@ -352,6 +432,26 @@ def doctor(args: argparse.Namespace) -> int:
             line = f"{check['state']:<7}  {check['name']:<14} {check['detail']}"
             print(line.rstrip())
     return 0 if ok else 1
+
+
+def _plugin_check(cfg: config.BoardConfig) -> dict:
+    """The doctor's line for the Claude Code plugin, broken when the buttons need it."""
+    installed = plugin_installed(todos.main_checkout(cfg.repo_root))
+    needed = cfg.actions.preset == config.PLUGIN_PRESET
+    uses = f'[actions] preset = "{config.PLUGIN_PRESET}"'
+    if installed is True:
+        detail = f"installed, and {uses} types its skills" if needed else "installed"
+        return {"name": "plugin", "state": "on", "detail": detail}
+    if installed is None:
+        detail = (
+            "could not tell whether it is installed: neither `claude plugin list --json` "
+            "nor Claude Code's plugin record answered"
+        )
+        return {"name": "plugin", "state": "unknown", "detail": detail}
+    if needed:
+        detail = f"not installed, but {uses} types its skills. Install it: {_plugin_install()}"
+        return {"name": "plugin", "state": "broken", "detail": detail}
+    return {"name": "plugin", "state": "off", "detail": "not installed"}
 
 
 def context(args: argparse.Namespace) -> int:

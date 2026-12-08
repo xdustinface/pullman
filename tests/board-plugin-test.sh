@@ -148,6 +148,28 @@ printf '%s\n' "$VERDICTS" | contains -x -F "address **Verdict:** ADDRESS FIRST: 
 [ "$(printf '%s\n' "$VERDICTS" | grep -c .)" = 2 ] &&
     pass "and the skill documents no other verdict line" || fail "verdict lines: $VERDICTS"
 
+section "the pullman preset and the init prefix name skills the plugin ships"
+
+# Prints each `/pullman:<name>` the preset or the work prefix types with no
+# plugin/skills/<name>/SKILL.md behind it.
+MISSING=$(cd "$PULLMAN_TEST_HOME" && PYTHONPATH="$BOARD" python3 - "$ROOT/plugin/skills" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+from pullman import commands, config
+
+skills = Path(sys.argv[1])
+typed = [*config.ACTION_PRESETS[config.PLUGIN_PRESET].values(), commands.PLUGIN_WORK_PREFIX]
+for command in typed:
+    for name in re.findall(rf"/{commands.PLUGIN}:([a-z0-9-]+)", command):
+        if not (skills / name / "SKILL.md").is_file():
+            print(f"/{commands.PLUGIN}:{name}")
+PY
+)
+[ -z "$MISSING" ] && pass "every /pullman: command has a skill in plugin/skills" ||
+    fail "the preset or the work prefix names skills the plugin lacks: $MISSING"
+
 section "and the checks catch a broken plugin"
 
 # A copy with one defect of each kind, so a check that never fires cannot pass.
