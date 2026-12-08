@@ -45,7 +45,7 @@ A provider that is absent, still loading or failing is reported as exactly that.
 
 ## The snapshot
 
-The snapshot is one JSON document: the board's name and features, every panel's reading with its timestamp, the pull requests with their columns, the sessions and what needs your attention. `pullman --dump-state` prints it.
+The snapshot is one JSON document: the board's name and features, every panel's reading with its timestamp, the pull requests with their columns, the worktrees, the work cards and the sessions. `pullman --dump-state` prints it.
 
 The page polls `/api/state` every two seconds. The server sends an `ETag`, so an unchanged board answers `304 Not Modified` and costs almost nothing. Some parts, such as review verdicts and a pull request's detail, have routes of their own.
 

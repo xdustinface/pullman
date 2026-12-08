@@ -133,11 +133,7 @@ class PoolConfig:
     control_pool: str | None = None
     key: str = "key"
     fields: tuple[str, ...] = ()
-    # How an operator releases one lease, with `{key}` as the lease's key. Offered to copy,
-    # never run.
-    release_command: tuple[str, ...] = ()
     long_hold_seconds: float = 1800.0
-    slow_wait_seconds: float = 600.0
     # How many recent holds of a label make up its typical duration, and how many log lines
     # to search for them. The window is a line count, not a span, so on a busy pool it must
     # be deep enough for a label that does not run daily to have samples.
@@ -170,9 +166,6 @@ class GateConfig:
     run: str | None = None
     dir: str = ".gate-runs"
     labels: tuple[str, ...] = ()
-    # Offered to copy, never run. `{worktree}` is the worktree's path.
-    copy_command: str | None = None
-    verify_command: str | None = None
     tier_script: Path | None = None
     tiered_labels: tuple[str, ...] = ()
     push_subset_label: str | None = None
@@ -1072,11 +1065,9 @@ def _pool(table: object, repo_root: Path, index: int, source: Path | None) -> Po
         control_pool=str(table["control_pool"]) if table.get("control_pool") else None,
         key=str(table.get("key", "key")),
         fields=tuple(str(f) for f in table.get("fields", [])),
-        release_command=tuple(str(c) for c in table.get("release_command", [])),
         long_hold_seconds=float(table.get("long_hold_seconds", 1800)),
         typical_samples=int(table.get("typical_samples", 8)),
         history_lines=int(table.get("history_lines", 5000)),
-        slow_wait_seconds=float(table.get("slow_wait_seconds", 600)),
     )
 
 
@@ -1104,8 +1095,6 @@ def _worktrees(table: object, source: Path | None) -> WorktreeConfig | None:
 _WORKTREE_GATE_KEYS = {
     "gate_dir": "dir",
     "gates": "labels",
-    "gate_command": "copy_command",
-    "verify_command": "verify_command",
 }
 
 
@@ -1143,8 +1132,6 @@ def _gate(table: object, repo_root: Path, source: Path | None) -> GateConfig | N
         run=text("run"),
         dir=text("dir") or ".gate-runs",
         labels=labels("labels"),
-        copy_command=text("copy_command"),
-        verify_command=text("verify_command"),
         tier_script=_resolve(tier_script, repo_root) if tier_script else None,
         tiered_labels=labels("tiered_labels"),
         push_subset_label=text("push_subset_label"),

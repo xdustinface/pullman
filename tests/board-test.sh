@@ -150,7 +150,6 @@ name = "simulators"
 dir = "$LEASES_SIM"
 key = "udid"
 fields = ["pid", "epoch", "worktree"]
-release_command = ["bash", "sim-lease.sh", "release", "--udid", "{key}"]
 
 [[pools]]
 kind = "leases"
@@ -158,7 +157,6 @@ name = "emulators"
 dir = "$LEASES_EMU"
 key = "slot"
 fields = ["pid", "epoch"]
-release_command = ["bash", "emu-lease.sh", "release", "--slot", "{key}"]
 EOF
 
 if dump "$WORK/pools.toml" "$WORK/pools.json"; then
@@ -204,17 +202,6 @@ if dump "$WORK/pools.toml" "$WORK/pools.json"; then
     check "$WORK/pools.json" "${P}[1]['data']['leases'][1]['owner'] is None" \
         "a lease with an unreadable owner is not claimed to be owned"
 
-    check "$WORK/pools.json" \
-        "any(i['kind'] == 'lease' and i['severity'] == 'stuck' for i in d['items'])" \
-        "a dead-owner lease is stuck"
-    check "$WORK/pools.json" \
-        "any('release --slot 3' in (i['command'] or '') for i in d['items'])" \
-        "and it offers the pool's own release command"
-    check "$WORK/pools.json" \
-        "any(i['key'] == 'lane-3' and i['severity'] == 'attention' for i in d['items'])" \
-        "a leaked lane is attention, not stuck: the next build reclaims it"
-    check "$WORK/pools.json" "any(i['key'] == 'lane-4-malformed' for i in d['items'])" \
-        "an unreadable lane raises an item of its own"
 fi
 
 section "the lane history log"
@@ -376,7 +363,6 @@ repo_root = "$REPO"
 [gate]
 dir = ".gate-runs"
 labels = ["ios"]
-copy_command = "make check   # in {worktree}"
 tier_script = "scripts/gate-tier.sh"
 tiered_labels = ["ios", "android"]
 push_subset_label = "hooks"
@@ -610,7 +596,6 @@ cache_seconds = 0
 
 [gate]
 labels = ["ios"]
-copy_command = "make check   # in {worktree}"
 
 [[providers]]
 name = "extra"
@@ -635,9 +620,6 @@ if BOARD_TEST_GH_JOIN="$WORK/join.json" dump "$WORK/join.toml" "$WORK/join.out";
         "gated plus mergeable plus close to trunk is the whole of 'ready to merge'"
     check "$WORK/join.out" "${PR}[12]['verdict'] == 'verified' and 12 not in d['summary']['ready']" \
         "a gated pull request that conflicts is not ready, however green its gate"
-    check "$WORK/join.out" \
-        "any(i['key'] == 'pr-12' and i['severity'] == 'stuck' for i in d['items'])" \
-        "and it is raised as stuck rather than quietly left out"
     check "$WORK/join.out" "${PR}[13]['verdict'] == 'no_worktree'" \
         "a pull request with no local worktree reports unknown gate state, not a failure"
     check "$WORK/join.out" "${PR}[13]['bucket'] != 'green'" "and is never counted as gated"
@@ -824,23 +806,11 @@ if dump "$WORK/procs.toml" "$WORK/procs.out"; then
     check "$WORK/procs.out" \
         "any(s['n'] == 4 and s['label'] == 'building outside the cap' for s in d['summary']['verdict'])" \
         "the verdict line claims only what is measured to be running"
-    check "$WORK/procs.out" \
-        "any(i['key'] == 'processes-remnants' and i['severity'] == 'attention' for i in d['items'])" \
-        "a leftover raises a nudge with the command to clear it, never an alarm"
-    check "$WORK/procs.out" \
-        "[i for i in d['items'] if i['key'] == 'processes-remnants'][0]['command'] == 'kill 9800'" \
-        "and the command names the leftover, not the whole class"
-    # Pinned whole, so the title never claims a weight nothing measured.
-    check "$WORK/procs.out" \
-        "[i for i in d['items'] if i['key'] == 'processes-remnants'][0]['title'] == '1 idle leftover is holding 117 MB'" \
-        "the nudge says what is measured: idle, and the memory it holds"
     check "$WORK/procs.out" "d['panels']['processes']['data']['level'] == 'informational'" \
         "a healthy machine reports the work outside the cap without alarming"
     check "$WORK/procs.out" \
         "[s['tone'] for s in d['summary']['verdict'] if 'outside the cap' in s['label']] == ['idle']" \
         "the verdict chip is muted to match"
-    check "$WORK/procs.out" "any(i['key'] == 'processes-unslotted' for i in d['items']) is False" \
-        "and it raises no card, because nothing here is a decision"
     check "$WORK/procs.out" "d['panels']['processes']['data']['cores'] is not None" \
         "the core count and load per core are carried for the panel's meta line"
 fi
@@ -853,12 +823,6 @@ if dump "$WORK/procs-alarm.toml" "$WORK/procs-alarm.out"; then
     check "$WORK/procs-alarm.out" \
         "[s['tone'] for s in d['summary']['verdict'] if 'outside the cap' in s['label']] == ['bad']" \
         "the verdict chip goes loud with it"
-    check "$WORK/procs-alarm.out" \
-        "any(i['key'] == 'processes-unslotted' and i['severity'] == 'stuck' for i in d['items'])" \
-        "and only then is a card raised"
-    check "$WORK/procs-alarm.out" \
-        "[i for i in d['items'] if i['key'] == 'processes-unslotted'][0]['title'] == '4 builds are running outside the cap while the machine struggles'" \
-        "whose title claims only the builds that are running, and says why it matters"
 fi
 
 section "a machine with two lane pools reports both, and never as one"
@@ -923,7 +887,6 @@ dir = "$ASLOTS"
 total = 2
 reserve = 0
 long_hold_seconds = 180
-slow_wait_seconds = 60
 # Both pools run this script, which cannot name the second pool.
 control = "scripts/build-slot.sh"
 
@@ -955,15 +918,6 @@ if dump "$WORK/two-pools.toml" "$WORK/two-pools.out"; then
         "an analyzer lane past its own three-minute mark and idle is wedged"
     check "$WORK/two-pools.out" "'2' not in $W" \
         "and the busy one beside it is not, though the same rule was applied"
-    check "$WORK/two-pools.out" \
-        "any(i['key'] == 'analyzer-lanes-lane-1-long' and i['severity'] == 'stuck' for i in d['items'])" \
-        "the wedged analyzer lane raises its own card under its own key"
-    check "$WORK/two-pools.out" \
-        "'of analyzer lanes' in [i for i in d['items'] if i['key'] == 'analyzer-lanes-lane-1-long'][0]['title']" \
-        "whose title names the pool, since 'lane 1' says nothing on a two-pool machine"
-    check "$WORK/two-pools.out" \
-        "\"3m mark\" in [i for i in d['items'] if i['key'] == 'analyzer-lanes-lane-1-long'][0]['why']" \
-        "and is judged against its own pool's mark, not the compile pool's half hour"
 
     # A lint holding a lane is capped work, never unslotted.
     U="d['panels']['processes']['data']"
@@ -998,7 +952,7 @@ exit 0
 CTL
 chmod +x "$REPO/scripts/build-slot-pooled.sh"
 sed -e 's|^control = "scripts/build-slot.sh"$|control = "scripts/build-slot-pooled.sh"|' \
-    -e 's|^slow_wait_seconds = 60$|slow_wait_seconds = 60\ncontrol_pool = "analyzer"|' \
+    -e 's|^long_hold_seconds = 180$|long_hold_seconds = 180\ncontrol_pool = "analyzer"|' \
     "$WORK/two-pools.toml" >"$WORK/two-pools-named.toml"
 if dump "$WORK/two-pools-named.toml" "$WORK/two-named.out"; then
     N="[q for q in d['capabilities']['queues'] if q['name'] == 'analyzer lanes'][0]['control']"
@@ -1007,7 +961,7 @@ if dump "$WORK/two-pools-named.toml" "$WORK/two-named.out"; then
 fi
 
 # A script that cannot name a pool still refuses, since it would not take the argument.
-sed 's|^slow_wait_seconds = 60$|slow_wait_seconds = 60\ncontrol_pool = "analyzer"|' \
+sed 's|^long_hold_seconds = 180$|long_hold_seconds = 180\ncontrol_pool = "analyzer"|' \
     "$WORK/two-pools.toml" >"$WORK/two-pools-blind.toml"
 if dump "$WORK/two-pools-blind.toml" "$WORK/two-blind.out"; then
     B="[q for q in d['capabilities']['queues'] if q['name'] == 'analyzer lanes'][0]['control']"
@@ -1601,33 +1555,8 @@ if dump "$WORK/wedge.toml" "$WORK/wedge.out"; then
         "and it is the grandchild, never the wrapper holding the lane"
     check "$WORK/wedge.out" "${W}['1']['processes'] == 3 and ${W}['1']['cpu_seconds'] < 40" \
         "the whole tree is measured, and its accumulated CPU time reported"
-
-    L="[i for i in d['items'] if i['key'] == 'lane-1-long'][0]"
-    check "$WORK/wedge.out" "${L}['severity'] == 'stuck'" \
-        "the wedged lane is stuck, not merely attention"
-    check "$WORK/wedge.out" "'nothing in it is running' in ${L}['title']" \
-        "and says what is actually wrong with it"
-    check "$WORK/wedge.out" "${L}['command'] == 'kill ' + str(${W}['1']['idle_pid'])" \
-        "offering the grandchild's pid to kill, not the lane holder's"
-    check "$WORK/wedge.out" "any(i['key'] == 'processes-unslotted' for i in d['items']) is False" \
-        "and the unslotted alert stays out of the way at a high threshold"
-
-    B="[i for i in d['items'] if i['key'] == 'lane-2-long'][0]"
-    check "$WORK/wedge.out" "${B}['severity'] == 'attention'" \
-        "the busy over-budget lane stays attention"
-    check "$WORK/wedge.out" "'held a long time' in ${B}['title']" "and reads as slow rather than wedged"
-    check "$WORK/wedge.out" \
-        "sum(1 for s in d['summary']['verdict'] if s['tone'] == 'bad' and s['label'] == 'stuck') == 1" \
-        "the verdict's stuck count carries the wedged lane"
 fi
 
-# Without the process table the lane falls back to the plain wording.
-sed 's/^enabled = true$/enabled = false/' "$WORK/wedge.toml" >"$WORK/wedge-off.toml"
-if dump "$WORK/wedge-off.toml" "$WORK/wedge-off.out"; then
-    check "$WORK/wedge-off.out" \
-        "[i for i in d['items'] if i['key'] == 'lane-1-long'][0]['severity'] == 'attention'" \
-        "with no process provider a long-held lane claims nothing about being wedged"
-fi
 rm -f "$WORK/bin/ps" "$SLOTS/slot-1" "$SLOTS/slot-2" "$SLOTS/slot-3" "$SLOTS/slot-4"
 
 section "how long a lane's label typically takes"
@@ -3398,47 +3327,30 @@ else
     fail "dead-run staleness: $OUT"
 fi
 
-section "a converge that stopped on a failure asks for a person"
+section "a stopped run tells a commit past it from a dirty tree"
 
+# A card's failed-stop label stays over the dirty tree a dead agent leaves, and clears
+# only once the branch is committed past the run.
 OUT=$(PYTHONPATH="$BOARD" python3 - <<'PROBE'
-import json, os, pathlib, tempfile
-from pullman import snapshot
+import json, pathlib, tempfile
 from pullman.providers import prruns
 
 wt = pathlib.Path(tempfile.mkdtemp())
 (wt / ".pr-runs").mkdir()
-
-def item(stop, tree_hash="aaaa", owner=None):
-    art = {"schema": 1, "branch": "feat/x", "stage": "converge", "stop": stop,
-           "owner_pid": owner, "tree_hash": "aaaa", "updated_at": "2026-07-25T14:05:00Z"}
-    (wt / ".pr-runs" / "feat__x.json").write_text(json.dumps(art))
+art = {"schema": 1, "branch": "feat/x", "stage": "converge", "stop": "fix-failed",
+       "owner_pid": None, "tree_hash": "aaaa"}
+(wt / ".pr-runs" / "feat__x.json").write_text(json.dumps(art))
+for name, tree_hash in (("same", "aaaa"), ("dirty", None), ("moved", "bbbb")):
     run = prruns.load(str(wt), "feat/x", tree_hash)
-    found = snapshot.Board._pr_run_item(None, run, "#7", "feat/x", "https://example.invalid/7")
-    return found and (found.key, found.severity, found.rank, found.title, found.why, found.since > 0)
-
-for stop in ("base-conflict", "fix-failed", "gate-failed", "verdict-failed"):
-    print(stop, item(stop))
-print("dirty", item("fix-failed", tree_hash=None)[0])
-print("moved", item("fix-failed", tree_hash="bbbb"))
-print("rerun", item(None, owner=os.getpid()))
-print("ready", item("ready"))
+    print(name, run["stale"], run["moved"])
 PROBE
 )
 expect() {
     if printf '%s\n' "$OUT" | contains -xF "$1"; then pass "$2"; else fail "$2 (got: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
 }
-expect "base-conflict ('prrun-feat/x', 'stuck', 4, '#7 converge stopped: its base moved and now conflicts with it', 'Rebase the branch onto its base and resolve the conflict, then start a fresh converge rather than resuming this one.', True)" \
-    "a converge stopped on a base conflict says to rebase, as a stuck item"
-expect "fix-failed ('prrun-feat/x', 'attention', 7, '#7 converge stopped: its fixer agent died', 'The fixer may have left edits half made. Check the worktree before anything else, then start the converge again.', True)" \
-    "one whose fixer died says to check the worktree first"
-expect "gate-failed ('prrun-feat/x', 'attention', 7, '#7 converge stopped: its gate agent died', 'The gate may have stopped partway and left a partial run in the tree. Check the worktree before anything else, then start the converge again.', True)" \
-    "as does one whose gate agent died"
-expect "verdict-failed ('prrun-feat/x', 'attention', 7, '#7 converge stopped: its verdict agent died', 'No verdict came back, so the branch is not known to be ready. Check the worktree before anything else, then start the converge again.', True)" \
-    "and one whose verdict agent died"
-expect "dirty prrun-feat/x" "the item stays while the worktree holds uncommitted edits, which is what a dead agent leaves"
-expect "moved None" "and clears once the branch is committed past the stopped run"
-expect "rerun None" "or once a newer run is under way"
-expect "ready None" "a run that finished ready raises nothing"
+expect "same False False" "a stopped run on its own tree is neither stale nor moved"
+expect "dirty True False" "a dirty tree makes it stale, but not moved"
+expect "moved True True" "a commit past it makes it both"
 
 section "every pull request lands in exactly one column"
 
@@ -4410,37 +4322,6 @@ else
     else
         fail "account plan: $(echo "$OUT" | grep -A2 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
-fi
-
-section "a breakage claimed on the trunk"
-OUT=$(PYTHONPATH="$BOARD" python3 -c '
-import time
-from pullman import trunkred
-claims = [
-    {"id": "ios-a", "half": "ios", "status": "confirmed", "owner_alive": True, "created_at": 1,
-     "confirmed_at": time.time(), "fix_pr": 77, "issue": 6455,
-     "targets": [{"kind": "test", "target": "RocketTests/A/testA"}]},
-    {"id": "ghost", "half": "android", "status": "suspected", "owner_alive": False, "created_at": 1,
-     "targets": [{"kind": "compile", "target": "compile"}]},
-]
-items = {i.key: i for i in trunkred.items(time.time(), claims, "dev", "tools/red.py")}
-assert set(items) == {"trunk-red-ios-a", "trunk-red-ghost"}, sorted(items)
-a = items["trunk-red-ios-a"]
-assert a.severity == "stuck" and a.rank == 0, a
-assert a.title == "dev is red: ios: RocketTests/A/testA", a.title
-assert "Fix PR #77" in a.why and "alive" in a.why, a.why
-assert a.command == "python3 tools/red.py show ios-a", a.command
-g = items["trunk-red-ghost"].why
-assert items["trunk-red-ghost"].title == "dev may be red: android does not compile", items["trunk-red-ghost"].title
-assert "free for the next session" in g, g
-late = trunkred.items(time.time() + 49 * 3600, claims, "dev", "tools/red.py")
-assert any("overdue" in i.title for i in late), [i.title for i in late]
-assert trunkred.items(time.time(), [], "dev", "tools/red.py") == []
-print("ok")' 2>&1)
-if [ "$OUT" = ok ]; then
-    pass "open claims become the top item, and no claims shows nothing"
-else
-    fail "trunk-red items: $OUT"
 fi
 
 echo

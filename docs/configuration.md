@@ -147,8 +147,6 @@ What the Run gate button runs, and how gate records are read. A gate run records
 | `run` | none | The command Run gate starts in the pull request's worktree, in a login shell. Without it there is no Run gate button, and the board still reads records a gate run elsewhere left |
 | `dir` | `".gate-runs"` | Where a gate run records itself, relative to each worktree |
 | `labels` | `[]` | The labels a worktree needs a passing record for before it counts as gated. Empty means the board never claims anything is verified |
-| `copy_command` | none | A command the board offers to copy to run the gate. `{worktree}` expands to the worktree's path. The board never runs it |
-| `verify_command` | none | A command the board offers to copy to check a gate record. Never run either |
 | `tier_script` | none | A script that answers whether a fast pass is enough for a worktree |
 | `tiered_labels` | `[]` | The labels `tier_script` judges. Every other pass is a plain pass |
 | `push_subset_label` | none | The label a push hook also records. Such a pass ran only part of the gate, so it vouches for nothing until the gate itself runs |
@@ -244,12 +242,10 @@ Shared resources your build scripts hand out. Each `[[pools]]` entry is one pool
 | `control` | slots | none | Your lane script. The queue controls appear only when it has a `reprioritize` subcommand |
 | `control_pool` | slots | none | How the control script names this pool, passed as `--pool`. Without it a second pool's queue is read-only |
 | `long_hold_seconds` | slots | `1800` | A lane held longer than this is flagged. Nothing is killed |
-| `slow_wait_seconds` | slots | `600` | A waiter queued longer than this is flagged |
 | `typical_samples` | slots | `8` | How many recent holds of a label make up its typical duration |
 | `history_lines` | slots | `5000` | How many log lines to search for them |
 | `key` | leases | `"key"` | What the part after `lease-` means, used as the row label |
 | `fields` | leases | `[]` | The lease file's lines in order. Line one is always the owner pid |
-| `release_command` | leases | `[]` | A command offered to copy when a lease is found leaked. `{key}` is the lease key. Never run |
 
 A lane file holds the pid, start time, label, worktree and branch of its holder. A lease whose owner pid is dead is reported as leaked.
 
