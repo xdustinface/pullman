@@ -35,7 +35,7 @@ Without a number and without such a review, stop and say: "Usage: `/pullman:merg
 3. `gh pr view <pr> --json number,title,url,state,isDraft,mergeable,mergeStateStatus,baseRefName,headRefName,headRefOid,isCrossRepository,body`. Keep `headRefOid`: it is what gets merged. When `isCrossRepository` is true, the head branch lives in the contributor's fork, and a branch of the same name here or on `origin` is a different branch. Then skip every step that acts on `headRefName`: item 6 below, the conflict rebase and the local branch check in step 2, and steps 6, 8, 10 and 11. Report that the fork's branch is the contributor's to delete.
 4. Read the repository's settings: `gh repo view --json defaultBranchRef,squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed,deleteBranchOnMerge`.
 5. Run `pullman context --json` in `MAIN` and keep `trunk` and `trunk_red.script`. If `pullman` is missing or fails, treat both as unset and say so.
-6. List the pull requests stacked on this one, before its branch disappears: `gh pr list --state open --base <headRefName> --json number,title,headRefName`.
+6. List the pull requests stacked on this one, before its branch disappears: `gh pr list --state open --base <headRefName> --json number,title,headRefName,isCrossRepository`.
 7. Find out whether this pull request is itself stacked: `gh pr list --state open --head <baseRefName> --json number,title,isCrossRepository`. A result whose `isCrossRepository` is false means its base is another open pull request, not the trunk. Ignore a fork's pull request, since its head is a branch of the fork that only shares the name.
 
 ## Step 2: Check before touching anything
@@ -114,6 +114,8 @@ A fetch moves `origin/<baseRefName>` but not the local branch.
 
 Each retargeted pull request still carries the merged branch's commits. A squash or rebase merge rewrote them, so a plain rebase would replay them again. For each, run the `rebase` skill with the arguments `<baseRefName> <child branch> --upstream <headRefOid>`. It replays only the child's own commits, verifies the replay and pushes with a lease. That skill starts only from a typed command, so read `rebase/SKILL.md` in the parent of this skill's base directory and follow it in this session. Do not hand it to a subagent, since the skill spawns its own verifying agent. If the rebase stops on a conflict it cannot resolve, or its verification finds problems, leave that pull request for the user and move on.
 
+Skip a child whose `isCrossRepository` is true. Its head branch lives in the contributor's fork, and a branch of the same name here or on `origin` is a different branch. Report that the contributor has to rebase it.
+
 ## Step 11: Remove the worktree and the local branch
 
 This runs last, because the session's own directory may be the worktree it removes.
@@ -142,7 +144,7 @@ One line per action:
 - Checks: passed, or what the user decided when they could not run.
 - Pre-merge push: the commits pushed, or leave the line out.
 - Trunk-red claims: each claim and its outcome, or `none`. Only when `trunk_red.script` is set.
-- Stacked pull requests: each retargeted and rebased, or left for the user, or `none`.
+- Stacked pull requests: each retargeted and rebased, left for the user, left to the contributor to rebase because it lives in a fork, or `none`.
 - Linked issues: each closed, already closed, or left open with the reason, or `none`.
 - Remote branch: deleted, already gone, kept because commits landed after the merge (with their subjects), or left to the contributor because it lives in a fork.
 - Local base: fast-forwarded, or left as it was and why.
