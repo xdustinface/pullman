@@ -134,16 +134,17 @@ claude plugin marketplace add ~/pullman
 claude plugin install pullman@pullman
 ```
 
-Its skills are namespaced, so they never clash with your own. Point the buttons and new work at them:
+Its skills are namespaced, so they never clash with your own. Point the buttons at them with the `pullman` preset, and new work at `/pullman:pr`:
 
 ```toml
 [actions]
-rebase = "/pullman:rebase {base}"
-fix = "/pullman:fix"
+preset = "pullman"
 
 [work]
 prefix = "/pullman:pr "
 ```
+
+`pullman init` writes these lines when the plugin is installed, and `pullman doctor` warns when the preset is there and the plugin is not.
 
 The skills read the project's trunk and gate with `pullman context --json`, so they need a `pullman` command on your `PATH` (`pipx install ~/pullman` or the `bin/pullman` link above).
 

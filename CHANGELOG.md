@@ -34,6 +34,7 @@ The first release will be 0.1.0. It contains everything below.
 - Six colour themes beside Pullman's own, picked in Settings: Moss, GitHub, Graphite, High contrast, Nord and Colour-blind safe, each with a day and a night version that keeps text at WCAG AA.
 - An optional native app per project around the same server, built with Tauri for macOS and Linux.
 - A `pullman` command, `python3 -m pullman` and `bin/pullman`, on Python 3.11 or newer with no runtime dependencies.
+- `[actions] preset = "pullman"`, whose buttons type the plugin's skills. `pullman init` sets it when the plugin is installed, and `pullman doctor` reports whether it is, broken when the preset needs it.
 - A contract for outside tools in `docs/contract.md`: run records, `board.lock`, `POST /api/session`, session names and environment, and the `pullman` subcommands with their exit codes.
 
 ### Security

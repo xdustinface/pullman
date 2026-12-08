@@ -173,9 +173,11 @@ Without `blocked_exit` and `superseded_exit`, every non-zero exit is a failure.
 
 What the pull request view's buttons type into the pull request's session. A button with no command is not drawn, so with no section the view offers only the plain session button.
 
+`preset = "pullman"` types `/pullman:check {pr}`, `/pullman:fix`, `/pullman:converge`, `/pullman:rebase {base}` and `/pullman:merge {pr}`. These are skills of the Claude Code plugin in the repo's `plugin/`, so install it first (see the README). `pullman init` sets this preset when the plugin is installed, and `pullman doctor` reports the plugin as broken when the preset is set and the plugin is not installed. The skills are Claude Code's, so a Codex session cannot run them. For new work, `[work] prefix = "/pullman:pr "` types each prompt after the plugin's `pr` skill.
+
 | Key | Meaning |
 |-----|---------|
-| `preset` | `"claude-toolbox"` fills all five buttons with a set of skill calls. A key set beside it replaces that one |
+| `preset` | Fills all five buttons at once. `"pullman"` types the skills of Pullman's Claude Code plugin, `"claude-toolbox"` a set of skills of the same names without the `pullman:` prefix. A key set beside it replaces that one |
 | `review` | Review. Starts a fresh conversation, so it judges the current diff |
 | `fix` | Fix. Runs in the review's session, because it acts on what the review found |
 | `converge` | Converge. Runs in the branch's worktree, so it needs one |

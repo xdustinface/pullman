@@ -204,18 +204,20 @@ check_noise_seconds = 5.0
 # ---------------------------------------------------------------------------
 # A button with no command is not drawn, so with no section the PR view offers
 # only the plain session button. `{pr}` is the pull request's number, `{base}` the
-# branch it targets and `{branch}` its own branch. The `claude-toolbox` preset
-# fills all five with a set of skill calls, and a key set beside it replaces
-# that one. An empty string removes it. A command starting with `/` or `$` calls
+# branch it targets and `{branch}` its own branch. A preset fills all five, and
+# a key set beside it replaces that one. An empty string removes it. The
+# `pullman` preset types the skills of Pullman's Claude Code plugin, so install
+# the plugin first. `claude-toolbox` types skills of the same names without the
+# `pullman:` prefix. A command starting with `/` or `$` calls
 # a skill, typed as `/name` into Claude and `$name` into Codex. Both read the
 # same skills, so install each one for every agent you use.
 # [actions]
-# preset   = "claude-toolbox"
-# review   = "/check {pr}"
-# fix      = "/fix"
-# converge = "/converge"
-# rebase   = "/rebase {base}"
-# merge    = "/merge {pr}"
+# preset   = "pullman"
+# review   = "/pullman:check {pr}"
+# fix      = "/pullman:fix"
+# converge = "/pullman:converge"
+# rebase   = "/pullman:rebase {base}"
+# merge    = "/pullman:merge {pr}"
 #
 # Buttons of your own, drawn after Rebase. Each press starts a fresh session of
 # the button's own (`<name>-pr-<n>-<id>`) in the main checkout and types the
