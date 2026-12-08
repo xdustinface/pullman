@@ -48,8 +48,6 @@ ROOT=$(cd "$(git rev-parse --show-toplevel)" && pwd -P) || exit 2
 TREE="$ROOT/.claude/worktrees/run-$LANE"
 STARTED=$(date +%s)
 SHA="" BRANCH=""
-# Set once the board was asked to run $TREE, so a stop knows to put it back.
-ASKED=""
 
 mkdir -p "$RUN_DIR"
 : >"$RUN_DIR/run-$LANE.log"
@@ -105,15 +103,15 @@ superseded() {
 
 stopped() {
 	trap - TERM INT
-	if [ -n "$ASKED" ]; then
-		# The new run restarts the board on its own code and owns the status file.
-		# Putting the board back here would cut off the request that starts it.
-		superseded && exit 0
-		home=$(await_home) || home=""
-		if [ "$home" = "$TREE" ]; then
-			echo "run-board: putting the board back on its launch code"
-			"$PY" "$CODE" restart 2>&1
-		fi
+	# The new run restarts the board on its own code and owns the status file.
+	# Putting the board back here would cut off the request that starts it.
+	superseded && exit 0
+	# Decided by the board's home, not by this run's own progress: a run this one
+	# replaced may have left the board on this checkout.
+	home=$(await_home) || home=""
+	if [ "$home" = "$TREE" ]; then
+		echo "run-board: putting the board back on its launch code"
+		"$PY" "$CODE" restart 2>&1
 	fi
 	status stopped "stopped from the board"
 	exit 0
@@ -148,7 +146,6 @@ else
 fi
 
 status installing "restarting the board on ${SHA:0:12}"
-ASKED=1
 # A stop signals the whole group. The client ignores it, so `stopped` runs only
 # once the restart has landed and can put the board back.
 if ! said=$(trap '' TERM INT; "$PY" "$CODE" restart --from "$TREE" 2>&1); then
