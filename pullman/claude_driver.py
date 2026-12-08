@@ -273,7 +273,10 @@ class ClaudeSession(Emitter):
 
     def set_mode(self, mode: dict) -> None:
         mode = check_mode(mode)
-        if self._alive() and mode.get("permission_mode"):
+        # Claude cannot unset a running mode, so clearing it would leave the old one in force.
+        if not mode.get("permission_mode"):
+            raise AgentError("set_mode needs a permission_mode")
+        if self._alive():
             self._control({"subtype": "set_permission_mode", "mode": mode["permission_mode"]})
         self.mode = mode
         self._save()
@@ -748,14 +751,14 @@ class ClaudeDriver:
     ) -> str:
         check_conversation(conversation)
         check_model(model)
-        check_mode(mode or {})
+        wanted = check_mode(mode or {})
         if self._attach():
             if conversation and conversation != self.conversation:
                 raise AgentError(f"{self.session} already holds {self.conversation}, stop it first")
             if model and model != self._info.get("model"):
                 self.set_model(model)
-            if mode and check_mode(mode) != self._info.get("mode"):
-                self.set_mode(mode)
+            if wanted and wanted != self._info.get("mode"):
+                self.set_mode(wanted)
             return self.conversation or ""
         self._start_host(Path(cwd), conversation, model, mode)
         if not self._attach():

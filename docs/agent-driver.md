@@ -67,7 +67,7 @@ Each command is one JSON object with `command` naming it. `dispatch` in `agent_d
 The contract keeps these differences instead of hiding them:
 
 - **Usage.** Claude reports one `usage` per turn with what the turn cost (`cost_usd`), the conversation's cost since its process started (`total_cost_usd`), the turn's `tokens` and the model's `context_window`. Codex reports token counts (`tokens`, `last`, `context_window`) and the plan's limits (`limits`, with `plan` and `primary` and `secondary` windows of `used_percent`, `window_minutes` and `resets_at`).
-- **Modes.** Claude has permission modes: `{"permission_mode": "default" | "acceptEdits" | "plan" | "auto" | "dontAsk" | "bypassPermissions"}`. Codex has an approval policy and a sandbox: `{"approval_policy": "untrusted" | "on-request" | "never", "sandbox": "read-only" | "workspace-write" | "danger-full-access"}`. The board's prompts setting maps to these when it opens a conversation.
+- **Modes.** Claude has permission modes: `{"permission_mode": "default" | "acceptEdits" | "plan" | "auto" | "dontAsk" | "bypassPermissions"}`. Codex has an approval policy and a sandbox: `{"approval_policy": "untrusted" | "on-request" | "never", "sandbox": "read-only" | "workspace-write" | "danger-full-access"}`. The board's prompts setting maps to these when it opens a conversation. Claude's `set_mode` needs a `permission_mode`, since a running Claude cannot drop its mode.
 - **Steering.** Codex adds `steer` text to the running turn. Claude queues it as the next message, and its `message` is logged when Claude takes it, in the turn that runs it. Both refuse a `steer` while no turn runs.
 
 ## The event log
