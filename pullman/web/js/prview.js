@@ -1191,7 +1191,7 @@ function renderPRView() {
       PRVIEW_BUILT = PRVIEW;
       wireBacklog();
     }
-    labelViewSwitch(own);
+    labelViewSwitch(own && !ask);
     const item = ((STATE && STATE.todos) || []).find(t => t.session === work);
     el("pv-fresh").hidden = !ask && !coord;
     if (coord) {

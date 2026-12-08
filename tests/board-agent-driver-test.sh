@@ -1228,7 +1228,7 @@ if back is None or back.conversation != cid or flag(started()[-1]["argv"], "--re
 pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board)
 if len(started()) != before + 1:
     raise SystemExit("a session already in the agent view was started again")
-for name, view in (("rocket-pr-9", "agent"), ("rocket-ask", "agent"), ("rocket-pr-7", "tui")):
+for name, view in (("rocket-pr-9", "agent"), ("rocket-coordinator", "agent"), ("rocket-trunk-red-lead", "agent"), ("rocket-pr-7", "tui")):
     try:
         pr_sessions.switch_view(WORK, name, view, term, board)
         raise SystemExit(name + " moved to " + view)
@@ -1291,6 +1291,45 @@ account_mover.find_cut_off(server, engine, live, {}, None)
 if server.account_watch.cut_off:
     raise SystemExit("the resumed session still reads as cut off: " + repr(server.account_watch.cut_off))
 new.stop()
+print("ok")'
+
+probe "with the agent view chosen, the ask session runs through a driver with its brief, resumes, starts a fresh chat and moves to a terminal and back" "$LAUNCH$TERMINALS"'
+launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
+board = Drivers({"claude": {"timeout": 5}})
+term = Term()
+first = working.start_ask(WORK, engine=term, drivers=board)
+ask = board.running("rocket-ask")
+cid = workflow.claude_id("ask", "ask")
+args = started()[-1]["argv"]
+brief = str(launching.brief_file(launching.ASK_BRIEF))
+if first.message != "ask session started" or ask is None or term.lines or flag(args, "--session-id") != cid:
+    raise SystemExit("the ask started as " + first.message + " with " + repr(args))
+if flag(args, "--append-system-prompt-file") != brief or flag(args, "--name") != "rocket-ask" or board.describe("rocket-ask")["view"] != "agent":
+    raise SystemExit("the ask lost its brief or name: " + repr(args))
+before = len(started())
+if working.start_ask(WORK, engine=term, drivers=board).message != "ask session open" or board.running("rocket-ask") is not ask or len(started()) != before:
+    raise SystemExit("a second open started another ask")
+fresh = working.start_ask(WORK, fresh=True, engine=term, drivers=board)
+now = workflow.claude_id("ask", "ask")
+if fresh.message != "fresh chat started" or now == cid or cid not in workflow.superseded_ids("ask", "ask") or flag(started()[-1]["argv"], "--session-id") != now:
+    raise SystemExit("the fresh chat was " + fresh.message + " on " + repr(started()[-1]["argv"]))
+saved = launching._conversation_path(WORK, now)
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
+settled(board.running("rocket-ask"), "idle")
+pr_sessions.switch_view(WORK, "rocket-ask", "terminal", term, board)
+line = term.lines[-1]
+if board.running("rocket-ask") or f"--resume {now}" not in line or f"--append-system-prompt-file {brief}" not in line or "--name rocket-ask" not in line:
+    raise SystemExit("the ask moved to a terminal as " + line)
+moved = len(started())
+working.start_ask(WORK, engine=term, drivers=board)
+if board.running("rocket-ask") or len(started()) != moved or term.lines[-1] != line:
+    raise SystemExit("an ask in the terminal was opened in the agent view")
+pr_sessions.switch_view(WORK, "rocket-ask", "agent", term, board, force=True)
+back = board.running("rocket-ask")
+if back is None or flag(started()[-1]["argv"], "--resume") != now or flag(started()[-1]["argv"], "--append-system-prompt-file") != brief:
+    raise SystemExit("the ask came back to the agent view as " + repr(started()[-1]["argv"]))
+back.stop()
 print("ok")'
 
 probe "a Codex session moves both ways on its thread, with the board environment" "$LAUNCH$TERMINALS"'

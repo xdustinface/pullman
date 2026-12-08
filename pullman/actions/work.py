@@ -20,7 +20,12 @@ from .claude import (
     session_agent,
 )
 from .common import ActionError, ActionResult
-from .pr_sessions import opens_in_driver, park_sessions, send_to_driver
+from .pr_sessions import (
+    _open_in_driver,
+    opens_in_driver,
+    park_sessions,
+    send_to_driver,
+)
 
 
 def _refuse_long_prompt(prompt: str) -> None:
@@ -214,33 +219,52 @@ def start_trunk_red_lead(repo_root: Path, prompt: str, engine: object | None = N
     return name
 
 
-def start_ask(repo_root: Path, fresh: bool = False, engine: object | None = None) -> ActionResult:
+def start_ask(
+    repo_root: Path, fresh: bool = False, engine: object | None = None, drivers=None
+) -> ActionResult:
     """Opens the ask session in the main checkout, starting it when it is not running.
 
     One conversation is resumed for every question. `fresh` replaces it, and the
-    old one stays recorded as superseded.
+    old one stays recorded as superseded. A running ask stays in the view it runs in,
+    and a new one starts in the view Settings chose.
     """
     engine = engine if engine is not None else backends.current()
-    if not engine.available():
-        raise ActionError("no session backend is installed, so the board cannot hold sessions", 409)
-    if account_moves.is_moving(sessions.fixed_name(sessions.ASK_KIND)):
+    name = sessions.fixed_name(sessions.ASK_KIND)
+    if account_moves.is_moving(name):
         raise ActionError(
             "the ask session is restarting on the new account, try again shortly", 409
         )
     home = todos.main_checkout(repo_root)
-    command, where = _claude_command(
-        sessions.ASK_ID, sessions.ASK_KIND, home, fresh=fresh, brief=_brief(sessions.ASK_KIND)
-    )
+    brief = _brief(sessions.ASK_KIND)
+    driven = opens_in_driver(name, fresh, engine, drivers)
     try:
-        if fresh:
-            name, started = engine.restart(sessions.ASK_ID, where, command, sessions.ASK_KIND), True
+        if driven:
+            started = fresh or drivers.running(name) is None
+            if started:
+                launch = plan_launch(sessions.ASK_ID, sessions.ASK_KIND, home, fresh, brief=brief)
+                _open_in_driver(name, launch, None, None, engine, drivers)
         else:
-            name, started = engine.ensure(sessions.ASK_ID, where, command, sessions.ASK_KIND)
-    except sessions.SessionError as exc:
+            if not engine.available():
+                raise ActionError(
+                    "no session backend is installed, so the board cannot hold sessions", 409
+                )
+            command, where = _claude_command(
+                sessions.ASK_ID, sessions.ASK_KIND, home, fresh=fresh, brief=brief
+            )
+            if fresh:
+                if drivers is not None:
+                    drivers.end(name)
+                name = engine.restart(sessions.ASK_ID, where, command, sessions.ASK_KIND)
+                started = True
+            else:
+                name, started = engine.ensure(sessions.ASK_ID, where, command, sessions.ASK_KIND)
+            if started:
+                mark_fresh(name)
+    except (sessions.SessionError, AgentError) as exc:
         raise ActionError(f"the ask session could not be started: {exc}", 409) from exc
-    if started:
-        mark_fresh(name)
-    if fresh:
+    if fresh and driven:
+        message = "fresh chat started"
+    elif fresh:
         message = "fresh chat started, /resume brings back the last one"
     elif started:
         message = "ask session started"

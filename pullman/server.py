@@ -609,9 +609,13 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     def _ask(self, payload: dict) -> None:
         """Opens the ask session, starting it or a fresh chat in it as asked."""
-        result = start_ask(self.server.board.cfg.repo_root, fresh=bool(payload.get("fresh")))
+        drivers = self.server.drivers
+        result = start_ask(
+            self.server.board.cfg.repo_root, fresh=bool(payload.get("fresh")), drivers=drivers
+        )
         self.server.board.forget_sessions()
-        self._reply(result, {"session": result.command[0]})
+        name = result.command[0]
+        self._reply(result, {"session": name, **drivers.describe(name)})
 
     def _coordinator(self, payload: dict) -> None:
         """Opens the coordinator, starting it or a fresh conversation in it as asked.
