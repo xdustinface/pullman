@@ -198,7 +198,7 @@ check_noise_seconds = 5.0
 # preset   = "claude-toolbox"
 # review   = "/check {pr}"
 # fix      = "/fix"
-# converge = "/converge {pr}"
+# converge = "/converge"
 # rebase   = "/rebase {base}"
 # merge    = "/merge {pr}"
 #
@@ -453,7 +453,7 @@ check_noise_seconds = 5.0
 # with something to do, no more often than `every_minutes`, or after
 # `heartbeat_minutes` with nothing to do. `model`
 # runs it on another model than the board default. It writes its report to
-# `coordinator/report.json` in the state directory, which the header shows.
+# `workflow/coordinator/report.json` in the state directory, which the header shows.
 # Every `health_every_minutes` the board also reads the machine: memory pressure
 # at warning or worse, swap past `swap_alarm_gb` or free disk under
 # `disk_alarm_gb` shows on the button and is handed to the session once. Once
@@ -497,6 +497,8 @@ check_noise_seconds = 5.0
 # Where the runner records each lane. Defaults to a directory private to this
 # user, named for the board, in the system temp folder.
 # dir    = "$TMPDIR/my-app-runs"
+# Seconds between reads of each lane's status.
+# ttl    = 3
 #
 # [appruns.lanes.phone]
 # What the runner page and the picker call the lane. Defaults to its id.
