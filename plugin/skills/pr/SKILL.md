@@ -25,7 +25,7 @@ If `$ARGUMENTS` holds no task, ask what the pull request should do before going 
 
 ## Keep the board informed
 
-Record each phase in the worktree's run record, so the run is never invisible on the board:
+Record each phase in the worktree's run record, which the board reads:
 
 ```sh
 pullman stamp --root <worktree> --phase <phase> --pid <pid>
@@ -77,7 +77,7 @@ The work happens on its own branch in its own worktree, so the checkout the user
 3. Run every later command in that worktree.
 4. Stamp `planning`.
 
-The worktree comes before the plan so that the board can show the run while it plans and while it waits for approval. If the user stops the run before anything is committed, remove the worktree again.
+The worktree comes before the plan so that the run record exists from the start. The board shows it on the pull request's card once the pull request exists. Before that, it shows only on a work card whose session labelled its branch for the board, which this skill does not do itself. If the user stops the run before anything is committed, remove the worktree again.
 
 ## Step 4: Plan
 
