@@ -124,7 +124,9 @@ fi
 
 status installing "restarting the board on ${SHA:0:12}"
 ASKED=1
-if ! said=$("$PY" "$CODE" restart --from "$TREE" 2>&1); then
+# A stop signals the whole group. The client ignores it, so `stopped` runs only
+# once the restart has landed and can put the board back.
+if ! said=$(trap '' TERM INT; "$PY" "$CODE" restart --from "$TREE" 2>&1); then
 	echo "$said"
 	fail "$(printf '%s\n' "$said" | tail -n 1 | sed 's/^pullman: //')"
 fi
