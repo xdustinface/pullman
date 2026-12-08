@@ -1,0 +1,10 @@
+{
+  "name": "pullman",
+  "version": "0.1.0",
+  "description": "The skills Pullman's pull request buttons type: rebase a branch and fix review findings.",
+  "author": {
+    "name": "Pullman contributors"
+  },
+  "license": "Apache-2.0",
+  "keywords": ["pull-requests", "rebase", "review", "worktrees"]
+}

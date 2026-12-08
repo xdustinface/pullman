@@ -1,0 +1,16 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "pullman",
+  "description": "The Claude Code plugin that ships with Pullman.",
+  "owner": {
+    "name": "Pullman contributors"
+  },
+  "plugins": [
+    {
+      "name": "pullman",
+      "description": "The skills Pullman's pull request buttons type: rebase a branch and fix review findings.",
+      "source": "./plugin",
+      "category": "development"
+    }
+  ]
+}
