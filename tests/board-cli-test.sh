@@ -522,16 +522,19 @@ esac
 section "restart execs the board in place, on a worktree's Pullman or its launch code"
 
 lock_field() { (cd "$LOCAL" && pullman locate --json 2>/dev/null) | python3 -c "import json, sys; print(json.load(sys.stdin)[sys.argv[1]])" "$1"; }
-# A worktree of the served repo holding a copy of this Pullman, and one holding a broken copy.
+# A worktree of the served repo holding a copy of this Pullman, one a broken copy and one a copy without `restart.py`.
 git -C "$LOCAL" worktree add -q --detach "$T/run-good"
 git -C "$LOCAL" worktree add -q --detach "$T/run-broken"
 git -C "$LOCAL" worktree add -q --detach "$T/run-empty"
-for tree in "$T/run-good" "$T/run-broken" "$T/outside"; do
+git -C "$LOCAL" worktree add -q --detach "$T/run-old"
+for tree in "$T/run-good" "$T/run-broken" "$T/run-old" "$T/outside"; do
     mkdir -p "$tree" && cp "$BOARD/__main__.py" "$tree/" && cp -R "$PKG" "$tree/pullman"
 done
 printf 'raise SystemExit("broken on purpose")\n' >>"$T/run-broken/pullman/cli.py"
+rm "$T/run-old/pullman/restart.py"
 started="$(lock_field started_at)"
 for case in "outside|is not a worktree of" "run-empty|holds no Pullman to run" \
+    "run-old|holds a Pullman too old to restart in place" \
     "run-broken|its code fails to start (exit 1): broken on purpose"; do
     out="$(cd "$LOCAL" && pullman restart --from "$T/${case%%|*}" 2>&1)"
     [ $? = 1 ] && printf '%s' "$out" | contains "${case#*|}" && [ "$(lock_field started_at)" = "$started" ] &&

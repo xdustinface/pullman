@@ -94,7 +94,8 @@ def config_args() -> list[str]:
 def target(repo_root: Path, requested: object) -> Path | None:
     """Returns the worktree to restart from, or None for the launch code.
 
-    Only a worktree of the board's own repo that holds Pullman is taken.
+    Only a worktree of the board's own repo that holds Pullman is taken. Its Pullman
+    must hold `restart.py`, since an older one could never restart the board back.
     """
     if requested in (None, ""):
         return None
@@ -103,6 +104,10 @@ def target(repo_root: Path, requested: object) -> Path | None:
     path = Path(requested).resolve()
     if not (path / "__main__.py").is_file() or not (path / "pullman" / "cli.py").is_file():
         raise ActionError(f"{path} holds no Pullman to run", 409)
+    if not (path / "pullman" / "restart.py").is_file():
+        raise ActionError(
+            f"{path} holds a Pullman too old to restart in place. Rebase it first", 409
+        )
     try:
         listed = run(["git", "-C", str(repo_root), "worktree", "list", "--porcelain"])
     except RuntimeError as exc:
