@@ -575,7 +575,10 @@ sys.argv = ["/x/pullman/__main__.py", "--port", "8800", "--config", "c.toml", "-
 sys.orig_argv = ["python3", "-X", "dev", "-m", "pullman", *sys.argv[1:]]
 print(restart.launch_prefix()[1:], restart.board_args(9000), restart.config_args())
 os.environ[restart.LAUNCH_ENV] = '["/bin/py", "/clone"]'
-print(restart.launch_prefix(), restart.launcher(None) == restart.launch_prefix())
+os.environ[restart.KEPT_TOKEN_ENV] = "kept"
+restart.adopt()
+print(restart.launch_prefix(), restart.launcher(None) == restart.launch_prefix(), restart.kept_token(),
+      restart.LAUNCH_ENV in os.environ or restart.KEPT_TOKEN_ENV in os.environ)
 PY
 )"
 line() { sed -n "$1p" <<<"$out"; }
@@ -584,8 +587,9 @@ line() { sed -n "$1p" <<<"$out"; }
 [ "$(line 2)" = "['-X', 'dev', '-m', 'pullman'] ['--config', 'c.toml', '--once', '--state-dir=/s', '--no-open', '--port', '9000'] ['--config', 'c.toml', '--state-dir=/s']" ] &&
     pass "the launch command keeps the interpreter's flags, the board's arguments its port, and the test run its config" ||
     fail "launch_prefix: $out"
-[ "$(line 3)" = "['/bin/py', '/clone'] True" ] &&
-    pass "a restarted board goes back to the command it was first launched with" || fail "launch: $out"
+[ "$(line 3)" = "['/bin/py', '/clone'] True kept False" ] &&
+    pass "a restarted board keeps its launch command and token, and hands neither to its children" ||
+    fail "launch: $out"
 
 out="$(cd "$LOCAL" && pullman stop 2>&1)"
 [ $? = 0 ] && ! kill -0 "$SERVER" 2>/dev/null && pass "stop ends it" || fail "stop: $out"

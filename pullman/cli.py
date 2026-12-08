@@ -185,10 +185,11 @@ def _watch_parent(httpd) -> None:
 
 def _serve(board: Board, args: argparse.Namespace) -> int:
     try:
-        token = _configured_token()
+        configured = _configured_token()
     except ValueError as exc:
         print(f"pullman: {exc}", file=sys.stderr)
         return 2
+    token = configured or restart.kept_token()
 
     # Locks the adopted directory, which `--state-dir` may have moved from `cfg.state_dir`.
     try:
@@ -225,7 +226,7 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
         )
     state.note_url(url)
     print(f"pullman: {board.cfg.name} on {url}", file=sys.stderr)
-    if token:
+    if configured:
         print(
             f"pullman: the token comes from {TOKEN_ENV}, so this URL keeps working across "
             "restarts.",
@@ -250,5 +251,5 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
         httpd.server_close()
     if httpd.restart is not None:
         argv, where = httpd.restart
-        raise restart.Restart(argv, restart.environment(httpd.token, TOKEN_ENV), where)
+        raise restart.Restart(argv, restart.environment(httpd.token), where)
     return 0

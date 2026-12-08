@@ -22,10 +22,17 @@ from .providers.worktrees import parse_worktree_list
 # The command the board was first launched with, as a JSON list, without its own
 # arguments. It survives each restart, so a board on a worktree can go back.
 LAUNCH_ENV = "PULLMAN_LAUNCH"
+# The token of the board before its last restart, so its URL keeps working.
+KEPT_TOKEN_ENV = "PULLMAN_KEPT_TOKEN"  # noqa: S105 - a variable name, not a secret
 # The children of the board before its last restart, which only it can reap.
 ADOPT_ENV = "PULLMAN_ADOPT"
 # How long the target's code may take to load the config before it counts as broken.
 PREFLIGHT_SECONDS = 30.0
+
+# Taken out of the environment by `adopt`, so no session or runner the board
+# starts inherits them and a board started there acts as a first launch.
+_launch: list[str] | None = None
+_kept_token: str | None = None
 
 
 class Restart(Exception):
@@ -48,10 +55,8 @@ def launch_prefix() -> list[str]:
     `sys.orig_argv` ends with `sys.argv[1:]`, whatever ran the board: a clone,
     `-m pullman` or an installed script.
     """
-    with contextlib.suppress(ValueError, TypeError):
-        saved = json.loads(os.environ.get(LAUNCH_ENV, ""))
-        if isinstance(saved, list) and saved and all(isinstance(a, str) for a in saved):
-            return saved
+    if _launch is not None:
+        return list(_launch)
     ours = len(sys.argv) - 1
     prefix = sys.orig_argv[: len(sys.orig_argv) - ours] if ours else list(sys.orig_argv)
     return [sys.executable, *prefix[1:]]
@@ -155,21 +160,34 @@ def children() -> list[int]:
     return [int(pid) for pid in out.split() if pid.isdigit()]
 
 
-def environment(token: str, token_env: str) -> dict[str, str]:
+def environment(token: str) -> dict[str, str]:
     """Returns the environment the restarted board gets, keeping its launch and token."""
     return {
         **os.environ,
         LAUNCH_ENV: json.dumps(launch_prefix()),
-        token_env: token,
+        KEPT_TOKEN_ENV: token,
         ADOPT_ENV: " ".join(str(pid) for pid in children()),
     }
 
 
-def adopt() -> None:
-    """Reaps, as each exits, the children the board had before its last restart.
+def kept_token() -> str | None:
+    """Returns the token of the board before its last restart, or None on a first launch."""
+    return _kept_token
 
-    Nothing else waits on them, so each would stay a zombie that reads as running.
+
+def adopt() -> None:
+    """Takes over what the board before its last restart handed on.
+
+    It keeps the launch command and the token, and reaps each child as it exits.
+    Nothing else waits on those children, so each would stay a zombie that reads
+    as running.
     """
+    global _launch, _kept_token
+    with contextlib.suppress(ValueError, TypeError):
+        saved = json.loads(os.environ.pop(LAUNCH_ENV, ""))
+        if isinstance(saved, list) and saved and all(isinstance(a, str) for a in saved):
+            _launch = saved
+    _kept_token = os.environ.pop(KEPT_TOKEN_ENV, "") or None
     pids = os.environ.pop(ADOPT_ENV, "").split()
     for pid in pids:
         if pid.isdigit():
