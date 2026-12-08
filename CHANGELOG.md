@@ -12,6 +12,7 @@ The first release will be 0.1.0. It contains everything below.
 
 - A local ops board for one GitHub repo in a single page: build lanes, the pull request queue, worktrees, agent sessions, the pull requests waiting for review, and recently merged and closed pull requests.
 - Pull request cards with each check as a strip that unfolds, the last commit, the author when several people have pull requests open, the self-review and converge states, and a Mark ready button for drafts.
+- The lines a pull request adds and removes, in green and red like GitHub's count, on its card and in its view.
 - Buttons on a card that type a configured command into the pull request's session, with `{pr}`, `{base}` and `{branch}` filled in. A button without a command is not shown.
 - A `[github.review_bot]` table naming a bot that reviews every pull request on GitHub, such as Manki, which `pullman context` prints so converge can follow that bot's review instead of running its own.
 - A Claude Code plugin in `plugin/`, installable from the clone, with the `/pullman:rebase` and `/pullman:fix` skills for those buttons.

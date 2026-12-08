@@ -461,6 +461,10 @@ button { font: inherit; color: inherit; }
 .chip.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); background: var(--warn-wash); }
 .chip.bad  { color: var(--bad);  border-color: color-mix(in srgb, var(--bad) 45%, var(--line));  background: var(--bad-wash); }
 .chip.accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--accent-wash); }
+.diffstat { font-family: var(--mono); font-weight: 600; white-space: nowrap; }
+.diffstat .add { color: var(--ok); }
+.diffstat .del { color: var(--bad); }
+.rhero .rbr .diffstat { margin-right: 10px; }
 
 .btn {
   display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
