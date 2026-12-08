@@ -43,7 +43,7 @@ pullman stamp --root <worktree> --phase <phase> --pid <pid>
 
 Stamp `awaiting-approval` only when you have actually stopped to wait. A run that judged its plan free of decisions and went straight to work was never waiting, and the stamp would show the card as blocked on the user while the branch is being written.
 
-Below, "stamp `done --stop <reason>`" means `--phase done --stop <reason>`. The stop reasons this skill uses are `pr-opened`, `nothing-committed` and `needs-input`. If `pullman` is not on `PATH` or the stamp fails, say so once and carry on. Bookkeeping never stops the run.
+Below, "stamp `done --stop <reason>`" means `--phase done --stop <reason>`. The stop reasons this skill uses are `pr-opened`, `ready-to-push`, `nothing-committed` and `needs-input`. If `pullman` is not on `PATH` or the stamp fails, say so once and carry on. Bookkeeping never stops the run.
 
 ## Step 1: Name the branch and its base
 
@@ -160,8 +160,8 @@ A dirty working tree is not a stop. Push the commits that exist, open the pull r
 
 **Never hold finished work back.** An unpushed branch in a local worktree is easily lost. A pushed one is visible and safe.
 
-1. Stamp `pushing`.
-2. **Push**: `git -C <worktree> push --force-with-lease -u origin <BRANCH>`. The repository's pre-push hooks run on the push. Never skip them with `--no-verify`. If a hook fails, fix the cause, commit and push again. If your or the repository's instructions say not to push without asking, stop here and report the branch as ready to push.
+1. If your or the repository's instructions say not to push without asking, stamp `done --stop ready-to-push`, report the branch as ready to push and stop here. Otherwise stamp `pushing`.
+2. **Push**: `git -C <worktree> push --force-with-lease -u origin <BRANCH>`. The repository's pre-push hooks run on the push. Never skip them with `--no-verify`. If a hook fails, fix the cause, commit and push again.
 3. **Open the pull request** with `gh pr create --base <BASE> --head <BRANCH>`, as a draft only when `--draft` was given or work the body names is still outstanding. Its title is a conventional-commit title matching the branch type, at most 72 characters. The body:
 
    ```markdown
