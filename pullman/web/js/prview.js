@@ -762,14 +762,19 @@ function closePRView() {
 
 // A markdown subset for pull request bodies: headings, paragraphs, bullets,
 // inline code, fences, bold and links. Text is escaped first and every construct
-// is built from escaped text, so a body cannot inject markup.
-function prMarkdown(src) {
-  const lines = String(src || "").split("\n");
-  const inline = (t) => esc(t)
+// is built from escaped text, so a body cannot inject markup. `mdInline` is the
+// part inside one line.
+function mdInline(t) {
+  return esc(t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => safeHref(href)
       ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text);
+}
+
+function prMarkdown(src) {
+  const lines = String(src || "").split("\n");
+  const inline = mdInline;
   const out = [];
   let list = false, fence = false, buf = [];
   const closeList = () => { if (list) { out.push("</ul>"); list = false; } };
