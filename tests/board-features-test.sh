@@ -539,6 +539,18 @@ if have node "the Settings screen cannot be driven"; then
 	else
 		fail "settings: $(printf '%s\n' "$OUT" | grep -v '^ok' | tr '\n' ' ')"
 	fi
+	paint_with() {
+		page_js - --search "$1" 2>&1 <<'JS'
+STATE = makeFixture(false);
+STATE.settings.mode = "day";
+syncTheme();
+console.log("theme", document.documentElement.getAttribute("data-theme"));
+JS
+	}
+	OUT=$(paint_with '?theme=night')
+	expect "theme day" "a tab still carrying the old ?theme= follows the board's mode"
+	OUT=$(paint_with '?pin=night')
+	expect "theme night" "?pin= holds the page on its theme, for a screenshot"
 	grep -qE 'id="(boardmodel|boardlanes|boardeditor|promptsbtn|chrome-theme)"' "$PKG/web/index.html" &&
 		fail "a header control Settings replaced is still on the page" ||
 		pass "the header's model, lanes, editor, prompts and theme controls live only in Settings"

@@ -357,7 +357,7 @@ function askFewerLanes(wanted, running) {
   renderSettings();
 }
 
-/* Picking a mode also ends the hold `?theme=` put on the page, even when the board
+/* Picking a mode also ends the hold `?pin=` put on the page, even when the board
    already has that mode. */
 function pickMode(value) {
   unpinTheme();

@@ -102,12 +102,12 @@ function syncTheme() {
   if (mode !== THEME_MODE || palette !== THEME_PALETTE) setTheme(mode, palette);
 }
 
-/* A picked mode ends the hold `?theme=` put on the page. */
+/* A picked mode ends the hold `?pin=` put on the page. */
 function unpinTheme() {
   if (!THEME_PINNED) return;
   THEME_PINNED = null;
   const url = new URL(location.href);
-  url.searchParams.delete("theme");
+  url.searchParams.delete("pin");
   history.replaceState(null, "", url);
 }
 

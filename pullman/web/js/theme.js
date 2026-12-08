@@ -20,9 +20,10 @@ function knownPalette(id) {
   return PALETTES.some(function (p) { return p.id === id; });
 }
 
-// `?theme=` holds the page on day or night, for a screenshot, until a mode is picked.
+// `?pin=` holds the page on day or night, for a screenshot, until a mode is picked. Not
+// `?theme=`, which tabs opened under older versions still carry in their address.
 var THEME_PINNED = (function () {
-  var param = new URLSearchParams(location.search).get("theme");
+  var param = new URLSearchParams(location.search).get("pin");
   return param === "night" || param === "day" ? param : null;
 })();
 
