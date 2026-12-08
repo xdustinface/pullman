@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Take a request through to an open pull request: plan it, build it on its own branch, push, open the pull request, and hand it to the Pullman board for review. Then stop. A plan that carries a real decision is put to the user first. A plan that carries none is posted and started at once. Step 5 tells the two apart.
 
-Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, rule files, a contributing guide) take precedence over this skill wherever they are stricter or more specific. For example, use a push wrapper or a labelling script the repository requires, and run a planning interview your instructions ask for.
+Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, rule files, a contributing guide) take precedence over this skill wherever they are stricter or more specific. For example, use a push wrapper or a labelling script the repository requires, and run a planning interview your instructions ask for. The one exception is a general instruction to check in before starting work: Step 5 replaces it, so it does not make every plan wait.
 
 **This skill reviews nothing itself.** Making a change and reviewing it are separate jobs. Once the pull request exists, this skill asks the board to start a converge on it, exactly as the card's Converge button does. That converge is a separate session doing the review, and this run ends at the open pull request.
 
