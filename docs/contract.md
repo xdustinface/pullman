@@ -40,6 +40,7 @@ The file is rewritten whole on every update. Write it atomically (to a temporary
 | `phase` | string | Where the run is within its stage. See below |
 | `cycle` | integer or null | The converge cycle the run is in |
 | `budget` | integer or null | How many cycles the run may spend before it asks |
+| `gate_kind` | string or null | `ci` when the run's gate is the pull request's CI on GitHub, `local` when it is a build on this machine. Null or absent means `local`. The board then names the gate CI on the card |
 | `stop` | string or null | Why the run stopped. Null while it runs. See [Stop reasons](#stop-reasons) |
 | `owner_pid` | integer | The process whose death means the run died |
 | `started_at` | string | When the run started, ISO 8601 in UTC, such as `2026-12-08T14:32:10Z` |
@@ -336,6 +337,7 @@ pullman stamp --root <worktree> --clear
 | `--stage` | The stage. Default: the one `--phase` belongs to, else `unknown` |
 | `--cycle` | The converge cycle |
 | `--budget` | The cycle budget. Default: the one already recorded |
+| `--gate-kind` | `ci` or `local`, what the run's gate is. Default: the one already recorded |
 | `--pid` | The process whose death means the run died. Default: the process that ran `pullman stamp` |
 | `--scope` | What the run reviews, in words |
 | `--areas` | The areas it reviews, comma-separated |
@@ -343,7 +345,7 @@ pullman stamp --root <worktree> --clear
 | `--result` | A JSON file holding the converge workflow's result, merged into the record |
 | `--clear` | Remove the branch's record instead |
 
-Each stamp writes a whole new record. It always keeps `started_at` and `budget` from the previous one. While the run goes on (the previous record has no `stop` and the same `owner_pid`), it also keeps `cycle`, `review_scope`, `areas_reviewed`, `result_error` and every field a `--result` sets, unless this stamp sets them again. A `--result` replaces all the result fields at once.
+Each stamp writes a whole new record. It always keeps `started_at`, `budget` and `gate_kind` from the previous one. While the run goes on (the previous record has no `stop` and the same `owner_pid`), it also keeps `cycle`, `review_scope`, `areas_reviewed`, `result_error` and every field a `--result` sets, unless this stamp sets them again. A `--result` replaces all the result fields at once.
 
 The `--result` file is the workflow's result object. Every field is optional:
 
@@ -356,6 +358,7 @@ The `--result` file is the workflow's result object. Every field is optional:
 | `areasReviewed` | `areas_reviewed`, when the classification named none |
 | `pending`, `history`, `needsInput`, `commits`, `skipped` | `pending`, `history`, `needs_input`, `commits`, `skipped` |
 | `cycles`, `budget` | `cycle`, `budget` |
+| `gateKind` | `gate_kind`, when it is `ci` or `local` |
 | `gate.passed`, `gate.summary`, `gate.failures`, `gate.devRedClaims` | `gate` |
 
 | Exit | Meaning |

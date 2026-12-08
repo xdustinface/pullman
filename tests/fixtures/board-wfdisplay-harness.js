@@ -57,6 +57,14 @@ for (const [stop, label] of [
   run(`a ${stop} stop says what the reader does`,
     { converge: { stage: "converge", stop, stale: false, moved: false } }, label);
 
+run("a gate-failed stop on a CI gate names CI",
+  { converge: { stage: "converge", stop: "gate-failed", gate_kind: "ci", stale: false, moved: false } },
+  "converge stopped: CI agent died, check the worktree");
+
+run("and a CI gate leaves the other stops as they are",
+  { converge: { stage: "converge", stop: "fix-failed", gate_kind: "ci", stale: false, moved: false } },
+  "converge stopped: fixer died, check the worktree");
+
 run("and keeps saying it over the dirty tree a dead agent leaves",
   { converge: { stage: "converge", stop: "fix-failed", stale: true, moved: false,
                 stale_reason: "the worktree has uncommitted changes" } },
@@ -183,8 +191,28 @@ run("findings nobody has addressed are not ready",
 
 run("a converge that really is running still says so",
   { converge_session: "running",
-    converge: { running: true, cycle: 2, budget: 5, phase: "gate" } },
+    converge: { running: true, cycle: 2, budget: 5, phase: "gate", gate_kind: "local" } },
   "converge — cycle 2/5 · gate…");
+
+// A gate on the pull request's CI waits on GitHub, so it never reads as a local build.
+run("a converge gating on CI says CI",
+  { converge_session: "running",
+    converge: { running: true, cycle: 2, budget: 5, phase: "gate", gate_kind: "ci" } },
+  "converge — cycle 2/5 · CI…");
+
+run("and so does a work session's label",
+  { work_session: "running", converge: { running: true, phase: "gate", gate_kind: "ci" } },
+  "work session — CI…");
+
+run("and a CI-gated run in another phase names that phase",
+  { converge_session: "running",
+    converge: { running: true, cycle: 2, budget: 5, phase: "fix", gate_kind: "ci" } },
+  "converge — cycle 2/5 · fix…");
+
+run("a stalled CI gate says CI",
+  { converge_session: "stalled",
+    converge: { stage: "converge", running: true, phase: "gate", gate_kind: "ci", at: NOW - 15 * 3600 } },
+  "converge at CI has stopped moving · 15h ago");
 
 // A stalled run names where it stopped, never "not running", which reads as a clean end.
 run("a stalled run says it stopped moving, and where",

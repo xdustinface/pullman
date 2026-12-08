@@ -3581,12 +3581,14 @@ if labels.pull_requests("../../etc/passwd"):
 
 # The run's own timestamp reaches the page, since its phase is stamped only at boundaries.
 workflow.WORKFLOW_DIR = pathlib.Path(tempfile.mkdtemp())
-pulls = [{"number": 7, "head_sha": "abc", "pr_run": {"phase": "implementing", "at": 1234.5}}]
+pulls = [{"number": 7, "head_sha": "abc", "pr_run": {"phase": "implementing", "at": 1234.5, "gate_kind": "ci"}}]
 snap = workflow.snapshot(pulls, {}, {}, set(), {"7": "running"})
 if snap["7"].get("work_session") != "running":
     raise SystemExit("a work session resolved to a pull request must reach that card")
 if snap["7"]["converge"].get("at") != 1234.5:
     raise SystemExit("the run's stamp time must survive into the page's payload")
+if snap["7"]["converge"].get("gate_kind") != "ci":
+    raise SystemExit("the run's gate kind must reach the page, which names a CI gate CI")
 
 # Only a positive attribution is published, so every failure leaves the work card standing.
 from pullman import sessions, workflow_poll

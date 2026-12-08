@@ -87,6 +87,7 @@ print("died", line(pr_run={"dead": True}))
 print("asks", line(pr_run={"stop": "needs-input", "questions": ["Widen it?"]}))
 print("red", line(pr_run={"stop": "base-broken"}))
 print("blocked", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, verdict="blocked"))
+print("blocked-ci", line(pr_run={"stop": "gate-blocked", "verdict": "READY", "gate_kind": "ci"}, verdict="unverified"))
 print("regated", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green"))
 print("ready", line(pr_run={"verdict": "READY"}, bucket="green"))
 print("unpushed", line(pr_run={"verdict": "READY"}, bucket="green", local_head={"sha": "fff"}))
@@ -111,6 +112,7 @@ expect "died #1 @abcdef123 converge died mid-run: restart it" "a dead converge a
 expect "asks #1 @abcdef123 converge asks: Widen it?" "a converge's question is carried in its line"
 expect "red #1 @abcdef123 converge waits on a red dev: the board restarts it once fixed" "a converge waiting on dev is left to the board"
 expect "blocked #1 @abcdef123 converge READY but its gate is blocked (blocked): re-gate it" "a blocked gate asks for a re-gate"
+expect "blocked-ci #1 @abcdef123 converge READY but its CI could not run: re-run its CI" "a blocked CI gate asks for its CI, not a local re-gate"
 expect "regated #1 @abcdef123 merge-ready" "and once the re-gate is green it reads merge-ready over the stale stop"
 expect "ready #1 @abcdef123 merge-ready" "READY on a green, pushed head is merge-ready"
 expect "unpushed #1 @abcdef123 converge READY with unpushed commits: push them" "but never with commits only on the disk"

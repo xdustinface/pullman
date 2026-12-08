@@ -22,6 +22,7 @@ The first release will be 0.1.0. It contains everything below.
 - Optional features, each turned on by its own config section and invisible without it: a gate with its verdicts, GitHub checks as the verdict, a trunk-red lead, build pools and leases, app runs on devices, process and machine vitals, custom providers, and the coordinator.
 - `[coordinator] merge = true` lets the coordinator merge what the board's merge queue holds, one pull request at a time, instead of leaving every merge to you.
 - `pullman stamp`, which records what a branch's PR or converge run is doing in `.pr-runs/<branch>.json`, so its card shows the run's phase, verdict and blockers.
+- A run record's `gate_kind` and `pullman stamp --gate-kind`. A converge whose gate is the pull request's CI on GitHub shows CI on its card and in the coordinator's lines, never a local gate.
 - Config in `.pullman.toml` at the project root or in `~/.config/pullman/<repo>.toml`. `pullman/board.example.toml` lists every key with its default.
 - Per-board names, so several boards on one machine keep separate sessions, state, cookies and temp files. State lives in `~/.local/state/pullman/<name>`.
 - Memory, swap, clipboard and reveal support on macOS and Linux, and a neutral theme with a configurable accent and fonts.

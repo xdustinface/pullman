@@ -21,7 +21,7 @@ import sys
 from pullman.providers import prruns
 from pullman.providers.worktrees import tree_hash
 view = prruns.load(sys.argv[1], sys.argv[2], tree_hash(sys.argv[1]))
-for key in ("stage", "phase", "budget", "stop", "verdict", "running", "stale", "blockers", "areas"):
+for key in ("stage", "phase", "budget", "gate_kind", "stop", "verdict", "running", "stale", "blockers", "areas"):
     print(f"{key}={view[key] if view else None}")' "$1" "$2"
 }
 
@@ -45,11 +45,13 @@ out=$(pullman stamp --root "$T/missing" --phase review 2>&1)
 out=$(pullman stamp --root "$WT" 2>&1)
 [ $? = 2 ] && printf '%s' "$out" | contains -- "--phase is required" && pass "no --phase exits 2" ||
     fail "no --phase: $out"
+out=$(pullman stamp --root "$WT" --phase gate --gate-kind cloud 2>&1)
+[ $? = 2 ] && pass "a gate kind other than ci or local exits 2" || fail "--gate-kind cloud: $out"
 [ ! -e "$RECORD" ] && pass "and none of them writes a record" || fail "a refused stamp wrote $RECORD"
 
 section "the first stamp"
 
-pullman stamp --root "$WT" --phase review --budget 5 --pid $$ --scope "correctness x2" --areas correctness,tests
+pullman stamp --root "$WT" --phase review --budget 5 --gate-kind ci --pid $$ --scope "correctness x2" --areas correctness,tests
 rc=$?
 [ "$rc" = 0 ] && [ -f "$RECORD" ] && pass "it writes .pr-runs/<branch with / as __>.json" ||
     fail "exit $rc, record: $(ls -la "$WT/.pr-runs" 2>&1)"
@@ -71,16 +73,17 @@ want=$(PYTHONPATH="$BOARD" python3 -c 'import sys; from pullman.providers.worktr
     pass "through the shared info/exclude" || fail "exclude: $(cat "$MAIN/.git/info/exclude")"
 view=$(board_view "$WT" feat/x)
 printf '%s' "$view" | contains -Fx "running=True" && printf '%s' "$view" | contains -Fx "budget=5" &&
-    printf '%s' "$view" | contains -Fx "areas=['correctness', 'tests']" &&
-    pass "the board reads it as a live run with its budget and areas" || fail "board view: $view"
+    printf '%s' "$view" | contains -Fx "areas=['correctness', 'tests']" && printf '%s' "$view" | contains -Fx "gate_kind=ci" &&
+    pass "the board reads it as a live run with its budget, areas and CI gate" || fail "board view: $view"
 
 section "later stamps"
 
 started=$(field "$RECORD" started_at)
 sleep 1
 pullman stamp --root "$WT" --phase fix --cycle 2 --pid $$
-[ "$(field "$RECORD" budget)" = 5 ] && pass "a stamp without --budget keeps the recorded one" ||
-    fail "budget: $(field "$RECORD" budget)"
+[ "$(field "$RECORD" budget)" = 5 ] && [ "$(field "$RECORD" gate_kind)" = "'ci'" ] &&
+    pass "a stamp without --budget or --gate-kind keeps the recorded ones" ||
+    fail "budget: $(field "$RECORD" budget), gate_kind: $(field "$RECORD" gate_kind)"
 [ "$(field "$RECORD" started_at)" = "$started" ] && [ "$(field "$RECORD" updated_at)" != "$started" ] &&
     pass "it keeps the start time and moves the update time" || fail "times: $(cat "$RECORD")"
 [ "$(grep -cx '.pr-runs/' "$MAIN/.git/info/exclude")" = 1 ] && pass "and adds no second exclude line" ||
@@ -139,6 +142,13 @@ section "a result lasts for the rest of its run"
 
 pullman stamp --root "$WT" --clear
 pullman stamp --root "$WT" --phase review --pid $$ --scope "correctness x2" --areas correctness
+[ "$(field "$RECORD" gate_kind)" = None ] && board_view "$WT" feat/x | contains -Fx "gate_kind=local" &&
+    pass "a run that never names its gate kind reads as a local gate" ||
+    fail "gate_kind: $(field "$RECORD" gate_kind), board view: $(board_view "$WT" feat/x)"
+printf '{"gateKind": "ci"}' >"$T/result-ci.json"
+pullman stamp --root "$WT" --phase review --pid $$ --result "$T/result-ci.json"
+[ "$(field "$RECORD" gate_kind)" = "'ci'" ] && pass "a result's gateKind sets it" ||
+    fail "gate_kind: $(field "$RECORD" gate_kind)"
 pullman stamp --root "$WT" --phase verdict --pid $$ --result "$T/result.json"
 pullman stamp --root "$WT" --phase gate --pid $$
 [ "$(field "$RECORD" verdict)" = "'READY'" ] && [ "$(field "$RECORD" cycle)" = 3 ] &&
