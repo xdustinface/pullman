@@ -46,6 +46,7 @@ import os
 import subprocess
 import sys
 import time
+from urllib.parse import quote
 
 MAINTAINERS = {"OWNER", "MEMBER", "COLLABORATOR"}
 BODY_MAX = 6000
@@ -108,7 +109,8 @@ def clip(text, limit):
 
 
 def bot_check(repo, head, check):
-    runs = gh("api", f"repos/{repo}/commits/{head}/check-runs?check_name={check}&per_page=100")
+    name = quote(check, safe="")
+    runs = gh("api", f"repos/{repo}/commits/{head}/check-runs?check_name={name}&per_page=100")
     runs = runs.get("check_runs") or []
     if not runs:
         return None
