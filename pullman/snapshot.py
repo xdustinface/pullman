@@ -36,7 +36,6 @@ from .model import (
     LaneActivity,
     Panel,
     PullRequest,
-    VerdictSegment,
     find_pull,
     jsonable,
 )
@@ -430,16 +429,8 @@ class Board:
                 blocking=blocking,
             )
 
-        # The count, not the truncated list, and only active builds: parked
-        # daemons and remnants are not work happening outside the cap.
-        outside = (panels["processes"].data or {}).get("active_count") or 0
-        outside_level = (panels["processes"].data or {}).get("level") or "quiet"
         ready = [p for p in open_pulls if is_ready(p, self.cfg)]
-        green_not_ready = [p for p in open_pulls if p.bucket == "green" and p not in ready]
         lanes_data = panels["lanes"].data or {}
-        slots = lanes_data.get("slots") or []
-        waiters = [w for w in (lanes_data.get("waiters") or []) if w.alive and w.rank]
-        running = [s for s in slots if s.occupied and s.alive is not False]
 
         return jsonable(
             {
@@ -484,23 +475,7 @@ class Board:
                     ],
                 },
                 "panels": panels,
-                "summary": {
-                    "verdict": verdict_line(
-                        ready,
-                        green_not_ready,
-                        waiters,
-                        running,
-                        slots,
-                        outside,
-                        outside_level,
-                        extra_pools=[_pool_summary(panel) for panel in extra_lane_panels],
-                    ),
-                    "ready": [p.number for p in ready],
-                    "lanes_running": len(running),
-                    "lanes_total": len(slots),
-                    "waiting": len(waiters),
-                    "unslotted": outside,
-                },
+                "summary": {"ready": [p.number for p in ready]},
                 "worktrees": worktrees,
                 "pulls": pulls,
                 # Apart from `pulls`, so nothing steers, gates or readies someone else's work.
@@ -1325,56 +1300,3 @@ def is_ready(pull: PullRequest, cfg: BoardConfig) -> bool:
         return pull.review != "REVIEW_REQUIRED"
     behind = pull.behind_trunk
     return behind is not None and behind < (cfg.github.behind_warn if cfg.github else 25)
-
-
-def _pool_summary(panel: Panel) -> dict:
-    """Returns a further slots pool's busy, total and waiting counts."""
-    data = panel.data or {}
-    slots = data.get("slots") or []
-    waiters = [w for w in (data.get("waiters") or []) if w.alive and w.rank]
-    return {
-        "name": panel.title,
-        "busy": sum(1 for s in slots if s.occupied and s.alive is not False),
-        "total": len(slots),
-        "waiting": len(waiters),
-    }
-
-
-def verdict_line(
-    ready,
-    green_not_ready,
-    waiters,
-    running,
-    slots,
-    unslotted=0,
-    unslotted_level="quiet",
-    extra_pools=(),
-) -> list[VerdictSegment]:
-    """Returns the summary line: what is ready to merge and how the lanes are used."""
-    segments = [VerdictSegment("ok" if ready else "idle", len(ready), "ready to merge")]
-    if green_not_ready:
-        segments.append(VerdictSegment("warn", len(green_not_ready), "green but not mergeable"))
-    if waiters:
-        earliest = min(w.arrival for w in waiters if w.arrival is not None)
-        segments.append(VerdictSegment("warn", len(waiters), "waiting", "worst", earliest))
-    else:
-        segments.append(VerdictSegment("idle", None, "nobody is waiting"))
-    # Counts reserved lanes too, or a reserved-lane build reads as "4 of 3 running".
-    segments.append(VerdictSegment("accent", len(running), f"of {len(slots)} lanes running"))
-    # Active builds only, never parked daemons or leftovers. Loud only in alarm.
-    if unslotted:
-        tone = "bad" if unslotted_level == "alarm" else "idle"
-        segments.append(VerdictSegment(tone, unslotted, "building outside the cap"))
-    for pool in extra_pools:
-        if not pool["busy"] and not pool["waiting"]:
-            continue
-        waiting = pool["waiting"]
-        segments.append(
-            VerdictSegment(
-                "idle",
-                None,
-                f"{pool['busy']}/{pool['total']} {pool['name']} busy",
-                f"{waiting} waiting" if waiting else None,
-            )
-        )
-    return segments
