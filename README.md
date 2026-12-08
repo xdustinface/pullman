@@ -142,6 +142,8 @@ rebase = "/pullman:rebase {base}"
 fix = "/pullman:fix"
 ```
 
+The skills read the project's trunk and gate with `pullman context --json`, so they need a `pullman` command on your `PATH` (`pipx install ~/pullman` or the `bin/pullman` link above).
+
 The install is a copy. After you pull a new Pullman, run `claude plugin marketplace update pullman` and `claude plugin update pullman@pullman`.
 
 ## Security

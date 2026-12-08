@@ -45,7 +45,10 @@ Never default to the current directory without checking, and never leave it to t
 Run `pullman context --json` in the target worktree. It prints what the project's Pullman config says. Read `gate.run`, the command the board runs as this project's full check, and keep it as `GATE`.
 
 - `gate.run` is a command: that is the project's full gate.
-- `gate.run` is null, or `pullman` is not installed, or the command fails: there is no gate to run. Do not invent one from the files in the repo. Say in the report that no gate is configured, and that only the targeted checks ran.
+- `gate.run` is null: no gate is configured. Say so in the report, and that only the targeted checks ran.
+- `pullman` is not on `PATH`, or the command fails: the config could not be read. Say that in the report with the error, rather than claiming no gate exists, and that only the targeted checks ran.
+
+In both cases there is no gate to run. Do not invent one from the files in the repo.
 
 ### 4. Choose the findings
 
@@ -68,7 +71,7 @@ Spawn one general-purpose agent, on the most capable model available. Its workin
   - If a pre-push hook runs the same checks as `GATE`, the push is the gate. Do not run it first as well.
   - If a later step will run the gate anyway, such as a review loop or the board's own gate run, leave it to that step.
   - Otherwise, when `GATE` is set, run it once in the worktree after the last commit, in a login shell as the board does: `$SHELL -lc '<GATE>'`. Fix anything it finds in a follow-up commit.
-  - When `GATE` is not set, run only the targeted checks, and report that no gate is configured.
+  - When `GATE` is not set, run only the targeted checks, and report why: no gate is configured, or the config could not be read.
 - **Push after the last commit** with `git push`, so CI picks the fixes up. Stop at the last commit instead if the branch has no remote branch, or if the user or the repository says not to push without asking.
 
 ### 6. Report
@@ -82,7 +85,7 @@ Findings addressed: <N> of <total>
 Commits:
 <git log --oneline of the new commits>
 Pushed: <yes, to <remote>/<branch> | no, and why>
-Gate: <ran `<GATE>`: passed or failed | left to <the push hook or the later step> | no gate is configured>
+Gate: <ran `<GATE>`: passed or failed | left to <the push hook or the later step> | no gate is configured | config not read: <error>>
 Skipped: <findings the agent did not apply, each with a one-line reason>
 ```
 
