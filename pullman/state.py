@@ -212,12 +212,21 @@ def hold(
     path = Path(state_dir).expanduser() / LOCK_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError as exc:
-        holder = _read_holder(fd)
-        os.close(fd)
-        raise AlreadyRunning(Path(state_dir), holder) from exc
+    # `holder()` probes by taking this lock for a moment, so a refusal is tried
+    # again briefly before it counts. A restarted board would otherwise lose a race
+    # with a client polling for it.
+    deadline = time.monotonic() + 0.5
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError as exc:
+            if time.monotonic() < deadline:
+                time.sleep(0.02)
+                continue
+            holder = _read_holder(fd)
+            os.close(fd)
+            raise AlreadyRunning(Path(state_dir), holder) from exc
     # The file records the URL with its token. A lock file left by an earlier run
     # keeps its old mode, so it is set again.
     os.fchmod(fd, 0o600)
