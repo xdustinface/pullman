@@ -617,4 +617,16 @@ for bad in (lambda: driver.open(WORK, conversation="not-an-id"), lambda: driver.
     raise SystemExit("accepted a bad open")
 print("ok")'
 
+probe "the host runs the board's code even when the session directory holds a pullman package" '
+decoy = home / "decoy"
+(decoy / "pullman").mkdir(parents=True, exist_ok=True)
+(decoy / "pullman" / "__init__.py").write_text("")
+(decoy / "pullman" / "agenthost.py").write_text("raise SystemExit(3)\n")
+driver = ClaudeDriver("rocket-cl-6", **fake("turn"))
+driver.open(decoy)
+if agent_driver.load_meta("rocket-cl-6")["cwd"] != str(decoy) or driver.state() != "idle":
+    raise SystemExit("opened in " + repr(agent_driver.load_meta("rocket-cl-6")) + " as " + driver.state())
+driver.stop()
+print("ok")'
+
 finish

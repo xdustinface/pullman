@@ -822,7 +822,7 @@ class ClaudeDriver:
         argv = [
             *self.host_argv,
             *("--state-dir", str(todos.state_dir()), "--session", self.session),
-            *("--cwd", str(cwd), "--claude", json.dumps(self.claude)),
+            *("--cwd", str(cwd.absolute()), "--claude", json.dumps(self.claude)),
             *("--timeout", str(self.timeout)),
         ]
         if conversation:
@@ -843,7 +843,9 @@ class ClaudeDriver:
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
                     stderr=errors,
-                    cwd=cwd if cwd.is_dir() else None,
+                    # `python -m` puts its cwd ahead of `PYTHONPATH`, so a `pullman/` folder in
+                    # the session's directory would replace the board's package in the host.
+                    cwd=sock_path.parent,
                     env=env,
                     start_new_session=True,
                 )
