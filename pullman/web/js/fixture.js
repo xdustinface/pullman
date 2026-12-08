@@ -507,6 +507,10 @@ function makeFixture(calm) {
       why: "main moved underneath it. It cannot be merged until the conflict is resolved, and the gate has to run again after that.",
       since: ago(d(38)), meta: "feat(search): typo-tolerant search",
       command: "git -C " + wt("fuzzy-search") + " rebase origin/main", url: "#" },
+    { key: "prrun-feat/tenant-accounts", severity: "stuck", kind: "prrun", rank: 4,
+      title: "#401 converge stopped: its base moved and now conflicts with it",
+      why: "Rebase the branch onto its base and resolve the conflict, then start a fresh converge rather than resuming this one.",
+      since: ago(h(2) + m(20)), meta: null, command: null, url: "#" },
     { key: "lane-3", severity: "attention", kind: "lane", rank: 10,
       title: "Lane 3 is held by a process that is gone",
       why: "pid 31022 exited without releasing it. The next build to ask for a lane reclaims it automatically, so this only costs while nothing is building.",
@@ -724,7 +728,11 @@ function makeFixture(calm) {
     ],
     // What `/api/workflow` would answer. The invoice card opened #415, so it is drawn on that card.
     workflow_api: {
-      workflow: { 415: { work_session: "running" } },
+      workflow: {
+        415: { work_session: "running" },
+        401: { converge: { stage: "converge", stop: "base-conflict", running: false, stale: false,
+                           moved: false, at: ago(h(2) + m(20)) } },
+      },
       work_folded: { "3c4d5e6f7081": "415" },
       work_attention: { "2b3c4d5e6f70": ago(m(6)) },
       busy: [], pins: [],

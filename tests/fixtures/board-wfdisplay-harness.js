@@ -48,6 +48,25 @@ run("a contested converge is still named converge",
   { converge: { stage: "converge", stop: "not-converging", stale: false } },
   "converge contested — do not re-run");
 
+for (const [stop, label] of [
+  ["base-conflict", "converge stopped: conflicts with its base, rebase it"],
+  ["fix-failed", "converge stopped: fixer died, check the worktree"],
+  ["gate-failed", "converge stopped: gate agent died, check the worktree"],
+  ["verdict-failed", "converge stopped: verdict agent died, check the worktree"],
+])
+  run(`a ${stop} stop says what the reader does`,
+    { converge: { stage: "converge", stop, stale: false, moved: false } }, label);
+
+run("and keeps saying it over the dirty tree a dead agent leaves",
+  { converge: { stage: "converge", stop: "fix-failed", stale: true, moved: false,
+                stale_reason: "the worktree has uncommitted changes" } },
+  "converge stopped: fixer died, check the worktree");
+
+run("until the branch is committed past the stopped run",
+  { converge: { stage: "converge", stop: "fix-failed", stale: true, moved: true,
+                stale_reason: "the tree has moved since this run finished" } },
+  null);
+
 run("a pull request with nothing recorded raises nothing",
   { },
   null);

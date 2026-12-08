@@ -3398,6 +3398,48 @@ else
     fail "dead-run staleness: $OUT"
 fi
 
+section "a converge that stopped on a failure asks for a person"
+
+OUT=$(PYTHONPATH="$BOARD" python3 - <<'PROBE'
+import json, os, pathlib, tempfile
+from pullman import snapshot
+from pullman.providers import prruns
+
+wt = pathlib.Path(tempfile.mkdtemp())
+(wt / ".pr-runs").mkdir()
+
+def item(stop, tree_hash="aaaa", owner=None):
+    art = {"schema": 1, "branch": "feat/x", "stage": "converge", "stop": stop,
+           "owner_pid": owner, "tree_hash": "aaaa", "updated_at": "2026-07-25T14:05:00Z"}
+    (wt / ".pr-runs" / "feat__x.json").write_text(json.dumps(art))
+    run = prruns.load(str(wt), "feat/x", tree_hash)
+    found = snapshot.Board._pr_run_item(None, run, "#7", "feat/x", "https://example.invalid/7")
+    return found and (found.key, found.severity, found.rank, found.title, found.why, found.since > 0)
+
+for stop in ("base-conflict", "fix-failed", "gate-failed", "verdict-failed"):
+    print(stop, item(stop))
+print("dirty", item("fix-failed", tree_hash=None)[0])
+print("moved", item("fix-failed", tree_hash="bbbb"))
+print("rerun", item(None, owner=os.getpid()))
+print("ready", item("ready"))
+PROBE
+)
+expect() {
+    if printf '%s\n' "$OUT" | contains -xF "$1"; then pass "$2"; else fail "$2 (got: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
+}
+expect "base-conflict ('prrun-feat/x', 'stuck', 4, '#7 converge stopped: its base moved and now conflicts with it', 'Rebase the branch onto its base and resolve the conflict, then start a fresh converge rather than resuming this one.', True)" \
+    "a converge stopped on a base conflict says to rebase, as a stuck item"
+expect "fix-failed ('prrun-feat/x', 'attention', 7, '#7 converge stopped: its fixer agent died', 'The fixer may have left edits half made. Check the worktree before anything else, then start the converge again.', True)" \
+    "one whose fixer died says to check the worktree first"
+expect "gate-failed ('prrun-feat/x', 'attention', 7, '#7 converge stopped: its gate agent died', 'The gate may have stopped partway and left a partial run in the tree. Check the worktree before anything else, then start the converge again.', True)" \
+    "as does one whose gate agent died"
+expect "verdict-failed ('prrun-feat/x', 'attention', 7, '#7 converge stopped: its verdict agent died', 'No verdict came back, so the branch is not known to be ready. Check the worktree before anything else, then start the converge again.', True)" \
+    "and one whose verdict agent died"
+expect "dirty prrun-feat/x" "the item stays while the worktree holds uncommitted edits, which is what a dead agent leaves"
+expect "moved None" "and clears once the branch is committed past the stopped run"
+expect "rerun None" "or once a newer run is under way"
+expect "ready None" "a run that finished ready raises nothing"
+
 section "every pull request lands in exactly one column"
 
 if ! command -v node >/dev/null 2>&1; then

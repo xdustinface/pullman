@@ -85,6 +85,38 @@ CONVERSATION_FOLLOW_SECONDS = 10.0
 # free thread serves its stale value until one frees up.
 BACKGROUND_WORKERS = 8
 
+# Converge stops that only a person can clear: severity, rank, what happened and what to do.
+FAILED_STOPS = {
+    "base-conflict": (
+        "stuck",
+        4,
+        "its base moved and now conflicts with it",
+        "Rebase the branch onto its base and resolve the conflict, then start a fresh converge "
+        "rather than resuming this one.",
+    ),
+    "fix-failed": (
+        "attention",
+        7,
+        "its fixer agent died",
+        "The fixer may have left edits half made. Check the worktree before anything else, "
+        "then start the converge again.",
+    ),
+    "gate-failed": (
+        "attention",
+        7,
+        "its gate agent died",
+        "The gate may have stopped partway and left a partial run in the tree. Check the "
+        "worktree before anything else, then start the converge again.",
+    ),
+    "verdict-failed": (
+        "attention",
+        7,
+        "its verdict agent died",
+        "No verdict came back, so the branch is not known to be ready. Check the worktree "
+        "before anything else, then start the converge again.",
+    ),
+}
+
 
 class Board:
     """Owns the providers and the cache, and produces snapshots."""
@@ -1027,6 +1059,19 @@ class Board:
                 rank=9,
                 title=f"{label} converge spent {spent} short of ready",
                 why="approve more cycles in its session, or take the branch over",
+                since=at,
+                url=url,
+            )
+        failed = FAILED_STOPS.get(stop)
+        if failed and not run.get("moved"):
+            severity, rank, what, why = failed
+            return Item(
+                key=key,
+                severity=severity,
+                kind="prrun",
+                rank=rank,
+                title=f"{label} converge stopped: {what}",
+                why=why,
                 since=at,
                 url=url,
             )
