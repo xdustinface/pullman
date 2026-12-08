@@ -540,6 +540,8 @@ class CodexDriver(Emitter):
         ):
             raise AgentError(f"{model!r} is not a Codex model")
         self.model = model or None
+        with self._meta_lock:
+            self._save_meta()
 
     def set_mode(self, mode: dict) -> None:
         """Takes `approval_policy` and `sandbox`, applied from the next turn on."""
@@ -552,6 +554,8 @@ class CodexDriver(Emitter):
         if sandbox is not None and sandbox not in SANDBOXES:
             raise AgentError(f"unknown sandbox {sandbox!r}")
         self.mode = {key: value for key, value in mode.items() if value is not None}
+        with self._meta_lock:
+            self._save_meta()
 
     def models(self) -> list[dict]:
         self._connect(None)
@@ -659,11 +663,13 @@ class CodexDriver(Emitter):
 
     def _save_meta(self) -> None:
         """Records what a reattach needs. The caller holds `_meta_lock`."""
+        if self.thread is None:
+            return
         save_meta(
             self.session,
             {
                 "agent": self.agent,
-                "conversation": agents.CODEX_PREFIX + (self.thread or ""),
+                "conversation": agents.CODEX_PREFIX + self.thread,
                 "cwd": str(self.cwd) if self.cwd else None,
                 "model": self.model,
                 "mode": self.mode,

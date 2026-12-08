@@ -348,6 +348,11 @@ except AgentError:
     pass
 else:
     raise SystemExit("steered a turn that had ended")
+driver.set_model("codex")
+driver.set_mode({"sandbox": "read-only"})
+meta = agent_driver.load_meta("rocket-pr-7")
+if (meta["model"], meta["mode"], meta["conversation"]) != ("codex", {"sandbox": "read-only"}, "codex:" + TH):
+    raise SystemExit("a setting change was not saved: " + repr(meta))
 proc = driver._proc
 driver.stop()
 if driver.state() != "exited" or proc.poll() is None or of(driver, "state")[-1]["state"] != "exited":
