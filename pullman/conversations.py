@@ -280,7 +280,7 @@ def _prose(block: str) -> str:
     return text
 
 
-def _entry_text(obj: dict) -> tuple[str, str] | None:
+def entry_text(obj: dict) -> tuple[str, str] | None:
     """Returns `(role, text)` from an entry's text blocks only, else None."""
     role = obj.get("type")
     if role not in ("user", "assistant"):
@@ -553,7 +553,7 @@ def _claude_entries(cid: str) -> list[tuple[str, str]]:
     # Newest, if the id exists under several launch directories.
     path = max(matches, key=lambda p: p.stat().st_mtime if p.exists() else 0)
     try:
-        return [e for e in map(_entry_text, _records(path)) if e is not None]
+        return [e for e in map(entry_text, _records(path)) if e is not None]
     except OSError:
         return []
 

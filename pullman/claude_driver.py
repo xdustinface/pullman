@@ -642,23 +642,8 @@ class ClaudeSession(Emitter):
             return
         metas = message.get("tool_result_meta") or ()
         meta = next((m for m in metas if isinstance(m, dict) and m.get("id") == item), {})
-        if (meta.get("permission_decision") or {}).get("decision") == "reject":
-            status = "declined"
-        else:
-            status = "failed" if block.get("is_error") else "completed"
-        fields = {**tool, "status": status}
-        if tool["kind"] == "command":
-            output = _text_of(block.get("content"))
-            fields.update(
-                exit_code=0 if status == "completed" else _exit_code(output), output=output
-            )
-        elif tool["kind"] == "agent":
-            # The result also holds the agent's id and usage. Its `content` is the answer alone.
-            result = message.get("tool_use_result")
-            answer = result.get("content") if isinstance(result, dict) else None
-            output = _text_of(answer) if answer else _text_of(block.get("content"))
-            if output:
-                fields["output"] = output
+        decision = (meta.get("permission_decision") or {}).get("decision")
+        fields = _tool_end(tool, block, message.get("tool_use_result"), decision)
         self._emit("tool.end", turn=self.turn, item=item, **fields)
 
     def _on_result(self, message: dict) -> None:
@@ -790,6 +775,29 @@ class ClaudeSession(Emitter):
         else:
             return change
         return counted_change(change, diff)
+
+
+def _tool_end(tool: dict, block: dict, result, decision: str | None) -> dict:
+    """Returns the `tool.end` fields of `tool` from its `tool_result` block.
+
+    `result` is Claude's `tool_use_result` for the call, and `decision` the permission
+    decision on it.
+    """
+    if decision == "reject":
+        status = "declined"
+    else:
+        status = "failed" if block.get("is_error") else "completed"
+    fields = {**tool, "status": status}
+    if tool["kind"] == "command":
+        output = _text_of(block.get("content"))
+        fields.update(exit_code=0 if status == "completed" else _exit_code(output), output=output)
+    elif tool["kind"] == "agent":
+        # The result also holds the agent's id and usage. Its `content` is the answer alone.
+        answer = result.get("content") if isinstance(result, dict) else None
+        output = _text_of(answer) if answer else _text_of(block.get("content"))
+        if output:
+            fields["output"] = output
+    return fields
 
 
 def _readable(path: Path) -> str | None:
