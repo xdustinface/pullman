@@ -1,6 +1,7 @@
 """Device-pool leases: one `lease-<key>` file per lease, its line layout set by config.
 
-Line 1 is always the owner pid. Its liveness decides whether a lease is held or leaked.
+The owner pid is the line the `pid` field names, wherever it sits. Its liveness decides whether a
+lease is held or leaked. A lease with no readable `pid` is reported as malformed.
 """
 
 from __future__ import annotations
