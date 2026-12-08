@@ -163,6 +163,15 @@ class Drivers:
             "mode": meta.get("mode") or {},
         }
 
+    def root(self, session: str) -> int | None:
+        """Returns the pid at the root of the processes running `session`, or None.
+
+        Only a Claude session has processes of its own, under its host. Codex sessions share one
+        daemon.
+        """
+        driver = self.running(session)
+        return driver.host_pid() if isinstance(driver, ClaudeDriver) else None
+
     def launched(self, session: str) -> Path | None:
         """Returns the directory the conversation of `session` runs in, or None."""
         try:

@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import agents, attention, sessions, todos
+from .agent_driver import BUSY_STATES, is_number, last_turn
 from .providers import write_json
 from .providers.processes import subtree_pids
 
@@ -394,12 +395,15 @@ _LIMIT_TEXT = re.compile(r"you[’']ve (hit|reached) your\b.*\blimit\b", re.IGNO
 _limit_seen: dict[str, tuple[tuple[int, int], tuple[float, str] | None]] = {}
 
 
-def limit_hit(path: Path, agent: str = agents.CLAUDE) -> tuple[float, str] | None:
+def limit_hit(
+    path: Path, agent: str = agents.CLAUDE, log: bool = False
+) -> tuple[float, str] | None:
     """Returns when and how a usage limit cut the conversation off, or None.
 
-    `path` is a Claude transcript, or a Codex rollout when `agent` is Codex. Counts only when
-    the limit error is the conversation's last word, so an answer after it clears it.
-    Remembered per file until it changes.
+    `path` is a Claude transcript, or a Codex rollout when `agent` is Codex. With `log` it is a
+    driver session's event log, of either agent. Counts only when the limit error is the
+    conversation's last word, so an answer after it clears it. Remembered per file until it
+    changes.
     """
     try:
         stat = path.stat()
@@ -409,8 +413,12 @@ def limit_hit(path: Path, agent: str = agents.CLAUDE) -> tuple[float, str] | Non
     seen = _limit_seen.get(str(path))
     if seen is not None and seen[0] == key:
         return seen[1]
+    if log:
+        read = _driver_limit
+    else:
+        read = _last_codex_limit if agent == agents.CODEX else _last_limit_error
     try:
-        found = (_last_codex_limit if agent == agents.CODEX else _last_limit_error)(path)
+        found = read(path)
     except OSError:
         return None
     _limit_seen[str(path)] = (key, found)
@@ -445,6 +453,34 @@ def _last_limit_error(path: Path) -> tuple[float, str] | None:
             return None
         return at, text
     return None
+
+
+def _driver_limit(path: Path) -> tuple[float, str] | None:
+    """Returns when and how a usage limit ended a driver session's latest turn, or None.
+
+    Claude names its limit in the turn's error. Codex's wording cannot be relied on, so a failed
+    turn whose `usage` events show a window used up counts too.
+    """
+    events = last_turn(path)
+    end = next((e for e in reversed(events) if e.get("type") == "turn.end"), None)
+    if end is None or end.get("status") != "failed" or not is_number(end.get("at")):
+        return None
+    error = str(end.get("error") or "")
+    if _LIMIT_TEXT.match(error) or _used_up(events, end["at"]):
+        return float(end["at"]), error
+    return None
+
+
+def _used_up(events: list[dict], at: float) -> bool:
+    """Whether the last limits among `events` show a window full and not yet reset at `at`."""
+    limits = next((e["limits"] for e in reversed(events) if isinstance(e.get("limits"), dict)), {})
+    for window in limits.values():
+        if not isinstance(window, dict) or not is_number(window.get("used_percentage")):
+            continue
+        resets = window.get("resets_at")
+        if window["used_percentage"] >= 100 and not (is_number(resets) and resets <= at):
+            return True
+    return False
 
 
 # Rollout events that show a Codex conversation went on after an error.
@@ -638,6 +674,7 @@ def decide(
     at_rest: bool,
     stuck: bool = False,
     cut_off: bool = False,
+    state: str | None = None,
 ) -> tuple[str, str]:
     """Returns the verdict for one session still owed a move, and why in plain words.
 
@@ -645,6 +682,8 @@ def decide(
     A session a usage limit `cut_off` skips the reader, screen and settle checks: it is stalled
     until it moves, so whoever reads it is waiting for the move too. While it waits to continue
     automatically, its screen can read as working, and its agents died with the turn.
+    A driver session passes its driver's `state`, which says outright whether it works or waits
+    on a person, in place of its transcript and screen.
     """
     if ended or not running_claude:
         return DONE, "no Claude is running in it, so it starts afresh when opened"
@@ -658,15 +697,19 @@ def decide(
         return MOVE, ""
     if busy_below:
         return WAIT, "it is still running something in the background"
-    if turn_open is None:
+    if state is not None:
+        if state in BUSY_STATES:
+            return WAIT, BUSY_STATES[state]
+    elif turn_open is None:
         return WAIT, "its conversation could not be read, so whether it is mid-turn is unknown"
-    if turn_open:
+    elif turn_open:
         return WAIT, "it is in the middle of a turn"
-    ready, why = attention.ready_for_a_prompt(screen)
-    if not ready and not cut_off:
-        return WAIT, why
-    if typed_but_not_sent(screen):
-        return WAIT, "a prompt is typed into it but not sent"
+    else:
+        ready, why = attention.ready_for_a_prompt(screen)
+        if not ready and not cut_off:
+            return WAIT, why
+        if typed_but_not_sent(screen):
+            return WAIT, "a prompt is typed into it but not sent"
     if not at_rest and not cut_off:
         return WAIT, "it has only just finished"
     return MOVE, ""

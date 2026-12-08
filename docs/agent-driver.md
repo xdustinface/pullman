@@ -211,5 +211,6 @@ The control protocol is not documented as public. The first `system/init` lists 
 - `resume.ndjson`: resuming the conversation from `turn.ndjson` for one more turn.
 - `subagent.ndjson`: a subagent that reads a file, edits it and writes another, each edit approved, then a command in the conversation itself.
 - `skills.ndjson`: two turns, with a project skill added between them, which Claude reports in `system/commands_changed` during the second. The commands are replaced by a few of each kind.
+- `limit.ndjson`: a turn cut off by the weekly limit, its error ending the turn. It is made up after the limit entry of a terminal session's transcript, since a limit cannot be hit on demand.
 
 `tests/fixtures/claude-stream.py` is a stand-in `claude` that replays one of them. It can also refuse a resume, die once its script ends, leave out a capability or send a request the host does not handle.

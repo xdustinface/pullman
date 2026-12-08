@@ -27,6 +27,12 @@ from . import todos
 from .providers import UnreadableState, read_state, write_json
 
 STATES = ("working", "waiting_approval", "waiting_input", "idle", "exited", "error")
+# What a session is doing when it cannot be ended quietly, by its state.
+BUSY_STATES = {
+    "working": "it is working",
+    "waiting_approval": "it waits for an approval",
+    "waiting_input": "it waits for an answer",
+}
 EVENTS = (
     "state",
     "turn.start",
@@ -565,16 +571,28 @@ def start_child(argv: list[str], cwd: Path | None, env: dict | None = None) -> s
         raise AgentError(f"could not start {argv[0]}: {exc.strerror or exc}") from exc
 
 
+# How long a process that has exited may take to be read to the end of its stderr.
+LAST_WORDS_WAIT = 2.0
+
+
 def drain(proc: subprocess.Popen, lines: collections.deque) -> None:
-    """Keeps the last lines `proc` writes to stderr in `lines`, so its pipe never fills."""
-    for raw in proc.stderr:
-        lines.append(raw.decode(errors="replace"))
+    """Keeps the last lines `proc` writes to stderr in `lines`, so its pipe never fills.
+
+    Closes the pipe once read to its end, which tells `last_words` that every line is in.
+    """
+    with proc.stderr:
+        for raw in proc.stderr:
+            lines.append(raw.decode(errors="replace"))
 
 
 def last_words(proc: subprocess.Popen, lines: collections.deque, fallback: str) -> str:
     """Returns the last line `proc` wrote to stderr before it exited, or `fallback`."""
     with contextlib.suppress(subprocess.TimeoutExpired):
         proc.wait(timeout=1)
+    # `drain` runs on its own thread, so its last lines can land after the exit.
+    deadline = time.monotonic() + LAST_WORDS_WAIT
+    while not proc.stderr.closed and time.monotonic() < deadline:
+        time.sleep(0.01)
     said = next((line for line in reversed(lines) if line.strip()), "")
     return said.strip() or fallback
 

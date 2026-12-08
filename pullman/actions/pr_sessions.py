@@ -5,11 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from .. import account_moves, agents, attention, backends, sessions, settings, todos, workflow
-from ..agent_driver import AgentError
+from ..agent_driver import BUSY_STATES, AgentError
 from ..config import ActionsConfig, expand, template_fields
 from ..model import find_pull
 from .claude import (
     CLAUDE_BOOT_TIMEOUT,
+    Launch,
     _launch_command,
     _terminal_line,
     launch_driver,
@@ -55,14 +56,6 @@ RESUMABLE_KINDS = ("main", "review", "converge")
 # Live session kinds a merge is typed into, best first. The reviewing kinds
 # lead because their conversation already read the pull request.
 MERGE_HOSTS = ("converge", "review", "main")
-
-
-# What a driver session is doing when it cannot be ended quietly, by its state.
-DRIVER_BUSY = {
-    "working": "it is working",
-    "waiting_approval": "it waits for an approval",
-    "waiting_input": "it waits for an answer",
-}
 
 
 def merge_host_kind(pr: str, wanted: str, engine: object, drivers=None) -> str | None:
@@ -137,7 +130,7 @@ def refuse_busy_replace(
     name = sessions.session_name(pr, kind)
     driver = drivers.running(name) if drivers is not None else None
     if driver is not None:
-        why = DRIVER_BUSY.get(driver.state())
+        why = BUSY_STATES.get(driver.state())
         ok = why is None
     elif engine.exists(name):
         ok, why = attention.ready_for_a_prompt(engine.screen(name), session_agent(pr, kind))
@@ -435,13 +428,7 @@ def switch_view(
     if account_moves.is_moving(name):
         raise ActionError("the session is restarting on the new account, try again shortly", 409)
     refuse_busy_replace(pr, kind, engine, force, ending="move it", drivers=drivers)
-    home = todos.main_checkout(repo_root)
-    # A driver's saved directory outlives its process, so an exited driver still resumes there.
-    where = engine.launched(name)[0] if in_terminal else drivers.launched(name)
-    launch = plan_launch(pr, kind, where or home, False, home)
-    # A launch on any other id would start a new conversation rather than move this one.
-    if not launch.conversation or launch.conversation != workflow.claude_id(pr, kind):
-        raise ActionError("that session has no conversation to move yet", 409)
+    launch = resume_launch(repo_root, pr, kind, engine, drivers)
     holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)
     if holders:
         raise ActionError(
@@ -449,17 +436,47 @@ def switch_view(
             "so this one stays where it is",
             409,
         )
+    reopen(launch, view, engine, drivers)
+
+
+def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) -> Launch:
+    """Returns the launch that resumes the conversation of a session in the folder it ran in.
+
+    Refused when the session has no conversation to resume yet.
+    """
+    name = sessions.session_name(pr, kind)
+    home = todos.main_checkout(repo_root)
+    in_terminal = drivers.running(name) is None and engine.exists(name)
+    # A driver's saved directory outlives its process, so an exited driver still resumes there.
+    where = engine.launched(name)[0] if in_terminal else drivers.launched(name)
+    launch = plan_launch(pr, kind, where or home, False, home)
+    # A launch on any other id would start a new conversation rather than move this one.
+    if not launch.conversation or launch.conversation != workflow.claude_id(pr, kind):
+        raise ActionError("that session has no conversation to move yet", 409)
+    return launch
+
+
+def reopen(launch: Launch, view: str, engine: object, drivers) -> None:
+    """Ends whatever runs the session of `launch`, waits for it to be gone, then starts `launch`
+    in `view`. The new process reads the Claude login in force now."""
+    name = sessions.session_name(launch.pr, launch.kind)
     try:
-        if driver is not None:
-            drivers.end(name)
-        elif in_terminal:
+        if not drivers.end(name) and engine.exists(name):
             engine.kill_and_wait(name)
         if view == "agent":
             launch_driver(drivers, launch)
         else:
             command = _terminal_line(launch)
             _open_in_terminal(
-                pr, kind, launch.cwd, command, launch.record, False, None, None, engine
+                launch.pr,
+                launch.kind,
+                launch.cwd,
+                command,
+                launch.record,
+                False,
+                None,
+                None,
+                engine,
             )
     except (sessions.SessionError, AgentError) as exc:
         raise ActionError(f"the session could not be moved: {exc}", 409) from exc
@@ -469,7 +486,7 @@ def send_to_driver(driver, text: str) -> None:
     """Sends `text` to a driver session, added to the running turn when one runs."""
     if driver is None:
         raise ActionError("the session ended before the command could reach it", 409)
-    if driver.state() in DRIVER_BUSY:
+    if driver.state() in BUSY_STATES:
         driver.steer(text)
     else:
         driver.send(text)

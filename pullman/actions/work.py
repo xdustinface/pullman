@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .. import account_moves, agents, attention, backends, backlog, sessions, settings, todos
-from ..agent_driver import AgentError
+from ..agent_driver import BUSY_STATES, AgentError
 from .claude import (
     CLAUDE_BOOT_TIMEOUT,
     _brief,
@@ -20,7 +20,7 @@ from .claude import (
     session_agent,
 )
 from .common import ActionError, ActionResult
-from .pr_sessions import DRIVER_BUSY, opens_in_driver, park_sessions, send_to_driver
+from .pr_sessions import opens_in_driver, park_sessions, send_to_driver
 
 
 def _refuse_long_prompt(prompt: str) -> None:
@@ -360,8 +360,8 @@ def _backlog_run(subject: str, force: bool, drivers=None) -> ActionResult:
     name = backlog_session(subject)
     driver = drivers.running(name) if drivers is not None else None
     if driver is not None:
-        if not force and driver.state() in DRIVER_BUSY:
-            raise ActionError(f"the session is busy: {DRIVER_BUSY[driver.state()]}", 409)
+        if not force and driver.state() in BUSY_STATES:
+            raise ActionError(f"the session is busy: {BUSY_STATES[driver.state()]}", 409)
         try:
             send_to_driver(driver, queued[0]["prompt"])
         except AgentError as exc:

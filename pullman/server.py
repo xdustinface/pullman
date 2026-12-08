@@ -569,7 +569,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         board = self.server.board
         if board.accounts is None:
             raise ActionError("no Claude accounts are configured", 409)
-        result = account_action(board.accounts, payload)
+        result = account_action(board.accounts, payload, drivers=self.server.drivers)
         board.cache.expire("accounts")
         self._reply(result)
 
