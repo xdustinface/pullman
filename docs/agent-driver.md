@@ -45,7 +45,7 @@ Tool kinds are `command` (details `cwd`, and on `tool.end` also `exit_code` and 
 
 An `agent` tool call runs a subagent. Its `tool.end` may carry `output`, the subagent's answer. A tool event with `parent` is one of the subagent's own steps, and `parent` is the `item` of the `agent` call that started it. The page draws those steps inside that call's block. Neither driver sends `parent` yet.
 
-Approval kinds are `command` (details `cwd`), `file_change` (detail `grant_root` from Codex, `changes` from Claude), `permissions` (detail `permissions`, as the agent asked for them) and `question` (detail `questions`, each `{id, header, question, options, other, secret}`, and `multiple` from Claude when more than one option may be picked). `choices` lists the decisions the agent offers, from `accept`, `accept_session`, `decline` and `cancel`.
+Approval kinds are `command` (details `cwd`), `file_change` (detail `grant_root` from Codex, `changes` from Claude), `permissions` (detail `permissions`, as the agent asked for them) and `question` (detail `questions`, each `{id, header, question, options, other, secret}`, with `options` a list of label strings, and `multiple` from Claude when more than one option may be picked). `choices` lists the decisions the agent offers, from `accept`, `accept_session`, `decline` and `cancel`.
 
 ## Commands from the page
 

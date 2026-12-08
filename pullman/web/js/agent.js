@@ -379,6 +379,9 @@ function agentQuestion(r) {
   return i < 0 ? null : { q: qs[i], i, of: qs.length };
 }
 
+/* An option's label. The Codex driver sends each option as a plain string. */
+const agentOptLabel = o => (typeof o === "string" ? o : (o || {}).label);
+
 const AGENT_REQ_LABEL = { command: "Run", file_change: "Edit", permissions: "Permission" };
 const agentKeycap = k => `<span class="kbd">${esc(k)}</span>`;
 
@@ -395,7 +398,7 @@ function agentBarRow(r, i, m, spec, focused, said) {
     const at = agentQuestion(r);
     const q = at ? at.q : {};
     const opts = (q.options || []).map((o, k) => `<button class="rbtn opt" data-agact="answer" data-req="${esc(r.request)}"`
-      + ` data-opt="${k}" title="${esc(o.description || "")}">${k < 9 ? agentKeycap(k + 1) : ""}${esc(o.label)}</button>`).join("");
+      + ` data-opt="${k}" title="${esc((o && o.description) || "")}">${k < 9 ? agentKeycap(k + 1) : ""}${esc(agentOptLabel(o))}</button>`).join("");
     const own = q.other !== false || !(q.options || []).length
       ? `<input data-agother="${esc(r.request)}" type="${q.secret ? "password" : "text"}" placeholder="Or your own answer (o)">` : "";
     what = `<span class="q">${mdInline(q.question || r.title || "")}${at && at.of > 1 ? ` <span class="t-faint">${at.i + 1} of ${at.of}</span>` : ""}</span>`
@@ -635,7 +638,7 @@ function agentAct(act, data = {}) {
   } else if (act === "answer" && r && r.decision === undefined) {
     const at = agentQuestion(r);
     const opt = at && (at.q.options || [])[Number(data.opt)];
-    if (opt) agentAnswer(r, opt.label);
+    if (opt) agentAnswer(r, agentOptLabel(opt));
   } else if (act === "other" && r && r.decision === undefined && String(data.text || "").trim()) {
     agentAnswer(r, String(data.text).trim());
   } else if (act === "interrupt" && AGENT_BUSY.has(v.m.state)) {

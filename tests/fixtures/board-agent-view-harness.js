@@ -240,6 +240,18 @@ check("one answer of two sends nothing yet", !sent.length && text(bar()).include
 agentAct("other", { req: "r9", text: "rocket" });
 check("the last answer sends them all", JSON.stringify(sent.pop()) === '{"command":"approve","request":"r9","decision":"accept","answers":{"q1":"30s","q2":"rocket"}}');
 
+// Codex sends each option as a plain string.
+SEQ = 0;
+v = mount("codex", [
+  E("turn.start", { turn: "s" }),
+  E("approval.request", { request: "r8", turn: "s", item: "s1", kind: "question", choices: ["accept", "decline"],
+    questions: [{ id: "q1", header: "Pick", question: "Which?", options: ["red", "blue"], other: false, secret: false }] }),
+  E("state", { state: "waiting_input" }),
+]);
+check("plain string options show as their labels", text(bar()).includes("Which? 1 red 2 blue"), text(bar()));
+check("a plain string option answers with itself",
+  key("2") && JSON.stringify(sent.pop()) === '{"command":"approve","request":"r8","decision":"accept","answers":{"q1":"blue"}}');
+
 // --- queue for Claude, steer for Codex -------------------------------------------
 SEQ = 0;
 const idle = [E("turn.start", { turn: "i" }), E("turn.end", { turn: "i", status: "completed" }), E("state", { state: "idle" })];
