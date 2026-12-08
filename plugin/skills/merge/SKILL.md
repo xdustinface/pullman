@@ -112,7 +112,7 @@ A fetch moves `origin/<baseRefName>` but not the local branch.
 
 ## Step 10: Rebase the stacked pull requests
 
-Each retargeted pull request still carries the merged branch's commits. For each, run `/pullman:rebase <baseRefName> <child branch>`, which verifies its replay and pushes with a lease. If it stops on a conflict it cannot resolve, or its verification finds problems, leave that pull request for the user and move on.
+Each retargeted pull request still carries the merged branch's commits. A squash or rebase merge rewrote them, so a plain rebase would replay them again. For each, run `/pullman:rebase <baseRefName> <child branch> --upstream <headRefOid>`, which replays only the child's own commits, verifies the replay and pushes with a lease. If it stops on a conflict it cannot resolve, or its verification finds problems, leave that pull request for the user and move on.
 
 ## Step 11: Remove the worktree and the local branch
 
