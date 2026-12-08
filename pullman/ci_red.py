@@ -3,6 +3,7 @@
 Each workflow whose latest finished push run on the trunk failed is one open claim.
 The claim closes by itself once a later run of that workflow passes, so it keeps no
 record and nothing needs resolving. A cancelled or skipped run decides nothing.
+A re-run still going counts as the attempt it repeats, so starting one keeps the claim open.
 
 A single failed run is `suspected`, since it may be a flake. It is `confirmed` once
 two runs in a row failed, or a re-run of the failed jobs failed again.
@@ -49,6 +50,22 @@ def _epoch(stamp: str) -> float:
 
 def claim_id(workflow: str) -> str:
     return "ci-" + (re.sub(r"[^a-z0-9]+", "-", workflow.lower()).strip("-") or "workflow")
+
+
+def finished_attempt(repo: str, run: dict) -> dict:
+    """The run as of its last finished attempt. `gh run list` shows only the latest one."""
+    attempt = int(run.get("attempt") or 1)
+    if run.get("status") == "completed" or attempt < 2:
+        return run
+    path = f"repos/{{owner}}/{{repo}}/actions/runs/{run['databaseId']}/attempts/{attempt - 1}"
+    prior = json.loads(gh(repo, "api", path))
+    return {
+        **run,
+        "status": prior.get("status"),
+        "conclusion": prior.get("conclusion"),
+        "attempt": attempt - 1,
+        "updatedAt": prior.get("updated_at") or run.get("updatedAt"),
+    }
 
 
 def red_streaks(runs: list[dict]) -> dict[str, list[dict]]:
@@ -107,9 +124,22 @@ def read_claims(repo: str) -> tuple[str, list[dict]]:
         "--json",
         RUN_FIELDS,
     )
+    runs = [finished_attempt(repo, run) for run in json.loads(raw)]
     claims = []
-    for workflow, streak in sorted(red_streaks(json.loads(raw)).items()):
-        jobs = json.loads(gh(repo, "run", "view", str(streak[0]["databaseId"]), "--json", "jobs"))
+    for workflow, streak in sorted(red_streaks(runs).items()):
+        latest = streak[0]
+        jobs = json.loads(
+            gh(
+                repo,
+                "run",
+                "view",
+                str(latest["databaseId"]),
+                "--attempt",
+                str(latest.get("attempt") or 1),
+                "--json",
+                "jobs",
+            )
+        )
         failed = [j["name"] for j in jobs.get("jobs") or [] if j.get("conclusion") in RED]
         claims.append(claim(workflow, streak, failed))
     return trunk, claims

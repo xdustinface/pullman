@@ -140,7 +140,7 @@ expect "ownerless False False" "a claim with no owner session, as CI's are, says
 
 echo "== the built-in script reads GitHub CI =="
 mkdir -p "$WORK/bin"
-# Answers the three reads from the files the test writes, logs every call, and fails on demand.
+# Answers the four reads from the files the test writes, logs every call, and fails on demand.
 cat >"$WORK/bin/gh" <<'PY'
 #!/usr/bin/env python3
 import json, os, sys
@@ -155,6 +155,10 @@ elif args[:2] == ["run", "list"]:
     print(open(os.environ["FAKE_RUNS"]).read())
 elif args[:2] == ["run", "view"]:
     print(json.dumps({"jobs": json.load(open(os.environ["FAKE_JOBS"])).get(args[2], [])}))
+elif args[0] == "api":
+    attempt = int(args[1].rsplit("/", 1)[1])
+    print(json.dumps({"status": "completed", "conclusion": "failure", "run_attempt": attempt,
+                      "updated_at": "2026-12-07T10:20:00Z"}))
 elif args[:2] != ["run", "rerun"]:
     sys.exit(f"unexpected gh {args}")
 PY
@@ -199,6 +203,9 @@ print("pending", [brief(c) for c in claims([
     run(5, "CI", "", 30, status="in_progress"), run(4, "CI", "cancelled", 20), run(3, "CI", "failure", 10)])])
 print("workflows", [brief(c) for c in claims([
     run(6, "Tauri shell", "failure", 30), run(5, "CI", "success", 20), run(4, "CI", "failure", 10)])])
+print("rerunning", [brief(c) for c in claims([
+    run(8, "CI", "", 10, attempt=2, status="in_progress"), run(7, "CI", "success", 5)])],
+    "run view 8 --attempt 1 --json jobs" in (work / "gh.log").read_text())
 print("text", ci("list", runs=[run(7, "CI", "success", 10)]).stdout.strip())
 
 os.environ["FAKE_GH_FAIL"] = "1"
@@ -220,6 +227,7 @@ expect "two ci-ci:confirmed:3:3 True True" "failed runs in a row confirm it, dat
 expect "rerun ['ci-ci:confirmed:1:4']" "a failed re-run confirms it too"
 expect "pending ['ci-ci:suspected:1:3']" "a run still going or cancelled decides nothing, so the last finished one does"
 expect "workflows ['ci-tauri-shell:suspected:1:6']" "each workflow is judged on its own runs"
+expect "rerunning ['ci-ci:suspected:1:8'] True" "a re-run still going keeps the claim open, as the failed attempt it repeats"
 expect "text main is green" "the plain listing says the trunk is green"
 expect "gh down 1 True True" "a failed read exits non-zero, so the board never reads it as no claims"
 expect "show 0 True" "show names the run and how to read its failed logs"
