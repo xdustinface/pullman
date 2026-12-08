@@ -1,0 +1,70 @@
+#!/bin/bash
+
+# Answer "would this branch still merge into its base right now?"
+#
+# Converge reviews, fixes and gates one tree. When the base moves underneath it
+# and starts conflicting, every later step works on a tree the conflict
+# resolution is about to rewrite: the review reads code that will change, the
+# fixer commits onto it, and the gate verifies a tree that will never merge. So
+# the loop runs this between steps and stops the moment it says CONFLICT.
+#
+# It fetches the base first, because every worktree shares one `.git` and the
+# remote-tracking ref is only as fresh as whatever last fetched it. The check
+# itself is `git merge-tree --write-tree`, which merges in the object store
+# alone: no checkout, no index, no HEAD move, so it is safe beside a fixer that
+# is mid-commit in the same worktree.
+#
+# Only a real conflict counts. A branch merely behind its base is brought
+# current when converge launches, and stopping mid-run for every base commit
+# would throw away reviews that are still valid.
+#
+# Exit 0 = merges cleanly, 1 = conflicts (files listed), 2 = could not tell.
+# Exit 2 is deliberately not a conflict: a flaky fetch must never stop a run.
+
+set -uo pipefail
+
+ROOT=""
+BASE=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        # `shift 2` with one word left shifts nothing and fails, so a trailing
+        # flag with no value would spin this loop forever. Shift what is there,
+        # and the empty value is refused below like an absent flag.
+        --root) ROOT="${2:-}"; shift $(($# < 2 ? 1 : 2)) ;;
+        --base) BASE="${2:-}"; shift $(($# < 2 ? 1 : 2)) ;;
+        -h|--help)
+            echo "usage: converge-base-check.sh --root <worktree> --base <ref>"
+            exit 0 ;;
+        *) echo "base-check: unknown argument: $1" >&2; exit 2 ;;
+    esac
+done
+
+unknown() { echo "base-check: unknown — $1"; exit 2; }
+
+[ -n "$ROOT" ] || unknown "--root is required"
+[ -n "$BASE" ] || unknown "--base is required"
+[ -d "$ROOT" ] || unknown "no such directory: $ROOT"
+
+git() { command git -C "$ROOT" "$@"; }
+
+remote="${BASE%%/*}"
+if [ "$remote" != "$BASE" ] && git remote | grep -qxF "$remote"; then
+    git fetch --quiet "$remote" "${BASE#*/}" 2>/dev/null ||
+        echo "base-check: fetch of $BASE failed, checking against the last fetched copy"
+fi
+
+git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null || unknown "$BASE does not resolve to a commit"
+
+out="$(git merge-tree --write-tree --name-only --no-messages "$BASE" HEAD 2>&1)"
+case $? in
+    0)
+        echo "base-check: clean — HEAD merges into $BASE without conflicts"
+        exit 0 ;;
+    1)
+        echo "base-check: CONFLICT — HEAD no longer merges into $BASE"
+        printf '%s\n' "$out" | tail -n +2 | awk 'NF && !seen[$0]++ { print "conflict: " $0 }'
+        exit 1 ;;
+    *)
+        unknown "git merge-tree failed: $(printf '%s' "$out" | head -1)" ;;
+esac

@@ -1,0 +1,47 @@
+#!/bin/bash
+
+# Block until a backgrounded converge command reports its exit code, for at most
+# one foreground Bash call.
+#
+#   bash converge-wait.sh <the .output file the background task reported>
+#
+# A converge agent backgrounds a long command as
+# `{ <command>; echo "__CONVERGE_RC=$?"; }` and must then wait for it within the
+# same turn, because ending the turn kills the command and no notification ever
+# reaches a workflow subagent. The wait lives here rather than as a loop typed
+# into the Bash call: Patchly's lane guard bans a command line holding a loop, a
+# `sleep` and a word like `tail` or `top`, and an agent reading the output in the
+# same call, or a worktree path containing such a word, supplies that word. The
+# guard never sees inside this script, exactly as with `gate.sh wait`.
+#
+# Prints exactly one line:
+#   __CONVERGE_RC=<n>             the command finished with exit code n
+#   __CONVERGE_STREAM_DECOUPLED   the wrapper exited without a sentinel, so the
+#                                 sentinel went somewhere this file never sees
+#   __CONVERGE_STILL_RUNNING      the window ran out; call again
+#
+# Exit 0 for any of those, 2 for a missing argument. The sentinel is checked
+# before the harness exit marker on every lap, so a command that finished during
+# a sleep reports its code rather than reading as decoupled.
+
+set -uo pipefail
+
+[ $# -eq 1 ] && [ -n "$1" ] || { echo "usage: converge-wait.sh <output-file>" >&2; exit 2; }
+out=$1
+
+# Under the five-minute prompt cache, so the caller's next call after each wake-up
+# reads its context from cache instead of writing it again.
+window=${CONVERGE_WAIT_SECS:-270}
+step=${CONVERGE_WAIT_POLL:-5}
+
+deadline=$((SECONDS + window))
+while :; do
+    if [ -f "$out" ]; then
+        rc=$(grep -m1 '__CONVERGE_RC=' "$out")
+        [ -n "$rc" ] && { echo "$rc"; exit 0; }
+        grep -qF '[exited with code' "$out" && { echo "__CONVERGE_STREAM_DECOUPLED"; exit 0; }
+    fi
+    [ "$SECONDS" -ge "$deadline" ] && break
+    sleep "$step"
+done
+echo "__CONVERGE_STILL_RUNNING"

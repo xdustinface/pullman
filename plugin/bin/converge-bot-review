@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""Read a review bot's verdict on a pull request's head, and the review items still open.
+
+    converge-bot-review.py --repo <owner/name> --pr <n> --bot <login> --check <check name>
+                           [--also <login>]... [--root <worktree>] [--wait <seconds>] [--requested]
+                           [--open-items]
+
+Prints one JSON object:
+
+    state    waiting | missing | approved | changes | held | absent | unpushed
+    head     the pull request's head commit on GitHub
+    draft    whether the pull request is a draft
+    check    {"status", "conclusion"} of the bot's check run on the head, or null
+    viewer   the login `gh` is authenticated as
+    items    the open review items, each {key, source, author, kind, id, url, path, line, body, replies}
+
+The bot's state comes from its check run on the head and nothing else, so no review text is ever
+matched. `waiting` is a check run still going. `missing` is no check run on the head yet. `absent`
+is one that ended without a review (cancelled, skipped, timed out). `unpushed` means the local
+worktree's HEAD is not the head on GitHub.
+
+Items are read whatever the state. `source` is `bot` for the waited-on bot, `also` for a bot read
+when it has spoken but never waited for, and `maintainer` for a person with write access to the
+repository who is neither the pull request's author nor the viewer. A thread counts while it is
+unresolved, not outdated, and its last comment is not the viewer's or the author's, so a thread
+already answered drops out. A review body counts when it carries text: the bot's on the head
+(unless it approved), an `also` bot's latest on the head, and each maintainer's latest unless the
+viewer commented on the pull request after it. Until the bot's check on the head has concluded with
+a review, the bot's latest review body from an earlier head counts too when it has none on the head,
+since a new head does not answer it.
+
+With `--wait`, polls until the state is no longer `waiting`, or `missing` on a ready pull request,
+or `unpushed`, for at most that many seconds, then prints the last reading. A draft that has no
+check run is not waited on: a bot that skips drafts would never start one. `--requested` says
+the bot was just asked to review, so a missing check run or one that ended unreviewed is waited
+through as well, on a draft too, until the bot's new run replaces it. `--open-items` stops the wait
+as soon as any item is open, whatever the state, unless it is `unpushed`.
+
+Exit 0 with the JSON, 1 when GitHub could not be read, 2 on bad arguments.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+
+MAINTAINERS = {"OWNER", "MEMBER", "COLLABORATOR"}
+BODY_MAX = 6000
+REPLY_MAX = 1500
+POLL = float(os.environ.get("CONVERGE_BOT_POLL", "30"))
+
+QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  viewer { login }
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      isDraft
+      headRefOid
+      author { login }
+      reviewThreads(first: 100) {
+        nodes {
+          id isResolved isOutdated path line originalLine
+          comments(first: 50) {
+            nodes { author { login __typename } authorAssociation body url createdAt }
+          }
+        }
+      }
+      reviews(last: 100) {
+        nodes {
+          databaseId state body url submittedAt
+          author { login __typename }
+          authorAssociation
+          commit { oid }
+        }
+      }
+      comments(last: 100) {
+        nodes { author { login } createdAt }
+      }
+    }
+  }
+}
+"""
+
+ENDED_UNREVIEWED = {"cancelled", "skipped", "stale", "timed_out", "startup_failure"}
+REVIEWED = {"approved", "changes", "held"}
+
+
+def gh(*argv):
+    done = subprocess.run(["gh", *argv], capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise RuntimeError(done.stderr.strip() or f"gh {argv[0]} exited {done.returncode}")
+    return json.loads(done.stdout)
+
+
+def login(actor):
+    name = (actor or {}).get("login") or ""
+    return name.removesuffix("[bot]")
+
+
+def clip(text, limit):
+    text = (text or "").strip()
+    return text if len(text) <= limit else text[:limit] + " [...]"
+
+
+def bot_check(repo, head, check):
+    runs = gh("api", f"repos/{repo}/commits/{head}/check-runs?check_name={check}&per_page=100")
+    runs = runs.get("check_runs") or []
+    if not runs:
+        return None
+    last = max(runs, key=lambda r: (r.get("started_at") or "", r.get("id") or 0))
+    return {"status": last.get("status"), "conclusion": last.get("conclusion")}
+
+
+def state_of(check):
+    if check is None:
+        return "missing"
+    if check["status"] != "completed":
+        return "waiting"
+    conclusion = check["conclusion"] or ""
+    if conclusion == "success":
+        return "approved"
+    if conclusion == "neutral":
+        return "held"
+    if conclusion in ENDED_UNREVIEWED:
+        return "absent"
+    return "changes"
+
+
+def items_of(pull, viewer, bot, also, state):
+    author = login(pull.get("author"))
+    head = pull["headRefOid"]
+    answered_by = {viewer, author}
+
+    def source(actor, association):
+        who = login(actor)
+        if who == bot:
+            return "bot"
+        if who in also:
+            return "also"
+        if (actor or {}).get("__typename") == "User" and association in MAINTAINERS and who not in answered_by:
+            return "maintainer"
+        return None
+
+    out = []
+    for thread in pull["reviewThreads"]["nodes"]:
+        comments = thread["comments"]["nodes"]
+        if thread["isResolved"] or thread["isOutdated"] or not comments:
+            continue
+        first = comments[0]
+        src = source(first.get("author"), first.get("authorAssociation"))
+        if not src or login(comments[-1].get("author")) in answered_by:
+            continue
+        out.append(
+            {
+                "key": "thread:" + thread["id"],
+                "source": src,
+                "author": login(first.get("author")),
+                "kind": "thread",
+                "id": thread["id"],
+                "url": first.get("url"),
+                "path": thread.get("path"),
+                "line": thread.get("line") or thread.get("originalLine"),
+                "body": clip(first.get("body"), BODY_MAX),
+                "replies": [
+                    {"author": login(c.get("author")), "body": clip(c.get("body"), REPLY_MAX)} for c in comments[1:]
+                ],
+            }
+        )
+
+    viewer_said = max(
+        (c.get("createdAt") or "" for c in pull["comments"]["nodes"] if login(c.get("author")) == viewer),
+        default="",
+    )
+    latest = {}
+    earlier = None
+    for review in pull["reviews"]["nodes"]:
+        src = source(review.get("author"), review.get("authorAssociation"))
+        if not src or not (review.get("body") or "").strip():
+            continue
+        on_head = (review.get("commit") or {}).get("oid") == head
+        if src == "bot" and not on_head and state not in REVIEWED:
+            earlier = review
+        if src == "bot" and (state == "approved" or not on_head):
+            continue
+        if src == "also" and not on_head:
+            continue
+        if src == "maintainer" and (
+            review["state"] not in ("CHANGES_REQUESTED", "COMMENTED") or (review.get("submittedAt") or "") < viewer_said
+        ):
+            continue
+        if src == "bot":
+            latest[("bot", review["databaseId"])] = review
+        else:
+            latest[(src, login(review.get("author")))] = review
+    if earlier and not any(src == "bot" for src, _ in latest):
+        latest[("bot", earlier["databaseId"])] = earlier
+    for (src, _), review in latest.items():
+        out.append(
+            {
+                "key": "review:" + str(review["databaseId"]),
+                "source": src,
+                "author": login(review.get("author")),
+                "kind": "review",
+                "id": review["databaseId"],
+                "url": review.get("url"),
+                "path": None,
+                "line": None,
+                "body": clip(review.get("body"), BODY_MAX),
+                "replies": [],
+            }
+        )
+    return out
+
+
+def local_head(root):
+    done = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def read(args):
+    owner, name = args.repo.split("/", 1)
+    data = gh(
+        "api",
+        "graphql",
+        "-f",
+        "query=" + QUERY,
+        "-f",
+        "owner=" + owner,
+        "-f",
+        "name=" + name,
+        "-F",
+        f"number={args.pr}",
+    )["data"]
+    pull = data["repository"]["pullRequest"]
+    viewer = data["viewer"]["login"]
+    head = pull["headRefOid"]
+    check = bot_check(args.repo, head, args.check)
+    state = state_of(check)
+    if args.root and local_head(args.root) not in (None, head):
+        state = "unpushed"
+    return {
+        "state": state,
+        "head": head,
+        "draft": bool(pull["isDraft"]),
+        "check": check,
+        "viewer": viewer,
+        "items": items_of(pull, viewer, args.bot, set(args.also), state),
+    }
+
+
+def settled(reading, requested, open_items):
+    if open_items and reading["items"] and reading["state"] != "unpushed":
+        return True
+    if reading["state"] in ("waiting", "unpushed"):
+        return False
+    if requested and reading["state"] in ("missing", "absent"):
+        return False
+    return not (reading["state"] == "missing" and not reading["draft"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--pr", required=True, type=int)
+    parser.add_argument("--bot", required=True)
+    parser.add_argument("--check", required=True)
+    parser.add_argument("--also", action="append", default=[])
+    parser.add_argument("--root")
+    parser.add_argument("--wait", type=float, default=0)
+    parser.add_argument("--requested", action="store_true")
+    parser.add_argument("--open-items", action="store_true")
+    args = parser.parse_args()
+    if "/" not in args.repo:
+        parser.error("--repo must be owner/name")
+
+    deadline = time.monotonic() + args.wait
+    while True:
+        try:
+            reading = read(args)
+        except (RuntimeError, KeyError, TypeError, ValueError) as err:
+            print(f"converge-bot-review: {err}", file=sys.stderr)
+            return 1
+        if settled(reading, args.requested, args.open_items) or time.monotonic() + POLL > deadline:
+            print(json.dumps(reading))
+            return 0
+        time.sleep(POLL)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
