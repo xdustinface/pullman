@@ -678,8 +678,10 @@ def restart_board(args: argparse.Namespace) -> int:
             _say(f"no board named {cfg.name} is running, so there is nothing to restart")
             return NO_BOARD
         ok, text = _post(held["url"], "/api/restart", body)
-        if not ok and _reply_field(text, "retry") is True:
-            # Another restart got there first. Ask again once that one is back.
+        reply = _reply(text)
+        if not ok and (reply is None or reply.get("retry") is True):
+            # Another restart got there first, and its exec drops a request still in flight
+            # without a reply. Ask again once that one is back.
             held = _await_board(state_dir, deadline, newer_than=held.get("started_at"))
             if held is not None:
                 ok, text = _post(held["url"], "/api/restart", body)
@@ -715,13 +717,18 @@ def _await_board(state_dir: Path, deadline: float, newer_than: object = None) ->
         time.sleep(0.2)
 
 
-def _reply_field(text: str, key: str) -> object:
-    """Returns `key` from the board's JSON reply, or None."""
+def _reply(text: str) -> dict | None:
+    """Returns the board's JSON reply, or None when it sent none."""
     try:
         reply = json.loads(text)
     except ValueError:
         return None
-    return reply.get(key) if isinstance(reply, dict) else None
+    return reply if isinstance(reply, dict) else None
+
+
+def _reply_field(text: str, key: str) -> object:
+    """Returns `key` from the board's JSON reply, or None."""
+    return (_reply(text) or {}).get(key)
 
 
 # -- request ------------------------------------------------------------------
