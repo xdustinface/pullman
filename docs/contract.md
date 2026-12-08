@@ -102,7 +102,7 @@ A fresh `READY` or `ADDRESS_FIRST` verdict in a finished record stands in for th
 
 | Stop | What the board does |
 |------|---------------------|
-| `ready` | Nothing beyond showing it. The `verdict` says whether the branch is ready, not the stop |
+| `ready` | Shows beside the review tick how many review areas the run covered: all of them, `k of N`, or that the scope was not recorded. The `verdict` says whether the branch is ready, not the stop |
 | `needs-input` | Flags the card: the run waits on a decision. The first `needs_input` question is shown |
 | `needs-approval` | Flags the card: the run spent its cycle budget short of `READY` |
 | `not-converging` | Flags the card as stuck: a blocker survived a fix, so running again will not settle it. The first blocker is shown |
