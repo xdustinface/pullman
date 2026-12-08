@@ -282,7 +282,8 @@ def move_in_background(
             if driven:
                 driver = server.drivers.running(sess.name)
                 # A turn may have started since the verdict, as a background task's notice does.
-                if driver is None or driver.state() in BUSY_STATES:
+                # A stuck session moves whatever its state, as `decide` judged it.
+                if driver is None or (driver.state() in BUSY_STATES and not stuck):
                     return
                 launch = resume_launch(repo_root, sess.pr, sess.kind, engine, server.drivers)
                 reopen(launch, "agent", engine, server.drivers)

@@ -2267,6 +2267,15 @@ print('then', moved, [r[0] for r in reopened], sorted(m.pending()['sessions']), 
 stubs['rocket-pr-3'].now = 'idle'
 poll()
 print('idle', [r[0] for r in reopened][-1], stubs['rocket-pr-3'].sent)
+# A driver left waiting on an approval since before the login ended is stuck. It moves anyway,
+# and the session at rest behind it moves next.
+before = len(reopened)
+m.owe_restart(['rocket-pr-3', 'rocket-pr-6'], login_at=6000.0)
+stale = time.time() - m.LOGIN_STUCK_SECONDS - 60
+os.utime(d / 'rocket-pr-3.jsonl', (stale, stale))
+stubs['rocket-pr-3'].now = 'waiting_approval'
+poll(); poll()
+print('stuck', [r[0] for r in reopened[before:]], sorted(m.pending()['sessions']))
 ")
 expect "cut [('rocket-pr-2', 'previous'), ('rocket-pr-4', 'codex')]" \
 	"a driver session's limit is read from its log, a Claude one on the account left and a Codex one counted apart"
@@ -2278,6 +2287,8 @@ expect "codex False []" "a Codex driver session is never moved"
 expect "then ['rocket-pr-1'] ['rocket-pr-2', 'rocket-pr-6'] ['rocket-pr-3', 'rocket-pr-5'] ['rocket-pr-1', 'rocket-pr-2', 'rocket-pr-6'] []" \
 	"the terminal session and the pinned driver one move in the same switch, one per poll, with no prompt"
 expect "idle rocket-pr-3 []" "and the working one moves once its turn ends"
+expect "stuck ['rocket-pr-3', 'rocket-pr-6'] ['rocket-pr-5']" \
+	"a stuck driver session waiting on an approval moves, and does not hold up the one behind it"
 
 echo "== the board switches by itself before the account in use runs out =="
 out=$(py "
