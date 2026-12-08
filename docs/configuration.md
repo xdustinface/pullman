@@ -49,8 +49,8 @@ The page's accent and fonts. The status colours (healthy, waiting, stuck) are fi
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `accent_day` | `#2659b8` | The accent in the day theme |
-| `accent_night` | `#79aaf2` | The accent in the night theme |
+| `accent_day` | the accent of the theme picked in Settings | The accent in day mode |
+| `accent_night` | the accent of the theme picked in Settings | The accent in night mode |
 | `font_ui` | system UI font | CSS font-family list for text |
 | `font_mono` | system monospace font | CSS font-family list for code and numbers |
 | `font_display` | system UI font | CSS font-family list for headings |
