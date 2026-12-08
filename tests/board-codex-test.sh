@@ -620,6 +620,8 @@ for line in sys.stdin:
     log.flush()
     if mode == "hang":
         continue
+    if mode == "exit" and message["method"] == "account/rateLimits/read":
+        sys.exit(0)
     if message["method"] == "initialize":
         say({"id": message["id"], "result": {"userAgent": "fake"}})
     elif message["method"] == "account/rateLimits/read":
@@ -636,7 +638,7 @@ for line in sys.stdin:
 FAKE
 chmod +x "$HOME/fake-codex"
 
-probe "a live check asks a short-lived app-server, and kills it whether it answers, refuses or hangs" "$USAGE"'
+probe "a live check asks a short-lived app-server, and kills it whether it answers, refuses, hangs or exits" "$USAGE"'
 fake = str(pathlib.Path.home() / "fake-codex")
 agents.CODEX_HOME.mkdir(parents=True, exist_ok=True)
 got = account_codex.check_live(fake)
@@ -657,7 +659,7 @@ def gone():
 if not gone():
     raise SystemExit("the server outlived its answer")
 for mode, want in (("refuse", "not signed in with ChatGPT"), ("blank", "without any limits"),
-                   ("hang", "did not answer")):
+                   ("hang", "did not answer"), ("exit", "exited before it answered")):
     os.environ["FAKE_CODEX"] = mode
     started = time.monotonic()
     try:
