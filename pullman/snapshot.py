@@ -649,8 +649,6 @@ class Board:
                 "serving_count": len(serving),
                 "serving_cpu": round(sum(h.cpu for h in serving), 1),
                 "remnant_count": len(remnants),
-                "remnant_rss_mb": round(sum(h.rss_mb for h in remnants), 1),
-                "remnant_pids": [h.pid for h in remnants],
                 "slotted_count": len(slotted),
                 "lane_activity": activity,
                 # IDE builds in reserved-lane order. `interactive_unshown` builds

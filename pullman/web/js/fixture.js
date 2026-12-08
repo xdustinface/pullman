@@ -308,7 +308,7 @@ function makeFixture(calm) {
           unslotted_cpu: 63.8, unslotted_rss_mb: 1740,
           active_count: 2, active_cpu: 63, active_rss_mb: 306,
           daemon_count: 2, daemon_rss_mb: 1052,
-          remnant_count: 1, remnant_rss_mb: 382, remnant_pids: [8199],
+          remnant_count: 1,
           slotted_count: 1, patterns: [],
         }, { ttl: 10 }),
         pools: {
@@ -568,7 +568,7 @@ function makeFixture(calm) {
         active_count: 5, active_cpu: 392, active_rss_mb: 7176,
         daemon_count: 1, daemon_rss_mb: 207,
         serving_count: 1, serving_cpu: 176,
-        remnant_count: 2, remnant_rss_mb: 900, remnant_pids: [61880, 61989],
+        remnant_count: 2,
         slotted_count: 3, patterns: [],
         // Lane 2 is wedged: alive and doing nothing. Keyed by pool, since each
         // pool has its own lane 1.
