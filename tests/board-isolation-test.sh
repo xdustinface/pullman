@@ -37,8 +37,9 @@ for tool in codex claude; do
     [ $? = 127 ] && pass "a stray call to $tool finds nothing to run" || fail "a call to $tool ran something"
 done
 # /etc/profile hands a login shell the machine's PATH, and the sandbox's profile seals it again.
-out=$(bash -lc 'for tool in zmx codex claude open osascript; do command -v "$tool"; done' 2>&1)
+out=$(bash -lc 'for tool in zmx codex claude adb open osascript; do command -v "$tool"; done' 2>&1)
 [ "$out" = "$PULLMAN_TEST_HOME/bin/zmx
+$PULLMAN_TEST_HOME/bin/adb
 $PULLMAN_TEST_HOME/bin/open
 $PULLMAN_TEST_HOME/bin/osascript" ] && pass "a login shell finds only the fakes" || fail "a login shell found: $out"
 

@@ -197,23 +197,30 @@ unset _pullman_path _pullman_seen _pullman_dirs _pullman_dir _pullman_mirror _pu
 
 # A login shell (`bash -lc`, which sessions and gates run in) gets the machine's
 # PATH back from /etc/profile. This profile swaps each mirrored directory back
-# to its mirror and puts the sandbox's directories first again.
+# to its mirror and puts the sandbox's own directories first again. A mirror
+# keeps its directory's place, since it still holds that directory's other tools.
 cat >"$HOME/.bash_profile" <<'EOF'
 _pullman_first=""
 _pullman_rest=""
 IFS=: read -r -a _pullman_dirs <<<"$PATH"
 for _pullman_dir in "${_pullman_dirs[@]}"; do
+    _pullman_own=""
+    case "$_pullman_dir/" in "$PULLMAN_TEST_HOME"/*) _pullman_own=1 ;; esac
     while IFS= read -r _pullman_mirror; do
-        case "$_pullman_mirror" in "$_pullman_dir="*) _pullman_dir="${_pullman_mirror#*=}" ;; esac
+        case "$_pullman_mirror" in
+        "$_pullman_dir="*) _pullman_dir="${_pullman_mirror#*=}" ;;
+        *"=$_pullman_dir") _pullman_own="" ;;
+        esac
     done <<<"$_PULLMAN_MIRRORS"
     case ":$_pullman_first:$_pullman_rest:" in *":$_pullman_dir:"*) continue ;; esac
-    case "$_pullman_dir/" in
-    "$PULLMAN_TEST_HOME"/*) _pullman_first="$_pullman_first:$_pullman_dir" ;;
-    *) _pullman_rest="$_pullman_rest:$_pullman_dir" ;;
-    esac
+    if [ -n "$_pullman_own" ]; then
+        _pullman_first="$_pullman_first:$_pullman_dir"
+    else
+        _pullman_rest="$_pullman_rest:$_pullman_dir"
+    fi
 done
 PATH="${_pullman_first#:}$_pullman_rest"
-unset _pullman_first _pullman_rest _pullman_dirs _pullman_dir _pullman_mirror
+unset _pullman_first _pullman_rest _pullman_dirs _pullman_dir _pullman_mirror _pullman_own
 EOF
 
 # Returns the real <tool> the machine has, or nothing.
