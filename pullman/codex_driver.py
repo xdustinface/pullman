@@ -1078,6 +1078,13 @@ class CodexDriver(Emitter):
         # An agent call whose end is logged is never ended again.
         self._agents_ended |= logged
         adopted: dict[str, dict] = {}
+        # A subagent started in a turn the log saw end is followed from the meta's record.
+        # It is known before the missed turns, so a completion among them ends its call.
+        with self._meta_lock:
+            recorded = [(c, h) for c, h in self._running.items() if c not in self._children]
+        for child, held in recorded:
+            self._children[child] = (held["item"].get("id"), held.get("turn"))
+            adopted[child] = held["item"]
         for turn in reversed(missed):
             for item in turn.get("items") or ():
                 # The subagents of an item logged before are followed again too.
@@ -1098,12 +1105,6 @@ class CodexDriver(Emitter):
             # A turn that ended live during the round trip has already left the state idle.
             if turn.get("status") == "inProgress" and self._state not in ("idle", "exited"):
                 self.turn = turn.get("id")
-        # A subagent started in a turn the log saw end is followed from the meta's record.
-        with self._meta_lock:
-            recorded = [(c, h) for c, h in self._running.items() if c not in self._children]
-        for child, held in recorded:
-            self._children[child] = (held["item"].get("id"), held.get("turn"))
-            adopted[child] = held["item"]
         for child, item in adopted.items():
             self._follow(child, item)
 
