@@ -188,20 +188,6 @@ for bad in ("../x", "", "a/b", ".hidden"):
     raise SystemExit("took the session name " + repr(bad))
 print("ok")'
 
-section "the recorded fixtures against the installed Codex's schema"
-
-if have codex "the fixtures cannot be checked against its schema"; then
-    schema="$PULLMAN_TEST_HOME/codex-schema"
-    if ! out=$(codex app-server generate-json-schema --out "$schema" 2>&1); then
-        fail "codex could not generate its schema (got: $out)"
-    elif out=$(python3 "$FIXTURES/codex-schema-check.py" "$schema" "$FIXTURES"/codex-app-server/*.ndjson 2>&1) &&
-        [ "$out" = ok ]; then
-        pass "every fixture message is a method this Codex knows and matches its schema"
-    else
-        fail "the fixtures drifted from this Codex's schema: $out"
-    fi
-fi
-
 section "the Codex driver against a fake app-server"
 
 probe "a turn through the shared daemon reports its events, an approval and the usage" '
@@ -1249,5 +1235,20 @@ if not pr_sessions.opens_in_driver("rocket-pr-7-review", False, Engine(), board)
 if pr_sessions.opens_in_driver("rocket-pr-7", False, Engine(), None):
     raise SystemExit("a board without drivers chose one")
 print("ok")'
+
+section "the recorded fixtures against the installed Codex's schema"
+
+# Last, since it leaves the real codex on PATH for the rest of the run.
+if use_real codex "the fixtures cannot be checked against its schema"; then
+    schema="$PULLMAN_TEST_HOME/codex-schema"
+    if ! out=$(codex app-server generate-json-schema --out "$schema" 2>&1); then
+        fail "codex could not generate its schema (got: $out)"
+    elif out=$(python3 "$FIXTURES/codex-schema-check.py" "$schema" "$FIXTURES"/codex-app-server/*.ndjson 2>&1) &&
+        [ "$out" = ok ]; then
+        pass "every fixture message is a method this Codex knows and matches its schema"
+    else
+        fail "the fixtures drifted from this Codex's schema: $out"
+    fi
+fi
 
 finish

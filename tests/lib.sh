@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # Sourced first by every test. It finds the code and seals the run off from the
-# machine (HOME, state root, temp dir, zmx socket dir, a fake `zmx`), and aborts
-# if that did not take. PULLMAN_TEST_STRICT=1 turns every skip into a failure.
+# machine (HOME, state root, temp dir, zmx socket dir, a fake `zmx`, no real
+# `codex` or `claude`), and aborts if that did not take. PULLMAN_TEST_STRICT=1
+# turns every skip into a failure.
 
 # -- where things are --------------------------------------------------------
 
@@ -165,8 +166,9 @@ done
 unset _pullman_tool
 chmod +x "$PULLMAN_TEST_HOME"/bin/*
 
-# The real zmx is taken off PATH, not just shadowed: a directory that holds it is
-# replaced by a mirror of its other entries.
+# The real zmx, codex and claude are taken off PATH, not just shadowed: a
+# directory that holds one is replaced by a mirror of its other entries. A test
+# must never reach a real session, an agent's login or its quota.
 _pullman_path="$PULLMAN_TEST_HOME/bin"
 _pullman_seen=":"
 IFS=: read -r -a _pullman_dirs <<<"$PATH"
@@ -174,17 +176,21 @@ for _pullman_dir in "${_pullman_dirs[@]}"; do
     case "$_pullman_seen" in *":$_pullman_dir:"*) continue ;; esac
     _pullman_seen="$_pullman_seen$_pullman_dir:"
     [ -n "$_pullman_dir" ] || continue
-    if [ -x "$_pullman_dir/zmx" ]; then
-        [ -n "${_PULLMAN_REAL_zmx:-}" ] || _PULLMAN_REAL_zmx="$_pullman_dir/zmx"
-        _pullman_mirror="$(mktemp -d "$PULLMAN_TEST_HOME/path.XXXXXX")"
-        ln -s "$_pullman_dir"/* "$_pullman_mirror/"
-        rm -f "$_pullman_mirror/zmx"
-        _pullman_dir="$_pullman_mirror"
-    fi
-    _pullman_path="$_pullman_path:$_pullman_dir"
+    _pullman_mirror=""
+    for _pullman_tool in zmx codex claude; do
+        [ -x "$_pullman_dir/$_pullman_tool" ] || continue
+        _pullman_var="_PULLMAN_REAL_$_pullman_tool"
+        [ -n "${!_pullman_var:-}" ] || printf -v "$_pullman_var" %s "$_pullman_dir/$_pullman_tool"
+        if [ -z "$_pullman_mirror" ]; then
+            _pullman_mirror="$(mktemp -d "$PULLMAN_TEST_HOME/path.XXXXXX")"
+            ln -s "$_pullman_dir"/* "$_pullman_mirror/"
+        fi
+        rm -f "$_pullman_mirror/$_pullman_tool"
+    done
+    _pullman_path="$_pullman_path:${_pullman_mirror:-$_pullman_dir}"
 done
 export PATH="$_pullman_path"
-unset _pullman_path _pullman_seen _pullman_dirs _pullman_dir _pullman_mirror
+unset _pullman_path _pullman_seen _pullman_dirs _pullman_dir _pullman_mirror _pullman_tool _pullman_var
 
 # Returns the real <tool> the machine has, or nothing.
 _pullman_real() {
@@ -199,7 +205,7 @@ _pullman_within() {
 }
 
 # Aborts unless everything a test could write to is inside the sandbox and
-# nothing reaches the real zmx.
+# nothing reaches the real zmx, codex or claude.
 assert_isolated() {
     _pullman_within "$PULLMAN_TEST_HOME" "$_PULLMAN_REAL_HOME" &&
         _pullman_abort "the sandbox $PULLMAN_TEST_HOME is inside the real home"
@@ -219,6 +225,17 @@ assert_isolated() {
         _pullman_abort "the real zmx is on PATH without an isolated socket dir" ;;
     *) _pullman_abort "zmx resolves to $(command -v zmx), not the fake" ;;
     esac
+    # A test may put its own fake codex or claude on PATH, never the real one.
+    local tool found real
+    for tool in codex claude; do
+        found="$(command -v "$tool")" || continue
+        _pullman_within "$found" "$PULLMAN_TEST_HOME" ||
+            _pullman_abort "$tool resolves to $found, outside the sandbox"
+        real="$(_pullman_real "$tool")"
+        if [ -n "$real" ] && [ "$found" -ef "$real" ] && ! _pullman_using_real "$tool"; then
+            _pullman_abort "$tool resolves to the real $real without use_real"
+        fi
+    done
     return 0
 }
 
@@ -229,8 +246,8 @@ _pullman_using_real() {
 }
 assert_isolated
 
-# Puts the real <tool> on PATH ahead of the fakes, or skips with <reason> and
-# returns non-zero when the machine does not have it.
+# Puts the real <tool> (zmx, codex or claude) on PATH ahead of the fakes, or
+# skips with <reason> and returns non-zero when the machine does not have it.
 use_real() {
     local tool="$1" real
     real="$(_pullman_real "$tool")"
