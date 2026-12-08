@@ -52,6 +52,13 @@ def request(method):
 def answer(rpc_id):
     return next(m for m in sent() if m.get("id") == rpc_id and "method" not in m)
 
+def left_by_a_board(session):
+    """Leaves `session` as a board that went away holds it: idle on the thread after turn.ndjson."""
+    agent_driver.save_meta(session, {"agent": "codex", "conversation": "codex:" + TH, "cwd": "/work/rocket", "model": None, "mode": {}})
+    log = agent_driver.EventLog(agent_driver.log_path(session))
+    log.append(session, "turn.end", {"turn": T1, "status": "completed"})
+    log.append(session, "state", {"state": "idle"})
+
 def wait_for(driver, what, test):
     end = time.time() + 5
     while time.time() < end:
@@ -725,6 +732,131 @@ if [{k: c[k] for k in ("change", "added", "removed", "diff")} for c in edit + wr
 if asks[0]["changes"] != edit:
     raise SystemExit("the approval shows " + repr(asks[0]["changes"]))
 driver.stop()
+print("ok")'
+
+section "the board's driver sessions"
+
+probe "a restarted board rejoins a running Claude host and a Codex thread, and reads a dead host and a stopped session as exited" '
+from pullman.drivers import Drivers
+live = ClaudeDriver("rocket-cl-7", **fake("turn"))
+cid = live.open(WORK)
+live.detach()
+dead = ClaudeDriver("rocket-cl-8", **fake("turn"))
+dead.open(WORK)
+pid = dead._info["pid"]
+dead.detach()
+os.kill(pid, 9)
+gone("rocket-cl-8", pid)
+left_by_a_board("rocket-pr-4")
+stopped = agent_driver.read_events(agent_driver.log_path("rocket-pr-7"))
+board = Drivers({"codex": argvs("resume")})
+board.reattach_all()
+joined = board.get("rocket-cl-7")
+if joined is None or joined.conversation != cid or joined.state() != "idle" or any("argv" in m for m in sent()):
+    raise SystemExit("did not rejoin the running host, or started another claude")
+codex = board.get("rocket-pr-4")
+if codex is None or codex.state() != "idle" or codex.transport != "proxy" or request("thread/resume")["params"]["threadId"] != TH:
+    raise SystemExit("did not resume the Codex thread through the daemon")
+if board.get("rocket-cl-8") is not None or agent_driver.last_state(agent_driver.read_events(agent_driver.log_path("rocket-cl-8"))) != "exited":
+    raise SystemExit("the dead host reads as " + repr(agent_driver.read_events(agent_driver.log_path("rocket-cl-8"))[-1]))
+logged = len(agent_driver.read_events(agent_driver.log_path("rocket-cl-8")))
+Drivers().reattach("rocket-cl-8")
+if len(agent_driver.read_events(agent_driver.log_path("rocket-cl-8"))) != logged:
+    raise SystemExit("a second restart logged the dead host exited again")
+if board.get("rocket-pr-7") is not None or board.get("rocket-cl-1") is not None or agent_driver.read_events(agent_driver.log_path("rocket-pr-7")) != stopped:
+    raise SystemExit("rejoined a session that was stopped")
+if not {"rocket-cl-7", "rocket-pr-4"} <= set(board.facts(time.time())):
+    raise SystemExit("holds " + repr(board.facts(time.time())))
+joined.stop()
+print("ok")'
+
+probe "the board streams a session's history then its live events, runs each command through its route, and the card waits on the driver's state" '
+import http.client, threading, types
+from pullman import attention, server, sessions, workflow_poll
+sessions.adopt("rocket")
+pulls = [{"number": n, "head_sha": "abc", "branch": "b" + str(n), "state": "OPEN"} for n in (2, 3)]
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root=WORK), features={}, accounts=None, forget_sessions=lambda: None,
+                              snapshot=lambda: {"pulls": pulls, "todos": [], "worktrees": []})
+httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+httpd.attention = attention.Watch(idle_seconds=0)
+PORT = httpd.server_address[1]
+
+def post(body):
+    conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+    conn.request("POST", "/api/agent", json.dumps(body), {"Content-Type": "application/json", "X-Board-Token": "tok"})
+    res = conn.getresponse()
+    return res.status, json.loads(res.read())
+
+left_by_a_board("rocket-pr-2")
+httpd.drivers.options = {"codex": argvs("resume")}
+httpd.drivers.reattach("rocket-pr-2")
+history = len(agent_driver.read_events(agent_driver.log_path("rocket-pr-2")))
+stream = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+stream.request("GET", "/api/agent?session=rocket-pr-2&after=1", headers={"X-Board-Token": "tok"})
+res = stream.getresponse()
+if res.status != 200 or not res.getheader("Content-Type").startswith("text/event-stream"):
+    raise SystemExit("the stream answered " + str(res.status))
+
+def read_until(test):
+    got, ids = [], []
+    while not got or not test(got[-1]):
+        line = res.fp.readline().decode()
+        if line.startswith("id: "):
+            ids.append(int(line[4:]))
+        elif line.startswith("data: "):
+            got.append(json.loads(line[6:]))
+    return got, ids
+
+past, ids = read_until(lambda e: e["seq"] == history)
+status, answer = post({"session": "rocket-pr-2", "command": "send", "text": "Rename the flag to --fast."})
+if (status, answer) != (200, {"ok": True, "result": None}):
+    raise SystemExit("send answered " + repr((status, answer)))
+live, live_ids = read_until(lambda e: e["type"] == "approval.request")
+seqs = [e["seq"] for e in past + live]
+if seqs != list(range(2, seqs[-1] + 1)) or ids + live_ids != seqs or past[0]["type"] != "state":
+    raise SystemExit("streamed " + repr(seqs) + " with ids " + repr(ids + live_ids))
+if not any(e["type"] == "turn.start" for e in live):
+    raise SystemExit("the live part holds " + repr([e["type"] for e in live]))
+
+def card(pr):
+    return workflow_poll.poll(httpd)["workflow"].get(pr, {})
+
+if settled(httpd.drivers.get("rocket-pr-2"), "waiting_approval") != "waiting_approval" or not card("2").get("attention"):
+    raise SystemExit("a session waiting on an approval leaves its card " + repr(card("2")))
+
+class Stub:
+    agent, session, listener = "codex", "rocket-pr-3", None
+    def __init__(self): self.calls, self.now = [], "working"
+    def state(self): return self.now
+    def __getattr__(self, name):
+        return lambda *args: self.calls.append((name,) + args)
+
+stub = Stub()
+httpd.drivers.add("rocket-pr-3", stub)
+if card("3").get("attention"):
+    raise SystemExit("a working session waits on a person")
+stub.now = "waiting_input"
+if not card("3").get("attention"):
+    raise SystemExit("a session waiting on an answer leaves its card " + repr(card("3")))
+commands = [
+    {"command": "send", "text": "go", "skill": "check"}, {"command": "steer", "text": "faster"}, {"command": "interrupt"},
+    {"command": "approve", "request": "r1", "decision": "decline"}, {"command": "set_model", "model": "codex"},
+    {"command": "set_mode", "mode": {"sandbox": "read-only"}}, {"command": "stop"},
+]
+for command in commands:
+    status, answer = post({"session": "rocket-pr-3", **command})
+    if status != 200:
+        raise SystemExit(repr(command) + " answered " + repr(answer))
+if [c[0] for c in stub.calls] != [c["command"] for c in commands] or stub.calls[0] != ("send", "go", "check"):
+    raise SystemExit("the driver got " + repr(stub.calls))
+for body, want in (({"session": "rocket-pr-3", "command": "open", "cwd": "/"}, 409), ({"session": "rocket-pr-3", "command": "history"}, 409),
+                   ({"session": "rocket-pr-9", "command": "stop"}, 409), ({"session": "../x", "command": "stop"}, 400)):
+    status, answer = post(body)
+    if status != want or "error" not in answer:
+        raise SystemExit(repr(body) + " answered " + repr((status, answer)))
+post({"session": "rocket-pr-2", "command": "stop"})
+httpd.shutdown()
 print("ok")'
 
 finish
