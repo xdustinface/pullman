@@ -1504,15 +1504,19 @@ class Engine:
     def live(self):
         return [sessions.Session(name=n, pr='1', kind='main', touched=0.0) for n in ('rocket-pr-1', 'rocket-work-abcd')]
 backends.current = lambda: Engine()
+import types
+from pullman.drivers import Drivers
+board = Drivers()
+board.add('rocket-pr-2', types.SimpleNamespace(state=lambda: 'idle', agent='claude'))
 p = Provider()
-r = actions.accounts.account_action(p, {'op': 'use', 'name': 'work'})
-print('switch', p.used, m.pending()['account'], m.pending()['sessions'], '2 running sessions' in r.message)
+r = actions.accounts.account_action(p, {'op': 'use', 'name': 'work'}, drivers=board)
+print('switch', p.used, m.pending()['account'], m.pending()['sessions'], '3 running sessions' in r.message)
 p.used.clear()
 r = actions.accounts.account_action(p, {'op': 'use', 'name': 'home'})
 print('same', p.used, 'already' in r.message, m.pending()['account'])
 ")
-expect "switch ['work'] work ['rocket-pr-1', 'rocket-work-abcd'] True" \
-	"a switch owes every running session a move and says how many"
+expect "switch ['work'] work ['rocket-pr-1', 'rocket-pr-2', 'rocket-work-abcd'] True" \
+	"a switch owes every running session a move, in a terminal or a driver, and says how many"
 expect "same [] True work" "switching to the account already in use changes nothing"
 
 # While a session restarts, nothing may be typed into it or open a second one.
@@ -1554,6 +1558,7 @@ out=$(REST="$REST" WORKING="$WORKING" py "
 import os, threading, time, types
 import json
 from pullman import account_auto, account_mover, sessions, account_moves as m
+from pullman.drivers import Drivers
 from pathlib import Path
 
 moved = []
@@ -1591,7 +1596,7 @@ class Board:
     accounts = None
     def forget_sessions(self): pass
 handler = types.SimpleNamespace(server=types.SimpleNamespace(
-    terminals=Terms(), board=Board(), move_waiting={}, account_watch=account_auto.Watch()))
+    terminals=Terms(), board=Board(), move_waiting={}, account_watch=account_auto.Watch(), drivers=Drivers()))
 facts = {
     'rocket-pr-1': (False, 0.0, os.environ['REST']),
     'rocket-pr-2': (False, 0.0, os.environ['REST']),
@@ -1721,6 +1726,7 @@ expect "woke False False" "any growth since the verdict refuses the kill, and so
 out=$(REST="$REST" py "
 import json, os, threading, time, types, pathlib
 from pullman import account_auto, account_mover, sessions, account_moves as m
+from pullman.drivers import Drivers
 from pathlib import Path
 
 d = pathlib.Path('$WORK/midturn'); d.mkdir(exist_ok=True)
@@ -1754,7 +1760,7 @@ class Board:
     accounts = None
     def forget_sessions(self): pass
 handler = types.SimpleNamespace(server=types.SimpleNamespace(terminals=Terms(), board=Board(), move_waiting={},
-                                                             account_watch=account_auto.Watch()))
+                                                             account_watch=account_auto.Watch(), drivers=Drivers()))
 account_mover.owe_login_restarts = lambda *a: None
 facts = {n: (False, 0.0, os.environ['REST']) for n in names}
 m.begin('work', names)
@@ -1973,6 +1979,7 @@ out=$(REST="$REST" LIMITED="$LIMITED" DRAFT="$DRAFT" py "
 import json, os, threading, time, types, pathlib
 from datetime import datetime, timezone
 from pullman import account_auto, account_mover, backends, sessions, account_moves as m
+from pullman.drivers import Drivers
 from pathlib import Path
 
 d = pathlib.Path('$WORK/cutoff'); d.mkdir(exist_ok=True)
@@ -2021,7 +2028,7 @@ class Board:
     accounts = None
     def forget_sessions(self): pass
 server = types.SimpleNamespace(terminals=Terms(), board=Board(), move_waiting={},
-                               account_watch=account_auto.Watch(), login_checked_at=time.time())
+                               account_watch=account_auto.Watch(), drivers=Drivers(), login_checked_at=time.time())
 limit_hits = []
 real_consider = account_auto.consider
 account_auto.consider = lambda server, limit_hit: limit_hits.append(limit_hit)
@@ -2132,6 +2139,146 @@ expect "resumed it has only just finished ['rocket-pr-1']" \
 	"and once it has answered since, it waits to settle like any other session and gets no prompt to carry on"
 expect "unprompted ['rocket-pr-1']" "a restart whose prompt to carry on did not land is reported"
 
+echo "== driver sessions move with the terminal ones =="
+# A driver session's limit is read from its event log: the error of its latest turn, or a
+# window its usage events show used up.
+out=$(py "
+import time
+from pullman import agent_driver, account_moves as m
+weekly = 'You' + chr(39) + 've hit your weekly limit · resets 6am'
+def logged(name, *events):
+    path = agent_driver.log_path(name)
+    path.unlink(missing_ok=True)
+    log = agent_driver.EventLog(path)
+    for kind, fields in events:
+        log.append(name, kind, fields)
+    return m.limit_hit(path, log=True)
+start = ('turn.start', {'turn': 't1'})
+def end(status, error=None):
+    return ('turn.end', {'turn': 't1', 'status': status, **({'error': error} if error else {})})
+def used(percent, resets):
+    return ('usage', {'limits': {'plan': 'pro', 'seven_day': {'used_percentage': percent, 'resets_at': resets}}})
+hit = logged('rocket-lim-1', start, end('failed', weekly))
+print('claude', hit[1] == weekly, abs(hit[0] - time.time()) < 5)
+print('other', logged('rocket-lim-2', start, end('failed', 'API Error: Connection lost')))
+print('usedup', logged('rocket-lim-3', start, used(100.0, time.time() + 3600), end('failed', 'Codex stopped'))[1])
+print('reset', logged('rocket-lim-4', start, used(100.0, time.time() - 60), end('failed', 'Codex stopped')))
+print('done', logged('rocket-lim-5', start, used(100.0, None), end('completed')))
+print('later', logged('rocket-lim-6', start, end('failed', weekly), ('turn.start', {'turn': 't2'})))
+print('restarted', logged('rocket-lim-7', start, end('failed', weekly), ('state', {'state': 'exited'}), ('state', {'state': 'idle'})) is not None)
+")
+expect "claude True True" "a driver turn that ended on Claude's limit error counts as cut off, from when it ended"
+expect "other None" "a turn that failed on any other error does not"
+expect "usedup Codex stopped" "a failed turn whose usage shows a window used up counts, whatever the error says"
+expect "reset None" "but not once that window has reset"
+expect "done None" "a turn that finished is never cut off"
+expect "later None" "a turn started after the limit clears it"
+expect "restarted True" "a restart alone does not, since the process start time tells that apart"
+
+# A driver session at rest is ended and resumed through a new driver, a busy one waits, a Codex
+# one is counted but never moved, and a terminal session moves in the same switch.
+out=$(REST="$REST" py "
+import json, os, threading, time, types, pathlib
+from pullman import account_auto, account_mover, agent_driver, backends, sessions, workflow, account_moves as m
+from pullman.drivers import Drivers
+
+d = pathlib.Path('$WORK/driven'); d.mkdir(exist_ok=True)
+line = lambda e: json.dumps(e) + chr(10)
+end = {'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}
+weekly = 'You' + chr(39) + 've hit your weekly limit · resets 6am'
+account_mover.conversation_file = lambda sess, where, root: d / (sess.name + '.jsonl')
+account_mover.move_command = lambda sess, where, root, model: ('cmd', where)
+for n in ('rocket-pr-1', 'rocket-pr-2', 'rocket-pr-3', 'rocket-pr-5', 'rocket-pr-6'):
+    (d / (n + '.jsonl')).write_text(line(end))
+def limited(name, error, limits=None):
+    log = agent_driver.EventLog(agent_driver.log_path(name))
+    log.append(name, 'turn.start', {'turn': 't1'})
+    if limits:
+        log.append(name, 'usage', {'limits': limits})
+    log.append(name, 'turn.end', {'turn': 't1', 'status': 'failed', 'error': error})
+
+class Stub:
+    def __init__(self, name, agent='claude', state='idle'):
+        self.session, self.agent, self.now, self.listener, self.sent = name, agent, state, None, []
+    def state(self): return self.now
+    def send(self, text): self.sent.append(text)
+    def steer(self, text): self.sent.append(text)
+# 1 terminal. 2 driver cut off. 3 driver working. 4 Codex driver cut off. 5 driver with a
+# background build under its host. 6 driver on a pinned card.
+board = Drivers()
+stubs = {n: Stub(n) for n in ('rocket-pr-2', 'rocket-pr-3', 'rocket-pr-5', 'rocket-pr-6')}
+stubs['rocket-pr-4'] = Stub('rocket-pr-4', agent='codex')
+stubs['rocket-pr-3'].now = 'working'
+for n, stub in stubs.items():
+    board.add(n, stub)
+limited('rocket-pr-2', weekly)
+limited('rocket-pr-4', 'Codex stopped', {'seven_day': {'used_percentage': 100.0, 'resets_at': time.time() + 3600}})
+workflow.set_pinned('6', True)
+names = ['rocket-pr-1', 'rocket-pr-2', 'rocket-pr-3', 'rocket-pr-4', 'rocket-pr-5', 'rocket-pr-6']
+live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in names]
+pid = {n: 100 * (i + 1) for i, n in enumerate(names)}
+board.root = lambda name: None if name == 'rocket-pr-4' else pid[name]
+board.launched = lambda name: d
+rows = [r for n in names if n != 'rocket-pr-4' for r in (
+    {'pid': pid[n], 'ppid': 1, 'command': 'python3 -m pullman.agenthost', 'started': 4000.0},
+    {'pid': pid[n] + 1, 'ppid': pid[n], 'command': 'claude -p --resume x', 'started': 4000.0})]
+rows.append({'pid': pid['rocket-pr-5'] + 2, 'ppid': pid['rocket-pr-5'] + 1, 'command': 'zsh -c cargo build'})
+m.process_table = lambda: rows
+
+reopened, moved = [], []
+def fake_resume(repo_root, pr, kind, engine, drivers):
+    return types.SimpleNamespace(pr=pr, kind=kind, conversation='cid-' + pr)
+def fake_reopen(launch, view, engine, drivers):
+    reopened.append((sessions.session_name(launch.pr, launch.kind), launch.conversation, view))
+account_mover.resume_launch = fake_resume
+account_mover.reopen = fake_reopen
+account_mover.move_session = lambda engine, sess, *a: moved.append(sess.name)
+class Engine:
+    def launched(self, name): return (d, pid[name])
+backends.current = lambda: Engine()
+class Terms:
+    def get(self, name): return None
+    def close(self, name): pass
+class Board:
+    cfg = types.SimpleNamespace(repo_root=d)
+    accounts = None
+    def forget_sessions(self): pass
+server = types.SimpleNamespace(terminals=Terms(), board=Board(), move_waiting={}, drivers=board,
+                               account_watch=account_auto.Watch(), login_checked_at=time.time())
+account_auto.consider = lambda server, limit_hit: None
+m._path().unlink(missing_ok=True)
+m.record_switch('work', 'home', now=5000.0)
+m.begin('work', names, now=5000.0)
+facts = {'rocket-pr-1': (False, 0.0, os.environ['REST'])}
+waiting = {n: 1.0 for n in names}
+
+def poll():
+    got = account_mover.advance_account_move(server, Engine(), live, facts, waiting)
+    deadline = time.time() + 5
+    while time.time() < deadline and any(m.is_moving(n) for n in names): time.sleep(0.02)
+    return got
+first = poll()
+print('cut', sorted(server.account_watch.cut_off.items()))
+print('first', sorted(first['waiting'].items()))
+print('reopened', reopened, stubs['rocket-pr-2'].sent == [account_mover.CARRY_ON_PROMPT])
+print('codex', 'rocket-pr-4' in m.pending()['sessions'], stubs['rocket-pr-4'].sent)
+poll(); poll()
+print('then', moved, [r[0] for r in reopened], sorted(m.pending()['sessions']), sorted(m.pending()['moved']), stubs['rocket-pr-6'].sent)
+stubs['rocket-pr-3'].now = 'idle'
+poll()
+print('idle', [r[0] for r in reopened][-1], stubs['rocket-pr-3'].sent)
+")
+expect "cut [('rocket-pr-2', 'previous'), ('rocket-pr-4', 'codex')]" \
+	"a driver session's limit is read from its log, a Claude one on the account left and a Codex one counted apart"
+expect "first [('rocket-pr-1', 'waiting for another session to finish moving'), ('rocket-pr-2', 'restarting now'), ('rocket-pr-3', 'it is working'), ('rocket-pr-5', 'it is still running something in the background'), ('rocket-pr-6', 'waiting for another session to finish moving')]" \
+	"the cut-off driver session moves first, a working one waits, and so does one with a build running under its host"
+expect "reopened [('rocket-pr-2', 'cid-2', 'agent')] True" \
+	"it resumes its own conversation through a driver, and is told to carry on"
+expect "codex False []" "a Codex driver session is never moved"
+expect "then ['rocket-pr-1'] ['rocket-pr-2', 'rocket-pr-6'] ['rocket-pr-3', 'rocket-pr-5'] ['rocket-pr-1', 'rocket-pr-2', 'rocket-pr-6'] []" \
+	"the terminal session and the pinned driver one move in the same switch, one per poll, with no prompt"
+expect "idle rocket-pr-3 []" "and the working one moves once its turn ends"
+
 echo "== the board switches by itself before the account in use runs out =="
 out=$(py "
 from pullman import account_auto as a
@@ -2179,6 +2326,7 @@ expect "noactive ('stay', None, '')" "with no account in use there is nothing to
 out=$(py "
 import time, types
 from pullman import account_auto as a, account_moves as m, backends, cache, sessions
+from pullman.drivers import Drivers
 now = time.time()
 def acct(name, used, active=False, updated=None):
     return {'name': name, 'logged_in': True, 'active': active, 'probe_failed_at': None,
@@ -2203,7 +2351,7 @@ def server_for(provider):
     c = cache.Cache('accounts-test')
     c.get('accounts', 60, provider.read)
     board = types.SimpleNamespace(accounts=provider, cache=c)
-    return types.SimpleNamespace(board=board, account_watch=a.Watch(), move_waiting={})
+    return types.SimpleNamespace(board=board, account_watch=a.Watch(), drivers=Drivers(), move_waiting={})
 def settle(server):
     t = server.account_watch.switching
     if t is not None: t.join(5)
@@ -2271,6 +2419,7 @@ echo "== a switch made outside the board moves its sessions too =="
 out=$(py "
 import time, types
 from pullman import account_auto, account_mover, cache, sessions, account_moves as m
+from pullman.drivers import Drivers
 m._path().unlink(missing_ok=True); m._switch_path().unlink(missing_ok=True)
 at = 5000.0
 rows = [{'pid': 10, 'ppid': 1, 'command': 'bash', 'started': 4000.0},
@@ -2283,7 +2432,7 @@ def server_with(status):
     c = cache.Cache('outside-test')
     c.get('accounts', 3600, lambda: status, blocking=True)
     board = types.SimpleNamespace(accounts=object(), cache=c)
-    return types.SimpleNamespace(board=board, account_watch=account_auto.Watch(), move_waiting={})
+    return types.SimpleNamespace(board=board, account_watch=account_auto.Watch(), drivers=Drivers(), move_waiting={})
 status = {'active': 'work', 'accounts': [], 'switched_at': at, 'switched_to': 'work'}
 account_mover.adopt_outside_switch(server_with(status), Engine(), live, None)
 own, rec = m.last_switch(), m.pending()
@@ -2479,6 +2628,7 @@ echo "== a session that outlived the Mac login is restarted like an account move
 out=$(py "
 import time, types
 from pullman import account_mover, platforms, sessions, account_moves as m
+from pullman.drivers import Drivers
 from pathlib import Path
 
 lines = [
@@ -2520,7 +2670,7 @@ print('joined', rec['reason'], rec['account'], rec['total'], rec['sessions'])
 
 class Engine:
     def launched(self, name): return (Path('$WORK'), roots[name])
-handler = types.SimpleNamespace(server=types.SimpleNamespace(login_checked_at=0.0))
+handler = types.SimpleNamespace(server=types.SimpleNamespace(login_checked_at=0.0, drivers=Drivers()))
 m.settle(moved=['x', 'y', 'z'])
 live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in roots]
 m.process_table = lambda: rows

@@ -997,6 +997,11 @@ class ClaudeDriver:
     def state(self) -> str:
         return self._state
 
+    def host_pid(self) -> int | None:
+        """Returns the pid of the host this driver is attached to, or None."""
+        pid = self._info.get("pid")
+        return pid if self._sock is not None and isinstance(pid, int) else None
+
     # -- the host -------------------------------------------------------------
 
     def _start_host(

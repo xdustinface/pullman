@@ -313,7 +313,7 @@ services = ["XCBBuildService", "SWBBuildService"]
 
 ## `[accounts]`
 
-The Claude account every session uses, and each account's limits. The header gets a chip naming the account in use, and the chip opens a panel listing them all. Picking one starts new sessions on it at once and moves running ones over as each comes to rest.
+The Claude account every session uses, and each account's limits. The header gets a chip naming the account in use, and the chip opens a panel listing them all. Picking one starts new sessions on it at once and moves running ones over as each comes to rest, in the terminal or the agent view.
 
 | Key | Default | Meaning |
 |-----|---------|---------|

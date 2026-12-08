@@ -10,6 +10,8 @@ from . import account_auto, account_moves, agents, backends, platforms, sessions
 from .actions.accounts import conversation_file, move_command, move_session
 from .actions.claude import CLAUDE_BOOT_TIMEOUT
 from .actions.common import ActionError
+from .actions.pr_sessions import reopen, resume_launch, send_to_driver
+from .agent_driver import BUSY_STATES, AgentError, log_path
 from .providers import UnreadableState
 
 # A login ends rarely, so the process table is not read for it on every poll.
@@ -29,6 +31,7 @@ def advance_account_move(
 ) -> dict | None:
     """Restarts the next session at rest onto the new account and returns the move's status.
 
+    `live_sessions` holds terminal and driver sessions, and `facts` covers the terminal ones.
     At most one restart starts per poll. Each one boots a Claude and replays its whole
     conversation, so many at once would load the machine.
     """
@@ -64,12 +67,14 @@ def advance_account_move(
                 held[name] = "restarting now"
                 continue
             sess = by_name.get(name)
-            if sess is None or name not in facts:
+            driver = _driver(server, name, facts)
+            # Codex's login is not the board's to switch.
+            if sess is None or (driver is None and name not in facts) or _codex(driver):
                 # Whatever reopens it starts a new Claude, which reads the new login.
                 done.append(name)
                 continue
-            launched_in, root = engine.launched(name)
-            ended = facts[name][0]
+            launched_in, root = _launched(server, engine, name, driver)
+            ended = driver is None and facts[name][0]
             # Only a Claude positively seen gone is settled, never on an unreadable table.
             if not ended and (rows is None or root is None):
                 held[name] = "what is running in it could not be read"
@@ -88,13 +93,16 @@ def advance_account_move(
                 running_claude=claude is not None,
                 conversation=bool(command),
                 tree=bool(command) and command[1].is_dir(),
-                reader=bool(term and term.has_readers),
+                reader=driver is None and bool(term and term.has_readers),
                 busy_below=busy_below,
-                turn_open=account_moves.turn_open(transcript) if transcript else None,
-                screen=facts[name][2],
+                turn_open=(
+                    account_moves.turn_open(transcript) if transcript and not driver else None
+                ),
+                screen="" if driver else facts[name][2],
                 at_rest=waiting.get(name) is not None,
                 stuck=stuck,
                 cut_off=name in cut_off,
+                state=driver and driver.state(),
             )
             if verdict == account_moves.DONE:
                 done.append(name)
@@ -103,13 +111,18 @@ def advance_account_move(
             elif verdict == account_moves.MOVE and ready is None:
                 # Lets the move thread tell whether the session has woken since.
                 size = transcript.stat().st_size if transcript.exists() else -1
-                ready = (sess, launched_in, claude["command"], transcript, size, stuck)
+                ready = (sess, launched_in, claude["command"], transcript, size, stuck, driver)
             else:
                 held[name] = why or "waiting for another session to finish moving"
         account_moves.settle(done=done, left=left)
         if ready is not None and not any(account_moves.is_moving(n) for n in owed):
             move_in_background(
-                server, *ready[:5], repo_root, ready[5], carry_on=ready[0].name in cut_off
+                server,
+                *ready[:5],
+                repo_root,
+                ready[5],
+                carry_on=ready[0].name in cut_off,
+                driven=ready[6] is not None,
             )
             held[ready[0].name] = "restarting now"
         server.move_waiting = held
@@ -146,7 +159,10 @@ def adopt_outside_switch(server, engine, live_sessions: list, rows: list[dict] |
     if rows is None:
         # Which sessions predate it cannot be told yet, so the next poll tries again.
         return rows
-    roots = {s.name: engine.launched(s.name)[1] for s in live_sessions}
+    roots = {
+        s.name: _launched(server, engine, s.name, server.drivers.running(s.name))[1]
+        for s in live_sessions
+    }
     account = status.get("switched_to") or status.get("active")
     if account_moves.adopt_switch(at, account, account_moves.started_before(rows, roots, at)):
         print(f"board: took on a switch to {account} made outside this board", flush=True)
@@ -158,7 +174,8 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
 
     A limit error older than the Claude running now was cleared by a restart since, so the
     session is not cut off. A Codex session is only reported, since the board switches only
-    Claude's account. Returns the process table if read.
+    Claude's account. A driver session's limit comes from its event log. Returns the process
+    table if read.
     """
     watch = server.account_watch
     now = time.time()
@@ -169,6 +186,14 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
     hits: dict[str, tuple[int | None, float]] = {}
     cut: dict[str, str] = {}
     for sess in live_sessions:
+        driver = _driver(server, sess.name, facts)
+        if driver is not None:
+            hit = account_moves.limit_hit(log_path(sess.name), log=True)
+            if hit and _codex(driver):
+                cut[sess.name] = account_auto.CUT_CODEX
+            elif hit:
+                hits[sess.name] = (server.drivers.root(sess.name), hit[0])
+            continue
         if sess.name not in facts or facts[sess.name][0]:
             continue
         try:
@@ -221,7 +246,10 @@ def owe_login_restarts(server, engine, live_sessions: list) -> list[dict] | None
     login_at = rows and platforms.login_started(rows)
     if not login_at:
         return rows
-    roots = {s.name: engine.launched(s.name)[1] for s in live_sessions}
+    roots = {
+        s.name: _launched(server, engine, s.name, server.drivers.running(s.name))[1]
+        for s in live_sessions
+    }
     account_moves.owe_restart(account_moves.started_before(rows, roots, login_at), login_at)
     return rows
 
@@ -236,10 +264,12 @@ def move_in_background(
     repo_root: Path,
     stuck: bool = False,
     carry_on: bool = False,
+    driven: bool = False,
 ) -> None:
     """Restarts one session onto the new account, and with `carry_on` tells it to carry on.
 
-    The session stays claimed until the prompt is typed, so nothing else types into it first.
+    A `driven` session resumes through a new driver, whose host starts a new Claude. The session
+    stays claimed until the prompt is sent, so nothing else types into it first.
     """
     if not account_moves.claim(sess.name):
         return
@@ -248,28 +278,69 @@ def move_in_background(
 
     def run() -> None:
         try:
-            # Checked again: someone may have opened it since it was judged at rest. A session
-            # the limit cut off moves while read, since it is stalled until it does.
-            term = term_manager.get(sess.name)
-            if term and term.has_readers and not carry_on:
-                return
-            # A background task's notification can start a turn after the verdict.
-            # Killing it then would cut the turn off, so it stays owed for the next poll.
-            if not account_moves.still_at_rest(transcript, judged_size, stuck):
-                return
-            # A bridge nobody is reading still holds the old pane open.
-            term_manager.close(sess.name)
             engine = backends.current()
-            move_session(engine, sess, repo_root, launched_in, claude_command)
+            if driven:
+                driver = server.drivers.running(sess.name)
+                # A turn may have started since the verdict, as a background task's notice does.
+                if driver is None or driver.state() in BUSY_STATES:
+                    return
+                launch = resume_launch(repo_root, sess.pr, sess.kind, engine, server.drivers)
+                reopen(launch, "agent", engine, server.drivers)
+            else:
+                # Checked again: someone may have opened it since it was judged at rest. A
+                # session the limit cut off moves while read, since it is stalled until it does.
+                term = term_manager.get(sess.name)
+                if term and term.has_readers and not carry_on:
+                    return
+                # A background task's notification can start a turn after the verdict.
+                # Killing it then would cut the turn off, so it stays owed for the next poll.
+                if not account_moves.still_at_rest(transcript, judged_size, stuck):
+                    return
+                # A bridge nobody is reading still holds the old pane open.
+                term_manager.close(sess.name)
+                move_session(engine, sess, repo_root, launched_in, claude_command)
             account_moves.settle(moved=[sess.name])
-            if carry_on:
-                engine.wait_until_ready(sess.name, CLAUDE_BOOT_TIMEOUT)
-                if not engine.send_prompt(sess.name, CARRY_ON_PROMPT):
-                    account_moves.note_unprompted(sess.name)
-        except (ActionError, sessions.SessionError, OSError) as exc:
+            if carry_on and not _carry_on(server, engine, sess.name, driven):
+                account_moves.note_unprompted(sess.name)
+        except (ActionError, AgentError, sessions.SessionError, OSError) as exc:
             account_moves.settle(left={sess.name: f"the restart failed: {exc}"})
         finally:
             account_moves.release(sess.name)
             board.forget_sessions()
 
     threading.Thread(target=run, name="board-account-move", daemon=True).start()
+
+
+def _carry_on(server, engine, name: str, driven: bool) -> bool:
+    """Tells a restarted session to carry on with its cut-off turn. Whether the prompt landed."""
+    if not driven:
+        engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
+        return engine.send_prompt(name, CARRY_ON_PROMPT)
+    try:
+        send_to_driver(server.drivers.running(name), CARRY_ON_PROMPT)
+    except (ActionError, AgentError):
+        return False
+    return True
+
+
+def _driver(server, name: str, facts: dict):
+    """Returns the driver running the session `name`, or None for a terminal session.
+
+    A session open in both views is read from its terminal, as the poll reads it.
+    """
+    return None if name in facts else server.drivers.running(name)
+
+
+def _codex(driver) -> bool:
+    return driver is not None and driver.agent == agents.CODEX
+
+
+def _launched(server, engine, name: str, driver) -> tuple[Path | None, int | None]:
+    """Returns the folder a session runs in and the pid at the root of its processes.
+
+    `driver` runs the session, or is None for a terminal session. A driver session's root is
+    its Claude host.
+    """
+    if driver is not None:
+        return server.drivers.launched(name), server.drivers.root(name)
+    return engine.launched(name)

@@ -195,7 +195,9 @@ def _switch(server, provider, target: str, why: str, since: float) -> None:
     """
     watch: Watch = server.account_watch
     try:
-        result = account_action(provider, {"op": "use", "name": target}, why=why, since=since)
+        result = account_action(
+            provider, {"op": "use", "name": target}, why=why, since=since, drivers=server.drivers
+        )
         watch.warning = None
         print(f"board: {why}: {result.message}", flush=True)
     except ActionError as exc:

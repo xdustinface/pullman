@@ -1237,6 +1237,62 @@ for name, view in (("rocket-pr-9", "agent"), ("rocket-ask", "agent"), ("rocket-p
 back.stop()
 print("ok")'
 
+probe "an account switch ends a cut-off Claude host, waits for it, and resumes the conversation in a new one told to carry on" "$LAUNCH"'
+import types
+from pullman import account_auto, account_mover, account_moves
+launching.adopt(config.ClaudeConfig(command=" ".join(fake("limit")["claude"])))
+board = Drivers({"claude": {"timeout": 5}})
+name = "rocket-pr-7"
+press("open", board=board)
+old = board.running(name)
+cid = workflow.claude_id("7", "main")
+saved = launching._conversation_path(WORK, cid)
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
+# Earlier probes left turns of their own in the log of this session.
+after = old.history()[-1]["seq"]
+old.send("go")
+wait_for(old, "the limit", lambda e: e["type"] == "turn.end" and e["seq"] > after)
+host = old.host_pid()
+# The host that hit the limit started before the switch, and any later one after it.
+began = time.time() - 100
+account_moves.record_switch("work", "home", now=began + 50)
+def table():
+    root = board.root(name)
+    at = began if root == host else time.time()
+    return [{"pid": root, "ppid": 1, "command": "python3 -m pullman.agenthost", "started": at},
+            {"pid": root + 100000, "ppid": root, "command": "claude -p", "started": at}]
+account_moves.process_table = table
+launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
+class Terms:
+    def get(self, name): return None
+home_board = types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=WORK), accounts=None, forget_sessions=lambda: None)
+server = types.SimpleNamespace(terminals=Terms(), board=home_board, move_waiting={}, drivers=board,
+                               account_watch=account_auto.Watch(), login_checked_at=time.time())
+live = [sessions.Session(name=name, pr="7", kind="main", touched=0.0)]
+got = account_mover.advance_account_move(server, engine, live, {}, {name: time.time()})
+if server.account_watch.cut_off != {name: account_auto.CUT_PREVIOUS} or got["waiting"] != {name: "restarting now"}:
+    raise SystemExit("the cut-off session read as " + repr(server.account_watch.cut_off) + " " + repr(got["waiting"]))
+end = time.time() + 15
+while account_moves.is_moving(name) and time.time() < end:
+    time.sleep(0.05)
+new = board.running(name)
+if new is None or new is old or new.conversation != cid or flag(started()[-1]["argv"], "--resume") != cid:
+    raise SystemExit("the move resumed " + repr(started()[-1]["argv"]) + " holding " + repr(new and new.conversation))
+try:
+    os.kill(host, 0)
+    raise SystemExit("the old host still runs beside the new one")
+except ProcessLookupError:
+    pass
+if said(2)[-1] != account_mover.CARRY_ON_PROMPT or account_moves.pending()["moved"] != [name]:
+    raise SystemExit("after the move it was told " + repr(said()) + ", the move reads " + repr(account_moves.pending()))
+server.account_watch.limits_checked_at = 0.0
+account_mover.find_cut_off(server, engine, live, {}, None)
+if server.account_watch.cut_off:
+    raise SystemExit("the resumed session still reads as cut off: " + repr(server.account_watch.cut_off))
+new.stop()
+print("ok")'
+
 probe "a Codex session moves both ways on its thread, with the board environment" "$LAUNCH$TERMINALS"'
 from pullman import agents
 thread = "0b9e6a52-3c1d-7e4f-9a2b-5c8d7e6f1a20"

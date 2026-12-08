@@ -97,10 +97,11 @@ done
 CHECK='
 import json, os, types
 from pullman import account_auto, account_mover, account_moves
+from pullman.drivers import Drivers
 stale = os.environ.get("STALE")
 read = (lambda: json.load(open(stale))) if stale else board.accounts.read
 board.cache.get("accounts", 3600, read, blocking=True)
-server = types.SimpleNamespace(board=board, account_watch=account_auto.Watch(), move_waiting={})
+server = types.SimpleNamespace(board=board, account_watch=account_auto.Watch(), move_waiting={}, drivers=Drivers())
 account_mover.adopt_outside_switch(server, engine, [], None)
 account_auto.consider(server, limit_hit=False)
 if server.account_watch.switching is not None:

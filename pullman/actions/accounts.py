@@ -8,17 +8,22 @@ from pathlib import Path
 from .. import account_moves, backends, sessions, todos, workflow
 from .claude import _brief, _claude_launch, _conversation_path, conversation_home, mark_fresh
 from .common import ActionError, ActionResult
+from .pr_sessions import live_sessions
 
 
 def account_action(
-    provider, payload: dict, why: str | None = None, since: float | None = None
+    provider,
+    payload: dict,
+    why: str | None = None,
+    since: float | None = None,
+    drivers=None,
 ) -> ActionResult:
     """Switches the Claude account every session uses, or checks every account's limits.
 
-    A running Claude keeps the token it holds, so each session live at the switch
-    is recorded as owed a move and restarted once at rest (`account_moves`). `why`
-    marks a switch the board made by itself, and `since` has the account tool refuse it
-    when another switch landed after that time.
+    A running Claude keeps the token it holds, so each session live at the switch, in a
+    terminal or run by `drivers`, is recorded as owed a move and restarted once at rest
+    (`account_moves`). `why` marks a switch the board made by itself, and `since` has the
+    account tool refuse it when another switch landed after that time.
     """
     op = payload.get("op")
     if op == "refresh":
@@ -53,7 +58,7 @@ def account_action(
     account_moves.record_switch(name, previous, why)
     # Read after the switch, so a session opened during it is owed a move too.
     try:
-        live = [s.name for s in backends.current().live()]
+        live = [s.name for s in live_sessions(backends.current(), drivers)]
     except (sessions.SessionError, subprocess.SubprocessError, OSError):
         return ActionResult(
             True,
