@@ -1,0 +1,292 @@
+"""`pullman stamp`: records what a branch's PR or converge run is doing, for its card.
+
+Writes the run record `providers/prruns.py` reads, rewritten whole on every stamp.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from .providers import prruns, write_json
+from .providers.worktrees import tree_hash
+
+STAGES = {
+    "planning": "plan",
+    "awaiting-approval": "plan",
+    "implementing": "implement",
+    "review": "converge",
+    "fix": "converge",
+    "gate": "converge",
+    "verdict": "converge",
+    "pushing": "publish",
+    "done": "publish",
+}
+# A stamp from these phases arrives before review, and may arrive late. Written over a
+# record a converge has filled, it would erase the verdict and name a finished run live.
+EARLY_PHASES = ("planning", "awaiting-approval", "implementing", "pushing")
+# A blocker's leading `path:line`, or a bare path. A path has a slash or a file extension.
+BLOCKER_AT = re.compile(r"^(?P<file>[^\s:]*(?:/[^\s:]*|\.[A-Za-z]{1,5}))(?::(?P<line>\d+))?$")
+
+
+def add_parser(sub: argparse._SubParsersAction) -> None:
+    parser = sub.add_parser("stamp", help="record a run's progress for the board's card")
+    parser.add_argument("--root", required=True, help="the worktree the run works in")
+    parser.add_argument(
+        "--phase", help=f"where the run is: {', '.join(STAGES)}, or another name (required)"
+    )
+    parser.add_argument(
+        "--stage",
+        help="plan, implement, converge or publish (default: the one --phase belongs to)",
+    )
+    parser.add_argument("--cycle", type=int, help="the converge cycle the run is in")
+    parser.add_argument(
+        "--budget", type=int, help="the cycle budget (default: the one already recorded)"
+    )
+    parser.add_argument(
+        "--pid",
+        type=int,
+        help="the process whose death means the run died (default: the caller)",
+    )
+    parser.add_argument("--scope", help="what the run reviews, in words")
+    parser.add_argument("--areas", help="the areas it reviews, comma-separated")
+    parser.add_argument("--stop", help="why the run stopped. A stop marks the run over")
+    parser.add_argument("--result", help="a JSON file holding the workflow's result")
+    parser.add_argument(
+        "--clear", action="store_true", help="remove the branch's record instead of writing it"
+    )
+
+
+def run(args: argparse.Namespace) -> int:
+    root = Path(args.root)
+    if not root.is_dir():
+        _say(f"no such worktree: {root}")
+        return 2
+    branch = _branch(root)
+    paths = prruns.record_paths(root, branch)
+    if args.clear:
+        try:
+            for path in paths:
+                path.unlink(missing_ok=True)
+        except OSError as exc:
+            _say(f"cannot remove the run record: {exc}")
+            return 1
+        return 0
+    if not args.phase:
+        _say("--phase is required unless --clear")
+        return 2
+
+    digest = tree_hash(root)
+    if digest is None:
+        _say(f"could not hash the tree in {root}, not stamping")
+        return 0
+    target = paths[0]
+    previous = _previous(target)
+    early = args.phase in EARLY_PHASES or args.stop == "pr-opened"
+    if early and _converged(previous):
+        _say(
+            f"{target} already records a converge, so this '{args.phase}' stamp from before it "
+            "is not written (--clear first to start a new run)"
+        )
+        return 0
+
+    record = _record(args, root, branch, digest, previous)
+    if args.result:
+        _merge_result(record, Path(args.result))
+    try:
+        target.parent.mkdir(exist_ok=True)
+        _exclude(root, target)
+        write_json(target, record, pretty=True)
+    except OSError as exc:
+        _say(f"cannot write {target}: {exc}")
+        return 1
+    return 0
+
+
+def _say(message: str) -> None:
+    print(f"pullman stamp: {message}", file=sys.stderr)
+
+
+def _git(root: Path, *args: str) -> str | None:
+    try:
+        proc = subprocess.run(  # noqa: S603 - an argv list, never a shell
+            ["git", "-C", str(root), *args], capture_output=True, text=True, timeout=30, check=False
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout.strip() if proc.returncode == 0 else None
+
+
+def _branch(root: Path) -> str:
+    """The checked-out branch, or `detached-<short sha>` without one."""
+    branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
+    if branch and branch != "HEAD":
+        return branch
+    return f"detached-{_git(root, 'rev-parse', '--short', 'HEAD') or 'unknown'}"
+
+
+def _previous(path: Path) -> dict:
+    try:
+        value = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _converged(record: dict) -> bool:
+    return (
+        record.get("stage") == "converge"
+        or record.get("cycle") is not None
+        or bool(record.get("verdict") or record.get("history") or record.get("review_scope"))
+    )
+
+
+def _now() -> str:
+    return dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _int(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _record(args: argparse.Namespace, root: Path, branch: str, digest: str, previous: dict) -> dict:
+    now = _now()
+    budget = args.budget if args.budget is not None else _int(previous.get("budget"))
+    return {
+        "schema": prruns.SCHEMA,
+        "branch": branch,
+        "head_sha": _git(root, "rev-parse", "HEAD"),
+        "tree_hash": digest,
+        "stage": args.stage or STAGES.get(args.phase, "unknown"),
+        "phase": args.phase,
+        "cycle": args.cycle,
+        "budget": budget,
+        "stop": args.stop or None,
+        "owner_pid": args.pid if args.pid is not None else os.getppid(),
+        "started_at": previous.get("started_at") or now,
+        "updated_at": now,
+        "finished_at": now if args.stop else None,
+        "review_scope": args.scope or None,
+        "areas_reviewed": [a for a in (args.areas or "").split(",") if a],
+        "classification": None,
+        "verdict": None,
+        "blockers": [],
+        "pending": [],
+        "history": [],
+        "gate": None,
+        "needs_input": [],
+        "commits": [],
+        "skipped": [],
+    }
+
+
+def _merge_result(record: dict, path: Path) -> None:
+    """Merges the workflow result in `path` into `record`, noting a result it cannot read."""
+    try:
+        result = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError) as exc:
+        record["result_error"] = f"could not read the workflow result: {exc}"
+        return
+    if not isinstance(result, dict):
+        record["result_error"] = "the workflow result is not a JSON object"
+        return
+    verdict = result.get("verdict") if isinstance(result.get("verdict"), dict) else {}
+    record["verdict"] = verdict.get("verdict")
+    record["summary"] = verdict.get("summary")
+    record["what_this_does"] = verdict.get("whatThisDoes")
+    record["versions"] = verdict.get("versions")
+    record["what_to_test"] = verdict.get("whatToTest")
+    blockers = verdict.get("blockers")
+    record["blockers"] = [_blocker(b) for b in blockers] if isinstance(blockers, list) else []
+
+    if result.get("reviewScope"):
+        record["review_scope"] = result["reviewScope"]
+    classification = result.get("classification")
+    if isinstance(classification, dict):
+        areas = [a for a in classification.get("areas") or [] if isinstance(a, dict)]
+        record["classification"] = {
+            "source": "classifier",
+            "reviewed": [a.get("key") for a in areas if a.get("include")],
+            "skipped": [
+                {"key": a.get("key"), "why": a.get("why")} for a in areas if not a.get("include")
+            ],
+            "paired_correctness": bool(classification.get("pairCorrectness")),
+            "summary": classification.get("summary"),
+        }
+        if record["classification"]["reviewed"]:
+            record["areas_reviewed"] = record["classification"]["reviewed"]
+    elif result.get("reviewScope"):
+        record["classification"] = {"source": "unclassified", "reviewed": [], "skipped": []}
+    # Only a classified run names its areas in `classification`. Any other run lists them here.
+    if isinstance(result.get("areasReviewed"), list) and not record["areas_reviewed"]:
+        record["areas_reviewed"] = [a for a in result["areasReviewed"] if isinstance(a, str)]
+
+    for key, source in (
+        ("pending", "pending"),
+        ("history", "history"),
+        ("needs_input", "needsInput"),
+        ("commits", "commits"),
+        ("skipped", "skipped"),
+    ):
+        record[key] = result.get(source) or []
+    if result.get("cycles") is not None:
+        record["cycle"] = result["cycles"]
+    if result.get("budget") is not None:
+        record["budget"] = result["budget"]
+    gate = result.get("gate")
+    if isinstance(gate, dict):
+        record["gate"] = {
+            "passed": bool(gate.get("passed")),
+            "summary": gate.get("summary"),
+            "failures": gate.get("failures") or [],
+            "devRedClaims": [c for c in gate.get("devRedClaims") or [] if isinstance(c, str)],
+        }
+
+
+def _blocker(blocker: object) -> dict:
+    """A verdict blocker as `{summary, file, line}`, reading a leading `path:line` from prose."""
+    if isinstance(blocker, dict):
+        return {
+            "summary": blocker.get("summary") or blocker.get("title") or "",
+            "file": blocker.get("file"),
+            "line": _int(blocker.get("line")),
+        }
+    text = str(blocker)
+    match = BLOCKER_AT.match(text.split(" ", 1)[0].rstrip(":,"))
+    if match is None:
+        return {"summary": text, "file": None, "line": None}
+    return {"summary": text, "file": match["file"], "line": _int(match["line"])}
+
+
+def _exclude(root: Path, target: Path) -> None:
+    """Adds the record's directory to the repo's `info/exclude` unless git already ignores it.
+
+    Otherwise the record would leave every worktree it is written in dirty.
+    """
+    if _git(root, "check-ignore", "-q", str(target)) is not None:
+        return
+    common = _git(root, "rev-parse", "--git-common-dir")
+    if common is None:
+        return
+    exclude = (root / common).resolve() / "info" / "exclude"
+    pattern = f"{target.parent.name}/"
+    try:
+        text = exclude.read_text("utf-8")
+    except FileNotFoundError:
+        text = ""
+    if pattern in text.splitlines():
+        return
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    with exclude.open("a", encoding="utf-8") as out:
+        out.write(("\n" if text and not text.endswith("\n") else "") + pattern + "\n")

@@ -1,4 +1,5 @@
-"""The `pullman` subcommands: `init`, `doctor`, `context`, `locate`, `open`, `stop` and `request`.
+"""The `pullman` subcommands: `init`, `doctor`, `context`, `locate`, `open`, `stop`, `request`
+and `stamp`.
 
 Each finds the board the way serving it does, from the same config and state directory.
 """
@@ -22,9 +23,9 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import backends, config, features, platforms, server, sessions, state, todos
+from . import backends, config, features, platforms, server, sessions, stamp, state, todos
 
-NAMES = ("init", "doctor", "context", "locate", "open", "stop", "request")
+NAMES = ("init", "doctor", "context", "locate", "open", "stop", "request", "stamp")
 
 # How long `stop` waits for the board to let go of its lock.
 STOP_WAIT_SECONDS = 10.0
@@ -138,6 +139,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--force", action="store_true", help="start it even for a draft or a small diff"
     )
     request.add_argument("--dry-run", action="store_true", help="decide and report, post nothing")
+    stamp.add_parser(sub)
     return parser
 
 
@@ -151,6 +153,7 @@ def main(argv: list[str]) -> int:
         "open": open_board,
         "stop": stop,
         "request": request,
+        "stamp": stamp.run,
     }[args.command](args)
 
 
