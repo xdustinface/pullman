@@ -638,10 +638,18 @@ def _converge_refusal(args: argparse.Namespace, pr: str, root: Path, meta: dict)
         return SKIPPED
     base = args.base or str(meta.get("baseRefName") or "")
     # Not even with --force: the base moves under it until the pull request below merges.
-    below = _json_output(
-        ["gh", "pr", "list", "--head", base, "--state", "open", "--json", "number"], root
+    # `--head` matches the branch name alone, so a fork's branch of that name is dropped.
+    listed = _json_output(
+        ["gh", "pr", "list", "--head", base, "--state", "open"]
+        + ["--json", "number,isCrossRepository"],
+        root,
     )
-    if isinstance(below, list) and below and isinstance(below[0], dict):
+    below = [
+        p
+        for p in (listed if isinstance(listed, list) else [])
+        if isinstance(p, dict) and not p.get("isCrossRepository")
+    ]
+    if below:
         _note(
             f"#{pr} is stacked on #{below[0].get('number')} ({base}), so it is converged once "
             "it targets the trunk. Skipping"

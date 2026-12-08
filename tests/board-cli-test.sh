@@ -565,10 +565,14 @@ out="$(cd "$T" && pullman request converge --pr 7 --root "$REQ" 2>&1)"
 [ $? = 1 ] && printf '%s' "$out" | contains "is on main, not #7's branch feat" &&
     pass "a root on another branch is refused, since it would judge the wrong diff" || fail "wrong root: $out"
 
-echo '[{"number": 6}]' >"$T/gh-below.json"
+echo '[{"number": 5, "isCrossRepository": true}, {"number": 6, "isCrossRepository": false}]' >"$T/gh-below.json"
 req --force
 [ "$rc" = 3 ] && [ ! -f "$REQ_LOG" ] && printf '%s' "$out" | contains "stacked on #6 (main)" &&
     pass "a pull request stacked on another open one is skipped, even with --force" || fail "stacked: $rc $out"
+echo '[{"number": 5, "isCrossRepository": true}]' >"$T/gh-below.json"
+req --dry-run
+[ "$rc" = 0 ] && ! printf '%s' "$out" | contains "stacked" &&
+    pass "a fork's pull request from a branch named like the base is not a stack" || fail "fork head: $rc $out"
 rm "$T/gh-below.json"
 req --base side --dry-run
 [ "$rc" = 0 ] && printf '%s' "$out" | contains "origin/side is not here to compare against" &&
