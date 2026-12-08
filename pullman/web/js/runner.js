@@ -439,15 +439,24 @@ document.addEventListener("input", ev => {
     if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
   }
 });
+// The views that cover the board, innermost first, each with the element that shows it.
+const FRONT_VIEWS = [["compose", "compose"], ["trash", "trashdim"], ["closed", "closeddim"],
+  ["palette", "palette"], ["settings", "settings"], ["runner", "runner"], ["prview", "prview"]];
+
+/* The name of the view in front, or null when only the board shows. */
+function frontView() {
+  const open = FRONT_VIEWS.find(([, id]) => !el(id).hidden);
+  return open ? open[0] : null;
+}
+
 /* Closes the view in front, never the board. Escape also shuts the accounts list. */
 function closeInnermostView(escape) {
-  if (!el("compose").hidden) todoAction("close");
-  else if (!el("trashdim").hidden) todoAction("trashclose");
-  else if (!el("closeddim").hidden) closedAction("close");
-  else if (!el("palette").hidden) closePalette();
-  else if (!el("settings").hidden) closeSettings();
-  else if (!el("runner").hidden) closeRunner();
-  else if (!escape && !el("prview").hidden) closePRView();
+  const close = {
+    compose: () => todoAction("close"), trash: () => todoAction("trashclose"),
+    closed: () => closedAction("close"), palette: closePalette, settings: closeSettings,
+    runner: closeRunner, prview: escape ? null : closePRView,
+  }[frontView()];
+  if (close) close();
   else if (escape && ACCOUNT_OPEN) closeAccounts();
 }
 
