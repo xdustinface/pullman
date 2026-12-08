@@ -56,6 +56,8 @@ COMMANDS = (
 DECISIONS = ("accept", "accept_session", "decline", "cancel")
 # The commands the page sends to a running session. `open`, `detach` and `history` are the board's.
 PAGE_COMMANDS = ("send", "steer", "interrupt", "approve", "set_model", "set_mode", "stop")
+# The plan's limit windows by length in minutes, named as the account tool names Claude's.
+LIMIT_WINDOWS = {300: "five_hour", 10080: "seven_day"}
 
 AGENTS_SUBDIR = "agents"
 # macOS caps a unix socket path at 104 bytes, its terminating zero included.
@@ -161,6 +163,10 @@ def dispatch(driver: AgentDriver, command: dict) -> object:
 
 def agents_dir() -> Path:
     return todos.state_dir() / AGENTS_SUBDIR
+
+
+def is_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
 
 
 def checked_session(session: str) -> str:

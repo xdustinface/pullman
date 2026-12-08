@@ -24,6 +24,7 @@ from pathlib import Path
 from . import agents
 from .agent_driver import (
     DECISIONS,
+    LIMIT_WINDOWS,
     AgentError,
     Emitter,
     EventLog,
@@ -35,6 +36,7 @@ from .agent_driver import (
     counted_change,
     drain,
     end_child,
+    is_number,
     last_words,
     load_meta,
     log_path,
@@ -258,24 +260,45 @@ def _tokens(usage: dict | None) -> dict:
     }
 
 
-def _limits(snapshot: dict | None) -> dict:
-    snapshot = snapshot or {}
+def limits_of(snapshot: dict, used: str, minutes: str, resets: str) -> dict:
+    """Returns a rate limit snapshot's windows by name, given the field names it uses.
 
-    def window(value: dict | None) -> dict | None:
-        if not value:
-            return None
-        return {
-            "used_percent": value.get("usedPercent"),
-            "window_minutes": value.get("windowDurationMins"),
-            "resets_at": value.get("resetsAt"),
-        }
+    Rollouts write snake_case fields and the app-server camelCase ones. Which slot holds which
+    window changed between Codex versions, so a window is named by its length, never its slot.
+    """
+    found = {}
+    for slot in ("primary", "secondary"):
+        window = snapshot.get(slot)
+        if not isinstance(window, dict) or not is_number(window.get(used)):
+            continue
+        name = LIMIT_WINDOWS.get(window.get(minutes))
+        if name:
+            at = window.get(resets)
+            found[name] = {
+                "used_percentage": float(window[used]),
+                "resets_at": at if is_number(at) else None,
+            }
+    return found
 
-    return {
-        "plan": snapshot.get("planType"),
-        "primary": window(snapshot.get("primary")),
-        "secondary": window(snapshot.get("secondary")),
-        "reached": snapshot.get("rateLimitReachedType"),
-    }
+
+def rate_limit_snapshot(result: dict) -> dict | None:
+    """Returns the account's own snapshot from an `account/rateLimits/read` result."""
+    by_id = result.get("rateLimitsByLimitId")
+    snapshot = by_id.get("codex") if isinstance(by_id, dict) else None
+    if not isinstance(snapshot, dict):
+        snapshot = result.get("rateLimits")
+    return snapshot if isinstance(snapshot, dict) else None
+
+
+def _limits(snapshot: dict | None) -> dict | None:
+    """Returns a `usage` event's `limits` from an app-server snapshot, or None for none to show.
+
+    A snapshot with another limit id is a separate meter, such as one for a single model.
+    """
+    if not isinstance(snapshot, dict) or snapshot.get("limitId") not in (None, "codex"):
+        return None
+    windows = limits_of(snapshot, "usedPercent", "windowDurationMins", "resetsAt")
+    return {"plan": snapshot.get("planType"), **windows} if windows else None
 
 
 def _choices(method: str, params: dict) -> list[str]:
@@ -423,6 +446,7 @@ class CodexDriver(Emitter):
         )
         if conversation:
             self._backfill()
+        self._ask_limits()
         return agents.CODEX_PREFIX + self.thread
 
     def send(self, text: str, skill: str | None = None) -> None:
@@ -576,6 +600,25 @@ class CodexDriver(Emitter):
         threading.Thread(target=self._read, args=(proc, connection), daemon=True).start()
         self._request("initialize", {"clientInfo": client_info()})
         self._send({"method": "initialized"})
+
+    def _ask_limits(self) -> None:
+        """Asks for the plan's limits without waiting, so they show before the first turn."""
+
+        def take(reply: dict) -> None:
+            result = reply.get("result")
+            if isinstance(result, dict):
+                self._emit_limits(rate_limit_snapshot(result))
+
+        rpc_id, _ = self._replies.open(take)
+        try:
+            self._send({"id": rpc_id, "method": "account/rateLimits/read"})
+        except AgentError:
+            self._replies.drop(rpc_id)
+
+    def _emit_limits(self, snapshot: dict | None) -> None:
+        limits = _limits(snapshot)
+        if limits:
+            self._emit("usage", limits=limits)
 
     def _gone(self, proc: subprocess.Popen, fallback: str) -> str:
         return last_words(proc, self._stderr, fallback)
@@ -786,7 +829,7 @@ class CodexDriver(Emitter):
                 context_window=usage.get("modelContextWindow"),
             )
         elif method == "account/rateLimits/updated":
-            self._emit("usage", limits=_limits(params.get("rateLimits")))
+            self._emit_limits(params.get("rateLimits"))
         elif method == "error":
             error = params.get("error") or {}
             level = "warning" if params.get("willRetry") else "error"

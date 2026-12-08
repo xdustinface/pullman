@@ -18,10 +18,6 @@ from pathlib import Path
 
 from . import account_moves, agent_driver, agents, codex_driver
 
-# Codex's windows by length, named as the account tool names Claude's. Which slot holds which
-# window changed between Codex versions, so the slot name is never trusted.
-WINDOWS = {300: "five_hour", 10080: "seven_day"}
-
 # Rollouts written in this many days are searched, since an older reading is past its week.
 ROLLOUT_DAYS = 8
 # How many of the newest rollouts are read. Several, as the newest may hold no reading yet.
@@ -31,30 +27,6 @@ CHECK_SECONDS = 20.0
 
 # Each rollout's newest reading, keyed by path and holding its size and change time.
 _seen: dict[str, tuple[tuple[int, int], dict | None]] = {}
-
-
-def _number(value: object) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)
-
-
-def limits_of(snapshot: dict, used: str, minutes: str, resets: str) -> dict:
-    """Returns a rate limit snapshot's windows by name, given the field names it uses.
-
-    Rollouts write snake_case fields and the app-server camelCase ones.
-    """
-    found = {}
-    for slot in ("primary", "secondary"):
-        window = snapshot.get(slot)
-        if not isinstance(window, dict) or not _number(window.get(used)):
-            continue
-        name = WINDOWS.get(window.get(minutes))
-        if name:
-            at = window.get(resets)
-            found[name] = {
-                "used_percentage": float(window[used]),
-                "resets_at": at if _number(at) else None,
-            }
-    return found
 
 
 def _rollout_reading(path: Path) -> dict | None:
@@ -79,7 +51,7 @@ def _rollout_reading(path: Path) -> dict | None:
             # Another limit id is a separate meter, such as one for a single model.
             if snapshot.get("limit_id") not in (None, "codex"):
                 continue
-            limits = limits_of(snapshot, "used_percent", "window_minutes", "resets_at")
+            limits = codex_driver.limits_of(snapshot, "used_percent", "window_minutes", "resets_at")
             if not limits:
                 continue
             try:
@@ -185,13 +157,10 @@ def check_live(program: str, timeout: float = CHECK_SECONDS) -> dict:
             os.killpg(proc.pid, signal.SIGKILL)
         with contextlib.suppress(subprocess.SubprocessError):
             proc.wait(timeout=5)
-    by_id = result.get("rateLimitsByLimitId")
-    snapshot = (by_id or {}).get("codex") if isinstance(by_id, dict) else None
-    if not isinstance(snapshot, dict):
-        snapshot = result.get("rateLimits")
+    snapshot = codex_driver.rate_limit_snapshot(result)
     limits = (
-        limits_of(snapshot, "usedPercent", "windowDurationMins", "resetsAt")
-        if isinstance(snapshot, dict)
+        codex_driver.limits_of(snapshot, "usedPercent", "windowDurationMins", "resetsAt")
+        if snapshot
         else None
     )
     if not limits:

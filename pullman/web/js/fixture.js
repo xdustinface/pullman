@@ -719,14 +719,22 @@ function makeAgentFixture(agent) {
     if (codex) tool(wait, "file_change", paths.join(", "), { changes });
     else changes.forEach((c, i) => tool(i ? 2 : wait, "file_change", c.path, { changes: [c] }));
   };
+  // The plan's limits as the driver reports them, each turn using more of them.
+  let fiveHour = 26, week = 9;
+  const limits = () => ev("usage", { limits: Object.assign(codex ? { plan: "pro" } : {}, {
+    five_hour: { used_percentage: fiveHour, resets_at: NOW + 7800 },
+    seven_day: { used_percentage: week, resets_at: NOW + 410000 } }) });
+  limits();
   const spend = (turnCost, tokens) => {
     cost += turnCost;
+    fiveHour += Math.round(turnCost * 4);
+    week += Math.round(turnCost);
+    limits();
     if (codex) {
       ev("usage", { turn, tokens: { total: tokens * 3 }, last: { total: tokens }, context_window: 258000 });
-      ev("usage", { limits: { plan: "pro", primary: { used_percent: 38, window_minutes: 300, resets_at: NOW + 7800 },
-        secondary: { used_percent: 12, window_minutes: 10080, resets_at: NOW + 410000 } } });
     } else {
-      ev("usage", { turn, tokens: { input: tokens - 900, cached_input: tokens - 4000, output: 900, total: tokens },
+      ev("usage", { turn, last: { total: tokens }, context_window: 200000 });
+      ev("usage", { turn, tokens: { input: tokens * 3 - 900, cached_input: tokens * 3 - 4000, output: 900, total: tokens * 3 },
         cost_usd: turnCost, total_cost_usd: +cost.toFixed(2), context_window: 200000 });
     }
   };

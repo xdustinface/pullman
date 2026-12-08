@@ -60,8 +60,9 @@ function agentFold(events) {
   const turnOf = (id, at) => {
     let t = m.turns.find(x => x.id === id);
     if (!t) {
+      // `before` is the plan's limits as the turn started, so its line can say what it used.
       t = { id, n: m.turns.length + 1, at, end: null, status: "running", prompt: null, items: [],
-        cost: null, limits: null, error: null };
+        cost: null, before: m.limits, limits: null, error: null };
       m.turns.push(t);
     }
     return t;
@@ -108,7 +109,10 @@ function agentFold(events) {
       if (r) r.decision = ev.decision;
     } else if (ev.type === "usage") {
       if (ev.limits) m.limits = ev.limits;
-      if (ev.tokens || ev.last) m.usage = { tokens: ev.last || ev.tokens, window: ev.context_window || (m.usage || {}).window };
+      if (ev.limits && t && t.status === "running") t.limits = ev.limits;
+      // Only the last request's tokens fill the context. `tokens` counts a whole turn or thread.
+      if (ev.last) m.usage = Object.assign({}, m.usage, { tokens: ev.last });
+      if (ev.context_window) m.usage = Object.assign({}, m.usage, { window: ev.context_window });
       if (ev.total_cost_usd != null) m.cost = ev.total_cost_usd;
       if (t && ev.cost_usd != null) t.cost = (t.cost || 0) + ev.cost_usd;
     } else if (ev.type === "notice") {
@@ -325,11 +329,17 @@ function agentTurnBody(t, m, spec) {
   return out.join("");
 }
 
-/* What a turn cost, or the plan limit it left, for the turn's line. */
+/* What a turn cost, or how much of the plan's shortest limit it used, for the turn's line. */
 function agentTurnSpend(t) {
   if (t.cost != null) return `$${t.cost.toFixed(2)}`;
-  const w = t.limits && t.limits.primary;
-  return w && w.used_percent != null ? `${agentWindowName(w.window_minutes)} ${Math.round(w.used_percent)}%` : "";
+  for (const [key, name] of ACCOUNT_WINDOWS) {
+    const a = t.before && t.before[name], b = t.limits && t.limits[name];
+    if (!a || !b) continue;
+    const used = b.used_percentage - a.used_percentage;
+    // Less than before means the window reset during the turn.
+    return `${key} +${Math.round(used < 0 ? b.used_percentage : used)}%`;
+  }
+  return "";
 }
 
 /* A turn as one line: what was asked, what came of it, and its facts. The open turn
@@ -430,14 +440,7 @@ function agentBarHTML(m, spec, focus) {
     + `<div class="blockrow">${reqs.map((r, i) => agentBarRow(r, i, m, spec, i === focus, said)).join("")}</div>`;
 }
 
-/* A limit window's short name: `5h` for five hours, `wk` for a week. */
-function agentWindowName(minutes) {
-  if (!minutes) return "";
-  if (minutes === 10080) return "wk";
-  return minutes < 1440 ? `${Math.round(minutes / 60)}h` : `${Math.round(minutes / 1440)}d`;
-}
-
-/* Context used, then what the conversation cost (Claude) or the plan's limits (Codex). */
+/* Context used, what the conversation cost (Claude), then the plan's limits. */
 function agentUsageHTML(m) {
   const parts = [];
   const u = m.usage;
@@ -446,8 +449,9 @@ function agentUsageHTML(m) {
     parts.push(chipMeter("ctx", { pct }));
   }
   if (m.cost != null) parts.push(`<span class="met"><em>cost</em>$${m.cost.toFixed(2)}</span>`);
-  for (const w of [m.limits && m.limits.primary, m.limits && m.limits.secondary]) {
-    if (w && w.used_percent != null) parts.push(chipMeter(agentWindowName(w.window_minutes), { pct: Math.round(w.used_percent) }));
+  for (const [key, name] of ACCOUNT_WINDOWS) {
+    const w = m.limits && m.limits[name];
+    if (w) parts.push(chipMeter(key, accountWindow(w, now())));
   }
   return parts.join("");
 }
