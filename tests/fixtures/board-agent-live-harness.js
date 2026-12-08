@@ -172,6 +172,9 @@ agentEvents = list => { draws++; drawEvents(list); };
     PRVIEW = "work:" + TERM_SESSION;
     renderPRView();
     check(`the ${kind} session ${offered ? "offers" : "never offers"} the other view`, el("pv-switch").hidden === !offered, el("pv-switch").hidden);
+    // The ask runs in the agent view here, where /resume does nothing.
+    check(`the ${kind} session's Fresh chat ${offered ? "never promises" : "promises"} /resume`,
+      el("pv-fresh").title.includes("/resume") === !offered, el("pv-fresh").title);
   }
   TERM_SESSION = shown;
 

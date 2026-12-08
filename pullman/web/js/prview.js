@@ -1194,6 +1194,9 @@ function renderPRView() {
     labelViewSwitch(own && !ask);
     const item = ((STATE && STATE.todos) || []).find(t => t.session === work);
     el("pv-fresh").hidden = !ask && !coord;
+    // /resume is the terminal's own command, so the agent view never offers it.
+    el("pv-fresh").title = AGENT_SESSIONS[work] ? "Start an empty conversation here."
+      : "Start an empty conversation here. /resume in it brings back the last one.";
     if (coord) {
       el("pv-title").textContent = "Coordinator";
       el("pv-backlog-toggle").hidden = true;
