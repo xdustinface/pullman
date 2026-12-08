@@ -25,22 +25,20 @@ function modelOptions(selected, emptyLabel) {
   ).join("");
 }
 
-// The board settings with a change in flight, so a poll does not undo the pick.
-const BOARD_SETTING_BUSY = new Set();
-// Set while a lane change is in flight, so a poll does not undo the pick.
+// The board settings with a change in flight and the value asked for, so a poll
+// that lands first does not undo the pick on screen.
+const BOARD_SETTING_BUSY = new Map();
+// The lane count in flight, or false, so a poll does not undo the pick on screen.
 let BOARD_LANES_BUSY = false;
+
+/* A board setting as the page should show it: the value in flight, else the board's. */
+function boardSetting(key) {
+  if (BOARD_SETTING_BUSY.has(key)) return BOARD_SETTING_BUSY.get(key);
+  return ((STATE && STATE.settings) || {})[key];
+}
 
 // Rebuilt only when the markup changes, so a poll never shuts the open list.
 function renderModels() {
-  const boardSel = el("boardmodel");
-  if (boardSel) {
-    const current = (STATE && STATE.settings && STATE.settings.model) || "";
-    const wanted = modelOptions(current,
-      (STATE && STATE.settings && STATE.settings.default_model_label) || "Claude default");
-    if (boardSel.innerHTML !== wanted) boardSel.innerHTML = wanted;
-    // A touched dropdown keeps its own value, so the board's answer is written on.
-    if (!BOARD_SETTING_BUSY.has("model") && boardSel.value !== current) boardSel.value = current;
-  }
   const cardSel = el("todo-model");
   if (cardSel) {
     // Built around the current pick, so a poll mid-edit keeps it.
@@ -49,11 +47,13 @@ function renderModels() {
   }
 }
 
-/* Saves a board-wide dropdown's pick, then redraws it with `render`. Empty is
-   sent as null, the setting's "no preference". */
-async function setBoardSetting(key, value, render) {
-  const previous = (STATE && STATE.settings && STATE.settings[key]) || "";
-  BOARD_SETTING_BUSY.add(key);
+/* Saves a board-wide setting, then redraws with `render`. Empty is sent as null,
+   the setting's "no preference". `said` replaces the board's message, and `undo`
+   replaces putting the previous value back. */
+async function setBoardSetting(key, value, render, { said, undo } = {}) {
+  const previous = boardSetting(key) || "";
+  BOARD_SETTING_BUSY.set(key, value || null);
+  render();
   try {
     const res = await fetch("/api/settings", {
       method: "POST",
@@ -64,10 +64,10 @@ async function setBoardSetting(key, value, render) {
     if (res.ok && body.ok) {
       // Carried locally too, so polls before the next snapshot do not undo it.
       if (STATE && STATE.settings) STATE.settings[key] = value || null;
-      toast(body.message || "saved",
-        previous === value ? null : () => setBoardSetting(key, previous, render));
+      toast(said || body.message || "saved",
+        previous === value ? null : undo || (() => setBoardSetting(key, previous, render)));
     } else {
-      // A refusal changes nothing locally, so the sync below puts the dropdown back.
+      // A refusal changes nothing locally, so the redraw below puts the control back.
       toast(body.message || body.error || `the board refused this (${res.status})`, null, true);
     }
   } catch (err) {
@@ -79,47 +79,17 @@ async function setBoardSetting(key, value, render) {
   poll();
 }
 
-function setBoardModel(value) {
-  return setBoardSetting("model", value, renderModels);
-}
-
 /* The editor a worktree opens in, as `{id, label}`, or null when none is installed. */
 function boardEditor() {
   const s = (STATE && STATE.settings) || {};
   return (s.editors || []).find(e => e.id === s.editor) || null;
 }
 
-// Hidden on a machine with no editor the board can open.
-function renderEditor() {
-  const sel = el("boardeditor");
-  if (!sel) return;
+/* How many lanes agents get out of `total`. The reserve comes from the board, so the
+   pool's policy lives in one place. */
+function laneAgents(total) {
   const s = (STATE && STATE.settings) || {};
-  const editors = s.editors || [];
-  sel.hidden = !editors.length;
-  const wanted = editors.map(e =>
-    `<option value="${esc(e.id)}"${e.id === s.editor ? " selected" : ""}>${esc(e.label)}</option>`
-  ).join("");
-  if (sel.innerHTML !== wanted) sel.innerHTML = wanted;
-  if (!BOARD_SETTING_BUSY.has("editor") && s.editor && sel.value !== s.editor) sel.value = s.editor;
-}
-
-/* The build-lane picker. What each count leaves an agent comes from the board, so
-   the pool's reserve policy lives in one place. */
-function renderLanes() {
-  const sel = el("boardlanes");
-  if (!sel) return;
-  const s = (STATE && STATE.settings) || {};
-  if (!s.lanes_max) { sel.hidden = true; return; }
-  sel.hidden = false;
-  const opts = [];
-  for (let n = s.lanes_min || 2; n <= s.lanes_max; n++) {
-    opts.push(`<option value="${n}"${n === s.lanes ? " selected" : ""}>${n} lane${n === 1 ? "" : "s"}</option>`);
-  }
-  const wanted = opts.join("");
-  if (sel.innerHTML !== wanted) sel.innerHTML = wanted;
-  if (!BOARD_LANES_BUSY && Number(sel.value) !== s.lanes) sel.value = String(s.lanes);
-  sel.title = `${s.lanes} of ${s.lanes_max} build lanes, ${s.lanes_agents} of them for agents`
-    + " — lowering this stops what is building in the lanes it takes, newest first.";
+  return Math.max(1, total - ((s.lanes || 0) - (s.lanes_agents || 0)));
 }
 
 /* The builds standing in the lanes a new count would take, read from the lanes
@@ -128,40 +98,14 @@ function lanesInTheWay(wanted) {
   const s = (STATE && STATE.settings) || {};
   const data = (panel("lanes").data) || {};
   const agentsNow = s.lanes_agents || 0;
-  const agentsThen = Math.max(1, wanted - (s.lanes - agentsNow));
+  const agentsThen = laneAgents(wanted);
   return (data.slots || []).filter(slot =>
     slot.n > agentsThen && slot.n <= agentsNow && slot.occupied && slot.alive !== false
     && !String(slot.label || "").startsWith("board: lane cap"));
 }
 
-let LANE_PENDING = null;
-
-function openLaneDialog(wanted, running) {
-  LANE_PENDING = { wanted, lanes: new Set() };
-  el("lane-summary").textContent = `${wanted} lanes · ${running.length} building`;
-  el("lane-list").innerHTML = running
-    .sort((a, b) => (b.since || 0) - (a.since || 0))
-    .map(slot => {
-      const tree = String(slot.worktree || "").split("/").pop() || "?";
-      return `<label class="lanerow"><input type="checkbox" data-lane-pick="${slot.n}">`
-        + `<span class="lanewhat"><b>${esc(slot.label || "a build")}</b>`
-        + `<span class="mono">${esc(tree)}${slot.branch ? " · " + esc(slot.branch) : ""}</span></span>`
-        + `<span class="mono lanewhen">${ageSpan(slot.since, "", true)}</span></label>`;
-    }).join("")
-    + `<div class="note">Ticked builds are stopped now. The rest keep their lane, `
-    + `and the board takes it as each one finishes.</div>`;
-  el("lanedim").hidden = false;
-  tickAges();
-}
-
-function closeLaneDialog() {
-  el("lanedim").hidden = true;
-  LANE_PENDING = null;
-  renderLanes();
-}
-
 /* Whether a lane change still has to be put to the operator. Answered from the
-   three things that decide it, so Apply never reopens the dialog it closed. */
+   three things that decide it, so Apply never asks again. */
 function laneChangeNeedsAsking(wanted, previous, answered, runningCount) {
   if (answered) return false;
   if (!(wanted < previous)) return false;
@@ -173,10 +117,11 @@ async function setBoardLanes(value, stop = [], answered = false) {
   const wanted = Number(value);
   const running = lanesInTheWay(wanted);
   if (laneChangeNeedsAsking(wanted, Number(previous), answered, running.length)) {
-    openLaneDialog(wanted, running);
+    askFewerLanes(wanted, running);
     return;
   }
-  BOARD_LANES_BUSY = true;
+  BOARD_LANES_BUSY = wanted;
+  renderSettings();
   try {
     const res = await fetch("/api/settings", {
       method: "POST",
@@ -194,7 +139,7 @@ async function setBoardLanes(value, stop = [], answered = false) {
     toast(`the board could not save that: ${err}`, null, true);
   }
   BOARD_LANES_BUSY = false;
-  renderLanes();
+  renderSettings();
   ETAG = null;
   poll();
 }
@@ -275,6 +220,7 @@ async function openBoardSession(route, what, fresh) {
 
 function openWorkSession(session) {
   el("compose").hidden = true;
+  if (!el("settings").hidden) closeSettings();
   composeReset();
   PRVIEW = "work:" + session;
   setViewHash(`work=${session}`);
@@ -288,7 +234,7 @@ function openWorkSession(session) {
 function composeReset() {
   TODO_EDITING = null;
   const head = el("compose-head");
-  if (head) head.innerHTML = 'New work prompt<span class="mono">\u2318N</span>';
+  if (head) head.innerHTML = `New work prompt<span class="mono" data-keycap="new">${esc(shortcutLabel("new"))}</span>`;
   const note = el("compose-note");
   if (note) note.hidden = true;
   const save = el("todo-save");
@@ -549,7 +495,7 @@ function dismissPR(number) {
   });
   if (PRVIEW === key) closePRView();
   render();
-  toast(`#${key} removed — ⌘Z to bring it back`, () => undismissPR(key), false, "Bring back");
+  toast(`#${key} removed — ${shortcutLabel("undo")} to bring it back`, () => undismissPR(key), false, "Bring back");
 }
 
 /* Only the most recent removal: ⌘Z means the last thing done. */

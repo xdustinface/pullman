@@ -41,7 +41,7 @@ name = "my-project"
 
 # Optional accent colour. It means project identity and "running", never status:
 # the healthy / waiting / stuck ramp is fixed so that two projects' boards read
-# the same way.
+# the same way. Left out, the board uses the accent of the theme picked in Settings.
 # [theme]
 # accent_day   = "#2659b8"
 # accent_night = "#79aaf2"
@@ -226,10 +226,10 @@ check_noise_seconds = 5.0
 # How the board launches Claude.
 # ---------------------------------------------------------------------------
 # With no `permission_mode`, sessions start with Claude's normal prompting and
-# ask before running a command or changing a file. The header's Prompts chip
-# switches that for this board, stored in its state directory over this value,
-# for the sessions started afterwards. `model` is the default when neither a
-# card nor the board's model dropdown names one. `brief_dir` holds your own
+# ask before running a command or changing a file. Permission prompts in
+# Settings switches that for this board, stored in its state directory over this
+# value, for the sessions started afterwards. `model` is the default when neither
+# a card nor the default model in Settings names one. `brief_dir` holds your own
 # ask.md, coordinator.md or trunk-red-lead.md, used before the board's own
 # prompts/.
 # [claude]
@@ -243,8 +243,9 @@ check_noise_seconds = 5.0
 # ---------------------------------------------------------------------------
 # With Codex installed, its models join the model dropdowns, and a session whose
 # model is a Codex one runs Codex. The ask, coordinator and trunk-red lead
-# sessions always run Claude. With the Prompts chip off, Codex starts without
-# approvals or sandbox. Otherwise its own ~/.codex/config.toml decides.
+# sessions always run Claude. With permission prompts off in Settings, Codex
+# starts without approvals or sandbox. Otherwise its own ~/.codex/config.toml
+# decides.
 # [codex]
 # command = "codex"
 

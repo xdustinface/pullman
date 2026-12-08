@@ -116,8 +116,13 @@ function makeFixture(calm) {
       ],
     },
     settings: {
-      prompts: "off", permission_mode: "bypassPermissions",
+      model: "opus", default_model_label: "Claude default", config_model: "sonnet",
+      models: [{ id: "fable", label: "Fable" }, { id: "opus", label: "Opus" }, { id: "sonnet", label: "Sonnet" },
+        { id: "haiku", label: "Haiku" }],
+      prompts: "off", permission_mode: "bypassPermissions", config_permission_mode: null,
       editor: "zed", editors: [{ id: "zed", label: "Zed" }, { id: "default", label: "System default" }],
+      ...(features.lanes ? { lanes: 4, lanes_max: 6, lanes_min: 2, lanes_agents: 3 } : {}),
+      mode: "system", palette: "pullman", keys: {},
     },
     coordinator: {
       supervisor: { state: "running", passed_at: ago(m(4)) },

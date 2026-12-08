@@ -43,9 +43,6 @@ DEFAULT_DAEMON_PATTERNS = (
 )
 
 
-# The page's own accent, the same pair `web/board.css` declares.
-ACCENT_DAY = "#2659b8"
-ACCENT_NIGHT = "#79aaf2"
 # `[theme]` font keys and the stylesheet token each one sets.
 FONT_TOKENS = {"font_ui": "ui", "font_mono": "mono", "font_display": "disp"}
 # A `[theme.day]` or `[theme.night]` key: a stylesheet custom property without its `--`.
@@ -511,8 +508,9 @@ class BoardConfig:
     source: Path | None = None
     # Every file read, in merge order: `source` first, then the personal file over it.
     sources: tuple[Path, ...] = ()
-    accent_day: str = ACCENT_DAY
-    accent_night: str = ACCENT_NIGHT
+    # `None` leaves the accent to the palette.
+    accent_day: str | None = None
+    accent_night: str | None = None
     theme: ThemeConfig = ThemeConfig()
     # The window `[sessions] terminal` opens a session in: `platforms.ITERM`,
     # `platforms.NO_TERMINAL`, or an argv template holding `platforms.COMMAND`.
@@ -751,8 +749,8 @@ def _build(
         state_dir=state_dir,
         source=source,
         sources=tuple(path for path in (source, overlay) if path is not None),
-        accent_day=str(theme.get("accent_day", ACCENT_DAY)),
-        accent_night=str(theme.get("accent_night", ACCENT_NIGHT)),
+        accent_day=str(theme["accent_day"]) if "accent_day" in theme else None,
+        accent_night=str(theme["accent_night"]) if "accent_night" in theme else None,
         theme=_theme(theme, source),
         terminal=_terminal(table.get("sessions"), source),
         github=github,

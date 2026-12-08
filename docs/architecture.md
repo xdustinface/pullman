@@ -90,7 +90,7 @@ Everything the board must not lose sits in one directory, `~/.local/state/pullma
 | `workflow/` | Review verdicts, gate runs and conversation ids per pull request, and the coordinator's report and state in `workflow/coordinator/` |
 | `launch-prompts/` | The prompt each session was started with |
 | `drops/` | Files dropped or pasted into a session's terminal, removed again after a while |
-| `settings.json` | Settings changed on the page, such as the Prompts chip, the default model and the editor |
+| `settings.json` | Settings changed on the page, such as permission prompts, the default model, the editor, the mode, the theme and the shortcuts |
 | `account-*.json` | Account switches in progress, with `[accounts]` |
 | `zmx-size.json` | The terminal size the browser last reported |
 

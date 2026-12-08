@@ -21,10 +21,8 @@ function renderBand() {
   renderCoordinator();
 
   renderModels();
-  renderEditor();
-  renderPrompts();
   renderWorkPrefix();
-  renderLanes();
+  renderSettings();
   // Drawn here, not in the work panel, so it never depends on which pass ran.
   renderTrash();
 
@@ -142,22 +140,6 @@ function renderTrunkRed() {
   node.title = line.title;
 }
 
-// ---------------------------------------------------------------------------
-// Permission prompts
-// ---------------------------------------------------------------------------
-/* Draws the board's setting, never this tab's. */
-function renderPrompts() {
-  const node = el("promptsbtn");
-  const on = ((STATE && STATE.settings) || {}).prompts !== "off";
-  node.hidden = !STATE;
-  node.textContent = on ? "Prompts on" : "Prompts off";
-  node.title = on
-    ? "New sessions ask before running a command or changing a file. Click to change."
-    : "New sessions act without asking. Click to change.";
-  el("prompts-head").textContent = on ? "Prompts are on" : "Prompts are off";
-  el("prompts-switch").textContent = on ? "Turn prompts off" : "Turn prompts on";
-}
-
 function renderWorkPrefix() {
   const prefix = ((STATE && STATE.project) || {}).work_prefix || "";
   const label = el("todo-pr-label");
@@ -166,40 +148,6 @@ function renderWorkPrefix() {
   label.title = `Ticked: the prompt is typed after ${prefix.trim()}. `
     + "Unticked: it is typed into a plain Claude session as it is.";
 }
-
-async function setPrompts(value) {
-  try {
-    const res = await fetch("/api/settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompts: value }),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) {
-      if (STATE && STATE.settings) STATE.settings.prompts = value;
-      toast(body.message || "saved");
-    } else {
-      toast(body.message || body.error || `the board refused this (${res.status})`, null, true);
-    }
-  } catch (err) {
-    toast(`the board could not save that: ${err}`, null, true);
-  }
-  renderPrompts();
-  ETAG = null;
-  poll();
-}
-
-document.addEventListener("click", e => {
-  const act = e.target instanceof Element ? e.target.closest("[data-prompts]") : null;
-  if (!act) return;
-  const kind = act.dataset.prompts;
-  if (kind === "open") el("promptsdim").hidden = false;
-  else if (kind === "close") el("promptsdim").hidden = true;
-  else if (kind === "switch") {
-    el("promptsdim").hidden = true;
-    setPrompts(((STATE && STATE.settings) || {}).prompts === "off" ? "on" : "off");
-  }
-});
 
 // ---------------------------------------------------------------------------
 // Claude accounts

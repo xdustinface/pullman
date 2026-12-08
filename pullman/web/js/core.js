@@ -1,7 +1,7 @@
 "use strict";
 
 // ---------------------------------------------------------------------------
-// Page chrome: theme + the fixture switch.
+// Page chrome: theme and the fixture switch.
 // ---------------------------------------------------------------------------
 const qs = k => new URLSearchParams(location.search).get(k);
 const el = id => document.getElementById(id);
@@ -78,24 +78,47 @@ function termTheme() {
   };
 }
 
-function setTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme);
-  try { localStorage.setItem("board.theme", theme); } catch (e) {}
-  const url = new URL(location.href);
-  url.searchParams.set("theme", theme);
-  history.replaceState(null, "", url);
-  el("chrome-theme").textContent = theme;
+/* Paints `mode` (`system`, `day` or `night`) in `palette`, and caches both for a
+   page opened without the board. */
+function setTheme(mode = THEME_MODE, palette = THEME_PALETTE) {
+  THEME_MODE = THEME_MODES.includes(mode) ? mode : "system";
+  THEME_PALETTE = knownPalette(palette) ? palette : PALETTES[0].id;
+  document.documentElement.setAttribute("data-theme", THEME_PINNED || resolveTheme(THEME_MODE));
+  document.documentElement.setAttribute("data-palette", THEME_PALETTE);
+  try {
+    localStorage.setItem("board.theme", THEME_MODE);
+    localStorage.setItem("board.palette", THEME_PALETTE);
+  } catch (e) {}
   applyThemeTokens();
-  // After the attribute is set, since the new values hang off it.
+  // After the attributes are set, since the new values hang off them.
   applyTermTheme();
 }
-// Adopts what the head script resolved, so the two never disagree.
-setTheme(document.documentElement.getAttribute("data-theme") === "night" ? "night" : "day");
-el("chrome-theme").addEventListener("click", () =>
-  setTheme(document.documentElement.getAttribute("data-theme") === "night" ? "day" : "night"));
+setTheme();
+
+/* Takes the board's mode and palette, picked in another window or before a reload. */
+function syncTheme() {
+  const mode = boardSetting("mode") || THEME_MODE;
+  const palette = boardSetting("palette") || THEME_PALETTE;
+  if (mode !== THEME_MODE || palette !== THEME_PALETTE) setTheme(mode, palette);
+}
+
+/* A picked mode ends the hold `?pin=` put on the page. */
+function unpinTheme() {
+  if (!THEME_PINNED) return;
+  THEME_PINNED = null;
+  const url = new URL(location.href);
+  url.searchParams.delete("pin");
+  history.replaceState(null, "", url);
+}
+
+if (window.matchMedia) {
+  const dark = window.matchMedia("(prefers-color-scheme: dark)");
+  const follow = () => { if (THEME_MODE === "system") setTheme(); };
+  if (dark.addEventListener) dark.addEventListener("change", follow);
+}
 
 // Cycles busy, calm, then back to live.
-el("chrome-fixture").hidden = !FIXTURE;
+el("chrome").hidden = !FIXTURE;
 el("chrome-fixture").textContent = `fixture · ${SCENARIO}`;
 el("chrome-fixture").addEventListener("click", () => {
   const url = new URL(location.href);

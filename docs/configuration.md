@@ -49,8 +49,8 @@ The page's accent and fonts. The status colours (healthy, waiting, stuck) are fi
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `accent_day` | `#2659b8` | The accent in the day theme |
-| `accent_night` | `#79aaf2` | The accent in the night theme |
+| `accent_day` | the accent of the theme picked in Settings | The accent in day mode |
+| `accent_night` | the accent of the theme picked in Settings | The accent in night mode |
 | `font_ui` | system UI font | CSS font-family list for text |
 | `font_mono` | system monospace font | CSS font-family list for code and numbers |
 | `font_display` | system UI font | CSS font-family list for headings |
@@ -208,10 +208,10 @@ How the board launches Claude.
 |-----|---------|---------|
 | `command` | `"claude"` | The command that starts Claude |
 | `permission_mode` | none | Passed as `--permission-mode`: `default`, `acceptEdits`, `plan`, `auto`, `dontAsk` or `bypassPermissions`. Unset, Claude prompts as it normally does |
-| `model` | Claude's own default | The model a session gets when neither its card nor the header's model picker names one: `fable`, `opus`, `sonnet`, `haiku` or a full model id |
+| `model` | Claude's own default | The model a session gets when neither its card nor the default model in Settings names one: `fable`, `opus`, `sonnet`, `haiku` or a full model id |
 | `brief_dir` | none | A directory with your own `ask.md`, `coordinator.md` or `trunk-red-lead.md`, used before the board's built-in briefs |
 
-The header's Prompts chip overrides `permission_mode` for this board. Switching prompts off starts later sessions with `bypassPermissions`. Switching them on drops a configured `bypassPermissions`. The choice is stored in the state directory. See [Security](security.md#claude-sessions).
+Permission prompts in Settings overrides `permission_mode` for this board. Switching prompts off starts later sessions with `bypassPermissions`. Switching them on drops a configured `bypassPermissions`. The choice is stored in the state directory. See [Security](security.md#claude-sessions).
 
 ## `[codex]`
 
@@ -219,7 +219,7 @@ The header's Prompts chip overrides `permission_mode` for this board. Switching 
 |-----|---------|---------|
 | `command` | `"codex"` | The command that starts Codex |
 
-With Codex installed, its models join the model picker, and a session on a Codex model runs Codex. Ask, the coordinator and the trunk lead always run Claude. With the Prompts chip off, Codex starts without approvals or sandbox. Otherwise its own `~/.codex/config.toml` decides.
+With Codex installed, its models join the model picker, and a session on a Codex model runs Codex. Ask, the coordinator and the trunk lead always run Claude. With permission prompts off in Settings, Codex starts without approvals or sandbox. Otherwise its own `~/.codex/config.toml` decides.
 
 ## `[[pools]]`
 

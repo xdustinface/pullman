@@ -99,7 +99,7 @@ Stop the board with `Ctrl+C`. Your sessions keep running in zmx, and the next bo
 
 With only `[github]` configured, the board has three parts:
 
-- **The header** names the board, the repo and its trunk, and holds the model picker, the Prompts chip, Ask and New.
+- **The header** names the board, the repo and its trunk, and holds the Settings gear, Ask and New. Settings holds the default model, permission prompts, the editor, build lanes, the theme and the shortcuts.
 - **The merge queue** sorts every open pull request into **Review** (ready for a look) and **In progress** (still moving). A card shows the checks, how far behind trunk the branch is, conflicts and labels. Click a card for the pull request view, with its checks, its commits and the session terminal.
 - **The work column** lists the prompts you saved and the sessions they started.
 
@@ -111,7 +111,7 @@ A session is a Claude Code conversation that the board starts and zmx holds. Eve
 
 The terminal for a session opens inside the page. On macOS the board can also open it in an iTerm window. On Linux, name your terminal emulator in `[sessions] terminal` to get the same.
 
-By default a session starts with Claude's normal permission prompts: it asks before it runs a command or changes a file. The **Prompts** chip in the header switches that off or on for the sessions this board starts next. Read [Security](security.md#claude-sessions) before you switch prompts off.
+By default a session starts with Claude's normal permission prompts: it asks before it runs a command or changes a file. **Permission prompts** in Settings switches that off or on for the sessions this board starts next. Read [Security](security.md#claude-sessions) before you switch prompts off.
 
 ## Turn on more
 

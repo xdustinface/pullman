@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Guard the page's own palette and the `[theme]` a project sets over it.
 #
-#   1. Every text colour in `web/board.css` holds WCAG AA, 4.5:1, on every
-#      ground and status wash it is drawn on, in both themes. A palette edit
-#      that loses that fails here rather than in somebody's eyes.
-#   2. `[theme]` reaches the page as tokens per theme, and the page sets and
-#      clears them as the theme flips.
+#   1. Every text colour in each palette of `web/board.css` holds WCAG AA,
+#      4.5:1, on every ground and status wash it is drawn on, in both modes. A
+#      palette edit that loses that fails here rather than in somebody's eyes.
+#   2. `[theme]` reaches the page as tokens per theme, an accent only when one
+#      is set, and the page sets and clears them as the theme flips.
 #   3. The defaults are Pullman's own: system fonts and the accent the
 #      stylesheet declares, with nothing left of another project's brand.
 #
@@ -37,16 +37,15 @@ DECL = re.compile(r"--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\b")
 WASH = re.compile(r"--([a-z]+)-wash:\s*color-mix\(in srgb, var\(--[a-z]+\) (\d+)%")
 
 
-def block(start):
-    body = css[css.index(start) :]
+def block(marker):
+    """The declarations of the rule whose selector line holds `marker`, its first one."""
+    at = css.index(marker)
+    body = css[css.rfind("\n", 0, at) + 1 :]
     return body[: body.index("\n}\n")]
 
 
-day_css, night_css = block(":root {"), block(':root[data-theme="night"] {')
-day = dict(DECL.findall(day_css))
-night = {**day, **dict(DECL.findall(night_css))}
-washes = {"day": dict(WASH.findall(day_css))}
-washes["night"] = {**washes["day"], **dict(WASH.findall(night_css))}
+PALETTES = list(dict.fromkeys(re.findall(r'\[data-palette="(\w+)"\] \{', css)))
+pullman_day = dict(DECL.findall(block('[data-palette="pullman"] {')))
 
 
 def rgb(hex_colour):
@@ -73,42 +72,52 @@ TEXT = ("ink", "ink2", "mut", "faint", "accent", "ok", "warn", "bad", "merged", 
 FILLS = (("accent-ink", "accent"), ("bad-ink", "bad"), ("warn-ink", "warn"))
 TERMINAL = (("term-fg", "term-bg"), ("term-fg", "term-sel"))
 
-for theme, tokens in (("day", day), ("night", night)):
-    c = {name: rgb(value) for name, value in tokens.items()}
-    worst = []
-    for fg in TEXT:
-        for ground in GROUNDS:
+
+def palette(name):
+    day_css = block(f'[data-palette="{name}"] {{')
+    night_css = block(f'[data-theme="night"] [data-palette="{name}"] {{')
+    # A token a palette leaves out falls back to Pullman's.
+    day = {**pullman_day, **dict(DECL.findall(day_css))}
+    night = {**day, **dict(DECL.findall(night_css))}
+    washes = {"day": dict(WASH.findall(day_css))}
+    washes["night"] = {**washes["day"], **dict(WASH.findall(night_css))}
+    return day, night, washes
+
+
+print(("ok   " if PALETTES and PALETTES[0] == "pullman" else "FAIL ") + f"the palettes, Pullman first: {PALETTES}")
+for name in PALETTES:
+    day, night, washes = palette(name)
+    for theme, tokens in (("day", day), ("night", night)):
+        c = {token: rgb(value) for token, value in tokens.items()}
+        worst = []
+        for fg in TEXT:
+            for ground in GROUNDS:
+                worst.append((ratio(c[fg], c[ground]), f"{fg} on {ground}"))
+        for tone, share in washes[theme].items():
+            for ground in ("surf", "surf2"):
+                wash = over(c[tone], c[ground], int(share) / 100)
+                worst.append((ratio(c[tone], wash), f"{tone} on its wash over {ground}"))
+        for fg, ground in FILLS + TERMINAL:
             worst.append((ratio(c[fg], c[ground]), f"{fg} on {ground}"))
-    for tone, share in washes[theme].items():
-        for ground in ("surf", "surf2"):
-            wash = over(c[tone], c[ground], int(share) / 100)
-            worst.append((ratio(c[tone], wash), f"{tone} on its wash over {ground}"))
-    for fg, ground in FILLS + TERMINAL:
-        worst.append((ratio(c[fg], c[ground]), f"{fg} on {ground}"))
-    low, what = min(worst)
-    ok = low >= AA
-    print(("ok   " if ok else "FAIL ") + f"{theme}: every text colour holds {AA}:1, the lowest {what} at {low:.2f}")
+        low, what = min(worst)
+        ok = low >= AA
+        print(("ok   " if ok else "FAIL ") + f"{name} {theme}: every text colour holds {AA}:1, the lowest {what} at {low:.2f}")
 PY
 )
 report "$OUT"
 
-section "the defaults are Pullman's own"
+section "the defaults are Pullman's own, and the palette keeps its accent"
 
-OUT=$(PYTHONPATH="$BOARD" CSS="$PKG/web/board.css" python3 - <<'PY' 2>&1
+OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
 import os
-import re
 
-from pullman import config
+from pullman import config, server
 
-css = open(os.environ["CSS"]).read()
-night = css[css.index(':root[data-theme="night"] {') :]
-day_accent = re.search(r"--accent:\s*(#[0-9a-f]{6})", css).group(1)
-night_accent = re.search(r"--accent:\s*(#[0-9a-f]{6})", night).group(1)
-ok = (config.ACCENT_DAY, config.ACCENT_NIGHT) == (day_accent, night_accent)
-print(("ok   " if ok else "FAIL ") + "the config's default accent is the one the stylesheet declares")
 cfg = config.parse(b'name = "demo"\n', None, os.getcwd())
-ok = (cfg.accent_day, cfg.accent_night) == (day_accent, night_accent) and cfg.theme == config.ThemeConfig()
-print(("ok   " if ok else "FAIL ") + "and a config with no [theme] gets it, with nothing set over the palette")
+ok = (cfg.accent_day, cfg.accent_night) == (None, None) and cfg.theme == config.ThemeConfig()
+print(("ok   " if ok else "FAIL ") + "a config with no [theme] sets no accent, so the palette's own shows")
+ok = server.project_css(cfg) == ""
+print(("ok   " if ok else "FAIL ") + f"and nothing is set over the palette: {server.project_css(cfg)!r}")
 PY
 )
 report "$OUT"
@@ -183,9 +192,12 @@ day, night = css.split(':root[data-theme="night"]')
 ok = day.startswith(':root:not([data-theme="night"]) {') and "--bg: #fafafa;" in day
 print(("ok   " if ok else "FAIL ") + f"day's tokens apply to the day theme alone: {day!r}")
 ok = "--accent: #506b3d;" in day and "--accent: #85aa5d;" in night
-print(("ok   " if ok else "FAIL ") + "each theme carries its own accent")
+print(("ok   " if ok else "FAIL ") + "each theme carries its own configured accent")
 ok = "--ui: Inter, sans-serif;" in night and "--bg" not in night
 print(("ok   " if ok else "FAIL ") + f"night carries the fonts but none of day's tokens: {night!r}")
+one = config.parse(b'name = "demo"\n[theme]\naccent_day = "#506b3d"\n', None, os.getcwd())
+ok = ':root[data-theme="night"]' not in server.project_css(one)
+print(("ok   " if ok else "FAIL ") + "an accent set for day alone leaves night's to the palette")
 PY
 )
 report "$OUT"

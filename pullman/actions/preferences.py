@@ -1,4 +1,4 @@
-"""Board-wide preferences: the session model, the build-lane count and the editor."""
+"""Board-wide preferences: the session model, prompts, build lanes, editor, look and shortcuts."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from .common import ActionError, ActionResult
 
 
 def settings_action(payload: dict, pool: object = None) -> ActionResult:
-    """Changes a board-wide preference: the model, the prompt mode, the build lanes or the editor.
+    """Changes one board-wide preference, named by the payload's key.
 
     A model or prompt mode reaches only sessions started afterwards. A lower
     lane count stops only the builds the request names by lane. Any other busy
@@ -21,6 +21,12 @@ def settings_action(payload: dict, pool: object = None) -> ActionResult:
         return _prompts_action(payload)
     if "editor" in payload:
         return _editor_action(payload)
+    if "mode" in payload:
+        return _mode_action(payload)
+    if "palette" in payload:
+        return _palette_action(payload)
+    if "keys" in payload:
+        return _keys_action(payload)
     if "model" not in payload:
         raise ActionError("nothing to set")
     wanted = payload.get("model")
@@ -52,6 +58,33 @@ def _editor_action(payload: dict) -> ActionResult:
         raise ActionError("no editor the board can open is installed on this machine", 409)
     found = settings.editor_app(chosen)
     return ActionResult(True, 0, f"worktrees will open in {found[0]}", [])
+
+
+def _mode_action(payload: dict) -> ActionResult:
+    try:
+        chosen = settings.set_mode(payload.get("mode"))
+    except ValueError as exc:
+        raise ActionError(str(exc)) from exc
+    said = "follows the system appearance" if chosen == "system" else f"stays {chosen}"
+    return ActionResult(True, 0, f"the board {said}", [])
+
+
+def _palette_action(payload: dict) -> ActionResult:
+    """Picks the colour palette. The page names it in its own toast."""
+    try:
+        settings.set_palette(payload.get("palette"))
+    except ValueError as exc:
+        raise ActionError(str(exc)) from exc
+    return ActionResult(True, 0, "theme saved", [])
+
+
+def _keys_action(payload: dict) -> ActionResult:
+    """Replaces the shortcut overrides. The page names the changed command in its own toast."""
+    try:
+        settings.set_keys(payload.get("keys") or {})
+    except ValueError as exc:
+        raise ActionError(str(exc)) from exc
+    return ActionResult(True, 0, "shortcuts saved", [])
 
 
 def _lanes_action(payload: dict, pool: object) -> ActionResult:

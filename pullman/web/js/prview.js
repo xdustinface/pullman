@@ -517,11 +517,13 @@ function openViewForHash(h) {
   const pr = h.match(/^pr=(\d+)$/);
   const work = h.match(/^work=([A-Za-z0-9_.-]+)$/);
   const runner = h.match(RUNNER_HASH);
+  const settings = h.match(/^settings(?:=([a-z]+))?$/);
   if (pr) openPRView(pr[1]);
   else if (work && work[1] === sessionNames().ask) openAsk(false);
   else if (work && work[1] === sessionNames().coordinator) openCoordinator(false);
   else if (work) openWorkSession(work[1]);
   else if (runner) { if (runner[1]) RUNNER_DEV = runner[1]; openRunner(); }
+  else if (settings) openSettings(settings[1]);
   else if (h === "todo") { composeReset(); el("compose").hidden = false; el("todo-prompt").focus(); }
   else setViewHash("");
 }
@@ -1016,7 +1018,7 @@ function renderBacklog() {
   const box = el("bl-new");
   if (box) {
     box.onkeydown = ev => {
-      if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
+      if (shortcutIs("queue", ev)) {
         ev.preventDefault();
         backlogAdd();
       }
