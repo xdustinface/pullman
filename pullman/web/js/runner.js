@@ -505,7 +505,7 @@ document.addEventListener("keydown", ev => {
       && el("prview").hidden && el("runner").hidden && el("compose").hidden && el("settings").hidden
       && !isTyping(ev.target)) {
     ev.preventDefault();
-    if (!ev.shiftKey && PENDING_DISMISS.size) undoLastDismiss();
+    if (shortcutIs("undo", ev) && PENDING_DISMISS.size) undoLastDismiss();
     return;
   }
   // Close shuts the innermost open view. On ⌘ alone by default: Ctrl-W deletes a

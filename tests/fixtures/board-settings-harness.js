@@ -48,6 +48,18 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("the board's override moves a shortcut",
     shortcutIs("ask", press("j", { metaKey: true })) && !shortcutIs("ask", press("k", { metaKey: true }))
       && shortcutIs("runpr", press("k", { metaKey: true })) && shortcutLabel("ask") === "⌘J", shortcutLabel("ask"));
+
+  let undone = 0;
+  undoLastDismiss = () => { undone++; };
+  PENDING_DISMISS.set("1", { at: 0 });
+  const keydown = ev => (document.listeners.keydown || []).forEach(fn => fn({ target: document.body, preventDefault() {}, ...ev }));
+  STATE.settings.keys = { undo: "meta+shift+u" };
+  keydown(press("u", { metaKey: true }));
+  const plainUndone = undone;
+  keydown(press("u", { metaKey: true, shiftKey: true }));
+  check("an undo bound with Shift undoes on its own keys, not on them without Shift",
+    plainUndone === 0 && undone === 1, { plainUndone, undone });
+  PENDING_DISMISS.clear();
   STATE.settings.keys = {};
 
   const conflict = (id, keys) => (keyConflict(id, keys) || { kind: null }).kind;
