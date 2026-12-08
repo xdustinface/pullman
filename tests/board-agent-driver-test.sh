@@ -501,12 +501,17 @@ if [e["status"] for e in of(driver, "turn.end")] != ["completed", "completed"] o
     raise SystemExit("the log replays " + repr([e["type"] for e in driver.history()]))
 if [e["seq"] for e in driver.history()] != list(range(1, len(driver.history()) + 1)):
     raise SystemExit("the log restarted its numbering")
+heard = []
+driver.listener = heard.append
 driver.detach()
+heard.clear()
 driver = ClaudeDriver.reattach("rocket-cl-1", **fake("turn"))
 pid = driver._info["pid"]
 driver.stop()
 if driver.state() != "exited" or of(driver, "state")[-1]["state"] != "exited" or not gone("rocket-cl-1", pid):
     raise SystemExit("stop left " + driver.state() + " with the host " + str(pid))
+if heard:
+    raise SystemExit("a detached driver still heard " + repr(heard))
 if of(driver, "notice"):
     raise SystemExit("a stop was reported as a failure: " + repr(of(driver, "notice")))
 print("ok")'

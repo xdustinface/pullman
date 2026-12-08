@@ -796,6 +796,9 @@ class ClaudeDriver:
     def detach(self) -> None:
         sock, self._sock = self._sock, None
         if sock is not None:
+            # `close` alone waits for the reader's `makefile`, so the host would go on sending.
+            with contextlib.suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
             sock.close()
         self._replies.fail_all({"error": "detached from the Claude host"})
 
@@ -923,7 +926,7 @@ class ClaudeDriver:
                     except ValueError:
                         continue
                     if isinstance(message, dict):
-                        self._on_message(message)
+                        self._on_message(sock, message)
             except OSError:
                 pass
         if sock is self._sock:
@@ -932,7 +935,10 @@ class ClaudeDriver:
             self._replies.fail_all({"error": "the Claude host exited"})
             self._state = "exited"
 
-    def _on_message(self, message: dict) -> None:
+    def _on_message(self, sock: socket.socket, message: dict) -> None:
+        if sock is not self._sock:
+            # A line still in flight on a connection `detach` dropped.
+            return
         event = message.get("event")
         if isinstance(event, dict):
             if event.get("type") == "state":
