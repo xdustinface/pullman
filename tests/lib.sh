@@ -8,13 +8,15 @@
 
 # The one place that knows the layout. BOARD is what goes on PYTHONPATH and what
 # `python3 "$BOARD"` runs. PKG is the `pullman` package, where the page and shell live.
+# SCRIPTS holds the repo's own scripts, which ship outside the package.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 BOARD="$ROOT"
 PKG="$ROOT/pullman"
+SCRIPTS="$ROOT/scripts"
 TESTS="$ROOT/tests"
 FIXTURES="$TESTS/fixtures"
 TEST_NAME="$(basename "$0" .sh)"
-export ROOT BOARD PKG TESTS FIXTURES
+export ROOT BOARD PKG SCRIPTS TESTS FIXTURES
 
 # -- results -----------------------------------------------------------------
 

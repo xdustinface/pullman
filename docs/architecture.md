@@ -109,6 +109,7 @@ A running board holds an exclusive lock on `board.lock` for its whole life, and 
 | `url` | The URL it serves, with its token |
 | `name` | The board's name |
 | `root` | The repo's main checkout |
+| `home` | The folder of the Pullman code it runs, which `pullman restart --from` changes |
 
 The kernel releases the lock when the process dies, so a crash never leaves the directory stuck. A second board on the same directory, or for the same name, is refused and told who holds it. The file is readable only by you, because the URL carries the token.
 

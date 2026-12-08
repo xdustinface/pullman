@@ -366,7 +366,7 @@ A Run button that builds a pull request onto a device, a runner page with each l
 | `dir` | a private temp directory for the board | Where the runner records each lane |
 | `ttl` | `3` | Seconds between reads |
 
-The runner is started with `--platform <platform>`, `--pr <n>` or `--ref <ref>`, and `--device <id>` when a device was picked. `PULLMAN_RUN_LANE`, `PULLMAN_RUN_DIR` and `PULLMAN_RUN_HOME` are set. It writes `run-<lane>`, `history-<lane>` and `run-<lane>.log` into `PULLMAN_RUN_DIR`. `board.example.toml` describes their formats.
+The runner is started with `--platform <platform>`, `--pr <n>` or `--ref <ref>`, and `--device <id>` when a device was picked. `PULLMAN_RUN_LANE`, `PULLMAN_RUN_DIR`, `PULLMAN_RUN_HOME` and `PULLMAN_RUN_PYTHON` (the board's interpreter) are set. It writes `run-<lane>`, `history-<lane>` and `run-<lane>.log` into `PULLMAN_RUN_DIR`. `board.example.toml` describes their formats.
 
 ### `[appruns.lanes.<id>]`
 

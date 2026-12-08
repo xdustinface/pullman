@@ -499,7 +499,8 @@ check_noise_seconds = 5.0
 #
 # The runner is started with `--platform <platform>`, `--pr <n>` or `--ref
 # <ref>`, and `--device <id>` when a device was picked, with PULLMAN_RUN_LANE,
-# PULLMAN_RUN_DIR and PULLMAN_RUN_HOME (the directory it lives in) set. It
+# PULLMAN_RUN_DIR, PULLMAN_RUN_HOME (the directory it lives in) and
+# PULLMAN_RUN_PYTHON (the board's interpreter) set. It
 # writes `run-<lane>` (one line each: pid, start epoch, pr, sha, branch, device,
 # worktree, config, phase, step), `history-<lane>` (`epoch|pr|sha|branch|ok`
 # lines) and `run-<lane>.log` into PULLMAN_RUN_DIR. In the log, a line starting
