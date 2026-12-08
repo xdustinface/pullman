@@ -21,6 +21,7 @@ import hmac
 import json
 import re
 import secrets
+import shlex
 import threading
 import time
 import traceback
@@ -35,6 +36,7 @@ from . import (
     account_auto,
     account_moves,
     adbpair,
+    agents,
     attention,
     backends,
     backlog,
@@ -200,7 +202,12 @@ class BoardServer(ThreadingHTTPServer):
         self.once = once
         self.served = threading.Event()
         self.terminals = terminals.Terminals()
-        self.drivers = drivers.Drivers()
+        self.drivers = drivers.Drivers(
+            {
+                agents.CODEX: {"codex": shlex.split(agents.command(agents.CODEX))},
+                agents.CLAUDE: {"claude": shlex.split(agents.command(agents.CLAUDE))},
+            }
+        )
         self.last_maintenance = 0.0
         # Sessions that printed something between the last two workflow polls.
         self.printed_last: set[str] = set()
