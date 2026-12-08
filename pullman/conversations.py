@@ -543,6 +543,17 @@ def _records(path: Path):
                 continue
 
 
+def claude_records(cid: str) -> list[dict]:
+    """Returns the records of a Claude conversation's transcript, oldest first, or none."""
+    path = _transcript(cid) if CONVERSATION_RE.fullmatch(cid) else None
+    if path is None:
+        return []
+    try:
+        return [obj for obj in _records(path) if isinstance(obj, dict)]
+    except OSError:
+        return []
+
+
 def _claude_entries(cid: str) -> list[tuple[str, str]]:
     """Returns a Claude conversation's `(role, text)` messages, oldest first."""
     if not CONVERSATION_RE.fullmatch(cid):

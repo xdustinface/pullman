@@ -88,7 +88,7 @@ While no board listened, the conversation may have gone on, for example in Codex
 
 Codex saves a conversation only once it has had a turn, so one opened and left without a prompt cannot be resumed.
 
-A Claude conversation is logged by its host, which runs on while no board listens, so nothing is missed and there is no backfill. A conversation that went on in Claude's terminal while no host ran is not read back yet.
+A Claude conversation is logged by its host, which runs on while no board listens, so nothing is missed while a host runs. A conversation that went on while no host ran, such as in Claude's own terminal before a move to the agent view, is read back from Claude's transcript when a host resumes it. The host logs the turns after the last one the log holds, at most the newest 100, before Claude starts: each prompt, the assistant's text, each finished tool call and the turn's end, all marked `backfill: true`. A `Write` is diffed against the file it replaced as the transcript records it. Tool calls that never finished are left out, and every such turn ends, `interrupted` where the person stopped it, else `completed`.
 
 ## On the board
 

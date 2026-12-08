@@ -104,10 +104,10 @@ def answered(request):
 def controls(subtype):
     return [m["request"] for m in sent() if m.get("type") == "control_request" and m["request"]["subtype"] == subtype]
 
-def transcript(cid):
+def transcript(cid, records=({},)):
     path = home / "home" / ".claude" / "projects" / "-work-rocket" / (cid + ".jsonl")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("{}\n")
+    path.write_text("".join(json.dumps(r) + "\n" for r in records))
 
 def gone(session, pid):
     end = time.time() + 5
@@ -659,6 +659,58 @@ if not gone("rocket-cl-4", pid) or settled(driver, "exited") != "exited":
 idle = ClaudeDriver("rocket-cl-9", **fake("resume"))
 if idle.models() != want or "--no-session-persistence" not in argv() or "--session-id" in argv() or agent_driver.socket_path("rocket-cl-9").exists():
     raise SystemExit("listed the models with " + repr(argv()))
+print("ok")'
+
+probe "a resume logs the turns of the transcript the log lacks, once, as backfill before the live turn" '
+cid = "5e55a0d1-0003-4abc-8def-000000000003"
+said = lambda role, text, **more: {"type": role, "message": {"role": role, "content": text}, **more}
+used = lambda tool, name, given: said("assistant", [{"type": "tool_use", "id": tool, "name": name, "input": given}])
+done = lambda tool, text, **more: said("user", [{"type": "tool_result", "tool_use_id": tool, "content": text, "is_error": "is_error" in more}], **{k: v for k, v in more.items() if k != "is_error"})
+records = [
+    said("user", "<system-reminder>kept out</system-reminder>", uuid="meta-1", isMeta=True),
+    said("user", "Make the file", uuid="u-1", promptId="p-1"),
+    {"type": "assistant", "message": {"id": "msg_1", "model": "claude-haiku-4-5", "content": [{"type": "text", "text": "Writing it."}],
+     "usage": {"input_tokens": 2, "cache_read_input_tokens": 100, "output_tokens": 5}}},
+    used("toolu_1", "Write", {"file_path": "made.txt", "content": "new\n"}),
+    done("toolu_1", "written", toolUseResult={"type": "update", "originalFile": "old\n"}),
+    used("toolu_2", "Bash", {"command": "rm made.txt"}),
+    done("toolu_2", "refused", is_error=True, permissionDecision={"decision": "reject"}),
+    {"type": "assistant", "isSidechain": True, "message": {"id": "msg_side", "content": [{"type": "text", "text": "a subagent"}]}},
+    said("user", [{"type": "text", "text": "Now wait"}], uuid="u-2", promptId="p-2"),
+    used("toolu_3", "Bash", {"command": "sleep 99"}),
+    said("user", [{"type": "text", "text": "[Request interrupted by user for tool use]"}], uuid="u-3", promptId="p-2"),
+]
+(WORK / "made.txt").write_text("not what the transcript replaced\n")
+transcript(cid, records)
+filled = lambda d: [(e["type"], e.get("turn"), e.get("item"), e.get("text") or e.get("status")) for e in d.history() if e.get("backfill")]
+driver = ClaudeDriver("rocket-cl-20", **fake("resume"))
+driver.open(WORK, conversation=cid)
+want = [
+    ("message", "p-1", "u-1", "Make the file"), ("message", "p-1", "msg_1:0", "Writing it."),
+    ("tool.end", "p-1", "toolu_1", "completed"), ("tool.end", "p-1", "toolu_2", "declined"), ("turn.end", "p-1", None, "completed"),
+    ("message", "p-2", "u-2", "Now wait"), ("turn.end", "p-2", None, "interrupted"), ("usage", None, None, None),
+]
+if filled(driver) != want:
+    raise SystemExit("backfilled " + repr(filled(driver)))
+write = next(e for e in driver.history() if e.get("item") == "toolu_1")["changes"][0]
+if (write["change"], write["added"], write["removed"], write["diff"]) != ("update", 1, 1, "@@ -1 +1 @@\n-old\n+new\n"):
+    raise SystemExit("the write read " + repr(write))
+usage = of(driver, "usage")[-1]
+if usage["last"]["input"] != 102 or usage["context_window"] != 200_000:
+    raise SystemExit("usage " + repr(usage))
+driver.send("What word did I ask you to say last time? One word.")
+wait_for(driver, "the live turn", lambda e: e["type"] == "turn.end" and not e.get("backfill"))
+last = max(e["seq"] for e in driver.history() if e.get("backfill"))
+if any(e["seq"] < last for e in driver.history() if e["type"] == "message" and not e.get("backfill")):
+    raise SystemExit("the live turn came before the backfill")
+driver.stop()
+records += [said("user", "And a third", uuid="u-4", promptId="p-4"), {"type": "assistant", "message": {"id": "msg_4", "content": [{"type": "text", "text": "Third."}]}}]
+transcript(cid, records)
+again = ClaudeDriver("rocket-cl-20", **fake("resume"))
+again.open(WORK, conversation=cid)
+if filled(again) != want + [("message", "p-4", "u-4", "And a third"), ("message", "p-4", "msg_4:0", "Third."), ("turn.end", "p-4", None, "completed"), ("usage", None, None, None)]:
+    raise SystemExit("backfilled again " + repr(filled(again)[len(want):]))
+again.stop()
 print("ok")'
 
 probe "a refused resume or a bad setting fails the open and leaves no host behind" '
