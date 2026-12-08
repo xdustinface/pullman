@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "pullman",
-      "description": "The skills Pullman's pull request buttons type: rebase a branch and fix review findings.",
+      "description": "The skills Pullman's pull request buttons type.",
       "source": "./plugin",
       "category": "development"
     }
