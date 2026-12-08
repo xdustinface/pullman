@@ -234,7 +234,7 @@ function openWorkSession(session) {
 function composeReset() {
   TODO_EDITING = null;
   const head = el("compose-head");
-  if (head) head.innerHTML = 'New work prompt<span class="mono">\u2318N</span>';
+  if (head) head.innerHTML = `New work prompt<span class="mono" data-keycap="new">${esc(shortcutLabel("new"))}</span>`;
   const note = el("compose-note");
   if (note) note.hidden = true;
   const save = el("todo-save");
