@@ -10,12 +10,10 @@ from __future__ import annotations
 
 import base64
 import collections
-import contextlib
 import hashlib
 import itertools
 import json
 import os
-import select
 import struct
 import subprocess
 import threading
@@ -27,12 +25,20 @@ from . import agents
 from .agent_driver import (
     DECISIONS,
     AgentError,
+    Emitter,
     EventLog,
+    JsonLines,
     Listener,
+    Pipe,
+    Replies,
     checked_session,
+    drain,
+    end_child,
+    last_words,
     load_meta,
     log_path,
     save_meta,
+    start_child,
 )
 
 CODEX_ARGV = ("codex",)
@@ -75,70 +81,6 @@ def client_info() -> dict:
     except metadata.PackageNotFoundError:
         release = "0"
     return {"name": "pullman", "title": "Pullman", "version": release}
-
-
-class Pipe:
-    """A child's stdin and stdout as bytes, with a deadline on reads and one writer at a time."""
-
-    def __init__(self, proc: subprocess.Popen):
-        self._in = proc.stdin.fileno()
-        self._out = proc.stdout.fileno()
-        self._buf = bytearray()
-        self._write_lock = threading.Lock()
-
-    def write(self, data: bytes) -> None:
-        view = memoryview(data)
-        with self._write_lock:
-            while view:
-                view = view[os.write(self._in, view) :]
-
-    def _fill(self, deadline: float | None) -> None:
-        if deadline is not None:
-            left = deadline - time.monotonic()
-            if left <= 0 or not select.select([self._out], [], [], left)[0]:
-                raise TimeoutError
-        chunk = os.read(self._out, 65536)
-        if not chunk:
-            raise EOFError
-        self._buf += chunk
-
-    def exact(self, size: int, deadline: float | None = None) -> bytes:
-        while len(self._buf) < size:
-            self._fill(deadline)
-        data = bytes(self._buf[:size])
-        del self._buf[:size]
-        return data
-
-    def until(self, sep: bytes, deadline: float | None = None, limit: int = 0) -> bytes:
-        start = 0
-        while (at := self._buf.find(sep, start)) < 0:
-            if limit and len(self._buf) > limit:
-                raise ValueError("no end of header")
-            start = max(0, len(self._buf) - len(sep) + 1)
-            self._fill(deadline)
-        data = bytes(self._buf[: at + len(sep)])
-        del self._buf[: at + len(sep)]
-        return data
-
-
-class Lines:
-    """JSON-RPC as one JSON document per line, as a private `codex app-server` speaks it."""
-
-    def __init__(self, pipe: Pipe):
-        self.pipe = pipe
-
-    def handshake(self, deadline: float) -> None:
-        pass
-
-    def send(self, text: str) -> None:
-        self.pipe.write(text.encode() + b"\n")
-
-    def recv(self, deadline: float | None = None) -> str | None:
-        """Returns the next line, or None once the server closed. Raises `TimeoutError`."""
-        try:
-            return self.pipe.until(b"\n", deadline).decode()
-        except EOFError:
-            return None
 
 
 def ws_frame(opcode: int, payload: bytes, mask: bool = True) -> bytes:
@@ -346,7 +288,7 @@ def _answer(method: str, params: dict, decision: str, answers: dict | None) -> d
     return {"decision": CODEX_DECISIONS[decision]}
 
 
-class CodexDriver:
+class CodexDriver(Emitter):
     """One Codex conversation driven through `codex app-server`, logged per session."""
 
     agent = agents.CODEX
@@ -375,11 +317,9 @@ class CodexDriver:
         self.mode: dict = {}
         self._state = "exited"
         self._proc: subprocess.Popen | None = None
-        self._channel: Lines | _WebSocket | None = None
-        self._lock = threading.Lock()
-        self._next_id = 0
+        self._channel: JsonLines | _WebSocket | None = None
+        self._replies = Replies()
         self._conn = ""
-        self._waiting: dict[int, list] = {}
         self._pending: dict[str, tuple] = {}
         self._stderr: collections.deque[str] = collections.deque(maxlen=20)
 
@@ -570,7 +510,7 @@ class CodexDriver:
             self._close()
             reason = exc
         try:
-            self._spawn(self.stdio_argv, Lines, cwd)
+            self._spawn(self.stdio_argv, JsonLines, cwd)
         except AgentError:
             self._close()
             raise
@@ -583,21 +523,11 @@ class CodexDriver:
         )
 
     def _spawn(self, argv: list[str], channel, cwd: Path | None) -> None:
-        try:
-            proc = subprocess.Popen(  # noqa: S603 - argv chosen by the board, never the page
-                argv,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                bufsize=0,
-                cwd=cwd if cwd and cwd.is_dir() else None,
-            )
-        except OSError as exc:
-            raise AgentError(f"could not start {argv[0]}: {exc.strerror or exc}") from exc
+        proc = start_child(argv, cwd)
         self._proc = proc
         self._conn = os.urandom(4).hex()
         self._stderr.clear()
-        threading.Thread(target=self._drain, args=(proc,), daemon=True).start()
+        threading.Thread(target=drain, args=(proc, self._stderr), daemon=True).start()
         connection = channel(Pipe(proc))
         try:
             connection.handshake(time.monotonic() + HANDSHAKE_TIMEOUT)
@@ -609,36 +539,17 @@ class CodexDriver:
         self._send({"method": "initialized"})
 
     def _gone(self, proc: subprocess.Popen, fallback: str) -> str:
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            proc.wait(timeout=1)
-        said = next((line for line in reversed(self._stderr) if line.strip()), "")
-        return said.strip() or fallback
-
-    def _drain(self, proc: subprocess.Popen) -> None:
-        for raw in proc.stderr:
-            self._stderr.append(raw.decode(errors="replace"))
+        return last_words(proc, self._stderr, fallback)
 
     def _close(self) -> None:
         proc, self._proc, self._channel = self._proc, None, None
         self._fail_waiting("the connection to Codex was closed")
         self._drop_pending()
-        if proc is None:
-            return
-        with contextlib.suppress(OSError):
-            proc.stdin.close()
-        proc.terminate()
-        try:
-            proc.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
+        if proc is not None:
+            end_child(proc)
 
     def _fail_waiting(self, reason: str) -> None:
-        with self._lock:
-            waiting, self._waiting = self._waiting, {}
-        for waiter in waiting.values():
-            waiter[1] = {"error": {"message": reason}}
-            waiter[0].set()
+        self._replies.fail_all({"error": {"message": reason}})
 
     def _drop_pending(self) -> None:
         """Logs every unanswered request as resolved, since a closed connection cannot answer it."""
@@ -656,23 +567,16 @@ class CodexDriver:
             raise AgentError("Codex's app-server is gone") from exc
 
     def _request(self, method: str, params: dict, on_result=None) -> dict:
-        """Sends a request and returns its result. `on_result` runs on the reader thread first."""
-        with self._lock:
-            self._next_id += 1
-            rpc_id = self._next_id
-            waiter: list = [threading.Event(), None, on_result]
-            self._waiting[rpc_id] = waiter
+        """Sends a request and returns its result. `on_result` sees the reply first."""
+        rpc_id, waiter = self._replies.open(on_result)
         try:
             self._send({"id": rpc_id, "method": method, "params": params})
         except AgentError:
-            with self._lock:
-                self._waiting.pop(rpc_id, None)
+            self._replies.drop(rpc_id)
             raise
-        if not waiter[0].wait(self.timeout):
-            with self._lock:
-                self._waiting.pop(rpc_id, None)
+        reply = self._replies.wait(rpc_id, waiter, self.timeout)
+        if reply is None:
             raise AgentError(f"Codex did not answer {method} in time")
-        reply = waiter[1]
         if "error" in reply:
             error = reply["error"] if isinstance(reply["error"], dict) else {}
             raise AgentError(f"Codex refused {method}: {error.get('message') or 'no reason given'}")
@@ -708,8 +612,9 @@ class CodexDriver:
                 self._emit("notice", level="error", text=reason)
                 self._set_state("exited")
 
-    def _adopt_thread(self, result: dict) -> None:
-        thread_id = (result.get("thread") or {}).get("id")
+    def _adopt_thread(self, reply: dict) -> None:
+        result = reply.get("result")
+        thread_id = ((result if isinstance(result, dict) else {}).get("thread") or {}).get("id")
         if thread_id:
             self.thread = thread_id
 
@@ -735,32 +640,13 @@ class CodexDriver:
 
     # -- translation ----------------------------------------------------------
 
-    def _emit(self, kind: str, /, **fields) -> dict:
-        event = self.log.append(self.session, kind, fields)
-        if self.listener is not None:
-            # A listener's failure is its own and must not stop the log.
-            with contextlib.suppress(Exception):
-                self.listener(event)
-        return event
-
-    def _set_state(self, state: str) -> None:
-        if state != self._state:
-            self._state = state
-            self._emit("state", state=state)
-
     def _on_message(self, message: dict) -> None:
         if "method" in message and "id" in message:
             self._on_request(message["id"], message["method"], message.get("params") or {})
         elif "method" in message:
             self._on_notification(message["method"], message.get("params") or {})
         elif "id" in message:
-            with self._lock:
-                waiter = self._waiting.pop(message["id"], None)
-            if waiter is not None:
-                if waiter[2] is not None and isinstance(message.get("result"), dict):
-                    waiter[2](message["result"])
-                waiter[1] = message
-                waiter[0].set()
+            self._replies.deliver(message["id"], message)
 
     def _on_request(self, rpc_id, method: str, params: dict) -> None:
         kind = APPROVALS.get(method)

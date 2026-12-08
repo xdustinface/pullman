@@ -16,7 +16,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import account_moves, agents, codex_driver
+from . import account_moves, agent_driver, agents, codex_driver
 
 # Codex's windows by length, named as the account tool names Claude's. Which slot holds which
 # window changed between Codex versions, so the slot name is never trusted.
@@ -124,7 +124,7 @@ def from_rollouts(now: float | None = None) -> dict | None:
     )
 
 
-def _reply(lines: codex_driver.Lines, want: int, deadline: float) -> dict:
+def _reply(lines: agent_driver.JsonLines, want: int, deadline: float) -> dict:
     """Returns the result of request `want`, skipping notifications. Raises `RuntimeError`."""
     while True:
         try:
@@ -147,7 +147,7 @@ def _reply(lines: codex_driver.Lines, want: int, deadline: float) -> dict:
         return result if isinstance(result, dict) else {}
 
 
-def _send(lines: codex_driver.Lines, message: dict) -> None:
+def _send(lines: agent_driver.JsonLines, message: dict) -> None:
     lines.send(json.dumps(message))
 
 
@@ -170,7 +170,7 @@ def check_live(program: str, timeout: float = CHECK_SECONDS) -> dict:
         )
     except OSError as exc:
         raise RuntimeError(f"Codex could not be started: {exc}") from exc
-    lines = codex_driver.Lines(codex_driver.Pipe(proc))
+    lines = agent_driver.JsonLines(agent_driver.Pipe(proc))
     client = codex_driver.client_info()
     try:
         _send(lines, {"id": 1, "method": "initialize", "params": {"clientInfo": client}})

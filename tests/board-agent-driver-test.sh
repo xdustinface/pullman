@@ -344,7 +344,8 @@ print("ok")'
 
 probe "the WebSocket handshake matches the RFC, and the reader takes every frame size, unmasks, answers a ping and stops at close" '
 import types
-from pullman.codex_driver import Pipe, _WebSocket, ws_accept, ws_frame
+from pullman.agent_driver import Pipe
+from pullman.codex_driver import _WebSocket, ws_accept, ws_frame
 if ws_accept("dGhlIHNhbXBsZSBub25jZQ==") != "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=":
     raise SystemExit("the handshake key differs from the example in RFC 6455")
 server_r, client_w = os.pipe()

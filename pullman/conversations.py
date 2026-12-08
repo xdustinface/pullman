@@ -91,7 +91,7 @@ def _current_id(pids: list[int]) -> str | None:
     return None
 
 
-def _has_transcript(cid: str) -> bool:
+def has_transcript(cid: str) -> bool:
     """Whether Claude has filed a transcript for this conversation anywhere."""
     return any(PROJECTS_DIR.glob(f"*/{cid}.jsonl"))
 
@@ -222,7 +222,7 @@ def follow(live) -> dict[str, str]:
             if agents.of_conversation(remembered) == agents.CODEX:
                 continue
             current = _current_id(running.get(remembered, []))
-            if current is None or current == remembered or not _has_transcript(current):
+            if current is None or current == remembered or not has_transcript(current):
                 continue
             workflow.set_claude_id(session.pr, session.kind, current)
         except UnreadableState:
