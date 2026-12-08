@@ -458,6 +458,9 @@ check_noise_seconds = 5.0
 # `disk_alarm_gb` shows on the button and is handed to the session once. Once
 # its conversation holds `fresh_above_tokens` of context, its next wake starts
 # it in a fresh conversation, carrying over only what it keeps in `state.json`.
+# It never merges unless `merge` is true. Then it merges what the board's merge
+# queue holds (passing checks, a clean merge into the trunk, no review still
+# required), one at a time in the order it worked out.
 # [coordinator]
 # every_minutes        = 30
 # heartbeat_minutes    = 120
@@ -466,6 +469,7 @@ check_noise_seconds = 5.0
 # swap_alarm_gb        = 16
 # disk_alarm_gb        = 50
 # fresh_above_tokens   = 200000
+# merge                = false
 
 # ---------------------------------------------------------------------------
 # App runs: what the Run button last put on each device, and its live log.

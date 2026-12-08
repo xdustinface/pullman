@@ -36,9 +36,18 @@ To act on a pull request, POST `{"pr": "<n>", "action": "<action>", "attach": fa
 - Merge-ready: check that the pull request's head equals its worktree's `HEAD` before you report it, then work out the merge order that leaves the fewest conflicts.
 - Stacked on another branch: never converge it until it targets the trunk.
 
+## Merging
+
+Merge only on a pass whose message says merging is on. Without that sentence, never merge, whatever an earlier pass said.
+
+- Merge only a pull request in the board's merge queue: its number is in `.summary.ready` of `/api/state`. The queue already requires passing checks, a clean merge into the trunk and no outstanding required review. One you report as merge-ready on other grounds stays with the operator.
+- Just before, check again that its head equals its worktree's `HEAD`, then POST the `merge` action for it.
+- Merge one at a time, in your merge order. Start the next only once the last has left scope, because each merge moves the trunk under the rest.
+- Log each merge in `actions.log` and name it in `summary`. A merge session that stops or asks goes into `needs_you`. Never restart it with `force`.
+
 ## What you must not do
 
-- Never merge. Report what is ready and in which order. The operator merges.
+- Never merge outside Merging above. Otherwise report what is ready and in which order, and the operator merges.
 - Never start, stop or restart the board, change its settings, or end another session or its processes.
 - Never fix a red trunk yourself. A trunk-red lead owns that when the board runs one.
 

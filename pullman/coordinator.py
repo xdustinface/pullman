@@ -38,6 +38,9 @@ DIR = "coordinator"
 RECORD = "supervisor.json"
 # Written by the session, read by the board for the header.
 REPORT = "report.json"
+# Said on every pass while `[coordinator] merge` is on, so switching it off holds
+# the next pass back even in a conversation that was told it was on.
+MERGING = "Merging is on for this pass (see Merging in your brief)."
 
 
 def directory() -> Path:
@@ -255,7 +258,13 @@ def _machine(problems: list[str]) -> str:
     return "\nThe machine needs attention (see Machine in your brief):\n" + _lines(problems)
 
 
-def launch_message(lines: dict[str, str], checkout: Path, machine: list[str] = ()) -> str:
+def _merging(merge: bool) -> str:
+    return f"\n{MERGING}" if merge else ""
+
+
+def launch_message(
+    lines: dict[str, str], checkout: Path, machine: list[str] = (), merge: bool = False
+) -> str:
     ordered = [lines[pr] for pr in sorted(lines, key=int, reverse=True)]
     return (
         "You are the board's coordinator. Your brief is your system prompt "
@@ -265,10 +274,11 @@ def launch_message(lines: dict[str, str], checkout: Path, machine: list[str] = (
         "Run a pass now. The board read every pull request in scope as:\n"
         + _lines(ordered)
         + _machine(list(machine))
+        + _merging(merge)
     )
 
 
-def pass_message(moved: list[str], total: int, machine: list[str] = ()) -> str:
+def pass_message(moved: list[str], total: int, machine: list[str] = (), merge: bool = False) -> str:
     if not moved and machine:
         return (
             f"Coordinator machine pass.{_machine(list(machine))}\nNo pull request changed. "
@@ -282,8 +292,8 @@ def pass_message(moved: list[str], total: int, machine: list[str] = ()) -> str:
     )
     return (
         f"{head}\n{_lines(moved)}\n{max(unchanged, 0)} other pull requests are as you last saw "
-        f"them.{_machine(list(machine))}\nAct on what changed, refresh {directory() / REPORT}, "
-        "then end your turn."
+        f"them.{_machine(list(machine))}{_merging(merge)}\nAct on what changed, refresh "
+        f"{directory() / REPORT}, then end your turn."
     )
 
 
@@ -367,7 +377,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         try:
             work.start_coordinator(
                 board.cfg.repo_root,
-                launch_message(lines, checkout, [p["text"] for p in problems]),
+                launch_message(lines, checkout, [p["text"] for p in problems], cfg.merge),
                 model=cfg.model,
                 engine=engine,
             )
@@ -383,7 +393,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         try:
             work.start_coordinator(
                 board.cfg.repo_root,
-                launch_message(lines, checkout, [p["text"] for p in problems]),
+                launch_message(lines, checkout, [p["text"] for p in problems], cfg.merge),
                 fresh=True,
                 model=cfg.model,
                 engine=engine,
@@ -395,7 +405,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
             memory["error"] = str(exc)
     elif action == "pass":
         with contextlib.suppress(sessions.SessionError):
-            if engine.send_prompt(name, pass_message(moved, len(lines), fresh)):
+            if engine.send_prompt(name, pass_message(moved, len(lines), fresh, cfg.merge)):
                 memory.update(told=lines, passed_at=now, machine_told=keys)
     store(memory)
     status = {
