@@ -17,7 +17,7 @@ from pathlib import Path
 
 from ..config import GateConfig, WorktreeConfig
 from ..model import VERDICT_ORDER, GateRun, Worktree
-from . import run
+from . import prruns, run
 
 # `git status --porcelain` prefixes an untracked path with this.
 UNTRACKED = "??"
@@ -180,6 +180,9 @@ class WorktreeProvider:
             "dirty": any(not ln.startswith(UNTRACKED) for ln in lines),
             "untracked": any(ln.startswith(UNTRACKED) for ln in lines),
             "error": None,
+            # A clean tree's hash comes from its HEAD alone. A dirty tree's costs a few git
+            # calls, so it is taken only where a run record waits to be compared with it.
+            "tree_hash": tree_hash(path) if lines and _holds_run_record(path) else None,
         }
 
     # -- gate artifacts ----------------------------------------------------
@@ -244,6 +247,8 @@ class WorktreeProvider:
         tree_hash = None
         if clean and clean.get("clean") and head:
             tree_hash = clean_tree_hash(head)
+        elif clean:
+            tree_hash = clean.get("tree_hash")
 
         gates, verdict, detail = self._gates(path, head, tree_hash, clean)
         return Worktree(
@@ -275,7 +280,7 @@ class WorktreeProvider:
                 "unverified",
                 "the worktree has uncommitted changes, and the gates refuse a dirty tree",
             )
-        if tree_hash is None:
+        if tree_hash is None or not clean.get("clean"):
             return (
                 [],
                 "unverified",
@@ -520,6 +525,10 @@ def _git_bytes(root: Path, *args: str | bytes) -> bytes:
     if proc.returncode != 0:
         raise RuntimeError(f"git {args[0]}: exit {proc.returncode}")
     return proc.stdout
+
+
+def _holds_run_record(path: str) -> bool:
+    return any(any((Path(path) / d).glob("*.json")) for d in prruns.RUN_DIRS)
 
 
 def parse_worktree_list(raw: str) -> list[dict]:

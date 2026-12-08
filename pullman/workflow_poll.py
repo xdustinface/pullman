@@ -242,7 +242,7 @@ def work_waits(cards: list[dict], worktrees: list[dict], by_pr: dict[str, dict])
         if tree is None or branch in taken:
             continue
         tid = str(card.get("id") or "")
-        run = prruns.load(tree["path"], branch, tree.get("tree_hash"))
+        run = prruns.load(tree["path"], branch, tree.get("tree_hash"), tree.get("head"))
         if run and not run.get("dead") and run.get("phase") == "awaiting-approval":
             out[tid] = {"plan": True}
         elif tree.get("verdict") in ("failed", "mutated"):
