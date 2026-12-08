@@ -10,16 +10,17 @@ subtype, or an answer to the same request of ours. Request ids the client picks 
 our answers, and the conversation id the client passes replaces the recorded one. A client message
 that does not match ends the run with exit status 3 and the reason on stderr.
 
---record appends the arguments, then every client message, to FILE. --then-die prints TEXT to
-stderr and exits 1 when the script ends, instead of answering until stdin closes. --refuse does
-that at once, as Claude does for a conversation it cannot resume. --drop-capability leaves NAME
-out of `system/init`. --ask-unknown sends a control request the client does not handle after the
-`initialize` answer, and requires an error back.
+--record appends the arguments and `PYTHONPATH`, then every client message, to FILE. --then-die
+prints TEXT to stderr and exits 1 when the script ends, instead of answering until stdin closes.
+--refuse does that at once, as Claude does for a conversation it cannot resume.
+--drop-capability leaves NAME out of `system/init`. --ask-unknown sends a control request the
+client does not handle after the `initialize` answer, and requires an error back.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import sys
 
 OWN = {"--record", "--then-die", "--refuse", "--drop-capability"}
@@ -67,7 +68,7 @@ def main() -> None:
             with open(record, "a") as out:
                 out.write(json.dumps(value) + "\n")
 
-    note({"argv": args})
+    note({"argv": args, "pythonpath": os.environ.get("PYTHONPATH")})
     if "--refuse" in own:
         print(own["--refuse"], file=sys.stderr, flush=True)
         sys.exit(1)

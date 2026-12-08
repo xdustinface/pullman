@@ -426,6 +426,10 @@ if (flag(args, "--session-id"), flag(args, "--model"), flag(args, "--permission-
 wanted = ("-p", "--input-format", "--output-format", "--verbose", "--include-partial-messages", "--replay-user-messages")
 if any(f not in args for f in wanted) or flag(args, "--permission-prompt-tool") != "stdio" or "--bare" in args or "--resume" in args:
     raise SystemExit("started claude with " + repr(args))
+# Claude sees the PYTHONPATH of the board, not the one the host needs to import the board.
+pythonpath = next(m["pythonpath"] for m in sent() if "argv" in m)
+if pythonpath != os.environ["PYTHONPATH"]:
+    raise SystemExit("claude saw PYTHONPATH " + repr(pythonpath))
 if controls("initialize") != [{"subtype": "initialize", "hooks": None}] or driver.state() != "idle":
     raise SystemExit("did not initialize: " + repr(sent()) + " " + driver.state())
 driver.send("7", skill="check")

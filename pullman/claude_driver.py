@@ -62,6 +62,8 @@ REQUEST_TIMEOUT = 30.0
 START_TIMEOUT = 60.0
 # How long a stopped Claude gets to finish writing its transcript before it is ended.
 STOP_GRACE = 5.0
+# Carries the board's own `PYTHONPATH` to the host, which hands it on to Claude in place of its own.
+HOST_PYTHONPATH = "PULLMAN_HOST_PYTHONPATH"
 
 # Capabilities in `system/init` the driver relies on, and what goes wrong without each.
 CAPABILITIES = {
@@ -830,9 +832,10 @@ class ClaudeDriver:
         if mode:
             argv += ["--mode", json.dumps(mode)]
         env = dict(os.environ)
+        env[HOST_PYTHONPATH] = env.get("PYTHONPATH", "")
         # The host imports this package, wherever the board runs it from.
         root = str(Path(__file__).resolve().parent.parent)
-        env["PYTHONPATH"] = os.pathsep.join(p for p in (root, env.get("PYTHONPATH")) if p)
+        env["PYTHONPATH"] = os.pathsep.join(p for p in (root, env[HOST_PYTHONPATH]) if p)
         with open(sock_path.with_suffix(".host.log"), "ab") as errors:
             try:
                 proc = subprocess.Popen(  # noqa: S603 - argv chosen by the board, never the page

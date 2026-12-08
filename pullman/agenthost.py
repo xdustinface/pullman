@@ -28,7 +28,7 @@ from pathlib import Path
 
 from . import state
 from .agent_driver import AgentError, dispatch, socket_path
-from .claude_driver import CLAUDE_ARGV, REQUEST_TIMEOUT, ClaudeSession
+from .claude_driver import CLAUDE_ARGV, HOST_PYTHONPATH, REQUEST_TIMEOUT, ClaudeSession
 
 # Commands the host runs on its session. `open`, `detach` and `history` are the board's own.
 HOSTED = ("send", "steer", "interrupt", "approve", "set_model", "set_mode", "stop")
@@ -197,6 +197,15 @@ def _hold_lock(path: Path):
     return held
 
 
+def _restore_pythonpath() -> None:
+    """Gives Claude, and every command it runs, the board's `PYTHONPATH` rather than the host's."""
+    board = os.environ.pop(HOST_PYTHONPATH, None)
+    if board:
+        os.environ["PYTHONPATH"] = board
+    elif board is not None:
+        os.environ.pop("PYTHONPATH", None)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="pullman.agenthost")
     parser.add_argument("--state-dir", required=True)
@@ -209,6 +218,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=float, default=REQUEST_TIMEOUT)
     args = parser.parse_args(argv)
     state.adopt(Path(args.state_dir))
+    _restore_pythonpath()
     try:
         path = socket_path(args.session)
         path.parent.mkdir(parents=True, exist_ok=True)
