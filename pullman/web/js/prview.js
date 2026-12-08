@@ -1183,13 +1183,15 @@ function renderPRView() {
           <div class="prdesc" id="pv-backlog" hidden></div>
         </div>
         <div class="rlogwrap term">
-          <header><span class="t">Session</span><span class="sp"></span></header>
+          <header><span class="t">Session</span><span class="sp"></span>
+            <button class="rbtn tiny" id="pv-switch" data-pv-switch hidden></button></header>
           <div id="pv-term" class="pvterm"></div>
         </div>
       </div>`;
       PRVIEW_BUILT = PRVIEW;
       wireBacklog();
     }
+    labelViewSwitch(own);
     const item = ((STATE && STATE.todos) || []).find(t => t.session === work);
     el("pv-fresh").hidden = !ask && !coord;
     if (coord) {
@@ -1286,6 +1288,7 @@ function renderPRView() {
             <span class="pvagent" id="pv-agent" hidden>Agent view
               <button class="rbtn tiny" data-pv-agent="claude">Claude</button>
               <button class="rbtn tiny" data-pv-agent="codex">Codex</button></span>
+            <button class="rbtn tiny" id="pv-switch" data-pv-switch hidden></button>
             <button class="rbtn tiny" id="pv-park" data-pr-park="${PRVIEW}"
               title="Close this pull request's sessions and free their memory. The card stays, and opening it resumes each conversation where it stopped.">Park</button>
             <button class="rbtn tiny" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
@@ -1380,6 +1383,7 @@ function renderPRView() {
       b.hidden = !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree));
   }
   if (el("pv-agent")) el("pv-agent").hidden = !FIXTURE;
+  labelViewSwitch(false);
   if (el("pv-device")) el("pv-device").hidden = !feature("app_run");
   if (el("pv-devrun")) el("pv-devrun").hidden = !feature("app_run");
   if (el("pv-gate")) {

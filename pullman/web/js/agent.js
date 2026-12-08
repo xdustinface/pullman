@@ -50,6 +50,8 @@ let AGENT_STREAM = null;
 let AGENT_INBOX = [];
 // How long a stream the browser gave up on waits before it is opened again.
 const AGENT_RETRY_MS = 2000;
+// The view switches a busy session refused, each `<session>:<view>`, which a second press forces.
+const VIEW_SWITCH_ARMED = new Set();
 
 /* Whether new sessions start in the agent view, as Settings chose. */
 function agentViewOn() {
@@ -606,7 +608,9 @@ function agentRender() {
    view once the board reports it driven. */
 function setAgentSessions(found) {
   AGENT_SESSIONS = found || {};
-  if (TERM_SESSION && AGENT_SESSIONS[TERM_SESSION]) mountAgentSession(TERM_SESSION);
+  if (!TERM_SESSION || !AGENT_SESSIONS[TERM_SESSION]) return;
+  mountAgentSession(TERM_SESSION);
+  labelViewSwitch(false);
 }
 
 /* Records which view the board shows session `name` in, from `info.view`. An answer that
@@ -671,6 +675,48 @@ function agentUnfollow() {
   if (AGENT_STREAM) AGENT_STREAM.close();
   AGENT_STREAM = null;
   AGENT_INBOX = [];
+}
+
+/* Labels the session header's button that moves the shown session to the other view. The
+   board's own sessions, `fixed`, run only in a terminal. */
+function labelViewSwitch(fixed) {
+  const b = el("pv-switch");
+  if (!b) return;
+  const session = shownSession();
+  b.hidden = FIXTURE || fixed || !session;
+  if (b.hidden) return;
+  const view = AGENT_SESSIONS[session] ? "terminal" : "agent";
+  b.dataset.session = session;
+  b.dataset.view = view;
+  b.textContent = view === "agent" ? "Open in agent view" : "Open in terminal";
+  b.title = "Ends this view's process and resumes the same conversation in the other view";
+}
+
+/* Moves `session` to `view` on the same conversation, and shows it there. A busy session
+   is refused until a second press. */
+async function switchView(session, view) {
+  const key = `${session}:${view}`;
+  let body = {};
+  let ok = false;
+  try {
+    const res = await fetch("/api/agent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session, command: "move", view, force: VIEW_SWITCH_ARMED.has(key) }),
+    });
+    body = await res.json().catch(() => ({}));
+    ok = res.ok && body.ok;
+  } catch (err) {
+    body = { error: `the board could not reach the session: ${err}` };
+  }
+  VIEW_SWITCH_ARMED.delete(key);
+  if (!ok && body.retry) VIEW_SWITCH_ARMED.add(key);
+  toast(ok ? `the session moved to the ${view === "agent" ? "agent view" : "terminal"}`
+    : body.error || "the session could not be moved", null, !ok);
+  if (!ok) return;
+  noteSessionView(session, body);
+  if (shownSession() === session) mountTerminal(session, true);
+  labelViewSwitch(false);
 }
 
 // ---------------------------------------------------------------------------

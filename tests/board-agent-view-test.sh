@@ -4,13 +4,19 @@
 # every key answer and click sends the right contract command, Claude queues where
 # Codex steers, and a subagent is one block under the tool call that started it.
 # Wired to the board, Settings switches it on, it follows a session's event stream and
-# resumes it, and every command is posted to the board.
+# resumes it, every command is posted to the board, and the session header moves a session
+# between the terminal and the agent view.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 grep -qF '<script src="js/agent.js"></script>' "$PAGE_SRC" ||
   fail "index.html does not load the agent view's script"
+
+[ "$(grep -c 'id="pv-switch" data-pv-switch' "$PAGE_SRC")" -eq 2 ] ||
+  fail "the pull request's and the work session's headers do not both offer the other view"
+grep -qF 'switchView(viewSwitch.dataset.session, viewSwitch.dataset.view)' "$PAGE_SRC" ||
+  fail "pressing the header's view button moves nothing"
 
 have node "the agent view cannot be rendered" || finish
 
@@ -26,7 +32,7 @@ printf '%s\n' "$LIVE" | grep -v '^ok ' | sed 's/^/  /'
 if printf '%s\n' "$LIVE" | contains '^FAIL\|Error'; then
   fail "the agent view is not wired to the board as its checks expect"
 elif printf '%s\n' "$LIVE" | contains '^ok '; then
-  pass "Settings switches the agent view on, and it follows the board's stream and posts every command"
+  pass "Settings switches the agent view on, it follows the board's stream, posts every command and moves a session between views"
 else
   fail "the wired agent view's checks did not run: $LIVE"
 fi

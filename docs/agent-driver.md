@@ -94,7 +94,7 @@ A Claude conversation is logged by its host, which runs on while no board listen
 Two routes serve the page, behind the same guards as every other route: the board's token or cookie, and for a POST a JSON body and no foreign `Origin`.
 
 - `GET /api/agent?session=<name>&after=<seq>` streams the session's events as server-sent events. It sends the logged events after `after`, then each new one as it is logged. Every event is one `data:` line with the event's JSON, and its `id:` is the event's `seq`, so a browser that reconnects sends `Last-Event-ID` and gets what it missed. The stream reads the log itself, so it holds every event once and in order, including those of a session no driver runs.
-- `POST /api/agent` with `{"session", "command", ...}` runs `send`, `steer`, `interrupt`, `approve`, `set_model`, `set_mode` or `stop` on the session's driver and answers `{"ok": true, "result": ...}`. A refused command, another command, or a session with no agent running is answered 409 with the reason. A `send` to a session whose agent exited first resumes its saved conversation through a driver, as a launch would, so a message in the agent view brings it back.
+- `POST /api/agent` with `{"session", "command", ...}` runs `send`, `steer`, `interrupt`, `approve`, `set_model`, `set_mode` or `stop` on the session's driver and answers `{"ok": true, "result": ...}`. A refused command, another command, or a session with no agent running is answered 409 with the reason. A `send` to a session whose agent exited first resumes its saved conversation through a driver, as a launch would, so a message in the agent view brings it back. `move` with `view` set to `terminal` or `agent` moves the session to that view (see [Moving between views](#moving-between-views)) and answers with the view it shows in now.
 
 The page follows a session through `GET /api/agent` and sends each command through `POST /api/agent`. A stream the browser gave up on is opened again after the last event the page holds. The workflow poll names the sessions the page shows in the agent view, with their agent, model and mode, in `agent_sessions`, and so do `/api/sessions` and the answer to a launch, with `view` set to `agent` or `terminal`.
 
@@ -109,6 +109,10 @@ With **Agent view** chosen in Settings, the pull request's buttons (open, review
 A running session stays in the view it runs in: a button that adds to it (open, fix, rebase) goes to that view, whichever Settings now chooses. A button that replaces it (review, converge, merge, a configured one) ends it and starts the new session in the chosen view. Converge parks the driver sessions in its worktree as it parks terminal ones, and Park and Remove end them too. Stopping a Claude session waits until its host has exited, so a conversation is never held by two processes. The ask session, the coordinator and the trunk-red lead always run in a terminal.
 
 A review run through a driver gets its verdict from what the agent said in its latest turn, through the same parser that reads a terminal's screen.
+
+### Moving between views
+
+The session header offers **Open in terminal** for a session in the agent view and **Open in agent view** for one in a terminal. `switch_view` in `pullman/actions/pr_sessions.py` ends the process the session runs in now and waits until it is gone: a Claude host until it releases its lock, a terminal until zmx no longer holds it. Only then does it resume the same conversation id in the other view, planned by `plan_launch` as any launch is. So a conversation never has two processes writing to it. A session that is working or waiting on a person is refused until a second press, as a replacing button is. A session with no conversation yet, and the board's own sessions, are refused.
 
 A driver session's card shows it waiting on a person from its `state`, the way a terminal session's card reads it from the screen. `idle`, `waiting_approval`, `waiting_input` and `error` count as waiting, as a screen at rest or at a choice does, and `working` counts as printing. The board's attention watch times both kinds of session alike. A session open both as a terminal and through a driver is read from its terminal.
 
@@ -132,6 +136,7 @@ The driver speaks JSON-RPC to `codex app-server`. It joins the shared daemon (on
 | `item/started`, `item/completed` for tool items | `tool.start`, `tool.end` |
 | `item/started` for a `subAgentActivity` of kind `started` | `tool.start` of kind `agent`, named after the subagent's `agentPath` |
 | a `subAgentActivity` of kind `completed` or `interrupted` | `tool.end` of that `agent` call, with the subagent's last message as `output` |
+| a `collabAgentToolCall` | `tool.start` and `tool.end` of kind `agent`, named after its `tool`. A `spawnAgent` call is the `parent` of the subagents it starts, and a call that waited on subagents ends with what each said last as `output` |
 | the tool items, output and approval requests on a subagent's own thread | the same events, with `parent` |
 | `item/commandExecution/outputDelta`, `item/fileChange/outputDelta` | `tool.output` |
 | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval`, `item/tool/requestUserInput` | `approval.request`, answered by `approve` |
@@ -142,7 +147,9 @@ The driver speaks JSON-RPC to `codex app-server`. It joins the shared daemon (on
 
 Any other request Codex sends (`item/tool/call`, `mcpServer/elicitation/request` and the account requests) is refused with JSON-RPC error `-32601` and a `notice`, so Codex never waits on an answer that cannot come.
 
-A Codex subagent runs in a thread of its own, which the daemon reports on the same connection. The driver follows the threads the conversation's `subAgentActivity` items name, and a subagent waiting on a person makes the session wait too. The `collabAgentToolCall` items that message or wait on a subagent show as `agent` calls of their own, named after the tool. A reattach does not follow the subagents of the connection before it, and a backfilled `agent` call ends without an `output`, since the conversation's history holds none of the subagent's work.
+A Codex subagent runs in a thread of its own. Codex 0.174 names it in one of two ways, depending on the tool the model used: a `subAgentActivity` item, or a `spawnAgent` collab tool call with the thread in `receiverThreadIds`. The driver follows the threads both name, and a subagent waiting on a person makes the session wait too.
+
+The daemon reports a subagent's thread only to the connection that spawned it. So a reattach reads each subagent its backfill finds. A finished one ends its open `agent` call with its last message as `output`, read with `thread/turns/list` on its thread. A running one is resumed with `thread/resume` on its thread, which sends its events to the new connection, and the steps it finished unheard are logged inside its call.
 
 ### Fixtures and the schema check
 
@@ -152,6 +159,7 @@ A Codex subagent runs in a thread of its own, which the daemon reports on the sa
 - `resume.ndjson`: resuming that thread and reading back a turn made elsewhere, a file change approval, a question, a permissions request, a request the board does not handle, an approval answered elsewhere, steering and an interrupt.
 - `models.ndjson`: a model list over two pages, and a resume Codex refuses.
 - `subagent.ndjson`: recorded from Codex 0.174 with multi-agent on, a turn that spawns a subagent to run a command, waits for it, then adds one file and changes another.
+- `reattach-subagent.ndjson`: built from the messages of `resume.ndjson` and `subagent.ndjson`. A reattach during a turn with one subagent that finished unheard and one still running, then a subagent spawned through the collab tool and a wait that reads its answer.
 
 `tests/board-agent-driver-test.sh` checks every fixture message against the schema the installed Codex generates (`codex app-server generate-json-schema`), so a protocol change shows up as a failing test rather than a broken view. It then drives `CodexDriver` against `tests/fixtures/codex-app-server.py`, a stand-in app-server that replays a fixture, so the tests need neither Codex nor a network.
 

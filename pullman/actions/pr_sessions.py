@@ -11,6 +11,7 @@ from ..model import find_pull
 from .claude import (
     CLAUDE_BOOT_TIMEOUT,
     _launch_command,
+    _terminal_line,
     launch_driver,
     mark_fresh,
     plan_launch,
@@ -411,30 +412,57 @@ def _open_in_terminal(
     return name, send
 
 
-def reopen_in_driver(repo_root: Path, name: str, engine: object, drivers) -> None:
-    """Resumes the conversation of a driver session whose process ended, through a driver.
+def switch_view(
+    repo_root: Path, name: str, view: str, engine: object, drivers, force: bool = False
+) -> None:
+    """Moves the session `name` to `view`, `terminal` or `agent`, on the same conversation.
 
-    The agent view offers this for an `exited` session, so a message there resumes it. A
-    session that runs in a terminal now, has no saved conversation, or whose worktree another
-    session of the pull request works in, is refused.
+    A conversation runs in one view at a time. The other view's process ends, and is waited
+    for, before the conversation resumes in `view`. A session already in `view` is left as it
+    is. A busy session is refused unless `force` is set, and so is a move into a worktree
+    another session of the pull request works in, before anything is ended.
     """
+    if view not in settings.SESSION_VIEWS:
+        raise ActionError(f"there is no {view!r} view", 400)
     parsed = sessions.parse_name(name)
     if parsed is None or parsed[1] in sessions.FIXED:
-        raise ActionError(f"{name} is not a session the agent view can resume", 409)
-    if engine.exists(name):
-        raise ActionError("that session runs in a terminal now, open it there", 409)
+        raise ActionError(f"{name} runs only in a terminal", 409)
+    pr, kind = parsed
+    driver = drivers.running(name)
+    in_terminal = driver is None and engine.exists(name)
+    if (view == "agent" and driver is not None) or (view == "terminal" and in_terminal):
+        return
+    if account_moves.is_moving(name):
+        raise ActionError("the session is restarting on the new account, try again shortly", 409)
+    refuse_busy_replace(pr, kind, engine, force, ending="move it", drivers=drivers)
     home = todos.main_checkout(repo_root)
-    launch = plan_launch(*parsed, drivers.launched(name) or home, False, home)
-    if not launch.resume:
-        raise ActionError("that session has no saved conversation to resume", 409)
-    holders = worktree_holders(parsed[0], parsed[1], engine, launch.cwd, drivers)
+    # A driver's saved directory outlives its process, so an exited driver still resumes there.
+    where = engine.launched(name)[0] if in_terminal else drivers.launched(name)
+    launch = plan_launch(pr, kind, where or home, False, home)
+    # A launch on any other id would start a new conversation rather than move this one.
+    if not launch.conversation or launch.conversation != workflow.claude_id(pr, kind):
+        raise ActionError("that session has no conversation to move yet", 409)
+    holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)
     if holders:
         raise ActionError(
-            f"#{parsed[0]}'s {', '.join(holders)} session works in that worktree, "
-            "so this one stays ended",
+            f"#{pr}'s {', '.join(holders)} session works in that worktree, "
+            "so this one stays where it is",
             409,
         )
-    launch_driver(drivers, launch)
+    try:
+        if driver is not None:
+            drivers.end(name)
+        elif in_terminal:
+            engine.kill_and_wait(name)
+        if view == "agent":
+            launch_driver(drivers, launch)
+        else:
+            command = _terminal_line(launch)
+            _open_in_terminal(
+                pr, kind, launch.cwd, command, launch.record, False, None, None, engine
+            )
+    except (sessions.SessionError, AgentError) as exc:
+        raise ActionError(f"the session could not be moved: {exc}", 409) from exc
 
 
 def send_to_driver(driver, text: str) -> None:

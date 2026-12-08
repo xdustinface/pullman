@@ -115,7 +115,7 @@ The terminal for a session opens inside the page. On macOS the board can also op
 
 By default a session starts with Claude's normal permission prompts: it asks before it runs a command or changes a file. **Permission prompts** in Settings switches that off or on for the sessions this board starts next. Read [Security](security.md#claude-sessions) before you switch prompts off.
 
-**Session view** in Settings, under Sessions, chooses how the sessions this board starts next show. **Terminal**, the default, shows the agent's own terminal. **Agent view** has the board run the agent through its programmatic interface and draw the conversation on the page, with each approval and question as buttons. A session already running keeps the view it started in. The ask session, the coordinator and the trunk-red lead always run in a terminal.
+**Session view** in Settings, under Sessions, chooses how the sessions this board starts next show. **Terminal**, the default, shows the agent's own terminal. **Agent view** has the board run the agent through its programmatic interface and draw the conversation on the page, with each approval and question as buttons. A session already running keeps the view it started in, and **Open in terminal** or **Open in agent view** in the session header moves it to the other one on the same conversation. The ask session, the coordinator and the trunk-red lead always run in a terminal.
 
 ## Turn on more
 

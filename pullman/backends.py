@@ -84,6 +84,21 @@ class SessionBackend(Protocol):
 class PoolPolicy:
     """The board's pool rules, built only on backend primitives so a stand-in behaves alike."""
 
+    def kill_and_wait(self, name: str) -> None:
+        """Kills the session and returns once it is gone.
+
+        The daemon can hold the name for a moment after the kill. Raises `SessionError` when
+        the session outlives the wait.
+        """
+        self.kill(name)
+        deadline = time.time() + 5
+        while self.exists(name) and time.time() < deadline:
+            time.sleep(0.05)
+        if self.exists(name):
+            raise sessions.SessionError(
+                f"{name} did not go away after being killed, so nothing was started in its place"
+            )
+
     def history_above_screen(self, name: str) -> str:
         """Returns the session's rendered history, minus the screen that attaching repaints.
 
@@ -387,7 +402,7 @@ class ZmxBackend(PoolPolicy):
                 "to start it again"
             )
         self._check_typed_length(command)
-        self._kill_and_wait(name)
+        self.kill_and_wait(name)
         self.create(name, cwd, command)
 
     def restart(self, pr: str | int, cwd: Path, command: str, kind: str) -> str:
@@ -395,7 +410,7 @@ class ZmxBackend(PoolPolicy):
         # refuses a name that still exists, so a bare kill-then-create fails at random.
         name = sessions.session_name(pr, kind)
         self._check_typed_length(command)
-        self._kill_and_wait(name)
+        self.kill_and_wait(name)
         self.create(name, cwd, command)
         return name
 
@@ -411,17 +426,6 @@ class ZmxBackend(PoolPolicy):
                 f"the launch line is {len(line.encode())} bytes, past the "
                 f"{self.TYPED_LINE_LIMIT} a terminal keeps of a typed line, so it would be cut "
                 "and never run"
-            )
-
-    def _kill_and_wait(self, name: str) -> None:
-        self.kill(name)
-        deadline = time.time() + 5
-        while self.exists(name) and time.time() < deadline:
-            time.sleep(0.05)
-        if self.exists(name):
-            raise sessions.SessionError(
-                f"{name} did not go away after being killed, so it was left alone rather than "
-                "having a command typed into it"
             )
 
     @staticmethod

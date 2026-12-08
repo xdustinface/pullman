@@ -121,6 +121,30 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("an event already held is not drawn twice", AGENT_VIEW.events.length === SEQ - 1
     && AGENT_VIEW.events.filter(e => e.text === "resumed").length === 1, [AGENT_VIEW.events.length, SEQ]);
 
+  // --- the session header moves the shown session to the other view -------------------------
+  // The PR view draws the button in the session header and labels it on every render.
+  labelViewSwitch(false);
+  const button = el("pv-switch");
+  check("the header offers the terminal for a session in the agent view", !button.hidden
+    && button.textContent === "Open in terminal" && button.dataset.view === "terminal", [button.hidden, button.textContent]);
+  const mounted = [];
+  const mountReal = mountTerminal;
+  mountTerminal = (name, force) => mounted.push([name, force]);
+  posts.length = 0;
+  answer = { ok: false, status: 409, body: { error: "the session is busy: it is working. Press again to move it", retry: true } };
+  await switchView("rocket-pr-7", "terminal");
+  answer = { ok: true, status: 200, body: { ok: true, session: "rocket-pr-7", view: "terminal" } };
+  await switchView("rocket-pr-7", "terminal");
+  check("a busy session moves on the second press, which forces it", JSON.stringify(posts.map(([, b]) => [b.command, b.view, b.force]))
+    === '[["move","terminal",false],["move","terminal",true]]', posts);
+  check("the moved session is shown in the terminal, and the header offers the agent view back",
+    JSON.stringify(mounted) === '[["rocket-pr-7",true]]' && !AGENT_SESSIONS["rocket-pr-7"]
+    && button.textContent === "Open in agent view" && button.dataset.view === "agent", [mounted, button.textContent]);
+  mountTerminal = mountReal;
+  labelViewSwitch(true);
+  check("the board's own sessions offer no other view", button.hidden, button.hidden);
+  AGENT_SESSIONS["rocket-pr-7"] = { view: "agent", agent: "codex" };
+
   // --- the session's view follows the board's answers ----------------------------------
   noteSessionView("rocket-pr-7", { view: "terminal" });
   check("an answer naming the terminal drops the session from the agent view's list", !AGENT_SESSIONS["rocket-pr-7"], AGENT_SESSIONS);

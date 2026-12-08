@@ -275,6 +275,8 @@ document.addEventListener("click", ev => {
   if (ev.target.closest("[data-pv=close]")) { closePRView(); return; }
   const agentPick = ev.target.closest("[data-pv-agent]");
   if (agentPick) { openAgentFixture(agentPick.dataset.pvAgent); return; }
+  const viewSwitch = ev.target.closest("[data-pv-switch]");
+  if (viewSwitch) { switchView(viewSwitch.dataset.session, viewSwitch.dataset.view); return; }
   const viewKind = ev.target.closest("[data-view-kind]");
   if (viewKind) {
     const kind = viewKind.dataset.viewKind;
