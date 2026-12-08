@@ -117,6 +117,20 @@ A check that stays pending until the author confirms a self-review with a commen
 
 All three are required.
 
+### `[github.review_bot]`
+
+A bot that reviews every pull request on GitHub, such as Manki. Converge follows this bot's review instead of running its own: it waits for the bot's check on the pushed head, fixes what holds the pull request up, and gates on CI. `pullman context` prints the table for converge to read.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `login` | required | The bot's GitHub login, such as `"manki-review"` |
+| `check` | required | The check run the bot gives its verdict through, such as `"Manki"` |
+| `also` | `[]` | Bots whose comments are read when they have spoken, but never waited for, such as `["coderabbitai"]` |
+| `ci_skip` | `[]` | Checks the CI gate leaves out besides `check`, such as one that stays pending until a human reviews |
+| `request` | none | The comment that asks the bot to review, posted when it has not reviewed the head on its own, as on a draft |
+
+Converge puts these values in shell commands, so none of them may hold a single quote or a newline.
+
 ## `[review]`
 
 Pull requests waiting on your review, behind the merge queue's To review switch. Needs `[github]`.

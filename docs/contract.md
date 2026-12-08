@@ -291,11 +291,19 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
   "trunk_patterns": [],
   "gate": {"run": null, "labels": []},
   "trunk_red": {"script": null},
+  "review_bot": {
+    "repo": "you/rocket",
+    "login": "manki-review",
+    "check": "Manki",
+    "also": ["coderabbitai"],
+    "ci_skip": [],
+    "request": "/manki review"
+  },
   "sources": ["/home/you/src/rocket/.pullman.toml"]
 }
 ```
 
-`root` is the main checkout. `trunk` is null without `[github]`. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
+`root` is the main checkout. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
 
 | Exit | Meaning |
 |------|---------|
