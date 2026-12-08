@@ -617,7 +617,10 @@ for bad in (lambda: driver.open(WORK, conversation="not-an-id"), lambda: driver.
     raise SystemExit("accepted a bad open")
 print("ok")'
 
-probe "the host runs the board's code even when the session directory holds a pullman package" '
+probe "the host runs the board's code even when the session directory holds a pullman package, from a relative state directory" '
+state_root = pathlib.Path(os.environ["AGENT_STATE"])
+os.chdir(state_root.parent)
+state.adopt(pathlib.Path(state_root.name))
 decoy = home / "decoy"
 (decoy / "pullman").mkdir(parents=True, exist_ok=True)
 (decoy / "pullman" / "__init__.py").write_text("")

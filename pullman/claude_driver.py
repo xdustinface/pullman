@@ -821,7 +821,7 @@ class ClaudeDriver:
         sock_path.parent.mkdir(parents=True, exist_ok=True)
         argv = [
             *self.host_argv,
-            *("--state-dir", str(todos.state_dir()), "--session", self.session),
+            *("--state-dir", str(todos.state_dir().absolute()), "--session", self.session),
             *("--cwd", str(cwd.absolute()), "--claude", json.dumps(self.claude)),
             *("--timeout", str(self.timeout)),
         ]
