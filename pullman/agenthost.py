@@ -143,6 +143,7 @@ class Host:
             except OSError:
                 pass
         self._forget(client)
+        client.put(None)
 
     def _answer(self, client: _Client, line: bytes) -> None:
         try:
