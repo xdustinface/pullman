@@ -131,9 +131,11 @@ This runs last, because the session's own directory may be the worktree it remov
    ```
 
    Leave out the `worktree remove` line when the branch has no worktree, and skip the whole step when the local branch does not exist.
-   - **The head moved**: the test fails and nothing is touched. Those commits are not in the merge. Push them, keep the branch and the worktree, and report which commits they are.
+   - **The head moved**: the test fails and nothing is touched. Check whether the local branch is only behind the merged head: `git -C <MAIN> merge-base --is-ancestor refs/heads/<headRefName> <headRefOid>`.
+     - It succeeds: every local commit is in the merge, so nothing would be lost. Read the local commit with `git -C <MAIN> rev-parse refs/heads/<headRefName>`, run the command above again with that commit in place of `<headRefOid>`, and report the branch as behind the merged head.
+     - It fails: the local branch has commits that are not in the merge. Push them, keep the branch and the worktree, and report which commits they are: `git -C <MAIN> log <headRefOid>..refs/heads/<headRefName>`.
    - **The worktree is dirty**: `git worktree remove` refuses it. Never pass `--force`. Report the dirty paths and leave it.
-   - `-D` is needed because a squash or rebase merge leaves the branch looking unmerged to git. It is safe only because the test just proved the branch is the merged head.
+   - `-D` is needed because a squash or rebase merge leaves the branch looking unmerged to git. It is safe only because the test just proved the branch is the merged head or an ancestor of it.
 4. Run `git -C <MAIN> worktree prune`.
 
 ## Output
@@ -148,7 +150,7 @@ One line per action:
 - Linked issues: each closed, already closed, or left open with the reason, or `none`.
 - Remote branch: deleted, already gone, kept because commits landed after the merge (with their subjects), or left to the contributor because it lives in a fork.
 - Local base: fast-forwarded, or left as it was and why.
-- Head check: `head still <short id> at teardown`, or `teardown stopped: <n> commits landed after the merge` with their subjects.
+- Head check: `head still <short id> at teardown`, `local branch <n> commits behind the merged head`, or `teardown stopped: <n> commits landed after the merge` with their subjects.
 - Worktree: removed, none, kept because it is dirty (with the paths), or skipped because it is the main checkout.
 - Local branch: deleted, or kept and why.
 
