@@ -37,8 +37,18 @@ labelled = '''PR #364: some title
 labelled_addr = '''PR #364: some title
   Verdict: ADDRESS FIRST
   Verification: not run by this review.'''
+# Bold around the label alone, around the word alone, or around the whole line.
+bold_label = '''PR #364: some title
+**Verdict:** READY TO MERGE
+**Verification:** not run by this review.'''
+bold_word = '''**Verdict**: ADDRESS FIRST
+**Verification:** not run by this review.'''
+bold_line = '''**Verdict: READY TO MERGE**
+**Verification:** not run by this review.'''
+bold_prose = '''**Verdict:** ready to merge once the nit is fixed
+**Verification:** not run by this review.'''
 # The label's case may vary but the verdict's may not, so prose never reads as one.
-prose = '''Reading the diff now.
+prose ='''Reading the diff now.
 so I would say this is ready to merge once the nit is fixed
 Verification: not run by this review.'''
 print(workflow.parse_verdict(ready))
@@ -50,6 +60,10 @@ print(workflow.parse_verdict(''))
 print(workflow.parse_verdict(labelled))
 print(workflow.parse_verdict(labelled_addr))
 print(workflow.parse_verdict(prose))
+print(workflow.parse_verdict(bold_label))
+print(workflow.parse_verdict(bold_word))
+print(workflow.parse_verdict(bold_line))
+print(workflow.parse_verdict(bold_prose))
 ")
 [ "$(echo "$out" | sed -n 1p)" = "ready" ] && pass "READY TO MERGE reads as ready" || fail "ready: $out"
 [ "$(echo "$out" | sed -n 2p)" = "address" ] && pass "ADDRESS FIRST reads as address" || fail "address: $out"
@@ -65,6 +79,14 @@ print(workflow.parse_verdict(prose))
 	&& pass "and the labelled address verdict too" || fail "labelled address: $out"
 [ "$(echo "$out" | sed -n 9p)" = "None" ] \
 	&& pass "prose about being ready to merge is still not a verdict" || fail "prose: $out"
+[ "$(echo "$out" | sed -n 10p)" = "ready" ] \
+	&& pass "a verdict with only its label in bold is read" || fail "bold label: $out"
+[ "$(echo "$out" | sed -n 11p)" = "address" ] \
+	&& pass "and one with only the word Verdict in bold" || fail "bold word: $out"
+[ "$(echo "$out" | sed -n 12p)" = "ready" ] \
+	&& pass "and one bold from end to end" || fail "bold line: $out"
+[ "$(echo "$out" | sed -n 13p)" = "None" ] \
+	&& pass "but prose after a bold label is still not a verdict" || fail "bold prose: $out"
 
 echo "== verdicts are keyed to the commit they judged =="
 out=$(py "

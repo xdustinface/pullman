@@ -30,9 +30,9 @@ def directory() -> Path:
 
 
 # The verdict line as the review command prints it, after optional decoration (bullets, indent,
-# bold) and an optional `Verdict:` label. The verdict words stay case-sensitive, so prose saying
-# "ready to merge" never counts as one.
-_VERDICT_LABEL = r"(?:[Vv]erdict\s*:\s*)?"
+# bold) and an optional `Verdict:` label, which may carry its own bold. The verdict words stay
+# case-sensitive, so prose saying "ready to merge" never counts as one.
+_VERDICT_LABEL = r"(?:[Vv]erdict[*_]*\s*:[*_\s]*)?"
 READY_RE = re.compile(rf"^[^A-Za-z0-9]*{_VERDICT_LABEL}READY TO MERGE\b", re.MULTILINE)
 ADDRESS_RE = re.compile(rf"^[^A-Za-z0-9]*{_VERDICT_LABEL}ADDRESS FIRST\b", re.MULTILINE)
 # Printed under every real verdict, unlike the command discussing verdicts while it works.
