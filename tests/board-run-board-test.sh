@@ -32,7 +32,16 @@ git -C "$SEED" push -q "$ORIGIN" HEAD:refs/heads/main HEAD:refs/pull/7/head
 PR_SHA="$(git -C "$SEED" rev-parse HEAD)"
 git clone -q "$ORIGIN" "$REPO"
 REPO="$(cd "$REPO" && pwd -P)"
-printf 'name = "selfrun"\n' >"$REPO/.pullman.toml"
+cat >"$REPO/.pullman.toml" <<EOF
+name = "selfrun"
+
+[appruns]
+runner = "$SCRIPTS/run-board.sh"
+dir = "$RUNS"
+
+[appruns.lanes.board]
+devices = [{ id = "board", name = "This board" }]
+EOF
 TREE="$REPO/.claude/worktrees/run-board"
 
 (cd "$REPO" && exec python3 "$BOARD" --no-open --port 0 >"$T/serve.log" 2>&1) &
@@ -66,6 +75,14 @@ await_exit() {
     done
     return 1
 }
+# Posts `$2` to the board's route `$1`, as the page does. Prints whether it answered ok.
+post() {
+    (cd "$REPO" && PYTHONPATH="$BOARD" python3 -c '
+import json, sys
+from pullman import commands
+print(commands._post(sys.argv[1], sys.argv[2], json.loads(sys.argv[3]))[0])
+' "$(pullman locate)" "$1" "$2")
+}
 
 section "a pull request runs on the board, and stopping it puts the board back"
 
@@ -92,6 +109,25 @@ await_exit "$RUNNER" && [ "$(field 9)" = stopped ] && pass "a stop ends the run 
     fail "after a stop: $(cat "$RUNS/run-board")"
 [ "$(lock_home)" = "$BOARD" ] && pass "and puts the board back on its launch code" ||
     fail "the board runs $(lock_home) after the stop"
+
+section "a second run from the board takes the lane over"
+
+[ "$(post /api/run '{"platform": "board", "ref": "main"}')" = True ] && await_phase running &&
+    pass "the board starts a run" || fail "the first run never ran: $(cat "$RUNS/run-board.log")"
+first="$(field 1)"
+said="$(post /api/run '{"platform": "board", "pr": "7"}')"
+for _ in $(seq 300); do
+    [ "$(field 1)" != "$first" ] && [ "$(field 9)" = running ] && break
+    sleep 0.1
+done
+[ "$said" = True ] && [ "$(field 9)" = running ] && [ "$(field 3)" = 7 ] && [ "$(lock_home)" = "$TREE" ] &&
+    pass "a second run reaches running on the board while the first one ran" ||
+    fail "the second run ($said): $(cat "$RUNS/run-board" "$RUNS/run-board.log")"
+await_exit "$first" && pass "and the first run ends" || fail "the first run $first is still alive"
+second="$(field 1)"
+[ "$(post /api/run/stop '{"platform": "board"}')" = True ] && await_exit "$second" &&
+    [ "$(lock_home)" = "$BOARD" ] && pass "stopping it puts the board back" ||
+    fail "after stopping the second run: $(lock_home) $(cat "$RUNS/run-board")"
 
 section "the run ends once the board moves on"
 

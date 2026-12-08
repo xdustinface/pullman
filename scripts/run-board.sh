@@ -86,9 +86,23 @@ await_home() {
 	return 1
 }
 
+# Whether a new run has taken the lane. The board stops the old run before it
+# starts a new one, and gives up waiting on it after 2s.
+superseded() {
+	for _ in $(seq 30); do
+		owner=$(head -n 1 "$RUN_DIR/run-$LANE" 2>/dev/null) || owner=""
+		[ -n "$owner" ] && [ "$owner" != "$$" ] && return 0
+		sleep 0.1
+	done
+	return 1
+}
+
 stopped() {
 	trap - TERM INT
 	if [ -n "$ASKED" ]; then
+		# The new run restarts the board on its own code and owns the status file.
+		# Putting the board back here would cut off the request that starts it.
+		superseded && exit 0
 		home=$(await_home) || home=""
 		if [ "$home" = "$TREE" ]; then
 			echo "run-board: putting the board back on its launch code"
