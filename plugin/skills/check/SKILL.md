@@ -92,7 +92,7 @@ Then the findings, under these headings:
 ## Spec adherence
 ```
 
-Each finding says exactly what to change and where. Every `ADDRESS FIRST` blocker is a change to the diff. Number the findings across all headings, so `/pullman:fix 1,3` can pick them.
+Each finding says exactly what to change and where, and starts with `[blocker]` or `[optional]`. Every blocker is a change to the diff. Number the findings across all headings, so `/pullman:fix 1,3` can pick them, and `/pullman:fix` alone takes the blockers.
 
 Then:
 
