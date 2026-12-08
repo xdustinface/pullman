@@ -209,6 +209,9 @@ board, root, home, name, lines, hold, *flags = sys.argv[1:]
 held = []
 for port in (server.PORT_RANGE if hold == "range" else [int(p) for p in hold.split()]):
     sock = socket.socket()
+    # As the server does. On macOS, without it a port another program holds on
+    # every address (sharingd on 8771) cannot be held here, yet the board binds it.
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         sock.bind(("127.0.0.1", port))
         sock.listen()
