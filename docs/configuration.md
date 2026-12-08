@@ -315,12 +315,12 @@ A broken trunk: the repo's record of claims against it, and optionally a session
 |-----|---------|---------|
 | `script` | the built-in `ci_red.py` | A script that answers `--repo <checkout> list --json` with the open claims. It runs in the main checkout |
 | `lead` | `false` | Keep one Claude session, `<name>-trunk-red-lead`, fixing every open claim. It restarts with a growing delay if it dies |
-| `ttl` | `15` | Seconds between reads |
+| `ttl` | `60` with the built-in script, `15` with your own | Seconds between reads |
 | `session_env` | `{}` | Environment variables set on the lead's launch line, such as `{ ROCKET_TRUNK_RED = "1" }` |
 
 With the section, the header shows a band while the trunk is red.
 
-The built-in script reads GitHub CI through `gh`, so a repo needs no claim record of its own. Each workflow whose latest finished push run on the default branch failed is one claim, `ci-<workflow>`, listing its failed jobs. One failed run is `suspected`. Two in a row, or a failed re-run, make it `confirmed`. The claim closes once the workflow passes again. `release <id>` re-runs the failed jobs, for a failure that does not reproduce. Each read makes two GitHub calls, plus one per workflow and one per red workflow, so set `ttl` to a minute or so.
+The built-in script reads GitHub CI through `gh`, so a repo needs no claim record of its own. Each workflow whose latest finished push run on the default branch failed is one claim, `ci-<workflow>`, listing its failed jobs. One failed run is `suspected`. Two in a row, or a failed re-run, make it `confirmed`. The claim closes once the workflow passes again. `release <id>` re-runs the failed jobs, for a failure that does not reproduce. Each read makes two GitHub calls, plus one per workflow and one per red workflow, which is why its `ttl` defaults to a minute.
 
 ## `[coordinator]`
 

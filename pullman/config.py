@@ -1299,6 +1299,7 @@ def _trunk_red(table: object, source: Path | None) -> TrunkRedConfig | None:
         return None
     if not isinstance(table, dict):
         raise ConfigError(f"{where} must be a table")
+    builtin = "script" not in table
     script = table.get("script", CI_RED_SCRIPT)
     if not isinstance(script, str) or not script:
         raise ConfigError(
@@ -1312,7 +1313,7 @@ def _trunk_red(table: object, source: Path | None) -> TrunkRedConfig | None:
     return TrunkRedConfig(
         script=script,
         lead=bool(table.get("lead", False)),
-        ttl=float(table.get("ttl", 15.0)),
+        ttl=float(table.get("ttl", 60.0 if builtin else 15.0)),
         session_env=tuple(env.items()),
     )
 
