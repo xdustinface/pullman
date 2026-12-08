@@ -73,6 +73,19 @@ def board_args(port: int) -> list[str]:
     return [*args, "--port", str(port)]
 
 
+def config_args() -> list[str]:
+    """Returns this board's own `--config` and `--state-dir` arguments, with their values."""
+    flags = ("--config", "--state-dir")
+    argv = sys.argv[1:]
+    args: list[str] = []
+    for i, arg in enumerate(argv):
+        if arg in flags and i + 1 < len(argv):
+            args += [arg, argv[i + 1]]
+        elif arg.startswith(tuple(f"{flag}=" for flag in flags)):
+            args.append(arg)
+    return args
+
+
 def target(repo_root: Path, requested: object) -> Path | None:
     """Returns the worktree to restart from, or None for the launch code.
 
@@ -100,13 +113,14 @@ def launcher(home: Path | None) -> list[str]:
     return launch_prefix() if home is None else [sys.executable, str(home)]
 
 
-def preflight(launch: list[str], config: Path | None) -> None:
+def preflight(launch: list[str]) -> None:
     """Raises ActionError when the Pullman `launch` runs cannot load this board's config.
 
     It runs `context`, which imports the board and reads the config, so a target
-    that would die at start is refused while this board still serves.
+    that would die at start is refused while this board still serves. It gets the
+    board's own config arguments, so it reads the config the restarted board will.
     """
-    probe = [*launch, "context", "--json", *(["--config", str(config)] if config else [])]
+    probe = [*launch, "context", "--json", *config_args()]
     try:
         proc = subprocess.run(  # noqa: S603 - an argv list, never a shell
             probe, capture_output=True, text=True, timeout=PREFLIGHT_SECONDS, check=False

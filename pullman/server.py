@@ -1406,7 +1406,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         busy = ActionError("the board is already restarting", HTTPStatus.SERVICE_UNAVAILABLE, True)
         if self.server.restart is not None:
             raise busy
-        restart.preflight(launch, board.cfg.source)
+        restart.preflight(launch)
         where = str(home) if home else "its launch code"
         with self.server.restart_lock:
             if self.server.restart is not None:

@@ -571,9 +571,9 @@ try:
 except ProcessLookupError:
     print("reaped", restart.ADOPT_ENV in os.environ)
 
-sys.argv = ["/x/pullman/__main__.py", "--port", "8800", "--once", "--port=1"]
+sys.argv = ["/x/pullman/__main__.py", "--port", "8800", "--config", "c.toml", "--once", "--state-dir=/s", "--port=1"]
 sys.orig_argv = ["python3", "-X", "dev", "-m", "pullman", *sys.argv[1:]]
-print(restart.launch_prefix()[1:], restart.board_args(9000))
+print(restart.launch_prefix()[1:], restart.board_args(9000), restart.config_args())
 os.environ[restart.LAUNCH_ENV] = '["/bin/py", "/clone"]'
 print(restart.launch_prefix(), restart.launcher(None) == restart.launch_prefix())
 PY
@@ -581,8 +581,8 @@ PY
 line() { sed -n "$1p" <<<"$out"; }
 [ "$(line 1)" = "reaped False" ] &&
     pass "an adopted child is reaped once it exits, and the list is not handed on" || fail "adopt: $out"
-[ "$(line 2)" = "['-X', 'dev', '-m', 'pullman'] ['--once', '--no-open', '--port', '9000']" ] &&
-    pass "the launch command keeps the interpreter's flags, and the board's arguments its port" ||
+[ "$(line 2)" = "['-X', 'dev', '-m', 'pullman'] ['--config', 'c.toml', '--once', '--state-dir=/s', '--no-open', '--port', '9000'] ['--config', 'c.toml', '--state-dir=/s']" ] &&
+    pass "the launch command keeps the interpreter's flags, the board's arguments its port, and the test run its config" ||
     fail "launch_prefix: $out"
 [ "$(line 3)" = "['/bin/py', '/clone'] True" ] &&
     pass "a restarted board goes back to the command it was first launched with" || fail "launch: $out"
