@@ -547,9 +547,9 @@ async function copySelection(text) {
 }
 
 // The board's bars move the window in the native shell, as a title bar does. A
-// web view cannot mark a drag region, so a press is named to the shell. Controls
-// keep their clicks, and the strip above a bar counts, but not the gaps below it.
-const WINDOW_DRAG_MESSAGE = "windowDrag";
+// web view cannot mark a drag region, so a press asks the shell to start a drag.
+// Controls keep their clicks, and the strip above a bar counts, but not the gaps
+// below it.
 const WINDOW_DRAG_BARS = ".band, .runnerbar";
 const WINDOW_DRAG_KEEPS = "button, select, input, textarea, a, label, .accts, .link, .rtabs";
 const WINDOW_DRAG_SURFACES = ".deck, .runner";
@@ -565,14 +565,10 @@ function startsWindowDrag(ev) {
   return !!(target.closest(WINDOW_DRAG_BARS) && !target.closest(WINDOW_DRAG_KEEPS));
 }
 
-// How this window is dragged: the Tauri shell's window API, the Swift shell's
-// message handler, or nothing in a browser.
+// How this window is dragged: the native shell's window API, or nothing in a browser.
 function windowDragger() {
   const tauri = window.__TAURI__ && window.__TAURI__.window;
-  if (tauri) return () => tauri.getCurrentWindow().startDragging();
-  const swift = window.webkit && window.webkit.messageHandlers
-    && window.webkit.messageHandlers[WINDOW_DRAG_MESSAGE];
-  return swift ? () => swift.postMessage(null) : null;
+  return tauri ? () => tauri.getCurrentWindow().startDragging() : null;
 }
 
 document.addEventListener("mousedown", ev => {

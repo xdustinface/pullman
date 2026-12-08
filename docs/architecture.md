@@ -33,7 +33,7 @@ Everything is in the `pullman` package:
 - `backends.py` and `sessions.py` drive zmx and name the sessions. `terminals.py` attaches a pseudo-terminal to a session for the page.
 - `web/` is the page: `index.html`, `board.css` and classic scripts in `web/js/`, loaded in order with no build step. `web/vendor/` holds xterm.js.
 - `prompts/` holds the built-in briefs for the ask, coordinator and trunk lead sessions.
-- `shell/` holds the macOS app: one Swift file and its build script.
+- `shell/` holds the desktop app: a Tauri project in `shell/tauri/`, and the scripts its build shares for naming and signing the app.
 
 ## Providers and the cache
 
@@ -114,6 +114,6 @@ The kernel releases the lock when the process dies, so a crash never leaves the 
 
 Other tools find a running board through this file, or through `PULLMAN_BOARD` and `PULLMAN_STATE_DIR` inside a session the board started. [The contract](contract.md) describes both for tools that rely on them.
 
-## The macOS app
+## The desktop app
 
-`pullman/shell/build.sh` compiles a small Swift app around one board. It starts `pullman --no-open --port 0 --exit-with-parent` with the clone, the checkout and the interpreter it was built with, and shows the page in a web view. The board watches the pipe it was started with and stops when the app goes away, even after a crash.
+`pullman/shell/tauri/build.sh` builds a small Tauri app around one board. It starts `pullman --no-open --port 0 --exit-with-parent` with the clone, the checkout and the interpreter it was built with, and shows the page in a web view. The board watches the pipe it was started with and stops when the app goes away, even after a crash.

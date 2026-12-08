@@ -2841,16 +2841,10 @@ grep -qF 'vs.filter(v => !v.active && (v.kind === "nologin" || v.kind === "dead"
 
 section "text boxes undo and edit as in any Mac app"
 
-# A text box in a WKWebView undoes only when a menu item sends it `undo:`.
-SHELL_SRC="$PKG/shell/BoardShell.swift"
-for item in 'Selector(("undo:")), keyEquivalent: "z"' 'Selector(("redo:")), keyEquivalent: "Z"' \
-    'NSTextView.pasteAsPlainText(_:)' 'NSText.delete(_:)'; do
-    grep -qF "$item" "$SHELL_SRC" && pass "the Edit menu carries $item" \
-        || fail "the Edit menu lost $item"
-done
+# A text box in a web view undoes only when a menu item sends it `undo:`.
 for item in 'PredefinedMenuItem::undo(' 'PredefinedMenuItem::redo(' '"pasteAsPlainText:"' '"delete:"'; do
-    grep -qF "$item" "$PKG/shell/tauri/src/macos.rs" && pass "the Tauri Edit menu carries $item" \
-        || fail "the Tauri Edit menu lost $item"
+    grep -qF "$item" "$PKG/shell/tauri/src/macos.rs" && pass "the Edit menu carries $item" \
+        || fail "the Edit menu lost $item"
 done
 # A dropped path assigned to `value` would wipe the prompt's undo history.
 awk '/^function insertAtCaret/,/^\}/' "$PAGE_SRC" | contains -F 'execCommand("insertText"' \
@@ -2996,7 +2990,7 @@ except config.ConfigError:
 section "the board's own bars move the native window"
 
 # A press in the band starts a window drag through the shell. This pins which
-# presses count, and that both sides use one message name.
+# presses count.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
@@ -3007,11 +3001,6 @@ else
         fail "window drag: $(echo "$OUT" | grep -A1 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
 fi
-page_name=$(sed -n 's/^const WINDOW_DRAG_MESSAGE = "\(.*\)";$/\1/p' "$PAGE_SRC")
-shell_name=$(sed -n 's/^ *static let windowDragMessage = "\(.*\)"$/\1/p' "$PKG/shell/BoardShell.swift")
-[ -n "$page_name" ] && [ "$page_name" = "$shell_name" ] \
-    && pass "the page and the shell name the drag message the same" \
-    || fail "the drag message differs between the page ('$page_name') and the shell ('$shell_name')"
 # The Tauri page reaches the window API through `withGlobalTauri`, and the drag is
 # the one call its origin is granted.
 grep -q '"withGlobalTauri": true' "$PKG/shell/tauri/tauri.conf.json" \
@@ -3123,12 +3112,9 @@ section "the board app may reach the phones on the local network"
 
 # Without the usage string macOS silently refuses Local Network access, and the adb
 # server the app starts reaches no phone.
-grep -q '<key>NSLocalNetworkUsageDescription</key>' "$PKG/shell/build.sh" \
+grep -q '<key>NSLocalNetworkUsageDescription</key>' "$PKG/shell/tauri/Info.plist" \
     && pass "the board app asks macOS for Local Network access, so the adb server it starts can reach a phone" \
     || fail "the board app no longer asks for Local Network access"
-grep -q '<key>NSLocalNetworkUsageDescription</key>' "$PKG/shell/tauri/Info.plist" \
-    && pass "and so does the Tauri app" \
-    || fail "the Tauri app does not ask for Local Network access"
 
 section "the runner warns when the phone it would run on is not there"
 

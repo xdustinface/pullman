@@ -74,8 +74,8 @@ if [ -n "$fresh" ] && [ -f "$stamp_file" ] && [ "$(cat "$stamp_file")" = "$stamp
     exit 0
 fi
 
-# Signed with the same stable local identity as the Swift shell, so macOS keeps
-# its permission grants across rebuilds. Ad-hoc signing (`-`) is the fallback,
+# Signed with a stable local identity from `signing.sh`, so macOS keeps its
+# permission grants across rebuilds. Ad-hoc signing (`-`) is the fallback,
 # because a board that will not build is far worse than a board that prompts.
 identity=""
 if [ "$(uname -s)" = Darwin ]; then

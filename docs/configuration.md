@@ -415,5 +415,5 @@ Every key of the output is optional:
 | `PULLMAN_TOKEN` | A fixed board token of at least 16 characters, so one URL keeps working across restarts |
 | `PULLMAN_STATE_ROOT` | The root every board's state directory sits under. Default `~/.local/state/pullman` |
 | `PULLMAN_TRACE` | `1` records every terminal stream byte for byte under the temp directory, for debugging. Off by default, because it records any secret shown in a terminal |
-| `PULLMAN_PYTHON` | The interpreter the macOS app is built with |
-| `PULLMAN_APP_OUT` | Where the macOS app is built |
+| `PULLMAN_PYTHON` | The interpreter the desktop app is built with |
+| `PULLMAN_APP_OUT` | Where the desktop app is built |
