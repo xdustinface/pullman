@@ -405,7 +405,8 @@ class CoordinatorConfig:
 ACTION_KEYS = ("review", "fix", "converge", "rebase", "merge")
 
 # Commands named by `[actions] preset`, for a machine that has the matching Claude
-# commands installed. A key set beside the preset overrides it.
+# commands installed. A key set beside the preset overrides it. `pullman` types the
+# skills of the Claude Code plugin in the repo's `plugin/`.
 ACTION_PRESETS = {
     "claude-toolbox": {
         "review": "/check {pr}",
@@ -414,7 +415,15 @@ ACTION_PRESETS = {
         "rebase": "/rebase {base}",
         "merge": "/merge {pr}",
     },
+    "pullman": {
+        "review": "/pullman:check {pr}",
+        "fix": "/pullman:fix",
+        "converge": "/pullman:converge",
+        "rebase": "/pullman:rebase {base}",
+        "merge": "/pullman:merge {pr}",
+    },
 }
+PLUGIN_PRESET = "pullman"
 
 # What a command template may name: the pull request's number, its base branch
 # and its own branch.
@@ -447,6 +456,7 @@ class ActionsConfig:
 
     commands: dict[str, str] = field(default_factory=dict)
     buttons: tuple[ActionButton, ...] = ()
+    preset: str | None = None
 
     def command(self, key: str) -> str | None:
         return self.commands.get(key)
@@ -892,7 +902,7 @@ def _actions(table: object, source: Path | None) -> ActionsConfig:
         commands[key] = _typed_command(where, key, value)
     buttons = _buttons(table.get("buttons", []), where)
     commands.update({b.id: command for b, command in buttons})
-    return ActionsConfig(commands=commands, buttons=tuple(b for b, _ in buttons))
+    return ActionsConfig(commands=commands, buttons=tuple(b for b, _ in buttons), preset=preset)
 
 
 def _typed_command(where: str, key: str, value: str) -> str:

@@ -23,7 +23,13 @@ esac
 echo "fake gh: refused \$*" >&2
 exit 1
 EOF
-printf '#!/bin/sh\nexit 0\n' >"$FAKES/claude"
+# `claude` answers `plugin list --json` from $T/claude-plugins.json when it exists,
+# and prints nothing for anything else, as if it had no machine-readable answer.
+cat >"$FAKES/claude" <<EOF
+#!/bin/sh
+[ "\$*" = "plugin list --json" ] && [ -f "$T/claude-plugins.json" ] && cat "$T/claude-plugins.json"
+exit 0
+EOF
 # Records the URL instead of opening a browser.
 printf '#!/bin/sh\necho "$1" >>"%s/opened"\n' "$T" >"$FAKES/browser"
 chmod +x "$FAKES"/*
@@ -234,6 +240,98 @@ out="$(cd "$T" && pullman doctor --json 2>&1)"
 rc=$?
 [ "$rc" = 1 ] && printf '%s' "$out" | contains '"error": "no board config found' &&
     pass "no config at all is exit 1, and says so" || fail "doctor without a config exited $rc: $out"
+
+section "init and doctor know whether the Claude Code plugin is installed"
+
+# Claude Code's own record of installed plugins, under the sealed HOME.
+PLUGINS="$HOME/.claude/plugins/installed_plugins.json"
+mkdir -p "$(dirname "$PLUGINS")"
+# Writes the record with one entry for <id> in <scope>, for <project> when given.
+record_plugin() {
+    python3 - "$PLUGINS" "$@" <<'PY'
+import json
+import sys
+
+path, pid, scope = sys.argv[1:4]
+entry = {"scope": scope, "installPath": "/nowhere", "version": "0.1.0"}
+if len(sys.argv) > 4:
+    entry["projectPath"] = sys.argv[4]
+json.dump({"version": 2, "plugins": {pid: [entry]}}, open(path, "w"))
+PY
+}
+# Prints the doctor's plugin check, run in <dir>, as `<state> <detail>`.
+plugin_check() {
+    (cd "$1" && pullman doctor --json 2>/dev/null) | python3 -c '
+import json, sys
+check = next(c for c in json.load(sys.stdin)["checks"] if c["name"] == "plugin")
+print(check["state"], check["detail"])'
+}
+
+PLUGIN_REPO="$T/plugin-repo"
+make_repo "$PLUGIN_REPO" "git@github.com:acme/rocket.git" main
+record_plugin "pullman@pullman" user
+out="$(cd "$PLUGIN_REPO" && pullman init --yes 2>&1)"
+grep -qx 'preset = "pullman"' "$PLUGIN_REPO/.pullman.toml" &&
+    printf '%s' "$out" | contains -F 'plugin is installed, so [actions] uses preset = "pullman"' &&
+    pass "init sets the plugin's buttons when it is installed, and says so" ||
+    fail "init with the plugin: $out $(cat "$PLUGIN_REPO/.pullman.toml")"
+out="$(plugin_check "$PLUGIN_REPO")"
+[ "$out" = 'on installed, and [actions] preset = "pullman" types its skills' ] &&
+    pass "doctor finds it on, typed by the preset" || fail "doctor: $out"
+
+record_plugin "pullman@pullman" project "$T/another-repo"
+out="$(plugin_check "$PLUGIN_REPO")"
+want='broken not installed, but [actions] preset = "pullman" types its skills. Install it: `claude plugin marketplace add '"$ROOT"'` and `claude plugin install pullman@pullman`'
+[ "$out" = "$want" ] &&
+    pass "installed for another project only, it is broken here, and doctor says how to install it from this clone" ||
+    fail "doctor with the plugin in another project: $out"
+(cd "$PLUGIN_REPO" && pullman doctor >/dev/null 2>&1)
+rc=$?
+[ "$rc" = 1 ] && pass "which fails the doctor" || fail "doctor exited $rc"
+out="$(cd "$PLUGIN_REPO" && pullman init --yes --force 2>&1)"
+! grep -q '^\[actions\]' "$PLUGIN_REPO/.pullman.toml" &&
+    printf '%s' "$out" | contains "plugin is not installed, so no PR buttons are set" &&
+    pass "and init leaves the buttons out" || fail "init without the plugin: $out"
+out="$(plugin_check "$PLUGIN_REPO")"
+[ "$out" = "off not installed" ] && pass "without the preset, a missing plugin is only off" ||
+    fail "doctor: $out"
+
+record_plugin "pullman@pullman" local "$PLUGIN_REPO"
+out="$(plugin_check "$PLUGIN_REPO")"
+[ "$out" = "on installed" ] && pass "installed for this project, it is on" || fail "doctor: $out"
+git -C "$PLUGIN_REPO" worktree add -q "$T/plugin-wt" -b side
+out="$(plugin_check "$T/plugin-wt")"
+[ "$out" = "on installed" ] && pass "also from a linked worktree, which is the same project" ||
+    fail "doctor in a worktree: $out"
+
+# The CLI answers first, and it knows a disabled plugin, which the record does not.
+printf '[{"id": "pullman@pullman", "scope": "user", "enabled": false}]\n' >"$T/claude-plugins.json"
+out="$(plugin_check "$PLUGIN_REPO")"
+[ "$out" = "off not installed" ] &&
+    pass "claude plugin list wins over the record, and a disabled plugin does not count" ||
+    fail "doctor with a disabled plugin: $out"
+printf '[{"id": "pullman@elsewhere", "scope": "user", "enabled": true}]\n' >"$T/claude-plugins.json"
+out="$(plugin_check "$PLUGIN_REPO")"
+[ "$out" = "on installed" ] && pass "and the plugin counts from any marketplace" || fail "doctor: $out"
+rm "$T/claude-plugins.json"
+
+rm "$PLUGINS"
+out="$(plugin_check "$PLUGIN_REPO")"
+case "$out" in
+"unknown could not tell whether it is installed"*) pass "with neither answer it is unknown, not a guess" ;;
+*) fail "doctor with no answer: $out" ;;
+esac
+(cd "$PLUGIN_REPO" && pullman doctor >/dev/null 2>&1)
+rc=$?
+[ "$rc" = 0 ] && pass "and unknown fails nothing" || fail "doctor exited $rc"
+echo "{" >"$PLUGINS"
+out="$(plugin_check "$PLUGIN_REPO")"
+[ "${out%% *}" = unknown ] && pass "the same for a record that is not JSON" || fail "doctor: $out"
+out="$(cd "$PLUGIN_REPO" && pullman init --yes --force 2>&1)"
+! grep -q '^\[actions\]' "$PLUGIN_REPO/.pullman.toml" &&
+    printf '%s' "$out" | contains "plugin may not be installed, so no PR buttons are set" &&
+    pass "and init leaves the buttons out when it cannot tell" || fail "init: $out"
+rm "$PLUGINS"
 
 section "context prints what the config says, with no board running"
 

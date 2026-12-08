@@ -174,6 +174,9 @@ minimal = load("name = \"rocket\"\n")
 print("none", minimal.actions.commands, minimal.work.prefix)
 preset = load("name = \"rocket\"\n[actions]\npreset = \"claude-toolbox\"\n")
 print("preset", sorted(preset.actions.commands.items()))
+plugin = load("name = \"rocket\"\n[actions]\npreset = \"pullman\"\n")
+print("plugin", sorted(plugin.actions.commands.items()))
+print("named", preset.actions.preset, plugin.actions.preset, minimal.actions.preset)
 mixed = load("name = \"rocket\"\n[actions]\npreset = \"claude-toolbox\"\nmerge = \"\"\nfix = \"/fix-all {branch}\"\n[work]\nprefix = \"/plan \"\n")
 print("mixed", sorted(mixed.actions.commands), mixed.actions.command("fix"), repr(mixed.work.prefix))
 print("mixed on", on(mixed))
@@ -205,6 +208,9 @@ for bad, what in (
 expect "none {} None" "with no [actions] or [work], no button types a command and no prefix is offered"
 expect "preset [('converge', '/converge'), ('fix', '/fix'), ('merge', '/merge {pr}'), ('rebase', '/rebase {base}'), ('review', '/check {pr}')]" \
 	"the claude-toolbox preset fills in the five commands, rebasing onto the PR's own base"
+expect "plugin [('converge', '/pullman:converge'), ('fix', '/pullman:fix'), ('merge', '/pullman:merge {pr}'), ('rebase', '/pullman:rebase {base}'), ('review', '/pullman:check {pr}')]" \
+	"the pullman preset types the plugin's skills, each with the arguments it takes"
+expect "named claude-toolbox pullman None" "and the config remembers which preset it used"
 expect "mixed ['converge', 'fix', 'rebase', 'review'] /fix-all {branch} '/plan '" "a key beside the preset overrides it, and an empty one removes its button"
 expect "mixed on ['converge', 'fix', 'rebase', 'review', 'work_prefix']" "and the features map follows"
 expect "only ['review']" "a single command turns on a single button"
