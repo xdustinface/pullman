@@ -1114,7 +1114,7 @@ console.log('\n37. Both build waits keep the sentinel in the file they poll')
     check(who + ': forbids a stdout redirect', p.includes('`>` redirect'))
     check(who + ': forbids a trailing ampersand', p.includes('trailing `&`'))
     check(who + ': carries the decoupled-stream branch', p.includes('__CONVERGE_STREAM_DECOUPLED'))
-    check(who + ': waits through the wait script', p.includes('bin/converge-wait "<'))
+    check(who + ': waits through the wait script', p.includes('scripts/converge-wait "<'))
     // A nine-minute sleep outlived the five-minute prompt cache, so every wake-up rewrote the context.
     check(who + ': says the wait returns inside the cache lifetime', p.includes('about four and a half minutes') && !p.includes('nine minutes'))
 

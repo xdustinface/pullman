@@ -29,7 +29,7 @@ const base = A.base
 const PLUGIN = A.pluginRoot
 const SKILL_DIR = PLUGIN + '/skills/converge'
 const R = SKILL_DIR + '/rubrics'
-const BIN = PLUGIN + '/bin'
+const BIN = PLUGIN + '/scripts'
 
 // A review bot on GitHub that does this run's reviewing, in place of the finders, the judge and the
 // verdict: the `review_bot` object `pullman context --json` prints, plus the pull request's `pr`.

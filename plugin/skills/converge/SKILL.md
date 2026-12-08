@@ -56,7 +56,7 @@ Do not paste the script inline and do not reproduce it here. It is a file so tha
 Three moments enforce it:
 
 - **Before launching.** Prologue step 4 fetches, rebases and confirms the pull request is not `CONFLICTING`. A conflict goes to `/pullman:rebase`.
-- **Before every resume.** A run stopped for `needs-approval`, `needs-input` or `gate-blocked` can sit for hours while the base moves. Run `bash ${CLAUDE_PLUGIN_ROOT}/bin/converge-base-check --root <worktree> --base <base>` before resuming. Exit 1 means do not resume: rebase, then launch a fresh run.
+- **Before every resume.** A run stopped for `needs-approval`, `needs-input` or `gate-blocked` can sit for hours while the base moves. Run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/converge-base-check --root <worktree> --base <base>` before resuming. Exit 1 means do not resume: rebase, then launch a fresh run.
 - **Between steps, automatically.** Every fixer runs the same check as its last action, and the gate runs it before the gate command. A conflict ends the run with `stop: 'base-conflict'` and the conflicting files in `pending`.
 
 The check exits 0 when the branch merges cleanly, 1 when it conflicts, and 2 when it could not tell (a fetch failed, the base does not resolve). Exit 2 never stops a run, because a flaky network is not a conflict. It answers with `git merge-tree`, which never touches the worktree, the index or `HEAD`, so it is safe beside a fixer mid-commit.
