@@ -31,6 +31,25 @@ STAGES = {
 # A stamp from these phases arrives before review, and may arrive late. Written over a
 # record a converge has filled, it would erase the verdict and name a finished run live.
 EARLY_PHASES = ("planning", "awaiting-approval", "implementing", "pushing")
+# What a workflow result sets. A later stamp in the same run keeps them, and a new result
+# replaces them all.
+EMPTY_RESULT = {
+    "classification": None,
+    "verdict": None,
+    "summary": None,
+    "what_this_does": None,
+    "versions": None,
+    "what_to_test": None,
+    "blockers": [],
+    "pending": [],
+    "history": [],
+    "gate": None,
+    "needs_input": [],
+    "commits": [],
+    "skipped": [],
+}
+# Within a run, a field this stamp does not set keeps its recorded value.
+CARRIED = ("cycle", "review_scope", "areas_reviewed", "result_error", *EMPTY_RESULT)
 # A blocker's leading `path:line`, or a bare path. A path has a slash or a file extension.
 BLOCKER_AT = re.compile(r"^(?P<file>[^\s:]*(?:/[^\s:]*|\.[A-Za-z]{1,5}))(?::(?P<line>\d+))?$")
 
@@ -163,32 +182,47 @@ def _int(value: object) -> int | None:
 def _record(args: argparse.Namespace, root: Path, branch: str, digest: str, previous: dict) -> dict:
     now = _now()
     budget = args.budget if args.budget is not None else _int(previous.get("budget"))
-    return {
+    pid = args.pid if args.pid is not None else os.getppid()
+    record = {
         "schema": prruns.SCHEMA,
         "branch": branch,
         "head_sha": _git(root, "rev-parse", "HEAD"),
         "tree_hash": digest,
         "stage": args.stage or STAGES.get(args.phase, "unknown"),
         "phase": args.phase,
-        "cycle": args.cycle,
+        "cycle": None,
         "budget": budget,
         "stop": args.stop or None,
-        "owner_pid": args.pid if args.pid is not None else os.getppid(),
+        "owner_pid": pid,
         "started_at": previous.get("started_at") or now,
         "updated_at": now,
         "finished_at": now if args.stop else None,
-        "review_scope": args.scope or None,
-        "areas_reviewed": [a for a in (args.areas or "").split(",") if a],
-        "classification": None,
-        "verdict": None,
-        "blockers": [],
-        "pending": [],
-        "history": [],
-        "gate": None,
-        "needs_input": [],
-        "commits": [],
-        "skipped": [],
+        "review_scope": None,
+        "areas_reviewed": [],
+        **EMPTY_RESULT,
     }
+    if _same_run(previous, pid):
+        record.update({key: previous[key] for key in CARRIED if key in previous})
+    if args.cycle is not None:
+        record["cycle"] = args.cycle
+    if args.scope is not None:
+        record["review_scope"] = args.scope or None
+    if args.areas is not None:
+        record["areas_reviewed"] = [a for a in args.areas.split(",") if a]
+    return record
+
+
+def _same_run(previous: dict, pid: int) -> bool:
+    """Whether a stamp by `pid` continues the run `previous` records.
+
+    The board reads a record with a `stop` as finished, and a live one as owned by its
+    `owner_pid`. So a stop, or another owner, means this stamp starts a new run.
+    """
+    return (
+        previous.get("schema") == prruns.SCHEMA
+        and not previous.get("stop")
+        and previous.get("owner_pid") == pid
+    )
 
 
 def _merge_result(record: dict, path: Path) -> None:
@@ -201,6 +235,8 @@ def _merge_result(record: dict, path: Path) -> None:
     if not isinstance(result, dict):
         record["result_error"] = "the workflow result is not a JSON object"
         return
+    record.update(EMPTY_RESULT)
+    record.pop("result_error", None)
     verdict = result.get("verdict") if isinstance(result.get("verdict"), dict) else {}
     record["verdict"] = verdict.get("verdict")
     record["summary"] = verdict.get("summary")

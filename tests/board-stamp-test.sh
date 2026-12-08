@@ -135,6 +135,48 @@ pullman stamp --root "$WT" --phase "done" --stop ready --pid $$ --result "$T/bad
 field "$RECORD" result_error | contains "could not read the workflow result" &&
     pass "an unreadable result is noted, and the stamp still lands" || fail "record: $(cat "$RECORD")"
 
+section "a result lasts for the rest of its run"
+
+pullman stamp --root "$WT" --clear
+pullman stamp --root "$WT" --phase review --pid $$ --scope "correctness x2" --areas correctness
+pullman stamp --root "$WT" --phase verdict --pid $$ --result "$T/result.json"
+pullman stamp --root "$WT" --phase gate --pid $$
+[ "$(field "$RECORD" verdict)" = "'READY'" ] && [ "$(field "$RECORD" cycle)" = 3 ] &&
+    [ "$(python3 -c 'import json, sys; print(len(json.load(open(sys.argv[1]))["blockers"]))' "$RECORD")" = 4 ] &&
+    [ "$(field "$RECORD" needs_input)" = "[{'title': 'Keep the flag?'}]" ] &&
+    [ "$(field "$RECORD" review_scope)" = "'correctness x2'" ] &&
+    [ "$(field "$RECORD" areas_reviewed)" = "['correctness']" ] &&
+    pass "a later stamp without --result keeps the verdict, blockers, questions, cycle and scope" ||
+    fail "record after a gate stamp: $(cat "$RECORD")"
+pullman stamp --root "$WT" --phase "done" --stop gate-failed --pid $$
+view=$(board_view "$WT" feat/x)
+printf '%s' "$view" | contains -Fx "stop=gate-failed" && printf '%s' "$view" | contains -Fx "verdict=READY" &&
+    pass "and so does the closing stamp, so the board shows the verdict the run reached" ||
+    fail "board view: $view"
+
+pullman stamp --root "$WT" --phase review --pid $$
+[ "$(field "$RECORD" verdict)" = None ] && [ "$(field "$RECORD" blockers)" = "[]" ] &&
+    [ "$(field "$RECORD" cycle)" = None ] &&
+    pass "a stamp after a stop starts a new run with nothing carried" || fail "record: $(cat "$RECORD")"
+
+pullman stamp --root "$WT" --phase verdict --pid $$ --result "$T/result.json"
+pullman stamp --root "$WT" --phase gate --pid 1
+[ "$(field "$RECORD" verdict)" = None ] && [ "$(field "$RECORD" owner_pid)" = 1 ] &&
+    pass "so does a stamp from another owner" || fail "record: $(cat "$RECORD")"
+
+pullman stamp --root "$WT" --phase verdict --pid $$ --result "$T/bad.json"
+pullman stamp --root "$WT" --phase fix --pid $$
+field "$RECORD" result_error | contains "could not read" && pass "a result error lasts for the run too" ||
+    fail "record: $(cat "$RECORD")"
+printf '{"verdict": {"verdict": "ADDRESS FIRST", "blockers": ["one"]}}' >"$T/result2.json"
+pullman stamp --root "$WT" --phase verdict --pid $$ --result "$T/result.json"
+pullman stamp --root "$WT" --phase verdict --pid $$ --result "$T/result2.json"
+[ "$(field "$RECORD" verdict)" = "'ADDRESS FIRST'" ] && [ "$(field "$RECORD" classification)" = None ] &&
+    [ "$(field "$RECORD" needs_input)" = "[]" ] && [ "$(field "$RECORD" gate)" = None ] &&
+    [ "$(field "$RECORD" result_error)" = None ] &&
+    pass "a new result replaces every field the last one set, and clears the error" ||
+    fail "record: $(cat "$RECORD")"
+
 section "clear"
 
 mkdir -p "$WT/.converge-runs"
