@@ -273,7 +273,8 @@ check(status == 409 and "pr-9.json" in body.get("error", ""),
       f"opening a backlog answers 409 naming its file", (status, body))
 httpd.shutdown()
 
-view = types.SimpleNamespace(_sessions_live=lambda: [], _live_read_ok=True)
+view = types.SimpleNamespace(_sessions_live=lambda: [], _live_read_ok=True,
+                             _work_cards=lambda: snapshot.Board._work_cards(view))
 check(snapshot.Board._todos_view(view) == [], "the snapshot draws an unreadable card file as no cards")
 check(snapshot.Board._trash_view(view) == [], "and an unreadable trash as nothing to restore")
 '
