@@ -85,6 +85,15 @@ class Recorder(backends.PoolPolicy):
     def kill(self, name):
         self.killed.append(name)
 
+class Driven:
+    def __init__(self, live):
+        self._live, self.ended = live, []
+    def live(self):
+        return self._live
+    def end(self, name):
+        self.ended.append(name)
+        return True
+
 def work(pr, touched):
     return sessions.Session(name=sessions.session_name(pr, "work"), pr=pr,
                             kind="work", touched=touched)
@@ -100,29 +109,35 @@ def board(name):
     return root
 
 # `aaa1` is idle past the ttl and `ccc3` has no card, so a readable board ends
-# both. The pull request session is idle too, and its rule never reads a card.
+# both. The pull request sessions are idle too, and their rule never reads a card.
+# The driver sessions follow the same rules: `ddd4` has no card either.
 def maintain():
     pool = Recorder([work("aaa1", 1.0), work("bbb2", time.time()),
                      work("ccc3", time.time()),
                      sessions.Session(name="rocket-pr-99", pr="99", kind="main", touched=1.0)])
+    drivers = Driven([work("ddd4", time.time()),
+                      sessions.Session(name="rocket-pr-98", pr="98", kind="main", touched=1.0)])
     backends.current = lambda: pool
     workflow_poll.SESSION_TTL = 60.0
-    server = types.SimpleNamespace(last_maintenance=0.0,
+    server = types.SimpleNamespace(last_maintenance=0.0, drivers=drivers,
                                    terminals=types.SimpleNamespace(sweep=lambda: []))
     log = io.StringIO()
     with contextlib.redirect_stdout(log):
         workflow_poll.maintain(server)
     kept = sorted(p.stem for p in backlog.directory().glob("*.json"))
-    return sorted(pool.killed), kept, log.getvalue()
+    return sorted(pool.killed + drivers.ended), kept, log.getvalue()
+
+PRS = ["rocket-pr-98", "rocket-pr-99"]
 
 def name(card):
     return sessions.session_name(card, "work")
 
 board("readable")
 killed, kept, _ = maintain()
-check(killed == sorted([name("aaa1"), name("ccc3"), "rocket-pr-99"])
+check(killed == sorted([name("aaa1"), name("ccc3"), name("ddd4"), *PRS])
       and kept == ["work-aaa1", "work-bbb2"],
-      "a readable board still ends the idle and forgotten sessions and prunes the lost backlog")
+      "a readable board still ends the idle and forgotten sessions, terminal or driven, "
+      "and prunes the lost backlog")
 
 for target in ("todos.json", "todos-removed.json"):
     for how in shapes():
@@ -131,8 +146,8 @@ for target in ("todos.json", "todos-removed.json"):
         unreadable(path, how)
         before = contents(path)
         killed, kept, log = maintain()
-        check(killed == ["rocket-pr-99"],
-              f"{target} as {how}: only the pull request session ends", killed)
+        check(killed == PRS,
+              f"{target} as {how}: only the pull request sessions end", killed)
         check(kept == ["work-aaa1", "work-bbb2", "work-ccc3"],
               f"{target} as {how}: every backlog survives", kept)
         check(log.count("ended no work session") == 1 and str(path) in log,
@@ -142,7 +157,7 @@ for target in ("todos.json", "todos-removed.json"):
 root = board("missing-trash")
 (root / "todos-removed.json").unlink()
 killed, kept, log = maintain()
-check(killed == sorted([name("aaa1"), name("bbb2"), name("ccc3"), "rocket-pr-99"])
+check(killed == sorted([name("aaa1"), name("bbb2"), name("ccc3"), name("ddd4"), *PRS])
       and kept == ["work-aaa1"] and "ended no work session" not in log,
       "a missing trash reads as empty, so every card-less session and backlog goes")
 
@@ -155,7 +170,7 @@ for trash in (True, False):
         (root / "todos-removed.json").unlink()
     killed, kept, log = maintain()
     beside = "beside a trash" if trash else "and no trash"
-    check(killed == ["rocket-pr-99"] and "ended no work session" not in log,
+    check(killed == PRS and "ended no work session" not in log,
           f"no card file {beside}: every work session is spared", killed)
 '
 

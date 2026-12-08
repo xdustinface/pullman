@@ -26,6 +26,7 @@ from . import (
 from .account_mover import advance_account_move
 from .actions.claude import session_agent
 from .actions.common import ActionError, reap_detached
+from .actions.pr_sessions import end_session
 from .agent_driver import log_path, said_last_turn
 from .providers import UnreadableState, prruns
 
@@ -55,6 +56,7 @@ def maintain(server) -> None:
     server.last_maintenance = now
     engine = backends.current()
     killed = engine.reap(ttl=SESSION_TTL)
+    killed += _reap_driven(engine, server.drivers)
     gone = server.terminals.sweep()
     exited = reap_detached()
     # A trashed card keeps its backlog for as long as it can still be restored.
@@ -66,6 +68,19 @@ def maintain(server) -> None:
     if killed or gone or exited or dropped:
         ended = killed + gone + [f"pid {pid}" for pid in exited] + dropped
         print(f"board: reaped {', '.join(ended)}", flush=True)
+
+
+def _reap_driven(engine, drivers) -> list[str]:
+    """Ends the driver sessions `engine.reapable` picks, by the rules a terminal is reaped by."""
+    ended = []
+    for sess in engine.reapable(drivers.live(), ttl=SESSION_TTL):
+        try:
+            end_session(engine, sess.name, drivers)
+        except sessions.SessionError as exc:
+            print(f"board: could not reap {sess.name}: {exc}", flush=True)
+            continue
+        ended.append(sess.name)
+    return ended
 
 
 def session_facts(engine, live_sessions: list) -> dict[str, tuple[bool, float | None, str]]:
