@@ -79,11 +79,13 @@ def load(worktree_path: str, branch: str, worktree_tree_hash: str | None) -> dic
     # every fix commit, so comparing it would always read as stale.
     stale = False
     stale_reason = None
+    # Committed past the run, unlike a dirty tree, which a run that died mid-edit leaves behind.
+    moved = False
     if stop is not None or dead:
         recorded = str(raw.get("tree_hash") or "")
         settled = "died" if dead else "finished"
         if recorded and worktree_tree_hash and recorded != worktree_tree_hash:
-            stale = True
+            stale = moved = True
             stale_reason = f"the tree has moved since this run {settled}"
         elif recorded and worktree_tree_hash is None:
             stale = True
@@ -127,6 +129,7 @@ def load(worktree_path: str, branch: str, worktree_tree_hash: str | None) -> dic
         "dead": dead,
         "stale": stale,
         "stale_reason": stale_reason,
+        "moved": moved,
         "blockers": blockers,
         "questions": questions,
         "areas": areas,

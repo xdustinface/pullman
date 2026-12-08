@@ -431,6 +431,7 @@ def snapshot(
                     "dead",
                     "stale",
                     "stale_reason",
+                    "moved",
                     "areas",
                     "area_total",
                     "skipped_areas",

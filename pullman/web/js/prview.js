@@ -316,6 +316,14 @@ function heldTrunkRedClaims(named) {
   return named.length ? named.filter(id => open.includes(id)) : open;
 }
 
+/* Converge stops that only a person can clear, and what that person does. */
+const CONVERGE_FAILED = {
+  "base-conflict": "converge stopped: its base moved and conflicts, rebase the branch",
+  "fix-failed": "converge stopped: its fixer died, check the worktree",
+  "gate-failed": "converge stopped: its gate agent died, check the worktree",
+  "verdict-failed": "converge stopped: its verdict agent died, check the worktree",
+};
+
 function wfDisplay(number) {
   const wf = WFLOW[String(number)];
   if (!wf) return null;
@@ -353,6 +361,9 @@ function wfDisplay(number) {
     return { tone: "warn", label: "converge: waiting on a decision — answer in its session", ticks, rank: 2 };
   if (parked === "needs-approval")
     return { tone: "warn", label: "converge: cycle budget spent — approve more or take over", ticks, rank: 2 };
+  // A dead agent leaves a dirty tree, which reads as stale, so only a commit past the run clears it.
+  if (cv && !cv.moved && CONVERGE_FAILED[cv.stop])
+    return { tone: "bad", label: CONVERGE_FAILED[cv.stop], ticks, rank: 2 };
   // A settled artifact outranks a live session, which stays open and printing long
   // after the verdict. Liveness can contradict a run that claims it died
   // (`workAlive` below), never one that finished.
