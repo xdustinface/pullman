@@ -141,7 +141,7 @@ claude plugin marketplace add ~/pullman
 claude plugin install pullman@pullman
 ```
 
-`pullman init` sets the preset when the plugin is already installed, and `pullman doctor` says whether it is. You can also name your own commands instead, one per button, such as `review = "/check {pr}"`. `{pr}`, `{base}` and `{branch}` are filled in from the pull request.
+`pullman init` sets the preset and that work prefix when the plugin is already installed, and `pullman doctor` says whether it is. You can also name your own commands instead, one per button, such as `review = "/check {pr}"`. `{pr}`, `{base}` and `{branch}` are filled in from the pull request.
 
 To turn a feature off again without deleting its section, set `enabled = false` in it. See [Configuration](configuration.md) for every section.
 

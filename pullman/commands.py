@@ -58,6 +58,9 @@ REQUEST_TIMEOUT_SECONDS = 60.0
 # plugins it installed, under the home directory.
 PLUGIN = "pullman"
 INSTALLED_PLUGINS = Path(".claude") / "plugins" / "installed_plugins.json"
+# The New-work prefix `pullman init` writes beside the plugin's preset: the plugin's
+# skill that takes a task to an open pull request.
+PLUGIN_WORK_PREFIX = "/pullman:pr "
 # Install scopes that hold for one project only, named by an entry's `projectPath`.
 PROJECT_SCOPES = ("project", "local")
 
@@ -231,7 +234,7 @@ def init(args: argparse.Namespace) -> int:
     if plugin is True:
         print(
             "pullman: the Claude Code plugin is installed, so [actions] uses "
-            f'preset = "{config.PLUGIN_PRESET}"'
+            f'preset = "{config.PLUGIN_PRESET}" and [work] uses prefix = "{PLUGIN_WORK_PREFIX}"'
         )
     else:
         why = "is not installed" if plugin is False else "may not be installed"
@@ -299,7 +302,11 @@ def _config_text(name: str, repo: str | None, trunk: str, mode: str, plugin: boo
     else:
         github = f'[github]\nrepo = "{repo}"\ntrunk = "{trunk}"\n'
     preset = config.PLUGIN_PRESET
-    actions = f'\n# The PR buttons type the plugin\'s skills.\n[actions]\npreset = "{preset}"\n'
+    actions = (
+        "\n# The PR buttons and new work type the plugin's skills.\n"
+        f'[actions]\npreset = "{preset}"\n'
+        f'\n[work]\nprefix = "{PLUGIN_WORK_PREFIX}"\n'
+    )
     return (
         "# Every other key, with its default and what it turns on, is in\n"
         "# board.example.toml in the pullman package.\n"
@@ -340,7 +347,10 @@ def plugin_installed(root: Path) -> bool | None:
     )
 
 
-_PRESET_LINE = f'preset = "{config.PLUGIN_PRESET}" under [actions]'
+_PRESET_LINE = (
+    f'preset = "{config.PLUGIN_PRESET}" under [actions] '
+    f'and prefix = "{PLUGIN_WORK_PREFIX}" under [work]'
+)
 
 
 def _plugin_install() -> str:

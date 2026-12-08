@@ -144,7 +144,7 @@ preset = "pullman"
 prefix = "/pullman:pr "
 ```
 
-`pullman init` writes these lines when the plugin is installed, and `pullman doctor` warns when the preset is there and the plugin is not.
+`pullman init` writes these lines when the plugin is installed, so new work goes through the plugin's `pr` skill. `pullman doctor` warns when the preset is there and the plugin is not.
 
 The skills read the project's trunk and gate with `pullman context --json`, so they need a `pullman` command on your `PATH` (`pipx install ~/pullman` or the `bin/pullman` link above).
 

@@ -173,7 +173,7 @@ Without `blocked_exit` and `superseded_exit`, every non-zero exit is a failure.
 
 What the pull request view's buttons type into the pull request's session. A button with no command is not drawn, so with no section the view offers only the plain session button.
 
-`preset = "pullman"` types `/pullman:check {pr}`, `/pullman:fix`, `/pullman:converge`, `/pullman:rebase {base}` and `/pullman:merge {pr}`. These are skills of the Claude Code plugin in the repo's `plugin/`, so install it first (see the README). `pullman init` sets this preset when the plugin is installed, and `pullman doctor` reports the plugin as broken when the preset is set and the plugin is not installed. The skills are Claude Code's, so a Codex session cannot run them. For new work, `[work] prefix = "/pullman:pr "` types each prompt after the plugin's `pr` skill.
+`preset = "pullman"` types `/pullman:check {pr}`, `/pullman:fix`, `/pullman:converge`, `/pullman:rebase {base}` and `/pullman:merge {pr}`. These are skills of the Claude Code plugin in the repo's `plugin/`, so install it first (see the README). `pullman init` sets this preset and the work prefix below when the plugin is installed, and `pullman doctor` reports the plugin as broken when the preset is set and the plugin is not installed. The skills are Claude Code's, so a Codex session cannot run them. For new work, `[work] prefix = "/pullman:pr "` types each prompt after the plugin's `pr` skill.
 
 | Key | Meaning |
 |-----|---------|

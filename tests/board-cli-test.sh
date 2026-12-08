@@ -272,8 +272,9 @@ make_repo "$PLUGIN_REPO" "git@github.com:acme/rocket.git" main
 record_plugin "pullman@pullman" user
 out="$(cd "$PLUGIN_REPO" && pullman init --yes 2>&1)"
 grep -qx 'preset = "pullman"' "$PLUGIN_REPO/.pullman.toml" &&
-    printf '%s' "$out" | contains -F 'plugin is installed, so [actions] uses preset = "pullman"' &&
-    pass "init sets the plugin's buttons when it is installed, and says so" ||
+    grep -qx 'prefix = "/pullman:pr "' "$PLUGIN_REPO/.pullman.toml" &&
+    printf '%s' "$out" | contains -F 'plugin is installed, so [actions] uses preset = "pullman" and [work] uses prefix = "/pullman:pr "' &&
+    pass "init sets the plugin's buttons and work prefix when it is installed, and says so" ||
     fail "init with the plugin: $out $(cat "$PLUGIN_REPO/.pullman.toml")"
 out="$(plugin_check "$PLUGIN_REPO")"
 [ "$out" = 'on installed, and [actions] preset = "pullman" types its skills' ] &&
@@ -289,9 +290,9 @@ want='broken not installed, but [actions] preset = "pullman" types its skills. I
 rc=$?
 [ "$rc" = 1 ] && pass "which fails the doctor" || fail "doctor exited $rc"
 out="$(cd "$PLUGIN_REPO" && pullman init --yes --force 2>&1)"
-! grep -q '^\[actions\]' "$PLUGIN_REPO/.pullman.toml" &&
+! grep -q '^\[actions\]\|^\[work\]' "$PLUGIN_REPO/.pullman.toml" &&
     printf '%s' "$out" | contains "plugin is not installed, so no PR buttons are set" &&
-    pass "and init leaves the buttons out" || fail "init without the plugin: $out"
+    pass "and init leaves the buttons and the work prefix out" || fail "init without the plugin: $out"
 out="$(plugin_check "$PLUGIN_REPO")"
 [ "$out" = "off not installed" ] && pass "without the preset, a missing plugin is only off" ||
     fail "doctor: $out"
