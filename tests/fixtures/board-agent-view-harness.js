@@ -239,6 +239,9 @@ key("1");
 check("one answer of two sends nothing yet", !sent.length && text(bar()).includes("Its name? 2 of 2") && bar().includes('type="password"'), text(bar()));
 agentAct("other", { req: "r9", text: "rocket" });
 check("the last answer sends them all", JSON.stringify(sent.pop()) === '{"command":"approve","request":"r9","decision":"accept","answers":{"q1":"30s","q2":"rocket"}}');
+agentEvents([E("approval.resolved", { request: "r9", decision: "accept" })]);
+check("a secret answer stays hidden once resolved",
+  text(open()).includes("Answered Timeout: 30s, (hidden)") && !text(open()).includes("rocket"), text(open()));
 
 // Codex sends each option as a plain string.
 SEQ = 0;

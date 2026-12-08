@@ -615,7 +615,8 @@ function agentAnswer(r, answer) {
   if (!at) return;
   const answers = v.answers[r.request] = v.answers[r.request] || {};
   answers[at.q.id] = answer;
-  v.answered[r.request] = Object.values(answers).join(", ");
+  v.answered[r.request] = (r.questions || []).filter(q => q.id in answers)
+    .map(q => (q.secret ? "(hidden)" : answers[q.id])).join(", ");
   if (agentQuestion(r)) { agentRender(); return; }
   // Cleared once sent, so a refused answer can be given again.
   delete v.answers[r.request];
