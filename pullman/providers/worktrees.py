@@ -459,13 +459,14 @@ def tree_hash(path: str | Path) -> str | None:
         head = _git_bytes(root, "rev-parse", "HEAD")
         status = _git_bytes(root, *status_args)
         records = _git_bytes(root, *status_args, "-z")
+        dirty = _dirty_lines(root, records) if status else []
     except RuntimeError:
         return None
     if not status:
         return clean_tree_hash(head.decode().strip())
     digest = hashlib.sha256(head)
     digest.update(b"".join(line + b"\n" for line in sorted(status.split(b"\n")) if line))
-    digest.update(b"".join(_dirty_lines(root, records)))
+    digest.update(b"".join(dirty))
     return digest.hexdigest()
 
 
