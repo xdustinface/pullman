@@ -137,7 +137,7 @@ ADDRESS FIRST
 ```
 
 - The line may start with decoration: bullets, indentation, `**` for bold, or anything else that is not a letter or digit.
-- `Verdict:` may come before the words, with any spacing around the colon, and a capital or small `v`. Nothing else may sit between the label and the words, so `**Verdict:** READY TO MERGE` does not count. Bold the whole line instead: `**Verdict: READY TO MERGE**`.
+- `Verdict:` may come before the words, with any spacing around the colon, a capital or small `v`, and bold or italic markers (`*`, `_`) on the label, so `**Verdict:** READY TO MERGE` and `**Verdict**: READY TO MERGE` both count. Nothing else may sit between the label and the words.
 - The words are upper case, exactly as shown. Prose that says "ready to merge" never counts.
 - The screen must also show `Verification:` somewhere, optionally in bold, in any case. A review prints it under every real verdict, which tells a verdict apart from the review discussing verdicts while it works.
 - When several verdict lines show, the last one wins.
