@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Wait for a pull request's CI on its head and say whether it passed.
+
+It is the converge gate when the gate is the pull request's CI on GitHub.
+
+    converge-ci --repo <owner/name> --pr <n> [--skip <check name>]... [--root <worktree>]
+                   [--max <seconds>]
+
+Polls the head's checks until at least one is listed and none is pending, then prints one line per
+check that did not pass and, for a failed GitHub Actions job, the tail of its failed log. No checks
+counts as pending, since GitHub can take a while to register a fresh push's runs. `--skip` leaves a
+check out, such as a review bot's own check or one that waits on a human.
+
+Exit 0 when every check passed or was skipped, 1 when one failed or was cancelled, 3 when checks
+were still pending, or none had appeared, after `--max` seconds (default three hours), 4 when the
+head on GitHub is not the worktree's HEAD, so CI is testing other code, and 2 on bad arguments or a
+GitHub read that kept failing.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+POLL = float(os.environ.get("CONVERGE_CI_POLL", "30"))
+LOG_LINES = 60
+READ_TRIES = 3
+JOB = re.compile(r"/actions/runs/\d+/job/(\d+)")
+
+
+def gh(*argv):
+    return subprocess.run(  # noqa: S603 - an argv list, never a shell
+        ["gh", *argv], capture_output=True, text=True, check=False
+    )
+
+
+def checks(repo, pr):
+    """The head's checks, or None when GitHub could not be read."""
+    done = gh("pr", "checks", str(pr), "--repo", repo, "--json", "name,state,bucket,link,workflow")
+    # `gh pr checks` exits 8 while checks are pending and 1 when one failed, with the JSON either
+    # way. A head with no checks yet exits 1 with this message and no JSON.
+    if "no checks reported" in done.stderr:
+        return []
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        return None
+
+
+def head(repo, pr):
+    done = gh("pr", "view", str(pr), "--repo", repo, "--json", "headRefOid", "--jq", ".headRefOid")
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def local_head(root):
+    done = subprocess.run(  # noqa: S603 - an argv list, never a shell
+        ["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+    )
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def failed_log(repo, link):
+    match = JOB.search(link or "")
+    if not match:
+        return []
+    done = gh("run", "view", "--repo", repo, "--job", match.group(1), "--log-failed")
+    return done.stdout.splitlines()[-LOG_LINES:] if done.returncode == 0 else []
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--pr", required=True, type=int)
+    parser.add_argument("--skip", action="append", default=[])
+    parser.add_argument("--root")
+    parser.add_argument("--max", type=float, default=3 * 3600)
+    args = parser.parse_args()
+
+    if args.root:
+        remote, local = head(args.repo, args.pr), local_head(args.root)
+        if remote and local and remote != local:
+            print(
+                f"converge-ci: GitHub's head {remote[:9]} is not the worktree's HEAD "
+                f"{local[:9]}, push first"
+            )
+            return 4
+
+    deadline = time.monotonic() + args.max
+    misses = 0
+    while True:
+        rows = checks(args.repo, args.pr)
+        if rows is None:
+            misses += 1
+            if misses >= READ_TRIES:
+                print("converge-ci: could not read the pull request's checks from GitHub")
+                return 2
+        else:
+            misses = 0
+            rows = [r for r in rows if r.get("name") not in args.skip]
+            pending = [r for r in rows if r.get("bucket") == "pending"]
+            if rows and not pending:
+                break
+            if time.monotonic() + POLL > deadline:
+                if not rows:
+                    print(f"converge-ci: no checks appeared on the head after {int(args.max)}s")
+                    return 3
+                print(f"converge-ci: {len(pending)} check(s) still pending after {int(args.max)}s:")
+                for r in pending:
+                    print(f"  pending: {r.get('name')}")
+                return 3
+        time.sleep(POLL)
+
+    bad = [r for r in rows if r.get("bucket") in ("fail", "cancel")]
+    print(f"converge-ci: {len(rows) - len(bad)} of {len(rows)} check(s) passed or skipped")
+    for r in bad:
+        print(
+            f"FAILED: {r.get('workflow') or '-'} / {r.get('name')} ({r.get('state')}) "
+            f"{r.get('link') or ''}"
+        )
+        for line in failed_log(args.repo, r.get("link")) if r.get("bucket") == "fail" else []:
+            print("    " + line)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

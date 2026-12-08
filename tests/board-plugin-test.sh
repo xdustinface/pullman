@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Claude Code plugin in plugin/ and the marketplace that lists it: valid
-# manifests, a version in step with pyproject.toml, well-formed skills, and no
-# personal paths.
+# manifests, a version in step with pyproject.toml, well-formed skills, no
+# personal paths, and a converge loop that names only files the plugin ships.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -100,6 +100,21 @@ for path in sorted(p for p in plugin.rglob("*") if p.is_file()):
         if personal in content:
             found.append(f"{path.relative_to(root)} holds the personal path {personal}")
 
+for path in sorted((plugin / "scripts").glob("*")):
+    if not path.stat().st_mode & 0o111:
+        found.append(f"plugin/scripts/{path.name} is not executable")
+
+converge = plugin / "skills" / "converge"
+loop = converge / "loop.js"
+if loop.is_file():
+    source = loop.read_text()
+    for name in sorted(set(re.findall(r"\b([a-z-]+\.md)\b", source))):
+        if not ((converge / name).is_file() or (converge / "rubrics" / name).is_file()):
+            found.append(f"plugin/skills/converge/loop.js names {name}, which the skill does not ship")
+    for name in sorted(set(re.findall(r"\$\{BIN\}/([a-z-]+)", source))):
+        if not (plugin / "scripts" / name).is_file():
+            found.append(f"plugin/skills/converge/loop.js runs scripts/{name}, which the plugin does not ship")
+
 print("\n".join(found))
 PY
 }
@@ -162,6 +177,10 @@ skills = bad / "plugin" / "skills"
 (skills / "paths" / "SKILL.md").write_text(
     "---\nname: paths\ndescription: x\n---\n\nRun /Users/someone/x, ~/GIT/y and ~/.claude/scripts/z.\n"
 )
+(bad / "plugin" / "scripts" / "converge-wait").chmod(0o644)
+(bad / "plugin" / "skills" / "converge" / "rubrics" / "spec.md").unlink()
+loop = bad / "plugin" / "skills" / "converge" / "loop.js"
+loop.write_text(loop.read_text() + "\nconst MISSING = `${BIN}/converge-missing`\n")
 PY
 OUT=$(problems "$BAD")
 for want in \
@@ -172,12 +191,62 @@ for want in \
     "plugin/skills/bare/SKILL.md has no frontmatter" \
     "plugin/skills/paths/SKILL.md holds the personal path /Users/" \
     "plugin/skills/paths/SKILL.md holds the personal path ~/GIT" \
-    "plugin/skills/paths/SKILL.md holds the personal path ~/.claude/scripts"; do
+    "plugin/skills/paths/SKILL.md holds the personal path ~/.claude/scripts" \
+    "plugin/scripts/converge-wait is not executable" \
+    "plugin/skills/converge/loop.js names spec.md, which the skill does not ship" \
+    "plugin/skills/converge/loop.js runs scripts/converge-missing, which the plugin does not ship"; do
     printf '%s\n' "$OUT" | contains -F -- "$want" && pass "finds: $want" || fail "missed: $want in: $OUT"
 done
 
 echo "{" >"$BAD/.claude-plugin/marketplace.json"
 problems "$BAD" | contains -F ".claude-plugin/marketplace.json is not valid JSON" &&
     pass "and a manifest that is not JSON" || fail "a broken marketplace.json went unnoticed"
+
+section "the converge helper scripts"
+
+SCRIPTS="$ROOT/plugin/scripts"
+H="$PULLMAN_TEST_HOME/helpers"
+git init -q --bare "$H/origin.git"
+git clone -q "$H/origin.git" "$H/wt" 2>/dev/null
+printf 'one\n' >"$H/wt/a.txt"
+git -C "$H/wt" add a.txt
+git -C "$H/wt" commit -qm one
+git -C "$H/wt" push -q origin HEAD:main
+git -C "$H/wt" checkout -q -b feat
+printf 'feature\n' >"$H/wt/a.txt"
+git -C "$H/wt" commit -qam feature
+check_base() {
+    OUT=$(bash "$SCRIPTS/converge-base-check" --root "$H/wt" --base origin/main 2>&1) && RC=0 || RC=$?
+}
+check_base
+[ "$RC" = 0 ] && pass "a branch that merges cleanly exits 0" || fail "clean merge: exit $RC, $OUT"
+
+git clone -q "$H/origin.git" "$H/other" 2>/dev/null
+printf 'trunk\n' >"$H/other/a.txt"
+git -C "$H/other" commit -qam trunk
+git -C "$H/other" push -q origin HEAD:main
+check_base
+[ "$RC" = 1 ] && printf '%s\n' "$OUT" | contains -Fx "conflict: a.txt" &&
+    pass "a base that moved into a conflict exits 1 after fetching it, and names the file" ||
+    fail "conflict: exit $RC, $OUT"
+OUT=$(bash "$SCRIPTS/converge-base-check" --root "$H/wt" --base origin/missing 2>&1) && RC=0 || RC=$?
+[ "$RC" = 2 ] && pass "a base that does not resolve exits 2, never a conflict" || fail "missing base: $OUT"
+
+printf 'built\n__CONVERGE_RC=3\n' >"$H/done.output"
+[ "$(bash "$SCRIPTS/converge-wait" "$H/done.output")" = "__CONVERGE_RC=3" ] &&
+    pass "the wait prints a finished command's exit code" || fail "wait on a finished command"
+printf 'built\n[exited with code 0]\n' >"$H/decoupled.output"
+[ "$(bash "$SCRIPTS/converge-wait" "$H/decoupled.output")" = "__CONVERGE_STREAM_DECOUPLED" ] &&
+    pass "and says so when the command exited without its sentinel" || fail "wait on a decoupled command"
+printf 'building\n' >"$H/running.output"
+[ "$(CONVERGE_WAIT_SECS=1 CONVERGE_WAIT_POLL=1 bash "$SCRIPTS/converge-wait" "$H/running.output")" = "__CONVERGE_STILL_RUNNING" ] &&
+    pass "and returns still running once its window passes" || fail "wait on a running command"
+
+section "the converge loop, driven with stubbed agents"
+
+if have node "the converge loop cannot be run"; then
+    OUT=$(node "$TESTS/converge-loop-test.mjs" 2>&1) && pass "every loop case passes" ||
+        fail "the converge loop: $(printf '%s\n' "$OUT" | grep -B3 -A2 'FAIL' | head -40)"
+fi
 
 finish
