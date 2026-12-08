@@ -45,8 +45,7 @@ The pull request shows only what was pushed. If the branch's worktree holds comm
 A review of a conflicting branch is wasted, because the diff changes once it is rebased.
 
 1. Read `mergeable` from step 1 again after any push. GitHub computes it in the background, so `UNKNOWN` means wait a few seconds and ask again, up to three times.
-2. If it is `CONFLICTING`, or `mergeStateStatus` is `DIRTY`, rebase the branch onto its base before reviewing. Use `/pullman:rebase <baseRefName> <headRefName>`, which resolves conflicts carefully, asks when unsure and has the result verified by an independent agent. If that verification finds problems, do not review. Show the findings and stop.
-3. After a clean, verified rebase, read `mergeable` again and review the rebased diff.
+2. If it is `CONFLICTING`, or `mergeStateStatus` is `DIRTY`, do not review. Say the branch conflicts with `<baseRefName>` and stop. Tell the user to run `/pullman:rebase <baseRefName> <headRefName>`, which resolves conflicts carefully and has the result verified by an independent agent, and then `/pullman:check <pr>` again.
 
 ## Step 3: Review
 
@@ -82,7 +81,7 @@ PR #<number>: <title>
 
 The Pullman board reads the verdict from the screen, so print the verdict line exactly as shown: `**Verdict:**`, then the words in upper case. Never print the verdict words in upper case anywhere else in the review, and always print the `**Verification:**` line.
 
-If step 1 or step 2 pushed anything, say so in one line under the `**Verification:**` line, for example `Pushed 2 commits the pull request had not seen. The review covers them.`
+If step 1 pushed anything, say so in one line under the `**Verification:**` line, for example `Pushed 2 commits the pull request had not seen. The review covers them.`
 
 Then the findings, under these headings:
 
