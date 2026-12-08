@@ -136,10 +136,15 @@ def poll(server) -> dict:
         waiting[sess.name] = watch.waiting_since(sess.name, now)
         ended[sess.name], quiet_for[sess.name] = False, quiet
     watch.forget({s.name for s in live_sessions + driven})
-    # Account moves and merged cards restart and end terminal sessions only.
+    # Account moves restart terminal sessions only.
     account_move = advance_account_move(server, engine, live_sessions, facts, waiting)
-    gone = set(merged_cards.end_finished(server, engine, live_sessions, facts, waiting, by_pr))
-    live_sessions = [s for s in live_sessions if s.name not in gone] + driven
+    live_sessions = live_sessions + driven
+    gone = set(
+        merged_cards.end_finished(
+            server, engine, live_sessions, facts, waiting, by_pr, driver_facts
+        )
+    )
+    live_sessions = [s for s in live_sessions if s.name not in gone]
     work_attention = {
         s.pr: waiting[s.name]
         for s in live_sessions
