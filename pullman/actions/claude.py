@@ -69,11 +69,15 @@ def claude_cmd() -> str:
 # CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN overrides every other renderer switch, so
 # it is unset. Full repaint is forced because the bytes pass through a trimmed
 # backlog and a filter, and a missed incremental update would never be corrected.
+#
+# A conversation resumed under another login stops on Claude's "This session belongs
+# to another account" dialog. The board resumes its sessions after every account
+# switch, so it turns the dialog off rather than leave each one waiting on it.
 CLAUDE_ENV_GUARD = (
     "env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE_SESSION_ID "
     "-u CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN "
     "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 CLAUDE_CODE_NO_FLICKER=1 "
-    "CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1"
+    "CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1 CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1"
 )
 
 

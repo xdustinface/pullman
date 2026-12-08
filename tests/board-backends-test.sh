@@ -203,6 +203,8 @@ if "CLAUDE_CODE_NO_FLICKER=1" not in actions.claude.CLAUDE_ENV_GUARD:
     raise SystemExit("the guard no longer asks for the fullscreen renderer")
 if "-u CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN" not in actions.claude.CLAUDE_ENV_GUARD:
     raise SystemExit("the inherited alt-screen disable is kept, and it beats the request")
+if "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1" not in actions.claude.CLAUDE_ENV_GUARD:
+    raise SystemExit("a session resumed after an account switch stops on the account dialog")
 # A frame lost on the way to the browser is never corrected, so each one repaints all.
 if "CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1" not in actions.claude.CLAUDE_ENV_GUARD:
     raise SystemExit("frames are incremental, so a dropped one leaves fragments on screen")
