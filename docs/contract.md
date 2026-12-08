@@ -205,7 +205,7 @@ Success is `200` with:
 {"ok": true, "message": "converge on #412", "session": "rocket-pr-412-converge"}
 ```
 
-A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry": true` when sending the same request again with `"force": true` would override it. Nothing has run when the board refuses.
+A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry": true` when sending the same request again with `"force": true` would override it. Nothing has run when the board refuses, except a `409` for a zmx failure. That one can come after the session was restarted and its review verdict cleared.
 
 | Status | Why |
 |--------|-----|
