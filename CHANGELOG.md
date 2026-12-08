@@ -15,6 +15,7 @@ The first release will be 0.1.0. It contains everything below.
 - Buttons on a card that type a configured command into the pull request's session, with `{pr}`, `{base}` and `{branch}` filled in. A button without a command is not shown.
 - A Claude Code plugin in `plugin/`, installable from the clone, with the `/pullman:rebase` and `/pullman:fix` skills for those buttons.
 - Agent sessions in Claude Code or Codex, kept alive by zmx: one per pull request, work sessions started from a prompt, an Ask session and an optional coordinator. The page shows each session's transcript and context size.
+- Converge parks the pull request's other sessions in its worktree before it starts, so pressing Converge with the main session open works. A busy session is parked only on a second press, or when the converge was asked for from that session.
 - Several Claude Code accounts, with a session moved to another account when it hits a usage limit.
 - Open a worktree in a chosen editor, and check a pull request out first when it has no worktree.
 - Optional features, each turned on by its own config section and invisible without it: a gate with its verdicts, GitHub checks as the verdict, a trunk-red lead, build pools and leases, app runs on devices, process and machine vitals, custom providers, and the coordinator.

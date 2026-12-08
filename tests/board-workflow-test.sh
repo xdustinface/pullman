@@ -651,9 +651,10 @@ grep -q 'body.pins' "$PAGE_SRC" \
 	&& pass "and the page still reads it from there" \
 	|| fail "the page no longer reads body.pins"
 
-echo "== a second writer is refused, and the session on screen is named =="
+echo "== a second writer is refused or parked, and the session on screen is named =="
 
 # Every kind but `merge` opens in the branch's worktree, so a second kind is a second writer.
+# A converge parks the sessions in its way instead, since it is the branch's next step.
 out=$(py "
 import pullman.actions.common
 import pullman.actions.pr_sessions
@@ -661,16 +662,20 @@ from pullman import actions, todos
 from pathlib import Path
 
 class Sess:
-    def __init__(self, pr, kind): self.pr, self.kind = pr, kind
+    def __init__(self, pr, kind):
+        self.pr, self.kind = pr, kind
+        self.name = f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'
 
 class Fake:
     def __init__(self, kinds=(), other=(), screen='⏵⏵ on' + chr(10) + '> ', dirs=None):
         self.sessions = [Sess('9', k) for k in kinds] + list(other)
         self._screen = screen
         self.restarted = []
+        self.killed = []
         self.dirs = dirs or {}
         self.ensured_in = None
     def available(self): return True
+    def kill(self, nm): self.killed.append(nm)
     def live(self): return self.sessions
     def launched(self, nm):
         where = self.dirs.get(nm, '$WORK')
@@ -697,8 +702,21 @@ def act(engine, action, cwd=Path('$WORK'), acts=TOOLBOX, **extra):
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc) + ':retry=' + str(exc.retry)
 
-print('converge-on-review', act(Fake(kinds=['review']), 'converge'))
+working = '⏵⏵ on' + chr(10) + '⏺ reading the diff'
+def parked(engine, action='converge', **extra):
+    return act(engine, action, **extra) + ':killed=' + ','.join(engine.killed) + ':restarted=' + ','.join(engine.restarted)
+
+print('converge-on-review', parked(Fake(kinds=['review'])))
+print('converge-on-both', parked(Fake(kinds=['main', 'review'])))
+print('converge-on-busy', parked(Fake(kinds=['main'], screen=working)))
+print('converge-forced', parked(Fake(kinds=['main'], screen=working), force=True))
+# The holder asking for the converge itself consents to being parked, however busy it is.
+print('converge-from-holder', parked(Fake(kinds=['main'], screen=working), **{'from': 'rocket-pr-9'}))
+print('converge-from-other', parked(Fake(kinds=['main'], screen=working), **{'from': 'rocket-pr-8'}))
+# Nothing is parked for a converge that is refused afterwards.
+print('converge-own-busy', parked(Fake(kinds=['main', 'converge'], screen=working), **{'from': 'rocket-pr-9'}))
 print('review-on-converge', act(Fake(kinds=['converge']), 'review'))
+print('review-on-main', act(Fake(kinds=['main']), 'review'))
 print('open-on-converge', act(Fake(kinds=['converge']), 'open'))
 # The same kind is the session itself, not a collision: opening it attaches.
 print('same-kind', act(Fake(kinds=['converge']), 'converge'))
@@ -706,8 +724,8 @@ print('same-kind', act(Fake(kinds=['converge']), 'converge'))
 print('work-ignored', act(Fake(other=[Sess('abc123def456', 'work')]), 'converge'))
 print('nothing-live', act(Fake(), 'converge'))
 # A main session elsewhere holds nothing in this tree, but an unreadable directory counts.
-print('main-elsewhere', act(Fake(kinds=['main'], dirs={'rocket-pr-9': '/elsewhere'}), 'converge'))
-print('main-unknown', act(Fake(kinds=['main'], dirs={'rocket-pr-9': ''}), 'converge'))
+print('main-elsewhere', parked(Fake(kinds=['main'], dirs={'rocket-pr-9': '/elsewhere'})))
+print('main-unknown', act(Fake(kinds=['main'], dirs={'rocket-pr-9': ''}), 'review'))
 # A stacked pull request is not converged, but reopening a saved converge stays allowed.
 stack = [
     {'number': 9, 'branch': 'feat/top', 'base': 'feat/below'},
@@ -733,22 +751,34 @@ audit = config.ActionsConfig({'audit': '/pr-audit {pr}'}, (config.ActionButton('
 print('button-beside-main', act(Fake(kinds=['main'], dirs={'rocket-pr-9': '/checkout'}), 'audit', cwd=None, acts=audit))
 print('main-beside-button', act(Fake(kinds=['audit'], dirs={'rocket-pr-9-audit': '/checkout'}), 'open', cwd=None, acts=audit))
 ")
-echo "$out" | contains "^converge-on-review refused:#9's review session is already in that worktree" \
-	&& pass "converge refuses to stand beside a live review, and names it" || fail "collide: $out"
+echo "$out" | contains -x "converge-on-review ok:rocket-pr-9-converge:killed=rocket-pr-9-review:restarted=converge" \
+	&& pass "converge parks an idle review in its worktree and starts" || fail "park: $out"
+echo "$out" | contains -x "converge-on-both ok:rocket-pr-9-converge:killed=rocket-pr-9,rocket-pr-9-review:restarted=converge" \
+	&& pass "and parks every session there, not only the first" || fail "park both: $out"
+echo "$out" | contains "^converge-on-busy refused:#9's main session is busy: it is working. Press again to park it and start the converge.*retry=True:killed=:restarted=$" \
+	&& pass "a busy holder is left alone, and the refusal offers a second press" || fail "busy holder: $out"
+echo "$out" | contains -x "converge-forced ok:rocket-pr-9-converge:killed=rocket-pr-9:restarted=converge" \
+	&& pass "which parks it" || fail "forced holder: $out"
+echo "$out" | contains -x "converge-from-holder ok:rocket-pr-9-converge:killed=rocket-pr-9:restarted=converge" \
+	&& pass "a converge asked for from the holder itself parks it at once" || fail "from holder: $out"
+echo "$out" | contains "^converge-from-other refused:#9's main session is busy" \
+	&& pass "but another session asking is no consent for this one" || fail "from other: $out"
+echo "$out" | contains "^converge-own-busy refused:#9's converge session is busy.*:killed=:restarted=$" \
+	&& pass "a converge refused for its own busy session parks nothing" || fail "own busy: $out"
 echo "$out" | contains "^review-on-converge refused:#9's converge session is already" \
-	&& pass "and review refuses the same way against a live converge" || fail "reverse: $out"
+	&& pass "review still refuses to stand beside a live converge, and names it" || fail "reverse: $out"
+echo "$out" | contains "^review-on-main refused:#9's main session is already.*retry=False" \
+	&& pass "and beside a live main session, with no override" || fail "review on main: $out"
 echo "$out" | contains "^open-on-converge refused:" \
 	&& pass "opening a second kind is refused too — it is a writer, not a window" || fail "open: $out"
-echo "$out" | contains "^converge-on-review .*retry=False" \
-	&& pass "and the refusal offers no override, unlike replacing your own session" || fail "retry: $out"
 echo "$out" | contains "^same-kind ok:rocket-pr-9-converge" \
 	&& pass "a live session of the same kind is not a collision" || fail "same: $out"
 echo "$out" | contains "^work-ignored ok:" \
 	&& pass "a work session never holds a pull request's worktree" || fail "work: $out"
 echo "$out" | contains "^nothing-live ok:" \
 	&& pass "and an empty tree opens as it always did" || fail "empty: $out"
-echo "$out" | contains "^main-elsewhere ok:rocket-pr-9-converge" \
-	&& pass "a session standing in another directory does not hold this worktree" || fail "elsewhere: $out"
+echo "$out" | contains -x "main-elsewhere ok:rocket-pr-9-converge:killed=:restarted=converge" \
+	&& pass "a session standing in another directory does not hold this worktree, so it is not parked" || fail "elsewhere: $out"
 echo "$out" | contains "^main-unknown refused:#9's main session is already" \
 	&& pass "and one whose directory cannot be read is still counted" || fail "unknown: $out"
 echo "$out" | contains "^stacked-converge refused:#9 is stacked on #8 (feat/below)" \

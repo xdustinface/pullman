@@ -69,8 +69,8 @@ def live_kinds(pr: str, engine: object) -> set[str]:
     return {s.kind for s in engine.live() if s.pr == pr and s.kind != sessions.WORK_KIND}
 
 
-def worktree_holder(pr: str, kind: str, engine: object, where: Path) -> str | None:
-    """Returns the kind of another live session of this pull request in `where`, or None.
+def worktree_holders(pr: str, kind: str, engine: object, where: Path) -> list[str]:
+    """Returns the kinds of this pull request's other live sessions in `where`.
 
     Two sessions in one worktree are two writers. The same kind is the session
     itself, not a collision. A configured button's session neither holds a
@@ -79,23 +79,27 @@ def worktree_holder(pr: str, kind: str, engine: object, where: Path) -> str | No
     cannot be read counts as in `where`, since a second writer is the worse mistake.
     """
     if kind not in BUILTIN_KINDS:
-        return None
+        return []
     target = where.resolve()
+    held = []
     for other in sorted(live_kinds(pr, engine)):
         if other == kind or other not in BUILTIN_KINDS:
             continue
         launched, _ = engine.launched(sessions.session_name(pr, other))
         if launched is None or launched.resolve() == target:
-            return other
-    return None
+            held.append(other)
+    return held
 
 
-def refuse_busy_replace(pr: str, kind: str, engine: object, force: bool) -> None:
-    """Refuses to replace this session while it is busy, unless `force` is set.
+def refuse_busy_replace(
+    pr: str, kind: str, engine: object, force: bool, ending: str = "replace it"
+) -> None:
+    """Refuses to end this session while it is busy, unless `force` is set.
 
-    An idle session is replaced silently. `ready_for_a_prompt` is the check, not
+    An idle session is ended silently. `ready_for_a_prompt` is the check, not
     `waiting_for_a_human`, because a session mid-turn or showing a menu must not
-    be replaced either. An unreadable screen or a booting session counts as busy.
+    be ended either. An unreadable screen or a booting session counts as busy.
+    `ending` names what a second press does to it.
     """
     if force:
         return
@@ -106,7 +110,7 @@ def refuse_busy_replace(pr: str, kind: str, engine: object, force: bool) -> None
     if ok:
         return
     raise ActionError(
-        f"#{pr}'s {kind} session is busy: {why}. Press again to replace it, "
+        f"#{pr}'s {kind} session is busy: {why}. Press again to {ending}, "
         "or open it to see what it is doing.",
         409,
         retry=True,
@@ -213,16 +217,27 @@ def session_action(
             spec = {"kind": chosen, "fresh": False}
     at_home = spec.get("home") == "repo"
     where = home if at_home or not (cwd and cwd.is_dir()) else cwd
-    if action != "merge":
-        # A second session in the same worktree would be a second writer. `merge`
-        # is exempt because it redirects into the live session instead.
-        holder = worktree_holder(pr, spec["kind"], engine, where)
-        if holder is not None:
-            raise ActionError(
-                f"#{pr}'s {holder} session is already in that worktree. Open it rather than "
-                "starting a second Claude beside it, or park it first.",
-                409,
+    # A second session in the same worktree would be a second writer. `merge`
+    # is exempt because it redirects into the live session instead.
+    holders = [] if action == "merge" else worktree_holders(pr, spec["kind"], engine, where)
+    if holders and spec["kind"] == "converge":
+        # A converge parks the sessions in its way, since it is the next step
+        # for that branch. A holder's own request is its consent to end.
+        asker = str(payload.get("from") or "")
+        for holder in holders:
+            refuse_busy_replace(
+                pr,
+                holder,
+                engine,
+                bool(payload.get("force")) or asker == sessions.session_name(pr, holder),
+                ending="park it and start the converge",
             )
+    elif holders:
+        raise ActionError(
+            f"#{pr}'s {holders[0]} session is already in that worktree. Open it rather than "
+            "starting a second Claude beside it, or park it first.",
+            409,
+        )
     if spec.get("needs_worktree") and not (cwd and cwd.is_dir()):
         raise ActionError(
             "converge needs the branch's worktree and this pull request has none — "
@@ -248,9 +263,13 @@ def session_action(
     command, where, record = _launch_command(
         pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid
     )
+    replacing = spec["fresh"] or bool(wanted_cid)
     try:
-        if spec["fresh"] or wanted_cid:
+        if replacing:
             refuse_busy_replace(pr, spec["kind"], engine, bool(payload.get("force")))
+        # Parked only once nothing can refuse.
+        park_sessions(engine, lambda s: s.pr == pr and s.kind in holders)
+        if replacing:
             # The recorded verdict belongs to the review being replaced.
             if spec["fresh"] and not spec.get("keeps_review"):
                 workflow.clear_review(pr)
