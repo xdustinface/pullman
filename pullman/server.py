@@ -1413,8 +1413,11 @@ class BoardHandler(BaseHTTPRequestHandler):
                 raise busy
             port = self.server.server_address[1]
             self.server.restart = ([*launch, *restart.board_args(port)], where)
-        self._json(HTTPStatus.OK, {"ok": True, "message": f"restarting on {where}"})
-        threading.Thread(target=self.server.shutdown, daemon=True).start()
+        # A client gone before the reply must not leave the restart recorded but never run.
+        try:
+            self._json(HTTPStatus.OK, {"ok": True, "message": f"restarting on {where}"})
+        finally:
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
 
     def _refresh(self, payload: dict) -> None:
         name = str(payload.get("provider") or "").strip()
