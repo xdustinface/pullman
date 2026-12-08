@@ -100,7 +100,7 @@ Every feature but the core is a config section. A feature whose section is absen
 | Coordinator | One always-running session that steers every open pull request towards merge | `[coordinator]` |
 | Custom panels | Any command that prints JSON becomes a panel | `[[providers]]` |
 
-The page also has keyboard shortcuts (`Cmd+K` or `Ctrl+K` asks a question, `Cmd+N` or `Ctrl+N` writes a new prompt), a day and night theme, and a model picker for new sessions. On macOS, Pullman can build a native app around the board, one per project.
+The page also has keyboard shortcuts (`Cmd+K` or `Ctrl+K` asks a question, `Cmd+N` or `Ctrl+N` writes a new prompt) and a Settings screen with themes, a day and night mode, rebindable shortcuts and the default model for new sessions. On macOS, Pullman can build a native app around the board, one per project.
 
 ## Configure
 
