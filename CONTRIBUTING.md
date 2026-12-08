@@ -35,7 +35,7 @@ python3 ~/src/pullman            # the clone's root __main__.py
 
 ## Tests
 
-The tests are the shell scripts `tests/board*-test.sh`. Each one sources `tests/lib.sh`, which seals the run off from your machine: a temporary `HOME`, state directory and temp directory, and a fake `zmx`. A test never touches your real boards or sessions.
+The tests are the shell scripts `tests/board*-test.sh`. Each one sources `tests/lib.sh`, which seals the run off from your machine: a temporary `HOME`, state directory and temp directory, and a fake `zmx`. Your real `codex` and `claude` are taken off `PATH`. A test never touches your real boards, sessions or agent logins.
 
 ```sh
 bash tests/run.sh                      # every script

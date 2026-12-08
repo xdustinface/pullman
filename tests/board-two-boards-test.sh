@@ -150,7 +150,7 @@ done
 
 section "two boards each end only their own sessions"
 
-if use_real_zmx "two boards cannot be shown sharing one session daemon"; then
+if use_real zmx "two boards cannot be shown sharing one session daemon"; then
     assert_isolated
     rocket_work=$(as_board rocket "$START")
     other_work=$(as_board rocket-work "$START")

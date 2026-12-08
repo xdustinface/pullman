@@ -577,7 +577,7 @@ print("ok")
 section "zmx brings an ended session back for real"
 
 # Runs the real zmx, only when lib.sh can give it a socket dir of its own.
-if use_real_zmx "the backend it belongs to cannot be exercised"; then
+if use_real zmx "the backend it belongs to cannot be exercised"; then
     # `zmx run` into an ended session can report success and stay ended, so the
     # proof is the session's own stamp afterwards. The probe's name never parses
     # as a board session, so no board can sweep it.
