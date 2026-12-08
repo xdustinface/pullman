@@ -350,6 +350,12 @@
   --term-bg:    #2a2f3a;
   --term-fg:    #d8dee9;
   --term-sel:   #4c566a;
+  /* Nord's night surfaces are lighter than most, so thinner washes keep the tones at AA. */
+  --ok-wash:     color-mix(in srgb, var(--ok) 9%, transparent);
+  --warn-wash:   color-mix(in srgb, var(--warn) 9%, transparent);
+  --bad-wash:    color-mix(in srgb, var(--bad) 9%, transparent);
+  --idle-wash:   color-mix(in srgb, var(--idle) 9%, transparent);
+  --accent-wash: color-mix(in srgb, var(--accent) 9%, transparent);
 }
 
 /* Colour-blind safe, from Okabe-Ito and Primer's colour-blind themes. */
