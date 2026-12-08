@@ -490,7 +490,7 @@ function makeFixture(calm) {
             probe_failed_at: ago(h(3)), limits: { updated_at: ago(h(3)), seven_day: { used_percentage: 10, resets_at: NOW + d(2) } } },
         ],
         codex: { plan_type: "plus", checking: false, check_failed: null,
-          limits: { updated_at: ago(m(9)), seven_day: { used_percentage: 63, resets_at: NOW + d(2) + h(5) } } },
+          limits: { updated_at: ago(m(9)), five_hour: { used_percentage: 18, resets_at: NOW + h(3) }, seven_day: { used_percentage: 63, resets_at: NOW + d(2) + h(5) } } },
       }),
       lanes: panelOf("lanes", "build lanes", lanes, { ttl: 1 }),
       lanes_extra: {

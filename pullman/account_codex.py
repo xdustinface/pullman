@@ -9,7 +9,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import selectors
 import signal
 import subprocess
 import threading
@@ -17,7 +16,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import account_moves, agents
+from . import account_moves, agents, codex_driver
 
 # Codex's windows by length, named as the account tool names Claude's. Which slot holds which
 # window changed between Codex versions, so the slot name is never trusted.
@@ -29,7 +28,6 @@ ROLLOUT_DAYS = 8
 ROLLOUTS_READ = 8
 # How long a live check may take before its `codex app-server` is killed.
 CHECK_SECONDS = 20.0
-_CLIENT = {"name": "pullman", "title": "Pullman", "version": "1"}
 
 # Each rollout's newest reading, keyed by path and holding its size and change time.
 _seen: dict[str, tuple[tuple[int, int], dict | None]] = {}
@@ -126,40 +124,31 @@ def from_rollouts(now: float | None = None) -> dict | None:
     )
 
 
-def _reply(proc: subprocess.Popen, want: int, deadline: float, held: bytearray) -> dict:
+def _reply(lines: codex_driver.Lines, want: int, deadline: float) -> dict:
     """Returns the result of request `want`, skipping notifications. Raises `RuntimeError`."""
-    with selectors.DefaultSelector() as selector:
-        selector.register(proc.stdout, selectors.EVENT_READ)
-        while True:
-            while b"\n" in held:
-                line, _, rest = bytes(held).partition(b"\n")
-                held[:] = rest
-                try:
-                    message = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(message, dict) or message.get("id") != want:
-                    continue
-                if "error" in message:
-                    error = message["error"]
-                    text = error.get("message") if isinstance(error, dict) else error
-                    raise RuntimeError(f"Codex refused the check: {text}")
-                result = message.get("result")
-                return result if isinstance(result, dict) else {}
-            left = deadline - time.monotonic()
-            if left <= 0:
-                raise RuntimeError(f"Codex did not answer within {CHECK_SECONDS:.0f} seconds")
-            if not selector.select(left):
-                continue
-            chunk = os.read(proc.stdout.fileno(), 65536)
-            if not chunk:
-                raise RuntimeError("Codex exited before it answered")
-            held.extend(chunk)
+    while True:
+        try:
+            text = lines.recv(deadline)
+        except TimeoutError:
+            raise RuntimeError(f"Codex did not answer within {CHECK_SECONDS:.0f} seconds") from None
+        if text is None:
+            raise RuntimeError("Codex exited before it answered")
+        try:
+            message = json.loads(text)
+        except ValueError:
+            continue
+        if not isinstance(message, dict) or message.get("id") != want:
+            continue
+        if "error" in message:
+            error = message["error"]
+            text = error.get("message") if isinstance(error, dict) else error
+            raise RuntimeError(f"Codex refused the check: {text}")
+        result = message.get("result")
+        return result if isinstance(result, dict) else {}
 
 
-def _send(proc: subprocess.Popen, message: dict) -> None:
-    proc.stdin.write(json.dumps(message).encode() + b"\n")
-    proc.stdin.flush()
+def _send(lines: codex_driver.Lines, message: dict) -> None:
+    lines.send(json.dumps(message))
 
 
 def check_live(program: str, timeout: float = CHECK_SECONDS) -> dict:
@@ -175,18 +164,20 @@ def check_live(program: str, timeout: float = CHECK_SECONDS) -> dict:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
+            bufsize=0,
             start_new_session=True,
             env={**os.environ, "CODEX_HOME": str(agents.CODEX_HOME)},
         )
     except OSError as exc:
         raise RuntimeError(f"Codex could not be started: {exc}") from exc
-    held = bytearray()
+    lines = codex_driver.Lines(codex_driver.Pipe(proc))
+    client = codex_driver.client_info()
     try:
-        _send(proc, {"id": 1, "method": "initialize", "params": {"clientInfo": _CLIENT}})
-        _reply(proc, 1, deadline, held)
-        _send(proc, {"method": "initialized"})
-        _send(proc, {"id": 2, "method": "account/rateLimits/read"})
-        result = _reply(proc, 2, deadline, held)
+        _send(lines, {"id": 1, "method": "initialize", "params": {"clientInfo": client}})
+        _reply(lines, 1, deadline)
+        _send(lines, {"method": "initialized"})
+        _send(lines, {"id": 2, "method": "account/rateLimits/read"})
+        result = _reply(lines, 2, deadline)
     except OSError as exc:
         raise RuntimeError(f"Codex closed the connection: {exc}") from exc
     finally:
