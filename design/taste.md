@@ -5,6 +5,7 @@ Read before every design round, updated after it. See the design-variations rule
 ## What wins
 
 - One compact overview that is always on screen, with the detail folded behind a click.
+- Choice over curation for colours: offer every palette that holds contrast, rather than a short list.
 - The same component on the card and in the PR view, so it reads the same in both places.
 
 ## What loses
@@ -19,3 +20,4 @@ Nothing recorded yet.
 
 - 2026-12-07, `design-variations/pr-ci-checks/`: picked 1, a tick strip per check that unfolds its list in place (problems first, passes folded). Not picked: 2, count chips with a popover list. 3, a checks drawer in the PR view only. 4, a pill per platform or workflow. 5, failing checks always named, with Fix and Re-run actions. 6, a progress bar with a timing chart. No reasons given.
 - 2026-12-08, `design-variations/settings-screen/`: picked 1 (v1, with a gear icon instead of the text entry), a full-cover Settings view with a section list, changes applied at once with Undo, and a feature not set up showing the config lines that turn it on. Not picked: 2, one searchable page with where each value comes from. 3, a side sheet over the live board with staged changes. 4, quick settings in one header chip, shortcuts behind `?`. 5, settings in the command palette. 6, a tabbed dialog with one Save. No reasons given.
+- 2026-12-08, `design-variations/themes/`: took all six palettes beside Pullman's own: Moss, GitHub, Graphite, High contrast, Nord and Colour-blind safe, each with a day and a night version. Nothing was left out, so nothing is recorded as losing.

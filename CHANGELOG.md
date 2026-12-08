@@ -24,6 +24,7 @@ The first release will be 0.1.0. It contains everything below.
 - Config in `.pullman.toml` at the project root or in `~/.config/pullman/<repo>.toml`. `pullman/board.example.toml` lists every key with its default.
 - Per-board names, so several boards on one machine keep separate sessions, state, cookies and temp files. State lives in `~/.local/state/pullman/<name>`.
 - Memory, swap, clipboard and reveal support on macOS and Linux, and a neutral theme with a configurable accent and fonts.
+- Six colour themes beside Pullman's own, picked in Settings: Moss, GitHub, Graphite, High contrast, Nord and Colour-blind safe, each with a day and a night version that keeps text at WCAG AA.
 - An optional native macOS app per project around the same server.
 - A `pullman` command, `python3 -m pullman` and `bin/pullman`, on Python 3.11 or newer with no runtime dependencies.
 

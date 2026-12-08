@@ -87,6 +87,330 @@
   --accent-wash: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
+/* Moss, olive greens. */
+[data-palette="moss"] {
+  --bg:         #eef1e6;
+  --canvas:     #e4ebd7;
+  --surf:       #ffffff;
+  --surf2:      #f7f9f1;
+  --surf3:      #e9eddf;
+  --ink:        #1f2a18;
+  --ink2:       #3a4630;
+  --mut:        #4f5c43;
+  --faint:      #5a6750;
+  --line:       #dde2cd;
+  --line2:      #c3cbb0;
+  --accent:     #4e683b;
+  --accent-ink: #eef1e6;
+  --ok:         #0b6c64;
+  --warn:       #954c0e;
+  --warn-ink:   #ffffff;
+  --bad:        #a14433;
+  --bad-ink:    #ffffff;
+  --merged:     #6b50af;
+  --idle:       #4f5c43;
+  --term-bg:    #f7f9f1;
+  --term-fg:    #1f2a18;
+  --term-sel:   #dde4cd;
+}
+
+[data-theme="night"][data-palette="moss"], [data-theme="night"] [data-palette="moss"] {
+  --bg:         #11160d;
+  --canvas:     #0e130b;
+  --surf:       #19200f;
+  --surf2:      #1e2614;
+  --surf3:      #26301b;
+  --ink:        #e8eed7;
+  --ink2:       #c9d1b6;
+  --mut:        #a3b08f;
+  --faint:      #94a180;
+  --line:       #26301b;
+  --line2:      #37432a;
+  --accent:     #89ad62;
+  --accent-ink: #11160d;
+  --ok:         #5cbba6;
+  --warn:       #e8903a;
+  --warn-ink:   #161003;
+  --bad:        #e78671;
+  --bad-ink:    #161003;
+  --merged:     #a78fe0;
+  --idle:       #a3b08f;
+  --term-bg:    #141a0e;
+  --term-fg:    #e0e7cf;
+  --term-sel:   #2f4022;
+}
+
+/* GitHub, from GitHub Primer, light and dark default. */
+[data-palette="github"] {
+  --bg:         #f6f8fa;
+  --canvas:     #eff2f5;
+  --surf:       #ffffff;
+  --surf2:      #f6f8fa;
+  --surf3:      #eff2f5;
+  --ink:        #1f2328;
+  --ink2:       #31363c;
+  --mut:        #59636e;
+  --faint:      #5f6872;
+  --line:       #d1d9e0;
+  --line2:      #b7c0c9;
+  --accent:     #0960c7;
+  --accent-ink: #ffffff;
+  --ok:         #177331;
+  --warn:       #895b00;
+  --warn-ink:   #ffffff;
+  --bad:        #bf212c;
+  --bad-ink:    #ffffff;
+  --merged:     #764acc;
+  --idle:       #59636e;
+  --term-bg:    #f6f8fa;
+  --term-fg:    #1f2328;
+  --term-sel:   #c8e1ff;
+}
+
+[data-theme="night"][data-palette="github"], [data-theme="night"] [data-palette="github"] {
+  --bg:         #0d1117;
+  --canvas:     #010409;
+  --surf:       #151b23;
+  --surf2:      #1a2029;
+  --surf3:      #212830;
+  --ink:        #f0f6fc;
+  --ink2:       #d1d7e0;
+  --mut:        #9198a1;
+  --faint:      #8a929b;
+  --line:       #262c34;
+  --line2:      #3d444d;
+  --accent:     #549cf8;
+  --accent-ink: #0d1117;
+  --ok:         #3fb950;
+  --warn:       #d29922;
+  --warn-ink:   #0d1117;
+  --bad:        #f86e67;
+  --bad-ink:    #0d1117;
+  --merged:     #ab7df8;
+  --idle:       #9198a1;
+  --term-bg:    #0f141a;
+  --term-fg:    #e6edf3;
+  --term-sel:   #1f3a5f;
+}
+
+/* Graphite, from Linear, with zinc greys. */
+[data-palette="graphite"] {
+  --bg:         #f4f4f5;
+  --canvas:     #ececee;
+  --surf:       #ffffff;
+  --surf2:      #fafafa;
+  --surf3:      #f0f0f2;
+  --ink:        #18181b;
+  --ink2:       #3f3f46;
+  --mut:        #52525b;
+  --faint:      #5d5d66;
+  --line:       #e4e4e7;
+  --line2:      #d0d0d6;
+  --accent:     #4e57ba;
+  --accent-ink: #ffffff;
+  --ok:         #3d6e52;
+  --warn:       #8a5300;
+  --warn-ink:   #ffffff;
+  --bad:        #b82941;
+  --bad-ink:    #ffffff;
+  --merged:     #963da3;
+  --idle:       #52525b;
+  --term-bg:    #fafafa;
+  --term-fg:    #18181b;
+  --term-sel:   #dfe1f7;
+}
+
+[data-theme="night"][data-palette="graphite"], [data-theme="night"] [data-palette="graphite"] {
+  --bg:         #101012;
+  --canvas:     #0a0a0c;
+  --surf:       #18181b;
+  --surf2:      #1d1d21;
+  --surf3:      #25252a;
+  --ink:        #ededef;
+  --ink2:       #c8c8ce;
+  --mut:        #a1a1aa;
+  --faint:      #8f8f98;
+  --line:       #27272b;
+  --line2:      #36363c;
+  --accent:     #959cff;
+  --accent-ink: #0a0a0c;
+  --ok:         #7fb594;
+  --warn:       #e6a23c;
+  --warn-ink:   #0a0a0c;
+  --bad:        #ff7085;
+  --bad-ink:    #0a0a0c;
+  --merged:     #e08ef0;
+  --idle:       #a1a1aa;
+  --term-bg:    #141416;
+  --term-fg:    #dedee2;
+  --term-sel:   #2f3157;
+}
+
+/* High contrast, from Vercel Geist, pushed to AAA. */
+[data-palette="contrast"] {
+  --bg:         #ffffff;
+  --canvas:     #f0f0f0;
+  --surf:       #ffffff;
+  --surf2:      #fafafa;
+  --surf3:      #efefef;
+  --ink:        #000000;
+  --ink2:       #1f1f1f;
+  --mut:        #3d3d3d;
+  --faint:      #4a4a4a;
+  --line:       #d4d4d4;
+  --line2:      #a3a3a3;
+  --accent:     #111111;
+  --accent-ink: #ffffff;
+  --ok:         #00702a;
+  --warn:       #7a4700;
+  --warn-ink:   #ffffff;
+  --bad:        #c00018;
+  --bad-ink:    #ffffff;
+  --merged:     #6022cc;
+  --idle:       #3d3d3d;
+  --term-bg:    #fafafa;
+  --term-fg:    #000000;
+  --term-sel:   #d6d6d6;
+}
+
+[data-theme="night"][data-palette="contrast"], [data-theme="night"] [data-palette="contrast"] {
+  --bg:         #000000;
+  --canvas:     #000000;
+  --surf:       #0a0a0a;
+  --surf2:      #111111;
+  --surf3:      #1a1a1a;
+  --ink:        #ffffff;
+  --ink2:       #e0e0e0;
+  --mut:        #b5b5b5;
+  --faint:      #a3a3a3;
+  --line:       #2a2a2a;
+  --line2:      #474747;
+  --accent:     #f2f2f2;
+  --accent-ink: #000000;
+  --ok:         #4fdc84;
+  --warn:       #ffc247;
+  --warn-ink:   #000000;
+  --bad:        #ff6b6b;
+  --bad-ink:    #000000;
+  --merged:     #c4a1ff;
+  --idle:       #b5b5b5;
+  --term-bg:    #050505;
+  --term-fg:    #f2f2f2;
+  --term-sel:   #3a3a3a;
+}
+
+/* Nord, from Nord's polar night, snow storm, frost and aurora. */
+[data-palette="nord"] {
+  --bg:         #e5e9f0;
+  --canvas:     #d8dee9;
+  --surf:       #eceff4;
+  --surf2:      #f2f4f8;
+  --surf3:      #e2e7ef;
+  --ink:        #2e3440;
+  --ink2:       #3b4252;
+  --mut:        #4c566a;
+  --faint:      #515c71;
+  --line:       #d3d9e3;
+  --line2:      #bcc5d3;
+  --accent:     #415e84;
+  --accent-ink: #eceff4;
+  --ok:         #44652f;
+  --warn:       #755416;
+  --warn-ink:   #eceff4;
+  --bad:        #993d47;
+  --bad-ink:    #eceff4;
+  --merged:     #754f70;
+  --idle:       #4c566a;
+  --term-bg:    #e5e9f0;
+  --term-fg:    #2e3440;
+  --term-sel:   #c9d6e6;
+}
+
+[data-theme="night"][data-palette="nord"], [data-theme="night"] [data-palette="nord"] {
+  --bg:         #2e3440;
+  --canvas:     #292e39;
+  --surf:       #353c4a;
+  --surf2:      #3b4252;
+  --surf3:      #434c5e;
+  --ink:        #eceff4;
+  --ink2:       #d8dee9;
+  --mut:        #bcc4d2;
+  --faint:      #b4bdcc;
+  --line:       #434c5e;
+  --line2:      #4c566a;
+  --accent:     #95c8d4;
+  --accent-ink: #2e3440;
+  --ok:         #b0c89b;
+  --warn:       #ebcb8b;
+  --warn-ink:   #2e3440;
+  --bad:        #efb2b8;
+  --bad-ink:    #2e3440;
+  --merged:     #d8c0d5;
+  --idle:       #bcc4d2;
+  --term-bg:    #2a2f3a;
+  --term-fg:    #d8dee9;
+  --term-sel:   #4c566a;
+  /* Nord's night surfaces are lighter than most, so thinner washes keep the tones at AA. */
+  --ok-wash:     color-mix(in srgb, var(--ok) 9%, transparent);
+  --warn-wash:   color-mix(in srgb, var(--warn) 9%, transparent);
+  --bad-wash:    color-mix(in srgb, var(--bad) 9%, transparent);
+  --idle-wash:   color-mix(in srgb, var(--idle) 9%, transparent);
+  --accent-wash: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+/* Colour-blind safe, from Okabe-Ito and Primer's colour-blind themes. */
+[data-palette="cvd"] {
+  --bg:         #f5f3ef;
+  --canvas:     #ebe8e2;
+  --surf:       #fffefb;
+  --surf2:      #faf8f4;
+  --surf3:      #efece6;
+  --ink:        #1c1a17;
+  --ink2:       #3d3a35;
+  --mut:        #57534c;
+  --faint:      #615d55;
+  --line:       #e4e0d8;
+  --line2:      #cdc7bc;
+  --accent:     #9e3e76;
+  --accent-ink: #ffffff;
+  --ok:         #0a64ad;
+  --warn:       #7d5c00;
+  --warn-ink:   #ffffff;
+  --bad:        #a94200;
+  --bad-ink:    #ffffff;
+  --merged:     #674dbe;
+  --idle:       #57534c;
+  --term-bg:    #faf8f4;
+  --term-fg:    #1c1a17;
+  --term-sel:   #e9d6e1;
+}
+
+[data-theme="night"][data-palette="cvd"], [data-theme="night"] [data-palette="cvd"] {
+  --bg:         #161412;
+  --canvas:     #100f0d;
+  --surf:       #1f1c19;
+  --surf2:      #25221f;
+  --surf3:      #2d2a26;
+  --ink:        #ece8e1;
+  --ink2:       #cbc5bb;
+  --mut:        #aba496;
+  --faint:      #9a9387;
+  --line:       #2f2b27;
+  --line2:      #403a34;
+  --accent:     #e294c2;
+  --accent-ink: #161412;
+  --ok:         #5cb0f2;
+  --warn:       #e8c547;
+  --warn-ink:   #161412;
+  --bad:        #f5904d;
+  --bad-ink:    #161412;
+  --merged:     #ab98f2;
+  --idle:       #aba496;
+  --term-bg:    #191715;
+  --term-fg:    #e4dfd6;
+  --term-sel:   #4a3542;
+}
+
 /* Shared by every palette. */
 :root {
   --r-sm: 6px;
