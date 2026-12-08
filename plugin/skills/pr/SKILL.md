@@ -161,7 +161,7 @@ A dirty working tree is not a stop. Push the commits that exist, open the pull r
 **Never hold finished work back.** An unpushed branch in a local worktree is easily lost. A pushed one is visible and safe.
 
 1. If your or the repository's instructions say not to push without asking, stamp `done --stop ready-to-push`, report the branch as ready to push and stop here. Otherwise stamp `pushing`.
-2. **Push**: `git -C <worktree> push --force-with-lease -u origin <BRANCH>`. The repository's pre-push hooks run on the push. Never skip them with `--no-verify`. If a hook fails, fix the cause, commit and push again.
+2. **Push**: `git -C <worktree> push -u origin <BRANCH>`. The repository's pre-push hooks run on the push. Never skip them with `--no-verify`. If a hook fails, fix the cause, commit and push again. A push refused because the remote already has a branch of that name means that branch belongs to other work: stamp `done --stop needs-input`, name the branch and stop. Never force it.
 3. **Open the pull request** with `gh pr create --base <BASE> --head <BRANCH>`, as a draft only when `--draft` was given or work the body names is still outstanding. Its title is a conventional-commit title matching the branch type, at most 72 characters. The body:
 
    ```markdown
@@ -222,4 +222,4 @@ The pull request opens ready for review unless `--draft` was given or work is st
 - **No review in this run.** The converge handed to the board is a separate session doing a separate job.
 - **No gate and no application build.** Step 6 draws the line.
 - **Never merges.** An open pull request is something to review.
-- **Never asks for permission to go on**, except when no task is given, when Step 2 finds an open pull request already doing the work, through Step 5, at the two stops in Step 7 and at its `ready-to-push` stop.
+- **Never asks for permission to go on**, except when no task is given, when Step 2 finds an open pull request already doing the work, through Step 5, at the two stops in Step 7, at a push refused by an existing remote branch and at its `ready-to-push` stop.
