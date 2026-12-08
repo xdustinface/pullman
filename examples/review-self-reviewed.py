@@ -3,7 +3,7 @@
 
 A `[review] command` for Pullman. It prints the JSON list the board reads:
 
-    [{"number": 1611, "why": "approved by manki-review, self-reviewed by romchornyi"}]
+    [{"number": 123, "why": "approved by manki-review, self-reviewed by octocat"}]
 
 A pull request is named when all of these hold:
 

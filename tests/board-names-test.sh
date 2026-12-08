@@ -11,7 +11,6 @@ WORD="patch""ly"
 # Every entry goes before publication.
 ALLOWED=(
     CLAUDE.md                 # names the consumer
-    pullman/actions/runs.py   # exports the old app-run environment names
     pullman/shell/signing.sh  # names the existing signing identity
 )
 

@@ -4,3 +4,4 @@ __pycache__/
 build/
 dist/
 .converge-runs/
+.DS_Store
