@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -442,6 +444,80 @@ def clean_tree_hash(head: str) -> str:
     tree only HEAD remains, so the digest is the sha256 of the HEAD sha and a newline.
     """
     return hashlib.sha256(f"{head}\n".encode()).hexdigest()
+
+
+def tree_hash(path: str | Path) -> str | None:
+    """Returns the gate tree hash of the worktree at `path`, or None when git cannot read it.
+
+    The sha256 of the HEAD sha, the sorted porcelain status and one line per changed or
+    untracked path: its blob id, or its target for a symlink. Gitignored paths are left
+    out, so build output never moves it. A clean tree hashes to `clean_tree_hash(HEAD)`.
+    """
+    root = Path(path)
+    status_args = ("--no-optional-locks", "status", "--porcelain", "--untracked-files=all")
+    try:
+        head = _git_bytes(root, "rev-parse", "HEAD")
+        status = _git_bytes(root, *status_args)
+        records = _git_bytes(root, *status_args, "-z")
+    except RuntimeError:
+        return None
+    if not status:
+        return clean_tree_hash(head.decode().strip())
+    digest = hashlib.sha256(head)
+    digest.update(b"".join(line + b"\n" for line in sorted(status.split(b"\n")) if line))
+    digest.update(b"".join(_dirty_lines(root, records)))
+    return digest.hexdigest()
+
+
+def _dirty_lines(root: Path, records: bytes) -> list[bytes]:
+    """One line per changed or untracked path in `status -z` output, sorted by path.
+
+    A rename or copy is two records, destination first, so its source is skipped. A
+    deleted path has no file, and its status line already carries it.
+    """
+    paths: set[bytes] = set()
+    fields = iter(records.split(b"\0"))
+    for record in fields:
+        if record[3:]:
+            paths.add(record[3:])
+        if b"R" in record[:2] or b"C" in record[:2]:
+            next(fields, None)
+    entries: list[tuple[bytes, bytes | None]] = []
+    for rel in sorted(paths):
+        full = os.fsencode(root) + b"/" + rel
+        if os.path.islink(full):
+            entries.append((rel, os.readlink(full)))
+        elif os.path.isfile(full):
+            entries.append((rel, None))
+    files = [rel for rel, target in entries if target is None]
+    stdin = b"".join(rel + b"\n" for rel in files)
+    blobs = iter(
+        _git_bytes(root, "hash-object", "--stdin-paths", stdin=stdin).split() if files else ()
+    )
+    return [
+        (b"symlink " + target if target is not None else next(blobs)) + b" " + rel + b"\n"
+        for rel, target in entries
+    ]
+
+
+def _git_bytes(root: Path, *args: str, stdin: bytes | None = None) -> bytes:
+    """Runs git in `root` and returns its raw stdout, raising `RuntimeError` on failure.
+
+    Raw bytes, because the digest covers paths exactly as git prints them.
+    """
+    try:
+        proc = subprocess.run(  # noqa: S603 - an argv list, never a shell
+            ["git", "-C", str(root), *args],
+            input=stdin,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"git {args[0]}: {exc}") from exc
+    if proc.returncode != 0:
+        raise RuntimeError(f"git {args[0]}: exit {proc.returncode}")
+    return proc.stdout
 
 
 def parse_worktree_list(raw: str) -> list[dict]:
