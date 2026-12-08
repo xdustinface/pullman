@@ -249,7 +249,7 @@ A board touches only sessions whose names it parses as its own. A tool should no
 
 ## The `pullman` command
 
-`pullman` with no subcommand serves the board. Every subcommand that finds a board takes `--config <path>` and `--state-dir <path>`, and finds it the way serving it would. Messages go to standard error, prefixed `pullman:`. Output meant for a program goes to standard output.
+`pullman` with no subcommand serves the board. Every subcommand that finds a board takes `--config <path>` and `--state-dir <path>`, and finds it the way serving it would. Errors and warnings go to standard error, prefixed `pullman:`, or `pullman stamp:` from `pullman stamp`. Everything else goes to standard output: output meant for a program, and the lines `init`, `stop` and `request converge` print to say what they did, prefixed `pullman:`. That includes why `request converge` skipped (exit `3`).
 
 ### `pullman` (serve)
 
