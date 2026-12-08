@@ -49,8 +49,8 @@ STATE_DIR_ENV = "PULLMAN_STATE_DIR"
 # Below both, a pull request is the reader's own call rather than a converge.
 SMALL_LINES = 20
 SMALL_FILES = 3
-# Paths that leave a diff documentation only, matched against `git diff --numstat` paths.
-DOC_PATTERNS = ("*.md", "*.mdx", "*.rst", "*.txt", "docs/*", "*/docs/*", "LICENSE*", "*.md *")
+# Paths that leave a diff documentation only. A renamed file counts when both its paths match.
+DOC_PATTERNS = ("*.md", "*.mdx", "*.rst", "docs/*", "*/docs/*", "LICENSE*")
 REQUEST_TIMEOUT_SECONDS = 60.0
 
 GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
@@ -666,7 +666,9 @@ def _trivial(args: argparse.Namespace, pr: str, root: Path, base: str) -> bool:
         _note(f"origin/{base} is not here to compare against, so nothing is assumed trivial")
         return False
     # `...` diffs from the merge base, so work that landed on the base meanwhile is not counted.
-    stat = _output(["git", "diff", "--find-renames", "--numstat", f"origin/{base}...HEAD"], root)
+    stat = _output(
+        ["git", "diff", "--find-renames", "--numstat", "-z", f"origin/{base}...HEAD"], root
+    )
     if stat is None:
         return False
     if not stat:
@@ -674,10 +676,13 @@ def _trivial(args: argparse.Namespace, pr: str, root: Path, base: str) -> bool:
         return False
     files = lines = 0
     docs = moved = True
-    for row in stat.splitlines():
+    fields = iter(stat.split("\0"))
+    for row in fields:
         added, _, rest = row.partition("\t")
         deleted, _, path = rest.partition("\t")
-        if not path:
+        # With -z a rename has an empty path here, and its old and new paths follow as fields.
+        paths = [path] if path else [next(fields, ""), next(fields, "")]
+        if not all(paths):
             continue
         files += 1
         # A binary file has no line counts, and is neither docs, a move nor small.
@@ -687,7 +692,9 @@ def _trivial(args: argparse.Namespace, pr: str, root: Path, base: str) -> bool:
             continue
         lines += int(added) + int(deleted)
         moved = moved and added == "0" and deleted == "0"
-        docs = docs and any(fnmatch.fnmatchcase(path, pattern) for pattern in DOC_PATTERNS)
+        docs = docs and all(
+            any(fnmatch.fnmatchcase(p, pattern) for pattern in DOC_PATTERNS) for p in paths
+        )
     if files == 0:
         return False
     if moved:

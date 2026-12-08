@@ -582,6 +582,12 @@ branch_with 'mkdir -p docs && seq 1 80 >docs/guide.md && seq 1 30 >README.md'
 req
 [ "$rc" = 3 ] && printf '%s' "$out" | contains "only touches documentation" &&
     pass "a docs-only diff is left to the reader, whatever its size" || fail "docs: $rc $out"
+for change in 'seq 1 25 >requirements.txt' 'git mv src/app.py src/app.md && seq 1 25 >>src/app.md'; do
+    branch_with "$change"
+    req --dry-run
+    [ "$rc" = 0 ] && printf '%s' "$out" | contains "changes 25 line(s) across 1 file(s)" &&
+        pass "'$change' is not documentation" || fail "'$change': $rc $out"
+done
 branch_with 'git mv src/app.py src/main.py'
 req
 [ "$rc" = 3 ] && printf '%s' "$out" | contains "only moves files" &&
