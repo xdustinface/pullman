@@ -27,6 +27,12 @@ from . import todos
 from .providers import UnreadableState, read_state, write_json
 
 STATES = ("working", "waiting_approval", "waiting_input", "idle", "exited", "error")
+# What a session is doing when it cannot be ended quietly, by its state.
+BUSY_STATES = {
+    "working": "it is working",
+    "waiting_approval": "it waits for an approval",
+    "waiting_input": "it waits for an answer",
+}
 EVENTS = (
     "state",
     "turn.start",
