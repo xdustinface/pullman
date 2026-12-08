@@ -1034,12 +1034,14 @@ class CodexDriver(Emitter):
             if kind == "commandExecution":
                 fields.update(exit_code=item.get("exitCode"), output=item.get("aggregatedOutput"))
             # A collab call that waited on subagents carries what each said last.
-            states = (
-                (item.get("agentsStates") or {}).values() if kind == "collabAgentToolCall" else ()
-            )
-            said = [state.get("message") for state in states if state.get("message")]
+            states = (item.get("agentsStates") or {}) if kind == "collabAgentToolCall" else {}
+            said = [state.get("message") for state in states.values() if state.get("message")]
             if said:
                 fields["output"] = "\n\n".join(said)
+            # No `subAgentActivity` reports the end of a collab subagent, so its state here does.
+            for child, state in states.items():
+                if state.get("status") not in (None, "pendingInit", "running"):
+                    self._forget(child)
             self._emit("tool.end", turn=turn, item=item.get("id"), **fields, **extra)
 
     def _logged(self) -> tuple[set, set]:

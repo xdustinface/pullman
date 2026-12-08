@@ -813,6 +813,8 @@ if calls != want:
     raise SystemExit("logged " + repr(calls))
 if "finished" in [e.get("text") for e in fresh if e["type"] == "message"]:
     raise SystemExit("the subagent said its answer into the conversation")
+if agent_driver.load_meta("rocket-pr-11")["subagents"] != {}:
+    raise SystemExit("a subagent that ended is still recorded: " + repr(agent_driver.load_meta("rocket-pr-11")))
 driver.stop()
 print("ok")'
 
