@@ -722,6 +722,15 @@ function agentFieldKey(ev) {
   }
 }
 
+/* Leaves a text field of the agent view on Escape, so a stray Esc while typing never
+   stops the turn. Returns whether it did. */
+function agentLeaveField(target) {
+  if (!AGENT_VIEW || !target || !/^(TEXTAREA|INPUT)$/.test(target.tagName)) return false;
+  if (!target.closest || !target.closest(".agview")) return false;
+  target.blur();
+  return true;
+}
+
 /* The view's single keys, outside any text field. Answers go to the focused request
    when they fit it, else to the first request they fit. Returns whether `ev` was used. */
 function agentKey(ev) {

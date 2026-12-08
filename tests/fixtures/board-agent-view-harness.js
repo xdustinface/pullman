@@ -198,6 +198,11 @@ check("o puts the cursor in the question's own answer", key("o") && focused === 
 agentAct("other", { req: "r2", text: "  25s  " });
 check("an own answer is sent trimmed", JSON.stringify(sent.pop()) === '{"command":"approve","request":"r2","decision":"accept","answers":{"q1":"25s"}}');
 check("an empty own answer sends nothing", (agentAct("other", { req: "r2", text: "  " }), !sent.length), sent);
+let left = false;
+const field = { tagName: "TEXTAREA", closest: sel => (sel === ".agview" ? {} : null), blur() { left = true; } };
+check("Esc in the composer leaves the box and keeps the turn running", agentLeaveField(field) && left && !sent.length, sent);
+check("Esc in a field outside the view is not the view's", !agentLeaveField({ tagName: "INPUT", closest: () => null, blur() {} }));
+check("Esc outside a field is not taken", !agentLeaveField({ tagName: "BUTTON", closest: () => ({}), blur() {} }));
 check("Esc stops the turn", (closeInnermostView(true), JSON.stringify(sent.pop()) === '{"command":"interrupt"}'));
 el("palette").hidden = false;
 closeInnermostView(true);
