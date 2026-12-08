@@ -40,6 +40,7 @@ EVENTS = (
     "approval.resolved",
     "usage",
     "notice",
+    "skills",
 )
 COMMANDS = (
     "send",
@@ -56,6 +57,8 @@ COMMANDS = (
 DECISIONS = ("accept", "accept_session", "decline", "cancel")
 # The commands the page sends to a running session. `open`, `detach` and `history` are the board's.
 PAGE_COMMANDS = ("send", "steer", "interrupt", "approve", "set_model", "set_mode", "stop")
+# What a `skills` entry may be, for an agent that tells them apart.
+SKILL_KINDS = ("skill", "command")
 # The plan's limit windows by length in minutes, named as the account tool names Claude's.
 LIMIT_WINDOWS = {300: "five_hour", 10080: "seven_day"}
 
@@ -389,6 +392,15 @@ def counted_change(change: dict, diff: str) -> dict:
     }
 
 
+def skill_entry(name: str, description: str, kind: str | None = None) -> dict:
+    """Returns one entry of a `skills` event, with the description cut to its first line."""
+    line = next((row.strip() for row in description.splitlines() if row.strip()), "")
+    entry = {"name": name, "description": line}
+    if kind in SKILL_KINDS:
+        entry["kind"] = kind
+    return entry
+
+
 Listener = Callable[[dict], None]
 
 
@@ -399,6 +411,8 @@ class Emitter:
     log: EventLog
     listener: Listener | None
     _state: str
+    # The skills last logged, so an unchanged list is not logged again.
+    _skills: list[dict] | None = None
 
     def _emit(self, kind: str, /, **fields) -> dict:
         event = self.log.append(self.session, kind, fields)
@@ -412,6 +426,11 @@ class Emitter:
         if state != self._state:
             self._state = state
             self._emit("state", state=state)
+
+    def _set_skills(self, skills: list[dict]) -> None:
+        if skills != self._skills:
+            self._skills = skills
+            self._emit("skills", skills=skills)
 
 
 class Replies:

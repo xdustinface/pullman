@@ -706,6 +706,13 @@ function makeAgentFixture(agent) {
     five_hour: { used_percentage: fiveHour, resets_at: NOW + 7800 },
     seven_day: { used_percentage: week, resets_at: NOW + 410000 } }) });
   limits();
+  // What the agent can be called with, as its driver lists them. Claude also takes commands.
+  ev("skills", { skills: [["pr", "Plan, implement, push and open the PR"], ["fixup", "Fix unresolved review comments"],
+    ["check", "Review the PR for merge-readiness"], ["converge", "Review and fix until READY"],
+    ["rebase", "Rebase onto the base branch"], ["merge", "Merge, then tear down the worktree"]]
+    .map(([name, description]) => ({ name, description, kind: "skill" }))
+    .concat(codex ? [] : [{ name: "compact", description: "Free up context by summarizing the conversation so far", kind: "command" },
+      { name: "context", description: "Show current context usage", kind: "command" }]) });
   const spend = (turnCost, tokens) => {
     cost += turnCost;
     fiveHour += Math.round(turnCost * 4);
@@ -788,14 +795,11 @@ function makeAgentFixture(agent) {
         { label: "Make it a setting", description: "Add `sync.stall_timeout`, default 30s." }] }] });
   ev("state", { state: "waiting_approval" });
 
-  const skills = [["pr", "Plan, implement, push and open the PR"], ["fixup", "Fix unresolved review comments"],
-    ["check", "Review the PR for merge-readiness"], ["converge", "Review and fix until READY"],
-    ["rebase", "Rebase onto the base branch"], ["merge", "Merge, then tear down the worktree"]];
   return codex
-    ? { session, agent, events, skills, model: "codex:gpt-5.5-codex",
+    ? { session, agent, events, model: "codex:gpt-5.5-codex",
       models: [["codex:gpt-5.5-codex", "GPT-5.5 Codex"], ["codex:gpt-5.5", "GPT-5.5"], ["codex:gpt-5.5-mini", "GPT-5.5 mini"]],
       mode: { approval_policy: "on-request", sandbox: "workspace-write" } }
-    : { session, agent, events, skills, model: "opus",
+    : { session, agent, events, model: "opus",
       models: [["opus", "Opus 5.5"], ["sonnet", "Sonnet 5.5"], ["haiku", "Haiku 5.5"]],
       mode: { permission_mode: "acceptEdits" } };
 }

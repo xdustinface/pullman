@@ -245,6 +245,21 @@ if meta != {"agent": "codex", "conversation": cid, "cwd": "/work/rocket", "model
     raise SystemExit("meta " + repr(meta))
 print("ok")'
 
+probe "Codex lists the enabled skills of the conversation's directory once each, and again when they change" '
+driver = CodexDriver("rocket-sk-1", **argvs("skills"))
+driver.open(pathlib.Path("/work/rocket"))
+wait_for(driver, "the changed list", lambda e: e["type"] == "skills" and e["skills"][0]["name"] == "changelog")
+skill = lambda name, said: {"name": name, "description": said, "kind": "skill"}
+rest = [skill("skill-creator", "Create or update a skill"), skill("pages:write-page", "Create and edit content with native page tools")]
+first = [skill("release-notes", "Draft release notes from the merged pull requests."), skill("plan", "Plan a change through a short interview, then file it as an issue."), *rest]
+second = [skill("changelog", "Write the changelog entry for the change."), skill("plan", "Plan a change the way this repo does."), first[0], *rest]
+if [e["skills"] for e in of(driver, "skills")] != [first, second]:
+    raise SystemExit("listed " + repr(of(driver, "skills")))
+if [m["params"] for m in sent() if m.get("method") == "skills/list"] != [{"cwds": ["/work/rocket"]}] * 2:
+    raise SystemExit("asked " + repr(sent()))
+driver.stop()
+print("ok")'
+
 probe "a restarted board reattaches, logs what it missed once, and answers every kind of request" '
 seen = agent_driver.EventLog(agent_driver.log_path("rocket-pr-7")).seq
 driver = CodexDriver.reattach("rocket-pr-7", **argvs("resume"))
@@ -486,6 +501,32 @@ if meta != {"agent": "claude", "conversation": cid, "cwd": str(WORK), "model": "
 seen = driver.history()[-1]["seq"]
 driver.send("touch other.txt")
 (home / "rocket-cl-1.json").write_text(json.dumps({"cid": cid, "seen": seen}))
+print("ok")'
+
+probe "Claude lists its commands and skills as it starts, tells them apart from its first turn on, and follows a change" '
+driver = ClaudeDriver("rocket-sk-2", **fake("skills"))
+driver.open(WORK, model="haiku")
+said = {
+    "plan": "Plan a change through a short interview, then file it as an issue.",
+    "check": "Review the change.",
+    "design:sketch": "(design) Sketch a screen in a few variations",
+    "code-review": "Review the current diff or a PR for bugs",
+    "compact": "Free up context by summarizing the conversation so far",
+}
+kinds = {"plan": "skill", "check": "command", "design:sketch": "skill", "code-review": "skill", "compact": "command"}
+first = [{"name": name, "description": text} for name, text in said.items()]
+second = [{**entry, "kind": kinds[entry["name"]]} for entry in first]
+# A command that appears mid-conversation is a skill or a command once the next turn says.
+third = second + [{"name": "release-notes", "description": "Draft release notes from the merged pull requests."}]
+if [e["skills"] for e in of(driver, "skills")] != [first]:
+    raise SystemExit("opened with " + repr(of(driver, "skills")))
+for n, prompt in enumerate(("hi", "ok"), 1):
+    driver.send("Reply with the single word: " + prompt)
+    wait_for(driver, "turn " + str(n), lambda e: len(of(driver, "turn.end")) == n)
+# The second turn names the same commands and skills again, which is not logged twice.
+if [e["skills"] for e in of(driver, "skills")] != [first, second, third]:
+    raise SystemExit("listed " + repr(of(driver, "skills")))
+driver.stop()
 print("ok")'
 
 probe "a restarted board reattaches to the running host, replays the log and answers what came meanwhile" '

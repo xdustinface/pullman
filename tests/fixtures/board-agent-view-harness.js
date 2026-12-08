@@ -14,7 +14,7 @@ const E = (type, fields = {}) => Object.assign({ seq: ++SEQ, at: 1000 + SEQ, ses
 const mount = (agent, events, extra = {}) => {
   sent.length = 0;
   mountAgentView(el("pv-term"), Object.assign({ session: "s", agent, events, model: "m1",
-    models: [["m1", "One"], ["m2", "Two"]], skills: [["pr", "Open a PR"], ["fixup", "Fix comments"]] }, extra));
+    models: [["m1", "One"], ["m2", "Two"]] }, extra));
   return AGENT_VIEW;
 };
 const key = (k, more = {}) => agentKey(Object.assign({ key: k, target: { tagName: "BODY" }, preventDefault() {} }, more));
@@ -302,6 +302,13 @@ check("the model picker sends set_model", JSON.stringify(sent.pop()) === '{"comm
 agentAct("mode", { value: "never|read-only" });
 check("Codex's mode is an approval policy and a sandbox",
   JSON.stringify(sent.pop()) === '{"command":"set_mode","mode":{"approval_policy":"never","sandbox":"read-only"}}');
+el("agv-in").value = "$";
+agentRenderSkills();
+check("no skill comes up before the agent lists them", el("agv-skills").hidden, el("agv-skills").innerHTML);
+const skill = (name, description, kind) => Object.assign({ name, description }, kind ? { kind } : {});
+agentEvents([E("skills", { skills: [skill("pr", "Open a PR", "skill"), skill("fixup", "Fix comments", "skill")] })]);
+check("a list the agent reports reaches a composer already on $", !el("agv-skills").hidden
+  && text(el("agv-skills").innerHTML) === "Skills $pr Open a PR $fixup Fix comments", el("agv-skills").innerHTML);
 el("agv-in").value = "$fi";
 agentRenderSkills();
 check("Codex skills come up on $", !el("agv-skills").hidden && text(el("agv-skills").innerHTML) === "Skills $fixup Fix comments", el("agv-skills").innerHTML);
@@ -311,9 +318,22 @@ check("Codex skills do not come up on /", el("agv-skills").hidden);
 v = mount("claude", idle);
 agentAct("mode", { value: "plan" });
 check("Claude's mode is a permission mode", JSON.stringify(sent.pop()) === '{"command":"set_mode","mode":{"permission_mode":"plan"}}');
+// Claude's first list comes before any turn says which entry is a skill and which a command.
+agentEvents([E("skills", { skills: [skill("pr", "Open a PR"), skill("compact", "Summarize"), skill("fixup", "Fix comments")] })]);
 el("agv-in").value = "/";
 agentRenderSkills();
-check("Claude skills come up on /", text(el("agv-skills").innerHTML) === "Skills /pr Open a PR /fixup Fix comments", el("agv-skills").innerHTML);
+check("Claude skills come up on /", text(el("agv-skills").innerHTML) === "Skills /pr Open a PR /compact Summarize /fixup Fix comments", el("agv-skills").innerHTML);
+agentEvents([E("skills", { skills: [skill("pr", "Open a PR", "skill"), skill("compact", "Summarize", "command"), skill("fixup", "Fix comments", "skill")] })]);
+check("a new list replaces the last, with Claude's commands after its skills", text(el("agv-skills").innerHTML)
+  === "Skills /pr Open a PR /fixup Fix comments Commands /compact Summarize", el("agv-skills").innerHTML);
+const composerKey = k => agentFieldKey({ key: k, target: el("agv-in"), preventDefault() {}, stopPropagation() {} });
+composerKey("ArrowDown");
+composerKey("ArrowDown");
+composerKey("Enter");
+check("the keys walk the list in the order it shows", el("agv-in").value === "/compact ", el("agv-in").value);
+el("agv-in").value = "/f";
+agentRenderSkills();
+check("typing narrows the list", text(el("agv-skills").innerHTML) === "Skills /fixup Fix comments", el("agv-skills").innerHTML);
 agentAct("skill", { skill: "pr" });
 check("picking a skill fills it in", el("agv-in").value === "/pr ", el("agv-in").value);
 
