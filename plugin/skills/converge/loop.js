@@ -177,9 +177,9 @@ const decisions = A.decisions || {}
 const ownerPid = A.ownerPid || null
 const STAMP = 'pullman stamp'
 
-// The wait on a backgrounded command, as a script rather than a loop typed into the Bash call. Patchly's
-// lane guard reads the command text and bans a loop beside a `sleep` and any of `tail`, `top` or `ps`,
-// and an agent reading the log in the same call, or a worktree path holding such a word, supplies one.
+// The wait on a backgrounded command, as a script rather than a loop typed into the Bash call. A
+// repository's command guard may read the command text and ban a loop beside a `sleep` and a word
+// like `tail`, `top` or `ps`, which a log read in the same call or a worktree path can supply.
 const WAIT = `bash ${BIN}/converge-wait`
 const WAIT_RULES = `The script sleeps inside the shell, so the whole wait is ONE round trip however long the command
 takes, and it returns after about four and a half minutes, under the prompt cache's five-minute
@@ -188,7 +188,7 @@ means the command outlived the call and is untouched, so run the identical wait 
 as it takes.
 
 Wait only through that script. Never type a \`while\` or \`until\` loop with a \`sleep\` into a Bash call:
-Patchly's lane guard refuses that shape whenever the same command text also holds a word like \`tail\`,
+a repository's command guard may refuse that shape whenever the same command text also holds a word like \`tail\`,
 \`top\` or \`ps\`, and an output path naming the worktree can supply one without you writing it. Never
 \`echo waiting\` or \`sleep\` as separate Bash calls either, since each is a full API round trip carrying
 your whole context. Do NOT wait with \`tail -f <log> | grep -m1\`: \`tail -f\` only learns its pipe is
@@ -202,7 +202,7 @@ finished.`
 // A stamp is one shell command, but a workflow script cannot run one, so a dedicated stamp agent
 // costs a full agent — and an agent is never cheap. It loads the repo's CLAUDE.md, the global rules
 // and every tool schema before it reads its own prompt. Measured on this repo that is ~30k tokens
-// for an agent that reads nothing and edits nothing, and the Patchly CLAUDE.md alone is ~24k of it.
+// for an agent that reads nothing and edits nothing, and a large CLAUDE.md adds its own size again.
 //
 // So NO phase spawns an agent to stamp. Every stamp rides on an agent already running:
 //
@@ -285,9 +285,8 @@ so the run stops and hands it to someone who reviews the result.`
 //
 // A fix that lives only on disk is invisible on the pull request, and a dead session or a worktree
 // sweep loses it outright. A run ends in many ways besides `ready`, and pushing only there stranded
-// every one of them. A push is cheap now: it runs the fast hooks over the pushed commits and never
-// the gate, a median of 17 seconds across 690 Patchly pushes. So each fixer pushes after its last
-// commit and blocks on the verdict before it hands back, which keeps the push clear of the next
+// every one of them. A push runs only the repository's pre-push hooks, which are usually quick. So
+// each fixer pushes after its last commit and waits for it before it hands back, which keeps the push clear of the next
 // agent's edits, since a pre-push hook reads an edit made beside it as its own failure. It rides on
 // the fixer like the base check, so it costs no agent.
 //
@@ -521,7 +520,7 @@ const CLASSIFY = {
       },
     },
     pairCorrectness: { type: 'boolean' },
-    // Inputs to the packing rule in rubrics/../commands/scan.md, gathered here because the
+    // Inputs to the packing rule below, gathered here because the
     // classifier is already reading the diff and a workflow script cannot run git itself.
     // Facts, never a judgment: the agent count is computed from them in plain code below.
     size: {
@@ -862,12 +861,12 @@ const CORRECTNESS_MODELS =
 const AREAS = ALL_AREAS.filter((a) => included.has(a.key))
 
 // ---------------------------------------------------------------------------
-// Pack the areas into agents, per the table in commands/scan.md
+// Pack the areas into agents: one for a small or mechanical diff, two or three for a mixed one
 //
 // The classifier decides WHICH areas have subject matter. This decides HOW MANY agents carry them,
 // and the two are different questions. Running one agent per area meant a routine change spawned
-// six finders whatever its size, when `/scan` had already worked out that a small diff needs one
-// reviewer and a large mixed one needs three. Since an agent costs ~30k tokens before it reads a
+// six finders whatever its size, when a small diff needs one reviewer and a large mixed one needs
+// three. Since an agent costs ~30k tokens before it reads a
 // line, the count is the dominant term in what a cycle costs.
 //
 // Correctness is never packed. It stays its own paired pass on both models, because it is the one
@@ -1495,7 +1494,7 @@ Never build, never run tests, never edit anything.`
 
 const APPLY_RULES = `Follow ${SKILL_DIR}/apply.md exactly. In short: re-read before editing, apply the
 minimal change, self-review each item by READING rather than by building, one commit per item,
-allowed conventional-commit types, backtick identifiers, no AI attribution.
+following the repository's commit conventions.
 
 ${BATCH_TOOLS}
 
@@ -1506,8 +1505,8 @@ need to prove the tree still builds. That is the whole of your verification.
 Running a test suite here is the single most expensive thing you can do, and it buys nothing. This
 run's own gate runs the full suite over the settled tree, so every suite you run is a suite that runs
 again, and every commit after yours invalidates yours anyway. Measured over 43 runs, fixers spent 70%
-of their wall time blocked on suites the gate then repeated: \`ios-test.sh\` at a mean of 14m57s and
-\`android-build testDebugUnitTest\` at 12-26m, against a compile's 1-3m. A broken fix is caught by the
+of their wall time blocked on suites the gate then repeated, at ten to twenty-five minutes each
+against a compile's one to three. A broken fix is caught by the
 gate, and a gate failure re-enters at the gate rather than buying a fresh review lap, so the recovery
 is cheap and the insurance was not.
 
@@ -1520,8 +1519,7 @@ available to you here. The sin is the polling, not the backgrounding: a build un
 Bash ceiling runs in the FOREGROUND and blocks, and one that could exceed it MUST use
 \`run_in_background\` or it is SIGTERM'd at the ceiling and the whole build is lost.
 
-Having backgrounded it, wait for it WITHIN THE SAME TURN. \`apply.md\` tells you to end your turn and
-be re-invoked; that is true for a normal session and FALSE for you. You are a workflow subagent, so
+Having backgrounded it, wait for it WITHIN THE SAME TURN. You are a workflow subagent, so
 the only way your turn may end is by calling StructuredOutput — ending it any other way kills you
 and your build, and no notification ever arrives. Do not use \`Monitor\` either; it ends your turn
 for you. Instead wrap the command so its exit code lands in the output, and BLOCK on that sentinel:

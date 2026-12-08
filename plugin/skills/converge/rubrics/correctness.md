@@ -40,11 +40,9 @@ For each, ask: would an existing caller compile unchanged and behave differently
 - Iteration over an unordered collection where output order matters.
 - Time, randomness, or environment read on a path expected to be reproducible.
 
-## Dash-related repos
+## Reference implementations
 
-When the repo name contains "dash" or its `CLAUDE.md` references Dash, cross-check against the reference implementation at `/Users/kevin/GIT/dash/src/` and the DIPs at `/Users/kevin/GIT/dips/`.
-
-Relevant areas: DIP2 and DIP3 special transactions, LLMQ formation and signing, InstantSend and ChainLock, SPV correctness, network message framing, chain params, and Dash-specific types. A divergence from the reference implementation is a finding unless the diff explains why it diverges.
+When the repository names a reference implementation or a protocol spec it must agree with, in its `CLAUDE.md`, `AGENTS.md` or docs, cross-check protocol logic against it. A divergence from the reference is a finding unless the diff explains why it diverges.
 
 ## Scope
 

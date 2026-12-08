@@ -1,14 +1,14 @@
 # Rubrics
 
-Shared review checklists. One concern area per file, loaded on demand by whichever review command needs it.
+Review checklists for the converge loop. One concern area per file, read on demand by the agents that review that area.
 
-## How these differ from `rules/`
+## How these differ from the repository's own rules
 
-`rules/` is what Claude must do. Six of those files are `@`-imported by `CLAUDE.md` into every session, and the project conventions in `rules/shared/` load as user rules unless a repo excludes them. Both are binding.
+The repository under review owns its conventions: its `CLAUDE.md`, `AGENTS.md`, contributing guide, style guides and linter config. Those are binding.
 
-`rubrics/` is what a **reviewer** looks for in a diff. Nothing here is auto-imported. A command pulls in only the areas it covers, and an agent inside a workflow reads the file itself, because a workflow script has no filesystem access and cannot paste the content into a prompt.
+A rubric is what a **reviewer** looks for in a diff. An agent inside the converge workflow reads the file itself, because a workflow script has no filesystem access and cannot paste the content into a prompt.
 
-Rubrics never restate `rules/`. Where a check is just "the rule, applied to a diff", the rubric points at the rule file and adds only the reviewing-specific notes (what to grep before flagging, what is out of scope, what counts as pre-existing).
+Where a check is just "the repository's rule, applied to a diff", the rubric says to read the rule there and adds only the reviewing-specific notes (what to grep before flagging, what is out of scope, what counts as pre-existing). Its own defaults apply only where the repository says nothing.
 
 ## Files
 
@@ -25,22 +25,14 @@ Rubrics never restate `rules/`. Where a check is just "the rule, applied to a di
 
 ## Loading them
 
-In a command, pull the areas that command covers:
+An agent prompt names the absolute paths and tells the agent to read them first:
 
 ```
-@rubrics/finding-format.md
-@rubrics/correctness.md
-@rubrics/conventions.md
-```
-
-In an agent prompt (including inside a workflow script), name the absolute paths and tell the agent to read them first:
-
-```
-Read /Users/kevin/GIT/claude/rubrics/finding-format.md and
-/Users/kevin/GIT/claude/rubrics/correctness.md before you start.
+Read <plugin>/skills/converge/rubrics/finding-format.md and
+<plugin>/skills/converge/rubrics/correctness.md before you start.
 Apply them to the diff below.
 ```
 
 ## Adding a check
 
-Add it to the one rubric file that owns the concern. Do not copy it into a command. A check that lives in two places drifts, which is exactly what these files exist to stop.
+Add it to the one rubric file that owns the concern. Do not copy it into a prompt. A check that lives in two places drifts, which is exactly what these files exist to stop.

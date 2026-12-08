@@ -9,7 +9,7 @@ Model strength pays where the check needs a model to *reason about the code*. It
 | Area | Model | Why |
 |---|---|---|
 | `correctness` | **opus** | Races, invariants, reachability, behaviour regressions. Finding these means holding the control flow in mind, not scanning for a shape. |
-| `spec` | **opus** | Cross-referencing an implementation against a spec, a DIP, or a locked decision, and the compatibility reasoning in the version sweep. |
+| `spec` | **opus** | Cross-referencing an implementation against a spec or a locked decision, and the compatibility reasoning in the version sweep. |
 | `reuse` | **opus** | Deciding whether two blocks encode the same rule or merely look alike. The cheap version of this check produces confident nonsense. |
 | `conventions` | sonnet | A written checklist applied to added lines. Opus adds nothing and costs several times more. |
 | `tests` | sonnet | Mostly presence-checking against a list. The one judgment call (would this test fail if the covered line were deleted) is within Sonnet's range. |

@@ -1,9 +1,6 @@
 # Tests
 
-Coverage and test quality. The rules live in `rules/shared/testing.md` and `rules/testing.md`.
-
-@rules/shared/testing.md
-@rules/testing.md
+Coverage and test quality. The repository's own testing conventions come first: read what its contributing guide, `CLAUDE.md` or `AGENTS.md` say about tests before reviewing this area.
 
 If the diff changes no testable logic and adds no tests, return `NO_FINDINGS` rather than manufacturing coverage requests.
 
@@ -16,11 +13,11 @@ If the diff changes no testable logic and adds no tests, return `NO_FINDINGS` ra
 
 ## Quality
 
-- **Asserting against internals.** A test reaching into private state instead of exercising the public API. From `rules/shared/testing.md`: write tests through the public API, do not manually change internals.
-- **A new test where an existing one fits.** Before adding a `#[test]`, an existing test sharing the same context should have been extended with the new case. Name the existing test.
-- **Recreated helpers.** A fixture or builder written fresh when `test_utils` or a dependency's feature-gated test export already provides one.
+- **Asserting against internals.** A test reaching into private state instead of exercising the public API.
+- **A new test where an existing one fits.** Before adding a test, an existing test sharing the same context should have been extended with the new case. Name the existing test.
+- **Recreated helpers.** A fixture or builder written fresh when the repository's test utilities, or a dependency's test exports, already provide one.
 - **Vague assertions.** `assert!(result.is_ok())` where the value matters, or a test whose name does not say what it establishes.
-- **`#[ignore]` without a linked issue.** Acceptable only with a comment naming the issue.
+- **A skipped or ignored test without a linked issue.** Acceptable only with a comment naming the issue.
 - **A test that cannot fail.** Ask directly: if the production line this test covers were deleted, would this test go red? If not, the test is wrong. Say so.
 
 ## Redundancy
@@ -32,7 +29,7 @@ Propose the merge concretely: which test absorbs which, and what the combined ca
 
 ## Cost
 
-- A `cargo test` invocation added to a script or CI config without `--lib`, paying doc-test compilation for nothing. Flag only when **the diff itself adds** the call.
+- A test command the diff adds to a script or CI config that builds or runs far more than it needs, such as a whole suite where one target would do. Flag only when **the diff itself adds** the call.
 
 ## Severity guidance
 
