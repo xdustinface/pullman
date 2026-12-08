@@ -175,7 +175,6 @@ class SlotPoolProvider:
             "total": self.cfg.total,
             "reserve": self.cfg.reserve,
             "long_hold_seconds": self.cfg.long_hold_seconds,
-            "slow_wait_seconds": self.cfg.slow_wait_seconds,
             "slots": [self._slot(n) for n in range(1, self.cfg.total + 1)],
             "waiters": self._waiters(),
             "control": control_capability(

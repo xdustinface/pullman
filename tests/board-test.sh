@@ -891,7 +891,6 @@ dir = "$ASLOTS"
 total = 2
 reserve = 0
 long_hold_seconds = 180
-slow_wait_seconds = 60
 # Both pools run this script, which cannot name the second pool.
 control = "scripts/build-slot.sh"
 
@@ -957,7 +956,7 @@ exit 0
 CTL
 chmod +x "$REPO/scripts/build-slot-pooled.sh"
 sed -e 's|^control = "scripts/build-slot.sh"$|control = "scripts/build-slot-pooled.sh"|' \
-    -e 's|^slow_wait_seconds = 60$|slow_wait_seconds = 60\ncontrol_pool = "analyzer"|' \
+    -e 's|^long_hold_seconds = 180$|long_hold_seconds = 180\ncontrol_pool = "analyzer"|' \
     "$WORK/two-pools.toml" >"$WORK/two-pools-named.toml"
 if dump "$WORK/two-pools-named.toml" "$WORK/two-named.out"; then
     N="[q for q in d['capabilities']['queues'] if q['name'] == 'analyzer lanes'][0]['control']"
@@ -966,7 +965,7 @@ if dump "$WORK/two-pools-named.toml" "$WORK/two-named.out"; then
 fi
 
 # A script that cannot name a pool still refuses, since it would not take the argument.
-sed 's|^slow_wait_seconds = 60$|slow_wait_seconds = 60\ncontrol_pool = "analyzer"|' \
+sed 's|^long_hold_seconds = 180$|long_hold_seconds = 180\ncontrol_pool = "analyzer"|' \
     "$WORK/two-pools.toml" >"$WORK/two-pools-blind.toml"
 if dump "$WORK/two-pools-blind.toml" "$WORK/two-blind.out"; then
     B="[q for q in d['capabilities']['queues'] if q['name'] == 'analyzer lanes'][0]['control']"

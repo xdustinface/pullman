@@ -242,7 +242,6 @@ Shared resources your build scripts hand out. Each `[[pools]]` entry is one pool
 | `control` | slots | none | Your lane script. The queue controls appear only when it has a `reprioritize` subcommand |
 | `control_pool` | slots | none | How the control script names this pool, passed as `--pool`. Without it a second pool's queue is read-only |
 | `long_hold_seconds` | slots | `1800` | A lane held longer than this is flagged. Nothing is killed |
-| `slow_wait_seconds` | slots | `600` | A waiter queued longer than this is flagged |
 | `typical_samples` | slots | `8` | How many recent holds of a label make up its typical duration |
 | `history_lines` | slots | `5000` | How many log lines to search for them |
 | `key` | leases | `"key"` | What the part after `lease-` means, used as the row label |

@@ -56,7 +56,6 @@ total   = 2
 reserve = 0
 control = "scripts/build-slot.sh"
 long_hold_seconds = 180
-slow_wait_seconds = 60
 control_pool = "analyzer"
 
 [[pools]]

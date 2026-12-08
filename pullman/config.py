@@ -134,7 +134,6 @@ class PoolConfig:
     key: str = "key"
     fields: tuple[str, ...] = ()
     long_hold_seconds: float = 1800.0
-    slow_wait_seconds: float = 600.0
     # How many recent holds of a label make up its typical duration, and how many log lines
     # to search for them. The window is a line count, not a span, so on a busy pool it must
     # be deep enough for a label that does not run daily to have samples.
@@ -1069,7 +1068,6 @@ def _pool(table: object, repo_root: Path, index: int, source: Path | None) -> Po
         long_hold_seconds=float(table.get("long_hold_seconds", 1800)),
         typical_samples=int(table.get("typical_samples", 8)),
         history_lines=int(table.get("history_lines", 5000)),
-        slow_wait_seconds=float(table.get("slow_wait_seconds", 600)),
     )
 
 

@@ -269,8 +269,6 @@ check_noise_seconds = 5.0
 # A lane held longer than this is flagged. It is a reporting threshold, not a
 # limit: nothing kills a build.
 # long_hold_seconds = 1800
-# A waiter queued longer than this is flagged.
-# slow_wait_seconds = 600
 # How many recent holds of a label make up its typical duration, and how many log
 # lines to search for them. A held lane's bar runs against that typical duration,
 # or against `long_hold_seconds` while the label has no history. A label whose
@@ -292,7 +290,6 @@ check_noise_seconds = 5.0
 # reserve = 0
 # control = "scripts/build-lanes.sh"
 # long_hold_seconds = 180
-# slow_wait_seconds = 60
 # # How the control script names this pool, passed as `--pool`. Without it the
 # # board shows the queue read-only, since a reorder would land in the script's
 # # default pool.

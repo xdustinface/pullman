@@ -190,7 +190,7 @@ function makeFixture(calm) {
   if (calm) {
     const lanes = {
       dir: "/tmp/build-slots", exists: true, total: 4, reserve: 1,
-      long_hold_seconds: 1800, slow_wait_seconds: 600,
+      long_hold_seconds: 1800,
       slots: [
         { n: 1, occupied: true, pid: 41220, since: ago(m(2) + 5), label: "cargo-test", worktree: wt("search-pagination"),
           branch: "feat/api-search-pagination", alive: true, reserved: false, malformed: null },
@@ -244,7 +244,7 @@ function makeFixture(calm) {
           stale: false, error: null, data: [
             panelOf("pool:lanes:analyzer lanes", "analyzer lanes", {
               dir: "/tmp/build-slots-analyzer", exists: true, total: 2, reserve: 0,
-              long_hold_seconds: 180, slow_wait_seconds: 60, name: "analyzer lanes",
+              long_hold_seconds: 180, name: "analyzer lanes",
               slots: [
                 { n: 1, occupied: false, pid: null, since: null, label: null, worktree: null,
                   branch: null, alive: null, reserved: false, malformed: null },
@@ -348,7 +348,7 @@ function makeFixture(calm) {
 
   const lanes = {
     dir: "/tmp/build-slots", exists: true, total: 4, reserve: 1,
-    long_hold_seconds: 1800, slow_wait_seconds: 600,
+    long_hold_seconds: 1800,
     slots: [
       // A long label, to exercise a row that overflows one line.
       { n: 1, occupied: true, pid: 38104, since: ago(m(14) + 22),
@@ -494,7 +494,7 @@ function makeFixture(calm) {
         stale: false, error: null, data: [
           panelOf("pool:lanes:analyzer lanes", "analyzer lanes", {
             dir: "/tmp/build-slots-analyzer", exists: true, total: 2, reserve: 0,
-            long_hold_seconds: 180, slow_wait_seconds: 60, name: "analyzer lanes",
+            long_hold_seconds: 180, name: "analyzer lanes",
             slots: [
               // Finished but never released: alive, idle and past its pool's mark.
               { n: 1, occupied: true, pid: 44120, since: ago(m(6) + 12), label: "eslint",
