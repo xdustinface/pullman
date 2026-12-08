@@ -76,15 +76,20 @@ board_home() {
 		"$PY" -c 'import json, sys; print(json.load(sys.stdin).get("home", ""))' 2>/dev/null
 }
 
+# Prints the board's home, waiting out a restart that holds no lock for a moment.
+# Fails once no board serves.
+await_home() {
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		board_home && return 0
+		sleep 1
+	done
+	return 1
+}
+
 stopped() {
 	trap - TERM INT
 	if [ -n "$ASKED" ]; then
-		# The board may be mid-restart, holding no lock for a moment.
-		home=""
-		for _ in 1 2 3 4 5 6 7 8 9 10; do
-			home=$(board_home) && break
-			sleep 1
-		done
+		home=$(await_home) || home=""
 		if [ "$home" = "$TREE" ]; then
 			echo "run-board: putting the board back on its launch code"
 			"$PY" "$CODE" restart 2>&1
@@ -141,7 +146,7 @@ echo "The board runs the code in $TREE. Stop this run to put it back on its laun
 while true; do
 	sleep 5 &
 	wait $!
-	if ! home=$(board_home); then
+	if ! home=$(await_home); then
 		status closed "the board stopped"
 		exit 0
 	fi
