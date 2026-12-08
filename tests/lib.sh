@@ -272,13 +272,24 @@ assert_isolated
 
 # Puts the real <tool> (zmx, codex or claude) on PATH ahead of the fakes, or
 # skips with <reason> and returns non-zero when the machine does not have it.
+# The real zmx is also skipped unless its own `version` reports the sandbox's
+# socket and log dirs.
 use_real() {
-    local tool="$1" real
+    local tool="$1" real about socket logs
     real="$(_pullman_real "$tool")"
     [ -n "$real" ] || {
         skip "$tool is not installed, so $2"
         return 1
     }
+    if [ "$tool" = zmx ]; then
+        about="$("$real" version 2>/dev/null)"
+        socket="$(printf '%s\n' "$about" | sed -n 's/^socket_dir[[:space:]]*//p')"
+        logs="$(printf '%s\n' "$about" | sed -n 's/^log_dir[[:space:]]*//p')"
+        if [ "$socket" != "$ZMX_DIR" ] || ! _pullman_within "$logs" "$ZMX_DIR"; then
+            skip "this zmx does not keep its sockets and logs in ZMX_DIR, so it cannot be isolated and $2"
+            return 1
+        fi
+    fi
     mkdir -p "$PULLMAN_TEST_HOME/real"
     ln -sf "$real" "$PULLMAN_TEST_HOME/real/$tool"
     case ":$PATH:" in
@@ -287,23 +298,6 @@ use_real() {
     esac
     printf -v "_PULLMAN_REAL_ON_$tool" 1
     assert_isolated
-}
-
-# `use_real zmx`, which also skips unless the real zmx's own `version` reports
-# the sandbox's socket and log dirs.
-use_real_zmx() {
-    local real about socket logs
-    real="$(_pullman_real zmx)"
-    if [ -n "$real" ]; then
-        about="$("$real" version 2>/dev/null)"
-        socket="$(printf '%s\n' "$about" | sed -n 's/^socket_dir[[:space:]]*//p')"
-        logs="$(printf '%s\n' "$about" | sed -n 's/^log_dir[[:space:]]*//p')"
-        if [ "$socket" != "$ZMX_DIR" ] || ! _pullman_within "$logs" "$ZMX_DIR"; then
-            skip "this zmx does not keep its sockets and logs in ZMX_DIR, so it cannot be isolated and $1"
-            return 1
-        fi
-    fi
-    use_real zmx "$1"
 }
 
 # -- cleanup -----------------------------------------------------------------
