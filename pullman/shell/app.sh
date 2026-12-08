@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # What one project's board app is: its name, bundle id, checkout, interpreter
-# and PATH. Sourced by each shell's build script, so every shell builds the same
-# app for the same project.
+# and PATH. Sourced by the shell's build script.
 
 # board_app_resolve <default out dir> [--dry-run] [<repo>]
 #

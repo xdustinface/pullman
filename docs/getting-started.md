@@ -144,15 +144,15 @@ Run one board per repo. Each reads its own config, keeps its own state in `~/.lo
 
 A second board for the same `name` refuses to start, and says which process holds it.
 
-## The macOS app
+## The desktop app
 
-On macOS, Pullman can wrap a board in a small native window, one app per project. It needs the Xcode command line tools for `swiftc`.
+On macOS and Linux, Pullman can wrap a board in a small native window, one app per project. It is built with Tauri, so it needs Rust and the Tauri CLI (`cargo install tauri-cli --version '^2' --locked`). On Linux it also needs the WebKitGTK 4.1 development packages.
 
 ```bash
-bash ~/pullman/pullman/shell/build.sh ~/src/rocket
+bash ~/pullman/pullman/shell/tauri/build.sh ~/src/rocket
 ```
 
-This builds `Pullman · rocket.app` into `~/pullman/pullman/shell/build/`. Set `PULLMAN_APP_OUT` to build it elsewhere, such as `/Applications`. The app starts the board on a free port and stops it when you quit. It has the paths to the clone, the checkout and the Python interpreter built in, so rebuild it if you move any of them. `PULLMAN_PYTHON` picks the interpreter.
+On macOS this builds `Pullman · rocket.app` into `~/pullman/pullman/shell/tauri/build/`. On Linux it builds `pullman-rocket.deb` and `pullman-rocket.AppImage` there. Set `PULLMAN_APP_OUT` to build it elsewhere, such as `/Applications`. The app starts the board on a free port and stops it when you quit. It has the paths to the clone, the checkout and the Python interpreter built in, so rebuild it if you move any of them. `PULLMAN_PYTHON` picks the interpreter.
 
 ## Troubleshooting
 

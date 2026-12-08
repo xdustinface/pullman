@@ -145,20 +145,12 @@ PY
 [ "$(echo "$OUT" | sed -n 2p)" = "flag True" ] \
 	&& pass "and on when it is" || fail "flag: $OUT"
 
-SHELL_SRC="$PKG/shell/BoardShell.swift"
-grep -q -- '--exit-with-parent' "$SHELL_SRC" \
-	&& pass "the native shell starts its board with the flag" \
-	|| fail "the shell does not pass --exit-with-parent"
-grep -q "process.standardInput = lifelinePipe" "$SHELL_SRC" \
-	&& pass "and hands it the pipe the guarantee depends on" \
-	|| fail "the shell does not give the child the lifeline pipe"
-
 RUST_SRC="$PKG/shell/tauri/src/main.rs"
 grep -q -- '"--exit-with-parent"' "$RUST_SRC" \
-	&& pass "the Tauri shell starts its board with the flag" \
-	|| fail "the Tauri shell does not pass --exit-with-parent"
+	&& pass "the native shell starts its board with the flag" \
+	|| fail "the shell does not pass --exit-with-parent"
 grep -q '\.stdin(Stdio::piped())' "$RUST_SRC" \
-	&& pass "and holds a pipe on its stdin" \
-	|| fail "the Tauri shell does not give the child a stdin pipe to hold"
+	&& pass "and holds a pipe on its stdin, which the guarantee depends on" \
+	|| fail "the shell does not give the child a stdin pipe to hold"
 
 finish
