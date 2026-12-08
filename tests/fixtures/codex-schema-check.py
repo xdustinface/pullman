@@ -126,7 +126,10 @@ def main(argv: list[str]) -> int:
                     continue
                 problems += [f"{where} {method}: {e}" for e in errors(msg, schema, defs)]
                 if "id" in msg:
-                    ref = schema["properties"].get("params", {}).get("$ref")
+                    params = schema["properties"].get("params", {})
+                    # A request whose params may be left out names them in an `anyOf` with null.
+                    refs = [params, *params.get("anyOf", ())]
+                    ref = next((r["$ref"] for r in refs if "$ref" in r), None)
                     asked[(entry["dir"], msg["id"])] = (method, ref)
                 continue
             # A response answers a request sent the other way.

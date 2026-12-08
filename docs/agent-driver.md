@@ -29,7 +29,7 @@ Every event is one JSON object with the same envelope:
 | `tool.end` | `turn`, `item`, `kind`, `title`, `status`, `parent`?, `output`?, details, `backfill`? | The tool call ended: `completed`, `failed` or `declined`. |
 | `approval.request` | `request`, `kind`, `turn`, `item`, `title`, `choices`, `parent`?, `reason`?, details | The agent waits for a person. Answer with `approve`. A `request` key is never reused within a session. |
 | `approval.resolved` | `request`, `decision` | The request was answered or can no longer be. `decision` is null when it was answered somewhere else, such as the agent's terminal, or when the connection to the agent closed first. |
-| `usage` | `tokens`, `last`, `context_window` or `limits` | Token use after a step, or the account's plan limits. |
+| `usage` | `turn`?, `last`?, `tokens`?, `context_window`?, `cost_usd`?, `total_cost_usd`? or `limits` | Token use after a request or a turn, or the account's plan limits (see [Where the agents differ](#where-the-agents-differ)). |
 | `notice` | `level`, `text` | Something to show that is not part of the conversation. `level` is `info`, `warning` or `error`. |
 
 The states are:
@@ -70,7 +70,8 @@ Each command is one JSON object with `command` naming it. `dispatch` in `agent_d
 
 The contract keeps these differences instead of hiding them:
 
-- **Usage.** Claude reports one `usage` per turn with what the turn cost (`cost_usd`), the conversation's cost since its process started (`total_cost_usd`), the turn's `tokens` and the model's `context_window`. Codex reports token counts (`tokens`, `last`, `context_window`) and the plan's limits (`limits`, with `plan` and `primary` and `secondary` windows of `used_percent`, `window_minutes` and `resets_at`).
+- **Usage.** Both report how full the context is: `last` holds the tokens of the latest request to the model and `context_window` the model's window, so `last.total` over `context_window` is the share in use. Codex sends this after each step, with `tokens` counting the whole thread. Claude sends it once per request, and ends each turn with one more `usage` holding what the turn cost (`cost_usd`), the conversation's cost since its process started (`total_cost_usd`) and the turn's `tokens`, summed over its requests. Claude's window comes from the `modelUsage` of its `result`, and before the first result from the table `CONTEXT_WINDOWS` in `claude_driver.py`, since nothing else names it.
+- **Limits.** Both report the plan's limits as `limits`, with the windows named as the board's accounts name them: `five_hour` and `seven_day`, each `{used_percentage, resets_at}`. Codex adds the `plan`. Codex reports them as a conversation opens and whenever the daemon pushes them, keeping only the account's own meter, and names each window by its length, since which slot holds which window changed between versions. Claude reports them from its `rate_limit_event`, and a window an event leaves out keeps its last reading. Claude sends them only when they change.
 - **Modes.** Claude has permission modes: `{"permission_mode": "default" | "acceptEdits" | "plan" | "auto" | "dontAsk" | "bypassPermissions"}`. Codex has an approval policy and a sandbox: `{"approval_policy": "untrusted" | "on-request" | "never", "sandbox": "read-only" | "workspace-write" | "danger-full-access"}`. The board's prompts setting maps to these when it opens a conversation. Claude's `set_mode` needs a `permission_mode`, since a running Claude cannot drop its mode.
 - **Steering.** Codex adds `steer` text to the running turn. Claude queues it as the next message, and its `message` is logged when Claude takes it, in the turn that runs it. Both refuse a `steer` while no turn runs.
 
@@ -121,7 +122,8 @@ The driver speaks JSON-RPC to `codex app-server`. It joins the shared daemon (on
 | `item/commandExecution/outputDelta`, `item/fileChange/outputDelta` | `tool.output` |
 | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval`, `item/tool/requestUserInput` | `approval.request`, answered by `approve` |
 | `serverRequest/resolved` | `approval.resolved` with no decision, when another client answered first |
-| `thread/tokenUsage/updated`, `account/rateLimits/updated` | `usage` |
+| `thread/tokenUsage/updated` | `usage` with `tokens`, `last` and `context_window` |
+| `account/rateLimits/read` after `open`, `account/rateLimits/updated` | `usage` with `limits` |
 | `error`, `warning`, `configWarning`, `deprecationNotice` | `notice` |
 
 Any other request Codex sends (`item/tool/call`, `mcpServer/elicitation/request` and the account requests) is refused with JSON-RPC error `-32601` and a `notice`, so Codex never waits on an answer that cannot come.
@@ -132,7 +134,7 @@ A Codex subagent runs in a thread of its own, which the daemon reports on the sa
 
 `tests/fixtures/codex-app-server/` holds exchanges recorded from a real app-server, with the content replaced by invented text and ids. Each line is `{"dir": "in" | "out", "msg": ...}`: `in` is what Codex sends, `out` what the client sends.
 
-- `turn.ndjson`: a new thread and one turn, with a command approval, command output, usage and plan limits.
+- `turn.ndjson`: a new thread, its plan limits read beside a second meter, and one turn, with a command approval, command output, usage and plan limits.
 - `resume.ndjson`: resuming that thread and reading back a turn made elsewhere, a file change approval, a question, a permissions request, a request the board does not handle, an approval answered elsewhere, steering and an interrupt.
 - `models.ndjson`: a model list over two pages, and a resume Codex refuses.
 - `subagent.ndjson`: recorded from Codex 0.174 with multi-agent on, a turn that spawns a subagent to run a command, waits for it, then adds one file and changes another.
@@ -160,7 +162,9 @@ The host writes the event log itself and serves `agents/<session>.sock` in the s
 | the `tool_use_result` of an `Agent` or `Task` call | that call's `output`, from its `content` |
 | `control_request` `can_use_tool` | `approval.request`, answered by `approve` with a `control_response` |
 | `control_cancel_request` | `approval.resolved` with no decision |
-| `result` | `usage`, then `turn.end` |
+| `assistant` messages, once per message | `usage` with `last` and `context_window` |
+| `rate_limit_event` | `usage` with `limits` |
+| `result` | `usage` with the turn's cost, then `turn.end` |
 | `system/compact_boundary`, `system/api_retry` | `notice` |
 
 The state comes from the stream: a turn running is `working`, an open question is `waiting_input`, any other open request is `waiting_approval`, and the end of a turn is `idle`. `AskUserQuestion` reaches the board as an approval of kind `question` rather than as a tool call. Its answer goes back as the tool's input with `answers`, keyed by the question's text. `accept_session` allows the tool with the rules Claude suggests, kept to the session, and `cancel` refuses it and stops the turn. Any other request Claude sends is refused with an error and a `notice`.
@@ -171,7 +175,7 @@ The control protocol is not documented as public. The first `system/init` lists 
 
 `tests/fixtures/claude-stream/` holds exchanges recorded from Claude Code 2.1.339 with the haiku model in an empty directory, with ids, paths and the account replaced and the lists trimmed. Each line is `{"dir": "in" | "out", "msg": ...}`: `in` is what Claude sends, `out` what the host sends.
 
-- `turn.ndjson`: a new conversation with two turns, a command approved and a command declined.
+- `turn.ndjson`: a new conversation with two turns, a command approved and a command declined, and a rate limit event per turn. The second, nearing the five-hour limit, is made up, since the account recorded on has no five-hour window.
 - `ask.ndjson`: a question answered.
 - `interrupt.ndjson`: `set_model`, `set_permission_mode`, a message queued while a turn runs, an interrupt, and the queued message running next.
 - `resume.ndjson`: resuming the conversation from `turn.ndjson` for one more turn.

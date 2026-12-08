@@ -229,9 +229,14 @@ start, end = of(driver, "tool.start")[0], of(driver, "tool.end")[0]
 output = "".join(e["text"] for e in of(driver, "tool.output"))
 if (start["kind"], start["title"]) != ("command", CMD) or (end["status"], end["exit_code"]) != ("completed", 0) or output != end["output"]:
     raise SystemExit("the tool reads " + repr((start, end, output)))
-tokens, limits = of(driver, "usage")
-if tokens["tokens"]["total"] != 16240 or tokens["context_window"] != 258400 or limits["limits"]["primary"]["used_percent"] != 8:
-    raise SystemExit("usage " + repr((tokens, limits)))
+tokens = [e for e in of(driver, "usage") if "tokens" in e]
+if len(tokens) != 1 or tokens[0]["tokens"]["total"] != 16240 or tokens[0]["last"]["total"] != 16240 or tokens[0]["context_window"] != 258400:
+    raise SystemExit("usage " + repr(tokens))
+# The read at open takes the account meter of several, and Codex reports the weekly window in its primary slot.
+week = lambda used: {"plan": "pro", "seven_day": {"used_percentage": used, "resets_at": 1796888508}}
+limits = [e["limits"] for e in of(driver, "usage") if "limits" in e]
+if limits != [week(7.0), week(8.0)] or "params" in request("account/rateLimits/read"):
+    raise SystemExit("limits " + repr(limits))
 if [(e["request"], e["decision"]) for e in of(driver, "approval.resolved")] != [(ask["request"], "accept")]:
     raise SystemExit("resolved " + repr(of(driver, "approval.resolved")))
 if [e["status"] for e in of(driver, "turn.end")] != ["completed"] or driver.turn is not None:
@@ -470,9 +475,17 @@ if [d["text"] for d in deltas] != ["done"] or deltas[0]["item"] != of(driver, "m
 start, done = of(driver, "tool.start")[0], of(driver, "tool.end")[0]
 if (start["kind"], start["title"], done["status"], done["exit_code"], done["output"]) != ("command", "touch made.txt", "completed", 0, "(Bash completed with no output)"):
     raise SystemExit("the tool reads " + repr((start, done)))
-usage = of(driver, "usage")[0]
+usage = [e for e in of(driver, "usage") if "cost_usd" in e][0]
 if (usage["cost_usd"], usage["context_window"], usage["tokens"]["output"]) != (0.00184963, 1000000, 88):
     raise SystemExit("usage " + repr(usage))
+# Each request reports the context once, however many lines its message takes, from the table of
+# windows before any result names it.
+context = [(e["last"]["total"], e["context_window"], e["turn"]) for e in of(driver, "usage") if "last" in e]
+if context != [(21711, 1000000, end["turn"]), (23707, 1000000, end["turn"])]:
+    raise SystemExit("context " + repr(context))
+limits = [e["limits"] for e in of(driver, "usage") if "limits" in e]
+if limits != [{"seven_day": {"used_percentage": 8.0, "resets_at": 1797310800}}]:
+    raise SystemExit("limits " + repr(limits))
 if of(driver, "notice") or [e["seq"] for e in driver.history()] != list(range(1, len(driver.history()) + 1)):
     raise SystemExit("noticed " + repr(of(driver, "notice")) + " or numbered out of order")
 user = next(m for m in sent() if m.get("type") == "user")
@@ -508,6 +521,10 @@ if [e["status"] for e in of(driver, "turn.end")] != ["completed", "completed"] o
     raise SystemExit("the log replays " + repr([e["type"] for e in driver.history()]))
 if [e["seq"] for e in driver.history()] != list(range(1, len(driver.history()) + 1)):
     raise SystemExit("the log restarted its numbering")
+# A window the event leaves out keeps its last reading.
+limits = [e["limits"] for e in of(driver, "usage", saved["seen"]) if "limits" in e]
+if limits != [{"seven_day": {"used_percentage": 8.0, "resets_at": 1797310800}, "five_hour": {"used_percentage": 91.0, "resets_at": 1796738400}}]:
+    raise SystemExit("limits " + repr(limits))
 heard = []
 driver.listener = heard.append
 driver.detach()
@@ -582,7 +599,7 @@ if users != [("Count slowly from 1 to 200, one number per line.", ends[0]["turn"
     raise SystemExit("the prompts ran as " + repr(users))
 if [c.get("model") for c in controls("set_model")] != ["sonnet"] or [c["mode"] for c in controls("set_permission_mode")] != ["plan", "default"] or len(controls("interrupt")) != 1:
     raise SystemExit("sent " + repr(sent()))
-costs = [e["cost_usd"] for e in of(driver, "usage")]
+costs = [e["cost_usd"] for e in of(driver, "usage") if "cost_usd" in e]
 if costs != [0.0303625, 0.095292, 0.0038532]:
     raise SystemExit("cost per turn " + repr(costs))
 meta = agent_driver.load_meta("rocket-cl-3")

@@ -165,6 +165,10 @@ def agents_dir() -> Path:
     return todos.state_dir() / AGENTS_SUBDIR
 
 
+def is_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
 def checked_session(session: str) -> str:
     """Returns `session` when it is safe as a file name, raising `AgentError` otherwise."""
     if not SESSION_RE.fullmatch(session or ""):

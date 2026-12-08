@@ -24,6 +24,7 @@ from pathlib import Path
 from . import agents, config, conversations, settings, todos
 from .agent_driver import (
     DECISIONS,
+    LIMIT_WINDOWS,
     AgentError,
     Emitter,
     EventLog,
@@ -35,6 +36,7 @@ from .agent_driver import (
     counted_change,
     drain,
     end_child,
+    is_number,
     last_words,
     load_meta,
     log_path,
@@ -65,6 +67,20 @@ REQUEST_TIMEOUT = 30.0
 START_TIMEOUT = 60.0
 # How long a stopped Claude gets to finish writing its transcript before it is ended.
 STOP_GRACE = 5.0
+# Each model's context window, by the start of its id, for the turns before Claude's first `result`
+# reports it. Neither the stream nor the `initialize` answer names it sooner.
+CONTEXT_WINDOWS = {
+    "claude-fable-5": 1_000_000,
+    "claude-mythos-5": 1_000_000,
+    "claude-opus-5": 1_000_000,
+    "claude-opus-4-8": 1_000_000,
+    "claude-opus-4-7": 1_000_000,
+    "claude-opus-4-6": 1_000_000,
+    "claude-sonnet-5": 1_000_000,
+    "claude-sonnet-4-6": 1_000_000,
+    "claude-haiku-5-5": 1_000_000,
+    "claude-haiku-4-5": 200_000,
+}
 # Carries the board's own `PYTHONPATH` to the host, which hands it on to Claude in place of its own.
 HOST_PYTHONPATH = "PULLMAN_HOST_PYTHONPATH"
 
@@ -154,6 +170,23 @@ def _tokens(usage: dict | None) -> dict:
     }
 
 
+def _limits(info: dict) -> dict:
+    """Returns the limit windows a `rate_limit_event` reports, shaped as the board's accounts."""
+    windows = info.get("unifiedWindows")
+    if not isinstance(windows, dict):
+        windows = {info.get("rateLimitType"): info}
+    found = {}
+    for name in LIMIT_WINDOWS.values():
+        window = windows.get(name)
+        if isinstance(window, dict) and is_number(window.get("utilization")):
+            at = window.get("resetsAt")
+            found[name] = {
+                "used_percentage": round(window["utilization"] * 100, 2),
+                "resets_at": at if is_number(at) else None,
+            }
+    return found
+
+
 def _reply_key(request_id) -> int | None:
     """Returns the number of one of our control requests, or None for any other id."""
     if isinstance(request_id, str) and request_id.startswith("pullman-"):
@@ -198,6 +231,10 @@ class ClaudeSession(Emitter):
         self._interrupted = False
         self._checked = False
         self._cost = 0.0
+        # Each model's context window as Claude's results report it, and the conversation's model.
+        self._windows: dict[str, int] = {}
+        self._model: str | None = None
+        self._limits: dict = {}
         self._message: str | None = None
         self._blocks: dict[str, int] = {}
         self._tools: dict[str, dict] = {}
@@ -436,6 +473,9 @@ class ClaudeSession(Emitter):
                 self._emit("approval.resolved", request=message["request_id"], decision=None)
                 self._settle()
             return
+        if kind == "rate_limit_event":
+            self._on_rate_limit(message.get("rate_limit_info") or {})
+            return
         parent = message.get("parent_tool_use_id")
         if parent:
             # Of a subagent's own traffic only its tool calls are shown, inside the call that
@@ -500,8 +540,29 @@ class ClaudeSession(Emitter):
                 item = f"{msg}:{event.get('index', 0)}"
                 self._emit("message.delta", turn=self.turn, item=item, text=delta["text"])
 
+    def _on_rate_limit(self, info: dict) -> None:
+        # Each event may name only some windows, so the others keep their last reading.
+        limits = {**self._limits, **_limits(info)}
+        if limits != self._limits:
+            self._limits = limits
+            self._emit("usage", limits=limits)
+
+    def _context_window(self) -> int | None:
+        model = self._model or ""
+        if model in self._windows:
+            return self._windows[model]
+        if not model:
+            return max(self._windows.values(), default=None)
+        return next((w for name, w in CONTEXT_WINDOWS.items() if model.startswith(name)), None)
+
     def _on_assistant(self, message: dict, parent: str | None = None) -> None:
         msg = message.get("id") or ""
+        # Claude sends a message's blocks one line each, all with the usage of the request, which
+        # is how full the context is. A subagent's requests fill a context of its own.
+        if not parent and msg not in self._blocks and isinstance(message.get("usage"), dict):
+            self._model = message.get("model") or self._model
+            last = _tokens(message["usage"])
+            self._emit("usage", turn=self.turn, last=last, context_window=self._context_window())
         for block in message.get("content") or ():
             # Claude sends each block of a message on its own, in order, so a count is its index.
             index = self._blocks.get(msg, 0)
@@ -569,8 +630,10 @@ class ClaudeSession(Emitter):
             # Claude counts the cost from the process's start, so a turn's cost is the difference.
             usage.update(cost_usd=round(total - self._cost, 8), total_cost_usd=total)
             self._cost = total
-        windows = [m.get("contextWindow") for m in (message.get("modelUsage") or {}).values()]
-        usage["context_window"] = max((w for w in windows if isinstance(w, int)), default=None)
+        for model, used in (message.get("modelUsage") or {}).items():
+            if isinstance(used, dict) and is_number(used.get("contextWindow")):
+                self._windows[model] = int(used["contextWindow"])
+        usage["context_window"] = self._context_window()
         self._emit("usage", **usage)
         error = None
         if status == "failed":
