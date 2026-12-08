@@ -54,6 +54,8 @@ COMMANDS = (
 DECISIONS = ("accept", "accept_session", "decline", "cancel")
 
 AGENTS_SUBDIR = "agents"
+# macOS caps a unix socket path at 104 bytes, its terminating zero included.
+SOCKET_PATH_MAX = 103
 # A session name becomes a file name.
 SESSION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
@@ -164,6 +166,14 @@ def checked_session(session: str) -> str:
 
 def log_path(session: str) -> Path:
     return agents_dir() / f"{checked_session(session)}.ndjson"
+
+
+def socket_path(session: str) -> Path:
+    """Returns where the host of `session` listens, raising `AgentError` when it is too long."""
+    path = agents_dir() / f"{checked_session(session)}.sock"
+    if len(os.fsencode(path)) > SOCKET_PATH_MAX:
+        raise AgentError(f"the state directory's path is too long for a socket: {path}")
+    return path
 
 
 def meta_path(session: str) -> Path:
@@ -421,10 +431,18 @@ def last_words(proc: subprocess.Popen, lines: collections.deque, fallback: str) 
     return said.strip() or fallback
 
 
-def end_child(proc: subprocess.Popen) -> None:
-    """Closes `proc`'s stdin and ends it, killing it when it does not exit in time."""
+def end_child(proc: subprocess.Popen, grace: float = 0.0) -> None:
+    """Closes `proc`'s stdin and ends it, killing it when it does not exit in time.
+
+    A process given `grace` seconds may exit on its own first, once it sees its stdin close.
+    """
     with contextlib.suppress(OSError):
         proc.stdin.close()
+    if grace:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=grace)
+    if proc.poll() is not None:
+        return
     proc.terminate()
     try:
         proc.wait(timeout=3)

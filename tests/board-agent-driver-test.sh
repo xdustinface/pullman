@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # The agent driver: the contract in docs/agent-driver.md, the per-session event log, the
-# recorded Codex fixtures against the installed Codex's schema, and the Codex driver against a
-# fake app-server that replays those fixtures.
+# recorded Codex fixtures against the installed Codex's schema, the Codex driver against a fake
+# app-server that replays those fixtures, and the Claude host and driver against a fake `claude`.
 set -u
 
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
+
+# A short state directory, since the Claude host's socket lives in it and macOS caps a socket
+# path near 104 bytes. Any host a failed probe left running is stopped on the way out.
+AGENT_STATE="$(cd "$(mktemp -d /tmp/pullman-agent.XXXXXX)" && pwd -P)"
+export AGENT_STATE
+on_exit 'pkill -f "agenthost --state-dir $AGENT_STATE" 2>/dev/null; rm -rf "$AGENT_STATE"'
 
 probe() {
     local what="$1" script="$2" out
@@ -19,10 +25,11 @@ HARNESS='
 import json, os, pathlib, subprocess, sys, time
 from pullman import agent_driver, agents, codex_driver, state
 from pullman.agent_driver import AgentError, DECISIONS
+from pullman.claude_driver import ClaudeDriver
 from pullman.codex_driver import CodexDriver
 
 home = pathlib.Path(os.environ["PULLMAN_TEST_HOME"])
-state.adopt(home / "agent-state")
+state.adopt(pathlib.Path(os.environ["AGENT_STATE"]))
 SCRIPTS = pathlib.Path(os.environ["FIXTURES"]) / "codex-app-server"
 RECORD = home / "sent.ndjson"
 TH = "0b9e6a52-3c1d-7e4f-9a2b-5c8d7e6f1a20"
@@ -56,6 +63,44 @@ def wait_for(driver, what, test):
 
 def of(driver, kind, after=0):
     return [e for e in driver.history(after) if e["type"] == kind]
+
+CLAUDE = pathlib.Path(os.environ["FIXTURES"]) / "claude-stream"
+SID = "5e55a0d1-0001-4abc-8def-000000000001"
+WORK = home / "work"
+WORK.mkdir(exist_ok=True)
+
+def fake(script, *flags):
+    """Points the Claude driver at the fake `claude`, replaying `script`."""
+    RECORD.unlink(missing_ok=True)
+    claude = [sys.executable, os.environ["FIXTURES"] + "/claude-stream.py", str(CLAUDE / (script + ".ndjson"))]
+    return {"claude": claude + ["--record", str(RECORD), *flags], "timeout": 5}
+
+def argv():
+    return next(m["argv"] for m in sent() if "argv" in m)
+
+def flag(args, name):
+    return args[args.index(name) + 1] if name in args else None
+
+def answered(request):
+    return next(m["response"]["response"] for m in sent() if m.get("type") == "control_response" and m["response"]["request_id"] == request)
+
+def controls(subtype):
+    return [m["request"] for m in sent() if m.get("type") == "control_request" and m["request"]["subtype"] == subtype]
+
+def transcript(cid):
+    path = home / "home" / ".claude" / "projects" / "-work-rocket" / (cid + ".jsonl")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}\n")
+
+def gone(session, pid):
+    end = time.time() + 5
+    while time.time() < end:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return not agent_driver.socket_path(session).exists()
+        time.sleep(0.05)
+    return False
 '
 
 section "the contract"
@@ -101,6 +146,8 @@ for bad in ({"command": "fly"}, {"command": "send"}, {"command": "approve", "req
     raise SystemExit("accepted " + repr(bad))
 if not isinstance(CodexDriver("rocket-pr-1"), agent_driver.AgentDriver):
     raise SystemExit("the Codex driver does not meet the AgentDriver protocol")
+if not isinstance(ClaudeDriver("rocket-pr-1"), agent_driver.AgentDriver):
+    raise SystemExit("the Claude driver does not meet the AgentDriver protocol")
 print("ok")'
 
 probe "the event log numbers on across a restart, skips a torn line and refuses an unsafe name" '
@@ -366,6 +413,204 @@ if got[:3] != ["{}", mid.decode(), big.decode()] or got[3] is not None:
 pong = os.read(server_r, 64)
 if pong[0] != 0x8A or not pong[1] & 0x80:
     raise SystemExit("the pong frame is " + repr(pong))
+print("ok")'
+
+section "the Claude host and driver against a fake claude"
+
+probe "a turn runs in a host of its own, with an approval, and the host outlives the board" '
+driver = ClaudeDriver("rocket-cl-1", **fake("turn"))
+cid = driver.open(WORK, model="haiku", mode={"permission_mode": "default"})
+args = argv()
+if (flag(args, "--session-id"), flag(args, "--model"), flag(args, "--permission-mode")) != (cid, "haiku", "default"):
+    raise SystemExit("started claude with " + repr(args))
+wanted = ("-p", "--input-format", "--output-format", "--verbose", "--include-partial-messages", "--replay-user-messages")
+if any(f not in args for f in wanted) or flag(args, "--permission-prompt-tool") != "stdio" or "--bare" in args or "--resume" in args:
+    raise SystemExit("started claude with " + repr(args))
+if controls("initialize") != [{"subtype": "initialize", "hooks": None}] or driver.state() != "idle":
+    raise SystemExit("did not initialize: " + repr(sent()) + " " + driver.state())
+driver.send("7", skill="check")
+ask = wait_for(driver, "the approval", lambda e: e["type"] == "approval.request")
+if (ask["kind"], ask["title"], ask["cwd"], ask["choices"]) != ("command", "touch made.txt", str(WORK), list(DECISIONS)):
+    raise SystemExit("asked " + repr(ask))
+if driver.state() != "waiting_approval":
+    raise SystemExit("waiting for an approval reads as " + driver.state())
+driver.approve(ask["request"], "accept")
+end = wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+states = [e["state"] for e in of(driver, "state")]
+if states != ["idle", "working", "waiting_approval", "working", "idle"] or driver.state() != "idle":
+    raise SystemExit("states " + repr(states))
+messages = [(e["role"], e["text"], e["turn"]) for e in of(driver, "message")]
+prompt = "Run the shell command `touch made.txt` with the Bash tool, then say done in one word."
+if messages != [("user", prompt, end["turn"]), ("assistant", "done", end["turn"])] or end["status"] != "completed":
+    raise SystemExit("messages " + repr(messages) + " ended " + repr(end))
+deltas = of(driver, "message.delta")
+if [d["text"] for d in deltas] != ["done"] or deltas[0]["item"] != of(driver, "message")[1]["item"]:
+    raise SystemExit("deltas " + repr(deltas))
+start, done = of(driver, "tool.start")[0], of(driver, "tool.end")[0]
+if (start["kind"], start["title"], done["status"], done["exit_code"], done["output"]) != ("command", "touch made.txt", "completed", 0, "(Bash completed with no output)"):
+    raise SystemExit("the tool reads " + repr((start, done)))
+usage = of(driver, "usage")[0]
+if (usage["cost_usd"], usage["context_window"], usage["tokens"]["output"]) != (0.00184963, 1000000, 88):
+    raise SystemExit("usage " + repr(usage))
+if of(driver, "notice") or [e["seq"] for e in driver.history()] != list(range(1, len(driver.history()) + 1)):
+    raise SystemExit("noticed " + repr(of(driver, "notice")) + " or numbered out of order")
+user = next(m for m in sent() if m.get("type") == "user")
+if user["message"] != {"role": "user", "content": "/check 7"}:
+    raise SystemExit("sent the prompt as " + repr(user))
+if answered(ask["request"]) != {"behavior": "allow", "updatedInput": {"command": "touch made.txt", "description": "Create empty file made.txt in current directory"}}:
+    raise SystemExit("answered " + repr(answered(ask["request"])))
+meta = agent_driver.load_meta("rocket-cl-1")
+if meta != {"agent": "claude", "conversation": cid, "cwd": str(WORK), "model": "haiku", "mode": {"permission_mode": "default"}}:
+    raise SystemExit("meta " + repr(meta))
+# The board goes away with the next prompt still in flight.
+seen = driver.history()[-1]["seq"]
+driver.send("touch other.txt")
+(home / "rocket-cl-1.json").write_text(json.dumps({"cid": cid, "seen": seen}))
+print("ok")'
+
+probe "a restarted board reattaches to the running host, replays the log and answers what came meanwhile" '
+saved = json.loads((home / "rocket-cl-1.json").read_text())
+driver = ClaudeDriver.reattach("rocket-cl-1", **fake("turn"))
+if any("argv" in m for m in sent()) or driver.conversation != saved["cid"]:
+    raise SystemExit("started a second claude, or joined " + str(driver.conversation))
+ask = wait_for(driver, "the approval logged with no board", lambda e: e["type"] == "approval.request" and e["seq"] > saved["seen"])
+if ask["title"] != "touch other.txt" or driver.state() != "waiting_approval":
+    raise SystemExit("asked " + repr(ask) + " in " + driver.state())
+again = subprocess.run([sys.executable, "-m", "pullman.agenthost", "--state-dir", os.environ["AGENT_STATE"], "--session", "rocket-cl-1", "--cwd", str(WORK)], capture_output=True, text=True)
+if again.returncode != 1 or "already runs" not in again.stdout:
+    raise SystemExit("a second host for the session said " + repr((again.returncode, again.stdout, again.stderr)))
+driver.approve(ask["request"], "decline")
+wait_for(driver, "the second turn end", lambda e: e["type"] == "turn.end" and e["seq"] > saved["seen"])
+if of(driver, "tool.end")[-1]["status"] != "declined" or answered(ask["request"]) != {"behavior": "deny", "message": "The user declined this."}:
+    raise SystemExit("declined as " + repr((of(driver, "tool.end")[-1], sent())))
+if [e["status"] for e in of(driver, "turn.end")] != ["completed", "completed"] or not of(driver, "message")[-1]["text"].startswith("The `touch other.txt` command was declined"):
+    raise SystemExit("the log replays " + repr([e["type"] for e in driver.history()]))
+if [e["seq"] for e in driver.history()] != list(range(1, len(driver.history()) + 1)):
+    raise SystemExit("the log restarted its numbering")
+driver.detach()
+driver = ClaudeDriver.reattach("rocket-cl-1", **fake("turn"))
+pid = driver._info["pid"]
+driver.stop()
+if driver.state() != "exited" or of(driver, "state")[-1]["state"] != "exited" or not gone("rocket-cl-1", pid):
+    raise SystemExit("stop left " + driver.state() + " with the host " + str(pid))
+if of(driver, "notice"):
+    raise SystemExit("a stop was reported as a failure: " + repr(of(driver, "notice")))
+print("ok")'
+
+probe "a question is answered with the picked option, and an unknown request and a missing capability are reported" '
+driver = ClaudeDriver("rocket-cl-2", **fake("ask", "--drop-capability", "interrupt_receipt_v1", "--ask-unknown"))
+driver.open(WORK)
+driver.send("Ask me.")
+ask = wait_for(driver, "the question", lambda e: e["type"] == "approval.request")
+question = {"id": "Which colour do you want?", "header": "Colour", "question": "Which colour do you want?", "options": ["Red", "Blue"], "other": True, "secret": False, "multiple": False}
+if (ask["kind"], ask["title"], ask["choices"], ask["questions"]) != ("question", "Colour", ["accept", "decline"], [question]):
+    raise SystemExit("asked " + repr(ask))
+if driver.state() != "waiting_input" or of(driver, "tool.start"):
+    raise SystemExit("a question reads as " + driver.state() + " with tools " + repr(of(driver, "tool.start")))
+try:
+    driver.approve(ask["request"], "accept")
+except AgentError:
+    pass
+else:
+    raise SystemExit("an answer without answers was sent")
+driver.approve(ask["request"], "accept", {"Which colour do you want?": "Blue"})
+wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+given = answered(ask["request"])
+if given["behavior"] != "allow" or given["updatedInput"]["answers"] != {"Which colour do you want?": "Blue"} or len(given["updatedInput"]["questions"]) != 1:
+    raise SystemExit("answered " + repr(given))
+if of(driver, "message")[-1]["text"] != "Your answer is blue.":
+    raise SystemExit("replied " + repr(of(driver, "message")))
+notices = " ".join(e["text"] for e in of(driver, "notice"))
+if "interrupt_receipt_v1" not in notices or "elicitation" not in notices:
+    raise SystemExit("noticed " + notices)
+driver.stop()
+print("ok")'
+
+probe "set_model and set_mode reach Claude, a steer waits for the running turn and an interrupt ends it" '
+driver = ClaudeDriver("rocket-cl-3", **fake("interrupt"))
+driver.open(WORK)
+for bad in (lambda: driver.set_model("codex"), lambda: driver.set_model("gpt-6-luna"), lambda: driver.set_mode({"sandbox": "read-only"}),
+            lambda: driver.set_mode({"permission_mode": "yolo"}), lambda: driver.steer("no turn runs")):
+    try:
+        bad()
+    except AgentError:
+        continue
+    raise SystemExit("accepted a bad setting or a steer with no turn")
+driver.set_model("sonnet")
+driver.set_mode({"permission_mode": "plan"})
+driver.set_mode({"permission_mode": "default"})
+driver.send("Count slowly from 1 to 200, one number per line.")
+wait_for(driver, "the partial reply", lambda e: e["type"] == "message.delta")
+driver.steer("Then say queued.")
+driver.interrupt()
+wait_for(driver, "the interrupted turn", lambda e: e["type"] == "turn.end")
+driver.send("Say ok.")
+end = time.time() + 5
+while len(of(driver, "turn.end")) < 3 and time.time() < end:
+    time.sleep(0.02)
+ends = of(driver, "turn.end")
+if [e["status"] for e in ends] != ["interrupted", "completed", "completed"] or driver.state() != "idle":
+    raise SystemExit("ended " + repr(ends) + " in " + driver.state())
+users = [(e["text"], e["turn"]) for e in of(driver, "message") if e["role"] == "user"]
+if users != [("Count slowly from 1 to 200, one number per line.", ends[0]["turn"]), ("Then say queued.", ends[1]["turn"]), ("Say ok.", ends[2]["turn"])]:
+    raise SystemExit("the prompts ran as " + repr(users))
+if [c.get("model") for c in controls("set_model")] != ["sonnet"] or [c["mode"] for c in controls("set_permission_mode")] != ["plan", "default"] or len(controls("interrupt")) != 1:
+    raise SystemExit("sent " + repr(sent()))
+costs = [e["cost_usd"] for e in of(driver, "usage")]
+if costs != [0.0303625, 0.095292, 0.0038532]:
+    raise SystemExit("cost per turn " + repr(costs))
+meta = agent_driver.load_meta("rocket-cl-3")
+if (meta["model"], meta["mode"]) != ("sonnet", {"permission_mode": "default"}):
+    raise SystemExit("meta " + repr(meta))
+driver.stop()
+print("ok")'
+
+probe "a resume passes --resume, the models come from Claude, and a Claude that dies reads as exited" '
+transcript(SID)
+driver = ClaudeDriver("rocket-cl-4", **fake("resume", "--then-die", "API Error: the connection broke"))
+if driver.open(WORK, conversation=SID) != SID or flag(argv(), "--resume") != SID or "--session-id" in argv():
+    raise SystemExit("resumed with " + repr(argv()))
+want = [
+    {"id": "opus", "label": "Opus 5.5", "default": True}, {"id": "fable", "label": "Fable 5.2", "default": False},
+    {"id": "sonnet", "label": "Sonnet 5.5", "default": False}, {"id": "haiku", "label": "Haiku 5.5", "default": False},
+    {"id": "claude-opus-4-8", "label": "Opus 4.8", "default": False},
+]
+if driver.models() != want:
+    raise SystemExit("models " + repr(driver.models()))
+pid = driver._info["pid"]
+driver.send("What word did I ask you to say last time? One word.")
+wait_for(driver, "the exit", lambda e: e["type"] == "state" and e["state"] == "exited")
+if [e["status"] for e in of(driver, "turn.end")] != ["completed"] or of(driver, "message")[-1]["text"] != "Done":
+    raise SystemExit("the turn before the exit was lost: " + repr(driver.history()))
+if [(e["level"], e["text"]) for e in of(driver, "notice")] != [("error", "API Error: the connection broke")]:
+    raise SystemExit("noticed " + repr(of(driver, "notice")))
+if not gone("rocket-cl-4", pid) or driver.state() != "exited":
+    raise SystemExit("the host outlived its claude in " + driver.state())
+idle = ClaudeDriver("rocket-cl-9", **fake("resume"))
+if idle.models() != want or "--no-session-persistence" not in argv() or "--session-id" in argv() or agent_driver.socket_path("rocket-cl-9").exists():
+    raise SystemExit("listed the models with " + repr(argv()))
+print("ok")'
+
+probe "a refused resume or a bad setting fails the open and leaves no host behind" '
+other = "5e55a0d1-0002-4abc-8def-000000000002"
+transcript(other)
+driver = ClaudeDriver("rocket-cl-5", **fake("resume", "--refuse", "No conversation found with session ID: " + other))
+try:
+    driver.open(WORK, conversation=other)
+except AgentError as exc:
+    if "No conversation found" not in str(exc):
+        raise SystemExit("refused with " + str(exc))
+else:
+    raise SystemExit("opened a conversation Claude refused")
+if agent_driver.socket_path("rocket-cl-5").exists() or agent_driver.load_meta("rocket-cl-5") or driver.state() != "exited":
+    raise SystemExit("a refused open left a host behind")
+for bad in (lambda: driver.open(WORK, conversation="not-an-id"), lambda: driver.open(WORK, model="codex"),
+            lambda: driver.open(WORK, mode={"approval_policy": "never"}), lambda: driver.send("hi")):
+    try:
+        bad()
+    except AgentError:
+        continue
+    raise SystemExit("accepted a bad open")
 print("ok")'
 
 finish
