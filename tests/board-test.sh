@@ -3089,6 +3089,11 @@ grep -q '"withGlobalTauri": true' "$PKG/shell/tauri/tauri.conf.json" \
     && grep -qF '"core:window:allow-start-dragging"' "$PKG/shell/tauri/src/main.rs" \
     && pass "the Tauri shell exposes its window API to the page and lets it start a drag" \
     || fail "the Tauri page cannot reach startDragging, or is not allowed to call it"
+# The opener plugin's click script would send a link to `open_url`, which the
+# page's origin is not granted, so the click errors and nothing opens.
+grep -qF '.open_js_links_on_click(false)' "$PKG/shell/tauri/src/main.rs" \
+    && pass "a link click in the Tauri page opens through the shell, not the opener plugin's script" \
+    || fail "the Tauri opener plugin intercepts link clicks, which its origin may not call"
 
 section "opening a pull request shows its running converge"
 

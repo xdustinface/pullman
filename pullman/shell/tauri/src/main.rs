@@ -315,7 +315,13 @@ fn main() {
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_window_state::Builder::default().build())
-        .plugin(tauri_plugin_opener::init())
+        // The plugin's own link-click script calls `open_url` from the page, which
+        // holds no grant for it. Links fall through to `on_new_window` instead.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .manage(Server::default());
     #[cfg(target_os = "macos")]
