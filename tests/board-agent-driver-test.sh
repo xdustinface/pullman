@@ -853,6 +853,30 @@ if agent_driver.load_meta("rocket-pr-12")["subagents"] != {}:
 driver.stop()
 print("ok")'
 
+probe "a restarted board drops a recorded subagent whose thread Codex no longer has" '
+seen = spawn_and_leave("rocket-pr-13")
+CH1, CALL = "0b9e6a52-9004-7004-8a00-000000000004", "call_rocketsub0001"
+# Codex refuses to list the subagent'"'"'s turns, as for a thread whose rollout is gone.
+lines = (SCRIPTS / "reattach-ended-turn.ndjson").read_text().splitlines()
+asked = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line and CH1 in line)
+refused = {"dir": "in", "msg": {"id": json.loads(lines[asked])["msg"]["id"], "error": {"code": -32600, "message": "thread not loaded: " + CH1}}}
+limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
+script = home / "subagent-gone.ndjson"
+script.write_text("\n".join(lines[: asked + 1] + [json.dumps(refused)] + lines[limits : limits + 2]) + "\n")
+driver = CodexDriver.reattach("rocket-pr-13", **argvs(script))
+wait_for(driver, "the end of the agent call", lambda e: e["type"] == "tool.end" and e["item"] == CALL)
+ended = [(e["type"], e["item"], e.get("status"), bool(e.get("backfill"))) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
+if ended != [("tool.end", CALL, "failed", True)]:
+    raise SystemExit("logged " + repr(ended))
+if not any("thread not loaded" in e["text"] for e in of(driver, "notice", seen)):
+    raise SystemExit("no notice in " + repr(of(driver, "notice", seen)))
+if [m["params"]["threadId"] for m in sent() if m.get("method") == "thread/resume"] != ["0b9e6a52-9001-7001-8a00-000000000001"]:
+    raise SystemExit("resumed " + repr([m["params"] for m in sent() if m.get("method") == "thread/resume"]))
+if agent_driver.load_meta("rocket-pr-13")["subagents"] != {}:
+    raise SystemExit("a subagent Codex no longer has is still recorded: " + repr(agent_driver.load_meta("rocket-pr-13")))
+driver.stop()
+print("ok")'
+
 probe "a Claude subagent's tool calls and approvals sit inside its agent call, which ends with its answer, and an edit carries its diff" '
 # The recorded paths moved into a real directory, where the file the subagent writes already exists.
 script = home / "subagent.ndjson"

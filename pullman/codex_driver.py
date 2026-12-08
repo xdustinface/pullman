@@ -77,6 +77,8 @@ CODEX_DECISIONS = {
     "cancel": "cancel",
 }
 TURN_ENDS = {"completed": "completed", "interrupted": "interrupted", "failed": "failed"}
+# How Codex refuses a request about a thread it no longer has.
+THREAD_GONE = ("thread not loaded", "no rollout found")
 TOOL_ENDS = {"completed": "completed", "failed": "failed", "declined": "declined"}
 WAITING = ("waiting_approval", "waiting_input")
 
@@ -1154,6 +1156,12 @@ class CodexDriver(Emitter):
             latest = self._latest_turn(child)
         except AgentError as exc:
             self._emit("notice", level="warning", text=f"A subagent cannot be followed: {exc}")
+            if any(word in str(exc) for word in THREAD_GONE):
+                self._forget(child)
+                if opened and call not in self._agents_ended:
+                    self._agents_ended.add(call)
+                    fields = {"status": "failed", **_agent_call(item), "backfill": True}
+                    self._emit("tool.end", turn=turn, item=call, **fields)
             return
         _, logged = self._logged()
         for done in (latest or {}).get("items") or ():
