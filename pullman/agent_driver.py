@@ -3,7 +3,7 @@
 A driver runs an agent through its programmatic interface instead of its terminal, which is why
 it sits beside `SessionBackend` rather than inside it. Every event is appended to an NDJSON log
 per session in the board's state directory, so a restarted board reattaches and replays the
-history from there. `docs/agent-contract.md` describes each event and command.
+history from there. `docs/agent-driver.md` describes each event and command.
 """
 
 from __future__ import annotations

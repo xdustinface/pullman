@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The agent driver: the contract in docs/agent-contract.md, the per-session event log, the
+# The agent driver: the contract in docs/agent-driver.md, the per-session event log, the
 # recorded Codex fixtures against the installed Codex's schema, and the Codex driver against a
 # fake app-server that replays those fixtures.
 set -u
@@ -61,7 +61,7 @@ def of(driver, kind, after=0):
 section "the contract"
 
 probe "the doc names every event, state, command and decision the code knows" '
-doc = (pathlib.Path(os.environ["ROOT"]) / "docs" / "agent-contract.md").read_text()
+doc = (pathlib.Path(os.environ["ROOT"]) / "docs" / "agent-driver.md").read_text()
 names = agent_driver.EVENTS + agent_driver.STATES + agent_driver.COMMANDS + DECISIONS
 missing = [n for n in names if "`" + n + "`" not in doc]
 if missing:
