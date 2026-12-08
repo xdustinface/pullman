@@ -198,10 +198,13 @@ _POOL_LOCK_FD: int | None = None
 _HOLDER: dict = {}
 
 
-def hold(state_dir: Path, name: str, root: Path, url: str | None = None) -> None:
+def hold(
+    state_dir: Path, name: str, root: Path, url: str | None = None, home: Path | None = None
+) -> None:
     """Claims this state directory for this process, or raises `AlreadyRunning`.
 
-    The lock file names the board, its repo's main checkout `root` and its URL.
+    The lock file names the board, its repo's main checkout `root`, its URL and
+    `home`, the folder of the Pullman code it runs.
     `flock` is released by the kernel when the holder dies, so a crash never
     strands the directory.
     """
@@ -220,6 +223,8 @@ def hold(state_dir: Path, name: str, root: Path, url: str | None = None) -> None
     os.fchmod(fd, 0o600)
     _HOLDER.clear()
     _HOLDER.update(name=name, root=str(Path(root).resolve()), started_at=time.time())
+    if home is not None:
+        _HOLDER["home"] = str(home)
     _write_holder(fd, url)
     _LOCK_FD = fd
 

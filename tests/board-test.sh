@@ -1754,7 +1754,7 @@ else
         && pass "the page itself is served" || fail "the page is not served"
 
     # Other tools find a running board through its lock file, so its fields are a contract.
-    LOCK_OUT=$(python3 - "$SERVE_STATE/board.lock" "$REPO" "$URL" <<'PY'
+    LOCK_OUT=$(python3 - "$SERVE_STATE/board.lock" "$REPO" "$URL" "$BOARD" <<'PY'
 import json, os, pathlib, sys
 held = json.loads(pathlib.Path(sys.argv[1]).read_text())
 print("keys", sorted(held))
@@ -1762,13 +1762,14 @@ print("name", held["name"])
 print("root", held["root"] == str(pathlib.Path(sys.argv[2]).resolve()))
 print("pid", isinstance(held["pid"], int) and held["pid"] != os.getpid())
 print("url", held["url"].startswith(sys.argv[3] + "/?t="))
+print("home", held["home"] == str(pathlib.Path(sys.argv[4]).resolve()))
 PY
 )
-    [ "$(echo "$LOCK_OUT" | sed -n 1p)" = "keys ['name', 'pid', 'root', 'started_at', 'url']" ] \
-        && pass "board.lock holds the pid, start time, URL, board name and repo root" \
+    [ "$(echo "$LOCK_OUT" | sed -n 1p)" = "keys ['home', 'name', 'pid', 'root', 'started_at', 'url']" ] \
+        && pass "board.lock holds the pid, start time, URL, board name, repo root and code home" \
         || fail "board.lock fields: $LOCK_OUT"
-    [ "$(echo "$LOCK_OUT" | sed -n '2,5p' | tr '\n' ' ')" = "name board-serve root True pid True url True " ] \
-        && pass "and each names this board: its name, its main checkout and its URL" \
+    [ "$(echo "$LOCK_OUT" | sed -n '2,6p' | tr '\n' ' ')" = "name board-serve root True pid True url True home True " ] \
+        && pass "and each names this board: its name, its main checkout, its URL and its code" \
         || fail "board.lock values: $LOCK_OUT"
     bounded 30 curl -s -D - -o /dev/null -H "X-Board-Token: $TOKEN" "$URL/" | tr -d '\r' \
         | contains -iE '^server: pullman ?$' \
