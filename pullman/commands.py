@@ -661,7 +661,8 @@ def stop(args: argparse.Namespace) -> int:
 def restart_board(args: argparse.Namespace) -> int:
     """Asks the running board to restart on `--from`'s Pullman, and waits until it is back.
 
-    Exits 0 once it serves again, `NO_BOARD` when none runs, else 1.
+    Exits 0 once it serves again, 2 when the config does not load, `NO_BOARD` when none
+    runs, else 1.
     """
     try:
         cfg = config.load(args.config)
