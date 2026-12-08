@@ -127,7 +127,7 @@ See [Configuration](docs/configuration.md) for every section.
 
 ## The Claude Code plugin
 
-Pullman ships the skills its buttons type as a Claude Code plugin. So far it holds `rebase` and `fix`. Install it from your clone:
+Pullman ships the skills its buttons type as a Claude Code plugin. Each skill in `plugin/skills/` runs as `/pullman:<name>`. Install it from your clone:
 
 ```bash
 claude plugin marketplace add ~/pullman

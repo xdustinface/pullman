@@ -15,7 +15,7 @@ The first release will be 0.1.0. It contains everything below.
 - The lines a pull request adds and removes, in green and red like GitHub's count, on its card and in its view.
 - Buttons on a card that type a configured command into the pull request's session, with `{pr}`, `{base}` and `{branch}` filled in. A button without a command is not shown.
 - A `[github.review_bot]` table naming a bot that reviews every pull request on GitHub, such as Manki, which `pullman context` prints so converge can follow that bot's review instead of running its own.
-- A Claude Code plugin in `plugin/`, installable from the clone, with the `/pullman:rebase` and `/pullman:fix` skills for those buttons.
+- A Claude Code plugin in `plugin/`, installable from the clone, with skills for those buttons.
 - Agent sessions in Claude Code or Codex, kept alive by zmx: one per pull request, work sessions started from a prompt, an Ask session and an optional coordinator. The page shows each session's transcript and context size.
 - Converge parks the pull request's other sessions in its worktree before it starts, so pressing Converge with the main session open works. A busy session is parked only on a second press, or when the converge was asked for from that session.
 - Several Claude Code accounts, with a session moved to another account when it hits a usage limit. A moved session resumes without stopping on Claude's "This session belongs to another account" dialog.
