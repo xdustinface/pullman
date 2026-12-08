@@ -6,14 +6,15 @@ It is the converge gate when the gate is the pull request's CI on GitHub.
     converge-ci --repo <owner/name> --pr <n> [--skip <check name>]... [--root <worktree>]
                    [--max <seconds>]
 
-Polls the head's checks until none is pending, then prints one line per check that did not pass
-and, for a failed GitHub Actions job, the tail of its failed log. `--skip` leaves a check out, such
-as a review bot's own check or one that waits on a human.
+Polls the head's checks until at least one is listed and none is pending, then prints one line per
+check that did not pass and, for a failed GitHub Actions job, the tail of its failed log. No checks
+counts as pending, since GitHub can take a while to register a fresh push's runs. `--skip` leaves a
+check out, such as a review bot's own check or one that waits on a human.
 
 Exit 0 when every check passed or was skipped, 1 when one failed or was cancelled, 3 when checks
-were still pending after `--max` seconds (default three hours), 4 when the head on GitHub is not
-the worktree's HEAD, so CI is testing other code, and 2 on bad arguments or a GitHub read that
-kept failing.
+were still pending, or none had appeared, after `--max` seconds (default three hours), 4 when the
+head on GitHub is not the worktree's HEAD, so CI is testing other code, and 2 on bad arguments or a
+GitHub read that kept failing.
 """
 
 import argparse
@@ -40,7 +41,9 @@ def checks(repo, pr):
     """The head's checks, or None when GitHub could not be read."""
     done = gh("pr", "checks", str(pr), "--repo", repo, "--json", "name,state,bucket,link,workflow")
     # `gh pr checks` exits 8 while checks are pending and 1 when one failed, with the JSON either
-    # way.
+    # way. A head with no checks yet exits 1 with this message and no JSON.
+    if "no checks reported" in done.stderr:
+        return []
     try:
         return json.loads(done.stdout)
     except ValueError:
@@ -98,9 +101,12 @@ def main():
             misses = 0
             rows = [r for r in rows if r.get("name") not in args.skip]
             pending = [r for r in rows if r.get("bucket") == "pending"]
-            if not pending:
+            if rows and not pending:
                 break
             if time.monotonic() + POLL > deadline:
+                if not rows:
+                    print(f"converge-ci: no checks appeared on the head after {int(args.max)}s")
+                    return 3
                 print(f"converge-ci: {len(pending)} check(s) still pending after {int(args.max)}s:")
                 for r in pending:
                     print(f"  pending: {r.get('name')}")
