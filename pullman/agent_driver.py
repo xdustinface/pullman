@@ -8,8 +8,13 @@ history from there. `docs/agent-driver.md` describes each event and command.
 
 from __future__ import annotations
 
+import collections
+import contextlib
 import json
+import os
 import re
+import select
+import subprocess
 import threading
 import time
 from collections.abc import Callable
@@ -49,6 +54,8 @@ COMMANDS = (
 DECISIONS = ("accept", "accept_session", "decline", "cancel")
 
 AGENTS_SUBDIR = "agents"
+# macOS caps a unix socket path at 104 bytes, its terminating zero included.
+SOCKET_PATH_MAX = 103
 # A session name becomes a file name.
 SESSION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
@@ -161,6 +168,14 @@ def log_path(session: str) -> Path:
     return agents_dir() / f"{checked_session(session)}.ndjson"
 
 
+def socket_path(session: str) -> Path:
+    """Returns where the host of `session` listens, raising `AgentError` when it is too long."""
+    path = agents_dir() / f"{checked_session(session)}.sock"
+    if len(os.fsencode(path)) > SOCKET_PATH_MAX:
+        raise AgentError(f"the state directory's path is too long for a socket: {path}")
+    return path
+
+
 def meta_path(session: str) -> Path:
     return agents_dir() / f"{checked_session(session)}.json"
 
@@ -199,23 +214,11 @@ class EventLog:
             raw = b""
         if raw and not raw.endswith(b"\n"):
             torn = True
-        for event in self._parse(raw):
+        for event in _parse_events(raw):
             self.seq = max(self.seq, event["seq"])
         if torn:
             with self.path.open("ab") as out:
                 out.write(b"\n")
-
-    @staticmethod
-    def _parse(raw: bytes) -> list[dict]:
-        events = []
-        for line in raw.splitlines():
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(event, dict) and isinstance(event.get("seq"), int):
-                events.append(event)
-        return events
 
     def append(self, session: str, kind: str, fields: dict) -> dict:
         """Numbers, stamps and writes one event, then returns it."""
@@ -229,11 +232,220 @@ class EventLog:
             return event
 
     def read(self, after: int = 0) -> list[dict]:
+        return read_events(self.path, after)
+
+
+def _parse_events(raw: bytes) -> list[dict]:
+    events = []
+    for line in raw.splitlines():
         try:
-            raw = self.path.read_bytes()
-        except FileNotFoundError:
-            return []
-        return [event for event in self._parse(raw) if event["seq"] > after]
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and isinstance(event.get("seq"), int):
+            events.append(event)
+    return events
+
+
+def read_events(path: Path, after: int = 0) -> list[dict]:
+    """Returns the logged events whose `seq` is above `after`, without opening the log to write.
+
+    Another process may own the log, and opening an `EventLog` would mend a torn last line that
+    is only half written.
+    """
+    try:
+        raw = Path(path).read_bytes()
+    except FileNotFoundError:
+        return []
+    return [event for event in _parse_events(raw) if event["seq"] > after]
 
 
 Listener = Callable[[dict], None]
+
+
+class Emitter:
+    """Logs a session's events, hands each to `listener` and tracks the state they report."""
+
+    session: str
+    log: EventLog
+    listener: Listener | None
+    _state: str
+
+    def _emit(self, kind: str, /, **fields) -> dict:
+        event = self.log.append(self.session, kind, fields)
+        if self.listener is not None:
+            # A listener's failure is its own and must not stop the log.
+            with contextlib.suppress(Exception):
+                self.listener(event)
+        return event
+
+    def _set_state(self, state: str) -> None:
+        if state != self._state:
+            self._state = state
+            self._emit("state", state=state)
+
+
+class Replies:
+    """Requests sent to an agent and not yet answered, each waited on by its sender.
+
+    A waiter is `[event, reply, on_reply]`. `on_reply` runs on the reader thread before the
+    sender wakes, for state the reader must know before it reads on.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._next = 0
+        self._waiting: dict = {}
+
+    def open(self, on_reply=None) -> tuple[int, list]:
+        """Numbers a new request and returns its number and its waiter."""
+        with self._lock:
+            self._next += 1
+            waiter: list = [threading.Event(), None, on_reply]
+            self._waiting[self._next] = waiter
+            return self._next, waiter
+
+    def drop(self, key) -> None:
+        with self._lock:
+            self._waiting.pop(key, None)
+
+    def deliver(self, key, reply: dict) -> bool:
+        """Wakes the sender waiting on `key` with `reply`. False when nobody waits on it."""
+        with self._lock:
+            waiter = self._waiting.pop(key, None)
+        if waiter is None:
+            return False
+        if waiter[2] is not None:
+            waiter[2](reply)
+        waiter[1] = reply
+        waiter[0].set()
+        return True
+
+    def wait(self, key, waiter: list, timeout: float) -> dict | None:
+        """Returns the reply to `key`, or None when none came within `timeout` seconds."""
+        if not waiter[0].wait(timeout):
+            self.drop(key)
+            return None
+        return waiter[1]
+
+    def fail_all(self, reply: dict) -> None:
+        """Wakes every waiting sender with `reply`, as when the connection closed."""
+        with self._lock:
+            waiting, self._waiting = self._waiting, {}
+        for waiter in waiting.values():
+            waiter[1] = reply
+            waiter[0].set()
+
+
+class Pipe:
+    """A child's stdin and stdout as bytes, with a deadline on reads and one writer at a time."""
+
+    def __init__(self, proc: subprocess.Popen):
+        self._in = proc.stdin.fileno()
+        self._out = proc.stdout.fileno()
+        self._buf = bytearray()
+        self._write_lock = threading.Lock()
+
+    def write(self, data: bytes) -> None:
+        view = memoryview(data)
+        with self._write_lock:
+            while view:
+                view = view[os.write(self._in, view) :]
+
+    def _fill(self, deadline: float | None) -> None:
+        if deadline is not None:
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([self._out], [], [], left)[0]:
+                raise TimeoutError
+        chunk = os.read(self._out, 65536)
+        if not chunk:
+            raise EOFError
+        self._buf += chunk
+
+    def exact(self, size: int, deadline: float | None = None) -> bytes:
+        while len(self._buf) < size:
+            self._fill(deadline)
+        data = bytes(self._buf[:size])
+        del self._buf[:size]
+        return data
+
+    def until(self, sep: bytes, deadline: float | None = None, limit: int = 0) -> bytes:
+        start = 0
+        while (at := self._buf.find(sep, start)) < 0:
+            if limit and len(self._buf) > limit:
+                raise ValueError("no end of header")
+            start = max(0, len(self._buf) - len(sep) + 1)
+            self._fill(deadline)
+        data = bytes(self._buf[: at + len(sep)])
+        del self._buf[: at + len(sep)]
+        return data
+
+
+class JsonLines:
+    """Messages as one JSON document per line over a child's stdio."""
+
+    def __init__(self, pipe: Pipe):
+        self.pipe = pipe
+
+    def handshake(self, deadline: float) -> None:
+        pass
+
+    def send(self, text: str) -> None:
+        self.pipe.write(text.encode() + b"\n")
+
+    def recv(self, deadline: float | None = None) -> str | None:
+        """Returns the next line, or None once the child closed. Raises `TimeoutError`."""
+        try:
+            return self.pipe.until(b"\n", deadline).decode()
+        except EOFError:
+            return None
+
+
+def start_child(argv: list[str], cwd: Path | None, env: dict | None = None) -> subprocess.Popen:
+    """Starts an agent's process with all three pipes, raising `AgentError` when it cannot."""
+    try:
+        return subprocess.Popen(  # noqa: S603 - argv chosen by the board, never the page
+            argv,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            bufsize=0,
+            cwd=cwd if cwd and cwd.is_dir() else None,
+            env=env,
+        )
+    except OSError as exc:
+        raise AgentError(f"could not start {argv[0]}: {exc.strerror or exc}") from exc
+
+
+def drain(proc: subprocess.Popen, lines: collections.deque) -> None:
+    """Keeps the last lines `proc` writes to stderr in `lines`, so its pipe never fills."""
+    for raw in proc.stderr:
+        lines.append(raw.decode(errors="replace"))
+
+
+def last_words(proc: subprocess.Popen, lines: collections.deque, fallback: str) -> str:
+    """Returns the last line `proc` wrote to stderr before it exited, or `fallback`."""
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        proc.wait(timeout=1)
+    said = next((line for line in reversed(lines) if line.strip()), "")
+    return said.strip() or fallback
+
+
+def end_child(proc: subprocess.Popen, grace: float = 0.0) -> None:
+    """Closes `proc`'s stdin and ends it, killing it when it does not exit in time.
+
+    A process given `grace` seconds may exit on its own first, once it sees its stdin close.
+    """
+    with contextlib.suppress(OSError):
+        proc.stdin.close()
+    if grace:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=grace)
+    if proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()

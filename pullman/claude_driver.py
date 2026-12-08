@@ -1,0 +1,966 @@
+"""Drives Claude Code through `claude -p` in stream-json, translating it into the driver protocol.
+
+A Claude conversation runs in a host process per session (`agenthost`), so it outlives the board.
+`ClaudeSession` is the host's side: it owns the `claude -p` child, turns its stream-json into the
+contract's events and the contract's commands into input lines and control requests. `ClaudeDriver`
+is the board's side: it starts the host or finds it running, and talks to it over a unix socket.
+"""
+
+from __future__ import annotations
+
+import collections
+import contextlib
+import json
+import os
+import select
+import socket
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from . import agents, config, conversations, settings, todos
+from .agent_driver import (
+    DECISIONS,
+    AgentError,
+    Emitter,
+    EventLog,
+    JsonLines,
+    Listener,
+    Pipe,
+    Replies,
+    checked_session,
+    drain,
+    end_child,
+    last_words,
+    load_meta,
+    log_path,
+    read_events,
+    save_meta,
+    socket_path,
+    start_child,
+)
+
+CLAUDE_ARGV = ("claude",)
+# `--bare` is never passed, because it drops the user's hooks and skills.
+STREAM_FLAGS = (
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+    "--replay-user-messages",
+    "--permission-prompt-tool",
+    "stdio",
+)
+REQUEST_TIMEOUT = 30.0
+# Claude answers `initialize` only once its MCP servers have started.
+START_TIMEOUT = 60.0
+# How long a stopped Claude gets to finish writing its transcript before it is ended.
+STOP_GRACE = 5.0
+# Carries the board's own `PYTHONPATH` to the host, which hands it on to Claude in place of its own.
+HOST_PYTHONPATH = "PULLMAN_HOST_PYTHONPATH"
+
+# Capabilities in `system/init` the driver relies on, and what goes wrong without each.
+CAPABILITIES = {
+    "interrupt_receipt_v1": "an interrupt may never be confirmed",
+}
+
+QUESTION_TOOL = "AskUserQuestion"
+# The tools that change files, and the change each makes.
+EDIT_TOOLS = {"Edit": "update", "MultiEdit": "update", "NotebookEdit": "update", "Write": "add"}
+# The argument that best names what a tool call is about, in order of preference.
+TOOL_SUBJECTS = ("file_path", "notebook_path", "pattern", "path", "url", "query", "skill")
+
+
+def check_model(model: str | None) -> None:
+    """Raises `AgentError` unless `model` is a Claude alias or model id, or None for the default."""
+    if model and (agents.of_model(model) != agents.CLAUDE or settings.clean_model(model) != model):
+        raise AgentError(f"{model!r} is not a Claude model")
+
+
+def check_mode(mode: dict) -> dict:
+    """Returns `mode` without unset values, raising `AgentError` for a setting Claude lacks."""
+    unknown = set(mode) - {"permission_mode"}
+    if unknown:
+        raise AgentError(f"Claude has no mode setting {sorted(unknown)[0]!r}")
+    permission = mode.get("permission_mode")
+    if permission is not None and permission not in config.PERMISSION_MODES:
+        raise AgentError(f"unknown permission mode {permission!r}")
+    return {key: value for key, value in mode.items() if value is not None}
+
+
+def check_conversation(conversation: str | None) -> None:
+    if conversation and not conversations.CONVERSATION_RE.fullmatch(conversation):
+        raise AgentError(f"not a Claude conversation id: {conversation!r}")
+
+
+def _models(info: dict) -> list[dict]:
+    """Returns the models Claude's `initialize` answer offers that the board can name."""
+    offered = [m for m in info.get("models") or () if isinstance(m, dict)]
+    default = next((m.get("resolvedModel") for m in offered if m.get("value") == "default"), None)
+    found, marked = [], False
+    for model in offered:
+        value = model.get("value")
+        if not isinstance(value, str) or settings.clean_model(value) != value:
+            continue
+        is_default = not marked and default is not None and model.get("resolvedModel") == default
+        marked = marked or is_default
+        found.append(
+            {"id": value, "label": model.get("displayName") or value, "default": is_default}
+        )
+    return found
+
+
+def _text_of(content) -> str:
+    if isinstance(content, str):
+        return content
+    return "\n".join(
+        part.get("text", "")
+        for part in content or ()
+        if isinstance(part, dict) and part.get("type") == "text"
+    ).strip()
+
+
+def _exit_code(output: str) -> int | None:
+    """Reads the exit code Claude puts first in a failed command's output."""
+    head, _, _ = output.partition("\n")
+    words = head.split()
+    if len(words) == 3 and words[:2] == ["Exit", "code"] and words[2].lstrip("-").isdigit():
+        return int(words[2])
+    return None
+
+
+def _tokens(usage: dict | None) -> dict:
+    usage = usage or {}
+    cached = usage.get("cache_read_input_tokens") or 0
+    fresh = (usage.get("input_tokens") or 0) + (usage.get("cache_creation_input_tokens") or 0)
+    output = usage.get("output_tokens") or 0
+    return {
+        "input": fresh + cached,
+        "cached_input": cached,
+        "output": output,
+        "reasoning_output": (usage.get("output_tokens_details") or {}).get("thinking_tokens"),
+        "total": fresh + cached + output,
+    }
+
+
+def _reply_key(request_id) -> int | None:
+    """Returns the number of one of our control requests, or None for any other id."""
+    if isinstance(request_id, str) and request_id.startswith("pullman-"):
+        number = request_id.removeprefix("pullman-")
+        return int(number) if number.isdigit() else None
+    return None
+
+
+class ClaudeSession(Emitter):
+    """One Claude conversation in a `claude -p` child, logged per session. Runs in the host."""
+
+    agent = agents.CLAUDE
+
+    def __init__(
+        self,
+        session: str,
+        *,
+        claude: tuple[str, ...] | list[str] = CLAUDE_ARGV,
+        listener: Listener | None = None,
+        timeout: float = REQUEST_TIMEOUT,
+    ):
+        self.session = checked_session(session)
+        self.log = EventLog(log_path(session))
+        self.claude = list(claude)
+        self.listener = listener
+        self.timeout = timeout
+        self.conversation: str | None = None
+        self.turn: str | None = None
+        self.cwd: Path | None = None
+        self.model: str | None = None
+        self.mode: dict = {}
+        self.info: dict = {}
+        # Set once the child is gone, whether stopped or not.
+        self.exited = threading.Event()
+        self._state = "exited"
+        self._proc: subprocess.Popen | None = None
+        self._channel: JsonLines | None = None
+        self._replies = Replies()
+        self._pending: dict[str, dict] = {}
+        self._stderr: collections.deque[str] = collections.deque(maxlen=20)
+        self._stopping = False
+        self._interrupted = False
+        self._checked = False
+        self._cost = 0.0
+        self._message: str | None = None
+        self._blocks: dict[str, int] = {}
+        self._tools: dict[str, dict] = {}
+
+    # -- the contract ---------------------------------------------------------
+
+    def open(
+        self,
+        cwd: Path,
+        conversation: str | None = None,
+        model: str | None = None,
+        mode: dict | None = None,
+    ) -> str:
+        """Starts Claude in `cwd` on `conversation`, or on a new one, and returns its id.
+
+        A conversation Claude has no transcript of is started under that id, since Claude saves
+        a conversation only once it has had a turn.
+        """
+        if self._proc is not None:
+            raise AgentError("this session already runs Claude")
+        check_conversation(conversation)
+        check_model(model)
+        # Claude works in its process's cwd, so a missing one would start it in the host's.
+        if not Path(cwd).is_dir():
+            raise AgentError(f"{cwd} is not a directory")
+        self.mode = check_mode(mode or {})
+        self.model = model or None
+        resume = bool(conversation) and conversations.has_transcript(conversation)
+        cid = conversation or str(uuid.uuid4())
+        argv = [*self.claude, *STREAM_FLAGS, "--resume" if resume else "--session-id", cid]
+        if self.model:
+            argv += ["--model", self.model]
+        if self.mode.get("permission_mode"):
+            argv += ["--permission-mode", self.mode["permission_mode"]]
+        self.info = self._start(argv, Path(cwd))
+        self.conversation, self.cwd = cid, Path(cwd)
+        self._set_state("idle")
+        self._save()
+        return cid
+
+    def send(self, text: str, skill: str | None = None) -> None:
+        if skill:
+            text = f"/{skill} {text}".rstrip()
+        content = agents.skill_call(text, agents.CLAUDE)
+        message = {"role": "user", "content": content}
+        self._send(
+            {"type": "user", "session_id": "", "message": message, "parent_tool_use_id": None}
+        )
+
+    def steer(self, text: str) -> None:
+        """Queues `text` as the next message, which Claude takes once the running turn ends."""
+        if not self.turn:
+            raise AgentError("no turn is running to steer")
+        self.send(text)
+
+    def interrupt(self) -> None:
+        if self.turn:
+            self._interrupted = True
+            self._control({"subtype": "interrupt"})
+
+    def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
+        if decision not in DECISIONS:
+            raise AgentError(f"unknown decision {decision!r}")
+        asked = self._pending.get(request)
+        if asked is None:
+            raise AgentError("that request is no longer waiting")
+        answer = _answer(asked, decision, answers)
+        self._pending.pop(request, None)
+        response = {"subtype": "success", "request_id": request, "response": answer}
+        self._send({"type": "control_response", "response": response})
+        self._emit("approval.resolved", request=request, decision=decision)
+        self._settle()
+
+    def set_model(self, model: str | None) -> None:
+        check_model(model)
+        if self._alive():
+            self._control({"subtype": "set_model", "model": model or None})
+        self.model = model or None
+        self._save()
+
+    def set_mode(self, mode: dict) -> None:
+        mode = check_mode(mode)
+        # Claude cannot unset a running mode, so clearing it would leave the old one in force.
+        if not mode.get("permission_mode"):
+            raise AgentError("set_mode needs a permission_mode")
+        if self._alive():
+            self._control({"subtype": "set_permission_mode", "mode": mode["permission_mode"]})
+        self.mode = mode
+        self._save()
+
+    def models(self) -> list[dict]:
+        return _models(self.info)
+
+    def stop(self) -> None:
+        self._stopping = True
+        if self._alive():
+            with contextlib.suppress(AgentError):
+                self.interrupt()
+        self._close()
+        self.turn = None
+        self._set_state("exited")
+        self.exited.set()
+
+    def state(self) -> str:
+        return self._state
+
+    # -- the child ------------------------------------------------------------
+
+    def _start(self, argv: list[str], cwd: Path | None) -> dict:
+        """Starts Claude and returns its answer to `initialize`."""
+        proc = start_child(argv, cwd)
+        self._proc = proc
+        self._stderr.clear()
+        threading.Thread(target=drain, args=(proc, self._stderr), daemon=True).start()
+        self._channel = JsonLines(Pipe(proc))
+        threading.Thread(target=self._read, args=(proc, self._channel), daemon=True).start()
+        try:
+            return self._control({"subtype": "initialize", "hooks": None}, START_TIMEOUT)
+        except AgentError:
+            self._close()
+            raise
+
+    def _alive(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def _close(self) -> None:
+        proc, self._proc, self._channel = self._proc, None, None
+        self._replies.fail_all({"subtype": "error", "error": "Claude was stopped", "gone": True})
+        self._drop_pending()
+        if proc is not None:
+            end_child(proc, STOP_GRACE)
+
+    def _drop_pending(self) -> None:
+        """Logs every unanswered request as resolved, since an ended Claude cannot answer it."""
+        pending, self._pending = self._pending, {}
+        for key in pending:
+            self._emit("approval.resolved", request=key, decision=None)
+
+    def _send(self, message: dict) -> None:
+        channel = self._channel
+        if channel is None:
+            raise AgentError("Claude is not running")
+        try:
+            channel.send(json.dumps(message, separators=(",", ":")))
+        except OSError as exc:
+            raise AgentError("Claude is gone") from exc
+
+    def _control(self, request: dict, timeout: float | None = None) -> dict:
+        """Sends a control request and returns Claude's answer to it."""
+        number, waiter = self._replies.open()
+        message = {"type": "control_request", "request_id": f"pullman-{number}", "request": request}
+        try:
+            self._send(message)
+        except AgentError:
+            self._replies.drop(number)
+            raise
+        reply = self._replies.wait(number, waiter, timeout or self.timeout)
+        what = request["subtype"]
+        if reply is None:
+            raise AgentError(f"Claude did not answer {what} in time")
+        if reply.get("gone"):
+            raise AgentError(reply["error"])
+        if reply.get("subtype") != "success":
+            raise AgentError(f"Claude refused {what}: {reply.get('error') or 'no reason given'}")
+        answer = reply.get("response")
+        return answer if isinstance(answer, dict) else {}
+
+    def _read(self, proc: subprocess.Popen, channel: JsonLines) -> None:
+        while (text := channel.recv()) is not None:
+            try:
+                message = json.loads(text)
+            except ValueError:
+                continue
+            if not isinstance(message, dict):
+                continue
+            try:
+                self._on_message(message)
+            except Exception as exc:  # noqa: BLE001 - one odd message must not end the session
+                self._emit("notice", level="error", text=f"Pullman could not read Claude: {exc}")
+        if proc is not self._proc:
+            return
+        reason = last_words(proc, self._stderr, "Claude exited")
+        self._proc = self._channel = None
+        self._replies.fail_all({"subtype": "error", "error": reason, "gone": True})
+        self._drop_pending()
+        self.turn = None
+        # Before the conversation opens, the failed `initialize` reports the exit itself.
+        if self.conversation is not None:
+            if not self._stopping:
+                self._emit("notice", level="error", text=reason)
+            self._set_state("exited")
+        self.exited.set()
+
+    def _save(self) -> None:
+        if self.conversation is None:
+            return
+        save_meta(
+            self.session,
+            {
+                "agent": self.agent,
+                "conversation": self.conversation,
+                "cwd": str(self.cwd),
+                "model": self.model,
+                "mode": self.mode,
+            },
+        )
+
+    # -- translation ----------------------------------------------------------
+
+    def _settle(self) -> None:
+        """Sets the state from the open requests and the running turn."""
+        if not self._alive():
+            return
+        asks = [r.get("tool_name") == QUESTION_TOOL for r in self._pending.values()]
+        if any(asks):
+            self._set_state("waiting_input")
+        elif asks:
+            self._set_state("waiting_approval")
+        else:
+            self._set_state("working" if self.turn else "idle")
+
+    def _on_message(self, message: dict) -> None:
+        kind = message.get("type")
+        if kind == "control_response":
+            reply = message.get("response") or {}
+            key = _reply_key(reply.get("request_id"))
+            # Claude also echoes our answers to its own requests, which nobody waits on.
+            if key is not None:
+                self._replies.deliver(key, reply)
+            return
+        if kind == "control_request":
+            self._on_request(message.get("request_id"), message.get("request") or {})
+            return
+        if kind == "control_cancel_request":
+            if self._pending.pop(message.get("request_id"), None) is not None:
+                self._emit("approval.resolved", request=message["request_id"], decision=None)
+                self._settle()
+            return
+        # A subagent's own traffic stays inside its tool call.
+        if message.get("parent_tool_use_id"):
+            return
+        if kind == "system":
+            self._on_system(message)
+        elif kind == "stream_event":
+            self._on_stream(message)
+        elif kind == "assistant":
+            self._on_assistant(message.get("message") or {})
+        elif kind == "user":
+            self._on_user(message)
+        elif kind == "result":
+            self._on_result(message)
+
+    def _start_turn(self, turn: str | None) -> None:
+        if self.turn is None:
+            self.turn = turn or str(uuid.uuid4())
+            self._interrupted = False
+            self._emit("turn.start", turn=self.turn)
+            self._settle()
+
+    def _on_system(self, message: dict) -> None:
+        subtype = message.get("subtype")
+        if subtype == "init":
+            # Claude sends `init` as each turn starts, before the prompt it takes.
+            self._start_turn(message.get("uuid"))
+            if not self._checked:
+                self._checked = True
+                self._check_capabilities(message)
+        elif subtype == "compact_boundary":
+            self._emit("notice", level="info", text="Claude compacted the conversation.")
+        elif subtype == "api_retry":
+            error = message.get("error") or "the API failed"
+            self._emit("notice", level="warning", text=f"Claude is retrying: {error}")
+
+    def _check_capabilities(self, init: dict) -> None:
+        version = init.get("claude_code_version") or "this version"
+        offered = init.get("capabilities")
+        if not isinstance(offered, list):
+            text = f"Claude Code {version} lists no capabilities, so Pullman cannot check it."
+            self._emit("notice", level="warning", text=text)
+            return
+        for name, effect in CAPABILITIES.items():
+            if name not in offered:
+                text = f"Claude Code {version} lacks {name}, so {effect}."
+                self._emit("notice", level="warning", text=text)
+
+    def _on_stream(self, message: dict) -> None:
+        event = message.get("event") or {}
+        if event.get("type") == "message_start":
+            self._message = (event.get("message") or {}).get("id")
+        elif event.get("type") == "content_block_delta":
+            delta = event.get("delta") or {}
+            if delta.get("type") == "text_delta" and delta.get("text"):
+                msg = message.get("api_message_id") or self._message
+                item = f"{msg}:{event.get('index', 0)}"
+                self._emit("message.delta", turn=self.turn, item=item, text=delta["text"])
+
+    def _on_assistant(self, message: dict) -> None:
+        msg = message.get("id") or ""
+        for block in message.get("content") or ():
+            # Claude sends each block of a message on its own, in order, so a count is its index.
+            index = self._blocks.get(msg, 0)
+            self._blocks[msg] = index + 1
+            kind = block.get("type")
+            if kind == "text" and block.get("text"):
+                item = f"{msg}:{index}"
+                self._emit(
+                    "message", turn=self.turn, item=item, role="assistant", text=block["text"]
+                )
+            elif kind == "tool_use" and block.get("name") != QUESTION_TOOL:
+                tool = self._tool(block.get("name") or "", block.get("input") or {})
+                self._tools[block.get("id")] = tool
+                self._emit("tool.start", turn=self.turn, item=block.get("id"), **tool)
+
+    def _on_user(self, message: dict) -> None:
+        content = (message.get("message") or {}).get("content")
+        # Claude replays a prompt as it takes it, so a queued one shows where it ran.
+        if message.get("isReplay"):
+            self._start_turn(message.get("uuid"))
+            text = _text_of(content)
+            self._emit("message", turn=self.turn, item=message.get("uuid"), role="user", text=text)
+            return
+        for block in content if isinstance(content, list) else ():
+            if isinstance(block, dict) and block.get("type") == "tool_result":
+                self._tool_done(block, message.get("tool_result_meta") or ())
+
+    def _tool_done(self, block: dict, metas) -> None:
+        item = block.get("tool_use_id")
+        tool = self._tools.pop(item, None)
+        if tool is None:
+            return
+        meta = next((m for m in metas if isinstance(m, dict) and m.get("id") == item), {})
+        if (meta.get("permission_decision") or {}).get("decision") == "reject":
+            status = "declined"
+        else:
+            status = "failed" if block.get("is_error") else "completed"
+        fields = {**tool, "status": status}
+        if tool["kind"] == "command":
+            output = _text_of(block.get("content"))
+            fields.update(
+                exit_code=0 if status == "completed" else _exit_code(output), output=output
+            )
+        self._emit("tool.end", turn=self.turn, item=item, **fields)
+
+    def _on_result(self, message: dict) -> None:
+        failed = message.get("is_error") or message.get("subtype") != "success"
+        aborted = str(message.get("terminal_reason") or "").startswith("aborted")
+        status = "completed"
+        if failed:
+            status = "interrupted" if self._interrupted or aborted else "failed"
+        total = message.get("total_cost_usd")
+        usage: dict = {"turn": self.turn, "tokens": _tokens(message.get("usage"))}
+        if isinstance(total, (int, float)):
+            # Claude counts the cost from the process's start, so a turn's cost is the difference.
+            usage.update(cost_usd=round(total - self._cost, 8), total_cost_usd=total)
+            self._cost = total
+        windows = [m.get("contextWindow") for m in (message.get("modelUsage") or {}).values()]
+        usage["context_window"] = max((w for w in windows if isinstance(w, int)), default=None)
+        self._emit("usage", **usage)
+        error = None
+        if status == "failed":
+            errors = message.get("errors") or []
+            error = message.get("result") or (errors[0] if errors else message.get("subtype"))
+        turn, self.turn = self.turn, None
+        self._blocks.clear()
+        # The state settles first, so a reader woken by `turn.end` already sees the session idle.
+        self._settle()
+        if turn is None:
+            if error:
+                self._emit("notice", level="error", text=str(error))
+        else:
+            fields = {"turn": turn, "status": status}
+            if error:
+                fields["error"] = str(error)
+            self._emit("turn.end", **fields)
+
+    def _on_request(self, request_id, request: dict) -> None:
+        if request.get("subtype") != "can_use_tool" or not isinstance(request_id, str):
+            what = request.get("subtype")
+            error = {
+                "subtype": "error",
+                "request_id": request_id,
+                "error": f"Pullman does not handle {what}",
+            }
+            self._send({"type": "control_response", "response": error})
+            self._emit("notice", level="warning", text=f"Claude asked for {what}, declined.")
+            return
+        self._pending[request_id] = request
+        name, given = request.get("tool_name") or "", request.get("input") or {}
+        fields = {"request": request_id, "turn": self.turn, "item": request.get("tool_use_id")}
+        if name == QUESTION_TOOL:
+            questions = [
+                {
+                    "id": q.get("question"),
+                    "header": q.get("header"),
+                    "question": q.get("question"),
+                    "options": [o.get("label") for o in q.get("options") or ()],
+                    "other": True,
+                    "secret": False,
+                    "multiple": bool(q.get("multiSelect")),
+                }
+                for q in given.get("questions") or ()
+            ]
+            title = questions[0]["header"] if questions else ""
+            fields.update(kind="question", title=title, questions=questions)
+            fields["choices"] = ["accept", "decline"]
+        else:
+            tool = self._tool(name, given)
+            kind = tool["kind"] if tool["kind"] in ("command", "file_change") else "permissions"
+            fields.update(tool, kind=kind)
+            if kind == "permissions":
+                fields["permissions"] = {"tool": name, "input": given}
+            offers_session = bool(_session_rules(request))
+            fields["choices"] = [d for d in DECISIONS if offers_session or d != "accept_session"]
+        reason = request.get("decision_reason") or request.get("description")
+        if reason:
+            fields["reason"] = str(reason)
+        self._emit("approval.request", **fields)
+        self._settle()
+
+    def _tool(self, name: str, given: dict) -> dict:
+        """Returns a tool call's `kind`, `title` and details."""
+        if name == "Bash":
+            return {"kind": "command", "title": given.get("command") or "", "cwd": str(self.cwd)}
+        if name in EDIT_TOOLS:
+            path = given.get("file_path") or given.get("notebook_path") or ""
+            change = EDIT_TOOLS[name]
+            if change == "add" and self.cwd and path and (self.cwd / path).exists():
+                change = "update"
+            return {
+                "kind": "file_change",
+                "title": path,
+                "changes": [{"path": path, "change": change}],
+            }
+        if name.startswith("mcp__"):
+            _, server, tool = (name.split("__", 2) + ["", ""])[:3]
+            return {"kind": "mcp", "title": f"{server}/{tool}"}
+        if name in ("WebSearch", "WebFetch"):
+            return {"kind": "web_search", "title": given.get("query") or given.get("url") or ""}
+        if name in ("Task", "Agent"):
+            return {"kind": "agent", "title": given.get("description") or name}
+        subject = next((given[k] for k in TOOL_SUBJECTS if isinstance(given.get(k), str)), "")
+        return {"kind": "tool", "title": f"{name} {subject}".strip()}
+
+
+def _session_rules(request: dict) -> list[dict]:
+    """Returns the rules Claude suggests to allow a tool for the rest of the session.
+
+    Only rules and directories are taken, never a change of permission mode, and they are kept
+    to the session rather than written to a settings file.
+    """
+    return [
+        {**rule, "destination": "session"}
+        for rule in request.get("permission_suggestions") or ()
+        if isinstance(rule, dict) and rule.get("type") in ("addRules", "addDirectories")
+    ]
+
+
+def _answer(request: dict, decision: str, answers: dict | None) -> dict:
+    """Returns the `can_use_tool` answer Claude expects for `decision`."""
+    given = request.get("input") or {}
+    accepted = decision in ("accept", "accept_session")
+    if request.get("tool_name") == QUESTION_TOOL:
+        if not accepted:
+            return {"behavior": "deny", "message": "The user declined to answer."}
+        if not isinstance(answers, dict) or not answers:
+            raise AgentError("an answer to a question needs answers")
+        picked = {
+            str(key): value if isinstance(value, str) else ", ".join(map(str, value))
+            for key, value in answers.items()
+        }
+        return {"behavior": "allow", "updatedInput": {**given, "answers": picked}}
+    if decision == "accept":
+        return {"behavior": "allow", "updatedInput": given}
+    if decision == "accept_session":
+        rules = _session_rules(request)
+        if not rules:
+            raise AgentError("Claude offers no rule to allow this for the session")
+        return {"behavior": "allow", "updatedInput": given, "updatedPermissions": rules}
+    if decision == "decline":
+        return {"behavior": "deny", "message": "The user declined this."}
+    return {"behavior": "deny", "message": "The user declined this and stopped.", "interrupt": True}
+
+
+def list_models(claude: list[str], timeout: float = START_TIMEOUT) -> list[dict]:
+    """Starts Claude only to ask it for its models, saving no conversation."""
+    proc = start_child([*claude, *STREAM_FLAGS, "--no-session-persistence"], None)
+    stderr: collections.deque[str] = collections.deque(maxlen=20)
+    threading.Thread(target=drain, args=(proc, stderr), daemon=True).start()
+    pipe = Pipe(proc)
+    deadline = time.monotonic() + timeout
+    request = {"subtype": "initialize", "hooks": None}
+    try:
+        line = {"type": "control_request", "request_id": "pullman-models", "request": request}
+        JsonLines(pipe).send(json.dumps(line))
+        while True:
+            message = json.loads(pipe.until(b"\n", deadline))
+            if not isinstance(message, dict) or message.get("type") != "control_response":
+                continue
+            reply = message.get("response") or {}
+            if reply.get("request_id") == "pullman-models":
+                break
+    except TimeoutError:
+        raise AgentError("Claude did not list its models in time") from None
+    except (EOFError, OSError, ValueError):
+        raise AgentError(
+            last_words(proc, stderr, "Claude exited before listing its models")
+        ) from None
+    finally:
+        end_child(proc)
+    if reply.get("subtype") != "success":
+        raise AgentError(f"Claude refused to list its models: {reply.get('error')}")
+    return _models(reply.get("response") or {})
+
+
+class ClaudeDriver:
+    """The board's handle on one Claude session, whose conversation runs in its host process."""
+
+    agent = agents.CLAUDE
+
+    def __init__(
+        self,
+        session: str,
+        *,
+        claude: tuple[str, ...] | list[str] = CLAUDE_ARGV,
+        host_argv: list[str] | None = None,
+        listener: Listener | None = None,
+        timeout: float = REQUEST_TIMEOUT,
+    ):
+        self.session = checked_session(session)
+        self.claude = list(claude)
+        self.host_argv = list(host_argv or [sys.executable, "-m", f"{__package__}.agenthost"])
+        self.listener = listener
+        self.timeout = timeout
+        self.conversation: str | None = None
+        self._state = "exited"
+        self._info: dict = {}
+        self._sock: socket.socket | None = None
+        self._write_lock = threading.Lock()
+        self._replies = Replies()
+
+    @classmethod
+    def reattach(cls, session: str, **kwargs) -> ClaudeDriver:
+        """Joins the host `session` still runs, or resumes its conversation in a new host."""
+        meta = load_meta(session)
+        if meta.get("agent") != agents.CLAUDE or not meta.get("conversation"):
+            raise AgentError(f"{session} holds no Claude conversation to reattach to")
+        driver = cls(session, **kwargs)
+        driver.open(Path(meta["cwd"]), meta["conversation"], meta.get("model"), meta.get("mode"))
+        return driver
+
+    # -- the contract ---------------------------------------------------------
+
+    def open(
+        self,
+        cwd: Path,
+        conversation: str | None = None,
+        model: str | None = None,
+        mode: dict | None = None,
+    ) -> str:
+        check_conversation(conversation)
+        check_model(model)
+        wanted = check_mode(mode or {})
+        if self._attach():
+            if conversation and conversation != self.conversation:
+                raise AgentError(f"{self.session} already holds {self.conversation}, stop it first")
+            if model and model != self._info.get("model"):
+                self.set_model(model)
+            if wanted and wanted != self._info.get("mode"):
+                self.set_mode(wanted)
+            return self.conversation or ""
+        self._start_host(Path(cwd), conversation, model, mode)
+        if not self._attach():
+            raise AgentError("the Claude host started but cannot be reached")
+        return self.conversation or ""
+
+    def send(self, text: str, skill: str | None = None) -> None:
+        self._call("send", text=text, skill=skill)
+
+    def steer(self, text: str) -> None:
+        self._call("steer", text=text)
+
+    def interrupt(self) -> None:
+        self._call("interrupt")
+
+    def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
+        self._call("approve", request=request, decision=decision, answers=answers)
+
+    def set_model(self, model: str | None) -> None:
+        check_model(model)
+        self._call("set_model", model=model)
+
+    def set_mode(self, mode: dict) -> None:
+        check_mode(mode)
+        self._call("set_mode", mode=mode)
+
+    def models(self) -> list[dict]:
+        if self._sock is not None:
+            return self._call("models")
+        return list_models(self.claude, self.timeout)
+
+    def detach(self) -> None:
+        sock, self._sock = self._sock, None
+        if sock is not None:
+            # `close` alone waits for the reader's `makefile`, so the host would go on sending.
+            with contextlib.suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+            sock.close()
+        self._replies.fail_all({"error": "detached from the Claude host"})
+
+    def stop(self) -> None:
+        if self._sock is not None or self._attach():
+            with contextlib.suppress(AgentError):
+                self._call("stop")
+        self.detach()
+        self._state = "exited"
+
+    def history(self, after: int = 0) -> list[dict]:
+        return read_events(log_path(self.session), after)
+
+    def state(self) -> str:
+        return self._state
+
+    # -- the host -------------------------------------------------------------
+
+    def _start_host(
+        self, cwd: Path, conversation: str | None, model: str | None, mode: dict | None
+    ) -> None:
+        """Starts the session's host and waits until it runs Claude or says why it cannot."""
+        sock_path = socket_path(self.session)
+        sock_path.parent.mkdir(parents=True, exist_ok=True)
+        argv = [
+            *self.host_argv,
+            *("--state-dir", str(todos.state_dir().absolute()), "--session", self.session),
+            *("--cwd", str(cwd.absolute()), "--claude", json.dumps(self.claude)),
+            *("--timeout", str(self.timeout)),
+        ]
+        if conversation:
+            argv += ["--conversation", conversation]
+        if model:
+            argv += ["--model", model]
+        if mode:
+            argv += ["--mode", json.dumps(mode)]
+        env = dict(os.environ)
+        env[HOST_PYTHONPATH] = env.get("PYTHONPATH", "")
+        # The host imports this package, wherever the board runs it from.
+        root = str(Path(__file__).resolve().parent.parent)
+        env["PYTHONPATH"] = os.pathsep.join(p for p in (root, env[HOST_PYTHONPATH]) if p)
+        with open(sock_path.with_suffix(".host.log"), "ab") as errors:
+            try:
+                proc = subprocess.Popen(  # noqa: S603 - argv chosen by the board, never the page
+                    argv,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=errors,
+                    # `python -m` puts its cwd ahead of `PYTHONPATH`, so a `pullman/` folder in
+                    # the session's directory would replace the board's package in the host.
+                    cwd=sock_path.parent,
+                    env=env,
+                    start_new_session=True,
+                )
+            except OSError as exc:
+                raise AgentError(f"could not start the Claude host: {exc.strerror or exc}") from exc
+        # Reaps the host whenever it exits, so it never lingers as a zombie of the board.
+        threading.Thread(target=proc.wait, daemon=True).start()
+        try:
+            said = _first_line(proc.stdout, START_TIMEOUT + self.timeout)
+        finally:
+            proc.stdout.close()
+        if said.startswith("ready "):
+            return
+        if said:
+            raise AgentError(said.removeprefix("error: "))
+        proc.kill()
+        raise AgentError("the Claude host did not start in time")
+
+    def _attach(self) -> bool:
+        """Connects to the session's host. False when no host runs."""
+        if self._sock is not None:
+            return True
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.connect(str(socket_path(self.session)))
+        except OSError:
+            sock.close()
+            return False
+        self._sock = sock
+        threading.Thread(target=self._read, args=(sock,), daemon=True).start()
+
+        def take_state(reply: dict) -> None:
+            # Runs on the reader thread, so a `state` event that follows the answer wins.
+            result = reply.get("result")
+            if isinstance(result, dict):
+                self._state = result.get("state") or "exited"
+
+        try:
+            info = self._call("attach", on_reply=take_state)
+        except AgentError:
+            self.detach()
+            return False
+        self._info = info
+        self.conversation = info.get("conversation")
+        return True
+
+    def _call(self, command: str, on_reply=None, **args):
+        """Sends `command` to the host and returns its answer. A refusal raises `AgentError`."""
+        sock = self._sock
+        if sock is None:
+            raise AgentError("no conversation is open")
+        number, waiter = self._replies.open(on_reply)
+        line = json.dumps({"id": number, "command": command, **args}) + "\n"
+        try:
+            with self._write_lock:
+                sock.sendall(line.encode())
+        except OSError as exc:
+            self._replies.drop(number)
+            raise AgentError("the Claude host is gone") from exc
+        # The host waits on Claude for up to `timeout` itself, and `stop` waits for it to exit.
+        reply = self._replies.wait(number, waiter, 2 * self.timeout + STOP_GRACE)
+        if reply is None:
+            raise AgentError(f"the Claude host did not answer {command} in time")
+        if "error" in reply:
+            raise AgentError(str(reply["error"]))
+        return reply.get("result")
+
+    def _read(self, sock: socket.socket) -> None:
+        with sock.makefile("rb") as lines:
+            try:
+                for line in lines:
+                    try:
+                        message = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(message, dict):
+                        self._on_message(sock, message)
+            except OSError:
+                pass
+        if sock is self._sock:
+            # The host closes a connection only as it exits.
+            self._sock = None
+            self._replies.fail_all({"error": "the Claude host exited"})
+            self._state = "exited"
+
+    def _on_message(self, sock: socket.socket, message: dict) -> None:
+        if sock is not self._sock:
+            # A line still in flight on a connection `detach` dropped.
+            return
+        event = message.get("event")
+        if isinstance(event, dict):
+            if event.get("type") == "state":
+                self._state = event.get("state") or self._state
+            if self.listener is not None:
+                # A listener's failure is its own.
+                with contextlib.suppress(Exception):
+                    self.listener(event)
+        elif "id" in message:
+            self._replies.deliver(message["id"], message)
+
+
+def _first_line(stream, timeout: float) -> str:
+    """Returns the first line `stream` gives within `timeout`, or what came before it ends."""
+    deadline = time.monotonic() + timeout
+    fd, data = stream.fileno(), b""
+    while b"\n" not in data:
+        left = deadline - time.monotonic()
+        if left <= 0 or not select.select([fd], [], [], left)[0]:
+            break
+        chunk = os.read(fd, 4096)
+        if not chunk:
+            break
+        data += chunk
+    return data.decode(errors="replace").partition("\n")[0].strip()

@@ -2,7 +2,7 @@
 
 A second way to show a session (issue #61): the board drives the agent through its programmatic interface and draws the conversation itself, instead of showing the agent's terminal. This document is the contract between the board and the page for that view. One contract covers both agents, so the page never needs to know which one it talks to, except where the agents really differ (see the end).
 
-The code is `pullman/agent_driver.py` (the `AgentDriver` protocol, the names below, the event log) and `pullman/codex_driver.py` (the Codex driver). Nothing is wired into the page or the settings yet.
+The code is `pullman/agent_driver.py` (the `AgentDriver` protocol, the names below, the event log), `pullman/codex_driver.py` (the Codex driver), `pullman/claude_driver.py` (the Claude driver) and `pullman/agenthost.py` (the host process a Claude conversation runs in). Nothing is wired into the page or the settings yet.
 
 ## Events to the page
 
@@ -43,7 +43,7 @@ The states are:
 
 Tool kinds are `command` (details `cwd`, and on `tool.end` also `exit_code` and `output`), `file_change` (details `changes`, each `{path, change}`), `mcp`, `tool`, `web_search`, `agent` and `image`.
 
-Approval kinds are `command` (details `cwd`), `file_change` (detail `grant_root`), `permissions` (detail `permissions`, as the agent asked for them) and `question` (detail `questions`, each `{id, header, question, options, other, secret}`). `choices` lists the decisions the agent offers, from `accept`, `accept_session`, `decline` and `cancel`.
+Approval kinds are `command` (details `cwd`), `file_change` (detail `grant_root` from Codex, `changes` from Claude), `permissions` (detail `permissions`, as the agent asked for them) and `question` (detail `questions`, each `{id, header, question, options, other, secret}`, and `multiple` from Claude when more than one option may be picked). `choices` lists the decisions the agent offers, from `accept`, `accept_session`, `decline` and `cancel`.
 
 ## Commands from the page
 
@@ -58,7 +58,7 @@ Each command is one JSON object with `command` naming it. `dispatch` in `agent_d
 | `approve` | `request`, `decision`, `answers`? | Answers an `approval.request` with `accept`, `accept_session`, `decline` or `cancel`. A question takes `answers` as `{question id: answer or list of answers}`. |
 | `set_model` | `model` | Picks the model for the next turn, as the board names models (`codex`, `codex:<model>`, or a Claude model). |
 | `set_mode` | `mode` | Changes how the agent asks for permission, from the next turn on (see below). |
-| `detach` | | Stops listening and leaves the conversation where it is. The next `open` of the session reattaches. A Codex session on its own private app-server has no daemon to keep the conversation, so its process ends, a running turn is lost and the state becomes `exited`. |
+| `detach` | | Stops listening and leaves the conversation where it is. The next `open` of the session reattaches. A Codex session on its own private app-server has no daemon to keep the conversation, so its process ends, a running turn is lost and the state becomes `exited`. A Claude session goes on in its host. |
 | `stop` | | Ends the conversation's process. The state becomes `exited`. |
 | `history` | `after`? | Answers the logged events whose `seq` is above `after`. |
 
@@ -66,19 +66,21 @@ Each command is one JSON object with `command` naming it. `dispatch` in `agent_d
 
 The contract keeps these differences instead of hiding them:
 
-- **Usage.** Claude reports a cost per turn (`usage` with `cost_usd`, step 3). Codex reports token counts (`tokens`, `last`, `context_window`) and the plan's limits (`limits`, with `plan` and `primary` and `secondary` windows of `used_percent`, `window_minutes` and `resets_at`).
-- **Modes.** Claude has permission modes (`mode` as `{"permission_mode": ...}`, step 3). Codex has an approval policy and a sandbox: `{"approval_policy": "untrusted" | "on-request" | "never", "sandbox": "read-only" | "workspace-write" | "danger-full-access"}`. The board's prompts setting maps to these when it opens a conversation.
-- **Steering.** Codex adds `steer` text to the running turn. Claude queues it as the next message.
+- **Usage.** Claude reports one `usage` per turn with what the turn cost (`cost_usd`), the conversation's cost since its process started (`total_cost_usd`), the turn's `tokens` and the model's `context_window`. Codex reports token counts (`tokens`, `last`, `context_window`) and the plan's limits (`limits`, with `plan` and `primary` and `secondary` windows of `used_percent`, `window_minutes` and `resets_at`).
+- **Modes.** Claude has permission modes: `{"permission_mode": "default" | "acceptEdits" | "plan" | "auto" | "dontAsk" | "bypassPermissions"}`. Codex has an approval policy and a sandbox: `{"approval_policy": "untrusted" | "on-request" | "never", "sandbox": "read-only" | "workspace-write" | "danger-full-access"}`. The board's prompts setting maps to these when it opens a conversation. Claude's `set_mode` needs a `permission_mode`, since a running Claude cannot drop its mode.
+- **Steering.** Codex adds `steer` text to the running turn. Claude queues it as the next message, and its `message` is logged when Claude takes it, in the turn that runs it. Both refuse a `steer` while no turn runs.
 
 ## The event log
 
 Every event is appended to `agents/<session>.ndjson` in the board's state directory before the page sees it, one JSON object per line. The log is the history: `history` reads it, and a board that restarts opens the same file and keeps numbering after its last `seq`. A line cut short by a crash is skipped, and the next event starts on a line of its own.
 
-Beside the log, `agents/<session>.json` records what a reattach needs: the agent, its conversation id, the directory, the model and the mode. `CodexDriver.reattach(session)` reads it and resumes the conversation.
+Beside the log, `agents/<session>.json` records what a reattach needs: the agent, its conversation id, the directory, the model and the mode. `CodexDriver.reattach(session)` and `ClaudeDriver.reattach(session)` read it and resume the conversation.
 
 While no board listened, the conversation may have gone on, for example in Codex's own terminal. On reattach, the driver logs every finished message and tool call of the turns the log never saw end, and the end of each such turn that has finished, all marked `backfill: true`. Any of these that also arrives live while the history is read is logged once, without the mark. A turn ended this way is not read again on the next reattach. Deltas from that time are not recovered. Opening a conversation the log has never seen replays its recent turns the same way.
 
 Codex saves a conversation only once it has had a turn, so one opened and left without a prompt cannot be resumed.
+
+A Claude conversation is logged by its host, which runs on while no board listens, so nothing is missed and there is no backfill. A conversation that went on in Claude's terminal while no host ran is not read back yet.
 
 ## Codex
 
@@ -115,3 +117,40 @@ Any other request Codex sends (`item/tool/call`, `mcpServer/elicitation/request`
 - `models.ndjson`: a model list over two pages, and a resume Codex refuses.
 
 `tests/board-agent-driver-test.sh` checks every fixture message against the schema the installed Codex generates (`codex app-server generate-json-schema`), so a protocol change shows up as a failing test rather than a broken view. It then drives `CodexDriver` against `tests/fixtures/codex-app-server.py`, a stand-in app-server that replays a fixture, so the tests need neither Codex nor a network.
+
+## Claude
+
+A Claude conversation runs in a host process per session, `python3 -m pullman.agenthost`, so it outlives the board. The board puts its package root on the host's `PYTHONPATH`, and the host gives Claude the board's own `PYTHONPATH` back, so Claude's commands see the same environment as a terminal session. The host runs `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --permission-prompt-tool stdio`, with `--session-id` for a new conversation or `--resume`, and `--model` and `--permission-mode` when set. `--bare` is never passed, since it drops the user's hooks and skills. A conversation Claude has no transcript of yet is started under its id, since Claude saves a conversation only once it has had a turn.
+
+The host writes the event log itself and serves `agents/<session>.sock` in the state directory. `agents/<session>.lock` keeps a second host off the session, and the host's own errors go to `agents/<session>.host.log`. It prints `ready <conversation>` or `error: <reason>` once, and exits when Claude does. `ClaudeDriver` is the board's side: `open` joins the host that runs, or starts one, and every command goes over the socket. On the socket each message is one JSON object per line: `{"id", "command", ...}` from the board, `{"id", "result"}` or `{"id", "error"}` back, and `{"event": ...}` for each event once the board has sent `attach`.
+
+| Claude message | Contract |
+| --- | --- |
+| `control_request` `initialize` | sent on starting, answered with the models and the version |
+| a `user` line | `send`, and `steer` while a turn runs |
+| `control_request` `interrupt`, `set_model`, `set_permission_mode` | `interrupt`, `set_model`, `set_mode` |
+| closing stdin | `stop` |
+| `system/init` | `turn.start`, since Claude sends it as each turn begins. Its `uuid` is the turn's id. The first is checked for `capabilities`. |
+| a replayed `user` message (`isReplay`) | `message` with role `user` |
+| `stream_event` text deltas | `message.delta`, with the item `<message id>:<block index>` |
+| `assistant` text blocks | `message` with role `assistant` |
+| `assistant` `tool_use` blocks, `user` `tool_result` blocks | `tool.start`, `tool.end` (`declined` when the person refused it) |
+| `control_request` `can_use_tool` | `approval.request`, answered by `approve` with a `control_response` |
+| `control_cancel_request` | `approval.resolved` with no decision |
+| `result` | `usage`, then `turn.end` |
+| `system/compact_boundary`, `system/api_retry` | `notice` |
+
+The state comes from the stream: a turn running is `working`, an open question is `waiting_input`, any other open request is `waiting_approval`, and the end of a turn is `idle`. `AskUserQuestion` reaches the board as an approval of kind `question` rather than as a tool call. Its answer goes back as the tool's input with `answers`, keyed by the question's text. `accept_session` allows the tool with the rules Claude suggests, kept to the session, and `cancel` refuses it and stops the turn. Any other request Claude sends is refused with an error and a `notice`.
+
+The control protocol is not documented as public. The first `system/init` lists Claude's `capabilities`, and a `notice` names any the driver relies on that this Claude lacks.
+
+### Fixtures
+
+`tests/fixtures/claude-stream/` holds exchanges recorded from Claude Code 2.1.339 with the haiku model in an empty directory, with ids, paths and the account replaced and the lists trimmed. Each line is `{"dir": "in" | "out", "msg": ...}`: `in` is what Claude sends, `out` what the host sends.
+
+- `turn.ndjson`: a new conversation with two turns, a command approved and a command declined.
+- `ask.ndjson`: a question answered.
+- `interrupt.ndjson`: `set_model`, `set_permission_mode`, a message queued while a turn runs, an interrupt, and the queued message running next.
+- `resume.ndjson`: resuming the conversation from `turn.ndjson` for one more turn.
+
+`tests/fixtures/claude-stream.py` is a stand-in `claude` that replays one of them. It can also refuse a resume, die once its script ends, leave out a capability or send a request the host does not handle.
