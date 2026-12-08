@@ -387,7 +387,7 @@ OUT=$(py <<'PY'
 import json, os, pathlib, sys
 import pullman.actions.common
 import pullman.actions.pr_sessions
-from pullman import actions, config, sessions, state, trunkred
+from pullman import actions, config, drivers, sessions, state, trunkred
 from pullman.snapshot import Board
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-c")
@@ -402,6 +402,7 @@ def pull(n, stop, named, at):
 pulls = [pull(1, "base-broken", ["ios-a"], 100.0), pull(2, "base-broken", [], 200.0),
          pull(3, "ready", [], 300.0)]
 board.snapshot = lambda **_: {"pulls": pulls}
+board.drivers = drivers.Drivers()
 
 class Engine:
     def available(self): return True
@@ -410,11 +411,12 @@ class Engine:
     def screen(self, name): return "⏺ busy"
     def silent_for(self, name): return 0.0
 
-started, refuse = [], {"on": False}
-def fake_start(root, payload, cwd=None, pulls=None, **_):
+started, refuse, seen_drivers = [], {"on": False}, []
+def fake_start(root, payload, cwd=None, pulls=None, **kw):
     if refuse["on"]:
         raise actions.common.ActionError("#2's review session is already in that worktree", 409)
     started.append((payload["pr"], payload["action"], str(cwd)))
+    seen_drivers.append(kw.get("drivers") is board.drivers)
 actions.pr_sessions.session_action = fake_start
 
 t = 2_000_000.0
@@ -425,6 +427,7 @@ print("held", started, sorted(s["cards"]["waiting"]))
 claims("ios-b")
 s = trunkred.supervise(board, engine=Engine(), now=t + 30)
 print("named-fixed", started, sorted(s["cards"]["waiting"]))
+print("drivers", seen_drivers)
 
 refuse["on"] = True
 claims()
@@ -446,6 +449,7 @@ PY
 )
 expect "held [] ['1', '2']" "nothing restarts while a card's claims are open, and an unnamed stop waits on every claim"
 expect "named-fixed [('1', 'converge', '$WORK')] ['2']" "a card is restarted through the converge action in its worktree once its own claims are fixed"
+expect "drivers [True]" "with the board's drivers, so it sees and replaces the agent-view sessions in that worktree"
 expect "refused [('1', 'converge', '$WORK')] ['2']" "a restart the action refuses is not counted"
 expect "retried [('1', 'converge', '$WORK'), ('2', 'converge', '$WORK')]" "so it is tried again on the next sweep"
 expect "once [('1', 'converge', '$WORK'), ('2', 'converge', '$WORK')]" "and each stop is restarted exactly once, never in a loop"
