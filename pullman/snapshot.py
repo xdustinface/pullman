@@ -958,6 +958,7 @@ class Board:
             "session": sessions.fixed_name(sessions.COORD_KIND),
             "supervisor": self.coordinator_status,
             "report": coordinator.read_report(),
+            "merge": self.cfg.coordinator.merge,
         }
 
     def _todos_view(self) -> list[dict]:

@@ -368,7 +368,8 @@ class CoordinatorConfig:
 
     Every `health_every_minutes` the board checks memory pressure, swap past `swap_alarm_gb`
     and free disk under `disk_alarm_gb`, and hands an alarm to the session once. A wake after
-    the conversation passes `fresh_above_tokens` starts a fresh one.
+    the conversation passes `fresh_above_tokens` starts a fresh one. `merge` lets the
+    session merge what the board's merge queue holds, instead of leaving it to the operator.
     """
 
     every_minutes: float = 30.0
@@ -378,6 +379,7 @@ class CoordinatorConfig:
     swap_alarm_gb: float = 16.0
     disk_alarm_gb: float = 50.0
     fresh_above_tokens: float = 200_000.0
+    merge: bool = False
 
 
 # The PR buttons that type a command into the pull request's session. A button
@@ -1310,6 +1312,9 @@ def _coordinator(table: object) -> CoordinatorConfig | None:
     model = table.get("model")
     if model is not None and (not isinstance(model, str) or not model):
         raise ConfigError("[coordinator] model must name a model")
+    merge = table.get("merge", False)
+    if not isinstance(merge, bool):
+        raise ConfigError("[coordinator] merge must be true or false")
     numbers = {}
     for key, default in (
         ("every_minutes", 30.0),
@@ -1327,7 +1332,7 @@ def _coordinator(table: object) -> CoordinatorConfig | None:
             raise ConfigError(f"[coordinator] {key} must be above zero")
     if numbers["heartbeat_minutes"] < numbers["every_minutes"]:
         raise ConfigError("[coordinator] needs every_minutes <= heartbeat_minutes")
-    return CoordinatorConfig(model=model, **numbers)
+    return CoordinatorConfig(model=model, merge=merge, **numbers)
 
 
 def _processes(table: object) -> ProcessConfig | None:

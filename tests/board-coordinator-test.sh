@@ -40,13 +40,17 @@ for extra, label in (("[coordinator]\nevery_minutes = 0", "zero"),
                      ("[coordinator]\nevery_minutes = 30\nheartbeat_minutes = 10", "inverted"),
                      ("[coordinator]\nmodel = 3", "model"),
                      ("[coordinator]\ndisk_alarm_gb = 0", "health"),
-                     ("[coordinator]\nfresh_above_tokens = 0", "fresh")):
+                     ("[coordinator]\nfresh_above_tokens = 0", "fresh"),
+                     ("[coordinator]\nmerge = \"yes\"", "merge")):
     (work / "board.toml").write_text((work / "board.toml").read_text().split("[coordinator]")[0] + extra)
     try:
         config.load(str(work / "board.toml"))
         print(label, "accepted")
     except config.ConfigError:
         print(label, "refused")
+for extra in ("[coordinator]\nenabled = true", "[coordinator]\nmerge = true"):
+    (work / "board.toml").write_text((work / "board.toml").read_text().split("[coordinator]")[0] + extra)
+    print("merge", config.load(str(work / "board.toml")).coordinator.merge)
 PY
 )
 expect "absent None" "a board whose config never asked has no coordinator"
@@ -55,6 +59,9 @@ expect "inverted refused" "and so is a heartbeat shorter than the cadence"
 expect "model refused" "and a model that names nothing"
 expect "health refused" "and a machine threshold of nothing"
 expect "fresh refused" "and a context limit of nothing"
+expect "merge refused" "and a merge switch that is not true or false"
+expect "merge False" "merging is off unless asked for"
+expect "merge True" "and on when asked for"
 
 echo "== one line per pull request =="
 OUT=$(py <<'PY'
@@ -459,5 +466,19 @@ print("Your session name: rocket-coordinator." in coordinator.launch_message({},
 PY
 )
 [ "$OUT" = True ] && pass "the coordinator is told its own session name" || fail "coordinator name: $OUT"
+
+# Every pass carries the merge switch, so turning it off holds the very next pass back.
+OUT=$(py <<'PY'
+import pathlib, sys
+from pullman import coordinator, state
+state.adopt(pathlib.Path(sys.argv[1]) / "state-merge")
+for merge in (False, True):
+    launch = coordinator.MERGING in coordinator.launch_message({}, pathlib.Path("/x"), merge=merge)
+    passed = coordinator.MERGING in coordinator.pass_message(["#1 @abc merge-ready"], 1, merge=merge)
+    print("merging", merge, launch, passed)
+PY
+)
+expect "merging False False False" "a pass is never told merging is on while it is off"
+expect "merging True True True" "and the launch and every pass are told while it is on"
 
 finish
