@@ -3,16 +3,15 @@
 # Block until a backgrounded converge command reports its exit code, for at most
 # one foreground Bash call.
 #
-#   bash converge-wait.sh <the .output file the background task reported>
+#   bash converge-wait <the .output file the background task reported>
 #
 # A converge agent backgrounds a long command as
 # `{ <command>; echo "__CONVERGE_RC=$?"; }` and must then wait for it within the
 # same turn, because ending the turn kills the command and no notification ever
 # reaches a workflow subagent. The wait lives here rather than as a loop typed
-# into the Bash call: Patchly's lane guard bans a command line holding a loop, a
-# `sleep` and a word like `tail` or `top`, and an agent reading the output in the
-# same call, or a worktree path containing such a word, supplies that word. The
-# guard never sees inside this script, exactly as with `gate.sh wait`.
+# into the Bash call, because a repository's command guard may ban a command line
+# holding a loop, a `sleep` and a word like `tail` or `top`. The guard never sees
+# inside this script.
 #
 # Prints exactly one line:
 #   __CONVERGE_RC=<n>             the command finished with exit code n
@@ -26,7 +25,7 @@
 
 set -uo pipefail
 
-[ $# -eq 1 ] && [ -n "$1" ] || { echo "usage: converge-wait.sh <output-file>" >&2; exit 2; }
+[ $# -eq 1 ] && [ -n "$1" ] || { echo "usage: converge-wait <output-file>" >&2; exit 2; }
 out=$1
 
 # Under the five-minute prompt cache, so the caller's next call after each wake-up
