@@ -43,7 +43,8 @@ def add_config_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--config",
         help="path to a config file (default: $PULLMAN_CONFIG, then .pullman.toml at the repo "
-        "root, then ~/.config/pullman/<repo>.toml)",
+        "root, then ~/.config/pullman/<repo>.toml). A personal ~/.config/pullman/<name>.toml "
+        "is merged over a project file or this one",
     )
     parser.add_argument(
         "--state-dir",
@@ -282,6 +283,7 @@ def doctor(args: argparse.Namespace) -> int:
     if args.json:
         report = {
             "config": str(cfg.source) if cfg.source else None,
+            "sources": [str(path) for path in cfg.sources],
             "name": cfg.name,
             "repo_root": str(cfg.repo_root),
             "state_dir": str(state_dir),
@@ -291,7 +293,8 @@ def doctor(args: argparse.Namespace) -> int:
         }
         print(json.dumps(report, indent=2))
     else:
-        print(f"config     {cfg.source}")
+        for i, path in enumerate(cfg.sources):
+            print(f"{'config' if i == 0 else 'overlay':<10} {path}")
         print(f"board      {cfg.name}, state in {state_dir}")
         for check in checks:
             line = f"{check['state']:<7}  {check['name']:<14} {check['detail']}"
