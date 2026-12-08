@@ -550,7 +550,12 @@ class BoardHandler(BaseHTTPRequestHandler):
         cfg = board.cfg.appruns
         if cfg is None:
             raise ActionError("the app runner is not configured", 409)
-        result = start_run(cfg, board.cfg.repo_root, payload)
+        # Held so a restart cannot exec while the previous run is waited out, which
+        # would drop this run unstarted.
+        with self.server.restart_lock:
+            if self.server.restart is not None:
+                raise ActionError("the board is restarting. Run it again once it is back", 409)
+            result = start_run(cfg, board.cfg.repo_root, payload)
         # The run writes its first status at once, so the next poll shows it starting.
         board.cache.expire("appruns")
         self._reply(
