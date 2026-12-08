@@ -166,7 +166,7 @@ The daemon reports a subagent's thread only to the connection that spawned it. S
 - `reattach-subagent.ndjson`: built from the messages of `resume.ndjson` and `subagent.ndjson`. A reattach during a turn with one subagent that finished unheard and one still running, then a subagent spawned through the collab tool and a wait that reads its answer.
 - `skills.ndjson`: recorded from Codex 0.174, the skills of a new thread's directory, then a repo skill added and the list read again after `skills/changed`. A disabled skill and a name listed twice are made up.
 
-The other fixtures were recorded before the driver asked for skills, so the stand-in app-server refuses a `skills/list` its script does not expect, as a Codex without it would.
+The other fixtures were made before the driver asked for skills, so the stand-in app-server refuses a `skills/list` its script does not expect, as a Codex without it would.
 
 `tests/board-agent-driver-test.sh` checks every fixture message against the schema the installed Codex generates (`codex app-server generate-json-schema`), so a protocol change shows up as a failing test rather than a broken view. It then drives `CodexDriver` against `tests/fixtures/codex-app-server.py`, a stand-in app-server that replays a fixture, so the tests need neither Codex nor a network.
 
