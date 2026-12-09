@@ -13,10 +13,9 @@ import re
 import subprocess
 import threading
 import time
-from datetime import datetime
 from pathlib import Path
 
-from . import agents, attention, sessions, todos
+from . import agents, attention, conversations, sessions, todos
 from .agent_driver import BUSY_STATES, is_number, last_turn
 from .providers import write_json
 from .providers.processes import subtree_pids
@@ -446,12 +445,9 @@ def _last_limit_error(path: Path) -> tuple[float, str] | None:
         text = _limit_error(entry)
         if text is None:
             return None
-        try:
-            at = datetime.fromisoformat(str(entry.get("timestamp"))).timestamp()
-        except ValueError:
-            # Without a time it cannot be told apart from an error before the last restart.
-            return None
-        return at, text
+        at = conversations.entry_time(entry)
+        # Without a time it cannot be told apart from an error before the last restart.
+        return None if at is None else (at, text)
     return None
 
 
@@ -506,11 +502,8 @@ def _last_codex_limit(path: Path) -> tuple[float, str] | None:
             continue
         if payload.get("codex_error_info") != "usage_limit_exceeded":
             return None
-        try:
-            at = datetime.fromisoformat(str(entry.get("timestamp"))).timestamp()
-        except ValueError:
-            return None
-        return at, str(payload.get("message") or "")
+        at = conversations.entry_time(entry)
+        return None if at is None else (at, str(payload.get("message") or ""))
     return None
 
 
