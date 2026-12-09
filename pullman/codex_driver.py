@@ -468,8 +468,9 @@ class CodexDriver(Emitter):
         self._running = self._recorded(agents.CODEX_PREFIX + thread_id) if conversation else {}
         params = {"cwd": str(cwd), **self._settings(thread=True)}
         # The reader drops messages for any other thread, so it must know the new id before it
-        # reads what follows the reply.
-        previous = self.thread
+        # reads what follows the reply. A subagent it records meanwhile saves this directory.
+        previous = self.thread, self.cwd
+        self.cwd = Path(cwd)
         try:
             if conversation:
                 self.thread = thread_id
@@ -481,9 +482,9 @@ class CodexDriver(Emitter):
             if not thread.get("id"):
                 raise AgentError("Codex opened a thread without an id")
         except AgentError:
-            self.thread = previous
+            self.thread, self.cwd = previous
             raise
-        self.thread, self.cwd = thread["id"], Path(cwd)
+        self.thread = thread["id"]
         # Applied before `_backfill`, so a live change arriving during its round trip stays.
         self._settle(_state_of(thread.get("status")))
         with self._meta_lock:
