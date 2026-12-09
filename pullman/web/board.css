@@ -825,11 +825,8 @@ button { font: inherit; color: inherit; }
 .agscroll { overflow-y: auto; min-height: 0; }
 .agscroll::-webkit-scrollbar { width: 9px; }
 .agscroll::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 5px; }
-#agv-past { flex: none; max-height: 42%; padding: 12px 0 4px; border-bottom: 1px solid var(--line); }
-#agv-past[hidden] { display: none; }
-#agv-past .agturn { margin-bottom: 6px; }
 #agv-tx { flex: 1; padding: 12px 0 10px; }
-.agcol { width: min(900px, calc(100% - 40px)); margin: 0 auto; }
+.agcol { width: calc(100% - 40px); margin: 0 auto; }
 .agdock { flex: none; padding: 10px 0 12px; border-top: 1px solid var(--line); }
 
 .agview .block { flex: none; padding: 10px 14px 12px; border-bottom: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); background: var(--warn-wash); }
