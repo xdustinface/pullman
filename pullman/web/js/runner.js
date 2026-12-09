@@ -440,8 +440,9 @@ document.addEventListener("input", ev => {
   }
 });
 // The views that cover the board, innermost first, each with the element that shows it.
-const FRONT_VIEWS = [["machine", "panel-machine"], ["compose", "compose"], ["trash", "trashdim"], ["closed", "closeddim"],
-  ["palette", "palette"], ["settings", "settings"], ["runner", "runner"], ["prview", "prview"]];
+// The machine drawer sits inside the deck, under every other view.
+const FRONT_VIEWS = [["compose", "compose"], ["trash", "trashdim"], ["closed", "closeddim"],
+  ["palette", "palette"], ["settings", "settings"], ["runner", "runner"], ["prview", "prview"], ["machine", "panel-machine"]];
 
 /* The name of the view in front, or null when only the board shows. */
 function frontView() {

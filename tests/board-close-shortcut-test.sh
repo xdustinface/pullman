@@ -38,8 +38,8 @@ JS
 )
   printf '%s\n' "$OUT" | contains -xF "closed palette settings runner prview palette" ||
     fail "the close chain does not shut each view, innermost first: $OUT"
-  printf '%s\n' "$OUT" | contains -xF "drawer true 0" ||
-    fail "the machine drawer is not the first view close shuts, before the pull request under it: $OUT"
+  printf '%s\n' "$OUT" | contains -xF "drawer false 1" ||
+    fail "close shuts the machine drawer under the pull request view rather than the view in front of it: $OUT"
   printf '%s\n' "$OUT" | contains -xF "ctrl false true" ||
     fail "close answers Ctrl-W, which is delete-word-backwards in the terminal: $OUT"
   printf '%s\n' "$OUT" | contains -xF "board 0" ||
