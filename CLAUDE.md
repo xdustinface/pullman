@@ -15,5 +15,3 @@ Patchly (`~/GIT/patchly`) is the first consumer. Its `just board` runs Pullman f
 - `PULLMAN_BOARD` (the board's name) and `PULLMAN_STATE_DIR` (its absolute state directory) in the environment of every session the board launches.
 
 `/converge` in `xdustinface/claude` reads `review_bot` from `pullman context --json` to decide between following a review bot on GitHub and running its own review, so a change to that field or to `[github.review_bot]` is a contract change too.
-
-One old name stays until publication: `pullman/shell/signing.sh` keeps its signing identity and the old password path, since a new identity makes macOS forget the app's permissions.

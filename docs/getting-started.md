@@ -161,6 +161,16 @@ bash ~/pullman/pullman/shell/tauri/build.sh ~/src/rocket
 
 On macOS this builds `Pullman · rocket.app` into `~/pullman/pullman/shell/tauri/build/`. On Linux it builds `pullman-rocket.deb` and `pullman-rocket.AppImage` there. Set `PULLMAN_APP_OUT` to build it elsewhere, such as `/Applications`. The app starts the board on a free port and stops it when you quit. It has the paths to the clone, the checkout and the Python interpreter built in, so rebuild it if you move any of them. `PULLMAN_PYTHON` picks the interpreter.
 
+On macOS the build signs the app with a self-signed certificate of its own, so macOS keeps the app's permissions across rebuilds. The first build creates it and asks once to trust it for code signing. These variables change where it lives. Set them before you build if you already have an identity, because an app signed with a new one has to be granted its permissions again.
+
+| Variable | Default | What it sets |
+|---|---|---|
+| `PULLMAN_SIGN_NAME` | `Pullman (local)` | The certificate's name |
+| `PULLMAN_SIGN_KEYCHAIN` | `~/Library/Keychains/pullman.keychain-db` | The keychain that holds it |
+| `PULLMAN_SIGN_PASS_FILE` | `~/.local/state/pullman/board-signing.pass` | The file with that keychain's password, created with mode 0600 if missing |
+
+If no identity can be made, the build signs ad hoc instead, and macOS asks for the app's permissions again after every rebuild.
+
 ## Troubleshooting
 
 **`no board config found`.** Pullman lists every path it tried. Create `.pullman.toml` in the checkout, or pass `--config`.
