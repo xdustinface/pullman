@@ -18,7 +18,7 @@ cat >"$FAKES/gh" <<EOF
 case "\$1 \$2" in
 "repo view") [ -f "$T/gh-repo.json" ] && cat "$T/gh-repo.json" && exit 0; exit 1 ;;
 "auth status") [ -f "$T/gh-logged-in" ] && exit 0; echo "not logged in" >&2; exit 1 ;;
-"pr view") cat "$T/gh-pr.json" && exit 0; exit 1 ;;
+"pr view") [ -z "\${GH_REPO:-}" ] || { echo "fake gh: read \$GH_REPO instead" >&2; exit 1; }; cat "$T/gh-pr.json" && exit 0; exit 1 ;;
 "pr list") cat "$T/gh-below.json" 2>/dev/null || echo '[]'; exit 0 ;;
 esac
 echo "fake gh: refused \$*" >&2
@@ -673,7 +673,8 @@ req() {
     out="$(cd "$WT" && pullman request converge --pr 7 "$@" 2>&1)"
     rc=$?
 }
-# Whether the one post went to the board on <port>, with its token and the button's payload.
+# Whether the one post went to the board on <port>, with its token and the button's payload,
+# sent from the session named <asker> (default none).
 posted_to() {
     [ -f "$REQ_LOG" ] && python3 -c '
 import json, sys
@@ -681,8 +682,9 @@ posts = [json.loads(line) for line in open(sys.argv[1])]
 port = int(sys.argv[2])
 assert posts == [{"port": port, "path": "/api/session", "token": f"tok{port}",
                   "type": "application/json",
-                  "body": {"pr": "7", "action": "converge", "attach": False}}], posts
-' "$REQ_LOG" "$1"
+                  "body": {"pr": "7", "action": "converge", "attach": False,
+                           "from": sys.argv[3]}}], posts
+' "$REQ_LOG" "$1" "${2:-}"
 }
 
 req
@@ -700,6 +702,12 @@ req
 [ "$rc" = 0 ] && posted_to "$MAIN_PORT" && printf '%s' "$out" | contains "converge started on #7" &&
     pass "from a linked worktree, the config's board gets the button's request with its token" ||
     fail "request exited $rc: $out, posts $(cat "$REQ_LOG" 2>&1)"
+ZMX_SESSION=req-pr-7 req
+[ "$rc" = 0 ] && posted_to "$MAIN_PORT" req-pr-7 &&
+    pass "the post names the asking session, so the board can park it" || fail "from a session: $rc $out"
+out="$(cd "$T" && GH_REPO=acme/other pullman request converge --pr 7 --root "$WT" --dry-run 2>&1)"
+[ $? = 0 ] && pass "a GH_REPO set by the caller does not redirect gh from the --root repo" ||
+    fail "with GH_REPO set: $out"
 out="$(cd "$T" && pullman request converge --pr '#7' --root "$WT" --dry-run 2>&1)"
 [ $? = 0 ] && printf '%s' "$out" | contains "would start a converge on #7" &&
     pass "--root names the worktree, a leading # is allowed, and --dry-run says what it would do" ||

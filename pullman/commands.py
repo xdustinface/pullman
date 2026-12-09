@@ -202,9 +202,11 @@ def _say(message: str) -> None:
 
 def _output(argv: list[str], cwd: Path) -> str | None:
     """Returns the command's stdout, or None when it cannot run or fails."""
+    # Every `gh` call here asks about the repo at `cwd`, which a caller's `GH_REPO` would override.
+    env = {k: v for k, v in os.environ.items() if k != "GH_REPO"}
     try:
         proc = subprocess.run(  # noqa: S603 - a fixed argv
-            argv, cwd=cwd, capture_output=True, text=True, timeout=30, check=False
+            argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=30, check=False
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -967,7 +969,10 @@ def _post(url: str, route: str, body: dict) -> tuple[bool, str]:
 
 def _post_session(url: str, pr: str, action: str) -> int:
     """Posts to the board's `/api/session` as the card's button does."""
-    ok, text = _post(url, "/api/session", {"pr": pr, "action": action, "attach": False})
+    # A session asking from the pull request's worktree is parked to make way, not refused.
+    asker = os.environ.get("ZMX_SESSION", "")
+    body = {"pr": pr, "action": action, "attach": False, "from": asker}
+    ok, text = _post(url, "/api/session", body)
     if not ok:
         _say(f"the board refused to start it: {text}")
         return 1
