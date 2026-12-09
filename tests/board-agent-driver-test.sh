@@ -1360,7 +1360,7 @@ try:
     pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board)
     raise SystemExit("a busy terminal was ended without asking")
 except ActionError as exc:
-    if not exc.retry or "rocket-pr-7" not in term.held:
+    if not exc.retry or "rocket-pr-7" not in term.held or not str(exc).startswith("#7" + chr(39) + "s main session is busy: "):
         raise SystemExit("the refusal was " + str(exc))
 before = len(started())
 pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, force=True)
@@ -1437,7 +1437,7 @@ if server.account_watch.cut_off:
 new.stop()
 print("ok")'
 
-probe "with the agent view chosen, the ask session runs through a driver with its brief, resumes, starts a fresh chat and moves to a terminal and back" "$LAUNCH$TERMINALS"'
+probe "with the agent view chosen, the ask session runs through a driver with its brief, resumes, starts a fresh chat and moves to a terminal and back, asking first while busy" "$LAUNCH$TERMINALS"'
 launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
 board = Drivers({"claude": {"timeout": 5}})
 term = Term()
@@ -1469,6 +1469,12 @@ moved = len(started())
 working.start_ask(WORK, engine=term, drivers=board)
 if board.running("rocket-ask") or len(started()) != moved or term.lines[-1] != line:
     raise SystemExit("an ask in the terminal was opened in the agent view")
+try:
+    pr_sessions.switch_view(WORK, "rocket-ask", "agent", term, board)
+    raise SystemExit("a busy ask was moved without a second press")
+except ActionError as exc:
+    if not exc.retry or not str(exc).startswith("the ask session is busy: "):
+        raise SystemExit("the busy ask was refused as " + str(exc))
 pr_sessions.switch_view(WORK, "rocket-ask", "agent", term, board, force=True)
 back = board.running("rocket-ask")
 if back is None or flag(started()[-1]["argv"], "--resume") != now or flag(started()[-1]["argv"], "--append-system-prompt-file") != brief:

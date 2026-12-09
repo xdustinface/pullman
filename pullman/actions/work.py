@@ -241,10 +241,7 @@ def start_ask(
                 launch = plan_launch(sessions.ASK_ID, sessions.ASK_KIND, home, fresh, brief=brief)
                 _open_in_driver(name, launch, None, None, engine, drivers)
         else:
-            if not engine.available():
-                raise ActionError(
-                    "no session backend is installed, so the board cannot hold sessions", 409
-                )
+            refuse_without_terminals(engine)
             command, where = _claude_command(
                 sessions.ASK_ID, sessions.ASK_KIND, home, fresh=fresh, brief=brief
             )
