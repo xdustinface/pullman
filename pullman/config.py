@@ -389,8 +389,9 @@ class CoordinatorConfig:
     every `every_minutes`, or after `heartbeat_minutes` with nothing to do. `model` defaults
     to the board's own.
 
-    Every `health_every_minutes` the board checks memory pressure, swap past `swap_alarm_gb`
-    and free disk under `disk_alarm_gb`, and hands an alarm to the session once. A wake after
+    The board checks memory pressure, swap past `swap_alarm_gb` and free disk under
+    `disk_alarm_gb` on every tick for the button, and every `health_every_minutes` hands a
+    new alarm to the session once. A wake after
     the conversation passes `fresh_above_tokens` starts a fresh one. `merge` lets the
     session merge what the board's merge queue holds, instead of leaving it to the operator.
     """

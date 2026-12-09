@@ -2,9 +2,10 @@
 
 The board does the watching and the session only the judging, so it is woken only
 with the pull request lines that changed into a state needing action. A machine
-problem (memory pressure, swap, low disk) is told once, when it appears. A dead
-session is resumed with the trunk-red lead's backoff, and one past
-`fresh_above_tokens` starts a fresh conversation at its next pass.
+problem (memory pressure, swap, low disk) shows on the button as it stands, and is
+told once, when the `health_every_minutes` check finds it. A dead session is resumed
+with the trunk-red lead's backoff, and one past `fresh_above_tokens` starts a fresh
+conversation at its next pass.
 """
 
 from __future__ import annotations
@@ -323,11 +324,13 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
     now = time.time() if now is None else now
     cfg = board.cfg.coordinator
     memory = load()
-    # Read before the pull requests, so a failed GitHub read never stops it.
+    # Read every tick, before the pull requests, so the button stays current and a
+    # failed GitHub read never stops it. The session's view moves every `health_every_minutes`.
+    reading = read_machine()
+    live = {**reading, "at": now, "problems": machine_problems(reading, cfg)}
     machine = memory.get("machine") or {}
     if now - (machine.get("at") or 0.0) >= cfg.health_every_minutes * 60:
-        reading = read_machine()
-        machine = {**reading, "at": now, "problems": machine_problems(reading, cfg)}
+        machine = live
         memory["machine"] = machine
         store(memory)
     problems = machine.get("problems") or []
@@ -342,7 +345,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         status = {
             "checked_at": now,
             "error": gh.get("error") or "pull requests not readable",
-            "machine": machine,
+            "machine": live,
         }
         board.coordinator_status = status
         return status
@@ -419,7 +422,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         "passed_at": memory.get("passed_at"),
         "next_spawn_at": trunkred.next_spawn_at(memory.get("spawns") or [], now),
         "error": memory.get("error"),
-        "machine": machine,
+        "machine": live,
     }
     board.coordinator_status = status
     return status

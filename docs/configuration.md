@@ -352,7 +352,7 @@ One always-running session, `<name>-coordinator`, that steers every open pull re
 | `every_minutes` | `30` | The board wakes the session when a pull request enters a state with something to do, at most this often |
 | `heartbeat_minutes` | `120` | Wake it after this long with nothing to do. At least `every_minutes` |
 | `model` | the board's default | The model it runs on |
-| `health_every_minutes` | `60` | How often the board checks the machine's health |
+| `health_every_minutes` | `60` | How often the session is told about the machine's health. The button reads it every tick |
 | `swap_alarm_gb` | `16` | Swap use that counts as a problem |
 | `disk_alarm_gb` | `50` | Free disk below which it counts as a problem |
 | `fresh_above_tokens` | `200000` | Once its conversation holds this much context, its next wake starts a fresh conversation |
