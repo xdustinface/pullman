@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import agents, sessions
 from .agent_driver import (
+    BUSY_STATES,
     PAGE_COMMANDS,
     AgentDriver,
     AgentError,
@@ -23,6 +24,7 @@ from .agent_driver import (
     last_state,
     load_meta,
     log_path,
+    log_starting,
     read_events,
     settle_exited,
 )
@@ -33,6 +35,41 @@ from .codex_driver import CodexDriver
 # not started again, and a Codex thread is resumed through the shared daemon.
 REJOIN = {agents.CLAUDE: ClaudeDriver.rejoin, agents.CODEX: CodexDriver.reattach}
 DRIVERS = {agents.CLAUDE: ClaudeDriver, agents.CODEX: CodexDriver}
+# How long a failed start waits for its Claude host to exit, so the board may log the failure.
+FAILED_START_WAIT = 2.0
+
+
+class Starting:
+    """A session's driver while its agent starts. It reads `starting`, and anything else waits for
+    the start to end and goes to the driver."""
+
+    def __init__(self, driver: AgentDriver, cwd: Path, model: str | None, mode: dict | None):
+        self.driver = driver
+        self.agent = driver.agent
+        self.cwd = Path(cwd)
+        self.model = model
+        self.mode = mode or {}
+        self.error: str | None = None
+        self._done = threading.Event()
+
+    def state(self) -> str:
+        if not self._done.is_set():
+            return "starting"
+        return "exited" if self.error else self.driver.state()
+
+    def started(self) -> AgentDriver:
+        """Returns the driver once its agent runs. Raises `AgentError` when the start failed."""
+        self._done.wait()
+        if self.error:
+            raise AgentError(self.error)
+        return self.driver
+
+    def settle(self, error: str | None = None) -> None:
+        self.error = error
+        self._done.set()
+
+    def __getattr__(self, name: str):
+        return getattr(self.started(), name)
 
 
 class Drivers:
@@ -64,6 +101,13 @@ class Drivers:
         agent = load_meta(session).get("agent")
         rejoin = REJOIN.get(agent)
         if rejoin is None or last_state(events) in (None, "exited"):
+            return None
+        if last_state(events) == "starting":
+            # The board went down mid-start, so the launch was never recorded or prompted.
+            if agent == agents.CLAUDE:
+                with contextlib.suppress(AgentError):
+                    rejoin(session, **self.options.get(agent, {})).stop()
+            settle_exited(session, "the board stopped while the session started", FAILED_START_WAIT)
             return None
         # Listening from the start, so a reader hears what the rejoin itself logs.
         heard = functools.partial(self._heard, session)
@@ -101,32 +145,89 @@ class Drivers:
         conversation: str | None = None,
         model: str | None = None,
         mode: dict | None = None,
+        then=None,
         **args,
-    ) -> tuple[AgentDriver, str]:
-        """Opens `conversation`, or a new one, for `session` through a new driver of `agent`.
+    ) -> Starting:
+        """Starts `conversation`, or a new one, for `session` through a new driver of `agent`.
 
-        Ends the session's running driver first. `args` go to the driver over the board's own
-        options for that agent. Returns the driver and the conversation's id.
+        Returns at once, and the session reads `starting` until the agent runs, since an agent can
+        take seconds to start. `then(driver, cid)` runs once it does. A start that fails logs its
+        reason in the session's log. Ends the session's running driver first. `args` go to
+        the driver over the board's own options for that agent.
         """
         self.end(session)
+        # Logged before the driver opens the log, so its numbering continues after this event.
+        log_starting(session)
+        self._heard(session, {})
         options = {**self.options.get(agent, {}), **args}
         driver = DRIVERS[agent](
             session, listener=functools.partial(self._heard, session), **options
         )
+        pending = Starting(driver, cwd, model, mode)
+        with self._changed:
+            self._drivers[session] = pending
+        threading.Thread(
+            target=self._start,
+            args=(session, pending, cwd, conversation, model, mode, then),
+            daemon=True,
+        ).start()
+        return pending
+
+    def _start(self, session, pending: Starting, cwd, conversation, model, mode, then) -> None:
+        """Opens the conversation of `pending`, runs `then`, and puts the driver in its place.
+
+        `then` runs first, so a command that waited on the start reaches the agent after it.
+        """
+        driver = pending.driver
         try:
             cid = driver.open(cwd, conversation, model, mode)
-        except AgentError:
+        except Exception as exc:  # noqa: BLE001 - an uncaught error would leave every waiter blocked
             # Nobody holds this driver, so a connection it made would outlive the launch.
-            with contextlib.suppress(AgentError):
-                driver.detach()
-            raise
-        self.add(session, driver)
-        return driver, cid
+            try:
+                with contextlib.suppress(AgentError):
+                    driver.detach()
+            finally:
+                self._fail(session, pending, f"the session could not be started: {exc}")
+            return
+        # A session ended while it started is stopped by whoever ended it.
+        if then is not None and self.get(session) is pending:
+            try:
+                then(driver, cid)
+            except Exception as exc:  # noqa: BLE001 - the session's log is where the user reads why
+                # The board cannot account for an agent it did not record or prompt, so it ends it.
+                try:
+                    with contextlib.suppress(AgentError):
+                        driver.stop()
+                finally:
+                    reason = f"the session started, but could not be set up: {exc}"
+                    self._fail(session, pending, reason)
+                return
+        with self._changed:
+            if self._drivers.get(session) is pending:
+                self._drivers[session] = driver
+        pending.settle()
+        self._heard(session, {})
+
+    def _fail(self, session: str, pending: Starting, reason: str) -> None:
+        try:
+            # Logged while the session is held, so a launch that replaces it waits and logs after.
+            settle_exited(session, reason, FAILED_START_WAIT)
+        finally:
+            with self._changed:
+                if self._drivers.get(session) is pending:
+                    del self._drivers[session]
+            pending.settle(reason)
+            self._heard(session, {})
 
     def end(self, session: str) -> bool:
         """Stops the conversation `session` runs and lets go of its driver. Whether one ran."""
         with self._changed:
             driver = self._drivers.pop(session, None)
+        if isinstance(driver, Starting):
+            try:
+                driver = driver.started()
+            except AgentError:
+                return False
         if driver is None or driver.state() == "exited":
             return False
         driver.stop()
@@ -150,8 +251,12 @@ class Drivers:
     def describe(self, session: str) -> dict:
         """Returns the view `session` shows in, and for a running driver its agent, model and
         mode, as the page reads them."""
-        if self.running(session) is None:
+        driver = self.running(session)
+        if driver is None:
             return {"view": "terminal"}
+        if isinstance(driver, Starting):
+            meta = {"agent": driver.agent, "model": driver.model, "mode": driver.mode}
+            return {"view": "agent", **meta}
         try:
             meta = load_meta(session)
         except AgentError:
@@ -174,6 +279,9 @@ class Drivers:
 
     def launched(self, session: str) -> Path | None:
         """Returns the directory the conversation of `session` runs in, or None."""
+        driver = self.get(session)
+        if isinstance(driver, Starting):
+            return driver.cwd
         try:
             cwd = load_meta(session).get("cwd")
         except AgentError:
@@ -187,6 +295,15 @@ class Drivers:
         driver = self.get(session)
         if driver is None or driver.state() == "exited":
             raise AgentError("that session has no agent running")
+        if isinstance(driver, Starting):
+            driver = driver.started()
+            # The page sent this while the session read `starting`, so a turn may have begun since.
+            if (
+                command["command"] == "send"
+                and not command.get("skill")
+                and driver.state() in BUSY_STATES
+            ):
+                command = {"command": "steer", "text": command.get("text")}
         return dispatch(driver, command)
 
     def facts(self, now: float) -> dict[str, tuple[str, float]]:

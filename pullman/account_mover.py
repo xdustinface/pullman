@@ -286,7 +286,10 @@ def move_in_background(
                 if driver is None or (driver.state() in BUSY_STATES and not stuck):
                     return
                 launch = resume_launch(repo_root, sess.pr, sess.kind, engine, server.drivers)
-                reopen(launch, "agent", engine, server.drivers)
+                pending = reopen(launch, "agent", engine, server.drivers)
+                if pending is not None:
+                    # Raises `AgentError` when the new agent failed to start.
+                    pending.started()
             else:
                 # Checked again: someone may have opened it since it was judged at rest. A
                 # session the limit cut off moves while read, since it is stalled until it does.
