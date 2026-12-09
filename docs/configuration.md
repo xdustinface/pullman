@@ -262,6 +262,9 @@ Shared resources your build scripts hand out. Each `[[pools]]` entry is one pool
 | `history_lines` | slots | `5000` | How many log lines to search for them |
 | `key` | leases | `"key"` | What the part after `lease-` means, used as the row label |
 | `fields` | leases | `[]` | The lease file's lines in order. Line one is always the owner pid |
+| `queue_dir` | leases | none | Where callers queue for a device, one `wait-<pid>` or `urgent-<pid>` ticket each. Without it the pool shows no queue |
+| `queue_fields` | leases | `["epoch"]` | The ticket's lines in order: any of `epoch`, `limit`, `worktree` and `kind` |
+| `queue_kind` | leases | none | For a queue several pools share: only tickets whose `kind` line equals this |
 
 A lane file holds the pid, start time, label, worktree and branch of its holder. A lease whose owner pid is dead is reported as leaked.
 
