@@ -7,6 +7,7 @@ from pathlib import Path
 from .. import account_moves, agents, attention, backends, sessions, settings, todos, workflow
 from ..agent_driver import BUSY_STATES, AgentError
 from ..config import ActionsConfig, expand, template_fields
+from ..drivers import Starting
 from ..model import find_pull
 from .claude import (
     CLAUDE_BOOT_TIMEOUT,
@@ -366,19 +367,25 @@ def opens_in_driver(name: str, replacing: bool, engine: object, drivers) -> bool
 def _open_in_driver(
     name: str, launch, wanted_cid: str | None, send: str | None, engine, drivers
 ) -> None:
-    """Starts `launch` through a driver, then sends `send` to the session.
+    """Starts `launch` through a driver, then sends `send` to the session once its agent runs.
 
     A `launch` of None leaves the driver that runs `name` as it is.
     """
-    if launch is not None:
-        # One view per session: a terminal it ran in before ends first.
-        if engine.exists(name):
-            engine.kill(name)
-        launch_driver(drivers, launch)
+    if launch is None:
+        if send:
+            send_to_driver(drivers.running(name), send)
+        return
+
+    def started(driver) -> None:
         if wanted_cid:
             workflow.set_claude_id(launch.pr, launch.kind, wanted_cid)
-    if send:
-        send_to_driver(drivers.running(name), send)
+        if send:
+            send_to_driver(driver, send)
+
+    # One view per session: a terminal it ran in before ends first.
+    if engine.exists(name):
+        engine.kill(name)
+    launch_driver(drivers, launch, started)
 
 
 def _open_in_terminal(
@@ -501,6 +508,8 @@ def send_to_driver(driver, text: str) -> None:
     """Sends `text` to a driver session, added to the running turn when one runs."""
     if driver is None:
         raise ActionError("the session ended before the command could reach it", 409)
+    if isinstance(driver, Starting):
+        driver = driver.started()
     if driver.state() in BUSY_STATES:
         driver.steer(text)
     else:

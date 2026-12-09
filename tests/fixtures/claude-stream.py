@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in for `claude -p` in stream-json that replays one exchange from `claude-stream/`.
 
-  claude-stream.py SCRIPT [--record FILE] [--then-die TEXT] [--refuse TEXT]
+  claude-stream.py SCRIPT [--record FILE] [--then-die TEXT] [--refuse TEXT] [--hold FILE]
       [--drop-capability NAME] [--ask-unknown] CLAUDE_ARGS...
 
 Each script line is `{"dir": "in" | "out", "msg": ...}`. An "in" message is printed as soon as it
@@ -14,6 +14,7 @@ that does not match ends the run with exit status 3 and the reason on stderr.
 message, to FILE. --then-die prints TEXT to stderr and exits 1 when the script ends, instead of
 answering until stdin closes.
 --refuse does that at once, as Claude does for a conversation it cannot resume.
+--hold waits until FILE exists before it reads anything, as a Claude starting its MCP servers does.
 --drop-capability leaves NAME out of `system/init`. --ask-unknown sends a control request the
 client does not handle after the `initialize` answer, and requires an error back.
 """
@@ -23,8 +24,9 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 
-OWN = {"--record", "--then-die", "--refuse", "--drop-capability"}
+OWN = {"--record", "--then-die", "--refuse", "--hold", "--drop-capability"}
 # The environment a session's Claude must see, recorded beside its arguments.
 WATCHED_ENV = ("PULLMAN_BOARD", "PULLMAN_STATE_DIR", "PULLMAN_SESSION", "CLAUDE_CODE_CHILD_SESSION")
 
@@ -76,6 +78,8 @@ def main() -> None:
     if "--refuse" in own:
         print(own["--refuse"], file=sys.stderr, flush=True)
         sys.exit(1)
+    while "--hold" in own and not os.path.exists(own["--hold"]):
+        time.sleep(0.02)
     conversation = next(
         (args[i + 1] for i, a in enumerate(args[:-1]) if a in ("--session-id", "--resume")), None
     )

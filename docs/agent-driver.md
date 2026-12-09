@@ -35,6 +35,7 @@ Every event is one JSON object with the same envelope:
 
 The states are:
 
+- `starting`: the board is starting the agent. Only the board logs it, never a driver.
 - `working`: a turn runs.
 - `waiting_approval`: the agent waits for an `approval.request` of kind `command`, `file_change` or `permissions`.
 - `waiting_input`: the agent waits for an answer to a question (`approval.request` of kind `question`).
@@ -109,6 +110,8 @@ With **Agent view** chosen in Settings, the pull request's buttons (open, review
 - Codex runs through the shared daemon, which runs the conversation's commands in its own environment. So the board sets `PULLMAN_BOARD`, `PULLMAN_STATE_DIR` and `PULLMAN_SESSION` through the thread's config (`shell_environment_policy.set`), records them in `agents/<session>.json` for a reattach, and opens the thread with the model. Prompts off opens it with approval policy `never` and sandbox `danger-full-access`.
 - A first prompt or a button's command is sent as the conversation's first message. A command for a session already working is added to its turn with `steer`.
 
+`launch_driver` returns as soon as the driver exists, because an agent takes seconds to start: Claude answers `initialize` only once its MCP servers have started. Until then the board logs the session `starting`, holds it as `Starting` and shows it in the agent view and the session lists. The first prompt and the button's command go out once the agent runs. A command from the page waits for the start and reaches the agent after them. A start that fails logs its reason as an error `notice` followed by `exited`.
+
 A running session stays in the view it runs in: a button that adds to it (open, fix, rebase) goes to that view, whichever Settings now chooses. A button that replaces it (review, converge, merge, a configured one) ends it and starts the new session in the chosen view. Converge parks the driver sessions in its worktree as it parks terminal ones, and Park and Remove end them too. Stopping a Claude session waits until its host has exited, so a conversation is never held by two processes. The ask session follows Settings the same way, with its brief and its `--name`, and Fresh chat replaces it in the chosen view. The coordinator and the trunk-red lead always run in a terminal, because they run unattended and the board briefs and watches them there.
 
 Only the terminal view needs zmx. Without it, sessions in the agent view open, take commands, park and move as they do with it. A terminal launch and a move into a terminal are refused with "zmx is not installed", and so are Ask in the terminal view, the coordinator and the trunk-red lead, with "no session backend is installed". The board says at startup that only the terminal view needs zmx, and `pullman doctor` lists `terminal_view` as `off` rather than broken.
@@ -117,7 +120,7 @@ A review run through a driver gets its verdict from what the agent said in its l
 
 ### Moving between views
 
-The session header offers **Open in terminal** for a session in the agent view and **Open in agent view** for one in a terminal. `switch_view` in `pullman/actions/pr_sessions.py` ends the process the session runs in now and waits until it is gone: a Claude host until it releases its lock, a terminal until zmx no longer holds it. Only then does it resume the same conversation id in the other view, planned by `plan_launch` as any launch is. So a conversation never has two processes writing to it. A session that is working or waiting on a person is refused until a second press, as a replacing button is. A session with no conversation yet, the coordinator and the trunk-red lead are refused.
+The session header offers **Open in terminal** for a session in the agent view and **Open in agent view** for one in a terminal. `switch_view` in `pullman/actions/pr_sessions.py` ends the process the session runs in now and waits until it is gone: a Claude host until it releases its lock, a terminal until zmx no longer holds it. Only then does it resume the same conversation id in the other view, planned by `plan_launch` as any launch is. So a conversation never has two processes writing to it. A session that is starting, working or waiting on a person is refused until a second press, as a replacing button is. The move answers once the old process is gone, while the new one is still `starting`. A session with no conversation yet, the coordinator and the trunk-red lead are refused.
 
 A driver session's card shows it waiting on a person from its `state`, the way a terminal session's card reads it from the screen. `idle`, `waiting_approval`, `waiting_input` and `error` count as waiting, as a screen at rest or at a choice does, and `working` counts as printing. The board's attention watch times both kinds of session alike. A session open both as a terminal and through a driver is read from its terminal.
 

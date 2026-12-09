@@ -771,6 +771,55 @@ for bad in (lambda: driver.open(WORK, conversation="not-an-id"), lambda: driver.
     raise SystemExit("accepted a bad open")
 print("ok")'
 
+probe "a launch returns while Claude starts, reads starting, holds commands until the start ends, and logs why a start failed" '
+import threading
+from pullman import sessions
+from pullman.drivers import Drivers
+sessions.adopt("rocket")
+gate = RECORD.parent / "claude-may-start"
+gate.unlink(missing_ok=True)
+board = Drivers({"claude": fake("turn", "--hold", str(gate))})
+order = []
+pending = board.launch("rocket-pr-31", "claude", WORK, then=lambda driver, cid: order.append("then"))
+logged = agent_driver.last_state(agent_driver.read_events(agent_driver.log_path("rocket-pr-31")))
+if pending.state() != "starting" or board.running("rocket-pr-31") is not pending or logged != "starting":
+    raise SystemExit("a held start read " + pending.state() + " and logged " + repr(logged))
+if board.describe("rocket-pr-31") != {"view": "agent", "agent": "claude", "model": None, "mode": {}}:
+    raise SystemExit("a held start was described as " + repr(board.describe("rocket-pr-31")))
+if [s.name for s in board.live()] != ["rocket-pr-31"] or board.launched("rocket-pr-31") != WORK:
+    raise SystemExit("a held start was left out of the live sessions")
+command = threading.Thread(target=lambda: (board.command("rocket-pr-31", {"command": "send", "text": "hello"}), order.append("send")))
+command.start()
+time.sleep(0.2)
+if order:
+    raise SystemExit("a command went out before the agent ran: " + repr(order))
+gate.touch()
+command.join(10)
+driver = board.running("rocket-pr-31")
+if order != ["then", "send"] or driver is pending or driver.state() == "starting":
+    raise SystemExit("after the start the order was " + repr(order) + " with " + repr(driver))
+end = time.time() + 5
+while not [m for m in sent() if m.get("type") == "user"] and time.time() < end:
+    time.sleep(0.02)
+if [m["message"]["content"] for m in sent() if m.get("type") == "user"] != ["hello"]:
+    raise SystemExit("Claude was sent " + repr(sent()))
+board.end("rocket-pr-31")
+
+board = Drivers({"claude": fake("turn", "--refuse", "the MCP config is broken")})
+pending = board.launch("rocket-pr-32", "claude", WORK)
+try:
+    pending.started()
+    raise SystemExit("a refused start reads as started")
+except AgentError as exc:
+    if "the MCP config is broken" not in str(exc):
+        raise SystemExit("the refused start said " + str(exc))
+tail = [(e["type"], e.get("state") or e.get("text")) for e in agent_driver.read_events(agent_driver.log_path("rocket-pr-32"))]
+if tail[0] != ("state", "starting") or tail[-1] != ("state", "exited") or "the MCP config is broken" not in tail[-2][1]:
+    raise SystemExit("a refused start logged " + repr(tail))
+if board.running("rocket-pr-32") is not None or board.describe("rocket-pr-32") != {"view": "terminal"}:
+    raise SystemExit("a refused start is still held")
+print("ok")'
+
 probe "the host runs the board's code even when the session directory holds a pullman package, from a relative state directory" '
 state_root = pathlib.Path(os.environ["AGENT_STATE"])
 os.chdir(state_root.parent)
@@ -1141,9 +1190,19 @@ LAUNCH='
 from pullman import config, sessions, settings, todos, workflow
 from pullman.actions import claude as launching, pr_sessions, work as working
 from pullman.actions.common import ActionError
-from pullman.drivers import Drivers
+from pullman import drivers as registry
 sessions.adopt("rocket")
 os.environ["CLAUDE_CODE_CHILD_SESSION"] = "1"
+
+class Drivers(registry.Drivers):
+    """Waits out each start, so a check reads the session once its agent runs."""
+    def launch(self, *args, **kwargs):
+        pending = super().launch(*args, **kwargs)
+        try:
+            pending.started()
+        except AgentError:
+            pass
+        return pending
 
 class Engine:
     def __init__(self): self.killed = []

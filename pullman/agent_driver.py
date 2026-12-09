@@ -26,9 +26,10 @@ from typing import Protocol, runtime_checkable
 from . import todos
 from .providers import UnreadableState, read_state, write_json
 
-STATES = ("working", "waiting_approval", "waiting_input", "idle", "exited", "error")
+STATES = ("starting", "working", "waiting_approval", "waiting_input", "idle", "exited", "error")
 # What a session is doing when it cannot be ended quietly, by its state.
 BUSY_STATES = {
+    "starting": "it is starting",
     "working": "it is working",
     "waiting_approval": "it waits for an approval",
     "waiting_input": "it waits for an answer",
@@ -369,17 +370,40 @@ def last_state(events: list[dict]) -> str | None:
     return next((e.get("state") for e in reversed(events) if e.get("type") == "state"), None)
 
 
-def settle_exited(session: str) -> None:
+def settle_exited(session: str, reason: str | None = None, wait: float = 0.0) -> None:
     """Logs `exited` for a session whose process is gone, unless its log already ends so.
 
-    Does nothing while a Claude host holds the session's lock, since that host owns the log.
+    `reason` is logged first as an error notice. Does nothing while a Claude host holds the
+    session's lock, since that host owns the log, after waiting up to `wait` seconds for it to exit.
     """
+    held = _wait_for_lock(session, wait)
+    if held is None:
+        return
+    with held:
+        if last_state(read_events(log_path(session))) in (None, "exited"):
+            return
+        log = EventLog(log_path(session))
+        if reason:
+            log.append(session, "notice", {"level": "error", "text": reason})
+        log.append(session, "state", {"state": "exited"})
+
+
+def log_starting(session: str) -> None:
+    """Logs `starting` for a session whose agent is about to start, unless a Claude host owns
+    its log."""
     held = hold_lock(lock_path(session))
     if held is None:
         return
     with held:
-        if last_state(read_events(log_path(session))) not in (None, "exited"):
-            EventLog(log_path(session)).append(session, "state", {"state": "exited"})
+        EventLog(log_path(session)).append(session, "state", {"state": "starting"})
+
+
+def _wait_for_lock(session: str, wait: float):
+    """Returns the session's held lock, waiting up to `wait` seconds for a host to let go of it."""
+    deadline = time.monotonic() + wait
+    while (held := hold_lock(lock_path(session))) is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return held
 
 
 def unified_diff(before: str, after: str) -> str:

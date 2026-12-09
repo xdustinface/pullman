@@ -562,11 +562,13 @@ def driver_mode(agent: str) -> dict:
     return {"permission_mode": mode} if mode else {}
 
 
-def launch_driver(drivers, launch: Launch) -> AgentDriver:
-    """Opens `launch` through a driver of the board's `drivers`, and starts it on its prompt.
+def launch_driver(drivers, launch: Launch, after=None) -> AgentDriver:
+    """Starts `launch` through a driver of the board's `drivers`, and returns while it starts.
 
     The driver gets what the terminal line carries: the board's environment, Claude's brief,
-    the model and the prompts setting. Refusals raise `ActionError`.
+    the model and the prompts setting. Once the agent runs, the launch is recorded, the driver
+    is sent its prompt, and `after(driver)` runs. Refusals raise `ActionError`, and a start that
+    fails later is logged in the session's events.
     """
     name = sessions.session_name(launch.pr, launch.kind)
     if launch.agent == agents.CODEX:
@@ -575,16 +577,8 @@ def launch_driver(drivers, launch: Launch) -> AgentDriver:
     else:
         model = _claude_model(launch.model)
         args = {"claude": claude_argv(launch.kind, launch.brief, name)}
-    try:
-        driver, cid = drivers.launch(
-            name,
-            launch.agent,
-            launch.cwd,
-            launch.conversation,
-            model,
-            driver_mode(launch.agent),
-            **args,
-        )
+
+    def started(driver: AgentDriver, cid: str) -> None:
         record = launch.record
         if not launch.conversation:
             # Codex names a new conversation as it opens, so its id is recorded at once.
@@ -592,9 +586,22 @@ def launch_driver(drivers, launch: Launch) -> AgentDriver:
         record_launch(record)
         if launch.prompt:
             driver.send(launch.prompt)
+        if after is not None:
+            after(driver)
+
+    try:
+        return drivers.launch(
+            name,
+            launch.agent,
+            launch.cwd,
+            launch.conversation,
+            model,
+            driver_mode(launch.agent),
+            then=started,
+            **args,
+        )
     except AgentError as exc:
         raise ActionError(f"the session could not be started: {exc}", 409) from exc
-    return driver
 
 
 def _terminal_line(launch: Launch) -> str:

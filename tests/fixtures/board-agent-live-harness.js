@@ -136,6 +136,10 @@ agentEvents = list => { draws++; drawEvents(list); };
   const mounted = [];
   const mountReal = mountTerminal;
   mountTerminal = (name, force) => mounted.push([name, force]);
+  const refreshed = [];
+  const [pollReal, workflowReal] = [poll, refreshWorkflow];
+  poll = () => refreshed.push("state");
+  refreshWorkflow = force => refreshed.push(force ? "workflow" : "workflow, throttled");
   posts.length = 0;
   answer = { ok: false, status: 409, body: { error: "the session is busy: it is working. Press again to move it", retry: true } };
   await switchView("rocket-pr-7", "terminal");
@@ -146,7 +150,11 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("the moved session is shown in the terminal, and the header offers the agent view back",
     JSON.stringify(mounted) === '[["rocket-pr-7",true]]' && !AGENT_SESSIONS["rocket-pr-7"]
     && button.textContent === "Open in agent view" && button.dataset.view === "agent", [mounted, button.textContent]);
+  check("only the move that went through refreshes the session lists at once",
+    JSON.stringify(refreshed) === '["state","workflow"]', refreshed);
   mountTerminal = mountReal;
+  poll = pollReal;
+  refreshWorkflow = workflowReal;
   labelViewSwitch(true);
   check("the board's own sessions offer no other view", button.hidden, button.hidden);
   AGENT_SESSIONS["rocket-pr-7"] = { view: "agent", agent: "codex" };

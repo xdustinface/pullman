@@ -35,10 +35,10 @@ const AGENT_SPECS = {
 const AGENT_DECISION_KEYS = { y: "accept", a: "accept_session", n: "decline", x: "cancel" };
 const AGENT_BUSY = new Set(["working", "waiting_approval", "waiting_input"]);
 const AGENT_STATE_WORD = {
-  working: "working", waiting_approval: "waiting on you", waiting_input: "waiting on you",
+  starting: "starting", working: "working", waiting_approval: "waiting on you", waiting_input: "waiting on you",
   idle: "idle", exited: "exited", error: "error",
 };
-const AGENT_STATE_TONE = { working: "accent", waiting_approval: "warn", waiting_input: "warn", error: "bad" };
+const AGENT_STATE_TONE = { starting: "accent", working: "accent", waiting_approval: "warn", waiting_input: "warn", error: "bad" };
 
 // The mounted view, or null. One at a time, in the PR view's session box.
 let AGENT_VIEW = null;
@@ -211,6 +211,7 @@ function agentNowDoing(m) {
   if (running) return `running ${agentVerb(running)[1]}`;
   const waiting = agentPending(m).length;
   if (waiting) return `waiting for ${waiting === 1 ? "your answer" : `${waiting} answers`}`;
+  if (m.state === "starting") return "starting up. A message waits until it runs";
   if (m.state === "exited") return "not running. A message resumes it";
   if (m.state === "error") return "stopped on an error";
   return AGENT_BUSY.has(m.state) ? "thinking" : "ready for a message";
@@ -725,6 +726,10 @@ async function switchView(session, view) {
   noteSessionView(session, body);
   if (shownSession() === session) mountTerminal(session, true);
   labelViewSwitch(false);
+  // The session lists show the move at once rather than at the next interval.
+  ETAG = null;
+  poll();
+  refreshWorkflow(true);
 }
 
 // ---------------------------------------------------------------------------
