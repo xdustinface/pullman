@@ -493,9 +493,6 @@ class Board:
                 "backlog_counts": self._backlog_counts(),
                 # In the snapshot so undoing a misclicked Remove needs no round trip.
                 "trash": self._trash_view(),
-                # False until the session backend has answered once. An empty
-                # session list means "none running" only when this is true.
-                "sessions_known": self._live_read_ok,
                 "state": self._state_view(),
                 # Board-wide preferences, with the models the launcher accepts, so
                 # the page never offers an option that would be ignored.
