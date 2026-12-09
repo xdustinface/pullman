@@ -7,11 +7,4 @@
 
 ## Consumers
 
-Patchly (`~/GIT/patchly`) is the first consumer. Its `just board` runs Pullman from this clone, and its live board state sits in `~/.local/state/pullman/patchly`.
-
-`board-converge.sh` in `xdustinface/claude` finds a running board through two things, so a change to either is a contract change:
-
-- `board.lock` in the state directory: `pid`, `started_at`, `url`, `name` (the board's name) and `root` (the resolved main checkout).
-- `PULLMAN_BOARD` (the board's name) and `PULLMAN_STATE_DIR` (its absolute state directory) in the environment of every session the board launches.
-
-`/converge` in `xdustinface/claude` reads `review_bot` from `pullman context --json` to decide between following a review bot on GitHub and running its own review, so a change to that field or to `[github.review_bot]` is a contract change too.
+Outside tools integrate through the contract in [`docs/contract.md`](docs/contract.md).

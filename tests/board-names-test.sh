@@ -9,9 +9,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 WORD="patch""ly"
 
 # Every entry goes before publication.
-ALLOWED=(
-    CLAUDE.md  # names the consumer
-)
+ALLOWED=()
 
 # `leaks <root> [allowed...]` prints each tracked file under <root> whose path or content holds the word.
 leaks() {
