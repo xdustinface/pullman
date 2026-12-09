@@ -26,7 +26,7 @@ grep -qF 'codesign --verify --strict "$app"' "$BUILD" ||
 	fail "the build never verifies the signature it made, so a broken seal is silent"
 grep -qF 'board_signing_identity' "$BUILD" ||
 	fail "the build does not sign with the stable local identity, so grants are lost"
-grep -qF '"${PULLMAN_SIGN_NAME:-}" "${PULLMAN_SIGN_KEYCHAIN:-}"' "$BUILD" ||
+grep -qF '"${PULLMAN_SIGN_NAME:-}" "${PULLMAN_SIGN_KEYCHAIN:-}" "${PULLMAN_SIGN_PASS_FILE:-}"' "$BUILD" ||
 	fail "the build stamp ignores the signing identity, so changing it keeps the old app"
 
 SIGN_VARS='source "$PKG/shell/signing.sh"; printf "%s|%s|%s\n" "$BOARD_SIGN_NAME" "$BOARD_SIGN_KEYCHAIN" "$BOARD_SIGN_PASS_FILE"'
