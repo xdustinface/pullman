@@ -478,15 +478,18 @@ def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) 
     return launch
 
 
-def reopen(launch: Launch, view: str, engine: object, drivers) -> None:
+def reopen(launch: Launch, view: str, engine: object, drivers) -> Starting | None:
     """Ends whatever runs the session of `launch`, waits for it to be gone, then starts `launch`
-    in `view`. The new process reads the Claude login in force now."""
+    in `view`. The new process reads the Claude login in force now.
+
+    Returns the starting driver in the agent view, and None in a terminal.
+    """
     name = sessions.session_name(launch.pr, launch.kind)
     try:
         if not drivers.end(name) and engine.exists(name):
             engine.kill_and_wait(name)
         if view == "agent":
-            launch_driver(drivers, launch)
+            return launch_driver(drivers, launch)
         else:
             command = _terminal_line(launch)
             _open_in_terminal(
@@ -500,6 +503,7 @@ def reopen(launch: Launch, view: str, engine: object, drivers) -> None:
                 None,
                 engine,
             )
+            return None
     except (sessions.SessionError, AgentError) as exc:
         raise ActionError(f"the session could not be moved: {exc}", 409) from exc
 
