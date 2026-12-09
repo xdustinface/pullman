@@ -771,7 +771,7 @@ for bad in (lambda: driver.open(WORK, conversation="not-an-id"), lambda: driver.
     raise SystemExit("accepted a bad open")
 print("ok")'
 
-probe "a launch returns while Claude starts, reads starting, holds commands until the start ends, and logs why a start failed, also after the agent ran" '
+probe "a launch returns while Claude starts, reads starting, holds commands until the start ends, and logs why a start failed, also after the agent ran, and steers a message sent meanwhile into the turn the start began" '
 import threading
 from pullman import sessions
 from pullman.drivers import Drivers
@@ -834,6 +834,26 @@ if ("state", "exited") not in tail or "the state directory is read-only" not in 
     raise SystemExit("an unrecorded start logged " + repr(tail))
 if board.running("rocket-pr-33") is not None or pending.driver.state() != "exited":
     raise SystemExit("an unrecorded start left its agent running")
+
+gate.unlink()
+board = Drivers({"claude": fake("turn", "--hold", str(gate))})
+calls = []
+def prompted(driver, cid):
+    driver.state = lambda: "working"
+    driver.steer = lambda text: calls.append(("steer", text))
+    driver.send = lambda text, skill=None: calls.append(("send", text, skill))
+board.launch("rocket-pr-34", "claude", WORK, then=prompted)
+waiting = [threading.Thread(target=board.command, args=("rocket-pr-34", c)) for c in
+           ({"command": "send", "text": "hello"}, {"command": "send", "text": "notes", "skill": "plan"})]
+for t in waiting:
+    t.start()
+time.sleep(0.2)
+gate.touch()
+for t in waiting:
+    t.join(10)
+if sorted(calls) != [("send", "notes", "plan"), ("steer", "hello")]:
+    raise SystemExit("a message sent while the start ran reached a working agent as " + repr(calls))
+board.end("rocket-pr-34")
 print("ok")'
 
 probe "the host runs the board's code even when the session directory holds a pullman package, from a relative state directory" '
@@ -1022,7 +1042,7 @@ print("ok")'
 
 section "the board's driver sessions"
 
-probe "a restarted board rejoins a running Claude host and a Codex thread, and reads a dead host and a stopped session as exited" '
+probe "a restarted board rejoins a running Claude host and a Codex thread, and reads a dead host, a stopped session and an unfinished start as exited" '
 from pullman.drivers import Drivers
 live = ClaudeDriver("rocket-cl-7", **fake("turn"))
 cid = live.open(WORK)
@@ -1034,6 +1054,15 @@ dead.detach()
 os.kill(pid, 9)
 gone("rocket-cl-8", pid)
 left_by_a_board("rocket-pr-4")
+unstarted = ClaudeDriver("rocket-cl-9", **fake("turn"))
+unstarted.open(WORK)
+pid = unstarted._info["pid"]
+unstarted.detach()
+os.kill(pid, 9)
+gone("rocket-cl-9", pid)
+left_by_a_board("rocket-pr-9")
+for name in ("rocket-cl-9", "rocket-pr-9"):
+    agent_driver.log_starting(name)
 stopped = agent_driver.read_events(agent_driver.log_path("rocket-pr-7"))
 board = Drivers({"codex": argvs("resume")})
 board.reattach_all()
@@ -1051,6 +1080,10 @@ if len(agent_driver.read_events(agent_driver.log_path("rocket-cl-8"))) != logged
     raise SystemExit("a second restart logged the dead host exited again")
 if board.get("rocket-pr-7") is not None or board.get("rocket-cl-1") is not None or agent_driver.read_events(agent_driver.log_path("rocket-pr-7")) != stopped:
     raise SystemExit("rejoined a session that was stopped")
+for name in ("rocket-cl-9", "rocket-pr-9"):
+    events = agent_driver.read_events(agent_driver.log_path(name))
+    if board.get(name) is not None or agent_driver.last_state(events) != "exited" or "while the session started" not in str(events[-2:]):
+        raise SystemExit("an unfinished start of " + name + " was rejoined or logged " + repr(events[-2:]))
 if not {"rocket-cl-7", "rocket-pr-4"} <= set(board.facts(time.time())):
     raise SystemExit("holds " + repr(board.facts(time.time())))
 joined.stop()

@@ -19,6 +19,7 @@ from pathlib import Path
 from .. import account_moves, agents, sessions, settings, todos, workflow
 from ..agent_driver import AgentDriver, AgentError
 from ..config import ClaudeConfig, CodexConfig
+from ..drivers import Starting
 from ..providers import UnreadableState
 from .common import ActionError
 
@@ -562,7 +563,7 @@ def driver_mode(agent: str) -> dict:
     return {"permission_mode": mode} if mode else {}
 
 
-def launch_driver(drivers, launch: Launch, after=None) -> AgentDriver:
+def launch_driver(drivers, launch: Launch, after=None) -> Starting:
     """Starts `launch` through a driver of the board's `drivers`, and returns while it starts.
 
     The driver gets what the terminal line carries: the board's environment, Claude's brief,

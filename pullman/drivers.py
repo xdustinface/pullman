@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import agents, sessions
 from .agent_driver import (
+    BUSY_STATES,
     PAGE_COMMANDS,
     AgentDriver,
     AgentError,
@@ -100,6 +101,13 @@ class Drivers:
         agent = load_meta(session).get("agent")
         rejoin = REJOIN.get(agent)
         if rejoin is None or last_state(events) in (None, "exited"):
+            return None
+        if last_state(events) == "starting":
+            # The board went down mid-start, so the launch was never recorded or prompted.
+            if agent == agents.CLAUDE:
+                with contextlib.suppress(AgentError):
+                    rejoin(session, **self.options.get(agent, {})).stop()
+            settle_exited(session, "the board stopped while the session started", FAILED_START_WAIT)
             return None
         # Listening from the start, so a reader hears what the rejoin itself logs.
         heard = functools.partial(self._heard, session)
@@ -287,6 +295,15 @@ class Drivers:
         driver = self.get(session)
         if driver is None or driver.state() == "exited":
             raise AgentError("that session has no agent running")
+        if isinstance(driver, Starting):
+            driver = driver.started()
+            # The page sent this while the session read `starting`, so a turn may have begun since.
+            if (
+                command["command"] == "send"
+                and not command.get("skill")
+                and driver.state() in BUSY_STATES
+            ):
+                command = {"command": "steer", "text": command.get("text")}
         return dispatch(driver, command)
 
     def facts(self, now: float) -> dict[str, tuple[str, float]]:
