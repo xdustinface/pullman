@@ -327,7 +327,7 @@ def _claude_args(kind: str, brief: Path | None) -> list[str]:
 def _session_env(kind: str) -> tuple[tuple[str, str], ...]:
     """Returns the extra environment a session of this kind runs in."""
     # Applied to every launch line, so an account-switch relaunch keeps it too.
-    return _LEAD_ENV if kind in (sessions.TRUNK_RED_KIND, sessions.OLD_TRUNK_RED_KIND) else ()
+    return _LEAD_ENV if kind == sessions.TRUNK_RED_KIND else ()
 
 
 def board_env() -> str:
