@@ -178,22 +178,23 @@ function queueRows(data, control) {
     return `<div class="qrow"><span class="p">–</span><div><b class="t-mut">Nobody is waiting</b>
       <div class="sub">every build that asked for a lane got one</div></div><span></span><span></span></div>`;
   }
-  const rows = waiters.map(w => {
-    const controls = waiterControls(w, control, data.name);
-    const meta = [`pid ${w.pid}`, w.priority].filter(Boolean).join(" · ")
-      + (w.alive ? "" : " · process gone")
-      + (w.malformed ? " · " + w.malformed : "");
-    return `<div class="qrow ${w.alive ? "" : "gone"}" title="${esc(w.label || "")}">
-      <span class="p">${w.rank == null ? "·" : w.rank}</span>
-      <div class="mid"><b><span class="lbl" data-full="${esc(w.label || "unlabelled")}">${esc(w.label || "unlabelled")}</span>${
-        prChip(w.branch, prs)}</b>
-        <div class="sub">${esc(meta)}</div>
-        ${originRow(w)}
-        ${w.cap_note ? `<div class="br t-faint">${esc(w.cap_note)}</div>` : ""}</div>
-      <span class="w">${ageSpan(w.arrival)}</span>
-      <span class="mini">${controls}</span></div>`;
-  }).join("");
+  const rows = waiters.map(w => waiterRow(w, waiterControls(w, control, data.name), prs)).join("");
   return rows + queueNote(waiters, control);
+}
+
+function waiterRow(w, controls, prs) {
+  const meta = [`pid ${w.pid}`, w.priority].filter(Boolean).join(" · ")
+    + (w.alive ? "" : " · process gone")
+    + (w.malformed ? " · " + w.malformed : "");
+  return `<div class="qrow ${w.alive ? "" : "gone"}" title="${esc(w.label || "")}">
+    <span class="p">${w.rank == null ? "·" : w.rank}</span>
+    <div class="mid"><b><span class="lbl" data-full="${esc(w.label || "unlabelled")}">${esc(w.label || "unlabelled")}</span>${
+      prChip(w.branch, prs)}</b>
+      <div class="sub">${esc(meta)}</div>
+      ${originRow(w)}
+      ${w.cap_note ? `<div class="br t-faint">${esc(w.cap_note)}</div>` : ""}</div>
+    <span class="w">${ageSpan(w.arrival)}</span>
+    <span class="mini">${controls}</span></div>`;
 }
 
 function waiterControls(w, control, pool) {
