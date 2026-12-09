@@ -1454,6 +1454,9 @@ renderMergeQueue();
 const ready = el("b-needs").innerHTML;
 console.log("land", ready.indexOf("Ready for you") > ready.indexOf("Stopped on you"), /prnum">#409</.test(ready),
   /prnum">#409</.test(el("b-ready").innerHTML), /can land/.test(el("b-ready").innerHTML));
+STATE.pulls.find(p => p.number === 409).base = "feat/web-invoice-export";
+renderMergeQueue();
+console.log("stacked", /prnum">#409</.test(el("b-needs").innerHTML), /prnum">#409</.test(el("b-active").innerHTML));
 WFLOW = {}; WORK_WAITS = {}; WORK_CHOOSING = new Set();
 renderMergeQueue();
 console.log("empty", /Nothing needs you/.test(el("b-needs").innerHTML), el("c-needs").textContent);
@@ -1468,6 +1471,7 @@ JS
 	expect "work true 2" "a work card waiting on the reader stays in Work, dimmed, and says where it went"
 	expect "sum 4 need you, 4 stopped and 0 ready to merge" "the queue's summary counts them"
 	expect "land true true false false" "a pull request ready to merge joins Needs you after the blocked asks, and still counts as landable"
+	expect "stacked false true" "a stacked pull request reviewed and gated stays in In progress, since merging it lands in its parent's branch"
 	expect "empty true 0" "with nothing waiting the column says so"
 fi
 

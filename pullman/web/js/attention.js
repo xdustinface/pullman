@@ -64,7 +64,8 @@ const NEED_KINDS = {
 };
 
 /* What an open pull request waits on the reader for, or null. A converge's own stop comes
-   first, since it says what it asks. `session` is the session kind to open for it. */
+   first, since it says what it asks. `session` is the session kind to open for it. A stacked
+   pull request is never ready to merge, since merging it lands in its parent's branch. */
 function prNeed(pr) {
   const wf = WFLOW[String(pr.number)] || {};
   const cv = wf.converge && !wf.converge.stale ? wf.converge : {};
@@ -81,7 +82,7 @@ function prNeed(pr) {
   if (wf.choosing)
     return { kind: "menu", since, session: "", ask: "A session stopped on a menu, an approval or a question." };
   const shown = wfDisplay(pr.number);
-  if (shown && shown.rank === 0)
+  if (shown && shown.rank === 0 && !isStacked(pr))
     return { kind: "merge", since: null, session: "", ask: "Reviewed and gated on the current head." };
   return null;
 }
