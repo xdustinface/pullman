@@ -209,13 +209,13 @@ class Drivers:
         self._heard(session, {})
 
     def _fail(self, session: str, pending: Starting, reason: str) -> None:
-        with self._changed:
-            if self._drivers.get(session) is pending:
-                del self._drivers[session]
         try:
-            # Logged before the session is let go, so a launch that waited on it logs after.
+            # Logged while the session is held, so a launch that replaces it waits and logs after.
             settle_exited(session, reason, FAILED_START_WAIT)
         finally:
+            with self._changed:
+                if self._drivers.get(session) is pending:
+                    del self._drivers[session]
             pending.settle(reason)
             self._heard(session, {})
 
