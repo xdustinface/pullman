@@ -1449,6 +1449,12 @@ console.log("left", /prnum">#40[57]</.test(el("b-ready").innerHTML + el("b-activ
 console.log("idle", /idle <span class="age/.test(el("b-ready").innerHTML), /class="card [^"]*waiting/.test(el("b-ready").innerHTML));
 console.log("work", el("work").innerHTML.includes("shown under Needs you"), (el("work").innerHTML.match(/nydim/g) || []).length);
 console.log("sum", el("mq-sum").textContent);
+const gh = STATE.panels.github;
+STATE.panels.github = { present: false, reason: "off" };
+renderMergeQueue();
+const alone = el("work").innerHTML;
+console.log("alone", alone.includes("shown under Needs you"), alone.includes("Waiting on a choice."), alone.includes("Plan to approve."));
+STATE.panels.github = gh;
 WFLOW["409"] = { review: "ready", gate: "passed" };
 renderMergeQueue();
 const ready = el("b-needs").innerHTML;
@@ -1470,6 +1476,7 @@ JS
 	expect "idle true false" "a session at rest with nothing asked keeps its column with a quiet idle chip, not the waiting tint"
 	expect "work true 2" "a work card waiting on the reader stays in Work, dimmed, and says where it went"
 	expect "sum 4 need you, 4 stopped and 0 ready to merge" "the queue's summary counts them"
+	expect "alone false true true" "without the Needs you column a work card keeps its own ask rather than pointing at nothing"
 	expect "land true true false false" "a pull request ready to merge joins Needs you after the blocked asks, and still counts as landable"
 	expect "stacked false true" "a stacked pull request reviewed and gated stays in In progress, since merging it lands in its parent's branch"
 	expect "empty true 0" "with nothing waiting the column says so"

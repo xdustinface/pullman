@@ -42,7 +42,7 @@ function foldsIntoCard(id) {
 }
 
 /* The state line for a work card whose worktree's gate failed, or "". A plan waiting for
-   approval moves the card to Needs you instead. */
+   approval is the card's ask, from `workNeed`, instead. */
 function workWaitNote(wait) {
   if (!wait || !wait.verdict) return "";
   const word = esc(VERDICT_WORD[wait.verdict] || "gate failed");
@@ -85,6 +85,11 @@ function prNeed(pr) {
   if (shown && shown.rank === 0 && !isStacked(pr))
     return { kind: "merge", since: null, session: "", ask: "Reviewed and gated on the current head." };
   return null;
+}
+
+/* Whether the Needs you column is on the page. It needs the queue, and review-only mode hides it. */
+function needsDrawn() {
+  return panel("github").present && !(REVIEW_ONLY && feature("to_review"));
 }
 
 /* What a work card with no pull request of its own waits on the reader for, or null. */
@@ -219,9 +224,15 @@ function renderWork() {
   let html = "";
   // The configured work prefix, or "" when a prompt runs in a plain session.
   const lead = esc((((STATE && STATE.project) || {}).work_prefix || "").trim());
-  const noted = t => (workNeed(t)
-    ? workRow(t, "", "<span class='t-mut'>Waiting on you, shown under Needs you</span>", { cls: "nydim", own: true })
-    : null);
+  // A card waiting on the reader points at Needs you, or says its ask itself when that column is not drawn.
+  const noted = t => {
+    const need = workNeed(t);
+    if (!need) return null;
+    return needsDrawn()
+      ? workRow(t, "", "<span class='t-mut'>Waiting on you, shown under Needs you</span>", { cls: "nydim", own: true })
+      : workRow(t, "attention", `<span style='color:var(--warn)'>${esc(NEED_KINDS[need.kind].lead)}</span> ${esc(need.ask)}`,
+        { own: true });
+  };
   html += running.map(t => noted(t) || workRow(t, "attention", t.plain || !lead
     ? "<span style='color:var(--ok)'>running</span> — open it to follow along"
     : `<span style='color:var(--ok)'>${lead} running</span> — open it to answer its questions`)).join("");

@@ -28,7 +28,7 @@ function panelHtml() {
 }
 
 function setUp({ folded = {}, hosts = [], todos = [RUN, SAVED] } = {}) {
-  STATE = { todos };
+  STATE = { todos, panels: { github: { present: true } } };
   WFLOW = {};
   WORK_ATTENTION = {};
   WORK_WAITS = {};
@@ -120,6 +120,8 @@ check("a plan waiting for approval moves the run to Needs you, and its card says
   eq(html.includes("shown under Needs you") && html.includes("nydim"), true, "the card never pointed at Needs you");
   eq(html.includes("open it to follow along"), false, "the card still read as merely running");
   eq((workNeed(RUN) || {}).kind, "plan", "the run was not asked for in Needs you");
+  STATE.panels = {};
+  eq(panelHtml().includes("Plan to approve.</span> The plan is written"), true, "without the queue the card hid its plan");
 });
 
 check("a failed gate in its worktree says so, with the gate's own detail", () => {
