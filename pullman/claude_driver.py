@@ -725,8 +725,10 @@ class ClaudeSession(Emitter):
         # Claude replays a prompt as it takes it, so a queued one shows where it ran.
         if message.get("isReplay"):
             self._start_turn(message.get("uuid"))
-            text = _text_of(content)
-            self._emit("message", turn=self.turn, item=message.get("uuid"), role="user", text=text)
+            entry = conversations.entry_text(message)
+            if entry is not None:
+                item = message.get("uuid")
+                self._emit("message", turn=self.turn, item=item, role="user", text=entry[1])
             return
         for block in content if isinstance(content, list) else ():
             if isinstance(block, dict) and block.get("type") == "tool_result":

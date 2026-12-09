@@ -525,7 +525,7 @@ driver.send("touch other.txt")
 (home / "rocket-cl-1.json").write_text(json.dumps({"cid": cid, "seen": seen}))
 print("ok")'
 
-probe "Claude lists its commands and skills as it starts, tells them apart from its first turn on, and follows a change" '
+probe "Claude lists its commands and skills as it starts, tells them apart from its first turn on, follows a change, and a replayed command reads as typed" '
 driver = ClaudeDriver("rocket-sk-2", **fake("skills"))
 driver.open(WORK, model="haiku")
 said = {
@@ -542,9 +542,13 @@ second = [{**entry, "kind": kinds[entry["name"]]} for entry in first]
 third = second + [{"name": "release-notes", "description": "Draft release notes from the merged pull requests."}]
 if [e["skills"] for e in of(driver, "skills")] != [first]:
     raise SystemExit("opened with " + repr(of(driver, "skills")))
-for n, prompt in enumerate(("hi", "ok"), 1):
-    driver.send("Reply with the single word: " + prompt)
+for n, prompt in enumerate(("Reply with the single word: hi", "/check 7"), 1):
+    driver.send(prompt)
     wait_for(driver, "turn " + str(n), lambda e: len(of(driver, "turn.end")) == n)
+# Claude replays a slash command in tags, which read as the command typed.
+asked = [e["text"] for e in of(driver, "message") if e["role"] == "user"]
+if asked != ["Reply with the single word: hi", "/check 7"]:
+    raise SystemExit("the prompts read " + repr(asked))
 # The second turn names the same commands and skills again, which is not logged twice.
 if [e["skills"] for e in of(driver, "skills")] != [first, second, third]:
     raise SystemExit("listed " + repr(of(driver, "skills")))
