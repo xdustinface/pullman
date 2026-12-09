@@ -262,7 +262,7 @@ function makeFixture(calm) {
         processes: panelOf("processes", "outside the lanes", {
           lanes_known: true, heavy: [], heavy_count: 6, load: [18.4, 16.0, 14.2],
           cores: 12, load_per_core: 1.53, pressure: "normal",
-          level: "informational", level_reason: "Machine healthy: load 18 on 12 cores, memory normal.",
+          level: "informational", level_reason: "Machine healthy: load 18 on 12 cores, memory normal.", condition: "calm",
           alert_unslotted: 3,
           lane_activity: {
             "build lanes": {
@@ -526,7 +526,7 @@ function makeFixture(calm) {
       processes: panelOf("processes", "outside the lanes", {
         lanes_known: true, heavy: [], heavy_count: 12, load: [499.1, 421.0, 388.4],
         cores: 12, load_per_core: 41.6, pressure: "critical",
-        level: "alarm",
+        level: "alarm", condition: "strained",
         level_reason: "Machine overloaded: load 499 on 12 cores and memory pressure is critical. Uncapped builds are using about 4 of the 12 cores and holding 7.0 GB.",
         alert_unslotted: 3,
         // Running builds, a daemon and leftovers: the classes the headline keeps apart.

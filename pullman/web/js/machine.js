@@ -401,6 +401,9 @@ function showMachine(open) {
   el("machinesum").setAttribute("aria-expanded", String(open));
 }
 
+// The summary's words for the machine outside the lanes short of an alarm, by its `condition`.
+const OUTSIDE_WORDS = { calm: "calm outside", strained: "strain outside the lanes", unread: "outside not read" };
+
 /* The machine in one line: a cell per main lane, then its state in words, the worst first.
    `tone` is bad when a lane in any pool is wedged or the machine outside the lanes is in alarm. */
 function machineSummary() {
@@ -417,13 +420,14 @@ function machineSummary() {
   const busy = open.filter(c => c.state === "busy" || c.state === "held" || c.state === "wedged").length;
   const waiting = (data.waiters || []).length;
   const outside = procs.present && procs.ts != null ? (procs.data || {}).level : null;
+  const condition = (procs.data || {}).condition;
   const wedged = Object.entries(laneActs).flatMap(([pool, byLane]) => Object.entries(byLane)
     .filter(([, a]) => a.wedged).map(([n]) => (pool === lanes.title ? `lane ${n}` : `${pool} ${n}`) + " wedged"));
   const bad = [...wedged, ...(outside === "alarm" ? ["heavy load outside the lanes"] : [])];
   const facts = [
     open.length ? `${busy} of ${open.length} lane${open.length === 1 ? "" : "s"} busy` : null,
     lanes.present ? (waiting ? `${waiting} waiting` : "nobody waiting") : null,
-    outside && outside !== "alarm" ? "calm outside" : null,
+    outside && outside !== "alarm" ? OUTSIDE_WORDS[condition] || null : null,
   ].filter(Boolean);
   const words = [...bad, ...facts];
   return { cells, words: words.length ? words : ["not read yet"], tone: bad.length ? "bad" : "ok" };

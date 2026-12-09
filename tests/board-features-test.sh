@@ -1496,6 +1496,10 @@ const procs = STATE.panels.processes.data;
 procs.level = "informational";
 Object.values(procs.lane_activity).forEach(pool => Object.values(pool).forEach(a => { a.wedged = false; }));
 STATE.panels.lanes.data.waiters = [];
+console.log("strain", line());
+procs.condition = "unread";
+console.log("blind", line());
+procs.condition = "calm";
 console.log("calm", line());
 STATE.panels.processes.ts = null;
 console.log("unread", line());
@@ -1518,6 +1522,10 @@ JS
 	fi
 	expect "alarm bad busy,wedged,gone,reserved | lane 2 wedged, analyzer lanes 1 wedged, heavy load outside the lanes, 2 of 3 lanes busy, 4 waiting" \
 		"a wedged lane in any pool and an alarm outside the lanes lead, in red, before the counts"
+	expect "strain ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting, strain outside the lanes" \
+		"a machine under strain with few uncapped builds is not called calm"
+	expect "blind ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting, outside not read" \
+		"and one whose health could not be read says so rather than reassuring"
 	expect "calm ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting, calm outside" \
 		"a calm machine reads as counts, and a reserved lane is not counted"
 	expect "unread ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting" "an unread process table claims nothing about outside"

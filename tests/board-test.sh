@@ -1453,6 +1453,8 @@ print(eval(sys.argv[2]))' "$WORK/states.json" "$expr" 2>&1)
         "a system with no pressure sysctl claims nothing about pressure"
     scheck "d['no_health'][1] == 'Machine health could not be read.'" \
         "and with nothing measured at all it claims no health rather than reassuring"
+    scheck "[d[k][2] for k in ('quiet', 'healthy', 'one_in_storm', 'storm', 'no_health')] == ['calm', 'calm', 'strained', 'strained', 'unread']" \
+        "the condition outside the lanes tells a calm machine from a strained or unread one"
 fi
 
 cat >"$WORK/bin/ps" <<'EOF'
