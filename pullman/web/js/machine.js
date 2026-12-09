@@ -235,12 +235,11 @@ function leaseRows(pools) {
     const data = p.data || {};
     if (!data.exists) {
       return `<div class="note"><b>${esc(p.title)}</b> has never been used on this machine `
-        + `(${esc(data.dir || "")} does not exist), so nothing is leased.</div>` + leaseQueue(p);
+        + `(${esc(data.dir || "")} does not exist), so nothing is leased.</div>`;
     }
     const leases = data.leases || [];
     if (!leases.length) return `<div class="lease"><span class="dot hollow"></span>
-      <div><b>${esc(p.title)}</b> <span class="m">nothing leased</span></div><span class="a t-faint">—</span></div>`
-      + leaseQueue(p);
+      <div><b>${esc(p.title)}</b> <span class="m">nothing leased</span></div><span class="a t-faint">—</span></div>`;
     return leases.map(l => {
       const dead = l.alive === false;
       const unknown = l.owner == null;
@@ -251,7 +250,7 @@ function leaseRows(pools) {
         <div><b>${esc(data.key)} ${esc(shortKey(l.key))}</b> <span class="m">${esc(p.title)} · ${who}${
           extra ? " · " + esc(extra) : ""}</span></div>
         <span class="a ${dead ? "t-bad" : ""}">${l.since != null ? ageSpan(l.since) : "—"}</span></div>`;
-    }).join("") + leaseQueue(p);
+    }).join("");
   }).join("");
 }
 
@@ -398,7 +397,10 @@ function layoutDeck() {
 
 function leaseSection(pools) {
   if (!pools.present) return "";
-  return `<div class="grouph">Pool leases ${panelChip(pools)}</div>` + leaseRows(pools.data || []);
+  const list = pools.data || [];
+  // Queues follow every pool's leases, so no lease row lands under a "Waiting for" heading.
+  return `<div class="grouph">Pool leases ${panelChip(pools)}</div>` + leaseRows(list)
+    + list.filter(p => p.present).map(leaseQueue).join("");
 }
 
 function renderMachine() {
