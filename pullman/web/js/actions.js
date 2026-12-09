@@ -381,6 +381,11 @@ document.addEventListener("click", ev => {
     toggleChecks(CHECKS_ALL, allChecks.dataset.checksAll);
     return;
   }
+  const machine = ev.target.closest("[data-machine]");
+  if (machine) {
+    showMachine(machine.dataset.machine === "open");
+    return;
+  }
   // A Needs you card's action opens the pull request on the session that asked.
   const ask = ev.target.closest("[data-need-pr]");
   if (ask) {

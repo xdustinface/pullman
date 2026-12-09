@@ -581,7 +581,7 @@ WFLOW["412"] = { superseded: { audit: ["a1"], review: ["r1"] } };
 el("pv-past").hidden = false; renderPastSessions();
 console.log("past", el("pv-past-toggle").textContent, (el("pv-past").innerHTML.match(/data-past="[^"]*"/g) || []).join(" "));
 renderMachine(); renderWorkPrefix();
-console.log("deck", el("panel-machine").hidden, el("panel-mq").hidden, String(el("deckmain").classList) || "none",
+console.log("deck", el("machinesum").hidden, el("panel-mq").hidden, String(el("deckmain").classList) || "none",
   el("todo-pr-label").hidden, el("todo-pr-prefix").textContent || "none", el("chrome").hidden);
 console.log("machine", /not configured/.test(el("machine").innerHTML), el("machine").innerHTML.length > 0);
 const queued = el("machine").innerHTML.split("Waiting for browsers")[1] || "";
@@ -601,7 +601,7 @@ JS
 	OUT=$(draw_pr_view '?fixture=1&features=github')
 	expect "pr none" "with none configured, the PR view draws no Review, Fix, Converge, Rebase, Merge, gate or run controls"
 	expect "custom false false" "and no button of its own"
-	expect "deck true false no-machine true none false" "the machine panel and prefix switch are not drawn, and the queue takes the width"
+	expect "deck true false none true none false" "the machine summary and prefix switch are not drawn, and the queue takes the width"
 	OUT=$(draw_pr_view '?fixture=1&features=machine,lanes')
 	expect "deck false true no-mq true none false" "a board with no merge queue gives its column to the others"
 
@@ -1469,6 +1469,47 @@ JS
 	expect "sum 4 need you, 4 stopped and 0 ready to merge" "the queue's summary counts them"
 	expect "land true true false false" "a pull request ready to merge joins Needs you after the blocked asks, and still counts as landable"
 	expect "empty true 0" "with nothing waiting the column says so"
+fi
+
+section "the machine folds into one line in the band"
+
+if have node "the machine summary cannot be drawn"; then
+	draw_machine() {
+		page_js - --search '?fixture=1' 2>&1 <<'JS'
+STATE = makeFixture(false);
+const line = () => { const s = machineSummary(); return `${s.tone} ${s.cells.map(c => c.state).join(",")} | ${s.words.join(", ")}`; };
+renderMachine();
+console.log("drawn", el("machinesum").hidden, el("machinesum").innerHTML.includes("lane 2 wedged"));
+console.log("alarm", line());
+const procs = STATE.panels.processes.data;
+procs.level = "informational";
+Object.values(procs.lane_activity).forEach(pool => Object.values(pool).forEach(a => { a.wedged = false; }));
+STATE.panels.lanes.data.waiters = [];
+console.log("calm", line());
+STATE.panels.processes.ts = null;
+console.log("unread", line());
+showMachine(true);
+console.log("open", el("panel-machine").hidden, el("machine-scrim").hidden, el("machinesum").getAttribute("aria-expanded"),
+  frontView());
+closeInnermostView();
+console.log("esc", el("panel-machine").hidden, el("machine-scrim").hidden);
+JS
+	}
+	OUT=$(draw_machine)
+	expect "drawn false true" "the machine's summary is drawn in the band"
+	if grep -qF 'id="machine-scrim" data-machine="close" hidden' "$PAGE_SRC" &&
+		grep -qF 'id="panel-machine" role="dialog" aria-label="Machine" hidden' "$PAGE_SRC"; then
+		pass "and the panel starts folded"
+	else
+		fail "the machine panel or its backdrop is not hidden when the page loads"
+	fi
+	expect "alarm bad busy,wedged,gone,reserved | lane 2 wedged, analyzer lanes 1 wedged, heavy load outside the lanes, 2 of 3 lanes busy, 4 waiting" \
+		"a wedged lane in any pool and an alarm outside the lanes lead, in red, before the counts"
+	expect "calm ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting, calm outside" \
+		"a calm machine reads as counts, and a reserved lane is not counted"
+	expect "unread ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting" "an unread process table claims nothing about outside"
+	expect "open false false true machine" "the summary opens the panel as a drawer in front of the board"
+	expect "esc true true" "and Escape folds it again"
 fi
 
 section "the full config supplies the machine panel"

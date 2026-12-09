@@ -389,10 +389,56 @@ function extraLanes(laneActs, prs) {
 /* Gives a missing panel's width to the rest, rather than an empty column. */
 function layoutDeck() {
   const machine = feature("machine"), queue = feature("github");
-  el("panel-machine").hidden = !machine;
+  el("machinesum").hidden = !machine;
+  if (!machine) showMachine(false);
   el("panel-mq").hidden = !queue;
-  el("deckmain").classList.toggle("no-machine", !machine);
   el("deckmain").classList.toggle("no-mq", !queue);
+}
+
+// Opens or folds the machine drawer.
+function showMachine(open) {
+  el("panel-machine").hidden = el("machine-scrim").hidden = !open;
+  el("machinesum").setAttribute("aria-expanded", String(open));
+}
+
+/* The machine in one line: a cell per main lane, then its state in words, the worst first.
+   `tone` is bad when a lane in any pool is wedged or the machine outside the lanes is in alarm. */
+function machineSummary() {
+  const lanes = panel("lanes"), procs = panel("processes");
+  const data = (lanes.present && lanes.data) || {};
+  const laneActs = (procs.data || {}).lane_activity || {};
+  const acts = laneActs[lanes.title] || {};
+  const cells = (data.slots || []).map(s => ({ n: s.n, state:
+    !s.occupied ? (s.reserved ? "reserved" : "free")
+      : s.alive === false ? "gone"
+      : (acts[String(s.n)] || {}).wedged ? "wedged"
+      : s.held ? "held" : "busy" }));
+  const open = cells.filter(c => c.state !== "reserved");
+  const busy = open.filter(c => c.state === "busy" || c.state === "held" || c.state === "wedged").length;
+  const waiting = (data.waiters || []).length;
+  const outside = procs.present && procs.ts != null ? (procs.data || {}).level : null;
+  const wedged = Object.entries(laneActs).flatMap(([pool, byLane]) => Object.entries(byLane)
+    .filter(([, a]) => a.wedged).map(([n]) => (pool === lanes.title ? `lane ${n}` : `${pool} ${n}`) + " wedged"));
+  const bad = [...wedged, ...(outside === "alarm" ? ["heavy load outside the lanes"] : [])];
+  const facts = [
+    open.length ? `${busy} of ${open.length} lane${open.length === 1 ? "" : "s"} busy` : null,
+    lanes.present ? (waiting ? `${waiting} waiting` : "nobody waiting") : null,
+    outside && outside !== "alarm" ? "calm outside" : null,
+  ].filter(Boolean);
+  const words = [...bad, ...facts];
+  return { cells, words: words.length ? words : ["not read yet"], tone: bad.length ? "bad" : "ok" };
+}
+
+function renderMachineSummary() {
+  const s = machineSummary();
+  const btn = el("machinesum");
+  btn.className = `machinesum ${s.tone}`;
+  btn.title = `${s.words.join(", ")}. Click for the lanes, the builds waiting and what runs outside them.`;
+  btn.innerHTML = `<span class="lbl">Machine</span>`
+    + (s.cells.length ? `<span class="meter">${s.cells.map(c =>
+      `<i class="${c.state}" title="lane ${c.n}: ${c.state}"></i>`).join("")}</span>` : "")
+    + `<span class="words">${s.words.map(w => esc(w)).join('<span class="sep">·</span>')}</span>`
+    + `<span class="more">Details ▸</span>`;
 }
 
 function leaseSection(pools) {
@@ -406,6 +452,7 @@ function leaseSection(pools) {
 function renderMachine() {
   layoutDeck();
   if (!feature("machine")) return;
+  renderMachineSummary();
   const lanes = panel("lanes");
   const pools = panel("pools");
   el("machine-chip").innerHTML = lanes.present && lanes.data
