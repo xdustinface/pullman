@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Sourced first by every test. It finds the code and seals the run off from the
 # machine (HOME, state root, temp dir, zmx socket dir, a fake `zmx`, no real
-# `codex` or `claude`), and aborts if that did not take. PULLMAN_TEST_STRICT=1
+# `codex` or `claude`, a refusing toolchain), and aborts if that did not take. PULLMAN_TEST_STRICT=1
 # turns every skip into a failure.
 
 # -- where things are --------------------------------------------------------
@@ -147,7 +147,7 @@ echo "fake zmx: tests never reach a real session (asked: $*)" >&2
 exit 1
 EOF
 
-# Device and desktop tools answer "nothing here" or refuse. A test that needs
+# Device, desktop and build tools answer "nothing here" or refuse. A test that needs
 # one puts its own stub ahead of these.
 cat >"$PULLMAN_TEST_HOME/bin/adb" <<'EOF'
 #!/bin/sh
@@ -161,8 +161,8 @@ cat >"$PULLMAN_TEST_HOME/bin/emulator" <<'EOF'
 echo "fake emulator: refused $*" >&2
 exit 1
 EOF
-for _pullman_tool in xcrun osascript open pbcopy wl-copy xclip xdg-open; do
-    printf '#!/bin/sh\necho "fake %s: tests never drive the desktop (asked: $*)" >&2\nexit 1\n' \
+for _pullman_tool in xcrun osascript open pbcopy wl-copy xclip xdg-open cargo xcode-select pkg-config; do
+    printf '#!/bin/sh\necho "fake %s: tests never drive the desktop or a toolchain (asked: $*)" >&2\nexit 1\n' \
         "$_pullman_tool" >"$PULLMAN_TEST_HOME/bin/$_pullman_tool"
 done
 unset _pullman_tool

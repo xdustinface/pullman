@@ -43,7 +43,7 @@ if [ -n "$dry_run" ]; then
     exit 0
 fi
 
-if ! cargo tauri --version >/dev/null 2>&1; then
+if ! (cd "$here" && cargo tauri --version) >/dev/null 2>&1; then
     echo "board-app: the Tauri CLI is missing. Install it with: cargo install tauri-cli --version '^2' --locked" >&2
     exit 1
 fi

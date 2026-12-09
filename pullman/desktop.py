@@ -61,7 +61,8 @@ def build_problem() -> str | None:
         return f"{script()} is missing. Build the app from a clone of Pullman."
     if shutil.which("cargo") is None:
         return "Rust is not installed (cargo is not on PATH). Install it from https://rustup.rs"
-    if not _succeeds(["cargo", "tauri", "--version"]):
+    # From the shell's own directory, so a project's pinned rust-toolchain.toml plays no part.
+    if not _succeeds(["cargo", "tauri", "--version"], cwd=script().parent):
         return f"the Tauri CLI is missing. Install it with: {TAURI_INSTALL}"
     if platforms.is_darwin() and not _succeeds(["xcode-select", "-p"]):
         return "the Xcode command line tools are missing. Install them with: xcode-select --install"
@@ -73,10 +74,10 @@ def build_problem() -> str | None:
     return None
 
 
-def _succeeds(argv: list[str]) -> bool:
+def _succeeds(argv: list[str], cwd: Path | None = None) -> bool:
     try:
         proc = subprocess.run(  # noqa: S603 - a fixed argv
-            argv, capture_output=True, timeout=60, check=False
+            argv, cwd=cwd, capture_output=True, timeout=60, check=False
         )
     except (OSError, subprocess.SubprocessError):
         return False

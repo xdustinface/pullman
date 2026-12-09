@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The `pullman` subcommands (commands.py): init, doctor, context, locate, open, stop, restart
-# and request.
+# The `pullman` subcommands (commands.py): init, doctor, context, locate, open, stop, restart,
+# request and app.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -833,11 +833,13 @@ printf '%s' "$out" | contains -- "--no-open" && printf '%s' "$out" | contains "c
 section "app build and app open run the shell's build script for this repo"
 
 # A build script, a toolchain and an opener that only record what they were asked.
-# The toolchain answers until $T/no-tauri or $T/no-platform-tools exists.
+# The toolchain answers until $T/no-tauri or $T/no-platform-tools exists, and
+# cargo notes the directory it ran in.
 APPBIN="$T/appbin"
 mkdir -p "$APPBIN"
 cat >"$APPBIN/cargo" <<EOF
 #!/bin/sh
+pwd -P >"$T/cargo-dir"
 [ "\$*" = "tauri --version" ] && [ ! -e "$T/no-tauri" ] && echo "tauri-cli 2.0.0" && exit 0
 exit 1
 EOF
@@ -884,6 +886,9 @@ touch "$T/no-tauri"
 out="$(cd "$REPO" && pullman app build 2>&1)"
 [ $? = 1 ] && printf '%s' "$out" | contains "cargo install tauri-cli" &&
     pass "without the Tauri CLI it names the install command" || fail "app build without tauri: $out"
+install="$(PYTHONPATH="$BOARD" python3 -c 'from pullman import desktop; print(desktop.TAURI_INSTALL)')"
+grep -qF "Install it with: $install" "$PKG/shell/tauri/build.sh" &&
+    pass "the same install command the build script gives" || fail "build.sh does not name: $install"
 rm "$T/no-tauri"
 touch "$T/no-platform-tools"
 case "$(uname -s)" in Darwin) want="Xcode command line tools" ;; *) want="WebKitGTK 4.1" ;; esac
@@ -896,6 +901,9 @@ rm "$T/no-platform-tools"
 out="$(cd "$REPO" && pullman doctor 2>&1)"
 printf '%s\n' "$out" | contains -E '^on +app +can be built' &&
     pass "with every tool doctor says it can be built" || fail "doctor: $out"
+[ "$(cat "$T/cargo-dir")" = "$(cd "$(dirname "$PULLMAN_APP_BUILD_SCRIPT")" && pwd -P)" ] &&
+    pass "and asks cargo from the build script's directory, not the project's" ||
+    fail "cargo ran in $(cat "$T/cargo-dir")"
 
 out="$(cd "$REPO" && pullman app open 2>&1)"
 [ $? = 1 ] && printf '%s' "$out" | contains 'not built yet. Run `pullman app build`' &&
