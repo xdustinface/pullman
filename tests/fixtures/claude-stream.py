@@ -26,7 +26,7 @@ import sys
 
 OWN = {"--record", "--then-die", "--refuse", "--drop-capability"}
 # The environment a session's Claude must see, recorded beside its arguments.
-WATCHED_ENV = ("PULLMAN_BOARD", "PULLMAN_STATE_DIR", "CLAUDE_CODE_CHILD_SESSION")
+WATCHED_ENV = ("PULLMAN_BOARD", "PULLMAN_STATE_DIR", "PULLMAN_SESSION", "CLAUDE_CODE_CHILD_SESSION")
 
 
 def die(why: str) -> None:

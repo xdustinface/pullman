@@ -1205,7 +1205,7 @@ if res.command[0] != "rocket-pr-7" or main is None or main.conversation != cid:
     raise SystemExit("open ran " + repr(res.command) + " holding " + repr(main and main.conversation))
 if flag(first["argv"], "--session-id") != cid or flag(first["argv"], "--model") != "haiku" or "--permission-mode" in first["argv"]:
     raise SystemExit("Claude started with " + repr(first["argv"]))
-want = {"PULLMAN_BOARD": "rocket", "PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "CLAUDE_CODE_CHILD_SESSION": None}
+want = {"PULLMAN_BOARD": "rocket", "PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "PULLMAN_SESSION": "rocket-pr-7", "CLAUDE_CODE_CHILD_SESSION": None}
 if first["env"] != want or agent_driver.load_meta("rocket-pr-7")["cwd"] != str(WORK):
     raise SystemExit("Claude ran with " + repr(first["env"]) + " in " + agent_driver.load_meta("rocket-pr-7")["cwd"])
 press("rebase", board=board)
@@ -1269,14 +1269,14 @@ res, name = working.todo_action(WORK, {"action": "start", "id": item["id"]}, dri
 driver = board.running(name)
 cid = workflow.claude_id(item["id"], "work")
 params = request("thread/start")["params"]
-env = {"shell_environment_policy.set.PULLMAN_BOARD": "rocket", "shell_environment_policy.set.PULLMAN_STATE_DIR": str(todos.state_dir().resolve())}
+env = {"shell_environment_policy.set.PULLMAN_BOARD": "rocket", "shell_environment_policy.set.PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "shell_environment_policy.set.PULLMAN_SESSION": name}
 if driver is None or cid != "codex:" + TH or params.get("config") != env or params.get("model") != "gpt-6-luna":
     raise SystemExit("the work card opened " + repr(cid) + " with " + repr(params))
 if (params["approvalPolicy"], params["sandbox"]) != ("never", "danger-full-access") or params["cwd"] != str(WORK):
     raise SystemExit("Codex asks " + repr(params))
 if request("turn/start")["params"]["input"][0]["text"] != "Rename the flag to --fast." or workflow.codex_launch(item["id"], "work"):
     raise SystemExit("the prompt was " + repr(request("turn/start")["params"]["input"]))
-if agent_driver.load_meta(name)["env"] != {"PULLMAN_BOARD": "rocket", "PULLMAN_STATE_DIR": str(todos.state_dir().resolve())}:
+if agent_driver.load_meta(name)["env"] != {"PULLMAN_BOARD": "rocket", "PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "PULLMAN_SESSION": name}:
     raise SystemExit("a reattach would lose the environment: " + repr(agent_driver.load_meta(name)))
 again, _ = working.todo_action(WORK, {"action": "start", "id": item["id"]}, drivers=board)
 if board.running(name) is not driver or len([m for m in sent() if m.get("method") == "thread/start"]) != 1:

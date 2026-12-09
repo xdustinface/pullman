@@ -23,7 +23,7 @@ A run started in another session is invisible on the card, its questions land in
 
 So check where you are before anything else:
 
-1. `echo "$PULLMAN_BOARD $ZMX_SESSION"`. When `ZMX_SESSION` is `<PULLMAN_BOARD>-pr-<n>-converge`, this is the board's converge session for pull request `<n>`: continue below, whatever the first message looks like. The board types the command with no argument.
+1. `echo "$PULLMAN_BOARD ${PULLMAN_SESSION:-$ZMX_SESSION}"`. The session's name is `PULLMAN_SESSION` in the agent view and `ZMX_SESSION` in the terminal view. When that name is `<PULLMAN_BOARD>-pr-<n>-converge`, this is the board's converge session for pull request `<n>`: continue below, whatever the first message looks like. The board types the command with no argument.
 2. Otherwise, find the pull request: the number in `$ARGUMENTS`, else `gh pr view --json number --jq .number` for the branch checked out here. Run `pullman request converge --pr <n> --root <its worktree>` and report what it printed:
    - exit `0`: the run is on the pull request's card. Say so and stop.
    - exit `3`: it skipped the pull request on purpose (a draft, stacked, closed, or a diff too small to need it). Report the reason and stop.
