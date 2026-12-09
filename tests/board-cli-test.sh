@@ -871,8 +871,7 @@ EOF
 chmod +x "$APPBIN"/* "$T/build-app.sh"
 export PULLMAN_APP_BUILD_SCRIPT="$T/build-app.sh"
 
-# This PATH without any directory holding a real cargo.
-NO_CARGO="$(printf '%s' "$PATH" | tr ':' '\n' | while read -r dir; do [ -x "$dir/cargo" ] || printf '%s:' "$dir"; done)"
+NO_CARGO="$(path_without cargo)"
 out="$(cd "$REPO" && PATH="$NO_CARGO" pullman app build 2>&1)"
 [ $? = 1 ] && printf '%s' "$out" | contains "Rust is not installed" &&
     pass "without cargo the build refuses, and says why" || fail "app build without cargo: $out"
