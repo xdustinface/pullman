@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
-# Guard that no tracked file names the first downstream project, outside the
-# few places that still need to until publication.
+# Guard that no tracked file names the first downstream project.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # Built from parts so this file is no match of its own.
 WORD="patch""ly"
-
-# Every entry goes before publication.
-ALLOWED=(
-    CLAUDE.md  # names the consumer
-)
 
 # `leaks <root> [allowed...]` prints each tracked file under <root> whose path or content holds the word.
 leaks() {
@@ -28,8 +22,8 @@ if ! git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     finish
 fi
 
-OUT=$(leaks "$ROOT" ${ALLOWED[@]+"${ALLOWED[@]}"})
-[ -z "$OUT" ] && pass "no tracked file names the downstream project outside the allowlist" ||
+OUT=$(leaks "$ROOT")
+[ -z "$OUT" ] && pass "no tracked file names the downstream project" ||
     fail "tracked files name the downstream project: $(echo "$OUT" | tr '\n' ' ')"
 
 REPO="$PULLMAN_TEST_HOME/names-repo"
