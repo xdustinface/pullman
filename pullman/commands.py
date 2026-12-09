@@ -1,5 +1,5 @@
-"""The `pullman` subcommands: `init`, `doctor`, `context`, `locate`, `open`, `stop`, `request`
-and `stamp`.
+"""The `pullman` subcommands: `init`, `doctor`, `context`, `locate`, `open`, `stop`, `restart`,
+`request`, `stamp` and `app`.
 
 Each finds the board the way serving it does, from the same config and state directory.
 """

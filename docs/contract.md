@@ -339,6 +339,21 @@ Restarts the running board in place, so it keeps its process, its URL and its to
 | `2` | The config does not load |
 | `4` | No board runs for this repo |
 
+### `pullman app`
+
+```
+pullman app build [--out <dir>] [--open]
+pullman app open [--out <dir>]
+```
+
+`build` builds the repo's desktop app with `shell/tauri/build.sh`, which only a clone of Pullman holds, and prints `pullman: the app is at <path>`. Before building, it checks for the toolchain the `app` check of `pullman doctor` reports, and names whatever is missing. `open` launches the app a build left there, and `--open` does so after a build. `--out` is the directory the app is built into, default `$PULLMAN_APP_OUT`, else a `build` directory beside the build script. The app runs on the interpreter that ran `pullman` unless `PULLMAN_PYTHON` names another.
+
+| Exit | Meaning |
+|------|---------|
+| `0` | The app was built, or opened |
+| `1` | A tool or the build script is missing, the config does not load, the build failed, the app is not built yet, or it could not be opened |
+| `2` | No action was given |
+
 ### `pullman stamp`
 
 Writes the branch's [run record](#run-records) in a worktree.
