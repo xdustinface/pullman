@@ -39,7 +39,8 @@ CMD = "/bin/zsh -lc '"'"'just test'"'"'"
 def argvs(script, refuse=False, then_exit=False):
     """Points both of the driver commands at the fake, replaying `script`."""
     RECORD.unlink(missing_ok=True)
-    fake = [sys.executable, os.environ["FIXTURES"] + "/codex-app-server.py", str(SCRIPTS / (script + ".ndjson")), "--record", str(RECORD)]
+    path = script if isinstance(script, pathlib.Path) else SCRIPTS / (script + ".ndjson")
+    fake = [sys.executable, os.environ["FIXTURES"] + "/codex-app-server.py", str(path), "--record", str(RECORD)]
     fake += ["--then-exit"] if then_exit else []
     return {"proxy_argv": fake + ["--ws"] + (["--refuse"] if refuse else []), "stdio_argv": fake, "timeout": 5}
 
@@ -48,6 +49,9 @@ def sent():
 
 def request(method):
     return next(m for m in sent() if m.get("method") == method)
+
+def asked(method):
+    return [m["params"] for m in sent() if m.get("method") == method]
 
 def answer(rpc_id):
     return next(m for m in sent() if m.get("id") == rpc_id and "method" not in m)
@@ -58,6 +62,19 @@ def left_by_a_board(session):
     log = agent_driver.EventLog(agent_driver.log_path(session))
     log.append(session, "turn.end", {"turn": T1, "status": "completed"})
     log.append(session, "state", {"state": "idle"})
+
+def spawn_and_leave(session):
+    """Leaves `session` as a board that went away holds it: a turn ended while its subagent runs on."""
+    lines = (SCRIPTS / "subagent.ndjson").read_text().splitlines()
+    started = max(i for i, line in enumerate(lines) if '"'"'"kind":"started"'"'"' in line)
+    script = home / "spawn-and-leave.ndjson"
+    script.write_text("\n".join(lines[: started + 1] + lines[-2:]) + "\n")
+    driver = CodexDriver(session, **argvs(script))
+    driver.open(pathlib.Path("/work/rocket"))
+    driver.send("Spawn one subagent.")
+    wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+    driver.detach()
+    return driver.log.seq
 
 def wait_for(driver, what, test):
     end = time.time() + 5
@@ -241,7 +258,7 @@ driver.detach()
 if proc.poll() is None or driver.state() == "exited":
     raise SystemExit("a detach left the proxy running or ended the conversation")
 meta = agent_driver.load_meta("rocket-pr-7")
-if meta != {"agent": "codex", "conversation": cid, "cwd": "/work/rocket", "model": "codex:gpt-6-luna", "mode": {"approval_policy": "on-request", "sandbox": "workspace-write"}, "env": {}}:
+if meta != {"agent": "codex", "conversation": cid, "cwd": "/work/rocket", "model": "codex:gpt-6-luna", "mode": {"approval_policy": "on-request", "sandbox": "workspace-write"}, "env": {}, "subagents": {}}:
     raise SystemExit("meta " + repr(meta))
 print("ok")'
 
@@ -255,7 +272,7 @@ first = [skill("release-notes", "Draft release notes from the merged pull reques
 second = [skill("changelog", "Write the changelog entry for the change."), skill("plan", "Plan a change the way this repo does."), first[0], *rest]
 if [e["skills"] for e in of(driver, "skills")] != [first, second]:
     raise SystemExit("listed " + repr(of(driver, "skills")))
-if [m["params"] for m in sent() if m.get("method") == "skills/list"] != [{"cwds": ["/work/rocket"]}] * 2:
+if asked("skills/list") != [{"cwds": ["/work/rocket"]}] * 2:
     raise SystemExit("asked " + repr(sent()))
 driver.stop()
 print("ok")'
@@ -334,6 +351,11 @@ except AgentError:
     pass
 else:
     raise SystemExit("steered a turn that had ended")
+driver.set_model("codex")
+driver.set_mode({"sandbox": "read-only"})
+meta = agent_driver.load_meta("rocket-pr-7")
+if (meta["model"], meta["mode"], meta["conversation"]) != ("codex", {"sandbox": "read-only"}, "codex:" + TH):
+    raise SystemExit("a setting change was not saved: " + repr(meta))
 proc = driver._proc
 driver.stop()
 if driver.state() != "exited" or proc.poll() is None or of(driver, "state")[-1]["state"] != "exited":
@@ -781,6 +803,8 @@ want = [
 ]
 if changes != want or next(e for e in starts if e["kind"] == "file_change")["changes"] != want:
     raise SystemExit("changes " + repr(changes))
+if agent_driver.load_meta("rocket-pr-3")["subagents"] != {}:
+    raise SystemExit("a subagent that ended is still recorded: " + repr(agent_driver.load_meta("rocket-pr-3")))
 driver.stop()
 print("ok")'
 
@@ -790,8 +814,8 @@ seen = agent_driver.EventLog(agent_driver.log_path("rocket-pr-11")).seq
 driver = CodexDriver.reattach("rocket-pr-11", **argvs("reattach-subagent"))
 wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end" and e["seq"] > seen and not e.get("backfill"))
 CH1 = "0b9e6a52-9004-7004-8a00-000000000004"
-if request("thread/resume")["params"]["threadId"] != TH or [m["params"] for m in sent() if m.get("method") == "thread/resume"][1] != {"threadId": CH1, "excludeTurns": True}:
-    raise SystemExit("resumed " + repr([m["params"] for m in sent() if m.get("method") == "thread/resume"]))
+if request("thread/resume")["params"]["threadId"] != TH or asked("thread/resume")[1] != {"threadId": CH1, "excludeTurns": True}:
+    raise SystemExit("resumed " + repr(asked("thread/resume")))
 fresh = driver.history(after=seen)
 calls = [(e["type"], e["item"], e.get("parent"), e.get("output"), bool(e.get("backfill"))) for e in fresh if e["type"] in ("tool.start", "tool.end")]
 want = [
@@ -810,6 +834,64 @@ if calls != want:
     raise SystemExit("logged " + repr(calls))
 if "finished" in [e.get("text") for e in fresh if e["type"] == "message"]:
     raise SystemExit("the subagent said its answer into the conversation")
+if agent_driver.load_meta("rocket-pr-11")["subagents"] != {}:
+    raise SystemExit("a subagent that ended is still recorded: " + repr(agent_driver.load_meta("rocket-pr-11")))
+driver.stop()
+print("ok")'
+
+probe "a restarted board follows a subagent still running from a turn the log saw end, whether or not it was messaged meanwhile" '
+CH1, CALL = "0b9e6a52-9004-7004-8a00-000000000004", "call_rocketsub0001"
+# The second run finds the parent messaged the subagent in a later turn the board missed.
+lines = (SCRIPTS / "reattach-ended-turn.ndjson").read_text().splitlines()
+missed = next(i for i, line in enumerate(lines) if line.startswith('"'"'{"dir":"in","msg":{"id":3,'"'"'))
+reply = json.loads(lines[missed])
+nudge = {"type": "subAgentActivity", "id": "subagent-interacted-1", "kind": "interacted", "agentThreadId": CH1, "agentPath": "/root/echo_task"}
+later = dict(reply["msg"]["result"]["data"][0], id="0b9e6a52-9003-7003-8a00-000000000003", items=[nudge])
+reply["msg"]["result"]["data"].insert(0, later)
+messaged = home / "reattach-messaged.ndjson"
+messaged.write_text("\n".join(lines[:missed] + [json.dumps(reply)] + lines[missed + 1 :]) + "\n")
+for session, script in (("rocket-pr-12", "reattach-ended-turn"), ("rocket-pr-14", messaged)):
+    seen = spawn_and_leave(session)
+    recorded = agent_driver.load_meta(session)["subagents"]
+    if list(recorded) != [CH1] or recorded[CH1]["item"]["id"] != CALL:
+        raise SystemExit("recorded " + repr(recorded))
+    driver = CodexDriver.reattach(session, **argvs(script))
+    wait_for(driver, "the end of the agent call", lambda e: e["type"] == "tool.end" and e["item"] == CALL)
+    if [p["threadId"] for p in asked("thread/resume")] != ["0b9e6a52-9001-7001-8a00-000000000001", CH1]:
+        raise SystemExit(session + " resumed " + repr(asked("thread/resume")))
+    calls = [(e["type"], e["item"], e.get("parent"), e.get("output"), bool(e.get("backfill"))) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
+    want = [
+        ("tool.end", "exec-0b9e6a52-9006-7006-8a00-000000000006", CALL, "hi\n", True),
+        ("tool.end", CALL, None, "finished", False),
+    ]
+    if calls != want:
+        raise SystemExit(session + " logged " + repr(calls))
+    if agent_driver.load_meta(session)["subagents"] != {}:
+        raise SystemExit("a subagent that ended is still recorded: " + repr(agent_driver.load_meta(session)))
+    driver.stop()
+print("ok")'
+
+probe "a restarted board drops a recorded subagent whose thread Codex no longer has" '
+seen = spawn_and_leave("rocket-pr-13")
+CH1, CALL = "0b9e6a52-9004-7004-8a00-000000000004", "call_rocketsub0001"
+# Codex refuses to list the subagent'"'"'s turns, as for a thread whose rollout is gone.
+lines = (SCRIPTS / "reattach-ended-turn.ndjson").read_text().splitlines()
+listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line and CH1 in line)
+refused = {"dir": "in", "msg": {"id": json.loads(lines[listed])["msg"]["id"], "error": {"code": -32600, "message": "thread not loaded: " + CH1}}}
+limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
+script = home / "subagent-gone.ndjson"
+script.write_text("\n".join(lines[: listed + 1] + [json.dumps(refused)] + lines[limits : limits + 2]) + "\n")
+driver = CodexDriver.reattach("rocket-pr-13", **argvs(script))
+wait_for(driver, "the end of the agent call", lambda e: e["type"] == "tool.end" and e["item"] == CALL)
+ended = [(e["type"], e["item"], e.get("status"), bool(e.get("backfill"))) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
+if ended != [("tool.end", CALL, "failed", True)]:
+    raise SystemExit("logged " + repr(ended))
+if not any("thread not loaded" in e["text"] for e in of(driver, "notice", seen)):
+    raise SystemExit("no notice in " + repr(of(driver, "notice", seen)))
+if [p["threadId"] for p in asked("thread/resume")] != ["0b9e6a52-9001-7001-8a00-000000000001"]:
+    raise SystemExit("resumed " + repr(asked("thread/resume")))
+if agent_driver.load_meta("rocket-pr-13")["subagents"] != {}:
+    raise SystemExit("a subagent Codex no longer has is still recorded: " + repr(agent_driver.load_meta("rocket-pr-13")))
 driver.stop()
 print("ok")'
 

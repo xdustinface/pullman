@@ -82,7 +82,7 @@ The contract keeps these differences instead of hiding them:
 
 Every event is appended to `agents/<session>.ndjson` in the board's state directory before the page sees it, one JSON object per line. The log is the history: `history` reads it, and a board that restarts opens the same file and keeps numbering after its last `seq`. A line cut short by a crash is skipped, and the next event starts on a line of its own.
 
-Beside the log, `agents/<session>.json` records what a reattach needs: the agent, its conversation id, the directory, the model and the mode. `CodexDriver.reattach(session)` and `ClaudeDriver.reattach(session)` read it and resume the conversation. `ClaudeDriver.rejoin(session)` only joins a host that still runs, and logs the session `exited` when none does.
+Beside the log, `agents/<session>.json` records what a reattach needs: the agent, its conversation id, the directory, the model, the mode and, for Codex, the subagents still running. `CodexDriver.reattach(session)` and `ClaudeDriver.reattach(session)` read it and resume the conversation. `ClaudeDriver.rejoin(session)` only joins a host that still runs, and logs the session `exited` when none does.
 
 While no board listened, the conversation may have gone on, for example in Codex's own terminal. On reattach, the driver logs every finished message and tool call of the turns the log never saw end, and the end of each such turn that has finished, all marked `backfill: true`. Any of these that also arrives live while the history is read is logged once, without the mark. A turn ended this way is not read again on the next reattach. Deltas from that time are not recovered. Opening a conversation the log has never seen replays its recent turns the same way.
 
@@ -153,7 +153,7 @@ Any other request Codex sends (`item/tool/call`, `mcpServer/elicitation/request`
 
 A Codex subagent runs in a thread of its own. Codex 0.174 names it in one of two ways, depending on the tool the model used: a `subAgentActivity` item, or a `spawnAgent` collab tool call with the thread in `receiverThreadIds`. The driver follows the threads both name, and a subagent waiting on a person makes the session wait too.
 
-The daemon reports a subagent's thread only to the connection that spawned it. So a reattach reads each subagent its backfill finds. A finished one ends its open `agent` call with its last message as `output`, read with `thread/turns/list` on its thread. A running one is resumed with `thread/resume` on its thread, which sends its events to the new connection, and the steps it finished unheard are logged inside its call.
+The daemon reports a subagent's thread only to the connection that spawned it. So a reattach reads each subagent its backfill finds, and each one `agents/<session>.json` records under `subagents`. The driver records a subagent there when it starts and drops it once it is known to have ended, so a subagent still running from a turn the log saw end is followed too. A finished one ends its open `agent` call with its last message as `output`, read with `thread/turns/list` on its thread. A running one is resumed with `thread/resume` on its thread, which sends its events to the new connection, and the steps it finished unheard are logged inside its call. A recorded subagent whose thread Codex no longer has is dropped, and its open `agent` call ends `failed`.
 
 ### Fixtures and the schema check
 
@@ -164,6 +164,7 @@ The daemon reports a subagent's thread only to the connection that spawned it. S
 - `models.ndjson`: a model list over two pages, and a resume Codex refuses.
 - `subagent.ndjson`: recorded from Codex 0.174 with multi-agent on, a turn that spawns a subagent to run a command, waits for it, then adds one file and changes another.
 - `reattach-subagent.ndjson`: built from the messages of `resume.ndjson` and `subagent.ndjson`. A reattach during a turn with one subagent that finished unheard and one still running, then a subagent spawned through the collab tool and a wait that reads its answer.
+- `reattach-ended-turn.ndjson`: built from the same two. A reattach after the turn that spawned a subagent ended with the subagent still running, so only the record in `agents/<session>.json` names it.
 - `skills.ndjson`: recorded from Codex 0.174, the skills of a new thread's directory, then a repo skill added and the list read again after `skills/changed`. A disabled skill and a name listed twice are made up.
 
 The other fixtures were made before the driver asked for skills, so the stand-in app-server refuses a `skills/list` its script does not expect, as a Codex without it would.

@@ -77,6 +77,10 @@ CODEX_DECISIONS = {
     "cancel": "cancel",
 }
 TURN_ENDS = {"completed": "completed", "interrupted": "interrupted", "failed": "failed"}
+# How Codex refuses a request about a thread it no longer has.
+THREAD_GONE = ("thread not loaded", "no rollout found")
+# The `subAgentActivity` kinds that end a subagent. `interacted` means it was messaged again.
+AGENT_ENDS = ("completed", "interrupted")
 TOOL_ENDS = {"completed": "completed", "failed": "failed", "declined": "declined"}
 WAITING = ("waiting_approval", "waiting_input")
 
@@ -418,6 +422,10 @@ class CodexDriver(Emitter):
         # The last message of each subagent, by its agent call, and the calls already ended.
         self._answers: dict[str, str] = {}
         self._agents_ended: set[str] = set()
+        # The subagents not known to have ended, kept in the meta so a reattach follows them
+        # whatever turn started them. Each holds its turn and the item that started it.
+        self._running: dict[str, dict] = {}
+        self._meta_lock = threading.Lock()
 
     @classmethod
     def reattach(cls, session: str, **kwargs) -> CodexDriver:
@@ -456,10 +464,13 @@ class CodexDriver(Emitter):
         self._connect(Path(cwd))
         # A running turn is adopted again from the thread, by `_backfill` or by `turn/started`.
         self.turn = None
+        # Read before the thread opens, since a subagent it reports live is recorded at once.
+        self._running = self._recorded(agents.CODEX_PREFIX + thread_id) if conversation else {}
         params = {"cwd": str(cwd), **self._settings(thread=True)}
         # The reader drops messages for any other thread, so it must know the new id before it
-        # reads what follows the reply.
-        previous = self.thread
+        # reads what follows the reply. A subagent it records meanwhile saves this directory.
+        previous = self.thread, self.cwd
+        self.cwd = Path(cwd)
         try:
             if conversation:
                 self.thread = thread_id
@@ -471,22 +482,13 @@ class CodexDriver(Emitter):
             if not thread.get("id"):
                 raise AgentError("Codex opened a thread without an id")
         except AgentError:
-            self.thread = previous
+            self.thread, self.cwd = previous
             raise
-        self.thread, self.cwd = thread["id"], Path(cwd)
+        self.thread = thread["id"]
         # Applied before `_backfill`, so a live change arriving during its round trip stays.
         self._settle(_state_of(thread.get("status")))
-        save_meta(
-            self.session,
-            {
-                "agent": self.agent,
-                "conversation": agents.CODEX_PREFIX + self.thread,
-                "cwd": str(cwd),
-                "model": self.model,
-                "mode": self.mode,
-                "env": self.env,
-            },
-        )
+        with self._meta_lock:
+            self._save()
         if conversation:
             self._backfill()
         self._ask_limits()
@@ -541,6 +543,8 @@ class CodexDriver(Emitter):
         ):
             raise AgentError(f"{model!r} is not a Codex model")
         self.model = model or None
+        with self._meta_lock:
+            self._save()
 
     def set_mode(self, mode: dict) -> None:
         """Takes `approval_policy` and `sandbox`, applied from the next turn on."""
@@ -553,6 +557,8 @@ class CodexDriver(Emitter):
         if sandbox is not None and sandbox not in SANDBOXES:
             raise AgentError(f"unknown sandbox {sandbox!r}")
         self.mode = {key: value for key, value in mode.items() if value is not None}
+        with self._meta_lock:
+            self._save()
 
     def models(self) -> list[dict]:
         self._connect(None)
@@ -644,6 +650,47 @@ class CodexDriver(Emitter):
         threading.Thread(target=self._read, args=(proc, connection), daemon=True).start()
         self._request("initialize", {"clientInfo": client_info()})
         self._send({"method": "initialized"})
+
+    def _recorded(self, conversation: str) -> dict[str, dict]:
+        """Returns the running subagents the meta records for `conversation`."""
+        try:
+            meta = load_meta(self.session)
+        except AgentError:
+            return {}
+        found = meta.get("subagents") if meta.get("conversation") == conversation else None
+        return {
+            child: held
+            for child, held in (found if isinstance(found, dict) else {}).items()
+            if isinstance(held, dict) and isinstance(held.get("item"), dict)
+        }
+
+    def _save(self) -> None:
+        """Records what a reattach needs. The caller holds `_meta_lock`."""
+        if self.thread is None:
+            return
+        save_meta(
+            self.session,
+            {
+                "agent": self.agent,
+                "conversation": agents.CODEX_PREFIX + self.thread,
+                "cwd": str(self.cwd) if self.cwd else None,
+                "model": self.model,
+                "mode": self.mode,
+                "env": self.env,
+                "subagents": dict(self._running),
+            },
+        )
+
+    def _remember(self, child: str, turn: str | None, item: dict) -> None:
+        started = {key: item[key] for key in ("type", "id", "agentPath") if key in item}
+        with self._meta_lock:
+            self._running[child] = {"turn": turn, "item": started}
+            self._save()
+
+    def _forget(self, child: str | None) -> None:
+        with self._meta_lock:
+            if self._running.pop(child or "", None) is not None:
+                self._save()
 
     def _ask(self, method: str, take, params: dict | None = None) -> None:
         """Sends a request without waiting for it. `take` gets its result on the reader thread."""
@@ -938,6 +985,7 @@ class CodexDriver(Emitter):
         fresh = [child for child in _spawned(item) if child not in self._children]
         for child in fresh:
             self._children[child] = (item.get("id"), turn)
+            self._remember(child, turn, item)
         return fresh
 
     def _item_started(self, turn: str | None, item: dict, parent: str | None = None) -> None:
@@ -955,8 +1003,9 @@ class CodexDriver(Emitter):
         if item.get("kind") == "started":
             return
         child = self._children.get(item.get("agentThreadId"))
-        if item.get("kind") not in ("completed", "interrupted") or child is None:
+        if item.get("kind") not in AGENT_ENDS or child is None:
             return
+        self._forget(item.get("agentThreadId"))
         call = child[0]
         if call in self._agents_ended:
             return
@@ -996,12 +1045,15 @@ class CodexDriver(Emitter):
             if kind == "commandExecution":
                 fields.update(exit_code=item.get("exitCode"), output=item.get("aggregatedOutput"))
             # A collab call that waited on subagents carries what each said last.
-            states = (
-                (item.get("agentsStates") or {}).values() if kind == "collabAgentToolCall" else ()
-            )
-            said = [state.get("message") for state in states if state.get("message")]
+            states = (item.get("agentsStates") or {}) if kind == "collabAgentToolCall" else {}
+            said = [state.get("message") for state in states.values() if state.get("message")]
             if said:
                 fields["output"] = "\n\n".join(said)
+            # No `subAgentActivity` reports the end of a collab subagent, so its state here does.
+            # Every other `CollabAgentStatus` in the app-server schema means the subagent stopped.
+            for child, state in states.items():
+                if state.get("status") not in (None, "pendingInit", "running"):
+                    self._forget(child)
             self._emit("tool.end", turn=turn, item=item.get("id"), **fields, **extra)
 
     def _logged(self) -> tuple[set, set]:
@@ -1040,13 +1092,21 @@ class CodexDriver(Emitter):
         # An agent call whose end is logged is never ended again.
         self._agents_ended |= logged
         adopted: dict[str, dict] = {}
+        # A subagent started in a turn the log saw end is followed from the meta's record.
+        # It is known before the missed turns, so a completion among them ends its call.
+        with self._meta_lock:
+            recorded = [(c, h) for c, h in self._running.items() if c not in self._children]
+        for child, held in recorded:
+            self._children[child] = (held["item"].get("id"), held.get("turn"))
+            adopted[child] = held["item"]
         for turn in reversed(missed):
             for item in turn.get("items") or ():
                 # The subagents of an item logged before are followed again too.
                 for child in self._adopt(turn.get("id"), item):
                     adopted[child] = item
-                if item.get("type") == "subAgentActivity" and item.get("kind") != "started":
+                if item.get("type") == "subAgentActivity" and item.get("kind") in AGENT_ENDS:
                     adopted.pop(item.get("agentThreadId"), None)
+                    self._forget(item.get("agentThreadId"))
                     self._fill_answer(item.get("agentThreadId"))
                 # An unfinished item ends live, through `item/completed`.
                 if item.get("id") not in logged and item.get("status") != "inProgress":
@@ -1090,6 +1150,7 @@ class CodexDriver(Emitter):
         try:
             latest = self._latest_turn(child)
             if (latest or {}).get("status") != "inProgress":
+                self._forget(child)
                 if opened:
                     self._agents_ended.add(call)
                     answer = self._answers.pop(call, None) or _last_words(latest)
@@ -1105,6 +1166,12 @@ class CodexDriver(Emitter):
             latest = self._latest_turn(child)
         except AgentError as exc:
             self._emit("notice", level="warning", text=f"A subagent cannot be followed: {exc}")
+            if any(word in str(exc) for word in THREAD_GONE):
+                self._forget(child)
+                if opened and call not in self._agents_ended:
+                    self._agents_ended.add(call)
+                    fields = {"status": "failed", **_agent_call(item), "backfill": True}
+                    self._emit("tool.end", turn=turn, item=call, **fields)
             return
         _, logged = self._logged()
         for done in (latest or {}).get("items") or ():
