@@ -291,8 +291,8 @@ if fresh[0]["seq"] != seen + 1:
 said = [(e["role"], e["text"], bool(e.get("backfill"))) for e in fresh if e["type"] == "message"]
 if said != [("assistant", "The changelog has a line for the fix.", False), ("user", "Also update the changelog.", True)]:
     raise SystemExit("logged the missed messages as " + repr(said))
-# Codex dates a turn and none of its items, so a missed item keeps the start of its turn.
-if [e["at"] for e in fresh if e.get("backfill")] != [1796650100]:
+# A missed item keeps the time Codex completed it, which Codex gives in milliseconds.
+if [e["at"] for e in fresh if e.get("backfill")] != [1796650101.5]:
     raise SystemExit("logged the missed messages at " + repr([e["at"] for e in fresh if e.get("backfill")]))
 ends = [(e["turn"], e["status"], bool(e.get("backfill"))) for e in fresh if e["type"] == "turn.end"]
 if ends != [("0b9e6a52-5e3f-7061-9c4d-7e0f9a8b3c42", "completed", False)]:

@@ -1117,10 +1117,12 @@ class CodexDriver(Emitter):
                     self._fill_answer(item.get("agentThreadId"))
                 # An unfinished item ends live, through `item/completed`.
                 if item.get("id") not in logged and item.get("status") != "inProgress":
-                    self._item_done(turn.get("id"), item, backfill=True, at=turn.get("startedAt"))
+                    # An item Codex does not date keeps the start of its turn.
+                    done = item.get("completedAtMs")
+                    at = done / 1000 if is_number(done) else turn.get("startedAt")
+                    self._item_done(turn.get("id"), item, backfill=True, at=at)
             if turn.get("status") in TURN_ENDS and turn.get("id") not in ended:
                 fields = {"turn": turn.get("id"), "status": TURN_ENDS[turn["status"]]}
-                # Codex dates a turn but none of its items, so they share its start.
                 if turn.get("completedAt") is not None:
                     fields["at"] = turn["completedAt"]
                 if turn.get("error"):
