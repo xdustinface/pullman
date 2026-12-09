@@ -61,6 +61,8 @@ AT_REST = "at rest"
 CHOOSING = "choosing"
 # The driver states that wait on a person, as a screen at rest or at a choice does.
 DRIVER_WAITING = ("idle", "waiting_approval", "waiting_input", "error")
+# The driver states that wait on a choice, as a screen showing a menu does.
+DRIVER_CHOOSING = ("waiting_approval", "waiting_input")
 
 
 def waiting_for_a_human(screen: str, agent: str = agents.CLAUDE) -> bool:
@@ -156,6 +158,8 @@ class Watch:
         self._since: dict[str, float] = {}
         # Every session observed since the board started.
         self._known: set[str] = set()
+        # The waiting sessions whose wait is a choice: a menu, an approval or a question.
+        self._choosing: set[str] = set()
 
     def observe(
         self,
@@ -171,17 +175,27 @@ class Watch:
         observation, so a session that already sat at its prompt before the board started
         has waited since its last output, not since the restart.
         """
-        self.observe_waiting(name, waiting_for_a_human(screen, agent), now, quiet)
+        reading = _reading(screen, agent)
+        self.observe_waiting(name, reading is not None, now, quiet, reading == CHOOSING)
 
     def observe_state(self, name: str, state: str, now: float, quiet: float | None = None) -> None:
         """Record what a driver session's `state` says it is doing at `now`, as `observe` does."""
-        self.observe_waiting(name, state in DRIVER_WAITING, now, quiet)
+        self.observe_waiting(name, state in DRIVER_WAITING, now, quiet, state in DRIVER_CHOOSING)
 
     def observe_waiting(
-        self, name: str, waiting: bool, now: float, quiet: float | None = None
+        self,
+        name: str,
+        waiting: bool,
+        now: float,
+        quiet: float | None = None,
+        choosing: bool = False,
     ) -> None:
         first = name not in self._known
         self._known.add(name)
+        if waiting and choosing:
+            self._choosing.add(name)
+        else:
+            self._choosing.discard(name)
         if not waiting:
             self._since.pop(name, None)
             return
@@ -195,12 +209,14 @@ class Watch:
         the signature matches the other methods.
         """
         self._since.pop(name, None)
+        self._choosing.discard(name)
 
     def forget(self, live: set[str]) -> None:
         """Drops sessions that are gone, so the map cannot grow without bound."""
         for name in [n for n in self._since if n not in live]:
             del self._since[name]
         self._known &= live
+        self._choosing &= live
 
     def waiting_since(self, name: str, now: float) -> float | None:
         """Returns when this session started waiting, once it has waited `idle_seconds`, else None.
@@ -212,3 +228,7 @@ class Watch:
         if started is None or (now - started) < self.idle_seconds:
             return None
         return started
+
+    def choosing(self, name: str, now: float) -> bool:
+        """Whether this session has waited `idle_seconds` on a choice rather than at its prompt."""
+        return name in self._choosing and self.waiting_since(name, now) is not None

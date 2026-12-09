@@ -1031,6 +1031,8 @@ def card(pr):
 
 if settled(httpd.drivers.get("rocket-pr-2"), "waiting_approval") != "waiting_approval" or not card("2").get("attention"):
     raise SystemExit("a session waiting on an approval leaves its card " + repr(card("2")))
+if not card("2").get("choosing"):
+    raise SystemExit("an approval is a choice, so the card must say so: " + repr(card("2")))
 
 class Stub:
     agent, session, listener = "codex", "rocket-pr-3", None
@@ -1041,10 +1043,18 @@ class Stub:
 
 stub = Stub()
 httpd.drivers.add("rocket-pr-3", stub)
-if card("3").get("attention"):
+if card("3").get("attention") or card("3").get("choosing"):
     raise SystemExit("a working session waits on a person")
+work = Stub()
+work.now = "waiting_approval"
+httpd.drivers.add(sessions.session_name("1a2b3c4d5e6f", sessions.WORK_KIND), work)
+if workflow_poll.poll(httpd)["work_choosing"] != ["1a2b3c4d5e6f"]:
+    raise SystemExit("a work session at an approval is not named as waiting on a choice")
+work.now = "working"
+if workflow_poll.poll(httpd)["work_choosing"]:
+    raise SystemExit("a working work session still reads as waiting on a choice")
 stub.now = "waiting_input"
-if not card("3").get("attention"):
+if not card("3").get("attention") or not card("3").get("choosing"):
     raise SystemExit("a session waiting on an answer leaves its card " + repr(card("3")))
 commands = [
     {"command": "send", "text": "go", "skill": "check"}, {"command": "steer", "text": "faster"}, {"command": "interrupt"},

@@ -335,17 +335,20 @@ def snapshot(
     idle_reviews: set[str] | None = None,
     work_sessions: dict[str, str] | None = None,
     attention_since: dict[str, float] | None = None,
+    choosing: set[str] | None = None,
 ) -> dict:
     """Returns workflow state per pull request number, for the page.
 
     `live_reviews` maps a number to its running review pane's text. `converge_sessions` and
     `work_sessions` map a number to its session's state (`running`, `idle`, `stalled` or
-    `ended`). A pull request with nothing going on is absent.
+    `ended`). `choosing` holds the numbers with a session waiting on a choice, such as a menu.
+    A pull request with nothing going on is absent.
     """
     converge_sessions = converge_sessions or {}
     idle_reviews = idle_reviews or set()
     work_sessions = work_sessions or {}
     attention_since = attention_since or {}
+    choosing = choosing or set()
     out: dict[str, dict] = {}
     for pull in pulls:
         pr = str(pull.get("number") or "")
@@ -415,6 +418,8 @@ def snapshot(
         stalled = attention_since.get(pr)
         if stalled:
             entry["attention"] = stalled
+        if pr in choosing:
+            entry["choosing"] = True
 
         run = pull.get("pr_run") or {}
         if run:
@@ -441,6 +446,8 @@ def snapshot(
                     # Stamped only at phase boundaries, so the page can show how old a phase is.
                     "at",
                     "trunk_red_claims",
+                    # What a `needs-input` stop asks the reader, so the card can say it.
+                    "questions",
                 )
             }
             # A settled, fresh converge verdict fills in when the review has none or only a stale
