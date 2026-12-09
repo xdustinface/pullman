@@ -13,7 +13,7 @@ Every event is one JSON object with the same envelope:
 ```
 
 - `seq` numbers the session's events from 1, without gaps, and keeps counting across board restarts. The page asks for history after the last `seq` it holds.
-- `at` is the time the board logged the event, in seconds since the epoch.
+- `at` is when the event happened, in seconds since the epoch. A live event carries the time the board logged it. A `backfill` event carries the time Claude's transcript or Codex's history gives it, when either does, so its `at` can be earlier than that of an event with a lower `seq`.
 - `session` is the board's session name.
 - `turn` and `item` name the agent's own turn and item ids wherever an event belongs to one. They group deltas with the event that completes them.
 
@@ -84,11 +84,11 @@ Every event is appended to `agents/<session>.ndjson` in the board's state direct
 
 Beside the log, `agents/<session>.json` records what a reattach needs: the agent, its conversation id, the directory, the model, the mode and, for Codex, the subagents still running. `CodexDriver.reattach(session)` and `ClaudeDriver.reattach(session)` read it and resume the conversation. `ClaudeDriver.rejoin(session)` only joins a host that still runs, and logs the session `exited` when none does.
 
-While no board listened, the conversation may have gone on, for example in Codex's own terminal. On reattach, the driver logs every finished message and tool call of the turns the log never saw end, and the end of each such turn that has finished, all marked `backfill: true`. Any of these that also arrives live while the history is read is logged once, without the mark. A turn ended this way is not read again on the next reattach. Deltas from that time are not recovered. Opening a conversation the log has never seen replays its recent turns the same way.
+While no board listened, the conversation may have gone on, for example in Codex's own terminal. On reattach, the driver logs every finished message and tool call of the turns the log never saw end, and the end of each such turn that has finished, all marked `backfill: true` and dated by the times Codex's history gives them. Any of these that also arrives live while the history is read is logged once, without the mark. A turn ended this way is not read again on the next reattach. Deltas from that time are not recovered. Opening a conversation the log has never seen replays its recent turns the same way.
 
 Codex saves a conversation only once it has had a turn, so one opened and left without a prompt cannot be resumed.
 
-A Claude conversation is logged by its host, which runs on while no board listens, so nothing is missed while a host runs. A conversation that went on while no host ran, such as in Claude's own terminal before a move to the agent view, is read back from Claude's transcript when a host resumes it. The host logs the turns after the last one the log holds, at most the newest 100, before Claude starts: each prompt, the assistant's text, each finished tool call and the turn's end, all marked `backfill: true`. A `Write` is diffed against the file it replaced as the transcript records it. Tool calls that never finished are left out, and every such turn ends, `interrupted` where the person stopped it, else `completed`.
+A Claude conversation is logged by its host, which runs on while no board listens, so nothing is missed while a host runs. A conversation that went on while no host ran, such as in Claude's own terminal before a move to the agent view, is read back from Claude's transcript when a host resumes it. The host logs the turns after the last one the log holds, at most the newest 100, before Claude starts: each prompt, the assistant's text, each finished tool call and the turn's end, all marked `backfill: true` and dated as the transcript records them. A `Write` is diffed against the file it replaced as the transcript records it. Tool calls that never finished are left out, and every such turn ends, `interrupted` where the person stopped it, else `completed`.
 
 ## On the board
 

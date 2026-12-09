@@ -18,6 +18,9 @@ grep -qF '<script src="js/agent.js"></script>' "$PAGE_SRC" ||
 grep -qF 'switchView(viewSwitch.dataset.session, viewSwitch.dataset.view)' "$PAGE_SRC" ||
   fail "pressing the header's view button moves nothing"
 
+grep -qE '\.agview \.cpnote > span:not\(\.chip\) \{[^}]*white-space: nowrap' "$PAGE_SRC" ||
+  fail "the composer's status line wraps a long command over several lines"
+
 have node "the agent view cannot be rendered" || finish
 
 OUT=$(page_js "$FIXTURES/board-agent-view-harness.js" --search '?fixture=1' 2>&1)

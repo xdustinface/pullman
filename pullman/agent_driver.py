@@ -258,7 +258,11 @@ class EventLog:
                 out.write(b"\n")
 
     def append(self, session: str, kind: str, fields: dict) -> dict:
-        """Numbers, stamps and writes one event, then returns it."""
+        """Numbers, stamps and writes one event, then returns it.
+
+        An `at` in `fields` replaces the stamp, so an event read back from history keeps the
+        time it happened.
+        """
         with self._lock:
             self.seq += 1
             event = {"seq": self.seq, "at": round(time.time(), 3), "session": session}

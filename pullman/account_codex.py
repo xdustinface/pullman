@@ -13,10 +13,9 @@ import signal
 import subprocess
 import threading
 import time
-from datetime import datetime
 from pathlib import Path
 
-from . import account_moves, agent_driver, agents, codex_driver
+from . import account_moves, agent_driver, agents, codex_driver, conversations
 
 # Rollouts written in this many days are searched, since an older reading is past its week.
 ROLLOUT_DAYS = 8
@@ -54,10 +53,7 @@ def _rollout_reading(path: Path) -> dict | None:
             limits = codex_driver.limits_of(snapshot, "used_percent", "window_minutes", "resets_at")
             if not limits:
                 continue
-            try:
-                at = datetime.fromisoformat(str(entry.get("timestamp"))).timestamp()
-            except ValueError:
-                at = stat.st_mtime
+            at = conversations.entry_time(entry) or stat.st_mtime
             found = {"limits": {**limits, "updated_at": at}, "plan_type": snapshot.get("plan_type")}
             break
     except OSError:
