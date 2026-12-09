@@ -14,7 +14,8 @@ that does not match ends the run with exit status 3 and the reason on stderr.
 message, to FILE. --then-die prints TEXT to stderr and exits 1 when the script ends, instead of
 answering until stdin closes.
 --refuse does that at once, as Claude does for a conversation it cannot resume.
---hold waits until FILE exists before it reads anything, as a Claude starting its MCP servers does.
+--hold waits until FILE exists before it reads anything, as a Claude starting its MCP servers does,
+and exits 1 if its parent goes first.
 --drop-capability leaves NAME out of `system/init`. --ask-unknown sends a control request the
 client does not handle after the `initialize` answer, and requires an error back.
 """
@@ -78,7 +79,11 @@ def main() -> None:
     if "--refuse" in own:
         print(own["--refuse"], file=sys.stderr, flush=True)
         sys.exit(1)
+    parent = os.getppid()
     while "--hold" in own and not os.path.exists(own["--hold"]):
+        # A check that failed before it let the start go would otherwise leave this running.
+        if os.getppid() != parent or parent == 1:
+            sys.exit(1)
         time.sleep(0.02)
     conversation = next(
         (args[i + 1] for i, a in enumerate(args[:-1]) if a in ("--session-id", "--resume")), None
