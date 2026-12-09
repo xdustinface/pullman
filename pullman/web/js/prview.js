@@ -338,6 +338,25 @@ function wfPhase(cv) {
   return cv.phase === "gate" && cv.gate_kind === "ci" ? "CI" : cv.phase;
 }
 
+/* The phase, plus how long the run has queued for a device. A device wait holds no
+   build lane, so without this a run stuck behind another's simulator looks idle. */
+function wfPhaseWait(cv, number) {
+  const phase = wfPhase(cv);
+  const wait = deviceWait(number);
+  return phase && wait ? `${phase} · waiting for ${wait}` : phase;
+}
+
+// A live device-pool ticket from this pull request's worktree, as "<pool> <age>".
+function deviceWait(number) {
+  const pull = pullByNumber(number);
+  if (!pull || !pull.worktree) return null;
+  for (const pool of panel("pools").data || []) {
+    const w = ((pool.data || {}).waiters || []).find(t => t.alive && t.worktree === pull.worktree);
+    if (w) return w.arrival != null ? `${pool.title} ${fmtShort(now() - w.arrival)}` : pool.title;
+  }
+  return null;
+}
+
 function wfDisplay(number) {
   const wf = WFLOW[String(number)];
   if (!wf) return null;
@@ -393,19 +412,21 @@ function wfDisplay(number) {
   // No session of its own means the converge runs in the pull request's main
   // session. `cv.running` needs a live owner pid, so it is liveness enough.
   const hostedConverge = !cs && cv && cv.running && cv.stage === "converge";
-  if (cs === "running" || hostedConverge) {
+  // A run queued for a device writes nothing while it waits, which is not a stall.
+  const queued = cs === "stalled" && cv && cv.running && deviceWait(number);
+  if (cs === "running" || hostedConverge || queued) {
     // Detail from the artifact only while it agrees the run is live. Otherwise it
     // describes the previous run.
     const where = cv && cv.running && cv.cycle
-      ? `cycle ${cv.cycle}/${cv.budget || "?"} · ${wfPhase(cv) || "running"}`
-      : cv && cv.running ? (wfPhase(cv) || cv.stage || "running") : null;
+      ? `cycle ${cv.cycle}/${cv.budget || "?"} · ${wfPhaseWait(cv, number) || "running"}`
+      : cv && cv.running ? (wfPhaseWait(cv, number) || cv.stage || "running") : null;
     const age = cv && cv.running ? wfStampAge(cv) : "";
     return { tone: "warn", label: where ? `converge — ${where}…${age}` : "converge running…", ticks, rank: 3 };
   }
   // The work session ranks below converge, the more specific claim, and above anything
   // settled. The stage comes from the artifact and liveness from the session.
   if (ws === "running") {
-    const stage = cv && cv.running ? (wfPhase(cv) || cv.stage) : null;
+    const stage = cv && cv.running ? (wfPhaseWait(cv, number) || cv.stage) : null;
     const age = cv && cv.running ? wfStampAge(cv) : "";
     return { tone: "warn", label: stage ? `work session — ${esc(stage)}…${age}` : "a work session is working on this…", ticks, rank: 3 };
   }

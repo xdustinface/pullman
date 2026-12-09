@@ -230,6 +230,29 @@ run("a stalled run says it stopped moving, and where",
          console.log("      expected: warn, rank 2"); console.log("      got:      " + d.tone + ", " + d.rank); }
 })();
 
+// A run queued for a device holds no build lane, so the card names the wait.
+(function () {
+  STATE.pulls = [{ number: 1, worktree: "/repo/wt/one" }];
+  const ticket = (worktree, alive) => ({ pid: 7, alive, worktree, arrival: NOW - 3300 });
+  const pools = waiters => ({ present: true, data: [{ title: "simulators", data: { waiters } }] });
+  STATE.panels.pools = pools([ticket("/repo/wt/one", true)]);
+  run("a gate queued for a simulator says so, and for how long",
+    { converge_session: "running",
+      converge: { running: true, cycle: 2, budget: 5, phase: "gate", gate_kind: "local" } },
+    "converge — cycle 2/5 · gate · waiting for simulators 55m…");
+  run("a quiet run that is queued for a device has not stopped moving",
+    { converge_session: "stalled",
+      converge: { stage: "converge", running: true, cycle: 2, budget: 5, phase: "gate", gate_kind: "local" } },
+    "converge — cycle 2/5 · gate · waiting for simulators 55m…");
+  STATE.panels.pools = pools([ticket("/repo/wt/other", true), ticket("/repo/wt/one", false)]);
+  run("another worktree's ticket, or one whose waiter is gone, is not this card's wait",
+    { converge_session: "running",
+      converge: { running: true, cycle: 2, budget: 5, phase: "gate", gate_kind: "local" } },
+    "converge — cycle 2/5 · gate…");
+  delete STATE.pulls;
+  delete STATE.panels.pools;
+})();
+
 // A stale record judged another tree, so it never reads as ready.
 run("a stale verdict beside an open session never reads as ready",
   { converge_session: "idle",

@@ -151,6 +151,11 @@ class PoolConfig:
     control_pool: str | None = None
     key: str = "key"
     fields: tuple[str, ...] = ()
+    # Where callers wait for a lease, one `wait-<pid>` or `urgent-<pid>` file each.
+    queue_dir: Path | None = None
+    queue_fields: tuple[str, ...] = ()
+    # Keeps only waiters whose `kind` line matches, for a queue several pools share.
+    queue_kind: str | None = None
     long_hold_seconds: float = 1800.0
     # How many recent holds of a label make up its typical duration, and how many log lines
     # to search for them. The window is a line count, not a span, so on a busy pool it must
@@ -1110,6 +1115,9 @@ def _pool(table: object, repo_root: Path, index: int, source: Path | None) -> Po
     if kind not in ("slots", "leases"):
         raise ConfigError(f"{where}: kind must be 'slots' or 'leases' (got '{kind}')")
     control = table.get("control")
+    queue_dir = table.get("queue_dir")
+    if queue_dir and kind != "leases":
+        raise ConfigError(f"{where}: queue_dir belongs to a leases pool")
     total = int(table.get("total", 0))
     reserve = int(table.get("reserve", 0))
     if kind == "slots" and total < 1:
@@ -1126,6 +1134,9 @@ def _pool(table: object, repo_root: Path, index: int, source: Path | None) -> Po
         control_pool=str(table["control_pool"]) if table.get("control_pool") else None,
         key=str(table.get("key", "key")),
         fields=tuple(str(f) for f in table.get("fields", [])),
+        queue_dir=_resolve(str(queue_dir), repo_root) if queue_dir else None,
+        queue_fields=tuple(str(f) for f in table.get("queue_fields", [])),
+        queue_kind=str(table["queue_kind"]) if table.get("queue_kind") else None,
         # `release_command` is ignored if set. This note can go before publication.
         long_hold_seconds=float(table.get("long_hold_seconds", 1800)),
         typical_samples=int(table.get("typical_samples", 8)),

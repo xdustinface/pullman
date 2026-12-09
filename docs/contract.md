@@ -438,6 +438,13 @@ With `control`, the board calls `<control> reprioritize [--pool <control_pool>] 
 
 A `kind = "leases"` pool holds one `lease-<key>` file per lease. Its lines are the pool's `fields`, `["pid", "epoch"]` by default. The `pid` field is the owner, and a lease whose owner is not a live process is leaked. Other fields are shown as they are.
 
+With `queue_dir`, the pool also lists who waits for a lease. Each waiter writes one ticket in that directory: `wait-<pid>`, or `urgent-<pid>` for one the board reads as `trunk-red` priority and lists first. The waiter deletes its ticket once it is admitted. The board reads tickets without a lock, so a ticket must parse while half written. Its lines are the pool's `queue_fields`, `["epoch"]` by default:
+
+- `epoch` is when the waiter joined, in epoch seconds.
+- `limit` is how many seconds the waiter waits before giving up.
+- `worktree` ties the waiter to a pull request. It must be the worktree's path exactly as `git worktree list` prints it, with no symlink or trailing slash.
+- `kind` is compared with the pool's `queue_kind`. A ticket whose `kind` differs is ignored.
+
 ### Gate artifacts
 
 A gate run records itself as one JSON file in `[gate] dir` (default `.gate-runs/`) in the worktree. Any file name ending `.json` works. The board reads these fields:

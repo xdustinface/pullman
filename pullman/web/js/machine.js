@@ -178,22 +178,31 @@ function queueRows(data, control) {
     return `<div class="qrow"><span class="p">–</span><div><b class="t-mut">Nobody is waiting</b>
       <div class="sub">every build that asked for a lane got one</div></div><span></span><span></span></div>`;
   }
-  const rows = waiters.map(w => {
-    const controls = waiterControls(w, control, data.name);
-    const meta = [`pid ${w.pid}`, w.priority].filter(Boolean).join(" · ")
-      + (w.alive ? "" : " · process gone")
-      + (w.malformed ? " · " + w.malformed : "");
-    return `<div class="qrow ${w.alive ? "" : "gone"}" title="${esc(w.label || "")}">
-      <span class="p">${w.rank == null ? "·" : w.rank}</span>
-      <div class="mid"><b><span class="lbl" data-full="${esc(w.label || "unlabelled")}">${esc(w.label || "unlabelled")}</span>${
-        prChip(w.branch, prs)}</b>
-        <div class="sub">${esc(meta)}</div>
-        ${originRow(w)}
-        ${w.cap_note ? `<div class="br t-faint">${esc(w.cap_note)}</div>` : ""}</div>
-      <span class="w">${ageSpan(w.arrival)}</span>
-      <span class="mini">${controls}</span></div>`;
-  }).join("");
+  const rows = waiters.map(w => waiterRow(w, waiterControls(w, control, data.name), prs)).join("");
   return rows + queueNote(waiters, control);
+}
+
+function waiterRow(w, controls, prs) {
+  const meta = [`pid ${w.pid}`, w.priority].filter(Boolean).join(" · ")
+    + (w.alive ? "" : " · process gone")
+    + (w.alive && w.deadline != null ? ` · gives up in ${fmtShort(Math.max(0, w.deadline - now()))}` : "")
+    + (w.malformed ? " · " + w.malformed : "");
+  return `<div class="qrow ${w.alive ? "" : "gone"}" title="${esc(w.label || "")}">
+    <span class="p">${w.rank == null ? "·" : w.rank}</span>
+    <div class="mid"><b><span class="lbl" data-full="${esc(w.label || "unlabelled")}">${esc(w.label || "unlabelled")}</span>${
+      prChip(w.branch || branchAt(w.worktree), prs)}</b>
+      <div class="sub">${esc(meta)}</div>
+      ${originRow(w)}
+      ${w.cap_note ? `<div class="br t-faint">${esc(w.cap_note)}</div>` : ""}</div>
+    <span class="w">${ageSpan(w.arrival)}</span>
+    <span class="mini">${controls}</span></div>`;
+}
+
+// The branch checked out at a worktree path, for a ticket that names only the path.
+function branchAt(path) {
+  if (!path) return null;
+  const tree = ((STATE && STATE.worktrees) || []).find(t => t.path === path);
+  return tree ? tree.branch : null;
 }
 
 function waiterControls(w, control, pool) {
@@ -243,6 +252,16 @@ function leaseRows(pools) {
         <span class="a ${dead ? "t-bad" : ""}">${l.since != null ? ageSpan(l.since) : "—"}</span></div>`;
     }).join("");
   }).join("");
+}
+
+// Who waits for one of the pool's devices. Builds queued here hold no lane, so the
+// lane queue above reads empty while they wait.
+function leaseQueue(p) {
+  const waiters = ((p.data || {}).waiters || []);
+  if (!waiters.length) return "";
+  const prs = (STATE && STATE.branch_prs) || {};
+  return `<div class="grouph">Waiting for ${esc(p.title)}</div>`
+    + waiters.map(w => waiterRow(w, "", prs)).join("");
 }
 
 // Builds the lane cap never saw, which can load the machine while the lanes look calm.
@@ -378,7 +397,10 @@ function layoutDeck() {
 
 function leaseSection(pools) {
   if (!pools.present) return "";
-  return `<div class="grouph">Pool leases ${panelChip(pools)}</div>` + leaseRows(pools.data || []);
+  const list = pools.data || [];
+  // Queues follow every pool's leases, so no lease row lands under a "Waiting for" heading.
+  return `<div class="grouph">Pool leases ${panelChip(pools)}</div>` + leaseRows(list)
+    + list.filter(p => p.present).map(leaseQueue).join("");
 }
 
 function renderMachine() {
