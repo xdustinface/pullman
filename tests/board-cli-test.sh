@@ -705,6 +705,10 @@ req
 ZMX_SESSION=req-pr-7 req
 [ "$rc" = 0 ] && posted_to "$MAIN_PORT" req-pr-7 &&
     pass "the post names the asking session, so the board can park it" || fail "from a session: $rc $out"
+PULLMAN_SESSION=req-pr-7 ZMX_SESSION=req-board req
+[ "$rc" = 0 ] && posted_to "$MAIN_PORT" req-pr-7 &&
+    pass "an agent view session is named by PULLMAN_SESSION ahead of ZMX_SESSION" ||
+    fail "from an agent view session: $rc $out"
 out="$(cd "$T" && GH_REPO=acme/other pullman request converge --pr 7 --root "$WT" --dry-run 2>&1)"
 [ $? = 0 ] && pass "a GH_REPO set by the caller does not redirect gh from the --root repo" ||
     fail "with GH_REPO set: $out"
@@ -736,6 +740,9 @@ for s in req-pr-7-converge other-pr-7-converge; do
     [ "$rc" = 1 ] && [ ! -f "$REQ_LOG" ] && printf '%s' "$out" | contains "would restart this session" &&
         pass "refuses inside $s, which the board would restart" || fail "inside $s: $rc $out"
 done
+PULLMAN_SESSION=req-pr-7-converge req
+[ "$rc" = 1 ] && [ ! -f "$REQ_LOG" ] && pass "refuses inside #7's converge session in the agent view" ||
+    fail "inside an agent view converge: $rc $out"
 for s in req-pr-77-converge req-pr-7 req-pr-7-converge-x; do
     ZMX_SESSION="$s" req --dry-run
     [ "$rc" = 0 ] && pass "does not mistake $s for #7's converge session" || fail "from $s: $rc $out"

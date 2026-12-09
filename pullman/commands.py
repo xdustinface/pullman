@@ -62,6 +62,8 @@ SKIPPED = 3
 NO_BOARD = 4
 # Set in every session a board starts, naming that board's state directory.
 STATE_DIR_ENV = "PULLMAN_STATE_DIR"
+# Names a session the board runs in the agent view, where zmx sets no `ZMX_SESSION`.
+SESSION_ENV = "PULLMAN_SESSION"
 # Below both, a pull request is the reader's own call rather than a converge.
 SMALL_LINES = 20
 SMALL_FILES = 3
@@ -777,7 +779,7 @@ def request(args: argparse.Namespace) -> int:
         _say(f"{root} is not a directory")
         return 1
     # The board answers by restarting this session, which would ask again, forever.
-    if os.environ.get("ZMX_SESSION", "").endswith(f"-pr-{pr}-{args.action}"):
+    if _own_session().endswith(f"-pr-{pr}-{args.action}"):
         _say(
             f"this is already #{pr}'s board {args.action} session, so the run belongs here. "
             "Asking the board would restart this session and loop"
@@ -967,11 +969,15 @@ def _post(url: str, route: str, body: dict) -> tuple[bool, str]:
     return ok, text
 
 
+def _own_session() -> str:
+    """Returns the name of the session this runs in, or "" outside one."""
+    return os.environ.get(SESSION_ENV) or os.environ.get("ZMX_SESSION", "")
+
+
 def _post_session(url: str, pr: str, action: str) -> int:
     """Posts to the board's `/api/session` as the card's button does."""
     # A session asking from the pull request's worktree is parked to make way, not refused.
-    asker = os.environ.get("ZMX_SESSION", "")
-    body = {"pr": pr, "action": action, "attach": False, "from": asker}
+    body = {"pr": pr, "action": action, "attach": False, "from": _own_session()}
     ok, text = _post(url, "/api/session", body)
     if not ok:
         _say(f"the board refused to start it: {text}")

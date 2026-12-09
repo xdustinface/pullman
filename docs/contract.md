@@ -230,7 +230,7 @@ Every session the board starts has these in its environment:
 | `PULLMAN_BOARD` | The board's name |
 | `PULLMAN_STATE_DIR` | The board's state directory, an absolute path. Its `board.lock` finds the board |
 
-A tool running inside a session should find its board through `PULLMAN_STATE_DIR` first, and from the config only when that finds no board. zmx sets `ZMX_SESSION` to the session's name, which tells a tool which session it runs in.
+A tool running inside a session should find its board through `PULLMAN_STATE_DIR` first, and from the config only when that finds no board. A tool learns which session it runs in from `PULLMAN_SESSION`, which the board sets to the session's name in the agent view, and otherwise from `ZMX_SESSION`, which zmx sets to it in the terminal view.
 
 ## Session names
 
@@ -417,7 +417,7 @@ It finds the board through `PULLMAN_STATE_DIR` first, then from the config in `-
 - its base is the branch of another open pull request, so it is stacked (even with `--force`),
 - its diff against `origin/<base>` only moves files, only touches documentation, or changes at most `--max-lines` lines across at most `--max-files` files (unless `--force`).
 
-Otherwise it posts to [`/api/session`](#post-apisession) with `"attach": false` and `from` set to `$ZMX_SESSION`, so a session of the pull request that asks from its worktree is parked to make way. Every `gh` call reads the repo at `--root`, even when the caller sets `GH_REPO`. `--dry-run` decides and reports, and posts nothing. Run from inside that pull request's own converge session, it refuses, since the board would answer by restarting that same session.
+Otherwise it posts to [`/api/session`](#post-apisession) with `"attach": false` and `from` set to the asking session's name (`$PULLMAN_SESSION`, else `$ZMX_SESSION`), so a session of the pull request that asks from its worktree is parked to make way. Every `gh` call reads the repo at `--root`, even when the caller sets `GH_REPO`. `--dry-run` decides and reports, and posts nothing. Run from inside that pull request's own converge session, it refuses, since the board would answer by restarting that same session.
 
 | Exit | Meaning |
 |------|---------|

@@ -299,12 +299,12 @@ def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -
     )
 
 
-def claude_argv(kind: str, brief: Path | None = None) -> list[str]:
-    """Returns the command a driver runs Claude with for a session, as `_claude_launch` does.
+def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
+    """Returns the command a driver runs Claude with for `session`, as `_claude_launch` does.
 
     The model, the permission mode and the conversation are the driver's to add.
     """
-    env = [*CLAUDE_ENV_SET, *board_env_pairs(), *_session_env(kind)]
+    env = [*CLAUDE_ENV_SET, *board_env_pairs(session), *_session_env(kind)]
     return [
         "env",
         *(word for name in CLAUDE_ENV_UNSET for word in ("-u", name)),
@@ -335,15 +335,17 @@ def board_env() -> str:
     return " ".join(f"{name}={shlex.quote(value)}" for name, value in board_env_pairs())
 
 
-def board_env_pairs() -> list[tuple[str, str]]:
-    """Returns `board_env` as `(name, value)` pairs.
+def board_env_pairs(session: str | None = None) -> list[tuple[str, str]]:
+    """Returns `board_env` as `(name, value)` pairs, and `PULLMAN_SESSION` for a given `session`.
 
     Tools a session runs read `PULLMAN_BOARD` and `PULLMAN_STATE_DIR` to find the board.
+    A driver's session has no zmx to set `ZMX_SESSION`, so `PULLMAN_SESSION` names it instead.
     """
-    return [
+    pairs = [
         ("PULLMAN_BOARD", sessions.board()),
         ("PULLMAN_STATE_DIR", str(todos.state_dir().resolve())),
     ]
+    return [*pairs, ("PULLMAN_SESSION", session)] if session else pairs
 
 
 def _fixed_name(kind: str) -> str | None:
@@ -569,10 +571,10 @@ def launch_driver(drivers, launch: Launch) -> AgentDriver:
     name = sessions.session_name(launch.pr, launch.kind)
     if launch.agent == agents.CODEX:
         model = None if launch.conversation else _chosen_model(launch.model)
-        args: dict = {"env": dict(board_env_pairs())}
+        args: dict = {"env": dict(board_env_pairs(name))}
     else:
         model = _claude_model(launch.model)
-        args = {"claude": claude_argv(launch.kind, launch.brief)}
+        args = {"claude": claude_argv(launch.kind, launch.brief, name)}
     try:
         driver, cid = drivers.launch(
             name,
