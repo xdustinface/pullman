@@ -771,7 +771,7 @@ for bad in (lambda: driver.open(WORK, conversation="not-an-id"), lambda: driver.
     raise SystemExit("accepted a bad open")
 print("ok")'
 
-probe "a launch returns while Claude starts, reads starting, holds commands until the start ends, and logs why a start failed" '
+probe "a launch returns while Claude starts, reads starting, holds commands until the start ends, and logs why a start failed, also after the agent ran" '
 import threading
 from pullman import sessions
 from pullman.drivers import Drivers
@@ -818,6 +818,22 @@ if tail[0] != ("state", "starting") or tail[-1] != ("state", "exited") or "the M
     raise SystemExit("a refused start logged " + repr(tail))
 if board.running("rocket-pr-32") is not None or board.describe("rocket-pr-32") != {"view": "terminal"}:
     raise SystemExit("a refused start is still held")
+
+def unrecorded(driver, cid):
+    raise OSError("the state directory is read-only")
+board = Drivers({"claude": fake("turn")})
+pending = board.launch("rocket-pr-33", "claude", WORK, then=unrecorded)
+try:
+    pending.started()
+    raise SystemExit("a start whose launch was not recorded reads as started")
+except AgentError as exc:
+    if "the state directory is read-only" not in str(exc):
+        raise SystemExit("the unrecorded start said " + str(exc))
+tail = [(e["type"], e.get("state") or e.get("text")) for e in agent_driver.read_events(agent_driver.log_path("rocket-pr-33"))]
+if ("state", "exited") not in tail or "the state directory is read-only" not in str(tail[-1][1]):
+    raise SystemExit("an unrecorded start logged " + repr(tail))
+if board.running("rocket-pr-33") is not None or pending.driver.state() != "exited":
+    raise SystemExit("an unrecorded start left its agent running")
 print("ok")'
 
 probe "the host runs the board's code even when the session directory holds a pullman package, from a relative state directory" '

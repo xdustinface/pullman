@@ -183,8 +183,12 @@ class Drivers:
         if then is not None and self.get(session) is pending:
             try:
                 then(driver, cid)
-            except Exception as exc:  # noqa: BLE001 - nothing else would say why the prompt went nowhere
-                print(f"board: {session} started, but its first prompt failed: {exc}", flush=True)
+            except Exception as exc:  # noqa: BLE001 - the session's log is where the user reads why
+                # The board cannot account for an agent it did not record or prompt, so it ends it.
+                with contextlib.suppress(AgentError):
+                    driver.stop()
+                self._fail(session, pending, f"the session started, but could not be set up: {exc}")
+                return
         with self._changed:
             if self._drivers.get(session) is pending:
                 self._drivers[session] = driver

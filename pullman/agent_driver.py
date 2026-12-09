@@ -373,19 +373,22 @@ def last_state(events: list[dict]) -> str | None:
 def settle_exited(session: str, reason: str | None = None, wait: float = 0.0) -> None:
     """Logs `exited` for a session whose process is gone, unless its log already ends so.
 
-    `reason` is logged first as an error notice. Does nothing while a Claude host holds the
-    session's lock, since that host owns the log, after waiting up to `wait` seconds for it to exit.
+    `reason` is logged first as an error notice, even after an `exited` a stopped host logged
+    itself. Does nothing while a Claude host holds the session's lock, since that host owns the
+    log, after waiting up to `wait` seconds for it to exit.
     """
     held = _wait_for_lock(session, wait)
     if held is None:
         return
     with held:
-        if last_state(read_events(log_path(session))) in (None, "exited"):
+        last = last_state(read_events(log_path(session)))
+        if last is None or (last == "exited" and not reason):
             return
         log = EventLog(log_path(session))
         if reason:
             log.append(session, "notice", {"level": "error", "text": reason})
-        log.append(session, "state", {"state": "exited"})
+        if last != "exited":
+            log.append(session, "state", {"state": "exited"})
 
 
 def log_starting(session: str) -> None:
