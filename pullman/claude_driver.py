@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import functools
 import json
 import os
 import select
@@ -101,6 +102,10 @@ EDIT_TOOLS = {"Edit": "update", "MultiEdit": "update", "NotebookEdit": "update",
 DIFF_READ_LIMIT = 1024 * 1024
 # The argument that best names what a tool call is about, in order of preference.
 TOOL_SUBJECTS = ("file_path", "notebook_path", "pattern", "path", "url", "query", "skill")
+# A resume logs at most this many of the transcript's newest turns, as many as Codex's backfill.
+BACKFILL_TURNS = 100
+# The words Claude files as the person's message when they stop a turn.
+INTERRUPTED = "[Request interrupted by user"
 
 
 def check_model(model: str | None) -> None:
@@ -299,6 +304,8 @@ class ClaudeSession(Emitter):
             argv += ["--permission-mode", self.mode["permission_mode"]]
         self.info = self._start(argv, Path(cwd))
         self.conversation, self.cwd = cid, Path(cwd)
+        if resume:
+            self._backfill()
         self._set_state("idle")
         self._commands = self.info.get("commands") or []
         self._list_skills()
@@ -472,6 +479,94 @@ class ClaudeSession(Emitter):
             },
         )
 
+    # -- the transcript ---------------------------------------------------------
+
+    def _backfill(self) -> None:
+        """Logs the transcript's turns after the last one the log holds, marked `backfill`.
+
+        Those ran while no host listened, such as in Claude's own terminal. Only finished
+        messages and tool calls are logged, and each turn ends, since no Claude runs it now.
+        """
+        turns, usage = self._transcript_turns(conversations.claude_records(self.conversation))
+        events = self.log.read()
+        logged = {e.get("item") for e in events if e.get("type") in ("message", "tool.end")}
+        held = [i for i, t in enumerate(turns) if any(f.get("item") in logged for _, f, _ in t)]
+        missed = turns[held[-1] + 1 if held else 0 :][-BACKFILL_TURNS:]
+        for kind, fields, more in (event for turn in missed for event in turn):
+            self._emit(kind, **fields, **(more() if more else {}), backfill=True)
+        if missed and usage:
+            self._emit("usage", last=usage, context_window=self._context_window(), backfill=True)
+
+    def _transcript_turns(self, records: list[dict]) -> tuple[list[list[tuple]], dict | None]:
+        """Returns the turns transcript `records` hold, each as its `(kind, fields, more)` events,
+        and the tokens of the last request.
+
+        `more` returns a tool call's remaining `tool.end` fields, or is None. It is deferred
+        because a `Write` diff can be slow, and only the turns the log lacks need one.
+        """
+        turns: list[dict] = []
+        uses: dict[str, dict] = {}
+        blocks: dict[str, int] = {}
+        usage = None
+
+        def add(kind: str, more=None, /, **fields) -> None:
+            if turns:
+                turns[-1]["events"].append((kind, {"turn": turns[-1]["id"], **fields}, more))
+
+        for rec in records:
+            if rec.get("isSidechain") or rec.get("isCompactSummary"):
+                continue
+            message = rec.get("message") or {}
+            content = message.get("content")
+            if rec.get("type") == "assistant":
+                msg = message.get("id") or ""
+                # Claude's own stand-in replies, such as an API error, used no tokens.
+                if isinstance(message.get("usage"), dict) and message.get("model") != "<synthetic>":
+                    usage, self._model = _tokens(message["usage"]), message.get("model")
+                for block in content if isinstance(content, list) else ():
+                    index = blocks.get(msg, 0)
+                    blocks[msg] = index + 1
+                    if not isinstance(block, dict):
+                        continue
+                    if block.get("type") == "text" and block.get("text"):
+                        add("message", item=f"{msg}:{index}", role="assistant", text=block["text"])
+                    elif block.get("type") == "tool_use" and block.get("name") != QUESTION_TOOL:
+                        uses[block.get("id")] = block
+                continue
+            if rec.get("type") != "user":
+                continue
+            parts = content if isinstance(content, list) else ()
+            results = [p for p in parts if isinstance(p, dict) and p.get("type") == "tool_result"]
+            for block in results:
+                use = uses.pop(block.get("tool_use_id"), None)
+                if use is not None:
+                    more = functools.partial(self._transcript_tool_end, use, block, rec)
+                    add("tool.end", more, item=use.get("id"))
+            entry = conversations.entry_text(rec)
+            if entry is None:
+                continue
+            if entry[1].startswith(INTERRUPTED):
+                if turns:
+                    turns[-1]["status"] = "interrupted"
+            elif not results:
+                turn = rec.get("promptId") or rec.get("uuid")
+                turns.append({"id": turn, "events": [], "status": "completed"})
+                add("message", item=rec.get("uuid"), role="user", text=entry[1])
+        for turn in turns:
+            turn["events"].append(
+                ("turn.end", {"turn": turn["id"], "status": turn["status"]}, None)
+            )
+        return [turn["events"] for turn in turns], usage
+
+    def _transcript_tool_end(self, use: dict, block: dict, rec: dict) -> dict:
+        """Returns the `tool.end` fields, other than its turn and item, of the tool call `use`
+        that the transcript record `rec` answers with its `tool_result` `block`."""
+        result = rec.get("toolUseResult")
+        written = result if isinstance(result, dict) else {}
+        tool = self._tool(use.get("name") or "", use.get("input") or {}, written)
+        decision = (rec.get("permissionDecision") or {}).get("decision")
+        return _tool_end(tool, block, result, decision)
+
     # -- translation ----------------------------------------------------------
 
     def _settle(self) -> None:
@@ -642,23 +737,8 @@ class ClaudeSession(Emitter):
             return
         metas = message.get("tool_result_meta") or ()
         meta = next((m for m in metas if isinstance(m, dict) and m.get("id") == item), {})
-        if (meta.get("permission_decision") or {}).get("decision") == "reject":
-            status = "declined"
-        else:
-            status = "failed" if block.get("is_error") else "completed"
-        fields = {**tool, "status": status}
-        if tool["kind"] == "command":
-            output = _text_of(block.get("content"))
-            fields.update(
-                exit_code=0 if status == "completed" else _exit_code(output), output=output
-            )
-        elif tool["kind"] == "agent":
-            # The result also holds the agent's id and usage. Its `content` is the answer alone.
-            result = message.get("tool_use_result")
-            answer = result.get("content") if isinstance(result, dict) else None
-            output = _text_of(answer) if answer else _text_of(block.get("content"))
-            if output:
-                fields["output"] = output
+        decision = (meta.get("permission_decision") or {}).get("decision")
+        fields = _tool_end(tool, block, message.get("tool_use_result"), decision)
         self._emit("tool.end", turn=self.turn, item=item, **fields)
 
     def _on_result(self, message: dict) -> None:
@@ -740,8 +820,11 @@ class ClaudeSession(Emitter):
         self._emit("approval.request", **fields)
         self._settle()
 
-    def _tool(self, name: str, given: dict) -> dict:
-        """Returns a tool call's `kind`, `title` and details."""
+    def _tool(self, name: str, given: dict, written: dict | None = None) -> dict:
+        """Returns a tool call's `kind`, `title` and details.
+
+        `written` is the call's result from a transcript, which holds what a `Write` replaced.
+        """
         if name == "Bash":
             return {"kind": "command", "title": given.get("command") or "", "cwd": str(self.cwd)}
         if name in EDIT_TOOLS:
@@ -749,7 +832,7 @@ class ClaudeSession(Emitter):
             return {
                 "kind": "file_change",
                 "title": path,
-                "changes": [self._change(name, path, given)],
+                "changes": [self._change(name, path, given, written)],
             }
         if name.startswith("mcp__"):
             _, server, tool = (name.split("__", 2) + ["", ""])[:3]
@@ -761,7 +844,7 @@ class ClaudeSession(Emitter):
         subject = next((given[k] for k in TOOL_SUBJECTS if isinstance(given.get(k), str)), "")
         return {"kind": "tool", "title": f"{name} {subject}".strip()}
 
-    def _change(self, name: str, path: str, given: dict) -> dict:
+    def _change(self, name: str, path: str, given: dict, written: dict | None = None) -> dict:
         """Returns a file change with its diff and line counts, where the tool's input has them.
 
         Claude's edits name the text they replace, not its lines, so an edit's hunks count lines
@@ -778,6 +861,13 @@ class ClaudeSession(Emitter):
                 unified_diff(str(e.get("old_string") or ""), str(e.get("new_string") or ""))
                 for e in edits
             )
+        elif name == "Write" and written is not None:
+            before = written.get("originalFile")
+            if isinstance(before, str):
+                change["change"] = "update"
+                if len(before) > DIFF_READ_LIMIT:
+                    return change
+            diff = unified_diff(before or "", str(given.get("content") or ""))
         elif name == "Write":
             target = self.cwd / path if self.cwd and path else None
             before = ""
@@ -790,6 +880,29 @@ class ClaudeSession(Emitter):
         else:
             return change
         return counted_change(change, diff)
+
+
+def _tool_end(tool: dict, block: dict, result, decision: str | None) -> dict:
+    """Returns the `tool.end` fields of `tool` from its `tool_result` block.
+
+    `result` is Claude's `tool_use_result` for the call, and `decision` the permission
+    decision on it.
+    """
+    if decision == "reject":
+        status = "declined"
+    else:
+        status = "failed" if block.get("is_error") else "completed"
+    fields = {**tool, "status": status}
+    if tool["kind"] == "command":
+        output = _text_of(block.get("content"))
+        fields.update(exit_code=0 if status == "completed" else _exit_code(output), output=output)
+    elif tool["kind"] == "agent":
+        # The result also holds the agent's id and usage. Its `content` is the answer alone.
+        answer = result.get("content") if isinstance(result, dict) else None
+        output = _text_of(answer) if answer else _text_of(block.get("content"))
+        if output:
+            fields["output"] = output
+    return fields
 
 
 def _readable(path: Path) -> str | None:

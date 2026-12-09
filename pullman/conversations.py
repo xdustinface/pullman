@@ -280,7 +280,7 @@ def _prose(block: str) -> str:
     return text
 
 
-def _entry_text(obj: dict) -> tuple[str, str] | None:
+def entry_text(obj: dict) -> tuple[str, str] | None:
     """Returns `(role, text)` from an entry's text blocks only, else None."""
     role = obj.get("type")
     if role not in ("user", "assistant"):
@@ -543,6 +543,17 @@ def _records(path: Path):
                 continue
 
 
+def claude_records(cid: str) -> list[dict]:
+    """Returns the records of a Claude conversation's transcript, oldest first, or none."""
+    path = _transcript(cid) if CONVERSATION_RE.fullmatch(cid) else None
+    if path is None:
+        return []
+    try:
+        return [obj for obj in _records(path) if isinstance(obj, dict)]
+    except OSError:
+        return []
+
+
 def _claude_entries(cid: str) -> list[tuple[str, str]]:
     """Returns a Claude conversation's `(role, text)` messages, oldest first."""
     if not CONVERSATION_RE.fullmatch(cid):
@@ -553,7 +564,7 @@ def _claude_entries(cid: str) -> list[tuple[str, str]]:
     # Newest, if the id exists under several launch directories.
     path = max(matches, key=lambda p: p.stat().st_mtime if p.exists() else 0)
     try:
-        return [e for e in map(_entry_text, _records(path)) if e is not None]
+        return [e for e in map(entry_text, _records(path)) if e is not None]
     except OSError:
         return []
 

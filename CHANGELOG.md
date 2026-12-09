@@ -23,6 +23,7 @@ The first release will be 0.1.0. It contains everything below.
 - Open a worktree in a chosen editor, and check a pull request out first when it has no worktree.
 - The agent view, a choice under Session view in Settings: the board runs Claude or Codex through its programmatic interface and draws the conversation on the page, with each approval and question as buttons. The terminal stays the default.
 - Open in terminal and Open in agent view in the session header, which move a session between the two views on the same conversation.
+- A Claude session that moves to the agent view, or is resumed there, shows the turns it had before, read back from Claude's transcript, as a Codex session already did.
 - An account switch moves agent view sessions too. A Claude session in the agent view is restarted on the new account once at rest, or at once when a usage limit cut it off, and resumes the same conversation. A Codex session in the agent view that hits its limit is reported as cut off.
 - The ask session follows Session view in Settings, so it runs in the agent view when that is chosen and moves between the two views like a pull request's session.
 - The agent view shows a Codex subagent's steps when Codex starts it through its collab tool, and a restarted board follows the subagents that started before it, with each one's answer on its call.
