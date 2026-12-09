@@ -173,7 +173,7 @@ class Drivers:
         driver = pending.driver
         try:
             cid = driver.open(cwd, conversation, model, mode)
-        except AgentError as exc:
+        except Exception as exc:  # noqa: BLE001 - an uncaught error would leave every waiter blocked
             # Nobody holds this driver, so a connection it made would outlive the launch.
             with contextlib.suppress(AgentError):
                 driver.detach()
