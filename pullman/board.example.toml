@@ -479,9 +479,9 @@ check_noise_seconds = 5.0
 # `heartbeat_minutes` with nothing to do. `model`
 # runs it on another model than the board default. It writes its report to
 # `workflow/coordinator/report.json` in the state directory, which the header shows.
-# Every `health_every_minutes` the board also reads the machine: memory pressure
-# at warning or worse, swap past `swap_alarm_gb` or free disk under
-# `disk_alarm_gb` shows on the button and is handed to the session once. Once
+# The board also reads the machine: memory pressure at warning or worse, swap
+# past `swap_alarm_gb` or free disk under `disk_alarm_gb` shows on the button as
+# it stands, and every `health_every_minutes` a new one is handed to the session once. Once
 # its conversation holds `fresh_above_tokens` of context, its next wake starts
 # it in a fresh conversation, carrying over only what it keeps in `state.json`.
 # It never merges unless `merge` is true. Then it merges what the board's merge

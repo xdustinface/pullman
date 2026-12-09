@@ -288,8 +288,9 @@ def tick(at): return coordinator.supervise(board, engine=eng, now=at)
 s = tick(now)
 print("first", s["step"], s["machine"]["problems"], len(reads), "needs attention" in eng.prompts[-1])
 reading["disk_free_gb"] = 12.0
+told = len(eng.prompts)
 s = tick(now + 1200)
-print("cached", s["step"], len(reads), s["machine"]["problems"])
+print("live", s["step"], len(reads), [p["key"] for p in s["machine"]["problems"]], len(eng.prompts) - told)
 s = tick(now + 3600)
 print("disk", s["step"], "only 12 GB free on disk" in eng.prompts[-1], "machine pass" in eng.prompts[-1])
 s = tick(now + 7200)
@@ -311,7 +312,7 @@ print("github-down", s["error"], [p["key"] for p in s["machine"]["problems"]])
 PY
 )
 expect "first pass [] 1 False" "a healthy machine adds nothing to a pass"
-expect "cached wait 1 []" "and is read once an hour, not every tick"
+expect "live wait 2 ['disk'] 0" "the button reads the machine every tick, the session is not woken before the hour"
 expect "disk pass True True" "low disk wakes the coordinator with the problem, though no pull request changed"
 expect "once wait ['only 12 GB free on disk']" "and is told once while it lasts, the button carrying it meanwhile"
 expect "worse pass True True False" "pressure turning critical and swap filling are told, and only they"
