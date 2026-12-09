@@ -17,7 +17,7 @@ import threading
 import time
 import webbrowser
 
-from . import commands, config, restart, server, state, todos
+from . import backends, commands, config, restart, server, state, todos
 from .snapshot import Board
 
 
@@ -224,6 +224,8 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
             f"pullman: port {preferred} is taken, so the board took the next free one",
             file=sys.stderr,
         )
+    if not backends.current().available():
+        print(f"pullman: {backends.NO_ZMX}.", file=sys.stderr)
     state.note_url(url)
     print(f"pullman: {board.cfg.name} on {url}", file=sys.stderr)
     if configured:

@@ -309,6 +309,17 @@ use_real() {
     assert_isolated
 }
 
+# Prints PATH with the sandbox's tools but no zmx at all, for a machine without it.
+path_without_zmx() {
+    local mirror="$PULLMAN_TEST_HOME/no-zmx" tool
+    mkdir -p "$mirror"
+    # A real tool use_real put on PATH still wins over its fake.
+    for tool in "$PULLMAN_TEST_HOME"/bin/* "$PULLMAN_TEST_HOME"/real/*; do
+        [ -e "$tool" ] && [ "${tool##*/}" != zmx ] && ln -sf "$tool" "$mirror/"
+    done
+    printf '%s:%s' "$mirror" "$(printf '%s' "$PATH" | tr ':' '\n' | grep -vx "$PULLMAN_TEST_HOME/bin" | grep -vx "$PULLMAN_TEST_HOME/real" | paste -sd: -)"
+}
+
 # -- cleanup -----------------------------------------------------------------
 
 _PULLMAN_EXIT_HOOKS=()

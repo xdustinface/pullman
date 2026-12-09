@@ -230,12 +230,10 @@ assert report["permission_mode"] == "plan", report["permission_mode"]
 ' "$CFG" "$OVERLAY" && pass "--json lists both in merge order" || fail "doctor --json: $out"
 rm "$OVERLAY"
 
-# Everything on PATH except the sandbox's own tools, among them the fake zmx.
-NO_ZMX="$FAKES:$(printf '%s' "$PATH" | tr ':' '\n' | grep -vx "$PULLMAN_TEST_HOME/bin" | grep -vx "$FAKES" | paste -sd: -)"
-out="$(cd "$GHREPO" && PATH="$NO_ZMX" pullman doctor 2>&1)"
+out="$(cd "$GHREPO" && PATH="$(path_without_zmx)" pullman doctor 2>&1)"
 rc=$?
-[ "$rc" = 1 ] && printf '%s\n' "$out" | contains -E '^broken +sessions +zmx is not on PATH' &&
-    pass "a missing zmx breaks sessions" || fail "doctor without zmx exited $rc: $out"
+[ "$rc" = 0 ] && printf '%s\n' "$out" | contains -E '^off +terminal_view +zmx is not on PATH, which only the terminal view needs' &&
+    pass "a missing zmx turns only the terminal view off" || fail "doctor without zmx exited $rc: $out"
 
 out="$(cd "$T" && pullman doctor --json 2>&1)"
 rc=$?

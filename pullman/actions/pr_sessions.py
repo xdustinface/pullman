@@ -244,8 +244,6 @@ def session_action(
                 409,
             )
     engine = engine if engine is not None else backends.current()
-    if not engine.available():
-        raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
     # A session launched in the main checkout files its conversation there.
     home = todos.main_checkout(repo_root)
     if action == "merge":
@@ -306,6 +304,7 @@ def session_action(
     replacing = spec["fresh"] or bool(wanted_cid)
     driven = opens_in_driver(name, replacing, engine, drivers)
     if not driven:
+        refuse_without_terminals(engine)
         command, where, record = _launch_command(
             pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid
         )
@@ -341,6 +340,12 @@ def session_action(
         message=f"{action} on #{pr}",
         command=[name, send or "(attach only)"],
     )
+
+
+def refuse_without_terminals(engine: object) -> None:
+    """Refuses a terminal launch on a machine without zmx. The agent view needs no zmx."""
+    if not engine.available():
+        raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
 
 
 def opens_in_driver(name: str, replacing: bool, engine: object, drivers) -> bool:
@@ -435,6 +440,8 @@ def switch_view(
         return
     if account_moves.is_moving(name):
         raise ActionError("the session is restarting on the new account, try again shortly", 409)
+    if view == "terminal":
+        refuse_without_terminals(engine)
     refuse_busy_replace(pr, kind, engine, force, ending="move it", drivers=drivers)
     launch = resume_launch(repo_root, pr, kind, engine, drivers)
     holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)

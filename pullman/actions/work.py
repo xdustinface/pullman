@@ -24,6 +24,7 @@ from .pr_sessions import (
     _open_in_driver,
     opens_in_driver,
     park_sessions,
+    refuse_without_terminals,
     send_to_driver,
 )
 
@@ -113,10 +114,7 @@ def todo_action(
         item = next((i for i in todos.load() if i["id"] == wanted), None)
         if item is None:
             raise ActionError("no saved prompt with that id")
-        engine = backends.current()
-        if not engine.available():
-            raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
-        ended = park_sessions(engine, lambda s: s.name == item.get("session"), drivers)
+        ended = park_sessions(backends.current(), lambda s: s.name == item.get("session"), drivers)
         # The card keeps `started_at`, so the next start resumes instead of retyping the prompt.
         return ActionResult(True, 0, "parked" if ended else "nothing to park", []), None
     raise ActionError("action must be add, edit, remove, rename, pin, restore, start or park")
@@ -130,8 +128,6 @@ def _todo_start(
     Claude starts on the prompt only when the conversation is new or could not be found.
     """
     engine = backends.current()
-    if not engine.available():
-        raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
     first_time = not item.get("started_at")
     name = sessions.session_name(item["id"], "work")
     if account_moves.is_moving(name):
@@ -154,6 +150,7 @@ def _todo_start(
                     plan_launch(item["id"], "work", home, False, model=model, prompt=prompt),
                 )
         else:
+            refuse_without_terminals(engine)
             work_command, work_home, record = _launch_command(
                 item["id"], "work", home, fresh=False, model=item.get("model"), prompt=prompt
             )
