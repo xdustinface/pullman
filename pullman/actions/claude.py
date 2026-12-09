@@ -345,7 +345,7 @@ def board_env_pairs(session: str | None = None) -> list[tuple[str, str]]:
         ("PULLMAN_BOARD", sessions.board()),
         ("PULLMAN_STATE_DIR", str(todos.state_dir().resolve())),
     ]
-    return [*pairs, ("PULLMAN_SESSION", session)] if session else pairs
+    return [*pairs, (sessions.SESSION_ENV, session)] if session else pairs
 
 
 def _fixed_name(kind: str) -> str | None:

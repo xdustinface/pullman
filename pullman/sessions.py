@@ -50,6 +50,8 @@ BOX_BORDER = "─"
 # because a loaded machine redraws late.
 SETTLE_TIMEOUT = 4.0
 SETTLE_POLL_SECONDS = 0.1
+# Names a session the board runs in the agent view, where zmx sets no `ZMX_SESSION`.
+SESSION_ENV = "PULLMAN_SESSION"
 # A session name reaches a zmx argument, so its parts are validated, never taken verbatim.
 KIND_RE = re.compile(r"[a-z]{1,12}")
 

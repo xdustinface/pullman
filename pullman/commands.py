@@ -62,8 +62,6 @@ SKIPPED = 3
 NO_BOARD = 4
 # Set in every session a board starts, naming that board's state directory.
 STATE_DIR_ENV = "PULLMAN_STATE_DIR"
-# Names a session the board runs in the agent view, where zmx sets no `ZMX_SESSION`.
-SESSION_ENV = "PULLMAN_SESSION"
 # Below both, a pull request is the reader's own call rather than a converge.
 SMALL_LINES = 20
 SMALL_FILES = 3
@@ -971,7 +969,7 @@ def _post(url: str, route: str, body: dict) -> tuple[bool, str]:
 
 def _own_session() -> str:
     """Returns the name of the session this runs in, or "" outside one."""
-    return os.environ.get(SESSION_ENV) or os.environ.get("ZMX_SESSION", "")
+    return os.environ.get(sessions.SESSION_ENV) or os.environ.get("ZMX_SESSION", "")
 
 
 def _post_session(url: str, pr: str, action: str) -> int:
