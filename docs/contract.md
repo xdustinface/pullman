@@ -229,6 +229,7 @@ Every session the board starts has these in its environment:
 |----------|---------|
 | `PULLMAN_BOARD` | The board's name |
 | `PULLMAN_STATE_DIR` | The board's state directory, an absolute path. Its `board.lock` finds the board |
+| `PULLMAN_SESSION` | The session's name, in the agent view only. The terminal view has zmx's `ZMX_SESSION` instead |
 
 A tool running inside a session should find its board through `PULLMAN_STATE_DIR` first, and from the config only when that finds no board. A tool learns which session it runs in from `PULLMAN_SESSION`, which the board sets to the session's name in the agent view, and otherwise from `ZMX_SESSION`, which zmx sets to it in the terminal view.
 

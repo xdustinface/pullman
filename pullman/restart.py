@@ -15,6 +15,7 @@ import sys
 import threading
 from pathlib import Path
 
+from . import sessions
 from .actions.common import ActionError
 from .providers import run
 from .providers.worktrees import parse_worktree_list
@@ -185,7 +186,8 @@ def adopt() -> None:
 
     It keeps the launch command and the token, and reaps each child as it exits.
     Nothing else waits on those children, so each would stay a zombie that reads
-    as running.
+    as running. It also drops `PULLMAN_SESSION`, which a board started from an
+    agent-view session inherits, so no session it starts takes that name.
     """
     global _launch, _kept_token
     with contextlib.suppress(ValueError, TypeError):
@@ -194,6 +196,7 @@ def adopt() -> None:
             _launch = saved
     _kept_token = os.environ.pop(KEPT_TOKEN_ENV, "") or None
     pids = os.environ.pop(ADOPT_ENV, "").split()
+    os.environ.pop(sessions.SESSION_ENV, None)
     for pid in pids:
         if pid.isdigit():
             threading.Thread(target=_reap, args=(int(pid),), daemon=True).start()
