@@ -164,12 +164,21 @@ def poll(server) -> dict:
         for s in live_sessions
         if s.kind == sessions.WORK_KIND and waiting[s.name] is not None
     }
+    choosing = {s.name for s in live_sessions if watch.choosing(s.name, now)}
+    work_choosing = sorted(
+        s.pr for s in live_sessions if s.kind == sessions.WORK_KIND and s.name in choosing
+    )
     pr_waiting: dict[str, list[float | None]] = {}
+    # A pull request with any session at a menu, which waits on the reader however busy the rest,
+    # to the kind of the session at the menu.
+    pr_choosing: dict[str, str] = {}
     for sess in live_sessions:
         pr = attributed_pr(sess, by_pr)
         if pr is None:
             continue
         pr_waiting.setdefault(pr, []).append(waiting[sess.name])
+        if sess.name in choosing:
+            pr_choosing.setdefault(pr, sess.kind)
         quiet = quiet_for[sess.name]
         # Zero means the output grew since the last poll.
         if not ended[sess.name] and quiet == 0.0:
@@ -217,12 +226,14 @@ def poll(server) -> dict:
         and all(h is not None for h in held)
         and not trunkred.waiting_on_trunk(by_pr.get(pr))
     }
-    snapshot = workflow.snapshot(pulls, live, converge, idle, work, attention_by_pr)
+    snapshot = workflow.snapshot(pulls, live, converge, idle, work, attention_by_pr, pr_choosing)
     return {
         "workflow": snapshot,
         "pins": sorted(pr for pr, entry in snapshot.items() if entry.get("pinned")),
         "busy": sorted(busy),
         "work_attention": work_attention,
+        # Todo ids whose work session waits on a choice: a menu, an approval or a question.
+        "work_choosing": work_choosing,
         "work_folded": folded,
         "work_waits": work_waits(snap.get("todos") or [], snap.get("worktrees") or [], by_pr),
         "account_move": account_move,

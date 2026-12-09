@@ -262,7 +262,7 @@ function makeFixture(calm) {
         processes: panelOf("processes", "outside the lanes", {
           lanes_known: true, heavy: [], heavy_count: 6, load: [18.4, 16.0, 14.2],
           cores: 12, load_per_core: 1.53, pressure: "normal",
-          level: "informational", level_reason: "Machine healthy: load 18 on 12 cores, memory normal.",
+          level: "informational", level_reason: "Machine healthy: load 18 on 12 cores, memory normal.", condition: "calm",
           alert_unslotted: 3,
           lane_activity: {
             "build lanes": {
@@ -526,7 +526,7 @@ function makeFixture(calm) {
       processes: panelOf("processes", "outside the lanes", {
         lanes_known: true, heavy: [], heavy_count: 12, load: [499.1, 421.0, 388.4],
         cores: 12, load_per_core: 41.6, pressure: "critical",
-        level: "alarm",
+        level: "alarm", condition: "strained",
         level_reason: "Machine overloaded: load 499 on 12 cores and memory pressure is critical. Uncapped builds are using about 4 of the 12 cores and holding 7.0 GB.",
         alert_unslotted: 3,
         // Running builds, a daemon and leftovers: the classes the headline keeps apart.
@@ -642,6 +642,13 @@ function makeFixture(calm) {
         415: { work_session: "running" },
         401: { converge: { stage: "converge", stop: "base-conflict", running: false, stale: false,
                            moved: false, at: ago(h(2) + m(20)) } },
+        // Needs you: a converge that asked a question, and a session stopped on a menu.
+        405: { converge_session: "idle", attention: ago(h(3)),
+               converge: { stage: "publish", stop: "needs-input", running: false, stale: false, moved: false,
+                           at: ago(h(3)), questions: ["Should the settings page keep the old URL as a redirect?"] } },
+        407: { work_session: "idle", choosing: "work", attention: ago(m(25)) },
+        // At rest with nothing asked, so it stays in its column with a quiet idle chip.
+        412: { attention: ago(m(50)) },
       },
       work_folded: { "3c4d5e6f7081": "415" },
       work_attention: { "2b3c4d5e6f70": ago(m(6)) },

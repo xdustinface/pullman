@@ -958,8 +958,6 @@ button { font: inherit; color: inherit; }
 .foldwork { margin: 5px 0 1px; padding: 4px 8px; border: 1px solid var(--line);
   border-left: 2px solid var(--warn); border-radius: var(--r-sm); background: var(--surf2);
   font-size: 11px; }
-.foldwork.waiting { border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-  border-left-color: var(--accent); background: var(--accent-wash); }
 .foldwork .fwtop { display: flex; align-items: center; gap: 8px; }
 .foldwork .fwmeta { display: flex; align-items: center; gap: 7px; margin-top: 2px; }
 /* The name gets its own line, so a narrow column never squeezes it out. */
@@ -1144,12 +1142,36 @@ button { font: inherit; color: inherit; }
 
 /* ---- panels ---- */
 /* Every track may shrink, so a narrow window never clips the right-hand panel. */
-.main { display: grid; grid-template-columns: minmax(0, 372px) minmax(0, 1fr) minmax(0, 300px);
+.main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
   gap: 10px; min-height: 0; min-width: 0; }
-/* A panel the config leaves out gives its width to the ones that are left. */
-.main.no-mq { grid-template-columns: minmax(0, 372px) minmax(0, 1fr); }
-.main.no-machine { grid-template-columns: minmax(0, 1fr) minmax(0, 300px); }
-.main.no-mq.no-machine { grid-template-columns: minmax(0, 1fr); }
+/* A panel the config leaves out gives its width to the one that is left. */
+.main.no-mq { grid-template-columns: minmax(0, 1fr); }
+
+/* --- the machine, folded ------------------------------------------------
+   One button in the band: a cell per lane, then the machine's state in words. It opens
+   the full panel as a drawer over the board, so nothing under it moves. */
+/* It takes the band's spare width and cuts its words short, rather than wrapping the band. */
+.machinesum { display: inline-flex; align-items: center; gap: 10px; min-width: 0; max-width: max-content;
+  flex: 1 1 240px; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--surf2); color: var(--ink2); font: inherit; font-size: 12.5px; cursor: pointer; }
+.machinesum[hidden] { display: none; }
+.machinesum:hover { border-color: var(--line2); color: var(--ink); }
+.machinesum.bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); background: var(--bad-wash);
+  color: var(--bad); font-weight: 600; }
+.machinesum .lbl { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.machinesum .words { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.machinesum .sep { color: var(--faint); margin: 0 5px; font-weight: 400; }
+.machinesum .more { color: var(--mut); font-size: 11.5px; font-weight: 400; white-space: nowrap; }
+.machinesum .meter { display: inline-flex; gap: 3px; flex: none; }
+.machinesum .meter i { width: 9px; height: 14px; border-radius: 2px; box-sizing: border-box; border: 1.5px solid var(--line2); }
+.machinesum .meter i.busy, .machinesum .meter i.held { background: var(--accent); border-color: var(--accent); }
+.machinesum .meter i.gone { background: var(--warn); border-color: var(--warn); }
+.machinesum .meter i.wedged { background: var(--bad); border-color: var(--bad); }
+.machinesum .meter i.reserved { border-style: dashed; }
+.mscrim { position: absolute; inset: 0; z-index: 30; background: color-mix(in srgb, var(--ink) 16%, transparent); }
+.mdrawer { position: absolute; z-index: 31; top: 0; bottom: 0; left: 0; width: 400px; max-width: 100%; }
+.mscrim[hidden], .mdrawer[hidden] { display: none; }
+.mdrawer > header .hint { font-size: 11px; color: var(--mut); white-space: nowrap; }
 .panel {
   display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0;
   border: 1px solid var(--line); border-radius: var(--r-lg);
@@ -1310,40 +1332,45 @@ button { font: inherit; color: inherit; }
 }
 /* Every track bottoms out at zero, because a bare `fr` honours its content's
    minimum and one unwrappable line would widen its whole column. */
-.buckets { display: grid; grid-template-columns: minmax(0, 1.34fr) minmax(0, 1fr) minmax(0, 1fr);
-  min-height: 0; }
+.buckets { display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); min-height: 0; }
 /* Removed from the grid, so the other columns take its width. */
-.buckets.nostale { grid-template-columns: minmax(0, 1.34fr) minmax(0, 1fr); }
+.buckets.nostale { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 1fr); }
 .buckets.nostale .bucket.stale { display: none; }
 /* Only the pull requests waiting on the reader's review, in one list. */
 .buckets.reviewonly { grid-template-columns: minmax(0, 1fr); }
-.buckets.reviewonly .bucket.active, .buckets.reviewonly .bucket.stale { display: none; }
+.buckets.reviewonly .bucket.needs, .buckets.reviewonly .bucket.active,
+.buckets.reviewonly .bucket.stale { display: none; }
+
+/* --- Needs you ---------------------------------------------------------
+   The same cards, led by what they ask. Blocked asks carry the warn edge, a pull
+   request ready to land the ok edge. */
+.bucket.needs > h3 { color: var(--warn); background: var(--warn-wash); }
+.bucket.needs .nynote { font-size: 11px; color: var(--mut); line-height: 1.4; margin: 0 2px 9px; }
+.bucket.needs .nygrp { display: flex; align-items: baseline; gap: 6px; margin: 4px 2px 6px; font-size: 10.5px;
+  font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.bucket.needs .nygrp .c { margin-left: auto; font-family: var(--mono); letter-spacing: 0; }
+.bucket.needs .card + .nygrp { margin-top: 12px; }
+.bucket.needs .empty { text-align: left; line-height: 1.45; }
+.card.needcard.nyb { border-left: 3px solid var(--warn); }
+.card.needcard.nyr { border-left: 3px solid var(--ok); }
+.card.needcard .prbranch { display: none; }
+.nyask { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; padding-bottom: 6px;
+  border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.35; color: var(--ink); }
+.nyask .q { min-width: 0; overflow-wrap: anywhere; }
+.nyask .q code { font-family: var(--mono); font-size: 11px; background: var(--surf3); padding: 0 3px; border-radius: 3px; }
+.nyask .age { margin-left: auto; flex: none; font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
+.nyact { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 11px; color: var(--mut); min-width: 0; }
+.nyact .rbtn { white-space: nowrap; flex: none; }
+.nyact .where { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* --- how the board folds as it narrows ---------------------------------
    Below each width the least time-critical column moves under the queue rather
    than being squeezed and clipped. */
-@media (max-width: 1320px) {
-  /* Machine drops below: the queue and the work in flight are what is read. */
-  .main { grid-template-columns: minmax(0, 1fr) minmax(0, 300px); grid-template-rows: minmax(0, 1fr) minmax(120px, 0.5fr); }
-  .main > .mq { grid-column: 1; grid-row: 1; }
-  #panel-work { grid-column: 2; grid-row: 1 / span 2; }
-  #panel-machine { grid-column: 1; grid-row: 2; }
-  .main.no-machine > .mq { grid-row: 1 / span 2; }
-  .main.no-mq { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .main.no-mq #panel-machine { grid-row: 1 / span 2; }
-  .main.no-mq.no-machine { grid-template-columns: minmax(0, 1fr); }
-  .main.no-mq.no-machine #panel-work { grid-column: 1; }
-}
 @media (max-width: 1040px) {
   /* One column: each panel keeps a readable height and the column scrolls. */
   .main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none;
     grid-auto-rows: minmax(300px, auto); overflow-y: auto; overflow-x: hidden; }
-  /* Reading order once stacked: queue, work in flight, then machine, which DOM order puts first. */
-  .main > .mq { grid-column: 1; grid-row: auto; order: 1; }
-  #panel-work { grid-column: 1; grid-row: auto; order: 2; }
-  #panel-machine { grid-column: 1; grid-row: auto; order: 3; }
-  .main.no-mq, .main.no-machine { grid-template-columns: minmax(0, 1fr); }
-  .main.no-mq #panel-machine, .main.no-machine > .mq, .main.no-mq.no-machine #panel-work { grid-row: auto; }
 }
 @media (max-width: 1240px) {
   /* The buckets become a scrolling row, since a narrower bucket cannot show a card's title. */
@@ -1442,16 +1469,10 @@ button { font: inherit; color: inherit; }
 .att .rail { align-self: stretch; background: var(--warn); }
 .att.stuck .rail { background: var(--bad); }
 .att.stuck { border-color: color-mix(in srgb, var(--bad) 38%, var(--line)); background: var(--bad-wash); }
-/* Accent rather than `bad`: a session at its prompt is a turn come back to you,
-   not a fault. */
-.att.waiting { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-wash); }
-.att.waiting .rail { background: var(--accent); }
-.card.waiting {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-  background: var(--accent-wash);
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-.waitchip { font-family: var(--mono); font-size: 10.5px; color: var(--accent); }
+/* A session at rest with nothing asked. Quiet, since an ask moves its card to Needs you. */
+.chip.idle { color: var(--mut); background: none; }
+/* A work card shown under Needs you, kept here dimmed so the panel still lists it. */
+.att.nydim { opacity: .55; }
 .att b { font-size: 12px; display: block; line-height: 1.25; }
 .att .w { margin-top: 2px; font-size: 11px; color: var(--ink2); }
 /* The buttons wrap as one group rather than stacking down a narrow card. */

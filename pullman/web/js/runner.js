@@ -440,8 +440,9 @@ document.addEventListener("input", ev => {
   }
 });
 // The views that cover the board, innermost first, each with the element that shows it.
+// The machine drawer sits inside the deck, under every other view.
 const FRONT_VIEWS = [["compose", "compose"], ["trash", "trashdim"], ["closed", "closeddim"],
-  ["palette", "palette"], ["settings", "settings"], ["runner", "runner"], ["prview", "prview"]];
+  ["palette", "palette"], ["settings", "settings"], ["runner", "runner"], ["prview", "prview"], ["machine", "panel-machine"]];
 
 /* The name of the view in front, or null when only the board shows. */
 function frontView() {
@@ -455,7 +456,7 @@ function closeInnermostView(escape) {
   const close = {
     compose: () => todoAction("close"), trash: () => todoAction("trashclose"),
     closed: () => closedAction("close"), palette: closePalette, settings: closeSettings,
-    runner: closeRunner, prview: escape ? null : closePRView,
+    runner: closeRunner, prview: escape ? null : closePRView, machine: () => showMachine(false),
   }[frontView()];
   if (close) close();
   else if (escape && ACCOUNT_OPEN) closeAccounts();

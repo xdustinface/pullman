@@ -1453,6 +1453,8 @@ print(eval(sys.argv[2]))' "$WORK/states.json" "$expr" 2>&1)
         "a system with no pressure sysctl claims nothing about pressure"
     scheck "d['no_health'][1] == 'Machine health could not be read.'" \
         "and with nothing measured at all it claims no health rather than reassuring"
+    scheck "[d[k][2] for k in ('quiet', 'healthy', 'one_in_storm', 'storm', 'no_health')] == ['calm', 'calm', 'strained', 'strained', 'unread']" \
+        "the condition outside the lanes tells a calm machine from a strained or unread one"
 fi
 
 cat >"$WORK/bin/ps" <<'EOF'
@@ -3567,11 +3569,33 @@ w.forget(set())
 w.observe("s", IDLE, 6000.0, 600.0)
 if w.waiting_since("s", 6000.0) != 5400.0:
     raise SystemExit("a session seen again after it ended was not dated from its silence")
+
+# A menu is a choice, a prompt at rest is not, and either counts only once it has waited.
+w = attention.Watch(idle_seconds=60.0)
+w.observe("m", MENU, 1000.0)
+w.observe("p", IDLE, 1000.0)
+if w.choosing("m", 1030.0) or not w.choosing("m", 1061.0) or w.choosing("p", 1061.0):
+    raise SystemExit("a menu must read as a choice once it has waited, and a prompt at rest never")
+w.observe("m", IDLE, 1100.0)
+if w.choosing("m", 1200.0) or w.waiting_since("m", 1200.0) != 1000.0:
+    raise SystemExit("a menu answered back to the prompt is no longer a choice, but still waits")
+w.observe("m", MENU, 1300.0)
+w.rearm("m", 1300.0)
+if w.choosing("m", 1400.0):
+    raise SystemExit("a session something was sent to is not waiting on a choice")
+w.observe_state("d", "waiting_approval", 1000.0)
+w.observe_state("q", "waiting_input", 1000.0)
+w.observe_state("i", "idle", 1000.0)
+if not (w.choosing("d", 1061.0) and w.choosing("q", 1061.0)) or w.choosing("i", 1061.0):
+    raise SystemExit("a driver waiting on an approval or an answer is a choice, an idle one is not")
+w.forget({"d"})
+if w.choosing("q", 1061.0) or not w.choosing("d", 1061.0):
+    raise SystemExit("a forgotten session keeps no choice")
 print("ok")
 PROBE
 )
 if [ "$OUT" = "ok" ]; then
-    pass "waiting is read from the screen, looking does not reset its clock, and a restart dates it from the last output"
+    pass "waiting is read from the screen, looking does not reset its clock, a restart dates it from the last output, and a menu reads as a choice"
 else
     fail "attention: $OUT"
 fi

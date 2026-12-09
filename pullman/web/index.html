@@ -24,6 +24,8 @@
 <div class="deck" id="deck" hidden>
   <div class="band">
     <div class="ident"><b id="proj">—</b><span id="ident-meta"></span></div>
+    <!-- The machine, folded: a lane meter and its state in words. It opens the drawer. -->
+    <button class="machinesum" id="machinesum" data-machine="open" hidden></button>
     <div class="accts" id="accounts" hidden></div>
     <button class="runnerbtn" id="runnerbtn" hidden data-runner="open">App runner</button>
     <button class="runnerbtn trunkred" id="trunkred" hidden></button>
@@ -171,8 +173,12 @@
   </div>
 
   <div class="main" id="deckmain">
-    <section class="panel" id="panel-machine">
-      <header><h2>Machine</h2><span class="sp"></span><span class="chip mono" id="machine-chip"></span></header>
+    <!-- A drawer over the board, so opening it never moves a card. -->
+    <div class="mscrim" id="machine-scrim" data-machine="close" hidden></div>
+    <section class="panel mdrawer" id="panel-machine" role="dialog" aria-label="Machine" hidden>
+      <header><h2>Machine</h2><span class="chip mono" id="machine-chip"></span><span class="sp"></span>
+        <span class="hint">Esc or click outside</span>
+        <button class="rbtn tiny" data-machine="close">Close</button></header>
       <div class="pbody" id="machine"></div>
     </section>
 
@@ -194,6 +200,7 @@
       </header>
       <div class="caveat" id="mq-caveat"></div>
       <div class="buckets" id="buckets">
+        <div class="bucket needs"><h3><span>Needs you</span><span class="c" id="c-needs"></span></h3><div class="list" id="b-needs"></div></div>
         <div class="bucket ready"><h3><span id="h-ready">Review</span><span class="c" id="c-ready"></span></h3><div class="list" id="b-ready"></div></div>
         <div class="bucket active"><h3>In progress<span class="c" id="c-active"></span></h3><div class="list" id="b-active"></div></div>
         <div class="bucket stale"><h3>Stale<span class="c" id="c-stale"></span></h3><div class="list" id="b-stale"></div></div>

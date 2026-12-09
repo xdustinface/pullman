@@ -582,7 +582,7 @@ class Board:
         serving = [h for h in unslotted if h.activity == SERVING]
         # Only active builds raise the alarm. Daemons are expected and remnants
         # only need reaping.
-        level, reason = alarm_state(
+        level, reason, condition = alarm_state(
             count=len(active),
             cpu_percent=sum(h.cpu for h in active),
             rss_mb=sum(h.rss_mb for h in active),
@@ -611,6 +611,7 @@ class Board:
                 "pressure": raw.get("pressure"),
                 "level": level,
                 "level_reason": reason,
+                "condition": condition,
                 "alert_unslotted": cfg.alert_unslotted,
                 "unslotted": unslotted[: cfg.top],
                 "unslotted_count": len(unslotted),

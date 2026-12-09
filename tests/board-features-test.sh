@@ -581,7 +581,7 @@ WFLOW["412"] = { superseded: { audit: ["a1"], review: ["r1"] } };
 el("pv-past").hidden = false; renderPastSessions();
 console.log("past", el("pv-past-toggle").textContent, (el("pv-past").innerHTML.match(/data-past="[^"]*"/g) || []).join(" "));
 renderMachine(); renderWorkPrefix();
-console.log("deck", el("panel-machine").hidden, el("panel-mq").hidden, String(el("deckmain").classList) || "none",
+console.log("deck", el("machinesum").hidden, el("panel-mq").hidden, String(el("deckmain").classList) || "none",
   el("todo-pr-label").hidden, el("todo-pr-prefix").textContent || "none", el("chrome").hidden);
 console.log("machine", /not configured/.test(el("machine").innerHTML), el("machine").innerHTML.length > 0);
 const queued = el("machine").innerHTML.split("Waiting for browsers")[1] || "";
@@ -601,7 +601,7 @@ JS
 	OUT=$(draw_pr_view '?fixture=1&features=github')
 	expect "pr none" "with none configured, the PR view draws no Review, Fix, Converge, Rebase, Merge, gate or run controls"
 	expect "custom false false" "and no button of its own"
-	expect "deck true false no-machine true none false" "the machine panel and prefix switch are not drawn, and the queue takes the width"
+	expect "deck true false none true none false" "the machine summary and prefix switch are not drawn, and the queue takes the width"
 	OUT=$(draw_pr_view '?fixture=1&features=machine,lanes')
 	expect "deck false true no-mq true none false" "a board with no merge queue gives its column to the others"
 
@@ -1428,6 +1428,110 @@ OUT=$(WORK_PAGES="$WORK/pages" PATH="$WORK/sbin:$PATH" python3 -I "$SCRIPT" --re
 expect '[{"number": 2' "the approver may be named with its [bot] suffix"
 OUT=$(PATH="$WORK/sbin:$PATH" WORK_PAGES="$WORK/missing" python3 -I "$SCRIPT" --repo a/b --approver x 2>&1; echo "exit $?")
 expect "exit 1" "a failed read exits non-zero, so the board reports it rather than an empty list"
+
+section "Needs you: what waits on the reader leaves its column"
+
+if have node "the Needs you column cannot be drawn"; then
+	draw_needs() {
+		page_js - --search '?fixture=1' 2>&1 <<'JS'
+STATE = makeFixture(false);
+const api = STATE.workflow_api;
+WFLOW = api.workflow; WORK_WAITS = api.work_waits; WORK_FOLDED = api.work_folded;
+WORK_ATTENTION = api.work_attention; WORK_CHOOSING = new Set(["4d5e6f708192"]);
+const nums = id => [...el(id).innerHTML.matchAll(/prnum">#?(\w+)</g)].map(m => m[1]).join(",") || "none";
+renderMergeQueue();
+const needs = el("b-needs").innerHTML;
+console.log("needs", nums("b-needs"), el("c-needs").textContent);
+console.log("ask", needs.includes("<b>Asked you:</b> Should the settings page keep the old URL as a redirect?"),
+  needs.includes('data-need-pr="405" data-need-session="converge">Answer</button>'),
+  needs.includes("<b>Waiting on a choice.</b>"), needs.includes("<b>Plan to approve.</b>"));
+console.log("left", /prnum">#40[57]</.test(el("b-ready").innerHTML + el("b-active").innerHTML));
+console.log("idle", /idle <span class="age/.test(el("b-ready").innerHTML), /class="card [^"]*waiting/.test(el("b-ready").innerHTML));
+console.log("work", el("work").innerHTML.includes("shown under Needs you"), (el("work").innerHTML.match(/nydim/g) || []).length);
+console.log("sum", el("mq-sum").textContent);
+const gh = STATE.panels.github;
+STATE.panels.github = { present: false, reason: "off" };
+renderMergeQueue();
+const alone = el("work").innerHTML;
+console.log("alone", alone.includes("shown under Needs you"), alone.includes("Waiting on a choice."), alone.includes("Plan to approve."));
+STATE.panels.github = gh;
+WFLOW["409"] = { review: "ready", gate: "passed" };
+renderMergeQueue();
+const ready = el("b-needs").innerHTML;
+console.log("land", ready.indexOf("Ready for you") > ready.indexOf("Stopped on you"), /prnum">#409</.test(ready),
+  /prnum">#409</.test(el("b-ready").innerHTML), /can land/.test(el("b-ready").innerHTML));
+STATE.pulls.find(p => p.number === 409).base = "feat/web-invoice-export";
+renderMergeQueue();
+console.log("stacked", /prnum">#409</.test(el("b-needs").innerHTML), /prnum">#409</.test(el("b-active").innerHTML));
+WFLOW = {}; WORK_WAITS = {}; WORK_CHOOSING = new Set();
+renderMergeQueue();
+console.log("empty", /Nothing needs you/.test(el("b-needs").innerHTML), el("c-needs").textContent);
+JS
+	}
+	OUT=$(draw_needs)
+	expect "needs 405,407,Work,Work 4" \
+		"a question, a menu and two work cards wait on the reader, the longest waiting first and the unclocked last"
+	expect "ask true true true true" "each card leads with what it asks, and its button opens the session that asked"
+	expect "left false" "a pull request in Needs you is not drawn in its own column too"
+	expect "idle true false" "a session at rest with nothing asked keeps its column with a quiet idle chip, not the waiting tint"
+	expect "work true 2" "a work card waiting on the reader stays in Work, dimmed, and says where it went"
+	expect "sum 4 need you, 4 stopped and 0 ready to merge" "the queue's summary counts them"
+	expect "alone false true true" "without the Needs you column a work card keeps its own ask rather than pointing at nothing"
+	expect "land true true false false" "a pull request ready to merge joins Needs you after the blocked asks, and still counts as landable"
+	expect "stacked false true" "a stacked pull request reviewed and gated stays in In progress, since merging it lands in its parent's branch"
+	expect "empty true 0" "with nothing waiting the column says so"
+fi
+
+section "the machine folds into one line in the band"
+
+if have node "the machine summary cannot be drawn"; then
+	draw_machine() {
+		page_js - --search '?fixture=1' 2>&1 <<'JS'
+STATE = makeFixture(false);
+const line = () => { const s = machineSummary(); return `${s.tone} ${s.cells.map(c => c.state).join(",")} | ${s.words.join(", ")}`; };
+renderMachine();
+console.log("drawn", el("machinesum").hidden, el("machinesum").innerHTML.includes("lane 2 wedged"));
+console.log("alarm", line());
+const procs = STATE.panels.processes.data;
+procs.level = "informational";
+Object.values(procs.lane_activity).forEach(pool => Object.values(pool).forEach(a => { a.wedged = false; }));
+STATE.panels.lanes.data.waiters = [];
+console.log("strain", line());
+procs.condition = "unread";
+console.log("blind", line());
+procs.condition = "calm";
+console.log("calm", line());
+STATE.panels.processes.ts = null;
+console.log("unread", line());
+// The stand-in shows every element, and each of these views sits in front of the drawer.
+["compose", "trashdim", "closeddim", "palette", "settings", "runner", "prview"].forEach(id => { el(id).hidden = true; });
+showMachine(true);
+console.log("open", el("panel-machine").hidden, el("machine-scrim").hidden, el("machinesum").getAttribute("aria-expanded"),
+  frontView());
+closeInnermostView();
+console.log("esc", el("panel-machine").hidden, el("machine-scrim").hidden);
+JS
+	}
+	OUT=$(draw_machine)
+	expect "drawn false true" "the machine's summary is drawn in the band"
+	if grep -qF 'id="machine-scrim" data-machine="close" hidden' "$PAGE_SRC" &&
+		grep -qF 'id="panel-machine" role="dialog" aria-label="Machine" hidden' "$PAGE_SRC"; then
+		pass "and the panel starts folded"
+	else
+		fail "the machine panel or its backdrop is not hidden when the page loads"
+	fi
+	expect "alarm bad busy,wedged,gone,reserved | lane 2 wedged, analyzer lanes 1 wedged, heavy load outside the lanes, 2 of 3 lanes busy, 4 waiting" \
+		"a wedged lane in any pool and an alarm outside the lanes lead, in red, before the counts"
+	expect "strain ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting, strain outside the lanes" \
+		"a machine under strain with few uncapped builds is not called calm"
+	expect "blind ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting, outside not read" \
+		"and one whose health could not be read says so rather than reassuring"
+	expect "calm ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting, calm outside" \
+		"a calm machine reads as counts, and a reserved lane is not counted"
+	expect "unread ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting" "an unread process table claims nothing about outside"
+	expect "open false false true machine" "the summary opens the panel as a drawer in front of the board"
+	expect "esc true true" "and Escape folds it again"
+fi
 
 section "the full config supplies the machine panel"
 

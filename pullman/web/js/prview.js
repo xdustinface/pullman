@@ -21,6 +21,8 @@ let WFLOW = {};
 let WORK_ATTENTION = {};
 // What a work card's own worktree waits on, by todo id: a plan to approve or a failed gate.
 let WORK_WAITS = {};
+// Todo ids whose session waits on a choice: a menu, an approval or a question.
+let WORK_CHOOSING = new Set();
 /* Todo id -> the pull request its work session opened, where the server knows it. The
    card folds into that pull request's card only while that card is on screen
    (FOLD_HOSTS). */
@@ -271,7 +273,8 @@ async function refreshWorkflow(force) {
   // on its own.
   const fresh = JSON.stringify([body.workflow || {}, body.busy || [],
                                 body.pins || [], body.work_attention || {},
-                                body.work_folded || {}, body.work_waits || {}, body.account_move || null,
+                                body.work_folded || {}, body.work_waits || {}, body.work_choosing || [],
+                                body.account_move || null,
                                 body.account_watch || null]);
   if (fresh === WFLOW_SIG) return;
   WFLOW_SIG = fresh;
@@ -279,6 +282,7 @@ async function refreshWorkflow(force) {
   WORK_ATTENTION = body.work_attention || {};
   WORK_FOLDED = body.work_folded || {};
   WORK_WAITS = body.work_waits || {};
+  WORK_CHOOSING = new Set(body.work_choosing || []);
   WF_BUSY = new Set((body.busy || []).map(String));
   PINS = withPendingPins((body.pins || []).map(String));
   ACCOUNT_MOVE = body.account_move || null;
@@ -503,13 +507,13 @@ function foldedRows(number, cardShowsWait = true) {
     const stalled = cardWaits ? null : (WORK_ATTENTION[t.id] || null);
     const st = foldedState(t);
     // Two lines, since on one the name is what gets squeezed out at column width.
-    return `<div class="foldwork${stalled ? " waiting" : ""}">
+    return `<div class="foldwork">
       <div class="fwtop"><b>${esc(cardName(t))}</b>
         <button class="rbtn tiny" data-todo="opensession" data-id="${esc(t.id)}"
           title="Open the work session that opened this pull request">Open</button></div>
       <div class="fwmeta"><span class="t-${st.tone}">${esc(st.word)}</span>
         <span class="age">${t.started_at ? ageSpan(t.started_at) : ageSpan(t.created_at)}</span>
-        ${stalled ? `<span class="chip accent" title="This run's session has been sitting at its prompt this long.">waiting ${ageSpan(stalled, "waitchip", true)}</span>` : ""}</div></div>`;
+        ${stalled ? idleChip(stalled, "This run's session has sat at its prompt this long.") : ""}</div></div>`;
   }).join("");
 }
 // The PR view the runner was opened from, so closing it returns there.
@@ -579,7 +583,8 @@ function restoreView() {
   openViewForHash(location.hash.replace(/^#/, ""));
 }
 
-async function openPRView(number) {
+/* `kind` names the session to attach first, such as the one a Needs you card asks from. */
+async function openPRView(number, kind = "") {
   PRVIEW = String(number);
   setViewHash(`pr=${PRVIEW}`);
   el("prview").hidden = false;
@@ -592,7 +597,7 @@ async function openPRView(number) {
     const res = await fetch(`/api/sessions?pr=${encodeURIComponent(number)}`);
     const body = await res.json();
     const running = !!(((prByNumber(number) || {}).pr_run || {}).running);
-    const rank = s => (running && s.kind === "converge" ? 1 : 0);
+    const rank = s => (kind && s.kind === kind ? 2 : running && s.kind === "converge" ? 1 : 0);
     for (const s of body.sessions || []) noteSessionView(s.name, s);
     const live = (body.sessions || []).slice()
       .sort((a, b) => rank(b) - rank(a) || b.touched - a.touched);

@@ -19,7 +19,7 @@ grep -qF '{ id: "close", label: "Close the open view", where: "Anywhere", keys: 
 
 if have node "the close chain cannot be driven"; then
   OUT=$(page_js - 2>&1 <<'JS'
-const views = ["compose", "trashdim", "closeddim", "palette", "settings", "runner", "prview"];
+const views = ["panel-machine", "compose", "trashdim", "closeddim", "palette", "settings", "runner", "prview"];
 const shut = () => views.forEach(id => { el(id).hidden = true; });
 const closed = [];
 closePalette = () => closed.push("palette");
@@ -29,6 +29,8 @@ closeSettings = () => closed.push("settings");
 for (const id of ["palette", "settings", "runner", "prview"]) { shut(); el(id).hidden = false; closeInnermostView(); }
 shut(); el("palette").hidden = false; el("prview").hidden = false; closeInnermostView();
 console.log("closed", closed.join(" "));
+shut(); el("panel-machine").hidden = false; el("prview").hidden = false; closed.length = 0; closeInnermostView();
+console.log("drawer", el("panel-machine").hidden, closed.length);
 console.log("ctrl", shortcutIs("close", { key: "w", code: "KeyW", ctrlKey: true }),
   shortcutIs("close", { key: "w", code: "KeyW", metaKey: true }));
 shut(); closed.length = 0; closeInnermostView(); console.log("board", closed.length);
@@ -36,6 +38,8 @@ JS
 )
   printf '%s\n' "$OUT" | contains -xF "closed palette settings runner prview palette" ||
     fail "the close chain does not shut each view, innermost first: $OUT"
+  printf '%s\n' "$OUT" | contains -xF "drawer false 1" ||
+    fail "close shuts the machine drawer under the pull request view rather than the view in front of it: $OUT"
   printf '%s\n' "$OUT" | contains -xF "ctrl false true" ||
     fail "close answers Ctrl-W, which is delete-word-backwards in the terminal: $OUT"
   printf '%s\n' "$OUT" | contains -xF "board 0" ||

@@ -106,14 +106,15 @@ def alarm_state(
     cores: int | None,
     pressure: str | None,
     cfg: ProcessConfig,
-) -> tuple[str, str | None]:
-    """Returns how loudly to report unslotted work (`quiet`, `informational` or `alarm`), and why.
+) -> tuple[str, str | None, str]:
+    """Returns how loudly to report unslotted work (`quiet`, `informational` or `alarm`), why,
+    and the machine's condition outside the lanes (`calm`, `strained` or `unread`).
 
     `alarm` needs a machine in trouble or a large unslotted footprint. Count alone
-    never reaches it.
+    never reaches it. The condition tells a calm `informational` from a strained or unread one.
     """
     if count <= 0:
-        return "quiet", None
+        return "quiet", None, "calm"
 
     overloaded = load_per_core is not None and load_per_core >= cfg.alarm_load_per_core
     starved = pressure is not None and pressure_rank(pressure) >= cfg.alarm_pressure_level
@@ -123,30 +124,35 @@ def alarm_state(
 
     # The count is a floor on the alarm, never a cause of it.
     if triggered and count >= cfg.alert_unslotted:
-        return "alarm", _alarm_sentence(
-            overloaded=overloaded,
-            starved=starved,
-            heavy_cpu=heavy_cpu,
-            heavy_rss=heavy_rss,
-            cpu_percent=cpu_percent,
-            rss_mb=rss_mb,
-            load=load,
-            cores=cores,
-            pressure=pressure,
+        return (
+            "alarm",
+            _alarm_sentence(
+                overloaded=overloaded,
+                starved=starved,
+                heavy_cpu=heavy_cpu,
+                heavy_rss=heavy_rss,
+                cpu_percent=cpu_percent,
+                rss_mb=rss_mb,
+                load=load,
+                cores=cores,
+                pressure=pressure,
+            ),
+            "strained",
         )
     if triggered:
         builds = "build" if count == 1 else "builds"
         return (
             "informational",
             f"Machine is under strain, but only {count} uncapped {builds} to account for it.",
+            "strained",
         )
 
     if load is None:
-        return "informational", "Machine health could not be read."
+        return "informational", "Machine health could not be read.", "unread"
     calm = f"Machine healthy: load {load:.0f}"
     calm += f" on {cores} cores" if cores else ""
     calm += f", memory {pressure}" if pressure else ""
-    return "informational", calm + "."
+    return "informational", calm + ".", "calm"
 
 
 def _alarm_sentence(
