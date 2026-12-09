@@ -175,9 +175,11 @@ class Drivers:
             cid = driver.open(cwd, conversation, model, mode)
         except Exception as exc:  # noqa: BLE001 - an uncaught error would leave every waiter blocked
             # Nobody holds this driver, so a connection it made would outlive the launch.
-            with contextlib.suppress(AgentError):
-                driver.detach()
-            self._fail(session, pending, f"the session could not be started: {exc}")
+            try:
+                with contextlib.suppress(AgentError):
+                    driver.detach()
+            finally:
+                self._fail(session, pending, f"the session could not be started: {exc}")
             return
         # A session ended while it started is stopped by whoever ended it.
         if then is not None and self.get(session) is pending:
@@ -185,9 +187,12 @@ class Drivers:
                 then(driver, cid)
             except Exception as exc:  # noqa: BLE001 - the session's log is where the user reads why
                 # The board cannot account for an agent it did not record or prompt, so it ends it.
-                with contextlib.suppress(AgentError):
-                    driver.stop()
-                self._fail(session, pending, f"the session started, but could not be set up: {exc}")
+                try:
+                    with contextlib.suppress(AgentError):
+                        driver.stop()
+                finally:
+                    reason = f"the session started, but could not be set up: {exc}"
+                    self._fail(session, pending, reason)
                 return
         with self._changed:
             if self._drivers.get(session) is pending:
@@ -199,10 +204,12 @@ class Drivers:
         with self._changed:
             if self._drivers.get(session) is pending:
                 del self._drivers[session]
-        # Logged before the session is let go, so a launch that waited on it logs after.
-        settle_exited(session, reason, FAILED_START_WAIT)
-        pending.settle(reason)
-        self._heard(session, {})
+        try:
+            # Logged before the session is let go, so a launch that waited on it logs after.
+            settle_exited(session, reason, FAILED_START_WAIT)
+        finally:
+            pending.settle(reason)
+            self._heard(session, {})
 
     def end(self, session: str) -> bool:
         """Stops the conversation `session` runs and lets go of its driver. Whether one ran."""
