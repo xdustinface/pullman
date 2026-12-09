@@ -16,4 +16,4 @@ Patchly (`~/GIT/patchly`) is the first consumer. Its `just board` runs Pullman f
 
 `/converge` in `xdustinface/claude` reads `review_bot` from `pullman context --json` to decide between following a review bot on GitHub and running its own review, so a change to that field or to `[github.review_bot]` is a contract change too.
 
-A few old names stay until publication. The trunk-red lead's old session `<board>-dev-red-lead` (kind `devred`), record `dev-red.json` and slot priority word `dev-red` are still read. `pullman/shell/signing.sh` keeps its signing identity and the old password path, since a new identity makes macOS forget the app's permissions.
+One old name stays until publication: `pullman/shell/signing.sh` keeps its signing identity and the old password path, since a new identity makes macOS forget the app's permissions.

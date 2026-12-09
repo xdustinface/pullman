@@ -258,9 +258,9 @@ import sys
 sys.path.insert(0, '$BOARD')
 from pullman.providers.slots import parse_history_line
 print(*(parse_history_line(f'2026-07-25T14:05:00 acquire pid=97 slot=3 prio={p} wait=3s label=x')['prio']
-        for p in ('2', 'trunk-red', 'dev-red')))
+        for p in ('2', 'trunk-red')))
 " 2>&1)
-[ "$TRUNKRED" = "trunk-red trunk-red trunk-red" ] && pass "a trunk-red event reads as trunk-red, as a rank, its word or its word before the rename" \
+[ "$TRUNKRED" = "trunk-red trunk-red" ] && pass "a trunk-red event reads as trunk-red, as a rank or a word" \
     || fail "trunk-red history event (got: $TRUNKRED)"
 
 # Only the waiter sets the trunk-red priority, so the page never offers to lower it.
@@ -4516,17 +4516,11 @@ print('fits', all(z._check_typed_length(actions.claude._claude_command(
 lead = '0b7e2a51-6c1d-4f3e-9a80-2d5c7e1f4b39'
 workflow.set_claude_id(sessions.TRUNK_RED_ID, sessions.TRUNK_RED_KIND, lead)
 transcript(lead)
-old_lead = '5d1c9e07-3b2a-4f86-8e41-7a0c2b9d6e53'
-workflow.set_claude_id(sessions.OLD_TRUNK_RED_ID, sessions.OLD_TRUNK_RED_KIND, old_lead)
-transcript(old_lead)
 actions.claude.adopt(actions.claude._CLAUDE, (('ROCKET_TRUNK_RED', '1'),))
-led, old_led = (actions.accounts.move_command(sessions.Session(sessions.fixed_name(k), sessions.FIXED[k], k, 1.0),
-                                              home, home, None)
-                for k in (sessions.TRUNK_RED_KIND, sessions.OLD_TRUNK_RED_KIND))
+led = actions.accounts.move_command(sessions.Session(sessions.fixed_name(sessions.TRUNK_RED_KIND), sessions.TRUNK_RED_ID,
+                                            sessions.TRUNK_RED_KIND, 1.0), home, home, None)
 print('trunkred', ' ROCKET_TRUNK_RED=1 ' in led[0], f'--resume {lead}' in led[0],
       'ROCKET_TRUNK_RED' not in moved[0])
-print('old lead', ' ROCKET_TRUNK_RED=1 ' in old_led[0], f'--resume {old_lead}' in old_led[0],
-      '--name rocket-dev-red-lead' in old_led[0])
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "first rocket-ask ask session started True" ] \
     && pass "Ask starts its session in the main checkout" || fail "ask start: $OUT"
@@ -4536,9 +4530,6 @@ echo "$OUT" | contains -x "named True True True" \
 echo "$OUT" | contains -x "trunkred True True True" \
     && pass "an account switch relaunches the trunk-red lead still carrying its session_env, and no other session" \
     || fail "trunk-red relaunch: $OUT"
-echo "$OUT" | contains -x "old lead True True True" \
-    && pass "a lead still running under its name before the rename moves with its env, its conversation and its name" \
-    || fail "old trunk-red relaunch: $OUT"
 echo "$OUT" | contains -x "fits True" \
     && pass "every board-kept session's launch line fits in what a terminal keeps of a typed line" \
     || fail "launch line length: $OUT"
@@ -4584,7 +4575,7 @@ PY
 [ "$OUT" = "{'pr_prefix': 'board-gates-pr-', 'ask': 'board-gates-ask', 'coordinator': 'board-gates-coordinator'}" ] &&
     pass "the snapshot names this board's sessions, after its config's name" || fail "snapshot sessions: $OUT"
 # The fixture stands in for a snapshot, so it alone may spell its board's session names.
-SESSION_LITERAL="[\"'\`][a-z0-9-]+-(pr-[0-9]*|work-[0-9a-f]*|ask|coordinator|(dev|trunk)-red[a-z-]*)[\"'\`]"
+SESSION_LITERAL="[\"'\`][a-z0-9-]+-(pr-[0-9]*|work-[0-9a-f]*|ask|coordinator|trunk-red[a-z-]*)[\"'\`]"
 PAGE_FILES=("$PKG/web/index.html" "$PKG/web/board.css")
 for f in "$PKG"/web/js/*.js; do [ "$(basename "$f")" = fixture.js ] || PAGE_FILES+=("$f"); done
 if grep -qE "$SESSION_LITERAL" "${PAGE_FILES[@]}"; then

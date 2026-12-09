@@ -737,12 +737,6 @@ def _build(
     if not isinstance(stored, dict):
         raise ConfigError(f"{source or '<config>'}: [state] must be a table")
     state_dir = Path(_expand(str(stored["dir"]))) if stored.get("dir") else state.default_dir(name)
-    # Refused rather than ignored, since ignoring it would silently drop the lead.
-    if "dev_red" in table:
-        raise ConfigError(
-            f"{source or '<config>'}: [dev_red] is now [trunk_red], and it names its "
-            'script, which was scripts/dev-red.py when unset: script = "scripts/dev-red.py"'
-        )
     on = {key: _switched(table.get(key), key, source) for key in SECTIONS}
     gate = _gate(on["gate"], repo_root, source)
     github = _github(on["github"], gate, source)

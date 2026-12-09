@@ -39,7 +39,7 @@ print(sessions.session_name('a26aeb60a56e', 'work'))
 print(sessions.parse_name('rocket-work-a26aeb60a56e'))
 crossed = []
 for name in ['rocket-pr-349', 'rocket-pr-349-review', 'rocket-work-a26aeb60a56e',
-             'rocket-ask', 'rocket-trunk-red-lead', 'rocket-dev-red-lead']:
+             'rocket-ask', 'rocket-trunk-red-lead']:
     pr, kind = sessions.parse_name(name)
     if sessions.session_name(pr, kind) != name:
         crossed.append(name)
@@ -60,8 +60,7 @@ print('crossed', crossed)
 out=$(py "
 print(sessions.session_name(sessions.ASK_ID, sessions.ASK_KIND))
 print(sessions.parse_name('rocket-ask'))
-print(sessions.parse_name('rocket-pr-7-ask'), sessions.parse_name('rocket-pr-7-trunkred'),
-      sessions.parse_name('rocket-pr-7-devred'))
+print(sessions.parse_name('rocket-pr-7-ask'), sessions.parse_name('rocket-pr-7-trunkred'))
 try:
     sessions.session_name('7', sessions.ASK_KIND); print('ACCEPTED')
 except sessions.SessionError: print('refused')
@@ -70,7 +69,7 @@ except sessions.SessionError: print('refused')
 	pass "the ask session has one fixed name" || fail "ask name wrong: $out"
 [ "$(echo "$out" | sed -n 2p)" = "('ask', 'ask')" ] &&
 	pass "which parses back as the board's own, so its terminal can be opened" || fail "ask parse wrong: $out"
-[ "$(echo "$out" | sed -n 3p)" = "None None None" ] &&
+[ "$(echo "$out" | sed -n 3p)" = "None None" ] &&
 	pass "a PR session cannot claim a fixed session's kind" || fail "pr-fixed parse wrong: $out"
 [ "$(echo "$out" | sed -n 4p)" = "refused" ] &&
 	pass "and nothing but its own id names a fixed session" || fail "ask id accepted: $out"
@@ -92,10 +91,9 @@ out=$(py "
 sessions.adopt('rocket')
 print(sessions.session_name(349), sessions.session_name(349, 'converge'),
       sessions.session_name('a26aeb60a56e', 'work'),
-      *(sessions.fixed_name(k) for k in (sessions.ASK_KIND, sessions.COORD_KIND, sessions.TRUNK_RED_KIND,
-                                         sessions.OLD_TRUNK_RED_KIND)))
+      *(sessions.fixed_name(k) for k in (sessions.ASK_KIND, sessions.COORD_KIND, sessions.TRUNK_RED_KIND)))
 ")
-[ "$out" = "rocket-pr-349 rocket-pr-349-converge rocket-work-a26aeb60a56e rocket-ask rocket-coordinator rocket-trunk-red-lead rocket-dev-red-lead" ] &&
+[ "$out" = "rocket-pr-349 rocket-pr-349-converge rocket-work-a26aeb60a56e rocket-ask rocket-coordinator rocket-trunk-red-lead" ] &&
 	pass "every session name is the board name plus a fixed layout" || fail "names moved: $out"
 
 out=$(PYTHONPATH="$BOARD" python3 -c "
@@ -159,8 +157,7 @@ def owned(board, candidates):
     return [n for n in candidates if sessions.parse_name(n)]
 
 boards = ['a', 'a-pr', 'a-pr-1', 'a-pr-5', 'a-pr-1-review', 'a-pr-1-pr', 'a-work', 'a-work-abcd',
-          'a-work-abcd-pr', 'a-ask', 'a-coordinator', 'a-dev', 'a-dev-red', 'a-dev-red-lead',
-          'a-trunk', 'a-trunk-red', 'a-trunk-red-lead', 'a-main', 'pr', 'work', 'rocket',
+          'a-work-abcd-pr', 'a-ask', 'a-coordinator', 'a-trunk', 'a-trunk-red', 'a-trunk-red-lead', 'a-main', 'pr', 'work', 'rocket',
           'rocket-pr', 'rocket-work']
 built = {b: names(b) for b in boards}
 print('own', [b for b in boards if owned(b, built[b]) != built[b]])
@@ -174,14 +171,14 @@ print('crossed', [(b, other, n) for b in boards for other in boards if other != 
 # Names a prefix match or a looser parse would accept.
 out=$(py "
 sessions.adopt('a')
-for name in ['a-work-coordinator', 'a-pr-1-dev-red-lead', 'a-pr-1-trunk-red-lead', 'a-pr-1-pr-5',
+for name in ['a-work-coordinator', 'a-pr-1-trunk-red-lead', 'a-pr-1-pr-5',
              'a-pr-1-work-abcd', 'a-pr-pr-1', 'a-pr-1-main', 'a-pr-١', 'a-work-ab-cd', 'ab-pr-1', 'a-pr-1-ask']:
     print(name, sessions.parse_name(name))
 try:
     sessions.session_name('coordinator', 'work'); print('ACCEPTED')
 except sessions.SessionError: print('refused')
 ")
-[ "$(echo "$out" | grep -c ' None$')" = "11" ] &&
+[ "$(echo "$out" | grep -c ' None$')" = "10" ] &&
 	pass "another board's name, a kind that is not one, or a non-ASCII number parses as none of ours" ||
 	fail "loose parse: $out"
 [ "$(echo "$out" | tail -1)" = "refused" ] &&
