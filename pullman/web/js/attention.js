@@ -80,7 +80,7 @@ function prNeed(pr) {
   if (cv.stop === "not-converging")
     return { kind: "contested", since, session: "converge", ask: "Its fixes keep being undone. Decide it yourself rather than re-run it." };
   if (wf.choosing)
-    return { kind: "menu", since, session: "", ask: "A session stopped on a menu, an approval or a question." };
+    return { kind: "menu", since, session: wf.choosing, ask: "A session stopped on a menu, an approval or a question." };
   const shown = wfDisplay(pr.number);
   if (shown && shown.rank === 0 && !isStacked(pr))
     return { kind: "merge", since: null, session: "", ask: "Reviewed and gated on the current head." };

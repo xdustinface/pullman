@@ -646,7 +646,7 @@ function makeFixture(calm) {
         405: { converge_session: "idle", attention: ago(h(3)),
                converge: { stage: "publish", stop: "needs-input", running: false, stale: false, moved: false,
                            at: ago(h(3)), questions: ["Should the settings page keep the old URL as a redirect?"] } },
-        407: { work_session: "idle", choosing: true, attention: ago(m(25)) },
+        407: { work_session: "idle", choosing: "work", attention: ago(m(25)) },
         // At rest with nothing asked, so it stays in its column with a quiet idle chip.
         412: { attention: ago(m(50)) },
       },

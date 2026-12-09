@@ -169,15 +169,16 @@ def poll(server) -> dict:
         s.pr for s in live_sessions if s.kind == sessions.WORK_KIND and s.name in choosing
     )
     pr_waiting: dict[str, list[float | None]] = {}
-    # A pull request with any session at a menu, which waits on the reader however busy the rest.
-    pr_choosing: set[str] = set()
+    # A pull request with any session at a menu, which waits on the reader however busy the rest,
+    # to the kind of the session at the menu.
+    pr_choosing: dict[str, str] = {}
     for sess in live_sessions:
         pr = attributed_pr(sess, by_pr)
         if pr is None:
             continue
         pr_waiting.setdefault(pr, []).append(waiting[sess.name])
         if sess.name in choosing:
-            pr_choosing.add(pr)
+            pr_choosing.setdefault(pr, sess.kind)
         quiet = quiet_for[sess.name]
         # Zero means the output grew since the last poll.
         if not ended[sess.name] and quiet == 0.0:
