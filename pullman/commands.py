@@ -1,5 +1,5 @@
-"""The `pullman` subcommands: `init`, `doctor`, `context`, `locate`, `open`, `stop`, `request`
-and `stamp`.
+"""The `pullman` subcommands: `init`, `doctor`, `context`, `locate`, `open`, `stop`, `restart`,
+`request`, `stamp` and `app`.
 
 Each finds the board the way serving it does, from the same config and state directory.
 """
@@ -23,9 +23,20 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import backends, config, features, platforms, server, sessions, stamp, state, todos
+from . import backends, config, desktop, features, platforms, server, sessions, stamp, state, todos
 
-NAMES = ("init", "doctor", "context", "locate", "open", "stop", "restart", "request", "stamp")
+NAMES = (
+    "init",
+    "doctor",
+    "context",
+    "locate",
+    "open",
+    "stop",
+    "restart",
+    "request",
+    "stamp",
+    "app",
+)
 
 # How long `stop` waits for the board to let go of its lock.
 STOP_WAIT_SECONDS = 10.0
@@ -165,6 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     request.add_argument("--dry-run", action="store_true", help="decide and report, post nothing")
     stamp.add_parser(sub)
+    desktop.add_parser(sub)
     return parser
 
 
@@ -180,6 +192,7 @@ def main(argv: list[str]) -> int:
         "restart": restart_board,
         "request": request,
         "stamp": stamp.run,
+        "app": desktop.run,
     }[args.command](args)
 
 
@@ -422,6 +435,10 @@ def doctor(args: argparse.Namespace) -> int:
         ),
     ]
     checks.append(_plugin_check(cfg))
+    cannot = desktop.build_problem()
+    checks.append(
+        {"name": "app", "state": "off" if cannot else "on", "detail": cannot or "can be built"}
+    )
     problems = _problems(cfg)
     for name, on in features.of(cfg).items():
         if on:

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The `pullman` subcommands (commands.py): init, doctor, context, locate, open, stop, restart
-# and request.
+# The `pullman` subcommands (commands.py): init, doctor, context, locate, open, stop, restart,
+# request and app.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -829,5 +829,124 @@ rm "$T/req-reply"
 out="$(cd "$GHREPO" && pullman --help 2>&1)"
 printf '%s' "$out" | contains -- "--no-open" && printf '%s' "$out" | contains "commands: init, doctor" &&
     pass "--help is the board's, naming the commands" || fail "--help: $out"
+
+section "app build and app open run the shell's build script for this repo"
+
+# A build script, a toolchain and an opener that only record what they were asked.
+# The toolchain answers until $T/no-tauri or $T/no-platform-tools exists, and
+# cargo notes the directory it ran in.
+APPBIN="$T/appbin"
+mkdir -p "$APPBIN"
+cat >"$APPBIN/cargo" <<EOF
+#!/bin/sh
+pwd -P >"$T/cargo-dir"
+[ "\$*" = "tauri --version" ] && [ ! -e "$T/no-tauri" ] && echo "tauri-cli 2.0.0" && exit 0
+exit 1
+EOF
+printf '#!/bin/sh\n[ ! -e "%s/no-platform-tools" ]\n' "$T" >"$APPBIN/xcode-select"
+cp "$APPBIN/xcode-select" "$APPBIN/pkg-config"
+printf '#!/bin/sh\necho "$*" >>"%s/launched"\n' "$T" >"$APPBIN/open"
+cat >"$T/build-app.sh" <<EOF
+#!/bin/sh
+out="\${PULLMAN_APP_OUT:-$T/app-out}"
+case "\$(uname -s)" in
+Darwin) app="\$out/Pullman · rocket.app" ;;
+*) app="\$out/pullman-rocket.deb" ;;
+esac
+if [ "\$1" = --dry-run ]; then
+    echo "app:       \$app"
+    exit 0
+fi
+echo "\$* python=\$PULLMAN_PYTHON" >>"$T/builds"
+[ -e "$T/build-fails" ] && echo "board-app: the compile failed" >&2 && exit 1
+mkdir -p "\$out"
+case "\$app" in
+*.app) mkdir -p "\$app" ;;
+*)
+    touch "\$app"
+    printf '#!/bin/sh\necho "\$0" >>"%s/launched"\n' "$T" >"\$out/pullman-rocket.AppImage"
+    chmod +x "\$out/pullman-rocket.AppImage"
+    ;;
+esac
+echo "board-app: built \$app"
+EOF
+chmod +x "$APPBIN"/* "$T/build-app.sh"
+export PULLMAN_APP_BUILD_SCRIPT="$T/build-app.sh"
+
+NO_CARGO="$(path_without cargo)"
+out="$(cd "$REPO" && PATH="$NO_CARGO" pullman app build 2>&1)"
+[ $? = 1 ] && printf '%s' "$out" | contains "Rust is not installed" &&
+    pass "without cargo the build refuses, and says why" || fail "app build without cargo: $out"
+out="$(cd "$REPO" && PATH="$NO_CARGO" pullman doctor 2>&1)"
+printf '%s\n' "$out" | contains -E '^off +app +Rust is not installed' &&
+    pass "and doctor reports the app as off" || fail "doctor without cargo: $out"
+
+export PATH="$APPBIN:$PATH"
+touch "$T/no-tauri"
+out="$(cd "$REPO" && pullman app build 2>&1)"
+[ $? = 1 ] && printf '%s' "$out" | contains "cargo install tauri-cli" &&
+    pass "without the Tauri CLI it names the install command" || fail "app build without tauri: $out"
+install="$(PYTHONPATH="$BOARD" python3 -c 'from pullman import desktop; print(desktop.TAURI_INSTALL)')"
+grep -qF "Install it with: $install" "$PKG/shell/tauri/build.sh" &&
+    pass "the same install command the build script gives" || fail "build.sh does not name: $install"
+rm "$T/no-tauri"
+touch "$T/no-platform-tools"
+case "$(uname -s)" in Darwin) want="Xcode command line tools" ;; *) want="WebKitGTK 4.1" ;; esac
+out="$(cd "$REPO" && pullman app build 2>&1)"
+[ $? = 1 ] && printf '%s' "$out" | contains "$want" && pass "without the platform's tools it names them" ||
+    fail "app build without $want: $out"
+rm "$T/no-platform-tools"
+[ ! -e "$T/builds" ] && pass "and no refused build ran the script" || fail "the script ran: $(cat "$T/builds")"
+
+out="$(cd "$REPO" && pullman doctor 2>&1)"
+printf '%s\n' "$out" | contains -E '^on +app +can be built' &&
+    pass "with every tool doctor says it can be built" || fail "doctor: $out"
+[ "$(cat "$T/cargo-dir")" = "$(cd "$(dirname "$PULLMAN_APP_BUILD_SCRIPT")" && pwd -P)" ] &&
+    pass "and asks cargo from the build script's directory, not the project's" ||
+    fail "cargo ran in $(cat "$T/cargo-dir")"
+
+out="$(cd "$REPO" && pullman app open 2>&1)"
+[ $? = 1 ] && printf '%s' "$out" | contains 'not built yet. Run `pullman app build`' &&
+    pass "open before a build says to build first" || fail "app open before a build: $out"
+
+case "$(uname -s)" in
+Darwin) APP="$T/app-out/Pullman · rocket.app" LAUNCHED="$APP" ;;
+*) APP="$T/app-out/pullman-rocket.deb" LAUNCHED="$T/app-out/pullman-rocket.AppImage" ;;
+esac
+out="$(cd "$REPO" && pullman app build 2>&1)"
+rc=$?
+[ "$rc" = 0 ] && printf '%s' "$out" | contains -F "pullman: the app is at $APP" &&
+    pass "a build prints where the app landed" || fail "app build exited $rc: $out"
+grep -qxF "$REPO python=$(python3 -c 'import sys; print(sys.executable)')" "$T/builds" &&
+    pass "the script built this repo, on the interpreter pullman runs on" || fail "builds: $(cat "$T/builds")"
+
+# Waits for the opener, which an AppImage runs on its own.
+launched() {
+    for _ in $(seq 50); do
+        grep -qF "$1" "$T/launched" 2>/dev/null && return 0
+        sleep 0.1
+    done
+    return 1
+}
+out="$(cd "$REPO" && pullman app open 2>&1)"
+[ $? = 0 ] && launched "$LAUNCHED" && pass "open launches the built app" || fail "app open: $out"
+
+OUT_DIR="$T/elsewhere"
+rm -f "$T/launched"
+out="$(cd "$REPO" && pullman app build --out "$OUT_DIR" --open 2>&1)"
+[ $? = 0 ] && printf '%s' "$out" | contains -F "the app is at $OUT_DIR/" && launched "$OUT_DIR/" &&
+    pass "--out builds into the directory it names, and --open launches it" ||
+    fail "app build --out --open: $out"
+
+touch "$T/build-fails"
+out="$(cd "$REPO" && pullman app build 2>&1)"
+[ $? = 1 ] && printf '%s' "$out" | contains "the compile failed" &&
+    printf '%s' "$out" | contains "the build failed (exit 1)" &&
+    pass "a failed build exits 1 with the script's own message" || fail "a failed build: $out"
+rm "$T/build-fails"
+
+out="$(cd "$REPO" && PULLMAN_APP_BUILD_SCRIPT="$T/missing.sh" pullman app build 2>&1)"
+[ $? = 1 ] && printf '%s' "$out" | contains "missing.sh is missing" &&
+    pass "a missing build script is named" || fail "app build without its script: $out"
 
 finish

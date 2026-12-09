@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Sourced first by every test. It finds the code and seals the run off from the
 # machine (HOME, state root, temp dir, zmx socket dir, a fake `zmx`, no real
-# `codex` or `claude`), and aborts if that did not take. PULLMAN_TEST_STRICT=1
+# `codex` or `claude`, a refusing toolchain), and aborts if that did not take. PULLMAN_TEST_STRICT=1
 # turns every skip into a failure.
 
 # -- where things are --------------------------------------------------------
@@ -147,7 +147,7 @@ echo "fake zmx: tests never reach a real session (asked: $*)" >&2
 exit 1
 EOF
 
-# Device and desktop tools answer "nothing here" or refuse. A test that needs
+# Device, desktop and build tools answer "nothing here" or refuse. A test that needs
 # one puts its own stub ahead of these.
 cat >"$PULLMAN_TEST_HOME/bin/adb" <<'EOF'
 #!/bin/sh
@@ -161,8 +161,8 @@ cat >"$PULLMAN_TEST_HOME/bin/emulator" <<'EOF'
 echo "fake emulator: refused $*" >&2
 exit 1
 EOF
-for _pullman_tool in xcrun osascript open pbcopy wl-copy xclip xdg-open; do
-    printf '#!/bin/sh\necho "fake %s: tests never drive the desktop (asked: $*)" >&2\nexit 1\n' \
+for _pullman_tool in xcrun osascript open pbcopy wl-copy xclip xdg-open cargo xcode-select pkg-config; do
+    printf '#!/bin/sh\necho "fake %s: tests never drive the desktop or a toolchain (asked: $*)" >&2\nexit 1\n' \
         "$_pullman_tool" >"$PULLMAN_TEST_HOME/bin/$_pullman_tool"
 done
 unset _pullman_tool
@@ -309,16 +309,25 @@ use_real() {
     assert_isolated
 }
 
-# Prints PATH with the sandbox's tools but no zmx at all, for a machine without it.
-path_without_zmx() {
-    local mirror="$PULLMAN_TEST_HOME/no-zmx" tool
-    mkdir -p "$mirror"
-    # A real tool use_real put on PATH still wins over its fake.
-    for tool in "$PULLMAN_TEST_HOME"/bin/* "$PULLMAN_TEST_HOME"/real/*; do
-        [ -e "$tool" ] && [ "${tool##*/}" != zmx ] && ln -sf "$tool" "$mirror/"
+# Prints PATH with no <tool> at all, for a machine without it. Each directory
+# that holds <tool> becomes a mirror of its other entries, so its sibling tools stay.
+path_without() {
+    local dir mirror out=""
+    local -a dirs
+    IFS=: read -r -a dirs <<<"$PATH"
+    for dir in "${dirs[@]}"; do
+        if [ -n "$dir" ] && [ -x "$dir/$1" ]; then
+            mirror="$(mktemp -d "$PULLMAN_TEST_HOME/no-$1.XXXXXX")"
+            ln -s "$dir"/* "$mirror/"
+            rm -f "$mirror/$1"
+            dir="$mirror"
+        fi
+        out="$out:$dir"
     done
-    printf '%s:%s' "$mirror" "$(printf '%s' "$PATH" | tr ':' '\n' | grep -vx "$PULLMAN_TEST_HOME/bin" | grep -vx "$PULLMAN_TEST_HOME/real" | paste -sd: -)"
+    printf '%s' "${out#:}"
 }
+
+path_without_zmx() { path_without zmx; }
 
 # -- cleanup -----------------------------------------------------------------
 

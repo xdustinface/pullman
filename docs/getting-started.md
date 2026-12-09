@@ -153,13 +153,18 @@ A second board for the same `name` refuses to start, and says which process hold
 
 ## The desktop app
 
-On macOS and Linux, Pullman can wrap a board in a small native window, one app per project. It is built with Tauri, so it needs Rust and the Tauri CLI (`cargo install tauri-cli --version '^2' --locked`). On Linux it also needs the WebKitGTK 4.1 development packages.
+On macOS and Linux, Pullman can wrap a board in a small native window, one app per project. It is built with Tauri, so it needs Rust and the Tauri CLI (`cargo install tauri-cli --version '^2' --locked`). On macOS it also needs the Xcode command line tools (`xcode-select --install`), and on Linux the WebKitGTK 4.1 development packages. `pullman doctor` says whether this machine can build it, and what is missing if not.
+
+Build it from inside the project's checkout:
 
 ```bash
-bash ~/pullman/pullman/shell/tauri/build.sh ~/src/rocket
+cd ~/src/rocket
+pullman app build
 ```
 
-On macOS this builds `Pullman · rocket.app` into `~/pullman/pullman/shell/tauri/build/`. On Linux it builds `pullman-rocket.deb` and `pullman-rocket.AppImage` there. Set `PULLMAN_APP_OUT` to build it elsewhere, such as `/Applications`. The app starts the board on a free port and stops it when you quit. It has the paths to the clone, the checkout and the Python interpreter built in, so rebuild it if you move any of them. `PULLMAN_PYTHON` picks the interpreter.
+On macOS this builds `Pullman · rocket.app`. On Linux it builds `pullman-rocket.deb` and `pullman-rocket.AppImage`. The command prints where the app landed, by default a `build/` directory beside Pullman's `pullman/shell/tauri/build.sh`. Pass `--out` (or set `PULLMAN_APP_OUT`) to build it elsewhere, such as `/Applications`. `pullman app open`, or `pullman app build --open`, starts it.
+
+The app starts the board on a free port and stops it when you quit. It has the paths to the clone, the checkout and the Python interpreter built in, so rebuild it if you move any of them. It runs on the interpreter that ran `pullman app build`, and `PULLMAN_PYTHON` picks another. The build needs Pullman's `shell/` sources, so run it from a clone of Pullman rather than an installed package.
 
 On macOS the build signs the app with a self-signed certificate of its own, so macOS keeps the app's permissions across rebuilds. The first build creates it and asks once to trust it for code signing. These variables change where it lives. Set them before you build if you already have an identity, because an app signed with a new one has to be granted its permissions again.
 
