@@ -109,6 +109,8 @@ class Waiter:
     # Why this ticket waits while lanes sit free. Each waiter computes its own cap,
     # and a smaller cap cannot use the lanes above it.
     cap_note: str | None = None
+    # When the waiter gives up, for a queue whose tickets carry a wait limit.
+    deadline: float | None = None
 
 
 @dataclass(frozen=True)

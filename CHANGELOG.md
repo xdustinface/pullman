@@ -30,6 +30,7 @@ The first release will be 0.1.0. It contains everything below.
 - The agent view shows a Codex subagent's steps when Codex starts it through its collab tool, and a restarted board follows the subagents that started before it, with each one's answer on its call.
 - The agent view's composer offers the session's own skills after `/` for Claude or `$` for Codex, as the agent lists them, and Claude's slash commands under their own heading. The list follows a skill added while the session runs.
 - Optional features, each turned on by its own config section and invisible without it: a gate with its verdicts, GitHub checks as the verdict, a trunk-red lead, build pools and leases, app runs on devices, process and machine vitals, custom providers, and the coordinator.
+- A device pool with a `queue_dir` lists who waits for a device, how long, and when each gives up. A card whose run is queued for one says "waiting for simulators 55m" rather than reading as idle or stalled.
 - `[coordinator] merge = true` lets the coordinator merge what the board's merge queue holds, one pull request at a time, instead of leaving every merge to you.
 - `pullman stamp`, which records what a branch's PR or converge run is doing in `.pr-runs/<branch>.json`, so its card shows the run's phase, verdict and blockers.
 - A run record's `gate_kind` and `pullman stamp --gate-kind`. A converge whose gate is the pull request's CI on GitHub shows CI on its card and in the coordinator's lines, never a local gate.

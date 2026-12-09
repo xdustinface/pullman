@@ -185,16 +185,24 @@ function queueRows(data, control) {
 function waiterRow(w, controls, prs) {
   const meta = [`pid ${w.pid}`, w.priority].filter(Boolean).join(" · ")
     + (w.alive ? "" : " · process gone")
+    + (w.alive && w.deadline != null ? ` · gives up in ${fmtShort(Math.max(0, w.deadline - now()))}` : "")
     + (w.malformed ? " · " + w.malformed : "");
   return `<div class="qrow ${w.alive ? "" : "gone"}" title="${esc(w.label || "")}">
     <span class="p">${w.rank == null ? "·" : w.rank}</span>
     <div class="mid"><b><span class="lbl" data-full="${esc(w.label || "unlabelled")}">${esc(w.label || "unlabelled")}</span>${
-      prChip(w.branch, prs)}</b>
+      prChip(w.branch || branchAt(w.worktree), prs)}</b>
       <div class="sub">${esc(meta)}</div>
       ${originRow(w)}
       ${w.cap_note ? `<div class="br t-faint">${esc(w.cap_note)}</div>` : ""}</div>
     <span class="w">${ageSpan(w.arrival)}</span>
     <span class="mini">${controls}</span></div>`;
+}
+
+// The branch checked out at a worktree path, for a ticket that names only the path.
+function branchAt(path) {
+  if (!path) return null;
+  const tree = ((STATE && STATE.worktrees) || []).find(t => t.path === path);
+  return tree ? tree.branch : null;
 }
 
 function waiterControls(w, control, pool) {
@@ -227,11 +235,12 @@ function leaseRows(pools) {
     const data = p.data || {};
     if (!data.exists) {
       return `<div class="note"><b>${esc(p.title)}</b> has never been used on this machine `
-        + `(${esc(data.dir || "")} does not exist), so nothing is leased.</div>`;
+        + `(${esc(data.dir || "")} does not exist), so nothing is leased.</div>` + leaseQueue(p);
     }
     const leases = data.leases || [];
     if (!leases.length) return `<div class="lease"><span class="dot hollow"></span>
-      <div><b>${esc(p.title)}</b> <span class="m">nothing leased</span></div><span class="a t-faint">—</span></div>`;
+      <div><b>${esc(p.title)}</b> <span class="m">nothing leased</span></div><span class="a t-faint">—</span></div>`
+      + leaseQueue(p);
     return leases.map(l => {
       const dead = l.alive === false;
       const unknown = l.owner == null;
@@ -242,8 +251,18 @@ function leaseRows(pools) {
         <div><b>${esc(data.key)} ${esc(shortKey(l.key))}</b> <span class="m">${esc(p.title)} · ${who}${
           extra ? " · " + esc(extra) : ""}</span></div>
         <span class="a ${dead ? "t-bad" : ""}">${l.since != null ? ageSpan(l.since) : "—"}</span></div>`;
-    }).join("");
+    }).join("") + leaseQueue(p);
   }).join("");
+}
+
+// Who waits for one of the pool's devices. Builds queued here hold no lane, so the
+// lane queue above reads empty while they wait.
+function leaseQueue(p) {
+  const waiters = ((p.data || {}).waiters || []);
+  if (!waiters.length) return "";
+  const prs = (STATE && STATE.branch_prs) || {};
+  return `<div class="grouph">Waiting for ${esc(p.title)}</div>`
+    + waiters.map(w => waiterRow(w, "", prs)).join("");
 }
 
 // Builds the lane cap never saw, which can load the machine while the lanes look calm.

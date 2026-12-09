@@ -584,6 +584,8 @@ renderMachine(); renderWorkPrefix();
 console.log("deck", el("panel-machine").hidden, el("panel-mq").hidden, String(el("deckmain").classList) || "none",
   el("todo-pr-label").hidden, el("todo-pr-prefix").textContent || "none", el("chrome").hidden);
 console.log("machine", /not configured/.test(el("machine").innerHTML), el("machine").innerHTML.length > 0);
+const queued = el("machine").innerHTML.split("Waiting for browsers")[1] || "";
+console.log("device queue", /#401/.test(queued), /gives up in 1h\b/.test(queued));
 JS
 	}
 	OUT=$(draw_pr_view '?fixture=1')
@@ -594,6 +596,7 @@ JS
 	expect "typed true true Types /merge 412 | Runs make gate in the branch's worktree" "and each one says the command it types or runs"
 	expect "deck false false none false /pr false" "the machine panel, merge queue, prefix switch and demo switch are all drawn"
 	expect "machine false true" "and the machine panel says nothing about what is not configured"
+	expect "device queue true true" "a device pool lists who waits for it, with the PR its worktree carries and when it gives up"
 
 	OUT=$(draw_pr_view '?fixture=1&features=github')
 	expect "pr none" "with none configured, the PR view draws no Review, Fix, Converge, Rebase, Merge, gate or run controls"

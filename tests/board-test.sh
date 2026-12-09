@@ -125,6 +125,20 @@ printf '%s\n%s\n/repo/wt/a\n' "$HOLDER" "$(date +%s)" >"$LEASES_SIM/lease-B41C-9
 printf '%s\n%s\n' "$GONE" "$(($(date +%s) - 7000))" >"$LEASES_EMU/lease-3"
 printf 'garbage\n' >"$LEASES_EMU/lease-4"
 
+# One queue the two device pools share, each ticket naming the kind it waits for.
+DEVICE_QUEUE="$WORK/device-queue"
+mkdir -p "$DEVICE_QUEUE"
+Q_SIM=$(live_pid)
+Q_URGENT=$(live_pid)
+Q_EMU=$(live_pid)
+Q_GONE=$(dead_pid)
+Q_ARRIVAL=$(($(date +%s) - 3300))
+printf 'sim\n%s\n5400\n/repo/wt/b\n' "$Q_ARRIVAL" >"$DEVICE_QUEUE/wait-$Q_SIM"
+printf 'sim\n%s\n7200\n/repo/wt/r\n' "$(($(date +%s) - 60))" >"$DEVICE_QUEUE/urgent-$Q_URGENT"
+printf 'emu\n%s\n5400\n/repo/wt/e\n' "$(date +%s)" >"$DEVICE_QUEUE/wait-$Q_EMU"
+printf 'sim\n%s\n5400\n' "$(($(date +%s) - 9000))" >"$DEVICE_QUEUE/wait-$Q_GONE"
+printf 'sim\n' >"$DEVICE_QUEUE/wait-not-a-pid"
+
 cat >"$SLOTS/history.log" <<EOF
 2026-07-25T14:31:10 acquire pid=101 slot=1 prio=normal wait=42s label=roborazzi verify branch=feat/a
 2026-07-25T14:20:00 release pid=99 slot=2 hold=510s label=ktlint
@@ -150,6 +164,9 @@ name = "simulators"
 dir = "$LEASES_SIM"
 key = "udid"
 fields = ["pid", "epoch", "worktree"]
+queue_dir = "$DEVICE_QUEUE"
+queue_fields = ["kind", "epoch", "limit", "worktree"]
+queue_kind = "sim"
 
 [[pools]]
 kind = "leases"
@@ -201,6 +218,18 @@ if dump "$WORK/pools.toml" "$WORK/pools.json"; then
         "a lease whose owner has exited is reported dead"
     check "$WORK/pools.json" "${P}[1]['data']['leases'][1]['owner'] is None" \
         "a lease with an unreadable owner is not claimed to be owned"
+    check "$WORK/pools.json" "[w['pid'] for w in ${P}[0]['data']['waiters']] == [$Q_URGENT, $Q_SIM, $Q_GONE]" \
+        "a device queue lists its own kind only, urgent first, a gone waiter last"
+    check "$WORK/pools.json" "[w['priority'] for w in ${P}[0]['data']['waiters']] == ['trunk-red', 'normal', 'normal']" \
+        "an urgent ticket reads as trunk-red"
+    check "$WORK/pools.json" "[(w['worktree'], w['label']) for w in ${P}[0]['data']['waiters'] if w['pid'] == $Q_SIM] == [('/repo/wt/b', 'b')]" \
+        "a ticket names the worktree it waits for"
+    check "$WORK/pools.json" "[w['deadline'] for w in ${P}[0]['data']['waiters'] if w['pid'] == $Q_SIM] == [$Q_ARRIVAL + 5400]" \
+        "a ticket's wait limit says when it gives up"
+    check "$WORK/pools.json" "[w['alive'] for w in ${P}[0]['data']['waiters'] if w['pid'] == $Q_GONE] == [False]" \
+        "a ticket whose waiter has exited is reported gone"
+    check "$WORK/pools.json" "${P}[1]['data']['waiters'] == []" \
+        "a lease pool with no queue_dir has no waiters"
 
 fi
 

@@ -604,6 +604,8 @@ function makeFixture(calm) {
               { key: "C7A01D44-1111-4F0A-8E31-77B0C2A19E55", owner: null, since: null, alive: null,
                 extra: {}, malformed: "the owner pid is unreadable" },
             ],
+            waiters: [{ pid: 41377, arrival: ago(m(14)), deadline: ago(-m(76)), label: "tenant-accounts",
+              priority: "normal", worktree: wt("tenant-accounts"), alive: true, rank: null }],
           }, { ttl: 1 }),
           panelOf("pool:databases", "databases", {
             dir: "/tmp/db-pool", exists: true, key: "slot", fields: ["pid", "epoch"],
