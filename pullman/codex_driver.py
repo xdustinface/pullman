@@ -79,6 +79,8 @@ CODEX_DECISIONS = {
 TURN_ENDS = {"completed": "completed", "interrupted": "interrupted", "failed": "failed"}
 # How Codex refuses a request about a thread it no longer has.
 THREAD_GONE = ("thread not loaded", "no rollout found")
+# The `subAgentActivity` kinds that end a subagent. `interacted` means it was messaged again.
+AGENT_ENDS = ("completed", "interrupted")
 TOOL_ENDS = {"completed": "completed", "failed": "failed", "declined": "declined"}
 WAITING = ("waiting_approval", "waiting_input")
 
@@ -1000,7 +1002,7 @@ class CodexDriver(Emitter):
         if item.get("kind") == "started":
             return
         child = self._children.get(item.get("agentThreadId"))
-        if item.get("kind") not in ("completed", "interrupted") or child is None:
+        if item.get("kind") not in AGENT_ENDS or child is None:
             return
         self._forget(item.get("agentThreadId"))
         call = child[0]
@@ -1101,7 +1103,7 @@ class CodexDriver(Emitter):
                 # The subagents of an item logged before are followed again too.
                 for child in self._adopt(turn.get("id"), item):
                     adopted[child] = item
-                if item.get("type") == "subAgentActivity" and item.get("kind") != "started":
+                if item.get("type") == "subAgentActivity" and item.get("kind") in AGENT_ENDS:
                     adopted.pop(item.get("agentThreadId"), None)
                     self._forget(item.get("agentThreadId"))
                     self._fill_answer(item.get("agentThreadId"))
