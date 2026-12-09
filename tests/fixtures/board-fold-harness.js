@@ -101,24 +101,25 @@ check("a merged card carries its folded run, and only its own", () => {
   eq(card(8).includes("foldwork"), false, "a merged card drew a run that is not its own");
   WFLOW = { 7: { attention: 50 } };
   WORK_ATTENTION = { [RUN.id]: 50 };
-  eq(card(7).includes("waiting"), true, "a waiting session was silent on its merged card");
+  eq(card(7).includes("chip idle"), true, "an idle session was silent on its merged card");
 });
 
 check("the row reports its own wait only where the card is not already reporting it", () => {
   setUp({ folded: { [RUN.id]: "7" }, hosts: [7] });
   WORK_ATTENTION = { [RUN.id]: 50 };
-  eq(foldedRows(7).includes("waiting"), true, "a waiting session was silent on the card");
+  eq(foldedRows(7).includes("chip idle"), true, "an idle session was silent on the card");
   WFLOW = { 7: { attention: 50 } };
-  eq(foldedRows(7).includes("waiting"), false, "the same wait was reported twice on one card");
+  eq(foldedRows(7).includes("chip idle"), false, "the same wait was reported twice on one card");
 });
 
 // --- what an unattributed run's own worktree waits on ----------------------
-check("a plan waiting for approval says so on the run's card, in place of running", () => {
+check("a plan waiting for approval moves the run to Needs you, and its card says so", () => {
   setUp();
   WORK_WAITS = { [RUN.id]: { plan: true } };
   const html = panelHtml();
-  eq(html.includes("plan waiting for your approval"), true, "the card never said the plan waits");
+  eq(html.includes("shown under Needs you") && html.includes("nydim"), true, "the card never pointed at Needs you");
   eq(html.includes("open it to follow along"), false, "the card still read as merely running");
+  eq((workNeed(RUN) || {}).kind, "plan", "the run was not asked for in Needs you");
 });
 
 check("a failed gate in its worktree says so, with the gate's own detail", () => {
@@ -126,7 +127,7 @@ check("a failed gate in its worktree says so, with the gate's own detail", () =>
   WORK_WAITS = { [RUN.id]: { verdict: "failed", detail: "the `lint` gate exited 1" } };
   const html = panelHtml();
   eq(html.includes("gate failed</span>, the `lint` gate exited 1"), true, "the card hid the failed gate");
-  eq(html.includes("plan waiting"), false, "a gate failure read as a plan");
+  eq(workNeed(RUN), null, "a gate failure read as a plan");
 });
 
 check("a card whose worktree waits on nothing keeps its usual state", () => {

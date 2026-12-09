@@ -41,28 +41,131 @@ function foldsIntoCard(id) {
   return !!pr && FOLD_HOSTS.has(String(pr));
 }
 
-/* The state line for a work card whose worktree waits on the reader, or "". */
+/* The state line for a work card whose worktree's gate failed, or "". A plan waiting for
+   approval moves the card to Needs you instead. */
 function workWaitNote(wait) {
-  if (!wait) return "";
-  if (wait.plan)
-    return "<span style='color:var(--warn)'>plan waiting for your approval</span>, open it to approve the plan";
-  if (!wait.verdict) return "";
+  if (!wait || !wait.verdict) return "";
   const word = esc(VERDICT_WORD[wait.verdict] || "gate failed");
   return `<span style='color:var(--bad)'>${word}</span>${wait.detail ? `, ${esc(wait.detail)}` : ""}`;
 }
 
-/* One work card's row. */
-function workRow(t, tone, note) {
+// ---------------------------------------------------------------------------
+// Needs you
+// ---------------------------------------------------------------------------
+/* Each kind of ask: the words its card leads with, its button, and its tier. A `blocked`
+   ask stops an agent until the reader acts. A `ready` one is work only the reader can land. */
+const NEED_KINDS = {
+  question: { tier: "blocked", lead: "Asked you:", verb: "Answer" },
+  approval: { tier: "blocked", lead: "Cycle budget spent.", verb: "Approve more" },
+  contested: { tier: "blocked", lead: "Converge contested.", verb: "Take over" },
+  menu: { tier: "blocked", lead: "Waiting on a choice.", verb: "Choose" },
+  plan: { tier: "blocked", lead: "Plan to approve.", verb: "Review plan" },
+  merge: { tier: "ready", lead: "Ready to merge.", verb: "Merge…" },
+};
+
+/* What an open pull request waits on the reader for, or null. A converge's own stop comes
+   first, since it says what it asks. `session` is the session kind to open for it. */
+function prNeed(pr) {
+  const wf = WFLOW[String(pr.number)] || {};
+  const cv = wf.converge && !wf.converge.stale ? wf.converge : {};
+  const since = wf.attention || cv.at || null;
+  if (cv.stop === "needs-input") {
+    const asks = cv.questions || [];
+    return { kind: "question", since, session: "converge", more: Math.max(0, asks.length - 1),
+      ask: asks[0] || "The converge run stopped on a decision." };
+  }
+  if (cv.stop === "needs-approval")
+    return { kind: "approval", since, session: "converge", ask: "Approve more cycles, or take the branch over." };
+  if (cv.stop === "not-converging")
+    return { kind: "contested", since, session: "converge", ask: "Its fixes keep being undone. Decide it yourself rather than re-run it." };
+  if (wf.choosing)
+    return { kind: "menu", since, session: "", ask: "A session stopped on a menu, an approval or a question." };
+  const shown = wfDisplay(pr.number);
+  if (shown && shown.rank === 0)
+    return { kind: "merge", since: null, session: "", ask: "Reviewed and gated on the current head." };
+  return null;
+}
+
+/* What a work card with no pull request of its own waits on the reader for, or null. */
+function workNeed(t) {
+  if (foldsIntoCard(t.id)) return null;
+  const since = WORK_ATTENTION[t.id] || null;
+  if (WORK_CHOOSING.has(t.id))
+    return { kind: "menu", since, ask: "Its session stopped on a menu, an approval or a question." };
+  if ((WORK_WAITS[t.id] || {}).plan)
+    return { kind: "plan", since, ask: "The plan is written and waits for your approval." };
+  return null;
+}
+
+// Blocked before ready, then the longest waiting first. An ask with no clock goes last.
+function needOrder(a, b) {
+  const tier = n => (NEED_KINDS[n.kind].tier === "blocked" ? 0 : 1);
+  return tier(a.need) - tier(b.need) || (a.need.since || Infinity) - (b.need.since || Infinity);
+}
+
+// The line a Needs you card leads with: what is asked, and for how long.
+function needAsk(need) {
+  return `<div class="nyask"><span class="q"><b>${esc(NEED_KINDS[need.kind].lead)}</b> ${mdInline(need.ask)}</span>${
+    need.since ? `<span class="age">${ageSpan(need.since, "", true)}</span>` : ""}</div>`;
+}
+
+/* The card's one action and where it happens. `attrs` say what the button opens. */
+function needAct(need, attrs) {
+  const where = need.kind === "merge" ? "in the pull request's view"
+    : need.session ? `in its ${need.session} session` : "in its session";
+  const more = need.more ? `, and ${need.more} more question${need.more === 1 ? "" : "s"}` : "";
+  return `<div class="nyact"><button class="rbtn tiny go" ${attrs}>${esc(NEED_KINDS[need.kind].verb)}</button>`
+    + `<span class="where">${esc(where + more)}</span></div>`;
+}
+
+/* The Needs you column: every open pull request and work card waiting on the reader. `items`
+   are `{ pr }` or `{ todo }`, each with its `need`. */
+function needsColumn(items) {
+  if (!items.length) {
+    return `<div class="empty"><b>Nothing needs you.</b><br>A question, a permission prompt,
+      a plan to approve or a pull request ready to land shows up here.</div>`;
+  }
+  const card = ({ pr, todo, need }) => {
+    const tier = NEED_KINDS[need.kind].tier === "ready" ? "nyr" : "nyb";
+    if (pr) {
+      return prCard(pr, `needcard ${tier}`, "", { lead: needAsk(need),
+        act: needAct(need, `data-need-pr="${pr.number}" data-need-session="${esc(need.session)}"`) });
+    }
+    return `<div class="card needcard ${tier}" data-todo="opensession" data-id="${esc(todo.id)}" style="cursor:pointer">
+      ${needAsk(need)}
+      <div class="n"><span class="prnum">Work</span> · started ${ageSpan(todo.started_at || todo.created_at, "", true)}
+        · no pull request yet</div>
+      <h5>${esc(cardName(todo))}</h5>
+      ${needAct(need, `data-todo="opensession" data-id="${esc(todo.id)}"`)}</div>`;
+  };
+  const group = (label, list) => list.length
+    ? `<div class="nygrp"><span>${label}</span><span class="c">${list.length}</span></div>` + list.map(card).join("")
+    : "";
+  const sorted = items.slice().sort(needOrder);
+  return `<div class="nynote">Sessions stopped until you act, and pull requests only you can land.
+      Longest waiting first. An idle session stays in its own column.</div>`
+    + group("Stopped on you", sorted.filter(i => NEED_KINDS[i.need.kind].tier === "blocked"))
+    + group("Ready for you", sorted.filter(i => NEED_KINDS[i.need.kind].tier === "ready"));
+}
+
+/* A quiet chip for a session at rest with nothing asked. Only an ask is urgent, and an ask
+   moves its card to Needs you. `why` starts the chip's title. */
+function idleChip(since, why) {
+  return `<span class="chip idle mono" title="${esc(why)} Opening it does not reset this. Only a prompt, or the session starting work again, does.">idle ${ageSpan(since, "", true)}</span>`;
+}
+
+/* One work card's row. `cls` adds classes, and `own` keeps `note` over the worktree's wait. */
+function workRow(t, tone, note, { cls = "", own = false } = {}) {
   const stalled = WORK_ATTENTION[t.id] || null;
-  note = workWaitNote(WORK_WAITS[t.id]) || note;
+  if (!own) note = workWaitNote(WORK_WAITS[t.id]) || note;
   return `
-    <div class="att ${tone} ${stalled ? "waiting" : ""}" data-todo="opensession" data-id="${esc(t.id)}" style="cursor:pointer">
+    <div class="att ${tone} ${cls}" data-todo="opensession" data-id="${esc(t.id)}" style="cursor:pointer">
     <div class="rail"></div>
     <div><b>${esc(cardName(t))}</b>
       <div class="w">${note}</div>
       <div class="row">
         <span class="age">${t.started_at ? ageSpan(t.started_at) : ageSpan(t.created_at)}</span>
-        ${stalled ? `<span class="chip accent" title="Its session has been sitting at its prompt this long. Opening it does not reset this — only firing a prompt, or the session starting work again, does.">waiting ${ageSpan(stalled, "waitchip", true)}</span>` : ""}
+        ${stalled ? idleChip(stalled, "Its session has sat at its prompt this long.") : ""}
         ${t.session_unknown
           ? `<span class="chip" title="The board has not been able to read the session list yet, so it cannot say whether this one is running. It is not a claim that the session has ended.">checking…</span>`
           : t.session && !t.running
@@ -115,10 +218,13 @@ function renderWork() {
   let html = "";
   // The configured work prefix, or "" when a prompt runs in a plain session.
   const lead = esc((((STATE && STATE.project) || {}).work_prefix || "").trim());
-  html += running.map(t => workRow(t, "attention", t.plain || !lead
+  const noted = t => (workNeed(t)
+    ? workRow(t, "", "<span class='t-mut'>Waiting on you, shown under Needs you</span>", { cls: "nydim", own: true })
+    : null);
+  html += running.map(t => noted(t) || workRow(t, "attention", t.plain || !lead
     ? "<span style='color:var(--ok)'>running</span> — open it to follow along"
     : `<span style='color:var(--ok)'>${lead} running</span> — open it to answer its questions`)).join("");
-  html += started.map(t => workRow(t, "", "its session has ended — bring it back to resume that conversation")).join("");
+  html += started.map(t => noted(t) || workRow(t, "", "its session has ended — bring it back to resume that conversation")).join("");
   html += saved.map(t => workRow(t, "", "saved, not started")).join("");
   if (!todos.length && wscores) {
     /* Filtered rather than empty, so it must not read as nothing saved. */

@@ -123,8 +123,9 @@ function passTooOld(pr) {
     && pr.behind_trunk != null && warn != null && pr.behind_trunk >= warn;
 }
 
-// `note` is a line under the title, such as why the pull request waits on the reader.
-function prCard(pr, extraClass, note) {
+/* `note` is a line under the title, such as why the pull request waits on the reader. `lead`
+   heads a Needs you card with its ask, and replaces the workflow line. `act` is its action. */
+function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
   // The whole card opens the pull request. Links inside it stop the click, so they
   // still go to GitHub.
   const pinned = PINS.has(String(pr.number));
@@ -155,19 +156,21 @@ function prCard(pr, extraClass, note) {
     .filter(Boolean).join(" · ");
   const wf = wfDisplay(pr.number);
   const stalled = (WFLOW[String(pr.number)] || {}).attention || null;
-  return `<div class="card ${extraClass || ""} ${stalled ? "waiting" : ""} ${wf ? "wf-" + wf.tone : ""}" data-pr-open="${pr.number}"
+  return `<div class="card ${extraClass || ""} ${wf ? "wf-" + wf.tone : ""}" data-pr-open="${pr.number}"
       style="cursor:pointer" title="${esc(feature("gate_verdicts") || feature("check_verdicts") ? pr.verdict_detail : pr.title)}">
+    ${lead}
     <div class="n"><button
       class="pinbtn${pinned ? " on" : ""}" data-pr-pin="${pr.number}"
       title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_GLYPH}</button>${prNumber(pr.number)}${authorMark(pr)}${draftMark(pr)}${baseChip(pr)}${conflictChip(pr)}</div>
     <h5>${esc(pr.title)}</h5>
     ${note ? `<div class="why">${esc(note)}</div>` : ""}
     ${branchLine(pr)}
-    ${wfStrip(pr.number)}
+    ${lead ? "" : wfStrip(pr.number)}
     ${foldedRows(pr.number)}
     ${state ? `<div class="st t-${tone}">${state}</div>` : ""}
     ${cardChecks(pr)}
-    <div class="foot">${stalled ? `<span class="chip accent" title="Its sessions have all been sitting at their prompt this long. Opening it does not reset this — only firing a prompt, or the session starting work again, does.">waiting ${ageSpan(stalled, "waitchip", true)}</span>` : ""}${diffStat(pr, "chip mono")}
+    ${act}
+    <div class="foot">${stalled && !lead ? idleChip(stalled, "Its sessions have all sat at their prompt this long.") : ""}${diffStat(pr, "chip mono")}
       <span class="chip mono">${ageSpan(pr.updated_ts, "", true)}</span>
       ${(pr.labels || []).slice(0, 3).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
       ${extLink(pr.url, `class="chip open"`, "GitHub ↗", "")}</div></div>`;
@@ -458,7 +461,9 @@ function renderQueueColumns() {
     el("b-ready").innerHTML = "";
     el("b-active").innerHTML = "";
     el("b-stale").innerHTML = "";
+    el("b-needs").innerHTML = "";
     el("c-ready").textContent = el("c-active").textContent = el("c-stale").textContent = "";
+    el("c-needs").textContent = "";
     renderStaleToggle(0);
     return;
   }
@@ -481,7 +486,10 @@ function renderQueueColumns() {
   const all = (STATE.pulls || []).filter(p => !PENDING_DISMISS.has(String(p.number))
     && !REMOVING.has(String(p.number)));
   // Merged pulls with live sessions are drawn as their own strip, never in the open buckets.
-  const pulls = all.filter(p => !p.state || p.state === "OPEN");
+  const open = all.filter(p => !p.state || p.state === "OPEN");
+  // An open pull request that waits on the reader leaves its column for Needs you.
+  const needOf = new Map(open.map(p => [p.number, prNeed(p)]));
+  const pulls = open.filter(p => !needOf.get(p.number));
   const readyNumbers = new Set(STATE.summary.ready || []);
   const scores = searchScores((el("mqq") || {}).value || "");
   const narrowed = list => !scores
@@ -514,16 +522,33 @@ function renderQueueColumns() {
   const active = flowActive.concat(narrowed(parts.active)).concat(stacked);
   const stale = narrowed(parts.stale);
   const merged = narrowed(all.filter(p => p.state && p.state !== "OPEN"));
+  const asking = narrowed(open.filter(p => needOf.get(p.number)));
+  // Cards a work card may fold into. A hidden stale column is excluded: folding into
+  // it would take the session off the board.
+  for (const p of [...asking, ...merged, ...flowReady, ...green, ...flowJudging, ...active,
+                   ...(STALE_HIDDEN ? [] : stale)]) {
+    FOLD_HOSTS.add(String(p.number));
+  }
+
+  const wscores = todoScores((el("mqq") || {}).value || "");
+  const needs = [
+    ...asking.map(pr => ({ pr, need: needOf.get(pr.number) })),
+    ...((STATE && STATE.todos) || []).filter(t => !wscores || wscores.has(t.id))
+      .map(todo => ({ todo, need: workNeed(todo) })).filter(i => i.need),
+  ];
   const ready = green.filter(p => readyNumbers.has(p.number))
     .sort((a, b) => (a.behind_trunk ?? 1e9) - (b.behind_trunk ?? 1e9) || a.number - b.number);
 
   // Bound here rather than at boot, and guarded, since this runs on every poll.
   holdDeckWhileReading();
-  el("mq-total").innerHTML = `${pulls.length} open ${panelChip(gh)}`;
+  el("mq-total").innerHTML = `${open.length} open ${panelChip(gh)}`;
   const cleared = flow.filter(p => (wfDisplay(p.number) || {}).rank === 0).length;
   const passed = gated ? "gated" : checked ? "passing" : "";
+  const landing = needs.filter(i => NEED_KINDS[i.need.kind].tier === "ready").length;
   el("mq-sum").textContent = data.loading
     ? "asking GitHub…"
+    : needs.length
+      ? `${needs.length} need${needs.length === 1 ? "s" : ""} you, ${needs.length - landing} stopped and ${landing} ready to merge`
     : cleared
       ? `${cleared} reviewed${gated ? " and gated" : checked ? " with checks passing" : ""} — ready to merge`
       : flowActive.length
@@ -536,6 +561,7 @@ function renderQueueColumns() {
   // The column holds the workflow cards too, so they count.
   el("c-ready").textContent = flowReady.length + green.length + merged.length + flowJudging.length;
   el("c-active").textContent = active.length;
+  el("c-needs").textContent = needs.length;
   renderStackedToggle(stackedAll.length);
   el("c-stale").textContent = stale.length;
   renderStaleToggle(stale.length);
@@ -565,15 +591,10 @@ function renderQueueColumns() {
         : `<div class="note">No open pull request here matches that.</div>`;
     }
   } else {
-    const why = cannotLandReason(flowReady, ready, green);
+    // A pull request ready to merge now sits under Needs you, and can still land.
+    const landable = asking.filter(p => needOf.get(p.number).kind === "merge");
+    const why = cannotLandReason(flowReady.concat(landable), ready, green);
     if (why) readyHtml += `<div class="note"><b>No pull request can land as it stands.</b> ${esc(why)}</div>`;
-  }
-
-  // Cards a work card may fold into. A hidden stale column is excluded: folding into
-  // it would take the session off the board.
-  for (const p of [...merged, ...flowReady, ...green, ...flowJudging, ...active,
-                   ...(STALE_HIDDEN ? [] : stale)]) {
-    FOLD_HOSTS.add(String(p.number));
   }
 
   // One list in group order, with pinned cards lifted above every group, not just
@@ -588,6 +609,7 @@ function renderQueueColumns() {
     ],
   ).map(([p, cls]) => prCard(p, cls)).join("");
   el("b-ready").innerHTML = readyHtml;
+  el("b-needs").innerHTML = needsColumn(needs);
   el("b-active").innerHTML = active.length
     ? pinnedPRs(stableOrder("active", active)).map(p => prCard(p)).join("")
     : stackedAll.length

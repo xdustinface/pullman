@@ -1429,6 +1429,48 @@ expect '[{"number": 2' "the approver may be named with its [bot] suffix"
 OUT=$(PATH="$WORK/sbin:$PATH" WORK_PAGES="$WORK/missing" python3 -I "$SCRIPT" --repo a/b --approver x 2>&1; echo "exit $?")
 expect "exit 1" "a failed read exits non-zero, so the board reports it rather than an empty list"
 
+section "Needs you: what waits on the reader leaves its column"
+
+if have node "the Needs you column cannot be drawn"; then
+	draw_needs() {
+		page_js - --search '?fixture=1' 2>&1 <<'JS'
+STATE = makeFixture(false);
+const api = STATE.workflow_api;
+WFLOW = api.workflow; WORK_WAITS = api.work_waits; WORK_FOLDED = api.work_folded;
+WORK_ATTENTION = api.work_attention; WORK_CHOOSING = new Set(["4d5e6f708192"]);
+const nums = id => [...el(id).innerHTML.matchAll(/prnum">#?(\w+)</g)].map(m => m[1]).join(",") || "none";
+renderMergeQueue();
+const needs = el("b-needs").innerHTML;
+console.log("needs", nums("b-needs"), el("c-needs").textContent);
+console.log("ask", needs.includes("<b>Asked you:</b> Should the settings page keep the old URL as a redirect?"),
+  needs.includes('data-need-pr="405" data-need-session="converge">Answer</button>'),
+  needs.includes("<b>Waiting on a choice.</b>"), needs.includes("<b>Plan to approve.</b>"));
+console.log("left", /prnum">#40[57]</.test(el("b-ready").innerHTML + el("b-active").innerHTML));
+console.log("idle", /idle <span class="age/.test(el("b-ready").innerHTML), /class="card [^"]*waiting/.test(el("b-ready").innerHTML));
+console.log("work", el("work").innerHTML.includes("shown under Needs you"), (el("work").innerHTML.match(/nydim/g) || []).length);
+console.log("sum", el("mq-sum").textContent);
+WFLOW["409"] = { review: "ready", gate: "passed" };
+renderMergeQueue();
+const ready = el("b-needs").innerHTML;
+console.log("land", ready.indexOf("Ready for you") > ready.indexOf("Stopped on you"), /prnum">#409</.test(ready),
+  /prnum">#409</.test(el("b-ready").innerHTML), /can land/.test(el("b-ready").innerHTML));
+WFLOW = {}; WORK_WAITS = {}; WORK_CHOOSING = new Set();
+renderMergeQueue();
+console.log("empty", /Nothing needs you/.test(el("b-needs").innerHTML), el("c-needs").textContent);
+JS
+	}
+	OUT=$(draw_needs)
+	expect "needs 405,407,Work,Work 4" \
+		"a question, a menu and two work cards wait on the reader, the longest waiting first and the unclocked last"
+	expect "ask true true true true" "each card leads with what it asks, and its button opens the session that asked"
+	expect "left false" "a pull request in Needs you is not drawn in its own column too"
+	expect "idle true false" "a session at rest with nothing asked keeps its column with a quiet idle chip, not the waiting tint"
+	expect "work true 2" "a work card waiting on the reader stays in Work, dimmed, and says where it went"
+	expect "sum 4 need you, 4 stopped and 0 ready to merge" "the queue's summary counts them"
+	expect "land true true false false" "a pull request ready to merge joins Needs you after the blocked asks, and still counts as landable"
+	expect "empty true 0" "with nothing waiting the column says so"
+fi
+
 section "the full config supplies the machine panel"
 
 # The full config supplies the reserved lanes, IDE builds and process
