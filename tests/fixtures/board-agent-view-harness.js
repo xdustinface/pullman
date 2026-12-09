@@ -133,6 +133,18 @@ agentEvents([
 check("a failed turn gives the error", text(open()).includes("Failed: rate limited"), text(open()));
 check("earlier turns move above the open one", (past().match(/class="agturn/g) || []).length === 2, past());
 
+// --- a turn read back from history ----------------------------------------------
+SEQ = 0;
+const history = [
+  E("message", { turn: "h", item: "uh", role: "user", text: "Earlier", at: 400, backfill: true }),
+  E("tool.end", { turn: "h", item: "h1", kind: "command", title: "make", cwd: "/w", status: "completed", exit_code: 0, at: 460, backfill: true }),
+  E("turn.end", { turn: "h", status: "completed", at: 490, backfill: true }),
+];
+mount("claude", history);
+check("a turn read back from history keeps the time it took", text(open()).includes("1 tool · 1m 30s"), text(open()));
+const read = agentFold(history);
+check("a call read back from history gives no duration", agentToolMeta(read.turns[0].items[0], read) === "", agentToolMeta(read.turns[0].items[0], read));
+
 // --- a subagent ------------------------------------------------------------------
 SEQ = 0;
 v = mount("claude", [

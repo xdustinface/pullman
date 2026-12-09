@@ -103,7 +103,9 @@ function agentFold(events) {
     } else if (ev.type.startsWith("tool.") && t) {
       let tl = tools[ev.item];
       if (!tl) {
-        tl = tools[ev.item] = { t: "tool", id: ev.item, status: "running", at: ev.at, end: null, output: "", sub: [] };
+        // A call read back from history logs only its end, so when it started is unknown.
+        const at = ev.type === "tool.end" ? null : ev.at;
+        tl = tools[ev.item] = { t: "tool", id: ev.item, status: "running", at, end: null, output: "", sub: [] };
         // A subagent's own steps name the tool call that started it.
         const parent = ev.parent != null ? tools[ev.parent] : null;
         (parent ? parent.sub : t.items).push(tl);
@@ -239,7 +241,7 @@ function agentToolMeta(tl, m) {
   if (tl.asked && m.reqs[tl.asked] && m.reqs[tl.asked].decision === undefined) return "needs approval";
   if (tl.status === "running") return "running";
   if (tl.status === "declined") return "declined";
-  const dur = tl.end != null ? agentDur(tl.end - tl.at) : "";
+  const dur = tl.end != null && tl.at != null ? agentDur(tl.end - tl.at) : "";
   if (tl.kind === "agent") return [agentCount(tl.sub.length, "1 tool", "# tools"), dur].filter(Boolean).join(" · ");
   if (tl.kind === "command") {
     return [tl.exit_code != null && tl.exit_code !== 0 ? `exit ${tl.exit_code}` : "", dur].filter(Boolean).join(" · ");

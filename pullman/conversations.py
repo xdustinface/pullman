@@ -10,6 +10,7 @@ import contextlib
 import json
 import re
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 from . import agents, workflow
@@ -303,6 +304,14 @@ def entry_text(obj: dict) -> tuple[str, str] | None:
     blocks = [text for text in (_prose(b) for b in blocks) if text]
     text = "\n\n".join(blocks)
     return (role, text) if text else None
+
+
+def entry_time(obj: dict) -> float | None:
+    """Returns when a transcript entry was written, in seconds since the epoch, or None."""
+    try:
+        return datetime.fromisoformat(str(obj.get("timestamp"))).timestamp()
+    except ValueError:
+        return None
 
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")

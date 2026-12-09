@@ -1017,11 +1017,18 @@ class CodexDriver(Emitter):
         self._emit("tool.end", turn=child[1], item=call, **_agent_call(item), **fields, **extra)
 
     def _item_done(
-        self, turn: str | None, item: dict, backfill: bool = False, parent: str | None = None
+        self,
+        turn: str | None,
+        item: dict,
+        backfill: bool = False,
+        parent: str | None = None,
+        at: float | None = None,
     ) -> None:
         kind, extra = item.get("type"), {"backfill": True} if backfill else {}
         if parent:
             extra["parent"] = parent
+        if at is not None:
+            extra["at"] = at
         self._adopt(turn, item)
         if kind == "subAgentActivity":
             self._agent_done(item, extra)
@@ -1110,9 +1117,12 @@ class CodexDriver(Emitter):
                     self._fill_answer(item.get("agentThreadId"))
                 # An unfinished item ends live, through `item/completed`.
                 if item.get("id") not in logged and item.get("status") != "inProgress":
-                    self._item_done(turn.get("id"), item, backfill=True)
+                    self._item_done(turn.get("id"), item, backfill=True, at=turn.get("startedAt"))
             if turn.get("status") in TURN_ENDS and turn.get("id") not in ended:
                 fields = {"turn": turn.get("id"), "status": TURN_ENDS[turn["status"]]}
+                # Codex dates a turn but none of its items, so they share its start.
+                if turn.get("completedAt") is not None:
+                    fields["at"] = turn["completedAt"]
                 if turn.get("error"):
                     fields["error"] = turn["error"].get("message")
                 self._emit("turn.end", **fields, backfill=True)

@@ -510,14 +510,18 @@ class ClaudeSession(Emitter):
         uses: dict[str, dict] = {}
         blocks: dict[str, int] = {}
         usage = None
+        at = None
 
         def add(kind: str, more=None, /, **fields) -> None:
             if turns:
+                if at is not None:
+                    fields["at"] = turns[-1]["end"] = at
                 turns[-1]["events"].append((kind, {"turn": turns[-1]["id"], **fields}, more))
 
         for rec in records:
             if rec.get("isSidechain") or rec.get("isCompactSummary"):
                 continue
+            at = conversations.entry_time(rec)
             message = rec.get("message") or {}
             content = message.get("content")
             if rec.get("type") == "assistant":
@@ -550,14 +554,16 @@ class ClaudeSession(Emitter):
             if entry[1].startswith(INTERRUPTED):
                 if turns:
                     turns[-1]["status"] = "interrupted"
+                    turns[-1]["end"] = at or turns[-1]["end"]
             elif not results:
                 turn = rec.get("promptId") or rec.get("uuid")
-                turns.append({"id": turn, "events": [], "status": "completed"})
+                turns.append({"id": turn, "events": [], "status": "completed", "end": None})
                 add("message", item=rec.get("uuid"), role="user", text=entry[1])
         for turn in turns:
-            turn["events"].append(
-                ("turn.end", {"turn": turn["id"], "status": turn["status"]}, None)
-            )
+            fields = {"turn": turn["id"], "status": turn["status"]}
+            if turn["end"] is not None:
+                fields["at"] = turn["end"]
+            turn["events"].append(("turn.end", fields, None))
         return [turn["events"] for turn in turns], usage
 
     def _transcript_tool_end(self, use: dict, block: dict, rec: dict) -> dict:

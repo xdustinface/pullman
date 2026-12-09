@@ -291,6 +291,9 @@ if fresh[0]["seq"] != seen + 1:
 said = [(e["role"], e["text"], bool(e.get("backfill"))) for e in fresh if e["type"] == "message"]
 if said != [("assistant", "The changelog has a line for the fix.", False), ("user", "Also update the changelog.", True)]:
     raise SystemExit("logged the missed messages as " + repr(said))
+# Codex dates a turn and none of its items, so a missed item keeps the start of its turn.
+if [e["at"] for e in fresh if e.get("backfill")] != [1796650100]:
+    raise SystemExit("logged the missed messages at " + repr([e["at"] for e in fresh if e.get("backfill")]))
 ends = [(e["turn"], e["status"], bool(e.get("backfill"))) for e in fresh if e["type"] == "turn.end"]
 if ends != [("0b9e6a52-5e3f-7061-9c4d-7e0f9a8b3c42", "completed", False)]:
     raise SystemExit("logged the missed turn ends as " + repr(ends))
@@ -692,19 +695,20 @@ cid = "5e55a0d1-0003-4abc-8def-000000000003"
 said = lambda role, text, **more: {"type": role, "message": {"role": role, "content": text}, **more}
 used = lambda tool, name, given: said("assistant", [{"type": "tool_use", "id": tool, "name": name, "input": given}])
 done = lambda tool, text, **more: said("user", [{"type": "tool_result", "tool_use_id": tool, "content": text, "is_error": "is_error" in more}], **{k: v for k, v in more.items() if k != "is_error"})
+stamp = lambda s: "2026-12-08T10:%02d:%02d.000Z" % divmod(s, 60)
 records = [
     said("user", "<system-reminder>kept out</system-reminder>", uuid="meta-1", isMeta=True),
-    said("user", "Make the file", uuid="u-1", promptId="p-1"),
-    {"type": "assistant", "message": {"id": "msg_1", "model": "claude-haiku-4-5", "content": [{"type": "text", "text": "Writing it."}],
+    said("user", "Make the file", uuid="u-1", promptId="p-1", timestamp=stamp(0)),
+    {"type": "assistant", "timestamp": stamp(5), "message": {"id": "msg_1", "model": "claude-haiku-4-5", "content": [{"type": "text", "text": "Writing it."}],
      "usage": {"input_tokens": 2, "cache_read_input_tokens": 100, "output_tokens": 5}}},
     used("toolu_1", "Write", {"file_path": "made.txt", "content": "new\n"}),
-    done("toolu_1", "written", toolUseResult={"type": "update", "originalFile": "old\n"}),
+    done("toolu_1", "written", toolUseResult={"type": "update", "originalFile": "old\n"}, timestamp=stamp(8)),
     used("toolu_2", "Bash", {"command": "rm made.txt"}),
-    done("toolu_2", "refused", is_error=True, permissionDecision={"decision": "reject"}),
+    done("toolu_2", "refused", is_error=True, permissionDecision={"decision": "reject"}, timestamp=stamp(12)),
     {"type": "assistant", "isSidechain": True, "message": {"id": "msg_side", "content": [{"type": "text", "text": "a subagent"}]}},
-    said("user", [{"type": "text", "text": "Now wait"}], uuid="u-2", promptId="p-2"),
+    said("user", [{"type": "text", "text": "Now wait"}], uuid="u-2", promptId="p-2", timestamp=stamp(60)),
     used("toolu_3", "Bash", {"command": "sleep 99"}),
-    said("user", [{"type": "text", "text": "[Request interrupted by user for tool use]"}], uuid="u-3", promptId="p-2"),
+    said("user", [{"type": "text", "text": "[Request interrupted by user for tool use]"}], uuid="u-3", promptId="p-2", timestamp=stamp(90)),
 ]
 (WORK / "made.txt").write_text("not what the transcript replaced\n")
 transcript(cid, records)
@@ -718,6 +722,12 @@ want = [
 ]
 if filled(driver) != want:
     raise SystemExit("backfilled " + repr(filled(driver)))
+# Each event keeps the time of its transcript record, and a turn ends at its last one.
+from datetime import datetime
+at = lambda s: datetime.fromisoformat(stamp(s)).timestamp()
+timed = {e.get("item") or e["turn"]: e["at"] for e in driver.history() if e.get("backfill") and e["type"] != "usage"}
+if timed != {"u-1": at(0), "msg_1:0": at(5), "toolu_1": at(8), "toolu_2": at(12), "p-1": at(12), "u-2": at(60), "p-2": at(90)}:
+    raise SystemExit("backfilled at " + repr(timed))
 write = next(e for e in driver.history() if e.get("item") == "toolu_1")["changes"][0]
 if (write["change"], write["added"], write["removed"], write["diff"]) != ("update", 1, 1, "@@ -1 +1 @@\n-old\n+new\n"):
     raise SystemExit("the write read " + repr(write))
