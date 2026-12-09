@@ -488,8 +488,7 @@ function mountAgentView(host, opts) {
   };
   host.innerHTML = `<div class="agview">
     <div class="block" id="agv-bar" hidden></div>
-    <div class="agscroll" id="agv-past"><div class="agcol" id="agv-pastcol"></div></div>
-    <div class="agscroll" id="agv-tx"><div class="agcol" id="agv-col"></div></div>
+    <div class="agscroll" id="agv-tx"><div class="agcol"><div id="agv-pastcol"></div><div id="agv-col"></div></div></div>
     <div class="agdock"><div class="agcol">
       <div class="cpnote" id="agv-note"></div>
       <div class="cp">
@@ -555,15 +554,18 @@ function agentEvents(list) {
   if (fresh.some(ev => ev.type === "skills")) agentRenderSkills();
 }
 
-/* Keeps a scroller at its bottom while the reader is already there. */
-function agentPinned(box, draw) {
+/* Keeps a scroller at its bottom while the reader is already there, unless `hold`
+   keeps it where it is. */
+function agentPinned(box, draw, hold) {
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   const top = box.scrollTop;
   draw();
-  box.scrollTop = atEnd ? box.scrollHeight : top;
+  box.scrollTop = atEnd && !hold ? box.scrollHeight : top;
 }
 
-function agentRender() {
+/* Draws the view. `hold` keeps the transcript's scroll, so a fold the reader clicks
+   stays in sight. */
+function agentRender(hold) {
   const v = AGENT_VIEW;
   if (!v) return;
   const { m, spec } = v;
@@ -584,15 +586,15 @@ function agentRender() {
       if (n.dataset.agother === active) n.focus();
     });
   }
-  // Finished turns stay in sight as one line each. Only the open turn scrolls.
+  // Finished turns sit above the open one in the same scroller, so they show only when
+  // the reader scrolls back up.
   const cur = agentCurrent(m);
   const past = m.turns.filter(t => t !== cur);
-  el("agv-past").hidden = !past.length;
-  el("agv-pastcol").innerHTML = past.map(t => agentTurnHTML(t, m, spec, false)).join("");
   agentPinned(el("agv-tx"), () => {
+    el("agv-pastcol").innerHTML = past.map(t => agentTurnHTML(t, m, spec, false)).join("");
     el("agv-col").innerHTML = (cur ? agentTurnHTML(cur, m, spec, true) : "")
       + m.notes.map(n => `<div class="agquiet ${esc(n.level || "")}">${mdInline(n.text)}</div>`).join("");
-  });
+  }, hold);
   const busy = AGENT_BUSY.has(m.state);
   el("agv-note").innerHTML = reqs.length
     ? `<span class="t-warn">Answer at the top to let it go on.</span><span>${esc(spec.busyNote)}</span>`
@@ -794,7 +796,7 @@ function agentAct(act, data = {}) {
     v.open.delete(data.key);
     v.open.delete(`-${data.key}`);
     v.open.add(data.open === "1" || data.open === 1 ? `-${data.key}` : data.key);
-    agentRender();
+    agentRender(true);
   } else if (act === "approve" && r && r.decision === undefined && (r.choices || []).includes(data.dec)) {
     agentCommand({ command: "approve", request: r.request, decision: data.dec });
   } else if (act === "answer" && r && r.decision === undefined) {

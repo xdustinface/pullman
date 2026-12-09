@@ -103,6 +103,11 @@ check("a folded turn opens on a click, its steps folded too", past().includes('c
   && text(past()).includes("Read a file, edited a file") && text(past()).includes("More detail."), text(past()));
 agentAct("fold", { key: "a", open: "1" });
 check("an opened turn folds again", !past().includes('class="tbody"'), past());
+const tx = el("agv-tx");
+Object.assign(tx, { scrollHeight: 1000, clientHeight: 500, scrollTop: 500 });
+agentAct("fold", { key: "a", open: "0" });
+check("opening a turn at the bottom keeps the scroll", tx.scrollTop === 500, tx.scrollTop);
+agentAct("fold", { key: "a", open: "1" });
 check("the open turn reads in full", open().includes('class="tbody"') && text(open()).includes("On it."), text(open()));
 check("steps between two messages fold into one line",
   text(open()).includes("Ran 2 commands, searched once, edited 2 files") && !text(open()).includes("cargo fmt"), text(open()));
@@ -126,7 +131,7 @@ agentEvents([
   E("turn.end", { turn: "c", status: "failed", error: "rate limited" }),
 ]);
 check("a failed turn gives the error", text(open()).includes("Failed: rate limited"), text(open()));
-check("earlier turns move into the strip", (past().match(/class="agturn/g) || []).length === 2, past());
+check("earlier turns move above the open one", (past().match(/class="agturn/g) || []).length === 2, past());
 
 // --- a subagent ------------------------------------------------------------------
 SEQ = 0;
