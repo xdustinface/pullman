@@ -340,10 +340,12 @@ class ClaudeSession(Emitter):
             raise AgentError("that request is no longer waiting")
         answer = _answer(asked, decision, answers)
         self._pending.pop(request, None)
+        # Settles before Claude hears the answer. The reader thread could otherwise end the turn
+        # in between, and this thread would then set the idle session back to working.
+        self._settle()
         response = {"subtype": "success", "request_id": request, "response": answer}
         self._send({"type": "control_response", "response": response})
         self._emit("approval.resolved", request=request, decision=decision)
-        self._settle()
 
     def set_model(self, model: str | None) -> None:
         check_model(model)
