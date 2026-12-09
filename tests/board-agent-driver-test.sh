@@ -50,6 +50,9 @@ def sent():
 def request(method):
     return next(m for m in sent() if m.get("method") == method)
 
+def asked(method):
+    return [m["params"] for m in sent() if m.get("method") == method]
+
 def answer(rpc_id):
     return next(m for m in sent() if m.get("id") == rpc_id and "method" not in m)
 
@@ -269,7 +272,7 @@ first = [skill("release-notes", "Draft release notes from the merged pull reques
 second = [skill("changelog", "Write the changelog entry for the change."), skill("plan", "Plan a change the way this repo does."), first[0], *rest]
 if [e["skills"] for e in of(driver, "skills")] != [first, second]:
     raise SystemExit("listed " + repr(of(driver, "skills")))
-if [m["params"] for m in sent() if m.get("method") == "skills/list"] != [{"cwds": ["/work/rocket"]}] * 2:
+if asked("skills/list") != [{"cwds": ["/work/rocket"]}] * 2:
     raise SystemExit("asked " + repr(sent()))
 driver.stop()
 print("ok")'
@@ -811,8 +814,8 @@ seen = agent_driver.EventLog(agent_driver.log_path("rocket-pr-11")).seq
 driver = CodexDriver.reattach("rocket-pr-11", **argvs("reattach-subagent"))
 wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end" and e["seq"] > seen and not e.get("backfill"))
 CH1 = "0b9e6a52-9004-7004-8a00-000000000004"
-if request("thread/resume")["params"]["threadId"] != TH or [m["params"] for m in sent() if m.get("method") == "thread/resume"][1] != {"threadId": CH1, "excludeTurns": True}:
-    raise SystemExit("resumed " + repr([m["params"] for m in sent() if m.get("method") == "thread/resume"]))
+if request("thread/resume")["params"]["threadId"] != TH or asked("thread/resume")[1] != {"threadId": CH1, "excludeTurns": True}:
+    raise SystemExit("resumed " + repr(asked("thread/resume")))
 fresh = driver.history(after=seen)
 calls = [(e["type"], e["item"], e.get("parent"), e.get("output"), bool(e.get("backfill"))) for e in fresh if e["type"] in ("tool.start", "tool.end")]
 want = [
@@ -854,8 +857,8 @@ for session, script in (("rocket-pr-12", "reattach-ended-turn"), ("rocket-pr-14"
         raise SystemExit("recorded " + repr(recorded))
     driver = CodexDriver.reattach(session, **argvs(script))
     wait_for(driver, "the end of the agent call", lambda e: e["type"] == "tool.end" and e["item"] == CALL)
-    if [m["params"]["threadId"] for m in sent() if m.get("method") == "thread/resume"] != ["0b9e6a52-9001-7001-8a00-000000000001", CH1]:
-        raise SystemExit(session + " resumed " + repr([m["params"] for m in sent() if m.get("method") == "thread/resume"]))
+    if [p["threadId"] for p in asked("thread/resume")] != ["0b9e6a52-9001-7001-8a00-000000000001", CH1]:
+        raise SystemExit(session + " resumed " + repr(asked("thread/resume")))
     calls = [(e["type"], e["item"], e.get("parent"), e.get("output"), bool(e.get("backfill"))) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
     want = [
         ("tool.end", "exec-0b9e6a52-9006-7006-8a00-000000000006", CALL, "hi\n", True),
@@ -873,11 +876,11 @@ seen = spawn_and_leave("rocket-pr-13")
 CH1, CALL = "0b9e6a52-9004-7004-8a00-000000000004", "call_rocketsub0001"
 # Codex refuses to list the subagent'"'"'s turns, as for a thread whose rollout is gone.
 lines = (SCRIPTS / "reattach-ended-turn.ndjson").read_text().splitlines()
-asked = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line and CH1 in line)
-refused = {"dir": "in", "msg": {"id": json.loads(lines[asked])["msg"]["id"], "error": {"code": -32600, "message": "thread not loaded: " + CH1}}}
+listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line and CH1 in line)
+refused = {"dir": "in", "msg": {"id": json.loads(lines[listed])["msg"]["id"], "error": {"code": -32600, "message": "thread not loaded: " + CH1}}}
 limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
 script = home / "subagent-gone.ndjson"
-script.write_text("\n".join(lines[: asked + 1] + [json.dumps(refused)] + lines[limits : limits + 2]) + "\n")
+script.write_text("\n".join(lines[: listed + 1] + [json.dumps(refused)] + lines[limits : limits + 2]) + "\n")
 driver = CodexDriver.reattach("rocket-pr-13", **argvs(script))
 wait_for(driver, "the end of the agent call", lambda e: e["type"] == "tool.end" and e["item"] == CALL)
 ended = [(e["type"], e["item"], e.get("status"), bool(e.get("backfill"))) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
@@ -885,8 +888,8 @@ if ended != [("tool.end", CALL, "failed", True)]:
     raise SystemExit("logged " + repr(ended))
 if not any("thread not loaded" in e["text"] for e in of(driver, "notice", seen)):
     raise SystemExit("no notice in " + repr(of(driver, "notice", seen)))
-if [m["params"]["threadId"] for m in sent() if m.get("method") == "thread/resume"] != ["0b9e6a52-9001-7001-8a00-000000000001"]:
-    raise SystemExit("resumed " + repr([m["params"] for m in sent() if m.get("method") == "thread/resume"]))
+if [p["threadId"] for p in asked("thread/resume")] != ["0b9e6a52-9001-7001-8a00-000000000001"]:
+    raise SystemExit("resumed " + repr(asked("thread/resume")))
 if agent_driver.load_meta("rocket-pr-13")["subagents"] != {}:
     raise SystemExit("a subagent Codex no longer has is still recorded: " + repr(agent_driver.load_meta("rocket-pr-13")))
 driver.stop()

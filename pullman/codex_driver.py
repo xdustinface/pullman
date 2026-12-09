@@ -488,7 +488,7 @@ class CodexDriver(Emitter):
         # Applied before `_backfill`, so a live change arriving during its round trip stays.
         self._settle(_state_of(thread.get("status")))
         with self._meta_lock:
-            self._save_meta()
+            self._save()
         if conversation:
             self._backfill()
         self._ask_limits()
@@ -544,7 +544,7 @@ class CodexDriver(Emitter):
             raise AgentError(f"{model!r} is not a Codex model")
         self.model = model or None
         with self._meta_lock:
-            self._save_meta()
+            self._save()
 
     def set_mode(self, mode: dict) -> None:
         """Takes `approval_policy` and `sandbox`, applied from the next turn on."""
@@ -558,7 +558,7 @@ class CodexDriver(Emitter):
             raise AgentError(f"unknown sandbox {sandbox!r}")
         self.mode = {key: value for key, value in mode.items() if value is not None}
         with self._meta_lock:
-            self._save_meta()
+            self._save()
 
     def models(self) -> list[dict]:
         self._connect(None)
@@ -664,7 +664,7 @@ class CodexDriver(Emitter):
             if isinstance(held, dict) and isinstance(held.get("item"), dict)
         }
 
-    def _save_meta(self) -> None:
+    def _save(self) -> None:
         """Records what a reattach needs. The caller holds `_meta_lock`."""
         if self.thread is None:
             return
@@ -685,12 +685,12 @@ class CodexDriver(Emitter):
         started = {key: item[key] for key in ("type", "id", "agentPath") if key in item}
         with self._meta_lock:
             self._running[child] = {"turn": turn, "item": started}
-            self._save_meta()
+            self._save()
 
     def _forget(self, child: str | None) -> None:
         with self._meta_lock:
             if self._running.pop(child or "", None) is not None:
-                self._save_meta()
+                self._save()
 
     def _ask(self, method: str, take, params: dict | None = None) -> None:
         """Sends a request without waiting for it. `take` gets its result on the reader thread."""
