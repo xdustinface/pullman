@@ -374,7 +374,7 @@ function agentSpan(parts) {
 }
 
 /* The work between two reports as one line: how long it took, what it did, and when.
-   Open, its notes and steps follow. `last` marks a stretch nothing follows yet, which
+   Open, its notes and steps follow. `last` marks a stretch that has not ended, which
    stays open while the turn runs. */
 function agentWorkHTML(parts, t, m, last) {
   const live = t.status === "running";
@@ -440,7 +440,11 @@ function agentTurnBody(t, m, spec) {
     } else if (it.t === "user") chunks.push(agentUserHTML(it, spec));
     else if (it.t === "note") chunks.push(`<div class="agquiet ${esc(it.level || "")}">${mdInline(it.text)}</div>`);
   });
-  const tail = chunks[chunks.length - 1];
+  // A message shaped like a note at the end of a running turn can still become a note
+  // on the work above it, so that work has not ended yet.
+  const end = items[items.length - 1];
+  const pending = t.status === "running" && end && end.t === "msg" && agentNoteShaped(end);
+  const tail = chunks[chunks.length - (pending ? 2 : 1)];
   return chunks.map(c => (Array.isArray(c) ? agentWorkHTML(c, t, m, c === tail) : c)).join("");
 }
 

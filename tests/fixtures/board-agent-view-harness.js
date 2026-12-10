@@ -229,6 +229,18 @@ v = mount("claude", [
 ]);
 check("work above a report in a running turn has ended", stretch("s1")[1] === "0"
   && text(open()).includes(`› Worked 1m Ran a command ${fmtClock(6010)} to ${fmtClock(6070)}`) && !text(open()).includes("to now"), text(open()));
+SEQ = 0;
+v = mount("claude", [
+  E("state", { state: "working" }),
+  E("turn.start", { turn: "w", at: 7000 }),
+  E("message", { turn: "w", item: "uw", role: "user", text: "Go", at: 7000 }),
+  ...step("w", "s1", "make a", 7010),
+  E("message.delta", { turn: "w", item: "n1", text: "Next ", at: 7100 }),
+]);
+check("work above a short line it may still use as a note stays open", stretch("s1")[1] === "1"
+  && text(open()).includes(`Working ${fmtShort(now() - 7010)}`) && text(open()).includes("make a"), text(open()));
+agentEvents([said("w", "n1", "Next I check b.", 7100)]);
+check("and stays open once that line is whole", stretch("s1")[1] === "1" && text(open()).includes("Working"), text(open()));
 
 // --- a turn read back from history ----------------------------------------------
 SEQ = 0;
