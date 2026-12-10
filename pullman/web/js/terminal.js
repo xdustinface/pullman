@@ -19,6 +19,8 @@ const WHEEL_LINE_CAP = 12;
 let TERM_WANTS_MOUSE = false;
 let TERM_SESSION = null;
 let TERM_OBSERVER = null;
+// Stops the terminal's box taking dropped files, or null while it takes none.
+let TERM_PATH_TARGET = null;
 // The last size announced, so an unchanged one is not re-sent. Cleared on
 // reconnect, since a fresh pty needs telling again.
 let TERM_SENT_ROWS = 0;
@@ -302,7 +304,7 @@ function mountTerminal(session, force) {
   }
 
   // Dropping a file types its path into the session.
-  mountPathTarget(host, text => { if (TERM_SESSION === session) sendPaste(session, text); });
+  TERM_PATH_TARGET = mountPathTarget(host, text => { if (TERM_SESSION === session) sendPaste(session, text); });
 
   // Everything typed goes straight through, so Ctrl-C interrupts Claude rather than
   // copying.
@@ -674,17 +676,31 @@ async function sendPaste(session, text) {
 
 /* Dropping or pasting a file types its path, the form Claude Code reads. A
    browser hides a dropped file's path, so the bytes go to the board, which writes
-   a copy and answers with its path. A drag naming a path uses it as-is. */
+   a copy and answers with its path. A drag naming a path uses it as-is. Returns
+   a function that stops `node` taking them. */
 function mountPathTarget(node, deliver) {
   const stop = ev => { ev.preventDefault(); ev.stopPropagation(); };
-  node.addEventListener("dragover", ev => { stop(ev); ev.dataTransfer.dropEffect = "copy"; });
-  node.addEventListener("drop", ev => { stop(ev); handOffFiles(ev.dataTransfer, deliver); });
-  node.addEventListener("paste", ev => {
-    // A text paste is the browser's to handle.
-    if (!ev.clipboardData || !(ev.clipboardData.files || []).length) return;
-    stop(ev);
-    handOffFiles(ev.clipboardData, deliver, true);
-  });
+  const listeners = {
+    dragover: ev => { stop(ev); ev.dataTransfer.dropEffect = "copy"; },
+    drop: ev => { stop(ev); handOffFiles(ev.dataTransfer, deliver); },
+    paste: ev => {
+      // A text paste is the browser's to handle.
+      if (!ev.clipboardData || !(ev.clipboardData.files || []).length) return;
+      stop(ev);
+      handOffFiles(ev.clipboardData, deliver, true);
+    },
+  };
+  for (const [type, fn] of Object.entries(listeners)) node.addEventListener(type, fn);
+  return () => { for (const [type, fn] of Object.entries(listeners)) node.removeEventListener(type, fn); };
+}
+
+/* Refuses a file dragged over anything but a path target, whose own listeners
+   stop the event before it gets here. The window would otherwise leave the board
+   to show the dropped file. */
+function refuseStrayFile(ev) {
+  if (!ev.dataTransfer || !Array.from(ev.dataTransfer.types || []).includes("Files")) return;
+  ev.preventDefault();
+  ev.dataTransfer.dropEffect = "none";
 }
 
 async function handOffFiles(dt, deliver, pasted) {
@@ -842,6 +858,9 @@ function closeTerminal() {
   // reports need the session name.
   const closing = TERM_SESSION;
   if (TERM_OBSERVER) { TERM_OBSERVER.disconnect(); TERM_OBSERVER = null; }
+  // The box outlives its terminal, so a listener left on it would answer the next
+  // session's drops as well.
+  if (TERM_PATH_TARGET) { TERM_PATH_TARGET(); TERM_PATH_TARGET = null; }
   if (TERM_STREAM) { TERM_STREAM.close(); TERM_STREAM = null; }
   if (TERM) { TERM.dispose(); TERM = null; }
   TERM_FIT = null;

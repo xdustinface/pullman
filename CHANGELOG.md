@@ -50,6 +50,7 @@ The first release will be 0.1.0. It contains everything below.
 - `[actions] preset = "pullman"`, whose buttons type the plugin's skills. `pullman init` sets it, and `[work] prefix = "/pullman:pr "`, when the plugin is installed, and `pullman doctor` reports whether it is, broken when the preset needs it.
 - A contract for outside tools in `docs/contract.md`: run records, `board.lock`, `POST /api/session`, session names and environment, and the `pullman` subcommands with their exit codes.
 - `pullman restart` restarts a running board in place, on its launch code or with `--from` on a worktree's Pullman, keeping its URL and its app window. `scripts/run-board.sh` uses it to run a Pullman pull request on Pullman's own board from the Run button.
+- Dropping or pasting a file onto the new work prompt, a session's terminal or the agent view's message box types the file's path there. In the desktop app the window no longer takes the drop before the page sees it.
 
 ### Security
 

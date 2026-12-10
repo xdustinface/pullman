@@ -69,5 +69,39 @@ async function paste(dt, pasted = true) {
   got = await paste(pasteData([]));
   check("a paste with no file in it says so", got.length === 0 && toasts.length === 1, JSON.stringify(toasts));
 
+  // A drop goes through the listeners `mountPathTarget` puts on the box.
+  const box = document.createElement("div");
+  const typed = [];
+  const unmount = mountPathTarget(box, text => typed.push(text));
+  const dropOn = async (node, type = "drop") => {
+    const ev = {
+      type, prevented: false, stopped: false,
+      dataTransfer: Object.assign(pasteData([], "file:///Users/me/notes%20one.txt"), { types: ["Files"] }),
+      preventDefault() { ev.prevented = true; }, stopPropagation() { ev.stopped = true; },
+    };
+    node.dispatchEvent(ev);
+    await later();
+    return ev;
+  };
+  let ev = await dropOn(box);
+  check("a file dropped on a path target types its quoted path once",
+    typed.length === 1 && typed[0] === "'/Users/me/notes one.txt' ", JSON.stringify(typed));
+  check("and the drop stays with the target", ev.prevented && ev.stopped);
+  ev = await dropOn(box, "dragover");
+  check("a file dragged over a path target is offered as a copy",
+    ev.prevented && ev.dataTransfer.dropEffect === "copy", ev.dataTransfer.dropEffect);
+
+  unmount();
+  ev = await dropOn(box);
+  check("an unmounted path target takes no more drops", typed.length === 1 && !ev.prevented, JSON.stringify(typed));
+
+  const stray = { dataTransfer: { types: ["Files"] }, prevented: false, preventDefault() { stray.prevented = true; } };
+  refuseStrayFile(stray);
+  check("a file dropped beside every target is refused",
+    stray.prevented && stray.dataTransfer.dropEffect === "none", JSON.stringify(stray.dataTransfer));
+  const words = { dataTransfer: { types: ["text/plain"] }, prevented: false, preventDefault() { words.prevented = true; } };
+  refuseStrayFile(words);
+  check("dragged text is left to the page", !words.prevented);
+
   process.exit(fails ? 1 : 0);
 })();

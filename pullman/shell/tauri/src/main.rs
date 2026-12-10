@@ -268,6 +268,9 @@ fn build_window(app: &App) -> tauri::Result<()> {
         // the click that brings the window forward also presses what it hit.
         .accept_first_mouse(true)
         .initialization_script(page_script())
+        // Tauri's own drop handler takes a dropped file before the page sees it,
+        // and the page is what types the file's path.
+        .disable_drag_drop_handler()
         .on_navigation(move |url| {
             stays_in_window(url) || {
                 hand_off(&opener, url);
