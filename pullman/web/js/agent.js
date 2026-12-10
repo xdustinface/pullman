@@ -635,7 +635,8 @@ function mountAgentSession(session) {
   const host = el("pv-term");
   if (!host || (AGENT_VIEW && AGENT_VIEW.session === session && AGENT_STREAM)) return;
   const info = AGENT_SESSIONS[session] || {};
-  mountAgentView(host, { session, agent: info.agent, model: info.model || "", mode: info.mode,
+  const model = info.model === info.agent ? "" : info.model || "";
+  mountAgentView(host, { session, agent: info.agent, model, mode: info.mode,
     models: agentModels(info.agent, info.model) });
   agentFollow(AGENT_VIEW);
 }

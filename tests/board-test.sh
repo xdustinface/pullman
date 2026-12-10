@@ -2545,13 +2545,18 @@ STATE = { settings: { models: [
   { id: "haiku", label: "Haiku", agent: "claude" }, { id: "codex:gpt-6-luna", label: "GPT-6-Luna", agent: "codex" }] } };
 console.log(modelOptions("codex:gpt-6-luna", "Board default"));
 console.log(JSON.stringify([agentModels("codex", "codex"), agentModels(undefined, "claude-opus-5-5")]));
+agentFollow = () => {};
+AGENT_SESSIONS = { s: { agent: "codex", model: "codex" } };
+mountAgentSession("s");
+console.log(JSON.stringify(el("agv-model").value));
 JS
 )
     [ "$(echo "$MENU" | sed -n 1p)" = '<option value="">Board default</option><optgroup label="Claude"><option value="opus">Opus</option><option value="haiku">Haiku</option></optgroup><optgroup label="Codex"><option value="codex">Codex default</option><option value="codex:gpt-6-luna" selected>GPT-6-Luna</option></optgroup>' ] \
         && pass "a model menu opens on its default, then groups each agent's models under its name" \
         || fail "model menu groups (got: $MENU)"
     [ "$(echo "$MENU" | sed -n 2p)" = '[[["","Codex default"],["codex:gpt-6-luna","GPT-6-Luna"]],[["","Claude default"],["opus","Opus"],["haiku","Haiku"],["claude-opus-5-5","claude-opus-5-5"]]]' ] \
-        && pass "the agent view lists its own agent's models and names the agent's default once" \
+        && [ "$(echo "$MENU" | sed -n 3p)" = '""' ] \
+        && pass "the agent view lists its own agent's models, names the agent's default once and opens a session on that default there" \
         || fail "agent view models (got: $MENU)"
 fi
 
