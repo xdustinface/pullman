@@ -125,7 +125,7 @@ def _read_codex_models() -> list[tuple[str, str]]:
 
 
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
-_CLI_VERSION: dict[tuple[str, int], tuple[int, ...] | None] = {}
+_CLI_ANSWERS: dict[tuple, object] = {}
 
 
 def _version(text: str) -> tuple[int, ...] | None:
@@ -133,8 +133,8 @@ def _version(text: str) -> tuple[int, ...] | None:
     return tuple(int(part) for part in found.groups()) if found else None
 
 
-def _codex_version() -> tuple[int, ...] | None:
-    """Returns the version of the Codex CLI the board launches, or None when unknown.
+def _ask_codex(args: tuple[str, ...], parse):
+    """Returns `parse` of what the Codex CLI the board launches prints for `args`, or None.
 
     Asked once per installed binary, so an upgrade is noticed without running it on every poll.
     """
@@ -142,18 +142,23 @@ def _codex_version() -> tuple[int, ...] | None:
     if path is None:
         return None
     try:
-        key = (path, Path(path).resolve().stat().st_mtime_ns)
+        key = (path, Path(path).resolve().stat().st_mtime_ns, args)
     except OSError:
         return None
-    if key not in _CLI_VERSION:
+    if key not in _CLI_ANSWERS:
         try:
             done = subprocess.run(  # noqa: S603 - fixed argv
-                [path, "--version"], capture_output=True, text=True, timeout=10, check=False
+                [path, *args], capture_output=True, text=True, timeout=10, check=False
             )
-            _CLI_VERSION[key] = _version(done.stdout) if done.returncode == 0 else None
-        except (OSError, subprocess.SubprocessError):
-            _CLI_VERSION[key] = None
-    return _CLI_VERSION[key]
+            _CLI_ANSWERS[key] = parse(done.stdout) if done.returncode == 0 else None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            _CLI_ANSWERS[key] = None
+    return _CLI_ANSWERS[key]
+
+
+def _codex_version() -> tuple[int, ...] | None:
+    """Returns the version of the Codex CLI the board launches, or None when unknown."""
+    return _ask_codex(("--version",), _version)
 
 
 def of_conversation(cid: str | None) -> str:
