@@ -95,7 +95,8 @@ def codex_models() -> list[tuple[str, str]]:
     """Returns the Codex models its catalog lists, as model values and labels.
 
     Read from Codex's own cache of the catalog, so the list follows Codex without a board
-    release. An unreadable cache offers only Codex's default.
+    release. An unreadable cache offers only Codex's default. A cache a newer Codex wrote
+    offers only the models the launched CLI ships.
     """
     return _cached("codex_models", _read_codex_models)
 
@@ -109,23 +110,41 @@ def _read_codex_models() -> list[tuple[str, str]]:
         return []
     written_by = _version(str(catalog.get("client_version") or ""))
     running = _codex_version()
+    shipped = None
     if written_by and running and written_by > running:
         # A newer Codex on this machine (the desktop app, its background server) wrote the
         # catalog. Its new models are refused for the older CLI the board launches.
-        return []
+        shipped = _ask_codex(("debug", "models", "--bundled"), _slugs)
+        if shipped is None:
+            return []
     models = catalog.get("models")
     found = []
     for entry in models if isinstance(models, list) else []:
         if not isinstance(entry, dict) or entry.get("visibility") != "list":
             continue
         slug = entry.get("slug")
-        if isinstance(slug, str) and CODEX_MODEL_RE.fullmatch(slug):
+        if not isinstance(slug, str) or not CODEX_MODEL_RE.fullmatch(slug):
+            continue
+        if shipped is None or slug in shipped:
             found.append((CODEX_PREFIX + slug, str(entry.get("display_name") or slug)))
     return found
 
 
+def _slugs(text: str) -> frozenset[str] | None:
+    """Returns the slug of every model in a Codex catalog, or None when `text` is not one."""
+    catalog = json.loads(text)
+    models = catalog.get("models") if isinstance(catalog, dict) else None
+    if not isinstance(models, list):
+        return None
+    return frozenset(
+        entry["slug"]
+        for entry in models
+        if isinstance(entry, dict) and isinstance(entry.get("slug"), str)
+    )
+
+
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
-_CLI_VERSION: dict[tuple[str, int], tuple[int, ...] | None] = {}
+_CLI_ANSWERS: dict[tuple, object] = {}
 
 
 def _version(text: str) -> tuple[int, ...] | None:
@@ -133,8 +152,8 @@ def _version(text: str) -> tuple[int, ...] | None:
     return tuple(int(part) for part in found.groups()) if found else None
 
 
-def _codex_version() -> tuple[int, ...] | None:
-    """Returns the version of the Codex CLI the board launches, or None when unknown.
+def _ask_codex(args: tuple[str, ...], parse):
+    """Returns `parse` of what the Codex CLI the board launches prints for `args`, or None.
 
     Asked once per installed binary, so an upgrade is noticed without running it on every poll.
     """
@@ -142,18 +161,23 @@ def _codex_version() -> tuple[int, ...] | None:
     if path is None:
         return None
     try:
-        key = (path, Path(path).resolve().stat().st_mtime_ns)
+        key = (path, Path(path).resolve().stat().st_mtime_ns, args)
     except OSError:
         return None
-    if key not in _CLI_VERSION:
+    if key not in _CLI_ANSWERS:
         try:
             done = subprocess.run(  # noqa: S603 - fixed argv
-                [path, "--version"], capture_output=True, text=True, timeout=10, check=False
+                [path, *args], capture_output=True, text=True, timeout=10, check=False
             )
-            _CLI_VERSION[key] = _version(done.stdout) if done.returncode == 0 else None
-        except (OSError, subprocess.SubprocessError):
-            _CLI_VERSION[key] = None
-    return _CLI_VERSION[key]
+            _CLI_ANSWERS[key] = parse(done.stdout) if done.returncode == 0 else None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            _CLI_ANSWERS[key] = None
+    return _CLI_ANSWERS[key]
+
+
+def _codex_version() -> tuple[int, ...] | None:
+    """Returns the version of the Codex CLI the board launches, or None when unknown."""
+    return _ask_codex(("--version",), _version)
 
 
 def of_conversation(cid: str | None) -> str:
