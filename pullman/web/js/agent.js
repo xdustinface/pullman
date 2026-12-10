@@ -421,10 +421,11 @@ function agentTurnBody(t, m, spec) {
   const items = t.items.filter(it => !(it.t === "req" && m.reqs[it.request].decision !== undefined && asked.has(it.request))
     && !(it.t === "msg" && !it.live && !String(it.text || "").trim()));
   const chunks = t.prompt ? [agentUserHTML(t.prompt, spec)] : [];
-  let work = null;
+  // `tail` is the stretch of work no report has ended yet.
+  let work = null, tail = null;
   items.forEach((it, i) => {
     if (it.t === "tool" || (it.t === "msg" && !agentIsReport(items, i))) {
-      if (!work) chunks.push(work = []);
+      if (!work) chunks.push(tail = work = []);
       work.push(it);
       return;
     }
@@ -435,16 +436,14 @@ function agentTurnBody(t, m, spec) {
         ? `<div class="agquiet warn">Waiting on you: ${r.kind === "question" ? "a question" : `approval for <code>${esc(r.title)}</code>`}, at the top.</div>`
         : agentResolved(r));
     } else if (it.t === "msg") {
+      // A message shaped like a note at the end of a running turn can still become a note
+      // on the work above it, so that work has not ended yet.
+      if (!(t.status === "running" && i === items.length - 1 && agentNoteShaped(it))) tail = null;
       chunks.push(`<div class="agrep"><div class="who"><b>${esc(spec.name)}</b><span class="mono">${esc(fmtClock(it.at))}</span></div>`
         + `<div class="am${it.live ? " live" : ""}">${linkPaths(prMarkdown(it.text))}</div></div>`);
     } else if (it.t === "user") chunks.push(agentUserHTML(it, spec));
     else if (it.t === "note") chunks.push(`<div class="agquiet ${esc(it.level || "")}">${mdInline(it.text)}</div>`);
   });
-  // A message shaped like a note at the end of a running turn can still become a note
-  // on the work above it, so that work has not ended yet.
-  const end = items[items.length - 1];
-  const pending = t.status === "running" && end && end.t === "msg" && agentNoteShaped(end);
-  const tail = chunks[chunks.length - (pending ? 2 : 1)];
   return chunks.map(c => (Array.isArray(c) ? agentWorkHTML(c, t, m, c === tail) : c)).join("");
 }
 
