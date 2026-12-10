@@ -635,19 +635,19 @@ function mountAgentSession(session) {
   const host = el("pv-term");
   if (!host || (AGENT_VIEW && AGENT_VIEW.session === session && AGENT_STREAM)) return;
   const info = AGENT_SESSIONS[session] || {};
-  mountAgentView(host, { session, agent: info.agent, model: info.model || "", mode: info.mode,
+  const model = info.model === info.agent ? "" : info.model || "";
+  mountAgentView(host, { session, agent: info.agent, model, mode: info.mode,
     models: agentModels(info.agent, info.model) });
   agentFollow(AGENT_VIEW);
 }
 
 /* The models the view's picker offers for `agent`, as `[value, label]`. The empty value
-   is the agent's own default, and the session's model is offered even when the board's
-   list lacks it. */
+   is the agent's own default, which the board's list names by the agent's id. The session's
+   model is offered even when the board's list lacks it. */
 function agentModels(agent, model) {
-  const codex = id => id === "codex" || id.startsWith("codex:");
-  const listed = ((STATE && STATE.settings && STATE.settings.models) || [])
-    .filter(c => codex(c.id) === (agent === "codex")).map(c => [c.id, c.label]);
-  if (model && !listed.some(([id]) => id === model)) listed.push([model, model]);
+  const own = agent === "codex" ? "codex" : "claude";
+  const listed = boardModels().filter(c => c.agent === own && c.id !== own).map(c => [c.id, c.label]);
+  if (model && model !== own && !listed.some(([id]) => id === model)) listed.push([model, model]);
   return [["", `${(AGENT_SPECS[agent] || AGENT_SPECS.claude).name} default`], ...listed];
 }
 

@@ -85,8 +85,10 @@ def offered(claude, codex):
 both = offered("python3", "python3")
 if both != (list(settings.MODELS) + ["codex", "codex:gpt-6-luna"], "Claude default"):
     raise SystemExit("with both installed: " + repr(both))
-if settings.model_label("codex:gpt-6-luna") != "Codex · GPT-6-Luna":
-    raise SystemExit("the catalog name is not shown: " + settings.model_label("codex:gpt-6-luna"))
+named = {c["id"]: (c["agent"], c["label"]) for c in settings.model_choices()}
+want = {"opus": ("claude", "Opus"), "codex": ("codex", "Codex default"), "codex:gpt-6-luna": ("codex", "GPT-6-Luna")}
+if {m: named[m] for m in want} != want or settings.model_label("codex:gpt-6-luna") != "GPT-6-Luna":
+    raise SystemExit("a model lost its agent or its catalog name: " + repr(named))
 only = offered("no-such-claude-here", "python3")
 if only != both or agents.of_model(None) != "claude":
     raise SystemExit("a missed Claude moved the board to Codex: " + repr(only))

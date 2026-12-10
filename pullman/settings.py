@@ -47,12 +47,13 @@ def clean_model(value: object) -> str | None:
 def model_choices() -> list[dict]:
     """Returns the models the pickers offer: Claude's always, and Codex's when it is installed.
 
-    Claude is never dropped, because the board's PATH can miss a `claude` the login shell finds.
+    Each names its agent, which the pickers group by. Claude is never dropped, because the
+    board's PATH can miss a `claude` the login shell finds.
     """
-    choices = [{"id": m, "label": MODEL_LABELS[m]} for m in MODELS]
+    choices = [{"id": m, "label": MODEL_LABELS[m], "agent": agents.CLAUDE} for m in MODELS]
     if agents.CODEX in agents.installed():
-        choices.append({"id": agents.CODEX, "label": "Codex"})
-        choices += [{"id": m, "label": f"Codex · {label}"} for m, label in agents.codex_models()]
+        codex = [(agents.CODEX, "Codex default"), *agents.codex_models()]
+        choices += [{"id": m, "label": label, "agent": agents.CODEX} for m, label in codex]
     return choices
 
 
