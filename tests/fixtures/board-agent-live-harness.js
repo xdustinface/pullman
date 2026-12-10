@@ -127,8 +127,8 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("an event already held is not drawn twice", AGENT_VIEW.events.length === SEQ - 1
     && AGENT_VIEW.events.filter(e => e.text === "resumed").length === 1, [AGENT_VIEW.events.length, SEQ]);
 
-  // --- the session header moves the shown session to the other view -------------------------
-  // The PR view draws the button in the session header and labels it on every render.
+  // --- the top bar moves the shown session to the other view --------------------------------
+  // The button sits in the PR view's top bar and is labelled on every render.
   labelViewSwitch(false);
   const button = el("pv-switch");
   check("the header offers the terminal for a session in the agent view", !button.hidden

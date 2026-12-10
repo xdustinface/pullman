@@ -4,7 +4,7 @@
 # every key answer and click sends the right contract command, Claude queues where
 # Codex steers, and a subagent is one block under the tool call that started it.
 # Wired to the board, Settings switches it on, it follows a session's event stream and
-# resumes it, every command is posted to the board, and the session header moves a session
+# resumes it, every command is posted to the board, and the top bar moves a session
 # between the terminal and the agent view.
 set -uo pipefail
 # shellcheck source=lib.sh
@@ -13,10 +13,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 grep -qF '<script src="js/agent.js"></script>' "$PAGE_SRC" ||
   fail "index.html does not load the agent view's script"
 
-[ "$(grep -c 'id="pv-switch" data-pv-switch' "$PAGE_SRC")" -eq 2 ] ||
-  fail "the pull request's and the work session's headers do not both offer the other view"
+[ "$(grep -c 'id="pv-switch" data-pv-switch' "$PAGE_SRC")" -eq 1 ] &&
+  grep -B1 'id="pv-gh"' "$PAGE_SRC" | contains 'id="pv-switch" data-pv-switch' ||
+  fail "the top bar does not offer the other view once, beside the GitHub link"
 grep -qF 'switchView(viewSwitch.dataset.session, viewSwitch.dataset.view)' "$PAGE_SRC" ||
-  fail "pressing the header's view button moves nothing"
+  fail "pressing the top bar's view button moves nothing"
 
 grep -qE '\.agview \.cpnote > span:not\(\.chip\) \{[^}]*white-space: nowrap' "$PAGE_SRC" ||
   fail "the composer's status line wraps a long command over several lines"

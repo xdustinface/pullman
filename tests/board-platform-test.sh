@@ -428,6 +428,10 @@ JS
         && grep -qF '"Checks the branch out into a new worktree, then opens it"' "$PAGE_SRC" \
         && pass "the pull request view offers Open in on every pull request, and says when it checks the branch out first" \
         || fail "the editor button is withheld from a pull request with no worktree"
+    [ "$(grep -c 'id="pv-editor" data-pv-editor' "$PAGE_SRC")" -eq 1 ] \
+        && grep -B2 'id="pv-gh"' "$PAGE_SRC" | contains 'id="pv-editor" data-pv-editor' \
+        && pass "the editor button sits once in the top bar, beside the GitHub link" \
+        || fail "the editor button is not in the top bar beside the GitHub link"
 fi
 
 finish

@@ -696,12 +696,16 @@ console.log("unread", el("pv-gh").hidden, el("pv-gh").href);
 STATE.project.repo = null;
 renderPRView();
 console.log("norepo", el("pv-gh").hidden);
+PRVIEW = "work:rocket-new-1"; el("pv-editor").hidden = false;
+renderPRView();
+console.log("work", el("pv-gh").hidden, el("pv-editor").hidden);
 console.log("fixture", el("chrome").hidden);
 JS
 	}
 	OUT=$(draw_unread)
 	expect "unread false https://github.com/acme/rocket/pull/77" "a pull request the board has not read links through the configured repo"
 	expect "norepo true" "and a board with no repo draws no link"
+	expect "work true true" "a session with no pull request draws neither the link nor the editor button"
 	expect "fixture true" "the demo switch is not drawn on a page that is not the demo"
 
 	OUT=$(page_js - 2>&1 <<'JS'

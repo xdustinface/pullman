@@ -22,10 +22,10 @@ The first release will be 0.1.0. It contains everything below.
 - Converge parks the pull request's other sessions in its worktree before it starts, so pressing Converge with the main session open works. A busy session is parked only on a second press, or when the converge was asked for from that session.
 - Several Claude Code accounts, with a session moved to another account when it hits a usage limit. A moved session resumes without stopping on Claude's "This session belongs to another account" dialog.
 - Codex's 5-hour and weekly usage beside the Claude accounts, read from Codex's own session files under `CODEX_HOME` and checked live by the refresh button. A Codex session that hits its usage limit is reported as cut off.
-- Open a worktree in a chosen editor, and check a pull request out first when it has no worktree.
+- Open a worktree in a chosen editor from the pull request view's top bar, beside the GitHub link, and check a pull request out first when it has no worktree.
 - The agent view, a choice under Session view in Settings: the board runs Claude or Codex through its programmatic interface and draws the conversation on the page, with each approval and question as buttons. The terminal stays the default.
 - The agent view fills the session box, and its finished turns sit above the current one in the same scroller, so they show only when you scroll back up.
-- Open in terminal and Open in agent view in the session header, which move a session between the two views on the same conversation.
+- Open in terminal and Open in agent view in the pull request view's top bar, beside the GitHub link, which move a session between the two views on the same conversation.
 - A session opened in or moved to the agent view shows there and in the session lists at once, reading `starting` while its agent starts, rather than after the agent has started. A message sent meanwhile goes out once it runs, and a start that fails says why in the view.
 - A Claude session that moves to the agent view, or is resumed there, shows the turns it had before, read back from Claude's transcript, as a Codex session already did. Turns read back this way keep the time they ran and how long they took.
 - An account switch moves agent view sessions too. A Claude session in the agent view is restarted on the new account once at rest, or at once when a usage limit cut it off, and resumes the same conversation. A Codex session in the agent view that hits its limit is reported as cut off.

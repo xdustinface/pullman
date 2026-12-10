@@ -686,7 +686,7 @@ function agentUnfollow() {
   AGENT_INBOX = [];
 }
 
-/* Labels the session header's button that moves the shown session to the other view. The
+/* Labels the pull request view's top bar button that moves the shown session to the other view. The
    coordinator and the trunk-red lead, `fixed`, run only in a terminal. */
 function labelViewSwitch(fixed) {
   const b = el("pv-switch");

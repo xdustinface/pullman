@@ -1176,6 +1176,7 @@ function renderPRView() {
   if (work) {
     el("pv-num").textContent = lead ? `${trunkRedName()} red` : ask ? "ask" : coord ? "coordinator" : "new work";
     el("pv-gh").hidden = true;
+    el("pv-editor").hidden = true;
     // Removing reuses the list row's handler, so the prompt is named and undo is
     // offered. That handler takes the saved prompt's id, not the session name, so the
     // card is resolved here. The view closes first.
@@ -1209,8 +1210,7 @@ function renderPRView() {
           <div class="prdesc" id="pv-backlog" hidden></div>
         </div>
         <div class="rlogwrap term">
-          <header><span class="t">Session</span><span class="sp"></span>
-            <button class="rbtn tiny" id="pv-switch" data-pv-switch hidden></button></header>
+          <header><span class="t">Session</span></header>
           <div id="pv-term" class="pvterm"></div>
         </div>
       </div>`;
@@ -1311,13 +1311,11 @@ function renderPRView() {
             <select class="rbtn tiny" id="pv-device" title="Which device to run this PR on"></select>
             <button class="rbtn tiny" id="pv-devrun" data-pv-devrun>Run</button>
             <button class="rbtn tiny" id="pv-gate" data-pv-gate>Run gate</button>
-            <button class="rbtn tiny" id="pv-editor" data-pv-editor hidden></button>
             <button class="rbtn tiny" id="pv-self-review" data-pv-self-review hidden>Self-reviewed</button>
             <button class="rbtn tiny" id="pv-merge" data-merge="${PRVIEW}">Merge…</button>
             <span class="pvagent" id="pv-agent" hidden>Agent view
               <button class="rbtn tiny" data-pv-agent="claude">Claude</button>
               <button class="rbtn tiny" data-pv-agent="codex">Codex</button></span>
-            <button class="rbtn tiny" id="pv-switch" data-pv-switch hidden></button>
             <button class="rbtn tiny" id="pv-park" data-pr-park="${PRVIEW}"
               title="Close this pull request's sessions and free their memory. The card stays, and opening it resumes each conversation where it stopped.">Park</button>
             <button class="rbtn tiny" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
