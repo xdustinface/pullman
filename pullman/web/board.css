@@ -765,8 +765,8 @@ button { font: inherit; color: inherit; }
 .runner { position: fixed; inset: 0; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
 .runnerbar { display: flex; align-items: center; gap: 14px; padding: 11px 18px; background: var(--surf); border-bottom: 1px solid var(--line); }
 /* Tabs and buttons never wrap their text. Whole pieces move to a second row instead. */
-#runner > .runnerbar { flex-wrap: wrap; row-gap: 10px; }
-#runner > .runnerbar > * { flex-shrink: 0; white-space: nowrap; }
+#runner > .runnerbar, #prview > .runnerbar { flex-wrap: wrap; row-gap: 10px; }
+#runner > .runnerbar > *, #prview > .runnerbar > * { flex-shrink: 0; white-space: nowrap; }
 /* The buttons move as one group, so a narrow window drops them to a row of their own. */
 .racts { display: flex; align-items: center; gap: 14px; margin-left: auto; }
 .runnerbar > b { font-family: var(--disp); font-size: 23px; font-weight: 700; }
