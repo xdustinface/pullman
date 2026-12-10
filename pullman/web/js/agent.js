@@ -350,14 +350,18 @@ function agentResolved(r) {
   return `<div class="agdone"><span class="v">Asked</span>${esc(r.title)}: <b>${esc(word)}</b></div>`;
 }
 
-/* Whether the message at `i` of `items` is a report to the reader. A short single
-   paragraph said just before a step is a note on the work instead. Codex names its
-   final answer. */
+/* Whether a message is shaped like a note: a short single paragraph. Codex names its
+   final answer, which is never a note. */
+function agentNoteShaped(it) {
+  const text = String(it.text || "").trim();
+  return it.phase !== "final_answer" && !text.includes("\n") && text.length <= AGENT_NOTE_MAX;
+}
+
+/* Whether the message at `i` of `items` is a report to the reader. A message shaped
+   like a note and said just before a step is a note on the work instead. */
 function agentIsReport(items, i) {
   const it = items[i];
-  if (it.live || it.phase === "final_answer") return true;
-  const text = String(it.text || "").trim();
-  if (text.includes("\n") || text.length > AGENT_NOTE_MAX) return true;
+  if (it.live || !agentNoteShaped(it)) return true;
   const next = items[i + 1];
   return !next || next.t !== "tool";
 }
