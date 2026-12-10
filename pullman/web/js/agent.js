@@ -370,8 +370,8 @@ function agentSpan(parts) {
 }
 
 /* The work between two reports as one line: how long it took, what it did, and when.
-   Open, its notes and steps follow. `last` marks a turn's last stretch, which stays
-   open while the turn runs. */
+   Open, its notes and steps follow. `last` marks a stretch nothing follows yet, which
+   stays open while the turn runs. */
 function agentWorkHTML(parts, t, m, last) {
   const live = t.status === "running";
   const tools = parts.filter(p => p.t === "tool");
@@ -436,8 +436,8 @@ function agentTurnBody(t, m, spec) {
     } else if (it.t === "user") chunks.push(agentUserHTML(it, spec));
     else if (it.t === "note") chunks.push(`<div class="agquiet ${esc(it.level || "")}">${mdInline(it.text)}</div>`);
   });
-  const lastWork = chunks.filter(Array.isArray).pop();
-  return chunks.map(c => (Array.isArray(c) ? agentWorkHTML(c, t, m, c === lastWork) : c)).join("");
+  const tail = chunks[chunks.length - 1];
+  return chunks.map(c => (Array.isArray(c) ? agentWorkHTML(c, t, m, c === tail) : c)).join("");
 }
 
 /* What a turn cost, or how much of the plan's shortest limit it used, for the turn's line. */

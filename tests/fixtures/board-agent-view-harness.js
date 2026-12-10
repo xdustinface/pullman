@@ -219,6 +219,17 @@ check("Codex's commentary follows the same rule, and its final answer is always 
   && text(open()).includes(`Codex ${fmtClock(5100)} The tests pass.`) && text(open()).includes(`Codex ${fmtClock(5200)} All done.`)
   && text(open()).includes("Ran a command, 1 note"), text(open()));
 
+SEQ = 0;
+v = mount("claude", [
+  E("state", { state: "working" }),
+  E("turn.start", { turn: "w", at: 6000 }),
+  E("message", { turn: "w", item: "uw", role: "user", text: "Go", at: 6000 }),
+  ...step("w", "s1", "make a", 6010),
+  said("w", "r1", "Two lines.\nSecond.", 6100),
+]);
+check("work above a report in a running turn has ended", stretch("s1")[1] === "0"
+  && text(open()).includes(`› Worked 1m Ran a command ${fmtClock(6010)} to ${fmtClock(6070)}`) && !text(open()).includes("to now"), text(open()));
+
 // --- a turn read back from history ----------------------------------------------
 SEQ = 0;
 const history = [
