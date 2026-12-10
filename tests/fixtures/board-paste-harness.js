@@ -13,6 +13,7 @@ function check(name, cond, detail) {
 let toasts = [];
 let uploads = [];
 let boardPaths = [];
+let termPastes = [];
 toast = msg => { toasts.push(msg); };
 const later = () => new Promise(r => setTimeout(r, 5));
 
@@ -24,6 +25,10 @@ fetch = async (url, opts) => {
   if (url.startsWith("/api/drop")) {
     uploads.push(opts.body);
     return { ok: true, json: async () => ({ path: "/drops/" + opts.body.name }) };
+  }
+  if (url.startsWith("/api/term/paste")) {
+    termPastes.push(JSON.parse(opts.body));
+    return { ok: true, json: async () => ({ ok: true }) };
   }
   throw new Error("unexpected fetch " + url);
 };
@@ -102,6 +107,27 @@ async function paste(dt, pasted = true) {
   const words = { dataTransfer: { types: ["text/plain"] }, prevented: false, preventDefault() { words.prevented = true; } };
   refuseStrayFile(words);
   check("dragged text is left to the page", !words.prevented);
+
+  // The session box outlives each terminal mounted in it.
+  Terminal = function () {
+    return { options: {}, parser: { registerOscHandler() {} }, loadAddon() {}, registerLinkProvider() {},
+      open() {}, onData() {}, attachCustomKeyEventHandler() {}, dispose() {}, focus() {} };
+  };
+  fillTermHistory = async () => {};
+  attachTermStream = () => {};
+  for (const session of ["main", "review", "main"]) mountTerminal(session);
+  const term = el("pv-term");
+  term.dispatchEvent({ type: "paste", clipboardData: { getData: () => "typed text", files: [] },
+    preventDefault() {}, stopPropagation() {} });
+  await later();
+  check("text pasted into a remounted terminal is sent once",
+    termPastes.length === 1 && termPastes[0].session === "main" && termPastes[0].text === "typed text",
+    JSON.stringify(termPastes));
+  termPastes = [];
+  await dropOn(term);
+  await later();
+  check("a file dropped on a remounted terminal types its path once",
+    termPastes.length === 1 && termPastes[0].text === "'/Users/me/notes one.txt' ", JSON.stringify(termPastes));
 
   process.exit(fails ? 1 : 0);
 })();
