@@ -420,6 +420,67 @@ if opened != ["rocket-work-abc", "rocket-pr-2"]:
     raise SystemExit("a session zmx holds no longer attaches: " + repr(opened))
 print("ok")'
 
+# A board restarted in place holds no pty until the page's stream is back.
+probe "a key typed before any view attached reaches a live session, and only a live one" '
+import base64, types
+from pullman import account_moves, backends, server
+from pullman.actions.common import ActionError
+
+class Term:
+    def __init__(self): self.wrote = []
+    def live_edge(self): return 1
+    def write(self, data): self.wrote.append(data)
+class Terms:
+    def __init__(self): self.live, self.opened = {}, []
+    def get(self, name): return self.live.get(name)
+    def open(self, name, argv, size, strip_mouse):
+        self.opened.append(argv)
+        self.live[name] = Term()
+        return self.live[name]
+class Engine:
+    there, asked = True, 0
+    def available(self): return True
+    def exists(self, name):
+        Engine.asked += 1
+        return Engine.there
+    def preferred_size(self): return (80, 24)
+    def attach_argv(self, name): return ["zmx", "attach", name]
+class Drivers:
+    def running(self, name): return None
+backends.current = lambda: Engine()
+terms, said = Terms(), []
+me = types.SimpleNamespace(server=types.SimpleNamespace(terminals=terms, drivers=Drivers()))
+for name in ("_wanted_session", "_attached_terminal", "_input_terminal"):
+    setattr(me, name, types.MethodType(getattr(server.BoardHandler, name), me))
+me._json = lambda status, body: said.append(body)
+def key(session, text):
+    data = base64.b64encode(text.encode()).decode()
+    server.BoardHandler._term_input(me, {"session": session, "data": data})
+def refused(session):
+    try:
+        key(session, "x")
+    except ActionError as exc:
+        return exc.status == 409 and not terms.opened
+    return False
+
+Engine.there = False
+if not refused("rocket-pr-1"):
+    raise SystemExit("a session that is not there was attached, which creates a bare shell")
+Engine.there = True
+account_moves.claim("rocket-pr-1")
+if not refused("rocket-pr-1"):
+    raise SystemExit("a session being moved was attached under the move")
+account_moves.release("rocket-pr-1")
+
+key("rocket-pr-1", "a")
+if terms.opened != [["zmx", "attach", "rocket-pr-1"]] or terms.live["rocket-pr-1"].wrote != [b"a"]:
+    raise SystemExit("the key did not reach the session: " + repr((terms.opened, said)))
+asked = Engine.asked
+key("rocket-pr-1", "b")
+if len(terms.opened) != 1 or Engine.asked != asked or terms.live["rocket-pr-1"].wrote != [b"a", b"b"]:
+    raise SystemExit("an open terminal was looked up or attached again")
+print("ok")'
+
 section "a pinned card's session is never reclaimed, and no count ever kills"
 
 # Both reap rules, closed pull request and TTL, spare a pinned card, and the

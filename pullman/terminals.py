@@ -56,6 +56,9 @@ TRANSCRIPT_MAX_BYTES = 32 * 1024 * 1024
 _ERASE_DISPLAY = re.compile(rb"\x1b\[[0-3]?J")
 # Counts PTYs in this process, so a resume cursor can be matched to the buffer it came from.
 _EPOCH = 0
+# Sets this process's PTYs apart from an earlier one's. A board restarted in place keeps
+# its pid and counts from zero again, while pages still hold cursors from before.
+_BOOT = os.urandom(4).hex()
 # Mouse-reporting modes. While one is on, a drag goes to the program instead of selecting text.
 MOUSE_MODES = frozenset({b"1000", b"1001", b"1002", b"1003", b"1005", b"1006", b"1015", b"1016"})
 # A trailing fragment that could still grow into a mode escape. It is held back, so an escape
@@ -147,7 +150,7 @@ class Terminal:
         # trusted, or a reconnect would skip everything this pty holds.
         global _EPOCH
         _EPOCH += 1
-        self.epoch = f"{_EPOCH:x}"
+        self.epoch = f"{_BOOT}-{_EPOCH:x}"
         # The size last applied, so an unchanged one is not re-sent. It is per pty, so a reconnect
         # to a new pty applies the same size again.
         self.size: tuple[int, int] | None = None

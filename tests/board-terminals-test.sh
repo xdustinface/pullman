@@ -834,7 +834,8 @@ finally:
 section "a resume cursor is only believed in the pty that issued it"
 
 # An offset from another pty is refused rather than read as already up to date.
-probe "two terminals do not share a cursor space" '
+probe "two terminals do not share a cursor space, in this process or the next" '
+import subprocess, sys
 from pullman import terminals
 
 a = terminals.Terminal("a", ["python3", "-c", "import time; time.sleep(5)"])
@@ -842,6 +843,11 @@ b = terminals.Terminal("b", ["python3", "-c", "import time; time.sleep(5)"])
 try:
     if a.epoch == b.epoch:
         raise SystemExit("both terminals claim the same cursor space")
+    # A board restarted in place counts its terminals from zero again.
+    first = "from pullman import terminals; t = terminals.Terminal(*" + repr(("a", ["true"])) + "); print(t.epoch); t.close()"
+    other = subprocess.run([sys.executable, "-c", first], capture_output=True, text=True).stdout.strip()
+    if not other or other == a.epoch:
+        raise SystemExit("the first terminal of another process shares this one: " + repr(other))
     print("ok")
 finally:
     a.close()
