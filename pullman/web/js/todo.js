@@ -17,12 +17,14 @@ function modelName(id) {
 }
 
 // The empty value means the installed agent's default on the board and "the board's default"
-// on a card. It is the first option in both.
+// on a card. It is the first option in both, ahead of each agent's models under its name.
 function modelOptions(selected, emptyLabel) {
-  const opts = [{ id: "", label: emptyLabel }].concat(boardModels());
-  return opts.map(m =>
-    `<option value="${esc(m.id)}"${m.id === (selected || "") ? " selected" : ""}>${esc(m.label)}</option>`
-  ).join("");
+  const option = m =>
+    `<option value="${esc(m.id)}"${m.id === (selected || "") ? " selected" : ""}>${esc(m.label)}</option>`;
+  const groups = new Map();
+  for (const m of boardModels()) groups.set(m.agent, (groups.get(m.agent) || "") + option(m));
+  return option({ id: "", label: emptyLabel }) + [...groups].map(([agent, opts]) =>
+    `<optgroup label="${esc((AGENT_SPECS[agent] || {}).name || agent)}">${opts}</optgroup>`).join("");
 }
 
 // The board settings with a change in flight and the value asked for, so a poll

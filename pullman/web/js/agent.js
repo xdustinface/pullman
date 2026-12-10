@@ -641,13 +641,12 @@ function mountAgentSession(session) {
 }
 
 /* The models the view's picker offers for `agent`, as `[value, label]`. The empty value
-   is the agent's own default, and the session's model is offered even when the board's
-   list lacks it. */
+   is the agent's own default, which the board's list names by the agent's id. The session's
+   model is offered even when the board's list lacks it. */
 function agentModels(agent, model) {
-  const codex = id => id === "codex" || id.startsWith("codex:");
-  const listed = ((STATE && STATE.settings && STATE.settings.models) || [])
-    .filter(c => codex(c.id) === (agent === "codex")).map(c => [c.id, c.label]);
-  if (model && !listed.some(([id]) => id === model)) listed.push([model, model]);
+  const own = agent === "codex" ? "codex" : "claude";
+  const listed = boardModels().filter(c => c.agent === own && c.id !== own).map(c => [c.id, c.label]);
+  if (model && model !== own && !listed.some(([id]) => id === model)) listed.push([model, model]);
   return [["", `${(AGENT_SPECS[agent] || AGENT_SPECS.claude).name} default`], ...listed];
 }
 
