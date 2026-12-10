@@ -1072,6 +1072,10 @@ class BoardHandler(BaseHTTPRequestHandler):
             if backends.current().exists(name):
                 break
             time.sleep(0.2)
+        # zmx would create a bare shell under the name, and a session open in both views is
+        # read from its terminal, so that shell would hide the agent view for good.
+        if self.server.drivers.running(name) is not None and not engine.exists(name):
+            raise ActionError("that session runs in the agent view", HTTPStatus.CONFLICT)
         # The browser's last size, so attaching does not resize the pty and force a repaint.
         cols, rows = engine.preferred_size()
         # Mouse-reporting requests are stripped so click-and-drag selects text.
