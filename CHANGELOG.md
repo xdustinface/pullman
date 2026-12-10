@@ -28,6 +28,7 @@ The first release will be 0.1.0. It contains everything below.
 - The agent view fills the session box, and its finished turns sit above the current one in the same scroller, so they show only when you scroll back up.
 - Open in terminal and Open in agent view in the pull request view's top bar, beside the GitHub link, which move a session between the two views on the same conversation.
 - A session opened in or moved to the agent view shows there and in the session lists at once, reading `starting` while its agent starts, rather than after the agent has started. A message sent meanwhile goes out once it runs, and a start that fails says why in the view.
+- Reloading the page on an agent view session shows it in the agent view again. It used to attach a terminal first, which left an empty shell under the session's name that hid the conversation for good.
 - A Claude session that moves to the agent view, or is resumed there, shows the turns it had before, read back from Claude's transcript, as a Codex session already did. Turns read back this way keep the time they ran and how long they took.
 - An account switch moves agent view sessions too. A Claude session in the agent view is restarted on the new account once at rest, or at once when a usage limit cut it off, and resumes the same conversation. A Codex session in the agent view that hits its limit is reported as cut off.
 - The ask session follows Session view in Settings, so it runs in the agent view when that is chosen and moves between the two views like a pull request's session.

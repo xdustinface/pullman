@@ -358,8 +358,10 @@ class Fresh:
     def exists(self, name):
         asked.append(name)
         return len(asked) > gone_for[0]
+class Drivers:
+    def running(self, name): return None
 backends.current = lambda: Fresh()
-me = types.SimpleNamespace(server=types.SimpleNamespace(terminals=Terms()))
+me = types.SimpleNamespace(server=types.SimpleNamespace(terminals=Terms(), drivers=Drivers()))
 attach = lambda: server.BoardHandler._attached_terminal(me, "rocket-pr-1", Engine())
 
 attach()
@@ -378,6 +380,44 @@ attach()
 if len(opened) != 3:
     raise SystemExit("a move that never brings the session back held the view forever")
 account_moves.release("rocket-pr-1")
+print("ok")'
+
+probe "a view never attaches a terminal over a session the agent view runs" '
+import types
+from pullman import server
+from pullman.actions.common import ActionError
+
+opened = []
+class Terms:
+    def open(self, name, argv, size, strip_mouse):
+        opened.append(name)
+        return "term"
+held, driven = set(), {"rocket-work-abc"}
+class Engine:
+    def preferred_size(self): return (80, 24)
+    def attach_argv(self, name): return ["zmx", "attach", name]
+    def exists(self, name): return name in held
+class Drivers:
+    def running(self, name): return "driver" if name in driven else None
+me = types.SimpleNamespace(server=types.SimpleNamespace(terminals=Terms(), drivers=Drivers()))
+attach = lambda name: server.BoardHandler._attached_terminal(me, name, Engine())
+
+try:
+    attach("rocket-work-abc")
+    raise SystemExit("an attach would have zmx create a bare shell over an agent session")
+except ActionError as exc:
+    if exc.status != 409:
+        raise SystemExit(f"the refusal answers {exc.status}, not a conflict")
+if opened:
+    raise SystemExit("the refused attach still opened a terminal: " + repr(opened))
+
+# A driven session that also has a terminal, and a plain terminal session, still attach.
+held.add("rocket-work-abc")
+attach("rocket-work-abc")
+held.add("rocket-pr-2")
+attach("rocket-pr-2")
+if opened != ["rocket-work-abc", "rocket-pr-2"]:
+    raise SystemExit("a session zmx holds no longer attaches: " + repr(opened))
 print("ok")'
 
 section "a pinned card's session is never reclaimed, and no count ever kills"
