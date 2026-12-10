@@ -168,6 +168,14 @@ agentEvents([
 check("a finished subagent folds to one line with its step count", !/k-agent open/.test(open()) && text(open()).includes("Review the change 2 tools"), text(open()));
 agentAct("fold", { key: "ag", open: "0" });
 check("an opened subagent gives its answer", open().includes("Its answer") && open().includes("<code>docs</code>"), open());
+agentEvents([
+  E("tool.start", { turn: "s", item: "ag2", kind: "agent", title: "Push the change" }),
+  E("tool.start", { turn: "s", item: "k3", parent: "ag2", kind: "command", title: "git push", cwd: "/w" }),
+  E("approval.request", { request: "rs", turn: "s", item: "k3", kind: "command", title: "git push", cwd: "/w", choices: ["accept", "decline"] }),
+  E("approval.resolved", { request: "rs", decision: "accept" }),
+]);
+check("a settled approval for a subagent's step shows as that step alone",
+  text(open()).includes("Ran git push") && !text(open()).includes("Asked git push"), text(open()));
 
 // --- the request bar -------------------------------------------------------------
 const question = { id: "q1", header: "Timeout", question: "30s or 20s?", other: true, secret: false,

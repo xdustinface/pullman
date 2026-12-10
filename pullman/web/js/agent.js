@@ -362,7 +362,7 @@ function agentTurnBody(t, m, spec) {
     if (it.t === "tool") { run.push(it); continue; }
     if (it.t === "req") {
       const r = m.reqs[it.request];
-      const tool = t.items.find(i => i.t === "tool" && i.asked === it.request);
+      const tool = t.items.flatMap(i => (i.t === "tool" ? [i, ...i.sub] : [])).find(tl => tl.asked === it.request);
       if (r.decision !== undefined && tool) continue;
       flush(false);
       out.push(r.decision === undefined
