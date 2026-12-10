@@ -95,7 +95,8 @@ def codex_models() -> list[tuple[str, str]]:
     """Returns the Codex models its catalog lists, as model values and labels.
 
     Read from Codex's own cache of the catalog, so the list follows Codex without a board
-    release. An unreadable cache offers only Codex's default.
+    release. An unreadable cache offers only Codex's default. A cache a newer Codex wrote
+    offers only the models the launched CLI ships.
     """
     return _cached("codex_models", _read_codex_models)
 
@@ -109,19 +110,37 @@ def _read_codex_models() -> list[tuple[str, str]]:
         return []
     written_by = _version(str(catalog.get("client_version") or ""))
     running = _codex_version()
+    shipped = None
     if written_by and running and written_by > running:
         # A newer Codex on this machine (the desktop app, its background server) wrote the
         # catalog. Its new models are refused for the older CLI the board launches.
-        return []
+        shipped = _ask_codex(("debug", "models", "--bundled"), _slugs)
+        if shipped is None:
+            return []
     models = catalog.get("models")
     found = []
     for entry in models if isinstance(models, list) else []:
         if not isinstance(entry, dict) or entry.get("visibility") != "list":
             continue
         slug = entry.get("slug")
-        if isinstance(slug, str) and CODEX_MODEL_RE.fullmatch(slug):
+        if not isinstance(slug, str) or not CODEX_MODEL_RE.fullmatch(slug):
+            continue
+        if shipped is None or slug in shipped:
             found.append((CODEX_PREFIX + slug, str(entry.get("display_name") or slug)))
     return found
+
+
+def _slugs(text: str) -> frozenset[str] | None:
+    """Returns the slug of every model in a Codex catalog, or None when `text` is not one."""
+    catalog = json.loads(text)
+    models = catalog.get("models") if isinstance(catalog, dict) else None
+    if not isinstance(models, list):
+        return None
+    return frozenset(
+        entry["slug"]
+        for entry in models
+        if isinstance(entry, dict) and isinstance(entry.get("slug"), str)
+    )
 
 
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")

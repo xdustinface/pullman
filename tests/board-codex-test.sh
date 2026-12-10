@@ -95,17 +95,32 @@ if neither != (list(settings.MODELS), "Claude default"):
     raise SystemExit("with neither found, the board stopped offering Claude: " + repr(neither))
 bin_dir = home / "bin"
 bin_dir.mkdir()
-cli = bin_dir / "codex-cli"
-cli.write_text("#!/bin/sh\necho codex-cli 0.162.0\n")
-cli.chmod(0o755)
-def catalog_from(client):
+shipped = bin_dir / "shipped.json"
+shipped.write_text(json.dumps({"models": [{"slug": "gpt-6-luna"}, {"slug": "gpt-reserve"}, {"slug": "gpt-5-old"}]}))
+def fake_cli(name, asked_for_shipped=":"):
+    """A Codex 0.162.0 that runs `asked_for_shipped` when asked for the catalog it ships."""
+    cli = bin_dir / name
+    cli.write_text("#!/bin/sh\nif [ \"$*\" = \"debug models --bundled\" ]; then " + asked_for_shipped + "; fi\n"
+        "echo codex-cli 0.162.0\n")
+    cli.chmod(0o755)
+    return str(cli)
+knows, fails, junk = (fake_cli("knows", "cat " + str(shipped) + "; exit 0"),
+    fake_cli("fails", "cat " + str(shipped) + "; exit 2"), fake_cli("junk"))
+def catalog_from(client, cli):
     (agents.CODEX_HOME / "models_cache.json").write_text(json.dumps({"client_version": client, "models": [
-        {"slug": "gpt-6-luna", "display_name": "GPT-6-Luna", "visibility": "list"}]}))
-    return offered("python3", str(cli))[0][-1]
-if catalog_from("0.174.0") != "codex":
-    raise SystemExit("a catalog a newer Codex wrote offered models the installed CLI cannot run")
-if catalog_from("0.162.0") != "codex:gpt-6-luna" or catalog_from("0.150.1") != "codex:gpt-6-luna":
-    raise SystemExit("a catalog the installed CLI can run was dropped")
+        {"slug": "gpt-6-luna", "display_name": "GPT-6-Luna", "visibility": "list"},
+        {"slug": "gpt-7-nova", "display_name": "GPT-7-Nova", "visibility": "list"},
+        {"slug": "gpt-reserve", "display_name": "Hidden", "visibility": "hide"}]}))
+    return offered("python3", cli)[0][len(settings.MODELS):]
+if catalog_from("0.174.0", knows) != ["codex", "codex:gpt-6-luna"]:
+    raise SystemExit("a catalog a newer Codex wrote should offer the models the installed CLI ships: "
+        + repr(catalog_from("0.174.0", knows)))
+for cli in (fails, junk):
+    if catalog_from("0.174.0", cli) != ["codex"]:
+        raise SystemExit("a catalog a newer Codex wrote offered models the installed CLI may not run: " + cli)
+for client in ("0.162.0", "0.150.1"):
+    if catalog_from(client, junk) != ["codex", "codex:gpt-6-luna", "codex:gpt-7-nova"]:
+        raise SystemExit("a catalog the installed CLI can run was cut: " + client)
 (agents.CODEX_HOME / "models_cache.json").write_text("not json")
 agents.adopt("python3", "python3")
 if [c["id"] for c in settings.model_choices()][-1] != "codex":
