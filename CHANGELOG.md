@@ -52,6 +52,7 @@ The first release will be 0.1.0. It contains everything below.
 - A contract for outside tools in `docs/contract.md`: run records, `board.lock`, `POST /api/session`, session names and environment, and the `pullman` subcommands with their exit codes.
 - `pullman restart` restarts a running board in place, on its launch code or with `--from` on a worktree's Pullman, keeping its URL and its app window. `scripts/run-board.sh` uses it to run a Pullman pull request on Pullman's own board from the Run button.
 - Dropping or pasting a file onto the new work prompt, a session's terminal or the agent view's message box types the file's path there. In the desktop app the window no longer takes the drop before the page sees it.
+- A run started from a pull request says once that it reached its device or why it failed, and the pull request view's Run button reads Stop while that pull request runs on the picked device. A board that is briefly unreachable, as while it restarts in place, reads as reconnecting rather than as down, and keys typed into a session meanwhile arrive once it is back.
 
 ### Security
 

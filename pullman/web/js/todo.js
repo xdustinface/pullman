@@ -575,8 +575,8 @@ async function reallyDismissPR(key) {
   }
 }
 
-async function stopRun() {
-  const platform = RUNNER_DEV;
+async function stopRun(lane) {
+  const platform = lane || RUNNER_DEV;
   toast(`stopping the ${runLabel(platform)} run…`);
   try {
     const res = await fetch("/api/run/stop", {

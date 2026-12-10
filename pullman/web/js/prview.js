@@ -201,6 +201,24 @@ function deviceLane(id) {
     || deviceLanes()[0] || "";
 }
 
+/* The live run of the open pull request on the picked device's lane, or null. */
+function prViewRun() {
+  const picked = (el("pv-device") || {}).value;
+  if (!picked || !PRVIEW) return null;
+  const lane = deviceLane(picked);
+  return appRuns().find(r => r.live && r.platform === lane && String(r.pr) === String(PRVIEW)) || null;
+}
+
+/* The pull request's Run button stops its own live run, which only the runner could. */
+function paintPRViewRun() {
+  const button = el("pv-devrun");
+  if (!button) return;
+  const run = prViewRun();
+  button.textContent = run ? "Stop" : "Run";
+  button.classList.toggle("stop", !!run);
+  button.title = run ? `${run.step || run.phase}. Stops the run on ${runLabel(run.platform)}` : "";
+}
+
 /* The confirmed click runs the merge command in its own session and opens the
    view on it, because it narrates and can ask. A double click can arrive as both a
    click and a `dblclick`, so the later of two within a few seconds is dropped. */
@@ -1458,6 +1476,7 @@ function renderPRView() {
       if (offered(want)) pvSel.value = want;
     }
   }
+  paintPRViewRun();
   const mergeB = el("pv-merge");
   if (mergeB) {
     mergeB.hidden = !feature("merge");

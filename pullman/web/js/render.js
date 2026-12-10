@@ -51,6 +51,18 @@ function connection(ok, message, tone) {
   if (STATE) renderBand();
 }
 
+/* How long the board may go unanswered before it reads as down. A board restarting
+   in place is back sooner. */
+const BOARD_OUTAGE_GRACE_MS = 6000;
+// When the first unanswered request was sent, or 0 while the board answers.
+let BOARD_OUT_SINCE = 0;
+
+function boardUnreachable(asked) {
+  if (!BOARD_OUT_SINCE) BOARD_OUT_SINCE = asked;
+  if (Date.now() - BOARD_OUT_SINCE < BOARD_OUTAGE_GRACE_MS) connection(false, "reconnecting…", "");
+  else connection(false, "the board is not answering. Is it still running?", "bad");
+}
+
 async function poll() {
   if (FIXTURE) {
     STATE = FIXTURE_STATE;
@@ -65,7 +77,15 @@ async function poll() {
     refreshWorkflow();
     const headers = {};
     if (ETAG) headers["If-None-Match"] = ETAG;
-    const res = await fetchWithin("/api/state", { headers, cache: "no-store" }, POLL_TIMEOUT_MS);
+    const asked = Date.now();
+    let res;
+    try {
+      res = await fetchWithin("/api/state", { headers, cache: "no-store" }, POLL_TIMEOUT_MS);
+    } catch (err) {
+      boardUnreachable(asked);
+      return;
+    }
+    BOARD_OUT_SINCE = 0;
     if (res.status === 304) { settleRemovals(seq); connection(true, "up to date", ""); return; }
     if (res.status === 401) {
       connection(false, "wrong or missing token. Reopen the URL the board printed.", "bad");
@@ -89,6 +109,7 @@ async function poll() {
       }
     }
     connection(true, "live", "");
+    settleRun();
     // Nothing the deck draws has moved, so only the freshness chips repaint. A
     // full repaint still runs every few seconds, for what the hash cannot see,
     // such as an age crossing a threshold.

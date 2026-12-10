@@ -359,6 +359,8 @@ document.addEventListener("click", ev => {
   }
   const pvRun = ev.target.closest("[data-pv-devrun]");
   if (pvRun) {
+    const running = prViewRun();
+    if (running) { stopRun(running.platform); return; }
     // Read the PR before closing, which clears it.
     const number = PRVIEW;
     const picked = (el("pv-device") || {}).value;
