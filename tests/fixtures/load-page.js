@@ -92,6 +92,11 @@ class FakeElement {
   click() { this.dispatchEvent({ type: "click", target: this }); }
   select() {}
   setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }
+  setRangeText(text, start, end) {
+    const value = this.value || "";
+    this.value = value.slice(0, start) + text + value.slice(end);
+    this.selectionStart = this.selectionEnd = start + text.length;
+  }
   scrollIntoView() {}
   scrollTo() {}
   getBoundingClientRect() { return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }; }

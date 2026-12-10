@@ -19,6 +19,9 @@ const WHEEL_LINE_CAP = 12;
 let TERM_WANTS_MOUSE = false;
 let TERM_SESSION = null;
 let TERM_OBSERVER = null;
+// Takes the terminal's listeners off its box again. The box outlives the terminal,
+// so a listener left on it would answer for the next session as well.
+let TERM_UNMOUNT = [];
 // The last size announced, so an unchanged one is not re-sent. Cleared on
 // reconnect, since a fresh pty needs telling again.
 let TERM_SENT_ROWS = 0;
@@ -220,13 +223,17 @@ function mountTerminal(session, force) {
     return true;
   });
   TERM.open(host);
+  const onHost = (type, fn, opts) => {
+    host.addEventListener(type, fn, opts);
+    TERM_UNMOUNT.push(() => host.removeEventListener(type, fn, opts));
+  };
 
   /* The wheel, for a program drawing on the alternate screen. There it would send
      arrow keys and walk the prompt history, so the board sends page keys instead.
      Mouse reporting would also take every drag and click, and with it text selection. */
   let wheelTravel = 0;
   let wheelSpentAt = 0;
-  host.addEventListener("wheel", ev => {
+  onHost("wheel", ev => {
     if (TERM_SESSION !== session || !TERM) return;
     const buffer = TERM.buffer && TERM.buffer.active;
     if (!buffer || buffer.type !== "alternate") return;
@@ -275,7 +282,7 @@ function mountTerminal(session, force) {
 
   // Taken from the paste event, which needs no clipboard permission, and sent as
   // one bracketed paste so newlines do not submit.
-  host.addEventListener("paste", (ev) => {
+  onHost("paste", (ev) => {
     const text = ev.clipboardData ? ev.clipboardData.getData("text") : "";
     ev.preventDefault();
     ev.stopPropagation();
@@ -302,7 +309,7 @@ function mountTerminal(session, force) {
   }
 
   // Dropping a file types its path into the session.
-  mountPathTarget(host, text => { if (TERM_SESSION === session) sendPaste(session, text); });
+  TERM_UNMOUNT.push(mountPathTarget(host, text => { if (TERM_SESSION === session) sendPaste(session, text); }));
 
   // Everything typed goes straight through, so Ctrl-C interrupts Claude rather than
   // copying.
@@ -674,17 +681,31 @@ async function sendPaste(session, text) {
 
 /* Dropping or pasting a file types its path, the form Claude Code reads. A
    browser hides a dropped file's path, so the bytes go to the board, which writes
-   a copy and answers with its path. A drag naming a path uses it as-is. */
+   a copy and answers with its path. A drag naming a path uses it as-is. Returns
+   a function that stops `node` taking them. */
 function mountPathTarget(node, deliver) {
   const stop = ev => { ev.preventDefault(); ev.stopPropagation(); };
-  node.addEventListener("dragover", ev => { stop(ev); ev.dataTransfer.dropEffect = "copy"; });
-  node.addEventListener("drop", ev => { stop(ev); handOffFiles(ev.dataTransfer, deliver); });
-  node.addEventListener("paste", ev => {
-    // A text paste is the browser's to handle.
-    if (!ev.clipboardData || !(ev.clipboardData.files || []).length) return;
-    stop(ev);
-    handOffFiles(ev.clipboardData, deliver, true);
-  });
+  const listeners = {
+    dragover: ev => { stop(ev); ev.dataTransfer.dropEffect = "copy"; },
+    drop: ev => { stop(ev); handOffFiles(ev.dataTransfer, deliver); },
+    paste: ev => {
+      // A text paste is the browser's to handle.
+      if (!ev.clipboardData || !(ev.clipboardData.files || []).length) return;
+      stop(ev);
+      handOffFiles(ev.clipboardData, deliver, true);
+    },
+  };
+  for (const [type, fn] of Object.entries(listeners)) node.addEventListener(type, fn);
+  return () => { for (const [type, fn] of Object.entries(listeners)) node.removeEventListener(type, fn); };
+}
+
+/* Refuses a file dragged over anything but a path target, whose own listeners
+   stop the event before it gets here. The window would otherwise leave the board
+   to show the dropped file. */
+function refuseStrayFile(ev) {
+  if (!ev.dataTransfer || !Array.from(ev.dataTransfer.types || []).includes("Files")) return;
+  ev.preventDefault();
+  ev.dataTransfer.dropEffect = "none";
 }
 
 async function handOffFiles(dt, deliver, pasted) {
@@ -842,6 +863,7 @@ function closeTerminal() {
   // reports need the session name.
   const closing = TERM_SESSION;
   if (TERM_OBSERVER) { TERM_OBSERVER.disconnect(); TERM_OBSERVER = null; }
+  TERM_UNMOUNT.splice(0).forEach(undo => undo());
   if (TERM_STREAM) { TERM_STREAM.close(); TERM_STREAM = null; }
   if (TERM) { TERM.dispose(); TERM = null; }
   TERM_FIT = null;

@@ -13,6 +13,7 @@ function check(name, cond, detail) {
 let toasts = [];
 let uploads = [];
 let boardPaths = [];
+let termPastes = [];
 toast = msg => { toasts.push(msg); };
 const later = () => new Promise(r => setTimeout(r, 5));
 
@@ -24,6 +25,10 @@ fetch = async (url, opts) => {
   if (url.startsWith("/api/drop")) {
     uploads.push(opts.body);
     return { ok: true, json: async () => ({ path: "/drops/" + opts.body.name }) };
+  }
+  if (url.startsWith("/api/term/paste")) {
+    termPastes.push(JSON.parse(opts.body));
+    return { ok: true, json: async () => ({ ok: true }) };
   }
   throw new Error("unexpected fetch " + url);
 };
@@ -68,6 +73,61 @@ async function paste(dt, pasted = true) {
   toasts = []; uploads = [];
   got = await paste(pasteData([]));
   check("a paste with no file in it says so", got.length === 0 && toasts.length === 1, JSON.stringify(toasts));
+
+  // A drop goes through the listeners `mountPathTarget` puts on the box.
+  const box = document.createElement("div");
+  const typed = [];
+  const unmount = mountPathTarget(box, text => typed.push(text));
+  const dropOn = async (node, type = "drop") => {
+    const ev = {
+      type, prevented: false, stopped: false,
+      dataTransfer: Object.assign(pasteData([], "file:///Users/me/notes%20one.txt"), { types: ["Files"] }),
+      preventDefault() { ev.prevented = true; }, stopPropagation() { ev.stopped = true; },
+    };
+    node.dispatchEvent(ev);
+    await later();
+    return ev;
+  };
+  let ev = await dropOn(box);
+  check("a file dropped on a path target types its quoted path once",
+    typed.length === 1 && typed[0] === "'/Users/me/notes one.txt' ", JSON.stringify(typed));
+  check("and the drop stays with the target", ev.prevented && ev.stopped);
+  ev = await dropOn(box, "dragover");
+  check("a file dragged over a path target is offered as a copy",
+    ev.prevented && ev.dataTransfer.dropEffect === "copy", ev.dataTransfer.dropEffect);
+
+  unmount();
+  ev = await dropOn(box);
+  check("an unmounted path target takes no more drops", typed.length === 1 && !ev.prevented, JSON.stringify(typed));
+
+  const stray = { dataTransfer: { types: ["Files"] }, prevented: false, preventDefault() { stray.prevented = true; } };
+  refuseStrayFile(stray);
+  check("a file dropped beside every target is refused",
+    stray.prevented && stray.dataTransfer.dropEffect === "none", JSON.stringify(stray.dataTransfer));
+  const words = { dataTransfer: { types: ["text/plain"] }, prevented: false, preventDefault() { words.prevented = true; } };
+  refuseStrayFile(words);
+  check("dragged text is left to the page", !words.prevented);
+
+  // The session box outlives each terminal mounted in it.
+  Terminal = function () {
+    return { options: {}, parser: { registerOscHandler() {} }, loadAddon() {}, registerLinkProvider() {},
+      open() {}, onData() {}, attachCustomKeyEventHandler() {}, dispose() {}, focus() {} };
+  };
+  fillTermHistory = async () => {};
+  attachTermStream = () => {};
+  for (const session of ["main", "review", "main"]) mountTerminal(session);
+  const term = el("pv-term");
+  term.dispatchEvent({ type: "paste", clipboardData: { getData: () => "typed text", files: [] },
+    preventDefault() {}, stopPropagation() {} });
+  await later();
+  check("text pasted into a remounted terminal is sent once",
+    termPastes.length === 1 && termPastes[0].session === "main" && termPastes[0].text === "typed text",
+    JSON.stringify(termPastes));
+  termPastes = [];
+  await dropOn(term);
+  await later();
+  check("a file dropped on a remounted terminal types its path once",
+    termPastes.length === 1 && termPastes[0].text === "'/Users/me/notes one.txt' ", JSON.stringify(termPastes));
 
   process.exit(fails ? 1 : 0);
 })();

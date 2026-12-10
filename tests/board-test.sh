@@ -2818,6 +2818,9 @@ fi
 grep -q 'mountPathTarget(el("todo-prompt"), text => insertAtCaret(el("todo-prompt"), text));' "$PAGE_SRC" \
     && pass "the new work prompt box takes pasted and dropped files" \
     || fail "the new work prompt box no longer takes pasted files"
+grep -q 'window.addEventListener(type, refuseStrayFile)' "$PKG/web/js/boot.js" \
+    && pass "a file dropped beside every target does not replace the board" \
+    || fail "a file dropped beside every target is left to the window"
 
 section "a pull request card names its last commit"
 

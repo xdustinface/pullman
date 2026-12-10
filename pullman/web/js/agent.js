@@ -517,6 +517,10 @@ function mountAgentView(host, opts) {
   host.addEventListener("click", agentClick);
   host.addEventListener("keydown", agentFieldKey);
   el("agv-in").addEventListener("input", () => { if (AGENT_VIEW) { AGENT_VIEW.skill = 0; agentRenderSkills(); } });
+  // A file's upload can outlast the view, so its path is typed only while this session still shows.
+  mountPathTarget(el("agv-in"), text => {
+    if (AGENT_VIEW && AGENT_VIEW.session === opts.session) insertAtCaret(el("agv-in"), text);
+  });
   el("agv-model").addEventListener("change", ev => agentAct("model", { value: ev.target.value }));
   el("agv-mode").addEventListener("change", ev => agentAct("mode", { value: ev.target.value }));
   agentEvents(opts.events || []);
