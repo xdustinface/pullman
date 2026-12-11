@@ -1409,6 +1409,9 @@ second = [
     pr(18, comments=(comment("ann", "/self-reviewed " + "a" * 39),)),
     pr(19, comments=(comment("ann", "/self-reviewed", kind="Bot"),), author="ann"),
     pr(20, reviews=(APPROVED, review("me", "APPROVED", OLD)), comments=SAID),
+    pr(21, reviews=(APPROVED, review("me", "CHANGES_REQUESTED")), comments=SAID),
+    pr(22, reviews=(APPROVED, review("me", "CHANGES_REQUESTED", OLD)), comments=SAID),
+    pr(23, reviews=(APPROVED, review("me", "DISMISSED")), comments=SAID),
 ]
 def page(prs, more):
     return {"data": {"viewer": {"login": "me"}, "repository": {"pullRequests": {
@@ -1420,7 +1423,7 @@ SCRIPT="$BOARD/examples/review-self-reviewed.py"
 OUT=$(WORK_PAGES="$WORK/pages" PATH="$WORK/sbin:$PATH" python3 -I "$SCRIPT" --repo a/b --approver manki-review 2>&1 |
 	python3 -c 'import json, sys; [print(e["number"], e["why"]) for e in json.load(sys.stdin)]' 2>&1)
 FLAGGED=$(printf '%s\n' "$OUT" | cut -d' ' -f1 | tr '\n' ' ')
-if [ "$FLAGGED" = "20 17 16 15 7 2 1 " ]; then
+if [ "$FLAGGED" = "23 22 20 17 16 15 7 2 1 " ]; then
 	pass "exactly the pull requests approved on their head and self-reviewed for it are named, newest first, across pages"
 else
 	fail "named: $OUT"

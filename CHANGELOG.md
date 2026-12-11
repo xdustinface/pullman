@@ -13,6 +13,7 @@ The first release will be 0.1.0. It contains everything below.
 - A local ops board for one GitHub repo in a single page: build lanes, the pull request queue, worktrees, agent sessions, the pull requests waiting for review, and recently merged and closed pull requests.
 - A Needs you column in the merge queue: every pull request or work session stopped until you act (a converge question, a spent cycle budget, a menu or permission prompt, a plan to approve) and every pull request ready to merge, longest waiting first, each with the one button that answers it.
 - The machine panel folds into one line in the top band, a cell per build lane and its state in words, red when a lane is wedged. Clicking it opens the full panel as a drawer over the board.
+- `examples/review-self-reviewed.py`, a `[review]` command for the To review switch: other people's pull requests a review bot approved and their author self-reviewed, leaving out one you already approved or sent back with changes requested on its head commit.
 - Pull request cards with each check as a strip that unfolds, the last commit, the author when several people have pull requests open, the self-review and converge states, and a Mark ready button for drafts.
 - The lines a pull request adds and removes, in green and red like GitHub's count, on its card and in its view.
 - Buttons on a card that type a configured command into the pull request's session, with `{pr}`, `{base}` and `{branch}` filled in. A button without a command is not shown.
