@@ -332,6 +332,10 @@ class ClaudeSession(Emitter):
             self._interrupted = True
             self._control({"subtype": "interrupt"})
 
+    def background(self) -> None:
+        if self.turn:
+            self._control({"subtype": "background_tasks"})
+
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         if decision not in DECISIONS:
             raise AgentError(f"unknown decision {decision!r}")
@@ -1075,6 +1079,9 @@ class ClaudeDriver:
 
     def interrupt(self) -> None:
         self._call("interrupt")
+
+    def background(self) -> None:
+        self._call("background")
 
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         self._call("approve", request=request, decision=decision, answers=answers)
