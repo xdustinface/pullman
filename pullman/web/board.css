@@ -818,8 +818,8 @@ button { font: inherit; color: inherit; }
 .pvterm .xterm-viewport::-webkit-scrollbar { width: 9px; }
 .pvterm .xterm-viewport::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 5px; }
 /* The agent view, in the session box in place of the terminal. Finished turns are one
-   line each, the open turn shows its reports with the work between them folded, and
-   requests block in a bar at the top. */
+   line each, the open turn hangs its messages and reports on a rail with the work between
+   them folded, and requests block in a bar at the top. */
 .agview { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .agview code { font-family: var(--mono); font-size: .92em; background: var(--surf3); padding: 0 4px; border-radius: 4px; color: var(--ink); }
 .agview .pathlink { text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
@@ -862,13 +862,15 @@ button { font: inherit; color: inherit; }
 .agview .brow .where { grid-column: 2; font-family: var(--mono); font-size: 10.5px; color: var(--faint);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.agturn { border: 1px solid var(--line); border-radius: var(--r); background: var(--surf); margin-bottom: 8px; overflow: hidden; }
+/* `clip` cuts the corners as `hidden` does without making the turn a scroller, so a row's
+   gutter can stay in sight against the transcript's own scroll. */
+.agturn { border: 1px solid var(--line); border-radius: var(--r); background: var(--surf); margin-bottom: 8px; overflow: hidden; overflow: clip; }
 .agturn.cur { border-color: var(--line2); }
 .agturn .trow { display: grid; grid-template-columns: 16px 62px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; width: 100%; padding: 9px 12px;
   border: 0; background: none; text-align: left; cursor: pointer; font: inherit; color: var(--ink); }
 .agturn .trow:hover { background: var(--surf2); }
 .agview .chev { color: var(--faint); font-size: 11px; transition: transform .15s; }
-.agturn.open > .trow .chev, .agwork.open > .agworkh .chev, .agview .grp.open > .grph .chev, .agview .tl.open > .tlh .chev { transform: rotate(90deg); }
+.agturn.open > .trow .chev, .agrow.work.open .agworkh .chev, .agview .grp.open > .grph .chev, .agview .tl.open > .tlh .chev { transform: rotate(90deg); }
 .agturn .trow .n { font-size: 11.5px; color: var(--mut); font-weight: 600; white-space: nowrap; }
 .agturn .trow .n .mono { font-weight: 400; color: var(--faint); font-size: 10.5px; }
 .agturn .trow .what { min-width: 0; }
@@ -876,13 +878,75 @@ button { font: inherit; color: inherit; }
 .agturn .trow .got { display: block; font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agturn .trow .facts { font-family: var(--mono); font-size: 10.5px; color: var(--faint); white-space: nowrap; text-align: right; }
 .agturn .trow .facts .files { display: block; margin-top: 2px; }
-.agturn .tbody { padding: 4px 14px 12px 40px; border-top: 1px solid var(--line); }
-.agturn .tbody > * + * { margin-top: 8px; }
+.agturn .tbody { padding: 14px 18px 4px 38px; border-top: 1px solid var(--line); }
 
-.agview .um { padding: 9px 12px; margin-top: 10px; background: var(--surf); border: 1px solid var(--line); border-radius: var(--r);
-  font-size: 13.5px; line-height: 1.5; color: var(--ink); white-space: pre-wrap; }
-.agview .um .who { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; font-size: 11px; color: var(--faint); }
-.agview .um .who b { color: var(--mut); font-weight: 600; }
+/* The open turn's rail. Each entry is a row: a gutter naming who it is from and when, in
+   the column the turn's line uses for its number, then the rail's mark, then the entry.
+   `--y` and `--lh` are where the entry's first line sits and how tall it is, so the name
+   and the mark line up with it. */
+.agrow { display: grid; grid-template-columns: 52px 12px minmax(0, 1fr); column-gap: 4px; --y: 0px; --lh: 22px; --n: 11px; }
+.agrow > .body { min-width: 0; padding-bottom: 18px; }
+.agrow > .at > span { display: grid; padding-top: var(--y); }
+/* The name, time and mark of a message or a report stay in sight while it scrolls past. */
+.agrow.user > .at > span, .agrow.rep > .at > span, .agrow.user > .rail > span, .agrow.rep > .rail > span { position: sticky; top: 8px; }
+.agrow > .at b { font-size: 11.5px; line-height: var(--lh); font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agrow > .at .mono { margin-top: -3px; font-size: 10.5px; line-height: 14px; color: var(--faint); }
+.agrow > .at .mono:first-child { margin-top: 0; line-height: var(--lh); color: var(--mut); }
+/* Each entry draws its own piece of the rail, from its mark down to the next one. `--n`
+   is how far into the next row that mark sits. */
+.agrow > .rail { position: relative; }
+.agrow > .rail::before { content: ""; position: absolute; z-index: 0; left: 5px; width: 2px; border-radius: 1px;
+  top: calc(var(--y) + var(--lh) / 2); bottom: calc(-1 * var(--n)); background: var(--seg, var(--line2)); }
+.agrow:last-child > .rail::before { display: none; }
+.agrow > .rail > span { position: relative; z-index: 1; display: block; padding-top: var(--y); }
+.agrow > .rail i { display: block; width: 9px; height: 9px; margin: calc((var(--lh) - 9px) / 2) 1.5px; box-sizing: border-box; border-radius: 50%;
+  background: var(--ink2); box-shadow: 0 0 0 3px var(--surf); }
+.agrow:has(+ .agrow.user) { --n: 19px; }
+.agrow:has(+ .agrow.work) { --n: 16px; }
+.agrow:has(+ .agrow.sub) { --n: 13px; }
+.agrow:has(+ .agrow.aside) { --n: 0px; }
+/* Who an entry is from shows as its mark and as the weight of the rail under it: a filled
+   square for the reader, a hollow one for another session, a dot for a report, a ring
+   for work. */
+.agrow.rep { --seg: color-mix(in srgb, var(--ink2) 60%, var(--surf)); }
+.agrow.user { --y: 9px; --lh: 20px; --seg: color-mix(in srgb, var(--accent) 70%, var(--surf)); }
+.agrow.user > .at b { color: var(--accent); }
+.agrow.user > .rail i { border-radius: 2px; background: var(--accent); }
+.agrow.peer { --seg: var(--line2); }
+.agrow.peer > .at b { color: var(--mut); }
+.agrow.peer > .rail i { background: var(--surf); border: 1.5px solid var(--mut); }
+.agrow.work { --y: 7px; --lh: 18px; }
+.agrow.work > .rail::before, .agrow.sub > .rail::before, .agrow.aside > .rail::before { left: 5.5px; width: 1px; }
+.agrow.work > .rail i { width: 7px; height: 7px; margin: calc((var(--lh) - 7px) / 2) 2.5px; background: var(--surf); border: 1px solid var(--faint); }
+.agrow.work.bad > .rail i { background: var(--bad); border-color: var(--bad); }
+.agrow.work.live > .rail i { background: var(--accent); border-color: var(--accent); animation: agbeat 1.6s ease-in-out infinite; }
+@keyframes agbeat { 50% { box-shadow: 0 0 0 3px var(--surf), 0 0 0 6px color-mix(in srgb, var(--accent) 30%, transparent); } }
+.agrow.work > .body { padding-bottom: 10px; }
+.agrow.work.open > .body { padding-bottom: 2px; }
+/* Opened work: its notes and steps hang on the same rail, a step in from the reports. */
+.agrow.sub { --y: 3px; --lh: 20px; }
+.agrow.sub > .rail i { width: 6px; height: 1px; margin: calc((var(--lh) - 1px) / 2) 0 0 6px; border-radius: 0; background: var(--line2); box-shadow: none; }
+.agrow.sub > .body { padding: 0 0 4px 22px; }
+.agrow.sub:not(:has(+ .agrow.sub)) > .body { padding-bottom: 14px; }
+/* A line beside the rail that is no entry: a pause, a request, a notice. */
+.agrow.aside > .rail::before { top: 0; bottom: 0; }
+.agrow.aside > .body { padding-bottom: 14px; }
+.agrow.aside .agquiet, .agrow.aside .agdone { padding-left: 0; }
+.agrow.gap > .rail::before { background: none; border-left: 1px dashed var(--line2); }
+.agrow.gap > .body { font-size: 11px; line-height: 15px; color: var(--faint); }
+.agrow.gap.you > .body { color: var(--warn); }
+
+/* A message sent to the agent: the reader's own, or another session's with only its words. */
+.agview .um { padding: 9px 12px; background: var(--accent-wash); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius: var(--r);
+  font-size: 13.5px; line-height: 20px; color: var(--ink); }
+.agrow.peer .um { background: var(--surf2); border-color: var(--line); }
+.agview .um .from { display: flex; align-items: baseline; gap: 8px; margin-bottom: 3px; font-size: 11px; color: var(--faint); }
+.agview .um .from b { color: var(--mut); font-weight: 600; }
+.agview .um .txt { white-space: pre-wrap; }
+.agview .um .txt.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.agview .um .more { display: inline-block; margin: 5px 0 0 -6px; padding: 1px 6px; border: 0; border-radius: var(--r-sm); background: none; cursor: pointer;
+  font: inherit; font-size: 11.5px; color: var(--mut); }
+.agview .um .more:hover { background: var(--surf); color: var(--ink); }
 .agview .um, .agrep { max-width: 92ch; }
 .agview .um.steer { border-style: dashed; }
 .agview .skill { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-wash);
@@ -896,27 +960,21 @@ button { font: inherit; color: inherit; }
 .agview .am.live > :last-child::after { content: ""; display: inline-block; width: 7px; height: 14px; margin-left: 2px; vertical-align: -2px;
   background: var(--accent); opacity: .7; animation: agcaret 1s steps(2) infinite; }
 @keyframes agcaret { 50% { opacity: 0; } }
-/* A report: what the agent said to the reader, under its name and the time. */
-.agrep { padding: 6px 0 8px; }
-.agrep .who { display: flex; align-items: baseline; gap: 8px; margin-bottom: 5px; font-size: 11.5px; color: var(--faint); }
-.agrep .who b { font-size: 12.5px; font-weight: 600; color: var(--ink); }
-.agrep .am { font-size: 14px; line-height: 1.6; }
+/* A report: what the agent said to the reader, set at reading size. */
+.agrep .am { font-size: 14px; line-height: 22px; }
 .agrep .am p, .agrep .am ul { margin-bottom: 9px; }
-.agrep .am p:last-child { margin-bottom: 0; }
+.agrep .am > :last-child { margin-bottom: 0; }
 .agrep .am li + li { margin-top: 3px; }
-/* The work between two reports: one line, with its notes and steps under it once open. */
-.agwork { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.agworkh { display: grid; grid-template-columns: 12px auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline; width: 100%; padding: 7px 6px;
-  border: 0; background: none; cursor: pointer; text-align: left; font: inherit; color: var(--mut); }
+/* The work between two reports: one line, with its notes and steps on the rail under it
+   once open. */
+.agworkh { display: grid; grid-template-columns: 12px auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline; width: calc(100% + 12px); margin: 0 -6px; padding: 7px 6px;
+  border: 0; border-radius: var(--r-sm); background: none; cursor: pointer; text-align: left; font: inherit; line-height: 18px; color: var(--mut); }
 .agworkh:hover { background: var(--surf2); }
 .agworkh .w { font-size: 11.5px; font-weight: 600; color: var(--ink2); white-space: nowrap; }
 .agworkh .s { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agworkh .s .bad { color: var(--bad); }
 .agworkh .m { font-family: var(--mono); font-size: 10.5px; color: var(--faint); white-space: nowrap; }
-.agworkb { padding: 2px 0 10px 22px; }
-.agworkb > * + * { margin-top: 3px; }
-.agnote { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; padding: 5px 6px 2px; font-size: 12.5px; line-height: 1.5; color: var(--ink2); }
-.agnote .mono { padding-top: 2px; font-size: 10.5px; color: var(--faint); }
+.agnote { padding: 3px 6px; font-size: 12.5px; line-height: 20px; color: var(--ink2); max-width: 92ch; }
 .agquiet { font-size: 11.5px; color: var(--faint); display: flex; align-items: center; gap: 8px; padding: 2px 6px; }
 .agquiet.warn, .agquiet.warning { color: var(--warn); }
 .agquiet.error { color: var(--bad); }
