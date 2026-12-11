@@ -12,16 +12,23 @@ function mkTerm(lines, viewportY) {
   };
 }
 let fails = 0;
-function run(name, lines, viewportY, row, expect) {
-  TERM = mkTerm(lines, viewportY);
-  const got = pathLinks(row);
-  const paths = (got || []).map((l) => l.text);
-  const ok = JSON.stringify(paths) === JSON.stringify(expect);
-  if (ok) { console.log("  ok  " + name); return; }
+function same(name, got, expect) {
+  if (JSON.stringify(got) === JSON.stringify(expect)) { console.log("  ok  " + name); return; }
   fails++;
   console.log("  FAIL " + name);
   console.log("      expected: " + JSON.stringify(expect));
-  console.log("      got:      " + JSON.stringify(paths));
+  console.log("      got:      " + JSON.stringify(got));
+}
+// `columns` is the first and last underlined column of each link, 1-based.
+function run(name, lines, viewportY, row, expect, columns) {
+  TERM = mkTerm(lines, viewportY);
+  const got = pathLinks(row) || [];
+  same(name, got.map((l) => l.text), expect);
+  if (!columns) return;
+  same(name + ", underlined where it is", got.map((l) => {
+    const { start, end } = l.range;
+    return [start.y, start.x, end.y, end.x];
+  }), columns.map(([from, to]) => [row, from, row, to]));
 }
 
 const P = "/Users/dev/src/rocket-search-var/docs/api/search-unstuck-plan.md";
@@ -30,7 +37,7 @@ const lines = [];
 for (let i = 0; i < 600; i++) lines[i] = "filler line " + i;
 lines[500] = "  " + P;
 
-run("a path is found on a scrolled buffer", lines, 480, 501, [P]);
+run("a path is found on a scrolled buffer", lines, 480, 501, [P], [[3, 2 + P.length]]);
 run("and still found when the buffer is at the top", lines, 0, 501, [P]);
 run("a line with no path offers nothing", lines, 480, 502, []);
 run("a row past the end of the buffer is not an error", lines, 480, 9999, []);
@@ -39,7 +46,7 @@ run("a row past the end of the buffer is not an error", lines, 480, 9999, []);
 const cited = [];
 cited[10] = "see /Users/dev/src/rocket/scripts/deploy/server.py:107 for it";
 run("a cited line number is stripped from the revealed path", cited, 5, 11,
-  ["/Users/dev/src/rocket/scripts/deploy/server.py"]);
+  ["/Users/dev/src/rocket/scripts/deploy/server.py"], [[5, 54]]);
 
 // A path under the home folder written as `~/…` is a link too.
 const home = [];
@@ -47,7 +54,8 @@ home[0] = "the video is at ~/rocket/release-1-2-clean/rocket-1-2-demo-clean-shel
 run("a path under the home folder written with a tilde is offered", home, 0, 1,
   ["~/rocket/release-1-2-clean/rocket-1-2-demo-clean-shell-1080x1920.mp4"]);
 home[1] = "saved to ~/notes.md.";
-run("and one straight under it, since no slash command starts with a tilde", home, 0, 2, ["~/notes.md"]);
+run("and one straight under it, since no slash command starts with a tilde", home, 0, 2, ["~/notes.md"],
+  [[10, 19]]);
 home[2] = "run /deploy and then /converge to review it";
 run("slash commands are still not offered", home, 0, 3, []);
 home[3] = "a tilde inside a word~/is/not/a/path";
