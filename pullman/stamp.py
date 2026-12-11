@@ -113,7 +113,7 @@ def run(args: argparse.Namespace) -> int:
         _say(f"could not hash the tree in {root}, not stamping")
         return 0
     target = paths[0]
-    previous = _previous(target)
+    previous = _previous(paths)
     early = args.phase in EARLY_PHASES or args.stop == "pr-opened"
     if early and _converged(previous):
         _say(
@@ -166,12 +166,15 @@ def _branch(root: Path) -> str:
     return f"detached-{_git(root, 'rev-parse', '--short', 'HEAD') or 'unknown'}"
 
 
-def _previous(path: Path) -> dict:
-    try:
-        value = json.loads(path.read_text("utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
+def _previous(paths: list[Path]) -> dict:
+    """The record the board shows: the first of `paths` that reads, or `{}`."""
+    for path in paths:
+        try:
+            value = json.loads(path.read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        return value if isinstance(value, dict) else {}
+    return {}
 
 
 def _converged(record: dict) -> bool:

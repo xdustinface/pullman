@@ -197,6 +197,19 @@ pullman stamp --root "$WT" --clear
 [ "$(board_view "$WT" feat/x | head -n 1)" = "stage=None" ] && pass "so the board shows no run" ||
     fail "board view: $(board_view "$WT" feat/x)"
 
+section "a run that began under .converge-runs/"
+
+pullman stamp --root "$WT" --phase review --budget 5 --gate-kind local --pid $$
+mv "$RECORD" "$WT/.converge-runs/feat__x.json"
+started=$(field "$WT/.converge-runs/feat__x.json" started_at)
+sleep 1
+pullman stamp --root "$WT" --phase review --cycle 4 --pid $$
+[ "$(field "$RECORD" budget)" = 5 ] && [ "$(field "$RECORD" gate_kind)" = "'local'" ] &&
+    [ "$(field "$RECORD" started_at)" = "$started" ] &&
+    pass "the next stamp carries its budget, gate kind and start into .pr-runs/" ||
+    fail "record: $(cat "$RECORD")"
+pullman stamp --root "$WT" --clear
+
 section "odd worktrees"
 
 pullman stamp --root "$WT" --phase review --pid $$ --stage custom
