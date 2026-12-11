@@ -549,9 +549,11 @@ v = mount("claude", [
   E("turn.start", { turn: "p" }),
   E("message", { turn: "p", item: "up", role: "user", text: "open " + video }),
   E("message", { turn: "p", item: "mp", role: "assistant", text: "It is open: `" + video + "`." }),
+  E("message", { turn: "p", item: "us", role: "user", text: "/pr why " + video }),
 ]);
 const pathLink = `data-agact="reveal" data-path="${video}">${video}</a>`;
-check("a path in the agent's message and in your own is a link", open().split(pathLink).length === 3, open());
+check("a path in the agent's message and in your own is a link, after a skill too", open().split(pathLink).length === 4
+  && open().includes(`<span class="skill">/pr</span> why <a class="pathlink"`), open());
 const onLink = { closest: sel => (sel === "[data-agact]" ? { dataset: { agact: "reveal", path: video } } : null) };
 agentClick({ target: onLink });
 agentFieldKey({ key: "Enter", target: { dataset: { agact: "reveal", path: video } }, preventDefault() {} });
