@@ -8,7 +8,7 @@ A `[review] command` for Pullman. It prints the JSON list the board reads:
 A pull request is named when all of these hold:
 
 - it is not a draft, and is not yours;
-- you have not approved its head commit already;
+- you have not approved or requested changes on its head commit already;
 - the approver's last approve, request-changes or dismiss review approves the head commit;
 - its author or an assignee posted the self-review phrase for that head.
 
@@ -86,9 +86,9 @@ def last_decision(reviews: list[dict], who: str) -> dict | None:
     return sorted(mine, key=lambda r: when(r.get("submittedAt")))[-1] if mine else None
 
 
-def approves(review: dict | None, head: str) -> bool:
-    """Whether `review` is an approval of the commit `head`."""
-    if review is None or review.get("state") != "APPROVED":
+def decided(review: dict | None, head: str, states: tuple[str, ...] = ("APPROVED",)) -> bool:
+    """Whether `review` is in one of `states` and was left on the commit `head`."""
+    if review is None or review.get("state") not in states:
         return False
     return str((review.get("commit") or {}).get("oid") or "").lower() == head
 
@@ -133,7 +133,7 @@ def flag(prs: list[dict], me: str, approver: str) -> list[dict]:
         head = str(pr.get("headRefOid") or "").lower()
         reviews = nodes(pr.get("reviews"))
         mine, bot = last_decision(reviews, me), last_decision(reviews, approver)
-        if approves(mine, head) or not approves(bot, head):
+        if decided(mine, head, ("APPROVED", "CHANGES_REQUESTED")) or not decided(bot, head):
             continue
         who = attester(pr, me)
         if who is None:
