@@ -293,8 +293,32 @@ function trunkRef() {
   return (STATE && STATE.project && STATE.project.trunk) || null;
 }
 
+/* The run this page last started, until it lands. `before` is the `since` of the run
+   the lane held at the start, whose leftover status must not be read as this run's. */
+let RUN_WATCH = null;
+
+function laneRunSince(lane) {
+  return (appRuns().find(r => r.platform === lane) || {}).since || null;
+}
+
+/* Says once that the watched run reached the device or failed. A run that restarts
+   the board gives no other sign when the page it serves is unchanged. */
+function settleRun() {
+  if (!RUN_WATCH) return;
+  const run = appRuns().find(r => r.platform === RUN_WATCH.lane);
+  if (!run || (run.since || null) === RUN_WATCH.before) return;
+  const where = runLabel(run.platform);
+  if (run.phase === "running") toast(`${RUN_WATCH.label} is running on ${where}`);
+  else if (run.phase === "failed" || run.phase === "abandoned") {
+    const why = [run.step, ...(run.notes || [])].filter(Boolean).join(" · ");
+    toast(`${RUN_WATCH.label} did not start on ${where}${why ? ": " + why : ""}`, null, true);
+  } else if (run.live) return;
+  RUN_WATCH = null;
+}
+
 async function startRun(target, label) {
   const platform = RUNNER_DEV;
+  const before = laneRunSince(platform);
   rememberDevice(platform, RUN_DEVICE[platform]);
   toast(`starting ${label} on ${runLabel(platform)}\u2026`);
   try {
@@ -307,6 +331,7 @@ async function startRun(target, label) {
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.ok) {
       toast(body.message || `started ${label} on ${runLabel(platform)}`);
+      RUN_WATCH = { lane: platform, label, before };
       // The run writes its status first, so poll now rather than next interval.
       ETAG = null;
       poll();

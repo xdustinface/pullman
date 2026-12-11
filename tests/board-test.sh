@@ -3204,6 +3204,154 @@ JS
         fail "device warning: $(echo "$OUT" | grep FAIL | head -6 | tr '\n' ' ')"
     fi
 fi
+
+section "a run started from a pull request says how it went, and can be stopped there"
+
+# A run that restarts the board in place leaves it unreachable for a moment.
+if ! command -v node >/dev/null 2>&1; then
+    skip "node is not installed, so the page's JS cannot be driven"
+else
+    if OUT=$(page_js - 2>&1 <<'JS'
+(async () => {
+  let fails = 0;
+  const eq = (want, got, what) => {
+    if (want === got) console.log("  ok  " + what);
+    else { console.log("FAIL " + what + ": want " + JSON.stringify(want) + ", got " + JSON.stringify(got)); fails++; }
+  };
+  let clock = 1000000;
+  Date.now = () => clock;
+  globalThis.performance = { now: () => clock };
+  const toasts = [];
+  toast = (text, undo, bad) => toasts.push((bad ? "BAD " : "") + text);
+  render = () => true;
+  renderBand = refreshWorkflow = placeMagWarning = () => {};
+  const run = fields => ({ platform: "board", pr: null, phase: "idle", step: "", live: false, since: null, notes: [], ...fields });
+  const board = runs => ({ appRunLanes: [{ id: "board", label: "This board" }, { id: "phone", label: "Phone" }],
+    panels: { appruns: { data: { runs } } } });
+  let up = true, served = board([run({ pr: "155", phase: "running", live: true, since: 10 })]);
+  const posted = [];
+  fetch = async (url, init) => {
+    if (!up) throw new TypeError("Load failed");
+    if (url === "/api/state") return { status: 200, ok: true, headers: { get: () => null }, json: async () => served };
+    posted.push(url + " " + init.body);
+    return { ok: true, status: 200, json: async () => ({ ok: true, message: "started #155 on This board" }) };
+  };
+  const chip = () => (CONNECTION.tone ? CONNECTION.tone + ": " : "") + CONNECTION.message;
+
+  await poll();
+  eq("live", chip(), "a board that answers reads live");
+  up = false;
+  await poll();
+  eq("reconnecting…", chip(), "one unanswered poll only reads as reconnecting");
+  clock += 4000;
+  await poll();
+  eq("reconnecting…", chip(), "and so does a short outage");
+  clock += 4000;
+  await poll();
+  eq("bad: the board is not answering. Is it still running?", chip(), "an outage that lasts reads as the board being down");
+  up = true;
+  await poll();
+  up = false;
+  await poll();
+  eq("reconnecting…", chip(), "an answer in between starts the count again");
+  up = true;
+
+  DEVICES = { board: [{ id: "board", name: "This board" }], phone: [{ id: "pixel", name: "Pixel" }] };
+  RUNNER_DEV = "board";
+  await poll();
+  await startRun({ pr: "155" }, "#155");
+  eq('/api/run {"platform":"board","pr":"155"}', posted.join(), "a run is asked of the board");
+  eq("started #155 on This board", toasts[toasts.length - 1], "and its start is toasted as the board worded it");
+  await poll();
+  eq(2, toasts.length, "the status left by the earlier run on the lane is not taken for the new run");
+  served = board([run({ pr: "155", phase: "installing", live: true, since: 20 })]);
+  await poll();
+  eq(2, toasts.length, "nothing is said while the new run still builds");
+  served = board([run({ pr: "155", phase: "running", live: true, since: 20 })]);
+  await poll();
+  eq("#155 is running on This board", toasts[toasts.length - 1], "a run that reached its device says so");
+  await poll();
+  eq(3, toasts.length, "once");
+
+  await startRun({ pr: "155" }, "#155");
+  served = board([run({ pr: "155", phase: "failed", step: "its code fails to start (exit 1)", since: 30 })]);
+  await poll();
+  eq("BAD #155 did not start on This board: its code fails to start (exit 1)", toasts[toasts.length - 1],
+     "a run that failed says why");
+  await startRun({ pr: "155" }, "#155");
+  served = board([run({ pr: "155", phase: "stopped", step: "stopped from the board", since: 40 })]);
+  await poll();
+  served = board([run({ pr: "155", phase: "running", live: true, since: 50 })]);
+  const before = toasts.length;
+  await poll();
+  eq(before, toasts.length, "a run stopped before it landed says nothing, and neither does the next one someone else starts");
+
+  // Keys typed while the board is away.
+  const realTimeout = setTimeout;
+  setTimeout = fn => { Promise.resolve().then(fn); };
+  let misses = 0;
+  const realFetch = fetch;
+  fetch = async (url, init) => {
+    if (misses-- > 0) { clock += 1000; throw new TypeError("Load failed"); }
+    return realFetch(url, init);
+  };
+  TERM_SESSION = "rocket-pr-155";
+  const typed = async keys => { posted.length = 0; queueTermInput(TERM_SESSION, keys); await flushed(); };
+  const flushed = async () => { while (TERM_SENDING) await new Promise(done => realTimeout(done, 0)); };
+  misses = 5;
+  const quiet = toasts.length;
+  await typed("a");
+  eq('/api/term/input {"session":"rocket-pr-155","data":"YQ=="}', posted.join(), "a key typed during a short outage arrives once the board is back");
+  eq(quiet, toasts.length, "with nothing reported");
+  misses = 1000;
+  await typed("b");
+  eq("BAD the board could not deliver what you typed — it was not sent to the session", toasts[toasts.length - 1],
+     "a key typed into an outage that lasts is reported as lost");
+  eq("", posted.join(), "and is not sent late");
+  misses = 0;
+  setTimeout = realTimeout;
+  fetch = realFetch;
+
+  // The button in the pull request view.
+  const button = el("pv-devrun"), picker = el("pv-device");
+  const shows = () => button.textContent + (button.classList.contains("stop") ? " (stop)" : "");
+  const draw = runs => { STATE = board(runs); paintPRViewRun(); return shows(); };
+  PRVIEW = 155;
+  picker.value = "board";
+  eq("Run", draw([run({ pr: "155", phase: "closed", since: 50 })]), "a finished run of the pull request leaves the button as Run");
+  eq("Run", draw([run({ pr: "156", phase: "running", live: true, since: 50 })]), "and so does a live run of another pull request");
+  eq("Stop (stop)", draw([run({ pr: "155", phase: "running", step: "the board runs #155", live: true, since: 50 })]),
+     "a live run of the pull request turns the button into Stop");
+  eq("the board runs #155. Stops the run on This board", button.title, "which says what is running where");
+  picker.value = "pixel";
+  paintPRViewRun();
+  eq("Run", shows(), "a device picked on another lane offers a run there instead");
+  eq("", button.title, "with nothing left over from the stop");
+
+  globalThis.Element = class {};
+  const target = { closest: sel => (sel === "[data-pv-devrun]" ? target : null) };
+  const click = async () => {
+    (document.listeners.click || []).forEach(fn => fn({ target, stopPropagation() {} }));
+    await new Promise(done => setTimeout(done, 0));
+  };
+  picker.value = "board";
+  posted.length = 0;
+  await click();
+  eq('/api/run/stop {"platform":"board"}', posted.join(), "a press on Stop stops the run on that lane and starts nothing");
+  STATE = board([run({ pr: "155", phase: "stopped", since: 50 })]);
+  posted.length = 0;
+  await click();
+  eq('/api/run {"platform":"board","pr":"155","device":"board"}', posted.join(), "and a press on Run starts one on the picked device");
+  process.exit(fails ? 1 : 0);
+})();
+JS
+    ); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "a run reports how it went once, and the pull request view stops its own run"
+    else
+        fail "run feedback: $(echo "$OUT" | grep -v '^  ok' | head -6 | tr '\n' ' ')"
+    fi
+fi
 [ "$(grep -c 'fetchDevices(true)' "$PAGE_JS")" = 2 ] \
     && pass "the runner re-reads its devices when it opens and while it stays open" \
     || fail "the runner no longer re-reads its devices while open"

@@ -90,6 +90,8 @@ TOKEN_PARAM = "t"  # noqa: S105 - a query parameter name, not a secret
 LANE_CAP_TICK_SECONDS = 0.25
 # Past the kill's own deadline, so a view waits out any move that recreates its session.
 MOVE_ATTACH_WAIT = 15.0
+# How long a key waits for a pty attached on its behalf to print.
+INPUT_ATTACH_WAIT = 1.0
 MAX_BODY_BYTES = 64 * 1024
 # Below the body cap, so an oversized paste gets its own refusal message.
 MAX_PASTE_CHARS = 32 * 1024
@@ -1298,11 +1300,30 @@ class BoardHandler(BaseHTTPRequestHandler):
         with contextlib.suppress(OSError):
             self.wfile.write(body)
 
+    def _input_terminal(self, name: str) -> terminals.Terminal:
+        """Returns the session's pty for typing, attaching one when a live session has none.
+
+        A board restarted in place holds no pty until a page's stream reconnects, and a key
+        typed before then still belongs to the session. A session that is not there is
+        refused, since attaching to it would create a bare shell under its name.
+        """
+        term = self.server.terminals.get(name)
+        if term is not None:
+            return term
+        engine = backends.current()
+        if account_moves.is_moving(name) or not engine.available() or not engine.exists(name):
+            raise ActionError("that session has no terminal open", 409)
+        term = self._attached_terminal(name, engine)
+        # A new pty echoes and line-edits what it is sent until the attach takes it over,
+        # and Ctrl-C would end the attach. The attach's first output says it has.
+        deadline = time.monotonic() + INPUT_ATTACH_WAIT
+        while term.live_edge() == 0 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        return term
+
     def _term_input(self, payload: dict) -> None:
         name = self._wanted_session(payload.get("session", ""))
-        term = self.server.terminals.get(name)
-        if term is None:
-            raise ActionError("that session has no terminal open", 409)
+        term = self._input_terminal(name)
         try:
             data = base64.b64decode(str(payload.get("data", "")), validate=True)
         except (ValueError, TypeError) as exc:

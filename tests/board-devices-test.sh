@@ -263,7 +263,7 @@ print("\n".join("rec " + line for line in (work / "run-record").read_text().spli
 print("log", (repo / "runs" / "run-tablet.log").exists())
 print("staged", pathlib.Path(result.command[0]).parent.name.startswith("pullman-run-"))
 ')
-expect "started True started feat/x on android — watch the log" "a run starts detached and says so"
+expect "started True started feat/x on tablet" "a run starts detached and names the lane it runs on"
 expect "rec --platform android --ref feat/x --device tab-1" "the runner is told the lane's platform, the ref and the device"
 expect "rec lane=tablet" "and the lane, since two lanes share android"
 expect "rec dir=$REPO/runs" "and where the run directory is"

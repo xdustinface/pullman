@@ -425,6 +425,7 @@ document.addEventListener("input", ev => {
   }
   if (ev.target && ev.target.id === "pv-device") {
     ev.target.dataset.picked = "1";
+    paintPRViewRun();
     return;
   }
   if (ev.target && ev.target.id === "closed-state") {

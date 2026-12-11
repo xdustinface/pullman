@@ -396,7 +396,7 @@ def start_run(cfg: AppRunConfig, repo_root: Path, payload: dict) -> ActionResult
     return ActionResult(
         ok=True,
         exit_code=0,
-        message=f"started {('#' + pr) if pr else ref} on {platform} — watch the log",
+        message=f"started {('#' + pr) if pr else ref} on {lane.label}",
         command=argv,
     )
 

@@ -485,8 +485,12 @@ async function flushTermInput(session) {
       }
       if (!batch) batch = TERM_QUEUE.shift();
       let sent = false;
-      for (let attempt = 0; attempt < TERM_SEND_RETRIES && !sent; attempt++) {
-        if (attempt) await new Promise(r => setTimeout(r, 120 * attempt));
+      // An unreachable board is retried for as long as the page takes it to be
+      // reconnecting, so keys typed while it restarts in place still arrive.
+      const began = Date.now();
+      for (let attempt = 0; !sent && (attempt < TERM_SEND_RETRIES
+          || Date.now() - began < BOARD_OUTAGE_GRACE_MS); attempt++) {
+        if (attempt) await new Promise(r => setTimeout(r, Math.min(120 * attempt, 480)));
         try {
           const res = await fetch("/api/term/input", {
             method: "POST",
