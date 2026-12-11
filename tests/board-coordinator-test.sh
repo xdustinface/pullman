@@ -41,6 +41,7 @@ for extra, label in (("[coordinator]\nevery_minutes = 0", "zero"),
                      ("[coordinator]\nmodel = 3", "model"),
                      ("[coordinator]\ndisk_alarm_gb = 0", "health"),
                      ("[coordinator]\nfresh_above_tokens = 0", "fresh"),
+                     ("[coordinator]\nfresh_when_idle_tokens = 0", "idle"),
                      ("[coordinator]\nmerge = \"yes\"", "merge")):
     (work / "board.toml").write_text((work / "board.toml").read_text().split("[coordinator]")[0] + extra)
     try:
@@ -51,6 +52,8 @@ for extra, label in (("[coordinator]\nevery_minutes = 0", "zero"),
 for extra in ("[coordinator]\nenabled = true", "[coordinator]\nmerge = true"):
     (work / "board.toml").write_text((work / "board.toml").read_text().split("[coordinator]")[0] + extra)
     print("merge", config.load(str(work / "board.toml")).coordinator.merge)
+held = config.load(str(work / "board.toml")).coordinator
+print("limits", held.fresh_above_tokens, held.fresh_when_idle_tokens)
 PY
 )
 expect "absent None" "a board whose config never asked has no coordinator"
@@ -59,6 +62,8 @@ expect "inverted refused" "and so is a heartbeat shorter than the cadence"
 expect "model refused" "and a model that names nothing"
 expect "health refused" "and a machine threshold of nothing"
 expect "fresh refused" "and a context limit of nothing"
+expect "idle refused" "for an idle conversation too"
+expect "limits 100000.0 80000.0" "a conversation is replaced at 100k, or at 80k after an hour of silence"
 expect "merge refused" "and a merge switch that is not true or false"
 expect "merge False" "merging is off unless asked for"
 expect "merge True" "and on when asked for"
@@ -179,7 +184,8 @@ print("start", len(eng.started), name, cwd == checkout, s["step"], s["in_scope"]
 brief = actions.claude.brief_file(actions.claude.COORD_BRIEF)
 print("brief", f"--append-system-prompt-file {brief}" in command, str(brief) in eng.prompts[0])
 print("named", f"--name {sessions.fixed_name(sessions.COORD_KIND)}" in command)
-print("launch", "#7 converging" in eng.prompts[0], "#8 @bbbbbbbbb not converged yet" in eng.prompts[0])
+print("launch", "#7 converging" in eng.prompts[0], "#8 @bbbbbbbbb not converged yet" in eng.prompts[0],
+      "state.json" in eng.prompts[0])
 s = tick(now + 60)
 print("working", len(eng.started), s["step"])
 
@@ -238,8 +244,9 @@ expect "brief True True" "briefed by its file as a system prompt, so a compactio
 for section in Machine Merging; do
 	grep -qx "## $section" "$PKG/prompts/coordinator.md" && pass "the brief has the $section section its messages name" || fail "the brief lacks a $section section"
 done
+grep -q "Delete a pull request's entry once it leaves scope" "$PKG/prompts/coordinator.md" && pass "the brief keeps state.json to the pull requests in scope" || fail "the brief never says to drop a pull request from state.json"
 expect "named True" "under the name other sessions reply to, never one Claude derives per start"
-expect "launch True True" "and its first pass carries every line the board read"
+expect "launch True True True" "and its first pass carries every line the board read, and points at state.json"
 expect "working 1 wait" "a working coordinator is never started again or interrupted"
 expect "resting-unchanged wait 1" "a resting coordinator with nothing changed is left alone"
 expect "changed-too-soon wait 1" "a change is held until the cadence allows a pass"
@@ -257,7 +264,7 @@ expect "backoff 2 backoff" "after a delay, so a crash loop cannot fork a session
 
 echo "== the machine =="
 OUT=$(py <<'PY'
-import pathlib, sys
+import dataclasses, pathlib, sys
 from pullman import config, coordinator, sessions, state
 from pullman.snapshot import Board
 work = pathlib.Path(sys.argv[1])
@@ -304,10 +311,41 @@ s = tick(now + 14400)
 print("cleared", s["step"], s["machine"]["problems"])
 reading["disk_free_gb"] = 9.0
 s = tick(now + 18000)
-print("again", s["step"], "only 9 GB free on disk" in eng.prompts[-1])
+print("again", s["step"], "9 GB" in eng.prompts[-1], "heartbeat" in eng.prompts[-1])
+s = tick(now + 25200)
+print("quiet", s["step"])
+s = tick(now + 104400)
+print("daily", s["step"], "9 GB" in eng.prompts[-1])
+reading["disk_free_gb"] = 500.0
+s = tick(now + 108000)
+print("gone", s["step"], s["machine"]["problems"])
+reading["disk_free_gb"] = 9.0
+s = tick(now + 111600)
+print("next-day", s["step"], "only 9 GB free on disk" in eng.prompts[-1])
+s = tick(now + 118800)
+print("rearmed", s["step"], "heartbeat" in eng.prompts[-1])
+
+held = coordinator.load()
+held["machine_told"] = ["disk"]
+coordinator.store(held)
+s = tick(now + 119400)
+print("old-record", s["step"], coordinator.load()["machine_told"])
+
+plain = board.cfg
+board.cfg = dataclasses.replace(plain, coordinator=dataclasses.replace(plain.coordinator, merge=True))
+pulls[0].update(pr_run={"verdict": "READY"}, bucket="green")
+s = tick(now + 120000)
+print("ready", s["step"], "#7 @aaaaaaaaa merge-ready" in eng.prompts[-1])
+s = tick(now + 127200)
+s = tick(now + 134400)
+print("queue", s["step"], "heartbeat" in eng.prompts[-1])
+board.cfg = plain
+s = tick(now + 141600)
+print("not-merging", s["step"])
+
 gh = {"present": True, "ok": False, "error": "gh failed"}
 reading["swap_gb"] = 40.0
-s = tick(now + 21600)
+s = tick(now + 145200)
 print("github-down", s["error"], [p["key"] for p in s["machine"]["problems"]])
 PY
 )
@@ -317,7 +355,16 @@ expect "disk pass True True" "low disk wakes the coordinator with the problem, t
 expect "once wait ['only 12 GB free on disk']" "and is told once while it lasts, the button carrying it meanwhile"
 expect "worse pass True True False" "pressure turning critical and swap filling are told, and only they"
 expect "cleared wait []" "a problem that clears leaves the button"
-expect "again pass True" "and is told again if it comes back"
+expect "again pass False True" "back within the day it is not told again, so a problem that comes and goes wakes nobody"
+expect "quiet wait" "a second heartbeat with nothing new in between waits"
+expect "daily pass False" "a day, and a problem that stood all along is still told once"
+expect "gone wait []" "a problem gone a day after it was told is forgotten"
+expect "next-day pass True" "so its return is told again"
+expect "rearmed pass True" "and a pass that told something brings the heartbeat back to its cadence"
+expect "old-record wait {'disk': 0.0}" "a record that kept told problems as a bare list still loads"
+expect "ready pass True" "a pull request turning merge-ready is told"
+expect "queue pass True" "while merging is on and one is merge-ready the heartbeat keeps its cadence, since entering the merge queue changes no line"
+expect "not-merging wait" "and waits the day again once the session may not merge"
 expect "github-down gh failed ['swap', 'disk']" "a failed GitHub read never stops the machine check"
 
 echo "== starting it from the button =="
@@ -374,9 +421,10 @@ expect "lost True True" "a start whose first pass never lands is ended, so the n
 echo "== a full conversation starts fresh =="
 config '[coordinator]
 enabled = true
-fresh_above_tokens = 1000'
+fresh_above_tokens = 1000
+fresh_when_idle_tokens = 500'
 OUT=$(py <<'PY'
-import json, pathlib, sys
+import json, os, pathlib, sys
 from pullman import config, conversations, coordinator, sessions, state, workflow
 from pullman.snapshot import Board
 work = pathlib.Path(sys.argv[1])
@@ -406,7 +454,10 @@ class Engine:
     def send_prompt(self, name, text, prefix=""): self.prompts.append(text); return True
 eng = Engine()
 
-def holds(tokens, *, sidechain=None):
+heads = iter("bcdefghij")
+
+def holds(tokens, at, *, silent=60.0, agent=None, sidechain=None):
+    """Gives the conversation this much context, last written `silent` seconds before the pass at `at`."""
     cid = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
     path = conversations.PROJECTS_DIR / "-checkout" / f"{cid}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -417,31 +468,49 @@ def holds(tokens, *, sidechain=None):
         rows.append({"type": "assistant", "isSidechain": True,
                      "message": {"usage": {"input_tokens": sidechain}}})
     path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    os.utime(path, (at - silent, at - silent))
+    sub = path.parent / cid / "subagents" / "agent.jsonl"
+    sub.unlink(missing_ok=True)
+    if agent is not None:
+        sub.parent.mkdir(parents=True, exist_ok=True)
+        sub.write_text("{}\n")
+        os.utime(sub, (at - agent, at - agent))
     return cid
 
+def wake(at, tokens, **how):
+    """A pass at `at` for a pushed head, on a conversation holding `tokens`."""
+    cid = holds(tokens, at, **how)
+    pulls[0]["head_sha"] = next(heads) * 10
+    s = coordinator.supervise(board, engine=eng, now=at)
+    return s["step"], eng.calls.count("restart"), workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND) != cid
+
 coordinator.supervise(board, engine=eng, now=now)
-first = holds(600)
+first = holds(600, now)
 print("measured", conversations.context_tokens(first), conversations.context_tokens("no-such-id"))
-pulls[0]["head_sha"] = "b" * 10
-s = coordinator.supervise(board, engine=eng, now=now + 1900)
-print("small", s["step"], eng.calls, len(eng.prompts))
-holds(1500, sidechain=5)
-pulls[0]["head_sha"] = "c" * 10
-s = coordinator.supervise(board, engine=eng, now=now + 3800)
-second = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
-print("full", s["step"], eng.calls[-1], second != first,
+print("small", *wake(now + 1900, 600), eng.calls, len(eng.prompts))
+print("silent-small", *wake(now + 3800, 400, silent=7200.0))
+print("delegating", *wake(now + 5700, 600, silent=7200.0, agent=60.0))
+print("silent", *wake(now + 7600, 600, silent=3601.0),
       first in workflow.superseded_ids(sessions.COORD_ID, sessions.COORD_KIND),
-      "#8 @ccccccccc" in eng.prompts[-1], "Run a pass now" in eng.prompts[-1])
+      "#8 @eeeeeeeee" in eng.prompts[-1], "Run a pass now" in eng.prompts[-1])
 print("not-a-spawn", len(coordinator.load().get("spawns") or []))
-s = coordinator.supervise(board, engine=eng, now=now + 3860)
+s = coordinator.supervise(board, engine=eng, now=now + 7660)
 print("told", s["step"], s["pending"])
+print("costly-start", *wake(now + 9500, 900, silent=7200.0), coordinator.load().get("floor"))
+print("not-grown", *wake(now + 11400, 1200, silent=7200.0))
+print("full", *wake(now + 13300, 1500, sidechain=5))
 PY
 )
 expect "measured 600 None" "the context is read from the last reply, and a missing conversation says nothing"
-expect "small pass ['ensure'] 2" "a conversation under the limit is woken in place"
-expect "full pass restart True True True True" "past the limit the next wake starts a fresh conversation, with every line"
+expect "small pass 0 False ['ensure'] 2" "a conversation under the limit is woken in place"
+expect "silent-small pass 0 False" "so is one silent past the hour but under the idle limit"
+expect "delegating pass 0 False" "and one whose background agent wrote a minute ago"
+expect "silent pass 1 True True True True" "silent for an hour and past the idle limit, the next wake starts a fresh conversation, with every line"
 expect "not-a-spawn 1" "a fresh start owes no backoff, since nothing died"
 expect "told wait 0" "and the fresh session is not told the same lines again"
+expect "costly-start pass 1 False 900.0" "a fresh conversation already past the idle limit at its first pass is kept, and measured"
+expect "not-grown pass 1 False" "and kept past both limits until it has grown by half"
+expect "full pass 2 True" "then replaced, and a sidechain's usage never counts"
 
 echo "== its report =="
 OUT=$(py <<'PY'
