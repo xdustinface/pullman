@@ -41,6 +41,7 @@ The first release will be 0.1.0. It contains everything below.
 - A file path in an agent view message is a link that shows the file in the file manager, as a path in the terminal view already was.
 - The agent view shows a Codex subagent's steps when Codex starts it through its collab tool, and a restarted board follows the subagents that started before it, with each one's answer on its call.
 - The agent view's composer offers the session's own skills after `/` for Claude or `$` for Codex, as the agent lists them, and Claude's slash commands under their own heading. The list follows a skill added while the session runs.
+- A turn's line in the agent view shows what was asked only while the turn is folded, since an open turn shows your message right below it. There the prompt reads as the turn's title, its skill as a token and each file path cut to the file name.
 - Optional features, each turned on by its own config section and invisible without it: a gate with its verdicts, GitHub checks as the verdict, a trunk-red lead, build pools and leases, app runs on devices, process and machine vitals, custom providers, and the coordinator.
 - A device pool with a `queue_dir` lists who waits for a device, how long, and when each gives up. A card whose run is queued for one says "waiting for simulators 55m" rather than reading as idle or stalled.
 - `[coordinator] merge = true` lets the coordinator merge what the board's merge queue holds, one pull request at a time, instead of leaving every merge to you.
@@ -59,6 +60,7 @@ The first release will be 0.1.0. It contains everything below.
 - A contract for outside tools in `docs/contract.md`: run records, `board.lock`, `POST /api/session`, session names and environment, and the `pullman` subcommands with their exit codes.
 - `pullman restart` restarts a running board in place, on its launch code or with `--from` on a worktree's Pullman, keeping its URL and its app window. `scripts/run-board.sh` uses it to run a Pullman pull request on Pullman's own board from the Run button.
 - Dropping or pasting a file onto the new work prompt, a session's terminal or the agent view's message box types the file's path there. In the desktop app the window no longer takes the drop before the page sees it.
+- A file dropped right after a word is typed with a space before it, so its path is not run into that word and still reads as a link.
 - A run started from a pull request says once that it reached its device or why it failed, and the pull request view's Run button reads Stop while that pull request runs on the picked device. A board that is briefly unreachable, as while it restarts in place, reads as reconnecting rather than as down, and keys typed into a session meanwhile arrive once it is back.
 
 ### Security

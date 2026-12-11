@@ -2882,6 +2882,17 @@ done
 awk '/^function insertAtCaret/,/^\}/' "$PAGE_SRC" | contains -F 'execCommand("insertText"' \
     && pass "a dropped path is inserted on the prompt's undo stack" \
     || fail "insertAtCaret no longer inserts through insertText, so a drop wipes the prompt's undo history"
+if command -v node >/dev/null 2>&1; then
+    OUT=$(page_js - 2>&1 <<'JS'
+const box = el("todo-prompt");
+const drop = (value, at) => { box.value = value; box.selectionStart = box.selectionEnd = at; insertAtCaret(box, "/a/b.png "); return box.value; };
+console.log(JSON.stringify([drop("", 0), drop("see ", 4), drop("why?", 4), drop("ab", 1)]));
+JS
+)
+    [ "$OUT" = '["/a/b.png ","see /a/b.png ","why? /a/b.png ","a /a/b.png b"]' ] \
+        && pass "a dropped path is set apart from the word before the caret" \
+        || fail "a dropped path runs into the word before it: $OUT"
+fi
 # The terminal holds ⌘Z back, or the menu's Undo edits xterm's input box and types into Claude.
 grep -A 5 -F '⌘Z and ⇧⌘Z do nothing here' "$PAGE_SRC" | contains -F 'return false' \
     && pass "the terminal holds ⌘Z back from the menu's Undo" \
