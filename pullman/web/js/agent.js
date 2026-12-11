@@ -530,19 +530,35 @@ function agentTurnSpend(t) {
   return "";
 }
 
+/* A turn's prompt for its one line: its skill as a token, and each path cut to its file
+   name, which is what tells one prompt from another. */
+function agentTurnAsk(t, spec) {
+  if (!t.prompt) return "No prompt recorded.";
+  const [skill, rest] = agentSkill(t.prompt.text, spec);
+  let at = 0, text = "";
+  for (const { start, end } of findPaths(rest)) {
+    const path = rest.slice(start, end);
+    text += rest.slice(at, start) + path.slice(path.lastIndexOf("/") + 1);
+    at = end;
+  }
+  text += rest.slice(at);
+  return (t.prompt.from ? `${esc(t.prompt.from)}: ` : "") + (skill ? agentSkillChip(skill) : "") + esc(text);
+}
+
 /* A turn as one line: what was asked, what came of it, and its facts. The open turn
    starts unfolded. */
 function agentTurnHTML(t, m, spec, current) {
   const open = agentOpen(t.id, current);
   const files = agentFiles(t);
-  const ask = !t.prompt ? "No prompt recorded." : t.prompt.from ? `${t.prompt.from}: ${t.prompt.text}` : t.prompt.text;
+  // An open turn shows its prompt right below.
+  const ask = open && t.prompt ? "" : agentTurnAsk(t, spec);
   const got = t.status === "running" ? `${agentStateChip(m)} ${esc(agentCap(agentNowDoing(m)))}` : mdInline(agentOutcome(t));
   const facts = [agentCount(agentToolCount(t), "1 tool", "# tools"),
     t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
   return `<div class="agturn${current ? " cur" : ""}${open ? " open" : ""}">`
     + `<button class="trow" data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"><span class="chev">›</span>`
     + `<span class="n">Turn ${t.n}<br><span class="mono">${esc(fmtClock(t.at))}</span></span>`
-    + `<span class="what"><span class="ask">${esc(ask)}</span><span class="got">${got}</span></span>`
+    + `<span class="what">${ask ? `<span class="ask">${ask}</span>` : ""}<span class="got">${got}</span></span>`
     + `<span class="facts">${esc(facts)}${files.length ? `<span class="files">${esc(files.join(", "))}</span>` : ""}</span></button>`
     + `${open ? `<div class="tbody">${agentTurnBody(t, m, spec, m.turns[m.turns.indexOf(t) - 1])}</div>` : ""}</div>`;
 }

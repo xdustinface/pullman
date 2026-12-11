@@ -34,6 +34,11 @@ const base = [
 let v = mount("claude", base);
 check("a delta streams into one live message", /class="am live"/.test(open()) && text(open()).includes("Looking now."), open());
 check("the prompt shows its skill as a token", open().includes('<span class="skill">/pr</span>'), open());
+check("an open turn's line leaves the prompt to the message below it", !open().includes('class="ask"'), open());
+agentAct("fold", { key: "t1", open: "1" });
+check("a folded turn's line shows its prompt with the skill as a token",
+  open().includes('<span class="ask"><span class="skill">/pr</span> Make it **fast**</span>'), open());
+agentAct("fold", { key: "t1", open: "0" });
 check("the state chip says working", text(el("agv-note").innerHTML).includes("working"), el("agv-note").innerHTML);
 agentEvents([
   E("message", { turn: "t1", item: "m1", role: "assistant", text: "Looking now, `fast` it is." }),
@@ -273,7 +278,9 @@ check("a message another session sent shows that session's name and only its wor
   /class="agrow user peer"><span class="at"><span><b>Session<\/b>/.test(open())
   && open().includes('<div class="from"><b>release &lt;lead&gt;</b><span>another session</span></div><div class="txt">Rebase is <strong>done</strong>.\nNo action needed.</div>')
   && !/cross-session-message from=|not typed by your user|Another Claude session sent/.test(open()), open());
+agentAct("fold", { key: "b", open: "1" });
 check("the turn's line names the session that asked", open().includes('<span class="ask">release &lt;lead&gt;: Rebase is **done**.'), open());
+agentAct("fold", { key: "b", open: "0" });
 check("a teammate's message is unwrapped the same way, with what it says while the turn runs",
   open().includes('<div class="from"><b>plugin-plan</b><span>another session</span><span>sent while it worked</span></div><div class="txt">Merged.</div>'), open());
 check("a person quoting the tag is left as typed", rows("user peer") === 2
@@ -555,6 +562,9 @@ v = mount("claude", [
 const pathLink = `data-agact="reveal" data-path="${video}">${video}</a>`;
 check("a path in the agent's message and in your own is a link, after a skill too", open().split(pathLink).length === 4
   && open().includes(`<span class="skill">/pr</span> why <a class="pathlink"`), open());
+agentAct("fold", { key: "p", open: "1" });
+check("a folded turn's line cuts each path to its file name", open().includes('<span class="ask">open V8p.mp4</span>'), open());
+agentAct("fold", { key: "p", open: "0" });
 check("a message that starts with a path links no part of it", !open().includes(`data-path="/dev/out/V8p.mp4"`), open());
 const onLink = { closest: sel => (sel === "[data-agact]" ? { dataset: { agact: "reveal", path: video } } : null) };
 agentClick({ target: onLink });
