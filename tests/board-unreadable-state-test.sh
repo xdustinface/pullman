@@ -406,7 +406,7 @@ work = sessions.Session(name="rocket-work-aaa1", pr="7", kind="work", touched=1.
 check(workflow_poll.attributed_pr(work, {"7": {}}) is None,
       "a work session with an unreadable record is attributed to nothing")
 cfg = types.SimpleNamespace(fresh_above_tokens=1)
-check(coordinator.context_full(cfg) is False, "an unreadable coordinator record is not full")
+check(coordinator.context_full(cfg, 0.0, {}) is False, "an unreadable coordinator record is not full")
 
 for fresh in (False, True):
     try:

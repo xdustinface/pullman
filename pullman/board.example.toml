@@ -481,9 +481,14 @@ check_noise_seconds = 5.0
 # `workflow/coordinator/report.json` in the state directory, which the header shows.
 # The board also reads the machine: memory pressure at warning or worse, swap
 # past `swap_alarm_gb` or free disk under `disk_alarm_gb` shows on the button as
-# it stands, and every `health_every_minutes` a new one is handed to the session once. Once
-# its conversation holds `fresh_above_tokens` of context, its next wake starts
-# it in a fresh conversation, carrying over only what it keeps in `state.json`.
+# it stands, and every `health_every_minutes` a new one is handed to the session, the
+# same one at most once a day. A heartbeat that follows another with nothing new
+# in between waits a day, unless `merge` is on and a pull request is merge-ready.
+# Once its conversation holds `fresh_above_tokens` of context, its next wake starts
+# it in a fresh conversation, carrying over only what it keeps in `state.json`. So
+# does a wake after an hour of silence, once it holds `fresh_when_idle_tokens`: by
+# then Claude has dropped its cache of the conversation, and resuming pays for all
+# of it again. A fresh conversation is replaced only once it has grown by half.
 # It never merges unless `merge` is true. Then it merges what the board's merge
 # queue holds, one at a time in the order it worked out. The queue checks only
 # what `verdict` reads, so before each merge the coordinator also checks that no
@@ -495,7 +500,8 @@ check_noise_seconds = 5.0
 # health_every_minutes = 60
 # swap_alarm_gb        = 16
 # disk_alarm_gb        = 50
-# fresh_above_tokens   = 200000
+# fresh_above_tokens   = 100000
+# fresh_when_idle_tokens = 80000
 # merge                = false
 
 # ---------------------------------------------------------------------------

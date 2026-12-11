@@ -3,9 +3,9 @@
 The board does the watching and the session only the judging, so it is woken only
 with the pull request lines that changed into a state needing action. A machine
 problem (memory pressure, swap, low disk) shows on the button as it stands, and is
-told once, when the `health_every_minutes` check finds it. A dead session is resumed
-with the trunk-red lead's backoff, and one past `fresh_above_tokens` starts a fresh
-conversation at its next pass.
+told when the `health_every_minutes` check finds it, at most once a day. A dead session
+is resumed with the trunk-red lead's backoff. A conversation past `fresh_above_tokens`,
+or past `fresh_when_idle_tokens` after an hour of silence, starts fresh at its next pass.
 """
 
 from __future__ import annotations
@@ -32,6 +32,13 @@ from .providers import UnreadableState, write_json
 from .providers.processes import PRESSURE_NAMES, pressure_rank
 
 TICK_SECONDS = 60.0
+DAY_SECONDS = 86400.0
+# Claude keeps a conversation's prompt cached this long after its last reply. A wake
+# after that pays for the whole conversation again, so a fresh one is the cheaper wake.
+PROMPT_CACHE_SECONDS = 3600.0
+# A conversation the board started fresh is replaced again only once it holds this
+# many times what it held at its first pass, so a costly start is never repeated at once.
+FRESH_GROWTH = 1.5
 # Older than this a pull request is dormant, and left alone unless it moves.
 DORMANT_SECONDS = 7 * 86400
 
@@ -54,6 +61,7 @@ def directory() -> Path:
 # Lines that ask nothing of the session: a converge that is running, or one the
 # board restarts by itself once the trunk is fixed. Entering one wakes nobody.
 PASSIVE = (" converging", ": the board restarts it once fixed")
+MERGE_READY = " merge-ready"
 
 
 def passive(line: str) -> bool:
@@ -93,7 +101,7 @@ def classify(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] = ())
     # Ahead of the stops, so a gate re-run by hand that went green reads as
     # ready even while the card still carries the stop it was blocked on.
     if ready and pull.get("bucket") == "green" and pushed:
-        return f"{tag} merge-ready"
+        return f"{tag}{MERGE_READY}"
     if stop == "base-broken":
         return f"{tag} converge waits on a red {trunk}: the board restarts it once fixed"
     if stop == "needs-input":
@@ -160,10 +168,10 @@ def read_machine() -> dict:
 
 
 def machine_problems(reading: dict, cfg: object) -> list[dict]:
-    """What is wrong with the machine, each with the key it is told once under.
+    """What is wrong with the machine, each with the key it is told under.
 
     The pressure key carries its level, so a warning that turns critical is
-    told again. The others are told once until they clear.
+    told again.
     """
     problems = []
     pressure = reading.get("pressure")
@@ -176,6 +184,17 @@ def machine_problems(reading: dict, cfg: object) -> list[dict]:
     if free is not None and free < cfg.disk_alarm_gb:
         problems.append({"key": "disk", "text": f"only {free:.0f} GB free on disk"})
     return problems
+
+
+def told_problems(held: object, keys: list[str], now: float) -> dict[str, float]:
+    """When each machine problem was told, without the ones that may be told again.
+
+    A problem is forgotten once it is gone and was told a day ago or longer, so
+    one that comes and goes wakes the session at most once a day. `held` is a
+    bare list of keys in a record written before the times were kept.
+    """
+    told = held if isinstance(held, dict) else dict.fromkeys(held or [], 0.0)
+    return {k: at for k, at in told.items() if k in keys or now - at < DAY_SECONDS}
 
 
 # -- what the board remembers between ticks -------------------------------------
@@ -274,7 +293,8 @@ def launch_message(
         f"({claude.brief_file(claude.COORD_BRIEF)}). "
         f"Main checkout: {checkout}. Your directory: {directory()}. "
         f"Your session name: {sessions.fixed_name(sessions.COORD_KIND)}. "
-        "Run a pass now. The board read every pull request in scope as:\n"
+        "Start from state.json in your directory, and drop from it every pull request "
+        "not listed here. Run a pass now. The board read every pull request in scope as:\n"
         + _lines(ordered)
         + _machine(list(machine))
         + _merging(merge)
@@ -300,18 +320,32 @@ def pass_message(moved: list[str], total: int, machine: list[str] = (), merge: b
     )
 
 
-def context_full(cfg: object) -> bool:
-    """Whether the coordinator's conversation has grown past `fresh_above_tokens`.
+def context_full(cfg: object, now: float, memory: dict) -> bool:
+    """Whether the coordinator's next pass should start a fresh conversation.
 
-    A conversation that cannot be read is not full: starting fresh on no
-    evidence would drop one the operator may be mid-way through.
+    It should past `fresh_above_tokens`, and past `fresh_when_idle_tokens` once the
+    conversation has been silent for `PROMPT_CACHE_SECONDS`. A conversation that
+    cannot be read is not full: starting fresh on no evidence would drop one the
+    operator may be mid-way through.
+
+    A `floor` of None in `memory` marks a conversation the board started fresh and
+    has not measured yet. Its size at this first pass is recorded there.
     """
     try:
         cid = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
     except UnreadableState:
         return False
     used = conversations.context_tokens(cid)
-    return used is not None and used >= cfg.fresh_above_tokens
+    if used is None:
+        return False
+    if memory.get("floor", 0.0) is None:
+        memory["floor"] = float(used)
+    grown = FRESH_GROWTH * (memory.get("floor") or 0.0)
+    if used >= max(cfg.fresh_above_tokens, grown):
+        return True
+    written = conversations.last_written(cid)
+    idle = written is not None and now - written >= PROMPT_CACHE_SECONDS
+    return idle and used >= max(cfg.fresh_when_idle_tokens, grown)
 
 
 def supervise(board: object, engine: object | None = None, now: float | None = None) -> dict:
@@ -335,10 +369,10 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         store(memory)
     problems = machine.get("problems") or []
     keys = [p["key"] for p in problems]
-    # A problem that cleared is forgotten, so its return is told again.
-    told_machine = [k for k in memory.get("machine_told") or [] if k in keys]
+    told_machine = told_problems(memory.get("machine_told"), keys, now)
     memory["machine_told"] = told_machine
     fresh = [p["text"] for p in problems if p["key"] not in told_machine]
+    told_now = {**dict.fromkeys(keys, now), **told_machine}
     snap = board.snapshot()
     gh = (snap.get("panels") or {}).get("github") or {}
     if not gh.get("present") or not gh.get("ok"):
@@ -362,20 +396,22 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
     actionable = [m for m in moved if not passive(m)]
     name = sessions.fixed_name(sessions.COORD_KIND)
     state = "moving" if account_moves.is_moving(name) else trunkred.observe_lead(engine, name)
-    action = step(
-        state,
-        memory,
-        now,
-        cfg.every_minutes * 60,
-        cfg.heartbeat_minutes * 60,
-        bool(actionable or fresh),
-    )
+    heartbeat = cfg.heartbeat_minutes * 60
+    # A pull request can enter the merge queue with its line unchanged, so while the
+    # session may merge one, only a heartbeat notices.
+    mergeable = cfg.merge and any(line.endswith(MERGE_READY) for line in lines.values())
+    if memory.get("quiet") and not mergeable:
+        heartbeat = max(heartbeat, DAY_SECONDS)
+    action = step(state, memory, now, cfg.every_minutes * 60, heartbeat, bool(actionable or fresh))
+    # A pass that tells nothing new is a heartbeat, and the next one waits a day.
+    quiet = not (actionable or fresh)
+    passed = {"told": lines, "passed_at": now, "machine_told": told_now, "quiet": quiet}
     checkout = todos.main_checkout(board.cfg.repo_root)
     if action == "spawn":
         spawns = [
             t for t in memory.get("spawns") or [] if now - t < trunkred.RESPAWN_WINDOW_SECONDS
         ]
-        memory.update(spawns=[*spawns, now], told=lines, passed_at=now, machine_told=keys)
+        memory.update(passed, spawns=[*spawns, now])
         # Counted before it is attempted, as the lead's is, so a start that
         # hangs or fails still pushes the next one back.
         store(memory)
@@ -391,14 +427,14 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
             print("board: started the coordinator", flush=True)
         except common.ActionError as exc:
             memory["error"] = str(exc)
-    elif action == "pass" and context_full(cfg):
+    elif action == "pass" and context_full(cfg, now, memory):
         # Not counted as a spawn: nothing died, so no backoff is owed.
-        memory.update(told=lines, passed_at=now, machine_told=keys)
+        memory.update(passed, floor=None)
         store(memory)
         try:
             work.start_coordinator(
                 board.cfg.repo_root,
-                launch_message(lines, checkout, [p["text"] for p in problems], cfg.merge),
+                launch_message(lines, checkout, fresh, cfg.merge),
                 fresh=True,
                 model=cfg.model,
                 engine=engine,
@@ -411,7 +447,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
     elif action == "pass":
         with contextlib.suppress(sessions.SessionError):
             if engine.send_prompt(name, pass_message(moved, len(lines), fresh, cfg.merge)):
-                memory.update(told=lines, passed_at=now, machine_told=keys)
+                memory.update(passed)
     store(memory)
     status = {
         "checked_at": now,

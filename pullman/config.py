@@ -391,8 +391,9 @@ class CoordinatorConfig:
 
     The board checks memory pressure, swap past `swap_alarm_gb` and free disk under
     `disk_alarm_gb` on every tick for the button, and every `health_every_minutes` hands a
-    new alarm to the session once. A wake after
-    the conversation passes `fresh_above_tokens` starts a fresh one. `merge` lets the
+    new alarm to the session, the same one at most once a day. A wake after the conversation
+    passes `fresh_above_tokens` starts a fresh one, and so does a wake after an hour of
+    silence once it passes `fresh_when_idle_tokens`. `merge` lets the
     session merge what the board's merge queue holds, instead of leaving it to the operator.
     """
 
@@ -402,7 +403,8 @@ class CoordinatorConfig:
     health_every_minutes: float = 60.0
     swap_alarm_gb: float = 16.0
     disk_alarm_gb: float = 50.0
-    fresh_above_tokens: float = 200_000.0
+    fresh_above_tokens: float = 100_000.0
+    fresh_when_idle_tokens: float = 80_000.0
     merge: bool = False
 
 
@@ -1389,7 +1391,8 @@ def _coordinator(table: object) -> CoordinatorConfig | None:
         ("health_every_minutes", 60.0),
         ("swap_alarm_gb", 16.0),
         ("disk_alarm_gb", 50.0),
-        ("fresh_above_tokens", 200_000.0),
+        ("fresh_above_tokens", 100_000.0),
+        ("fresh_when_idle_tokens", 80_000.0),
     ):
         try:
             numbers[key] = float(table.get(key, default))

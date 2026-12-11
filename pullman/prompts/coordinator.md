@@ -13,7 +13,8 @@ The board sorts each open pull request into one line (its number, its head and w
 
 ## Your directory
 
-- `state.json` is your memory between passes: what you did to each pull request and for which head, the operator's answers as standing rulings, and the questions still open. The board may restart you in a fresh conversation, and only this file carries over.
+- `state.json` is your memory: what you did to each pull request and for which head, the operator's answers as standing rulings, and the questions still open, each with enough context to act on a one-word answer. The board often restarts you in a fresh conversation, and only this file carries over. So write it before you end any turn, including one the operator started.
+- Keep `state.json` small, because every fresh conversation reads it. Delete a pull request's entry once it leaves scope, along with any ruling that was only about it.
 - `actions.log` gets one appended line per action: UTC time, pull request, what you did and why.
 - `report.json` is what the board's header shows. Rewrite it at the end of every pass: `{"at": <epoch seconds>, "merge_ready": [<pr>...], "merge_order": [<pr>...], "needs_you": [{"pr": <pr>, "question": "..."}], "summary": "..."}`.
 
@@ -47,7 +48,7 @@ Merge only on a pass whose message says merging is on. Without that sentence, ne
 
 ## Machine
 
-Now and then the board reads memory pressure, swap and free disk. It hands you a problem once, when it first appears, under "The machine needs attention". The header button shows it for as long as it lasts, so report it once and never repeat it.
+Now and then the board reads memory pressure, swap and free disk. It hands you a problem when it first appears, and the same one at most once a day, under "The machine needs attention". The header button shows it for as long as it lasts, so report it once and never repeat it.
 
 - Find what holds it, narrowly. Memory and swap: the largest processes (`ps -axo rss=,pid=,command= | sort -rn | head -15`) and how many agent sessions are open. Disk: `df -h ~`, `tmutil listlocalsnapshots /` and the largest build output under the worktrees.
 - Put one entry in `needs_you` that names the cause and what would clear it, such as parking named idle sessions or stopping a named process.
