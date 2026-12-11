@@ -363,7 +363,7 @@ function agentAside(cls, body) {
    its first lines, so it cannot push the reports and the work out of sight. */
 function agentUserRow(it, t, spec) {
   const skill = new RegExp(`^(\\${spec.sigil}[\\w:-]+)`).exec(it.text);
-  const body = skill ? `<span class="skill">${esc(skill[1])}</span>${linkPaths(esc(it.text.slice(skill[1].length)))}` : linkPaths(mdInline(it.text));
+  const body = linkPaths(skill ? `<span class="skill">${esc(skill[1])}</span>${esc(it.text.slice(skill[1].length))}` : mdInline(it.text));
   const long = it.text.length > AGENT_SENT_MAX || it.text.split("\n").length > AGENT_SENT_LINES;
   const key = `${t.id}:m:${it.id}`;
   const all = !long || agentOpen(key, false);
