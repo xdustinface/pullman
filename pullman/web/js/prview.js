@@ -825,14 +825,16 @@ function mdInline(t) {
 function linkMentions(html) {
   const repo = ((STATE && STATE.project) || {}).repo;
   if (!repo) return html;
-  let skip = false;
+  let inA = false, inCode = false;
   return html.split(/(<[^>]*>)/).map((part, i) => {
     if (i % 2) {
-      if (/^<(a|code)[\s>]/.test(part)) skip = true;
-      else if (/^<\/(a|code)>/.test(part)) skip = false;
+      if (/^<a[\s>]/.test(part)) inA = true;
+      else if (part === "</a>") inA = false;
+      else if (/^<code[\s>]/.test(part)) inCode = true;
+      else if (part === "</code>") inCode = false;
       return part;
     }
-    return skip ? part : part.replace(/(^|[\s(])#(\d+)(?!\w)/g, (m, lead, n) =>
+    return inA || inCode ? part : part.replace(/(^|[\s(])#(\d+)(?!\w)/g, (m, lead, n) =>
       `${lead}<a href="${esc(`https://github.com/${repo}/issues/${n}`)}" target="_blank" rel="noopener">#${n}</a>`);
   }).join("");
 }
