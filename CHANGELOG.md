@@ -10,6 +10,7 @@ The first release will be 0.1.0. It contains everything below.
 
 ### Added
 
+- A bare `#123` in an agent message or a pull request description links to that issue or pull request on GitHub, as GitHub itself does. Code and existing links are left alone.
 - A local ops board for one GitHub repo in a single page: build lanes, the pull request queue, worktrees, agent sessions, the pull requests waiting for review, and recently merged and closed pull requests.
 - A Needs you column in the merge queue: every pull request or work session stopped until you act (a converge question, a spent cycle budget, a menu or permission prompt, a plan to approve) and every pull request ready to merge, longest waiting first, each with the one button that answers it.
 - The machine panel folds into one line in the top band, a cell per build lane and its state in words, red when a lane is wedged. Clicking it opens the full panel as a drawer over the board.

@@ -58,6 +58,25 @@ for (const [name, body, href] of [
   ["a relative link is kept", "[a](../blob/dev/README.md)", "../blob/dev/README.md"],
 ]) run(name, body, has(`href="${href}"`));
 
+const mention = (n) => `<a href="https://github.com/acme/rocket/issues/${n}" target="_blank" rel="noopener">#${n}</a>`;
+run("a mention is text while the repo is unknown", "fixed in #170", lacks("<a"));
+STATE = { project: { repo: "acme/rocket" } };
+for (const [name, body, want] of [
+  ["a bare mention links to the repo", "fixed in #170.", `<p>fixed in ${mention(170)}.</p>`],
+  ["at the start of a line", "#170 is merged", `<p>${mention(170)} is merged</p>`],
+  ["in brackets, and every one of several", "see (#7) and #8",
+    `<p>see (${mention(7)}) and ${mention(8)}</p>`],
+  ["in bold", "**#9 merged**", `<p><strong>${mention(9)} merged</strong></p>`],
+  ["in a bullet", "- #12", `<ul>\n<li>${mention(12)}</li>\n</ul>`],
+  ["not inside code", "run `git log #170` now", "<p>run <code>git log #170</code> now</p>"],
+  ["not inside a link's text", "[#170](https://example.test/x)",
+    `<p><a href="https://example.test/x" target="_blank" rel="noopener">#170</a></p>`],
+  ["not glued to a word or a URL", "a#1 https://x.test/p#2", "<p>a#1 https://x.test/p#2</p>"],
+  ["not with letters after it", "#12abc", "<p>#12abc</p>"],
+  ["not an escaped quote's entity", "it's", "<p>it&#39;s</p>"],
+]) run(name, body, (g) => g === want ? "" : "expected " + JSON.stringify(want));
+STATE = null;
+
 function check(name, got, want) {
   if (got === want) { console.log("  ok  " + name); return; }
   fails++;

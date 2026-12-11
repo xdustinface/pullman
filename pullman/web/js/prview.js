@@ -809,15 +809,32 @@ function closePRView() {
 }
 
 // A markdown subset for pull request bodies: headings, paragraphs, bullets,
-// inline code, fences, bold and links. Text is escaped first and every construct
-// is built from escaped text, so a body cannot inject markup. `mdInline` is the
-// part inside one line.
+// inline code, fences, bold, links and `#123` mentions. Text is escaped first and
+// every construct is built from escaped text, so a body cannot inject markup.
+// `mdInline` is the part inside one line.
 function mdInline(t) {
-  return esc(t)
+  return linkMentions(esc(t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => safeHref(href)
-      ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text);
+      ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text));
+}
+
+// A bare `#123` as GitHub links it: a word of its own, outside code and links.
+// The issues URL serves a pull request too, as GitHub redirects it.
+function linkMentions(html) {
+  const repo = ((STATE && STATE.project) || {}).repo;
+  if (!repo) return html;
+  let skip = false;
+  return html.split(/(<[^>]*>)/).map((part, i) => {
+    if (i % 2) {
+      if (/^<(a|code)[\s>]/.test(part)) skip = true;
+      else if (/^<\/(a|code)>/.test(part)) skip = false;
+      return part;
+    }
+    return skip ? part : part.replace(/(^|[\s(])#(\d+)(?!\w)/g, (m, lead, n) =>
+      `${lead}<a href="${esc(`https://github.com/${repo}/issues/${n}`)}" target="_blank" rel="noopener">#${n}</a>`);
+  }).join("");
 }
 
 function prMarkdown(src) {
