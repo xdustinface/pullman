@@ -359,11 +359,19 @@ function agentAside(cls, body) {
   return `<div class="agrow aside ${cls}"><span class="at"></span><span class="rail"></span><div class="body">${body}</div></div>`;
 }
 
+/* Splits off the skill a message starts with, as `[skill, rest]`, or `["", text]`. */
+function agentSkill(text, spec) {
+  const skill = new RegExp(`^(\\${spec.sigil}[\\w:-]+)`).exec(text);
+  return skill ? [skill[1], text.slice(skill[1].length)] : ["", text];
+}
+
+const agentSkillChip = skill => `<span class="skill">${esc(skill)}</span>`;
+
 /* A message sent to the agent, by the reader or by another session. A long one shows
    its first lines, so it cannot push the reports and the work out of sight. */
 function agentUserRow(it, t, spec) {
-  const skill = new RegExp(`^(\\${spec.sigil}[\\w:-]+)`).exec(it.text);
-  const body = linkPaths(skill ? `<span class="skill">${esc(skill[1])}</span>${esc(it.text.slice(skill[1].length))}` : mdInline(it.text));
+  const [skill, rest] = agentSkill(it.text, spec);
+  const body = linkPaths(skill ? agentSkillChip(skill) + esc(rest) : mdInline(it.text));
   const long = it.text.length > AGENT_SENT_MAX || it.text.split("\n").length > AGENT_SENT_LINES;
   const key = `${t.id}:m:${it.id}`;
   const all = !long || agentOpen(key, false);
