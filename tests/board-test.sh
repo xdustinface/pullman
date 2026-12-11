@@ -2777,7 +2777,7 @@ else
     fi
 fi
 
-section "a path in the terminal is clickable wherever it is scrolled to"
+section "a path is clickable in the terminal wherever it is scrolled to, and in the agent view"
 
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"

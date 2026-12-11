@@ -807,6 +807,22 @@ const PATH_TRAILING = /[.,;:!?]+$/;
 // manager cannot select a line.
 const PATH_LINE_SUFFIX = /:\d+(?::\d+)?$/;
 
+/* Returns the paths in `text` as `{ start, end, path }`. `start` and `end` bound
+   the link's text, which keeps a line number. `path` is the file alone. */
+function findPaths(text) {
+  const found = [];
+  PATH_RE.lastIndex = 0;
+  let m;
+  while ((m = PATH_RE.exec(text)) !== null) {
+    const matched = m[2].replace(PATH_TRAILING, "");
+    const path = matched.replace(PATH_LINE_SUFFIX, "");
+    if (!path.includes("/", 1)) continue;
+    const start = m.index + m[1].length;
+    found.push({ start, end: start + matched.length, path });
+  }
+  return found;
+}
+
 // Only the row's own text is searched, so a path wrapped across rows is not
 // offered rather than guessed at.
 function pathLinks(row) {
@@ -816,22 +832,11 @@ function pathLinks(row) {
   // `OscLinkProvider` resolves. Do not add `viewportY`.
   const line = buf.getLine(row - 1);
   if (!line) return undefined;
-  const text = line.translateToString(true);
-  const links = [];
-  PATH_RE.lastIndex = 0;
-  let m;
-  while ((m = PATH_RE.exec(text)) !== null) {
-    const matched = m[2].replace(PATH_TRAILING, "");
-    const path = matched.replace(PATH_LINE_SUFFIX, "");
-    if (!path.includes("/", 1)) continue;
-    const start = m.index + m[1].length;
-    // The underline covers the line number too.
-    links.push({
-      range: { start: { x: start + 1, y: row }, end: { x: start + matched.length, y: row } },
-      text: path,
-      activate: (ev, uri) => revealPath(uri),
-    });
-  }
+  const links = findPaths(line.translateToString(true)).map(({ start, end, path }) => ({
+    range: { start: { x: start + 1, y: row }, end: { x: end, y: row } },
+    text: path,
+    activate: (ev, uri) => revealPath(uri),
+  }));
   return links.length ? links : undefined;
 }
 

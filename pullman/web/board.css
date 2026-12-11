@@ -821,6 +821,9 @@ button { font: inherit; color: inherit; }
    line each, the open turn reads in full, and requests block in a bar at the top. */
 .agview { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .agview code { font-family: var(--mono); font-size: .92em; background: var(--surf3); padding: 0 4px; border-radius: 4px; color: var(--ink); }
+.agview .pathlink { text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.agview .pathlink:hover { color: var(--accent); }
+.agview .pathlink:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .agview .sp { flex: 1; }
 .agscroll { overflow-y: auto; min-height: 0; }
 .agscroll::-webkit-scrollbar { width: 9px; }
