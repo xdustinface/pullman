@@ -811,13 +811,15 @@ function closePRView() {
 // A markdown subset for pull request bodies: headings, paragraphs, bullets,
 // inline code, fences, bold, links and `#123` mentions. Text is escaped first and
 // every construct is built from escaped text, so a body cannot inject markup.
-// `mdInline` is the part inside one line.
-function mdInline(t) {
-  return linkMentions(esc(t)
+// `mdInline` is the part inside one line. Pass `mentions` false for text placed
+// inside a button, which cannot hold a link.
+function mdInline(t, mentions = true) {
+  const html = esc(t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => safeHref(href)
-      ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text));
+      ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text);
+  return mentions ? linkMentions(html) : html;
 }
 
 // A bare `#123` as GitHub links it: a word of its own, outside code and links.
