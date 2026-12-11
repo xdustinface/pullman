@@ -41,6 +41,8 @@ agentEvents([
   E("tool.output", { turn: "t1", item: "c1", text: "ok 1\n" }),
 ]);
 check("a whole message replaces its deltas", !/class="am live"/.test(open()) && open().includes("<code>fast</code>"), open());
+check("a short message becomes a note on the work once a step follows",
+  /class="agnote"[^]*<code>fast<\/code>/.test(open()) && !open().includes('class="agrep"'), open());
 check("a running command spins and says running", open().includes("ckspin") && text(open()).includes("make test running"), text(open()));
 agentEvents([E("tool.end", { turn: "t1", item: "c1", kind: "command", title: "make test", cwd: "/w", status: "failed", exit_code: 2, output: "ok 1\nboom" })]);
 check("a failed command shows its exit code", text(open()).includes("exit 2"), text(open()));
@@ -99,8 +101,13 @@ check("a finished turn is one line with ask, outcome and facts",
   && line.includes("2 tools · 8.0s · $1.25") && line.includes("x.rs"), line);
 check("a finished turn starts folded", !past().includes('class="tbody"'), past());
 agentAct("fold", { key: "a", open: "0" });
-check("a folded turn opens on a click, its steps folded too", past().includes('class="tbody"')
-  && text(past()).includes("Read a file, edited a file") && text(past()).includes("More detail."), text(past()));
+check("a folded turn opens on a click, its work folded too", past().includes('class="tbody"')
+  && text(past()).includes("Worked 3s Read a file, edited a file") && !past().includes('class="tlh"')
+  && text(past()).includes("More detail."), text(past()));
+agentAct("fold", { key: "a:w:a1", open: "0" });
+check("a stretch of work opens apart from the run of steps under it", /data-key="a:w:a1" data-open="1"/.test(past())
+  && /data-key="a:a1" data-open="0"/.test(past()), past());
+agentAct("fold", { key: "a:w:a1", open: "1" });
 agentAct("fold", { key: "a", open: "1" });
 check("an opened turn folds again", !past().includes('class="tbody"'), past());
 const tx = el("agv-tx");
@@ -124,7 +131,7 @@ agentEvents([
   E("turn.end", { turn: "b", status: "interrupted" }),
 ]);
 check("an interrupted turn says so, with what it last said", text(open()).includes("Interrupted. Between."), text(open()));
-check("the last run folds once the turn ends", /data-key="b:b5" data-open="0"/.test(open()), open());
+check("the work folds once the turn ends", /data-key="b:w:mb" data-open="0"/.test(open()) && !open().includes('class="tlh"'), open());
 agentEvents([
   E("turn.start", { turn: "c" }),
   E("message", { turn: "c", item: "uc", role: "user", text: "Third" }),
@@ -132,6 +139,108 @@ agentEvents([
 ]);
 check("a failed turn gives the error", text(open()).includes("Failed: rate limited"), text(open()));
 check("earlier turns move above the open one", (past().match(/class="agturn/g) || []).length === 2, past());
+
+// --- reports and the work between them -------------------------------------------
+SEQ = 0;
+const said = (turn, item, words, at, more = {}) => E("message", Object.assign({ turn, item, role: "assistant", text: words, at }, more));
+const step = (turn, item, title, at, end = {}) => [
+  E("tool.start", { turn, item, kind: "command", title, cwd: "/w", at }),
+  E("tool.end", Object.assign({ turn, item, kind: "command", title, cwd: "/w", status: "completed", exit_code: 0, at: at + 60 }, end)),
+];
+const longest = "x".repeat(AGENT_NOTE_MAX);
+const reports = html => (html.match(/class="agrep"/g) || []).length;
+const stretch = id => new RegExp(`data-key="w:w:${id}" data-open="(\\d)"`).exec(open());
+v = mount("claude", [
+  E("state", { state: "working" }),
+  E("turn.start", { turn: "w", at: 3000 }),
+  E("message", { turn: "w", item: "uw", role: "user", text: "Go", at: 3000 }),
+  said("w", "n1", "Reading <b>first</b>.", 3000),
+  said("w", "blank", "  ", 3005),
+  ...step("w", "s1", "make a", 3010),
+  said("w", "n2", longest, 3100),
+  ...step("w", "s2", "make b", 3110, { status: "failed", exit_code: 1 }),
+  ...step("w", "s3", "make c", 3200, { status: "declined" }),
+  said("w", "r1", `${longest}y`, 3300),
+  ...step("w", "s4", "make d", 3400),
+  said("w", "r2", "Two lines.\nSecond.", 3500),
+  ...step("w", "s5", "make e", 3600),
+  said("w", "r3", "Before your message.", 3700),
+  E("message", { turn: "w", item: "uw2", role: "user", text: "And this", at: 3710 }),
+  said("w", "n3", "Asking first.", 3720),
+  E("tool.start", { turn: "w", item: "s6", kind: "command", title: "git push", cwd: "/w", at: 3730 }),
+  E("approval.request", { request: "rw", turn: "w", item: "s6", kind: "command", title: "git push", cwd: "/w", choices: ["accept", "decline"], at: 3731 }),
+]);
+check("a message past the note length, one with a line break and one before your message are reports", reports(open()) === 3
+  && text(open()).includes("Two lines. Second.") && text(open()).includes("Before your message."), text(open()));
+check("a report reads under the agent's name and its time", text(open()).includes(`Claude ${fmtClock(3300)} ${longest}y`), text(open()));
+check("the work between two reports is one line: how long, what it did, how many notes and failures, and when",
+  text(open()).includes(`› Worked 4m Ran 3 commands, 2 notes · 1 failed ${fmtClock(3000)} to ${fmtClock(3260)}`), text(open()));
+check("work without a note names only its steps",
+  text(open()).includes(`› Worked 1m Ran a command ${fmtClock(3400)} to ${fmtClock(3460)}`), text(open()));
+check("earlier work is folded while the turn runs", stretch("n1")[1] === "0" && stretch("s4")[1] === "0"
+  && !text(open()).includes("make a") && !open().includes("Reading"), text(open()));
+check("the last work of a running turn is open, with its note and its step",
+  stretch("n3")[1] === "1" && /class="agnote"[^]*Asking first\./.test(open()) && text(open()).includes("git push needs approval")
+  && text(open()).includes(`Working ${fmtShort(now() - 3720)}`), text(open()));
+check("your message while it works stays outside the fold", /class="um steer"[^]*And this[^]*data-key="w:w:n3"/.test(open()), open());
+agentAct("fold", { key: "w:w:n1", open: "0" });
+check("opened work shows its notes with their times between its steps, a message without words left out",
+  open().includes(`<div class="agnote"><span class="mono">${fmtClock(3000)}</span><span>Reading &lt;b&gt;first&lt;/b&gt;.</span></div>`)
+  && text(open()).includes("Ran make a 1m 00s") && text(open()).includes(`${fmtClock(3100)} ${longest} Ran 2 commands`)
+  && (open().match(/class="agnote"/g) || []).length === 3, open());
+check("the turn's markup carries no inline handler", !/\son\w+=/.test(open()), open());
+agentAct("fold", { key: "w:w:n3", open: "1" });
+agentEvents([
+  E("approval.resolved", { request: "rw", decision: "accept", at: 3740 }),
+  E("tool.end", { turn: "w", item: "s6", kind: "command", title: "git push", cwd: "/w", status: "completed", exit_code: 0, at: 3750 }),
+  ...step("w", "s7", "make f", 3760),
+]);
+check("work the reader closed stays closed as it goes on", stretch("n3")[1] === "0", open());
+agentAct("fold", { key: "w:w:n3", open: "0" });
+check("a settled approval leaves the work in one piece", text(open()).includes("Ran 2 commands, 1 note")
+  && !text(open()).includes("Asked git push"), text(open()));
+agentEvents([said("w", "r4", "Done.", 3900), E("turn.end", { turn: "w", status: "completed", at: 3900 }), E("state", { state: "idle" })]);
+check("a turn's last message is a report however short", reports(open()) === 4 && text(open()).includes(`Claude ${fmtClock(3900)} Done.`), text(open()));
+check("the work of a finished turn keeps how the reader left it", stretch("n1")[1] === "1" && stretch("n3")[1] === "1" && stretch("s4")[1] === "0", open());
+
+SEQ = 0;
+v = mount("codex", [
+  E("turn.start", { turn: "w", at: 5000 }),
+  E("message", { turn: "w", item: "uw", role: "user", text: "Go", at: 5000 }),
+  said("w", "c1", "Checking the tests.", 5000, { phase: "commentary" }),
+  ...step("w", "s1", "make a", 5010),
+  said("w", "c2", "The tests pass.\n\nOne thing needs your call.", 5100, { phase: "commentary" }),
+  ...step("w", "s2", "make b", 5110),
+  said("w", "f1", "All done.", 5200, { phase: "final_answer" }),
+  ...step("w", "s3", "make c", 5210),
+  E("turn.end", { turn: "w", status: "completed", at: 5300 }),
+]);
+check("Codex's commentary follows the same rule, and its final answer is always a report", reports(open()) === 2
+  && text(open()).includes(`Codex ${fmtClock(5100)} The tests pass.`) && text(open()).includes(`Codex ${fmtClock(5200)} All done.`)
+  && text(open()).includes("Ran a command, 1 note"), text(open()));
+
+SEQ = 0;
+v = mount("claude", [
+  E("state", { state: "working" }),
+  E("turn.start", { turn: "w", at: 6000 }),
+  E("message", { turn: "w", item: "uw", role: "user", text: "Go", at: 6000 }),
+  ...step("w", "s1", "make a", 6010),
+  said("w", "r1", "Two lines.\nSecond.", 6100),
+]);
+check("work above a report in a running turn has ended", stretch("s1")[1] === "0"
+  && text(open()).includes(`› Worked 1m Ran a command ${fmtClock(6010)} to ${fmtClock(6070)}`) && !text(open()).includes("to now"), text(open()));
+SEQ = 0;
+v = mount("claude", [
+  E("state", { state: "working" }),
+  E("turn.start", { turn: "w", at: 7000 }),
+  E("message", { turn: "w", item: "uw", role: "user", text: "Go", at: 7000 }),
+  ...step("w", "s1", "make a", 7010),
+  E("message.delta", { turn: "w", item: "n1", text: "Next ", at: 7100 }),
+]);
+check("work above a short line it may still use as a note stays open", stretch("s1")[1] === "1"
+  && text(open()).includes(`Working ${fmtShort(now() - 7010)}`) && text(open()).includes("make a"), text(open()));
+agentEvents([said("w", "n1", "Next I check b.", 7100)]);
+check("and stays open once that line is whole", stretch("s1")[1] === "1" && text(open()).includes("Working"), text(open()));
 
 // --- a turn read back from history ----------------------------------------------
 SEQ = 0;
@@ -142,6 +251,8 @@ const history = [
 ];
 mount("claude", history);
 check("a turn read back from history keeps the time it took", text(open()).includes("1 tool · 1m 30s"), text(open()));
+check("work read back from history gives one time and no duration",
+  text(open()).includes(`› Worked Ran a command ${fmtClock(460)}`) && !/NaN|undefined/.test(open()), text(open()));
 const read = agentFold(history);
 check("a call read back from history gives no duration", agentToolMeta(read.turns[0].items[0], read) === "", agentToolMeta(read.turns[0].items[0], read));
 
@@ -168,6 +279,14 @@ agentEvents([
 check("a finished subagent folds to one line with its step count", !/k-agent open/.test(open()) && text(open()).includes("Review the change 2 tools"), text(open()));
 agentAct("fold", { key: "ag", open: "0" });
 check("an opened subagent gives its answer", open().includes("Its answer") && open().includes("<code>docs</code>"), open());
+agentEvents([
+  E("tool.start", { turn: "s", item: "ag2", kind: "agent", title: "Push the change" }),
+  E("tool.start", { turn: "s", item: "k3", parent: "ag2", kind: "command", title: "git push", cwd: "/w" }),
+  E("approval.request", { request: "rs", turn: "s", item: "k3", kind: "command", title: "git push", cwd: "/w", choices: ["accept", "decline"] }),
+  E("approval.resolved", { request: "rs", decision: "accept" }),
+]);
+check("a settled approval for a subagent's step shows as that step alone",
+  text(open()).includes("Ran git push") && !text(open()).includes("Asked git push"), text(open()));
 
 // --- the request bar -------------------------------------------------------------
 const question = { id: "q1", header: "Timeout", question: "30s or 20s?", other: true, secret: false,
@@ -399,6 +518,7 @@ for (const agent of ["claude", "codex"]) {
   const m = AGENT_VIEW.m;
   check(`the ${agent} fixture opens stopped on two requests`, m.state === "waiting_approval" && agentPending(m).length === 2
     && m.turns.length === 3, [m.state, agentPending(m).length]);
+  check(`the ${agent} fixture's open turn shows a report and its work`, reports(open()) > 0 && open().includes('class="agwork'), text(open()));
   agentCommand = c => agentEvents(agentFixtureReply(AGENT_VIEW, c));
   key("y");
   key("1");

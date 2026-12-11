@@ -26,6 +26,7 @@ The first release will be 0.1.0. It contains everything below.
 - Open a worktree in a chosen editor from the pull request view's top bar, beside the GitHub link, and check a pull request out first when it has no worktree.
 - The agent view, a choice under Session view in Settings: the board runs Claude or Codex through its programmatic interface and draws the conversation on the page, with each approval and question as buttons. The terminal stays the default.
 - The agent view fills the session box, and its finished turns sit above the current one in the same scroller, so they show only when you scroll back up.
+- The agent view's open turn sets what the agent reported to you apart from its work. A report reads in full under the agent's name and the time. The steps and short notes between two reports fold into one line saying how long the work took, what it did and whether a step failed, and it opens in place.
 - Open in terminal and Open in agent view in the pull request view's top bar, beside the GitHub link, which move a session between the two views on the same conversation.
 - A session opened in or moved to the agent view shows there and in the session lists at once, reading `starting` while its agent starts, rather than after the agent has started. A message sent meanwhile goes out once it runs, and a start that fails says why in the view.
 - Reloading the page on an agent view session shows it in the agent view again. It used to attach a terminal first, which left an empty shell under the session's name that hid the conversation for good.

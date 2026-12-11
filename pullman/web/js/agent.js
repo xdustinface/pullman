@@ -3,7 +3,8 @@
 // ---------------------------------------------------------------------------
 // The agent view: a session drawn from the driver's events (`docs/agent-driver.md`)
 // instead of from its terminal. Finished turns fold to one line each, the open turn
-// reads in full, and what waits on the reader sits in a bar at the top.
+// shows what the agent reported with the work between folded, and what waits on the
+// reader sits in a bar at the top.
 // ---------------------------------------------------------------------------
 
 // What differs between the agents. The view names these and nothing else.
@@ -34,6 +35,8 @@ const AGENT_SPECS = {
 // The single keys that answer a request, as `approve` decisions.
 const AGENT_DECISION_KEYS = { y: "accept", a: "accept_session", n: "decline", x: "cancel" };
 const AGENT_BUSY = new Set(["working", "waiting_approval", "waiting_input"]);
+// The longest message that can still be a note on the work, in characters.
+const AGENT_NOTE_MAX = 260;
 const AGENT_STATE_WORD = {
   starting: "starting", working: "working", waiting_approval: "waiting on you", waiting_input: "waiting on you",
   idle: "idle", exited: "exited", error: "error",
@@ -347,36 +350,101 @@ function agentResolved(r) {
   return `<div class="agdone"><span class="v">Asked</span>${esc(r.title)}: <b>${esc(word)}</b></div>`;
 }
 
-/* A turn's items. Steps between two messages fold into one line, and the last run of
-   a live turn starts open. */
-function agentTurnBody(t, m, spec) {
-  const out = t.prompt ? [agentUserHTML(t.prompt, spec)] : [];
+/* Whether a message is shaped like a note: a short single paragraph. Codex names its
+   final answer, which is never a note. */
+function agentNoteShaped(it) {
+  const text = String(it.text || "").trim();
+  return it.phase !== "final_answer" && !text.includes("\n") && text.length <= AGENT_NOTE_MAX;
+}
+
+/* Whether the message at `i` of `items` is a report to the reader. A message shaped
+   like a note and said just before a step is a note on the work instead. */
+function agentIsReport(items, i) {
+  const it = items[i];
+  if (it.live || !agentNoteShaped(it)) return true;
+  const next = items[i + 1];
+  return !next || next.t !== "tool";
+}
+
+/* The first and last time known among a stretch's notes and steps. A step read back
+   from history has no start. */
+function agentSpan(parts) {
+  const at = parts.flatMap(p => (p.t === "tool" ? [p.at, p.end] : [p.at])).filter(x => x != null);
+  return at.length ? [Math.min(...at), Math.max(...at)] : [null, null];
+}
+
+/* The work between two reports as one line: how long it took, what it did, and when.
+   Open, its notes and steps follow. `last` marks a stretch that has not ended, which
+   stays open while the turn runs. */
+function agentWorkHTML(parts, t, m, last) {
   const live = t.status === "running";
-  let run = [];
-  const flush = last => {
-    if (run.length === 1) out.push(agentToolRow(run[0], m, run[0].kind === "agent" && run[0].status === "running"));
-    else if (run.length) out.push(agentGroup(run, `${t.id}:${run[0].id}`, m, live && last));
-    run = [];
-  };
-  for (const it of t.items) {
-    if (it.t === "tool") { run.push(it); continue; }
+  const tools = parts.filter(p => p.t === "tool");
+  const running = tools.some(tl => [tl, ...tl.sub].some(x => x.status === "running"));
+  const working = live && (last || running);
+  const key = `${t.id}:w:${parts[0].id}`;
+  const open = agentOpen(key, working);
+  const [from, to] = agentSpan(parts);
+  const took = working ? (from != null ? ageSpan(from, "", true) : "") : to > from ? esc(fmtShort(to - from)) : "";
+  const clocks = from == null ? [] : working ? [fmtClock(from), "now"] : [...new Set([fmtClock(from), fmtClock(to)])];
+  const failed = tools.filter(tl => tl.status === "failed").length;
+  const notes = parts.length - tools.length;
+  const did = [agentStepWords(tools), agentCount(notes, "1 note", "# notes")].filter((w, i) => i === 0 || notes).join(", ");
+  let rows = "";
+  if (open) {
+    const out = [];
+    let run = [];
+    const flush = end => {
+      if (run.length === 1) out.push(agentToolRow(run[0], m, run[0].kind === "agent" && run[0].status === "running"));
+      else if (run.length) out.push(agentGroup(run, `${t.id}:${run[0].id}`, m, live && last && end));
+      run = [];
+    };
+    for (const p of parts) {
+      if (p.t === "tool") { run.push(p); continue; }
+      flush(false);
+      out.push(`<div class="agnote"><span class="mono">${p.at != null ? esc(fmtClock(p.at)) : ""}</span><span>${linkPaths(mdInline(p.text.trim()))}</span></div>`);
+    }
+    flush(true);
+    rows = `<div class="agworkb">${out.join("")}</div>`;
+  }
+  return `<div class="agwork${open ? " open" : ""}">`
+    + `<button class="agworkh" data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}"><span class="chev">›</span>`
+    + `<span class="w">${working ? "Working" : "Worked"}${took ? ` ${took}` : ""}</span>`
+    + `<span class="s">${esc(did)}${failed ? ` · <span class="bad">${failed} failed</span>` : ""}</span>`
+    + `<span class="m">${esc(clocks.join(" to "))}</span></button>${rows}</div>`;
+}
+
+/* A turn's items. A report reads in full under the agent's name and the time. The
+   notes and steps between two reports fold into one line. */
+function agentTurnBody(t, m, spec) {
+  const asked = new Set(t.items.flatMap(i => (i.t === "tool" ? [i, ...i.sub] : [])).map(tl => tl.asked));
+  // A settled request shows as its step, and a message without words shows nothing.
+  const items = t.items.filter(it => !(it.t === "req" && m.reqs[it.request].decision !== undefined && asked.has(it.request))
+    && !(it.t === "msg" && !it.live && !String(it.text || "").trim()));
+  const chunks = t.prompt ? [agentUserHTML(t.prompt, spec)] : [];
+  // `tail` is the stretch of work no report has ended yet.
+  let work = null, tail = null;
+  items.forEach((it, i) => {
+    if (it.t === "tool" || (it.t === "msg" && !agentIsReport(items, i))) {
+      if (!work) chunks.push(tail = work = []);
+      work.push(it);
+      return;
+    }
+    work = null;
     if (it.t === "req") {
       const r = m.reqs[it.request];
-      const tool = t.items.find(i => i.t === "tool" && i.asked === it.request);
-      if (r.decision !== undefined && tool) continue;
-      flush(false);
-      out.push(r.decision === undefined
+      chunks.push(r.decision === undefined
         ? `<div class="agquiet warn">Waiting on you: ${r.kind === "question" ? "a question" : `approval for <code>${esc(r.title)}</code>`}, at the top.</div>`
         : agentResolved(r));
-      continue;
-    }
-    flush(false);
-    if (it.t === "msg") out.push(`<div class="am${it.live ? " live" : ""}">${linkPaths(prMarkdown(it.text))}</div>`);
-    else if (it.t === "user") out.push(agentUserHTML(it, spec));
-    else if (it.t === "note") out.push(`<div class="agquiet ${esc(it.level || "")}">${mdInline(it.text)}</div>`);
-  }
-  flush(true);
-  return out.join("");
+    } else if (it.t === "msg") {
+      // A message shaped like a note at the end of a running turn can still become a note
+      // on the work above it, so that work has not ended yet.
+      if (!(t.status === "running" && i === items.length - 1 && agentNoteShaped(it))) tail = null;
+      chunks.push(`<div class="agrep"><div class="who"><b>${esc(spec.name)}</b><span class="mono">${esc(fmtClock(it.at))}</span></div>`
+        + `<div class="am${it.live ? " live" : ""}">${linkPaths(prMarkdown(it.text))}</div></div>`);
+    } else if (it.t === "user") chunks.push(agentUserHTML(it, spec));
+    else if (it.t === "note") chunks.push(`<div class="agquiet ${esc(it.level || "")}">${mdInline(it.text)}</div>`);
+  });
+  return chunks.map(c => (Array.isArray(c) ? agentWorkHTML(c, t, m, c === tail) : c)).join("");
 }
 
 /* What a turn cost, or how much of the plan's shortest limit it used, for the turn's line. */
