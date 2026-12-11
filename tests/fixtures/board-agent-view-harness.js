@@ -354,6 +354,28 @@ check("typing narrows the list", text(el("agv-skills").innerHTML) === "Skills /f
 agentAct("skill", { skill: "pr" });
 check("picking a skill fills it in", el("agv-in").value === "/pr ", el("agv-in").value);
 
+// --- a path in a message ----------------------------------------------------------
+SEQ = 0;
+const video = "/Users/dev/out/V8p.mp4";
+const shown = [];
+revealPath = p => shown.push(p);
+v = mount("claude", [
+  E("turn.start", { turn: "p" }),
+  E("message", { turn: "p", item: "up", role: "user", text: "open " + video }),
+  E("message", { turn: "p", item: "mp", role: "assistant", text: "It is open: `" + video + "`." }),
+]);
+const pathLink = `data-agact="reveal" data-path="${video}">${video}</a>`;
+check("a path in the agent's message and in your own is a link", open().split(pathLink).length === 3, open());
+const onLink = { closest: sel => (sel === "[data-agact]" ? { dataset: { agact: "reveal", path: video } } : null) };
+agentClick({ target: onLink });
+agentFieldKey({ key: "Enter", target: { dataset: { agact: "reveal", path: video } }, preventDefault() {} });
+agentFieldKey({ key: "a", target: { dataset: { agact: "reveal", path: video } }, preventDefault() {} });
+check("a click on the link shows the file, and so does Enter", shown.join() === [video, video].join(), shown);
+window.getSelection = () => video.slice(0, 9);
+agentClick({ target: onLink });
+check("a click that ends a selection of the path shows nothing", shown.length === 2, shown);
+window.getSelection = () => null;
+
 // --- Codex's usage, the fixture and Settings -------------------------------------
 SEQ = 0;
 const later = now() + 3600;

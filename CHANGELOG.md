@@ -33,6 +33,7 @@ The first release will be 0.1.0. It contains everything below.
 - An account switch moves agent view sessions too. A Claude session in the agent view is restarted on the new account once at rest, or at once when a usage limit cut it off, and resumes the same conversation. A Codex session in the agent view that hits its limit is reported as cut off.
 - The ask session follows Session view in Settings, so it runs in the agent view when that is chosen and moves between the two views like a pull request's session.
 - Sessions in the agent view run without zmx, which only the terminal view needs. `pullman doctor` lists `terminal_view` as off without it, and the board says so at startup.
+- A file path in an agent view message is a link that shows the file in the file manager, as a path in the terminal view already was.
 - The agent view shows a Codex subagent's steps when Codex starts it through its collab tool, and a restarted board follows the subagents that started before it, with each one's answer on its call.
 - The agent view's composer offers the session's own skills after `/` for Claude or `$` for Codex, as the agent lists them, and Claude's slash commands under their own heading. The list follows a skill added while the session runs.
 - Optional features, each turned on by its own config section and invisible without it: a gate with its verdicts, GitHub checks as the verdict, a trunk-red lead, build pools and leases, app runs on devices, process and machine vitals, custom providers, and the coordinator.

@@ -251,10 +251,41 @@ function agentToolMeta(tl, m) {
   return dur;
 }
 
+const unesc = s => s.replace(/&(amp|lt|gt|quot|#39);/g, (e, name) =>
+  ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[name]));
+
+/* Wraps each file path in `html` in a link that shows the file, as the terminal
+   does. `html` must be built from `esc`-ed text: every `<…>` in it is then a tag
+   the page wrote, and the text between two tags unescapes to what was written. */
+function linkPaths(html) {
+  if (!desktopCan("reveal")) return html;
+  let inLink = false, afterClose = false;
+  return html.split(/(<[^>]*>)/).map((part, i) => {
+    if (i % 2) {
+      inLink = part !== "</a>" && (inLink || /^<a[\s>]/.test(part));
+      afterClose = part.startsWith("</");
+      return part;
+    }
+    if (inLink || !part) return part;
+    const text = unesc(part);
+    // `<code>x</code>/a/b` is one word to the reader, so `/a/b` is not a path there.
+    const paths = findPaths(text).filter(found => found.start || !afterClose);
+    if (!paths.length) return part;
+    let at = 0, out = "";
+    for (const { start, end, path } of paths) {
+      // No `href`, which would navigate the page. The click is `agentAct`'s.
+      out += `${esc(text.slice(at, start))}<a class="pathlink" role="link" tabindex="0" data-agact="reveal"`
+        + ` data-path="${esc(path)}">${esc(text.slice(start, end))}</a>`;
+      at = end;
+    }
+    return out + esc(text.slice(at));
+  }).join("");
+}
+
 function agentToolBody(tl, m) {
   if (tl.kind === "agent") {
     return `<div class="agsub">${tl.sub.map(s => agentToolRow(s, m, false)).join("")}`
-      + `${tl.output ? `<div class="res"><b>Its answer</b>${mdInline(tl.output)}</div>` : ""}</div>`;
+      + `${tl.output ? `<div class="res"><b>Its answer</b>${linkPaths(mdInline(tl.output))}</div>` : ""}</div>`;
   }
   const parts = [];
   if (tl.kind === "file_change") {
@@ -294,7 +325,7 @@ function agentGroup(tools, key, m, live) {
 
 function agentUserHTML(it, spec) {
   const skill = new RegExp(`^(\\${spec.sigil}[\\w:-]+)`).exec(it.text);
-  const body = skill ? `<span class="skill">${esc(skill[1])}</span>${esc(it.text.slice(skill[1].length))}` : mdInline(it.text);
+  const body = skill ? `<span class="skill">${esc(skill[1])}</span>${esc(it.text.slice(skill[1].length))}` : linkPaths(mdInline(it.text));
   return `<div class="um${it.steer ? " steer" : ""}"><div class="who"><b>You</b>`
     + `${it.steer ? `<span>${spec === AGENT_SPECS.codex ? "steered the running turn" : "sent while it worked"}</span>` : ""}`
     + `<span class="mono">${esc(fmtClock(it.at))}</span></div>${body}</div>`;
@@ -340,7 +371,7 @@ function agentTurnBody(t, m, spec) {
       continue;
     }
     flush(false);
-    if (it.t === "msg") out.push(`<div class="am${it.live ? " live" : ""}">${prMarkdown(it.text)}</div>`);
+    if (it.t === "msg") out.push(`<div class="am${it.live ? " live" : ""}">${linkPaths(prMarkdown(it.text))}</div>`);
     else if (it.t === "user") out.push(agentUserHTML(it, spec));
     else if (it.t === "note") out.push(`<div class="agquiet ${esc(it.level || "")}">${mdInline(it.text)}</div>`);
   }
@@ -818,6 +849,8 @@ function agentAct(act, data = {}) {
     agentAnswer(r, String(data.text).trim());
   } else if (act === "interrupt" && AGENT_BUSY.has(v.m.state)) {
     agentCommand({ command: "interrupt" });
+  } else if (act === "reveal") {
+    revealPath(data.path);
   } else if (act === "send") {
     const box = el("agv-in");
     agentSubmit(box.value);
@@ -841,6 +874,8 @@ function agentAct(act, data = {}) {
 
 function agentClick(ev) {
   const b = ev.target.closest("[data-agact]");
+  // A drag across a path's text is a selection to copy, not a click on its link.
+  if (b && b.dataset.agact === "reveal" && String(window.getSelection() || "")) return;
   if (b) { agentAct(b.dataset.agact, b.dataset); return; }
   const row = ev.target.closest("[data-agfocus]");
   if (row && !ev.target.closest("input")) agentAct("focus", { focus: row.dataset.agfocus });
@@ -884,6 +919,11 @@ function agentFieldKey(ev) {
   if (ev.target.dataset && ev.target.dataset.agother && ev.key === "Enter") {
     ev.preventDefault();
     agentAct("other", { req: ev.target.dataset.agother, text: ev.target.value });
+    return;
+  }
+  // A path link has no `href`, so the browser does not click it on Enter.
+  if (ev.target.dataset && ev.target.dataset.agact === "reveal" && ev.key === "Enter") {
+    agentAct("reveal", ev.target.dataset);
     return;
   }
   if (ev.target.id !== "agv-in") return;
