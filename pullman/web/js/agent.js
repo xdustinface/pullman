@@ -663,6 +663,28 @@ function agentUsageHTML(m) {
 // ---------------------------------------------------------------------------
 // The view
 // ---------------------------------------------------------------------------
+/* What each session's composer holds unsent, kept in this browser so it outlives closing
+   the view and reloading the page. Storage that cannot be read just means no memory. */
+const AGENT_DRAFT_KEY = "board.agentdrafts";
+const AGENT_DRAFT_MAX = 50;
+function agentDrafts() {
+  try { return JSON.parse(localStorage.getItem(AGENT_DRAFT_KEY) || "{}") || {}; } catch (e) { return {}; }
+}
+
+/* Keeps what the open view's composer holds as its session's draft, or drops the draft
+   once the composer is empty. */
+function agentKeepDraft() {
+  const v = AGENT_VIEW;
+  if (!v) return;
+  const drafts = agentDrafts();
+  delete drafts[v.session];
+  const text = el("agv-in").value;
+  if (text.trim()) drafts[v.session] = text;
+  // The latest draft goes last, so the sessions dropped first are the longest untouched.
+  const kept = Object.fromEntries(Object.entries(drafts).slice(-AGENT_DRAFT_MAX));
+  try { localStorage.setItem(AGENT_DRAFT_KEY, JSON.stringify(kept)); } catch (e) {}
+}
+
 /* Mounts the view in `host` for one session. `opts` carries `session`, `agent`
    (`claude` or `codex`), `model`, `mode`, the `models` it offers, and the `events`
    logged so far. */
@@ -699,12 +721,18 @@ function mountAgentView(host, opts) {
   </div>`;
   el("agv-model").value = AGENT_VIEW.model || "";
   el("agv-mode").value = AGENT_VIEW.mode;
+  el("agv-in").value = agentDrafts()[opts.session] || "";
   host.addEventListener("click", agentClick);
   host.addEventListener("keydown", agentFieldKey);
-  el("agv-in").addEventListener("input", () => { if (AGENT_VIEW) { AGENT_VIEW.skill = 0; agentRenderSkills(); } });
+  el("agv-in").addEventListener("input", () => {
+    if (!AGENT_VIEW) return;
+    AGENT_VIEW.skill = 0;
+    agentRenderSkills();
+    agentKeepDraft();
+  });
   // A file's upload can outlast the view, so its path is typed only while this session still shows.
   mountPathTarget(el("agv-in"), text => {
-    if (AGENT_VIEW && AGENT_VIEW.session === opts.session) insertAtCaret(el("agv-in"), text);
+    if (AGENT_VIEW && AGENT_VIEW.session === opts.session) { insertAtCaret(el("agv-in"), text); agentKeepDraft(); }
   });
   el("agv-model").addEventListener("change", ev => agentAct("model", { value: ev.target.value }));
   el("agv-mode").addEventListener("change", ev => agentAct("mode", { value: ev.target.value }));
@@ -1009,9 +1037,11 @@ function agentAct(act, data = {}) {
     const box = el("agv-in");
     agentSubmit(box.value);
     box.value = "";
+    agentKeepDraft();
     agentRenderSkills();
   } else if (act === "skill") {
     el("agv-in").value = `${v.spec.sigil}${data.skill} `;
+    agentKeepDraft();
     agentRenderSkills();
     el("agv-in").focus();
   } else if (act === "model") {
