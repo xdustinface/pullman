@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 // The agent view: a session drawn from the driver's events (`docs/agent-driver.md`)
 // instead of from its terminal. Finished turns fold to one line each, the open turn
-// shows what the agent reported with the work between folded, and what waits on the
+// hangs what was said on one rail with the work between folded, and what waits on the
 // reader sits in a bar at the top.
 // ---------------------------------------------------------------------------
 
@@ -37,6 +37,14 @@ const AGENT_DECISION_KEYS = { y: "accept", a: "accept_session", n: "decline", x:
 const AGENT_BUSY = new Set(["working", "waiting_approval", "waiting_input"]);
 // The longest message that can still be a note on the work, in characters.
 const AGENT_NOTE_MAX = 260;
+// A message sent to the agent longer than this, or of more lines, shows its first lines.
+const AGENT_SENT_MAX = 320;
+const AGENT_SENT_LINES = 4;
+// A silence of this many seconds between two entries of a turn is written out.
+const AGENT_PAUSE = 240;
+// Matched at the start only, so a person quoting the tag mid-sentence is untouched.
+const AGENT_PEER_LEAD = /^\s*Another Claude session sent a message:\s*</;
+const AGENT_PEER = /<(cross-session-message|teammate-message)\b((?:[^>"]|"[^"]*")*)>([\s\S]*?)<\/\1>/g;
 const AGENT_STATE_WORD = {
   starting: "starting", working: "working", waiting_approval: "waiting on you", waiting_input: "waiting on you",
   idle: "idle", exited: "exited", error: "error",
@@ -95,7 +103,7 @@ function agentFold(events) {
       it.text += ev.text;
       it.live = true;
     } else if (ev.type === "message" && t && ev.role === "user") {
-      const it = { t: "user", id: ev.item, text: ev.text, at: ev.at };
+      const it = Object.assign({ t: "user", id: ev.item, at: ev.at }, agentSent(ev.text));
       // The first words of a turn are its prompt. Any later ones steered it.
       if (!t.prompt && !t.items.length) t.prompt = it;
       else t.items.push(Object.assign(it, { steer: true }));
@@ -142,6 +150,18 @@ function agentFold(events) {
     }
   }
   return m;
+}
+
+/* What a user message says and, when another session sent it, that session's name.
+   Claude wraps such a message in a tag and follows it with a standing caution to the
+   model, neither of which is the sender's words. */
+function agentSent(text) {
+  const raw = String(text || "");
+  if (!AGENT_PEER_LEAD.test(raw)) return { text: raw };
+  const found = [...raw.matchAll(AGENT_PEER)];
+  if (!found.length) return { text: raw };
+  const name = /\b(?:from-name|teammate_id)="([^"]*)"/.exec(found[0][2]);
+  return { text: found.map(f => f[3].trim()).join("\n\n"), from: (name && name[1]) || "Another session" };
 }
 
 const agentPending = m => m.order.map(id => m.reqs[id]).filter(r => r.decision === undefined);
@@ -326,12 +346,33 @@ function agentGroup(tools, key, m, live) {
     + `${open ? `<div class="grpb">${tools.map(tl => agentToolRow(tl, m, tl.status === "failed" || tl.kind === "agent")).join("")}</div>` : ""}</div>`;
 }
 
-function agentUserHTML(it, spec) {
+/* One entry of an open turn on the rail: who it is from and when in the gutter, the
+   rail's mark, then the entry itself. */
+function agentRow(cls, who, at, body) {
+  const time = at != null ? `<span class="mono">${esc(fmtClock(at))}</span>` : "";
+  return `<div class="agrow ${cls}"><span class="at"><span>${who ? `<b>${esc(who)}</b>` : ""}${time}</span></span>`
+    + `<span class="rail"><span><i></i></span></span><div class="body">${body}</div></div>`;
+}
+
+/* A line beside the rail that is no entry of its own: a pause, a request, a notice. */
+function agentAside(cls, body) {
+  return `<div class="agrow aside ${cls}"><span class="at"></span><span class="rail"></span><div class="body">${body}</div></div>`;
+}
+
+/* A message sent to the agent, by the reader or by another session. A long one shows
+   its first lines, so it cannot push the reports and the work out of sight. */
+function agentUserRow(it, t, spec) {
   const skill = new RegExp(`^(\\${spec.sigil}[\\w:-]+)`).exec(it.text);
   const body = skill ? `<span class="skill">${esc(skill[1])}</span>${esc(it.text.slice(skill[1].length))}` : linkPaths(mdInline(it.text));
-  return `<div class="um${it.steer ? " steer" : ""}"><div class="who"><b>You</b>`
-    + `${it.steer ? `<span>${spec === AGENT_SPECS.codex ? "steered the running turn" : "sent while it worked"}</span>` : ""}`
-    + `<span class="mono">${esc(fmtClock(it.at))}</span></div>${body}</div>`;
+  const long = it.text.length > AGENT_SENT_MAX || it.text.split("\n").length > AGENT_SENT_LINES;
+  const key = `${t.id}:m:${it.id}`;
+  const all = !long || agentOpen(key, false);
+  const from = [it.from ? `<b>${esc(it.from)}</b><span>another session</span>` : "",
+    it.steer ? `<span>${spec === AGENT_SPECS.codex ? "steered the running turn" : "sent while it worked"}</span>` : ""].join("");
+  const more = long ? `<button class="more" data-agact="fold" data-key="${esc(key)}" data-open="${all ? 1 : 0}">${all ? "Show less" : "Show all"}</button>` : "";
+  return agentRow(`user${it.from ? " peer" : ""}`, it.from ? "Session" : "You", it.at,
+    `<div class="um${it.steer ? " steer" : ""}">${from ? `<div class="from">${from}</div>` : ""}`
+    + `<div class="txt${all ? "" : " clamp"}">${body}</div>${more}</div>`);
 }
 
 const AGENT_DECIDED = {
@@ -373,9 +414,9 @@ function agentSpan(parts) {
   return at.length ? [Math.min(...at), Math.max(...at)] : [null, null];
 }
 
-/* The work between two reports as one line: how long it took, what it did, and when.
-   Open, its notes and steps follow. `last` marks a stretch that has not ended, which
-   stays open while the turn runs. */
+/* The work between two reports as one line on the rail: how long it took, what it did,
+   and when. Open, its notes and steps follow as rows of their own. `last` marks a
+   stretch that has not ended, which stays open while the turn runs. */
 function agentWorkHTML(parts, t, m, last) {
   const live = t.status === "running";
   const tools = parts.filter(p => p.t === "tool");
@@ -385,66 +426,87 @@ function agentWorkHTML(parts, t, m, last) {
   const open = agentOpen(key, working);
   const [from, to] = agentSpan(parts);
   const took = working ? (from != null ? ageSpan(from, "", true) : "") : to > from ? esc(fmtShort(to - from)) : "";
-  const clocks = from == null ? [] : working ? [fmtClock(from), "now"] : [...new Set([fmtClock(from), fmtClock(to)])];
+  const until = from == null ? "" : working ? "to now" : fmtClock(to) !== fmtClock(from) ? `to ${fmtClock(to)}` : "";
   const failed = tools.filter(tl => tl.status === "failed").length;
   const notes = parts.length - tools.length;
   const did = [agentStepWords(tools), agentCount(notes, "1 note", "# notes")].filter((w, i) => i === 0 || notes).join(", ");
-  let rows = "";
+  const head = `<button class="agworkh" data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}"><span class="chev">›</span>`
+    + `<span class="w">${working ? "Working" : "Worked"}${took ? ` ${took}` : ""}</span>`
+    + `<span class="s">${esc(did)}${failed ? ` · <span class="bad">${failed} failed</span>` : ""}</span>`
+    + `<span class="m">${esc(until)}</span></button>`;
+  const out = [agentRow(`work${open ? " open" : ""}${failed ? " bad" : ""}${working ? " live" : ""}`, "", from, head)];
   if (open) {
-    const out = [];
     let run = [];
     const flush = end => {
-      if (run.length === 1) out.push(agentToolRow(run[0], m, run[0].kind === "agent" && run[0].status === "running"));
-      else if (run.length) out.push(agentGroup(run, `${t.id}:${run[0].id}`, m, live && last && end));
+      if (!run.length) return;
+      const at = run[0].at != null ? run[0].at : run[0].end;
+      out.push(agentRow("sub", "", at, run.length === 1
+        ? agentToolRow(run[0], m, run[0].kind === "agent" && run[0].status === "running")
+        : agentGroup(run, `${t.id}:${run[0].id}`, m, live && last && end)));
       run = [];
     };
     for (const p of parts) {
       if (p.t === "tool") { run.push(p); continue; }
       flush(false);
-      out.push(`<div class="agnote"><span class="mono">${p.at != null ? esc(fmtClock(p.at)) : ""}</span><span>${linkPaths(mdInline(p.text.trim()))}</span></div>`);
+      out.push(agentRow("sub", "", p.at, `<div class="agnote">${linkPaths(mdInline(p.text.trim()))}</div>`));
     }
     flush(true);
-    rows = `<div class="agworkb">${out.join("")}</div>`;
   }
-  return `<div class="agwork${open ? " open" : ""}">`
-    + `<button class="agworkh" data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}"><span class="chev">›</span>`
-    + `<span class="w">${working ? "Working" : "Worked"}${took ? ` ${took}` : ""}</span>`
-    + `<span class="s">${esc(did)}${failed ? ` · <span class="bad">${failed} failed</span>` : ""}</span>`
-    + `<span class="m">${esc(clocks.join(" to "))}</span></button>${rows}</div>`;
+  return out.join("");
 }
 
-/* A turn's items. A report reads in full under the agent's name and the time. The
-   notes and steps between two reports fold into one line. */
-function agentTurnBody(t, m, spec) {
+/* A silence between two entries, written out. Before a turn's first words the session
+   was at rest, waiting for whoever sent them. Inside a turn only the time is known. */
+function agentPause(sec, before) {
+  if (!(sec >= AGENT_PAUSE)) return "";
+  if (!before) return agentAside("gap", `${esc(fmtShort(sec))} later`);
+  return before.from ? agentAside("gap", `Idle for ${esc(fmtShort(sec))}`) : agentAside("gap you", `Waited ${esc(fmtShort(sec))} for you`);
+}
+
+/* A turn's items on one rail. A report reads in full beside the agent's name and the
+   time. The notes and steps between two reports fold into one line. `prev` is the
+   turn before it. */
+function agentTurnBody(t, m, spec, prev) {
   const asked = new Set(t.items.flatMap(i => (i.t === "tool" ? [i, ...i.sub] : [])).map(tl => tl.asked));
   // A settled request shows as its step, and a message without words shows nothing.
   const items = t.items.filter(it => !(it.t === "req" && m.reqs[it.request].decision !== undefined && asked.has(it.request))
     && !(it.t === "msg" && !it.live && !String(it.text || "").trim()));
-  const chunks = t.prompt ? [agentUserHTML(t.prompt, spec)] : [];
+  // Each chunk is `[html, from, to]`, or a stretch of work as `{ parts }`.
+  const chunks = [];
+  if (t.prompt) {
+    const rest = prev && prev.end != null && t.prompt.at != null ? t.prompt.at - prev.end : 0;
+    chunks.push([agentPause(rest, t.prompt) + agentUserRow(t.prompt, t, spec), t.prompt.at, t.prompt.at]);
+  }
   // `tail` is the stretch of work no report has ended yet.
   let work = null, tail = null;
   items.forEach((it, i) => {
     if (it.t === "tool" || (it.t === "msg" && !agentIsReport(items, i))) {
-      if (!work) chunks.push(tail = work = []);
-      work.push(it);
+      if (!work) chunks.push(tail = work = { parts: [] });
+      work.parts.push(it);
       return;
     }
     work = null;
     if (it.t === "req") {
       const r = m.reqs[it.request];
-      chunks.push(r.decision === undefined
+      chunks.push([agentAside("", r.decision === undefined
         ? `<div class="agquiet warn">Waiting on you: ${r.kind === "question" ? "a question" : `approval for <code>${esc(r.title)}</code>`}, at the top.</div>`
-        : agentResolved(r));
+        : agentResolved(r))]);
     } else if (it.t === "msg") {
       // A message shaped like a note at the end of a running turn can still become a note
       // on the work above it, so that work has not ended yet.
       if (!(t.status === "running" && i === items.length - 1 && agentNoteShaped(it))) tail = null;
-      chunks.push(`<div class="agrep"><div class="who"><b>${esc(spec.name)}</b><span class="mono">${esc(fmtClock(it.at))}</span></div>`
-        + `<div class="am${it.live ? " live" : ""}">${linkPaths(prMarkdown(it.text))}</div></div>`);
-    } else if (it.t === "user") chunks.push(agentUserHTML(it, spec));
-    else if (it.t === "note") chunks.push(`<div class="agquiet ${esc(it.level || "")}">${mdInline(it.text)}</div>`);
+      chunks.push([agentRow("rep", spec.name, it.at,
+        `<div class="agrep"><div class="am${it.live ? " live" : ""}">${linkPaths(prMarkdown(it.text))}</div></div>`), it.at, it.at]);
+    } else if (it.t === "user") chunks.push([agentUserRow(it, t, spec), it.at, it.at]);
+    else if (it.t === "note") chunks.push([agentAside("", `<div class="agquiet ${esc(it.level || "")}">${mdInline(it.text)}</div>`)]);
   });
-  return chunks.map(c => (Array.isArray(c) ? agentWorkHTML(c, t, m, c === tail) : c)).join("");
+  let end = null;
+  return chunks.map(c => {
+    const [html, from, to] = c.parts ? [agentWorkHTML(c.parts, t, m, c === tail), ...agentSpan(c.parts)] : c;
+    const gap = end != null && from != null ? agentPause(from - end, null) : "";
+    if (to != null) end = to;
+    return gap + html;
+  }).join("");
 }
 
 /* What a turn cost, or how much of the plan's shortest limit it used, for the turn's line. */
@@ -465,7 +527,7 @@ function agentTurnSpend(t) {
 function agentTurnHTML(t, m, spec, current) {
   const open = agentOpen(t.id, current);
   const files = agentFiles(t);
-  const ask = t.prompt ? t.prompt.text : "No prompt recorded.";
+  const ask = !t.prompt ? "No prompt recorded." : t.prompt.from ? `${t.prompt.from}: ${t.prompt.text}` : t.prompt.text;
   const got = t.status === "running" ? `${agentStateChip(m)} ${esc(agentCap(agentNowDoing(m)))}` : mdInline(agentOutcome(t));
   const facts = [agentCount(agentToolCount(t), "1 tool", "# tools"),
     t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
@@ -474,7 +536,7 @@ function agentTurnHTML(t, m, spec, current) {
     + `<span class="n">Turn ${t.n}<br><span class="mono">${esc(fmtClock(t.at))}</span></span>`
     + `<span class="what"><span class="ask">${esc(ask)}</span><span class="got">${got}</span></span>`
     + `<span class="facts">${esc(facts)}${files.length ? `<span class="files">${esc(files.join(", "))}</span>` : ""}</span></button>`
-    + `${open ? `<div class="tbody">${agentTurnBody(t, m, spec)}</div>` : ""}</div>`;
+    + `${open ? `<div class="tbody">${agentTurnBody(t, m, spec, m.turns[m.turns.indexOf(t) - 1])}</div>` : ""}</div>`;
 }
 
 /* The words a decision button carries. A session-wide yes names what it covers. */
