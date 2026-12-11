@@ -361,7 +361,7 @@ function agentAside(cls, body) {
 
 /* Splits off the skill a message starts with, as `[skill, rest]`, or `["", text]`. */
 function agentSkill(text, spec) {
-  const skill = new RegExp(`^(\\${spec.sigil}[\\w:-]+)`).exec(text);
+  const skill = new RegExp(`^(\\${spec.sigil}[\\w:-]+)(?=\\s|$)`).exec(text);
   return skill ? [skill[1], text.slice(skill[1].length)] : ["", text];
 }
 

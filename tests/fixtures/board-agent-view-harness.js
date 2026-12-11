@@ -553,6 +553,9 @@ const video = "/Users/dev/out/V8p.mp4";
 const shown = [];
 revealPath = p => shown.push(p);
 v = mount("claude", [
+  E("turn.start", { turn: "o" }),
+  E("message", { turn: "o", item: "uo", role: "user", text: video + " won't play" }),
+  E("turn.end", { turn: "o", status: "completed" }),
   E("turn.start", { turn: "p" }),
   E("message", { turn: "p", item: "up", role: "user", text: "open " + video }),
   E("message", { turn: "p", item: "mp", role: "assistant", text: "It is open: `" + video + "`." }),
@@ -560,12 +563,13 @@ v = mount("claude", [
   E("message", { turn: "p", item: "uv", role: "user", text: video + " won't play" }),
 ]);
 const pathLink = `data-agact="reveal" data-path="${video}">${video}</a>`;
-check("a path in the agent's message and in your own is a link, after a skill too", open().split(pathLink).length === 4
+check("a path in the agent's message and in your own is a link, after a skill too", open().split(pathLink).length === 5
   && open().includes(`<span class="skill">/pr</span> why <a class="pathlink"`), open());
 agentAct("fold", { key: "p", open: "1" });
 check("a folded turn's line cuts each path to its file name", open().includes('<span class="ask">open V8p.mp4</span>'), open());
 agentAct("fold", { key: "p", open: "0" });
-check("a message that starts with a path links no part of it", !open().includes(`data-path="/dev/out/V8p.mp4"`), open());
+check("a message that starts with a path links all of it, and takes no skill from it", !open().includes(`data-path="/dev/out/V8p.mp4"`)
+  && past().includes(`<span class="ask">V8p.mp4 won&#39;t play</span>`), open() + past());
 const onLink = { closest: sel => (sel === "[data-agact]" ? { dataset: { agact: "reveal", path: video } } : null) };
 agentClick({ target: onLink });
 agentFieldKey({ key: "Enter", target: { dataset: { agact: "reveal", path: video } }, preventDefault() {} });
