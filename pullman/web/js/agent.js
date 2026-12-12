@@ -823,6 +823,7 @@ function mountAgentView(host, opts) {
   host.addEventListener("click", agentClick);
   host.addEventListener("keydown", agentFieldKey);
   host.addEventListener("input", agentOwnInput);
+  host.addEventListener("compositionend", agentOwnInput);
   el("agv-in").addEventListener("input", () => {
     if (!AGENT_VIEW) return;
     AGENT_VIEW.skill = 0;
@@ -857,6 +858,7 @@ function closeAgentView() {
   AGENT_VIEW.host.removeEventListener("click", agentClick);
   AGENT_VIEW.host.removeEventListener("keydown", agentFieldKey);
   AGENT_VIEW.host.removeEventListener("input", agentOwnInput);
+  AGENT_VIEW.host.removeEventListener("compositionend", agentOwnInput);
   AGENT_VIEW = null;
 }
 
@@ -1180,8 +1182,10 @@ function agentAnswerSend(r) {
   agentCommand({ command: "approve", request: r.request, decision: "accept", answers });
 }
 
-/* Keeps the reader's own words for a question as they type, picked while they hold any. */
+/* Keeps the reader's own words for a question as they type, picked while they hold any.
+   A redraw replaces the field, so an IME composition is kept only once it ends. */
 function agentOwnInput(ev) {
+  if (ev.isComposing) return;
   const d = ev.target.dataset || {};
   const r = AGENT_VIEW && d.agown != null ? AGENT_VIEW.m.reqs[d.agown] : null;
   const q = r && (r.questions || [])[Number(d.q)];
@@ -1327,7 +1331,7 @@ function agentFieldKey(ev) {
   if (!v) return;
   // Enter in a question's own answer sends a lone question, else opens the next tab.
   const own = ev.target.dataset && ev.target.dataset.agown;
-  if (own != null && ev.key === "Enter") {
+  if (own != null && ev.key === "Enter" && !ev.isComposing) {
     ev.preventDefault();
     const r = v.m.reqs[own];
     if (!r || r.decision !== undefined) return;
