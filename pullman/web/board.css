@@ -663,17 +663,27 @@ button { font: inherit; color: inherit; }
 .arow.nologin .nm { color: var(--mut); font-weight: 500; }
 .arow.dead:not(.active) .nm { color: var(--bad); }
 .arow.never { cursor: pointer; }
-.arow.pending::after { content: ""; position: absolute; inset: auto 0 0 0; height: 2px;
+.arow.pending::after, .pvterm[data-attaching]::after { content: ""; position: absolute; inset: auto 0 0 0; height: 2px;
   background: linear-gradient(90deg, transparent, var(--accent), transparent);
   background-size: 40% 100%; background-repeat: no-repeat; animation: acct-sweep 1.1s ease-in-out infinite; }
 @keyframes acct-sweep { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+/* A pasted or dropped file still on its way to the board, swept as an account row is
+   while it switches. A textarea has no `::after`, so its sweep is a background along
+   its top edge, beating the `background` shorthand each box sets. */
+[data-attaching] { cursor: progress; }
+.pvterm[data-attaching]::after { z-index: 1; }
+.agview .cp textarea[data-attaching], .composecard textarea[data-attaching] {
+  background-image: linear-gradient(90deg, transparent, var(--accent), transparent);
+  background-size: 40% 2px; background-repeat: no-repeat; animation: acct-sweep 1.1s ease-in-out infinite; }
 .arow.failed { background: var(--bad-wash); }
 .acct-rows.locked .arow:not(.active):not(.pending) { opacity: .55; cursor: progress; }
 .arow.landed { animation: acct-landed .9s ease-out; }
 @keyframes acct-landed { 0% { box-shadow: inset 2px 0 0 var(--accent), 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
   100% { box-shadow: inset 2px 0 0 var(--accent), 0 0 0 10px transparent; } }
 @media (prefers-reduced-motion: reduce) {
-  .arow.pending::after, .arow.landed, .acct-refresh.spin svg, .acct-chip .spin svg { animation: none; }
+  .arow.pending::after, .arow.landed, .acct-refresh.spin svg, .acct-chip .spin svg,
+  .pvterm[data-attaching]::after,
+  .agview .cp textarea[data-attaching], .composecard textarea[data-attaching] { animation: none; }
 }
 
 .worksep { margin: 12px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); border-top: 1px solid var(--line); padding-top: 9px; display: flex; gap: 6px; }

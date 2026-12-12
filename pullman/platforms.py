@@ -7,6 +7,7 @@ A reading this system cannot give returns None, and an action it cannot take rai
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 import shutil
@@ -49,10 +50,28 @@ COMMAND = "{command}"
 # Where macOS keeps installed apps. Read at call time, so a test can stand in its own.
 APPLICATION_DIRS = ("/Applications", "~/Applications")
 
-# Pasteboard flavours, best first. A file reference names the user's own file, so
-# nothing is copied. TIFF comes last because it is uncompressed and far larger.
-_CLIPBOARD_FILE_URL = "«class furl»"
-_CLIPBOARD_IMAGES = (("«class PNGf»", "png"), ("JPEG picture", "jpg"), ("TIFF picture", "tiff"))
+# Reads the pasteboard through AppKit in one call, where AppleScript's `the clipboard`
+# costs half a second each time it is asked. Copied files come first, since they name
+# the user's own file and nothing is copied. Else an image goes to `argv[0]` plus its
+# suffix, TIFF last because it is uncompressed and far larger.
+_CLIPBOARD_SCRIPT = """
+ObjC.import("AppKit");
+function run(argv) {
+  const board = $.NSPasteboard.generalPasteboard;
+  const only = $({ NSPasteboardURLReadingFileURLsOnlyKey: true });
+  const urls = board.readObjectsForClassesOptions($([$.NSURL]), only);
+  const files = [];
+  for (let i = 0; urls && i < urls.count; i++) files.push(urls.objectAtIndex(i).path.js);
+  if (files.length) return JSON.stringify({ files });
+  const images = [["png", "png"], ["jpeg", "jpg"], ["tiff", "tiff"]];
+  for (const [type, suffix] of images) {
+    const data = board.dataForType("public." + type);
+    if (!data || !data.length) continue;
+    if (data.writeToFileAtomically(argv[0] + "." + suffix, true)) break;
+  }
+  return "{}";
+}
+"""
 # Universal Clipboard fetches a photo from another device on demand, over the network.
 _CLIPBOARD_TIMEOUT = 20
 
@@ -256,51 +275,56 @@ def copy_text(text: str) -> None:
     _run_detached_stdio(argv, text)
 
 
-def _osascript(*lines: str, timeout: int = 10) -> str | None:
-    """Run an AppleScript snippet and answer with its output, or None if it would not run."""
+def _osascript(
+    *lines: str, timeout: int = 10, language: str | None = None, args: Iterable[str] = ()
+) -> str | None:
+    """Run a script snippet and answer with its output, or None if it would not run.
+
+    AppleScript unless `language` names another, such as `JavaScript`. `args` reach the
+    script's `run` handler.
+    """
     runner = shutil.which("osascript") if is_darwin() else None
     if runner is None:
         return None
     argv = [runner]
+    if language:
+        argv += ["-l", language]
     for line in lines:
         argv += ["-e", line]
-    out = _output(argv, timeout=timeout)
+    out = _output([*argv, *args], timeout=timeout)
     return out.strip() if out is not None else None
 
 
-def clipboard_file() -> str | None:
-    """The path of a file copied to the macOS pasteboard, or None if it holds none."""
-    named = _osascript(f"POSIX path of (the clipboard as {_CLIPBOARD_FILE_URL})")
-    return named if named and Path(named).is_file() else None
+def read_clipboard() -> tuple[list[str], tuple[bytes, str] | None]:
+    """The files copied to the macOS pasteboard, else an image on it with its file suffix.
 
-
-def clipboard_image() -> tuple[bytes, str] | None:
-    """An image on the macOS pasteboard, with its file suffix, or None if it holds none."""
+    Answers `([], None)` when it holds neither, or off macOS.
+    """
     if not is_darwin():
-        return None
-    for flavour, suffix in _CLIPBOARD_IMAGES:
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / f"clipboard.{suffix}"
-            # `set eof` because `open for access` on an existing file appends,
-            # and `close access` inside the failure path because an unclosed
-            # handle outlives the script and locks the next attempt out.
-            wrote = _osascript(
-                f'set target to POSIX file "{out}"',
-                "set fh to (open for access target with write permission)",
-                "try",
-                "set eof fh to 0",
-                f"write (the clipboard as {flavour}) to fh",
-                "close access fh",
-                "on error err",
-                "close access fh",
-                "error err",
-                "end try",
-                timeout=_CLIPBOARD_TIMEOUT,
-            )
-            if wrote is None or not out.is_file() or out.stat().st_size == 0:
-                continue
-            return out.read_bytes(), suffix
-    return None
+        return [], None
+    with tempfile.TemporaryDirectory() as tmp:
+        out = _osascript(
+            _CLIPBOARD_SCRIPT,
+            language="JavaScript",
+            args=[str(Path(tmp) / "clipboard")],
+            timeout=_CLIPBOARD_TIMEOUT,
+        )
+        # A script that failed or timed out may have left half an image behind.
+        if out is None:
+            return [], None
+        try:
+            found = json.loads(out)
+        except ValueError:
+            return [], None
+        if not isinstance(found, dict):
+            return [], None
+        files = [str(f) for f in found.get("files") or [] if Path(str(f)).is_file()]
+        if files:
+            return files, None
+        image = next((f for f in Path(tmp).iterdir() if f.stat().st_size), None)
+        if image is None:
+            return [], None
+        return [], (image.read_bytes(), image.suffix.lstrip("."))
 
 
 # -- showing a path -------------------------------------------------------------

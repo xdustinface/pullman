@@ -288,6 +288,8 @@ function mountTerminal(session, force) {
   // Taken from the paste event, which needs no clipboard permission, and sent as
   // one bracketed paste so newlines do not submit.
   onHost("paste", (ev) => {
+    // A file is left to the path target below, which types where it went.
+    if (pastesFiles(ev.clipboardData)) return;
     const text = ev.clipboardData ? ev.clipboardData.getData("text") : "";
     ev.preventDefault();
     ev.stopPropagation();
@@ -696,16 +698,25 @@ function mountPathTarget(node, deliver) {
   const stop = ev => { ev.preventDefault(); ev.stopPropagation(); };
   const listeners = {
     dragover: ev => { stop(ev); ev.dataTransfer.dropEffect = "copy"; },
-    drop: ev => { stop(ev); handOffFiles(ev.dataTransfer, deliver); },
+    drop: ev => { stop(ev); handOffFiles(node, ev.dataTransfer, deliver); },
     paste: ev => {
       // A text paste is the browser's to handle.
-      if (!ev.clipboardData || !(ev.clipboardData.files || []).length) return;
+      if (!pastesFiles(ev.clipboardData)) return;
       stop(ev);
-      handOffFiles(ev.clipboardData, deliver, true);
+      handOffFiles(node, ev.clipboardData, deliver, true);
     },
   };
-  for (const [type, fn] of Object.entries(listeners)) node.addEventListener(type, fn);
-  return () => { for (const [type, fn] of Object.entries(listeners)) node.removeEventListener(type, fn); };
+  // Capture, so a terminal takes a pasted file before xterm reads it as text.
+  for (const [type, fn] of Object.entries(listeners)) node.addEventListener(type, fn, true);
+  return () => { for (const [type, fn] of Object.entries(listeners)) node.removeEventListener(type, fn, true); };
+}
+
+/* Whether a paste is for its files rather than its text. Word, Excel and Numbers
+   put an image of the copied text beside the text and its HTML, and the Finder
+   adds no HTML, so a paste carrying HTML and text stays a text paste. */
+function pastesFiles(dt) {
+  if (!dt || !(dt.files || []).length) return false;
+  return !(Array.from(dt.types || []).includes("text/html") && dt.getData("text"));
 }
 
 /* Refuses a file dragged over anything but a path target, whose own listeners
@@ -717,8 +728,21 @@ function refuseStrayFile(ev) {
   ev.dataTransfer.dropEffect = "none";
 }
 
-async function handOffFiles(dt, deliver, pasted) {
-  const paths = await transferPaths(dt, pasted);
+/* `node` carries `data-attaching` while its files are on their way, so the wait
+   shows. A count, since a second file can land before the first is done. */
+async function handOffFiles(node, dt, deliver, pasted) {
+  const attaching = step => {
+    const left = Number(node.dataset.attaching || 0) + step;
+    if (left > 0) node.dataset.attaching = String(left);
+    else delete node.dataset.attaching;
+  };
+  attaching(1);
+  let paths;
+  try {
+    paths = await transferPaths(dt, pasted);
+  } finally {
+    attaching(-1);
+  }
   if (!paths.length) return;
   // Each path quoted and space-separated, so several files read as several
   // arguments.

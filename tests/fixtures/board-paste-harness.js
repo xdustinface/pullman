@@ -14,6 +14,7 @@ let toasts = [];
 let uploads = [];
 let boardPaths = [];
 let termPastes = [];
+let dropRefused = false;
 toast = msg => { toasts.push(msg); };
 const later = () => new Promise(r => setTimeout(r, 5));
 
@@ -23,6 +24,7 @@ fetch = async (url, opts) => {
     return { ok: true, json: async () => ({ paths: boardPaths }) };
   }
   if (url.startsWith("/api/drop")) {
+    if (dropRefused) return { ok: false, status: 500, json: async () => ({ error: "disk full" }) };
     uploads.push(opts.body);
     return { ok: true, json: async () => ({ path: "/drops/" + opts.body.name }) };
   }
@@ -39,6 +41,21 @@ function pasteData(files, uriList = "") {
   Object.defineProperty(dt, "files", { get: () => (dt.live ? files : []) });
   dt.getData = type => (dt.live && type === "text/uri-list" ? uriList : "");
   return dt;
+}
+
+// A paste event carrying `files`, and `text` as the clipboard's plain text.
+function pasteEvent(files, text = "", types = []) {
+  const dt = pasteData(files);
+  dt.types = types;
+  dt.getData = type => (dt.live && type === "text" ? text : "");
+  return { type: "paste", clipboardData: dt, preventDefault() {}, stopPropagation() {} };
+}
+
+// Dispatched as the browser does: the clipboard empties once the listeners return.
+function pasteOn(node, files, text, types) {
+  const ev = pasteEvent(files, text, types);
+  node.dispatchEvent(ev);
+  ev.clipboardData.live = false;
 }
 
 async function paste(dt, pasted = true) {
@@ -108,6 +125,27 @@ async function paste(dt, pasted = true) {
   refuseStrayFile(words);
   check("dragged text is left to the page", !words.prevented);
 
+  // The wait for a file shows on the box it lands in.
+  const field = document.createElement("textarea");
+  const landed = [];
+  const stopField = mountPathTarget(field, text => landed.push(text));
+  boardPaths = [];
+  toasts = []; uploads = [];
+  pasteOn(field, [shot]);
+  pasteOn(field, [shot]);
+  check("a box marks the files still on their way", field.dataset.attaching === "2", field.dataset.attaching);
+  await new Promise(r => setTimeout(r, 60));
+  check("and drops the mark once the last has landed",
+    field.dataset.attaching === undefined && landed.length === 2, JSON.stringify({ mark: field.dataset.attaching, landed }));
+  dropRefused = true;
+  pasteOn(field, [shot]);
+  await new Promise(r => setTimeout(r, 60));
+  dropRefused = false;
+  check("a file the board refuses drops the mark too, and says why",
+    field.dataset.attaching === undefined && landed.length === 2 && toasts[0] === "disk full",
+    JSON.stringify({ mark: field.dataset.attaching, toasts }));
+  stopField();
+
   // The session box outlives each terminal mounted in it.
   Terminal = function () {
     return { options: {}, parser: { registerOscHandler() {} }, loadAddon() {}, registerLinkProvider() {},
@@ -128,6 +166,37 @@ async function paste(dt, pasted = true) {
   await later();
   check("a file dropped on a remounted terminal types its path once",
     termPastes.length === 1 && termPastes[0].text === "'/Users/me/notes one.txt' ", JSON.stringify(termPastes));
+
+  // A pasted file reaches the session as its path, never as the name the clipboard also carries.
+  termPastes = []; uploads = [];
+  boardPaths = [];
+  pasteOn(term, [shot]);
+  await new Promise(r => setTimeout(r, 60));
+  check("a screenshot pasted into a terminal types where the board stored it",
+    termPastes.length === 1 && termPastes[0].text === "/drops/image.png ", JSON.stringify(termPastes));
+  termPastes = [];
+  boardPaths = ["/Users/me/notes one.txt"];
+  pasteOn(term, [shot], "notes one.txt");
+  await new Promise(r => setTimeout(r, 60));
+  check("a file copied in the Finder types its path, not its name",
+    termPastes.length === 1 && termPastes[0].text === "'/Users/me/notes one.txt' ", JSON.stringify(termPastes));
+
+  // An office app copies an image of the cells beside their text and HTML.
+  const office = [{ name: "image.png", size: 4096 }];
+  const officeTypes = ["text/plain", "text/html", "Files"];
+  const message = document.createElement("textarea");
+  const attached = [];
+  const stopMessage = mountPathTarget(message, text => attached.push(text));
+  termPastes = []; uploads = [];
+  boardPaths = [];
+  pasteOn(term, office, "1\t2", officeTypes);
+  pasteOn(message, office, "1\t2", officeTypes);
+  await new Promise(r => setTimeout(r, 60));
+  check("cells copied from a spreadsheet paste into a terminal as their text",
+    termPastes.length === 1 && termPastes[0].text === "1\t2" && uploads.length === 0, JSON.stringify(termPastes));
+  check("and a message box leaves them to the browser",
+    message.dataset.attaching === undefined && attached.length === 0, JSON.stringify(attached));
+  stopMessage();
 
   process.exit(fails ? 1 : 0);
 })();

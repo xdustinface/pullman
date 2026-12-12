@@ -18,10 +18,9 @@ def clipboard_files() -> list[str]:
     the file's icon instead of its contents. On an empty answer the caller uses
     the bytes the page holds.
     """
-    named = platforms.clipboard_file()
-    if named:
-        return [named]
-    image = platforms.clipboard_image()
+    files, image = platforms.read_clipboard()
+    if files:
+        return files
     if image is None:
         return []
     data, suffix = image
