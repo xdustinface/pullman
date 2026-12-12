@@ -33,6 +33,18 @@ def pid_alive(pid: int | None) -> bool | None:
     return True
 
 
+def file_stamp(path: Path) -> str:
+    """Returns the size and modification time of `path` as one string, or "" when it is missing.
+
+    Cheap enough to take on every poll, where a content hash is not.
+    """
+    try:
+        st = path.stat()
+    except OSError:
+        return ""
+    return f"{st.st_mtime_ns}-{st.st_size}"
+
+
 def read_lines(path: Path, count: int) -> list[str] | None:
     """Returns up to `count` stripped lines, padded with empties, or None when unreadable.
 

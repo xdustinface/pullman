@@ -80,7 +80,7 @@ from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import backlog_action, start_ask, start_coordinator, todo_action
 from .agent_driver import AgentError, LogTail, log_path
 from .model import find_pull
-from .providers import UnreadableState, run
+from .providers import UnreadableState, file_stamp, run
 from .providers.github import CLOSED_FILTERS
 from .snapshot import HISTORY_LIMIT, Board, branch_history
 
@@ -142,17 +142,8 @@ def project_css(cfg) -> str:
 
 
 def page_version() -> str:
-    """Returns a fingerprint of the page and its assets from their sizes and mtimes.
-
-    Not a content hash, because this runs on every state poll.
-    """
-    stamps = []
-    for path in sorted(_page_files()):
-        try:
-            st = path.stat()
-        except OSError:
-            continue
-        stamps.append(f"{path.name}:{int(st.st_mtime)}-{st.st_size}")
+    """Returns a fingerprint of the page and its assets from their `file_stamp`s."""
+    stamps = [f"{p.name}:{s}" for p in sorted(_page_files()) if (s := file_stamp(p))]
     if not stamps:
         return "0"
     return hashlib.sha256("|".join(stamps).encode("utf-8")).hexdigest()[:16]
@@ -1222,14 +1213,16 @@ class BoardHandler(BaseHTTPRequestHandler):
         """Runs one of the page's commands on a driver session and answers its result.
 
         A message to a session whose agent exited resumes its conversation first. `move` moves
-        the session to the view it names, on the same conversation.
+        the session to the view it names, on the same conversation. `restart` runs the agent
+        view's session in a new host, on the same conversation.
         """
         name = self._wanted_session(payload.get("session", ""))
         drivers, engine, board = self.server.drivers, backends.current(), self.server.board
         command = payload.get("command")
-        if command == "move":
-            view, force = str(payload.get("view") or ""), bool(payload.get("force"))
-            switch_view(board.cfg.repo_root, name, view, engine, drivers, force)
+        if command in ("move", "restart"):
+            view = "agent" if command == "restart" else str(payload.get("view") or "")
+            force, restart = bool(payload.get("force")), command == "restart"
+            switch_view(board.cfg.repo_root, name, view, engine, drivers, force, restart)
             board.forget_sessions()
             self._json(HTTPStatus.OK, {"ok": True, "session": name, **drivers.describe(name)})
             return

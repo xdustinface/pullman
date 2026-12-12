@@ -895,6 +895,43 @@ if agent_driver.load_meta("rocket-cl-6")["cwd"] != str(decoy) or driver.state() 
 driver.stop()
 print("ok")'
 
+probe "a host reads outdated once a file it loaded changes or it runs another folder's package, as one that reports no code does" '
+import shutil
+from pullman.drivers import Drivers
+from pullman.providers import file_stamp
+board = Drivers()
+driver = ClaudeDriver("rocket-cl-7", **fake("turn"))
+driver.open(WORK)
+board.add("rocket-cl-7", driver)
+if driver.outdated() or "outdated" in board.describe("rocket-cl-7"):
+    raise SystemExit("a fresh host reads outdated: " + repr(board.describe("rocket-cl-7")))
+if board.describe("rocket-cl-7").get("commands") != list(agent_driver.PAGE_COMMANDS):
+    raise SystemExit("a fresh host names its commands as " + repr(board.describe("rocket-cl-7")))
+driver.stop()
+if driver.outdated() or driver.host_commands() is not None:
+    raise SystemExit("a stopped driver reads outdated or names commands")
+copy = home / "older"
+shutil.rmtree(copy, ignore_errors=True)
+shutil.copytree(pathlib.Path(agent_driver.__file__).parent, copy / "pullman", ignore=shutil.ignore_patterns("__pycache__"))
+# The host imports an unchanged copy, as one started before the board restarted on another folder.
+boot = f"import sys, runpy; sys.path.insert(0, {str(copy)!r}); runpy.run_module(\"pullman.agenthost\", run_name=\"__main__\", alter_sys=True)"
+older = ClaudeDriver("rocket-cl-8", host_argv=[sys.executable, "-c", boot], **fake("turn"))
+older.open(WORK)
+board.add("rocket-cl-8", older)
+if not older.outdated() or board.describe("rocket-cl-8").get("outdated") is not True:
+    raise SystemExit("a host on another folder reads current: " + repr(board.describe("rocket-cl-8")))
+older.stop()
+code = copy / "pullman" / "agenthost.py"
+stamps = {str(code): file_stamp(code)}
+if agent_driver.code_changed(stamps):
+    raise SystemExit("an unchanged file reads changed")
+code.write_text(code.read_text() + "\n")
+if not agent_driver.code_changed(stamps):
+    raise SystemExit("a changed file reads unchanged")
+if not agent_driver.code_changed(None) or not agent_driver.code_changed({}):
+    raise SystemExit("a host that names no code reads current")
+print("ok")'
+
 section "subagents and file changes"
 
 probe "a Codex subagent's tool calls sit inside its agent call, which ends with its answer, and a file change carries its diff" '
@@ -1210,6 +1247,10 @@ for body, want in (({"session": "rocket-pr-3", "command": "open", "cwd": "/"}, 4
     status, answer = post(body)
     if status != want or "error" not in answer:
         raise SystemExit(repr(body) + " answered " + repr((status, answer)))
+# A restart goes the way of a move, which the ask session refuses, never to the driver.
+status, answer = post({"session": "rocket-ask", "command": "restart"})
+if status != 409 or answer.get("error") != post({"session": "rocket-ask", "command": "move", "view": "agent"})[1].get("error"):
+    raise SystemExit("a restart answered " + repr((status, answer)))
 status, answer = post({"session": "rocket-pr-3", "command": "move", "view": "agent"})
 if (status, answer.get("view")) != (200, "agent") or len(stub.calls) != len(commands):
     raise SystemExit("a session already in the agent view moved: " + repr((status, answer)))
@@ -1518,6 +1559,13 @@ if back is None or back.conversation != cid or flag(started()[-1]["argv"], "--re
 pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board)
 if len(started()) != before + 1:
     raise SystemExit("a session already in the agent view was started again")
+host = back.host_pid()
+pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, restart=True)
+back = board.running("rocket-pr-7")
+if len(started()) != before + 2 or back is None or back.host_pid() in (None, host) or back.conversation != cid:
+    raise SystemExit("the restart left " + repr((host, back and back.host_pid(), back and back.conversation)))
+if flag(started()[-1]["argv"], "--resume") != cid or term.order[-1][0] != "ended":
+    raise SystemExit("the restart resumed " + repr(started()[-1]["argv"]))
 for name, view in (("rocket-pr-9", "agent"), ("rocket-coordinator", "agent"), ("rocket-trunk-red-lead", "agent"), ("rocket-pr-7", "tui")):
     try:
         pr_sessions.switch_view(WORK, name, view, term, board)

@@ -127,6 +127,30 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("an event already held is not drawn twice", AGENT_VIEW.events.length === SEQ - 1
     && AGENT_VIEW.events.filter(e => e.text === "resumed").length === 1, [AGENT_VIEW.events.length, SEQ]);
 
+  // --- a host on older code offers a restart ------------------------------------------------
+  check("a current host shows no notice", el("agv-old").hidden === true, el("agv-old").hidden);
+  setAgentSessions({ "rocket-pr-7": { view: "agent", agent: "codex", outdated: true } });
+  check("a host on older code shows its notice at the next poll", el("agv-old").hidden === false
+    && el("pv-term").innerHTML.includes('data-agact="restart"'), el("agv-old").hidden);
+  {
+    const [mountReal, pollReal, workflowReal] = [mountTerminal, poll, refreshWorkflow];
+    mountTerminal = poll = refreshWorkflow = () => {};
+    posts.length = 0;
+    toasts.length = 0;
+    answer = { ok: true, status: 200, body: { ok: true, session: "rocket-pr-7", view: "agent", agent: "codex" } };
+    agentAct("restart");
+    await later(5);
+    check("Restart runs the session again in the agent view", JSON.stringify(posts.map(([, b]) => [b.command, b.view, b.force]))
+      === '[["restart","agent",false]]' && JSON.stringify(toasts) === `[["the session restarted on the board's current code",false]]`, [posts, toasts]);
+    [mountTerminal, poll, refreshWorkflow] = [mountReal, pollReal, workflowReal];
+  }
+  setAgentSessions({ "rocket-pr-7": { view: "agent", agent: "codex" } });
+  check("the notice leaves once the host runs current code", el("agv-old").hidden === true, el("agv-old").hidden);
+  posts.length = 0;
+  agentAct("restart");
+  await later(5);
+  check("a current host is not restarted", !posts.length, posts);
+
   // --- the top bar moves the shown session to the other view --------------------------------
   // The button sits in the PR view's top bar and is labelled on every render.
   labelViewSwitch(false);

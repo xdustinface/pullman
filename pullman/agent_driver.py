@@ -17,6 +17,7 @@ import os
 import re
 import select
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -24,7 +25,7 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from . import todos
-from .providers import UnreadableState, read_state, write_json
+from .providers import UnreadableState, file_stamp, read_state, write_json
 
 STATES = ("starting", "working", "waiting_approval", "waiting_input", "idle", "exited", "error")
 # What a session is doing when it cannot be ended quietly, by its state.
@@ -200,6 +201,27 @@ def checked_session(session: str) -> str:
     if not SESSION_RE.fullmatch(session or ""):
         raise AgentError(f"not a session name: {session!r}")
     return session
+
+
+def code_stamps() -> dict[str, str]:
+    """Returns the `file_stamp` of each file of this package the process has loaded, by path."""
+    package = __package__
+    files = set()
+    for key, module in list(sys.modules.items()):
+        # A module run with `python -m` sits under `__main__`, and its spec keeps its own name.
+        name = getattr(getattr(module, "__spec__", None), "name", None) or key
+        file = getattr(module, "__file__", None)
+        if file and (name == package or name.startswith(package + ".")):
+            files.add(file)
+    return {path: file_stamp(Path(path)) for path in sorted(files)}
+
+
+def code_changed(stamps: object) -> bool:
+    """Whether a file `stamps` names changed since. Naming none counts as changed, since only a
+    process older than `code_stamps` names none."""
+    if not isinstance(stamps, dict) or not stamps:
+        return True
+    return any(file_stamp(Path(path)) != stamp for path, stamp in stamps.items())
 
 
 def log_path(session: str) -> Path:

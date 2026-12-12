@@ -22,7 +22,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import agents, config, conversations, settings, todos
+from . import agents, config, conversations, restart, settings, todos
 from .agent_driver import (
     DECISIONS,
     LIMIT_WINDOWS,
@@ -34,6 +34,7 @@ from .agent_driver import (
     Pipe,
     Replies,
     checked_session,
+    code_changed,
     counted_change,
     drain,
     end_child,
@@ -1126,6 +1127,28 @@ class ClaudeDriver:
 
     def state(self) -> str:
         return self._state
+
+    def outdated(self) -> bool:
+        """Whether the attached host runs other code than the board's package.
+
+        That is a host started from another folder, as before `pullman restart --from`, or one
+        whose files changed since it loaded them. Such a host refuses commands added since it
+        started, until the session restarts.
+        """
+        if self._sock is None:
+            return False
+        home = self._info.get("home")
+        return home != str(restart.home()) or code_changed(self._info.get("code"))
+
+    def host_commands(self) -> list[str] | None:
+        """Returns the page's commands the attached host takes, or None when none is attached.
+
+        A host that names none predates the list, and so every command checked against it.
+        """
+        if self._sock is None:
+            return None
+        commands = self._info.get("commands")
+        return list(commands) if isinstance(commands, list) else []
 
     def host_pid(self) -> int | None:
         """Returns the pid of the host this driver is attached to, or None."""

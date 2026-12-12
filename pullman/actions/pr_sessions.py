@@ -426,14 +426,21 @@ def _open_in_terminal(
 
 
 def switch_view(
-    repo_root: Path, name: str, view: str, engine: object, drivers, force: bool = False
+    repo_root: Path,
+    name: str,
+    view: str,
+    engine: object,
+    drivers,
+    force: bool = False,
+    restart: bool = False,
 ) -> None:
     """Moves the session `name` to `view`, `terminal` or `agent`, on the same conversation.
 
     A conversation runs in one view at a time. The other view's process ends, and is waited
     for, before the conversation resumes in `view`. A session already in `view` is left as it
-    is. A busy session is refused unless `force` is set, and so is a move into a worktree
-    another session of the pull request works in, before anything is ended.
+    is, unless `restart` asks for a new process there, which runs the board's current code. A
+    busy session is refused unless `force` is set, and so is a move into a worktree another
+    session of the pull request works in, before anything is ended.
     """
     if view not in settings.SESSION_VIEWS:
         raise ActionError(f"there is no {view!r} view", 400)
@@ -443,13 +450,15 @@ def switch_view(
     pr, kind = parsed
     driver = drivers.running(name)
     in_terminal = driver is None and engine.exists(name)
-    if (view == "agent" and driver is not None) or (view == "terminal" and in_terminal):
+    already = (view == "agent" and driver is not None) or (view == "terminal" and in_terminal)
+    if already and not restart:
         return
     if account_moves.is_moving(name):
         raise ActionError("the session is restarting on the new account, try again shortly", 409)
     if view == "terminal":
         refuse_without_terminals(engine)
-    refuse_busy_replace(pr, kind, engine, force, ending="move it", drivers=drivers)
+    ending = "restart it" if restart else "move it"
+    refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers)
     launch = resume_launch(repo_root, pr, kind, engine, drivers)
     holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)
     if holders:

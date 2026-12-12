@@ -25,8 +25,16 @@ import sys
 import threading
 from pathlib import Path
 
-from . import state
-from .agent_driver import PAGE_COMMANDS, AgentError, dispatch, hold_lock, lock_path, socket_path
+from . import restart, state
+from .agent_driver import (
+    PAGE_COMMANDS,
+    AgentError,
+    code_stamps,
+    dispatch,
+    hold_lock,
+    lock_path,
+    socket_path,
+)
 from .claude_driver import CLAUDE_ARGV, HOST_PYTHONPATH, REQUEST_TIMEOUT, ClaudeSession
 
 # Events held for a connection that reads too slowly, before it is dropped.
@@ -72,6 +80,8 @@ class Host:
     def __init__(self, session: ClaudeSession, path: Path):
         self.session = session
         self.path = path
+        # Taken once, so the board can tell when the package changed under this host.
+        self.code = code_stamps()
         self.server: socket.socket | None = None
         self._lock = threading.Lock()
         self._clients: list[_Client] = []
@@ -121,6 +131,9 @@ class Host:
             "mode": session.mode,
             "seq": session.log.seq,
             "pid": os.getpid(),
+            "code": self.code,
+            "commands": list(PAGE_COMMANDS),
+            "home": str(restart.home()),
         }
 
     def _accept(self) -> None:
