@@ -10,6 +10,7 @@ The first release will be 0.1.0. It contains everything below.
 
 ### Added
 
+- The pull request view keeps its header to two slim rows, so the conversation gets most of the screen. The top row names the pull request with its branch, diff, state, checks strip and a chip saying whether its newest commit is pushed. The description, history, stack and backlog open from a Details menu and float over the conversation. The second row holds the session's actions in groups. A work session's view uses the same top row.
 - A bare `#123` in an agent message or a pull request description is a link, as on GitHub. A pull request on the board opens in its own view, and anything else, or a cmd-click, opens GitHub. Code and existing links are left alone.
 - A local ops board for one GitHub repo in a single page: build lanes, the pull request queue, worktrees, agent sessions, the pull requests waiting for review, and recently merged and closed pull requests.
 - A Needs you column in the merge queue: every pull request or work session stopped until you act (a converge question, a spent cycle budget, a menu or permission prompt, a plan to approve) and every pull request ready to merge, longest waiting first, each with the one button that answers it.

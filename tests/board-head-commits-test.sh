@@ -77,12 +77,12 @@ else
     fail "a pull request is missing or misreports its head commits"
 fi
 
-# The page draws one row rather than two when the sides agree.
+# The page draws one chip, which says "pushed" when the sides agree.
 grep -qF 'function renderHeads(pr)' "$HTML" || fail "renderHeads is gone"
 grep -qF 'renderHeads(pr);' "$HTML" || fail "the pull request view never calls renderHeads"
 awk '/function renderHeads\(pr\)/,/^\}/' "$HTML" | contains -F 'local.sha === remote.sha' ||
-    fail "the page does not collapse the two rows when the sides agree"
-awk '/function renderHeads\(pr\)/,/^\}/' "$HTML" | contains -F '"ahead"' ||
-    fail "a local head ahead of the remote is not marked"
+    fail "the page does not say pushed when the sides agree"
+awk '/function renderHeads\(pr\)/,/^\}/' "$HTML" | contains -F '"not pushed"' ||
+    fail "a local head that differs from the remote is not marked"
 
 finish

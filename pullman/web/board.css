@@ -517,7 +517,6 @@ button { font: inherit; color: inherit; }
 .diffstat { font-family: var(--mono); font-weight: 600; white-space: nowrap; }
 .diffstat .add { color: var(--ok); }
 .diffstat .del { color: var(--bad); }
-.rhero .rbr .diffstat { margin-right: 10px; }
 
 .btn {
   display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
@@ -683,7 +682,7 @@ button { font: inherit; color: inherit; }
 /* Bounded and scrolled, so a long body never pushes the terminal off screen. */
 /* Out of flow, over the terminal. A drawer taking real height would resize the
    terminal, and every resize redraws into its scrollback. */
-.rhero { position: relative; }
+.pvdrawers { position: relative; z-index: 20; }
 .prdesc { position: absolute; z-index: 20; top: calc(100% + 2px); left: -1px; right: -1px;
   background: var(--surf); border: 1px solid var(--line2); border-radius: var(--r-lg);
   box-shadow: var(--shadow-lg); padding: 13px 17px 15px; }
@@ -703,7 +702,6 @@ button { font: inherit; color: inherit; }
 .prpane .md a { color: var(--accent); }
 .prpane .md pre { background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
   padding: 10px 12px; overflow: auto; font-family: var(--mono); font-size: 12px; }
-.prheads { margin-top: 7px; display: grid; gap: 2px; }
 .headrow { display: flex; align-items: baseline; gap: 8px; font-size: 12px; min-width: 0; }
 .headlabel { font-family: var(--mono); font-size: 11px; color: var(--mut);
   min-width: 52px; }
@@ -714,9 +712,6 @@ button { font: inherit; color: inherit; }
   white-space: nowrap; min-width: 0; }
 .headwhen { color: var(--faint); font-size: 11px; white-space: nowrap; }
 .headdim { color: var(--faint); font-style: italic; }
-.prheadbar { display: flex; align-items: flex-start; gap: 8px; }
-.prheadbar .prheads { flex: 1; min-width: 0; }
-.prheadbar .rbtn { margin-top: 7px; }
 .historylist { display: grid; gap: 3px; max-height: 320px; overflow: auto; padding-right: 8px; }
 .historylist a.headsha { color: var(--accent); text-decoration: none; }
 
@@ -818,8 +813,8 @@ button { font: inherit; color: inherit; }
 .runner { position: fixed; inset: 0; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
 .runnerbar { display: flex; align-items: center; gap: 14px; padding: 11px 18px; background: var(--surf); border-bottom: 1px solid var(--line); }
 /* Tabs and buttons never wrap their text. Whole pieces move to a second row instead. */
-#runner > .runnerbar, #prview > .runnerbar { flex-wrap: wrap; row-gap: 10px; }
-#runner > .runnerbar > *, #prview > .runnerbar > * { flex-shrink: 0; white-space: nowrap; }
+#runner > .runnerbar { flex-wrap: wrap; row-gap: 10px; }
+#runner > .runnerbar > * { flex-shrink: 0; white-space: nowrap; }
 /* The buttons move as one group, so a narrow window drops them to a row of their own. */
 .racts { display: flex; align-items: center; gap: 14px; margin-left: auto; }
 .runnerbar > b { font-family: var(--disp); font-size: 23px; font-weight: 700; }
@@ -1232,16 +1227,18 @@ button { font: inherit; color: inherit; }
 /* The status chip gives way first, so the controls are never squeezed or pushed out of view. */
 .rlogwrap > header {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
-  padding: 10px 15px; border-bottom: 1px solid var(--line); min-width: 0;
+  padding: 8px 12px; border-bottom: 1px solid var(--line); min-width: 0;
 }
 /* Controls never shrink or wrap their label. The row wraps only once the chip
    has given up all it can. */
 .rlogwrap > header .rbtn, .rlogwrap > header select { flex: none; white-space: nowrap; }
 /* `flex-basis: 0` makes the chip shrink before the row wraps, since a flex line
-   breaks on natural widths. Below the floor the row wraps. */
+   breaks on natural widths. Below the floor the row wraps. `max-width` stops it
+   growing past its text, so the spacer takes the free space. */
 .rlogwrap > header #pv-live {
-  flex: 1 1 0; min-width: 8ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1 1 0; min-width: 8ch; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.rlogwrap > header .sp { flex: 1; }
 #pv-live .pvkind { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 #pv-live .pvkind.on { text-decoration: underline solid; }
 .rlogwrap > header span.t { flex: none; font-family: var(--disp); font-size: 16px; text-transform: uppercase; letter-spacing: .05em; }
@@ -1589,8 +1586,6 @@ button { font: inherit; color: inherit; }
 .ckspin { transform-origin: 8px 8px; animation: ckspin 1s linear infinite; }
 @keyframes ckspin { to { transform: rotate(360deg); } }
 .bucket.stale .card .checks { display: none; }
-.rhero .ckstrip { font-size: 12px; margin-top: 10px; }
-.rhero .ckticks { height: 9px; gap: 3px; }
 #pv-checks-list .cklist { margin: 0; }
 #pv-checks-list .ckrow { font-size: 12.5px; padding: 6px 10px; }
 .card .foot .chip { font-size: 9.5px; }
@@ -1759,3 +1754,47 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .swatch .sw-ok { background: var(--ok); } .swatch .sw-warn { background: var(--warn); }
 .swatch .sw-bad { background: var(--bad); }
 .swatch .sw-name { font-size: 12px; font-weight: 600; padding: 0 2px; }
+
+/* --- PR view bar --------------------------------------------------------- */
+/* One row names the pull request or session and carries its links. The title
+   gives way first, so the links never leave the row. */
+.pvbar { flex-wrap: wrap; row-gap: 8px; padding: 9px 16px 9px 10px; }
+.pvbar > :not(.pvid) { flex-shrink: 0; white-space: nowrap; }
+.pvback { display: inline-flex; align-items: center; gap: 5px; background: transparent; border-color: transparent; color: var(--mut); padding: 5px 10px 5px 7px; }
+.pvback:hover { background: var(--surf3); color: var(--ink); }
+.pvback > span { font-size: 17px; line-height: 0; }
+.pvid { flex: 1 1 320px; min-width: 0; display: grid; gap: 2px; }
+.pvttl { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.pvttl #pv-num { flex: none; color: var(--accent); font-weight: 600; font-size: 13px; }
+.pvttl h3 { margin: 0; min-width: 0; font-family: var(--disp); font-size: 16.5px; line-height: 1.25; font-weight: 650;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvmeta { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap;
+  font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
+.pvmeta > :first-child { color: var(--accent); font-weight: 600; }
+.pvmeta > :empty { display: none; }
+#pv-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pvextra { display: flex; align-items: center; gap: 8px; }
+.pvextra .ckstrip { width: 190px; margin: 0; }
+.pvhead { cursor: pointer; font-family: var(--mono); }
+.pvhead b { font-weight: 600; }
+/* The drawers' toggles, in a menu that floats over the conversation. */
+.pvmenu { position: relative; }
+.pvmenu > summary { list-style: none; display: inline-block; }
+.pvmenu > summary::-webkit-details-marker { display: none; }
+.pvmenu > summary::after { content: " ▾"; font-size: 9px; color: var(--faint); }
+.pvmenu[open] > summary { background: var(--surf3); }
+.pvmenulist { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 190px; padding: 5px;
+  display: grid; gap: 2px; background: var(--surf); border: 1px solid var(--line2); border-radius: 10px; box-shadow: var(--shadow-lg); }
+.pvmenulist .rbtn { border: 0; background: none; text-align: left; padding: 6px 10px; font-size: 12.5px; }
+.pvmenulist .rbtn:hover { background: var(--surf3); }
+.pvmenulist .rbtn[hidden] { display: none; }
+#prviewbody { padding: 10px 14px 14px; gap: 10px; }
+#prviewbody .rmain { gap: 0; }
+#prviewbody .rlogwrap > .pvterm:first-child { margin-top: 12px; }
+/* Buttons that belong together share one outline. */
+.pvseg { display: inline-flex; flex: none; border: 1px solid var(--line2); border-radius: var(--r-sm); overflow: hidden; }
+.pvseg:not(:has(> :not([hidden]))) { display: none; }
+.pvseg > .rbtn { border: 0; border-radius: 0; align-self: stretch; }
+.pvseg > [hidden] { display: none; }
+.pvseg > :not([hidden]) ~ :not([hidden]) { border-left: 1px solid var(--line2); }
+.pvseg > select.rbtn { max-width: 170px; }
