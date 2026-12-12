@@ -905,7 +905,7 @@ function agentEvents(list) {
   if (!fresh.length && v.events.length) return;
   v.events.push(...fresh);
   // A queued message leaves the composer once the agent takes it. A sent one stands in
-  // as the prompt until the agent echoes it, or until a turn ends without the echo.
+  // as the prompt until the agent echoes it, a turn ends without the echo, or the agent stops.
   for (const ev of fresh) {
     // History logged while the agent starts is older than the message sent.
     if (ev.backfill) continue;
@@ -914,6 +914,7 @@ function agentEvents(list) {
       if (at >= 0) v.queued.splice(at, 1);
       v.sent = null;
     } else if (ev.type === "turn.end") v.sent = null;
+    else if (ev.type === "state" && (ev.state === "exited" || ev.state === "error")) v.sent = null;
   }
   v.m = agentFold(v.events, v.sent);
   // A caret the view put in the composer, with nothing typed since, gives way to a request,

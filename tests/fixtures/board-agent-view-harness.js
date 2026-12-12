@@ -565,6 +565,14 @@ check("a second message sent before the turn starts leaves the first as the prom
   v.sent.text === "first" && v.m.turns.length === 4 && v.m.turns[3].prompt.text === "first", v.m.turns);
 agentEvents([E("turn.start", { turn: "s3" }), E("message", { turn: "s3", item: "us3", role: "user", text: "first" }),
   E("turn.end", { turn: "s3", status: "completed" }), E("state", { state: "idle" })]);
+agentSubmit("lost");
+agentEvents([E("state", { state: "exited" })]);
+check("an agent that exits before the echo drops the stand-in", !v.sent, v.sent);
+agentSubmit("resumed");
+agentEvents([E("turn.start", { turn: "s4" }), E("state", { state: "working" })]);
+check("the next message stands in for its own turn", v.m.turns[v.m.turns.length - 1].prompt.text === "resumed", v.m.turns);
+agentEvents([E("message", { turn: "s4", item: "us4", role: "user", text: "resumed" }),
+  E("turn.end", { turn: "s4", status: "completed" }), E("state", { state: "idle" })]);
 sent.length = 0;
 agentSubmit("   ");
 check("an empty message sends nothing", !sent.length, sent);
