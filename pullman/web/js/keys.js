@@ -38,6 +38,7 @@ const FIXED_KEYS = [
     agent: true, chords: ["ctrl+b"] },
   { keys: "Esc", label: "Leave the message box, a second Esc stops the turn", where: "Agent view message box", agent: true },
   { keys: "/  $", label: "Write a message, starting with a skill", where: "Agent view", agent: true },
+  { keys: "↑  ↓", label: "Bring back the messages you sent in this session", where: "Agent view message box", agent: true },
   { binding: "meta+q", label: "Quit, when held", where: "App window", app: true, chords: ["meta+q"] },
   { binding: "meta+r", label: "Reload", where: "App window", app: true, chords: ["meta+r"] },
   { binding: "meta+f", label: "Full screen", where: "App window", app: true, chords: ["meta+f"] },
