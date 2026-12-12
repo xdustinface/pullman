@@ -43,6 +43,9 @@ const runnerbar = new Element("div", ["runnerbar"], runner, 28);
 const label = new Element("b", [], runnerbar);
 const tabs = new Element("div", ["rtabs"], runnerbar);
 const tab = new Element("button", ["rtab"], tabs);
+const menu = new Element("details", ["pvmenu"], runnerbar);
+const menuToggle = new Element("summary", ["rbtn"], menu);
+const menuList = new Element("div", ["pvmenulist"], menu);
 
 check("an empty stretch of the band moves the window", startsWindowDrag(press(band)), true);
 check("and so does the board's name in it, as a title would", startsWindowDrag(press(title)), true);
@@ -51,6 +54,8 @@ check("a picker in the band keeps its click", startsWindowDrag(press(picker)), f
 check("the accounts chip keeps its click", startsWindowDrag(press(chip)), false);
 check("the top bar of the runner and pull-request views moves the window", startsWindowDrag(press(label)), true);
 check("a tab in that bar keeps its click", startsWindowDrag(press(tab)), false);
+check("the Details menu's toggle in that bar keeps its click", startsWindowDrag(press(menuToggle)), false);
+check("and so does the padding of its open list", startsWindowDrag(press(menuList)), false);
 check("a press outside the bars is the page's own", startsWindowDrag(press(card)), false);
 check("the strip above the band, where the title bar sits, moves the window",
   startsWindowDrag(press(deck, { clientY: 12 })), true);

@@ -569,7 +569,7 @@ async function copySelection(text) {
 // Controls keep their clicks, and the strip above a bar counts, but not the gaps
 // below it.
 const WINDOW_DRAG_BARS = ".band, .runnerbar";
-const WINDOW_DRAG_KEEPS = "button, select, input, textarea, a, label, .accts, .link, .rtabs";
+const WINDOW_DRAG_KEEPS = "button, select, input, textarea, a, label, summary, .pvmenu, .accts, .link, .rtabs";
 const WINDOW_DRAG_SURFACES = ".deck, .runner";
 
 function startsWindowDrag(ev) {
