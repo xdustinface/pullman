@@ -725,7 +725,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             (pull or {}).get("branch"),
             drivers=drivers,
         )
-        if (pull or {}).get("state") != "CLOSED":
+        if pull is None or pull.get("state") == "MERGED":
             workflow.set_merged_removed(number, True)
         self.server.board.forget_sessions()
         # A session that survives its kill brings the card back, so say so.
