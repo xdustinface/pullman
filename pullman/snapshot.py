@@ -948,6 +948,19 @@ class Board:
         merged = (to_pull_request(raw, self.cfg.github) for raw in entry.value or [])
         return [p for p in merged if p and p.state == "MERGED" and str(p.number) not in skip]
 
+    def kept_merged(self, number: str) -> bool:
+        """Whether `number` has a merged card that stays without its sessions.
+
+        Only one `_merged_pulls` lists does. False when the list or the removed record is unknown.
+        """
+        try:
+            removed = workflow.merged_cards()[1]
+        except UnreadableState:
+            return False
+        entry = self.cache.peek("merged")
+        listed = {str(raw.get("number")) for raw in (entry and entry.value) or []}
+        return str(number) in listed and str(number) not in removed
+
     def _held_pull(self, number: str) -> dict:
         """Returns a session-held pull request's fields, or raises so the next poll asks again."""
         raw = self.github.lookup(number)

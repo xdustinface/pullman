@@ -602,10 +602,47 @@ print(json.dumps({'idle': res2.message, 'killed': eng2.killed}))
 [ "$(echo "$out" | sed -n 2p | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["idle"]=="nothing to park" and d["killed"]==[])')" = "True" ] \
 	&& pass "and a card with nothing running is told so rather than acted on" || fail "park idle: $out"
 
-# A closed pull request's card is drawn from its sessions, so parking would remove it.
-grep -q 'would remove it. Use Remove for that' "$PKG/server.py" \
+# A kept merged card stays without its sessions. Any other merged or closed card is drawn
+# from them, so parking would remove it.
+out=$(py "
+import sys, types
+sys.argv = ['board']
+from pullman import server, workflow
+from pullman.actions.common import ActionError
+state.adopt(pathlib.Path('$WORK/park-state'))
+server.backends.current = lambda: None
+server.park_sessions = lambda engine, keep, drivers: ['pr-main']
+listed = types.SimpleNamespace(value=[{'number': 700}, {'number': 701}])
+class Board:
+    pull = server.Board.pull
+    kept_merged = server.Board.kept_merged
+    cache = types.SimpleNamespace(peek=lambda key: listed if key == 'merged' else None)
+    def snapshot(self):
+        states = {700: 'MERGED', 701: 'MERGED', 702: 'MERGED', 703: 'CLOSED'}
+        return {'pulls': [{'number': n, 'state': s} for n, s in states.items()]}
+    def forget_sessions(self): pass
+workflow.set_merged_removed('701', True)
+handler = types.SimpleNamespace(
+    server=types.SimpleNamespace(board=Board(), drivers=None), _json=lambda status, body: None
+)
+for n in ('700', '701', '702', '703'):
+    try:
+        server.BoardHandler._park(handler, {'pr': n})
+        print(n, 'parked')
+    except ActionError as exc:
+        print(n, 'refused', 'Use Remove for that' in str(exc))
+")
+echo "$out" | contains -xF -- "700 parked" \
+	&& pass "a merged card kept on the board can be parked" || fail "park kept merged: $out"
+echo "$out" | contains -xF -- "701 refused True" \
+	&& pass "parking a removed merged card that has sessions again is refused" \
+	|| fail "park removed merged: $out"
+echo "$out" | contains -xF -- "702 refused True" \
+	&& pass "parking a merged card held only by its sessions is refused, not turned into a removal" \
+	|| fail "park session-held merged: $out"
+echo "$out" | contains -xF -- "703 refused True" \
 	&& pass "parking a closed pull request is refused, not silently turned into a removal" \
-	|| fail "a closed pull request can be parked, which removes its card without saying so"
+	|| fail "park closed: $out"
 
 echo "== a dismissed pull request can be put back =="
 

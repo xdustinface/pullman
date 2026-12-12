@@ -787,14 +787,16 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _park(self, payload: dict) -> None:
         """Ends a pull request's sessions, keeping its card and conversations.
 
-        Refuses a closed pull request, whose card would vanish with its sessions.
+        Refuses a closed pull request, or a merged one without a kept merged card, whose card
+        would vanish with its sessions.
         """
         number = pr_number(payload.get("pr"))
         board = self.server.board
         pull = board.pull(number)
-        if pull is not None and pull.get("state") == "CLOSED":
+        state = (pull or {}).get("state")
+        if state and state != "OPEN" and not (state == "MERGED" and board.kept_merged(number)):
             raise ActionError(
-                f"#{number} is closed, and its card is drawn from these "
+                f"#{number} is {str(state).lower()}, and its card is drawn from these "
                 "sessions — parking them would remove it. Use Remove for that.",
                 409,
             )
