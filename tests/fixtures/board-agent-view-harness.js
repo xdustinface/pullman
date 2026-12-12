@@ -357,7 +357,7 @@ agentEvents([
 check("a settled approval for a subagent's step shows as that step alone",
   text(open()).includes("Ran git push") && !text(open()).includes("Asked git push"), text(open()));
 
-// --- the request bar -------------------------------------------------------------
+// --- the request bar and the questions -------------------------------------------
 const question = { id: "q1", header: "Timeout", question: "30s or 20s?", other: true, secret: false,
   options: [{ label: "30s", description: "keep" }, { label: "20s", description: "change" }, { label: "Setting", description: "both" }] };
 const asking = agent => {
@@ -371,41 +371,56 @@ const asking = agent => {
     E("approval.request", Object.assign({ request: "r1", turn: "r", item: "p", kind: "command", title: "git push origin x", cwd: "/w",
       choices: agent === "codex" ? ["accept", "accept_session", "decline", "cancel"] : ["accept", "accept_session", "decline"] },
       agent === "codex" ? { reason: "So CI reruns." } : {})),
+    E("approval.request", { request: "r3", turn: "r", item: "e", kind: "file_change", title: "a.rs", choices: ["accept", "decline"] }),
     E("approval.request", { request: "r2", turn: "r", item: "q", kind: "question", title: "Timeout", choices: ["accept", "decline"], questions: [question] }),
     E("state", { state: "waiting_approval" }),
   ];
 };
 v = mount("claude", asking("claude"));
 const b = text(bar());
-check("the bar says the agent is stopped until you answer", b.startsWith("Claude is stopped until you answer 2 requests from turn 1"), b);
+check("the bar says the agent is stopped and points to the question",
+  b.startsWith("Claude is stopped until you answer 2 requests and one question in the conversation below, from turn 1")
+  && bar().includes('data-agact="showask"'), b);
 check("the bar holds the approval with its answers and keys",
   b.includes("Run git push origin x Allow y Allow git push this session a Deny n"), b);
-check("the bar holds the question with numbered options and its own answer",
-  b.includes("Timeout 30s or 20s? 1 30s 2 20s 3 Setting") && bar().includes('data-agother="r2"'), b);
+check("the bar leaves the question to the conversation", !b.includes("30s or 20s?") && !b.includes("1 – 9"), b);
 check("a request says what it rests on, once", (b.match(/It said\. Tests pass\. Pushing now\./g) || []).length === 1, b);
 check("a command says where it runs", b.includes("in /w"), b);
 check("the first request starts focused", /class="brow focus" data-agfocus="0"/.test(bar()), bar());
-check("the turn points at the bar while it waits", text(open()).includes("Waiting on you: approval for git push origin x , at the top.")
+check("the question waits as a card on the rail where it was asked",
+  open().includes('class="agrow ask"') && text(open()).includes("Asks you Timeout 30s or 20s? 1 30s keep 2 20s change 3 Setting both o"), text(open()));
+check("a lone question taking one answer has no tabs and no Submit", !open().includes('class="tabs"') && !open().includes('data-agact="asksend"'), open());
+check("the turn points at the bar for an approval", text(open()).includes("Waiting on you: approval for git push origin x , at the top.")
   && text(open()).includes("needs approval"), text(open()));
-check("the composer says a message now waits for the turn", text(el("agv-note").innerHTML).includes("A message now is sent once this turn ends."), el("agv-note").innerHTML);
+check("the composer hides while the agent asks, and says how to go on", el("agv-cp").hidden
+  && text(el("agv-note").innerHTML).includes("Answer Claude's questions above to write to it again. Or stop the turn with esc"), el("agv-note").innerHTML);
+check("the skill key cannot reach the hidden composer", !key("/"), "");
 
 check("y allows", key("y") && sent.pop().decision === "accept");
 check("a allows for the session", key("a") && JSON.stringify(sent.pop()) === '{"command":"approve","request":"r1","decision":"accept_session"}');
 check("n denies", key("n") && sent.pop().decision === "decline");
 check("x is not Claude's to take", !key("x") && !sent.length, sent);
-check("2 picks the question's second option",
+check("2 picks the question's second option and sends it",
   key("2") && JSON.stringify(sent.pop()) === '{"command":"approve","request":"r2","decision":"accept","answers":{"q1":"20s"}}');
 check("4 is past the options and does nothing", !key("4") && !sent.length, sent);
-check("Tab moves the focus to the next request", key("Tab") && v.focus === 1 && /class="brow focus" data-agfocus="1"/.test(bar()), v.focus);
+check("Tab moves the focus to the next approval", key("Tab") && v.focus === 1 && /class="brow focus" data-agfocus="1"/.test(bar()), v.focus);
+check("y goes to the focused approval", key("y") && sent.pop().request === "r3");
+check("a answer the focused approval cannot take goes to the first that can", key("a") && sent.pop().request === "r1");
 check("Shift-Tab moves it back", key("Tab", { shiftKey: true }) && v.focus === 0, v.focus);
-key("Tab");
-check("y reaches the approval from a focused question", key("y") && sent.pop().request === "r1");
 let focused = null;
-v.host.querySelector = sel => (sel === '[data-agother="r2"]' ? { focus() { focused = sel; } } : null);
-check("o puts the cursor in the question's own answer", key("o") && focused === '[data-agother="r2"]', focused);
-agentAct("other", { req: "r2", text: "  25s  " });
-check("an own answer is sent trimmed", JSON.stringify(sent.pop()) === '{"command":"approve","request":"r2","decision":"accept","answers":{"q1":"25s"}}');
-check("an empty own answer sends nothing", (agentAct("other", { req: "r2", text: "  " }), !sent.length), sent);
+v.host.querySelector = sel => (sel === '[data-agown="r2"]' ? { focus() { focused = sel; } } : null);
+check("o puts the cursor in the question's own answer", key("o") && focused === '[data-agown="r2"]', focused);
+const ownField = (req, q, value) => ({ dataset: { agown: req, q: String(q) }, value, blur() {} });
+const typeOwn = (req, q, value) => agentOwnInput({ target: ownField(req, q, value) });
+const enterOwn = (req, q) => agentFieldKey({ key: "Enter", target: ownField(req, q, ""), preventDefault() {} });
+typeOwn("r2", 0, "  25s  ");
+check("typing an own answer picks it", text(open()).includes("Setting both") && /agopt own on/.test(open()), open());
+enterOwn("r2", 0);
+check("Enter sends a lone question's own answer trimmed",
+  JSON.stringify(sent.pop()) === '{"command":"approve","request":"r2","decision":"accept","answers":{"q1":"25s"}}');
+typeOwn("r2", 0, "   ");
+enterOwn("r2", 0);
+check("an empty own answer sends nothing", !sent.length, sent);
 let left = false;
 const field = { tagName: "TEXTAREA", closest: sel => (sel === ".agview" ? {} : null), blur() { left = true; } };
 check("Esc in the composer leaves the box and keeps the turn running", agentLeaveField(field) && left && !sent.length, sent);
@@ -426,16 +441,18 @@ check("keys are left alone while another view is in front", !key("y") && !sent.l
 el("settings").hidden = true;
 agentAct("approve", { req: "r1", dec: "accept" });
 check("a click on an answer sends it", sent.pop().decision === "accept");
-agentAct("answer", { req: "r2", opt: "0" });
+agentAct("pick", { req: "r2", q: "0", opt: "0" });
 check("a click on an option answers with its label", sent.pop().answers.q1 === "30s");
 
 agentEvents([
   E("approval.resolved", { request: "r1", decision: "accept_session" }),
+  E("approval.resolved", { request: "r3", decision: "accept" }),
   E("tool.end", { turn: "r", item: "p", kind: "command", title: "git push origin x", cwd: "/w", status: "completed", exit_code: 0 }),
   E("approval.resolved", { request: "r2", decision: null }),
   E("state", { state: "working" }),
 ]);
 check("the bar empties once every request is resolved", el("agv-bar").hidden && bar() === "", bar());
+check("the composer is back once nothing is asked", !el("agv-cp").hidden, "");
 check("keys answer nothing with nothing pending", !key("y") && !sent.length, sent);
 check("an approved command shows as its tool row", text(open()).includes("Ran git push origin x") && !text(open()).includes("needs approval"), text(open()));
 check("a question answered elsewhere says so", text(open()).includes("Answered Timeout: answered elsewhere, or no longer asked"), text(open()));
@@ -446,6 +463,7 @@ v = mount("claude", [E("state", { state: "working" }), E("turn.start", { turn: "
   E("approval.request", { request: "rk", turn: "k", item: "k1", kind: "command", title: "make deploy", choices: ["accept", "decline"] }),
   E("state", { state: "waiting_approval" })]);
 check("a command waiting on approval does not spin", !open().includes("ckspin") && text(open()).includes("needs approval"), text(open()));
+check("an approval alone leaves the composer in place", !el("agv-cp").hidden, "");
 agentEvents([E("approval.resolved", { request: "rk", decision: "accept" }), E("state", { state: "working" })]);
 check("an approved command that still runs spins and says so", open().includes("ckspin") && text(open()).includes("make deploy running")
   && text(el("agv-note").innerHTML).includes("make deploy"), [text(open()), text(el("agv-note").innerHTML)]);
@@ -455,7 +473,7 @@ check("Codex's bar offers its own words and x", text(bar()).includes("Run y Run,
 check("Codex's reason is what the command rests on", text(bar()).includes("Why it asks. So CI reruns."), text(bar()));
 check("x declines and stops for Codex", key("x") && sent.pop().decision === "cancel");
 
-// A request holding two questions sends both answers together.
+// A request holding two questions: a tab each, then Review sends both together.
 SEQ = 0;
 v = mount("codex", [
   E("turn.start", { turn: "w" }),
@@ -463,16 +481,52 @@ v = mount("codex", [
     questions: [question, { id: "q2", header: "Name", question: "Its name?", options: [], other: true, secret: true }] }),
   E("state", { state: "waiting_input" }),
 ]);
-check("the first of two questions shows first", text(bar()).includes("30s or 20s? 1 of 2"), text(bar()));
+check("two questions get a tab each and Review", text(open()).includes("1 Timeout 2 Name ↩ Review") && open().includes('class="tab cur"'), text(open()));
+check("the first tab shows the first question", text(open()).includes("30s or 20s?") && !text(open()).includes("Its name?"), text(open()));
+check("the bar counts both questions", text(bar()).includes("2 questions in the conversation below"), text(bar()));
 key("1");
-check("one answer of two sends nothing yet", !sent.length && text(bar()).includes("Its name? 2 of 2") && bar().includes('type="password"'), text(bar()));
-agentAct("other", { req: "r9", text: "rocket" });
-check("the last answer sends them all", JSON.stringify(sent.pop()) === '{"command":"approve","request":"r9","decision":"accept","answers":{"q1":"30s","q2":"rocket"}}');
+check("an answer sends nothing yet and opens the next question",
+  !sent.length && text(open()).includes("✓ Timeout") && text(open()).includes("Its name?") && open().includes('type="password"'), text(open()));
+agentAct("asktab", { req: "r9", tab: "2" });
+check("Review says what is left, and Submit waits for it",
+  text(open()).includes("Check your answers Timeout 30s Name Not answered yet") && /data-agact="asksend"[^>]*disabled/.test(open()), text(open()));
+check("Enter sends nothing while a question is unanswered", key("Enter") && !sent.length, sent);
+check("the left arrow opens the question before", key("ArrowLeft") && text(open()).includes("Its name?"), text(open()));
+typeOwn("r9", 1, "rocket");
+enterOwn("r9", 1);
+check("Enter in an own answer opens the next tab instead of sending",
+  !sent.length && text(open()).includes("Check your answers Timeout 30s Name (hidden)") && !text(open()).includes("rocket"), text(open()));
+check("the right arrow stops at Review", key("ArrowRight") && text(open()).includes("Check your answers"), text(open()));
+key("Enter");
+check("Enter on Review sends them all", JSON.stringify(sent.pop()) === '{"command":"approve","request":"r9","decision":"accept","answers":{"q1":"30s","q2":"rocket"}}');
 agentEvents([E("approval.resolved", { request: "r9", decision: "accept" })]);
 check("a secret answer stays hidden once resolved",
-  text(open()).includes("Answered Timeout: 30s, (hidden)") && !text(open()).includes("rocket"), text(open()));
+  text(open()).includes("Answered 2 questions: 30s · (hidden)") && !text(open()).includes("rocket"), text(open()));
 
-// Codex sends each option as a plain string.
+// A question taking several answers, and what Claude recommends.
+SEQ = 0;
+v = mount("claude", [
+  E("turn.start", { turn: "m" }),
+  E("approval.request", { request: "r7", turn: "m", item: "m1", kind: "question", choices: ["accept", "decline"],
+    questions: [{ id: "Which should I file?", header: "Issues", multiple: true, other: true, secret: false,
+      question: "Three things came up. Which should I file?",
+      options: [{ label: "Flake (Recommended)", description: "Windows" }, { label: "Docs" }, { label: "Test" }] }] }),
+  E("state", { state: "waiting_input" }),
+]);
+check("the question stands apart from what it rests on",
+  open().includes('<div class="ctx">Three things came up.</div><div class="ask">Which should I file? <span class="any">pick any</span>'), open());
+check("a recommended option is marked, not labelled so", text(open()).includes("1 Flake Recommended Windows") && !text(open()).includes("(Recommended)"), text(open()));
+key("1"); key("3"); key("2"); key("2");
+check("numbers toggle a question taking several answers, and send nothing", !sent.length && (open().match(/agopt on/g) || []).length === 2, open());
+check("a lone question taking several answers ends on Submit", open().includes('data-agact="asksend"') && !open().includes('class="tabs"'), open());
+check("Enter on a focused turn line or path link sends nothing",
+  !key("Enter", { target: { tagName: "DIV", closest: () => ({}) } }) && !sent.length, sent);
+key("Enter");
+check("Enter sends every pick, with the label as Claude gave it",
+  JSON.stringify(sent.pop()) === '{"command":"approve","request":"r7","decision":"accept","answers":{"Which should I file?":["Flake (Recommended)","Test"]}}');
+check("Don't answer declines", (agentAct("approve", { req: "r7", dec: "decline" }), sent.pop().decision === "decline"));
+
+// A log written before options carried descriptions holds plain strings.
 SEQ = 0;
 v = mount("codex", [
   E("turn.start", { turn: "s" }),
@@ -480,9 +534,11 @@ v = mount("codex", [
     questions: [{ id: "q1", header: "Pick", question: "Which?", options: ["red", "blue"], other: false, secret: false }] }),
   E("state", { state: "waiting_input" }),
 ]);
-check("plain string options show as their labels", text(bar()).includes("Which? 1 red 2 blue"), text(bar()));
+check("plain string options show as their labels, with no own answer when none is taken",
+  text(open()).includes("Which? 1 red 2 blue") && !open().includes("data-agown"), text(open()));
 check("a plain string option answers with itself",
   key("2") && JSON.stringify(sent.pop()) === '{"command":"approve","request":"r8","decision":"accept","answers":{"q1":"blue"}}');
+check("o does nothing where no own answer is taken", !key("o"), "");
 
 // --- queue for Claude, steer for Codex -------------------------------------------
 SEQ = 0;
@@ -719,6 +775,9 @@ for (const agent of ["claude", "codex"]) {
   agentCommand = c => agentEvents(agentFixtureReply(AGENT_VIEW, c));
   key("y");
   key("1");
+  key("1");
+  key("ArrowRight");
+  key("Enter");
   check(`the ${agent} fixture answers both`, !agentPending(AGENT_VIEW.m).length && AGENT_VIEW.m.state === "working", AGENT_VIEW.m.state);
   closeInnermostView(true);
   check(`the ${agent} fixture stops on Esc`, AGENT_VIEW.m.state === "idle" && agentCurrent(AGENT_VIEW.m).status === "interrupted", AGENT_VIEW.m.state);

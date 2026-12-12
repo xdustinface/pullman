@@ -798,9 +798,14 @@ function makeAgentFixture(agent) {
     questions: [{ id: "q1", header: "Stall timeout", other: true, secret: false,
       question: "The code drops a stalled peer after 30s. The PR description and docs/sync.md say 20s. Which is right?",
       options: [
-        { label: "30s, fix the description and docs", description: "What the code and CI have run so far." },
+        { label: "30s, fix the description and docs (Recommended)", description: "What the code and CI have run so far." },
         { label: "20s, change the code", description: "Faster failover, more retries on slow peers." },
-        { label: "Make it a setting", description: "Add `sync.stall_timeout`, default 30s." }] }] });
+        { label: "Make it a setting", description: "Add `sync.stall_timeout`, default 30s." }] },
+      { id: "q2", header: "Follow-ups", other: true, secret: false, multiple: true,
+        question: "The reviewer also noted two smaller things outside this PR. Which should I file as issues?",
+        options: [
+          { label: "Windows retried this test once last week", description: "Possibly the same real-clock problem." },
+          { label: "`docs/sync.md` describes the old retry loop", description: "Written before the backoff." }] }] });
   ev("state", { state: "waiting_approval" });
 
   return codex

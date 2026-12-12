@@ -94,8 +94,11 @@ function agentFold(events) {
   };
   for (const ev of events) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
-    if (ev.type === "state") m.state = ev.state;
-    else if (ev.type === "turn.end" && t) {
+    if (ev.type === "state") {
+      m.state = ev.state;
+      // A crashed process logs no resolution, and the process that resumes it never asked.
+      if (ev.state === "exited") for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
+    } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
     } else if (ev.type === "message.delta" && t) {
       let it = msgs[ev.item];
@@ -394,7 +397,8 @@ function agentResolved(r) {
   const answer = r.decision === "accept" && AGENT_VIEW && AGENT_VIEW.answered[r.request];
   const word = answer || (r.decision ? AGENT_DECIDED[r.decision] : "answered elsewhere, or no longer asked");
   if (r.kind === "question") {
-    const head = ((r.questions || [])[0] || {}).header || r.title || "Question";
+    const qs = r.questions || [];
+    const head = qs.length > 1 ? `${qs.length} questions` : (qs[0] || {}).header || r.title || "Question";
     return `<div class="agdone"><span class="v">Answered</span>${esc(head)}: <b>${esc(word)}</b></div>`;
   }
   return `<div class="agdone"><span class="v">Asked</span>${esc(r.title)}: <b>${esc(word)}</b></div>`;
@@ -498,8 +502,9 @@ function agentTurnBody(t, m, spec, prev) {
     work = null;
     if (it.t === "req") {
       const r = m.reqs[it.request];
-      chunks.push([agentAside("", r.decision === undefined
-        ? `<div class="agquiet warn">Waiting on you: ${r.kind === "question" ? "a question" : `approval for <code>${esc(r.title)}</code>`}, at the top.</div>`
+      if (r.decision === undefined && r.kind === "question") chunks.push([agentRow("ask", "Asks you", null, agentAskCard(r))]);
+      else chunks.push([agentAside("", r.decision === undefined
+        ? `<div class="agquiet warn">Waiting on you: approval for <code>${esc(r.title)}</code>, at the top.</div>`
         : agentResolved(r))]);
     } else if (it.t === "msg") {
       // A message shaped like a note at the end of a running turn can still become a note
@@ -589,21 +594,46 @@ function agentRestsOn(r, m) {
   return said ? `<b>It said.</b> ${mdInline(said.text.replace(/\s*\n+\s*/g, " "))}` : "";
 }
 
-/* The question of a request still unanswered, with its place among the others. */
-function agentQuestion(r) {
-  const qs = r.questions || [];
-  const done = (AGENT_VIEW && AGENT_VIEW.answers[r.request]) || {};
-  const i = qs.findIndex(q => !(q.id in done));
-  return i < 0 ? null : { q: qs[i], i, of: qs.length };
+/* An option's label. A log written before options carried descriptions holds plain strings. */
+const agentOptLabel = o => (typeof o === "string" ? o : (o || {}).label);
+const agentOptNote = o => (o && typeof o === "object" && o.description) || "";
+
+// Stands among a question's picks for the reader's own words.
+const AGENT_OWN = "\u0000own";
+// Claude marks the option it would pick by ending its label so.
+const AGENT_RECOMMENDED = /\s*\(Recommended\)\s*$/;
+
+/* What the reader has given request `r` so far: the tab open, the options picked per
+   question, and any words of their own. */
+function agentAsk(r) {
+  const asks = AGENT_VIEW ? AGENT_VIEW.asks : {};
+  return (asks[r.request] = asks[r.request] || { tab: 0, pick: {}, own: {} });
 }
 
-/* An option's label. The Codex driver sends each option as a plain string. */
-const agentOptLabel = o => (typeof o === "string" ? o : (o || {}).label);
+/* A question's answer as the driver takes it: a list for a question taking several,
+   else one string. Empty while nothing is given. */
+function agentAnswerOf(r, q) {
+  const a = agentAsk(r);
+  const own = String(a.own[q.id] || "").trim();
+  const picks = (a.pick[q.id] || []).map(l => (l === AGENT_OWN ? own : l)).filter(Boolean);
+  return q.multiple ? picks : picks[0] || "";
+}
+const agentAnswered = (r, q) => agentAnswerOf(r, q).length > 0;
+const agentAnswerWords = (q, a) => (q.secret ? "(hidden)" : (Array.isArray(a) ? a : [a]).map(x => x.replace(AGENT_RECOMMENDED, "")).join(", "));
+
+/* Whether request `r` is sent by its first pick: one question taking one answer. */
+const agentAskOnce = r => (r.questions || []).length === 1 && !r.questions[0].multiple;
+
+/* A question as what it rests on and its last sentence, which is what it asks. */
+function agentAskSplit(text) {
+  const said = String(text || "").trim().split(/(?<=[.!?])\s+(?=[A-Z`*"(])/);
+  return { ctx: said.slice(0, -1).join(" "), ask: said[said.length - 1] || "" };
+}
 
 const AGENT_REQ_LABEL = { command: "Run", file_change: "Edit", permissions: "Permission" };
 const agentKeycap = k => `<span class="kbd">${esc(k)}</span>`;
 
-/* One request in the bar: what it is, what it rests on, and every answer it takes. */
+/* An approval in the bar: what it is, what it rests on, and every answer it takes. */
 function agentBarRow(r, i, m, spec, focused, said) {
   // Requests asked together rest on the same words, so those show once.
   let rests = agentRestsOn(r, m);
@@ -611,41 +641,104 @@ function agentBarRow(r, i, m, spec, focused, said) {
   said.add(rests);
   const where = r.cwd || r.grant_root;
   const ctx = (rests ? `<div class="rests">${rests}</div>` : "") + (where ? `<div class="where">in ${esc(where)}</div>` : "");
-  let what;
-  if (r.kind === "question") {
-    const at = agentQuestion(r);
-    const q = at ? at.q : {};
-    const opts = (q.options || []).map((o, k) => `<button class="rbtn opt" data-agact="answer" data-req="${esc(r.request)}"`
-      + ` data-opt="${k}" title="${esc((o && o.description) || "")}">${k < 9 ? agentKeycap(k + 1) : ""}${esc(agentOptLabel(o))}</button>`).join("");
-    const own = q.other !== false || !(q.options || []).length
-      ? `<input data-agother="${esc(r.request)}" type="${q.secret ? "password" : "text"}" placeholder="Or your own answer (o)">` : "";
-    what = `<span class="q">${mdInline(q.question || r.title || "")}${at && at.of > 1 ? ` <span class="t-faint">${at.i + 1} of ${at.of}</span>` : ""}</span>`
-      + `<span class="acts">${opts}${own}</span>`;
-    return `<div class="brow${focused ? " focus" : ""}" data-agfocus="${i}"><span class="k">${esc(q.header || "Question")}</span>`
-      + `<div class="what">${what}</div>${ctx}</div>`;
-  }
   const cls = { accept: "go", decline: "no", cancel: "no" };
   const keyOf = Object.fromEntries(Object.entries(AGENT_DECISION_KEYS).map(([k, d]) => [d, k]));
-  what = `<code>${esc(r.title)}</code><span class="acts">${(r.choices || []).map(c =>
+  const what = `<code>${esc(r.title)}</code><span class="acts">${(r.choices || []).map(c =>
     `<button class="rbtn ${cls[c] || ""}" data-agact="approve" data-req="${esc(r.request)}" data-dec="${esc(c)}">`
     + `${agentChoice(r, c, spec)}${agentKeycap(keyOf[c])}</button>`).join("")}</span>`;
   return `<div class="brow${focused ? " focus" : ""}" data-agfocus="${i}"><span class="k">${esc(AGENT_REQ_LABEL[r.kind] || "Allow")}</span>`
     + `<div class="what">${what}</div>${ctx}</div>`;
 }
 
-/* The bar of requests: the agent is stopped until they are answered. */
+/* The approvals still waiting. Questions wait in the conversation instead. */
+const agentApprovals = m => agentPending(m).filter(r => r.kind !== "question");
+
+/* The bar: the agent is stopped until its requests are answered. It holds the approvals,
+   and points to the questions, which sit in the conversation where they were asked. */
 function agentBarHTML(m, spec, focus) {
   const reqs = agentPending(m);
   if (!reqs.length) return "";
+  const rows = agentApprovals(m);
+  const asked = reqs.filter(r => r.kind === "question").reduce((n, r) => n + Math.max(1, (r.questions || []).length), 0);
   const t = m.turns.find(x => x.id === reqs[0].turn);
   const said = new Set();
-  const keys = `<span class="agkeys">${reqs.length > 1 ? `<span>${agentKeycap("tab")} next</span>` : ""}`
-    + `<span>${agentKeycap("y")} ${agentKeycap("a")} ${agentKeycap("n")} answer</span>`
-    + `${reqs.some(r => r.kind === "question") ? `<span>${agentKeycap("1")}–${agentKeycap("9")} pick</span><span>${agentKeycap("o")} own</span>` : ""}</span>`;
+  const what = [rows.length ? agentCount(rows.length, "one request", "# requests") : "",
+    asked ? `${agentCount(asked, "one question", "# questions")} in the conversation below` : ""].filter(Boolean).join(" and ");
+  const keys = rows.length ? `<span class="agkeys">${rows.length > 1 ? `<span>${agentKeycap("tab")} next</span>` : ""}`
+    + `<span>${agentKeycap("y")} ${agentKeycap("a")} ${agentKeycap("n")} answer</span></span>` : "";
   return `<div class="blockh"><b>${esc(spec.name)} is stopped until you answer</b>`
-    + `<span>${agentCount(reqs.length, "one request", "# requests")}${t ? ` from turn ${t.n}` : ""}</span>${keys}`
+    + `<span>${what}${t ? `, from turn ${t.n}` : ""}</span>${keys}`
+    + `${asked ? `<button class="rbtn tiny show" data-agact="showask">Show ${asked === 1 ? "it" : "them"}</button>` : ""}`
     + `<button class="rbtn tiny stop" data-agact="interrupt">Stop the turn instead ${agentKeycap("esc")}</button></div>`
-    + `<div class="blockrow">${reqs.map((r, i) => agentBarRow(r, i, m, spec, i === focus, said)).join("")}</div>`;
+    + (rows.length ? `<div class="blockrow">${rows.map((r, i) => agentBarRow(r, i, m, spec, i === focus, said)).join("")}</div>` : "");
+}
+
+/* One question of request `r`: what it rests on, what it asks, each option with its
+   description, and a last option for the reader's own words. */
+function agentAskBody(r, qi) {
+  const q = r.questions[qi], a = agentAsk(r);
+  const { ctx, ask } = agentAskSplit(q.question || r.title);
+  const picked = a.pick[q.id] || [];
+  const req = esc(r.request);
+  const opts = (q.options || []).map((o, k) => {
+    const label = agentOptLabel(o), note = agentOptNote(o);
+    return `<button class="agopt${picked.includes(label) ? " on" : ""}" data-agact="pick" data-req="${req}" data-q="${qi}" data-opt="${k}">`
+      + `<span class="mk">${k < 9 ? agentKeycap(k + 1) : ""}</span><span class="tx"><span class="l">${mdInline(label.replace(AGENT_RECOMMENDED, ""))}`
+      + `${AGENT_RECOMMENDED.test(label) ? ` <span class="rec">Recommended</span>` : ""}</span>`
+      + `${note ? `<span class="d">${mdInline(note)}</span>` : ""}</span></button>`;
+  }).join("");
+  const none = !(q.options || []).length;
+  const own = q.other === false && !none ? "" : `<label class="agopt own${picked.includes(AGENT_OWN) ? " on" : ""}">`
+    + `<span class="mk">${agentKeycap("o")}</span><span class="tx"><input data-agown="${req}" data-q="${qi}" type="${q.secret ? "password" : "text"}"`
+    + ` value="${esc(a.own[q.id] || "")}" placeholder="${none ? "Your answer" : "Something else, in your own words"}"></span></label>`;
+  return `${ctx ? `<div class="ctx">${mdInline(ctx)}</div>` : ""}`
+    + `<div class="ask">${mdInline(ask)}${q.multiple ? ` <span class="any">pick any</span>` : ""}</div>`
+    + `<div class="opts">${opts}${own}</div>`;
+}
+
+/* The last step of several questions: every answer, each opening its own tab. */
+function agentAskReview(r) {
+  return `<div class="ask">Check your answers</div><div class="revlist">` + r.questions.map((q, qi) => {
+    const given = agentAnswered(r, q);
+    return `<button class="revrow" data-agact="asktab" data-req="${esc(r.request)}" data-tab="${qi}">`
+      + `<span class="h">${esc(q.header || `Question ${qi + 1}`)}</span>`
+      + `<span class="a${given ? "" : " none"}">${given ? esc(agentAnswerWords(q, agentAnswerOf(r, q))) : "Not answered yet"}</span></button>`;
+  }).join("") + "</div>";
+}
+
+/* The card's last line: the keys, then the way on, or Submit once there is nothing left. */
+function agentAskFoot(r) {
+  const qs = r.questions, a = agentAsk(r), req = esc(r.request);
+  const q = qs[Math.min(a.tab, qs.length - 1)];
+  const keys = `<span class="agkeys"><span>${agentKeycap("1")}–${agentKeycap(String(Math.min(9, (q.options || []).length || 1)))} pick</span>`
+    + `<span>${agentKeycap("o")} own</span>${qs.length > 1 ? `<span>${agentKeycap("←")} ${agentKeycap("→")} questions</span>` : ""}</span>`;
+  if (agentAskOnce(r)) return `<div class="foot">${keys}</div>`;
+  if (qs.length > 1 && a.tab < qs.length) {
+    return `<div class="foot">${keys}<span class="sp"></span>`
+      + `${a.tab ? `<button class="rbtn tiny" data-agact="asktab" data-req="${req}" data-tab="${a.tab - 1}">Back</button>` : ""}`
+      + `<button class="rbtn tiny" data-agact="asktab" data-req="${req}" data-tab="${a.tab + 1}">${a.tab + 1 < qs.length ? "Next" : "Review"}</button></div>`;
+  }
+  const left = qs.filter(x => !agentAnswered(r, x)).length;
+  return `<div class="foot">${(r.choices || []).includes("decline")
+    ? `<button class="rbtn tiny" data-agact="approve" data-req="${req}" data-dec="decline">Don't answer</button>` : ""}<span class="sp"></span>`
+    + `<span class="left">${left ? `${left} of ${qs.length} not answered` : qs.length > 1 ? "All answered" : ""}</span>`
+    + `<button class="rbtn go" data-agact="asksend" data-req="${req}"${left ? " disabled" : ""}>Submit ${agentKeycap("↩")}</button></div>`;
+}
+
+/* A request's questions as a card where the agent asked them. Several get a tab each and
+   a Review tab, as the terminal shows them. */
+function agentAskCard(r) {
+  const qs = r.questions || [], a = agentAsk(r);
+  a.tab = Math.min(a.tab, qs.length);
+  const many = qs.length > 1;
+  const head = many ? `<div class="tabs">${qs.map((q, qi) => `<button class="tab${a.tab === qi ? " cur" : ""}${agentAnswered(r, q) ? " done" : ""}"`
+    + ` data-agact="asktab" data-req="${esc(r.request)}" data-tab="${qi}"><span class="mk">${agentAnswered(r, q) ? "✓" : qi + 1}</span>`
+    + `${esc(q.header || `Question ${qi + 1}`)}</button>`).join("")}<button class="tab rev${a.tab === qs.length ? " cur" : ""}"`
+    + ` data-agact="asktab" data-req="${esc(r.request)}" data-tab="${qs.length}"><span class="mk">↩</span>Review</button></div>`
+    : `<div class="head">${esc((qs[0] || {}).header || r.title || "Question")}</div>`;
+  const why = r.reason ? `<div class="ctx"><b>Why it asks.</b> ${mdInline(r.reason)}</div>` : "";
+  const body = !qs.length ? "" : many && a.tab === qs.length ? agentAskReview(r) : agentAskBody(r, many ? a.tab : 0);
+  return `<div class="agask" data-agask="${esc(r.request)}">${head}${why}${body}${qs.length ? agentAskFoot(r) : ""}</div>`;
 }
 
 /* Context used, what the conversation cost (Claude), then the plan's limits. */
@@ -698,7 +791,7 @@ function mountAgentView(host, opts) {
   AGENT_VIEW = {
     pr: PRVIEW, session: opts.session, agent: opts.agent, spec, host,
     model: opts.model, mode: spec.modeValue(opts.mode), models: opts.models || [],
-    events: [], m: agentFold([]), open: new Set(), focus: 0, queued: [], answers: {}, answered: {}, skill: 0, recall: null,
+    events: [], m: agentFold([]), open: new Set(), focus: 0, queued: [], asks: {}, answered: {}, skill: 0, recall: null,
     caretAuto: false,
   };
   host.innerHTML = `<div class="agview">
@@ -706,7 +799,7 @@ function mountAgentView(host, opts) {
     <div class="agscroll" id="agv-tx"><div class="agcol"><div id="agv-pastcol"></div><div id="agv-col"></div></div></div>
     <div class="agdock"><div class="agcol">
       <div class="cpnote" id="agv-note"></div>
-      <div class="cp">
+      <div class="cp" id="agv-cp">
         <div class="cpq" id="agv-old" hidden><div class="agquiet warn">This session runs older Pullman code, so newer features are missing.
           <button class="rbtn tiny" data-agact="restart" title="Resumes the same conversation on the board's current code. Anything it runs in the background stops.">Restart</button></div></div>
         <div class="cpq" id="agv-queued" hidden></div>
@@ -732,6 +825,8 @@ function mountAgentView(host, opts) {
   el("agv-in").value = agentDrafts()[opts.session] || "";
   host.addEventListener("click", agentClick);
   host.addEventListener("keydown", agentFieldKey);
+  host.addEventListener("input", agentOwnInput);
+  host.addEventListener("compositionend", agentOwnInput);
   el("agv-in").addEventListener("input", () => {
     if (!AGENT_VIEW) return;
     AGENT_VIEW.skill = 0;
@@ -765,6 +860,8 @@ function closeAgentView() {
   if (!AGENT_VIEW) return;
   AGENT_VIEW.host.removeEventListener("click", agentClick);
   AGENT_VIEW.host.removeEventListener("keydown", agentFieldKey);
+  AGENT_VIEW.host.removeEventListener("input", agentOwnInput);
+  AGENT_VIEW.host.removeEventListener("compositionend", agentOwnInput);
   AGENT_VIEW = null;
 }
 
@@ -833,22 +930,17 @@ function agentRender(hold) {
   if (!v) return;
   const { m, spec } = v;
   const reqs = agentPending(m);
-  v.focus = Math.min(v.focus, Math.max(0, reqs.length - 1));
+  v.focus = Math.min(v.focus, Math.max(0, agentApprovals(m).length - 1));
   const bar = el("agv-bar");
   const html = agentBarHTML(m, spec, v.focus);
   bar.hidden = !reqs.length;
   if (bar.dataset.html !== html) {
-    // A field in the bar keeps what the reader typed, and its focus, across a redraw.
-    const typed = {};
-    bar.querySelectorAll("[data-agother]").forEach(n => { typed[n.dataset.agother] = n.value; });
-    const active = (document.activeElement && document.activeElement.dataset || {}).agother;
     bar.innerHTML = html;
     bar.dataset.html = html;
-    bar.querySelectorAll("[data-agother]").forEach(n => {
-      n.value = typed[n.dataset.agother] || "";
-      if (n.dataset.agother === active) n.focus();
-    });
   }
+  // A question's own answer keeps its focus and caret across a redraw.
+  const active = document.activeElement;
+  const own = active && active.dataset && active.dataset.agown != null ? active : null;
   // Finished turns sit above the open one in the same scroller, so they show only when
   // the reader scrolls back up.
   const cur = agentCurrent(m);
@@ -858,8 +950,20 @@ function agentRender(hold) {
     el("agv-col").innerHTML = (cur ? agentTurnHTML(cur, m, spec, true) : "")
       + m.notes.map(n => `<div class="agquiet ${esc(n.level || "")}">${mdInline(n.text)}</div>`).join("");
   }, hold);
+  const back = own && v.host.querySelector(`[data-agown="${own.dataset.agown}"][data-q="${own.dataset.q}"]`);
+  if (back && back !== own) {
+    back.focus();
+    back.setSelectionRange(own.selectionStart, own.selectionEnd);
+  }
   const busy = AGENT_BUSY.has(m.state);
-  el("agv-note").innerHTML = reqs.length
+  // While the agent asks, the composer gives way, so the questions are the only way on.
+  // It stays while the reader types in it, so their next keys never pick an option.
+  const asking = busy && reqs.some(r => r.kind === "question")
+    && document.activeElement !== el("agv-in");
+  el("agv-cp").hidden = asking;
+  el("agv-note").innerHTML = asking
+    ? `<span class="t-warn">Answer ${esc(spec.name)}'s questions above to write to it again.</span><span>Or stop the turn with ${agentKeycap("esc")}</span>`
+    : reqs.length
     ? `<span class="t-warn">Answer at the top to let it go on.</span><span>${esc(spec.busyNote)}</span>`
     : `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`;
   el("agv-stop").hidden = !busy;
@@ -1049,19 +1153,53 @@ function agentSubmit(text) {
   agentRender();
 }
 
-/* Records the answer to a request's current question. The last answer sends them all. */
-function agentAnswer(r, answer) {
+/* Picks option `k` of question `qi`, or the reader's own words for `AGENT_OWN`. One
+   question taking one answer is sent at once. Of several, a single answer opens the next. */
+function agentPick(r, qi, k) {
+  const q = (r.questions || [])[qi];
+  const label = k === AGENT_OWN ? AGENT_OWN : q && agentOptLabel((q.options || [])[k]);
+  if (!label) return;
+  const a = agentAsk(r);
+  const cur = a.pick[q.id] || [];
+  a.pick[q.id] = !q.multiple ? [label] : cur.includes(label) ? cur.filter(x => x !== label) : [...cur, label];
+  if (label === AGENT_OWN) { agentRender(true); agentFocusOwn(r); return; }
+  if (agentAskOnce(r)) { agentAnswerSend(r); return; }
+  if (!q.multiple && r.questions.length > 1) a.tab = qi + 1;
+  agentRender(true);
+}
+
+/* Puts the cursor in the open question's own answer. Returns whether there was one. */
+function agentFocusOwn(r) {
+  const box = AGENT_VIEW.host.querySelector(`[data-agown="${r.request}"]`);
+  if (box) box.focus();
+  return !!box;
+}
+
+/* Sends every answer of request `r`, once each of its questions has one. */
+function agentAnswerSend(r) {
   const v = AGENT_VIEW;
-  const at = agentQuestion(r);
-  if (!at) return;
-  const answers = v.answers[r.request] = v.answers[r.request] || {};
-  answers[at.q.id] = answer;
-  v.answered[r.request] = (r.questions || []).filter(q => q.id in answers)
-    .map(q => (q.secret ? "(hidden)" : answers[q.id])).join(", ");
-  if (agentQuestion(r)) { agentRender(); return; }
+  const qs = r.questions || [];
+  if (!qs.length || !qs.every(q => agentAnswered(r, q))) return;
+  const answers = Object.fromEntries(qs.map(q => [q.id, agentAnswerOf(r, q)]));
+  v.answered[r.request] = qs.map(q => agentAnswerWords(q, answers[q.id])).join(" · ");
   // Cleared once sent, so a refused answer can be given again.
-  delete v.answers[r.request];
+  delete v.asks[r.request];
   agentCommand({ command: "approve", request: r.request, decision: "accept", answers });
+}
+
+/* Keeps the reader's own words for a question as they type, picked while they hold any.
+   A redraw replaces the field, so an IME composition is kept only once it ends. */
+function agentOwnInput(ev) {
+  if (ev.isComposing) return;
+  const d = ev.target.dataset || {};
+  const r = AGENT_VIEW && d.agown != null ? AGENT_VIEW.m.reqs[d.agown] : null;
+  const q = r && (r.questions || [])[Number(d.q)];
+  if (!q) return;
+  const a = agentAsk(r);
+  a.own[q.id] = ev.target.value;
+  const rest = (a.pick[q.id] || []).filter(x => x !== AGENT_OWN && q.multiple);
+  a.pick[q.id] = ev.target.value.trim() ? [...rest, AGENT_OWN] : rest;
+  agentRender(true);
 }
 
 /* Runs one of the view's actions. `data` is the clicked element's dataset or the
@@ -1077,12 +1215,16 @@ function agentAct(act, data = {}) {
     agentRender(true);
   } else if (act === "approve" && r && r.decision === undefined && (r.choices || []).includes(data.dec)) {
     agentCommand({ command: "approve", request: r.request, decision: data.dec });
-  } else if (act === "answer" && r && r.decision === undefined) {
-    const at = agentQuestion(r);
-    const opt = at && (at.q.options || [])[Number(data.opt)];
-    if (opt) agentAnswer(r, agentOptLabel(opt));
-  } else if (act === "other" && r && r.decision === undefined && String(data.text || "").trim()) {
-    agentAnswer(r, String(data.text).trim());
+  } else if (act === "pick" && r && r.decision === undefined) {
+    agentPick(r, Number(data.q) || 0, data.opt === "own" ? AGENT_OWN : Number(data.opt));
+  } else if (act === "asktab" && r && r.decision === undefined) {
+    agentAsk(r).tab = Math.max(0, Math.min(Number(data.tab) || 0, (r.questions || []).length));
+    agentRender(true);
+  } else if (act === "asksend" && r && r.decision === undefined) {
+    agentAnswerSend(r);
+  } else if (act === "showask") {
+    const card = v.host.querySelector("[data-agask]");
+    if (card) card.scrollIntoView({ block: "start", behavior: "smooth" });
   } else if (act === "interrupt" && AGENT_BUSY.has(v.m.state)) {
     agentCommand({ command: "interrupt" });
   } else if (act === "background" && agentCanBackground(v)) {
@@ -1192,9 +1334,16 @@ function agentRecall(step) {
 function agentFieldKey(ev) {
   const v = AGENT_VIEW;
   if (!v) return;
-  if (ev.target.dataset && ev.target.dataset.agother && ev.key === "Enter") {
+  // Enter in a question's own answer sends a lone question, else opens the next tab.
+  const own = ev.target.dataset && ev.target.dataset.agown;
+  if (own != null && ev.key === "Enter" && !ev.isComposing) {
     ev.preventDefault();
-    agentAct("other", { req: ev.target.dataset.agother, text: ev.target.value });
+    const r = v.m.reqs[own];
+    if (!r || r.decision !== undefined) return;
+    if (r.questions.length === 1) { agentAnswerSend(r); return; }
+    agentAsk(r).tab = Number(ev.target.dataset.q) + 1;
+    ev.target.blur();
+    agentRender(true);
     return;
   }
   // A path link or an open turn's line is no `<button>`, so the browser does not click it on Enter.
@@ -1248,38 +1397,50 @@ function agentKey(ev) {
   // A focused select would also take the key as type-ahead and change the model or mode.
   const tag = String((ev.target && ev.target.tagName) || "").toLowerCase();
   if (isTyping(ev.target) || tag === "select") return false;
-  const reqs = agentPending(v.m);
-  if (ev.key === v.spec.sigil) { el("agv-in").focus(); return true; }
-  if (!reqs.length) return false;
-  if (ev.key === "Tab") {
+  if (ev.key === v.spec.sigil && !el("agv-cp").hidden) { el("agv-in").focus(); return true; }
+  const rows = agentApprovals(v.m);
+  if (ev.key === "Tab" && rows.length) {
     ev.preventDefault();
-    v.focus = (v.focus + (ev.shiftKey ? reqs.length - 1 : 1)) % reqs.length;
+    v.focus = (v.focus + (ev.shiftKey ? rows.length - 1 : 1)) % rows.length;
     agentRender();
     return true;
   }
-  const mine = reqs[v.focus] || reqs[0];
-  const question = mine.kind === "question" ? mine : reqs.find(r => r.kind === "question");
-  const n = /^[1-9]$/.test(ev.key) ? Number(ev.key) : 0;
-  if (question && n) {
-    const at = agentQuestion(question);
-    if (!at || n > (at.q.options || []).length) return false;
-    agentAct("answer", { req: question.request, opt: n - 1 });
-    return true;
-  }
-  if (question && ev.key === "o") {
-    const box = v.host.querySelector(`[data-agother="${question.request}"]`);
-    if (!box) return false;
-    ev.preventDefault();
-    box.focus();
-    return true;
-  }
+  if (agentAskKey(ev, agentPending(v.m).find(r => r.kind === "question"))) return true;
   const decision = AGENT_DECISION_KEYS[ev.key];
   if (!decision) return false;
-  const fits = r => r.kind !== "question" && (r.choices || []).includes(decision);
-  const target = fits(mine) ? mine : reqs.find(fits);
+  const mine = rows[v.focus] || rows[0];
+  const fits = r => (r.choices || []).includes(decision);
+  const target = mine && fits(mine) ? mine : rows.find(fits);
   if (!target) return false;
   agentAct("approve", { req: target.request, dec: decision });
   return true;
+}
+
+/* The keys of the first question waiting: a number picks, o goes to the reader's own
+   answer, the arrows move between questions, and Enter sends once nothing is left. */
+function agentAskKey(ev, r) {
+  const qs = (r && r.questions) || [];
+  if (!qs.length) return false;
+  const a = agentAsk(r);
+  const qi = qs.length > 1 ? a.tab : 0;
+  const q = qs[qi];
+  const n = /^[1-9]$/.test(ev.key) ? Number(ev.key) : 0;
+  if (q && n && n <= (q.options || []).length) { agentAct("pick", { req: r.request, q: qi, opt: n - 1 }); return true; }
+  if (q && ev.key === "o" && agentFocusOwn(r)) { ev.preventDefault(); return true; }
+  const step = qs.length > 1 && { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
+  if (step) {
+    ev.preventDefault();
+    agentAct("asktab", { req: r.request, tab: a.tab + step });
+    return true;
+  }
+  const last = qs.length > 1 ? a.tab === qs.length : q.multiple;
+  // A focused button, link or `data-agact` control already acts on its own Enter.
+  const owned = ev.target && ev.target.closest && ev.target.closest("button, a, [data-agact]");
+  if (ev.key === "Enter" && last && !owned) {
+    agentAct("asksend", { req: r.request });
+    return true;
+  }
+  return false;
 }
 
 document.addEventListener("keydown", agentKey);

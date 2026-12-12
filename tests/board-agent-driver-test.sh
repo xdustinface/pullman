@@ -307,7 +307,7 @@ if (change["kind"], change["choices"]) != ("file_change", list(DECISIONS)) or "s
 driver.approve(change["request"], "accept_session")
 wait_for(driver, "the question", lambda e: e["type"] == "approval.request" and e.get("kind") == "question")
 question = asks()[1]
-if question["questions"][0]["options"] != ["Keep it", "Drop it"] or driver.state() != "waiting_input":
+if question["questions"][0]["options"] != [{"label": "Keep it", "description": "Scripts using --quick still work."}, {"label": "Drop it", "description": "One name only."}] or driver.state() != "waiting_input":
     raise SystemExit("question " + repr(question) + " in " + driver.state())
 try:
     driver.approve(question["request"], "accept")
@@ -620,12 +620,19 @@ if controls("background_tasks") != [{"subtype": "background_tasks"}] or of(drive
 driver.stop()
 print("ok")'
 
+probe "an option of a question carries its description, and leaves it out when there is none" '
+if agent_driver.question_option({"label": "A", "description": "why"}) != {"label": "A", "description": "why"}:
+    raise SystemExit("described " + repr(agent_driver.question_option({"label": "A", "description": "why"})))
+if agent_driver.question_option({"label": "A", "description": ""}) != {"label": "A"} or agent_driver.question_option({"label": "A"}) != {"label": "A"}:
+    raise SystemExit("undescribed " + repr(agent_driver.question_option({"label": "A", "description": ""})))
+print("ok")'
+
 probe "a question is answered with the picked option, and an unknown request and a missing capability are reported" '
 driver = ClaudeDriver("rocket-cl-2", **fake("ask", "--drop-capability", "interrupt_receipt_v1", "--ask-unknown"))
 driver.open(WORK)
 driver.send("Ask me.")
 ask = wait_for(driver, "the question", lambda e: e["type"] == "approval.request")
-question = {"id": "Which colour do you want?", "header": "Colour", "question": "Which colour do you want?", "options": ["Red", "Blue"], "other": True, "secret": False, "multiple": False}
+question = {"id": "Which colour do you want?", "header": "Colour", "question": "Which colour do you want?", "options": [{"label": "Red", "description": "Choose red"}, {"label": "Blue", "description": "Choose blue"}], "other": True, "secret": False, "multiple": False}
 if (ask["kind"], ask["title"], ask["choices"], ask["questions"]) != ("question", "Colour", ["accept", "decline"], [question]):
     raise SystemExit("asked " + repr(ask))
 if settled(driver, "waiting_input") != "waiting_input" or of(driver, "tool.start"):

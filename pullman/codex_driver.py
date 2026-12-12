@@ -40,6 +40,7 @@ from .agent_driver import (
     last_words,
     load_meta,
     log_path,
+    question_option,
     save_meta,
     skill_entry,
     start_child,
@@ -882,7 +883,7 @@ class CodexDriver(Emitter):
                     "id": q.get("id"),
                     "header": q.get("header"),
                     "question": q.get("question"),
-                    "options": [o.get("label") for o in q.get("options") or ()],
+                    "options": [question_option(o) for o in q.get("options") or ()],
                     "other": bool(q.get("isOther")),
                     "secret": bool(q.get("isSecret")),
                 }

@@ -894,21 +894,70 @@ button { font: inherit; color: inherit; }
 .agview .brow.focus { border-color: var(--accent); box-shadow: var(--shadow); }
 .agview .brow .k { font-size: 11px; font-weight: 600; color: var(--warn); }
 .agview .brow .what { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
-.agview .brow .what .q { font-size: 13px; color: var(--ink); }
 .agview .brow .what code { font-size: 12px; padding: 2px 6px; }
 .agview .brow .acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
 .agview .brow .acts .rbtn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12px; }
 .agview .brow .acts .rbtn.go .kbd { background: transparent; border-color: color-mix(in srgb, var(--accent-ink) 45%, transparent); color: var(--accent-ink); }
 .agview .brow .acts .rbtn.no { color: var(--bad); }
 .agview .brow.focus .acts .rbtn:not(.go) .kbd { border-color: var(--accent); color: var(--accent); }
-.agview .brow .acts input { width: 190px; padding: 4px 8px; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf2);
-  color: var(--ink); font: inherit; font-size: 12px; }
-.agview .brow .acts input:focus { outline: none; border-color: var(--accent); }
 .agview .brow .rests { grid-column: 2; font-size: 12px; line-height: 1.5; color: var(--mut);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .agview .brow .rests b { color: var(--ink2); font-weight: 600; }
 .agview .brow .where { grid-column: 2; font-family: var(--mono); font-size: 10.5px; color: var(--faint);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agview .blockh .rbtn.show { margin-left: auto; }
+.agview .blockh .rbtn.show + .rbtn.stop { margin-left: 0; }
+.agview .blockh:not(:has(+ .blockrow)) { margin-bottom: 0; }
+.agview .cp[hidden] { display: none; }
+
+/* The agent's questions, as a card on the rail where it asked them. */
+.agrow.ask { --y: 10px; --lh: 18px; --seg: color-mix(in srgb, var(--warn) 70%, var(--surf)); }
+.agrow.ask > .at b { color: var(--warn); }
+.agrow.ask > .rail i { border-radius: 2px; background: var(--warn); }
+.agask { padding: 12px 16px 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: var(--r);
+  background: var(--surf); box-shadow: inset 3px 0 0 var(--warn); }
+.agask .head { margin-bottom: 8px; font-size: 11.5px; font-weight: 600; color: var(--warn); }
+.agask .tabs { display: flex; gap: 2px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.agask .tab { flex: none; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; margin-bottom: -1px; padding: 7px 12px 8px; border: 0;
+  border-bottom: 2px solid transparent; background: none; color: var(--mut); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.agask .tab:hover, .agask .tab.cur { color: var(--ink); }
+.agask .tab.cur { border-bottom-color: var(--accent); }
+.agask .tab .mk { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--surf3);
+  color: var(--mut); font-size: 10px; font-weight: 700; }
+.agask .tab.cur .mk { background: var(--accent-wash); color: var(--accent); }
+.agask .tab.done .mk { background: var(--ok); color: var(--surf); }
+.agask .tab.rev { margin-left: auto; }
+.agask .tab.rev .mk { width: auto; background: none; font-size: 12px; }
+.agask .ctx { max-width: 78ch; margin-bottom: 6px; font-size: 12.5px; line-height: 19px; color: var(--mut); }
+.agask .ctx b { color: var(--ink2); font-weight: 600; }
+.agask .ask { max-width: 72ch; margin-bottom: 10px; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--ink); }
+.agask .ask .any { margin-left: 6px; font-size: 11px; font-weight: 500; color: var(--mut); }
+.agask .opts, .agask .revlist { display: grid; gap: 4px; max-width: 760px; }
+.agopt { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; align-items: start; width: 100%; padding: 7px 10px;
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surf); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.agopt:hover { border-color: var(--line2); background: var(--surf2); }
+.agopt.on { border-color: var(--accent); background: var(--accent-wash); }
+.agopt .mk { display: flex; justify-content: center; padding-top: 1px; }
+.agopt.on .mk .kbd { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.agopt .tx { display: grid; gap: 1px; min-width: 0; }
+.agopt .l { font-size: 13.5px; line-height: 19px; font-weight: 500; }
+.agopt .d { font-size: 12px; line-height: 17px; color: var(--mut); }
+.agopt .rec { margin-left: 4px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--ok) 14%, transparent);
+  color: var(--ok); font-size: 10.5px; font-weight: 600; }
+.agopt.own { cursor: text; }
+.agopt.own:focus-within { border-color: var(--accent); }
+.agopt.own input { width: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13.5px; line-height: 19px; }
+.agopt.own input:focus { outline: none; }
+.agask .revrow { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 12px; padding: 7px 10px; border: 0; border-radius: var(--r-sm);
+  background: var(--surf2); color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.agask .revrow:hover { background: var(--surf3); }
+.agask .revrow .h { font-size: 12px; font-weight: 600; color: var(--mut); }
+.agask .revrow .a.none { color: var(--warn); }
+.agask .foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.agask .foot .left { font-size: 12px; color: var(--mut); }
+.agask .rbtn[disabled] { opacity: .45; cursor: default; }
+.agask .rbtn.go { display: inline-flex; align-items: center; gap: 6px; }
+.agask .rbtn.go .kbd { background: transparent; border-color: color-mix(in srgb, var(--accent-ink) 45%, transparent); color: var(--accent-ink); }
 
 /* `clip` cuts the corners as `hidden` does without making the turn a scroller, so a row's
    gutter can stay in sight against the transcript's own scroll. */

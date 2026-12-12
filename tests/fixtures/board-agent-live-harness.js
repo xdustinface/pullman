@@ -92,7 +92,7 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("interrupt is posted", body().command === "interrupt", body());
   agentAct("approve", { req: "r1", dec: "decline" });
   check("an approval is posted with its decision", body().command === "approve" && body().request === "r1" && body().decision === "decline", body());
-  agentAct("answer", { req: "r2", opt: 1 });
+  agentAct("pick", { req: "r2", q: 0, opt: 1 });
   check("a question's answer is posted", body().command === "approve" && JSON.stringify(body().answers) === '{"q":"B"}', body());
   agentAct("model", { value: "codex:gpt-6-luna" });
   check("a model is posted", body().command === "set_model" && body().model === "codex:gpt-6-luna", body());
