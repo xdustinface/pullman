@@ -70,6 +70,7 @@ expect "merge True" "and on when asked for"
 
 echo "== one line per pull request =="
 OUT=$(py <<'PY'
+import pathlib, re
 from pullman import coordinator
 now = 10_000_000.0
 def pull(n, **kw):
@@ -104,6 +105,21 @@ print("passive", coordinator.passive(line(pr_run={"running": True})), coordinato
       coordinator.passive(line(mergeable="CONFLICTING")), coordinator.passive(line(pr_run={"verdict": "READY"}, bucket="green")))
 told = {"3": "#3 a", "2": "#2 b", "1": "#1 c"}
 print("changes", coordinator.changes(told, {"3": "#3 a", "2": "#2 B", "4": "#4 d"}))
+
+every = [line(base="feat/parent"), line(mergeable="CONFLICTING"), line(pr_run={"dead": True}),
+         line(pr_run={"running": True}), line(pr_run={"stop": "needs-input"}),
+         line(pr_run={"stop": "base-broken"}), line(pr_run={"stop": "needs-approval"}),
+         line(pr_run={"stop": "not-converging"}), line(pr_run={"stop": "scope-widened"}),
+         line(pr_run={"stop": "gate-blocked", "verdict": "READY"}),
+         line(pr_run={"stop": "gate-blocked", "verdict": "READY", "gate_kind": "ci"}),
+         line(pr_run={"verdict": "READY"}), line(pr_run={"verdict": "READY"}, bucket="green"),
+         line(pr_run={"verdict": "READY"}, bucket="green", local_head={"sha": "fff"}), line(),
+         *coordinator.changes({"9": "#9 gone"}, {})]
+brief = (pathlib.Path(coordinator.__file__).parent / "prompts" / "coordinator.md").read_text()
+section = brief.split("## What each line asks of you")[1].split("\n## ")[0]
+named = re.findall(r"\*\*(.+?)\*\*", section)
+print("unbriefed", [text for text in every if not any(name in text for name in named)])
+print("stale", [name for name in named if not any(name in text for text in every)])
 PY
 )
 expect "draft None" "a draft is out of scope"
@@ -127,6 +143,8 @@ expect "pushed True" "a push is a change"
 expect "progress True" "but a running converge's phases and fix commits are not"
 expect "passive True True False False" "running or waiting on a red dev asks nothing, a conflict or a merge-ready does"
 expect "changes ['#4 d', '#2 B', '#1 left scope: merged, closed, drafted or dormant']" "only what moved is told, and what left is named"
+expect "unbriefed []" "the brief says what to do about every line the board can send"
+expect "stale []" "and names no line the board never sends"
 
 echo "== the session =="
 config $'[coordinator]\nenabled = true\nevery_minutes = 10\nheartbeat_minutes = 120'
