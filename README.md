@@ -152,7 +152,11 @@ The install is a copy. After you pull a new Pullman, run `claude plugin marketpl
 
 ### The pull request skill in Codex
 
-In a Pullman checkout, Codex discovers the pull request skill through `.agents/skills/pr`. Type `$pr` in a Codex session, or set `[work] prefix` to `"/pr "` to use it when starting work. To use it in other repositories, link the clone's `.agents/skills/pr` directory at `~/.agents/skills/pr`. The skill needs the `pullman` command on your PATH.
+In a Pullman checkout, Codex discovers the pull request skill through `.agents/skills/pr`. Type `$pr` in a Codex session to use it.
+
+One `[work] prefix` serves both agents, and Pullman only swaps its leading `/` for `$` in a Codex session. So `"/pullman:pr "` reaches the skill in Claude but not in Codex, and `"/pr "` reaches it in Codex but not in Claude, where the plugin ships only `/pullman:pr`. Set `"/pr "` only on a board whose work sessions all run Codex.
+
+To use the skill in other repositories, link the clone's `.agents/skills/pr` directory at `~/.agents/skills/pr`. The skill needs the `pullman` command on your PATH.
 
 ## Security
 
