@@ -604,11 +604,13 @@ v = mount("claude", [
   E("message", { turn: "p", item: "uv", role: "user", text: video + " won't play" }),
 ]);
 const pathLink = `data-agact="reveal" data-path="${video}">${video}</a>`;
-check("a path in the agent's message and in your own is a link, after a skill too", open().split(pathLink).length === 4
+check("a path in the agent's message and in your own is a link, after a skill too", open().split(pathLink).length === 5
   && open().includes(`<span class="skill">/pr</span> why <a class="pathlink"`), open());
-check("a turn's line cuts each path to its file name", open().includes('<span class="ask">open V8p.mp4</span>'), open());
-check("a message that starts with a path links all of it, and takes no skill from it", !open().includes(`data-path="/dev/out/V8p.mp4"`)
-  && past().includes(`<span class="ask">V8p.mp4 won&#39;t play</span>`), open() + past());
+check("an open turn's line links each path whole, outside a button",
+  open().includes(`<div role="button" tabindex="0" class="trow" data-agact="fold" data-key="p" data-open="1">`)
+  && open().includes(`<span class="ask">open <a class="pathlink" role="link" tabindex="0" ${pathLink}</span>`), open());
+check("a folded turn's line cuts each path to its file name, and a message that starts with a path links all of it",
+  !open().includes(`data-path="/dev/out/V8p.mp4"`) && past().includes(`<span class="ask">V8p.mp4 won&#39;t play</span>`), open() + past());
 const onLink = { closest: sel => (sel === "[data-agact]" ? { dataset: { agact: "reveal", path: video } } : null) };
 agentClick({ target: onLink });
 agentFieldKey({ key: "Enter", target: { dataset: { agact: "reveal", path: video } }, preventDefault() {} });
@@ -617,7 +619,13 @@ check("a click on the link shows the file, and so does Enter", shown.join() === 
 window.getSelection = () => video.slice(0, 9);
 agentClick({ target: onLink });
 check("a click that ends a selection of the path shows nothing", shown.length === 2, shown);
+const onAsk = { closest: sel => (sel === "[data-agact]" ? { tagName: "DIV", dataset: { agact: "fold", key: "p", open: "1" } } : null) };
+agentClick({ target: onAsk });
+check("a click that ends a selection of an open turn's prompt leaves the turn open", open().includes('data-key="p" data-open="1"'), open());
 window.getSelection = () => null;
+agentFieldKey({ key: "Enter", target: { tagName: "DIV", dataset: { agact: "fold", key: "p", open: "1" } }, preventDefault() {} });
+check("Enter on an open turn's line folds it", open().includes('data-key="p" data-open="0"'), open());
+agentAct("fold", { key: "p", open: "0" });
 
 // --- Codex's usage, the fixture and Settings -------------------------------------
 SEQ = 0;
