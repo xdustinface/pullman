@@ -602,10 +602,48 @@ print(json.dumps({'idle': res2.message, 'killed': eng2.killed}))
 [ "$(echo "$out" | sed -n 2p | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["idle"]=="nothing to park" and d["killed"]==[])')" = "True" ] \
 	&& pass "and a card with nothing running is told so rather than acted on" || fail "park idle: $out"
 
-# A merged pull request's card is drawn from its sessions, so parking would remove it.
-grep -q 'would remove it. Use Remove for that' "$PKG/server.py" \
-	&& pass "parking a merged pull request is refused, not silently turned into a removal" \
-	|| fail "a merged pull request can be parked, which removes its card without saying so"
+# A kept merged card stays without its sessions. Any other merged or closed card is drawn
+# from them, so parking would remove it.
+out=$(py "
+import sys, types
+sys.argv = ['board']
+from pullman import server, workflow
+from pullman.actions.common import ActionError
+state.adopt(pathlib.Path('$WORK/park-state'))
+server.backends.current = lambda: None
+server.park_sessions = lambda engine, keep, drivers: ['pr-main']
+listed = types.SimpleNamespace(value=[{'number': 700}, {'number': 701}])
+class Board:
+    pull = server.Board.pull
+    kept_merged = server.Board.kept_merged
+    listed_merged = server.Board.listed_merged
+    cache = types.SimpleNamespace(peek=lambda key: listed if key == 'merged' else None)
+    def snapshot(self):
+        states = {700: 'MERGED', 701: 'MERGED', 702: 'MERGED', 703: 'CLOSED'}
+        return {'pulls': [{'number': n, 'state': s} for n, s in states.items()]}
+    def forget_sessions(self): pass
+workflow.set_merged_removed('701', True)
+handler = types.SimpleNamespace(
+    server=types.SimpleNamespace(board=Board(), drivers=None), _json=lambda status, body: None
+)
+for n in ('700', '701', '702', '703'):
+    try:
+        server.BoardHandler._park(handler, {'pr': n})
+        print(n, 'parked')
+    except ActionError as exc:
+        print(n, 'refused', 'Use Remove for that' in str(exc))
+")
+echo "$out" | contains -xF -- "700 parked" \
+	&& pass "a merged card kept on the board can be parked" || fail "park kept merged: $out"
+echo "$out" | contains -xF -- "701 refused True" \
+	&& pass "parking a removed merged card that has sessions again is refused" \
+	|| fail "park removed merged: $out"
+echo "$out" | contains -xF -- "702 refused True" \
+	&& pass "parking a merged card held only by its sessions is refused, not turned into a removal" \
+	|| fail "park session-held merged: $out"
+echo "$out" | contains -xF -- "703 refused True" \
+	&& pass "parking a closed pull request is refused, not silently turned into a removal" \
+	|| fail "park closed: $out"
 
 echo "== a dismissed pull request can be put back =="
 
@@ -1306,6 +1344,7 @@ class Board:
     pull = server.Board.pull
     def snapshot(self): return {'pulls': [], 'worktrees': []}
     def forget_sessions(self): pass
+    def listed_merged(self, n): return False
 replies = []
 handler = types.SimpleNamespace(server=types.SimpleNamespace(board=Board(), drivers=server.drivers.Drivers()))
 handler._RESTORE_ACTIONS = server.BoardHandler._RESTORE_ACTIONS
@@ -1318,6 +1357,35 @@ try:
     print('told', 'without the branch' in replies[0]['message'], workflow.recently_dismissed() == [])
 except actions.common.ActionError as exc:
     print('refused', exc)
+
+# Removing a merged card with no sessions hides it, and putting it back only shows it again.
+class Engine:
+    def live(self): return []
+    def kill(self, name): opened.append(('killed', name))
+server.backends.current = lambda: Engine()
+Board.listed_merged = lambda self, n: n == '600'
+opened.clear()
+server.BoardHandler._dismiss(handler, {'pr': '600', 'title': 'merged without sessions'})
+print('hidden', workflow.merged_cards()[1] == ['600'], [e['pr'] for e in workflow.recently_dismissed()])
+server.BoardHandler._restore_pr(handler, {'pr': '600'})
+print('shown', opened, workflow.merged_cards()[1], workflow.recently_dismissed(), replies[-1]['message'])
+
+# Removing a merged card whose sessions the sweeper already ended keeps them in the trash.
+swept = types.SimpleNamespace(name='pr-601-converge', kind='converge', pr='601')
+server.dismiss_sessions(Engine(), '601', 'swept fix', 'fix/swept', held=[swept])
+server.BoardHandler._dismiss(handler, {'pr': '601', 'title': 'swept fix'})
+print('swept', [(e['kinds'], e['branch']) for e in workflow.recently_dismissed() if e['pr'] == '601'])
+opened.clear()
+server.session_action = lambda root, payload, cwd=None, **_: opened.append(payload['action'])
+server.BoardHandler._restore_pr(handler, {'pr': '601'})
+print('reopened', opened)
+
+# A merged pull request outside the merged list draws no card, so it reopens a session.
+Board.github = types.SimpleNamespace(lookup=lambda n: {'state': 'MERGED'})
+workflow.remember_dismissed('602', 'old merge', [], '')
+opened.clear()
+server.BoardHandler._restore_pr(handler, {'pr': '602'})
+print('unlisted', opened, [e['pr'] for e in workflow.recently_dismissed() if e['pr'] == '602'])
 
 # A folder that is already there is used as it is, never emptied.
 kept = pathlib.Path('$WORK/h5/kept'); kept.mkdir(); (kept / 'note.txt').write_text('mine')
@@ -1332,6 +1400,11 @@ print('nothing', server.BoardHandler._recreate_conversation_folder('78', {'kinds
 expect "existing None True" "a lookup of a gone folder still answers nothing unless asked to name it"
 expect "restored True True True" "a merged pull request whose worktree is gone comes back, its conversation in a recreated empty folder"
 expect "told True True" "the board says the code is not there, and the card leaves the removed list"
+expect "hidden True ['600']" "removing a merged card hides it and files it in the trash"
+expect "shown [] [] [] #600 is back" "putting back a merged card with no sessions shows it again and opens nothing"
+expect "swept [(['converge'], 'fix/swept')]" "removing a merged card after its sessions were swept keeps them in the trash"
+expect "reopened ['reopen-converge']" "and putting it back reopens the swept sessions"
+expect "unlisted ['open'] []" "a merged pull request the merged list does not hold reopens its main session, so its card is drawn"
 expect "kept True mine" "a folder already on disk is used as it is, never emptied"
 expect "nothing None" "a pull request with no remembered conversation gets no folder"
 

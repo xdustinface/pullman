@@ -33,8 +33,8 @@ let FOLD_HOSTS = new Set();
 /* The whole last workflow answer as one string, so a change in any part of it
    triggers a re-render. */
 let WFLOW_SIG = "";
-/* Pull requests with a session still printing. A merged card's exit ends its
-   sessions, so it is withheld meanwhile. */
+/* Pull requests with a session still printing. A merged or closed card's exit ends
+   its sessions, so it is withheld meanwhile. */
 let WF_BUSY = new Set();
 // Pull request numbers held at the top of their column, as strings.
 let PINS = new Set();

@@ -21,6 +21,8 @@ FIELDS = (
     "mergeable,mergeStateStatus,labels,additions,deletions,statusCheckRollup,state,"
     "reviewDecision,isCrossRepository"
 )
+# A merged card shows no checks or review, so its list skips the costly fields.
+MERGED_FIELDS = "number,title,url,headRefName,headRefOid,baseRefName,author,updatedAt,state"
 SEARCH_FIELDS = "number,title,state,isPullRequest,author,labels,updatedAt,commentsCount,url,body"
 SEARCH_LIMIT = 12
 # Searched separately, because with `--include-prs` pull requests win every
@@ -196,7 +198,17 @@ class GitHubPRProvider:
     def read(self) -> dict:
         if self.viewer is None:
             self.viewer = self._read_viewer()
+        return {"repo": self.cfg.repo, "pulls": self._list("open", FIELDS)}
+
+    def merged(self, since: float) -> list[dict]:
+        """Returns the pull requests merged at or after `since`, or raises RuntimeError."""
+        stamp = dt.datetime.fromtimestamp(since, dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return self._list("merged", MERGED_FIELDS, f"merged:>={stamp}")
+
+    def _list(self, state: str, fields: str, search: str | None = None) -> list[dict]:
+        """Returns `gh pr list` in `state`, with the open list's author filter and limit."""
         author = ["--author", self.cfg.author] if self.cfg.author else []
+        query = ["--search", search] if search else []
         raw = run(
             [
                 "gh",
@@ -205,12 +217,13 @@ class GitHubPRProvider:
                 "--repo",
                 self.cfg.repo,
                 "--state",
-                "open",
+                state,
                 *author,
+                *query,
                 "--limit",
                 str(self.cfg.limit),
                 "--json",
-                FIELDS,
+                fields,
             ],
             timeout=90,
         )
@@ -220,7 +233,7 @@ class GitHubPRProvider:
             raise RuntimeError(f"gh returned output that is not JSON: {exc}") from exc
         if not isinstance(payload, list):
             raise RuntimeError("gh returned something other than a list of pull requests")
-        return {"repo": self.cfg.repo, "pulls": payload}
+        return payload
 
     def _read_viewer(self) -> str | None:
         """Returns the login `gh` is signed in as, or None if `gh` did not say."""

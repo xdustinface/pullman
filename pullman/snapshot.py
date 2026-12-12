@@ -386,6 +386,7 @@ class Board:
 
         pulls, gh_panel = self._github_panel(gh_entry, worktrees, now)
         pulls.extend(self._session_held_pulls(pulls, blocking=blocking))
+        pulls.extend(self._merged_pulls(pulls, blocking=blocking))
         pulls.sort(key=lambda p: -p.number)
         open_pulls = [p for p in pulls if p.state == "OPEN"]
         panels["github"] = gh_panel
@@ -891,8 +892,8 @@ class Board:
     def _session_held_pulls(self, pulls: list, *, blocking: bool = False) -> list:
         """Returns merged or closed pulls whose board sessions are still alive.
 
-        The card stays until its sessions end: on Remove, or once `merged_cards` finds them all
-        at rest.
+        A closed card stays until its sessions end: on Remove, or once `merged_cards` finds them
+        all at rest. A merged one outside `_merged_pulls` is held the same way.
         """
         if self.github is None:
             return []
@@ -922,6 +923,46 @@ class Board:
             if pull and pull.state != "OPEN":
                 out.append(pull)
         return out
+
+    def _merged_pulls(self, pulls: list, *, blocking: bool = False) -> list:
+        """Returns the pull requests merged since the board began keeping them, less the removed.
+
+        A merged card stays until Remove, whether or not it has sessions. An unreadable record of
+        the removed cards shows none, rather than every one of them again.
+        """
+        if self.github is None:
+            return []
+        try:
+            since, removed = workflow.merged_cards()
+        except UnreadableState:
+            return []
+        entry = self.cache.get(
+            "merged",
+            self.cfg.github.cache_seconds,
+            lambda: self.github.merged(since),
+            background=True,
+            blocking=blocking,
+            persist=True,
+        )
+        skip = {str(p.number) for p in pulls} | set(removed)
+        merged = (to_pull_request(raw, self.cfg.github) for raw in entry.value or [])
+        return [p for p in merged if p and p.state == "MERGED" and str(p.number) not in skip]
+
+    def kept_merged(self, number: str) -> bool:
+        """Whether `number` has a merged card that stays without its sessions.
+
+        Only one `_merged_pulls` lists does. False when the list or the removed record is unknown.
+        """
+        try:
+            removed = workflow.merged_cards()[1]
+        except UnreadableState:
+            return False
+        return self.listed_merged(number) and str(number) not in removed
+
+    def listed_merged(self, number: str) -> bool:
+        """Whether the last list of merged pull requests holds `number`, removed or not."""
+        entry = self.cache.peek("merged")
+        return str(number) in {str(raw.get("number")) for raw in (entry and entry.value) or []}
 
     def _held_pull(self, number: str) -> dict:
         """Returns a session-held pull request's fields, or raises so the next poll asks again."""

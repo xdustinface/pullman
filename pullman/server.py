@@ -708,10 +708,10 @@ class BoardHandler(BaseHTTPRequestHandler):
         self._json(HTTPStatus.OK, {"ok": True, "pinned": workflow.pinned(number)})
 
     def _dismiss(self, payload: dict) -> None:
-        """Removes a closed pull request's card by ending its sessions.
+        """Removes a merged or closed pull request's card by ending its sessions.
 
-        A closed pull's card exists only while its sessions do. The conversations
-        survive and can be resumed.
+        A closed pull's card exists only while its sessions do, and a merged one is also hidden
+        until restored. The conversations survive and can be resumed.
         """
         number = pr_number(payload.get("pr"))
         board = self.server.board
@@ -725,6 +725,8 @@ class BoardHandler(BaseHTTPRequestHandler):
             (pull or {}).get("branch"),
             drivers=drivers,
         )
+        if pull is None or pull.get("state") == "MERGED":
+            workflow.set_merged_removed(number, True)
         self.server.board.forget_sessions()
         # A session that survives its kill brings the card back, so say so.
         left = [s.name for s in live_sessions(engine, drivers) if s.pr == number]
@@ -783,16 +785,18 @@ class BoardHandler(BaseHTTPRequestHandler):
     _RESTORE_ACTIONS = {"main": "open", "review": "reopen-review", "converge": "reopen-converge"}
 
     def _park(self, payload: dict) -> None:
-        """Ends an open pull request's sessions, keeping its card and conversations.
+        """Ends a pull request's sessions, keeping its card and conversations.
 
-        Refuses a closed pull request, whose card would vanish with its sessions.
+        Refuses a closed pull request, or a merged one without a kept merged card, whose card
+        would vanish with its sessions.
         """
         number = pr_number(payload.get("pr"))
         board = self.server.board
         pull = board.pull(number)
-        if pull is not None and pull.get("state") and pull["state"] != "OPEN":
+        state = (pull or {}).get("state")
+        if state and state != "OPEN" and not (state == "MERGED" and board.kept_merged(number)):
             raise ActionError(
-                f"#{number} is {str(pull['state']).lower()}, and its card is drawn from these "
+                f"#{number} is {str(state).lower()}, and its card is drawn from these "
                 "sessions — parking them would remove it. Use Remove for that.",
                 409,
             )
@@ -815,7 +819,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         """Brings back a dismissed pull request's card by reopening its sessions.
 
         Each session resumes its conversation. A kind that fails to reopen is
-        reported, not fatal.
+        reported, not fatal. A merged card with no session to reopen only shows again.
         """
         number = pr_number(payload.get("pr"))
         entry = next((e for e in workflow.recently_dismissed() if str(e.get("pr")) == number), None)
@@ -823,6 +827,12 @@ class BoardHandler(BaseHTTPRequestHandler):
             raise ActionError(f"#{number} is not in the list of removed pull requests", 404)
 
         board = self.server.board
+        if not entry.get("kinds") and board.listed_merged(number):
+            workflow.set_merged_removed(number, False)
+            workflow.forget_dismissed(number)
+            board.forget_sessions()
+            self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is back"})
+            return
         tree = self._pull_worktree(board, number, str(entry.get("branch") or "").strip())
         recreated = None
         if tree is None:
@@ -857,6 +867,9 @@ class BoardHandler(BaseHTTPRequestHandler):
             else:
                 raise ActionError(f"#{number} could not be put back: {'; '.join(refused)}", 409)
 
+        # Its reopened sessions draw the card even when the record of removed cards is unreadable.
+        with contextlib.suppress(UnreadableState):
+            workflow.set_merged_removed(number, False)
         workflow.forget_dismissed(number)
         board.forget_sessions()
         note = f" — reopened {', '.join(opened)}"
