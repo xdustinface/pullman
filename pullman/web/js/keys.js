@@ -34,6 +34,8 @@ const FIXED_KEYS = [
   { keys: "o", label: "Answer the question in your own words", where: "Agent view", agent: true },
   { keys: "⇥", label: "Move between the requests waiting on you", where: "Agent view", agent: true },
   { keys: "Esc", label: "Stop the agent's turn", where: "Agent view", agent: true },
+  { binding: "ctrl+b", label: "Move Claude's running command or subagent to the background", where: "Agent view",
+    agent: true, chords: ["ctrl+b"] },
   { keys: "Esc", label: "Leave the message box, a second Esc stops the turn", where: "Agent view message box", agent: true },
   { keys: "/  $", label: "Write a message, starting with a skill", where: "Agent view", agent: true },
   { binding: "meta+q", label: "Quit, when held", where: "App window", app: true, chords: ["meta+q"] },

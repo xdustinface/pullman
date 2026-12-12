@@ -445,6 +445,16 @@ check("keys answer nothing with nothing pending", !key("y") && !sent.length, sen
 check("an approved command shows as its tool row", text(open()).includes("Ran git push origin x") && !text(open()).includes("needs approval"), text(open()));
 check("a question answered elsewhere says so", text(open()).includes("Answered Timeout: answered elsewhere, or no longer asked"), text(open()));
 
+SEQ = 0;
+v = mount("claude", [E("state", { state: "working" }), E("turn.start", { turn: "k" }),
+  E("tool.start", { turn: "k", item: "k1", kind: "command", title: "make deploy", cwd: "/w" }),
+  E("approval.request", { request: "rk", turn: "k", item: "k1", kind: "command", title: "make deploy", choices: ["accept", "decline"] }),
+  E("state", { state: "waiting_approval" })]);
+check("a command waiting on approval does not spin", !open().includes("ckspin") && text(open()).includes("needs approval"), text(open()));
+agentEvents([E("approval.resolved", { request: "rk", decision: "accept" }), E("state", { state: "working" })]);
+check("an approved command that still runs spins and says so", open().includes("ckspin") && text(open()).includes("make deploy running")
+  && text(el("agv-note").innerHTML).includes("make deploy"), [text(open()), text(el("agv-note").innerHTML)]);
+
 v = mount("codex", asking("codex"));
 check("Codex's bar offers its own words and x", text(bar()).includes("Run y Run, and allow git push this session a Decline n Decline and stop x"), text(bar()));
 check("Codex's reason is what the command rests on", text(bar()).includes("Why it asks. So CI reruns."), text(bar()));
@@ -497,6 +507,42 @@ check("a message to a busy Claude is sent to wait its turn", JSON.stringify(sent
 check("it waits in the composer as queued", !el("agv-queued").hidden && text(el("agv-queued").innerHTML) === "Queued: and the docs", el("agv-queued").innerHTML);
 agentEvents([E("turn.start", { turn: "j" }), E("message", { turn: "j", item: "uj", role: "user", text: "and the docs" })]);
 check("the queued message leaves once Claude takes it", el("agv-queued").hidden && !v.queued.length, v.queued);
+
+// --- moving work to the background -------------------------------------------------
+SEQ = 0;
+const ctrlB = (more = {}) => key("b", Object.assign({ ctrlKey: true }, more));
+v = mount("claude", [E("state", { state: "working" }), E("turn.start", { turn: "g" }),
+  E("message", { turn: "g", item: "ug", role: "user", text: "Build it" })]);
+check("Background sits beside Interrupt with its key", /id="agv-bg" data-agact="background" hidden>Background <span class="kbd">/.test(el("pv-term").innerHTML)
+  && el("pv-term").innerHTML.includes(`${esc(keyLabel("ctrl+b"))}</span></button>`), el("pv-term").innerHTML);
+check("Background hides while nothing runs", el("agv-bg").hidden === true && !ctrlB() && !sent.length, sent);
+agentEvents([E("tool.start", { turn: "g", item: "g1", kind: "file_change", title: "a.rs" })]);
+check("an edit is nothing to move to the background", el("agv-bg").hidden === true && !ctrlB() && !sent.length, sent);
+agentEvents([E("tool.start", { turn: "g", item: "g2", kind: "command", title: "cargo build", cwd: "/w" })]);
+check("Background shows while a command runs", el("agv-bg").hidden === false);
+check("a modified Ctrl+B is left alone", !ctrlB({ shiftKey: true }) && !ctrlB({ metaKey: true }) && !sent.length, sent);
+check("Ctrl+B moves it to the background", ctrlB() && JSON.stringify(sent.pop()) === '{"command":"background"}', sent);
+check("Ctrl+B works from the message box too", ctrlB({ target: { tagName: "TEXTAREA" } }) && sent.pop().command === "background", sent);
+el("settings").hidden = false;
+check("Ctrl+B is left alone while another view is in front", !ctrlB() && !sent.length, sent);
+el("settings").hidden = true;
+agentAct("background");
+check("a click on Background moves it", sent.pop().command === "background", sent);
+agentEvents([E("tool.end", { turn: "g", item: "g2", kind: "command", title: "cargo build", cwd: "/w", status: "completed",
+  output: "Command was manually backgrounded by user with ID: b1." })]);
+check("Background hides once the command has moved", el("agv-bg").hidden === true && !ctrlB() && !sent.length, sent);
+agentEvents([E("tool.start", { turn: "g", item: "g3", kind: "agent", title: "Review it" })]);
+check("Background shows while a subagent runs", el("agv-bg").hidden === false);
+agentEvents([E("tool.start", { turn: "g", item: "g4", kind: "command", title: "git push", cwd: "/w" }),
+  E("approval.request", { request: "rg", turn: "g", item: "g4", kind: "command", title: "git push", choices: ["accept", "decline"] }),
+  E("tool.end", { turn: "g", item: "g3", kind: "agent", title: "Review it", status: "completed" }),
+  E("state", { state: "waiting_approval" })]);
+check("a command still waiting on approval is nothing to move", el("agv-bg").hidden === true && !ctrlB() && !sent.length, sent);
+agentEvents([E("approval.resolved", { request: "rg", decision: "accept" }), E("state", { state: "working" })]);
+check("an approved command that still runs can be moved", el("agv-bg").hidden === false && ctrlB() && sent.pop().command === "background", sent);
+v = mount("codex", [E("state", { state: "working" }), E("turn.start", { turn: "h" }),
+  E("tool.start", { turn: "h", item: "h1", kind: "command", title: "cargo build", cwd: "/w" })]);
+check("Codex has no Background", el("agv-bg").hidden === true && !ctrlB() && (agentAct("background"), !sent.length), sent);
 
 v = mount("codex", [E("turn.start", { turn: "k" }), E("message", { turn: "k", item: "uk", role: "user", text: "go" }),
   E("state", { state: "working" })]);
@@ -613,6 +659,7 @@ for (const agent of ["claude", "codex"]) {
   agentCommand = c => sent.push(c);
 }
 check("Settings lists the view's keys while it can be opened", text(shortcutsPane()).includes("Stop the agent's turn Agent view Esc"), text(shortcutsPane()));
+check("Settings lists Ctrl+B for the view", text(shortcutsPane()).includes(`Move Claude's running command or subagent to the background Agent view ${keyLabel("ctrl+b")}`), text(shortcutsPane()));
 agentViewOn = () => false;
 check("Settings hides the view's keys while it cannot be opened", !text(shortcutsPane()).includes("Agent view"), text(shortcutsPane()));
 

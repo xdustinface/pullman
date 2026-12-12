@@ -17,7 +17,7 @@ const AGENT_SPECS = {
     modeTitle: "Permission mode, from the next turn",
     modeOf: value => ({ permission_mode: value }),
     modeValue: mode => (mode || {}).permission_mode || "default",
-    run: "Allow", stop: "Deny",
+    run: "Allow", stop: "Deny", backgrounds: true,
   },
   codex: {
     name: "Codex", sigil: "$", busySend: "Steer", busyHint: "Added to the running turn",
@@ -225,12 +225,17 @@ function agentStateChip(m) {
   return `<span class="chip ${AGENT_STATE_TONE[m.state] || ""}">${esc(AGENT_STATE_WORD[m.state] || m.state)}</span>`;
 }
 
+/* Whether a tool call waits on an approval nobody has answered yet. */
+const agentToolWaiting = (tl, m) => !!tl.asked && !!m.reqs[tl.asked] && m.reqs[tl.asked].decision === undefined;
+/* Whether a tool call runs, which one approved and still going does too. */
+const agentToolRunning = (tl, m) => tl.status === "running" && !agentToolWaiting(tl, m);
+
 /* What the agent is doing right now, in a few words. */
 function agentNowDoing(m) {
   const t = agentCurrent(m);
   const items = t ? t.items : [];
   if (items.some(i => i.t === "msg" && i.live)) return "writing";
-  const running = [...items].reverse().find(i => i.t === "tool" && i.status === "running" && !i.asked);
+  const running = [...items].reverse().find(i => i.t === "tool" && agentToolRunning(i, m));
   if (running) return `running ${agentVerb(running)[1]}`;
   const waiting = agentPending(m).length;
   if (waiting) return `waiting for ${waiting === 1 ? "your answer" : `${waiting} answers`}`;
@@ -262,7 +267,7 @@ function agentOpen(key, dflt) {
 }
 
 function agentToolMeta(tl, m) {
-  if (tl.asked && m.reqs[tl.asked] && m.reqs[tl.asked].decision === undefined) return "needs approval";
+  if (agentToolWaiting(tl, m)) return "needs approval";
   if (tl.status === "running") return "running";
   if (tl.status === "declined") return "declined";
   const dur = tl.end != null && tl.at != null ? agentDur(tl.end - tl.at) : "";
@@ -324,7 +329,7 @@ function agentToolBody(tl, m) {
 function agentToolRow(tl, m, dflt) {
   const open = agentOpen(tl.id, dflt);
   const [verb, subject] = agentVerb(tl);
-  const glyph = tl.status === "running" && !tl.asked ? checkGlyph("running")
+  const glyph = agentToolRunning(tl, m) ? checkGlyph("running")
     : tl.status === "failed" ? checkGlyph("failed") : tl.status === "declined" ? checkGlyph("skipped") : "";
   const meta = agentToolMeta(tl, m);
   return `<div class="tl k-${esc(tl.kind)}${open ? " open" : ""}">`
@@ -337,7 +342,7 @@ function agentToolRow(tl, m, dflt) {
 /* A run of steps between two messages, folded into one line. */
 function agentGroup(tools, key, m, live) {
   const open = agentOpen(key, live);
-  const running = tools.some(tl => tl.status === "running" && !tl.asked);
+  const running = tools.some(tl => agentToolRunning(tl, m));
   const failed = tools.some(tl => tl.status === "failed");
   return `<div class="grp${open ? " open" : ""}">`
     + `<button class="grph" data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}">`
@@ -713,6 +718,7 @@ function mountAgentView(host, opts) {
           <span class="agus" id="agv-usage"></span>
           <span class="sp"></span>
           <span class="hint" id="agv-hint"></span>
+          <button class="rbtn tiny" id="agv-bg" data-agact="background" hidden>Background ${agentKeycap(keyLabel("ctrl+b"))}</button>
           <button class="rbtn tiny stop" id="agv-stop" data-agact="interrupt">Interrupt ${agentKeycap("esc")}</button>
           <button class="rbtn tiny go" id="agv-send" data-agact="send">Send</button>
         </div>
@@ -745,6 +751,13 @@ function closeAgentView() {
   AGENT_VIEW.host.removeEventListener("click", agentClick);
   AGENT_VIEW.host.removeEventListener("keydown", agentFieldKey);
   AGENT_VIEW = null;
+}
+
+/* Whether the open turn runs a command or subagent the agent can move to the background. */
+function agentCanBackground(v) {
+  const t = agentCurrent(v.m);
+  return !!v.spec.backgrounds && AGENT_BUSY.has(v.m.state) && !!t && t.status === "running"
+    && t.items.some(i => i.t === "tool" && agentToolRunning(i, v.m) && (i.kind === "command" || i.kind === "agent"));
 }
 
 /* Whether the view is mounted and in front, so its keys may answer. */
@@ -820,6 +833,7 @@ function agentRender(hold) {
     ? `<span class="t-warn">Answer at the top to let it go on.</span><span>${esc(spec.busyNote)}</span>`
     : `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`;
   el("agv-stop").hidden = !busy;
+  el("agv-bg").hidden = !agentCanBackground(v);
   el("agv-send").textContent = busy ? spec.busySend : "Send";
   el("agv-hint").textContent = busy ? spec.busyHint : "↩ send · ⇧↩ new line";
   el("agv-usage").innerHTML = agentUsageHTML(m);
@@ -1031,6 +1045,8 @@ function agentAct(act, data = {}) {
     agentAnswer(r, String(data.text).trim());
   } else if (act === "interrupt" && AGENT_BUSY.has(v.m.state)) {
     agentCommand({ command: "interrupt" });
+  } else if (act === "background" && agentCanBackground(v)) {
+    agentCommand({ command: "background" });
   } else if (act === "reveal") {
     revealPath(data.path);
   } else if (act === "send") {
@@ -1140,8 +1156,16 @@ function agentLeaveField(target) {
 }
 
 /* The view's single keys, outside any text field. Answers go to the focused request
-   when they fit it, else to the first request they fit. Returns whether `ev` was used. */
+   when they fit it, else to the first request they fit. Ctrl+B is taken anywhere in the
+   view, as Claude's terminal takes it, but only while something can go to the background.
+   Returns whether `ev` was used. */
 function agentKey(ev) {
+  if (ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey && String(ev.key).toLowerCase() === "b") {
+    if (!agentViewLive() || !agentCanBackground(AGENT_VIEW)) return false;
+    ev.preventDefault();
+    agentAct("background");
+    return true;
+  }
   if (!agentViewLive() || ev.metaKey || ev.ctrlKey || ev.altKey) return false;
   const v = AGENT_VIEW;
   // A focused select would also take the key as type-ahead and change the model or mode.

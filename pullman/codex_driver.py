@@ -523,6 +523,9 @@ class CodexDriver(Emitter):
         if self.turn:
             self._request("turn/interrupt", {"threadId": self._thread(), "turnId": self.turn})
 
+    def background(self) -> None:
+        raise AgentError("Codex cannot move a running command to the background")
+
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         if decision not in DECISIONS:
             raise AgentError(f"unknown decision {decision!r}")

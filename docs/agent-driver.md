@@ -63,6 +63,7 @@ Each command is one JSON object with `command` naming it. `dispatch` in `agent_d
 | `send` | `text`, `skill`? | Starts a turn on `text`. A named `skill` is called the way the agent calls skills (`$name` for Codex, `/name` for Claude), and so is text that already starts with one. |
 | `steer` | `text` | Adds `text` to the running turn. |
 | `interrupt` | | Stops the running turn. |
+| `background` | | Moves the running turn's commands and subagents to the background, as Ctrl+B does in Claude's terminal. The turn goes on, and each call ends with a result saying it was moved. Codex refuses it. |
 | `approve` | `request`, `decision`, `answers`? | Answers an `approval.request` with `accept`, `accept_session`, `decline` or `cancel`. A question takes `answers` as `{question id: answer or list of answers}`. |
 | `set_model` | `model` | Picks the model for the next turn, as the board names models (`codex`, `codex:<model>`, or a Claude model). |
 | `set_mode` | `mode` | Changes how the agent asks for permission, from the next turn on (see below). |
@@ -77,6 +78,7 @@ The contract keeps these differences instead of hiding them:
 - **Usage.** Both report how full the context is: `last` holds the tokens of the latest request to the model and `context_window` the model's window, so `last.total` over `context_window` is the share in use. Codex sends this after each step, with `tokens` counting the whole thread. Claude sends it once per request, and ends each turn with one more `usage` holding what the turn cost (`cost_usd`), the conversation's cost since its process started (`total_cost_usd`) and the turn's `tokens`, summed over its requests. Claude's window comes from the `modelUsage` of its `result`, and before the first result from the table `CONTEXT_WINDOWS` in `claude_driver.py`, since nothing else names it.
 - **Limits.** Both report the plan's limits as `limits`, with the windows named as the board's accounts name them: `five_hour` and `seven_day`, each `{used_percentage, resets_at}`. Codex adds the `plan`. Codex reports them as a conversation opens and whenever the daemon pushes them, keeping only the account's own meter, and names each window by its length, since which slot holds which window changed between versions. Claude reports them from its `rate_limit_event`, and a window an event leaves out keeps its last reading. Claude sends them only when they change.
 - **Modes.** Claude has permission modes: `{"permission_mode": "default" | "acceptEdits" | "plan" | "auto" | "dontAsk" | "bypassPermissions"}`. Codex has an approval policy and a sandbox: `{"approval_policy": "untrusted" | "on-request" | "never", "sandbox": "read-only" | "workspace-write" | "danger-full-access"}`. The board's prompts setting maps to these when it opens a conversation. Claude's `set_mode` needs a `permission_mode`, since a running Claude cannot drop its mode.
+- **Background.** Claude can move a running command or subagent to the background, where it keeps running and Claude is told when it ends. Codex has no such request, so its driver refuses `background`.
 - **Steering.** Codex adds `steer` text to the running turn. Claude queues it as the next message, and its `message` is logged when Claude takes it, in the turn that runs it. Both refuse a `steer` while no turn runs.
 
 ## The event log
@@ -98,7 +100,7 @@ A Claude conversation is logged by its host, which runs on while no board listen
 Two routes serve the page, behind the same guards as every other route: the board's token or cookie, and for a POST a JSON body and no foreign `Origin`.
 
 - `GET /api/agent?session=<name>&after=<seq>` streams the session's events as server-sent events. It sends the logged events after `after`, then each new one as it is logged. Every event is one `data:` line with the event's JSON, and its `id:` is the event's `seq`, so a browser that reconnects sends `Last-Event-ID` and gets what it missed. The stream reads the log itself, so it holds every event once and in order, including those of a session no driver runs.
-- `POST /api/agent` with `{"session", "command", ...}` runs `send`, `steer`, `interrupt`, `approve`, `set_model`, `set_mode` or `stop` on the session's driver and answers `{"ok": true, "result": ...}`. A refused command, another command, or a session with no agent running is answered 409 with the reason. A `send` to a session whose agent exited first resumes its saved conversation through a driver, as a launch would, so a message in the agent view brings it back. `move` with `view` set to `terminal` or `agent` moves the session to that view (see [Moving between views](#moving-between-views)) and answers with the view it shows in now.
+- `POST /api/agent` with `{"session", "command", ...}` runs `send`, `steer`, `interrupt`, `background`, `approve`, `set_model`, `set_mode` or `stop` on the session's driver and answers `{"ok": true, "result": ...}`. A refused command, another command, or a session with no agent running is answered 409 with the reason. A `send` to a session whose agent exited first resumes its saved conversation through a driver, as a launch would, so a message in the agent view brings it back. `move` with `view` set to `terminal` or `agent` moves the session to that view (see [Moving between views](#moving-between-views)) and answers with the view it shows in now.
 
 The page follows a session through `GET /api/agent` and sends each command through `POST /api/agent`. A stream the browser gave up on is opened again after the last event the page holds. The workflow poll names the sessions the page shows in the agent view, with their agent, model and mode, in `agent_sessions`, and so do `/api/sessions` and the answer to a launch, with `view` set to `agent` or `terminal`.
 
@@ -186,7 +188,7 @@ The host writes the event log itself and serves `agents/<session>.sock` in the s
 | --- | --- |
 | `control_request` `initialize` | sent on starting, answered with the models, the version and the slash commands, which become the first `skills`. Each is described by its `menuDescription`, else by its `description` without the `descriptionEnding` that names where it comes from. |
 | a `user` line | `send`, and `steer` while a turn runs |
-| `control_request` `interrupt`, `set_model`, `set_permission_mode` | `interrupt`, `set_model`, `set_mode` |
+| `control_request` `interrupt`, `background_tasks`, `set_model`, `set_permission_mode` | `interrupt`, `background`, `set_model`, `set_mode` |
 | closing stdin | `stop` |
 | `system/init` | `turn.start`, since Claude sends it as each turn begins. Its `uuid` is the turn's id. The first is checked for `capabilities`. Its `skills` and `slash_commands` give each entry of `skills` its `kind`. |
 | `system/commands_changed` | `skills`, from its `commands` |
@@ -215,6 +217,7 @@ The control protocol is not documented as public. The first `system/init` lists 
 - `ask.ndjson`: a question answered.
 - `interrupt.ndjson`: `set_model`, `set_permission_mode`, a message queued while a turn runs, an interrupt, and the queued message running next.
 - `resume.ndjson`: resuming the conversation from `turn.ndjson` for one more turn.
+- `background.ndjson`: a command approved and then moved to the background while it runs, recorded from Claude Code 2.1.346.
 - `subagent.ndjson`: a subagent that reads a file, edits it and writes another, each edit approved, then a command in the conversation itself.
 - `skills.ndjson`: two turns, with a project skill added between them, which Claude reports in `system/commands_changed` during the second. The commands are replaced by a few of each kind.
 - `limit.ndjson`: a turn cut off by the weekly limit, its error ending the turn. It is made up after the limit entry of a terminal session's transcript, since a limit cannot be hit on demand.

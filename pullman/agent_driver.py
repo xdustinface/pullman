@@ -53,6 +53,7 @@ COMMANDS = (
     "send",
     "steer",
     "interrupt",
+    "background",
     "approve",
     "set_model",
     "set_mode",
@@ -63,7 +64,16 @@ COMMANDS = (
 )
 DECISIONS = ("accept", "accept_session", "decline", "cancel")
 # The commands the page sends to a running session. `open`, `detach` and `history` are the board's.
-PAGE_COMMANDS = ("send", "steer", "interrupt", "approve", "set_model", "set_mode", "stop")
+PAGE_COMMANDS = (
+    "send",
+    "steer",
+    "interrupt",
+    "background",
+    "approve",
+    "set_model",
+    "set_mode",
+    "stop",
+)
 # What a `skills` entry may be, for an agent that tells them apart.
 SKILL_KINDS = ("skill", "command")
 # The plan's limit windows by length in minutes, named as the account tool names Claude's.
@@ -106,6 +116,12 @@ class AgentDriver(Protocol):
 
     def interrupt(self) -> None:
         """Stops the running turn. Does nothing when no turn runs."""
+
+    def background(self) -> None:
+        """Moves the running turn's commands and subagents to the background, as Ctrl+B does.
+
+        Does nothing when no turn runs.
+        """
 
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         """Answers an `approval.request` with one of `DECISIONS`."""

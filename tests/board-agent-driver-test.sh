@@ -162,13 +162,13 @@ for command in (
     {"command": "history", "after": 4},
     {"command": "set_model", "model": "codex"},
     {"command": "set_mode", "mode": {"sandbox": "read-only"}},
-    {"command": "interrupt"}, {"command": "detach"}, {"command": "stop"},
+    {"command": "interrupt"}, {"command": "background"}, {"command": "detach"}, {"command": "stop"},
 ):
     agent_driver.dispatch(stub, command)
 want = [
     ("send", "fix it", "check"), ("steer", "faster"), ("approve", "0", "accept_session", {"q": "yes"}),
     ("open", pathlib.Path("/work/rocket"), "codex:x", None, None), ("history", 4), ("set_model", "codex"),
-    ("set_mode", {"sandbox": "read-only"}), ("interrupt",), ("detach",), ("stop",),
+    ("set_mode", {"sandbox": "read-only"}), ("interrupt",), ("background",), ("detach",), ("stop",),
 ]
 if stub.calls != want:
     raise SystemExit(repr(stub.calls))
@@ -323,6 +323,12 @@ if grant["permissions"] != {"network": {"enabled": True}} or grant["choices"] !=
 driver.approve(grant["request"], "accept")
 wait_for(driver, "the partial reply", lambda e: e["type"] == "message.delta" and e["seq"] > seen)
 driver.steer("Keep the help text short.")
+try:
+    driver.background()
+except AgentError:
+    pass
+else:
+    raise SystemExit("Codex took a move to the background")
 driver.interrupt()
 wait_for(driver, "the interrupted turn", lambda e: e["type"] == "turn.end" and e["turn"] == T3)
 elsewhere = asks()[3]
@@ -594,6 +600,24 @@ if heard:
     raise SystemExit("a detached driver still heard " + repr(heard))
 if of(driver, "notice"):
     raise SystemExit("a stop was reported as a failure: " + repr(of(driver, "notice")))
+print("ok")'
+
+probe "a move to the background reaches Claude only while a turn runs, and the command ends moved" '
+driver = ClaudeDriver("rocket-cl-11", **fake("background"))
+driver.open(WORK)
+driver.background()
+driver.send("Run a long command.")
+ask = wait_for(driver, "the approval", lambda e: e["type"] == "approval.request")
+driver.approve(ask["request"], "accept")
+settled(driver, "working")
+driver.background()
+end = wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+done = of(driver, "tool.end")
+if end["status"] != "completed" or [e["status"] for e in done] != ["completed"] or "manually backgrounded" not in done[0]["output"]:
+    raise SystemExit("ended " + repr((end, done)))
+if controls("background_tasks") != [{"subtype": "background_tasks"}] or of(driver, "notice"):
+    raise SystemExit("sent " + repr(sent()) + " noting " + repr(of(driver, "notice")))
+driver.stop()
 print("ok")'
 
 probe "a question is answered with the picked option, and an unknown request and a missing capability are reported" '
@@ -1169,7 +1193,7 @@ stub.now = "waiting_input"
 if not card("3").get("attention") or not card("3").get("choosing"):
     raise SystemExit("a session waiting on an answer leaves its card " + repr(card("3")))
 commands = [
-    {"command": "send", "text": "go", "skill": "check"}, {"command": "steer", "text": "faster"}, {"command": "interrupt"},
+    {"command": "send", "text": "go", "skill": "check"}, {"command": "steer", "text": "faster"}, {"command": "interrupt"}, {"command": "background"},
     {"command": "approve", "request": "r1", "decision": "decline"}, {"command": "set_model", "model": "codex"},
     {"command": "set_mode", "mode": {"sandbox": "read-only"}}, {"command": "stop"},
 ]
