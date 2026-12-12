@@ -1817,11 +1817,11 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 /* --- PR view bar --------------------------------------------------------- */
 /* One row names the pull request or session and carries its links. The title
    gives way first, so the links never leave the row. */
-.pvbar { flex-wrap: wrap; row-gap: 8px; padding: 9px 16px 9px 10px; }
+.pvbar { flex-wrap: wrap; row-gap: 8px; padding: 9px 12px 9px 18px; }
 .pvbar > :not(.pvid) { flex-shrink: 0; white-space: nowrap; }
-.pvback { display: inline-flex; align-items: center; gap: 5px; background: transparent; border-color: transparent; color: var(--mut); padding: 5px 10px 5px 7px; }
-.pvback:hover { background: var(--surf3); color: var(--ink); }
-.pvback > span { font-size: 17px; line-height: 0; }
+.pvclose { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; background: transparent; border-color: transparent; color: var(--mut); }
+.pvclose:hover { background: var(--surf3); color: var(--ink); }
+.pvclose > span { font-size: 22px; line-height: 1; }
 .pvid { flex: 1 1 320px; min-width: 0; display: grid; gap: 2px; }
 .pvttl { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
 .pvttl #pv-num { flex: none; color: var(--accent); font-weight: 600; font-size: 15px; }

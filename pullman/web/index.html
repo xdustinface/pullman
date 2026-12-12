@@ -138,7 +138,6 @@
     <!-- One bar names the pull request or session and holds its links. What it
          says about the view is filled in by `renderPRView`. -->
     <div class="runnerbar pvbar">
-      <button class="rbtn pvback" data-pv="close" title="Back to the board"><span aria-hidden="true">‹</span> Board</button>
       <div class="pvid">
         <div class="pvttl"><span class="mono" id="pv-num"></span><h3 id="pv-title"></h3></div>
         <div class="pvmeta" id="pv-meta"></div>
@@ -150,6 +149,7 @@
       <button class="rbtn" id="pv-remove" hidden>Remove</button>
       <!-- The board's own runner button is hidden behind this view. -->
       <button class="rbtn" id="pv-runner" hidden data-runner="open">App runner</button>
+      <button class="rbtn pvclose" data-pv="close" aria-label="Close" data-keytitle="close Close" title="Close (⌘W)"><span aria-hidden="true">×</span></button>
     </div>
     <div class="runnerbody one" id="prviewbody"></div>
   </div>
