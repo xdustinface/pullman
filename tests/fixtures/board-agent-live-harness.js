@@ -238,7 +238,11 @@ agentEvents = list => { draws++; drawEvents(list); };
   closeTerminal();
   for (const [how, move] of [
     ["clicks into", () => box.dispatchEvent({ type: "pointerdown", target: box })],
-    ["tabs back into", () => { box.dispatchEvent({ type: "blur", target: box }); document.activeElement = box; }],
+    ["tabs back into", () => {
+      document.activeElement = null;
+      box.dispatchEvent({ type: "blur", target: box });
+      document.activeElement = box;
+    }],
   ]) {
     mountAgentSession("rocket-pr-8");
     const placed = document.activeElement === box;
@@ -251,6 +255,16 @@ agentEvents = list => { draws++; drawEvents(list); };
     closeTerminal();
     document.activeElement = null;
   }
+  // A switch to another window blurs the composer but leaves it the page's active element.
+  mountAgentSession("rocket-pr-8");
+  box.dispatchEvent({ type: "blur", target: box });
+  deliver(streams[streams.length - 1], E("state", { state: "working" }),
+    E("approval.request", { request: "r11", kind: "command", turn: "t11", item: "c11", title: "rm -rf build", choices: ["accept", "decline"] }));
+  await later(5);
+  check("a request arriving while the reader is in another window still takes the caret out of the composer",
+    document.activeElement !== box, document.activeElement === box);
+  closeTerminal();
+  document.activeElement = null;
   delete box.focus;
   delete box.blur;
 })();

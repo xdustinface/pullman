@@ -739,9 +739,10 @@ function mountAgentView(host, opts) {
     agentKeepDraft();
   });
   // A click in the composer, or its caret leaving, makes any caret there the reader's own.
+  // A window or tab losing focus also blurs the composer, but leaves it the active element.
   const ownCaret = () => { if (AGENT_VIEW) AGENT_VIEW.caretAuto = false; };
   el("agv-in").addEventListener("pointerdown", ownCaret);
-  el("agv-in").addEventListener("blur", ownCaret);
+  el("agv-in").addEventListener("blur", () => { if (document.activeElement !== el("agv-in")) ownCaret(); });
   // A file's upload can outlast the view, so its path is typed only while this session still shows.
   mountPathTarget(el("agv-in"), text => {
     if (AGENT_VIEW && AGENT_VIEW.session === opts.session) { insertAtCaret(el("agv-in"), text); agentKeepDraft(); }
