@@ -186,6 +186,27 @@ agentEvents = list => { draws++; drawEvents(list); };
   }
   TERM_SESSION = shown;
 
+  // --- what the composer holds unsent outlives the view ---------------------------
+  const box = el("agv-in");
+  const typed = AGENT_VIEW.session;
+  box.value = "Half a thought";
+  box.dispatchEvent({ type: "input", target: box });
   closeTerminal();
   check("closing the view closes its stream", !AGENT_VIEW && again.readyState === 2 && !AGENT_STREAM, again.readyState);
+  // The stand-in keeps one element per id, so the box is emptied as a fresh mount would be.
+  box.value = "";
+  mountAgentSession("rocket-pr-8");
+  check("another session's composer opens empty", box.value === "", box.value);
+  closeTerminal();
+  mountAgentSession(typed);
+  check("reopening a session gives back what its composer held unsent", box.value === "Half a thought", box.value);
+  check("the draft is kept in this browser, so a reload keeps it too",
+    JSON.parse(localStorage.getItem("board.agentdrafts"))[typed] === "Half a thought", localStorage.getItem("board.agentdrafts"));
+  agentAct("send");
+  closeTerminal();
+  box.value = "stale";
+  mountAgentSession(typed);
+  check("a sent message leaves no draft behind", box.value === "" && localStorage.getItem("board.agentdrafts") === "{}",
+    [box.value, localStorage.getItem("board.agentdrafts")]);
+  closeTerminal();
 })();
