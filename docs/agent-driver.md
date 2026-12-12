@@ -51,7 +51,7 @@ An `agent` tool call runs a subagent. Its `tool.end` may carry `output`, the sub
 
 The agent reports its `skills` as a conversation opens and again whenever the list changes, and only names it reports itself are listed. A `description` is one line. `kind` is `skill` or `command`, since Claude takes both after a `/`. Codex has only skills. Claude says which is which only as a turn starts, so its first list, sent before any turn, has no `kind`, and neither has a command it adds until the next turn begins. The page offers the list in the composer, behind `$` for Codex and `/` for Claude.
 
-Approval kinds are `command` (details `cwd`), `file_change` (detail `grant_root` from Codex, `changes` from Claude), `permissions` (detail `permissions`, as the agent asked for them) and `question` (detail `questions`, each `{id, header, question, options, other, secret}`, with `options` a list of label strings, and `multiple` from Claude when more than one option may be picked). `choices` lists the decisions the agent offers, from `accept`, `accept_session`, `decline` and `cancel`.
+Approval kinds are `command` (details `cwd`), `file_change` (detail `grant_root` from Codex, `changes` from Claude), `permissions` (detail `permissions`, as the agent asked for them) and `question` (detail `questions`, each `{id, header, question, options, other, secret}`, with `options` a list of `{label, description}`, the description left out when the agent gave none, and `multiple` from Claude when more than one option may be picked. A log written before options carried descriptions holds plain label strings, which the page still reads). `choices` lists the decisions the agent offers, from `accept`, `accept_session`, `decline` and `cancel`.
 
 ## Commands from the page
 

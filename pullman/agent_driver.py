@@ -476,6 +476,14 @@ def skill_entry(name: str, description: str, kind: str | None = None) -> dict:
     return entry
 
 
+def question_option(option: dict) -> dict:
+    """Returns a question's option as the page takes it: its label, and any description."""
+    entry = {"label": option.get("label")}
+    if option.get("description"):
+        entry["description"] = option["description"]
+    return entry
+
+
 Listener = Callable[[dict], None]
 
 
