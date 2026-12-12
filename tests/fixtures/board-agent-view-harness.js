@@ -548,6 +548,18 @@ check("an idle composer sends", el("agv-send").textContent === "Send" && el("agv
 check("Esc does nothing with no turn running", (closeInnermostView(true), !sent.length), sent);
 agentSubmit("  /fixup now ");
 check("a message to an idle agent starts a turn", JSON.stringify(sent.pop()) === '{"command":"send","text":"/fixup now"}');
+check("the sent message shows as the prompt before the turn starts",
+  v.m.turns.length === 2 && text(open()).includes("now") && !text(open()).includes("No prompt recorded"), open());
+agentEvents([E("turn.start", { turn: "s1" }), E("state", { state: "working" })]);
+check("the turn the message started shows it until Claude echoes it",
+  v.m.turns.length === 2 && v.m.turns[1].id === "s1" && v.m.turns[1].prompt.text === "/fixup now", v.m.turns);
+agentEvents([E("message", { turn: "s1", item: "us1", role: "user", text: "/fixup now" })]);
+check("the echo takes its place", !v.sent && v.m.turns[1].prompt.id === "us1" && !v.m.turns[1].items.length, v.m.turns[1]);
+agentEvents([E("turn.end", { turn: "s1", status: "completed" }), E("state", { state: "idle" })]);
+agentSubmit("no echo");
+agentEvents([E("turn.start", { turn: "s2" }), E("turn.end", { turn: "s2", status: "completed" }), E("state", { state: "idle" })]);
+check("a turn that ends without the echo drops the stand-in", !v.sent && !v.m.turns[2].prompt, v.m.turns);
+sent.length = 0;
 agentSubmit("   ");
 check("an empty message sends nothing", !sent.length, sent);
 agentEvents([E("state", { state: "working" })]);

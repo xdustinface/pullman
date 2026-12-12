@@ -78,8 +78,9 @@ function shownSession() {
 // Folding the events into turns
 // ---------------------------------------------------------------------------
 /* The conversation `events` describe: its state, its turns with their items, the
-   requests by id in arrival order, and the latest usage. */
-function agentFold(events) {
+   requests by id in arrival order, and the latest usage. `sent` is a message the reader
+   sent that the agent has not echoed yet, as `{text, at, after}`. */
+function agentFold(events, sent) {
   const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], skills: [] };
   const tools = {}, msgs = {};
   const turnOf = (id, at) => {
@@ -151,6 +152,14 @@ function agentFold(events) {
       const note = { t: "note", id: `note:${ev.seq}`, level: ev.level, text: ev.text };
       (t && t.status === "running" ? t.items : m.notes).push(note);
     }
+  }
+  if (sent) {
+    // Claude echoes a prompt only once it has handled it, seconds into the turn, so the
+    // turn the message started shows the words sent until then. `after` counts the turns
+    // there were when it was sent, so an older turn never takes it.
+    const last = m.turns[m.turns.length - 1];
+    const t = m.turns.length > sent.after && last.status === "running" ? last : turnOf(`sent:${sent.at}`, sent.at);
+    if (!t.prompt) t.prompt = { t: "user", id: "sent", at: sent.at, text: sent.text };
   }
   return m;
 }
@@ -791,8 +800,8 @@ function mountAgentView(host, opts) {
   AGENT_VIEW = {
     pr: PRVIEW, session: opts.session, agent: opts.agent, spec, host,
     model: opts.model, mode: spec.modeValue(opts.mode), models: opts.models || [],
-    events: [], m: agentFold([]), open: new Set(), focus: 0, queued: [], asks: {}, answered: {}, skill: 0, recall: null,
-    caretAuto: false,
+    events: [], m: agentFold([]), open: new Set(), focus: 0, queued: [], sent: null, asks: {}, answered: {}, skill: 0,
+    recall: null, caretAuto: false,
   };
   host.innerHTML = `<div class="agview">
     <div class="block" id="agv-bar" hidden></div>
@@ -895,14 +904,16 @@ function agentEvents(list) {
   const fresh = list.filter(ev => ev.seq > last);
   if (!fresh.length && v.events.length) return;
   v.events.push(...fresh);
-  // A queued message leaves the composer once the agent takes it.
+  // A queued message leaves the composer once the agent takes it. A sent one stands in
+  // as the prompt until the agent echoes it, or until a turn ends without the echo.
   for (const ev of fresh) {
     if (ev.type === "message" && ev.role === "user") {
       const at = v.queued.indexOf(ev.text);
       if (at >= 0) v.queued.splice(at, 1);
-    }
+      v.sent = null;
+    } else if (ev.type === "turn.end") v.sent = null;
   }
-  v.m = agentFold(v.events);
+  v.m = agentFold(v.events, v.sent);
   // A caret the view put in the composer, with nothing typed since, gives way to a request,
   // so the request bar's single keys answer it.
   if (v.caretAuto && agentPending(v.m).length && document.activeElement === el("agv-in")) {
@@ -1129,12 +1140,15 @@ async function agentCommand(command) {
     said = `the board could not reach the session: ${err}`;
   }
   toast(said, null, true);
-  // A message the agent never took leaves the queue above the composer.
+  // A message the agent never took leaves the queue above the composer, or the turn.
   const at = command.command === "steer" ? v.queued.indexOf(command.text) : -1;
-  if (at >= 0) {
-    v.queued.splice(at, 1);
-    if (AGENT_VIEW === v) agentRender();
+  if (at >= 0) v.queued.splice(at, 1);
+  const unsent = command.command === "send" && v.sent && v.sent.text === command.text;
+  if (unsent) {
+    v.sent = null;
+    v.m = agentFold(v.events);
   }
+  if ((at >= 0 || unsent) && AGENT_VIEW === v) agentRender();
 }
 
 /* Sends what the composer holds: a new turn when the agent is free, else steered into
@@ -1148,6 +1162,8 @@ function agentSubmit(text) {
     if (v.agent !== "codex") v.queued.push(text);
     agentCommand({ command: "steer", text });
   } else {
+    v.sent = { text, at: Date.now() / 1000, after: v.m.turns.length };
+    v.m = agentFold(v.events, v.sent);
     agentCommand({ command: "send", text });
   }
   agentRender();

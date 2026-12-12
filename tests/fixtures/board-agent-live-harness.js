@@ -110,6 +110,12 @@ agentEvents = list => { draws++; drawEvents(list); };
   await later(5);
   check("a refused command is said", JSON.stringify(toasts) === '[["that session has no agent running",true]]', toasts);
   check("a refused message leaves the queue", !AGENT_VIEW.queued.length, AGENT_VIEW.queued);
+  AGENT_VIEW.m.state = "idle";
+  agentSubmit("never taken");
+  const standIn = () => AGENT_VIEW.m.turns.some(t => t.prompt && t.prompt.text === "never taken");
+  check("a sent message shows as the prompt at once", standIn(), AGENT_VIEW.m.turns);
+  await later(5);
+  check("a refused message leaves the turn", !standIn() && !AGENT_VIEW.sent, AGENT_VIEW.m.turns);
   answer = { ok: true, status: 200, body: { ok: true } };
 
   // --- the stream resumes after the last event it held ------------------------------
