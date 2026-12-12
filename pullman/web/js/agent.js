@@ -878,7 +878,8 @@ function agentRenderHost(v) {
    view once the board reports it driven. */
 function setAgentSessions(found) {
   AGENT_SESSIONS = found || {};
-  if (AGENT_VIEW) agentRenderHost(AGENT_VIEW);
+  // The view outlives its markup while another pull request view mounts.
+  if (AGENT_VIEW && el("agv-old")) agentRenderHost(AGENT_VIEW);
   if (!TERM_SESSION || !AGENT_SESSIONS[TERM_SESSION]) return;
   mountAgentSession(TERM_SESSION);
   labelViewSwitch(false);
