@@ -166,6 +166,7 @@ async function readyPR(number) {
 }
 
 document.addEventListener("click", ev => {
+  if (openMention(ev)) return;
   // A link in a work card's ask opens that link, not the session.
   const td = ev.target.closest("[data-todo]");
   if (td && !ev.target.closest("a[href]")) {

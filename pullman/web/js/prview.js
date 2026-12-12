@@ -823,7 +823,8 @@ function mdInline(t, mentions = true) {
 }
 
 // A bare `#123` as GitHub links it: a word of its own, outside code and links.
-// The issues URL serves a pull request too, as GitHub redirects it.
+// The issues URL serves a pull request too, as GitHub redirects it. `openMention`
+// opens a pull request the board holds in its own view instead.
 function linkMentions(html) {
   const repo = ((STATE && STATE.project) || {}).repo;
   if (!repo) return html;
@@ -837,8 +838,20 @@ function linkMentions(html) {
       return part;
     }
     return inA || inCode ? part : part.replace(/(^|[\s(])#(\d+)(?!\w)/g, (m, lead, n) =>
-      `${lead}<a href="${esc(`https://github.com/${repo}/issues/${n}`)}" target="_blank" rel="noopener">#${n}</a>`);
+      `${lead}<a href="${esc(`https://github.com/${repo}/issues/${n}`)}" data-mention="${n}" target="_blank" rel="noopener">#${n}</a>`);
   }).join("");
+}
+
+// Whether a click on a `#123` mention opened that pull request's view. Any other
+// number, or a click asking for a new tab, follows the link to GitHub.
+function openMention(ev) {
+  const a = ev.target.closest("a[data-mention]");
+  if (!a || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return false;
+  const number = a.dataset.mention;
+  if (!prByNumber(number)) return false;
+  ev.preventDefault();
+  if (el("prview").hidden || PRVIEW !== number) openPRView(number);
+  return true;
 }
 
 function prMarkdown(src) {

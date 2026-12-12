@@ -58,7 +58,7 @@ for (const [name, body, href] of [
   ["a relative link is kept", "[a](../blob/dev/README.md)", "../blob/dev/README.md"],
 ]) run(name, body, has(`href="${href}"`));
 
-const mention = (n) => `<a href="https://github.com/acme/rocket/issues/${n}" target="_blank" rel="noopener">#${n}</a>`;
+const mention = (n) => `<a href="https://github.com/acme/rocket/issues/${n}" data-mention="${n}" target="_blank" rel="noopener">#${n}</a>`;
 run("a mention is text while the repo is unknown", "fixed in #170", lacks("<a"));
 STATE = { project: { repo: "acme/rocket" } };
 for (const [name, body, want] of [
@@ -79,6 +79,37 @@ for (const [name, body, want] of [
   ["not with letters after it", "#12abc", "<p>#12abc</p>"],
   ["not an escaped quote's entity", "it's", "<p>it&#39;s</p>"],
 ]) run(name, body, (g) => g === want ? "" : "expected " + JSON.stringify(want));
+
+// A click goes through the board's own click handler, with the view stubbed.
+const boardClick = document.listeners.click.find(fn => String(fn).includes("openMention"));
+let opened = [];
+openPRView = (n) => { opened.push(n); };
+STATE.pulls = [{ number: 7 }];
+STATE.review_pulls = [{ number: 8 }];
+function clickMention(n, extra = {}) {
+  opened = [];
+  const a = { dataset: { mention: String(n) } };
+  let prevented = false;
+  const ev = Object.assign({ type: "click", button: 0, preventDefault: () => { prevented = true; },
+    target: { closest: (sel) => sel === "a[data-mention]" || sel === "a[href]" ? a : null } }, extra);
+  boardClick(ev);
+  return { opened: opened.join(","), prevented };
+}
+const viewHost = el("prview");
+viewHost.hidden = true;
+for (const [name, got, want] of [
+  ["a mention of a board pull request opens its view", clickMention(7), { opened: "7", prevented: true }],
+  ["and one waiting for review", clickMention(8), { opened: "8", prevented: true }],
+  ["a number the board does not hold goes to GitHub", clickMention(9), { opened: "", prevented: false }],
+  ["a cmd-click goes to GitHub", clickMention(7, { metaKey: true }), { opened: "", prevented: false }],
+  ["a middle click goes to GitHub", clickMention(7, { button: 1 }), { opened: "", prevented: false }],
+]) check(name, JSON.stringify(got), JSON.stringify(want));
+viewHost.hidden = false;
+PRVIEW = "7";
+check("the open pull request's own mention stays put",
+  JSON.stringify(clickMention(7)), JSON.stringify({ opened: "", prevented: true }));
+PRVIEW = null;
+viewHost.hidden = true;
 STATE = null;
 
 function check(name, got, want) {
