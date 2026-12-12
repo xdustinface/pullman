@@ -70,6 +70,9 @@ g.probe(board)
 runs = [g.probe(board) for _ in range(gh.PROBE_RETRIES + 2)]
 print("lagging", runs[: gh.PROBE_RETRIES - 1].count(True) == gh.PROBE_RETRIES - 1, runs[-1])
 print("caught-up", g.probe([pull(1), pull(3)]))
+g.cfg.author = "ME"
+print("author-case", g.probe([pull(1), pull(3)]))
+g.cfg.author = "@me"
 
 g.viewer = None
 print("no-viewer", g.probe(board))
@@ -141,6 +144,7 @@ expect "same-body False" "a new ETag over the same body is not news"
 expect "changed True" "a changed open list is news"
 expect "lagging True False" "a pull request the board lacks is news until the retries run out"
 expect "caught-up False" "and stops being news once the board lists it"
+expect "author-case False" "a configured author matches its login whatever the case"
 expect "no-viewer False" "the lists are not compared while the viewer behind @me is unknown"
 expect "full-page False" "nor when GitHub's page is full, since the list may be cut short"
 expect "watched False ['repos/o/r/commits/s2/check-runs?per_page=100', 'repos/o/r/pulls?state=open&per_page=100']" \

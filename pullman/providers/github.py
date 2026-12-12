@@ -331,14 +331,16 @@ class GitHubPRProvider:
             author = self.viewer
             if author is None:
                 return False
-        wanted = (author or "").removeprefix("app/")
+        # GitHub logins ignore case, and `gh pr list --author` takes any case.
+        wanted = (author or "").removeprefix("app/").lower()
         listed = {
             row.get("number")
             for row in rows
             if isinstance(row, dict)
             and (
                 not wanted
-                or str((row.get("user") or {}).get("login") or "").removesuffix("[bot]") == wanted
+                or str((row.get("user") or {}).get("login") or "").removesuffix("[bot]").lower()
+                == wanted
             )
         }
         return listed != {pull.get("number") for pull in pulls}
