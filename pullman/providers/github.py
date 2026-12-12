@@ -510,16 +510,18 @@ def run_id(check: dict) -> int | None:
 def checks_differ(runs: list, rollup: list) -> bool:
     """Whether a commit's REST check runs show a result its rollup lacks.
 
-    That is a run reported while the rollup holds none, or every run finished
-    while the rollup still shows one running.
+    That is a run reported while the rollup holds no check run, or every run
+    finished while the rollup still shows a check run running. The rollup's
+    commit statuses are left out, since the REST endpoint never lists them.
     """
     runs = [r for r in runs if isinstance(r, dict)]
     if not runs:
         return False
-    if not rollup:
+    check_runs = [c for c in rollup if c.get("__typename") != "StatusContext"]
+    if not check_runs:
         return True
     finished = all(str(r.get("status") or "").lower() == "completed" for r in runs)
-    return finished and any(check_state(c) == "running" for c in rollup)
+    return finished and any(check_state(c) == "running" for c in check_runs)
 
 
 def latest_checks(rollup: object) -> object:

@@ -102,6 +102,14 @@ print("no-ci", [g.probe([pull(4, [])]) for _ in range(2)])
 ANSWERS[checks("s4")] = ('W/"n2"', {"check_runs": [{"status": "queued"}]})
 print("registered", g.probe([pull(4, [])]))
 
+# The check-run list never holds a commit status, so a pending one contradicts nothing.
+ANSWERS[OPEN] = ('W/"s"', [rest(7)])
+ANSWERS[checks("s7")] = ('W/"p"', {"check_runs": [{"status": "completed"}]})
+status = [{"__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"},
+          {"__typename": "StatusContext", "context": "deploy", "state": "PENDING"}]
+g.probe([pull(7, status)])
+print("pending-status", [g.probe([pull(7, status)]) for _ in range(2)])
+
 many = [pull(n, []) for n in range(10, 30)]
 for p in many:
     ANSWERS[checks(p["headRefOid"])] = ('W/"x"', {"check_runs": []})
@@ -154,6 +162,7 @@ expect "still-running-on-board True" "so is every run finished while the board s
 expect "settled False False" "a settled pull request is no longer asked for, and its ETag is dropped"
 expect "no-ci [False, False]" "a commit with no checks anywhere is not news"
 expect "registered True" "a check run GitHub lists while the board shows none is news"
+expect "pending-status [False, False]" "a pending commit status beside finished check runs is not news"
 expect "capped True True False" "only the newest pull requests have their check runs asked for"
 expect "raised missing True" "an error status raises rather than reading as no news"
 expect "raised None True" "so does no answer at all, as when gh is signed out"
