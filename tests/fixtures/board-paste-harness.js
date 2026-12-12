@@ -166,5 +166,19 @@ async function paste(dt, pasted = true) {
   check("a file dropped on a remounted terminal types its path once",
     termPastes.length === 1 && termPastes[0].text === "'/Users/me/notes one.txt' ", JSON.stringify(termPastes));
 
+  // A pasted file reaches the session as its path, never as the name the clipboard also carries.
+  termPastes = []; uploads = [];
+  boardPaths = [];
+  pasteOn(term, [shot]);
+  await new Promise(r => setTimeout(r, 60));
+  check("a screenshot pasted into a terminal types where the board stored it",
+    termPastes.length === 1 && termPastes[0].text === "/drops/image.png ", JSON.stringify(termPastes));
+  termPastes = [];
+  boardPaths = ["/Users/me/notes one.txt"];
+  pasteOn(term, [shot], "notes one.txt");
+  await new Promise(r => setTimeout(r, 60));
+  check("a file copied in the Finder types its path, not its name",
+    termPastes.length === 1 && termPastes[0].text === "'/Users/me/notes one.txt' ", JSON.stringify(termPastes));
+
   process.exit(fails ? 1 : 0);
 })();

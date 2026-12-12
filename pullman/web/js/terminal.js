@@ -288,6 +288,8 @@ function mountTerminal(session, force) {
   // Taken from the paste event, which needs no clipboard permission, and sent as
   // one bracketed paste so newlines do not submit.
   onHost("paste", (ev) => {
+    // A file is left to the path target below, which types where it went.
+    if (ev.clipboardData && (ev.clipboardData.files || []).length) return;
     const text = ev.clipboardData ? ev.clipboardData.getData("text") : "";
     ev.preventDefault();
     ev.stopPropagation();
@@ -704,8 +706,9 @@ function mountPathTarget(node, deliver) {
       handOffFiles(node, ev.clipboardData, deliver, true);
     },
   };
-  for (const [type, fn] of Object.entries(listeners)) node.addEventListener(type, fn);
-  return () => { for (const [type, fn] of Object.entries(listeners)) node.removeEventListener(type, fn); };
+  // Capture, so a terminal takes a pasted file before xterm reads it as text.
+  for (const [type, fn] of Object.entries(listeners)) node.addEventListener(type, fn, true);
+  return () => { for (const [type, fn] of Object.entries(listeners)) node.removeEventListener(type, fn, true); };
 }
 
 /* Refuses a file dragged over anything but a path target, whose own listeners
