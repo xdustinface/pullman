@@ -907,6 +907,8 @@ function agentEvents(list) {
   // A queued message leaves the composer once the agent takes it. A sent one stands in
   // as the prompt until the agent echoes it, or until a turn ends without the echo.
   for (const ev of fresh) {
+    // History logged while the agent starts is older than the message sent.
+    if (ev.backfill) continue;
     if (ev.type === "message" && ev.role === "user") {
       const at = v.queued.indexOf(ev.text);
       if (at >= 0) v.queued.splice(at, 1);
