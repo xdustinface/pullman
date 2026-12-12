@@ -535,9 +535,13 @@ agentEvents([E("tool.start", { turn: "g", item: "g4", kind: "command", title: "g
 check("a command still waiting on approval is nothing to move", el("agv-bg").hidden === true && !ctrlB() && !sent.length, sent);
 agentEvents([E("approval.resolved", { request: "rg", decision: "accept" }), E("state", { state: "working" })]);
 check("an approved command that still runs can be moved", el("agv-bg").hidden === false && ctrlB() && sent.pop().command === "background", sent);
-AGENT_SESSIONS = { s: { view: "agent", agent: "claude", outdated: true } };
+AGENT_SESSIONS = { s: { view: "agent", agent: "claude", outdated: true, commands: ["send", "background"] } };
 agentRender();
-check("a host on older code shows its notice and offers no Background", el("agv-old").hidden === false
+check("a host on older code that takes Background shows its notice and Background", el("agv-old").hidden === false
+  && el("agv-bg").hidden === false);
+AGENT_SESSIONS = { s: { view: "agent", agent: "claude", outdated: true, commands: ["send"] } };
+agentRender();
+check("a host that does not take Background offers none", el("agv-old").hidden === false
   && el("agv-bg").hidden === true && !ctrlB() && (agentAct("background"), !sent.length), sent);
 AGENT_SESSIONS = {};
 agentRender();

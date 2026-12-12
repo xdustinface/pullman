@@ -132,6 +132,7 @@ class Host:
             "seq": session.log.seq,
             "pid": os.getpid(),
             "code": self.code,
+            "commands": list(PAGE_COMMANDS),
             "home": str(restart.home()),
         }
 

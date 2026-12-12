@@ -768,13 +768,19 @@ function closeAgentView() {
   AGENT_VIEW = null;
 }
 
-/* Whether the session's host runs older code than the board, so it lacks newer commands. */
+/* Whether the session's host runs older code than the board. */
 const agentOutdated = v => !!(AGENT_SESSIONS[v.session] || {}).outdated;
+
+/* Whether the session's host takes `command`. Only a Claude host names the commands it takes. */
+function agentHostTakes(v, command) {
+  const commands = (AGENT_SESSIONS[v.session] || {}).commands;
+  return !Array.isArray(commands) || commands.includes(command);
+}
 
 /* Whether the open turn runs a command or subagent the agent can move to the background. */
 function agentCanBackground(v) {
   const t = agentCurrent(v.m);
-  return !!v.spec.backgrounds && !agentOutdated(v) && AGENT_BUSY.has(v.m.state) && !!t && t.status === "running"
+  return !!v.spec.backgrounds && agentHostTakes(v, "background") && AGENT_BUSY.has(v.m.state) && !!t && t.status === "running"
     && t.items.some(i => i.t === "tool" && agentToolRunning(i, v.m) && (i.kind === "command" || i.kind === "agent"));
 }
 
@@ -865,7 +871,7 @@ function agentRender(hold) {
   el("agv-queued").innerHTML = v.queued.map(t => `<div class="agquiet">Queued: <b>${esc(t)}</b></div>`).join("");
 }
 
-/* Shows what the session's host can do: the notice of older code, and Background. */
+/* Shows the notice of a host on older code, and Background when the host can take it. */
 function agentRenderHost(v) {
   el("agv-old").hidden = !agentOutdated(v);
   el("agv-bg").hidden = !agentCanBackground(v);

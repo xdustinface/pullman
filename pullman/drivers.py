@@ -250,7 +250,8 @@ class Drivers:
 
     def describe(self, session: str) -> dict:
         """Returns the view `session` shows in, and for a running driver its agent, model and
-        mode, as the page reads them. `outdated` marks a Claude host on older code."""
+        mode, as the page reads them. `outdated` marks a Claude host on older code, and
+        `commands` names the page's commands a Claude host takes."""
         driver = self.running(session)
         if driver is None:
             return {"view": "terminal"}
@@ -267,8 +268,12 @@ class Drivers:
             "model": meta.get("model"),
             "mode": meta.get("mode") or {},
         }
-        if isinstance(driver, ClaudeDriver) and driver.outdated():
-            found["outdated"] = True
+        if isinstance(driver, ClaudeDriver):
+            if driver.outdated():
+                found["outdated"] = True
+            commands = driver.host_commands()
+            if commands is not None:
+                found["commands"] = commands
         return found
 
     def root(self, session: str) -> int | None:

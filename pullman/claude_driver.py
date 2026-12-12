@@ -1140,6 +1140,16 @@ class ClaudeDriver:
         home = self._info.get("home")
         return home != str(restart.home()) or code_changed(self._info.get("code"))
 
+    def host_commands(self) -> list[str] | None:
+        """Returns the page's commands the attached host takes, or None when none is attached.
+
+        A host that names none predates the list, and so every command checked against it.
+        """
+        if self._sock is None:
+            return None
+        commands = self._info.get("commands")
+        return list(commands) if isinstance(commands, list) else []
+
     def host_pid(self) -> int | None:
         """Returns the pid of the host this driver is attached to, or None."""
         pid = self._info.get("pid")

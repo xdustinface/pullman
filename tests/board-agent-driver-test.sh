@@ -905,9 +905,11 @@ driver.open(WORK)
 board.add("rocket-cl-7", driver)
 if driver.outdated() or "outdated" in board.describe("rocket-cl-7"):
     raise SystemExit("a fresh host reads outdated: " + repr(board.describe("rocket-cl-7")))
+if board.describe("rocket-cl-7").get("commands") != list(agent_driver.PAGE_COMMANDS):
+    raise SystemExit("a fresh host names its commands as " + repr(board.describe("rocket-cl-7")))
 driver.stop()
-if driver.outdated():
-    raise SystemExit("a stopped driver reads outdated")
+if driver.outdated() or driver.host_commands() is not None:
+    raise SystemExit("a stopped driver reads outdated or names commands")
 copy = home / "older"
 shutil.rmtree(copy, ignore_errors=True)
 shutil.copytree(pathlib.Path(agent_driver.__file__).parent, copy / "pullman", ignore=shutil.ignore_patterns("__pycache__"))
