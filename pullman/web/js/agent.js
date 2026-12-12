@@ -225,12 +225,17 @@ function agentStateChip(m) {
   return `<span class="chip ${AGENT_STATE_TONE[m.state] || ""}">${esc(AGENT_STATE_WORD[m.state] || m.state)}</span>`;
 }
 
+/* Whether a tool call waits on an approval nobody has answered yet. */
+const agentToolWaiting = (tl, m) => !!tl.asked && !!m.reqs[tl.asked] && m.reqs[tl.asked].decision === undefined;
+/* Whether a tool call runs, which one approved and still going does too. */
+const agentToolRunning = (tl, m) => tl.status === "running" && !agentToolWaiting(tl, m);
+
 /* What the agent is doing right now, in a few words. */
 function agentNowDoing(m) {
   const t = agentCurrent(m);
   const items = t ? t.items : [];
   if (items.some(i => i.t === "msg" && i.live)) return "writing";
-  const running = [...items].reverse().find(i => i.t === "tool" && i.status === "running" && !i.asked);
+  const running = [...items].reverse().find(i => i.t === "tool" && agentToolRunning(i, m));
   if (running) return `running ${agentVerb(running)[1]}`;
   const waiting = agentPending(m).length;
   if (waiting) return `waiting for ${waiting === 1 ? "your answer" : `${waiting} answers`}`;
@@ -262,7 +267,7 @@ function agentOpen(key, dflt) {
 }
 
 function agentToolMeta(tl, m) {
-  if (tl.asked && m.reqs[tl.asked] && m.reqs[tl.asked].decision === undefined) return "needs approval";
+  if (agentToolWaiting(tl, m)) return "needs approval";
   if (tl.status === "running") return "running";
   if (tl.status === "declined") return "declined";
   const dur = tl.end != null && tl.at != null ? agentDur(tl.end - tl.at) : "";
@@ -324,7 +329,7 @@ function agentToolBody(tl, m) {
 function agentToolRow(tl, m, dflt) {
   const open = agentOpen(tl.id, dflt);
   const [verb, subject] = agentVerb(tl);
-  const glyph = tl.status === "running" && !tl.asked ? checkGlyph("running")
+  const glyph = agentToolRunning(tl, m) ? checkGlyph("running")
     : tl.status === "failed" ? checkGlyph("failed") : tl.status === "declined" ? checkGlyph("skipped") : "";
   const meta = agentToolMeta(tl, m);
   return `<div class="tl k-${esc(tl.kind)}${open ? " open" : ""}">`
@@ -337,7 +342,7 @@ function agentToolRow(tl, m, dflt) {
 /* A run of steps between two messages, folded into one line. */
 function agentGroup(tools, key, m, live) {
   const open = agentOpen(key, live);
-  const running = tools.some(tl => tl.status === "running" && !tl.asked);
+  const running = tools.some(tl => agentToolRunning(tl, m));
   const failed = tools.some(tl => tl.status === "failed");
   return `<div class="grp${open ? " open" : ""}">`
     + `<button class="grph" data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}">`

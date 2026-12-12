@@ -445,6 +445,16 @@ check("keys answer nothing with nothing pending", !key("y") && !sent.length, sen
 check("an approved command shows as its tool row", text(open()).includes("Ran git push origin x") && !text(open()).includes("needs approval"), text(open()));
 check("a question answered elsewhere says so", text(open()).includes("Answered Timeout: answered elsewhere, or no longer asked"), text(open()));
 
+SEQ = 0;
+v = mount("claude", [E("state", { state: "working" }), E("turn.start", { turn: "k" }),
+  E("tool.start", { turn: "k", item: "k1", kind: "command", title: "make deploy", cwd: "/w" }),
+  E("approval.request", { request: "rk", turn: "k", item: "k1", kind: "command", title: "make deploy", choices: ["accept", "decline"] }),
+  E("state", { state: "waiting_approval" })]);
+check("a command waiting on approval does not spin", !open().includes("ckspin") && text(open()).includes("needs approval"), text(open()));
+agentEvents([E("approval.resolved", { request: "rk", decision: "accept" }), E("state", { state: "working" })]);
+check("an approved command that still runs spins and says so", open().includes("ckspin") && text(open()).includes("make deploy running")
+  && text(el("agv-note").innerHTML).includes("make deploy"), [text(open()), text(el("agv-note").innerHTML)]);
+
 v = mount("codex", asking("codex"));
 check("Codex's bar offers its own words and x", text(bar()).includes("Run y Run, and allow git push this session a Decline n Decline and stop x"), text(bar()));
 check("Codex's reason is what the command rests on", text(bar()).includes("Why it asks. So CI reruns."), text(bar()));
