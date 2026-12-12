@@ -17,7 +17,7 @@ const AGENT_SPECS = {
     modeTitle: "Permission mode, from the next turn",
     modeOf: value => ({ permission_mode: value }),
     modeValue: mode => (mode || {}).permission_mode || "default",
-    run: "Allow", stop: "Deny",
+    run: "Allow", stop: "Deny", backgrounds: true,
   },
   codex: {
     name: "Codex", sigil: "$", busySend: "Steer", busyHint: "Added to the running turn",
@@ -718,6 +718,7 @@ function mountAgentView(host, opts) {
           <span class="agus" id="agv-usage"></span>
           <span class="sp"></span>
           <span class="hint" id="agv-hint"></span>
+          <button class="rbtn tiny" id="agv-bg" data-agact="background" hidden>Background ${agentKeycap(keyLabel("ctrl+b"))}</button>
           <button class="rbtn tiny stop" id="agv-stop" data-agact="interrupt">Interrupt ${agentKeycap("esc")}</button>
           <button class="rbtn tiny go" id="agv-send" data-agact="send">Send</button>
         </div>
@@ -750,6 +751,13 @@ function closeAgentView() {
   AGENT_VIEW.host.removeEventListener("click", agentClick);
   AGENT_VIEW.host.removeEventListener("keydown", agentFieldKey);
   AGENT_VIEW = null;
+}
+
+/* Whether the open turn runs a command or subagent the agent can move to the background. */
+function agentCanBackground(v) {
+  const t = agentCurrent(v.m);
+  return !!v.spec.backgrounds && AGENT_BUSY.has(v.m.state) && !!t && t.status === "running"
+    && t.items.some(i => i.t === "tool" && agentToolRunning(i, v.m) && (i.kind === "command" || i.kind === "agent"));
 }
 
 /* Whether the view is mounted and in front, so its keys may answer. */
@@ -825,6 +833,7 @@ function agentRender(hold) {
     ? `<span class="t-warn">Answer at the top to let it go on.</span><span>${esc(spec.busyNote)}</span>`
     : `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`;
   el("agv-stop").hidden = !busy;
+  el("agv-bg").hidden = !agentCanBackground(v);
   el("agv-send").textContent = busy ? spec.busySend : "Send";
   el("agv-hint").textContent = busy ? spec.busyHint : "↩ send · ⇧↩ new line";
   el("agv-usage").innerHTML = agentUsageHTML(m);
@@ -1036,6 +1045,8 @@ function agentAct(act, data = {}) {
     agentAnswer(r, String(data.text).trim());
   } else if (act === "interrupt" && AGENT_BUSY.has(v.m.state)) {
     agentCommand({ command: "interrupt" });
+  } else if (act === "background" && agentCanBackground(v)) {
+    agentCommand({ command: "background" });
   } else if (act === "reveal") {
     revealPath(data.path);
   } else if (act === "send") {
@@ -1145,8 +1156,16 @@ function agentLeaveField(target) {
 }
 
 /* The view's single keys, outside any text field. Answers go to the focused request
-   when they fit it, else to the first request they fit. Returns whether `ev` was used. */
+   when they fit it, else to the first request they fit. Ctrl+B is taken anywhere in the
+   view, as Claude's terminal takes it, but only while something can go to the background.
+   Returns whether `ev` was used. */
 function agentKey(ev) {
+  if (ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey && String(ev.key).toLowerCase() === "b") {
+    if (!agentViewLive() || !agentCanBackground(AGENT_VIEW)) return false;
+    ev.preventDefault();
+    agentAct("background");
+    return true;
+  }
   if (!agentViewLive() || ev.metaKey || ev.ctrlKey || ev.altKey) return false;
   const v = AGENT_VIEW;
   // A focused select would also take the key as type-ahead and change the model or mode.
