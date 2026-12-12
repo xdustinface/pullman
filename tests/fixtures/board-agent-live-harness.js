@@ -221,4 +221,21 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("a sent message leaves no draft behind", box.value === "" && localStorage.getItem("board.agentdrafts") === "{}",
     [box.value, localStorage.getItem("board.agentdrafts")]);
   closeTerminal();
+
+  // --- a request in the history takes the caret back from the composer ---------------
+  box.focus = () => { document.activeElement = box; };
+  box.blur = () => { document.activeElement = null; };
+  mountAgentSession("rocket-pr-8");
+  check("a session with nothing to answer opens with the caret in its composer", document.activeElement === box, document.activeElement === box);
+  deliver(streams[streams.length - 1], E("state", { state: "working" }),
+    E("approval.request", { request: "r9", kind: "command", turn: "t9", item: "c9", title: "rm -rf build", choices: ["accept", "decline"] }));
+  await later(5);
+  check("a request arriving with the history takes the caret out of the composer", document.activeElement !== box, document.activeElement === box);
+  posts.length = 0;
+  check("so y answers the request instead of typing into the composer",
+    agentKey({ key: "y", target: document.body, preventDefault() {} }) && posts.length === 1
+    && posts[0][1].command === "approve" && posts[0][1].request === "r9", posts);
+  closeTerminal();
+  delete box.focus;
+  delete box.blur;
 })();
