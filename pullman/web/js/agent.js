@@ -707,6 +707,8 @@ function mountAgentView(host, opts) {
     <div class="agdock"><div class="agcol">
       <div class="cpnote" id="agv-note"></div>
       <div class="cp">
+        <div class="cpq" id="agv-old" hidden><div class="agquiet warn">This session runs older Pullman code, so newer features are missing.
+          <button class="rbtn tiny" data-agact="restart" title="Resumes the same conversation on the board's current code. Anything it runs in the background stops.">Restart</button></div></div>
         <div class="cpq" id="agv-queued" hidden></div>
         <div class="sk" id="agv-skills" hidden></div>
         <textarea id="agv-in" rows="2" placeholder="Message ${esc(spec.name)}. ${esc(spec.sigil)} for a skill."></textarea>
@@ -766,10 +768,13 @@ function closeAgentView() {
   AGENT_VIEW = null;
 }
 
+/* Whether the session's host runs older code than the board, so it lacks newer commands. */
+const agentOutdated = v => !!(AGENT_SESSIONS[v.session] || {}).outdated;
+
 /* Whether the open turn runs a command or subagent the agent can move to the background. */
 function agentCanBackground(v) {
   const t = agentCurrent(v.m);
-  return !!v.spec.backgrounds && AGENT_BUSY.has(v.m.state) && !!t && t.status === "running"
+  return !!v.spec.backgrounds && !agentOutdated(v) && AGENT_BUSY.has(v.m.state) && !!t && t.status === "running"
     && t.items.some(i => i.t === "tool" && agentToolRunning(i, v.m) && (i.kind === "command" || i.kind === "agent"));
 }
 
@@ -852,12 +857,18 @@ function agentRender(hold) {
     ? `<span class="t-warn">Answer at the top to let it go on.</span><span>${esc(spec.busyNote)}</span>`
     : `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`;
   el("agv-stop").hidden = !busy;
-  el("agv-bg").hidden = !agentCanBackground(v);
+  agentRenderHost(v);
   el("agv-send").textContent = busy ? spec.busySend : "Send";
   el("agv-hint").textContent = busy ? spec.busyHint : "↩ send · ⇧↩ new line";
   el("agv-usage").innerHTML = agentUsageHTML(m);
   el("agv-queued").hidden = !v.queued.length;
   el("agv-queued").innerHTML = v.queued.map(t => `<div class="agquiet">Queued: <b>${esc(t)}</b></div>`).join("");
+}
+
+/* Shows what the session's host can do: the notice of older code, and Background. */
+function agentRenderHost(v) {
+  el("agv-old").hidden = !agentOutdated(v);
+  el("agv-bg").hidden = !agentCanBackground(v);
 }
 
 // ---------------------------------------------------------------------------
@@ -867,6 +878,7 @@ function agentRender(hold) {
    view once the board reports it driven. */
 function setAgentSessions(found) {
   AGENT_SESSIONS = found || {};
+  if (AGENT_VIEW) agentRenderHost(AGENT_VIEW);
   if (!TERM_SESSION || !AGENT_SESSIONS[TERM_SESSION]) return;
   mountAgentSession(TERM_SESSION);
   labelViewSwitch(false);
@@ -951,17 +963,18 @@ function labelViewSwitch(fixed) {
   b.title = "Ends this view's process and resumes the same conversation in the other view";
 }
 
-/* Moves `session` to `view` on the same conversation, and shows it there. A busy session
-   is refused until a second press. */
-async function switchView(session, view) {
-  const key = `${session}:${view}`;
+/* Moves `session` to `view` on the same conversation, and shows it there. `restart` runs
+   it in a new process even when it already shows in `view`. A busy session is refused
+   until a second press. */
+async function switchView(session, view, restart = false) {
+  const key = `${session}:${restart ? "restart" : view}`;
   let body = {};
   let ok = false;
   try {
     const res = await fetch("/api/agent", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session, command: "move", view, force: VIEW_SWITCH_ARMED.has(key) }),
+      body: JSON.stringify({ session, command: restart ? "restart" : "move", view, force: VIEW_SWITCH_ARMED.has(key) }),
     });
     body = await res.json().catch(() => ({}));
     ok = res.ok && body.ok;
@@ -970,8 +983,9 @@ async function switchView(session, view) {
   }
   VIEW_SWITCH_ARMED.delete(key);
   if (!ok && body.retry) VIEW_SWITCH_ARMED.add(key);
-  toast(ok ? `the session moved to the ${view === "agent" ? "agent view" : "terminal"}`
-    : body.error || "the session could not be moved", null, !ok);
+  const done = restart ? "the session restarted on the board's current code"
+    : `the session moved to the ${view === "agent" ? "agent view" : "terminal"}`;
+  toast(ok ? done : body.error || `the session could not be ${restart ? "restarted" : "moved"}`, null, !ok);
   if (!ok) return;
   noteSessionView(session, body);
   if (shownSession() === session) mountTerminal(session, true);
@@ -1066,6 +1080,8 @@ function agentAct(act, data = {}) {
     agentCommand({ command: "interrupt" });
   } else if (act === "background" && agentCanBackground(v)) {
     agentCommand({ command: "background" });
+  } else if (act === "restart" && agentOutdated(v)) {
+    switchView(v.session, "agent", true);
   } else if (act === "reveal") {
     revealPath(data.path);
   } else if (act === "send") {

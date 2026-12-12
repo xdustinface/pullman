@@ -535,6 +535,13 @@ agentEvents([E("tool.start", { turn: "g", item: "g4", kind: "command", title: "g
 check("a command still waiting on approval is nothing to move", el("agv-bg").hidden === true && !ctrlB() && !sent.length, sent);
 agentEvents([E("approval.resolved", { request: "rg", decision: "accept" }), E("state", { state: "working" })]);
 check("an approved command that still runs can be moved", el("agv-bg").hidden === false && ctrlB() && sent.pop().command === "background", sent);
+AGENT_SESSIONS = { s: { view: "agent", agent: "claude", outdated: true } };
+agentRender();
+check("a host on older code shows its notice and offers no Background", el("agv-old").hidden === false
+  && el("agv-bg").hidden === true && !ctrlB() && (agentAct("background"), !sent.length), sent);
+AGENT_SESSIONS = {};
+agentRender();
+check("a current host shows no notice", el("agv-old").hidden === true && el("agv-bg").hidden === false);
 v = mount("codex", [E("state", { state: "working" }), E("turn.start", { turn: "h" }),
   E("tool.start", { turn: "h", item: "h1", kind: "command", title: "cargo build", cwd: "/w" })]);
 check("Codex has no Background", el("agv-bg").hidden === true && !ctrlB() && (agentAct("background"), !sent.length), sent);

@@ -1213,14 +1213,16 @@ class BoardHandler(BaseHTTPRequestHandler):
         """Runs one of the page's commands on a driver session and answers its result.
 
         A message to a session whose agent exited resumes its conversation first. `move` moves
-        the session to the view it names, on the same conversation.
+        the session to the view it names, on the same conversation. `restart` runs the agent
+        view's session in a new host, on the same conversation.
         """
         name = self._wanted_session(payload.get("session", ""))
         drivers, engine, board = self.server.drivers, backends.current(), self.server.board
         command = payload.get("command")
-        if command == "move":
-            view, force = str(payload.get("view") or ""), bool(payload.get("force"))
-            switch_view(board.cfg.repo_root, name, view, engine, drivers, force)
+        if command in ("move", "restart"):
+            view = "agent" if command == "restart" else str(payload.get("view") or "")
+            force, restart = bool(payload.get("force")), command == "restart"
+            switch_view(board.cfg.repo_root, name, view, engine, drivers, force, restart)
             board.forget_sessions()
             self._json(HTTPStatus.OK, {"ok": True, "session": name, **drivers.describe(name)})
             return

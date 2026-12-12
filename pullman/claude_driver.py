@@ -34,6 +34,7 @@ from .agent_driver import (
     Pipe,
     Replies,
     checked_session,
+    code_changed,
     counted_change,
     drain,
     end_child,
@@ -1126,6 +1127,13 @@ class ClaudeDriver:
 
     def state(self) -> str:
         return self._state
+
+    def outdated(self) -> bool:
+        """Whether the attached host runs older code than the package now holds.
+
+        Such a host refuses commands added since it started, until the session restarts.
+        """
+        return self._sock is not None and code_changed(self._info.get("code"))
 
     def host_pid(self) -> int | None:
         """Returns the pid of the host this driver is attached to, or None."""
