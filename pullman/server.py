@@ -827,8 +827,8 @@ class BoardHandler(BaseHTTPRequestHandler):
             raise ActionError(f"#{number} is not in the list of removed pull requests", 404)
 
         board = self.server.board
-        workflow.set_merged_removed(number, False)
         if not entry.get("kinds") and self._merged(board, number):
+            workflow.set_merged_removed(number, False)
             workflow.forget_dismissed(number)
             board.forget_sessions()
             self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is back"})
@@ -867,6 +867,9 @@ class BoardHandler(BaseHTTPRequestHandler):
             else:
                 raise ActionError(f"#{number} could not be put back: {'; '.join(refused)}", 409)
 
+        # Its reopened sessions draw the card even when the record of removed cards is unreadable.
+        with contextlib.suppress(UnreadableState):
+            workflow.set_merged_removed(number, False)
         workflow.forget_dismissed(number)
         board.forget_sessions()
         note = f" — reopened {', '.join(opened)}"
