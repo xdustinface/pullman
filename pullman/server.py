@@ -80,7 +80,7 @@ from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import backlog_action, start_ask, start_coordinator, todo_action
 from .agent_driver import AgentError, LogTail, log_path
 from .model import find_pull
-from .providers import UnreadableState, run
+from .providers import UnreadableState, file_stamp, run
 from .providers.github import CLOSED_FILTERS
 from .snapshot import HISTORY_LIMIT, Board, branch_history
 
@@ -142,17 +142,8 @@ def project_css(cfg) -> str:
 
 
 def page_version() -> str:
-    """Returns a fingerprint of the page and its assets from their sizes and mtimes.
-
-    Not a content hash, because this runs on every state poll.
-    """
-    stamps = []
-    for path in sorted(_page_files()):
-        try:
-            st = path.stat()
-        except OSError:
-            continue
-        stamps.append(f"{path.name}:{int(st.st_mtime)}-{st.st_size}")
+    """Returns a fingerprint of the page and its assets from their `file_stamp`s."""
+    stamps = [f"{p.name}:{s}" for p in sorted(_page_files()) if (s := file_stamp(p))]
     if not stamps:
         return "0"
     return hashlib.sha256("|".join(stamps).encode("utf-8")).hexdigest()[:16]
