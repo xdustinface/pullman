@@ -62,6 +62,12 @@ if (!FONTS_READY) {
   setTimeout(fontsAreReady, 3000);
 }
 
+/* Whether the caret may be moved into `host`: it sits nowhere yet, or already inside it. */
+function caretFreeFor(host) {
+  const active = document.activeElement;
+  return !active || active === document.body || host.contains(active);
+}
+
 /* Put the caret in the session, and say whether it went. A hidden `.xterm`
    refuses focus during the opening burst, so callers retry. Refused once the
    reader has put the caret elsewhere. */
@@ -71,8 +77,7 @@ function focusTerminal() {
   if (!host || !host.isConnected) return false;
   const screen = host.querySelector(".xterm");
   if (!screen || getComputedStyle(screen).visibility === "hidden") return false;
-  const active = document.activeElement;
-  if (active && active !== document.body && !host.contains(active)) return false;
+  if (!caretFreeFor(host)) return false;
   TERM.focus();
   return true;
 }
