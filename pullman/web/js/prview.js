@@ -809,15 +809,49 @@ function closePRView() {
 }
 
 // A markdown subset for pull request bodies: headings, paragraphs, bullets,
-// inline code, fences, bold and links. Text is escaped first and every construct
-// is built from escaped text, so a body cannot inject markup. `mdInline` is the
-// part inside one line.
-function mdInline(t) {
-  return esc(t)
+// inline code, fences, bold, links and `#123` mentions. Text is escaped first and
+// every construct is built from escaped text, so a body cannot inject markup.
+// `mdInline` is the part inside one line. Pass `mentions` false for text placed
+// inside a button, which cannot hold a link.
+function mdInline(t, mentions = true) {
+  const html = esc(t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => safeHref(href)
       ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text);
+  return mentions ? linkMentions(html) : html;
+}
+
+// A bare `#123` as GitHub links it: a word of its own, outside code and links.
+// The issues URL serves a pull request too, as GitHub redirects it. `openMention`
+// opens a pull request the board holds in its own view instead.
+function linkMentions(html) {
+  const repo = ((STATE && STATE.project) || {}).repo;
+  if (!repo) return html;
+  let inA = false, inCode = false;
+  return html.split(/(<[^>]*>)/).map((part, i) => {
+    if (i % 2) {
+      if (/^<a[\s>]/.test(part)) inA = true;
+      else if (part === "</a>") inA = false;
+      else if (/^<code[\s>]/.test(part)) inCode = true;
+      else if (part === "</code>") inCode = false;
+      return part;
+    }
+    return inA || inCode ? part : part.replace(/(^|[\s(])#(\d+)(?!\w)/g, (m, lead, n) =>
+      `${lead}<a href="${esc(`https://github.com/${repo}/issues/${n}`)}" data-mention="${n}" target="_blank" rel="noopener">#${n}</a>`);
+  }).join("");
+}
+
+// Whether a click on a `#123` mention opened that pull request's view. Any other
+// number, or a click asking for a new tab, follows the link to GitHub.
+function openMention(ev) {
+  const a = ev.target.closest("a[data-mention]");
+  if (!a || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return false;
+  const number = a.dataset.mention;
+  if (!prByNumber(number)) return false;
+  ev.preventDefault();
+  if (el("prview").hidden || PRVIEW !== number) openPRView(number);
+  return true;
 }
 
 function prMarkdown(src) {

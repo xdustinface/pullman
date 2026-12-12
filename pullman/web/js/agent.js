@@ -552,7 +552,7 @@ function agentTurnHTML(t, m, spec, current) {
   const files = agentFiles(t);
   // An open turn shows its prompt right below.
   const ask = open && t.prompt ? "" : agentTurnAsk(t, spec);
-  const got = t.status === "running" ? `${agentStateChip(m)} ${esc(agentCap(agentNowDoing(m)))}` : mdInline(agentOutcome(t));
+  const got = t.status === "running" ? `${agentStateChip(m)} ${esc(agentCap(agentNowDoing(m)))}` : mdInline(agentOutcome(t), false);
   const facts = [agentCount(agentToolCount(t), "1 tool", "# tools"),
     t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
   return `<div class="agturn${current ? " cur" : ""}${open ? " open" : ""}">`
@@ -1057,6 +1057,8 @@ function agentAct(act, data = {}) {
 }
 
 function agentClick(ev) {
+  // A link in a row opens that link and leaves the row alone.
+  if (ev.target.closest("a[href]")) return;
   const b = ev.target.closest("[data-agact]");
   // A drag across a path's text is a selection to copy, not a click on its link.
   if (b && b.dataset.agact === "reveal" && String(window.getSelection() || "")) return;
