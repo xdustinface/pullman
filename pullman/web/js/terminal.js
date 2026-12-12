@@ -289,7 +289,7 @@ function mountTerminal(session, force) {
   // one bracketed paste so newlines do not submit.
   onHost("paste", (ev) => {
     // A file is left to the path target below, which types where it went.
-    if (ev.clipboardData && (ev.clipboardData.files || []).length) return;
+    if (pastesFiles(ev.clipboardData)) return;
     const text = ev.clipboardData ? ev.clipboardData.getData("text") : "";
     ev.preventDefault();
     ev.stopPropagation();
@@ -701,7 +701,7 @@ function mountPathTarget(node, deliver) {
     drop: ev => { stop(ev); handOffFiles(node, ev.dataTransfer, deliver); },
     paste: ev => {
       // A text paste is the browser's to handle.
-      if (!ev.clipboardData || !(ev.clipboardData.files || []).length) return;
+      if (!pastesFiles(ev.clipboardData)) return;
       stop(ev);
       handOffFiles(node, ev.clipboardData, deliver, true);
     },
@@ -709,6 +709,14 @@ function mountPathTarget(node, deliver) {
   // Capture, so a terminal takes a pasted file before xterm reads it as text.
   for (const [type, fn] of Object.entries(listeners)) node.addEventListener(type, fn, true);
   return () => { for (const [type, fn] of Object.entries(listeners)) node.removeEventListener(type, fn, true); };
+}
+
+/* Whether a paste is for its files rather than its text. Word, Excel and Numbers
+   put an image of the copied text beside the text and its HTML, and the Finder
+   adds no HTML, so a paste carrying HTML and text stays a text paste. */
+function pastesFiles(dt) {
+  if (!dt || !(dt.files || []).length) return false;
+  return !(Array.from(dt.types || []).includes("text/html") && dt.getData("text"));
 }
 
 /* Refuses a file dragged over anything but a path target, whose own listeners

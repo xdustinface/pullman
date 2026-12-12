@@ -44,15 +44,16 @@ function pasteData(files, uriList = "") {
 }
 
 // A paste event carrying `files`, and `text` as the clipboard's plain text.
-function pasteEvent(files, text = "") {
+function pasteEvent(files, text = "", types = []) {
   const dt = pasteData(files);
+  dt.types = types;
   dt.getData = type => (dt.live && type === "text" ? text : "");
   return { type: "paste", clipboardData: dt, preventDefault() {}, stopPropagation() {} };
 }
 
 // Dispatched as the browser does: the clipboard empties once the listeners return.
-function pasteOn(node, files, text) {
-  const ev = pasteEvent(files, text);
+function pasteOn(node, files, text, types) {
+  const ev = pasteEvent(files, text, types);
   node.dispatchEvent(ev);
   ev.clipboardData.live = false;
 }
@@ -179,6 +180,23 @@ async function paste(dt, pasted = true) {
   await new Promise(r => setTimeout(r, 60));
   check("a file copied in the Finder types its path, not its name",
     termPastes.length === 1 && termPastes[0].text === "'/Users/me/notes one.txt' ", JSON.stringify(termPastes));
+
+  // An office app copies an image of the cells beside their text and HTML.
+  const office = [{ name: "image.png", size: 4096 }];
+  const officeTypes = ["text/plain", "text/html", "Files"];
+  const message = document.createElement("textarea");
+  const attached = [];
+  const stopMessage = mountPathTarget(message, text => attached.push(text));
+  termPastes = []; uploads = [];
+  boardPaths = [];
+  pasteOn(term, office, "1\t2", officeTypes);
+  pasteOn(message, office, "1\t2", officeTypes);
+  await new Promise(r => setTimeout(r, 60));
+  check("cells copied from a spreadsheet paste into a terminal as their text",
+    termPastes.length === 1 && termPastes[0].text === "1\t2" && uploads.length === 0, JSON.stringify(termPastes));
+  check("and a message box leaves them to the browser",
+    message.dataset.attaching === undefined && attached.length === 0, JSON.stringify(attached));
+  stopMessage();
 
   process.exit(fails ? 1 : 0);
 })();
