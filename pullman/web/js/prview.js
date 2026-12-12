@@ -1218,6 +1218,24 @@ function renderPastSessions() {
       moves into this list. A busy session asks first.</div>`;
 }
 
+/* Closes the PR view's Details menu, unless it is `keep`. Says whether one closed. */
+function closePRMenu(keep = null) {
+  let shut = false;
+  for (const menu of document.querySelectorAll("details.pvmenu[open]")) {
+    if (menu === keep) continue;
+    menu.open = false;
+    shut = true;
+  }
+  return shut;
+}
+
+/* The view's state line, which the bar cuts short, so its title holds all of it. */
+function setPRState(text) {
+  const n = el("pv-state");
+  n.textContent = text;
+  n.title = text;
+}
+
 function renderPRView() {
   if (el("prview").hidden || !PRVIEW) return;
   const work = String(PRVIEW).startsWith("work:") ? String(PRVIEW).slice(5) : null;
@@ -1245,24 +1263,17 @@ function renderPRView() {
       };
     }
     if (PRVIEW_BUILT !== PRVIEW) {
+      el("pv-meta").innerHTML = `
+        <span>${own ? "the board's own session, no pull request" : "work session, no pull request yet"}</span>
+        <span id="pv-state"></span>`;
+      el("pv-extra").innerHTML = `
+        <button class="rbtn tiny" id="pv-backlog-toggle"></button>
+        <button class="rbtn tiny" id="pv-fresh" hidden
+          title="Start an empty conversation here. /resume in it brings back the last one.">Fresh chat</button>`;
       el("prviewbody").innerHTML = `
       <div class="rmain">
-        <div class="rhero">
-          <div class="rk">${own ? "the board's own session, no pull request" : "work session, no pull request yet"}</div>
-          <h3 id="pv-title"></h3>
-          <!-- The state line carries the backlog toggle beside it, so the id
-               moves onto a span of its own: the container is now a row of
-               things rather than the one sentence it used to be. -->
-          <div class="rbr">
-            <span id="pv-state"></span>
-            <button class="rbtn tiny" id="pv-backlog-toggle" style="margin-left:10px"></button>
-            <button class="rbtn tiny" id="pv-fresh" style="margin-left:10px" hidden
-              title="Start an empty conversation here. /resume in it brings back the last one.">Fresh chat</button>
-          </div>
-          <div class="prdesc" id="pv-backlog" hidden></div>
-        </div>
+        <div class="pvdrawers"><div class="prdesc" id="pv-backlog" hidden></div></div>
         <div class="rlogwrap term">
-          <header><span class="t">Session</span></header>
           <div id="pv-term" class="pvterm"></div>
         </div>
       </div>`;
@@ -1279,27 +1290,27 @@ function renderPRView() {
       el("pv-title").textContent = "Coordinator";
       el("pv-backlog-toggle").hidden = true;
       const merges = !!(STATE && STATE.coordinator && STATE.coordinator.merge);
-      el("pv-state").textContent = "steers every open pull request towards merge, woken by the board when one changes. It lists what is ready and in which order, and "
-        + (merges ? "merges the merge queue one at a time." : "never merges.");
+      setPRState("steers every open pull request towards merge, woken by the board when one changes. It lists what is ready and in which order, and "
+        + (merges ? "merges the merge queue one at a time." : "never merges."));
       return;
     }
     if (ask) {
       el("pv-title").textContent = "Ask anything";
       el("pv-backlog-toggle").hidden = true;
-      el("pv-state").textContent = "one conversation kept open for questions. It reads, and changes nothing unless you ask it to.";
+      setPRState("one conversation kept open for questions. It reads, and changes nothing unless you ask it to.");
       return;
     }
     if (lead) {
       el("pv-title").textContent = `${trunkRedName()}-red lead`;
       el("pv-backlog-toggle").hidden = true;
-      el("pv-state").textContent = `fixes every open claim on ${trunkRedName()} and merges its own fix. It never asks.`;
+      setPRState(`fixes every open claim on ${trunkRedName()} and merges its own fix. It never asks.`);
       return;
     }
     el("pv-title").textContent = item ? (item.title || item.prompt.slice(0, 140)) : work;
     labelBacklogToggle();
-    el("pv-state").textContent = item && item.session && item.running === false
+    setPRState(item && item.session && item.running === false
       ? "its session has ended — what it printed is still above"
-      : "interactive — approve the plan and answer its questions here";
+      : "interactive — approve the plan and answer its questions here");
     return;
   }
   const pr = prByNumber(PRVIEW);
@@ -1324,25 +1335,28 @@ function renderPRView() {
   // Built once per pull request, then only the text is updated. Rebuilding would
   // destroy the terminal mounted inside.
   if (PRVIEW_BUILT !== PRVIEW) {
+    el("pv-meta").innerHTML = `
+      <span id="pv-branch"></span>
+      <span id="pv-diff"></span>
+      <span id="pv-state"></span>
+      <span id="pv-conflict"></span>`;
+    // The drawers wait in one menu. Each toggle keeps its own Show and Hide label.
+    el("pv-extra").innerHTML = `
+      <div id="pv-checks"></div>
+      <span id="pv-heads"></span>
+      <details class="pvmenu">
+        <summary class="rbtn tiny">Details</summary>
+        <div class="pvmenulist">
+          <button class="rbtn tiny" id="pv-desc-toggle">Show description</button>
+          <button class="rbtn tiny" id="pv-history-toggle" title="This branch's recent commits">Show history</button>
+          <button class="rbtn tiny" id="pv-stack-toggle">Show stack</button>
+          <button class="rbtn tiny" id="pv-backlog-toggle"></button>
+          <button class="rbtn tiny" id="pv-past-toggle" hidden></button>
+        </div>
+      </details>`;
     el("prviewbody").innerHTML = `
       <div class="rmain">
-        <div class="rhero">
-          <div class="rk" id="pv-branch"></div>
-          <h3 id="pv-title"></h3>
-          <div class="rbr">
-            <span id="pv-diff"></span>
-            <span id="pv-state"></span>
-            <span id="pv-conflict"></span>
-            <button class="rbtn tiny" id="pv-desc-toggle" style="margin-left:10px">Show description</button>
-            <button class="rbtn tiny" id="pv-stack-toggle" style="margin-left:6px">Show stack</button>
-            <button class="rbtn tiny" id="pv-backlog-toggle" style="margin-left:6px"></button>
-            <button class="rbtn tiny" id="pv-past-toggle" style="margin-left:6px" hidden></button>
-          </div>
-          <div id="pv-checks"></div>
-          <div class="prheadbar">
-            <div class="prheads" id="pv-heads"></div>
-            <button class="rbtn tiny" id="pv-history-toggle" title="This branch's recent commits">History</button>
-          </div>
+        <div class="pvdrawers">
           <div class="prdesc" id="pv-history" hidden></div>
           <div class="prdesc" id="pv-desc" hidden>
             <div class="prtabs" id="pv-desc-tabs"></div>
@@ -1354,15 +1368,17 @@ function renderPRView() {
           <div class="prdesc" id="pv-checks-list" hidden></div>
         </div>
         <div class="rlogwrap term">
-          <header><span class="t">Session</span>
+          <header>
             <span class="chip mono" id="pv-live"></span>
-            ${prActions().map(a => `
+            <span class="pvseg">${prActions().map(a => `
               <button class="rbtn tiny" id="pv-act-${a.id}" data-pv-act="${a.id}" title="${esc(prActionHint(a, pr))}">${esc(a.label)}</button>
-            `).join("")}
+            `).join("")}</span>
             <span class="sp"></span>
-            <select class="rbtn tiny" id="pv-device" title="Which device to run this PR on"></select>
-            <button class="rbtn tiny" id="pv-devrun" data-pv-devrun>Run</button>
-            <button class="rbtn tiny" id="pv-gate" data-pv-gate>Run gate</button>
+            <span class="pvseg">
+              <select class="rbtn tiny" id="pv-device" title="Which device to run this PR on"></select>
+              <button class="rbtn tiny" id="pv-devrun" data-pv-devrun>Run</button>
+              <button class="rbtn tiny" id="pv-gate" data-pv-gate>Run gate</button>
+            </span>
             <button class="rbtn tiny" id="pv-self-review" data-pv-self-review hidden>Self-reviewed</button>
             <button class="rbtn tiny" id="pv-merge" data-merge="${PRVIEW}">Merge…</button>
             <span class="pvagent" id="pv-agent" hidden>Agent view
@@ -1422,11 +1438,13 @@ function renderPRView() {
       PR_HISTORY_HEAD = null;
       historyToggle.onclick = () => {
         history.hidden = !history.hidden;
-        historyToggle.textContent = history.hidden ? "History" : "Hide history";
+        historyToggle.textContent = history.hidden ? "Show history" : "Hide history";
         PR_HISTORY_HEAD = null;
         if (!history.hidden) refreshHistory(prByNumber(PRVIEW));
       };
     }
+    // The commit chip says whether the branch is pushed. Its commits are in History.
+    el("pv-heads").onclick = () => { if (historyToggle && history && history.hidden) historyToggle.click(); };
     wireBacklog();
     const pastToggle = el("pv-past-toggle");
     const past = el("pv-past");
@@ -1439,7 +1457,7 @@ function renderPRView() {
     ? `${pr.branch || ""}${pr.base ? "  →  " + pr.base : ""}`
     : "";
   el("pv-title").textContent = pr ? pr.title : `#${PRVIEW}`;
-  el("pv-state").textContent = state;
+  setPRState(state);
   // Written on every poll, since a branch can start conflicting while it is open.
   if (el("pv-conflict")) el("pv-conflict").innerHTML = gone ? "" : conflictChip(pr);
   if (el("pv-diff")) el("pv-diff").innerHTML = gone ? "" : diffStat(pr);

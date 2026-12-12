@@ -2930,7 +2930,7 @@ JS
         fail "lane labels: $(echo "$OUT" | grep -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
 fi
-grep -q '^#runner > \.runnerbar > \*, #prview > \.runnerbar > \* { flex-shrink: 0; white-space: nowrap; }' "$PAGE" &&
+grep -q '^#runner > \.runnerbar > \* { flex-shrink: 0; white-space: nowrap; }' "$PAGE" &&
     grep -q '<div class="racts">' "$PAGE" &&
     grep -q '^\.rtab { flex-shrink: 0; white-space: nowrap; }' "$PAGE" &&
     pass "the runner bar's tabs and buttons stay on one line rather than wrapping" ||

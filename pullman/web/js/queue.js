@@ -238,33 +238,27 @@ function stackRow(pull, depth, current) {
   </div>`;
 }
 
-/* The newest commit on a branch, in the worktree and on the remote. Two rows only
-   when they differ, which is nearly always work committed and never pushed. */
-function headRow(label, head, tone) {
-  if (!head || !head.sha) return "";
-  const sha = esc(head.sha.slice(0, 9));
-  const subject = head.subject ? esc(head.subject) : "<span class=\"headdim\">not in this repository</span>";
-  const when = head.ts ? ` · ${ageSpan(head.ts, "", true)} ago` : "";
-  return `<div class="headrow${tone ? " " + tone : ""}">
-    <span class="headlabel">${label}</span>
-    <span class="headsha">${sha}</span>
-    <span class="headsubject">${subject}</span><span class="headwhen">${when}</span>
-  </div>`;
+/* One head as a line of the commit chip's title: where it is, its sha and subject. */
+function headLine(label, head) {
+  return `${label} ${head.sha.slice(0, 9)}${head.subject ? ": " + head.subject : ""}`;
 }
 
+/* A chip saying whether the branch is pushed, from the newest commit in the
+   worktree and on the remote. They differ nearly always because work was
+   committed and never pushed. */
 function renderHeads(pr) {
   const host = el("pv-heads");
   if (!host) return;
-  const local = pr && pr.local_head;
-  const remote = pr && pr.remote_head;
-  if (!local && !remote) { host.innerHTML = ""; return; }
-  if (!local) { host.innerHTML = headRow("remote", remote, ""); return; }
-  if (!remote) { host.innerHTML = headRow("local", local, ""); return; }
-  if (local.sha === remote.sha) {
-    host.innerHTML = headRow("pushed", local, "same");
-    return;
-  }
-  host.innerHTML = headRow("local", local, "ahead") + headRow("remote", remote, "");
+  const local = pr && pr.local_head && pr.local_head.sha ? pr.local_head : null;
+  const remote = pr && pr.remote_head && pr.remote_head.sha ? pr.remote_head : null;
+  const chip = (word, head, tone, lines) =>
+    `<button class="chip mono pvhead${tone ? " " + tone : ""}" title="${esc([...lines, "Opens the history."].join("\n"))}">`
+    + `${word} <b>${esc(head.sha.slice(0, 7))}</b></button>`;
+  if (!local && !remote) host.innerHTML = "";
+  else if (!local) host.innerHTML = chip("remote", remote, "", [headLine("Remote", remote)]);
+  else if (!remote) host.innerHTML = chip("local", local, "", [headLine("Local", local)]);
+  else if (local.sha === remote.sha) host.innerHTML = chip("pushed", local, "ok", [headLine("Pushed", local)]);
+  else host.innerHTML = chip("not pushed", local, "warn", [headLine("Local", local), headLine("Remote", remote)]);
 }
 
 /* The branch's recent commits, read again only when a head moves. */

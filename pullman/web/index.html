@@ -135,17 +135,21 @@
 
   <!-- One pull request and its session, full-cover. -->
   <div class="runner" id="prview" hidden>
-    <div class="runnerbar">
-      <b>Pull request</b>
-      <span class="mono" id="pv-num" style="color:var(--accent)"></span>
-      <span class="sp"></span>
+    <!-- One bar names the pull request or session and holds its links. What it
+         says about the view is filled in by `renderPRView`. -->
+    <div class="runnerbar pvbar">
+      <button class="rbtn pvback" data-pv="close" title="Back to the board"><span aria-hidden="true">‹</span> Board</button>
+      <div class="pvid">
+        <div class="pvttl"><span class="mono" id="pv-num"></span><h3 id="pv-title"></h3></div>
+        <div class="pvmeta" id="pv-meta"></div>
+      </div>
+      <div class="pvextra" id="pv-extra"></div>
       <button class="rbtn" id="pv-editor" data-pv-editor hidden></button>
       <button class="rbtn" id="pv-switch" data-pv-switch hidden></button>
       <a class="rbtn" id="pv-gh" href="#" target="_blank" rel="noreferrer">GitHub&nbsp;↗</a>
       <button class="rbtn" id="pv-remove" hidden>Remove</button>
       <!-- The board's own runner button is hidden behind this view. -->
       <button class="rbtn" id="pv-runner" hidden data-runner="open">App runner</button>
-      <button class="rbtn" data-pv="close">Close</button>
     </div>
     <div class="runnerbody one" id="prviewbody"></div>
   </div>
