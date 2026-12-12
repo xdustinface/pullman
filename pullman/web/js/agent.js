@@ -1431,7 +1431,9 @@ function agentAskKey(ev, r) {
     return true;
   }
   const last = qs.length > 1 ? a.tab === qs.length : q.multiple;
-  if (ev.key === "Enter" && last && String(ev.target && ev.target.tagName).toLowerCase() !== "button") {
+  // A focused button, link or `data-agact` control already acts on its own Enter.
+  const owned = ev.target && ev.target.closest && ev.target.closest("button, a, [data-agact]");
+  if (ev.key === "Enter" && last && !owned) {
     agentAct("asksend", { req: r.request });
     return true;
   }

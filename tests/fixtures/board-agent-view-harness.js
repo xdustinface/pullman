@@ -519,6 +519,8 @@ check("a recommended option is marked, not labelled so", text(open()).includes("
 key("1"); key("3"); key("2"); key("2");
 check("numbers toggle a question taking several answers, and send nothing", !sent.length && (open().match(/agopt on/g) || []).length === 2, open());
 check("a lone question taking several answers ends on Submit", open().includes('data-agact="asksend"') && !open().includes('class="tabs"'), open());
+check("Enter on a focused turn line or path link sends nothing",
+  !key("Enter", { target: { tagName: "DIV", closest: () => ({}) } }) && !sent.length, sent);
 key("Enter");
 check("Enter sends every pick, with the label as Claude gave it",
   JSON.stringify(sent.pop()) === '{"command":"approve","request":"r7","decision":"accept","answers":{"Which should I file?":["Flake (Recommended)","Test"]}}');
