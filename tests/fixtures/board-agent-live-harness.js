@@ -81,9 +81,10 @@ agentEvents = list => { draws++; drawEvents(list); };
   agentAct("interrupt");
   check("a message to an idle agent is a send, and nothing is interrupted while it rests",
     JSON.stringify(posts) === JSON.stringify([["/api/agent", { session: "rocket-pr-7", command: "send", text: "Rename it to --fast" }]]), posts);
-  deliver(first, E("state", { state: "working" }),
-    E("approval.request", { request: "r1", kind: "command", turn: "t1", item: "c1", title: "make test", choices: ["accept", "decline"] }),
-    E("approval.request", { request: "r2", kind: "question", turn: "t1", item: "q1", title: "Which?", choices: ["accept"],
+  deliver(first, E("turn.start", { turn: "t2" }), E("message", { turn: "t2", item: "u2", role: "user", text: "Rename it to --fast" }),
+    E("state", { state: "working" }),
+    E("approval.request", { request: "r1", kind: "command", turn: "t2", item: "c1", title: "make test", choices: ["accept", "decline"] }),
+    E("approval.request", { request: "r2", kind: "question", turn: "t2", item: "q1", title: "Which?", choices: ["accept"],
       questions: [{ id: "q", header: "Pick", question: "Which?", options: ["A", "B"] }] }));
   await later(5);
   agentSubmit("and the docs");
