@@ -198,8 +198,20 @@ agentEvents = list => { draws++; drawEvents(list); };
   mountAgentSession("rocket-pr-8");
   check("another session's composer opens empty", box.value === "", box.value);
   closeTerminal();
+  let caret = 0;
+  box.focus = () => { caret++; };
   mountAgentSession(typed);
   check("reopening a session gives back what its composer held unsent", box.value === "Half a thought", box.value);
+  check("an opened session puts the caret at the end of its composer",
+    caret === 1 && box.selectionStart === box.value.length && box.selectionEnd === box.value.length,
+    [caret, box.selectionStart, box.selectionEnd]);
+  closeTerminal();
+  const elsewhere = el("pq");
+  document.activeElement = elsewhere;
+  mountAgentSession(typed);
+  check("a caret the reader already put elsewhere stays there", caret === 1, caret);
+  document.activeElement = null;
+  delete box.focus;
   check("the draft is kept in this browser, so a reload keeps it too",
     JSON.parse(localStorage.getItem("board.agentdrafts"))[typed] === "Half a thought", localStorage.getItem("board.agentdrafts"));
   agentAct("send");
@@ -209,4 +221,50 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("a sent message leaves no draft behind", box.value === "" && localStorage.getItem("board.agentdrafts") === "{}",
     [box.value, localStorage.getItem("board.agentdrafts")]);
   closeTerminal();
+
+  // --- a request in the history takes the caret back from the composer ---------------
+  box.focus = () => { document.activeElement = box; };
+  box.blur = () => { document.activeElement = null; };
+  mountAgentSession("rocket-pr-8");
+  check("a session with nothing to answer opens with the caret in its composer", document.activeElement === box, document.activeElement === box);
+  deliver(streams[streams.length - 1], E("state", { state: "working" }),
+    E("approval.request", { request: "r9", kind: "command", turn: "t9", item: "c9", title: "rm -rf build", choices: ["accept", "decline"] }));
+  await later(5);
+  check("a request arriving with the history takes the caret out of the composer", document.activeElement !== box, document.activeElement === box);
+  posts.length = 0;
+  check("so y answers the request instead of typing into the composer",
+    agentKey({ key: "y", target: document.body, preventDefault() {} }) && posts.length === 1
+    && posts[0][1].command === "approve" && posts[0][1].request === "r9", posts);
+  closeTerminal();
+  for (const [how, move] of [
+    ["clicks into", () => box.dispatchEvent({ type: "pointerdown", target: box })],
+    ["tabs back into", () => {
+      document.activeElement = null;
+      box.dispatchEvent({ type: "blur", target: box });
+      document.activeElement = box;
+    }],
+  ]) {
+    mountAgentSession("rocket-pr-8");
+    const placed = document.activeElement === box;
+    move();
+    deliver(streams[streams.length - 1], E("state", { state: "working" }),
+      E("approval.request", { request: "r10", kind: "command", turn: "t10", item: "c10", title: "rm -rf build", choices: ["accept", "decline"] }));
+    await later(5);
+    check(`a reader who ${how} the composer keeps the caret there when a request arrives`,
+      placed && document.activeElement === box, [placed, document.activeElement === box]);
+    closeTerminal();
+    document.activeElement = null;
+  }
+  // A switch to another window blurs the composer but leaves it the page's active element.
+  mountAgentSession("rocket-pr-8");
+  box.dispatchEvent({ type: "blur", target: box });
+  deliver(streams[streams.length - 1], E("state", { state: "working" }),
+    E("approval.request", { request: "r11", kind: "command", turn: "t11", item: "c11", title: "rm -rf build", choices: ["accept", "decline"] }));
+  await later(5);
+  check("a request arriving while the reader is in another window still takes the caret out of the composer",
+    document.activeElement !== box, document.activeElement === box);
+  closeTerminal();
+  document.activeElement = null;
+  delete box.focus;
+  delete box.blur;
 })();

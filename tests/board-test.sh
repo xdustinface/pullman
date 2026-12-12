@@ -1863,7 +1863,7 @@ PY
     printf '%s' "$COOKIE_HEADERS" | contains -i 'Set-Cookie:.*SameSite=Strict' \
         && pass "the cookie is SameSite=Strict, so another site never sends it" \
         || fail "the session cookie is sent cross-site"
-    printf '%s' "$COOKIE_HEADERS" | contains "$TOKEN" \
+    printf '%s' "$COOKIE_HEADERS" | contains -e "$TOKEN" \
         && fail "the raw token was handed to the browser" \
         || pass "the cookie is derived, so the token itself never leaves the process"
     [ "$(code -b "$JAR" "$URL/api/state")" = "200" ] \

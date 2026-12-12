@@ -700,6 +700,7 @@ function mountAgentView(host, opts) {
     pr: PRVIEW, session: opts.session, agent: opts.agent, spec, host,
     model: opts.model, mode: spec.modeValue(opts.mode), models: opts.models || [],
     events: [], m: agentFold([]), open: new Set(), focus: 0, queued: [], answers: {}, answered: {}, skill: 0,
+    caretAuto: false,
   };
   host.innerHTML = `<div class="agview">
     <div class="block" id="agv-bar" hidden></div>
@@ -733,9 +734,15 @@ function mountAgentView(host, opts) {
   el("agv-in").addEventListener("input", () => {
     if (!AGENT_VIEW) return;
     AGENT_VIEW.skill = 0;
+    AGENT_VIEW.caretAuto = false;
     agentRenderSkills();
     agentKeepDraft();
   });
+  // A click in the composer, or its caret leaving, makes any caret there the reader's own.
+  // A window or tab losing focus also blurs the composer, but leaves it the active element.
+  const ownCaret = () => { if (AGENT_VIEW) AGENT_VIEW.caretAuto = false; };
+  el("agv-in").addEventListener("pointerdown", ownCaret);
+  el("agv-in").addEventListener("blur", () => { if (document.activeElement !== el("agv-in")) ownCaret(); });
   // A file's upload can outlast the view, so its path is typed only while this session still shows.
   mountPathTarget(el("agv-in"), text => {
     if (AGENT_VIEW && AGENT_VIEW.session === opts.session) { insertAtCaret(el("agv-in"), text); agentKeepDraft(); }
@@ -743,6 +750,12 @@ function mountAgentView(host, opts) {
   el("agv-model").addEventListener("change", ev => agentAct("model", { value: ev.target.value }));
   el("agv-mode").addEventListener("change", ev => agentAct("mode", { value: ev.target.value }));
   agentEvents(opts.events || []);
+  const box = el("agv-in");
+  if (caretFreeFor(host) && !agentPending(AGENT_VIEW.m).length) {
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+    AGENT_VIEW.caretAuto = true;
+  }
 }
 
 function closeAgentView() {
@@ -782,6 +795,12 @@ function agentEvents(list) {
     }
   }
   v.m = agentFold(v.events);
+  // A caret the view put in the composer, with nothing typed since, gives way to a request,
+  // so the request bar's single keys answer it.
+  if (v.caretAuto && agentPending(v.m).length && document.activeElement === el("agv-in")) {
+    v.caretAuto = false;
+    el("agv-in").blur();
+  }
   agentRender();
   // A new list reaches a list already open.
   if (fresh.some(ev => ev.type === "skills")) agentRenderSkills();
