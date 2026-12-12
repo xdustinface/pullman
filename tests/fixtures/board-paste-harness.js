@@ -14,6 +14,7 @@ let toasts = [];
 let uploads = [];
 let boardPaths = [];
 let termPastes = [];
+let dropRefused = false;
 toast = msg => { toasts.push(msg); };
 const later = () => new Promise(r => setTimeout(r, 5));
 
@@ -23,6 +24,7 @@ fetch = async (url, opts) => {
     return { ok: true, json: async () => ({ paths: boardPaths }) };
   }
   if (url.startsWith("/api/drop")) {
+    if (dropRefused) return { ok: false, status: 500, json: async () => ({ error: "disk full" }) };
     uploads.push(opts.body);
     return { ok: true, json: async () => ({ path: "/drops/" + opts.body.name }) };
   }
@@ -39,6 +41,20 @@ function pasteData(files, uriList = "") {
   Object.defineProperty(dt, "files", { get: () => (dt.live ? files : []) });
   dt.getData = type => (dt.live && type === "text/uri-list" ? uriList : "");
   return dt;
+}
+
+// A paste event carrying `files`, and `text` as the clipboard's plain text.
+function pasteEvent(files, text = "") {
+  const dt = pasteData(files);
+  dt.getData = type => (dt.live && type === "text" ? text : "");
+  return { type: "paste", clipboardData: dt, preventDefault() {}, stopPropagation() {} };
+}
+
+// Dispatched as the browser does: the clipboard empties once the listeners return.
+function pasteOn(node, files, text) {
+  const ev = pasteEvent(files, text);
+  node.dispatchEvent(ev);
+  ev.clipboardData.live = false;
 }
 
 async function paste(dt, pasted = true) {
@@ -107,6 +123,27 @@ async function paste(dt, pasted = true) {
   const words = { dataTransfer: { types: ["text/plain"] }, prevented: false, preventDefault() { words.prevented = true; } };
   refuseStrayFile(words);
   check("dragged text is left to the page", !words.prevented);
+
+  // The wait for a file shows on the box it lands in.
+  const field = document.createElement("textarea");
+  const landed = [];
+  const stopField = mountPathTarget(field, text => landed.push(text));
+  boardPaths = [];
+  toasts = []; uploads = [];
+  pasteOn(field, [shot]);
+  pasteOn(field, [shot]);
+  check("a box marks the files still on their way", field.dataset.attaching === "2", field.dataset.attaching);
+  await new Promise(r => setTimeout(r, 60));
+  check("and drops the mark once the last has landed",
+    field.dataset.attaching === undefined && landed.length === 2, JSON.stringify({ mark: field.dataset.attaching, landed }));
+  dropRefused = true;
+  pasteOn(field, [shot]);
+  await new Promise(r => setTimeout(r, 60));
+  dropRefused = false;
+  check("a file the board refuses drops the mark too, and says why",
+    field.dataset.attaching === undefined && landed.length === 2 && toasts[0] === "disk full",
+    JSON.stringify({ mark: field.dataset.attaching, toasts }));
+  stopField();
 
   // The session box outlives each terminal mounted in it.
   Terminal = function () {
