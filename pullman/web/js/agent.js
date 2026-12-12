@@ -954,7 +954,9 @@ function agentRender(hold) {
   }
   const busy = AGENT_BUSY.has(m.state);
   // While the agent asks, the composer gives way, so the questions are the only way on.
-  const asking = busy && reqs.some(r => r.kind === "question");
+  // It stays while the reader types in it, so their next keys never pick an option.
+  const asking = busy && reqs.some(r => r.kind === "question")
+    && document.activeElement !== el("agv-in");
   el("agv-cp").hidden = asking;
   el("agv-note").innerHTML = asking
     ? `<span class="t-warn">Answer ${esc(spec.name)}'s questions above to write to it again.</span><span>Or stop the turn with ${agentKeycap("esc")}</span>`
