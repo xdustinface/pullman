@@ -411,6 +411,59 @@
   --term-sel:   #4a3542;
 }
 
+/* Fern, a muted grey-green with a clean green accent and no yellow in it. */
+[data-palette="fern"] {
+  --bg:         #ecf2ec;
+  --canvas:     #e2e8e2;
+  --surf:       #ffffff;
+  --surf2:      #f5fbf5;
+  --surf3:      #ecf2ec;
+  --ink:        #1f231f;
+  --ink2:       #3d413d;
+  --mut:        #606560;
+  --faint:      #646964;
+  --line:       #dbe2dc;
+  --line2:      #c6ccc6;
+  --accent:     #356a3a;
+  --accent-ink: #ffffff;
+  --ok:         #0b7643;
+  --warn:       #805c03;
+  --warn-ink:   #ffffff;
+  --bad:        #ab331f;
+  --bad-ink:    #ffffff;
+  --merged:     #724aab;
+  --idle:       #606560;
+  --term-bg:    #f5fbf5;
+  --term-fg:    #1f231f;
+  --term-sel:   #d7e1d8;
+}
+
+[data-theme="night"][data-palette="fern"], [data-theme="night"] [data-palette="fern"] {
+  --bg:         #0d120d;
+  --canvas:     #090e09;
+  --surf:       #151a15;
+  --surf2:      #1a1f1a;
+  --surf3:      #212621;
+  --ink:        #e8eae8;
+  --ink2:       #cbcfcb;
+  --mut:        #9ba09b;
+  --faint:      #8f938f;
+  --line:       #222823;
+  --line2:      #333933;
+  --accent:     #83c287;
+  --accent-ink: #090e09;
+  --ok:         #66c189;
+  --warn:       #e1af4a;
+  --warn-ink:   #090e09;
+  --bad:        #f1735c;
+  --bad-ink:    #090e09;
+  --merged:     #b48df4;
+  --idle:       #9ba09b;
+  --term-bg:    #101510;
+  --term-fg:    #d5d9d5;
+  --term-sel:   #2f382f;
+}
+
 /* Shared by every palette. */
 :root {
   --r-sm: 6px;

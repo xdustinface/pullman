@@ -13,6 +13,7 @@ var PALETTES = [
   { id: "contrast", label: "High contrast" },
   { id: "nord", label: "Nord" },
   { id: "cvd", label: "Colour-blind safe" },
+  { id: "fern", label: "Fern" },
 ];
 
 /* The theme a mode paints: `system` follows the machine's appearance. */

@@ -11,7 +11,7 @@ Read before every design round, updated after it. See the design-variations rule
 
 ## What loses
 
-Nothing recorded yet.
+- Olive, yellow-leaning greens on the surfaces and the accent: "just not my green". Fern's muted grey-green with a clean green accent replaced them.
 
 ## Needs a reason
 
@@ -27,3 +27,4 @@ Nothing recorded yet.
 - 2026-12-09, `design-variations/machine-fold/`: picked 1, the machine as one line in the band (a cell per lane, then its state in words, red when a lane is wedged), with the full panel as a drawer from the left. Not picked: 2, a narrow rail of lane tiles. 3, a machine card at the top of the Work panel. 4, a status bar that opens itself on trouble. 5, machine trouble as a Needs you card. 6, the machine as a full view of its own. No reasons given.
 - 2026-12-10, `design-variations/agent-history/`: picked 1, the open turn's reports in full under the agent's name and the time, with the work between two reports folded to one line, and clock times on the notes inside. Not picked: 2, the same split with the notes in a timed log and nothing folded. 3, a timeline rail with every entry's time and the pauses written out. 4, a reading column with the steps in the margin. 5, one headline per step with only the last report open. 6, an outline beside an unchanged transcript. No reasons given.
 - 2026-12-11, `design-variations/agent-history/` again, after 1 was built: asked for 3's rail on it, "the side thing" that makes it easier to see where things are split. Built as `v7.html` and picked: 1 on a rail, with who and when in a gutter that stays in sight, a heavier rail beside a message or a report than beside work, a message from another session shown with only its words, long messages folded to three lines, and pauses written out. Left out: a "New since you last looked" line, which needs a stored read position.
+- 2026-12-12, `design-variations/board-green/`: replacing the board's olive project green ("just not my green"). Shown: 1 Forest (pine, fully tinted), 2 Emerald on charcoal (neutral surfaces), 3 Sage (muted everything), 4 Bottle green and brass (gold buttons), 5 Jade (teal on slate), 6 True green (no yellow). Asked for a mix of 3 and 6, shown as 7 (3's surfaces with 6's accent) and 8 (every choice halfway). Picked 8, built as the Fern palette. Not picked: the cool, teal and gold directions, and 7's brighter accent. No reasons given.
