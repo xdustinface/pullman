@@ -738,6 +738,10 @@ function mountAgentView(host, opts) {
     agentRenderSkills();
     agentKeepDraft();
   });
+  // A click in the composer, or its caret leaving, makes any caret there the reader's own.
+  const ownCaret = () => { if (AGENT_VIEW) AGENT_VIEW.caretAuto = false; };
+  el("agv-in").addEventListener("pointerdown", ownCaret);
+  el("agv-in").addEventListener("blur", ownCaret);
   // A file's upload can outlast the view, so its path is typed only while this session still shows.
   mountPathTarget(el("agv-in"), text => {
     if (AGENT_VIEW && AGENT_VIEW.session === opts.session) { insertAtCaret(el("agv-in"), text); agentKeepDraft(); }

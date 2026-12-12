@@ -236,6 +236,21 @@ agentEvents = list => { draws++; drawEvents(list); };
     agentKey({ key: "y", target: document.body, preventDefault() {} }) && posts.length === 1
     && posts[0][1].command === "approve" && posts[0][1].request === "r9", posts);
   closeTerminal();
+  for (const [how, move] of [
+    ["clicks into", () => box.dispatchEvent({ type: "pointerdown", target: box })],
+    ["tabs back into", () => { box.dispatchEvent({ type: "blur", target: box }); document.activeElement = box; }],
+  ]) {
+    mountAgentSession("rocket-pr-8");
+    const placed = document.activeElement === box;
+    move();
+    deliver(streams[streams.length - 1], E("state", { state: "working" }),
+      E("approval.request", { request: "r10", kind: "command", turn: "t10", item: "c10", title: "rm -rf build", choices: ["accept", "decline"] }));
+    await later(5);
+    check(`a reader who ${how} the composer keeps the caret there when a request arrives`,
+      placed && document.activeElement === box, [placed, document.activeElement === box]);
+    closeTerminal();
+    document.activeElement = null;
+  }
   delete box.focus;
   delete box.blur;
 })();
