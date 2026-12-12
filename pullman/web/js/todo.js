@@ -373,7 +373,7 @@ async function todoAction(kind, id, confirmed = null) {
 }
 
 /* Close a pull request's sessions and keep its card. The next open resumes their
-   conversations. Refused on a merged card, which is drawn from those sessions. */
+   conversations. Refused on a closed card, which is drawn from those sessions. */
 async function parkPR(number) {
   try {
     const res = await fetch("/api/pr/park", {
@@ -392,8 +392,8 @@ async function parkPR(number) {
   } catch { toast("the board did not answer", null, true); }
 }
 
-/* Put a dismissed pull request's card back. A merged card is drawn from its live
-   sessions, so the board reopens them, with their conversations. */
+/* Put a dismissed pull request's card back. The board reopens its sessions, with their
+   conversations, since a closed card is drawn from them. */
 async function restorePR(number) {
   try {
     const res = await fetch("/api/pr/restore", {

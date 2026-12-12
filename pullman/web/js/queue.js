@@ -129,8 +129,9 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
   // The whole card opens the pull request. Links inside it stop the click, so they
   // still go to GitHub.
   const pinned = PINS.has(String(pr.number));
-  // A merged card stays while it has live sessions. They end on Remove, or once the board
-  // finds them all at rest. Its colour is its state, so it has no status line.
+  // A merged card stays until Remove. A closed one stays while it has live sessions, which end
+  // on Remove or once the board finds them all at rest. Its colour is its state, so it has no
+  // status line.
   if (pr.state && pr.state !== "OPEN") {
     const goneWord = pr.state === "MERGED" ? "Merged" : "Closed";
     const goneClass = pr.state === "MERGED" ? "merged" : "closedpr";

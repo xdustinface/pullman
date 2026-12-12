@@ -602,10 +602,10 @@ print(json.dumps({'idle': res2.message, 'killed': eng2.killed}))
 [ "$(echo "$out" | sed -n 2p | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["idle"]=="nothing to park" and d["killed"]==[])')" = "True" ] \
 	&& pass "and a card with nothing running is told so rather than acted on" || fail "park idle: $out"
 
-# A merged pull request's card is drawn from its sessions, so parking would remove it.
+# A closed pull request's card is drawn from its sessions, so parking would remove it.
 grep -q 'would remove it. Use Remove for that' "$PKG/server.py" \
-	&& pass "parking a merged pull request is refused, not silently turned into a removal" \
-	|| fail "a merged pull request can be parked, which removes its card without saying so"
+	&& pass "parking a closed pull request is refused, not silently turned into a removal" \
+	|| fail "a closed pull request can be parked, which removes its card without saying so"
 
 echo "== a dismissed pull request can be put back =="
 
@@ -1319,6 +1319,19 @@ try:
 except actions.common.ActionError as exc:
     print('refused', exc)
 
+# Removing a merged card with no sessions hides it, and putting it back only shows it again.
+class Engine:
+    def live(self): return []
+    def kill(self, name): opened.append(('killed', name))
+server.backends.current = lambda: Engine()
+Board.github = types.SimpleNamespace(lookup=lambda n: {'state': 'MERGED'})
+handler._merged = server.BoardHandler._merged
+opened.clear()
+server.BoardHandler._dismiss(handler, {'pr': '600', 'title': 'merged without sessions'})
+print('hidden', workflow.merged_cards()[1] == ['600'], [e['pr'] for e in workflow.recently_dismissed()])
+server.BoardHandler._restore_pr(handler, {'pr': '600'})
+print('shown', opened, workflow.merged_cards()[1], workflow.recently_dismissed(), replies[-1]['message'])
+
 # A folder that is already there is used as it is, never emptied.
 kept = pathlib.Path('$WORK/h5/kept'); kept.mkdir(); (kept / 'note.txt').write_text('mine')
 cid2 = 'kept-cid'
@@ -1332,6 +1345,8 @@ print('nothing', server.BoardHandler._recreate_conversation_folder('78', {'kinds
 expect "existing None True" "a lookup of a gone folder still answers nothing unless asked to name it"
 expect "restored True True True" "a merged pull request whose worktree is gone comes back, its conversation in a recreated empty folder"
 expect "told True True" "the board says the code is not there, and the card leaves the removed list"
+expect "hidden True ['600']" "removing a merged card hides it and files it in the trash"
+expect "shown [] [] [] #600 is back" "putting back a merged card with no sessions shows it again and opens nothing"
 expect "kept True mine" "a folder already on disk is used as it is, never emptied"
 expect "nothing None" "a pull request with no remembered conversation gets no folder"
 

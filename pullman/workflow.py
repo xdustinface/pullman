@@ -127,6 +127,49 @@ def forget_dismissed(pr: str) -> None:
         write_json(_dismissed_path(), held)
 
 
+# How far back merged cards reach on a board that has never kept any.
+MERGED_SEED_SECONDS = 86400.0
+# How many removed merged cards are remembered. Only the newest merges are listed, so an older
+# removal no longer hides anything.
+MERGED_REMOVED_MAX = 500
+
+
+def _merged_path() -> Path:
+    return directory() / "merged-cards.json"
+
+
+def merged_cards() -> tuple[float, list[str]]:
+    """Returns since when merged pull requests get a card, and the removed ones, newest first.
+
+    The first read sets the start a day back and stores it, so the cards stay put across
+    restarts. Raises `UnreadableState`.
+    """
+    held = read_state(_merged_path(), dict)
+    since = held.get("since")
+    if not isinstance(since, int | float):
+        since = time.time() - MERGED_SEED_SECONDS
+        _store_merged({"since": since, "removed": []})
+    removed = held.get("removed")
+    if not isinstance(removed, list):
+        removed = []
+    return float(since), [str(n) for n in removed if str(n).isdigit()]
+
+
+def set_merged_removed(pr: str, removed: bool) -> None:
+    """Hides a merged pull request's card, or shows it again. Raises `UnreadableState`."""
+    since, held = merged_cards()
+    kept = [n for n in held if n != str(pr)]
+    if removed:
+        kept.insert(0, str(pr))
+    _store_merged({"since": since, "removed": kept[:MERGED_REMOVED_MAX]})
+
+
+def _store_merged(value: dict) -> None:
+    with contextlib.suppress(OSError):
+        directory().mkdir(parents=True, exist_ok=True)
+        write_json(_merged_path(), value)
+
+
 def pinned(pr: str) -> bool:
     """Whether this pull request is held at the top of its column. An unreadable record is not."""
     try:

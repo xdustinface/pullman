@@ -1,8 +1,9 @@
 """Ends a merged or closed pull request's sessions once every one of them is at rest.
 
-Such a card is drawn from its live sessions. A converge or review session sits at its prompt
-for good after the merge, so without this every converged pull request leaves a merged card.
-The sessions end through the card's own Remove, so the card can be put back from the trash.
+A converge or review session sits at its prompt for good after the merge, so without this
+every converged pull request would hold its sessions open. A closed card is drawn from those
+sessions and goes with them. A merged card stays until Remove. The sessions end through the
+card's own Remove path, so their conversations can be put back from the trash.
 """
 
 from __future__ import annotations

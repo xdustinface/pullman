@@ -4303,6 +4303,64 @@ else
     fail "held pulls: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
 fi
 
+# Every pull request merged since the board began keeping them has a card until it is removed.
+if OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/held.toml" <<'PY' 2>&1
+import pathlib, sys, time
+from pullman import config, state, workflow
+from pullman.model import PullRequest
+from pullman.snapshot import Board
+
+cfg = config.load(pathlib.Path(sys.argv[1]))
+state.adopt(state.default_dir(cfg.name) / "merged")
+board = Board(cfg)
+asked = []
+
+
+def merged(since):
+    asked.append(since)
+    return [
+        {"number": n, "title": f"t{n}", "state": s}
+        for n, s in ((21, "MERGED"), (22, "MERGED"), (23, "CLOSED"), (24, "MERGED"))
+    ]
+
+
+board.github.merged = merged
+
+
+def shown(pulls=()):
+    return sorted(p.number for p in board._merged_pulls(list(pulls), blocking=True))
+
+
+bad = []
+first = shown([PullRequest(number=24, title="held", branch="", base=None, url="")])
+if first != [21, 22]:
+    bad.append(f"the merged cards were {first}, not every merged one less those already drawn")
+since = asked[0]
+if abs(time.time() - workflow.MERGED_SEED_SECONDS - since) > 60:
+    bad.append(f"a first read reached back to {since}, not a day")
+workflow.set_merged_removed("21", True)
+board.cache.expire("merged")
+if shown() != [22, 24]:
+    bad.append(f"a removed card was still drawn: {shown()}")
+if asked[-1] != since:
+    bad.append("the start moved on a later read, so cards would drop off by themselves")
+workflow.set_merged_removed("21", False)
+if shown() != [21, 22, 24]:
+    bad.append(f"a card put back stayed hidden: {shown()}")
+(workflow.directory() / "merged-cards.json").write_text("[]")
+if shown() != []:
+    bad.append("an unreadable record of removals drew every merged card again")
+board.close()
+if bad:
+    sys.exit("; ".join(bad))
+print("ok")
+PY
+    ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
+    pass "a merged pull request keeps its card until it is removed, sessions or not"
+else
+    fail "merged cards: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
+fi
+
 section "creating a session makes it visible on the next poll"
 # The live-session list is cached, so every handler that creates, ends or restores a
 # session drops it.

@@ -708,16 +708,17 @@ class BoardHandler(BaseHTTPRequestHandler):
         self._json(HTTPStatus.OK, {"ok": True, "pinned": workflow.pinned(number)})
 
     def _dismiss(self, payload: dict) -> None:
-        """Removes a closed pull request's card by ending its sessions.
+        """Removes a merged or closed pull request's card by ending its sessions.
 
-        A closed pull's card exists only while its sessions do. The conversations
-        survive and can be resumed.
+        A closed pull's card exists only while its sessions do, and a merged one is also hidden
+        until restored. The conversations survive and can be resumed.
         """
         number = pr_number(payload.get("pr"))
         board = self.server.board
         engine = backends.current()
         pull = board.pull(number)
         drivers = self.server.drivers
+        workflow.set_merged_removed(number, True)
         names = dismiss_sessions(
             engine,
             number,
@@ -783,16 +784,16 @@ class BoardHandler(BaseHTTPRequestHandler):
     _RESTORE_ACTIONS = {"main": "open", "review": "reopen-review", "converge": "reopen-converge"}
 
     def _park(self, payload: dict) -> None:
-        """Ends an open pull request's sessions, keeping its card and conversations.
+        """Ends a pull request's sessions, keeping its card and conversations.
 
         Refuses a closed pull request, whose card would vanish with its sessions.
         """
         number = pr_number(payload.get("pr"))
         board = self.server.board
         pull = board.pull(number)
-        if pull is not None and pull.get("state") and pull["state"] != "OPEN":
+        if pull is not None and pull.get("state") == "CLOSED":
             raise ActionError(
-                f"#{number} is {str(pull['state']).lower()}, and its card is drawn from these "
+                f"#{number} is closed, and its card is drawn from these "
                 "sessions — parking them would remove it. Use Remove for that.",
                 409,
             )
@@ -815,7 +816,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         """Brings back a dismissed pull request's card by reopening its sessions.
 
         Each session resumes its conversation. A kind that fails to reopen is
-        reported, not fatal.
+        reported, not fatal. A merged card with no session to reopen only shows again.
         """
         number = pr_number(payload.get("pr"))
         entry = next((e for e in workflow.recently_dismissed() if str(e.get("pr")) == number), None)
@@ -823,6 +824,12 @@ class BoardHandler(BaseHTTPRequestHandler):
             raise ActionError(f"#{number} is not in the list of removed pull requests", 404)
 
         board = self.server.board
+        workflow.set_merged_removed(number, False)
+        if not entry.get("kinds") and self._merged(board, number):
+            workflow.forget_dismissed(number)
+            board.forget_sessions()
+            self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is back"})
+            return
         tree = self._pull_worktree(board, number, str(entry.get("branch") or "").strip())
         recreated = None
         if tree is None:
@@ -868,6 +875,12 @@ class BoardHandler(BaseHTTPRequestHandler):
                 f"{recreated} without the branch's code"
             )
         self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is back{note}"})
+
+    @staticmethod
+    def _merged(board, number: str) -> bool:
+        """Whether GitHub says this pull request is merged. False when it cannot say."""
+        raw = board.github.lookup(number) if board.github is not None else None
+        return str((raw or {}).get("state") or "").upper() == "MERGED"
 
     @staticmethod
     def _recreate_conversation_folder(number: str, entry: dict) -> Path | None:

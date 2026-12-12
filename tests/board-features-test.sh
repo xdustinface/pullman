@@ -1268,7 +1268,8 @@ panel = snap["panels"]["review"]
 print("pulls", [p["number"] for p in snap["pulls"]])
 print("review", [(p["number"], p["author"]) for p in snap["review_pulls"]])
 print("panel", panel["present"], (panel["data"] or {}).get("why"), (panel["data"] or {}).get("missing"), panel["error"])
-asked = pathlib.Path(os.environ["GH_ARGS"]).read_text().splitlines()
+# The merged list is its own read, so only the open lists are counted.
+asked = [a for a in pathlib.Path(os.environ["GH_ARGS"]).read_text().splitlines() if "--state merged" not in a]
 print("asked", sum("--author" in a for a in asked), sorted(a.split()[2] for a in asked if a.startswith("pr view")), sum(a.startswith("pr list") and "--author" not in a for a in asked))
 print("lookup", (board.pull("42") or {}).get("number"), (board.pull("41") or {}).get("number"), board.pull("44"))
 board.close()
