@@ -718,7 +718,6 @@ class BoardHandler(BaseHTTPRequestHandler):
         engine = backends.current()
         pull = board.pull(number)
         drivers = self.server.drivers
-        workflow.set_merged_removed(number, True)
         names = dismiss_sessions(
             engine,
             number,
@@ -726,6 +725,8 @@ class BoardHandler(BaseHTTPRequestHandler):
             (pull or {}).get("branch"),
             drivers=drivers,
         )
+        if (pull or {}).get("state") != "CLOSED":
+            workflow.set_merged_removed(number, True)
         self.server.board.forget_sessions()
         # A session that survives its kill brings the card back, so say so.
         left = [s.name for s in live_sessions(engine, drivers) if s.pr == number]
