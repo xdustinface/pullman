@@ -545,7 +545,7 @@ function agentTurnAsk(t, spec, open) {
     at = end;
   }
   text += rest.slice(at);
-  const body = (skill ? agentSkillChip(skill) : "") + mdInline(text, false);
+  const body = (skill ? agentSkillChip(skill) : "") + mdInline(text, open);
   return (t.prompt.from ? `${esc(t.prompt.from)}: ` : "") + (open ? linkPaths(body) : body);
 }
 
