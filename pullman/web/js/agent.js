@@ -743,6 +743,8 @@ function mountAgentView(host, opts) {
   el("agv-model").addEventListener("change", ev => agentAct("model", { value: ev.target.value }));
   el("agv-mode").addEventListener("change", ev => agentAct("mode", { value: ev.target.value }));
   agentEvents(opts.events || []);
+  const box = el("agv-in");
+  if (caretFreeFor(host)) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
 }
 
 function closeAgentView() {

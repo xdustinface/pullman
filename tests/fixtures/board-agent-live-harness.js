@@ -198,8 +198,20 @@ agentEvents = list => { draws++; drawEvents(list); };
   mountAgentSession("rocket-pr-8");
   check("another session's composer opens empty", box.value === "", box.value);
   closeTerminal();
+  let caret = 0;
+  box.focus = () => { caret++; };
   mountAgentSession(typed);
   check("reopening a session gives back what its composer held unsent", box.value === "Half a thought", box.value);
+  check("an opened session puts the caret at the end of its composer",
+    caret === 1 && box.selectionStart === box.value.length && box.selectionEnd === box.value.length,
+    [caret, box.selectionStart, box.selectionEnd]);
+  closeTerminal();
+  const elsewhere = el("pq");
+  document.activeElement = elsewhere;
+  mountAgentSession(typed);
+  check("a caret the reader already put elsewhere stays there", caret === 1, caret);
+  document.activeElement = null;
+  delete box.focus;
   check("the draft is kept in this browser, so a reload keeps it too",
     JSON.parse(localStorage.getItem("board.agentdrafts"))[typed] === "Half a thought", localStorage.getItem("board.agentdrafts"));
   agentAct("send");
