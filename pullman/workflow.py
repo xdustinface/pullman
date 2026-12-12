@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import os
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -77,6 +78,9 @@ def _store(pr: str, record: dict) -> None:
 
 # How many dismissed pull requests the board offers to put back.
 DISMISSED_MAX = 50
+# The server answers requests on threads, and a page can send several removals at once, so each
+# read, change and write of a record runs alone or one change overwrites another.
+_dismissed_lock = threading.Lock()
 # How many replaced conversation ids one session kind keeps. The transcripts outlive this.
 SUPERSEDED_MAX = 5
 
@@ -98,20 +102,21 @@ def remember_dismissed(pr: str, title: str, kinds: list[str], branch: str | None
     a restore to reopen. The branch is kept because `converge` and `rebase` need its worktree,
     and a closed pull request is no longer in the open list worktrees are resolved from.
     """
-    held = [e for e in _dismissed() if str(e.get("pr")) != str(pr)]
-    held.insert(
-        0,
-        {
-            "pr": str(pr),
-            "title": title,
-            "kinds": list(kinds),
-            "branch": branch or None,
-            "removed_at": time.time(),
-        },
-    )
-    with contextlib.suppress(OSError):
-        directory().mkdir(parents=True, exist_ok=True)
-        write_json(_dismissed_path(), held[:DISMISSED_MAX])
+    with _dismissed_lock:
+        held = [e for e in _dismissed() if str(e.get("pr")) != str(pr)]
+        held.insert(
+            0,
+            {
+                "pr": str(pr),
+                "title": title,
+                "kinds": list(kinds),
+                "branch": branch or None,
+                "removed_at": time.time(),
+            },
+        )
+        with contextlib.suppress(OSError):
+            directory().mkdir(parents=True, exist_ok=True)
+            write_json(_dismissed_path(), held[:DISMISSED_MAX])
 
 
 def recently_dismissed() -> list[dict]:
@@ -121,10 +126,11 @@ def recently_dismissed() -> list[dict]:
 
 def forget_dismissed(pr: str) -> None:
     """Drop a dismissal, once it has been put back or is not worth offering."""
-    held = [e for e in _dismissed() if str(e.get("pr")) != str(pr)]
-    with contextlib.suppress(OSError):
-        directory().mkdir(parents=True, exist_ok=True)
-        write_json(_dismissed_path(), held)
+    with _dismissed_lock:
+        held = [e for e in _dismissed() if str(e.get("pr")) != str(pr)]
+        with contextlib.suppress(OSError):
+            directory().mkdir(parents=True, exist_ok=True)
+            write_json(_dismissed_path(), held)
 
 
 # How far back merged cards reach on a board that has never kept any.
@@ -132,6 +138,7 @@ MERGED_SEED_SECONDS = 86400.0
 # How many removed merged cards are remembered. Only the newest merges are listed, so an older
 # removal no longer hides anything.
 MERGED_REMOVED_MAX = 500
+_merged_lock = threading.Lock()
 
 
 def _merged_path() -> Path:
@@ -157,11 +164,12 @@ def merged_cards() -> tuple[float, list[str]]:
 
 def set_merged_removed(pr: str, removed: bool) -> None:
     """Hides a merged pull request's card, or shows it again. Raises `UnreadableState`."""
-    since, held = merged_cards()
-    kept = [n for n in held if n != str(pr)]
-    if removed:
-        kept.insert(0, str(pr))
-    _store_merged({"since": since, "removed": kept[:MERGED_REMOVED_MAX]})
+    with _merged_lock:
+        since, held = merged_cards()
+        kept = [n for n in held if n != str(pr)]
+        if removed:
+            kept.insert(0, str(pr))
+        _store_merged({"since": since, "removed": kept[:MERGED_REMOVED_MAX]})
 
 
 def _store_merged(value: dict) -> None:
