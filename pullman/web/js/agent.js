@@ -94,8 +94,11 @@ function agentFold(events) {
   };
   for (const ev of events) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
-    if (ev.type === "state") m.state = ev.state;
-    else if (ev.type === "turn.end" && t) {
+    if (ev.type === "state") {
+      m.state = ev.state;
+      // A crashed process logs no resolution, and the process that resumes it never asked.
+      if (ev.state === "exited") for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
+    } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
     } else if (ev.type === "message.delta" && t) {
       let it = msgs[ev.item];
