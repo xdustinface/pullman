@@ -42,6 +42,8 @@ const AGENT_SENT_MAX = 320;
 const AGENT_SENT_LINES = 4;
 // A silence of this many seconds between two entries of a turn is written out.
 const AGENT_PAUSE = 240;
+// A finished stretch of work shows this many of its first notes and of its last ones.
+const AGENT_WORK_EDGE = 2;
 // Matched at the start only, so a person quoting the tag mid-sentence is untouched.
 const AGENT_PEER_LEAD = /^\s*Another Claude session sent a message:\s*</;
 const AGENT_PEER = /<(cross-session-message|teammate-message)\b((?:[^>"]|"[^"]*")*)>([\s\S]*?)<\/\1>/g;
@@ -436,8 +438,10 @@ function agentSpan(parts) {
   return at.length ? [Math.min(...at), Math.max(...at)] : [null, null];
 }
 
-/* The work between two reports as one line on the rail: how long it took, what it did,
-   and when. Open, its notes and steps follow as rows of their own. `last` marks a
+/* The work between two reports: one line on the rail saying how long it took, what it
+   did and when, then its notes on cards with the steps after each as small lines. A
+   finished stretch of many notes shows only its first and last few until the reader
+   opens it. A stretch without notes shows only its line until opened. `last` marks a
    stretch that has not ended, which stays open while the turn runs. */
 function agentWorkHTML(parts, t, m, last) {
   const live = t.status === "running";
@@ -445,35 +449,53 @@ function agentWorkHTML(parts, t, m, last) {
   const running = tools.some(tl => [tl, ...tl.sub].some(x => x.status === "running"));
   const working = live && (last || running);
   const key = `${t.id}:w:${parts[0].id}`;
-  const open = agentOpen(key, working);
+  const notes = parts.filter(p => p.t !== "tool");
+  // Hiding a single note behind a row of its own would save nothing.
+  const trims = notes.length > 2 * AGENT_WORK_EDGE + 1;
+  const foldable = !notes.length || trims;
+  const open = foldable && agentOpen(key, working);
   const [from, to] = agentSpan(parts);
   const took = working ? (from != null ? ageSpan(from, "", true) : "") : to > from ? esc(fmtShort(to - from)) : "";
   const until = from == null ? "" : working ? "to now" : fmtClock(to) !== fmtClock(from) ? `to ${fmtClock(to)}` : "";
   const failed = tools.filter(tl => tl.status === "failed").length;
-  const notes = parts.length - tools.length;
-  const did = [agentStepWords(tools), agentCount(notes, "1 note", "# notes")].filter((w, i) => i === 0 || notes).join(", ");
-  const head = `<button class="agworkh" data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}"><span class="chev">›</span>`
-    + `<span class="w">${working ? "Working" : "Worked"}${took ? ` ${took}` : ""}</span>`
+  const did = [agentStepWords(tools), agentCount(notes.length, "1 note", "# notes")].filter((w, i) => i === 0 || notes.length).join(", ");
+  const line = `<span class="w">${working ? "Working" : "Worked"}${took ? ` ${took}` : ""}</span>`
     + `<span class="s">${esc(did)}${failed ? ` · <span class="bad">${failed} failed</span>` : ""}</span>`
-    + `<span class="m">${esc(until)}</span></button>`;
-  const out = [agentRow(`work${open ? " open" : ""}${failed ? " bad" : ""}${working ? " live" : ""}`, "", from, head)];
-  if (open) {
-    let run = [];
-    const flush = end => {
-      if (!run.length) return;
-      const at = run[0].at != null ? run[0].at : run[0].end;
-      out.push(agentRow("sub", "", at, run.length === 1
-        ? agentToolRow(run[0], m, run[0].kind === "agent" && run[0].status === "running")
-        : agentGroup(run, `${t.id}:${run[0].id}`, m, live && last && end)));
-      run = [];
-    };
-    for (const p of parts) {
-      if (p.t === "tool") { run.push(p); continue; }
+    + `<span class="m">${esc(until)}</span>`;
+  const head = foldable
+    ? `<button class="agworkh" data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}"><span class="chev">›</span>${line}</button>`
+    : `<div class="agworkh"><span class="chev"></span>${line}</div>`;
+  const out = [agentRow(`work${open || !foldable ? " open" : ""}${failed ? " bad" : ""}${working ? " live" : ""}`, "", from, head)];
+  if (!notes.length && !open) return out.join("");
+  // Folded, the notes between the first and the last few give way to one row that opens them.
+  const hidden = trims && !open ? new Set(notes.slice(AGENT_WORK_EDGE, -AGENT_WORK_EDGE)) : new Set();
+  // A step belongs with the note before it, so it hides with that note.
+  let skipped = false;
+  const shown = new Set(parts.filter(p => {
+    if (p.t !== "tool") skipped = hidden.has(p);
+    return !skipped;
+  }));
+  const steps = parts.length - shown.size - hidden.size;
+  let run = [];
+  const flush = end => {
+    if (!run.length) return;
+    out.push(agentRow("sub steps", "", null, run.length === 1
+      ? agentToolRow(run[0], m, run[0].kind === "agent" && run[0].status === "running")
+      : agentGroup(run, `${t.id}:${run[0].id}`, m, live && last && end)));
+    run = [];
+  };
+  for (const p of parts) {
+    if (p === notes[AGENT_WORK_EDGE] && hidden.size) {
       flush(false);
-      out.push(agentRow("sub", "", p.at, `<div class="agnote">${linkPaths(mdInline(p.text.trim()))}</div>`));
+      out.push(agentRow("sub rest", "", null, `<button class="agmore" data-agact="fold" data-key="${esc(key)}" data-open="0">`
+        + `Show ${hidden.size} more notes${steps ? `<span> · ${agentCount(steps, "1 step", "# steps")}</span>` : ""}</button>`));
     }
-    flush(true);
+    if (!shown.has(p)) continue;
+    if (p.t === "tool") { run.push(p); continue; }
+    flush(false);
+    out.push(agentRow("sub said", "", p.at, `<div class="agnote">${linkPaths(mdInline(p.text.trim()))}</div>`));
   }
+  flush(true);
   return out.join("");
 }
 

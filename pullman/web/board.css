@@ -1036,6 +1036,9 @@ button { font: inherit; color: inherit; }
 .agrow.sub { --y: 3px; --lh: 20px; }
 .agrow.sub > .rail i { width: 6px; height: 1px; margin: calc((var(--lh) - 1px) / 2) 0 0 6px; border-radius: 0; background: var(--line2); box-shadow: none; }
 .agrow.sub > .body { padding: 0 0 4px 22px; }
+.agrow.sub.said > .body { padding-left: 0; }
+.agrow.sub.steps { --y: 1px; --lh: 18px; }
+.agrow.sub.steps > .body { padding-bottom: 2px; }
 .agrow.sub:not(:has(+ .agrow.sub)) > .body { padding-bottom: 14px; }
 /* A line beside the rail that is no entry: a pause, a request, a notice. */
 .agrow.aside > .rail::before { top: 0; bottom: 0; }
@@ -1068,8 +1071,11 @@ button { font: inherit; color: inherit; }
 .agview .am.live > :last-child::after { content: ""; display: inline-block; width: 7px; height: 14px; margin-left: 2px; vertical-align: -2px;
   background: var(--accent); opacity: .7; animation: agcaret 1s steps(2) infinite; }
 @keyframes agcaret { 50% { opacity: 0; } }
-/* A report: what the agent said to the reader, set at reading size. */
-.agrep .am { font-size: 14px; line-height: 22px; }
+/* A report: what the agent said to the reader, set at reading size on a card like a
+   note's, with a firmer edge. */
+.agrow.rep { --y: 8px; }
+.agrep { padding: 9px 12px; background: color-mix(in srgb, var(--ink) 4%, var(--surf)); border: 1px solid var(--line2); border-radius: var(--r); }
+.agrep .am { font-size: 14px; line-height: 22px; color: var(--ink); }
 .agrep .am p, .agrep .am ul { margin-bottom: 9px; }
 .agrep .am > :last-child { margin-bottom: 0; }
 .agrep .am li + li { margin-top: 3px; }
@@ -1078,11 +1084,21 @@ button { font: inherit; color: inherit; }
 .agworkh { display: grid; grid-template-columns: 12px auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline; width: calc(100% + 12px); margin: 0 -6px; padding: 7px 6px;
   border: 0; border-radius: var(--r-sm); background: none; cursor: pointer; text-align: left; font: inherit; line-height: 18px; color: var(--mut); }
 .agworkh:hover { background: var(--surf2); }
+div.agworkh { cursor: default; }
+div.agworkh:hover { background: none; }
 .agworkh .w { font-size: 11.5px; font-weight: 600; color: var(--ink2); white-space: nowrap; }
 .agworkh .s { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agworkh .s .bad { color: var(--bad); }
 .agworkh .m { font-family: var(--mono); font-size: 10.5px; color: var(--faint); white-space: nowrap; }
-.agnote { padding: 3px 6px; font-size: 12.5px; line-height: 20px; color: var(--ink2); }
+.agnote { padding: 7px 12px; font-size: 13.5px; line-height: 21px; color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 4%, var(--surf)); border: 1px solid var(--line); border-radius: var(--r); }
+/* The steps after a note, kept small so the notes carry the reading. */
+.agrow.sub.steps > .body > .grp > .grph, .agrow.sub.steps > .body > .tl > .tlh { padding: 1px 6px; font-size: 11px; color: var(--faint); }
+.agrow.sub.steps > .body > .tl > .tlh .t { font-size: 10.5px; color: var(--faint); }
+.agmore { display: inline-flex; gap: 0; padding: 3px 8px; margin-left: -8px; border: 0; border-radius: var(--r-sm); background: none;
+  font: inherit; font-size: 12px; color: var(--accent); cursor: pointer; }
+.agmore:hover { background: var(--accent-wash); }
+.agmore span { color: var(--faint); white-space: pre; }
 .agquiet { font-size: 11.5px; color: var(--faint); display: flex; align-items: center; gap: 8px; padding: 2px 6px; }
 .agquiet.warn, .agquiet.warning { color: var(--warn); }
 .agquiet.error { color: var(--bad); }

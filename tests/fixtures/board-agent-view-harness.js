@@ -134,7 +134,8 @@ agentEvents([
   E("turn.end", { turn: "b", status: "interrupted" }),
 ]);
 check("an interrupted turn says so on its line", open().includes('<span class="got">Interrupted.</span>'), open());
-check("the work folds once the turn ends", /data-key="b:w:mb" data-open="0"/.test(open()) && !open().includes('class="tlh"'), open());
+check("once the turn ends its notes stay in sight and the live run of steps folds", text(open()).includes("On it.")
+  && text(open()).includes("Between.") && /data-key="b:b5" data-open="0"/.test(open()) && !text(open()).includes("rust backoff"), open());
 agentEvents([
   E("turn.start", { turn: "c" }),
   E("message", { turn: "c", item: "uc", role: "user", text: "Third" }),
@@ -177,21 +178,21 @@ check("a message past the note length, one with a line break and one before your
   && text(open()).includes("Two lines. Second.") && text(open()).includes("Before your message."), text(open()));
 check("a report reads beside the agent's name and its time", text(open()).includes(`Claude ${fmtClock(3300)} ${longest}y`), text(open()));
 check("the work between two reports is one line: how long, what it did, how many notes and failures, and when",
-  text(open()).includes(`${fmtClock(3000)} › Worked 4m Ran 3 commands, 2 notes · 1 failed to ${fmtClock(3260)}`), text(open()));
+  text(open()).includes(`${fmtClock(3000)} Worked 4m Ran 3 commands, 2 notes · 1 failed to ${fmtClock(3260)}`), text(open()));
 check("work without a note names only its steps",
   text(open()).includes(`${fmtClock(3400)} › Worked 1m Ran a command to ${fmtClock(3460)}`), text(open()));
-check("earlier work is folded while the turn runs", stretch("n1")[1] === "0" && stretch("s4")[1] === "0"
-  && !text(open()).includes("make a") && !open().includes("Reading"), text(open()));
-check("the last work of a running turn is open, with its note and its step",
-  stretch("n3")[1] === "1" && /class="agnote"[^]*Asking first\./.test(open()) && text(open()).includes("git push needs approval")
+check("work with a few notes keeps them in sight and has nothing to fold", !stretch("n1") && !stretch("n3")
+  && (open().match(/<div class="agworkh">/g) || []).length === 2 && open().includes("Reading"), text(open()));
+check("work without a note folds to its line", stretch("s4")[1] === "0" && !text(open()).includes("make d"), text(open()));
+check("the last work of a running turn shows its note and its step",
+  /class="agnote"[^]*Asking first\./.test(open()) && text(open()).includes("git push needs approval")
   && text(open()).includes(`Working ${fmtShort(now() - 3720)}`), text(open()));
-check("your message while it works stays outside the fold", /class="um steer"[^]*And this[^]*data-key="w:w:n3"/.test(open()), open());
-agentAct("fold", { key: "w:w:n1", open: "0" });
-const sub = (at, body) => `<div class="agrow sub"><span class="at"><span><span class="mono">${fmtClock(at)}</span></span></span>`
+check("your message while it works stays outside the work", /class="um steer"[^]*And this[^]*Asking first/.test(open()), open());
+const row = (kind, at, body) => `<div class="agrow sub ${kind}"><span class="at"><span>${at == null ? "" : `<span class="mono">${fmtClock(at)}</span>`}</span></span>`
   + `<span class="rail"><span><i></i></span></span><div class="body">${body}`;
-check("opened work puts its notes and its steps on the rail with their times, a message without words left out",
-  open().includes(sub(3000, '<div class="agnote">Reading &lt;b&gt;first&lt;/b&gt;.</div>')) && open().includes(sub(3010, '<div class="tl k-command">'))
-  && open().includes(sub(3110, '<div class="grp">')) && text(open()).includes(`Ran make a 1m 00s › ${fmtClock(3100)} ${longest} ${fmtClock(3110)} Ran 2 commands`)
+check("notes sit on the rail with their times and the steps under them without, a message without words left out",
+  open().includes(row("said", 3000, '<div class="agnote">Reading &lt;b&gt;first&lt;/b&gt;.</div>')) && open().includes(row("steps", null, '<div class="tl k-command">'))
+  && open().includes(row("steps", null, '<div class="grp">')) && text(open()).includes(`Ran make a 1m 00s › ${fmtClock(3100)} ${longest} Ran 2 commands`)
   && (open().match(/class="agnote"/g) || []).length === 3, open());
 const rows = kind => (open().match(new RegExp(`class="agrow ${kind}"`, "g")) || []).length;
 check("every entry of the turn is a row on the rail, marked by who it is from",
@@ -199,19 +200,17 @@ check("every entry of the turn is a row on the rail, marked by who it is from",
   && rows("aside ") === 1, open());
 check("no pause is written between entries less than four minutes apart", !/class="agrow aside gap/.test(open()), open());
 check("the turn's markup carries no inline handler", !/\son\w+=/.test(open()), open());
-agentAct("fold", { key: "w:w:n3", open: "1" });
+agentAct("fold", { key: "w:w:s4", open: "0" });
 agentEvents([
   E("approval.resolved", { request: "rw", decision: "accept", at: 3740 }),
   E("tool.end", { turn: "w", item: "s6", kind: "command", title: "git push", cwd: "/w", status: "completed", exit_code: 0, at: 3750 }),
   ...step("w", "s7", "make f", 3760),
 ]);
-check("work the reader closed stays closed as it goes on", stretch("n3")[1] === "0", open());
-agentAct("fold", { key: "w:w:n3", open: "0" });
 check("a settled approval leaves the work in one piece", text(open()).includes("Ran 2 commands, 1 note")
   && !text(open()).includes("Asked git push"), text(open()));
 agentEvents([said("w", "r4", "Done.", 3900), E("turn.end", { turn: "w", status: "completed", at: 3900 }), E("state", { state: "idle" })]);
 check("a turn's last message is a report however short", reports(open()) === 4 && text(open()).includes(`Claude ${fmtClock(3900)} Done.`), text(open()));
-check("the work of a finished turn keeps how the reader left it", stretch("n1")[1] === "1" && stretch("n3")[1] === "1" && stretch("s4")[1] === "0", open());
+check("the work of a finished turn keeps how the reader left it", stretch("s4")[1] === "1" && stretch("s5")[1] === "0", open());
 
 SEQ = 0;
 v = mount("codex", [
@@ -250,7 +249,39 @@ v = mount("claude", [
 check("work above a short line it may still use as a note stays open", stretch("s1")[1] === "1"
   && text(open()).includes(`Working ${fmtShort(now() - 7010)}`) && text(open()).includes("make a"), text(open()));
 agentEvents([said("w", "n1", "Next I check b.", 7100)]);
-check("and stays open once that line is whole", stretch("s1")[1] === "1" && text(open()).includes("Working"), text(open()));
+check("and shows its step once that line is whole", text(open()).includes("make a") && text(open()).includes("Next I check b.")
+  && text(open()).includes("Working"), text(open()));
+
+SEQ = 0;
+const noted = n => Array.from({ length: n }, (_, i) => [said("w", `p${i}`, `Note ${i}.`, 8000 + i * 100),
+  ...step("w", `q${i}`, `make ${i}`, 8010 + i * 100)]).flat();
+const has = (...words) => words.every(w => text(open()).includes(w));
+v = mount("claude", [
+  E("state", { state: "working" }),
+  E("turn.start", { turn: "w", at: 8000 }),
+  E("message", { turn: "w", item: "uw", role: "user", text: "Go", at: 8000 }),
+  ...noted(7),
+]);
+check("running work of many notes shows them all", stretch("p0")[1] === "1" && has("Note 0.", "Note 3.", "Note 6."), text(open()));
+agentAct("fold", { key: "w:w:p0", open: "1" });
+check("closed, it keeps its first two and last two notes with the steps after each, and one row for the rest",
+  has("Note 0.", "Note 1.", "Note 5.", "Note 6.") && !has("Note 2.") && !has("Note 3.") && !has("Note 4.") && !has("make 2")
+  && /Note 1\.[^]*make 1[^]*Show 3 more notes · 3 steps[^]*Note 5\./.test(text(open())), text(open()));
+agentEvents(step("w", "q7", "make 7", 8800));
+check("work the reader closed stays closed as it goes on", stretch("p0")[1] === "0" && has("Show 3 more notes · 3 steps"), text(open()));
+agentAct("fold", { key: "w:w:p0", open: "0" });
+check("the row opens every note", stretch("p0")[1] === "1" && has("Note 2.", "Note 3.", "Note 4.") && !has("more notes"), text(open()));
+agentEvents([E("turn.end", { turn: "w", status: "completed", at: 9000 }), E("state", { state: "idle" })]);
+check("and the work stays open once the turn ends", stretch("p0")[1] === "1", text(open()));
+SEQ = 0;
+v = mount("claude", [E("turn.start", { turn: "w", at: 8000 }), E("message", { turn: "w", item: "uw", role: "user", text: "Go", at: 8000 }),
+  ...noted(6), E("turn.end", { turn: "w", status: "completed", at: 9000 })]);
+check("finished work of many notes starts closed", stretch("p0")[1] === "0" && has("Show 2 more notes · 2 steps"), text(open()));
+SEQ = 0;
+v = mount("claude", [E("turn.start", { turn: "w", at: 8000 }), E("message", { turn: "w", item: "uw", role: "user", text: "Go", at: 8000 }),
+  ...noted(5), E("turn.end", { turn: "w", status: "completed", at: 9000 })]);
+check("five notes show in full, since hiding one would save nothing", !stretch("p0") && has("Note 0.", "Note 2.", "Note 4.")
+  && !has("more notes"), text(open()));
 
 // --- messages sent to the agent --------------------------------------------------
 const peer = (name, words, tag = "cross-session-message", attr = "from-name") => `Another Claude session sent a message:\n`
