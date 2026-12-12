@@ -616,6 +616,7 @@ listed = types.SimpleNamespace(value=[{'number': 700}, {'number': 701}])
 class Board:
     pull = server.Board.pull
     kept_merged = server.Board.kept_merged
+    listed_merged = server.Board.listed_merged
     cache = types.SimpleNamespace(peek=lambda key: listed if key == 'merged' else None)
     def snapshot(self):
         states = {700: 'MERGED', 701: 'MERGED', 702: 'MERGED', 703: 'CLOSED'}
@@ -1343,6 +1344,7 @@ class Board:
     pull = server.Board.pull
     def snapshot(self): return {'pulls': [], 'worktrees': []}
     def forget_sessions(self): pass
+    def listed_merged(self, n): return False
 replies = []
 handler = types.SimpleNamespace(server=types.SimpleNamespace(board=Board(), drivers=server.drivers.Drivers()))
 handler._RESTORE_ACTIONS = server.BoardHandler._RESTORE_ACTIONS
@@ -1379,6 +1381,14 @@ server.session_action = lambda root, payload, cwd=None, **_: opened.append(paylo
 server.BoardHandler._restore_pr(handler, {'pr': '601'})
 print('reopened', opened)
 
+# A merged card GitHub cannot answer for is still known from the merged list.
+Board.github = types.SimpleNamespace(lookup=lambda n: None)
+Board.listed_merged = lambda self, n: n == '602'
+workflow.remember_dismissed('602', 'listed merge', [], 'fix/listed')
+opened.clear()
+server.BoardHandler._restore_pr(handler, {'pr': '602'})
+print('listed', opened, replies[-1]['message'])
+
 # A folder that is already there is used as it is, never emptied.
 kept = pathlib.Path('$WORK/h5/kept'); kept.mkdir(); (kept / 'note.txt').write_text('mine')
 cid2 = 'kept-cid'
@@ -1396,6 +1406,7 @@ expect "hidden True ['600']" "removing a merged card hides it and files it in th
 expect "shown [] [] [] #600 is back" "putting back a merged card with no sessions shows it again and opens nothing"
 expect "swept [(['converge'], 'fix/swept')]" "removing a merged card after its sessions were swept keeps them in the trash"
 expect "reopened ['reopen-converge']" "and putting it back reopens the swept sessions"
+expect "listed [] #602 is back" "a merged card GitHub cannot answer for is shown again from the merged list, with no session opened"
 expect "kept True mine" "a folder already on disk is used as it is, never emptied"
 expect "nothing None" "a pull request with no remembered conversation gets no folder"
 

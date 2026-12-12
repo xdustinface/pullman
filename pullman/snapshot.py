@@ -957,9 +957,12 @@ class Board:
             removed = workflow.merged_cards()[1]
         except UnreadableState:
             return False
+        return self.listed_merged(number) and str(number) not in removed
+
+    def listed_merged(self, number: str) -> bool:
+        """Whether the last list of merged pull requests holds `number`, removed or not."""
         entry = self.cache.peek("merged")
-        listed = {str(raw.get("number")) for raw in (entry and entry.value) or []}
-        return str(number) in listed and str(number) not in removed
+        return str(number) in {str(raw.get("number")) for raw in (entry and entry.value) or []}
 
     def _held_pull(self, number: str) -> dict:
         """Returns a session-held pull request's fields, or raises so the next poll asks again."""

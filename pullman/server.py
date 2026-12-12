@@ -881,7 +881,12 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _merged(board, number: str) -> bool:
-        """Whether GitHub says this pull request is merged. False when it cannot say."""
+        """Whether the merged list or GitHub says this pull request is merged.
+
+        False when neither can say.
+        """
+        if board.listed_merged(number):
+            return True
         raw = board.github.lookup(number) if board.github is not None else None
         return str((raw or {}).get("state") or "").upper() == "MERGED"
 
