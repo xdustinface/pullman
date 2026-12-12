@@ -827,7 +827,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             raise ActionError(f"#{number} is not in the list of removed pull requests", 404)
 
         board = self.server.board
-        if not entry.get("kinds") and self._merged(board, number):
+        if not entry.get("kinds") and board.listed_merged(number):
             workflow.set_merged_removed(number, False)
             workflow.forget_dismissed(number)
             board.forget_sessions()
@@ -881,17 +881,6 @@ class BoardHandler(BaseHTTPRequestHandler):
                 f"{recreated} without the branch's code"
             )
         self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is back{note}"})
-
-    @staticmethod
-    def _merged(board, number: str) -> bool:
-        """Whether the merged list or GitHub says this pull request is merged.
-
-        False when neither can say.
-        """
-        if board.listed_merged(number):
-            return True
-        raw = board.github.lookup(number) if board.github is not None else None
-        return str((raw or {}).get("state") or "").upper() == "MERGED"
 
     @staticmethod
     def _recreate_conversation_folder(number: str, entry: dict) -> Path | None:

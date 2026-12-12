@@ -1363,8 +1363,7 @@ class Engine:
     def live(self): return []
     def kill(self, name): opened.append(('killed', name))
 server.backends.current = lambda: Engine()
-Board.github = types.SimpleNamespace(lookup=lambda n: {'state': 'MERGED'})
-handler._merged = server.BoardHandler._merged
+Board.listed_merged = lambda self, n: n == '600'
 opened.clear()
 server.BoardHandler._dismiss(handler, {'pr': '600', 'title': 'merged without sessions'})
 print('hidden', workflow.merged_cards()[1] == ['600'], [e['pr'] for e in workflow.recently_dismissed()])
@@ -1381,13 +1380,12 @@ server.session_action = lambda root, payload, cwd=None, **_: opened.append(paylo
 server.BoardHandler._restore_pr(handler, {'pr': '601'})
 print('reopened', opened)
 
-# A merged card GitHub cannot answer for is still known from the merged list.
-Board.github = types.SimpleNamespace(lookup=lambda n: None)
-Board.listed_merged = lambda self, n: n == '602'
-workflow.remember_dismissed('602', 'listed merge', [], 'fix/listed')
+# A merged pull request outside the merged list draws no card, so it reopens a session.
+Board.github = types.SimpleNamespace(lookup=lambda n: {'state': 'MERGED'})
+workflow.remember_dismissed('602', 'old merge', [], '')
 opened.clear()
 server.BoardHandler._restore_pr(handler, {'pr': '602'})
-print('listed', opened, replies[-1]['message'])
+print('unlisted', opened, [e['pr'] for e in workflow.recently_dismissed() if e['pr'] == '602'])
 
 # A folder that is already there is used as it is, never emptied.
 kept = pathlib.Path('$WORK/h5/kept'); kept.mkdir(); (kept / 'note.txt').write_text('mine')
@@ -1406,7 +1404,7 @@ expect "hidden True ['600']" "removing a merged card hides it and files it in th
 expect "shown [] [] [] #600 is back" "putting back a merged card with no sessions shows it again and opens nothing"
 expect "swept [(['converge'], 'fix/swept')]" "removing a merged card after its sessions were swept keeps them in the trash"
 expect "reopened ['reopen-converge']" "and putting it back reopens the swept sessions"
-expect "listed [] #602 is back" "a merged card GitHub cannot answer for is shown again from the merged list, with no session opened"
+expect "unlisted ['open'] []" "a merged pull request the merged list does not hold reopens its main session, so its card is drawn"
 expect "kept True mine" "a folder already on disk is used as it is, never emptied"
 expect "nothing None" "a pull request with no remembered conversation gets no folder"
 
