@@ -559,6 +559,12 @@ agentEvents([E("turn.end", { turn: "s1", status: "completed" }), E("state", { st
 agentSubmit("no echo");
 agentEvents([E("turn.start", { turn: "s2" }), E("turn.end", { turn: "s2", status: "completed" }), E("state", { state: "idle" })]);
 check("a turn that ends without the echo drops the stand-in", !v.sent && !v.m.turns[2].prompt, v.m.turns);
+agentSubmit("first");
+agentSubmit("second");
+check("a second message sent before the turn starts leaves the first as the prompt",
+  v.sent.text === "first" && v.m.turns.length === 4 && v.m.turns[3].prompt.text === "first", v.m.turns);
+agentEvents([E("turn.start", { turn: "s3" }), E("message", { turn: "s3", item: "us3", role: "user", text: "first" }),
+  E("turn.end", { turn: "s3", status: "completed" }), E("state", { state: "idle" })]);
 sent.length = 0;
 agentSubmit("   ");
 check("an empty message sends nothing", !sent.length, sent);

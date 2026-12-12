@@ -1164,8 +1164,12 @@ function agentSubmit(text) {
     if (v.agent !== "codex") v.queued.push(text);
     agentCommand({ command: "steer", text });
   } else {
-    v.sent = { text, at: Date.now() / 1000, after: v.m.turns.length };
-    v.m = agentFold(v.events, v.sent);
+    // A later message sent before the first one's turn starts would take that turn, so the
+    // first one keeps standing in until its echo or turn end.
+    if (!v.sent) {
+      v.sent = { text, at: Date.now() / 1000, after: v.m.turns.length };
+      v.m = agentFold(v.events, v.sent);
+    }
     agentCommand({ command: "send", text });
   }
   agentRender();
