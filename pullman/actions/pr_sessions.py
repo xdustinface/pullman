@@ -555,14 +555,18 @@ def dismiss_sessions(
     """Ends a merged or closed pull request's sessions and files it in the trash.
 
     Ends `held`, or every live session of the pull request when None. Returns the names ended.
-    The kinds are recorded before the kill, so a restore can reopen them. Raises
+    The kinds are recorded before the kill, so a restore can reopen them. With nothing to end,
+    the trash entry already filed for the pull request keeps its kinds and branch. Raises
     `UnreadableState` before ending anything when the trash cannot be read.
     """
     if held is None:
         held = [s for s in live_sessions(engine, drivers) if s.pr == number]
-    workflow.remember_dismissed(
-        number, title, [s.kind for s in held if s.kind in RESUMABLE_KINDS], branch=branch
-    )
+    kinds = [s.kind for s in held if s.kind in RESUMABLE_KINDS]
+    if not held:
+        filed = next((e for e in workflow.recently_dismissed() if str(e.get("pr")) == number), {})
+        kinds = list(filed.get("kinds") or [])
+        branch = branch or filed.get("branch")
+    workflow.remember_dismissed(number, title, kinds, branch=branch)
     for sess in held:
         end_session(engine, sess.name, drivers)
     return [s.name for s in held]

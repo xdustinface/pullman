@@ -1332,6 +1332,16 @@ print('hidden', workflow.merged_cards()[1] == ['600'], [e['pr'] for e in workflo
 server.BoardHandler._restore_pr(handler, {'pr': '600'})
 print('shown', opened, workflow.merged_cards()[1], workflow.recently_dismissed(), replies[-1]['message'])
 
+# Removing a merged card whose sessions the sweeper already ended keeps them in the trash.
+swept = types.SimpleNamespace(name='pr-601-converge', kind='converge', pr='601')
+server.dismiss_sessions(Engine(), '601', 'swept fix', 'fix/swept', held=[swept])
+server.BoardHandler._dismiss(handler, {'pr': '601', 'title': 'swept fix'})
+print('swept', [(e['kinds'], e['branch']) for e in workflow.recently_dismissed() if e['pr'] == '601'])
+opened.clear()
+server.session_action = lambda root, payload, cwd=None, **_: opened.append(payload['action'])
+server.BoardHandler._restore_pr(handler, {'pr': '601'})
+print('reopened', opened)
+
 # A folder that is already there is used as it is, never emptied.
 kept = pathlib.Path('$WORK/h5/kept'); kept.mkdir(); (kept / 'note.txt').write_text('mine')
 cid2 = 'kept-cid'
@@ -1347,6 +1357,8 @@ expect "restored True True True" "a merged pull request whose worktree is gone c
 expect "told True True" "the board says the code is not there, and the card leaves the removed list"
 expect "hidden True ['600']" "removing a merged card hides it and files it in the trash"
 expect "shown [] [] [] #600 is back" "putting back a merged card with no sessions shows it again and opens nothing"
+expect "swept [(['converge'], 'fix/swept')]" "removing a merged card after its sessions were swept keeps them in the trash"
+expect "reopened ['reopen-converge']" "and putting it back reopens the swept sessions"
 expect "kept True mine" "a folder already on disk is used as it is, never emptied"
 expect "nothing None" "a pull request with no remembered conversation gets no folder"
 
