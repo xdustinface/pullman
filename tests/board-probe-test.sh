@@ -117,6 +117,19 @@ for answer in ("missing", None):
         print("raised", answer, False)
     except RuntimeError:
         print("raised", answer, True)
+
+# A check-run read that fails after the open list changed leaves that change for the next probe.
+ANSWERS[OPEN] = ('W/"h"', [rest(5)])
+g.probe([pull(5)])
+ANSWERS[OPEN] = ('W/"i"', [rest(5), rest(6, "someone")])
+board = [pull(5, running)]
+try:
+    g.probe(board)
+    print("failed-late", False)
+except RuntimeError:
+    print("failed-late", True)
+ANSWERS[checks("s5")] = ('W/"c5"', {"check_runs": [{"status": "in_progress"}]})
+print("kept-news", g.probe(board))
 PYSRC
 )
 expect() {
@@ -140,6 +153,8 @@ expect "registered True" "a check run GitHub lists while the board shows none is
 expect "capped True True False" "only the newest pull requests have their check runs asked for"
 expect "raised missing True" "an error status raises rather than reading as no news"
 expect "raised None True" "so does no answer at all, as when gh is signed out"
+expect "failed-late True" "a check-run read that fails raises"
+expect "kept-news True" "and the open-list change the same probe saw is still news on the next one"
 
 section "the board reads the open list again when it predates the news"
 

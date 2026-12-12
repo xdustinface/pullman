@@ -267,16 +267,22 @@ class GitHubPRProvider:
         watched = self._unsettled(pulls)
         keep = {open_path} | {self._checks_path(sha) for sha in watched}
         self._etags = {path: held for path, held in self._etags.items() if path in keep}
-        changed, rows = self._conditional(open_path)
-        mismatched = set()
-        if isinstance(rows, list) and self._lists_differ(rows, pulls):
-            mismatched.add("open")
-        for sha, rollup in watched.items():
-            moved, payload = self._conditional(self._checks_path(sha))
-            changed = changed or moved
-            runs = payload.get("check_runs") if isinstance(payload, dict) else None
-            if isinstance(runs, list) and checks_differ(runs, rollup):
-                mismatched.add(sha)
+        # A failed probe keeps the old ETags, so the next probe sees the same change again.
+        before = dict(self._etags)
+        try:
+            changed, rows = self._conditional(open_path)
+            mismatched = set()
+            if isinstance(rows, list) and self._lists_differ(rows, pulls):
+                mismatched.add("open")
+            for sha, rollup in watched.items():
+                moved, payload = self._conditional(self._checks_path(sha))
+                changed = changed or moved
+                runs = payload.get("check_runs") if isinstance(payload, dict) else None
+                if isinstance(runs, list) and checks_differ(runs, rollup):
+                    mismatched.add(sha)
+        except BaseException:
+            self._etags = before
+            raise
         self._retries = {key: self._retries.get(key, 0) + 1 for key in mismatched}
         return changed or any(count <= PROBE_RETRIES for count in self._retries.values())
 
