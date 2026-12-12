@@ -92,6 +92,7 @@ Open pull requests, read with `gh`, and the merge queue. Leave it out for a repo
 | `verdict` | see below | Where a pull request's verdict comes from: `"checks"`, `"artifacts"` or `"none"` |
 | `required_checks` | every check | With `verdict = "checks"`, only these checks have to pass |
 | `cache_seconds` | `120` | How long a `gh pr list` reading is served before a background refresh |
+| `probe_seconds` | `5` | How often to ask GitHub whether the open list or a running check changed. A "not modified" answer costs no rate limit, and a change refreshes the reading at once. `0` leaves the reading to `cache_seconds` |
 | `stale_days` | `30` | A pull request that has not moved in this many days is stale |
 | `behind_warn` | `25` | A gate that passed this many commits behind trunk needs a fresh run |
 | `limit` | `100` | How many open pull requests to ask for |

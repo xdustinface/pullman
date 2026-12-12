@@ -24,7 +24,7 @@ Review is not the same as ready to merge. A draft, a stacked pull request, a con
 
 ## Why does the merge queue say its reading is minutes old?
 
-`gh pr list` takes seconds, so the board refreshes it in the background every `[github] cache_seconds` and serves the last reading with its age. When a refresh fails, the merge queue keeps the last good reading and shows why it is stale. The Refresh button asks for a new reading now.
+`gh pr list` takes seconds, so the board refreshes it in the background every `[github] cache_seconds` and serves the last reading with its age. When a refresh fails, the merge queue keeps the last good reading and shows why it is stale. Every `[github] probe_seconds` it also asks GitHub whether anything changed, which costs no rate limit when nothing did, so a new pull request, a push or a finished check shows within seconds. The Refresh button asks for a new reading now.
 
 ## What happens to my sessions when I stop the board?
 

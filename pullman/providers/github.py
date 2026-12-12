@@ -34,6 +34,14 @@ SEARCH_QUERY_MIN = 3
 SEARCH_QUERY_MAX = 120
 SEARCH_TTL_SECONDS = 120
 CLOSED_PAGE = 20
+# The open list's REST page, GitHub's largest.
+PROBE_PAGE = 100
+# Open pull requests whose check runs are probed each time, newest first.
+PROBE_CHECKS_MAX = 8
+# A mismatch that outlasts this many probes is left to `cache_seconds`. GitHub search,
+# which `gh pr list --author` reads, can take a while to list a new pull request.
+PROBE_RETRIES = 24
+HEADER_END = re.compile(r"\r?\n\r?\n")
 # The search qualifier for each filter the closed list offers.
 CLOSED_FILTERS = {"all": "", "merged": " is:merged", "closed": " is:unmerged"}
 # GitHub search cannot sort by closing time, so the latest touched come first.
@@ -79,6 +87,10 @@ class GitHubPRProvider:
         self._searches: dict[str, tuple[float, list | dict]] = {}
         # The login `gh` posts as, so the board acts only on the viewer's own pull requests.
         self.viewer: str | None = None
+        # Each probed REST path's last ETag and body.
+        self._etags: dict[str, tuple[str, object]] = {}
+        # How many probes in a row each mismatch has forced a re-read for.
+        self._retries: dict[str, int] = {}
 
     def search(self, query: str) -> list[dict]:
         """Returns issues and pull requests in any state matching free text, newest first.
@@ -243,6 +255,107 @@ class GitHubPRProvider:
             return None
         return login or None
 
+    def probe(self, pulls: list[dict]) -> bool:
+        """Whether GitHub holds news the open list `pulls` lacks, asked without rate limit.
+
+        Each REST read sends its last ETag, and GitHub's "not modified" answer is free.
+        A changed open list or check-run list is news. So is an open list or a check
+        result that `pulls` contradicts, for up to PROBE_RETRIES probes in a row.
+        Raises RuntimeError when GitHub cannot be asked.
+        """
+        open_path = f"repos/{self.cfg.repo}/pulls?state=open&per_page={PROBE_PAGE}"
+        watched = self._unsettled(pulls)
+        keep = {open_path} | {self._checks_path(sha) for sha in watched}
+        self._etags = {path: held for path, held in self._etags.items() if path in keep}
+        changed, rows = self._conditional(open_path)
+        mismatched = set()
+        if isinstance(rows, list) and self._lists_differ(rows, pulls):
+            mismatched.add("open")
+        for sha, rollup in watched.items():
+            moved, payload = self._conditional(self._checks_path(sha))
+            changed = changed or moved
+            runs = payload.get("check_runs") if isinstance(payload, dict) else None
+            if isinstance(runs, list) and checks_differ(runs, rollup):
+                mismatched.add(sha)
+        self._retries = {key: self._retries.get(key, 0) + 1 for key in mismatched}
+        return changed or any(count <= PROBE_RETRIES for count in self._retries.values())
+
+    def _checks_path(self, sha: str) -> str:
+        return f"repos/{self.cfg.repo}/commits/{sha}/check-runs?per_page={PROBE_PAGE}"
+
+    def _conditional(self, path: str) -> tuple[bool, object]:
+        """Returns whether `path` changed since it was last read, and its body.
+
+        The first read of a path is not a change, since there is nothing to compare.
+        """
+        held = self._etags.get(path)
+        header = ["-H", f"If-None-Match: {held[0]}"] if held else []
+        # `gh` exits 1 on a 304, so the answer is read from its status line.
+        raw = run(["gh", "api", "-i", *header, path], timeout=30, check=False)
+        parts = HEADER_END.split(raw, maxsplit=1)
+        lines = parts[0].splitlines()
+        status = lines[0].split()[1] if lines and len(lines[0].split()) > 1 else ""
+        if held and status == "304":
+            return False, held[1]
+        if status != "200":
+            raise RuntimeError(f"GitHub answered {path} with {status or 'nothing'}")
+        try:
+            body = json.loads(parts[1]) if len(parts) > 1 else None
+        except ValueError as exc:
+            raise RuntimeError(f"GitHub answered {path} with something not JSON") from exc
+        etag = next(
+            (line.split(":", 1)[1].strip() for line in lines if line.lower().startswith("etag:")),
+            "",
+        )
+        if etag:
+            self._etags[path] = (etag, body)
+        else:
+            self._etags.pop(path, None)
+        return held is not None and held[1] != body, body
+
+    def _lists_differ(self, rows: list, pulls: list[dict]) -> bool:
+        """Whether the REST open list holds other pull requests than `pulls`.
+
+        Unknowable when either list may be cut short, or when `author` cannot be matched.
+        """
+        if len(rows) >= PROBE_PAGE or len(pulls) >= self.cfg.limit:
+            return False
+        author = self.cfg.author
+        if author == "@me":
+            author = self.viewer
+            if author is None:
+                return False
+        wanted = (author or "").removeprefix("app/")
+        listed = {
+            row.get("number")
+            for row in rows
+            if isinstance(row, dict)
+            and (
+                not wanted
+                or str((row.get("user") or {}).get("login") or "").removesuffix("[bot]") == wanted
+            )
+        }
+        return listed != {pull.get("number") for pull in pulls}
+
+    @staticmethod
+    def _unsettled(pulls: list[dict]) -> dict[str, list]:
+        """Returns the head commits whose checks can still change, with each one's rollup.
+
+        Those are the newest PROBE_CHECKS_MAX pull requests with a check still running
+        or none reported yet.
+        """
+        out: dict[str, list] = {}
+        for pull in sorted(pulls, key=lambda p: -(p.get("number") or 0)):
+            sha = pull.get("headRefOid")
+            rollup = latest_checks(pull.get("statusCheckRollup") or [])
+            if not sha or not isinstance(rollup, list):
+                continue
+            if not rollup or any(check_state(c) == "running" for c in rollup):
+                out[sha] = rollup
+            if len(out) >= PROBE_CHECKS_MAX:
+                break
+        return out
+
     def lookup(self, number: str) -> dict | None:
         """Returns one pull request by number, for pulls outside the open list.
 
@@ -384,6 +497,21 @@ def run_id(check: dict) -> int | None:
     """Returns the Actions workflow run a check belongs to, read from its log link."""
     match = RUN_ID.search(str(check.get("detailsUrl") or ""))
     return int(match.group(1)) if match else None
+
+
+def checks_differ(runs: list, rollup: list) -> bool:
+    """Whether a commit's REST check runs show a result its rollup lacks.
+
+    That is a run reported while the rollup holds none, or every run finished
+    while the rollup still shows one running.
+    """
+    runs = [r for r in runs if isinstance(r, dict)]
+    if not runs:
+        return False
+    if not rollup:
+        return True
+    finished = all(str(r.get("status") or "").lower() == "completed" for r in runs)
+    return finished and any(check_state(c) == "running" for c in rollup)
 
 
 def latest_checks(rollup: object) -> object:

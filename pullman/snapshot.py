@@ -81,7 +81,7 @@ CONVERSATION_FOLLOW_SECONDS = 10.0
 
 # At least one thread per background key that can refresh at once. A key with no
 # free thread serves its stale value until one frees up.
-BACKGROUND_WORKERS = 8
+BACKGROUND_WORKERS = 9
 
 
 class Board:
@@ -113,6 +113,8 @@ class Board:
             else None
         )
         self.github = GitHubPRProvider(cfg.github) if cfg.github else None
+        # When the probe last saw GitHub hold news the open list lacks.
+        self._github_news = 0.0
         # `[review]` needs `[github]`, which config refuses to load without.
         self.review = (
             ReviewProvider(cfg.review, self.github, todos.main_checkout(cfg.repo_root))
@@ -378,6 +380,7 @@ class Board:
         # Before the worktrees: the cleanliness scan is scoped to worktrees with a
         # PR, and on a cold start it would otherwise walk every worktree.
         gh_entry = self._prime_github(blocking=blocking)
+        self._prime_github_probe(blocking=blocking)
         panels["processes"] = self._process_panel(
             panels["lanes"], extra_lane_panels, now, blocking=blocking
         )
@@ -783,6 +786,30 @@ class Board:
             blocking=blocking,
             persist=True,
         )
+
+    def _prime_github_probe(self, *, blocking: bool) -> None:
+        if self.github is None or blocking or not self.cfg.github.probe_seconds:
+            return
+        self.cache.get(
+            "github.probe", self.cfg.github.probe_seconds, self._probe_github, background=True
+        )
+
+    def _probe_github(self) -> bool:
+        """Expires the open list when it was read before GitHub last held news it lacks.
+
+        A read already under way when the news came is read again once it lands.
+        """
+        entry = self.cache.peek("github")
+        if entry is None or not isinstance(entry.value, dict):
+            return False
+        news = self.github.probe(entry.value.get("pulls") or [])
+        if news:
+            self._github_news = time.time()
+        entry = self.cache.peek("github")
+        read_at = (entry.started or entry.ts) if entry else None
+        if read_at is not None and entry.ts is not None and read_at < self._github_news:
+            self.cache.expire("github")
+        return news
 
     def _github_panel(self, entry, worktrees: list, now: float) -> tuple[list, Panel]:
         if self.github is None or entry is None:

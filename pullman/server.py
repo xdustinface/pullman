@@ -79,6 +79,7 @@ from .actions.queue import reprioritize
 from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import backlog_action, start_ask, start_coordinator, todo_action
 from .agent_driver import AgentError, LogTail, log_path
+from .model import find_pull
 from .providers import UnreadableState, run
 from .providers.github import CLOSED_FILTERS
 from .snapshot import HISTORY_LIMIT, Board, branch_history
@@ -591,6 +592,10 @@ class BoardHandler(BaseHTTPRequestHandler):
         tree = self._pull_worktree(board, pr_number(payload.get("pr")))
         snap = board.snapshot()
         pulls = (snap.get("pulls") or []) + (snap.get("review_pulls") or [])
+        number = pr_number(payload.get("pr"))
+        # Asked about a pull request it does not list yet, such as one opened a moment ago.
+        if number and board.github is not None and not find_pull(pulls, number):
+            board.cache.expire("github")
         drivers = self.server.drivers
         result = session_action(
             board.cfg.repo_root,
