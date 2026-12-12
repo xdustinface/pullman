@@ -682,7 +682,8 @@ button { font: inherit; color: inherit; }
   100% { box-shadow: inset 2px 0 0 var(--accent), 0 0 0 10px transparent; } }
 @media (prefers-reduced-motion: reduce) {
   .arow.pending::after, .arow.landed, .acct-refresh.spin svg, .acct-chip .spin svg,
-  [data-attaching], [data-attaching]::after { animation: none; }
+  .pvterm[data-attaching]::after,
+  .agview .cp textarea[data-attaching], .composecard textarea[data-attaching] { animation: none; }
 }
 
 .worksep { margin: 12px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); border-top: 1px solid var(--line); padding-top: 9px; display: flex; gap: 6px; }
