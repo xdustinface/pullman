@@ -243,6 +243,10 @@ agentEvents = list => { draws++; drawEvents(list); };
       box.dispatchEvent({ type: "blur", target: box });
       document.activeElement = box;
     }],
+    ["brings back a sent message in", () => {
+      agentEvents([E("message", { session: "rocket-pr-8", role: "user", text: "fix the tests" })]);
+      agentFieldKey({ key: "ArrowUp", target: box, preventDefault() {}, stopPropagation() {} });
+    }],
   ]) {
     mountAgentSession("rocket-pr-8");
     const placed = document.activeElement === box;

@@ -1160,6 +1160,7 @@ function agentRecall(step) {
   const recall = v.recall || { draft: box.value };
   box.value = at === sent.length ? recall.draft : sent[at];
   v.recall = at === sent.length ? null : Object.assign(recall, { at });
+  v.caretAuto = false;
   box.setSelectionRange(box.value.length, box.value.length);
   return true;
 }
