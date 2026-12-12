@@ -1233,9 +1233,10 @@ button { font: inherit; color: inherit; }
    has given up all it can. */
 .rlogwrap > header .rbtn, .rlogwrap > header select { flex: none; white-space: nowrap; }
 /* `flex-basis: 0` makes the chip shrink before the row wraps, since a flex line
-   breaks on natural widths. Below the floor the row wraps. */
+   breaks on natural widths. Below the floor the row wraps. `max-width` stops it
+   growing past its text, so the spacer takes the free space. */
 .rlogwrap > header #pv-live {
-  flex: 0 1 auto; min-width: 8ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1 1 0; min-width: 8ch; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .rlogwrap > header .sp { flex: 1; }
 #pv-live .pvkind { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
