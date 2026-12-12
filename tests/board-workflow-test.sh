@@ -1146,12 +1146,14 @@ server.session_action = lambda root, payload, cwd=None, pulls=None, **_: (
     seen.append(cwd) or types.SimpleNamespace(ok=True, message='', command=['pr-431-converge']))
 fresh.cfg = types.SimpleNamespace(repo_root=pathlib.Path('/tmp'), actions=None)
 fresh.forget_sessions = lambda: None
+asked_again = []
+fresh.cache = types.SimpleNamespace(expire=asked_again.append)
 handler = types.SimpleNamespace(server=types.SimpleNamespace(board=fresh, drivers=server.drivers.Drivers()))
 handler._pull_worktree = lambda *a: server.BoardHandler._pull_worktree(handler, *a)
 handler._json = lambda status, body: None
 handler._reply = lambda *a: server.BoardHandler._reply(handler, *a)
 server.BoardHandler._session(handler, {'pr': '#431', 'action': 'converge'})
-print('session', seen)
+print('session', seen, asked_again)
 
 # Open in checks a pull request out only when it has no worktree, then opens it
 made, opened, expired = [], [], []
@@ -1216,8 +1218,8 @@ echo "$out" | contains -xF "reused [] ['/tmp']" \
 echo "$out" | contains -xF "nobranch #1611 has no branch the board can check out" \
 	&& pass "a pull request with no known branch is refused with a reason" \
 	|| fail "open-in no branch: $out"
-echo "$out" | contains "^session \[PosixPath('/tmp/share-take-in')\]" \
-	&& pass "and converge on a pull opened a moment ago gets its worktree" \
+echo "$out" | contains -xF "session [PosixPath('/tmp/share-take-in')] ['github']" \
+	&& pass "and converge on a pull opened a moment ago gets its worktree, and reads the open list again" \
 	|| fail "session route: $out"
 
 # path_of reads git's own list. GIT_* variables are dropped so a hook's environment

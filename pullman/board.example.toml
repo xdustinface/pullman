@@ -108,6 +108,10 @@ trunk = "main"
 # `gh pr list` is the one slow read (seconds, not milliseconds), so it is always
 # refreshed in the background and served from cache with its age shown.
 cache_seconds = 120
+# How often to ask GitHub whether the open list or a running check changed. A
+# "not modified" answer costs no rate limit, and a change refreshes the reading
+# at once. 0 leaves the reading to cache_seconds alone.
+probe_seconds = 5
 # A pull request that has not moved in this many days is bucketed as stale.
 stale_days = 30
 # A gate that passed this many commits behind trunk is reported as needing a

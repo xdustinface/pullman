@@ -115,6 +115,9 @@ class GitHubConfig:
     # every check on the head commit counts.
     required_checks: tuple[str, ...] = ()
     cache_seconds: int = 120
+    # How often to ask GitHub, free of rate limit, whether the open list changed.
+    # 0 leaves the list to `cache_seconds` alone.
+    probe_seconds: float = 5.0
     stale_days: int = 30
     behind_warn: int = 25
     limit: int = 100
@@ -1038,6 +1041,9 @@ def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitH
     if author is not None and (not isinstance(author, str) or not author.strip()):
         raise ConfigError(f'{where}: author must name a GitHub login, such as "@me"')
     required = names("required_checks")
+    probe = table.get("probe_seconds", 5.0)
+    if isinstance(probe, bool) or not isinstance(probe, (int, float)) or probe < 0:
+        raise ConfigError(f"{where}: probe_seconds must be a number of seconds, 0 to turn it off")
     self_review = _self_review(table.get("self_review"), where)
     if self_review is not None and verdict != "checks":
         raise ConfigError(f'{where}: self_review applies only under verdict = "checks"')
@@ -1051,6 +1057,7 @@ def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitH
         verdict=verdict,
         required_checks=required,
         cache_seconds=int(table.get("cache_seconds", 120)),
+        probe_seconds=float(probe),
         stale_days=int(table.get("stale_days", 30)),
         behind_warn=int(table.get("behind_warn", 25)),
         limit=int(table.get("limit", 100)),

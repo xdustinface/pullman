@@ -109,8 +109,14 @@ def as_float(value: str) -> float | None:
         return None
 
 
-def run(argv: list[str], *, cwd: Path | None = None, timeout: float = 30.0) -> str:
-    """Run a command and return stdout, raising a readable error on failure."""
+def run(
+    argv: list[str], *, cwd: Path | None = None, timeout: float = 30.0, check: bool = True
+) -> str:
+    """Run a command and return stdout, raising a readable error on failure.
+
+    `check` false returns stdout whatever the exit status, for a command that says
+    more there than in its status.
+    """
     try:
         proc = subprocess.run(  # noqa: S603 - an argv list, never a shell
             argv,
@@ -124,7 +130,7 @@ def run(argv: list[str], *, cwd: Path | None = None, timeout: float = 30.0) -> s
         raise RuntimeError(f"{argv[0]} is not on PATH") from exc
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"{' '.join(argv[:3])} timed out after {timeout:g}s") from exc
-    if proc.returncode != 0:
+    if check and proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip().splitlines()
         first = detail[0] if detail else f"exit {proc.returncode}"
         raise RuntimeError(f"{' '.join(argv[:3])}: {first}")

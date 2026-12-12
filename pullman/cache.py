@@ -32,6 +32,8 @@ class Entry:
     error: str | None = None
     stale: bool = False
     loading: bool = False
+    # When the read that produced `value` began. None for a value loaded from disk.
+    started: float | None = None
 
     @property
     def ok(self) -> bool:
@@ -120,7 +122,9 @@ class Cache:
             entry = self._entries.get(key)
             if entry is None:
                 return False
-            self._entries[key] = Entry(value=entry.value, ts=None, error=entry.error, stale=True)
+            self._entries[key] = Entry(
+                value=entry.value, ts=None, error=entry.error, stale=True, started=entry.started
+            )
             self._generation += 1
             return True
 
@@ -177,6 +181,7 @@ class Cache:
     def _refresh(self, key: str, producer: Callable[[], Any], persist: bool) -> Entry:
         error: str | None = None
         value: Any = None
+        started = time.time()
         try:
             value = producer()
         except Exception as exc:  # noqa: BLE001 - a provider must never kill the board
@@ -185,9 +190,15 @@ class Cache:
         with self._lock:
             previous = self._entries.get(key)
             if error is None:
-                entry = Entry(value=value, ts=now)
+                entry = Entry(value=value, ts=now, started=started)
             elif previous is not None and previous.value is not None:
-                entry = Entry(value=previous.value, ts=previous.ts, error=error, stale=True)
+                entry = Entry(
+                    value=previous.value,
+                    ts=previous.ts,
+                    error=error,
+                    stale=True,
+                    started=previous.started,
+                )
             else:
                 entry = Entry(value=None, ts=None, error=error)
             self._entries[key] = entry
