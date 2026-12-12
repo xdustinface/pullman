@@ -150,6 +150,14 @@ The skills read the project's trunk and gate with `pullman context --json`, so t
 
 The install is a copy. After you pull a new Pullman, run `claude plugin marketplace update pullman` and `claude plugin update pullman@pullman`.
 
+### The pull request skill in Codex
+
+In a Pullman checkout, Codex discovers the pull request skill through `.agents/skills/pr`. Type `$pr` in a Codex session to use it.
+
+One `[work] prefix` serves both agents, and Pullman only swaps its leading `/` for `$` in a Codex session. So `"/pullman:pr "` reaches the skill in Claude but not in Codex, and `"/pr "` reaches it in Codex but not in Claude, where the plugin ships only `/pullman:pr`. Set `"/pr "` only on a board whose work sessions all run Codex.
+
+To use the skill in other repositories, link the clone's `.agents/skills/pr` directory at `~/.agents/skills/pr`. The skill needs the `pullman` command on your PATH.
+
 ## Security
 
 The board can start builds and type into Claude sessions that act with your permissions, so it is guarded as a privileged local surface. It listens on loopback only, checks the `Host` header, needs a per-launch token or the cookie made from it on every request, refuses cross-origin writes, and serves the page under a strict Content-Security-Policy. Claude sessions start with Claude's normal permission prompts unless you turn them off. See the [Security model](docs/security.md).
