@@ -245,14 +245,10 @@ function agentNowDoing(m) {
   return AGENT_BUSY.has(m.state) ? "thinking" : "ready for a message";
 }
 
-/* What a finished turn came to: its last answer, or why it stopped. */
-function agentOutcome(t) {
-  const said = [...t.items].reverse().find(i => i.t === "msg" && i.text && i.phase !== "commentary")
-    || [...t.items].reverse().find(i => i.t === "msg" && i.text);
-  const line = said ? said.text.split("\n").find(l => l.trim()) || "" : "";
+/* Why a turn stopped short, or "" for a turn that ran to its end. */
+function agentStoppedShort(t) {
   if (t.status === "failed") return `Failed${t.error ? `: ${t.error}` : "."}`;
-  if (t.status === "interrupted") return line ? `Interrupted. ${line}` : "Interrupted.";
-  return line || "Done.";
+  return t.status === "interrupted" ? "Interrupted." : "";
 }
 
 // ---------------------------------------------------------------------------
@@ -486,9 +482,10 @@ function agentTurnBody(t, m, spec, prev) {
     && !(it.t === "msg" && !it.live && !String(it.text || "").trim()));
   // Each chunk is `[html, from, to]`, or a stretch of work as `{ parts }`.
   const chunks = [];
+  // The prompt heads the turn's line, so the rail starts with what came after it.
   if (t.prompt) {
     const rest = prev && prev.end != null && t.prompt.at != null ? t.prompt.at - prev.end : 0;
-    chunks.push([agentPause(rest, t.prompt) + agentUserRow(t.prompt, t, spec), t.prompt.at, t.prompt.at]);
+    chunks.push([agentPause(rest, t.prompt), t.prompt.at, t.prompt.at]);
   }
   // `tail` is the stretch of work no report has ended yet.
   let work = null, tail = null;
@@ -535,36 +532,38 @@ function agentTurnSpend(t) {
   return "";
 }
 
-/* A turn's prompt for its one line: its skill as a token, and each path cut to its file
-   name, which is what tells one prompt from another. */
-function agentTurnAsk(t, spec) {
-  if (!t.prompt) return "No prompt recorded.";
+/* A turn's prompt for its line, with its skill as a token. A folded turn cuts each path to
+   its file name, which is what tells one prompt from another. An open turn links each path
+   whole, as the rail does. */
+function agentTurnAsk(t, spec, open) {
+  if (!t.prompt) return `<span class="t-faint">No prompt recorded.</span>`;
   const [skill, rest] = agentSkill(t.prompt.text, spec);
   let at = 0, text = "";
-  for (const { start, end } of findPaths(rest)) {
+  for (const { start, end } of open ? [] : findPaths(rest)) {
     const path = rest.slice(start, end);
     text += rest.slice(at, start) + path.slice(path.lastIndexOf("/") + 1);
     at = end;
   }
   text += rest.slice(at);
-  return (t.prompt.from ? `${esc(t.prompt.from)}: ` : "") + (skill ? agentSkillChip(skill) : "") + esc(text);
+  const body = (skill ? agentSkillChip(skill) : "") + mdInline(text, open);
+  return (t.prompt.from ? `${esc(t.prompt.from)}: ` : "") + (open ? linkPaths(body) : body);
 }
 
-/* A turn as one line: what was asked, what came of it, and its facts. The open turn
-   starts unfolded. */
+/* A turn's line: what was asked, how it is going or why it stopped short, and its facts.
+   The open turn starts unfolded. An open turn's line is no `<button>`, since its prompt holds
+   links and text to select. */
 function agentTurnHTML(t, m, spec, current) {
   const open = agentOpen(t.id, current);
+  const tag = open ? `div role="button" tabindex="0"` : "button";
   const files = agentFiles(t);
-  // An open turn shows its prompt right below.
-  const ask = open && t.prompt ? "" : agentTurnAsk(t, spec);
-  const got = t.status === "running" ? `${agentStateChip(m)} ${esc(agentCap(agentNowDoing(m)))}` : mdInline(agentOutcome(t), false);
+  const got = t.status === "running" ? `${agentStateChip(m)} ${esc(agentCap(agentNowDoing(m)))}` : esc(agentStoppedShort(t));
   const facts = [agentCount(agentToolCount(t), "1 tool", "# tools"),
     t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
   return `<div class="agturn${current ? " cur" : ""}${open ? " open" : ""}">`
-    + `<button class="trow" data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"><span class="chev">›</span>`
+    + `<${tag} class="trow" data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"><span class="chev">›</span>`
     + `<span class="n">Turn ${t.n}<br><span class="mono">${esc(fmtClock(t.at))}</span></span>`
-    + `<span class="what">${ask ? `<span class="ask">${ask}</span>` : ""}<span class="got">${got}</span></span>`
-    + `<span class="facts">${esc(facts)}${files.length ? `<span class="files">${esc(files.join(", "))}</span>` : ""}</span></button>`
+    + `<span class="what"><span class="ask">${agentTurnAsk(t, spec, open)}</span>${got ? `<span class="got">${got}</span>` : ""}</span>`
+    + `<span class="facts">${esc(facts)}${files.length ? `<span class="files">${esc(files.join(", "))}</span>` : ""}</span>${open ? "</div>" : "</button>"}`
     + `${open ? `<div class="tbody">${agentTurnBody(t, m, spec, m.turns[m.turns.indexOf(t) - 1])}</div>` : ""}</div>`;
 }
 
@@ -1095,8 +1094,9 @@ function agentClick(ev) {
   // A link in a row opens that link and leaves the row alone.
   if (ev.target.closest("a[href]")) return;
   const b = ev.target.closest("[data-agact]");
-  // A drag across a path's text is a selection to copy, not a click on its link.
-  if (b && b.dataset.agact === "reveal" && String(window.getSelection() || "")) return;
+  // A drag across text outside a button, such as a path or an open turn's prompt, is a
+  // selection to copy, not a click.
+  if (b && b.tagName !== "BUTTON" && String(window.getSelection() || "")) return;
   if (b) { agentAct(b.dataset.agact, b.dataset); return; }
   const row = ev.target.closest("[data-agfocus]");
   if (row && !ev.target.closest("input")) agentAct("focus", { focus: row.dataset.agfocus });
@@ -1142,9 +1142,9 @@ function agentFieldKey(ev) {
     agentAct("other", { req: ev.target.dataset.agother, text: ev.target.value });
     return;
   }
-  // A path link has no `href`, so the browser does not click it on Enter.
-  if (ev.target.dataset && ev.target.dataset.agact === "reveal" && ev.key === "Enter") {
-    agentAct("reveal", ev.target.dataset);
+  // A path link or an open turn's line is no `<button>`, so the browser does not click it on Enter.
+  if (ev.target.dataset && ev.target.dataset.agact && ev.target.tagName !== "BUTTON" && ev.key === "Enter") {
+    agentAct(ev.target.dataset.agact, ev.target.dataset);
     return;
   }
   if (ev.target.id !== "agv-in") return;

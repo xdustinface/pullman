@@ -34,11 +34,9 @@ const base = [
 let v = mount("claude", base);
 check("a delta streams into one live message", /class="am live"/.test(open()) && text(open()).includes("Looking now."), open());
 check("the prompt shows its skill as a token", open().includes('<span class="skill">/pr</span>'), open());
-check("an open turn's line leaves the prompt to the message below it", !open().includes('class="ask"'), open());
-agentAct("fold", { key: "t1", open: "1" });
-check("a folded turn's line shows its prompt with the skill as a token",
-  open().includes('<span class="ask"><span class="skill">/pr</span> Make it **fast**</span>'), open());
-agentAct("fold", { key: "t1", open: "0" });
+check("an open turn's line shows the prompt, so the rail starts with what came after it",
+  open().includes('<span class="ask"><span class="skill">/pr</span> Make it <strong>fast</strong></span>') && !open().includes('class="agrow user'), open());
+check("a running turn's line says what it is doing", open().includes('<span class="got"><span class="chip accent">working</span> Writing</span>'), open());
 check("the state chip says working", text(el("agv-note").innerHTML).includes("working"), el("agv-note").innerHTML);
 agentEvents([
   E("message", { turn: "t1", item: "m1", role: "assistant", text: "Looking now, `fast` it is." }),
@@ -101,8 +99,8 @@ const turnB = [
 ];
 v = mount("claude", turnA.concat(turnB));
 const line = text(past());
-check("a finished turn is one line with ask, outcome and facts",
-  line.includes("Turn 1") && line.includes("First ask") && line.includes("Fixed x.") && !line.includes("More detail")
+check("a finished turn's line is its ask and facts, without what it said last",
+  line.includes("Turn 1") && line.includes("First ask") && !line.includes("Fixed x.") && !past().includes('class="got"')
   && line.includes("2 tools · 8.0s · $1.25") && line.includes("x.rs"), line);
 check("a finished turn starts folded", !past().includes('class="tbody"'), past());
 agentAct("fold", { key: "a", open: "0" });
@@ -135,7 +133,7 @@ agentEvents([
   E("tool.end", { turn: "b", item: "b6", kind: "web_search", title: "rust backoff", status: "completed" }),
   E("turn.end", { turn: "b", status: "interrupted" }),
 ]);
-check("an interrupted turn says so, with what it last said", text(open()).includes("Interrupted. Between."), text(open()));
+check("an interrupted turn says so on its line", open().includes('<span class="got">Interrupted.</span>'), open());
 check("the work folds once the turn ends", /data-key="b:w:mb" data-open="0"/.test(open()) && !open().includes('class="tlh"'), open());
 agentEvents([
   E("turn.start", { turn: "c" }),
@@ -197,8 +195,8 @@ check("opened work puts its notes and its steps on the rail with their times, a 
   && (open().match(/class="agnote"/g) || []).length === 3, open());
 const rows = kind => (open().match(new RegExp(`class="agrow ${kind}"`, "g")) || []).length;
 check("every entry of the turn is a row on the rail, marked by who it is from",
-  rows("user") === 2 && rows("rep") === 3 && rows("work open bad") === 1 && rows("work") === 2 && rows("work open live") === 1
-  && rows("aside ") === 1 && (open().match(/class="tbody"><div class="agrow user"><span class="at"><span><b>You<\/b>/g) || []).length === 1, open());
+  rows("user") === 1 && rows("rep") === 3 && rows("work open bad") === 1 && rows("work") === 2 && rows("work open live") === 1
+  && rows("aside ") === 1, open());
 check("no pause is written between entries less than four minutes apart", !/class="agrow aside gap/.test(open()), open());
 check("the turn's markup carries no inline handler", !/\son\w+=/.test(open()), open());
 agentAct("fold", { key: "w:w:n3", open: "1" });
@@ -271,19 +269,16 @@ v = mount("claude", [
   ...step("b", "s1", "make a", 8610),
   E("message", { turn: "b", item: "ub2", role: "user", text: many, at: 8700 }),
   E("message", { turn: "b", item: "ub3", role: "user", text: "one\ntwo\nthree\nfour\nfive", at: 8710 }),
-  E("message", { turn: "b", item: "ub4", role: "user", text: peer("plugin-plan", "Merged.", "teammate-message", "teammate_id"), at: 8720 }),
+  E("message", { turn: "b", item: "ub4", role: "user", text: peer("plugin-plan", "**Merged**.", "teammate-message", "teammate_id"), at: 8720 }),
   E("message", { turn: "b", item: "ub5", role: "user", text: "Why does it say <cross-session-message from-name=\"x\">hi</cross-session-message>?", at: 8730 }),
 ]);
 check("a message another session sent shows that session's name and only its words",
   /class="agrow user peer"><span class="at"><span><b>Session<\/b>/.test(open())
-  && open().includes('<div class="from"><b>release &lt;lead&gt;</b><span>another session</span></div><div class="txt">Rebase is <strong>done</strong>.\nNo action needed.</div>')
+  && open().includes('<div class="from"><b>plugin-plan</b><span>another session</span><span>sent while it worked</span></div><div class="txt"><strong>Merged</strong>.</div>')
   && !/cross-session-message from=|not typed by your user|Another Claude session sent/.test(open()), open());
-agentAct("fold", { key: "b", open: "1" });
-check("the turn's line names the session that asked", open().includes('<span class="ask">release &lt;lead&gt;: Rebase is **done**.'), open());
-agentAct("fold", { key: "b", open: "0" });
-check("a teammate's message is unwrapped the same way, with what it says while the turn runs",
-  open().includes('<div class="from"><b>plugin-plan</b><span>another session</span><span>sent while it worked</span></div><div class="txt">Merged.</div>'), open());
-check("a person quoting the tag is left as typed", rows("user peer") === 2
+check("the turn's line names the session that asked, without the tag around its words",
+  open().includes('<span class="ask">release &lt;lead&gt;: Rebase is <strong>done</strong>.\nNo action needed.</span>'), open());
+check("a person quoting the tag is left as typed", rows("user peer") === 1
   && open().includes('<div class="txt">Why does it say &lt;cross-session-message from-name=&quot;x&quot;&gt;hi&lt;/cross-session-message&gt;?</div>'), open());
 check("a long message, or one of many lines, shows its first lines and offers the rest",
   open().includes(`<div class="txt clamp">${many}</div><button class="more" data-agact="fold" data-key="b:m:ub2" data-open="0">Show all</button>`)
@@ -293,7 +288,7 @@ check("Show all opens it and offers to fold it again",
   open().includes(`<div class="txt">${many}</div><button class="more" data-agact="fold" data-key="b:m:ub2" data-open="1">Show less</button>`)
   && open().includes('data-key="b:m:ub3" data-open="0">Show all'), open());
 check("a turn another session started after a rest says how long the session was idle",
-  /class="tbody"><div class="agrow aside gap"><span class="at"><\/span><span class="rail"><\/span><div class="body">Idle for 10m<\/div><\/div><div class="agrow user peer">/.test(open()), open());
+  /class="tbody"><div class="agrow aside gap"><span class="at"><\/span><span class="rail"><\/span><div class="body">Idle for 10m<\/div><\/div><div class="agrow work/.test(open()), open());
 check("no pause is written inside a turn under four minutes", (open().match(/class="agrow aside gap/g) || []).length === 1, open());
 agentEvents([
   ...step("b", "s2", "make b", 8970),
@@ -314,7 +309,7 @@ agentEvents([
   E("message", { turn: "d", item: "ud", role: "user", text: "And then", at: 9840 }),
 ]);
 check("a turn of your own after a rest says how long the session waited for you",
-  /class="tbody"><div class="agrow aside gap you"><span class="at"><\/span><span class="rail"><\/span><div class="body">Waited 5m for you<\/div><\/div><div class="agrow user">/.test(open()), open());
+  /class="tbody"><div class="agrow aside gap you"><span class="at"><\/span><span class="rail"><\/span><div class="body">Waited 5m for you<\/div><\/div><\/div>/.test(open()), open());
 
 // --- a turn read back from history ----------------------------------------------
 SEQ = 0;
@@ -611,11 +606,11 @@ v = mount("claude", [
 const pathLink = `data-agact="reveal" data-path="${video}">${video}</a>`;
 check("a path in the agent's message and in your own is a link, after a skill too", open().split(pathLink).length === 5
   && open().includes(`<span class="skill">/pr</span> why <a class="pathlink"`), open());
-agentAct("fold", { key: "p", open: "1" });
-check("a folded turn's line cuts each path to its file name", open().includes('<span class="ask">open V8p.mp4</span>'), open());
-agentAct("fold", { key: "p", open: "0" });
-check("a message that starts with a path links all of it, and takes no skill from it", !open().includes(`data-path="/dev/out/V8p.mp4"`)
-  && past().includes(`<span class="ask">V8p.mp4 won&#39;t play</span>`), open() + past());
+check("an open turn's line links each path whole, outside a button",
+  open().includes(`<div role="button" tabindex="0" class="trow" data-agact="fold" data-key="p" data-open="1">`)
+  && open().includes(`<span class="ask">open <a class="pathlink" role="link" tabindex="0" ${pathLink}</span>`), open());
+check("a folded turn's line cuts each path to its file name, and a message that starts with a path links all of it",
+  !open().includes(`data-path="/dev/out/V8p.mp4"`) && past().includes(`<span class="ask">V8p.mp4 won&#39;t play</span>`), open() + past());
 const onLink = { closest: sel => (sel === "[data-agact]" ? { dataset: { agact: "reveal", path: video } } : null) };
 agentClick({ target: onLink });
 agentFieldKey({ key: "Enter", target: { dataset: { agact: "reveal", path: video } }, preventDefault() {} });
@@ -624,7 +619,13 @@ check("a click on the link shows the file, and so does Enter", shown.join() === 
 window.getSelection = () => video.slice(0, 9);
 agentClick({ target: onLink });
 check("a click that ends a selection of the path shows nothing", shown.length === 2, shown);
+const onAsk = { closest: sel => (sel === "[data-agact]" ? { tagName: "DIV", dataset: { agact: "fold", key: "p", open: "1" } } : null) };
+agentClick({ target: onAsk });
+check("a click that ends a selection of an open turn's prompt leaves the turn open", open().includes('data-key="p" data-open="1"'), open());
 window.getSelection = () => null;
+agentFieldKey({ key: "Enter", target: { tagName: "DIV", dataset: { agact: "fold", key: "p", open: "1" } }, preventDefault() {} });
+check("Enter on an open turn's line folds it", open().includes('data-key="p" data-open="0"'), open());
+agentAct("fold", { key: "p", open: "0" });
 
 // --- Codex's usage, the fixture and Settings -------------------------------------
 SEQ = 0;

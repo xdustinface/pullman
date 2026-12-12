@@ -927,8 +927,10 @@ button { font: inherit; color: inherit; }
 .agturn .trow .n { font-size: 11.5px; color: var(--mut); font-weight: 600; white-space: nowrap; }
 .agturn .trow .n .mono { font-weight: 400; color: var(--faint); font-size: 10.5px; }
 .agturn .trow .what { min-width: 0; }
-.agturn .trow .ask { display: block; font-size: 13px; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.agturn .trow .got { display: block; font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agturn .trow .ask { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: 13.5px; line-height: 1.45; font-weight: 500; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.agturn.open > .trow .ask { display: block; cursor: text; }
+.agturn .trow .got { display: block; margin-top: 3px; font-size: 12.5px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agturn .trow .facts { font-family: var(--mono); font-size: 10.5px; color: var(--faint); white-space: nowrap; text-align: right; }
 .agturn .trow .facts .files { display: block; margin-top: 2px; }
 .agturn .tbody { padding: 14px 18px 4px 38px; border-top: 1px solid var(--line); }
