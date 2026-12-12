@@ -32,6 +32,7 @@ const FIXED_KEYS = [
   { keys: "y  a  n  x", label: "Allow, allow for this session, decline, or decline and stop", where: "Agent view", agent: true },
   { keys: "1 – 9", label: "Pick an answer to the agent's question", where: "Agent view", agent: true },
   { keys: "o", label: "Answer the question in your own words", where: "Agent view", agent: true },
+  { keys: "← →", label: "Move between the agent's questions", where: "Agent view", agent: true },
   { keys: "⇥", label: "Move between the requests waiting on you", where: "Agent view", agent: true },
   { keys: "Esc", label: "Stop the agent's turn", where: "Agent view", agent: true },
   { binding: "ctrl+b", label: "Move Claude's running command or subagent to the background", where: "Agent view",
