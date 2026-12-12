@@ -17,6 +17,7 @@ WORK="$PULLMAN_TEST_HOME/platform"
 mkdir -p "$WORK"
 
 OUT=$(cd "$WORK" && PYTHONPATH="$BOARD" WORK="$WORK" python3 - <<'PY' 2>&1
+import json
 import os
 import stat
 import time
@@ -166,13 +167,37 @@ check(
 )
 os.environ.pop("WAYLAND_DISPLAY")
 os.environ.pop("DISPLAY")
-check("there is no pasteboard to read files from off macOS", platforms.clipboard_file() is None)
-check("nor images", platforms.clipboard_image() is None)
+check("there is no pasteboard to read off macOS", platforms.read_clipboard() == ([], None))
 
 platforms.SYSTEM = "darwin"
 tool("pbcopy", f'cat >"{copied}.mac"')
 platforms.copy_text("on mac")
 check("macOS copies through pbcopy", (WORK / "copied.mac").read_text() == "on mac")
+
+# The script's last argument is where it writes an image, less the suffix.
+shot = WORK / "shot.txt"
+shot.write_text("a file")
+answer = WORK / "answer.json"
+answer.write_text(json.dumps({"files": [str(shot), str(WORK / "gone.txt")]}))
+tool("osascript", f'echo "$@" >"{copied}.osa"; cat "{answer}"')
+check(
+    "copied files are named as they are, leaving out any that no longer exist",
+    platforms.read_clipboard() == ([str(shot)], None),
+)
+check(
+    "in one call that reads the pasteboard from JavaScript",
+    (WORK / "copied.osa").read_text().startswith("-l JavaScript -e"),
+)
+tool("osascript", 'for out; do :; done; printf "png bytes" >"$out.png"; echo "{}"')
+check("an image comes back as its bytes and suffix", platforms.read_clipboard() == ([], (b"png bytes", "png")))
+tool("osascript", 'for out; do :; done; : >"$out.png"; echo "{}"')
+check("an empty image is no image", platforms.read_clipboard() == ([], None))
+tool("osascript", 'echo "{}"')
+check("a pasteboard holding neither answers nothing", platforms.read_clipboard() == ([], None))
+tool("osascript", 'for out; do :; done; printf "half" >"$out.png"; echo "timed out" >&2; exit 1')
+check("a script that fails answers nothing, even with an image half written", platforms.read_clipboard() == ([], None))
+tool("osascript", 'echo "not json"')
+check("nor does one that answers garbage", platforms.read_clipboard() == ([], None))
 
 # -- revealing a path ---------------------------------------------------------
 
