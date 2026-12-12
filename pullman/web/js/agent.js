@@ -698,7 +698,7 @@ function mountAgentView(host, opts) {
   AGENT_VIEW = {
     pr: PRVIEW, session: opts.session, agent: opts.agent, spec, host,
     model: opts.model, mode: spec.modeValue(opts.mode), models: opts.models || [],
-    events: [], m: agentFold([]), open: new Set(), focus: 0, queued: [], answers: {}, answered: {}, skill: 0,
+    events: [], m: agentFold([]), open: new Set(), focus: 0, queued: [], answers: {}, answered: {}, skill: 0, recall: null,
     caretAuto: false,
   };
   host.innerHTML = `<div class="agview">
@@ -734,6 +734,7 @@ function mountAgentView(host, opts) {
     if (!AGENT_VIEW) return;
     AGENT_VIEW.skill = 0;
     AGENT_VIEW.caretAuto = false;
+    AGENT_VIEW.recall = null;
     agentRenderSkills();
     agentKeepDraft();
   });
@@ -1071,6 +1072,7 @@ function agentAct(act, data = {}) {
     const box = el("agv-in");
     agentSubmit(box.value);
     box.value = "";
+    v.recall = null;
     agentKeepDraft();
     agentRenderSkills();
   } else if (act === "skill") {
@@ -1133,6 +1135,35 @@ function agentRenderSkills() {
   if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest" });
 }
 
+/* The messages typed into this session, oldest first, with the ones still queued last.
+   A message another session sent in is left out, and a repeat follows only a different one. */
+function agentSentTexts(v) {
+  const typed = v.events.filter(ev => ev.type === "message" && ev.role === "user")
+    .map(ev => agentSent(ev.text)).filter(m => !m.from).map(m => m.text);
+  return typed.concat(v.queued).filter((t, i, all) => t !== all[i - 1]);
+}
+
+/* Steps the composer to the previous (`-1`) or next (`1`) message sent in this session,
+   as Claude's terminal does on Up and Down. It moves only from the first line up or the
+   last line down, so the arrows still move the caret inside a longer message. Past the
+   newest message the composer gets back what was typed before. Returns whether it moved. */
+function agentRecall(step) {
+  const v = AGENT_VIEW;
+  const box = el("agv-in");
+  const caret = box.selectionStart;
+  if (caret !== box.selectionEnd) return false;
+  const edge = step < 0 ? box.value.slice(0, caret) : box.value.slice(caret);
+  if (edge.includes("\n")) return false;
+  const sent = agentSentTexts(v);
+  const at = (v.recall ? v.recall.at : sent.length) + step;
+  if (at < 0 || at > sent.length || (at === sent.length && !v.recall)) return false;
+  const recall = v.recall || { draft: box.value };
+  box.value = at === sent.length ? recall.draft : sent[at];
+  v.recall = at === sent.length ? null : Object.assign(recall, { at });
+  box.setSelectionRange(box.value.length, box.value.length);
+  return true;
+}
+
 /* Keys inside the view's own fields: the composer and a question's own answer. */
 function agentFieldKey(ev) {
   const v = AGENT_VIEW;
@@ -1159,6 +1190,9 @@ function agentFieldKey(ev) {
     }
     if (ev.key === "Escape") { el("agv-skills").hidden = true; ev.stopPropagation(); return; }
   }
+  const plain = !ev.shiftKey && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.isComposing;
+  const step = { ArrowUp: -1, ArrowDown: 1 }[ev.key];
+  if (step && plain && agentRecall(step)) { ev.preventDefault(); return; }
   if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
     ev.preventDefault();
     agentAct("send");

@@ -588,6 +588,60 @@ check("typing narrows the list", text(el("agv-skills").innerHTML) === "Skills /f
 agentAct("skill", { skill: "pr" });
 check("picking a skill fills it in", el("agv-in").value === "/pr ", el("agv-in").value);
 
+// --- bringing back sent messages ---------------------------------------------------
+SEQ = 0;
+v = mount("claude", [
+  E("turn.start", { turn: "r1" }), E("message", { turn: "r1", item: "r1u", role: "user", text: "first" }),
+  E("turn.end", { turn: "r1", status: "completed" }),
+  E("turn.start", { turn: "r2" }), E("message", { turn: "r2", item: "r2u", role: "user", text: "line one\nline two" }),
+  E("message", { turn: "r2", item: "r2p", role: "user", text: peer("plan", "Merged.") }),
+  E("message", { turn: "r2", item: "r2s", role: "user", text: "line one\nline two" }),
+  E("state", { state: "working" })]);
+agentSubmit("later");
+const box = el("agv-in");
+const caretAt = n => box.setSelectionRange(n, n);
+box.value = "my draft";
+caretAt(8);
+composerKey("ArrowUp");
+check("Up brings back a queued message first", box.value === "later" && box.selectionStart === 5, box.value);
+composerKey("ArrowUp");
+check("Up skips another session's message and a repeat", box.value === "line one\nline two" && box.selectionStart === 17, box.value);
+composerKey("ArrowUp");
+check("Up below the first line of a message moves the caret instead", box.value === "line one\nline two", box.value);
+caretAt(0);
+composerKey("ArrowDown");
+check("Down above the last line of a message moves the caret instead", box.value === "line one\nline two", box.value);
+composerKey("ArrowUp");
+composerKey("ArrowUp");
+check("Up stops at the oldest message", box.value === "first", box.value);
+composerKey("ArrowDown");
+composerKey("ArrowDown");
+composerKey("ArrowDown");
+check("Down past the newest message gives back the draft", box.value === "my draft" && v.recall === null, box.value);
+composerKey("ArrowDown");
+check("Down on the draft does nothing", box.value === "my draft", box.value);
+box.setSelectionRange(0, 2);
+composerKey("ArrowUp");
+check("Up with text selected keeps the selection's meaning", box.value === "my draft", box.value);
+caretAt(8);
+agentFieldKey({ key: "ArrowUp", shiftKey: true, target: box, preventDefault() {}, stopPropagation() {} });
+check("Shift+Up is left to the browser", box.value === "my draft", box.value);
+composerKey("ArrowUp");
+box.value = "later!";
+box.dispatchEvent({ type: "input" });
+composerKey("ArrowUp");
+composerKey("ArrowDown");
+check("typing ends the browsing, and the edit becomes the draft", box.value === "later!", box.value);
+composerKey("ArrowUp");
+agentAct("send");
+composerKey("ArrowDown");
+check("sending ends the browsing", box.value === "" && v.recall === null && sent.pop().text === "later", box.value);
+agentEvents([E("skills", { skills: [skill("pr", "Open a PR"), skill("compact", "Summarize")] })]);
+box.value = "/";
+agentRenderSkills();
+composerKey("ArrowUp");
+check("an open skill list keeps the arrows", box.value === "/" && v.skill === 1, box.value);
+
 // --- a path in a message ----------------------------------------------------------
 SEQ = 0;
 const video = "/Users/dev/out/V8p.mp4";
