@@ -22,7 +22,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import agents, config, conversations, settings, todos
+from . import agents, config, conversations, restart, settings, todos
 from .agent_driver import (
     DECISIONS,
     LIMIT_WINDOWS,
@@ -1129,11 +1129,16 @@ class ClaudeDriver:
         return self._state
 
     def outdated(self) -> bool:
-        """Whether the attached host runs older code than the package now holds.
+        """Whether the attached host runs other code than the board's package.
 
-        Such a host refuses commands added since it started, until the session restarts.
+        That is a host started from another folder, as before `pullman restart --from`, or one
+        whose files changed since it loaded them. Such a host refuses commands added since it
+        started, until the session restarts.
         """
-        return self._sock is not None and code_changed(self._info.get("code"))
+        if self._sock is None:
+            return False
+        home = self._info.get("home")
+        return home != str(restart.home()) or code_changed(self._info.get("code"))
 
     def host_pid(self) -> int | None:
         """Returns the pid of the host this driver is attached to, or None."""

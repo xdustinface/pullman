@@ -25,7 +25,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import state
+from . import restart, state
 from .agent_driver import (
     PAGE_COMMANDS,
     AgentError,
@@ -132,6 +132,7 @@ class Host:
             "seq": session.log.seq,
             "pid": os.getpid(),
             "code": self.code,
+            "home": str(restart.home()),
         }
 
     def _accept(self) -> None:

@@ -895,29 +895,39 @@ if agent_driver.load_meta("rocket-cl-6")["cwd"] != str(decoy) or driver.state() 
 driver.stop()
 print("ok")'
 
-probe "a host reports the code it loaded, and reads outdated once a file of it changes, as one that reports none does" '
+probe "a host reads outdated once a file it loaded changes or it runs another folder's package, as one that reports no code does" '
 import shutil
 from pullman.drivers import Drivers
-copy = home / "older"
-shutil.rmtree(copy, ignore_errors=True)
-shutil.copytree(pathlib.Path(agent_driver.__file__).parent, copy / "pullman", ignore=shutil.ignore_patterns("__pycache__"))
-# The host imports the copy, so a file of it can change while the host runs.
-boot = f"import sys, runpy; sys.path.insert(0, {str(copy)!r}); runpy.run_module(\"pullman.agenthost\", run_name=\"__main__\", alter_sys=True)"
-driver = ClaudeDriver("rocket-cl-7", host_argv=[sys.executable, "-c", boot], **fake("turn"))
-driver.open(WORK)
+from pullman.providers import file_stamp
 board = Drivers()
+driver = ClaudeDriver("rocket-cl-7", **fake("turn"))
+driver.open(WORK)
 board.add("rocket-cl-7", driver)
 if driver.outdated() or "outdated" in board.describe("rocket-cl-7"):
     raise SystemExit("a fresh host reads outdated: " + repr(board.describe("rocket-cl-7")))
-code = copy / "pullman" / "agenthost.py"
-code.write_text(code.read_text() + "\n")
-if not driver.outdated() or board.describe("rocket-cl-7").get("outdated") is not True:
-    raise SystemExit("a changed file left the host current: " + repr(board.describe("rocket-cl-7")))
-if not agent_driver.code_changed(None) or not agent_driver.code_changed({}):
-    raise SystemExit("a host that names no code reads current")
 driver.stop()
 if driver.outdated():
     raise SystemExit("a stopped driver reads outdated")
+copy = home / "older"
+shutil.rmtree(copy, ignore_errors=True)
+shutil.copytree(pathlib.Path(agent_driver.__file__).parent, copy / "pullman", ignore=shutil.ignore_patterns("__pycache__"))
+# The host imports an unchanged copy, as one started before the board restarted on another folder.
+boot = f"import sys, runpy; sys.path.insert(0, {str(copy)!r}); runpy.run_module(\"pullman.agenthost\", run_name=\"__main__\", alter_sys=True)"
+older = ClaudeDriver("rocket-cl-8", host_argv=[sys.executable, "-c", boot], **fake("turn"))
+older.open(WORK)
+board.add("rocket-cl-8", older)
+if not older.outdated() or board.describe("rocket-cl-8").get("outdated") is not True:
+    raise SystemExit("a host on another folder reads current: " + repr(board.describe("rocket-cl-8")))
+older.stop()
+code = copy / "pullman" / "agenthost.py"
+stamps = {str(code): file_stamp(code)}
+if agent_driver.code_changed(stamps):
+    raise SystemExit("an unchanged file reads changed")
+code.write_text(code.read_text() + "\n")
+if not agent_driver.code_changed(stamps):
+    raise SystemExit("a changed file reads unchanged")
+if not agent_driver.code_changed(None) or not agent_driver.code_changed({}):
+    raise SystemExit("a host that names no code reads current")
 print("ok")'
 
 section "subagents and file changes"
