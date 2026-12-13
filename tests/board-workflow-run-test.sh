@@ -117,6 +117,7 @@ fixer = ("fix:review:1", fixed("abcdef1 fix: one", skipped=[{"title": "a.rs:11 T
 e = run(scan, ("judge", ruled({}, {}, {})), fixer, status="completed")
 same("asked", states(e), {"One": "fixed", "Two": "ask", "Three": "later", "Rename it?": "ask"})
 same("the question", {f["title"]: f["ruled"] for f in e["findings"]}["Two"], "Which one?")
+same("its own question", {f["title"]: (f["ruled"], f["why"]) for f in e["findings"]}["Rename it?"], ("Is the name right?", "It is locked."))
 same("the fix", results(e)[-1], (1, "Fix", "1 fixed, 2 for you"))
 e = run(scan, ("judge", ruled({}, {}, {})), fixer, ("scan:all:opus", None))
 same("answered", (states(e)["Two"], states(e)["Rename it?"]), ("settled", "settled"))

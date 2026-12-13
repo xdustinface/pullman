@@ -611,7 +611,7 @@ class Converge:
                 fixed.append(finding)
         for ask in asks:
             # A fixer can ask about something no reviewer raised.
-            new = {**ask, "why": ask.get("question"), "ruled": ask.get("why")}
+            new = {**ask, "ruled": ask.get("question")}
             state = "settled" if cycle < self.last else "ask"
             self._add(cycle, f"ask|{ask.get('title')}", new, ["the fix"], state)
         shas = [m[0][:7] for m in map(_SHA.match, _strings(answer.get("commits"))) if m]
