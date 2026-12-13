@@ -343,4 +343,13 @@ JS
 	expect "unknown true false" "a pull request outside the board's read says so instead of showing another one's files"
 fi
 
+section "the file tree's layout"
+
+# An auto-sized column grows to the longest file name and scrolls the line counts out of sight.
+if grep -E '^\.pvtreelist \{' "$PAGE_SRC" | contains -F 'grid-template-columns: minmax(0, 1fr);'; then
+    pass "a long file name is cut short instead of widening the tree"
+else
+    fail "the file tree's column grows with its longest file name"
+fi
+
 finish
