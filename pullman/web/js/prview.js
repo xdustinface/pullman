@@ -936,7 +936,10 @@ function showPRTab(tab) {
   });
   if (tab === "conversation") renderConversation(String(PRVIEW));
   renderPRView();
-  if (tab === "files") renderPRFiles(true);
+  if (tab === "files") {
+    renderPRFiles(true);
+    refreshPRFiles(prByNumber(PRVIEW), true);
+  }
 }
 
 /* The tab row's selection and counts, redrawn on every poll. */

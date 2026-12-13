@@ -1073,7 +1073,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         number = pr_number((query.get("number") or [""])[0])
         board = self.server.board
         pull = board.pull(number) or {}
-        files = board.github.files(number, pull.get("head_sha")) if board.github else None
+        fresh = (query.get("fresh") or [""])[0] == "1"
+        files = board.github.files(number, pull.get("head_sha"), fresh) if board.github else None
         if files is None:
             self._error(HTTPStatus.BAD_GATEWAY, f"GitHub did not list the files of #{number}")
             return

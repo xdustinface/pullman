@@ -30,8 +30,9 @@ function resetFilesUI(number) {
   PR_FILES = null;
 }
 
-/* Reads the files of `pr`, again only once its head moves. Draws the tab when it shows. */
-async function refreshPRFiles(pr) {
+/* Reads the files of `pr`, again only once its head moves. `fresh` reads them for the
+   same head too, so a tick made on github.com shows. Draws the tab when it shows. */
+async function refreshPRFiles(pr, fresh = false) {
   if (!pr) return;
   const number = String(pr.number);
   resetFilesUI(number);
@@ -39,13 +40,14 @@ async function refreshPRFiles(pr) {
   if (have && PR_FILES.loading) return;
   // A failed read is tried again after a minute, never on every poll.
   if (have && PR_FILES.error && now() - PR_FILES.at < 60) return;
-  if (have && !PR_FILES.error && (!pr.head_sha || PR_FILES.head === pr.head_sha)) return;
+  if (have && !PR_FILES.error && !fresh && (!pr.head_sha || PR_FILES.head === pr.head_sha)) return;
+  const prev = new Map(((have && PR_FILES.files) || []).map(f => [f.path, f]));
   PR_FILES = { number, loading: true, files: have ? PR_FILES.files : null, head: have ? PR_FILES.head : null };
   let body;
   try {
     if (FIXTURE) body = { ...(((FIXTURE_STATE && FIXTURE_STATE.pr_files) || {})[number] || { files: [] }), head: pr.head_sha };
     else {
-      const res = await fetch(`/api/pr-files?number=${encodeURIComponent(number)}`);
+      const res = await fetch(`/api/pr-files?number=${encodeURIComponent(number)}${fresh ? "&fresh=1" : ""}`);
       body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `the files could not be read (${res.status})`);
     }
@@ -60,8 +62,11 @@ async function refreshPRFiles(pr) {
   }
   if (!PR_FILES || PR_FILES.number !== number) return;
   const files = (body.files || []).slice().sort(fileTreeOrder).map(f => ({ ...f, rows: f.patch ? parsePatch(f.patch) : null }));
-  // A viewed file starts folded, as GitHub folds it.
-  for (const f of files) if (f.viewed || (f.rows && f.rows.length > FILES_BIG)) FILES_UI.fold.add(f.path);
+  // A file folds once it turns viewed, as GitHub folds it, so a file the reader unfolded stays open.
+  for (const f of files) {
+    const was = prev.get(f.path);
+    if ((f.viewed && !(was && was.viewed)) || (!was && f.rows && f.rows.length > FILES_BIG)) FILES_UI.fold.add(f.path);
+  }
   PR_FILES = { number, head: body.head || pr.head_sha, files };
   if (String(PRVIEW) !== number) return;
   renderPRFiles(true);

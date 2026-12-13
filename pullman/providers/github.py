@@ -578,16 +578,45 @@ class GitHubPRProvider:
         self._conversations[number] = (head, now, out)
         return out
 
-    def files(self, number: str, head: str | None) -> dict | None:
+    def _viewed_state(self, number: str) -> tuple[str, str, dict[str, str]]:
+        """Returns the pull request's node id, head and each file's `viewerViewedState`."""
+        owner, _, name = self.cfg.repo.partition("/")
+        viewed: dict[str, str] = {}
+        pull_id, oid, after = "", "", None
+        for _ in range(FILES_PAGES):
+            argv = ["gh", "api", "graphql", "-f", f"query={FILES_QUERY}"]
+            argv += ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
+            if after:
+                argv += ["-f", f"after={after}"]
+            pull = json.loads(run(argv, timeout=30))["data"]["repository"]["pullRequest"]
+            pull_id, oid = pull["id"], pull["headRefOid"]
+            page = pull["files"]
+            for node in page["nodes"]:
+                viewed[node["path"]] = node["viewerViewedState"]
+            if not page["pageInfo"]["hasNextPage"]:
+                break
+            after = page["pageInfo"]["endCursor"]
+        return pull_id, oid, viewed
+
+    def files(self, number: str, head: str | None, fresh: bool = False) -> dict | None:
         """Returns a pull request's changed files at `head`, with patches and Viewed state.
 
-        Cached per head, so the diff is read again only after a push. None when GitHub
-        did not answer, which caches nothing.
+        Cached per head, so the diff is read again only after a push. `fresh` reads the
+        Viewed state again for a cached head, keeping the patches, and keeps the cached
+        ticks when that read fails. None when GitHub did not answer, which caches nothing.
         """
         cached = self._files.get(number)
         if cached is not None and head and cached["head"] == head:
-            return cached
-        owner, _, name = self.cfg.repo.partition("/")
+            if not fresh:
+                return cached
+            try:
+                _, oid, viewed = self._viewed_state(number)
+            except (RuntimeError, ValueError, OSError, KeyError, TypeError):
+                return cached
+            if oid == head:
+                for entry in cached["files"]:
+                    entry["viewed"] = viewed.get(entry["path"]) == "VIEWED"
+                return cached
         try:
             lines = run(
                 [
@@ -601,21 +630,7 @@ class GitHubPRProvider:
                 timeout=60,
             )
             rows = [json.loads(line) for line in lines.splitlines() if line.strip()]
-            viewed: dict[str, str] = {}
-            pull_id, oid, after = "", "", None
-            for _ in range(FILES_PAGES):
-                argv = ["gh", "api", "graphql", "-f", f"query={FILES_QUERY}"]
-                argv += ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
-                if after:
-                    argv += ["-f", f"after={after}"]
-                pull = json.loads(run(argv, timeout=30))["data"]["repository"]["pullRequest"]
-                pull_id, oid = pull["id"], pull["headRefOid"]
-                page = pull["files"]
-                for node in page["nodes"]:
-                    viewed[node["path"]] = node["viewerViewedState"]
-                if not page["pageInfo"]["hasNextPage"]:
-                    break
-                after = page["pageInfo"]["endCursor"]
+            pull_id, oid, viewed = self._viewed_state(number)
         except (RuntimeError, ValueError, OSError, KeyError, TypeError):
             return None
         out = {

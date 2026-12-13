@@ -64,7 +64,11 @@ print("cache", [f["viewed"] for f in g._files["7"]["files"]])
 g.set_viewed("7", "src/a.rs", False)
 print("unmark", "unmarkFileAsViewed" in next(a for a in calls[-1] if a.startswith("query=")), [f["viewed"] for f in g._files["7"]["files"]])
 
+asked = len(calls)
+got = g.files("7", "abc", fresh=True)
+print("fresh", [f["viewed"] for f in got["files"]], not any("--paginate" in c for c in calls[asked:]), got is g._files["7"])
 FAIL = True
+print("stale", g.files("7", "abc", fresh=True) is g._files["7"])
 g = gh.GitHubPRProvider(Cfg())
 print("failed", g.files("7", "abc"), len(g._files))
 PYSRC
@@ -83,6 +87,10 @@ echo "$out" | contains "^mark True True True" && echo "$out" | contains "^cache 
     && pass "a tick marks the file viewed on GitHub and in the cache" || fail "mark: $out"
 echo "$out" | contains "^unmark True \[False, True\]" \
     && pass "an untick unmarks it" || fail "unmark: $out"
+echo "$out" | contains "^fresh \[True, False\] True True" \
+    && pass "a fresh read takes GitHub's Viewed state again and keeps the patches" || fail "fresh: $out"
+echo "$out" | contains "^stale True" \
+    && pass "a fresh read GitHub does not answer keeps the cached ticks" || fail "stale: $out"
 echo "$out" | contains "^failed None 0" \
     && pass "a failed read answers None and caches nothing" || fail "failed: $out"
 
@@ -103,12 +111,15 @@ const toasts = [];
 toast = (text, undo, bad) => toasts.push([text, !!bad]);
 let viewedReply = { ok: false, status: 502, body: { error: "GitHub did not mark docs/a.md viewed: gh is down" } };
 const posts = [];
+const urls = [];
+let imgViewed = false;
 const patch = "@@ -1,2 +1,2 @@\n-a\n+b\n c";
 fetch = async (url, opts) => {
+  urls.push(url);
   if (url.startsWith("/api/pr-files")) return { ok: true, status: 200, json: async () => ({ ok: true, head: "h1", files: [
     { path: "src/x.rs", status: "modified", additions: 1, deletions: 1, viewed: false, patch },
     { path: "docs/a.md", status: "modified", additions: 1, deletions: 1, viewed: true, patch },
-    { path: "img.png", status: "added", additions: 0, deletions: 0, viewed: false, patch: null },
+    { path: "img.png", status: "added", additions: 0, deletions: 0, viewed: imgViewed, patch: null },
   ] }) };
   if (url === "/api/pr/viewed") {
     posts.push(JSON.parse(opts.body));
@@ -125,9 +136,13 @@ fetch = async (url, opts) => {
   renderPRView();
   await new Promise(done => setTimeout(done, 10));
   console.log("read", PR_FILES.files.map(f => f.path).join(" "), [...FILES_UI.fold].join(" "), el("pv-count-files").textContent);
+  // A file ticked on github.com since: opening the tab reads the ticks again.
+  imgViewed = true;
   showPRTab("files");
   const html = el("pv-files").innerHTML;
   console.log("drawn", html.includes("1 of 3 files viewed"), html.includes("binary or too large"), (html.match(/class="pvfile folded"/g) || []).length);
+  await new Promise(done => setTimeout(done, 10));
+  console.log("fresh", urls.includes("/api/pr-files?number=412&fresh=1"), PR_FILES.files.find(f => f.path === "img.png").viewed, FILES_UI.fold.has("img.png"));
   await setFileViewed("docs/a.md", false);
   console.log("refused", JSON.stringify(posts[0]), PR_FILES.files.find(f => f.path === "docs/a.md").viewed, FILES_UI.fold.has("docs/a.md"), JSON.stringify(toasts));
   viewedReply = { ok: true, status: 200, body: { ok: true } };
@@ -153,6 +168,7 @@ JS
 	expect "order a/b/c.rs a/a.rs src/z.rs b.txt" "files list in GitHub's tree order, folders first"
 	expect "read docs/a.md src/x.rs img.png docs/a.md 3" "a viewed file opens folded, and the tab counts the files"
 	expect "drawn true true 1" "the tab shows the viewed count, folds the viewed file and says when GitHub has no diff"
+	expect "fresh true true true" "opening the tab reads the ticks again, so one made on github.com shows and folds"
 	expect 'refused {"pr":"412","path":"docs/a.md","viewed":false} true true [["GitHub did not mark docs/a.md viewed: gh is down",true]]' \
 		"an untick GitHub refuses goes back, and says why"
 	expect "ticked true true" "a tick GitHub takes folds the file"
