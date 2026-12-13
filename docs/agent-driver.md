@@ -40,7 +40,7 @@ The states are:
 - `waiting_approval`: the agent waits for an `approval.request` of kind `command`, `file_change` or `permissions`.
 - `waiting_input`: the agent waits for an answer to a question (`approval.request` of kind `question`).
 - `idle`: nothing runs and the agent takes a prompt.
-- `exited`: the conversation's process is gone. Opening it again resumes it.
+- `exited`: the conversation's process is gone. Opening it again resumes it. The page shows a tool call that never got its `tool.end` as failed from here on, unless one arrives later.
 - `error`: the agent reported that it cannot go on.
 
 Tool kinds are `command` (details `cwd`, and on `tool.end` also `exit_code` and `output`), `file_change` (details `changes`, each `{path, change, added?, removed?, diff?}`), `mcp`, `tool`, `web_search`, `agent` and `image`.

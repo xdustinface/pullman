@@ -99,8 +99,12 @@ function agentFold(events, sent) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
     if (ev.type === "state") {
       m.state = ev.state;
-      // A crashed process logs no resolution, and the process that resumes it never asked.
-      if (ev.state === "exited") for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
+      if (ev.state === "exited") {
+        // A crashed process logs no resolution, and the process that resumes it never asked.
+        for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
+        // A process that is gone logs no end for the calls it was on.
+        for (const tl of Object.values(tools)) if (tl.status === "running") Object.assign(tl, { status: "failed", end: ev.at });
+      }
     } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
       // A Claude resumed after losing a background agent opens and ends a turn without doing anything.

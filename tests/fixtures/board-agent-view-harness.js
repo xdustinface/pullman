@@ -459,6 +459,11 @@ agentEvents([E("tool.start", { turn: "s", item: "k6", parent: "ag5", kind: "comm
 check("it reads as working during a step", text(open()).includes("Look around Ran ls docs 1 step · "), text(open()));
 agentEvents([E("tool.end", { turn: "s", item: "k6", parent: "ag5", kind: "command", title: "ls docs", cwd: "/w", status: "completed" })]);
 check("and not as passed between two", inBackground("1 step"), open());
+agentEvents([
+  E("tool.start", { turn: "s", item: "k7", parent: "ag5", kind: "command", title: "make docs", cwd: "/w" }),
+  E("state", { state: "exited" }),
+]);
+check("a step the session exited on ends with it, without a spinner or a clock", inBackground("2 steps"), open());
 
 // --- the request bar and the questions -------------------------------------------
 const question = { id: "q1", header: "Timeout", question: "30s or 20s?", other: true, secret: false,
