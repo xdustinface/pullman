@@ -35,6 +35,8 @@ run("a fenced block is preformatted, and its contents are not markup",
   g.includes("<pre>") && !g.includes("<script>") ? "" : "expected an escaped <pre>");
 run("an unterminated fence still renders its tail",
   "text\n```\nstranded", has("stranded"));
+run("an HTML comment an agent wrote is shown, since only GitHub hides its own",
+  "a <!-- note --> b", has("&lt;!-- note --&gt;"));
 run("an empty body renders nothing rather than throwing", "", (g) =>
   g.trim() === "" ? "" : "expected empty output");
 

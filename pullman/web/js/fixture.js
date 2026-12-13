@@ -637,17 +637,17 @@ function makeFixture(calm) {
     ],
     // What `/api/pr-detail` and `/api/pr-commits` would answer, for the PR view's tabs.
     pr_details: {
-      412: { body: "Pages the search endpoint, so a broad query no longer returns every match at once.\n\n"
-        + "## Change\n\n- `GET /search` takes `cursor` and `limit`, 50 by default and 200 at most.\n"
-        + "- The response carries `next_cursor` until the last page.\n\n"
-        + "## What to test\n\n1. Search for `a`, expect 50 results and a `next_cursor`.\n"
-        + "2. Follow the cursor to the end, expect no repeats.\n\nCloses #398",
-        issues: [{ number: "398", url: "#", title: "Search returns every match in one response" }] },
+      412: { issues: [{ number: "398", url: "#", title: "Search returns every match in one response" }] },
     },
     // What `/api/pr-conversation` would answer, with every kind of timeline entry an open pull request can show.
     pr_conversation: {
       412: {
-        author: "dev", bot: false, created: ago(h(6)), labels: ["backend"],
+        author: "dev", bot: false, created: ago(h(6)),
+        description: { body: "Pages the search endpoint, so a broad query no longer returns every match at once.\n\n"
+          + "## Change\n\n- `GET /search` takes `cursor` and `limit`, 50 by default and 200 at most.\n"
+          + "- The response carries `next_cursor` until the last page.\n\n"
+          + "## What to test\n\n1. Search for `a`, expect 50 results and a `next_cursor`.\n"
+          + "2. Follow the cursor to the end, expect no repeats.\n\nCloses #398" },
         reviewers: [
           { author: "alice", bot: false, state: "APPROVED" },
           { author: "manki-review", bot: true, state: "COMMENTED" },
@@ -658,7 +658,18 @@ function makeFixture(calm) {
             author: "dev", checks: "passed", at: ago(h(5) + m(40)) },
           { kind: "review_requested", author: "dev", bot: false, who: "alice", at: ago(h(5) + m(38)) },
           { kind: "comment", author: "codecov", bot: true, at: ago(h(5) + m(30)),
-            body: "Patch coverage is **94.2%**. 3 lines in `src/api/search.rs` are not covered." },
+            id: "C1", digest: "c1", html: `<p>Patch coverage is <strong>94.2%</strong>. ⚠️ 3 lines are not covered.</p>
+<table><thead><tr><th>File</th><th align="right">Patch</th></tr></thead><tbody>
+<tr><td><code>src/api/search.rs</code></td><td align="right">88.0%</td></tr>
+<tr><td><code>src/api/cursor.rs</code></td><td align="right">100.0%</td></tr></tbody></table>
+<details><summary><strong>Coverage diff</strong></summary>
+<div><pre><span class="gh-pl-md">- Coverage   88.52%</span>\n<span class="gh-pl-mi1">+ Coverage   88.91%</span></pre></div></details>` },
+          { kind: "comment", author: "github-actions", bot: true, at: ago(h(5) + m(20)),
+            id: "C2", digest: "c2", html: `<p>The slow tests do not run on every push. Start them here:</p>
+<ul class="gh-contains-task-list">
+<li class="gh-task-list-item"><input type="checkbox" aria-label="Task" data-ghtask="0"> <strong>Run them once</strong> on the current commit</li>
+<li class="gh-task-list-item"><input type="checkbox" aria-label="Task" checked data-ghtask="1"> <strong>Run them on every push</strong>, starting now</li>
+</ul>` },
           { kind: "review", id: "R1", author: "manki-review", bot: true, state: "COMMENTED", at: ago(h(5)),
             body: "**Reviewed.** Two suggestions, neither blocking.\n\n- A `limit` above 200 is passed through unchecked.\n- The cursor carries the raw row id." },
           { kind: "thread", id: "T1", review: "R1", path: "src/api/search.rs", line: 88, side: "RIGHT",

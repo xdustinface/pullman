@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Guard the PR view's Conversation tab: one GraphQL read becomes a timeline with each
-# review thread under its review, the route answers it or says why not, and the page
-# draws every kind of entry and counts the comments.
+# review thread under its review, a ticked task rewrites its text on GitHub, the routes
+# answer or say why not, and the page draws every kind of entry and counts the comments.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -13,15 +13,17 @@ import json
 from pullman.providers import github as gh
 
 def who(login, bot=False):
-    return {"__typename": "Bot" if bot else "User", "login": login}
+    return {"__typename": "Bot" if bot else "User", "login": login,
+            "avatarUrl": "https://avatars.githubusercontent.com/" + login}
 
 def comment(login, at, review, bot=False, hunk="@@ -1,2 +1,2 @@\n a\n-b\n+c"):
-    return {"author": who(login, bot), "body": "c by " + login, "createdAt": at,
+    return {"author": who(login, bot), "body": "c by " + login, "bodyHTML": "<p>c by " + login + "</p>", "createdAt": at,
             "diffHunk": hunk, "pullRequestReview": {"id": review}}
 
 PULL = {
     "author": who("dev"), "createdAt": "2026-12-01T10:00:00Z",
-    "labels": {"nodes": [{"name": "web"}, {}]},
+    "id": "PR1", "body": "- [ ] a", "viewerCanUpdate": True,
+    "bodyHTML": '<ul><li><input type="checkbox" class="task-list-item-checkbox"> a</li></ul><script>x</script>',
     "reviewRequests": {"nodes": [{"requestedReviewer": {"__typename": "Team", "name": "core"}},
                                  {"requestedReviewer": who("bob")}]},
     "reviews": {"nodes": [
@@ -53,13 +55,13 @@ PULL = {
     ]},
     "timelineItems": {"nodes": [
         {"__typename": "PullRequestCommit", "commit": {"oid": "abc", "messageHeadline": "feat: a",
-         "committedDate": "2026-12-01T10:05:00Z", "author": {"name": "Dev", "user": {"login": "dev"}},
+         "committedDate": "2026-12-01T10:05:00Z", "author": {"name": "Dev", "user": {"login": "dev"}, "avatarUrl": "https://evil.test/a"},
          "statusCheckRollup": {"state": "FAILURE"}}},
         {"__typename": "ReviewRequestedEvent", "actor": who("dev"), "createdAt": "2026-12-01T10:10:00Z",
          "requestedReviewer": {"__typename": "Team", "name": "core"}},
-        {"__typename": "IssueComment", "author": who("ci", True), "body": "hi", "createdAt": "2026-12-01T11:00:00Z"},
+        {"__typename": "IssueComment", "id": "C1", "author": who("ci", True), "body": "hi", "bodyHTML": "<p>hi</p>", "createdAt": "2026-12-01T11:00:00Z"},
         {"__typename": "PullRequestReview", "id": "R3", "author": who("bot", True), "state": "COMMENTED",
-         "body": "x", "submittedAt": "2026-12-01T12:00:00Z"},
+         "body": "x", "bodyHTML": "<p>x</p>", "submittedAt": "2026-12-01T12:00:00Z"},
         {"__typename": "PullRequestReview", "id": "R6", "author": who("zed"), "state": "PENDING",
          "body": "", "submittedAt": None},
         {"__typename": "HeadRefForcePushedEvent", "actor": None, "createdAt": "2026-12-01T12:10:00Z",
@@ -71,6 +73,9 @@ PULL = {
         {"__typename": "MergedEvent", "actor": who("dev"), "createdAt": "2026-12-01T14:00:00Z", "commit": {"oid": "m1"}},
         {"__typename": "ClosedEvent", "actor": who("dev"), "createdAt": "2026-12-01T14:00:01Z"},
         {"__typename": "SomethingNew"},
+        {"__typename": "PullRequestCommit", "commit": {"oid": "def", "messageHeadline": "fix: b",
+         "committedDate": "2026-12-01T14:00:02Z",
+         "author": {"name": "dev", "user": None, "avatarUrl": "https://avatars.githubusercontent.com/u/e"}}},
     ]},
 }
 
@@ -89,18 +94,20 @@ class Cfg:
 g = gh.GitHubPRProvider(Cfg())
 c = g.conversation("7", "h1")
 print("asked", calls[-1][:3], [a for a in calls[-1] if a.split("=")[0] in ("owner", "name", "number")])
-print("author", c["author"], c["bot"], c["labels"])
+print("author", c["author"], c["bot"])
+print("description", c["description"]["id"], c["description"]["html"], len(c["description"]["digest"]))
+print("avatars", c["avatars"]["dev"], c["avatars"]["ci[bot]"], "ci" in c["avatars"], "Dev" in c["avatars"])
 print("kinds", " ".join(e["kind"] + (":" + e["id"] if e["kind"] in ("thread", "review") else "") for e in c["timeline"]))
 commit = c["timeline"][0]
 print("commit", commit["sha"], commit["subject"], commit["author"], commit["checks"], commit["at"] is not None)
 req = c["timeline"][1]
 print("requested", req["author"], req["who"])
 ci = next(e for e in c["timeline"] if e["kind"] == "comment")
-print("comment", ci["author"], ci["bot"], ci["body"])
+print("comment", ci["author"], ci["bot"], ci["id"], ci["html"], "body" in ci)
 push = next(e for e in c["timeline"] if e["kind"] == "force_pushed")
 print("pushed", push["author"], push["before"], push["after"])
 t1 = next(e for e in c["timeline"] if e.get("id") == "T1")
-print("thread", t1["path"], t1["line"], t1["side"], t1["resolved"], t1["outdated"], [x["author"] for x in t1["comments"]], t1["comments"][0]["bot"])
+print("thread", t1["path"], t1["line"], t1["side"], t1["resolved"], t1["outdated"], [x["author"] for x in t1["comments"]], t1["comments"][0]["bot"], t1["comments"][1]["html"])
 print("excerpt", [(r["kind"], r["old"], r["new"], r["text"]) for r in t1["excerpt"]])
 t2 = next(e for e in c["timeline"] if e.get("id") == "T2")
 print("outdated", t2["line"], t2["outdated"], len(t2["excerpt"]))
@@ -124,20 +131,24 @@ PYSRC
 )
 echo "$out" | contains -x "asked \['gh', 'api', 'graphql'\] \['owner=o', 'name=r', 'number=7'\]" \
     && pass "it asks GraphQL for this repository's pull request by number" || fail "query: $out"
-echo "$out" | contains -x "author dev False \['web'\]" \
-    && pass "the author and labels come back, a nameless label left out" || fail "author: $out"
-echo "$out" | contains -x "kinds commit review_requested thread:T3 comment review:R3 thread:T1 thread:T2 force_pushed draft ready closed reopened merged" \
+echo "$out" | contains -x "author dev False" \
+    && pass "the author comes back" || fail "author: $out"
+echo "$out" | contains -xF 'description PR1 <ul><li><input type="checkbox" aria-label="Task" data-ghtask="0"> a</li></ul> 16' \
+    && pass "the description comes as GitHub rendered it, made safe, with its task clickable" || fail "description: $out"
+echo "$out" | contains -xF "avatars https://avatars.githubusercontent.com/dev https://avatars.githubusercontent.com/ci False False" \
+    && pass "everyone's avatar comes by name, a bot's apart from a person's, a login's over a git name's and none from another host" || fail "avatars: $out"
+echo "$out" | contains -x "kinds commit review_requested thread:T3 comment review:R3 thread:T1 thread:T2 force_pushed draft ready closed reopened merged commit" \
     && pass "the timeline runs oldest first, threads under their review by time, a stray one by its own time, a pending review and its thread, a merge's own close and an unknown item left out" \
     || fail "kinds: $out"
 echo "$out" | contains -x "commit abc feat: a dev failed True" \
     && pass "a commit carries its subject, author and checks in the page's words" || fail "commit: $out"
 echo "$out" | contains -x "requested dev core" \
     && pass "a review request names a team by its name" || fail "request: $out"
-echo "$out" | contains -x "comment ci True hi" \
-    && pass "a bot's comment is marked as a bot's" || fail "comment: $out"
+echo "$out" | contains -xF "comment ci True C1 <p>hi</p> False" \
+    && pass "a bot's comment is marked as a bot's, and comes rendered, without its markdown" || fail "comment: $out"
 echo "$out" | contains -x "pushed ghost b0 a1" \
     && pass "a force push names both heads, and a deleted account reads as ghost" || fail "push: $out"
-echo "$out" | contains -x "thread a.rs 12 LEFT True False \['bot', 'dev'\] True" \
+echo "$out" | contains -x "thread a.rs 12 LEFT True False \['bot', 'dev'\] True <p>c by dev</p>" \
     && pass "a thread keeps its path, line, side, state and every comment" || fail "thread: $out"
 echo "$out" | contains -x "excerpt \[('ctx', 10, 10, 'ctx'), ('del', 11, None, 'old'), ('add', None, 11, 'new'), ('add', None, 12, 'more')\]" \
     && pass "the excerpt is the hunk's last lines with old and new numbers, the no-newline marker skipped" \
@@ -157,6 +168,100 @@ echo "$out" | contains -x "failed None 0" \
     && pass "a failed read answers nothing and caches nothing" || fail "failure: $out"
 echo "$out" | contains -x "missing None 0" \
     && pass "a pull request GitHub does not know answers nothing" || fail "missing: $out"
+
+section "ticking a task"
+
+out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
+import json
+from pullman.providers import github as gh
+
+BODY = "Run:\r\n- [ ] one\r\n- [x] two"
+def rendered(body):
+    return "".join('<input type="checkbox" class="task-list-item-checkbox"%s>' % (" checked" if "[x]" in l else "")
+                   for l in body.split("\n") if "[" in l)
+def node(kind, **over):
+    out = {"__typename": kind, "id": "N1", "body": BODY, "bodyHTML": rendered(BODY), "viewerCanUpdate": True,
+           "repository": {"nameWithOwner": "O/r"}, "pullRequest": {"number": 7}}
+    if kind == "PullRequest":
+        out["number"] = out.pop("pullRequest")["number"]
+    return {**out, **over}
+
+HELD, sent, FAIL = None, [], ""
+def fake(argv, timeout=None, stdin=None):
+    ask = json.loads(stdin)
+    sent.append((argv, ask))
+    if "mutation" not in ask["query"]:
+        return json.dumps({"data": {"node": HELD}})
+    if FAIL:
+        raise RuntimeError(FAIL)
+    body = ask["variables"]["body"]
+    return json.dumps({"data": {"done": {"node": {"id": "N1", "body": body, "bodyHTML": rendered(body), "viewerCanUpdate": True}}}})
+gh.run = fake
+
+class Cfg:
+    repo = "o/r"
+g = gh.GitHubPRProvider(Cfg())
+digest = gh.written(node("IssueComment"), "")["digest"]
+def tick(number="7", index=0, checked=True, at=digest):
+    sent.clear()
+    try:
+        got = g.set_task(number, "N1", index, checked, at)
+    except RuntimeError as exc:
+        return f"refused: {exc}", len(sent)
+    return got, len(sent)
+
+for kind in ("IssueComment", "PullRequest", "PullRequestReview", "PullRequestReviewComment"):
+    HELD = node(kind)
+    g._conversations["7"] = ("h", 0.0, {})
+    got, calls = tick()
+    argv, ask = sent[-1]
+    name = ask["query"].split("done: ")[1].split(":")[0]
+    print("wrote", name, argv[-2:], ask["variables"] == {"id": "N1", "body": BODY.replace("[ ]", "[x]")},
+          got["html"].count(" checked"), got["digest"] != digest, "7" in g._conversations)
+HELD = node("IssueComment")
+got, _ = tick(index=1, checked=False)
+print("cleared", sent[-1][1]["variables"]["body"] == BODY.replace("[x]", "[ ]"))
+second, _ = tick(at="0" * 16)
+print("changed", second, len(sent))
+HELD = node("IssueComment", viewerCanUpdate=False)
+print("locked", *tick())
+HELD = node("IssueComment", pullRequest={"number": 8})
+print("elsewhere", *tick())
+HELD = node("IssueComment", repository={"nameWithOwner": "o/other"})
+print("foreign", *tick())
+for HELD in (None, {"__typename": "Issue"}, node("IssueComment", pullRequest=None)):
+    print("unknown", *tick())
+HELD = node("IssueComment")
+print("missing", *tick(index=5))
+FAIL = "gh is down"
+g._conversations["7"] = ("h", 0.0, {})
+print("down", *tick(), "7" in g._conversations)
+
+# A conversation read that a tick overtook is answered but not kept.
+def overtaken(argv, timeout=None):
+    g._ticked["7"] = float("inf")
+    return json.dumps({"data": {"repository": {"pullRequest": {"author": None}}}})
+gh.run = overtaken
+print("overtaken", g.conversation("7", "h") is not None, "7" in g._conversations)
+PYSRC
+)
+for name in updateIssueComment updatePullRequest updatePullRequestReview updatePullRequestReviewComment; do
+    echo "$out" | contains -xF "wrote $name(input ['--input', '-'] True 2 True False" \
+        && pass "a tick goes through $name, and the next read is fresh" || fail "$name: $out"
+done
+echo "$out" | contains -x "cleared True" && pass "a ticked task can be cleared" || fail "clear: $out"
+echo "$out" | contains -x "changed None 1" \
+    && pass "a text that changed since it was drawn is left alone" || fail "changed: $out"
+echo "$out" | contains -x "locked refused: you may not edit it 1" \
+    && pass "so is one the viewer may not edit" || fail "locked: $out"
+[ "$(echo "$out" | grep -cxE "(elsewhere|foreign) refused: it is not part of #7 1")" = 2 ] \
+    && pass "and one of another pull request or repository" || fail "elsewhere: $out"
+[ "$(echo "$out" | grep -cxE "(unknown|missing) refused: GitHub's answer holds no such task 1")" = 4 ] \
+    && pass "a node or box that is not there is refused before anything is written" || fail "unknown: $out"
+echo "$out" | contains -x "down refused: gh is down 2 False" \
+    && pass "a failed write says why and drops the cached read, since it may have landed" || fail "down: $out"
+echo "$out" | contains -x "overtaken True False" \
+    && pass "a read that a tick overtook is not cached" || fail "overtaken: $out"
 
 section "the route"
 
@@ -190,6 +295,33 @@ print("unknown", ask(gh, {"number": ["6"]})[0], gh.asked[-1])
 print("bad", ask(gh, {"number": ["5;rm"]}), len(gh.asked))
 print("nogh", ask(None, {"number": ["5"]})[0])
 print("down", ask(Gh(None), {"number": ["5"]}))
+
+class Tasks:
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+    def set_task(self, *args):
+        self.asked.append(args)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+def post(gh, **over):
+    got = []
+    h = types.SimpleNamespace(server=types.SimpleNamespace(board=types.SimpleNamespace(github=gh)))
+    h._json = lambda status, body: got.append((int(status), body))
+    try:
+        server.BoardHandler._pr_task(h, {"pr": "5", "id": "N1", "index": 0, "checked": True, "digest": "d", **over})
+    except ActionError as exc:
+        return exc.status, str(exc)
+    return got[0]
+
+tasks = Tasks({"id": "N1"})
+print("task ok", post(tasks), tasks.asked)
+print("task bad", [post(tasks, **bad)[0] for bad in (
+    {"pr": "x"}, {"index": -1}, {"index": True}, {"index": "0"}, {"index": None}, {"checked": "yes"}, {"checked": None})], len(tasks.asked))
+print("task changed", post(Tasks(None)))
+print("task down", post(Tasks(RuntimeError("gh is down"))))
+print("task nogh", post(None)[0])
 PYSRC
 )
 echo "$out" | contains -xF "ok (200, {'ok': True, 'timeline': []}) [('5', 'h5')]" \
@@ -202,6 +334,17 @@ echo "$out" | contains -x "nogh 409" \
     && pass "a board reading no repository says so" || fail "no provider: $out"
 echo "$out" | contains -xF "down (502, 'GitHub did not answer')" \
     && pass "GitHub not answering is an error the page shows" || fail "down: $out"
+
+echo "$out" | contains -xF "task ok (200, {'ok': True, 'text': {'id': 'N1'}}) [('5', 'N1', 0, True, 'd')]" \
+    && pass "a tick is passed on and answers with the text as rewritten" || fail "task: $out"
+echo "$out" | contains -xF "task bad [400, 400, 400, 400, 400, 400, 400] 1" \
+    && pass "a tick without a real index and state is refused before GitHub is asked" || fail "task bad: $out"
+echo "$out" | contains -xF "task changed (409, 'the text changed on GitHub since it was drawn, so try again')" \
+    && pass "a text that changed meanwhile is a conflict" || fail "task changed: $out"
+echo "$out" | contains -xF "task down (502, 'GitHub did not change the task: gh is down')" \
+    && pass "and GitHub refusing says why" || fail "task down: $out"
+echo "$out" | contains -xF "task nogh 409" \
+    && pass "a board reading no repository ticks nothing" || fail "task nogh: $out"
 
 section "the page"
 
@@ -233,7 +376,7 @@ renderPRView();
     count(/closed this/g), count(/reopened this/g), count(/as draft/g), count(/ready for review/g), count(/approved these changes/g));
   console.log("threads", count(/class="pvthread folded"/g), count(/>Resolved</g), count(/>Outdated</g), count(/class="pvexcerpt"/g));
   console.log("bots", count(/class="pvav bot"/g) > 0, count(/class="pvbot">bot</g) > 0);
-  console.log("desc", /dev<\/b> opened this pull request/.test(el("pv-desc-h").innerHTML), el("pv-desc-av").textContent);
+  console.log("desc", /dev<\/b> opened this pull request/.test(el("pv-desc-h").innerHTML), el("pv-desc-av").innerHTML, /Pages the search endpoint/.test(el("pv-desc-body").innerHTML));
   const side = el("pv-reviewers").innerHTML;
   console.log("reviewers", (side.match(/class="nm">[^<]+/g) || []).map(s => s.slice(11)).join(","), /title="Approved"/.test(side), /title="Awaiting review"/.test(side));
   console.log("count", el("pv-count-conversation").textContent);
@@ -254,23 +397,26 @@ renderPRView();
     error: "The reviews and timeline could not be read: GitHub did not answer." });
   drawConversation("412");
   console.log("error", /could not be read: GitHub did not answer/.test(el("pv-timeline").innerHTML), /class="pvthread/.test(el("pv-timeline").innerHTML));
+  PR_AVATARS.set("bot[bot]", "https://avatars.githubusercontent.com/in/1");
+  console.log("avatar", pvAvatar("bot", true), pvAvatar("bot", false).includes("<img"));
+  console.log("bodies", pvBody({ id: "C9", html: "<p>as rendered</p>", body: "no" }), pvBody({ body: "**md**" }));
   prDetail = async () => { throw new Error("no answer"); };
   el("pv-conv").dataset.built = "";
   await renderConversation("412");
   el("pv-timeline").innerHTML = "";
   drawConversation("412");
-  console.log("no description", /no answer/.test(el("pv-desc-body").innerHTML), /class="pvthread/.test(el("pv-timeline").innerHTML));
+  console.log("no issues", /no answer/.test(el("pv-issues").innerHTML), /class="pvthread/.test(el("pv-timeline").innerHTML));
 })();
 JS
     }
     OUT=$(draw_conversation)
-    expect "count before the tab 9" "the Conversation pill counts comments, review bodies and thread comments as soon as the view opens"
-    expect "entries 2 3 2 2 2 1 1 1 1 1 1" "the timeline draws commits, threads, comments, reviews, requests, a force push and each event"
+    expect "count before the tab 10" "the Conversation pill counts comments, review bodies and thread comments as soon as the view opens"
+    expect "entries 2 3 3 2 2 1 1 1 1 1 1" "the timeline draws commits, threads, comments, reviews, requests, a force push and each event"
     expect "threads 1 1 1 2" "a resolved thread is folded, an outdated one says so, and each open thread shows its lines"
     expect "bots true true" "a bot gets a square avatar and a bot tag"
-    expect "desc true D" "the description stays the first card, opened by its author"
+    expect "desc true D true" "the description stays the first card, opened by its author"
     expect "reviewers alice,manki-review,carol true true" "the side column lists who reviewed and who is asked, with where each stands"
-    expect "count 9" "and the pill still counts them once the tab is open"
+    expect "count 10" "and the pill still counts them once the tab is open"
     expect "unfolded 0 true" "Show conversation unfolds a resolved thread"
     expect "merged true" "a merge reads as merged with its commit"
     expect 'merge link href="https://github.com/o/r/commit/m1"' "a merge links to the repository's page for its commit"
@@ -278,7 +424,142 @@ JS
     expect "no re-read true" "a poll with the same head and a fresh read reads nothing"
     expect "re-read after a minute true" "a poll on the open tab reads again once the last read is a minute old"
     expect "error true true" "a failed read says so in the pane and keeps what was drawn"
-    expect "no description true true" "a failed description read leaves the timeline drawing"
+    expect 'avatar <span class="pvav bot" title="bot">B<img src="https://avatars.githubusercontent.com/in/1" alt=""></span> false' \
+        "an avatar lies over the initial, and a person does not get the bot's of the same name"
+    expect 'bodies <div class="md gh" data-body="C9"><p>as rendered</p></div> <div class="md gh"><p><strong>md</strong></p></div>' \
+        "a text is drawn as GitHub rendered it, and from markdown only without that"
+    expect "no issues true true" "a failed read of the linked issues leaves the timeline drawing"
+
+    # The stand-in DOM parses no HTML, so the texts, folds and boxes are stand-ins too.
+    tick_tasks() {
+        page_js - 2>&1 <<'JS'
+const boxes = [0, 1].map(i => ({ dataset: { ghtask: String(i) }, checked: false, disabled: false }));
+const fold = { open: false };
+const text = { dataset: { body: "C1" }, querySelectorAll: sel => (sel === "details" ? [fold] : boxes) };
+boxes.forEach(b => { b.closest = () => text; });
+const state = () => boxes.map(b => (b.checked ? "x" : "_") + (b.disabled ? "held" : "")).join(" ");
+el("pv-timeline").querySelectorAll = () => [text];
+// Writing the HTML builds the boxes and the fold anew, as a browser does.
+let draws = 0, html = "";
+Object.defineProperty(el("pv-timeline"), "innerHTML", { get: () => html, set(v) {
+  html = v; draws++;
+  fold.open = false;
+  boxes.forEach((b, i) => { b.checked = v.includes(`tick${i}`); b.disabled = false; });
+} });
+const conv = (ticks, digest, jwt = "a") => ({ author: "dev", avatars: { dev: "https://avatars.githubusercontent.com/" + jwt.length },
+  timeline: [{ kind: "comment", id: "C1", author: "ci", at: 1, digest, html: ticks + `<img src="https://x.test/i?jwt=${jwt}">` }] });
+let answer = conv("", "d0"), gate = null, reads = 0, posts = [], reply, toasts = [];
+toast = said => { toasts.push(said); };
+fetchWithin = async (url, init) => {
+  if (url === "/api/pr/task") { posts.push(JSON.parse(init.body)); return reply(); }
+  reads++;
+  const read = answer;
+  await gate;
+  // A copy, since a tick rewrites the conversation the page holds.
+  return { ok: true, json: async () => JSON.parse(JSON.stringify(read)) };
+};
+renderPRTabs = () => {};
+PRVIEW = "412"; PR_TAB = "conversation"; el("pv-conv").dataset.conv = "412";
+const ok = (ticks, digest) => () => ({ ok: true, json: async () => ({ text: { id: "C1", html: ticks, digest } }) });
+(async () => {
+  await refreshConversation("412", null);
+  console.log("avatars read", PR_AVATARS.get("dev"));
+  fold.open = true;
+  drawConversation("412");
+  console.log("fold", fold.open);
+  let was = draws;
+  // What the last read drew: an expired image, one still loading, one that loaded, and a link.
+  const signed = [["src", true, 0], ["src", false, 0], ["src", true, 40], ["href"]].map(([attr, complete, naturalWidth]) => {
+    const node = Object.assign(document.createElement(attr === "src" ? "img" : "a"), { complete, naturalWidth });
+    node.setAttribute(attr, "https://x.test/i?jwt=a");
+    return node;
+  });
+  document.querySelectorAll = sel => signed.filter(n => ["src", "href"].some(a => sel === `#pv-conv [${a}*="jwt="]` && n.hasAttribute(a)));
+  answer = conv("", "d0", "b");
+  await refreshConversation("412", null, true);
+  console.log("same read", draws - was);
+  console.log("signatures", signed.map(n => (n.getAttribute("src") || n.getAttribute("href")).split("jwt=")[1]).join(" "));
+  document.querySelectorAll = () => [];
+  answer = conv("", "d0 ");
+  await refreshConversation("412", null, true);
+  console.log("other read", draws - was);
+
+  answer = conv("", "d0");
+  await refreshConversation("412", null, true);
+  let land;
+  reply = () => new Promise(r => { land = () => r(ok("tick0", "d1")()); });
+  boxes[0].checked = true;
+  let done = setTask(boxes[0]);
+  console.log("held", state());
+  drawConversation("412");
+  console.log("redrawn", state());
+  land(); await done;
+  console.log("ticked", state(), reads);
+  reply = ok("tick0 tick1", "d2");
+  boxes[1].checked = true;
+  await setTask(boxes[1]);
+  console.log("second", state(), posts.map(p => [p.pr, p.id, p.digest, p.index, p.checked].join("/")).join(" "));
+
+  // A read under way when the tick lands may not hold it, so another follows.
+  const digest = () => PR_CONV.get("412").data.timeline[0].digest;
+  for (const [name, view] of [["asks again", "412"], ["asks again closed", "9"]]) {
+    answer = conv("tick0 tick1", "d2");
+    await refreshConversation("412", null, true);
+    let landOld, landNew;
+    gate = new Promise(r => { landOld = r; });
+    const busy = refreshConversation("412", null, true);
+    was = reads;
+    reply = ok("tick0", "d3");
+    boxes[1].checked = false;
+    await setTask(boxes[1]);
+    answer = conv("tick0", "d3 read");
+    gate = new Promise(r => { landNew = r; });
+    PRVIEW = view;
+    landOld();
+    await busy;
+    PRVIEW = "412";
+    drawConversation("412");
+    console.log(name, reads - was, state(), digest());
+    landNew(); gate = null;
+    await new Promise(r => setTimeout(r, 5));
+    console.log(name, "then", reads - was, state(), digest());
+  }
+
+  answer = conv("", "d4");
+  await refreshConversation("412", null, true);
+  reply = () => ({ ok: false, status: 409, json: async () => ({ error: "the text changed" }) });
+  was = reads;
+  boxes[0].checked = true;
+  await setTask(boxes[0]);
+  await new Promise(r => setTimeout(r, 5));
+  console.log("refused", state(), toasts.join("|"), reads - was);
+
+  reply = ok("tick0", "d5");
+  boxes[0].checked = true;
+  done = setTask(boxes[0]);
+  PRVIEW = "9";
+  was = draws;
+  await done;
+  console.log("closed", draws - was, PR_CONV.get("412").data.timeline[0].digest, PR_TASKS.size);
+})();
+JS
+    }
+    OUT=$(tick_tasks)
+    expect "avatars read https://avatars.githubusercontent.com/1" "a conversation read brings the avatars"
+    expect "fold true" "a redraw keeps an open fold open"
+    expect "same read 0" "a read that changed only an image's signature redraws nothing"
+    expect "signatures b b a b" "but an image that has not loaded and a link get the new signature"
+    expect "other read 1" "and one that changed a text does"
+    expect "held xheld _held" "a tick holds every box of its text until GitHub answers"
+    expect "redrawn xheld _held" "also over a redraw"
+    expect "ticked x _ 4" "once it lands the text is drawn as rewritten, without another read"
+    expect "second x x 412/C1/d0/0/true 412/C1/d1/1/true" "a second tick of the same text names the rewritten one"
+    expect "asks again 1 x _ d3" "a read under way when a tick lands is followed by another and does not undo the tick"
+    expect "asks again then 1 x _ d3 read" "and the one that follows replaces the text"
+    expect "asks again closed 1 x _ d3" "the same holds when the view closed meanwhile"
+    expect "asks again closed then 1 x _ d3 read" "where the one that follows is still read"
+    expect "refused _ _ the text changed 1" "a refused tick goes back, says why and reads again"
+    expect "closed 0 d5 0" "a tick that lands after the view closed is kept and draws nothing"
 fi
 
 finish

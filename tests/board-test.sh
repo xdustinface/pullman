@@ -1814,6 +1814,15 @@ PY
             pass "the page carries a Content-Security-Policy that allows only its own scripts" ;;
         *) fail "the page's Content-Security-Policy is missing or loose (got: $CSP)" ;;
     esac
+    case "; $CSP;" in
+        *"; img-src 'self' https://avatars.githubusercontent.com https://camo.githubusercontent.com "*"; connect-src 'self';"*)
+            pass "images load from the board and GitHub's own hosts, and data only from the board" ;;
+        *) fail "the page's image or data sources are wrong (got: $CSP)" ;;
+    esac
+    case "$CSP" in
+        *"*"*) fail "the policy holds a wildcard (got: $CSP)" ;;
+        *) pass "and no host is a wildcard" ;;
+    esac
     ASSETS=$(body -H "X-Board-Token: $TOKEN" "$URL/" | sed -nE 's/^ *<(script src|link rel="stylesheet" href)="([^"]*)".*/\2/p')
     ASSET_BAD=""
     for asset in $ASSETS; do
@@ -3435,7 +3444,8 @@ grep -q 'el("runnerpair").hidden = !appRunLane(run.platform).pair;' "$PAGE_JS" &
 section "a request the web view never settles cannot freeze the board"
 
 # The workflow poll fetches with a timeout, since a fetch left pending holds every card.
-[ "$(grep -c 'await fetchWithin("/api/' "$PAGE_JS")" = 2 ] &&
+grep -q 'await fetchWithin("/api/workflow"' "$PAGE_JS" &&
+    grep -q 'await fetchWithin("/api/state"' "$PAGE_JS" &&
     ! grep -q 'await fetch("/api/workflow"' "$PAGE_JS" &&
     ! grep -q 'await fetch("/api/state"' "$PAGE_JS" \
     && pass "both polls give up on a request after a bound, so the next one goes out" \

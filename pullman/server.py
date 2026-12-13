@@ -79,6 +79,7 @@ from .actions.queue import reprioritize
 from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import backlog_action, start_ask, start_coordinator, todo_action
 from .agent_driver import AgentError, LogTail, log_path
+from .ghbody import IMAGE_HOSTS
 from .model import find_pull
 from .providers import UnreadableState, file_stamp, run
 from .providers.github import CLOSED_FILTERS
@@ -118,7 +119,8 @@ ASSET_DIRS = ("", "js", "vendor")
 # xterm injects `<style>`.
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-    "img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+    f"img-src 'self' {' '.join(f'https://{host}' for host in IMAGE_HOSTS)}; "
+    "connect-src 'self'; object-src 'none'; base-uri 'none'; "
     "form-action 'none'; frame-ancestors 'none'"
 )
 
@@ -775,6 +777,24 @@ class BoardHandler(BaseHTTPRequestHandler):
             raise ActionError(f"GitHub did not mark {path} {word}: {exc}", 502) from exc
         self._json(HTTPStatus.OK, {"ok": True})
 
+    def _pr_task(self, payload: dict) -> None:
+        """Ticks or clears one task box of a pull request's text on GitHub, and returns the text."""
+        number = pr_number(payload.get("pr"))
+        index, checked = payload.get("index"), payload.get("checked")
+        if type(index) is not int or index < 0 or type(checked) is not bool:
+            raise ActionError("a task needs its index and whether it is checked")
+        board = self.server.board
+        if board.github is None:
+            raise ActionError("this board reads no GitHub repository", 409)
+        node_id, digest = str(payload.get("id") or ""), str(payload.get("digest") or "")
+        try:
+            text = board.github.set_task(number, node_id, index, checked, digest)
+        except RuntimeError as exc:
+            raise ActionError(f"GitHub did not change the task: {exc}", 502) from exc
+        if text is None:
+            raise ActionError("the text changed on GitHub since it was drawn, so try again", 409)
+        self._json(HTTPStatus.OK, {"ok": True, "text": text})
+
     def _ready(self, payload: dict) -> None:
         """Marks a draft pull request ready for review."""
         number = pr_number(payload.get("pr"))
@@ -1044,15 +1064,15 @@ class BoardHandler(BaseHTTPRequestHandler):
         self._json(HTTPStatus.OK, {**pairing.view(), "svg": pairing.svg})
 
     def _pr_detail(self, query: dict) -> None:
-        """Returns a pull request's description and linked issues, empty when unreadable."""
+        """Returns a pull request's linked issues, empty when unreadable."""
         # Validated as a number because it reaches a `gh` argument.
         number = pr_number((query.get("number") or [""])[0])
         provider = self.server.board.github
         detail = provider.detail(number) if provider is not None else None
-        self._json(HTTPStatus.OK, detail or {"body": "", "issues": []})
+        self._json(HTTPStatus.OK, detail or {"issues": []})
 
     def _pr_conversation(self, query: dict) -> None:
-        """Returns a pull request's reviewers, labels and timeline, read from GitHub."""
+        """Returns a pull request's description, reviewers and timeline, read from GitHub."""
         number = pr_number((query.get("number") or [""])[0])
         board = self.server.board
         provider = board.github
@@ -1629,6 +1649,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/pr/self-review": _self_review,
         "/api/pr/ready": _ready,
         "/api/pr/viewed": _pr_viewed,
+        "/api/pr/task": _pr_task,
         "/api/backlog": _backlog_post,
         "/api/todo": _todo,
         "/api/account": _account,
