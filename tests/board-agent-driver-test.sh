@@ -842,6 +842,19 @@ if len(named) != 1 or "Run 100-second sleep and report" not in named[0]:
 driver.stop()
 print("ok")'
 
+probe "a resume where Claude does not restore the saved cost counts the turn from zero" '
+cid = "5e55a0d1-0005-4abc-8def-000000000005"
+transcript(cid, [{"type": "cost-state", "totalCostUSD": 5.0}])
+driver = ClaudeDriver("rocket-cl-22", **fake("resume"))
+driver.open(WORK, conversation=cid)
+driver.send("What word did I ask you to say last time? One word.")
+wait_for(driver, "the live turn", lambda e: e["type"] == "turn.end")
+costs = [(e["cost_usd"], e["total_cost_usd"]) for e in of(driver, "usage") if "cost_usd" in e]
+if costs != [(0.00276824, 0.00276824)]:
+    raise SystemExit("cost per turn " + repr(costs))
+driver.stop()
+print("ok")'
+
 probe "a refused resume or a bad setting fails the open and leaves no host behind" '
 other = "5e55a0d1-0002-4abc-8def-000000000002"
 transcript(other)

@@ -242,7 +242,7 @@ def _limits(info: dict) -> dict:
 
 
 def _saved_cost(records: list[dict]) -> float:
-    """Returns the cost transcript `records` last saved, which a resumed Claude counts on from."""
+    """Returns the cost transcript `records` last saved, which a resumed Claude may count from."""
     saved = [r.get("totalCostUSD") for r in records if r.get("type") == "cost-state"]
     return float(saved[-1]) if saved and is_number(saved[-1]) else 0.0
 
@@ -835,7 +835,9 @@ class ClaudeSession(Emitter):
         usage: dict = {"turn": self.turn, "tokens": _tokens(message.get("usage"))}
         if isinstance(total, (int, float)):
             # Claude reports the conversation's cost so far, so a turn's cost is the difference.
-            usage.update(cost_usd=round(total - self._cost, 8), total_cost_usd=total)
+            # A resume does not always restore the saved cost. A lower total was counted from zero.
+            cost = total - self._cost if total >= self._cost else total
+            usage.update(cost_usd=round(cost, 8), total_cost_usd=total)
             self._cost = total
         for model, used in (message.get("modelUsage") or {}).items():
             if isinstance(used, dict) and is_number(used.get("contextWindow")):
