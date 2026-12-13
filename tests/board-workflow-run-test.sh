@@ -149,6 +149,9 @@ base = [("scan:all:opus", found()), ("verdict:1", READY)]
 gate = lambda *agents: run(*base, *agents)["steps"][-1]
 same("started", gate(("gate:start:1", {"passed": True}))["result"], "")
 same("passed", gate(("gate:start:1", {"passed": True}), ("gate:wait:ios+web:1", {"ending": "done", "halves": []}), ("gate:verdict:1", {"passed": True}))["result"], "Passed")
+lost = [("gate:start:1", {"passed": True}), ("gate:wait:ios:1", "lost"), ("gate:wait:ios:1:retry", "lost")]
+same("its last agent died", gate(*lost)["state"], "failed")
+same("a retry that answered", gate(*lost[:2], ("gate:wait:ios:1:retry", {"ending": "done", "halves": []}), ("gate:verdict:1", {"passed": True}))["state"], "done")
 same("failed", [gate(("gate:1", {"passed": False}))[k] for k in ("result", "hold")], ["Failed", True])
 same("blocked", gate(("gate:1:retry", {"passed": False, "environment": True}))["result"], "Could not run")
 same("held by a base conflict", gate(("gate:1", {"passed": False, "baseConflict": True}))["result"], "Could not run")

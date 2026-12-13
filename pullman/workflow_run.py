@@ -277,6 +277,9 @@ class WorkflowRun:
             # Stopping a run turns its working agents to `error`, marked apart from a real failure.
             elif any(a.get("endedWithRun") == "stopped" for a in mine):
                 state = "stopped"
+            # A gate's agents run one after another, so it has no verdict when the last one died.
+            elif self.name == CONVERGE and phase == "Gate" and states[-1] == "error":
+                state = "failed"
             elif "done" in states:
                 state = "done"
             else:
