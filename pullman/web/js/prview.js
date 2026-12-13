@@ -1114,7 +1114,7 @@ function pvTimelineItem(e, pr) {
    last read. Called when a read lands or a thread folds, so a poll keeps the scroll. */
 function drawConversation(number) {
   const host = el("pv-timeline");
-  if (!host || el("pv-conv").dataset.built !== number) return;
+  if (!host || el("pv-conv").dataset.conv !== number) return;
   const pr = prByNumber(number);
   const entry = PR_CONV.get(number);
   const conv = entry && entry.data;
@@ -1148,6 +1148,8 @@ async function renderConversation(number) {
   const pr = prByNumber(number);
   if (host.dataset.built !== number) {
     host.dataset.built = number;
+    // Kept when the description fails and clears `built`, so the timeline still draws.
+    host.dataset.conv = number;
     host.innerHTML = `<div class="pvconv">
       <div class="pvtl">
         <div class="pvit"><span class="pvav" id="pv-desc-av"></span><div class="pvcard desc">

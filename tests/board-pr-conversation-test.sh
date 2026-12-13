@@ -243,6 +243,12 @@ renderPRView();
     error: "The reviews and timeline could not be read: GitHub did not answer." });
   drawConversation("412");
   console.log("error", /could not be read: GitHub did not answer/.test(el("pv-timeline").innerHTML), /class="pvthread/.test(el("pv-timeline").innerHTML));
+  prDetail = async () => { throw new Error("no answer"); };
+  el("pv-conv").dataset.built = "";
+  await renderConversation("412");
+  el("pv-timeline").innerHTML = "";
+  drawConversation("412");
+  console.log("no description", /no answer/.test(el("pv-desc-body").innerHTML), /class="pvthread/.test(el("pv-timeline").innerHTML));
 })();
 JS
     }
@@ -261,6 +267,7 @@ JS
     expect "no re-read true" "a poll with the same head and a fresh read reads nothing"
     expect "re-read after a minute true" "a poll on the open tab reads again once the last read is a minute old"
     expect "error true true" "a failed read says so in the pane and keeps what was drawn"
+    expect "no description true true" "a failed description read leaves the timeline drawing"
 fi
 
 finish
