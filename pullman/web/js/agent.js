@@ -603,20 +603,22 @@ function agentTurnAsk(t, spec, open) {
 
 /* A turn's line: what was asked, how it is going or why it stopped short, and its facts.
    The open turn starts unfolded. An open turn's line is no `<button>`, since its prompt holds
-   links and text to select. */
+   links and text to select. A turn with nothing more to show than its line has no fold. */
 function agentTurnHTML(t, m, spec, current) {
-  const open = agentOpen(t.id, current);
-  const tag = open ? `div role="button" tabindex="0"` : "button";
+  const bare = !agentTurnItems(t, m).length && !(t.prompt && agentLong(t.prompt.text));
+  const open = bare || agentOpen(t.id, current);
+  const tag = open ? "div" : "button";
+  const fold = bare ? "" : `${open ? ` role="button" tabindex="0"` : ""} data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"`;
   const files = agentFiles(t);
   const body = open ? agentTurnBody(t, m, spec, m.turns[m.turns.indexOf(t) - 1]) : "";
   const got = t.status === "running" ? `${agentStateChip(m)} ${esc(agentCap(agentNowDoing(m)))}` : esc(agentStoppedShort(t));
   const facts = [agentCount(agentToolCount(t), "1 tool", "# tools"),
     t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
-  return `<div class="agturn${current ? " cur" : ""}${open ? " open" : ""}">`
-    + `<${tag} class="trow" data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"><span class="chev">›</span>`
+  return `<div class="agturn${current ? " cur" : ""}${open ? " open" : ""}${bare ? " bare" : ""}">`
+    + `<${tag} class="trow"${fold}><span class="chev">${bare ? "" : "›"}</span>`
     + `<span class="n">Turn ${t.n}<br><span class="mono">${esc(fmtClock(t.at))}</span></span>`
     + `<span class="what"><span class="ask">${agentTurnAsk(t, spec, open)}</span>${got ? `<span class="got">${got}</span>` : ""}</span>`
-    + `<span class="facts">${esc(facts)}${files.length ? `<span class="files">${esc(files.join(", "))}</span>` : ""}</span>${open ? "</div>" : "</button>"}`
+    + `<span class="facts">${esc(facts)}${files.length ? `<span class="files">${esc(files.join(", "))}</span>` : ""}</span></${tag}>`
     + `${body ? `<div class="tbody">${body}</div>` : ""}</div>`;
 }
 

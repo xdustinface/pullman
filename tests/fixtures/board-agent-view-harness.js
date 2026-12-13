@@ -341,6 +341,13 @@ agentEvents([
 ]);
 check("a turn of your own after a rest says how long the session waited for you",
   /class="tbody"><div class="agrow aside gap you"><span class="at"><\/span><span class="rail"><\/span><div class="body">Waited 5m for you<\/div><\/div><\/div>/.test(open()), open());
+agentEvents([
+  E("turn.end", { turn: "d", status: "completed", at: 9841 }),
+  E("turn.start", { turn: "e", at: 9842 }),
+  E("message", { turn: "e", item: "ue", role: "user", text: "And now", at: 9842 }),
+]);
+check("an earlier turn with only a prompt still says it, with no fold to open", text(past()).includes("Waited 5m for you")
+  && !past().includes('data-key="d"'), past());
 
 // --- turns a background task started --------------------------------------------
 SEQ = 0;
@@ -657,12 +664,24 @@ v = mount("claude", lost("completed"));
 check("a completed turn with nothing in it is not drawn", v.m.turns.map(t => t.id).join() === "a" && !text(past() + open()).includes("No prompt recorded"), v.m.turns);
 check("its usage still counts for the conversation", v.m.cost === 49.5, v.m.cost);
 check("a turn with only a prompt has no blank body", text(open()).includes("Build it") && !open().includes('class="tbody"'), open());
+const folds = html => html.includes('data-agact="fold"') || html.includes('role="button"') || html.includes("›");
+check("nor a fold to open", !folds(open()) && open().includes('<div class="trow">'), open());
 agentEvents([E("turn.start", { turn: "c" }), E("message", { turn: "c", item: "uc", role: "user", text: "Go on" })]);
+check("it has none as an earlier turn either", !folds(past()) && past().includes('<div class="trow">'), past());
+agentEvents([E("message.delta", { turn: "c", item: "mc", text: "Looking" })]);
+check("a turn gains its fold with its first item", open().includes('data-agact="fold" data-key="c" data-open="1"'), open());
+agentEvents([E("message", { turn: "c", item: "mc", role: "assistant", text: " " })]);
+check("a message without words is nothing to open", !folds(open()), open());
 check("the next turn takes its number", v.m.turns.length === 2 && v.m.turns[1].n === 2, v.m.turns);
 for (const status of ["failed", "interrupted"]) {
   v = mount("claude", lost(status));
   check(`an empty ${status} turn is still drawn`, v.m.turns.length === 2 && v.m.turns[1].status === status, v.m.turns);
+  check(`it has no fold when ${status}`, !folds(open()), open());
 }
+const longAsk = [E("turn.start", { turn: "l" }), E("message", { turn: "l", item: "ul", role: "user", text: "Why ".repeat(100) }),
+  E("turn.end", { turn: "l", status: "interrupted" }), E("turn.start", { turn: "n" })];
+v = mount("claude", longAsk);
+check("a long prompt alone still folds, so its line can cut it", past().includes('data-agact="fold" data-key="l" data-open="0"'), past());
 
 // --- moving work to the background -------------------------------------------------
 SEQ = 0;
@@ -822,6 +841,7 @@ revealPath = p => shown.push(p);
 v = mount("claude", [
   E("turn.start", { turn: "o" }),
   E("message", { turn: "o", item: "uo", role: "user", text: video + " won't play" }),
+  E("message", { turn: "o", item: "mo", role: "assistant", text: "It plays." }),
   E("turn.end", { turn: "o", status: "completed" }),
   E("turn.start", { turn: "p" }),
   E("message", { turn: "p", item: "up", role: "user", text: "open " + video }),
@@ -833,7 +853,7 @@ const pathLink = `data-agact="reveal" data-path="${video}">${video}</a>`;
 check("a path in the agent's message and in your own is a link, after a skill too", open().split(pathLink).length === 5
   && open().includes(`<span class="skill">/pr</span> why <a class="pathlink"`), open());
 check("an open turn's line links each path whole, outside a button",
-  open().includes(`<div role="button" tabindex="0" class="trow" data-agact="fold" data-key="p" data-open="1">`)
+  open().includes(`<div class="trow" role="button" tabindex="0" data-agact="fold" data-key="p" data-open="1">`)
   && open().includes(`<span class="ask">open <a class="pathlink" role="link" tabindex="0" ${pathLink}</span>`), open());
 check("a folded turn's line cuts each path to its file name, and a message that starts with a path links all of it",
   !open().includes(`data-path="/dev/out/V8p.mp4"`) && past().includes(`<span class="ask">V8p.mp4 won&#39;t play</span>`), open() + past());
