@@ -851,8 +851,8 @@ function isSpacedPath(text) {
     && !/\/(?:s?bin|libexec)\/[^/]+$/.test(head)
     && /^(?:[\p{Lu}\d(]|[-&] )/u.test(rest)
     && !/ (?:--?\w|[/~])|[\\|;<>$*="`]/.test(rest)
-    // A word that ends in an extension ends the path, as in `/a/run.sh Debug/x`.
-    && !/[^/ ]\.[a-z]\w* /i.test(`${head} ${rest}`)
+    // A word that ends in an extension ends the path, as in `/a/run.sh Debug/x` or `/a/x.md:12: See y.md`.
+    && !/[^/ ]\.[a-z]\w*(?:[:,]\S*)? /i.test(`${head} ${rest}`)
     && /\/|\.[a-z]\w*$/i.test(rest);
 }
 

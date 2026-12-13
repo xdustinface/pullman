@@ -147,6 +147,8 @@ for (const [text, ...paths] of [
   ["/usr/bin/open Clip.mp4", "/usr/bin/open"],
   ["/bin/cat /etc/hosts", "/bin/cat", "/etc/hosts"],
   ["/a/run.sh Debug/x", "/a/run.sh"],
+  ["/a/Foo.swift:12:4: Cannot find Bar in Baz.swift", "/a/Foo.swift"],
+  ["/a/b.json, Line 3 of c.json", "/a/b.json"],
   ["/a/run prod", "/a/run"],
   ["/a/b -x c/d", "/a/b"],
   ["/a/b does not exist", "/a/b"],
