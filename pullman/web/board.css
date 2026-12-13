@@ -1861,29 +1861,88 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvcksum > .ckglyph { width: 22px; height: 22px; }
 .pvcksum b { font-size: 15px; }
 .pvconv { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 40px; max-width: 1260px; margin: 0 auto; padding: 6px 12px 48px; }
-.pvcard { min-width: 0; align-self: start; background: var(--surf); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line2));
-  border-radius: 8px; overflow: clip; }
-.pvcard-h { padding: 9px 16px; background: var(--accent-wash); border-bottom: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line));
-  font-size: 13.5px; color: var(--mut); }
-.pvcard-h b { color: var(--ink); font-weight: 600; }
+.pvcard { flex: 1; min-width: 0; background: var(--surf); border: 1px solid var(--line2); border-radius: 8px; overflow: clip; }
+.pvcard-h { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 9px 16px; background: var(--surf2);
+  border-bottom: 1px solid var(--line); font-size: 13.5px; color: var(--mut); }
+.pvcard-h b, .pvev b, .pvcm-h b { color: var(--ink); font-weight: 600; }
 .pvcard-b { padding: 14px 16px 16px; }
-.pvcard-b .md { font-size: 14px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
-.pvcard-b .md h2 { font-size: 16.5px; font-weight: 650; margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-.pvcard-b .md h2:first-child { margin-top: 0; }
-.pvcard-b .md h3 { font-size: 14px; margin: 14px 0 6px; }
-.pvcard-b .md p { margin: 0 0 10px; }
-.pvcard-b .md > :last-child { margin-bottom: 0; }
-.pvcard-b .md ul { margin: 0 0 10px; padding-left: 22px; }
-.pvcard-b .md li { margin: 3px 0; }
-.pvcard-b .md code { font-family: var(--mono); font-size: 12.5px; background: var(--surf3); padding: 1px 5px; border-radius: 5px; }
-.pvcard-b .md a { color: var(--accent); }
-.pvcard-b .md pre { background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
+.pvcard.desc { border-color: color-mix(in srgb, var(--accent) 35%, var(--line2)); }
+.pvcard.desc > .pvcard-h { background: var(--accent-wash); border-bottom-color: color-mix(in srgb, var(--accent) 25%, var(--line)); }
+.pvconv .sp { flex: 1; }
+.pvconv .md { font-size: 14px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+.pvconv .md h2 { font-size: 16.5px; font-weight: 650; margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.pvconv .md h2:first-child { margin-top: 0; }
+.pvconv .md h3 { font-size: 14px; margin: 14px 0 6px; }
+.pvconv .md p { margin: 0 0 10px; }
+.pvconv .md > :last-child { margin-bottom: 0; }
+.pvconv .md ul { margin: 0 0 10px; padding-left: 22px; }
+.pvconv .md li { margin: 3px 0; }
+.pvconv .md code { font-family: var(--mono); font-size: 12.5px; background: var(--surf3); padding: 1px 5px; border-radius: 5px; }
+.pvconv .md a { color: var(--accent); }
+.pvconv .md pre { background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
   padding: 10px 12px; overflow: auto; font-family: var(--mono); font-size: 12px; }
+/* The timeline: avatars in a gutter, events on a rail through the badges' centres. */
+.pvtl { position: relative; min-width: 0; padding-left: 56px; }
+.pvtl::before { content: ""; position: absolute; top: 8px; bottom: 0; left: 73px; width: 2px; background: var(--line); }
+.pvit { position: relative; display: flex; margin: 0 0 18px; }
+.pvit > .pvav { position: absolute; left: -56px; top: 0; }
+.pvit > .pvthread { flex: 1; min-width: 0; }
+.pvav { width: 36px; height: 36px; border-radius: 50%; display: inline-grid; place-items: center; flex: none;
+  background: var(--surf3); color: var(--ink2); border: 1px solid var(--line); font: 600 14px var(--ui); }
+.pvav.sm { width: 26px; height: 26px; font-size: 11.5px; }
+.pvav.xs { width: 20px; height: 20px; font-size: 10px; }
+.pvav.bot { border-radius: 7px; }
+.pvav.xs.bot { border-radius: 5px; }
+.pvbot { font: 600 10px var(--ui); color: var(--mut); border: 1px solid var(--line2); border-radius: 999px; padding: 0 6px; line-height: 16px; }
+.pvage { color: var(--faint); font-size: 12.5px; white-space: nowrap; }
+.pvlink { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: none; }
+.pvlink:hover { text-decoration: underline; }
+.pvev { position: relative; display: flex; align-items: center; gap: 8px; margin: 0 0 14px; padding-left: 2px; min-height: 32px;
+  font-size: 13.5px; color: var(--mut); }
+.pvev-t { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pvbadge { width: 32px; height: 32px; border-radius: 50%; display: inline-grid; place-items: center; flex: none; margin-right: 4px;
+  background: var(--surf3); color: var(--mut); box-shadow: 0 0 0 3px var(--bg); position: relative; }
+.pvbadge .pvicon { color: inherit; }
+.pvbadge.bad { background: var(--bad); color: var(--surf); }
+.pvbadge.ok { background: var(--ok); color: var(--surf); }
+.pvbadge.merged { background: var(--merged); color: var(--surf); }
+.pvbadge.min { width: 24px; height: 24px; margin: 0 8px 0 4px; background: var(--bg); box-shadow: none; color: var(--faint); }
+.pvev.commit { margin: -6px 0 8px; min-height: 30px; }
+.pvev.commit + .pvev.commit { margin-top: -8px; }
+.pvev-subj { color: var(--ink2); font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pvev .ckglyph { width: 14px; height: 14px; flex: none; }
+.pvtlnote { margin: 0 0 18px; padding: 10px 14px; border: 1px dashed var(--line2); border-radius: 8px; color: var(--mut); font-size: 13px; }
+/* A review thread: its file, the lines it sits on, then its comments. */
+.pvthread { background: var(--surf); border: 1px solid var(--line2); border-radius: 8px; overflow: clip; font: 13.5px/1.5 var(--ui); }
+.pvth-path { display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--surf2); border-bottom: 1px solid var(--line); color: var(--mut); }
+.pvth-path .mono { font-size: 12.5px; font-weight: 600; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pvth-path .chip { font-size: 11px; }
+.pvth-who { font-size: 12px; color: var(--faint); white-space: nowrap; }
+.pvthread.folded .pvth-path { border-bottom: 0; }
+.pvexcerpt { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/20px var(--mono); border-bottom: 1px solid var(--line); }
+.pvexcerpt col.n { width: 50px; }
+.pvexcerpt td { padding: 0; vertical-align: top; }
+.pvexcerpt td.pvn { text-align: right; padding: 0 10px 0 4px; color: var(--faint); user-select: none; font-size: 11.5px; }
+.pvexcerpt td.pvc { position: relative; padding: 0 16px 0 22px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.pvmk { position: absolute; left: 8px; color: var(--mut); user-select: none; }
+.pvexcerpt tr.add td { background: var(--ok-wash); }
+.pvexcerpt tr.add td.pvn { background: color-mix(in srgb, var(--ok) 24%, transparent); color: var(--ink2); }
+.pvexcerpt tr.del td { background: var(--bad-wash); }
+.pvexcerpt tr.del td.pvn { background: color-mix(in srgb, var(--bad) 24%, transparent); color: var(--ink2); }
+.pvexcerpt tr.anchor td.pvn:first-child { box-shadow: inset 2px 0 var(--accent); }
+.pvcm { display: flex; gap: 11px; padding: 12px 16px; }
+.pvcm + .pvcm { border-top: 1px solid var(--line); }
+.pvcm-b { min-width: 0; flex: 1; }
+.pvcm-h { display: flex; align-items: center; gap: 7px; font-size: 13px; margin: 2px 0 3px; }
 .pvside { position: sticky; top: 0; align-self: start; font-size: 13px; }
 .pvside section { padding: 0 0 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
 .pvside section:last-child { border-bottom: 0; }
 .pvside h4 { margin: 0 0 10px; font: 600 12px var(--ui); color: var(--mut); }
 .pvside p { margin: 0 0 6px; }
+.pvsr { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink2); padding: 3px 0; }
+.pvsr .nm { font-weight: 600; color: var(--ink); }
+.pvsr .pvicon { width: 15px; height: 15px; color: inherit; }
+.pvsr .pvlink { min-width: 0; }
 .pvside .stacktree { max-height: none; }
 .pvchips { display: flex; flex-wrap: wrap; gap: 6px; }
 .pvdayh { margin: 0 0 10px; color: var(--mut); font-size: 13.5px; }
