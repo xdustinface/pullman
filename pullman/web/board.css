@@ -1227,7 +1227,8 @@ div.agworkh:hover { background: none; }
 /* A gone pull request keeps its whole title. Clamped, it reads as a broken card. */
 .card.gonecard { padding: 6px 9px 8px; }
 .card.gonecard .n { min-width: 0; }
-.chip.merged { color: var(--merged); border: 1px solid color-mix(in srgb, var(--merged) 45%, transparent); background: var(--merged-wash); }
+/* No wash on the chip: its card already carries one, and a second takes the word below AA. */
+.chip.merged { color: var(--merged); border: 1px solid color-mix(in srgb, var(--merged) 45%, transparent); background: none; }
 .t-merged { color: var(--merged); }
 /* Closed without merging is GitHub's red, never the merged purple. */
 .card.closedpr {
@@ -1235,7 +1236,7 @@ div.agworkh:hover { background: none; }
   border-color: color-mix(in srgb, var(--bad) 40%, var(--line));
   background: color-mix(in srgb, var(--bad) 9%, var(--surf2));
 }
-.chip.closedpr { color: var(--bad); border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); background: var(--bad-wash); }
+.chip.closedpr { color: var(--bad); border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); background: none; }
 .dismiss { margin-left: auto; border: 1px solid var(--line2); background: none; color: var(--mut); border-radius: 5px; cursor: pointer; font-size: 11px; line-height: 1; padding: 2px 6px; }
 .dismiss:hover { color: var(--bad); border-color: var(--bad); }
 /* Sits where the exit would be, so the card does not reflow when the work stops. */
