@@ -8,10 +8,13 @@ A check failing in under `check_noise_seconds` is a workflow that could not star
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
+from .. import ghbody
 from ..config import GitHubConfig, SelfReviewConfig
 from ..model import PullRequest
 from . import run
@@ -93,28 +96,35 @@ query($q: String!, $first: Int!, $after: String) {
 CONVERSATION_TTL_SECONDS = 30
 # The diff lines shown above a review thread, ending at its line.
 EXCERPT_LINES = 4
-_ACTOR = "{ __typename login }"
+# Twice the page's largest avatar, for sharp screens.
+_AVATAR = "avatarUrl(size: 72)"
+_ACTOR = f"{{ __typename login {_AVATAR} }}"
 _REVIEWER = (
-    "{ __typename ... on User { login } ... on Bot { login } "
-    "... on Mannequin { login } ... on Team { name } }"
+    f"{{ __typename ... on User {{ login {_AVATAR} }} ... on Bot {{ login {_AVATAR} }} "
+    f"... on Mannequin {{ login {_AVATAR} }} ... on Team {{ name {_AVATAR} }} }}"
 )
+# What `written` reads of a description, comment or review.
+_WRITTEN = "id body bodyHTML viewerCanUpdate"
 # One pull request's reviews, review threads and timeline, for the Conversation tab.
 # Each reads its newest end, so a long pull request drops its oldest items.
 CONVERSATION_QUERY = f"""
 query($owner: String!, $name: String!, $number: Int!) {{
   repository(owner: $owner, name: $name) {{
     pullRequest(number: $number) {{
+      {_WRITTEN}
       author {_ACTOR}
       createdAt
-      labels(first: 20) {{ nodes {{ name }} }}
       reviewRequests(first: 20) {{ nodes {{ requestedReviewer {_REVIEWER} }} }}
-      reviews(last: 100) {{ nodes {{ id author {_ACTOR} state body submittedAt }} }}
+      reviews(last: 100) {{ nodes {{ author {_ACTOR} state }} }}
       latestOpinionatedReviews(first: 100) {{ nodes {{ author {_ACTOR} state }} }}
       reviewThreads(last: 100) {{
         nodes {{
           id isResolved isOutdated path line originalLine diffSide
           comments(first: 100) {{
-            nodes {{ author {_ACTOR} body createdAt state diffHunk pullRequestReview {{ id }} }}
+            nodes {{
+              {_WRITTEN}
+              author {_ACTOR} createdAt state diffHunk pullRequestReview {{ id }}
+            }}
           }}
         }}
       }}
@@ -127,12 +137,12 @@ query($owner: String!, $name: String!, $number: Int!) {{
           ... on PullRequestCommit {{
             commit {{
               oid messageHeadline committedDate
-              author {{ name user {{ login }} }}
+              author {{ name {_AVATAR} user {{ login {_AVATAR} }} }}
               statusCheckRollup {{ state }}
             }}
           }}
-          ... on IssueComment {{ author {_ACTOR} body createdAt }}
-          ... on PullRequestReview {{ id author {_ACTOR} state body submittedAt }}
+          ... on IssueComment {{ {_WRITTEN} author {_ACTOR} createdAt }}
+          ... on PullRequestReview {{ {_WRITTEN} author {_ACTOR} state submittedAt }}
           ... on ReviewRequestedEvent {{
             actor {_ACTOR} createdAt requestedReviewer {_REVIEWER}
           }}
@@ -150,6 +160,43 @@ query($owner: String!, $name: String!, $number: Int!) {{
   }}
 }}
 """
+# One description, comment or review by node id, with the pull request it belongs to.
+WRITTEN_QUERY = f"""
+query($id: ID!) {{
+  node(id: $id) {{
+    __typename
+    ... on PullRequest {{ {_WRITTEN} number repository {{ nameWithOwner }} }}
+    ... on IssueComment {{
+      {_WRITTEN} pullRequest {{ number }} repository {{ nameWithOwner }}
+    }}
+    ... on PullRequestReview {{
+      {_WRITTEN} pullRequest {{ number }} repository {{ nameWithOwner }}
+    }}
+    ... on PullRequestReviewComment {{
+      {_WRITTEN} pullRequest {{ number }} repository {{ nameWithOwner }}
+    }}
+  }}
+}}
+"""
+# The mutation that rewrites each kind of node, its id field and the node it answers with.
+_REWRITES = {
+    "PullRequest": ("updatePullRequest", "pullRequestId", "pullRequest"),
+    "IssueComment": ("updateIssueComment", "id", "issueComment"),
+    "PullRequestReview": ("updatePullRequestReview", "pullRequestReviewId", "pullRequestReview"),
+    "PullRequestReviewComment": (
+        "updatePullRequestReviewComment",
+        "pullRequestReviewCommentId",
+        "pullRequestReviewComment",
+    ),
+}
+REWRITE_MUTATIONS = {
+    kind: f"""
+mutation($id: ID!, $body: String!) {{
+  done: {name}(input: {{{field}: $id, body: $body}}) {{ node: {node} {{ {_WRITTEN} }} }}
+}}
+"""
+    for kind, (name, field, node) in _REWRITES.items()
+}
 # The timeline kind of each event that carries only who and when.
 PLAIN_EVENTS = {
     "ClosedEvent": "closed",
@@ -194,6 +241,9 @@ class GitHubPRProvider:
         self._details: dict[str, dict] = {}
         # Each pull request's conversation as (head, read at, conversation).
         self._conversations: dict[str, tuple[str, float, dict]] = {}
+        # When each pull request last had a task box ticked, and one tick at a time.
+        self._ticked: dict[str, float] = {}
+        self._tick_lock = threading.Lock()
         # Each pull request's files at the head they were read at.
         self._files: dict[str, dict] = {}
         self._searches: dict[str, tuple[float, list | dict]] = {}
@@ -508,7 +558,7 @@ class GitHubPRProvider:
         return payload
 
     def detail(self, number: str) -> dict | None:
-        """Returns the body and closing issues of one pull request, fetched on demand.
+        """Returns the closing issues of one pull request, fetched on demand.
 
         Kept out of `FIELDS` because the list poll fetches those for every open pull.
         Each issue title costs its own call, since `closingIssuesReferences` has none.
@@ -527,7 +577,7 @@ class GitHubPRProvider:
                     "--repo",
                     self.cfg.repo,
                     "--json",
-                    "body,closingIssuesReferences",
+                    "closingIssuesReferences",
                 ],
                 timeout=30,
             )
@@ -553,13 +603,13 @@ class GitHubPRProvider:
             except (RuntimeError, ValueError, OSError):
                 pass
             issues.append(entry)
-        out = {"body": str(payload.get("body") or ""), "issues": issues}
-        # Cached for the process lifetime: an edited description shows after a restart.
+        out = {"issues": issues}
+        # Cached for the process lifetime: a newly linked issue shows after a restart.
         self._details[number] = out
         return out
 
     def conversation(self, number: str, head: str = "") -> dict | None:
-        """Returns one pull request's reviewers, labels and timeline, or None on failure.
+        """Returns one pull request's description, reviewers and timeline, or None on failure.
 
         Cached per pull request and `head`, and for CONVERSATION_TTL_SECONDS at most.
         A failure caches nothing, so the next read retries.
@@ -573,11 +623,50 @@ class GitHubPRProvider:
         argv += ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
         try:
             pull = json.loads(run(argv, timeout=30))["data"]["repository"]["pullRequest"]
-            out = to_conversation(pull)
+            out = to_conversation(pull, self._page(number))
         except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError):
             return None
-        self._conversations[number] = (head, now, out)
+        # A read that began before a tick may not hold it.
+        if self._ticked.get(number, 0.0) < now:
+            self._conversations[number] = (head, now, out)
         return out
+
+    def _page(self, number: str) -> str:
+        return f"https://github.com/{self.cfg.repo}/pull/{number}"
+
+    def set_task(
+        self, number: str, node_id: str, index: int, checked: bool, digest: str
+    ) -> dict | None:
+        """Ticks or clears one task box of a description, comment or review on GitHub.
+
+        `digest` names the text the page drew, as `written` gave it. Returns the text as
+        rewritten, or None when GitHub holds another one by now. Raises RuntimeError when
+        GitHub refuses, or when the node is not this pull request's or not the viewer's to edit.
+        """
+        with self._tick_lock:
+            try:
+                node = _graphql(WRITTEN_QUERY, id=node_id)["node"] or {}
+                where = node if node.get("__typename") == "PullRequest" else node["pullRequest"]
+                repo = node["repository"]["nameWithOwner"]
+                body = node["body"]
+                if str(where["number"]) != number or repo.lower() != self.cfg.repo.lower():
+                    raise RuntimeError(f"it is not part of #{number}")
+                if not node["viewerCanUpdate"]:
+                    raise RuntimeError("you may not edit it")
+                if written(node, self._page(number))["digest"] != digest:
+                    return None
+                done = _graphql(
+                    REWRITE_MUTATIONS[node["__typename"]],
+                    id=node_id,
+                    body=ghbody.tick(body, index, checked),
+                )
+                return written(done["done"]["node"], self._page(number))
+            except (ValueError, KeyError, TypeError, IndexError) as exc:
+                raise RuntimeError("GitHub's answer holds no such task") from exc
+            finally:
+                # Dropped after a failure too, since a write that timed out may have landed.
+                self._ticked[number] = dt.datetime.now(dt.UTC).timestamp()
+                self._conversations.pop(number, None)
 
     def _viewed_state(self, number: str) -> tuple[str, str, str, dict[str, str]]:
         """Returns the pull request's node id, head, base and each file's `viewerViewedState`."""
@@ -714,6 +803,48 @@ def _who(node: object) -> dict:
     return {"author": str(login), "bot": node.get("__typename") == "Bot"}
 
 
+def _graphql(query: str, **variables: str) -> dict:
+    """Returns the data GitHub answers `query` with, or raises RuntimeError.
+
+    Sent on stdin, since a long body does not fit in one argument on every system.
+    """
+    request = json.dumps({"query": query, "variables": variables})
+    return json.loads(run(["gh", "api", "graphql", "--input", "-"], timeout=30, stdin=request))[
+        "data"
+    ]
+
+
+def written(node: dict, page: str) -> dict:
+    """Returns what someone wrote on the pull request at `page`, as its id, HTML and digest.
+
+    The digest names the markdown the HTML came from. `set_task` compares it before it writes.
+    """
+    body = str(node.get("body") or "")
+    editable = body if node.get("viewerCanUpdate") else None
+    return {
+        "id": node.get("id") or "",
+        "html": ghbody.clean(str(node.get("bodyHTML") or ""), page, editable).strip(),
+        "digest": hashlib.sha256(body.encode("utf-8", "surrogatepass")).hexdigest()[:16],
+    }
+
+
+def avatars(value: object) -> dict[str, str]:
+    """Returns the avatar URL of everyone named anywhere in a GraphQL answer, by name.
+
+    A bot's name ends in `[bot]`, since a person can hold the same login.
+    """
+    out: dict[str, str] = {}
+    if isinstance(value, dict):
+        name = value.get("login") or value.get("name")
+        url = ghbody.image_url(value.get("avatarUrl"))
+        if name and url:
+            out[f"{name}[bot]" if value.get("__typename") == "Bot" else name] = url
+    for inner in value.values() if isinstance(value, dict) else value:
+        if isinstance(inner, (dict, list)):
+            out.update(avatars(inner))
+    return out
+
+
 def hunk_excerpt(hunk: object, count: int = EXCERPT_LINES) -> list[dict]:
     """Returns the last `count` lines of a diff hunk, each with its old and new line number.
 
@@ -742,7 +873,7 @@ def hunk_excerpt(hunk: object, count: int = EXCERPT_LINES) -> list[dict]:
     return rows[-count:]
 
 
-def timeline_entry(node: dict) -> dict | None:
+def timeline_entry(node: dict, page: str) -> dict | None:
     """Returns one timeline item as the page draws it, or None for one it does not."""
     kind = node.get("__typename")
     if kind == "PullRequestCommit":
@@ -761,7 +892,7 @@ def timeline_entry(node: dict) -> dict | None:
         return {
             "kind": "comment",
             **_who(node.get("author")),
-            "body": node.get("body") or "",
+            **written(node, page),
             "at": parse_ts(node.get("createdAt")),
         }
     if kind == "PullRequestReview":
@@ -770,10 +901,9 @@ def timeline_entry(node: dict) -> dict | None:
             return None
         return {
             "kind": "review",
-            "id": node.get("id") or "",
             **_who(node.get("author")),
             "state": node.get("state") or "COMMENTED",
-            "body": node.get("body") or "",
+            **written(node, page),
             "at": parse_ts(node.get("submittedAt")),
         }
     at = parse_ts(node.get("createdAt"))
@@ -805,14 +935,14 @@ def timeline_entry(node: dict) -> dict | None:
     return None
 
 
-def review_thread(node: dict) -> dict | None:
+def review_thread(node: dict, page: str) -> dict | None:
     """Returns a review thread with its excerpt and comments, or None when it has none."""
     # A pending comment belongs to the viewer's own draft review.
     raw = [c for c in _nodes(node.get("comments")) if c.get("state") != "PENDING"]
     if not raw:
         return None
     comments = [
-        {**_who(c.get("author")), "body": c.get("body") or "", "at": parse_ts(c.get("createdAt"))}
+        {**_who(c.get("author")), **written(c, page), "at": parse_ts(c.get("createdAt"))}
         for c in raw
     ]
     return {
@@ -875,23 +1005,25 @@ def reviewers(pull: dict, author: str) -> list[dict]:
     return list(out.values())
 
 
-def to_conversation(pull: dict) -> dict:
-    """Returns a pull request's GraphQL answer as the Conversation tab draws it.
+def to_conversation(pull: dict, page: str) -> dict:
+    """Returns the GraphQL answer for the pull request at `page` as the Conversation tab draws it.
 
     The timeline runs oldest first, with each review thread under the review that opened it.
     """
     author = _who(pull["author"])
-    timeline = [e for e in map(timeline_entry, _nodes(pull.get("timelineItems"))) if e]
+    timeline = [e for n in _nodes(pull.get("timelineItems")) if (e := timeline_entry(n, page))]
     # A merge closes the pull request too, often a second later, and GitHub shows only the merge.
     merged = next((e["at"] for e in timeline if e["kind"] == "merged"), None)
     if merged is not None:
         timeline = [e for e in timeline if e["kind"] != "closed" or (e["at"] or 0) < merged]
-    for thread in filter(None, map(review_thread, _nodes(pull.get("reviewThreads")))):
-        place_thread(timeline, thread)
+    for node in _nodes(pull.get("reviewThreads")):
+        if thread := review_thread(node, page):
+            place_thread(timeline, thread)
     return {
         **author,
         "created": parse_ts(pull.get("createdAt")),
-        "labels": [n["name"] for n in _nodes(pull.get("labels")) if n.get("name")],
+        "description": written(pull, page),
+        "avatars": avatars(pull),
         "reviewers": reviewers(pull, author["author"]),
         "timeline": timeline,
     }

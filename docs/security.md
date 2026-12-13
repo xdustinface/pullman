@@ -48,13 +48,19 @@ The server sends a strict Content-Security-Policy with the page:
 
 ```
 default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
-img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none';
+img-src 'self' <GitHub's image hosts>; connect-src 'self'; object-src 'none'; base-uri 'none';
 form-action 'none'; frame-ancestors 'none'
 ```
 
 Only the board's own script files run. No inline script, no event-handler attribute and no script from anywhere else. The page cannot be framed by another site.
 
-On top of that, the page escapes every value it draws from the snapshot. A link from a pull request becomes a link only when its scheme is `http`, `https` or `mailto`. A `javascript:` link would run inside the board, where it could type into every session, so the page decodes the URL the way a browser does before it checks the scheme.
+Images also load from the hosts GitHub serves avatars and pictures from, such as `avatars.githubusercontent.com`. GitHub sees that request as it would on its own page, without the board's address. A picture from any other host is drawn as a link.
+
+On top of that, the page escapes every value it draws from the snapshot. The one exception is the text of a pull request, its comments and its reviews, which comes as GitHub rendered it. The server rebuilds that HTML from a list of allowed tags and attributes (`pullman/ghbody.py`), so a comment cannot bring a script, a style, a form or anything the board's own buttons act on.
+
+A ticked task box in such a text is written to GitHub through your `gh` login, as a tick on github.com is. The server reads the text again first and refuses when it changed, or when it is not part of that pull request.
+
+A link from a pull request becomes a link only when its scheme is `http`, `https` or `mailto`. A `javascript:` link would run inside the board, where it could type into every session, so the page decodes the URL the way a browser does before it checks the scheme.
 
 ## Files on disk
 

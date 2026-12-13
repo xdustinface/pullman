@@ -1814,6 +1814,15 @@ PY
             pass "the page carries a Content-Security-Policy that allows only its own scripts" ;;
         *) fail "the page's Content-Security-Policy is missing or loose (got: $CSP)" ;;
     esac
+    case "; $CSP;" in
+        *"; img-src 'self' https://avatars.githubusercontent.com https://camo.githubusercontent.com "*"; connect-src 'self';"*)
+            pass "images load from the board and GitHub's own hosts, and data only from the board" ;;
+        *) fail "the page's image or data sources are wrong (got: $CSP)" ;;
+    esac
+    case "$CSP" in
+        *"*"*) fail "the policy holds a wildcard (got: $CSP)" ;;
+        *) pass "and no host is a wildcard" ;;
+    esac
     ASSETS=$(body -H "X-Board-Token: $TOKEN" "$URL/" | sed -nE 's/^ *<(script src|link rel="stylesheet" href)="([^"]*)".*/\2/p')
     ASSET_BAD=""
     for asset in $ASSETS; do

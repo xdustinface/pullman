@@ -1881,6 +1881,57 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvconv .md a { color: var(--accent); }
 .pvconv .md pre { background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
   padding: 10px 12px; overflow: auto; font-family: var(--mono); font-size: 12px; }
+/* Text as GitHub rendered it. `ghbody.py` gives GitHub's own classes the `gh-` prefix. */
+.gh h1, .gh h2, .gh h3, .gh h4, .gh h5, .gh h6 { font-weight: 650; line-height: 1.35; margin: 16px 0 8px; }
+.gh h1 { font-size: 19px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.gh h4, .gh h5, .gh h6 { font-size: 13.5px; }
+.gh > :first-child { margin-top: 0; }
+.gh ol, .gh dl { margin: 0 0 10px; padding-left: 22px; }
+.gh li > ul, .gh li > ol, .gh li > p:last-child, .gh td > :last-child { margin-bottom: 0; }
+.gh dl { padding-left: 0; }
+.gh dd { margin: 0 0 8px; padding-left: 14px; }
+.gh hr { height: 1px; margin: 16px 0; border: 0; background: var(--line2); }
+.gh blockquote { margin: 0 0 10px; padding: 0 14px; border-left: 3px solid var(--line2); color: var(--mut); }
+.gh img { max-width: 100%; vertical-align: middle; }
+.gh sub, .gh sup { line-height: 1; }
+.gh kbd { font: 11px var(--mono); padding: 2px 5px; border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 5px; background: var(--surf2); }
+.gh pre code { font-size: inherit; padding: 0; background: none; }
+.gh details { margin: 0 0 10px; }
+.gh summary { cursor: pointer; }
+.gh details[open] > summary { margin-bottom: 8px; }
+/* A block, so a table wider than its card scrolls on its own. */
+.gh table { display: block; width: max-content; max-width: 100%; margin: 0 0 12px; overflow: auto; border-collapse: collapse; font-size: 13px; }
+.gh th, .gh td { padding: 5px 12px; border: 1px solid var(--line2); vertical-align: top; overflow-wrap: normal; }
+.gh th { background: var(--surf2); font-weight: 600; }
+.gh ul.gh-contains-task-list, .gh ol.gh-contains-task-list { padding-left: 4px; list-style: none; }
+.gh .gh-contains-task-list ul.gh-contains-task-list { padding-left: 22px; }
+.gh .gh-task-list-item input { width: 14px; height: 14px; margin: 0 4px 0 0; vertical-align: -2px; accent-color: var(--accent); }
+.gh .gh-task-list-item input:enabled { cursor: pointer; }
+.gh .gh-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.gh .gh-footnotes { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--mut); }
+:root[data-theme="night"] .gh .gh-day, :root:not([data-theme="night"]) .gh .gh-night { display: none; }
+.gh .gh-markdown-alert { --tone: var(--accent); margin: 0 0 12px; padding: 4px 14px; border-left: 3px solid var(--tone); }
+.gh .gh-markdown-alert-title { margin-bottom: 4px; font-weight: 600; color: var(--tone); }
+.gh .gh-markdown-alert-tip { --tone: var(--ok); }
+.gh .gh-markdown-alert-important { --tone: var(--merged); }
+.gh .gh-markdown-alert-warning { --tone: var(--warn); }
+.gh .gh-markdown-alert-caution { --tone: var(--bad); }
+/* Lines of a file a permalink quotes, under the file's name. */
+.gh .gh-Box { margin: 0 0 12px; border: 1px solid var(--line2); border-radius: var(--r-sm); overflow: clip; }
+.gh .gh-Box-header { padding: 7px 12px; background: var(--surf2); border-bottom: 1px solid var(--line); font-size: 12px; }
+.gh .gh-Box-header p { margin: 0; }
+.gh .gh-blob-wrapper table { width: auto; margin: 0; padding: 5px 0; }
+.gh td.gh-blob-num, .gh td.gh-blob-code { border: 0; padding: 0 12px; font: 12px/20px var(--mono); }
+.gh td.gh-blob-num { text-align: right; color: var(--faint); user-select: none; }
+.gh td.gh-blob-code { white-space: pre; }
+/* GitHub's highlighting in the colours of the Files changed tab. */
+.gh .gh-pl-c { color: var(--faint); font-style: italic; }
+.gh .gh-pl-k { color: var(--bad); }
+.gh .gh-pl-s, .gh .gh-pl-c1 { color: var(--accent); }
+.gh .gh-pl-en, .gh .gh-pl-v { color: var(--warn); }
+.gh .gh-pl-mi1 { color: var(--ok); background: var(--ok-wash); }
+.gh .gh-pl-md { color: var(--bad); background: var(--bad-wash); }
+.gh .gh-pl-mi1 .gh-pl-mi1, .gh .gh-pl-md .gh-pl-md { background: none; }
 /* The timeline: avatars in a gutter, events on a rail through the badges' centres. */
 .pvtl { position: relative; min-width: 0; padding-left: 56px; }
 .pvtl::before { content: ""; position: absolute; top: 8px; bottom: 0; left: 73px; width: 2px; background: var(--line); }
@@ -1889,6 +1940,8 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvit > .pvthread { flex: 1; min-width: 0; }
 .pvav { width: 36px; height: 36px; border-radius: 50%; display: inline-grid; place-items: center; flex: none;
   background: var(--surf3); color: var(--ink2); border: 1px solid var(--line); font: 600 14px var(--ui); }
+.pvav { position: relative; overflow: hidden; }
+.pvav > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--surf3); }
 .pvav.sm { width: 26px; height: 26px; font-size: 11.5px; }
 .pvav.xs { width: 20px; height: 20px; font-size: 10px; }
 .pvav.bot { border-radius: 7px; }

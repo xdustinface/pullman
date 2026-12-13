@@ -804,8 +804,8 @@ function closePRView() {
   closeTerminal();
 }
 
-// A markdown subset for pull request bodies: headings, paragraphs, bullets,
-// inline code, fences, bold, links and `#123` mentions. Text is escaped first and
+// A markdown subset for what agents write: headings, paragraphs, bullets, inline
+// code, fences, bold, links and `#123` mentions. GitHub renders its own text. Text is escaped first and
 // every construct is built from escaped text, so a body cannot inject markup.
 // `mdInline` is the part inside one line. Pass `mentions` false for text placed
 // inside a button, which cannot hold a link.
@@ -851,11 +851,7 @@ function openMention(ev) {
 }
 
 function prMarkdown(src) {
-  // GitHub hides HTML comments, which bots use to mark their own posts, but shows
-  // one inside a code fence or a code span as written. The split puts each fence
-  // line at an odd index, so every fourth part is the text outside the fences.
-  const lines = String(src || "").split(/^([ \t]*```.*)$/m).map((part, i) => i % 4 ? part
-    : part.replace(/(`[^`\n]*`)|<!--[\s\S]*?-->/g, (m, code) => code || "")).join("").split("\n");
+  const lines = String(src || "").split("\n");
   const inline = mdInline;
   const out = [];
   let list = false, fence = false, buf = [];
@@ -892,10 +888,10 @@ const PR_DETAIL = new Map();
 async function prDetail(number) {
   if (PR_DETAIL.has(number)) return PR_DETAIL.get(number);
   let detail;
-  if (FIXTURE) detail = ((FIXTURE_STATE && FIXTURE_STATE.pr_details) || {})[number] || { body: "", issues: [] };
+  if (FIXTURE) detail = ((FIXTURE_STATE && FIXTURE_STATE.pr_details) || {})[number] || { issues: [] };
   else {
     const res = await fetch(`/api/pr-detail?number=${encodeURIComponent(number)}`);
-    if (!res.ok) throw new Error(`the description could not be read (${res.status})`);
+    if (!res.ok) throw new Error(`the linked issues could not be read (${res.status})`);
     detail = await res.json();
   }
   PR_DETAIL.set(number, detail);
@@ -1001,13 +997,28 @@ const PV_STANDING = {
   REQUESTED: ["warn", "waiting", "Awaiting review"],
 };
 
-const pvAvatar = (who, bot, cls = "") => `<span class="pvav${cls ? " " + cls : ""}${bot ? " bot" : ""}" title="${esc(who)}">${
-  esc(String(who || "?")[0].toUpperCase())}</span>`;
+// Avatar URLs by login, a bot's ending in `[bot]`, from every conversation read so far.
+const PR_AVATARS = new Map();
+// What an avatar holds: the initial, with the picture over it once that loads.
+const pvFace = (who, bot) => {
+  const url = safeHref(PR_AVATARS.get(`${who}${bot ? "[bot]" : ""}`));
+  return esc(String(who || "?")[0].toUpperCase()) + (url ? `<img src="${esc(url)}" alt="">` : "");
+};
+const pvAvatar = (who, bot, cls = "") => `<span class="pvav${cls ? " " + cls : ""}${bot ? " bot" : ""}" title="${esc(who)}">${pvFace(who, bot)}</span>`;
+// An `error` event does not bubble, so it is caught on the way down.
+document.addEventListener("error", ev => {
+  if (ev.target.matches && ev.target.matches(".pvav > img")) ev.target.remove();
+}, true);
 const pvBot = bot => (bot ? `<span class="pvbot">bot</span>` : "");
 const pvAgo = at => (at == null ? "" : `<span class="pvage">${ageSpan(at, "", true)} ago</span>`);
 const pvWho = e => `<b>${esc(e.author)}</b>${pvBot(e.bot)}`;
 // `/pull/N/commits/` has no page for a merge commit or a replaced head. `/commit/` has one for each.
 const pvSha = (sha, pr) => extLink(sha && pr && pr.url ? `${pr.url.replace(/\/pull\/\d+$/, "")}/commit/${sha}` : "", `class="pvsha mono"`, esc(String(sha || "").slice(0, 7)));
+
+// Text as GitHub rendered it, made safe by the server. The sample data and text that is
+// not on GitHub yet hold markdown instead.
+const pvBody = c => `<div class="md gh"${c.id ? ` data-body="${esc(c.id)}"` : ""}>${c.html == null ? prMarkdown(c.body) : c.html}</div>`;
+const pvSaid = c => !!(c.html || c.body);
 
 /* The comments the Conversation tab's pill counts: plain comments, review bodies
    and every comment in a thread. */
@@ -1015,20 +1026,24 @@ function convCount(conv) {
   let n = 0;
   for (const e of conv.timeline || []) {
     if (e.kind === "comment") n += 1;
-    else if (e.kind === "review") n += e.body ? 1 : 0;
+    else if (e.kind === "review") n += pvSaid(e) ? 1 : 0;
     else if (e.kind === "thread") n += (e.comments || []).length;
   }
   return n;
 }
 
-/* Reads the conversation when the head moved, or when the tab is open and the
-   last read is a minute old. Never on every render. */
-async function refreshConversation(number, pr) {
+/* Reads the conversation when the head moved, when a ticked task asks with `force`, or
+   when the tab is open and the last read is a minute old. Never on every render. */
+async function refreshConversation(number, pr, force = false) {
   const head = (pr && pr.head_sha) || "";
   const held = PR_CONV.get(number);
-  if (held && held.busy) return;
+  // A read under way may predate what asks for this one, so it reads again after.
+  if (held && held.busy) {
+    held.again = held.again || force;
+    return;
+  }
   const old = held && PR_TAB === "conversation" && Date.now() - held.at >= PR_CONV_EVERY_MS;
-  if (held && held.head === head && !old) return;
+  if (held && held.head === head && !old && !force) return;
   const entry = { head, at: Date.now(), busy: true, data: held ? held.data : null, error: null };
   PR_CONV.set(number, entry);
   try {
@@ -1047,14 +1062,86 @@ async function refreshConversation(number, pr) {
   }
   entry.busy = false;
   entry.at = Date.now();
+  for (const [who, url] of Object.entries((entry.data && entry.data.avatars) || {})) PR_AVATARS.set(who, url);
   if (String(PRVIEW) !== number) return;
-  drawConversation(number);
+  // A redraw drops the focus and any selected text, so one that changes nothing is skipped.
+  const same = held && held.data && !held.error && !entry.error && convKey(held.data) === convKey(entry.data);
+  if (!same) drawConversation(number);
   renderPRTabs(prByNumber(number));
+  if (entry.again) refreshConversation(number, prByNumber(number), true);
 }
 
-function pvCard(e, head, body, cls = "") {
-  return `<div class="pvit">${pvAvatar(e.author, e.bot)}<div class="pvcard${cls}">
-    <div class="pvcard-h">${head}</div><div class="pvcard-b"><div class="md">${body}</div></div></div></div>`;
+// A conversation as text to compare. GitHub signs a private image's URL anew for each read.
+const convKey = conv => JSON.stringify(conv).replace(/([?&]|&amp;)jwt=[\w.-]+/g, "");
+
+/* Every text in a conversation: the description, comments, reviews and thread comments. */
+function convTexts(conv) {
+  return [conv.description, ...(conv.timeline || []).flatMap(e => (e.kind === "thread" ? e.comments || [] : [e]))].filter(Boolean);
+}
+
+// The task being written in each text, by the text's id: which box, and its new state.
+const PR_TASKS = new Map();
+
+/* Writes `html` into `host`, keeping each fold as the reader left it. A task still being
+   written stays ticked, with every box of its text held until GitHub answers. */
+function writeTexts(host, html) {
+  const folds = () => [...host.querySelectorAll("[data-body]")].flatMap(text =>
+    [...text.querySelectorAll("details")].map((fold, i) => [`${text.dataset.body} ${i}`, fold]));
+  const was = new Map(folds().map(([key, fold]) => [key, fold.open]));
+  host.innerHTML = html;
+  for (const [key, fold] of folds()) if (was.has(key)) fold.open = was.get(key);
+  for (const text of host.querySelectorAll("[data-body]")) holdTasks(text);
+}
+
+function holdTasks(text) {
+  const task = PR_TASKS.get(text.dataset.body);
+  if (!task) return;
+  for (const box of text.querySelectorAll("[data-ghtask]")) {
+    box.disabled = true;
+    if (Number(box.dataset.ghtask) === task.index) box.checked = task.checked;
+  }
+}
+
+// Longer than the 60 seconds the server gives `gh` to read the text and write it.
+const PR_TASK_TIMEOUT_MS = 70000;
+
+/* Ticks or clears one task box on GitHub, by rewriting the text it is in. A failure says why
+   and puts the box back. It then reads again, since a write that timed out may have landed. */
+async function setTask(box) {
+  const text = box.closest("[data-body]");
+  const id = text.dataset.body;
+  const number = String(PRVIEW);
+  const held = () => convTexts((PR_CONV.get(number) || {}).data || {}).find(t => t.id === id);
+  const drawn = held();
+  if (FIXTURE || !drawn) return;
+  const task = { index: Number(box.dataset.ghtask), checked: box.checked };
+  PR_TASKS.set(id, task);
+  holdTasks(text);
+  let failed = null;
+  try {
+    const res = await fetchWithin("/api/pr/task", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pr: number, id, digest: drawn.digest, ...task }),
+    }, PR_TASK_TIMEOUT_MS);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `GitHub refused (${res.status})`);
+    // Looked up again, since a read may have replaced the conversation meanwhile.
+    const now = held();
+    if (now) Object.assign(now, body.text);
+  } catch (err) {
+    failed = String(err.message || err);
+  }
+  PR_TASKS.delete(id);
+  if (failed) toast(failed, null, true);
+  if (String(PRVIEW) === number) drawConversation(number);
+  const entry = PR_CONV.get(number);
+  if (failed || (entry && entry.busy)) refreshConversation(number, prByNumber(number), true);
+}
+
+function pvCard(e, head) {
+  return `<div class="pvit">${pvAvatar(e.author, e.bot)}<div class="pvcard">
+    <div class="pvcard-h">${head}</div><div class="pvcard-b">${pvBody(e)}</div></div></div>`;
 }
 
 const pvEvent = (glyph, html, tone = "") =>
@@ -1079,7 +1166,7 @@ function pvThread(t) {
     + (t.resolved ? `<span class="pvth-who">${t.comments.length} ${t.comments.length === 1 ? "comment" : "comments"} from ${esc(people)}</span>`
       + `<button class="pvlink" data-pv-fold="${esc(t.id)}">${open ? "Hide" : "Show"} conversation</button>` : "") + `</div>`;
   const list = open ? pvExcerpt(t.excerpt) + `<div class="pvth-list">${t.comments.map(c => `<div class="pvcm">${pvAvatar(c.author, c.bot, "sm")}
-    <div class="pvcm-b"><div class="pvcm-h">${pvWho(c)}${pvAgo(c.at)}</div><div class="md">${prMarkdown(c.body)}</div></div></div>`).join("")}</div>` : "";
+    <div class="pvcm-b"><div class="pvcm-h">${pvWho(c)}${pvAgo(c.at)}</div>${pvBody(c)}</div></div>`).join("")}</div>` : "";
   return `<div class="pvit">${pvAvatar(first.author, first.bot)}<div class="pvthread${open ? "" : " folded"}" data-thread="${esc(t.id)}">${head}${list}</div></div>`;
 }
 
@@ -1092,11 +1179,11 @@ function pvTimelineItem(e, pr) {
   if (e.kind === "review") {
     const r = PV_REVIEW[e.state] || PV_REVIEW.COMMENTED;
     const line = pvEvent(r.badge[1], `${pvWho(e)} ${r.word} ${pvAgo(e.at)}`, r.badge[0]);
-    return e.body ? line + pvCard(e, `${pvWho(e)} left a review ${pvAgo(e.at)}<span class="sp"></span>`
-      + `<span class="chip${r.chip[0] ? " " + r.chip[0] : ""}">${r.chip[1]}</span>`, prMarkdown(e.body)) : line;
+    return pvSaid(e) ? line + pvCard(e, `${pvWho(e)} left a review ${pvAgo(e.at)}<span class="sp"></span>`
+      + `<span class="chip${r.chip[0] ? " " + r.chip[0] : ""}">${r.chip[1]}</span>`) : line;
   }
   if (e.kind === "thread") return e.comments && e.comments.length ? pvThread(e) : "";
-  if (e.kind === "comment") return pvCard(e, `${pvWho(e)} commented ${pvAgo(e.at)}`, prMarkdown(e.body));
+  if (e.kind === "comment") return pvCard(e, `${pvWho(e)} commented ${pvAgo(e.at)}`);
   if (e.kind === "review_requested") return pvEvent("eye", `${pvWho(e)} requested a review from <b>${esc(e.who)}</b> ${pvAgo(e.at)}`);
   if (e.kind === "force_pushed") {
     return pvEvent("push", `${pvWho(e)} force-pushed the branch from ${pvSha(e.before, pr)} to ${pvSha(e.after, pr)} ${pvAgo(e.at)}`);
@@ -1109,8 +1196,7 @@ function pvTimelineItem(e, pr) {
   return "";
 }
 
-/* Writes the description's header, the timeline under it and the reviewers from the
-   last read. Called when a read lands or a thread folds, so a poll keeps the scroll. */
+/* Writes the description, the timeline under it and the reviewers from the last read. Called when a read lands or a thread folds, so a poll keeps the scroll. */
 function drawConversation(number) {
   const host = el("pv-timeline");
   if (!host || el("pv-conv").dataset.conv !== number) return;
@@ -1120,15 +1206,19 @@ function drawConversation(number) {
   const author = (conv && conv.author) || (pr && pr.author) || "";
   const created = conv && conv.created != null ? conv.created : pr && pr.created_ts;
   const av = el("pv-desc-av");
-  av.textContent = (author || "?")[0].toUpperCase();
+  av.innerHTML = pvFace(author, !!(conv && conv.bot));
   av.title = author;
   av.classList.toggle("bot", !!(conv && conv.bot));
   el("pv-desc-h").innerHTML = author
     ? `${pvWho({ author, bot: conv && conv.bot })} opened this pull request ${pvAgo(created)}<span class="sp"></span><span class="chip">Author</span>`
     : "<b>Description</b>";
+  const description = conv && conv.description;
+  writeTexts(el("pv-desc-body"), description && pvSaid(description) ? pvBody(description)
+    : `<div class="empty">${conv ? "This pull request has no description."
+      : entry && entry.error ? "The description could not be read." : "Reading the description…"}</div>`);
   const note = entry && entry.error ? `<div class="pvtlnote">${esc(entry.error)}</div>`
     : !conv ? `<div class="pvtlnote">Reading the reviews and timeline…</div>` : "";
-  host.innerHTML = note + (conv ? (conv.timeline || []).map(e => pvTimelineItem(e, pr)).join("") : "");
+  writeTexts(host, note + (conv ? (conv.timeline || []).map(e => pvTimelineItem(e, pr)).join("") : ""));
   const reviewers = (conv && conv.reviewers) || [];
   el("pv-reviewers").innerHTML = reviewers.map(r => {
     const [tone, glyph, title] = PV_STANDING[r.state] || PV_STANDING.COMMENTED;
@@ -1147,13 +1237,13 @@ async function renderConversation(number) {
   const pr = prByNumber(number);
   if (host.dataset.built !== number) {
     host.dataset.built = number;
-    // Kept when the description fails and clears `built`, so the timeline still draws.
+    // Kept when the linked issues fail and clear `built`, so the timeline still draws.
     host.dataset.conv = number;
     host.innerHTML = `<div class="pvconv">
       <div class="pvtl">
         <div class="pvit"><span class="pvav" id="pv-desc-av"></span><div class="pvcard desc">
           <div class="pvcard-h" id="pv-desc-h"></div>
-          <div class="pvcard-b" id="pv-desc-body"><div class="empty">Reading the description…</div></div>
+          <div class="pvcard-b" id="pv-desc-body"></div>
         </div></div>
         <div id="pv-timeline"></div>
       </div>
@@ -1172,13 +1262,14 @@ async function renderConversation(number) {
       else PR_CONV_OPEN.add(id);
       drawConversation(number);
     };
+    host.onchange = ev => {
+      const box = ev.target.closest && ev.target.closest("[data-ghtask]");
+      if (box) setTask(box);
+    };
     drawConversation(number);
     try {
       const detail = await prDetail(number);
       if (String(PRVIEW) !== number) return;
-      el("pv-desc-body").innerHTML = detail.body
-        ? `<div class="md">${prMarkdown(detail.body)}</div>`
-        : `<div class="empty">This pull request has no description.</div>`;
       const issues = (detail.issues || []).map(i => `<div class="pvsr"><span class="t-ok">${pvIcon(PV_GLYPH.issue)}</span>`
         + `${extLink(i.url, `class="pvlink"`, `<span class="mono">#${esc(i.number)}</span> ${esc(i.title || "")}`)}</div>`);
       el("pv-issues").innerHTML = issues.length
@@ -1188,8 +1279,7 @@ async function renderConversation(number) {
       if (String(PRVIEW) !== number) return;
       // Read again on the next visit, since the failure may have been passing.
       host.dataset.built = "";
-      el("pv-desc-body").innerHTML = `<div class="empty">${esc(String(err.message || err))}</div>`;
-      el("pv-issues").innerHTML = "";
+      el("pv-issues").innerHTML = `<div class="t-mut">${esc(String(err.message || err))}</div>`;
     }
   }
   const labels = (pr && pr.labels) || [];
