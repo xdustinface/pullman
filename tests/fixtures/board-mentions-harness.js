@@ -274,6 +274,15 @@ fetchWithin = async url => {
   check("nor does one after the pointer left put the close off", [open(), timers.length], [true, leaving]);
   tick();
   check("so the popup closes", open(), false);
+  const exit = () => document.documentElement.dispatchEvent({ type: "mouseleave" });
+  fire("mouseover", under);
+  exit();
+  tick();
+  check("a pointer leaving the window during the wait opens nothing", open(), false);
+  await hover(under);
+  exit();
+  tick();
+  check("and closes an open popup", open(), false);
   document.activeElement = under;
   fire("focusin", under);
   fire("mouseover", away);

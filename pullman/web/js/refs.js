@@ -360,6 +360,18 @@ function settleRefCard() {
   else REF_POP.link = now;
 }
 
+/* Drops a pending open, or closes the popup shortly, once the pointer is off the mention. */
+function leaveRefCard() {
+  // Tabbing can scroll the page under a resting pointer, which looks like leaving.
+  if (REF_POP.focused && REF_POP.focused === document.activeElement) return;
+  // Steady redraws under a resting pointer would otherwise keep putting the close off.
+  if (REF_POP.closing) return;
+  stopRefTimer();
+  if (!REF_POP.key) return;
+  REF_POP.closing = true;
+  REF_POP.timer = setTimeout(hideRefCard, REF_CARD_CLOSE_MS);
+}
+
 document.addEventListener("mouseover", ev => {
   if (el("refcard").contains(ev.target)) { stopRefTimer(); return; }
   settleRefCard();
@@ -371,15 +383,10 @@ document.addEventListener("mouseover", ev => {
     awaitRefCard(link, ev.clientX, ev.clientY);
     return;
   }
-  // Tabbing can scroll the page under a resting pointer, which fires this as well.
-  if (REF_POP.focused && REF_POP.focused === document.activeElement) return;
-  // Steady redraws under a resting pointer would otherwise keep putting the close off.
-  if (REF_POP.closing) return;
-  stopRefTimer();
-  if (!REF_POP.key) return;
-  REF_POP.closing = true;
-  REF_POP.timer = setTimeout(hideRefCard, REF_CARD_CLOSE_MS);
+  leaveRefCard();
 });
+// No `mouseover` follows when the pointer goes straight out of the window.
+document.documentElement.addEventListener("mouseleave", leaveRefCard);
 document.addEventListener("focusin", ev => {
   const link = refCardLink(ev.target);
   // A click focuses the link too, and is about to open it.
