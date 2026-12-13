@@ -391,6 +391,7 @@ function openIssue(number) {
 }
 
 function closeIssue() {
+  closeIssueMenu();
   if (!ISSUE_OPEN) return;
   ISSUE_OPEN = null;
   el("issueview").hidden = true;

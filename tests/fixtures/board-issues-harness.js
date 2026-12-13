@@ -128,6 +128,9 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   closeInnermostView();
   check("closing lands back on the list", el("issueview").hidden && location.hash === "#issues", location.hash);
 
+  click("issue-menu", "type"); closeIssue();
+  check("another view opening over the list closes its menu", el("issue-menu").hidden);
+
   check("a held issue's mention opens here, an unknown number does not", isIssue("14") && !isIssue("77"));
 
   reply = () => ({ issues: [row(5, "fix: old", { state: "issue_completed", closed: at - DAY })], next: "CUR", total: 7 });
