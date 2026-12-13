@@ -385,12 +385,15 @@ function agentSkill(text, spec) {
 
 const agentSkillChip = skill => `<span class="skill">${esc(skill)}</span>`;
 
+/* Whether a message is too long to show whole unasked. */
+const agentLong = text => text.length > AGENT_SENT_MAX || text.split("\n").length > AGENT_SENT_LINES;
+
 /* A message sent to the agent, by the reader or by another session. A long one shows
    its first lines, so it cannot push the reports and the work out of sight. */
 function agentUserRow(it, t, spec) {
   const [skill, rest] = agentSkill(it.text, spec);
   const body = linkPaths(skill ? agentSkillChip(skill) + esc(rest) : mdInline(it.text));
-  const long = it.text.length > AGENT_SENT_MAX || it.text.split("\n").length > AGENT_SENT_LINES;
+  const long = agentLong(it.text);
   const key = `${t.id}:m:${it.id}`;
   const all = !long || agentOpen(key, false);
   const from = [it.from ? `<b>${esc(it.from)}</b>${it.task ? "" : "<span>another session</span>"}` : "",
@@ -510,14 +513,19 @@ function agentPause(sec, before) {
   return before.from ? agentAside("gap", `Idle for ${esc(fmtShort(sec))}`) : agentAside("gap you", `Waited ${esc(fmtShort(sec))} for you`);
 }
 
+/* The items of a turn that draw something. A settled request shows as its step, and a
+   message without words shows nothing. */
+function agentTurnItems(t, m) {
+  const asked = new Set(t.items.flatMap(i => (i.t === "tool" ? [i, ...i.sub] : [])).map(tl => tl.asked));
+  return t.items.filter(it => !(it.t === "req" && m.reqs[it.request].decision !== undefined && asked.has(it.request))
+    && !(it.t === "msg" && !it.live && !String(it.text || "").trim()));
+}
+
 /* A turn's items on one rail. A report reads in full beside the agent's name and the
    time. The notes and steps between two reports fold into one line. `prev` is the
    turn before it. */
 function agentTurnBody(t, m, spec, prev) {
-  const asked = new Set(t.items.flatMap(i => (i.t === "tool" ? [i, ...i.sub] : [])).map(tl => tl.asked));
-  // A settled request shows as its step, and a message without words shows nothing.
-  const items = t.items.filter(it => !(it.t === "req" && m.reqs[it.request].decision !== undefined && asked.has(it.request))
-    && !(it.t === "msg" && !it.live && !String(it.text || "").trim()));
+  const items = agentTurnItems(t, m);
   // Each chunk is `[html, from, to]`, or a stretch of work as `{ parts }`.
   const chunks = [];
   // The prompt heads the turn's line, so the rail starts with what came after it.
@@ -595,20 +603,22 @@ function agentTurnAsk(t, spec, open) {
 
 /* A turn's line: what was asked, how it is going or why it stopped short, and its facts.
    The open turn starts unfolded. An open turn's line is no `<button>`, since its prompt holds
-   links and text to select. */
+   links and text to select. A turn with nothing more to show than its line has no fold. */
 function agentTurnHTML(t, m, spec, current) {
-  const open = agentOpen(t.id, current);
-  const tag = open ? `div role="button" tabindex="0"` : "button";
+  const bare = !agentTurnItems(t, m).length && !(t.prompt && agentLong(t.prompt.text));
+  const open = bare || agentOpen(t.id, current);
+  const tag = open ? "div" : "button";
+  const fold = bare ? "" : `${open ? ` role="button" tabindex="0"` : ""} data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"`;
   const files = agentFiles(t);
   const body = open ? agentTurnBody(t, m, spec, m.turns[m.turns.indexOf(t) - 1]) : "";
   const got = t.status === "running" ? `${agentStateChip(m)} ${esc(agentCap(agentNowDoing(m)))}` : esc(agentStoppedShort(t));
   const facts = [agentCount(agentToolCount(t), "1 tool", "# tools"),
     t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
-  return `<div class="agturn${current ? " cur" : ""}${open ? " open" : ""}">`
-    + `<${tag} class="trow" data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"><span class="chev">›</span>`
+  return `<div class="agturn${current ? " cur" : ""}${open ? " open" : ""}${bare ? " bare" : ""}">`
+    + `<${tag} class="trow"${fold}><span class="chev">${bare ? "" : "›"}</span>`
     + `<span class="n">Turn ${t.n}<br><span class="mono">${esc(fmtClock(t.at))}</span></span>`
     + `<span class="what"><span class="ask">${agentTurnAsk(t, spec, open)}</span>${got ? `<span class="got">${got}</span>` : ""}</span>`
-    + `<span class="facts">${esc(facts)}${files.length ? `<span class="files">${esc(files.join(", "))}</span>` : ""}</span>${open ? "</div>" : "</button>"}`
+    + `<span class="facts">${esc(facts)}${files.length ? `<span class="files">${esc(files.join(", "))}</span>` : ""}</span></${tag}>`
     + `${body ? `<div class="tbody">${body}</div>` : ""}</div>`;
 }
 
