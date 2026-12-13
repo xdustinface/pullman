@@ -861,8 +861,11 @@ function openMention(ev) {
 }
 
 function prMarkdown(src) {
-  // GitHub hides HTML comments, which bots use to mark their own posts.
-  const lines = String(src || "").replace(/<!--[\s\S]*?-->/g, "").split("\n");
+  // GitHub hides HTML comments, which bots use to mark their own posts, but shows
+  // one inside a code fence or a code span as written. The split puts each fence
+  // line at an odd index, so every fourth part is the text outside the fences.
+  const lines = String(src || "").split(/^([ \t]*```.*)$/m).map((part, i) => i % 4 ? part
+    : part.replace(/(`[^`\n]*`)|<!--[\s\S]*?-->/g, (m, code) => code || "")).join("").split("\n");
   const inline = mdInline;
   const out = [];
   let list = false, fence = false, buf = [];
