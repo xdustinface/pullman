@@ -103,7 +103,7 @@ function flowPhases(r, c) {
     const waits = live ? at(phase) > at(cur.phase) : !mine.length && r.status === "running";
     if (waits) return { phase, s: "wait", words: (converge && FLOW_WAIT_WORD[phase]) || "not started" };
     // A cycle that ended early never got to its last phases. One it passed over had nothing to do.
-    return { phase, s: "skip", words: at(phase) > last || (phase === "Verdict" && !live) ? "not reached" : "not needed" };
+    return { phase, s: "skip", words: at(phase) > last ? "not reached" : "not needed" };
   });
 }
 
