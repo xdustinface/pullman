@@ -71,6 +71,7 @@ _REVIEWER = (
     "... on Mannequin { login } ... on Team { name } }"
 )
 # One pull request's reviews, review threads and timeline, for the Conversation tab.
+# Each reads its newest end, so a long pull request drops its oldest items.
 CONVERSATION_QUERY = f"""
 query($owner: String!, $name: String!, $number: Int!) {{
   repository(owner: $owner, name: $name) {{
@@ -79,8 +80,8 @@ query($owner: String!, $name: String!, $number: Int!) {{
       createdAt
       labels(first: 20) {{ nodes {{ name }} }}
       reviewRequests(first: 20) {{ nodes {{ requestedReviewer {_REVIEWER} }} }}
-      reviews(first: 100) {{ nodes {{ id author {_ACTOR} state body submittedAt }} }}
-      reviewThreads(first: 100) {{
+      reviews(last: 100) {{ nodes {{ id author {_ACTOR} state body submittedAt }} }}
+      reviewThreads(last: 100) {{
         nodes {{
           id isResolved isOutdated path line originalLine diffSide
           comments(first: 100) {{
@@ -88,7 +89,7 @@ query($owner: String!, $name: String!, $number: Int!) {{
           }}
         }}
       }}
-      timelineItems(first: 200, itemTypes: [PULL_REQUEST_COMMIT, ISSUE_COMMENT,
+      timelineItems(last: 200, itemTypes: [PULL_REQUEST_COMMIT, ISSUE_COMMENT,
           PULL_REQUEST_REVIEW, REVIEW_REQUESTED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT,
           MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, READY_FOR_REVIEW_EVENT,
           CONVERT_TO_DRAFT_EVENT]) {{
