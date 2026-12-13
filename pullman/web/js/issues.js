@@ -7,7 +7,7 @@
 let ISSUES_ON = false;
 /* The open issues as the board last sent them. `version` names that answer, and the board
    leaves the rows out while it still holds the same one. */
-let ISSUES = { rows: [], version: "", total: 0, closed: 0, reading: false, complete: false, error: null, at: 0, busy: false };
+let ISSUES = { rows: [], version: "", total: 0, closed: 0, reading: false, complete: false, error: null, at: 0, busy: false, again: false };
 // Closed issues, a page at a time. `seq` drops the answer to a read that was replaced.
 let ISSUES_CLOSED = { rows: [], next: null, state: "idle", error: null, seq: 0 };
 const ISSUES_EVERY_MS = 30000;
@@ -236,8 +236,12 @@ function renderIssues() {
 /* --- reading the list --------------------------------------------------- */
 
 async function loadIssues(fresh = false) {
-  if (ISSUES.busy) return;
-  ISSUES.busy = true;
+  // The read under way may not be a fresh one, so a fresh one follows it.
+  if (ISSUES.busy) {
+    ISSUES.again = ISSUES.again || fresh;
+    return;
+  }
+  Object.assign(ISSUES, { busy: true, again: false });
   try {
     let body;
     if (FIXTURE) body = { ...FIXTURE_STATE.issues, version: "1", reading: false, complete: true, error: null };
@@ -258,6 +262,7 @@ async function loadIssues(fresh = false) {
   ISSUES.at = Date.now();
   renderIssues();
   if (ISSUE_OPEN) renderIssueBar();
+  if (ISSUES.again) loadIssues(true);
 }
 
 async function loadClosedIssues(fresh) {

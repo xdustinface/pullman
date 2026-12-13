@@ -136,8 +136,10 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
 
   click("issues", "queue");
   check("the merge queue comes back", !el("panel-mq").hidden && el("panel-issues").hidden && !ISSUES_ON);
-  const polled = () => { const n = asked.length; ISSUES.at = Date.now() - 2000; refreshIssues(); return asked.length - n; };
   reply = () => ({ version: "3", reading: false, complete: true, total: 4, closed: 7, error: null });
+  loadIssues(); loadIssues(true); await settle(); await settle();
+  check("Refresh during a read is asked for after it", asked[asked.length - 1].endsWith("&fresh=1") && !ISSUES.again, asked[asked.length - 1]);
+  const polled = () => { const n = asked.length; ISSUES.at = Date.now() - 2000; refreshIssues(); return asked.length - n; };
   ISSUES.reading = true;
   check("a read under way is followed behind the merge queue", polled() === 1);
   await settle();

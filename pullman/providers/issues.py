@@ -215,6 +215,8 @@ class IssueProvider:
         # clock, so that a restarted board never repeats an earlier one's.
         self._version = int(time.time() * 1000)
         self._reading = False
+        # Whether `fresh` was asked for during a read, which then reads everything once it ends.
+        self._again = False
         # Whether every open issue has been read once.
         self._complete = False
         # When every open issue was last read.
@@ -243,12 +245,13 @@ class IssueProvider:
         """
         with self._lock:
             old = time.time() - self._at >= LIST_TTL_SECONDS
-            if not self._reading and (fresh or old):
-                self._reading = True
+            if self._reading:
+                self._again = self._again or fresh
+            elif fresh or old:
                 stale = time.time() - self._full_at >= FULL_EVERY_SECONDS
                 # Without a starting point, a read of changes would page through every closed issue.
                 full = fresh or not self._complete or stale or self._since is None
-                threading.Thread(target=self._read, args=(full,), daemon=True).start()
+                self._start(full)
             out = {
                 "version": str(self._version),
                 "reading": self._reading,
@@ -263,6 +266,11 @@ class IssueProvider:
                     {**row, "pull": self._links.get(number)} for number, row in self._rows.items()
                 ]
             return out
+
+    def _start(self, full: bool) -> None:
+        """Starts a read on its own thread. Needs the lock."""
+        self._reading = True
+        threading.Thread(target=self._read, args=(full,), daemon=True).start()
 
     def _read(self, full: bool) -> None:
         """Brings the held list up to date. Runs on its own thread, one at a time."""
@@ -281,6 +289,9 @@ class IssueProvider:
                 self._reading = False
                 self._at = time.time()
                 self._error = error
+                if self._again:
+                    self._again = False
+                    self._start(True)
 
     def _read_issues(self, full: bool) -> None:
         states = ["OPEN"] if full else ["OPEN", "CLOSED"]

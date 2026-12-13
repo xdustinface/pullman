@@ -10,6 +10,7 @@ echo "== what is asked of GitHub =="
 if OUT=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PYSRC'
 import json
 import sys
+import threading
 import time
 
 from pullman.providers import github as gh
@@ -63,14 +64,19 @@ def fake(argv, timeout=None, stdin=None):
 gh.run = fake
 
 
-def read(p, **asked):
-    """The list after the read this call starts has ended."""
-    p._at = 0
-    p.listing(**asked)
+def ended(p, **asked):
+    """The list once no read is under way."""
     end = time.time() + 10
     while p._reading and time.time() < end:
         time.sleep(0.005)
     return p.listing(**{**asked, "fresh": False})
+
+
+def read(p, **asked):
+    """The list after the read this call starts has ended."""
+    p._at = 0
+    p.listing(**asked)
+    return ended(p, **asked)
 
 
 def numbers(got):
@@ -118,6 +124,16 @@ check("a failed read keeps the list and says why",
 
 pages[:] = [connection([node(1)])]
 check("Refresh drops an issue that was deleted", numbers(read(p, fresh=True)) == [1])
+
+gate = threading.Event()
+gh.run = lambda *args, **more: gate.wait(10) and fake(*args, **more)
+pages[:] = [connection([node(6)]), connection([node(1)])]
+p._at = 0
+p.listing()
+p.listing(fresh=True)
+gate.set()
+check("Refresh during a read reads everything after it", numbers(ended(p)) == [1] and not pages, pages)
+gh.run = fake
 
 p._full_at = 0
 pages[:] = [connection([node(1, subIssuesSummary={"total": 2, "completed": 1})])]
