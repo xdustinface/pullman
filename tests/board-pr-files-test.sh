@@ -17,6 +17,7 @@ from pullman.providers import github as gh
 
 calls = []
 FAIL = False
+GONE = False
 HEAD = "abc"
 PUSHED = None
 def fake(argv, timeout=None):
@@ -35,6 +36,8 @@ def fake(argv, timeout=None):
     query = next(a for a in argv if a.startswith("query="))
     if "mutation" in query:
         return json.dumps({"data": {}})
+    if GONE:
+        return json.dumps({"data": {"repository": {"pullRequest": None}}})
     after = any(a.startswith("after=") for a in argv)
     node = {"path": "logo.png", "viewerViewedState": "UNVIEWED"} if after else {"path": "src/a.rs", "viewerViewedState": "VIEWED"}
     return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": HEAD,
@@ -46,10 +49,6 @@ class Cfg:
     author = None
 
 g = gh.GitHubPRProvider(Cfg())
-try:
-    g.set_viewed("7", "src/a.rs", True)
-except RuntimeError as exc:
-    print("unread", exc)
 got = g.files("7", "abc")
 print("files", [(f["path"], f["status"], f["additions"], f["deletions"], f["viewed"], f["previous"]) for f in got["files"]])
 print("patch", "\u0085" in got["files"][0]["patch"], got["files"][1]["patch"])
@@ -79,10 +78,16 @@ print("failed", g.files("7", "abc"), len(g._files))
 FAIL = False
 PUSHED = "new"
 print("pushed", g.files("7", "abc")["head"], g.files("7", "new")["head"])
+g = gh.GitHubPRProvider(Cfg())
+g.set_viewed("7", "src/a.rs", True)
+print("unread", "id=PR_1" in calls[-1], "path=src/a.rs" in calls[-1], len(g._files))
+GONE = True
+try:
+    g.set_viewed("8", "src/a.rs", True)
+except RuntimeError as exc:
+    print("gone", exc)
 PYSRC
 )
-echo "$out" | contains "^unread the files of #7 have not been read yet" \
-    && pass "a Viewed tick before the files were read is refused" || fail "unread: $out"
 echo "$out" | contains "^files \[('src/a.rs', 'modified', 2, 1, True, None), ('logo.png', 'renamed', 0, 0, False, 'old.png')\]" \
     && pass "each file carries its status, counts, rename and GitHub's Viewed state" || fail "files: $out"
 echo "$out" | contains "^patch True None" \
@@ -103,6 +108,10 @@ echo "$out" | contains "^failed None 0" \
     && pass "a failed read answers None and caches nothing" || fail "failed: $out"
 echo "$out" | contains "^pushed abc new" \
     && pass "a push during the read leaves the files under the old head" || fail "pushed: $out"
+echo "$out" | contains "^unread True True 0" \
+    && pass "a Viewed tick after a board restart reads the pull request's id first" || fail "unread: $out"
+echo "$out" | contains "^gone gh returned no pull request #8" \
+    && pass "a tick on a pull request GitHub does not return is refused" || fail "gone: $out"
 
 section "the tab"
 

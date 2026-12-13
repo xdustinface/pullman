@@ -659,11 +659,17 @@ class GitHubPRProvider:
     def set_viewed(self, number: str, path: str, viewed: bool) -> None:
         """Marks or unmarks `path` as viewed on GitHub, for the viewer only.
 
-        Raises RuntimeError when GitHub refuses or the pull request's files were never read.
+        Raises RuntimeError when GitHub refuses or does not name the pull request.
         """
         cached = self._files.get(number)
-        if cached is None or not cached["id"]:
-            raise RuntimeError(f"the files of #{number} have not been read yet")
+        if cached is not None:
+            pull_id = cached["id"]
+        else:
+            # A page left open over a board restart ticks files this process never read.
+            try:
+                pull_id = self._viewed_state(number)[0]
+            except (ValueError, KeyError, TypeError) as exc:
+                raise RuntimeError(f"gh returned no pull request #{number}") from exc
         run(
             [
                 "gh",
@@ -672,13 +678,13 @@ class GitHubPRProvider:
                 "-f",
                 f"query={VIEWED_MUTATIONS[viewed]}",
                 "-f",
-                f"id={cached['id']}",
+                f"id={pull_id}",
                 "-f",
                 f"path={path}",
             ],
             timeout=30,
         )
-        for entry in cached["files"]:
+        for entry in cached["files"] if cached else []:
             if entry["path"] == path:
                 entry["viewed"] = viewed
 
