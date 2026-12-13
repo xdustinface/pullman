@@ -1599,7 +1599,8 @@ function renderPRView() {
   const gone = pr && pr.state && pr.state !== "OPEN";
   const state = pr
     ? gone
-      ? `${pr.state === "MERGED" ? "merged" : "closed"} — the card leaves once its sessions are idle for 10 minutes`
+      ? pr.state === "MERGED" ? "merged, the card stays until you remove it"
+        : "closed, the card leaves once its sessions are idle for 10 minutes"
       : [verdictWord(pr), behind].filter(Boolean).join(" · ")
     : "this pull request is not in the board's current read";
 
@@ -1613,13 +1614,14 @@ function renderPRView() {
     el("pv-extra").innerHTML = `
       <div id="pv-checks"></div>
       <span id="pv-heads"></span>`;
-    // Used every day, so kept in the bar on every tab.
+    // Used every day, so kept in the bar on every tab. Remove takes Merge's place
+    // on a finished pull request, so Park never moves.
     el("pv-acts").innerHTML = `
       <button class="rbtn" id="pv-merge" data-pv-merge>Merge</button>
-      <button class="rbtn" id="pv-park" data-pr-park="${PRVIEW}"
-        title="Close this pull request's sessions and free their memory. The card stays, and opening it resumes each conversation where it stopped.">Park</button>
       <button class="rbtn" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
-        title="Remove this pull request from the board and end its sessions">Remove</button>`;
+        title="Remove this pull request from the board and end its sessions">Remove</button>
+      <button class="rbtn" id="pv-park" data-pr-park="${PRVIEW}"
+        title="Close this pull request's sessions and free their memory. The card stays, and opening it resumes each conversation where it stopped.">Park</button>`;
     PR_TAB = "session";
     PR_COMMIT_COUNT = null;
     const tabs = el("pv-tabs");
@@ -1706,18 +1708,20 @@ function renderPRView() {
   const pvDismiss = el("pv-dismiss");
   if (pvDismiss) pvDismiss.hidden = !gone || WF_BUSY.has(String(PRVIEW));
   // A button with no configured command is not drawn. Converge also needs the
-  // branch's worktree, so it is withheld without one.
+  // branch's worktree, so it is withheld without one. Fix and Rebase change the
+  // branch, so a finished pull request has neither.
   for (const a of prActions()) {
     const b = el(`pv-act-${a.id}`);
     if (b && a.id !== "open" && !a.custom)
-      b.hidden = !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree));
+      b.hidden = !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree))
+        || (gone && ["fix", "rebase"].includes(a.id));
   }
   if (el("pv-agent")) el("pv-agent").hidden = !FIXTURE;
   labelViewSwitch(false);
   if (el("pv-device")) el("pv-device").hidden = !feature("app_run");
   if (el("pv-devrun")) el("pv-devrun").hidden = !feature("app_run");
   if (el("pv-gate")) {
-    el("pv-gate").hidden = !feature("gate");
+    el("pv-gate").hidden = !!gone || !feature("gate");
     el("pv-gate").title = feature("gate") ? `Runs ${STATE.project.gate_run} in the branch's worktree` : "";
   }
   if (el("pv-self-review")) {
@@ -1764,7 +1768,7 @@ function renderPRView() {
   paintPRViewRun();
   const mergeB = el("pv-merge");
   if (mergeB) {
-    mergeB.hidden = !feature("merge");
+    mergeB.hidden = !!gone || !feature("merge");
     mergeB.title = feature("merge") ? `Types ${actionCommand("merge", pr)}` : "";
   }
   const live = el("pv-live");

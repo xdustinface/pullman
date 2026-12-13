@@ -577,6 +577,14 @@ console.log("pr", ids.filter(i => !el(i).hidden).join(" ") || "none");
 const body = el("prviewbody").innerHTML;
 console.log("typed", body.includes("Types /check 412"), body.includes("Types /rebase main"), el("pv-merge").title, "|", el("pv-gate").title);
 console.log("custom", body.includes('id="pv-act-audit"') && body.includes(">PR Audit</button>"), body.includes("Read-only audit of the pull request. Types /pr-audit 412"));
+const pr = STATE.pulls.find(p => p.number === 412);
+const drawn = (state, busy = []) => {
+  pr.state = state; WF_BUSY = new Set(busy); renderPRView();
+  const bar = [...el("pv-acts").innerHTML.matchAll(/id="(pv-[a-z]+)"/g)].map(m => m[1]);
+  return [...bar, "pv-act-review", "pv-act-fix", "pv-act-rebase", "pv-gate"].filter(i => !el(i).hidden)
+    .map(i => i.replace(/^pv-(act-)?/, "")).join(" ");
+};
+console.log("states", [drawn("OPEN"), drawn("MERGED"), drawn("CLOSED"), drawn("MERGED", ["412"]), drawn("OPEN")].join(" | "));
 const tabs = el("pv-tabs");
 console.log("tabs", tabs.hidden, (tabs.innerHTML.match(/data-pv-tab="[a-z]+"/g) || []).join(" "), PR_TAB,
   el("pv-acts").innerHTML.includes('id="pv-merge"') && el("pv-acts").innerHTML.includes('id="pv-park"'), body.includes('id="pv-merge"'));
@@ -602,6 +610,8 @@ JS
 	expect "custom true true" "a configured button is drawn after Rebase with its label, and says the command it types"
 	expect 'tabs false data-pv-tab="session" data-pv-tab="conversation" data-pv-tab="commits" data-pv-tab="checks" data-pv-tab="files" session true false' \
 		"a pull request opens on its Session tab, with Merge and Park in the bar rather than the session's toolbar"
+	expect "states merge park review fix rebase gate | dismiss park review | dismiss park review | park review | merge park review fix rebase gate" \
+		"a merged or closed pull request has no Merge, Fix, Rebase or gate button, and Remove takes Merge's place"
 	expect "checks tab checks true true" "the Checks tab lists the checks under a summary, grouped by workflow"
 	expect "work tabs true session true" "a work session has no tabs and no pull request actions in its bar"
 	expect 'past Hide earlier (1) data-past="review"' "and its replaced conversations get no Bring back, which no action could serve"
@@ -613,6 +623,7 @@ JS
 	OUT=$(draw_pr_view '?fixture=1&features=github')
 	expect "pr none" "with none configured, the PR view draws no Review, Fix, Converge, Rebase, Merge, gate or run controls"
 	expect "custom false false" "and no button of its own"
+	expect "states park | dismiss park | dismiss park | park | park" "and a finished pull request there still has Remove"
 	expect "deck true false none true none false" "the machine summary and prefix switch are not drawn, and the queue takes the width"
 	OUT=$(draw_pr_view '?fixture=1&features=machine,lanes')
 	expect "deck false true no-mq true none false" "a board with no merge queue gives its column to the others"
