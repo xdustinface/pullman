@@ -235,8 +235,11 @@ function filesTopHTML(files) {
 function renderPRFiles(full = false) {
   const pane = el("pv-files");
   if (!pane || PR_TAB !== "files") return;
-  if (!PR_FILES || (PR_FILES.loading && !PR_FILES.files)) {
-    pane.innerHTML = `<div class="pvnarrow"><div class="empty">Reading the files from GitHub…</div></div>`;
+  // A pull request outside the board's read starts no read, so `PR_FILES` can hold the one viewed before.
+  const mine = PR_FILES && PR_FILES.number === String(PRVIEW);
+  if (!mine || (PR_FILES.loading && !PR_FILES.files)) {
+    const why = mine || prByNumber(PRVIEW) ? "Reading the files from GitHub…" : "This pull request is not in the board's current read.";
+    pane.innerHTML = `<div class="pvnarrow"><div class="empty">${why}</div></div>`;
     return;
   }
   if (PR_FILES.error) {

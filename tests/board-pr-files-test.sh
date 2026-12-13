@@ -194,6 +194,10 @@ fetch = async (url, opts) => {
   PRVIEW = null;
   await reading;
   console.log("closed", !!PR_FILES.loading, PR_FILES.files.length);
+  // A pull request the board has not read never shows the files of the one viewed before.
+  PRVIEW = "999999";
+  renderPRFiles(true);
+  console.log("unknown", pane.innerHTML.includes("not in the board's current read"), pane.innerHTML.includes("docs/a.md"));
 })();
 JS
 )
@@ -214,6 +218,7 @@ JS
 	expect "kept true" "the files are not read again while the head stays"
 	expect "unpushed true true true" "a poll adds the unpushed commit's notice without redrawing the diffs"
 	expect "closed false 3" "a read that ends after the view closed still settles"
+	expect "unknown true false" "a pull request outside the board's read says so instead of showing another one's files"
 fi
 
 finish
