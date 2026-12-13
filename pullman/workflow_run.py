@@ -8,6 +8,7 @@ its phases alone.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -388,8 +389,11 @@ class Converge:
     def _add(self, cycle: int, key: str, finding: dict, by: list[str], state: str) -> dict:
         """Returns the listed finding, reusing one an earlier cycle left or rejected."""
         held = self._keys.get(key)
-        if held is None or held["state"] in ("fixed", "settled"):
-            held = {"id": f"{cycle}.{len(self.findings) + 1}", "cycle": cycle, "commit": None}
+        closed = held is not None and held["state"] in ("fixed", "settled")
+        if held is None or (closed and held["cycle"] != cycle):
+            # The page remembers an opened finding by its id, and a place in the list can shift.
+            mark = hashlib.sha256(key.encode("utf-8", "surrogatepass")).hexdigest()[:8]
+            held = {"id": f"{cycle}.{mark}", "cycle": cycle, "commit": None}
             self.findings.append(held)
             self._keys[key] = held
         held.update(

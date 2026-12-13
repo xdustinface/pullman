@@ -61,6 +61,7 @@ def fixed(*commits, skipped=(), asks=(), addressed=()):
 
 READY = {"verdict": "READY", "summary": "Fine."}
 states = lambda e: {f["title"]: f["state"] for f in e["findings"]}
+ids = lambda e: {f["title"]: f["id"] for f in e["findings"]}
 results = lambda e: [(s["cycle"], s["phase"], s["result"]) for s in e["steps"]]
 
 def same(what, got, want):
@@ -73,8 +74,10 @@ start = [("triage", {"paired": True})]
 scans = [("scan:all:opus", found(finding("One"), finding("Note", "suggestion"))), ("scan:all:sonnet", found(finding("one"), finding("Two", file="b.rs")))]
 e = run(*start, ("scan:all:opus", scans[0][1]), ("scan:all:sonnet", None))
 same("while reviewing", (states(e), e["steps"][0]["models"], e["steps"][0]["agents"]), ({"One": "checking", "Note": "later"}, ["Opus", "Sonnet"], 2))
+early = ids(e)
 e = run(*start, *scans, ("judge", None))
 same("while judging", states(e), {"One": "checking", "Two": "checking", "Note": "later"})
+same("the same ids with a finding between", (ids(e)["One"], ids(e)["Note"], len(set(ids(e).values()))), (early["One"], early["Note"], 3))
 same("raised by both", e["findings"][0]["by"], ["Opus", "Sonnet"])
 same("the review", results(e)[0], (1, "Review", "2 to check, 1 note"))
 judged = [*start, *scans, ("judge", ruled({}, {"refuted": True, "reason": "It is handled."}))]
@@ -99,6 +102,7 @@ probe "a judge folds a duplicate into the finding it names, and regrades one bel
 many = ("scan:all:opus", found(finding("One"), finding("Same as one", file="b.rs"), finding("Small")))
 e = run(many, ("judge", ruled({}, {"duplicateOf": 1}, {"severity": "nitpick"})), ("fix:review:1", None))
 same("folded", states(e), {"One": "fixing", "Small": "later"})
+same("the same id after the fold", ids(e)["Small"], ids(run(many, ("judge", None)))["Small"])
 e = run(("scan:correctness:opus", found(finding("One"))), ("scan:security", found(finding("Two", file="b.rs"))),
         ("verify:correctness", ruled({})), ("verify:security", ruled({"refuted": True})), ("fix:review:1", None))
 same("each area its own judge", states(e), {"One": "fixing", "Two": "rejected"})
