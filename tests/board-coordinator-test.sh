@@ -229,10 +229,13 @@ trees = [Worktree(path=f"/w/{n}", name=str(n), head=f"{n:040d}", branch=f"b{n}")
 github = board._github_panel
 board._github_panel = lambda _entry, _trees, now: github(entry, trees, now)
 sent = []
-handler = types.SimpleNamespace(_json=lambda status, body: sent.append(body))
+handler = types.SimpleNamespace(
+    server=types.SimpleNamespace(board=board), _json=lambda status, body: sent.append(body)
+)
 hand = lambda **payload: server.BoardHandler._hand(handler, payload)
+# The memo outlives the test, so each choice shows only because the route drops it.
+snapshot.SNAPSHOT_MEMO_SECONDS = 3600
 def held():
-    board.forget_sessions()
     return board.snapshot()["coordinated"]
 print("default", held())
 hand(pr="2", handed=True)
@@ -249,6 +252,7 @@ except ActionError as exc:
     print("unwritten", exc.status, exc)
 workflow.directory().chmod(0o700)
 (workflow.directory() / "pr-1.json").write_text("[]")
+board.forget_snapshot()
 print("unreadable", held())
 for bad in ({"pr": "1"}, {"pr": "1", "handed": "no"}, {"pr": "x", "handed": True}):
     try:
@@ -260,7 +264,7 @@ board.close()
 PY
 )
 expect "default [1]" "a pull request up for review with a worktree starts with the coordinator, a draft does not"
-expect "moved [2] [{'ok': True, 'handed': True}, {'ok': True, 'handed': False}]" "the operator's choice beats both defaults, and is kept"
+expect "moved [2] [{'ok': True, 'handed': True}, {'ok': True, 'handed': False}]" "the operator's choice beats both defaults, and the next poll shows it"
 expect "dropped [1] None None" "a null drops the choice, so the defaults hold again"
 expect "unwritten 500 the choice could not be saved" "a take back that was not written is reported, never taken as done"
 expect "unreadable []" "one whose record cannot be read is left alone, since the operator may have taken it back"

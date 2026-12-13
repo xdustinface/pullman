@@ -713,6 +713,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         if "handed" not in payload or not isinstance(handed, bool | None):
             raise ActionError("`handed` must be true, false or null")
         workflow.set_handed(number, handed)
+        # Before the reply, because the page polls as soon as it has one.
+        self.server.board.forget_snapshot()
         # A take back holds the coordinator off, so one that was not written must not pass as done.
         if workflow.handed(number) is not handed:
             raise ActionError("the choice could not be saved", HTTPStatus.INTERNAL_SERVER_ERROR)
