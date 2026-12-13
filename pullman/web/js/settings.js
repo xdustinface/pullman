@@ -27,13 +27,12 @@ const SETTINGS_FIX = {
 const MODE_LABELS = { system: "System", day: "Day", night: "Night" };
 
 function settingsNow() {
-  const s = (STATE && STATE.settings) || {};
   return {
     model: boardSetting("model") || "",
     prompts: boardSetting("prompts") === "off" ? "off" : "on",
     session_view: boardSetting("session_view") === "agent" ? "agent" : "terminal",
     editor: boardSetting("editor") || "",
-    lanes: BOARD_LANES_BUSY || s.lanes || null,
+    lanes: boardSetting("lanes") || null,
     mode: boardSetting("mode") || "system",
     palette: boardSetting("palette") || PALETTES[0].id,
   };
@@ -167,7 +166,7 @@ function lanesRows(s, now) {
   }
   const fold = SETTINGS_FOLD && SETTINGS_FOLD.kind === "lanes" ? SETTINGS_FOLD : null;
   const v = fold ? fold.value : now.lanes;
-  const lock = !!fold || BOARD_LANES_BUSY !== false;
+  const lock = !!fold || settingSaving("lanes");
   const reserve = (s.lanes || 0) - (s.lanes_agents || 0);
   return [settingRow({
     id: "lanes", label: "Build lanes",
@@ -433,8 +432,9 @@ function settingsAction(act) {
   else if (what === "cancel") { SETTINGS_FOLD = null; renderSettings(); }
   else if (what === "step") {
     const s = (STATE && STATE.settings) || {};
-    const wanted = Math.min(s.lanes_max, Math.max(s.lanes_min || 2, (s.lanes || 0) + Number(act.dataset.step)));
-    if (wanted !== s.lanes) setBoardLanes(wanted);
+    const now = settingsNow().lanes;
+    const wanted = Math.min(s.lanes_max, Math.max(s.lanes_min || 2, (now || 0) + Number(act.dataset.step)));
+    if (wanted !== now) setBoardLanes(wanted);
   } else if (what === "lanes-apply" && SETTINGS_FOLD && SETTINGS_FOLD.kind === "lanes") {
     const { value, picks } = SETTINGS_FOLD;
     SETTINGS_FOLD = null;

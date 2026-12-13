@@ -1563,7 +1563,14 @@ class BoardHandler(BaseHTTPRequestHandler):
         self._json(HTTPStatus.OK, {"ok": True, "provider": name, "had_cache": expired})
 
     def _settings(self, payload: dict) -> None:
-        self._reply(settings_action(payload, self.server.board.lane_pool()))
+        board = self.server.board
+        try:
+            result = settings_action(payload, board.lane_pool())
+        finally:
+            # Before the reply, because the page polls as soon as it has one. Also after a
+            # failure, because the lane count is stored before the lanes are changed.
+            board.forget_snapshot()
+        self._reply(result)
 
     def _clipboard_files(self, _query: dict) -> None:
         # A browser is handed a copied file's icon, not the file, so the paths come

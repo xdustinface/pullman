@@ -11,6 +11,7 @@ from __future__ import annotations
 import functools
 import json
 import re
+import threading
 from pathlib import Path
 
 from . import agents, lanes, platforms, todos
@@ -81,6 +82,10 @@ def load() -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
+# Held from read to write, so two changes at once keep each other's value.
+_STORE_LOCK = threading.Lock()
+
+
 def save(values: dict) -> None:
     write_json(_path(), values, pretty=True)
 
@@ -90,12 +95,13 @@ def store(key: str, value: object) -> None:
 
     Every setter goes through here with a value its `clean_*` check already passed.
     """
-    values = load()
-    if value is None:
-        values.pop(key, None)
-    else:
-        values[key] = value
-    save(values)
+    with _STORE_LOCK:
+        values = load()
+        if value is None:
+            values.pop(key, None)
+        else:
+            values[key] = value
+        save(values)
 
 
 def model() -> str | None:

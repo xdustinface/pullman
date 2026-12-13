@@ -10,11 +10,21 @@ function check(name, ok, got) {
 }
 
 const posted = [];
+let stored = {};
 fetch = async (url, opts) => {
-  if (opts && opts.method === "POST") posted.push(JSON.parse(opts.body));
+  if (opts && opts.method === "POST") {
+    posted.push(JSON.parse(opts.body));
+    Object.assign(stored, JSON.parse(opts.body));
+  }
   return { ok: true, status: 200, json: async () => ({ ok: true, message: "saved" }) };
 };
-poll = () => {};
+const realPoll = poll;
+// Answers as a poll issued after the save would.
+poll = () => {
+  Object.assign(STATE.settings, stored);
+  stored = {};
+  settleConfirmed(++POLL_SEQ);
+};
 const press = (key, mods = {}) => ({
   key, code: /^[a-z]$/.test(key) ? `Key${key.toUpperCase()}` : "", ...mods,
 });
@@ -182,6 +192,80 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   applyThemeTokens(STATE.project);
   check("a configured accent is set over the palette's", document.documentElement.style["--accent"] === "#123456",
     { ...document.documentElement.style });
+
+  // -- a pick against the polls around it --------------------------------------
+  const tick = () => new Promise(r => setTimeout(r, 0));
+  poll = realPoll;
+  refreshWorkflow = () => {};
+  render = () => true;
+  globalThis.performance = { now: () => 0 };
+  // Every request waits here until the check answers it, so it picks the order.
+  let polls = [], saves = [];
+  fetch = (url, opts) => new Promise((resolve, reject) =>
+    (opts && opts.method === "POST" ? saves : polls).push({ resolve, reject }));
+  const json = (status, body) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => body });
+  const board = mode => json(200, { ...STATE, settings: { ...STATE.settings, mode } });
+  const answer = async (request, res) => { request.resolve(res); await tick(); };
+  const saved = json(200, { ok: true });
+  const refused = json(409, { error: "no" });
+  const shown = () => document.documentElement.getAttribute("data-theme");
+  const pick = async value => { act("pick", { key: "mode", value }); await tick(); };
+  // A board on `mode`, with nothing held and no request waiting.
+  const start = async mode => {
+    BOARD_SETTING_HELD.clear();
+    polls = [];
+    saves = [];
+    STATE.settings.mode = mode;
+    renderSettings();
+  };
+
+  await start("day");
+  poll();
+  await pick("night");
+  await answer(saves[0], saved);
+  await answer(polls[0], board("day"));
+  check("a poll sent before the save does not put the old theme back", shown() === "night", shown());
+  await answer(polls[1], json(500, {}));
+  check("nor does a poll the board fails", shown() === "night", shown());
+  poll();
+  await answer(polls[2], board("day"));
+  check("the next one shows the board's own value, such as another window's pick", shown() === "day", shown());
+
+  await start("day");
+  poll();
+  await pick("night");
+  await answer(saves[0], saved);
+  await answer(polls[1], board("night"));
+  await answer(polls[0], board("day"));
+  check("a slow old poll is dropped once a newer one has answered", shown() === "night", shown());
+
+  for (const [what, first] of [["saved", saved], ["refused", refused]]) {
+    await start("night");
+    await pick("day");
+    await pick("night");
+    check(`a second pick waits for the first one's save (${what})`, saves.length === 1, saves.length);
+    await answer(saves[0], first);
+    await answer(polls[0], board("day"));
+    check(`and stays on screen once the first is ${what}`, shown() === "night" && saves.length === 2, shown());
+    await answer(saves[1], saved);
+    await answer(polls[1], board("night"));
+    check(`then its own save settles it (first ${what})`, shown() === "night" && !BOARD_SETTING_HELD.size, shown());
+  }
+
+  for (const [what, fail] of [["refused", r => r.resolve(refused)], ["unanswered", r => r.reject(new Error("down"))]]) {
+    await start("day");
+    await pick("night");
+    fail(saves[0]);
+    await tick();
+    check(`a save left ${what} puts the old theme back at once`, shown() === "day" && !BOARD_SETTING_HELD.size, shown());
+  }
+
+  await start("system");
+  await pick("night");
+  await answer(saves[0], saved);
+  await pick("day");
+  await answer(saves[1], refused);
+  check("a refused pick goes back to the one the board confirmed before it", shown() === "night", shown());
 
   console.log(fails ? `\n${fails} failed` : "\nall settings checks passed");
   process.exit(fails ? 1 : 0);
