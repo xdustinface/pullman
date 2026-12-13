@@ -196,7 +196,7 @@ function showReviewPop(open) {
 
 /* Escape closes the popover before anything else in the view. Whether it did. */
 function reviewEscape() {
-  if (!REVIEW_POP.open || frontView() !== "prview") return false;
+  if (PR_TAB !== "files" || !reviewPopOpen(String(PRVIEW)) || frontView() !== "prview") return false;
   showReviewPop(false);
   return true;
 }

@@ -333,6 +333,12 @@ const under = mark => {
   console.log("resolved", last(), (timeline().match(/class="pvthread folded"/g) || []).length);
   await press({ pvr: "goto", id: "NEW", path: "b.rs" });
   console.log("goto", PR_TAB);
+
+  await press({ pvr: "pop" });
+  const opened = REVIEW_POP.open;
+  closePRView();
+  await openPRView("412");
+  console.log("reopened", opened, frontView(), reviewEscape());
 })();
 JS
     }
@@ -369,6 +375,7 @@ JS
     expect "replied true false" "a reply shows, and its box closes"
     expect 'resolved ["/api/pr/resolve",{"pr":"412","thread":"OLD","resolved":true}] 2' "a resolved thread folds"
     expect "goto files" "a thread's path opens Files changed"
+    expect "reopened true prview false" "a popover left open when the view closed takes no Escape after it reopens"
 fi
 
 finish

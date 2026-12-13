@@ -799,6 +799,7 @@ function closePRView() {
   PRVIEW = null;
   PRVIEW_BUILT = null;
   PR_TAB = "session";
+  REVIEW_POP.open = false;
   PRVIEW_REVIVED = null;
   setViewHash("");
   closeTerminal();
