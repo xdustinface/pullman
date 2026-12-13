@@ -188,8 +188,10 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
     .filter(Boolean).join(" · ");
   const wf = wfDisplay(pr.number);
   const stalled = (WFLOW[String(pr.number)] || {}).attention || null;
-  // A card under Needs you stays there whoever has it, so only its button moves it.
-  return `<div class="card ${extraClass || ""} ${wf ? "wf-" + wf.tone : ""}" data-pr-open="${pr.number}"${!lead && canHand(pr) ? ` draggable="true"` : ""}
+  // A card under Needs you stays there whoever has it, so only its button moves it. The review
+  // list replaces the columns, so a card in it has nowhere to be dragged.
+  const drags = !lead && needsDrawn() && canHand(pr);
+  return `<div class="card ${extraClass || ""} ${wf ? "wf-" + wf.tone : ""}" data-pr-open="${pr.number}"${drags ? ` draggable="true"` : ""}
       style="cursor:pointer" title="${esc(feature("gate_verdicts") || feature("check_verdicts") ? pr.verdict_detail : pr.title)}">
     ${lead}
     <div class="n"><button

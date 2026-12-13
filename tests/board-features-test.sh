@@ -1569,6 +1569,10 @@ const over = name => ({ closest: () => (name ? at(name) : null) });
   STATE.coordinated = [STATE.pulls.find(p => p.bucket === "stale").number];
   renderMergeQueue();
   show("revived");
+  STATE.review_pulls = [STATE.pulls.find(p => p.number === 412)];
+  toggleReview();
+  console.log("reviewing", card("b-ready", 412).includes('data-pr-hand="412"'), card("b-ready", 412).includes("draggable"));
+  toggleReview();
   STATE.features.coordinator = false;
   renderMergeQueue();
   console.log("off", words(), el("b-ready").innerHTML.includes("data-pr-hand"), el("b-ready").innerHTML.includes("draggable"));
@@ -1590,6 +1594,7 @@ JS
 	expect "held true" "the queue is not redrawn under a drag, which would end it"
 	expect "released null true" "and is once the drag ends"
 	expect "revived Coordinated/WIP 356 412,409,403,401,415,410 1 6" "a stale pull request the coordinator has is drawn in Coordinated, not in Stale"
+	expect "reviewing true false" "a card in the review list has the button only, since a drop inside that list would hand it over"
 	expect "off Review/In progress false false" "without a coordinator the columns are Review and In progress, and nothing can be handed over"
 fi
 
