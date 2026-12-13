@@ -1049,7 +1049,7 @@ async function refreshConversation(number, pr, force = false) {
   try {
     if (FIXTURE) {
       entry.data = ((FIXTURE_STATE && FIXTURE_STATE.pr_conversation) || {})[number]
-        || { author: (pr && pr.author) || "", bot: false, reviewers: [], timeline: [] };
+        || { author: (pr && pr.author) || "", bot: false, description: { body: "" }, reviewers: [], timeline: [] };
     } else {
       const res = await fetchWithin(`/api/pr-conversation?number=${encodeURIComponent(number)}`,
         { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
@@ -1232,7 +1232,9 @@ function drawConversation(number) {
     : "<b>Description</b>";
   const description = conv && conv.description;
   writeTexts(el("pv-desc-body"), description && pvSaid(description) ? pvBody(description)
-    : `<div class="empty">${conv ? "This pull request has no description."
+    : `<div class="empty">${description ? "This pull request has no description."
+      // The page is read from disk, so it can be newer than the board process behind it.
+      : conv ? "The running board is older than this page and sent no description. Restart the board to read it."
       : entry && entry.error ? "The description could not be read." : "Reading the description…"}</div>`);
   const note = entry && entry.error ? `<div class="pvtlnote">${esc(entry.error)}</div>`
     : !conv ? `<div class="pvtlnote">Reading the reviews and timeline…</div>` : "";

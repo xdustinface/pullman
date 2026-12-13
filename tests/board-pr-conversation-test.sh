@@ -397,6 +397,11 @@ renderPRView();
     error: "The reviews and timeline could not be read: GitHub did not answer." });
   drawConversation("412");
   console.log("error", /could not be read: GitHub did not answer/.test(el("pv-timeline").innerHTML), /class="pvthread/.test(el("pv-timeline").innerHTML));
+  for (const description of [{ body: "", html: "" }, undefined]) {
+    PR_CONV.set("412", { head: before.head, at: Date.now(), busy: false, data: { ...before.data, description }, error: null });
+    drawConversation("412");
+    console.log("description", description ? "empty" : "not sent", el("pv-desc-body").innerHTML.replace(/<[^>]+>/g, ""));
+  }
   PR_AVATARS.set("bot[bot]", "https://avatars.githubusercontent.com/in/1");
   console.log("avatar", pvAvatar("bot", true), pvAvatar("bot", false).includes("<img"));
   console.log("bodies", pvBody({ id: "C9", html: "<p>as rendered</p>", body: "no" }), pvBody({ body: "**md**" }));
@@ -424,6 +429,9 @@ JS
     expect "no re-read true" "a poll with the same head and a fresh read reads nothing"
     expect "re-read after a minute true" "a poll on the open tab reads again once the last read is a minute old"
     expect "error true true" "a failed read says so in the pane and keeps what was drawn"
+    expect "description empty This pull request has no description." "a pull request without a description says so"
+    expect "description not sent The running board is older than this page and sent no description. Restart the board to read it." \
+        "a board too old to send the description is not read as a pull request without one"
     expect 'avatar <span class="pvav bot" title="bot">B<img src="https://avatars.githubusercontent.com/in/1" alt=""></span> false' \
         "an avatar lies over the initial, and a person does not get the bot's of the same name"
     expect 'bodies <div class="md gh" data-body="C9"><p>as rendered</p></div> <div class="md gh"><p><strong>md</strong></p></div>' \
