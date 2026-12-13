@@ -70,7 +70,7 @@ else:
         if "id" not in ask:
             continue
         result = {}
-        if ask["method"] == "account/read" and login.exists():
+        if ask["method"] == "account/read" and login.exists() and not os.environ.get("CODEX_ACCESS_TOKEN"):
             result = {"account": {"type": "chatgpt", "email": login.read_text(), "planType": "pro"},
                       "workspaceRouting": {"chatgptAccountId": "w1"}}
         elif ask["method"] == "account/rateLimits/read":
@@ -239,6 +239,13 @@ same(accounts.listed(), before, "listed while stuck")
 shutil.rmtree(store.root() / "accounts/claude" / stuck)
 # The same address at another provider is another account.
 accounts.add("codex", signs_in_as("new@example.org"))
+print("ok")'
+
+probe "a Codex login in the environment replaces the own login, never an added account" '
+os.environ["CODEX_ACCESS_TOKEN"] = "broken"
+own, added = (accounts.check(a) for a in accounts.listed("codex"))
+same(own.state, accounts.SIGNED_OUT, "the own login")
+same((added.state, added.account.email), (accounts.OK, "new@example.org"), "the added account")
 print("ok")'
 
 probe "removing an account signs it out and deletes its folder, but nothing its links point to" '

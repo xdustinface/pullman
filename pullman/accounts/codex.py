@@ -101,6 +101,15 @@ class CodexAccounts(Provider):
     id = agents.CODEX
     label = "Codex"
     home_env = "CODEX_HOME"
+    login_env = (
+        "CODEX_ACCESS_TOKEN",
+        "OPENAI_FEDERATION_RULE_ID",
+        "OPENAI_IDENTITY_TOKEN_FILE",
+        "OPENAI_IDENTITY_TOKEN_SOURCE",
+        "OPENAI_SPIFFE_AUDIENCE",
+        "OPENAI_SPIFFE_ID",
+        "OPENAI_WORKLOAD_IDENTITY_CONTEXT",
+    )
 
     def command(self) -> list[str]:
         return shlex.split(agents.command(agents.CODEX))
@@ -112,7 +121,10 @@ class CodexAccounts(Provider):
         return [*self.command(), "logout"]
 
     def env(self, home: Path | None) -> dict[str, str]:
-        return super().env(home or agents.CODEX_HOME)
+        env = super().env(home)
+        if home is None:
+            env[self.home_env] = str(agents.CODEX_HOME)
+        return env
 
     def login(self, home: Path | None) -> Login:
         with app_server(self.command(), self.env(home)) as server:
