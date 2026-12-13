@@ -225,8 +225,9 @@ const REF_CARD_CLOSE_MS = 180;
 // What was last read for each reference, by `refKey`: `{ card, at, asking, failed }`.
 const REF_CARDS = new Map();
 // The mention the popup is open on, where that was on screen, and the timer of the next change.
-// `dismissed` is the key of a mention that stays closed until the pointer leaves it.
-const REF_POP = { key: null, link: null, at: null, timer: 0, dismissed: null };
+// `next` is the mention the timer is about to open, as `{ key, x, y }`. `dismissed` is the key
+// of a mention that stays closed until the pointer leaves it.
+const REF_POP = { key: null, link: null, at: null, timer: 0, next: null, dismissed: null };
 
 /* The popup's content for `key`. `card` is what `/api/ref` answered, or null before it has. */
 function refCardHTML(key, card, failed) {
@@ -298,8 +299,13 @@ function showRefCard(link) {
   return reading;
 }
 
-function hideRefCard() {
+function stopRefTimer() {
   clearTimeout(REF_POP.timer);
+  REF_POP.next = null;
+}
+
+function hideRefCard() {
+  stopRefTimer();
   if (REF_POP.link) REF_POP.link.removeAttribute("aria-describedby");
   Object.assign(REF_POP, { key: null, link: null, at: null });
   el("refcard").hidden = true;
@@ -326,12 +332,17 @@ function refLinkAt(key, x, y) {
   return link && link.dataset.ref === key ? link : null;
 }
 
-/* Opens the popup on `link` once the pointer or the focus has stayed on it. */
+/* Opens the popup on `link` once the pointer or the focus has stayed on it. A redraw under a
+   resting pointer does not start the wait again, or steady redraws would never let it end. */
 function awaitRefCard(link, x, y) {
-  clearTimeout(REF_POP.timer);
+  const key = link.dataset.ref, next = REF_POP.next;
+  if (next && next.key === key && next.x === x && next.y === y) return;
+  stopRefTimer();
   if (link === REF_POP.link) return;
+  REF_POP.next = { key, x, y };
   REF_POP.timer = setTimeout(() => {
-    const now = link.isConnected ? link : refLinkAt(link.dataset.ref, x, y);
+    REF_POP.next = null;
+    const now = link.isConnected ? link : refLinkAt(key, x, y);
     if (now) showRefCard(now);
   }, REF_CARD_OPEN_MS);
 }
@@ -348,13 +359,13 @@ function settleRefCard() {
 }
 
 document.addEventListener("mouseover", ev => {
-  if (el("refcard").contains(ev.target)) { clearTimeout(REF_POP.timer); return; }
+  if (el("refcard").contains(ev.target)) { stopRefTimer(); return; }
   settleRefCard();
   const link = refCardLink(ev.target);
   // A redraw under a resting pointer fires this too, for the link that replaced the old one.
   if (!link || link.dataset.ref !== REF_POP.dismissed) REF_POP.dismissed = null;
   if (link && !REF_POP.dismissed) { awaitRefCard(link, ev.clientX, ev.clientY); return; }
-  clearTimeout(REF_POP.timer);
+  stopRefTimer();
   if (REF_POP.key) REF_POP.timer = setTimeout(hideRefCard, REF_CARD_CLOSE_MS);
 });
 document.addEventListener("focusin", ev => {
