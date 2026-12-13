@@ -965,6 +965,21 @@ function agentPinned(box, draw, hold) {
 function agentRender(hold) {
   const v = AGENT_VIEW;
   if (!v) return;
+  // A question's own answer keeps its focus and caret across a redraw.
+  const active = document.activeElement;
+  const own = active && active.dataset && active.dataset.agown != null ? active : null;
+  // The request bar and the composer come and go with a question and resize the
+  // transcript, so the pin spans them too.
+  agentPinned(el("agv-tx"), () => agentDraw(v), hold);
+  const back = own && v.host.querySelector(`[data-agown="${own.dataset.agown}"][data-q="${own.dataset.q}"]`);
+  if (back && back !== own) {
+    back.focus();
+    back.setSelectionRange(own.selectionStart, own.selectionEnd);
+  }
+}
+
+/* Draws the request bar, the transcript and the dock of view `v`. */
+function agentDraw(v) {
   const { m, spec } = v;
   const reqs = agentPending(m);
   v.focus = Math.min(v.focus, Math.max(0, agentApprovals(m).length - 1));
@@ -975,23 +990,13 @@ function agentRender(hold) {
     bar.innerHTML = html;
     bar.dataset.html = html;
   }
-  // A question's own answer keeps its focus and caret across a redraw.
-  const active = document.activeElement;
-  const own = active && active.dataset && active.dataset.agown != null ? active : null;
   // Finished turns sit above the open one in the same scroller, so they show only when
   // the reader scrolls back up.
   const cur = agentCurrent(m);
   const past = m.turns.filter(t => t !== cur);
-  agentPinned(el("agv-tx"), () => {
-    el("agv-pastcol").innerHTML = past.map(t => agentTurnHTML(t, m, spec, false)).join("");
-    el("agv-col").innerHTML = (cur ? agentTurnHTML(cur, m, spec, true) : "")
-      + m.notes.map(n => `<div class="agquiet ${esc(n.level || "")}">${mdInline(n.text)}</div>`).join("");
-  }, hold);
-  const back = own && v.host.querySelector(`[data-agown="${own.dataset.agown}"][data-q="${own.dataset.q}"]`);
-  if (back && back !== own) {
-    back.focus();
-    back.setSelectionRange(own.selectionStart, own.selectionEnd);
-  }
+  el("agv-pastcol").innerHTML = past.map(t => agentTurnHTML(t, m, spec, false)).join("");
+  el("agv-col").innerHTML = (cur ? agentTurnHTML(cur, m, spec, true) : "")
+    + m.notes.map(n => `<div class="agquiet ${esc(n.level || "")}">${mdInline(n.text)}</div>`).join("");
   const busy = AGENT_BUSY.has(m.state);
   // While the agent asks, the composer gives way, so the questions are the only way on.
   // It stays while the reader types in it, so their next keys never pick an option.
