@@ -156,6 +156,7 @@ for (const [text, ...paths] of [
   ["/a/b -x c/d", "/a/b"],
   ["/a/b does not exist", "/a/b"],
   ["/a/b > Out.txt", "/a/b"],
+  ["/a/b\nFoo Bar/x", "/a/b"],
 ]) same(`a command or a sentence is not one path: ${text}`, findPaths(text, true).map(f => f.path), paths);
 for (const path of [S, "/Users/dev/My Clip.mp4"])
   drawn(`a full stop inside the closing quote is not part of the path: ${path}`, `"${path}."`, `<p>&quot;${link(path)}.&quot;</p>`);

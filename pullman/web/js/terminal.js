@@ -846,7 +846,7 @@ const PATH_LINE_SUFFIX = /:\d+(?::\d+)?$/;
    A command with arguments or a sentence can start with a path too, so anything that
    could be one is refused. */
 function isSpacedPath(text) {
-  const [, head, rest] = /^([^ ]+) (.+)$/.exec(text.replace(PATH_LINE_SUFFIX, "")) || [];
+  const [, head, rest] = /^(\S+) (.+)$/.exec(text.replace(PATH_LINE_SUFFIX, "")) || [];
   return !!rest
     // A cited line or punctuation ends the path too, as in `/a/Dockerfile:12: See y.md`.
     && !/\/(?:s?bin|libexec)\/[^/]+$|[:,]$|:\d+$/.test(head)
