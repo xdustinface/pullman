@@ -713,7 +713,10 @@ class BoardHandler(BaseHTTPRequestHandler):
         if "handed" not in payload or not isinstance(handed, bool | None):
             raise ActionError("`handed` must be true, false or null")
         workflow.set_handed(number, handed)
-        self._json(HTTPStatus.OK, {"ok": True, "handed": workflow.handed(number)})
+        # A take back holds the coordinator off, so one that was not written must not pass as done.
+        if workflow.handed(number) is not handed:
+            raise ActionError("the choice could not be saved", HTTPStatus.INTERNAL_SERVER_ERROR)
+        self._json(HTTPStatus.OK, {"ok": True, "handed": handed})
 
     def _dismiss(self, payload: dict) -> None:
         """Removes a merged or closed pull request's card by ending its sessions.

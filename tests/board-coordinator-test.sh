@@ -241,6 +241,13 @@ print("moved", held(), sent)
 hand(pr="2", handed=None)
 hand(pr="1", handed=None)
 print("dropped", held(), workflow.handed("1"), workflow.handed("2"))
+workflow.directory().chmod(0o500)
+try:
+    hand(pr="1", handed=False)
+    print("unwritten taken")
+except ActionError as exc:
+    print("unwritten", exc.status, exc)
+workflow.directory().chmod(0o700)
 (workflow.directory() / "pr-1.json").write_text("[]")
 print("unreadable", held())
 for bad in ({"pr": "1"}, {"pr": "1", "handed": "no"}, {"pr": "x", "handed": True}):
@@ -255,6 +262,7 @@ PY
 expect "default [1]" "a pull request up for review with a worktree starts with the coordinator, a draft does not"
 expect "moved [2] [{'ok': True, 'handed': True}, {'ok': True, 'handed': False}]" "the operator's choice beats both defaults, and is kept"
 expect "dropped [1] None None" "a null drops the choice, so the defaults hold again"
+expect "unwritten 500 the choice could not be saved" "a take back that was not written is reported, never taken as done"
 expect "unreadable []" "one whose record cannot be read is left alone, since the operator may have taken it back"
 expect 'refused missing `handed` must be true, false or null' "a missing choice is refused, so it never drops the stored one"
 expect 'refused no `handed` must be true, false or null' "a choice that is none of these is refused"
