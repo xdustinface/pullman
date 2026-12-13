@@ -1556,6 +1556,13 @@ div.agworkh:hover { background: none; }
 /* Removed from the grid, so the other columns take its width. */
 .buckets.nostale { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 1fr); }
 .buckets.nostale .bucket.stale { display: none; }
+/* With a coordinator, the same pull requests move between the two middle columns, so they
+   are equally wide, and the first says who has them rather than that they are ready. */
+.buckets.coordinated { grid-template-columns: repeat(3, minmax(0, 1.2fr)) minmax(0, 1fr); }
+.buckets.coordinated.nostale { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.buckets.coordinated .bucket.ready > h3 { color: var(--accent); background: var(--accent-wash); }
+.buckets.coordinated .bucket.ready .card h5 { font-size: 12.5px; }
+.bucket.dropto > .list { outline: 2px dashed var(--accent); outline-offset: -5px; border-radius: var(--r-sm); }
 /* Only the pull requests waiting on the reader's review, in one list. */
 .buckets.reviewonly { grid-template-columns: minmax(0, 1fr); }
 .buckets.reviewonly .bucket.needs, .buckets.reviewonly .bucket.active,
@@ -1607,7 +1614,7 @@ div.agworkh:hover { background: none; }
 .bucket .list { overflow: auto; min-height: 0; padding: 8px 11px 12px; }
 .bucket.stale { background: color-mix(in srgb, var(--canvas) 55%, transparent); }
 .card { padding: 9px 11px; margin-bottom: 7px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surf2); }
-.bucket.ready .card { border-color: color-mix(in srgb, var(--ok) 34%, var(--line)); background: var(--ok-wash); }
+.bucket.ready .card:not(.plain) { border-color: color-mix(in srgb, var(--ok) 34%, var(--line)); background: var(--ok-wash); }
 .bucket.ready .card.blocked { border-color: color-mix(in srgb, var(--bad) 42%, var(--line)); background: var(--bad-wash); }
 .bucket.ready .card.regate { border-color: color-mix(in srgb, var(--warn) 42%, var(--line)); background: var(--warn-wash); }
 /* Outranks the ready-column green above, which otherwise wins on specificity. */
@@ -1645,7 +1652,8 @@ div.agworkh:hover { background: none; }
 .bucket.stale .card .prbranch { font-size: 9.5px; color: var(--faint); }
 .card .st { margin-top: 6px; font-family: var(--mono); font-size: 11px; font-weight: 600; }
 .bucket.stale .card .st { font-size: 10px; font-weight: 400; color: var(--mut); }
-.card .foot { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.handbtn { margin-left: auto; }
+.card .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }
 /* A pull request's checks: a tick per check, and the list folded behind it. */
 .ckstrip { display: flex; align-items: center; gap: 8px; width: 100%; margin: 5px 0 2px; padding: 3px 0;
   background: none; border: 0; cursor: pointer; color: var(--mut); font: 600 10.5px var(--mono); }

@@ -430,6 +430,21 @@ async function pinPR(number) {
   if (await switchPR("/api/pr/pin", { pr, pinned: want }, apply, want)) refreshWorkflow(true);
 }
 
+/* Hands a pull request to the coordinator, or takes it back. */
+async function handPR(number, want) {
+  const pr = String(number);
+  const apply = value => {
+    HAND_PENDING.set(pr, { want: value, at: Date.now() });
+    renderMergeQueue();
+    renderPRView();
+  };
+  if (!await switchPR("/api/pr/hand", { pr, handed: want }, apply, want)) return;
+  toast(want ? `#${pr} is with the coordinator, which picks it up on its next pass` : `#${pr} is back in WIP, and the coordinator leaves it alone`,
+    () => handPR(pr, !want));
+  ETAG = null;
+  poll();
+}
+
 /* Draws a pull request's switch with `apply` at once, then asks the board, and puts it back
    when the board refuses. Returns whether the board took it. */
 async function switchPR(route, payload, apply, want) {

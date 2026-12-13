@@ -64,6 +64,9 @@ function makeFixture(calm) {
       if (!features[f] && snap.panels[name]) snap.panels[name] = { name, title: name, present: false, reason: null };
     }
     if (!features.coordinator) delete snap.coordinator;
+    snap.coordinated = features.coordinator
+      ? snap.pulls.filter(p => (!p.state || p.state === "OPEN") && !p.draft && p.worktree && p.bucket !== "stale")
+        .map(p => p.number) : [];
     if (!features.appruns) { snap.appRunLanes = []; snap.devices = {}; }
     if (!features.to_review) snap.review_pulls = [];
     if (!features.providers) for (const key of Object.keys(snap.panels)) if (key.startsWith("exec:")) delete snap.panels[key];

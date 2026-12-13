@@ -46,6 +46,7 @@ ROUTE_FEATURES = {
     "/api/adb-pair": "app_pair",
     "/api/gate": "gate",
     "/api/coordinator": "coordinator",
+    "/api/pr/hand": "coordinator",
     "/api/account": "accounts",
     "/api/reprioritize": "lanes",
     "/api/history": "lanes",

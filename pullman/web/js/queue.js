@@ -37,6 +37,34 @@ function draftMark(pr) {
     + ` title="Mark it ready for review on GitHub">mark ready</button>`;
 }
 
+// Presses on Hand over and Take back, and drops, that the board has not confirmed yet.
+const HAND_PENDING = new Map();
+
+/* The pull requests the coordinator works on, as strings. */
+function coordinatedPRs() {
+  return withPending(HAND_PENDING, ((STATE && STATE.coordinated) || []).map(String));
+}
+
+/* Whether the reader can hand this pull request over or take it back. The coordinator works
+   in the branch's worktree, so one without a worktree cannot be handed over. */
+function canHand(pr) {
+  return feature("coordinator") && !!pr && !!pr.worktree && (!pr.state || pr.state === "OPEN")
+    && (STATE.pulls || []).some(p => p.number === pr.number);
+}
+
+/* The words and the hint on the button that moves a pull request to the other column. */
+function handWords(pr) {
+  return coordinatedPRs().has(String(pr.number))
+    ? { label: "Take back", hint: "Move it to WIP, where the coordinator leaves it alone" }
+    : { label: "Hand over", hint: "Move it to Coordinated. The coordinator rebases and converges it from its next pass on" };
+}
+
+function handButton(pr) {
+  if (!canHand(pr)) return "";
+  const { label, hint } = handWords(pr);
+  return `<button class="rbtn tiny handbtn" data-pr-hand="${pr.number}" title="${hint}">${label}</button>`;
+}
+
 /* A branch that no longer merges into its base. A badge rather than a status word,
    because nothing else about the branch can proceed until it is resolved. */
 function conflictChip(pr) {
@@ -160,7 +188,8 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
     .filter(Boolean).join(" · ");
   const wf = wfDisplay(pr.number);
   const stalled = (WFLOW[String(pr.number)] || {}).attention || null;
-  return `<div class="card ${extraClass || ""} ${wf ? "wf-" + wf.tone : ""}" data-pr-open="${pr.number}"
+  // A card under Needs you stays there whoever has it, so only its button moves it.
+  return `<div class="card ${extraClass || ""} ${wf ? "wf-" + wf.tone : ""}" data-pr-open="${pr.number}"${!lead && canHand(pr) ? ` draggable="true"` : ""}
       style="cursor:pointer" title="${esc(feature("gate_verdicts") || feature("check_verdicts") ? pr.verdict_detail : pr.title)}">
     ${lead}
     <div class="n"><button
@@ -177,8 +206,56 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
     <div class="foot">${stalled && !lead ? idleChip(stalled, "Its sessions have all sat at their prompt this long.") : ""}${diffStat(pr, "chip mono")}
       <span class="chip mono">${ageSpan(pr.updated_ts, "", true)}</span>
       ${(pr.labels || []).slice(0, 3).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
-      ${extLink(pr.url, `class="chip open"`, "GitHub ↗", "")}</div></div>`;
+      ${extLink(pr.url, `class="chip open"`, "GitHub ↗", "")}${handButton(pr)}</div></div>`;
 }
+
+// The card being dragged between Coordinated and WIP, by number.
+let DRAGGED = null;
+
+/* The column under a dragged card that would take it, and whether that hands it over. Null
+   over any other column and over the one it is already in. */
+function dropColumn(target) {
+  const column = DRAGGED && target.closest && target.closest(".bucket.ready, .bucket.active");
+  if (!column) return null;
+  const want = column.classList.contains("ready");
+  return want === coordinatedPRs().has(DRAGGED) ? null : { column, want };
+}
+
+function markDropColumn(column) {
+  for (const node of document.querySelectorAll(".bucket.dropto")) if (node !== column) node.classList.remove("dropto");
+  if (column) column.classList.add("dropto");
+}
+
+function endDrag() {
+  if (!DRAGGED) return;
+  DRAGGED = null;
+  markDropColumn(null);
+  renderMergeQueue();
+}
+
+document.addEventListener("dragstart", ev => {
+  // A link inside the card drags as a link.
+  if (!ev.target.matches || !ev.target.matches(".card[draggable]")) return;
+  DRAGGED = ev.target.dataset.prOpen;
+  ev.dataTransfer.effectAllowed = "move";
+  ev.dataTransfer.setData("application/x-pullman-pr", DRAGGED);
+});
+document.addEventListener("dragover", ev => {
+  const to = dropColumn(ev.target);
+  markDropColumn(to && to.column);
+  if (to) ev.preventDefault();
+});
+document.addEventListener("drop", ev => {
+  const to = dropColumn(ev.target);
+  if (!to) return;
+  ev.preventDefault();
+  const number = DRAGGED;
+  endDrag();
+  handPR(number, to.want);
+});
+document.addEventListener("dragend", endDrag);
+// A drag whose end never arrived would hold the queue still.
+document.addEventListener("pointerdown", endDrag);
 
 // Whether the stale column is hidden. A per-reader choice that starts hidden and is
 // deliberately not remembered across page loads.
@@ -455,6 +532,8 @@ function partitionPulls(pulls, inFlow, stackedTest) {
 /* The queue, then the work panel. Which work cards the panel draws depends on the
    pull-request cards just drawn, so they always render together. */
 function renderMergeQueue() {
+  // Redrawing would remove the dragged card from the page, which ends the drag.
+  if (DRAGGED) return;
   // Cleared first: the absent-provider path below returns without drawing a card.
   FOLD_HOSTS = new Set();
   renderQueueColumns();
@@ -486,7 +565,13 @@ function renderQueueColumns() {
   SHOW_AUTHORS = !reviewing && new Set((STATE.pulls || [])
     .filter(p => (!p.state || p.state === "OPEN") && p.author).map(p => p.author)).size > 1;
   el("buckets").classList.toggle("reviewonly", reviewing);
-  el("h-ready").textContent = reviewing ? "To review" : "Review";
+  // With a coordinator, the two middle columns say who has each pull request.
+  const coordinating = feature("coordinator") && !reviewing;
+  el("buckets").classList.toggle("coordinated", coordinating);
+  el("h-ready").textContent = reviewing ? "To review" : coordinating ? "Coordinated" : "Review";
+  el("h-ready").title = coordinating ? "The coordinator rebases and converges these. Drag a card here to hand it over." : "";
+  el("h-active").textContent = coordinating ? "WIP" : "In progress";
+  el("h-active").title = coordinating ? "The coordinator leaves these alone. Drag a card here to take it back." : "";
   el("stale-toggle").hidden = reviewing;
   renderReviewToggle((STATE.review_pulls || []).length);
   if (reviewing) {
@@ -536,10 +621,25 @@ function renderQueueColumns() {
   const stale = narrowed(parts.stale);
   const merged = narrowed(all.filter(p => p.state && p.state !== "OPEN"));
   const asking = narrowed(open.filter(p => needOf.get(p.number)));
+  // What each column draws. With a coordinator, who has a pull request decides its column,
+  // and how far along it is only decides its place there.
+  let shown = { settled: flowReady, green, rest: flowJudging, active, stale };
+  if (coordinating) {
+    const held = coordinatedPRs();
+    const theirs = p => held.has(String(p.number));
+    const yours = p => !theirs(p);
+    shown = {
+      settled: flowReady.filter(theirs),
+      green: green.filter(theirs),
+      rest: [...flowJudging, ...active, ...stale].filter(theirs),
+      active: [...flowReady, ...green, ...flowJudging, ...active].filter(yours),
+      stale: stale.filter(yours),
+    };
+  }
   // Cards a work card may fold into. A hidden stale column is excluded: folding into
   // it would take the session off the board.
-  for (const p of [...asking, ...merged, ...flowReady, ...green, ...flowJudging, ...active,
-                   ...(STALE_HIDDEN ? [] : stale)]) {
+  for (const p of [...asking, ...merged, ...shown.settled, ...shown.green, ...shown.rest, ...shown.active,
+                   ...(STALE_HIDDEN ? [] : shown.stale)]) {
     FOLD_HOSTS.add(String(p.number));
   }
 
@@ -572,19 +672,20 @@ function renderQueueColumns() {
             ? `${ready.length} ${passed} — none reviewed yet`
             : gated ? "nothing has a matching gate artifact" : "nothing has its checks passing";
   // The column holds the workflow cards too, so they count.
-  el("c-ready").textContent = flowReady.length + green.length + merged.length + flowJudging.length;
-  el("c-active").textContent = active.length;
+  el("c-ready").textContent = shown.settled.length + shown.green.length + merged.length + shown.rest.length;
+  el("c-active").textContent = shown.active.length;
   el("c-needs").textContent = needs.length;
   renderStackedToggle(stackedAll.length);
-  el("c-stale").textContent = stale.length;
-  renderStaleToggle(stale.length);
+  el("c-stale").textContent = shown.stale.length;
+  renderStaleToggle(shown.stale.length);
 
   let readyHtml = panelNotes(gh);
   if (data.loading) {
     readyHtml += `<div class="note"><b>Asking GitHub for the open pull requests.</b> `
       + `This takes a few seconds on a busy repo and never blocks the rest of the board.</div>`;
   }
-  const empty = !merged.length && !flowReady.length && !green.length;
+  const empty = !merged.length && !shown.settled.length && !shown.green.length
+    && !(coordinating && shown.rest.length);
   // Nothing on the board matched in any column, so GitHub is asked. Checked against
   // the score map, or a pull request in Stale would still send the reader to GitHub.
   const query = ((el("mqq") || {}).value || "").trim();
@@ -615,19 +716,20 @@ function renderQueueColumns() {
   readyHtml += readyColumn(
     stableOrder("merged", merged).map(p => [p, ""]),
     [
-      ...stableOrder("flow", flowReady).map(p => [p, ""]),
-      ...stableOrder("green", green).map(p => [p,
+      ...stableOrder("flow", shown.settled).map(p => [p, ""]),
+      ...stableOrder("green", shown.green).map(p => [p,
         readyNumbers.has(p.number) ? "" : p.mergeable === "CONFLICTING" ? "blocked" : "regate"]),
-      ...stableOrder("review", flowJudging).map(p => [p, ""]),
+      // Only a pull request that passed is tinted green beside ones still being worked on.
+      ...stableOrder("review", shown.rest).map(p => [p, coordinating ? "plain" : ""]),
     ],
   ).map(([p, cls]) => prCard(p, cls)).join("");
   el("b-ready").innerHTML = readyHtml;
   el("b-needs").innerHTML = needsColumn(needs);
-  el("b-active").innerHTML = active.length
-    ? pinnedPRs(stableOrder("active", active)).map(p => prCard(p)).join("")
+  el("b-active").innerHTML = shown.active.length
+    ? pinnedPRs(stableOrder("active", shown.active)).map(p => prCard(p)).join("")
     : stackedAll.length
       ? `<div class="empty">${stackedAll.length} stacked, hidden</div>`
       : `<div class="empty">nothing in progress</div>`;
-  el("b-stale").innerHTML = stale.length ? pinnedPRs(stableOrder("stale", stale)).map(p => prCard(p)).join("")
+  el("b-stale").innerHTML = shown.stale.length ? pinnedPRs(stableOrder("stale", shown.stale)).map(p => prCard(p)).join("")
     : `<div class="empty">nothing has gone stale</div>`;
 }

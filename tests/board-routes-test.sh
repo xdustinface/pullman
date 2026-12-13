@@ -28,7 +28,7 @@ WANT = {
         "/api/clipboard/files", "/api/healthz", "/api/agent",
     },
     "POST_ROUTES": {
-        "/api/reprioritize", "/api/run", "/api/run/stop", "/api/pr/dismiss", "/api/pr/pin",
+        "/api/reprioritize", "/api/run", "/api/run/stop", "/api/pr/dismiss", "/api/pr/pin", "/api/pr/hand",
         "/api/pr/restore", "/api/pr/park", "/api/backlog", "/api/todo", "/api/account",
         "/api/adb-pair", "/api/settings", "/api/session", "/api/ask", "/api/coordinator",
         "/api/term/input", "/api/term/note", "/api/term/resize", "/api/term/paste",

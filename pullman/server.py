@@ -706,6 +706,15 @@ class BoardHandler(BaseHTTPRequestHandler):
         workflow.set_pinned(number, bool(payload.get("pinned")))
         self._json(HTTPStatus.OK, {"ok": True, "pinned": workflow.pinned(number)})
 
+    def _hand(self, payload: dict) -> None:
+        """Hands a pull request to the coordinator, or takes it back."""
+        number = pr_number(payload.get("pr"))
+        handed = payload.get("handed")
+        if not isinstance(handed, bool):
+            raise ActionError("`handed` must be true or false")
+        workflow.set_handed(number, handed)
+        self._json(HTTPStatus.OK, {"ok": True, "handed": workflow.handed(number)})
+
     def _dismiss(self, payload: dict) -> None:
         """Removes a merged or closed pull request's card by ending its sessions.
 
@@ -1700,6 +1709,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/run/stop": _stop_run,
         "/api/pr/dismiss": _dismiss,
         "/api/pr/pin": _pin,
+        "/api/pr/hand": _hand,
         "/api/pr/restore": _restore_pr,
         "/api/pr/park": _park,
         "/api/pr/self-review": _self_review,

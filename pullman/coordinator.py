@@ -40,7 +40,7 @@ PROMPT_CACHE_SECONDS = 3600.0
 # A conversation the board started fresh is replaced again only once it holds this
 # many times what it held at its first pass, so a costly start is never repeated at once.
 FRESH_GROWTH = 1.5
-# Older than this a pull request is dormant, and left alone unless it moves.
+# Older than this a pull request is dormant, and left alone unless it moves or is handed over.
 DORMANT_SECONDS = 7 * 86400
 
 DIR = "coordinator"
@@ -70,15 +70,22 @@ def passive(line: str) -> bool:
 
 
 def out_of_scope(pull: dict, now: float) -> str | None:
-    """Why the coordinator leaves this pull request alone, or None when it is in scope."""
+    """Why the coordinator leaves this pull request alone, or None when it is in scope.
+
+    The operator's own choice beats the defaults, which leave a draft or a dormant one alone.
+    """
     if str(pull.get("state") or "OPEN") != "OPEN":
         return "closed"
-    if pull.get("draft"):
+    handed = pull.get("handed")
+    if handed is False:
+        return "taken back"
+    if pull.get("draft") and not handed:
         return "draft"
     if not pull.get("worktree"):
         return "no worktree"
     updated = pull.get("updated_ts") or 0.0
-    if now - updated > DORMANT_SECONDS and not (pull.get("pr_run") or {}).get("running"):
+    running = (pull.get("pr_run") or {}).get("running")
+    if now - updated > DORMANT_SECONDS and not handed and not running:
         return "dormant"
     return None
 
@@ -174,7 +181,7 @@ def changes(told: dict[str, str], lines: dict[str, str]) -> list[str]:
     """
     out = [lines[pr] for pr in sorted(lines, key=int, reverse=True) if told.get(pr) != lines[pr]]
     gone = sorted((pr for pr in told if pr not in lines), key=int, reverse=True)
-    out += [f"#{pr} left scope: merged, closed, drafted or dormant" for pr in gone]
+    out += [f"#{pr} left scope: merged, closed, taken back, drafted or dormant" for pr in gone]
     return out
 
 

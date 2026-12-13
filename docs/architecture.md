@@ -87,7 +87,7 @@ Everything the board must not lose sits in one directory, `~/.local/state/pullma
 | `todos.json` | Saved work prompts, with the title typed for each and the one Claude Haiku gave it |
 | `todos-removed.json` | Removed prompts, for undo |
 | `backlog/` | Prompts queued behind a running session |
-| `workflow/` | Review verdicts, gate runs and conversation ids per pull request, and the coordinator's report and state in `workflow/coordinator/` |
+| `workflow/` | Review verdicts, gate runs, conversation ids and who has it (the coordinator or the operator) per pull request, and the coordinator's report and state in `workflow/coordinator/` |
 | `launch-prompts/` | The prompt each session was started with |
 | `drops/` | Files dropped or pasted into a session's terminal, removed again after a while |
 | `settings.json` | Settings changed on the page, such as permission prompts, the default model, the session view, the editor, the mode, the theme and the shortcuts |
