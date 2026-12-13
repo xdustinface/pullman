@@ -10,7 +10,7 @@ OUT=$(mktemp)
 PYTHONPATH="$BOARD" python3 - >"$OUT" <<'PYSRC' || fail "the cleaner raised"
 import re
 from html.parser import HTMLParser
-from pullman.ghbody import clean, image_url, tasks, tick
+from pullman.ghbody import clean, image_url, tasks, tick, opening
 
 PAGE = "https://github.com/o/r/pull/7"
 def check(name, ok, got=""):
@@ -117,6 +117,23 @@ check("they are not for a viewer who may not edit", live(box(0), None) == (0, 1)
 check("nor when the source holds another number of them", live(box(0), "- [ ] a\n- [ ] b") == (0, 1))
 check("nor when one is in another state", live(box(0) + box(1), "- [x] a\n- [ ] a") == (0, 2))
 check("a box keeps its tick", 'data-ghtask="1"' in clean(box(0) + box(1), PAGE, "- [ ] a\n- [x] a").split("checked")[1])
+
+for name, html, want in (
+    ("the first paragraph under a heading", "<h2>Summary</h2>\n<p dir='auto'>One  <b>two</b>\nthree.</p><p>Four.</p>", "One two three."),
+    ("code is kept and links are only their words", "<p>Use <code>a &lt; b</code>, see <a href='/x'>#1</a></p>", "Use <code>a &lt; b</code>, see #1"),
+    ("markup in text stays text", "<p>&lt;img src=x onerror=alert(1)&gt;</p>", "&lt;img src=x onerror=alert(1)&gt;"),
+    ("a picture alone is no opening", "<p><a href='/x'><img src='y' alt='badge'></a></p><p>Text.</p>", "Text."),
+    ("nor is what it closes", "<p>Fixes <a href='/x'>#12</a>, closes a/b#3.</p><p>Text.</p>", "Text."),
+    ("nor where it was picked from", "<p>(cherry picked from commit <a><tt>d4a7745</tt></a>)</p>", ""),
+    ("a sentence about a fix is", "<p>Fixes #12 by waiting longer.</p>", "Fixes #12 by waiting longer."),
+    ("a list, a quote, a fold and an alert are passed over",
+     "<ul><li><p>a</p></li></ul><blockquote><p>b</p></blockquote><details><p>c</p></details><div><p>d</p></div><p>e</p>", "e"),
+    ("an empty description has none", "", ""),
+    ("nor has a malformed one", "<p>a<![x", ""),
+):
+    check(f"opening: {name}", opening(html) == want, opening(html))
+long = opening("<p>" + "word " * 200 + "</p>")
+check("opening: a long one is cut at a word", len(long) <= 401 and long.endswith("word\u2026"), long[-20:])
 PYSRC
 while IFS=$'\t' read -r verdict name; do
     [ "$verdict" = ok ] && pass "$name" || fail "$name ($verdict)"

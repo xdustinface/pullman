@@ -170,6 +170,171 @@ fetchWithin = async url => {
   await paintRefs();
   check("a hidden page or a board without GitHub asks nothing", asked, []);
 
+  // -- the popup --------------------------------------------------------------------------
+
+  STATE.features.github = true;
+  Object.assign(STATE, { now: 1e6 });
+  FETCHED_AT = Date.now() / 1000;
+  const pop = el("refcard");
+  let moved = 0, timers = [], under = null;
+  const later = setTimeout;
+  setTimeout = fn => timers.push(fn);
+  clearTimeout = id => { if (id) timers[id - 1] = null; };
+  const tick = () => { const due = timers; timers = []; due.forEach(fn => fn && fn()); };
+  const settled = () => new Promise(done => later(done, 0));
+  document.elementFromPoint = () => under;
+  const mention = key => {
+    const a = { dataset: { ref: key }, isConnected: true, setAttribute() {}, removeAttribute() {}, matches: () => true,
+      getClientRects: () => [{ top: 400 + moved, bottom: 418 + moved, left: 50, width: 60, height: 18 }] };
+    a.closest = () => a;
+    return a;
+  };
+  const fire = (type, target) => document.listeners[type].forEach(fn => fn({ type, target, clientX: 60, clientY: 405 }));
+  const away = { closest: () => null };
+  const open = () => !pop.hidden;
+  const text = () => pop.innerHTML.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  let cards = { "up/x#1": { state: "open", repo: "Up/X", title: "fix: `a` <img src=x> [l](https://e.test)", opening: "Says <code>b</code>.",
+    event: "opened", at: now() - 7200, labels: ["<i>"], additions: 1200, deletions: 3, check_list: [{ state: "passed" }, { state: "running" }] } };
+  let waiting = [], hold = false;
+  fetchWithin = async url => {
+    asked.push(new URL(url, "http://x").searchParams.get("ref"));
+    if (hold) await new Promise(done => waiting.push(done));
+    const key = asked[asked.length - 1];
+    if (cards === null) return { ok: false };
+    return { ok: true, json: async () => ({ card: cards[key] === undefined ? null : cards[key] }) };
+  };
+  const hover = async a => { fire("mouseover", a); tick(); await settled(); };
+  REFS.clear();
+  pop.hidden = true;
+
+  const one = mention("up/x#1");
+  fire("mouseover", one);
+  fire("mouseover", away);
+  tick();
+  check("a pointer passing over opens nothing and asks nothing", [open(), asked], [false, []]);
+  await hover(one);
+  check("resting on a mention opens the popup", [open(), asked], [true, ["up/x#1"]]);
+  check("it says what the mention is about", text(),
+    "Open pull request Up/X#1 fix: a &lt;img src=x&gt; [l](https://e.test) Says b . opened 2h ago +1,200 −3 1/2 checks &lt;i&gt;");
+  check("and holds no link", /<a\b|<img/.test(pop.innerHTML), false);
+  check("the icon learns the status too", refState("up/x#1"), "open");
+
+  fire("mouseover", pop);
+  tick();
+  check("it stays while the pointer is in it", open(), true);
+  fire("mouseover", away);
+  tick();
+  check("and closes once the pointer leaves", open(), false);
+  await hover(one);
+  check("a second look asks nothing new", [open(), asked.length], [true, 1]);
+
+  one.isConnected = false;
+  under = mention("up/x#1");
+  settleRefCard();
+  check("a redraw that keeps the mention in place keeps it", [open(), REF_POP.link === under], [true, true]);
+  moved = 40;
+  fire("scroll", document);
+  check("a mention that moved away closes it", open(), false);
+  moved = 0;
+
+  closeInnermostView = () => { asked.push("closed a view"); };
+  await hover(under);
+  const keydown = { key: "Escape", target: null, preventDefault() {} };
+  const escape = () => document.listeners.keydown.forEach(fn => fn(keydown));
+  const redraw = () => { under.isConnected = false; under = mention(under.dataset.ref); };
+  escape();
+  check("Escape closes only the popup", [open(), asked.includes("closed a view")], [false, false]);
+  redraw();
+  await hover(under);
+  check("a redraw under the resting pointer does not bring it back", open(), false);
+  escape();
+  check("so the next Escape reaches the view", asked.includes("closed a view"), true);
+  fire("mouseover", away);
+  await hover(under);
+  check("leaving the mention and coming back does", open(), true);
+  fire("mousedown", away);
+  check("a click closes it", open(), false);
+  await hover(under);
+  fire("mousedown", under);
+  redraw();
+  await hover(under);
+  check("one on the mention keeps it closed through a redraw", open(), false);
+  fire("mouseover", away);
+  fire("mouseover", under);
+  const started = timers.length;
+  redraw();
+  fire("mouseover", under);
+  check("a redraw during the wait does not start it again", timers.length, started);
+  tick();
+  check("and the popup opens on the new link", [open(), REF_POP.link === under], [true, true]);
+  fire("mouseover", away);
+  const leaving = timers.length;
+  redraw();
+  fire("mouseover", away);
+  check("nor does one after the pointer left put the close off", [open(), timers.length], [true, leaving]);
+  tick();
+  check("so the popup closes", open(), false);
+  const exit = () => document.documentElement.dispatchEvent({ type: "mouseleave" });
+  fire("mouseover", under);
+  exit();
+  tick();
+  check("a pointer leaving the window during the wait opens nothing", open(), false);
+  await hover(under);
+  exit();
+  tick();
+  check("and closes an open popup", open(), false);
+  document.activeElement = under;
+  fire("focusin", under);
+  fire("mouseover", away);
+  tick();
+  check("the keyboard's focus opens it, whatever is under the pointer", open(), true);
+  fire("mouseover", away);
+  tick();
+  check("and keeps it open", open(), true);
+  document.activeElement = null;
+  fire("focusout", under);
+  check("and takes it away", open(), false);
+
+  asked = [];
+  hold = true;
+  cards["up/x#2"] = { ...cards["up/x#1"], title: "second" };
+  cards["up/x#3"] = { ...cards["up/x#1"], title: "third" };
+  await hover(mention("up/x#2"));
+  check("until the answer it shows empty lines", /class="wait"/.test(pop.innerHTML), true);
+  await hover(mention("up/x#3"));
+  waiting.shift()();
+  await settled();
+  check("a late answer does not land in another mention's popup", /class="wait"/.test(pop.innerHTML), true);
+  waiting.shift()();
+  await settled();
+  check("whose own answer does", text().includes("third"), true);
+  hold = false;
+
+  await hover(mention("up/x#4"));
+  check("a reference GitHub hides closes it", [open(), refState("up/x#4")], [false, null]);
+  asked = [];
+  await hover(mention("up/x#4"));
+  check("and is not asked for again", [open(), asked], [false, []]);
+
+  const good = cards;
+  cards = null;
+  await hover(mention("up/x#5"));
+  check("no answer is said", [open(), text()], [true, "GitHub did not answer."]);
+  hideRefCard();
+  cards = { ...good, "up/x#5": good["up/x#1"] };
+  await hover(mention("up/x#5"));
+  check("and the next look asks again", [text().startsWith("Open pull request"), asked.length], [true, 2]);
+  hideRefCard();
+
+  STATE.pulls.push({ number: 98, state: "MERGED" });
+  cards["acme/rocket#98"] = { ...good["up/x#1"], repo: "Acme/rocket" };
+  await hover(mention("acme/rocket#98"));
+  check("the board's own status wins, and a merged one lists no checks", /^Merged pull request rocket#98 .*−3 &lt;i&gt;$/.test(text()), true);
+  hideRefCard();
+  STATE.features.github = false;
+  await hover(mention("up/x#1"));
+  check("a board without GitHub opens none", open(), false);
+
   console.log(fails ? "\n" + fails + " failed" : "\nall mention checks passed");
   process.exit(fails ? 1 : 0);
 })();

@@ -85,6 +85,29 @@ REF_FIELDS = """{ issueOrPullRequest(number: %s) {
     ... on PullRequest { state isDraft }
     ... on Issue { state stateReason(enableDuplicate: true) }
   } }"""
+# What the popup on a mention shows, with the checks of the newest commit.
+REF_CARD_FIELDS = """{ issueOrPullRequest(number: %s) {
+    __typename
+    ... on PullRequest {
+      state isDraft title bodyHTML createdAt closedAt mergedAt additions deletions
+      repository { nameWithOwner }
+      labels(first: 4) { nodes { name } }
+      commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+        __typename
+        ... on CheckRun {
+          name status conclusion startedAt completedAt detailsUrl
+          checkSuite { workflowRun { workflow { name } } }
+        }
+        ... on StatusContext { context state targetUrl startedAt: createdAt }
+      } } } } } }
+    }
+    ... on Issue {
+      state stateReason(enableDuplicate: true) title bodyHTML createdAt closedAt
+      repository { nameWithOwner }
+      labels(first: 4) { nodes { name } }
+      comments { totalCount }
+    }
+  } }"""
 # GitHub lists at most 3000 files of a pull request, 100 to a page.
 FILES_PAGES = 30
 REPLY_MUTATION = """
@@ -373,19 +396,63 @@ class GitHubPRProvider:
         }
         ask = sorted({ref.lower() for ref in wanted} - fresh)
         if ask:
-            for key, state in self._read_refs(ask).items():
-                held[key] = (now, state)
+            for key, node in self._read_refs(ask, REF_FIELDS).items():
+                held[key] = (now, ref_state(node) if node else None)
                 fresh.add(key)
         return {ref: held[ref.lower()][1] for ref in wanted if ref.lower() in fresh}
 
+    def ref_card(self, ref: str) -> dict[str, dict | None]:
+        """Returns what the popup on a mention shows, by the name it was asked for.
+
+        None stands for a reference that is missing or private. The answer is empty when
+        GitHub gave none. Nothing is cached, since the page keeps what it read.
+        """
+        return {
+            key: self._card(node, key) if node else None
+            for key, node in self._read_refs([ref], REF_CARD_FIELDS).items()
+        }
+
+    def _card(self, node: dict, ref: str) -> dict:
+        """Returns a pull request or issue as the popup on a mention draws it."""
+        event = next((e for e in ("merged", "closed") if node.get(f"{e}At")), "created")
+        card = {
+            "state": ref_state(node),
+            # As GitHub writes it. The mention may differ in case, or name an issue moved since.
+            "repo": str((node.get("repository") or {}).get("nameWithOwner") or ref.split("#")[0]),
+            "title": str(node.get("title") or ""),
+            "opening": ghbody.opening(str(node.get("bodyHTML") or "")),
+            "event": "opened" if event == "created" else event,
+            "at": parse_ts(node.get(f"{event}At")),
+            "labels": [
+                lb["name"] for lb in (node.get("labels") or {}).get("nodes") or [] if lb["name"]
+            ],
+        }
+        if node.get("__typename") != "PullRequest":
+            return {**card, "comments": (node.get("comments") or {}).get("totalCount") or 0}
+        own = ref.split("#")[0].lower() == self.cfg.repo.lower()
+        checks = list_checks(
+            latest_checks(card_rollup(node)),
+            self.cfg.check_noise_seconds,
+            self.cfg.required_checks if own else (),
+        )
+        return {
+            **card,
+            "additions": int(node.get("additions") or 0),
+            "deletions": int(node.get("deletions") or 0),
+            "check_list": list(checks),
+        }
+
     @staticmethod
-    def _read_refs(keys: list[str]) -> dict[str, str | None]:
-        """Returns what GitHub says of each reference, leaving out what it did not answer."""
+    def _read_refs(keys: list[str], fields: str) -> dict[str, dict | None]:
+        """Returns each reference's `fields`, None for one that is missing or private.
+
+        One that GitHub did not answer is left out.
+        """
         names, parts, values = [], [], []
         for i, key in enumerate(keys):
             owner, repo, number = REF.fullmatch(key).groups()
             names += [f"$o{i}: String!", f"$r{i}: String!"]
-            parts.append(f"q{i}: repository(owner: $o{i}, name: $r{i}) " + REF_FIELDS % number)
+            parts.append(f"q{i}: repository(owner: $o{i}, name: $r{i}) " + fields % number)
             values += ["-f", f"o{i}={owner}", "-f", f"r{i}={repo}"]
         query = f"query({', '.join(names)}) {{ {' '.join(parts)} }}"
         try:
@@ -402,11 +469,11 @@ class GitHubPRProvider:
             }
         except (RuntimeError, ValueError, OSError, AttributeError, TypeError):
             return {}
-        out: dict[str, str | None] = {}
+        out: dict[str, dict | None] = {}
         for i, key in enumerate(keys):
             node = (data.get(f"q{i}") or {}).get("issueOrPullRequest")
             if node:
-                out[key] = ref_state(node)
+                out[key] = node
             elif f"q{i}" in hidden:
                 out[key] = None
         return out
@@ -939,6 +1006,18 @@ def ref_state(node: dict) -> str:
         return "issue_open"
     skipped = node.get("stateReason") in ("NOT_PLANNED", "DUPLICATE")
     return "issue_skipped" if skipped else "issue_completed"
+
+
+def card_rollup(node: dict) -> list[dict]:
+    """Returns the checks in a `REF_CARD_FIELDS` answer, shaped as `gh pr list` reports them."""
+    out = []
+    for commit in (node.get("commits") or {}).get("nodes") or []:
+        rollup = ((commit or {}).get("commit") or {}).get("statusCheckRollup") or {}
+        for check in (rollup.get("contexts") or {}).get("nodes") or []:
+            if check:
+                run_of = (check.get("checkSuite") or {}).get("workflowRun") or {}
+                out.append({**check, "workflowName": (run_of.get("workflow") or {}).get("name")})
+    return out
 
 
 def parse_ts(value: object) -> float | None:

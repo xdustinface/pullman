@@ -644,6 +644,23 @@ function makeFixture(calm) {
       "acme/rocket#398": "issue_open", "acme/rocket#371": "merged", "acme/rocket#355": "closed",
       "acme/rocket-web#88": "draft", "upstream/cursors#77": "issue_skipped", "upstream/cursors#64": "issue_completed",
     },
+    // What `/api/ref` would answer for the popup on a mention. #355 stands for GitHub not answering.
+    ref_cards: {
+      "acme/rocket#398": { repo: "acme/rocket", state: "issue_open", title: "Search returns every match in one response", event: "opened", at: ago(h(50)),
+        opening: "A broad query such as <code>a</code> returns every match at once, and the page freezes while it draws them.", labels: ["bug", "api"], comments: 3 },
+      "acme/rocket#371": { repo: "acme/rocket", state: "merged", title: "feat(export): page through large exports", event: "merged", at: ago(h(30)),
+        opening: "An export of a large account used to time out. It is now read a page at a time, with the same cursor the search endpoint takes.",
+        labels: [], additions: 212, deletions: 48, check_list: [] },
+      "acme/rocket#431": { repo: "acme/rocket", state: "open", title: "fix(sync): retry a stalled header download", event: "opened", at: ago(h(3)),
+        opening: "A peer that sends no header for 30 seconds is dropped, and its request goes to the next one, up to three tries.",
+        labels: ["sync"], additions: 96, deletions: 14, check_list: [] },
+      "acme/rocket-web#88": { repo: "acme/rocket-web", state: "draft", title: "feat: load search results as you scroll", event: "opened", at: ago(h(5)), opening: "",
+        labels: ["frontend"], additions: 1204, deletions: 77, check_list: [{ state: "failed" }, { state: "passed" }, { state: "running" }] },
+      "upstream/cursors#77": { repo: "upstream/cursors", state: "issue_skipped", title: "Support signed cursors", event: "closed", at: ago(h(400)),
+        opening: "It would help to sign a cursor, so a client cannot change it.", labels: [], comments: 1 },
+      "upstream/cursors#64": { repo: "upstream/cursors", state: "issue_completed", title: "Cursor decoding panics on an empty string", event: "closed", at: ago(h(900)),
+        opening: "<code>decode(&quot;&quot;)</code> panics instead of returning an error.", labels: ["bug"], comments: 0 },
+    },
     // What `/api/pr-detail` and `/api/pr-commits` would answer, for the PR view's tabs.
     pr_details: {
       412: { issues: [{ number: "398", url: "https://github.com/acme/rocket/issues/398", title: "Search returns every match in one response" }] },

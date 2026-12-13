@@ -86,6 +86,46 @@ for name, raw in [("limit", {"data": None, "errors": [{"type": "RATE_LIMITED"}]}
 SAYS.write_text("")
 print("silent", g.refs(["acme/a#1"]), g._refs)
 
+def check(name, conclusion, took=60, **more):
+    return {"__typename": "CheckRun", "name": name, "status": "COMPLETED", "conclusion": conclusion,
+            "startedAt": "2026-01-01T00:00:00Z", "completedAt": f"2026-01-01T00:{took // 60:02}:{took % 60:02}Z",
+            "checkSuite": {"workflowRun": {"workflow": {"name": "ci"}}}, **more}
+
+class CardCfg(Cfg):
+    check_noise_seconds = 5.0
+    required_checks = ("gate",)
+
+CARD = {"__typename": "PullRequest", "state": "OPEN", "isDraft": False, "title": "feat: <b>",
+        "bodyHTML": "<h2>Summary</h2><p>Says <code>a</code>.</p>", "createdAt": "2026-01-01T00:00:00Z",
+        "closedAt": None, "mergedAt": None, "additions": 3, "deletions": 1,
+        "repository": {"nameWithOwner": "Acme/Web"}, "labels": {"nodes": [{"name": "api"}]},
+        "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
+            check("unit", "SUCCESS"), check("lint", "FAILURE"), check("never started", "FAILURE", 2),
+            {"__typename": "StatusContext", "context": "deploy", "state": "PENDING"}]}}}}]}}
+
+def card(ref="acme/web#1", errors=(), **change):
+    says({"q0": {"issueOrPullRequest": {**CARD, **change}}}, errors)
+    return gh.GitHubPRProvider(CardCfg()).ref_card(ref)[ref]
+
+got = card()
+print("card", {k: got[k] for k in ("state", "repo", "title", "opening", "event", "at", "labels", "additions", "deletions")})
+print("card checks", [(c["name"], c["workflow"], c["state"]) for c in got["check_list"]])
+print("card own", [c["state"] for c in card("Acme/Rocket#1")["check_list"] if c["name"] == "gate"])
+DAY = "2026-01-02T00:00:00Z"
+print("card dates", [card(state="MERGED", mergedAt=DAY, closedAt=DAY)["event"], card(state="CLOSED", closedAt=DAY)["event"]],
+      card(state="MERGED", mergedAt=DAY)["at"] - got["at"])
+bare = card(bodyHTML=None, labels=None, commits={"nodes": [{"commit": {"statusCheckRollup": None}}]},
+            errors=[{"type": "FORBIDDEN", "path": ["q0", "issueOrPullRequest", "commits"]}])
+print("card bare", bare["opening"] == "", bare["labels"], bare["check_list"])
+says({"q0": {"issueOrPullRequest": {"__typename": "Issue", "state": "CLOSED", "stateReason": "NOT_PLANNED", "title": "t",
+      "createdAt": DAY, "closedAt": DAY, "comments": {"totalCount": 2}}}})
+got = gh.GitHubPRProvider(CardCfg()).ref_card("acme/web#2")["acme/web#2"]
+print("card issue", got["state"], got["repo"], got["event"], got["comments"], "additions" in got)
+says({"q0": None}, [{"type": "NOT_FOUND", "path": ["q0"]}])
+print("card hidden", gh.GitHubPRProvider(CardCfg()).ref_card("acme/web#3"))
+SAYS.write_text("")
+print("card silent", gh.GitHubPRProvider(CardCfg()).ref_card("acme/web#3"))
+
 g._refs = {f"a/b#{n}": (0.0, "open") for n in range(1, gh.REFS_HELD_MAX + 2)}
 says({"q0": pr("OPEN")})
 g.refs(["acme/a#1"])
@@ -106,6 +146,16 @@ for name in limit login list silent; do
     expect "$name {} {}" "no usable answer ($name) caches nothing"
 done
 expect "bounded 1" "the cache is emptied once it is full"
+expect "card {'state': 'open', 'repo': 'Acme/Web', 'title': 'feat: <b>', 'opening': 'Says <code>a</code>.', 'event': 'opened', 'at': 1767225600.0, 'labels': ['api'], 'additions': 3, 'deletions': 1}" \
+    "a popup gets the title, the opening, the age, the size and the labels"
+expect "card checks [('unit', 'ci', 'passed'), ('lint', 'ci', 'failed'), ('deploy', None, 'pending')]" \
+    "and the checks, without one that failed too fast to be real"
+expect "card own ['pending']" "a required check is missing only from the board's own repo"
+expect "card dates ['merged', 'closed'] 86400.0" "the age is of the merge or the close once there is one"
+expect "card bare True [] []" "a part GitHub withholds is left empty, and the rest still shows"
+expect "card issue issue_skipped acme/web closed 2 False" "an issue has comments and no size"
+expect "card hidden {'acme/web#3': None}" "a hidden reference has no popup"
+expect "card silent {}" "which is told apart from no answer"
 rm -rf "$BIN"
 
 echo
@@ -113,7 +163,7 @@ echo "== the route =="
 
 out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
 import types
-from pullman import server
+from pullman import features, server
 
 class Gh:
     def __init__(self, states):
@@ -121,13 +171,14 @@ class Gh:
     def refs(self, wanted):
         self.asked.append(wanted)
         return self.states
+    ref_card = refs
 
-def ask(gh, *refs):
+def ask(gh, *refs, route=server.BoardHandler._refs):
     got = []
     h = types.SimpleNamespace(server=types.SimpleNamespace(board=types.SimpleNamespace(github=gh)))
     h._json = lambda status, body: got.append((int(status), body))
     h._error = lambda status, msg: got.append((int(status), msg))
-    server.BoardHandler._refs(h, {"ref": list(refs)} if refs else {})
+    route(h, {"ref": list(refs)} if refs else {})
     return got[0]
 
 gh = Gh({"a/b#1": None})
@@ -137,6 +188,12 @@ print("down", ask(Gh({}), "a/b#1")[0])
 bad = ["a/b#1\n", "a/b#0", "a/b#01", "a/b", "#1", "a/b/c#1", "@f/b#1", "-a/b#1", "a/b c#1", 'a/b"#1', "a/b#١"]
 print("bad", {ask(gh, "a/b#1", ref)[0] for ref in bad}, len(gh.asked))
 print("many", ask(gh, *["a/b#1"] * 51)[0], len(gh.asked))
+card = server.BoardHandler._ref_card
+print("card", *ask(Gh({"a/b#1": {"title": "t"}}), "a/b#1", route=card), ask(gh, "a/b#1", route=card))
+print("card down", ask(Gh({}), "a/b#1", route=card)[0], ask(None, "a/b#1", route=card)[0])
+before = len(gh.asked)
+print("card bad", {ask(gh, *refs, route=card)[0] for refs in [(), ("a/b#1", "a/b#2"), *((ref,) for ref in bad)]}, len(gh.asked) - before)
+print("card feature", features.ROUTE_FEATURES["/api/ref"])
 PYSRC
 )
 expect "ok 200 {'ok': True, 'states': {'a/b#1': None}} [['a/b#1']]" "a hidden reference is an answer"
@@ -144,6 +201,10 @@ expect "none 200" "asking for nothing is not an error"
 expect "down 502" "GitHub not answering is an error"
 expect "bad {400} 1" "a name that is not exactly owner/repo#number is refused before GitHub is asked"
 expect "many 400 1" "so are more than one batch"
+expect "card 200 {'ok': True, 'card': {'title': 't'}} (200, {'ok': True, 'card': None})" "the popup's route answers one reference, null when hidden"
+expect "card down 502 502" "and says when GitHub did not answer"
+expect "card bad {400} 0" "it takes exactly one well-formed name"
+expect "card feature github" "and belongs to the github feature"
 
 echo
 echo "== the page =="
