@@ -56,6 +56,8 @@ for (const [name, body, want] of [
     .map(words => [`but "${words}"`, table + words, [3]]),
   ["but each of several issues", `${table}issues #1, #2 and #3. Then #4`, [1, 2, 3]],
   ["but a fixed finding", `${table}I fixed #1 and #3`, []],
+  ["a row after code", `${table}This fixes \`parse\` (#3)`, []],
+  ["a row after a link", `${table}This fixes ${link("the parser", "https://example.test/parser")} (#3)`, []],
   ["but another repo's number or a URL", `${table}up/x#3 ${GH}/acme/rocket/pull/4`, [3, 4]],
   ["a decimal is no row", "1.5 ms\n#1", [1]],
   ["nor is a pull request's own number", "| #1 | a |\n- #2: b\n| 7 | c |\n#1 #2 #7", [1, 2, 1, 2, 7]],

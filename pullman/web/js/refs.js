@@ -138,10 +138,14 @@ function markRefs(html, rows = 0) {
     if (i % 2) {
       if (/^<(code|pre)\b/.test(part)) code += 1;
       else if (/^<\/(code|pre)>/.test(part)) code -= 1;
+      before = (before + unesc(part.replace(/<[^>]*>/g, ""))).slice(-40);
       return code || !/^<a\b/.test(part) ? part : markLink(part);
     }
-    if (code || !part) return part;
     const text = unesc(part);
+    if (code || !part) {
+      before = (before + text).slice(-40);
+      return part;
+    }
     let at = 0, seen = 0, out = "";
     for (const m of text.matchAll(REF_TEXT)) {
       const [all, lead, urlOwner, urlRepo, urlNumber, rest = "", owner = board[0], repo = board[1], number] = m;
