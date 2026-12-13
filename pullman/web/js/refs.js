@@ -87,7 +87,7 @@ const refMark = state => (state === undefined ? "pending" : REF_STATES[state] ? 
 function refIcon(state) {
   const [title, tone, path] = REF_STATES[state] || ["", "", ""];
   return `<svg class="ghicon ${tone}" viewBox="0 0 16 16" data-state="${refMark(state)}"`
-    + (title ? ` role="img" aria-label="${title}"><title>${title}</title><path d="${path}"/></svg>` : ` aria-hidden="true"></svg>`);
+    + (title ? ` role="img" aria-label="${title}"><path d="${path}"/></svg>` : ` aria-hidden="true"></svg>`);
 }
 
 /* A mention's attributes. `rest` is what its URL holds after the number. Only a plain mention
@@ -185,6 +185,7 @@ let REF_BUSY = false;
    old. Only the icon is replaced, so a selection in the text survives. Called every second. */
 async function paintRefs() {
   if (document.hidden) return;
+  settleRefCard();
   const keys = new Set();
   for (const link of document.querySelectorAll("a[data-ref]")) {
     const key = link.dataset.ref;
@@ -212,3 +213,154 @@ async function paintRefs() {
     REFS.set(key, { state: key in states ? states[key] : (REFS.get(key) || {}).state ?? null, at: Date.now() });
   }
 }
+
+// --- the popup on a mention ----------------------------------------------------------------
+// Resting on a mention, or reaching it with the keyboard, shows what it is about. The popup
+// sits outside every part of the page that redraws, and is asked for only once it opens.
+
+// Long enough that a pointer crossing the text opens nothing, and asks GitHub for nothing.
+const REF_CARD_OPEN_MS = 300;
+// Long enough to move from the mention into the popup.
+const REF_CARD_CLOSE_MS = 180;
+// What was last read for each reference, by `refKey`: `{ card, at, asking, failed }`.
+const REF_CARDS = new Map();
+// The mention the popup is open on, where that was on screen, and the timer of the next change.
+const REF_POP = { key: null, link: null, at: null, timer: 0 };
+
+/* The popup's content for `key`. `card` is what `/api/ref` answered, or null before it has. */
+function refCardHTML(key, card, failed) {
+  if (!card) return failed ? `<p class="t-mut">GitHub did not answer.</p>` : `<div class="wait"><i></i><i></i><i></i></div>`;
+  const pr = refOnBoard(key);
+  const state = refState(key) || card.state;
+  const [owner, repo] = card.repo.split("/");
+  const checks = state === "open" || state === "draft" ? (pr && pr.check_list) || card.check_list || [] : [];
+  const counts = checkCounts(checks);
+  const foot = [
+    card.at == null ? "" : `${esc(card.event)} ${ageSpan(card.at, "", true)} ago`,
+    card.additions == null ? "" : diffStat(card),
+    counts.failed ? `<span class="t-bad">${counts.failed} failing</span>`
+      : checks.length ? `${checks.filter(checkDone).length}/${checks.length} checks` : "",
+    card.comments ? `${card.comments} comment${card.comments === 1 ? "" : "s"}` : "",
+  ].filter(Boolean).map(part => `<span>${part}</span>`).join("");
+  // Someone else wrote these texts, so `dir` keeps one that reads right to left to itself.
+  return `<div class="top">${refIcon(state)}<span>${REF_STATES[state] ? REF_STATES[state][0] : ""}</span>
+      <span class="name">${esc(refLabel({ owner, repo, number: key.split("#")[1] }))}</span></div>
+    <b dir="auto">${esc(card.title).replace(/`([^`]+)`/g, "<code>$1</code>")}</b>
+    ${card.opening ? `<p dir="auto">${card.opening}</p>` : ""}
+    <div class="foot">${foot}${(card.labels || []).map(l => `<bdi class="chip">${esc(l)}</bdi>`).join("")}</div>`;
+}
+
+/* Draws the popup above its mention, or below when there is no room. */
+function drawRefCard() {
+  const pop = el("refcard");
+  const { card, failed } = REF_CARDS.get(REF_POP.key) || {};
+  pop.innerHTML = refCardHTML(REF_POP.key, card, failed);
+  pop.hidden = false;
+  const at = REF_POP.at, size = pop.getBoundingClientRect(), gap = 7;
+  const above = at.top - gap - size.height > 8;
+  pop.classList.toggle("below", !above);
+  pop.style.left = `${Math.max(10, Math.min(at.left - 12, innerWidth - size.width - 10))}px`;
+  pop.style.top = `${above ? at.top - gap - size.height : at.bottom + gap}px`;
+}
+
+/* Reads what the popup shows, unless it was read lately or is being read. */
+async function readRefCard(key) {
+  const held = REF_CARDS.get(key) || {};
+  if (held.asking || (held.card && Date.now() - held.at < REF_EVERY_MS)) return;
+  REF_CARDS.set(key, { ...held, asking: true, failed: false });
+  let card;
+  try {
+    if (FIXTURE) card = (FIXTURE_STATE.ref_cards || {})[key];
+    else {
+      const res = await fetchWithin(`/api/ref?${new URLSearchParams({ ref: key })}`, {}, REF_TIMEOUT_MS);
+      if (res.ok) card = (await res.json()).card;
+    }
+  } catch (err) { /* the popup says so, and the next hover asks again */ }
+  REF_CARDS.set(key, card ? { card, at: Date.now() } : { card: held.card, at: 0, failed: card === undefined });
+  // A null card is one GitHub hides. The icon follows either answer.
+  if (card !== undefined) REFS.set(key, { state: card && card.state, at: Date.now() });
+  if (REF_POP.key !== key) return;
+  if (card === null) hideRefCard();
+  else drawRefCard();
+}
+
+// A link that wraps has a box per line, and the popup sits at the first.
+const refLinkBox = link => link.getClientRects()[0] || link.getBoundingClientRect();
+
+function showRefCard(link) {
+  hideRefCard();
+  const key = link.dataset.ref;
+  Object.assign(REF_POP, { key, link, at: refLinkBox(link) });
+  link.setAttribute("aria-describedby", "refcard");
+  const reading = readRefCard(key);
+  if (REF_POP.key === key) drawRefCard();
+  return reading;
+}
+
+function hideRefCard() {
+  clearTimeout(REF_POP.timer);
+  if (REF_POP.link) REF_POP.link.removeAttribute("aria-describedby");
+  Object.assign(REF_POP, { key: null, link: null, at: null });
+  el("refcard").hidden = true;
+}
+
+/* Escape closes the popup before anything else. Whether it did. */
+function refCardEscape() {
+  if (!REF_POP.key) return false;
+  hideRefCard();
+  return true;
+}
+
+// The mention `target` is in, when there is something to show for it.
+function refCardLink(target) {
+  const link = target && target.closest && target.closest("a[data-ref]");
+  return link && (FIXTURE || feature("github")) && refState(link.dataset.ref) !== null ? link : null;
+}
+
+/* The mention of `key` at a point on screen. A redraw replaces the link under a pointer that
+   has not moved. */
+function refLinkAt(key, x, y) {
+  const link = refCardLink(document.elementFromPoint(x, y));
+  return link && link.dataset.ref === key ? link : null;
+}
+
+/* Opens the popup on `link` once the pointer or the focus has stayed on it. */
+function awaitRefCard(link, x, y) {
+  clearTimeout(REF_POP.timer);
+  if (link === REF_POP.link) return;
+  REF_POP.timer = setTimeout(() => {
+    const now = link.isConnected ? link : refLinkAt(link.dataset.ref, x, y);
+    if (now) showRefCard(now);
+  }, REF_CARD_OPEN_MS);
+}
+
+/* Keeps the popup on its mention through a redraw, and closes it when the mention has gone or
+   moved. A popup the pointer is in stays. */
+function settleRefCard() {
+  const { key, link, at } = REF_POP;
+  if (!key || el("refcard").matches(":hover")) return;
+  const now = link.isConnected ? link : refLinkAt(key, at.left + at.width / 2, at.top + at.height / 2);
+  const box = now && refLinkBox(now);
+  if (!box || Math.abs(box.top - at.top) > 2 || Math.abs(box.left - at.left) > 2) hideRefCard();
+  else REF_POP.link = now;
+}
+
+document.addEventListener("mouseover", ev => {
+  if (el("refcard").contains(ev.target)) { clearTimeout(REF_POP.timer); return; }
+  settleRefCard();
+  const link = refCardLink(ev.target);
+  if (link) { awaitRefCard(link, ev.clientX, ev.clientY); return; }
+  clearTimeout(REF_POP.timer);
+  if (REF_POP.key) REF_POP.timer = setTimeout(hideRefCard, REF_CARD_CLOSE_MS);
+});
+document.addEventListener("focusin", ev => {
+  const link = refCardLink(ev.target);
+  // A click focuses the link too, and is about to open it.
+  if (link && link.matches(":focus-visible")) awaitRefCard(link, -1, -1);
+});
+document.addEventListener("focusout", ev => { if (refCardLink(ev.target)) hideRefCard(); });
+// Captured, since a handler further down may stop the event.
+for (const type of ["mousedown", "click"]) {
+  document.addEventListener(type, ev => { if (!el("refcard").contains(ev.target)) hideRefCard(); }, true);
+}
+document.addEventListener("scroll", settleRefCard, true);

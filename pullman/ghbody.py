@@ -88,6 +88,15 @@ _ATTRS = {
 _SIZE = re.compile(r"\d{1,4}%?")
 _LINK = re.compile(r"(?:https?://|mailto:)", re.I)
 
+# The longest opening `opening` returns. The popup shows four lines of it.
+_OPENING_MAX = 400
+# A paragraph that only says what the pull request closes or where it was picked from.
+_BOOKKEEPING = re.compile(
+    r"(?:(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|part of|refs?):? [^ ]{0,200}#\d+[ ,.]*)+"
+    r"|\(cherry picked from commit \w+\)",
+    re.I,
+)
+
 _BULLET = r"(?:[-+*]|\d{1,9}[.)])[ \t]+"
 # The parts of a body where a task marker is only text: fences, HTML comments and code spans.
 _LITERAL = re.compile(
@@ -275,3 +284,64 @@ def clean(rendered: str, page: str, body: str | None = None) -> str:
         # `HTMLParser` raises this on a malformed `<![` section.
         return f"<p>{escape(re.sub(r'<[^>]*>', '', rendered))}</p>"
     return cleaner.result(None if body is None else [checked for _, checked in tasks(body)])
+
+
+class _Opening(HTMLParser):
+    """Finds the first paragraph that is prose, outside any list, quote, fold or alert."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.found = ""
+        self._open: list[str] = []
+        # The paragraph being read, as pieces of text and whether each is code.
+        self._parts: list[tuple[str, bool]] = []
+
+    def handle_starttag(self, tag: str, _attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "br":
+            self.handle_data(" ")
+        if tag not in _VOID:
+            self._open.append(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag not in self._open:
+            return
+        if self._open == ["p"] and not self.found:
+            self._finish()
+        while self._open.pop() != tag:
+            pass
+
+    def handle_data(self, data: str) -> None:
+        if self._open[:1] == ["p"] and not self.found:
+            self._parts.append((data, "code" in self._open))
+
+    def _finish(self) -> None:
+        parts, self._parts = self._parts, []
+        text = " ".join("".join(t for t, _ in parts).split())
+        if not text or _BOOKKEEPING.fullmatch(text):
+            return
+        out, left = [], _OPENING_MAX
+        for piece, code in parts:
+            shown = re.sub(r"\s+", " ", piece)
+            cut = len(shown) > left
+            if cut:
+                shown = shown[:left].rsplit(" ", 1)[0] + "\u2026"
+            left -= len(shown)
+            out.append(f"<code>{escape(shown)}</code>" if code else escape(shown))
+            if cut:
+                break
+        self.found = "".join(out).strip()
+
+
+def opening(rendered: str) -> str:
+    """Returns the first paragraph of GitHub's `rendered` HTML, or "" when it has none.
+
+    It is escaped text with `<code>` as its only tag, so it holds no link and no image.
+    """
+    finder = _Opening()
+    try:
+        finder.feed(rendered)
+        finder.close()
+    except AssertionError:
+        # `HTMLParser` raises this on a malformed `<![` section.
+        return ""
+    return finder.found

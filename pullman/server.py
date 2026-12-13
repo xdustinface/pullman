@@ -1175,6 +1175,19 @@ class BoardHandler(BaseHTTPRequestHandler):
             return
         self._json(HTTPStatus.OK, {"ok": True, "states": states})
 
+    def _ref_card(self, query: dict) -> None:
+        """Returns what the popup on one `owner/repo#123` shows, null for one GitHub hides."""
+        wanted = query.get("ref") or []
+        if len(wanted) != 1 or not REF.fullmatch(wanted[0]):
+            self._error(HTTPStatus.BAD_REQUEST, "ref must be one owner/repo#number")
+            return
+        provider = self.server.board.github
+        cards = provider.ref_card(wanted[0]) if provider is not None else {}
+        if not cards:
+            self._error(HTTPStatus.BAD_GATEWAY, "GitHub did not answer")
+            return
+        self._json(HTTPStatus.OK, {"ok": True, "card": cards[wanted[0]]})
+
     def _search(self, query: dict) -> None:
         """Returns GitHub issues and pull requests matching the query, empty when unreachable."""
         wanted = (query.get("q") or [""])[0]
@@ -1702,6 +1715,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/state": _state,
         "/api/history": _history,
         "/api/refs": _refs,
+        "/api/ref": _ref_card,
         "/api/search": _search,
         "/api/closed": _closed,
         "/api/clipboard/files": _clipboard_files,

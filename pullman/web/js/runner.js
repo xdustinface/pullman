@@ -529,6 +529,7 @@ document.addEventListener("keydown", ev => {
     return;
   }
   if (ev.key === "Escape") {
+    if (refCardEscape()) return;
     if (settingsEscape()) return;
     if (reviewEscape()) return;
     if (agentLeaveField(ev.target)) return;
