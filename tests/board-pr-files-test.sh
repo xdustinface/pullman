@@ -139,10 +139,12 @@ const replies = [];
 const posts = [];
 const urls = [];
 let imgViewed = false;
+let filesDown = false;
 let held = null;
 const patch = "@@ -1,2 +1,2 @@\n-a\n+b\n c";
 fetch = async (url, opts) => {
   urls.push(url);
+  if (url.startsWith("/api/pr-files") && filesDown) return { ok: false, status: 502, json: async () => ({ error: "gh is down" }) };
   if (url.startsWith("/api/pr-files")) return { ok: true, status: 200, json: async () => ({ ok: true, head: "h1", files: [
     { path: "src/x.rs", status: "modified", additions: 1, deletions: 1, viewed: false, patch },
     { path: "docs/a.md", status: "modified", additions: 1, deletions: 1, viewed: true, patch },
@@ -206,6 +208,16 @@ fetch = async (url, opts) => {
   showPRTab("files");
   await new Promise(done => setTimeout(done, 10));
   console.log("cleared", imgTick(), FILES_UI.fold.has("img.png"));
+  // A read that fails after a good one, with a viewed file unfolded by hand.
+  FILES_UI.fold.delete("docs/a.md");
+  filesDown = true;
+  await refreshPRFiles(pr, true);
+  const shows = text => el("pv-files").innerHTML.includes(text);
+  console.log("down", shows("1 of 3 files viewed"), shows("gh is down"), PR_FILES.head);
+  filesDown = false;
+  FETCHED_AT -= 61;
+  await refreshPRFiles(pr);
+  console.log("back", shows("gh is down"), FILES_UI.fold.has("docs/a.md"));
   // Ticked and unticked again before GitHub answered the first.
   const taken = { ok: true, status: 200, body: { ok: true } };
   const down = { ok: false, status: 502, body: { error: "gh is down" } };
@@ -309,6 +321,8 @@ JS
 	expect "posting false false" "a tick still being posted survives a read that starts meanwhile"
 	expect "settled true" "a read that starts after the tick settled shows GitHub's state"
 	expect "cleared false false" "a file whose tick GitHub cleared opens again"
+	expect "down true true h1" "a read that fails keeps the diff already on screen and says why"
+	expect "back false false" "the next good read drops the error and keeps a viewed file the reader unfolded open"
 	expect "twice 1,2,false 1,2,false 1,2,true" "two quick ticks of a file are posted one by one, and a refusal goes back to what GitHub last accepted"
 	expect "kept true" "the files are not read again while the head stays"
 	expect "unpushed true true true" "a poll adds the unpushed commit's notice without redrawing the diffs"

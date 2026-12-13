@@ -70,7 +70,7 @@ async function refreshPRFiles(pr, fresh = false) {
   } catch (err) {
     // Settled even once the view closed, so reopening it does not wait on a read that ended.
     if (!PR_FILES || PR_FILES.number !== number) return;
-    PR_FILES = { number, error: String(err.message || err), files: null, at: now() };
+    PR_FILES = { number, error: String(err.message || err), files: PR_FILES.files, head: PR_FILES.head, at: now() };
     if (String(PRVIEW) !== number) return;
     renderPRFiles(true);
     renderPRTabs(prByNumber(PRVIEW));
@@ -242,6 +242,7 @@ function filesTopHTML(files) {
   return `<button class="rbtn pvtreebtn${FILES_UI.tree ? " on" : ""}" data-pvf="tree" title="${FILES_UI.tree ? "Hide" : "Show"} the file tree">${pvIcon(FILE_ICONS.tree)}</button>
     <span class="t-mut">Changes from all commits${head ? ` on <span class="pvsha mono">${esc(head)}</span>` : ""}</span>
     ${local ? `<span class="t-faint">${esc(pr.local_head.sha.slice(0, 7))} in the worktree is not pushed, so it is not in this diff.</span>` : ""}
+    ${PR_FILES.error ? `<span class="t-warn">Could not refresh: ${esc(PR_FILES.error)}</span>` : ""}
     <span class="sp"></span>
     <span class="pvprog" title="Files you marked as viewed on GitHub"><i><b style="width:${files.length ? 100 * seen / files.length : 0}%"></b></i>${seen} of ${files.length} files viewed</span>
     <span class="pvseg"><button class="rbtn tiny" data-pvf="mode" data-mode="unified" aria-pressed="${FILES_UI.mode === "unified"}">Unified</button>
@@ -260,13 +261,9 @@ function renderPRFiles(full = false) {
     pane.innerHTML = `<div class="pvnarrow"><div class="empty">${why}</div></div>`;
     return;
   }
-  if (PR_FILES.error) {
-    pane.innerHTML = `<div class="pvnarrow"><div class="empty">${esc(PR_FILES.error)}</div></div>`;
-    return;
-  }
   const files = PR_FILES.files;
-  if (!files.length) {
-    pane.innerHTML = `<div class="pvnarrow"><div class="empty">This pull request changes no files.</div></div>`;
+  if (!files || !files.length) {
+    pane.innerHTML = `<div class="pvnarrow"><div class="empty">${esc(PR_FILES.error || "This pull request changes no files.")}</div></div>`;
     return;
   }
   const diffs = pane.querySelector(".pvdiffs");
