@@ -246,7 +246,8 @@ class IssueProvider:
             if not self._reading and (fresh or old):
                 self._reading = True
                 stale = time.time() - self._full_at >= FULL_EVERY_SECONDS
-                full = fresh or not self._complete or stale
+                # Without a starting point, a read of changes would page through every closed issue.
+                full = fresh or not self._complete or stale or self._since is None
                 threading.Thread(target=self._read, args=(full,), daemon=True).start()
             out = {
                 "version": str(self._version),

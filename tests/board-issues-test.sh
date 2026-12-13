@@ -128,6 +128,13 @@ read(p)
 check("changes are still asked for from the newest seen",
       any('"since": "2026-12-07T10:00:00Z"' in c for c in calls), calls)
 
+bare = mod.IssueProvider("o/r")
+for _ in range(2):
+    calls.clear()
+    pages[:] = [connection([])]
+    read(bare)
+check("a repo without open issues never has its closed ones read", not any('"CLOSED"' in c for c in calls), calls)
+
 pages[:] = [connection([node(5, "CLOSED")], "NEXT")]
 page = p.closed(None)
 check("closed issues come a page at a time",
