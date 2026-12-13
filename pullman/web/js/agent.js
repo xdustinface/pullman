@@ -338,6 +338,9 @@ function linkPaths(html) {
 // `rows` is `mdInline`'s.
 const agentInline = (text, rows) => linkPaths(mdInline(text, true, rows));
 
+// `.agquiet` is a flex row, so the span keeps text and links wrapping as one run.
+const agentNotice = note => `<div class="agquiet ${esc(note.level || "")}"><span>${agentInline(note.text)}</span></div>`;
+
 /* The step a run of them is on: one waiting for an approval, else the newest one running,
    else the last. It leaves out the `cd` a command starts with, which would hide the command. */
 function agentStepNow(steps, m) {
@@ -606,7 +609,7 @@ function agentTurnBody(t, m, spec, prev) {
       chunks.push([agentRow("rep", spec.name, it.at,
         `<div class="agrep"><div class="am${it.live ? " live" : ""}">${linkPaths(prMarkdown(it.text))}</div></div>`), it.at, it.at]);
     } else if (it.t === "user") chunks.push([agentUserRow(it, t, spec), it.at, it.at]);
-    else if (it.t === "note") chunks.push([agentAside("", `<div class="agquiet ${esc(it.level || "")}">${agentInline(it.text)}</div>`)]);
+    else if (it.t === "note") chunks.push([agentAside("", agentNotice(it))]);
   });
   let end = null;
   return chunks.map(c => {
@@ -1069,7 +1072,7 @@ function agentDraw(v) {
   const past = m.turns.filter(t => t !== cur);
   el("agv-pastcol").innerHTML = past.map(t => agentTurnHTML(t, m, spec, false)).join("");
   el("agv-col").innerHTML = (cur ? agentTurnHTML(cur, m, spec, true) : "")
-    + m.notes.map(n => `<div class="agquiet ${esc(n.level || "")}">${agentInline(n.text)}</div>`).join("");
+    + m.notes.map(agentNotice).join("");
   const busy = AGENT_BUSY.has(m.state);
   // While the agent asks, the composer gives way, so the questions are the only way on.
   // It stays while the reader types in it, so their next keys never pick an option.

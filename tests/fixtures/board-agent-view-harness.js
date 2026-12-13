@@ -21,6 +21,8 @@ const key = (k, more = {}) => agentKey(Object.assign({ key: k, target: { tagName
 const bar = () => el("agv-bar").innerHTML;
 const open = () => el("agv-col").innerHTML;
 const past = () => el("agv-pastcol").innerHTML;
+const pathNotice = (level, before, path, after) => `<div class="agquiet ${level}"><span>${before}<a class="pathlink" role="link"`
+  + ` tabindex="0" data-agact="reveal" data-path="${path}">${path}</a>${after}</span></div>`;
 
 // --- every event kind --------------------------------------------------------
 SEQ = 0;
@@ -52,7 +54,7 @@ check("a failed command shows its exit code", text(open()).includes("exit 2"), t
 agentAct("fold", { key: "c1", open: "0" });
 check("an opened command shows its output and directory", open().includes("boom") && open().includes("in /w"), open());
 agentEvents([
-  E("notice", { level: "warning", text: "Model set to `m2`." }),
+  E("notice", { level: "warning", text: "Model set to `m2` by /a/config.toml now." }),
   E("usage", { turn: "t1", last: { total: 50000 } }),
   E("usage", { limits: { seven_day: { used_percentage: 72, resets_at: null } } }),
   E("usage", { turn: "t1", tokens: { total: 150000 }, cost_usd: 0.42, total_cost_usd: 1.5, context_window: 200000 }),
@@ -60,12 +62,14 @@ agentEvents([
   E("turn.end", { turn: "t1", status: "completed" }),
   E("state", { state: "idle" }),
 ]);
-check("a notice shows in the turn", /agquiet warning/.test(open()) && open().includes("<code>m2</code>"), open());
+check("a notice shows in the turn, its text and path link in one wrapper",
+  open().includes(pathNotice("warning", "Model set to <code>m2</code> by ", "/a/config.toml", " now.")), open());
 check("Claude's usage is the context of its last request, the cost and its limits, the turn's total left out",
   text(el("agv-usage").innerHTML) === "ctx 25% cost $1.50 wk 72%" && /pct warn/.test(el("agv-usage").innerHTML), el("agv-usage").innerHTML);
 check("an idle agent says it is ready", text(el("agv-note").innerHTML) === "idle Ready for a message", text(el("agv-note").innerHTML));
-agentEvents([E("notice", { level: "error", text: "lost the connection" })]);
-check("a notice between turns shows under the last one", /agquiet error/.test(open()) && open().includes("lost the connection"), open());
+agentEvents([E("notice", { level: "error", text: "lost the connection to /a/agent.sock early" })]);
+check("a notice between turns shows under the last one, in one wrapper too",
+  open().includes(pathNotice("error", "lost the connection to ", "/a/agent.sock", " early")), open());
 agentEvents(base);
 check("events already held are skipped by seq", v.events.length === SEQ, [v.events.length, SEQ]);
 
