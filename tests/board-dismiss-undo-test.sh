@@ -79,10 +79,10 @@ grep -qF 'const DISMISS_GRACE_MS = 20000' "$HTML" ||
   fail "the grace is no longer twenty seconds"
 
 # Nothing may be sent until the grace expires.
-awk '/^function dismissPR\(number\)/,/^\}/' "$HTML" | contains -F 'fetch(' &&
+awk '/^function dismissPR\(number, work = \[\]\)/,/^\}/' "$HTML" | contains -F 'fetch(' &&
   fail "dismissPR asks the board straight away, so the sessions are already dead and the undo has nothing to give back"
 
-awk '/^function dismissPR\(number\)/,/^\}/' "$HTML" | contains -F 'setTimeout(() => reallyDismissPR' ||
+awk '/^function dismissPR\(number, work = \[\]\)/,/^\}/' "$HTML" | contains -F 'setTimeout(() => reallyDismissPR' ||
   fail "the removal is not deferred, so it cannot be taken back"
 
 grep -qF 'function undoLastDismiss()' "$HTML" ||

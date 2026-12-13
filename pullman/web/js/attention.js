@@ -35,8 +35,10 @@ function cardName(t) {
 }
 
 /* Whether a pull request's card carries this one instead. Needs both the
-   server's link to the pull request and that card being drawn. */
+   server's link to the pull request and that card being drawn. A card whose
+   session goes with its removed pull request card is off the board too. */
 function foldsIntoCard(id) {
+  if (ENDING_WORK.has(id)) return true;
   const pr = WORK_FOLDED[id];
   return !!pr && FOLD_HOSTS.has(String(pr));
 }

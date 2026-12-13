@@ -516,8 +516,13 @@ function foldedState(t) {
 
 /* The work cards folded into this pull request's card, as compact rows.
    `cardShowsWait` is false for a card that draws no waiting chip of its own. */
+/* The work cards the server links to this pull request, drawn on its card or not. */
+function foldedTodos(number) {
+  return ((STATE && STATE.todos) || []).filter(t => String(WORK_FOLDED[t.id] || "") === String(number));
+}
+
 function foldedRows(number, cardShowsWait = true) {
-  const todos = ((STATE && STATE.todos) || []).filter(t => String(WORK_FOLDED[t.id] || "") === String(number));
+  const todos = foldedTodos(number);
   if (!todos.length) return "";
   // Only when the card's own waiting chip is not already showing the same wait.
   const cardWaits = cardShowsWait && !!((WFLOW[String(number)] || {}).attention);
