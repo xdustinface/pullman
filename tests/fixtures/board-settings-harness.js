@@ -201,8 +201,10 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   globalThis.performance = { now: () => 0 };
   // Every request waits here until the check answers it, so it picks the order.
   let polls = [], saves = [];
-  fetch = (url, opts) => new Promise((resolve, reject) =>
-    (opts && opts.method === "POST" ? saves : polls).push({ resolve, reject }));
+  fetch = (url, opts) => new Promise((resolve, reject) => {
+    opts.signal.addEventListener("abort", () => reject(opts.signal.reason));
+    (opts.method === "POST" ? saves : polls).push({ resolve, reject });
+  });
   const json = (status, body) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => body });
   const board = mode => json(200, { ...STATE, settings: { ...STATE.settings, mode } });
   const answer = async (request, res) => { request.resolve(res); await tick(); };
@@ -259,6 +261,22 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     await tick();
     check(`a save left ${what} puts the old theme back at once`, shown() === "day" && !BOARD_SETTING_HELD.size, shown());
   }
+
+  await start("night");
+  const realSetTimeout = setTimeout;
+  let giveUp = null;
+  setTimeout = (fn, ms) => {
+    if (ms !== SETTING_TIMEOUT_MS) return realSetTimeout(fn, ms);
+    giveUp = fn;
+    return 0;
+  };
+  await pick("day");
+  await pick("night");
+  giveUp();
+  await tick();
+  check("a save that never answers gives up and lets the next pick go out",
+    shown() === "night" && saves.length === 2, [shown(), saves.length]);
+  setTimeout = realSetTimeout;
 
   await start("system");
   await pick("night");

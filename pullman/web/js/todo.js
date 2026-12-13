@@ -53,16 +53,19 @@ function renderModels() {
   }
 }
 
+// Long enough for a lane change, which waits several seconds for each build it stops.
+const SETTING_TIMEOUT_MS = 120000;
+
 /* Sends `change` to the board once `earlier` is answered, so the last of two quick picks is
    stored last. Never rejects: a failure comes back as `{ok: false, message}`. */
 async function postSetting(change, earlier) {
   await earlier;
   try {
-    const res = await fetch("/api/settings", {
+    const res = await fetchWithin("/api/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(change),
-    });
+    }, SETTING_TIMEOUT_MS);
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.ok) return { ok: true, message: body.message || "saved" };
     return { ok: false, message: body.message || body.error || `the board refused this (${res.status})` };
