@@ -595,12 +595,26 @@ eng2 = Fake([])
 backends.current = lambda: eng2
 res2, _ = actions.work.todo_action(pathlib.Path('/repo'), {'action': 'park', 'id': item['id']})
 print(json.dumps({'idle': res2.message, 'killed': eng2.killed}))
+# An account move would start the session again after it was ended.
+from pullman import account_moves
+account_moves.is_moving = lambda name: name == 'rocket-work-abc123def456'
+eng3 = Fake([Sess('rocket-work-abc123def456', 'abc123def456', 'work')])
+backends.current = lambda: eng3
+refused = []
+for payload in ({'action': 'park'}, {'action': 'remove', 'end': True}):
+    try:
+        actions.work.todo_action(pathlib.Path('/repo'), {**payload, 'id': item['id']})
+    except actions.common.ActionError as exc:
+        refused.append(exc.status)
+print(json.dumps({'refused': refused, 'killed': eng3.killed, 'kept': any(i['id'] == item['id'] for i in todos.load())}))
 ")
 [ "$(echo "$out" | sed -n 1p | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["message"]=="parked" and d["killed"]==["rocket-work-abc123def456"] and d["kept"] and d["started_at"] and d["session"] and d["prompt"])')" = "True" ] \
 	&& pass "parking a work card ends its session and keeps everything that resumes it" \
 	|| fail "park: $out"
 [ "$(echo "$out" | sed -n 2p | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["idle"]=="nothing to park" and d["killed"]==[])')" = "True" ] \
 	&& pass "and a card with nothing running is told so rather than acted on" || fail "park idle: $out"
+[ "$(echo "$out" | sed -n 3p)" = '{"refused": [409, 409], "killed": [], "kept": true}' ] \
+	&& pass "parking or deleting a session that is moving to another account is refused" || fail "park moving: $out"
 
 # A kept merged card stays without its sessions. Any other merged or closed card is drawn
 # from them, so parking would remove it.
