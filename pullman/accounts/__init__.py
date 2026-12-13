@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 
 from .. import agents
 from ..providers import UnreadableState
+from ..state import private_dir
 from . import store
 from .base import Limit, Login, Provider, ProviderError, Usage
 from .claude import ClaudeAccounts
@@ -152,6 +153,8 @@ def remove(account: Account) -> None:
     """
     if account.is_default:
         raise ProviderError("this is the login your own terminal uses, so Pullman leaves it alone")
+    # Codex refuses to sign out of a folder that is gone.
+    private_dir(account.home)
     _sign_out(account)
     store.drop(account)
 

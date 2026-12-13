@@ -58,6 +58,8 @@ cat >"$HOME/bin/codex" <<'FAKE'
 import json, os, pathlib, sys
 home = pathlib.Path(os.environ["CODEX_HOME"])
 login = home / "login"
+if not home.is_dir():
+    sys.exit(1)
 if sys.argv[1] == "login":
     login.write_text(os.environ["SIGN_IN_AS"])
 elif sys.argv[1] == "logout":
@@ -256,6 +258,13 @@ if "claude auth logout " + work.id not in (home / "heard").read_text():
     raise SystemExit("it was not signed out")
 same([a.id for a in accounts.listed("claude")], ["claude"], "listed")
 refused(lambda: accounts.remove(store.default("claude")), "leaves it alone")
+print("ok")'
+
+probe "an account whose folder is gone can still be removed" '
+gone = accounts.add("codex", signs_in_as("gone@example.org"))
+shutil.rmtree(gone.home)
+accounts.remove(gone)
+same((gone.home.exists(), gone.id in [a.id for a in accounts.listed("codex")]), (False, False), "removed")
 print("ok")'
 
 probe "an unreadable list is reported and never overwritten" '
