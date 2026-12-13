@@ -130,7 +130,12 @@ def _todo_remove(wanted: str, end: bool, drivers=None) -> ActionResult:
 
 
 def _park_card(item: dict, drivers=None) -> list[str]:
-    """Ends a card's session and returns the names ended. The conversation id is kept."""
+    """Ends a card's session and returns the names ended. The conversation id is kept.
+
+    Refused while the session moves to another account, since the move would start it again.
+    """
+    if account_moves.is_moving(str(item.get("session") or "")):
+        raise ActionError("that session is restarting on the new account — try again shortly", 409)
     return park_sessions(backends.current(), lambda s: s.name == item.get("session"), drivers)
 
 

@@ -42,12 +42,15 @@ const tick = () => new Promise(r => setTimeout(r, 20));
 const open = () => !el("askdim").hidden;
 
 let posted = [];
-toast = () => {};
+let toasts = [];
+let refused = null;
+toast = (text, undo, bad) => { toasts.push({ text, undo, bad }); };
 poll = async () => {};
 render = () => {};
 renderBacklog = () => {};
 fetch = async (url, opts) => {
   posted.push(`${url} ${opts.body}`);
+  if (refused) return { ok: false, status: 409, json: async () => ({ error: refused }) };
   return { ok: true, status: 200, json: async () => ({ ok: true, message: "ok" }) };
 };
 
@@ -207,6 +210,39 @@ fetch = async (url, opts) => {
   check("and leaves it to the board after that, so a restore from the trash shows it again",
     !ENDING_WORK.has("w1"));
   forget();
+
+  // Deleting that work session alone, from its row on the card.
+  const erase = button => {
+    posted = [];
+    toasts = [];
+    const done = todoAction("delete", "w1");
+    el(button).click();
+    return done;
+  };
+  STATE.todos[0].running = true;
+  posted = [];
+  const deleting = todoAction("delete", "w1");
+  check("deleting a work session asks first, naming it and what stops",
+    open() && el("ask-ok").textContent === "Delete" && el("ask-ok").classList.contains("stop")
+    && el("ask-text").textContent.startsWith("Delete this work session?\n\n“Flag fix”\n\nIt is still running,"),
+    el("ask-text").textContent);
+  el("ask-cancel").click();
+  await deleting;
+  check("Cancel deletes nothing", posted.length === 0 && !ENDING_WORK.has("w1"), posted.join());
+  await erase("ask-ok");
+  check("a confirm removes the card with its session and never opens it",
+    posted.join() === '/api/todo {"action":"remove","id":"w1","end":true}', posted.join());
+  check("and its row is off the card", foldedTodos("77").length === 0);
+  posted = [];
+  await toasts[0].undo();
+  check("Undo restores it", posted.join() === '/api/todo {"action":"restore","id":"w1"}', posted.join());
+  ENDING_WORK.clear();
+  refused = "that session is restarting";
+  await erase("ask-ok");
+  refused = null;
+  check("a refused delete brings the row back, says why and offers no undo",
+    foldedTodos("77").length === 1 && toasts.length === 1 && toasts[0].bad && !toasts[0].undo
+    && toasts[0].text === "that session is restarting", JSON.stringify(toasts));
   WORK_FOLDED = {};
   posted = [];
   confirmDismissPR("78");

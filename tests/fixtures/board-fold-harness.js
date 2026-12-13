@@ -33,6 +33,7 @@ function setUp({ folded = {}, hosts = [], todos = [RUN, SAVED] } = {}) {
   WORK_ATTENTION = {};
   WORK_WAITS = {};
   WORK_FOLDED = folded;
+  ENDING_WORK.clear();
   FOLD_HOSTS = new Set(hosts.map(String));
 }
 
@@ -78,13 +79,14 @@ check("a run whose session has ended folds and keeps saying so", () => {
 });
 
 // --- the row the pull request's card carries -------------------------------
-check("the folded row carries the run's name, its state and a way in", () => {
+check("the folded row carries the run's name, its state, a way in and a delete", () => {
   setUp({ folded: { [RUN.id]: "7" }, hosts: [7] });
   const row = foldedRows(7);
   eq(row.includes(RUN.title), true, "the row does not name the run");
   eq(row.includes("session running"), true, "the row does not say the run is running");
-  eq(row.includes('data-todo="opensession"'), true, "the row offers no way into the session");
-  eq(row.includes(`data-id="${RUN.id}"`), true, "the row's Open button names no session");
+  eq(row.includes(`data-todo="opensession" data-id="${RUN.id}"`), true, "the row offers no way into the session");
+  eq(row.includes(`data-todo="delete" data-id="${RUN.id}"`), true, "the row offers no way to delete the session");
+  eq(row.includes('aria-label="Delete this work session"'), true, "the icon button has no name");
 });
 
 check("a card carrying nothing draws no row at all", () => {
@@ -92,6 +94,9 @@ check("a card carrying nothing draws no row at all", () => {
   eq(foldedRows(8), "", "a pull request drew a row for somebody else's run");
   setUp({ folded: {}, hosts: [7] });
   eq(foldedRows(7), "", "a pull request drew a row for an unattributed run");
+  setUp({ folded: { [RUN.id]: "7" }, hosts: [7] });
+  ENDING_WORK.set(RUN.id, null);
+  eq(foldedRows(7), "", "a session being deleted kept its row");
 });
 
 check("a merged card carries its folded run, and only its own", () => {

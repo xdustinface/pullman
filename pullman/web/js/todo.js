@@ -299,6 +299,7 @@ async function todoAction(kind, id, confirmed = null) {
     await todoAction("start", id);
     return;
   }
+  if (kind === "delete") { await confirmDeleteWork(id); return; }
   let payload = null;
   let editedId = null;
   if (kind === "add" || kind === "addstart") {
@@ -475,7 +476,7 @@ let PENDING_DISMISS = new Map();
 /* Removals sent to the board, mapped to the last poll issued before it confirmed
    them, or null while it ends the sessions. Polls in that window still carry the card. */
 let REMOVING = new Map();
-/* Work cards whose session is deleted with a removed pull request card, mapped like
+/* Work cards whose session is being deleted, alone or with a removed pull request card, mapped like
    `REMOVING`. They stay off the board from the choice on, so one does not show again
    while the board ends it, and leave the map once a poll no longer carries them. */
 let ENDING_WORK = new Map();
@@ -581,8 +582,21 @@ function flushPendingDismissals() {
 // `pagehide`, not `beforeunload`: WebKit fires it reliably on a reload.
 addEventListener("pagehide", flushPendingDismissals);
 
+/* Delete one work session from the pull request card it is drawn on, after asking. */
+async function confirmDeleteWork(id) {
+  const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
+  if (!item) { toast("that session is not on the board any more", null, true); return; }
+  const stops = item.running ? "It is still running, and anything it is doing stops. " : "";
+  if (!await askConfirm(`Delete this work session?\n\n“${cardName(item)}”\n\n${stops}`
+    + "You can put it back from Recently deleted, and opening it then resumes the conversation.",
+  { ok: "Delete", danger: true })) return;
+  ENDING_WORK.set(id, null);
+  render(true);
+  if (await endWorkSession(id)) toast("session deleted", () => todoAction("restore", id));
+}
+
 /* Remove a work card and end its session, the way Park ends it, so a restore from
-   the trash resumes the conversation. */
+   the trash resumes the conversation. Returns whether the board did it. */
 async function endWorkSession(id, keepalive = false) {
   try {
     const res = await fetch("/api/todo", {
@@ -596,14 +610,15 @@ async function endWorkSession(id, keepalive = false) {
       ENDING_WORK.set(id, POLL_SEQ);
       ETAG = null;
       poll();
-      return;
+      return true;
     }
     toast(body.error || `could not delete its work session (${res.status})`, null, true);
   } catch {
-    toast("the board did not answer, so the work session was kept", null, true);
+    toast("the board did not answer, so the work session may not be deleted", null, true);
   }
   ENDING_WORK.delete(id);
-  render();
+  render(true);
+  return false;
 }
 
 async function reallyDismissPR(key) {
