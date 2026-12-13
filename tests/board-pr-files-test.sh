@@ -172,6 +172,18 @@ fetch = async (url, opts) => {
   release();
   await late;
   console.log("undone", imgTick(), FILES_UI.fold.has("img.png"));
+  // The other order: the read starts while the tick is still being posted.
+  held = new Promise(done => { release = done; });
+  viewedReply = { ok: true, status: 200, body: { ok: true } };
+  const early = setFileViewed("img.png", false);
+  showPRTab("files");
+  await new Promise(done => setTimeout(done, 10));
+  console.log("posting", !!PR_FILES.loading, imgTick());
+  release();
+  await early;
+  showPRTab("files");
+  await new Promise(done => setTimeout(done, 10));
+  console.log("settled", imgTick());
   const before = PR_FILES;
   await refreshPRFiles(pr);
   console.log("kept", PR_FILES === before);
@@ -226,6 +238,8 @@ JS
 	expect "ticked true true" "a tick GitHub takes folds the file"
 	expect "raced false false" "a tick made during a read survives the older answer"
 	expect "undone true true" "a refused tick goes back on the files a read replaced meanwhile"
+	expect "posting false false" "a tick still being posted survives a read that starts meanwhile"
+	expect "settled true" "a read that starts after the tick settled shows GitHub's state"
 	expect "kept true" "the files are not read again while the head stays"
 	expect "unpushed true true true" "a poll adds the unpushed commit's notice without redrawing the diffs"
 	expect "scroll 30 70" "a full redraw keeps the scroll of the diffs and of the tree"

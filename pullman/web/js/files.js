@@ -6,6 +6,12 @@
 
 // The open pull request's files, as `/api/pr-files` answered.
 let PR_FILES = null;
+// Counts up as files reads start and Viewed ticks settle, to tell which came first.
+let FILES_CLOCK = 0;
+// The last Viewed tick on each file, by `tickKey`. `settled` is the `FILES_CLOCK` at which
+// its POST ended. A read that started before that may answer without the tick.
+const VIEWED_TICKS = new Map();
+const tickKey = (number, path) => `${number} ${path}`;
 // What the reader chose in the tab. Reset when another pull request opens.
 const FILES_UI = { number: null, mode: "unified", filter: "", tree: true, fold: new Set(), shown: new Set(), active: null };
 // A file with more diff lines than this opens folded, so a big pull request stays quick.
@@ -43,6 +49,7 @@ async function refreshPRFiles(pr, fresh = false) {
   if (have && !PR_FILES.error && !fresh && (!pr.head_sha || PR_FILES.head === pr.head_sha)) return;
   const prev = new Map(((have && PR_FILES.files) || []).map(f => [f.path, f]));
   PR_FILES = { number, loading: true, files: have ? PR_FILES.files : null, head: have ? PR_FILES.head : null };
+  const started = ++FILES_CLOCK;
   let body;
   try {
     if (FIXTURE) body = { ...(((FIXTURE_STATE && FIXTURE_STATE.pr_files) || {})[number] || { files: [] }), head: pr.head_sha };
@@ -62,9 +69,10 @@ async function refreshPRFiles(pr, fresh = false) {
   }
   if (!PR_FILES || PR_FILES.number !== number) return;
   const files = (body.files || []).slice().sort(fileTreeOrder).map(f => ({ ...f, rows: f.patch ? parsePatch(f.patch) : null }));
-  // A tick made during the read is newer than the answer, which may not hold it yet.
-  const ticked = PR_FILES.ticked || new Map();
-  for (const f of files) if (ticked.has(f.path)) f.viewed = ticked.get(f.path);
+  for (const f of files) {
+    const tick = VIEWED_TICKS.get(tickKey(number, f.path));
+    if (tick && started < tick.settled) f.viewed = tick.on;
+  }
   // A file folds once it turns viewed, as GitHub folds it, so a file the reader unfolded stays open.
   for (const f of files) {
     const was = prev.get(f.path);
@@ -311,10 +319,11 @@ async function setFileViewed(path, viewed) {
   const find = () => PR_FILES && PR_FILES.files && PR_FILES.files.find(x => x.path === path);
   if (!find()) return;
   const number = PR_FILES.number;
+  const tick = { on: viewed, settled: Infinity };
+  VIEWED_TICKS.set(tickKey(number, path), tick);
   const apply = on => {
     const f = find();
     if (f) f.viewed = on;
-    if (PR_FILES.loading) (PR_FILES.ticked ||= new Map()).set(path, on);
     if (on) FILES_UI.fold.add(path);
     else FILES_UI.fold.delete(path);
     renderPRFiles(true);
@@ -330,8 +339,11 @@ async function setFileViewed(path, viewed) {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error || `GitHub refused (${res.status})`);
   } catch (err) {
+    tick.on = !viewed;
     if (PR_FILES && PR_FILES.number === number) apply(!viewed);
     toast(String(err.message || err), null, true);
+  } finally {
+    tick.settled = ++FILES_CLOCK;
   }
 }
 
