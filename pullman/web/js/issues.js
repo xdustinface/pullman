@@ -571,7 +571,8 @@ function issueKey(ev) {
   if (ev.key === "j" || ev.key === "k") { if (ISSUES_ON) stepIssue(ev.key === "j" ? 1 : -1); return ISSUES_ON; }
   if (front) return false;
   if (ev.key === "/") { el("iq").focus(); return true; }
-  // A focused control answers Enter itself.
-  if (ev.key === "Enter" && ISSUE_AT && !(ev.target.closest && ev.target.closest("a, button, [tabindex]"))) { openIssue(ISSUE_AT); return true; }
+  // A focused control answers Enter itself, and a filter or a fold may have hidden the row.
+  if (ev.key === "Enter" && !(ev.target.closest && ev.target.closest("a, button, [tabindex]"))
+      && issuesShown().some(i => String(i.number) === String(ISSUE_AT))) { openIssue(ISSUE_AT); return true; }
   return false;
 }
