@@ -717,6 +717,17 @@ function makeFixture(calm) {
         ],
       },
     },
+    pr_files: {
+      412: { head: "7b3d9f1e5a2c", files: [
+        { path: "src/api/search.rs", status: "modified", additions: 24, deletions: 6, viewed: false,
+          patch: "@@ -18,12 +18,30 @@ use crate::index::Index;\n pub struct SearchQuery {\n     pub q: String,\n+    /// Where the last page ended, as `next_cursor` gave it.\n+    pub cursor: Option<String>,\n+    /// How many results to return, 50 by default and 200 at most.\n+    pub limit: Option<u32>,\n }\n \n-pub fn search(index: &Index, query: &SearchQuery) -> Vec<Hit> {\n-    index.find(&query.q).collect()\n+pub const DEFAULT_LIMIT: u32 = 50;\n+pub const MAX_LIMIT: u32 = 200;\n+\n+pub fn search(index: &Index, query: &SearchQuery) -> Page {\n+    let limit = query.limit.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT) as usize;\n+    let start = query.cursor.as_deref().map(decode_cursor).unwrap_or(0);\n+    let hits: Vec<Hit> = index.find(&query.q).skip(start).take(limit + 1).collect();\n+    let more = hits.len() > limit;\n+    Page {\n+        hits: hits.into_iter().take(limit).collect(),\n+        next_cursor: more.then(|| encode_cursor(start + limit)),\n+    }\n }\n \n // \"total\" is counted lazily, since a broad query can match millions.\n" },
+        { path: "src/api/cursor.rs", status: "added", additions: 14, deletions: 0, viewed: false,
+          patch: "@@ -0,0 +1,14 @@\n+use base64::Engine;\n+\n+/// An opaque cursor, so clients cannot rely on it being an offset.\n+pub fn encode_cursor(offset: usize) -> String {\n+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(offset.to_string())\n+}\n+\n+pub fn decode_cursor(raw: &str) -> usize {\n+    base64::engine::general_purpose::URL_SAFE_NO_PAD\n+        .decode(raw)\n+        .ok()\n+        .and_then(|b| String::from_utf8(b).ok()?.parse().ok())\n+        .unwrap_or(0)\n+}\n" },
+        { path: "docs/api.md", status: "modified", additions: 6, deletions: 1, viewed: true,
+          patch: "@@ -40,7 +40,12 @@ Searches the index.\n ## GET /search\n \n-Returns every match for `q`.\n+Returns up to `limit` matches for `q`, 50 by default and 200 at most.\n+\n+Pass the `next_cursor` of one page as `cursor` to read the next. The last page\n+has no `next_cursor`.\n+\n+A cursor is opaque. Do not build one yourself.\n \n ## GET /health\n \n" },
+        { path: "assets/search-empty.png", status: "added", additions: 0, deletions: 0, viewed: false, patch: null },
+      ] },
+    },
     pr_commits: {
       412: [
         { sha: "9e1c5a7f0b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f", subject: "docs(api): describe the cursor", ts: ago(m(25)), unpushed: true },

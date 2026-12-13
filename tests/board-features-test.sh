@@ -600,7 +600,7 @@ JS
 	expect "pr pv-act-review pv-act-fix pv-act-converge pv-act-rebase pv-merge pv-gate pv-devrun pv-device" \
 		"with every feature on, the PR view draws every button and the device picker"
 	expect "custom true true" "a configured button is drawn after Rebase with its label, and says the command it types"
-	expect 'tabs false data-pv-tab="session" data-pv-tab="conversation" data-pv-tab="commits" data-pv-tab="checks" session true false' \
+	expect 'tabs false data-pv-tab="session" data-pv-tab="conversation" data-pv-tab="commits" data-pv-tab="checks" data-pv-tab="files" session true false' \
 		"a pull request opens on its Session tab, with Merge and Park in the bar rather than the session's toolbar"
 	expect "checks tab checks true true" "the Checks tab lists the checks under a summary, grouped by workflow"
 	expect "work tabs true session true" "a work session has no tabs and no pull request actions in its bar"

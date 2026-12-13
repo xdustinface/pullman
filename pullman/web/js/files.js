@@ -1,0 +1,437 @@
+"use strict";
+
+/* --- the PR view's Files changed tab ----------------------------------------
+   GitHub's diff of the pushed head: a file tree, one card per file with a Viewed
+   tick, unified or split. Viewed ticks are GitHub's own, so they match github.com. */
+
+// The open pull request's files, as `/api/pr-files` answered.
+let PR_FILES = null;
+// Counts up as files reads start and Viewed ticks settle, to tell which came first.
+let FILES_CLOCK = 0;
+// The last Viewed tick on each file, by `tickKey`. `settled` is the `FILES_CLOCK` at which
+// its POST ended. A read that started before that may answer without the tick. `accepted`
+// is a promise of the state GitHub holds once that POST ended.
+const VIEWED_TICKS = new Map();
+const tickKey = (number, path) => `${number} ${path}`;
+// What the reader chose in the tab. Reset when another pull request opens.
+const FILES_UI = { number: null, mode: "unified", filter: "", tree: true, fold: new Set(), shown: new Set(), active: null };
+// A file with more diff lines than this opens folded, so a big pull request stays quick.
+const FILES_BIG = 400;
+// Longer than the server gives `gh` for one page of Viewed states and the patches, or for a tick.
+const PR_FILES_TIMEOUT_MS = 120000;
+
+const FILE_ICONS = {
+  file: '<path d="M3.25 1.75h6.5l3 3v9.5h-9.5z"/><path d="M9.5 1.75V5h3.25"/>',
+  folder: '<path d="M1.75 3.25c0-.55.45-1 1-1h3.5l1.5 1.75h5.5c.55 0 1 .45 1 1v7.75c0 .55-.45 1-1 1H2.75c-.55 0-1-.45-1-1z"/>',
+  check: '<path d="M3 8.5l3 3 7-7"/>',
+  chev: '<path d="M6 4l4 4-4 4"/>',
+  tree: '<rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5"/><path d="M6 2.25v11.5"/>',
+  search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/>',
+};
+
+/* Resets the tab's choices for pull request `number`. */
+function resetFilesUI(number) {
+  if (FILES_UI.number === number) return;
+  Object.assign(FILES_UI, { number, filter: "", active: null });
+  FILES_UI.fold = new Set();
+  FILES_UI.shown = new Set();
+  PR_FILES = null;
+}
+
+/* Reads the files of `pr`, again only once its head moves. `fresh` reads them for the
+   same head too, so a tick made on github.com shows. Draws the tab when it shows.
+   `asked` is the board's head at the read, which can be older or newer than GitHub's. */
+async function refreshPRFiles(pr, fresh = false) {
+  if (!pr) return;
+  const number = String(pr.number);
+  resetFilesUI(number);
+  const have = PR_FILES && PR_FILES.number === number;
+  if (have && PR_FILES.loading) return;
+  // A failed read is tried again after a minute, never on every poll.
+  if (have && PR_FILES.error && now() - PR_FILES.at < 60) return;
+  if (have && !PR_FILES.error && !fresh) {
+    if (!pr.head_sha || PR_FILES.head === pr.head_sha) return;
+    // GitHub answered another head, so asking again before the board's head moves rarely helps.
+    if (PR_FILES.asked === pr.head_sha && now() - PR_FILES.at < 60) return;
+  }
+  const prev = new Map(((have && PR_FILES.files) || []).map(f => [f.path, f]));
+  PR_FILES = { number, loading: true, files: have ? PR_FILES.files : null, head: have ? PR_FILES.head : null };
+  const started = ++FILES_CLOCK;
+  const asked = pr.head_sha;
+  let body;
+  try {
+    if (FIXTURE) body = { ...(((FIXTURE_STATE && FIXTURE_STATE.pr_files) || {})[number] || { files: [] }), head: pr.head_sha };
+    else {
+      const res = await fetchWithin(`/api/pr-files?number=${encodeURIComponent(number)}${fresh ? "&fresh=1" : ""}`,
+        { cache: "no-store" }, PR_FILES_TIMEOUT_MS);
+      body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `the files could not be read (${res.status})`);
+    }
+  } catch (err) {
+    // Settled even once the view closed, so reopening it does not wait on a read that ended.
+    if (!PR_FILES || PR_FILES.number !== number) return;
+    PR_FILES = { number, error: String(err.message || err), files: PR_FILES.files, head: PR_FILES.head, at: now() };
+    if (String(PRVIEW) !== number) return;
+    renderPRFiles(true);
+    renderPRTabs(prByNumber(PRVIEW));
+    return;
+  }
+  if (!PR_FILES || PR_FILES.number !== number) return;
+  const files = (body.files || []).slice().sort(fileTreeOrder).map(f => ({ ...f, rows: f.patch ? parsePatch(f.patch) : null }));
+  for (const f of files) {
+    const tick = VIEWED_TICKS.get(tickKey(number, f.path));
+    if (tick && started < tick.settled) f.viewed = tick.on;
+  }
+  // A file folds once it turns viewed and opens once its tick is gone, as on GitHub. One the
+  // reader folded or unfolded by hand stays as it is.
+  for (const f of files) {
+    const was = prev.get(f.path);
+    if ((f.viewed && !(was && was.viewed)) || (!was && f.rows && f.rows.length > FILES_BIG)) FILES_UI.fold.add(f.path);
+    else if (was && was.viewed && !f.viewed) FILES_UI.fold.delete(f.path);
+  }
+  PR_FILES = { number, head: body.head || asked, asked, at: now(), files };
+  if (String(PRVIEW) !== number) return;
+  renderPRFiles(true);
+  renderPRTabs(prByNumber(PRVIEW));
+}
+
+/* GitHub's tree order: folders before files at every level, then by name. */
+function fileTreeOrder(a, b) {
+  const x = a.path.split("/"), y = b.path.split("/");
+  for (let i = 0; ; i++) {
+    const xd = i < x.length - 1, yd = i < y.length - 1;
+    if (xd !== yd) return xd ? -1 : 1;
+    const c = x[i].toLowerCase().localeCompare(y[i].toLowerCase());
+    if (c || !xd) return c;
+  }
+}
+
+/* Parses a unified `patch` into rows: `hunk` headers, then `ctx`, `add` and `del`
+   lines with their old and new line numbers. */
+function parsePatch(patch) {
+  const rows = [];
+  let o = 0, n = 0;
+  for (const raw of String(patch).replace(/\n$/, "").split("\n")) {
+    const hm = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)$/.exec(raw);
+    if (hm) { o = +hm[1]; n = +hm[2]; rows.push({ type: "hunk", text: raw, context: hm[3] }); continue; }
+    // "\ No newline at end of file" belongs to the line above, not to either side.
+    if (raw.startsWith("\\")) continue;
+    const c = raw[0], text = raw.slice(1);
+    if (c === "+") rows.push({ type: "add", old: null, new: n++, text });
+    else if (c === "-") rows.push({ type: "del", old: o++, new: null, text });
+    else rows.push({ type: "ctx", old: o++, new: n++, text });
+  }
+  return rows;
+}
+
+// Keywords shared by the languages a repo most often holds. A word that is a keyword
+// in one and a name in another is coloured either way, which reads fine in a diff.
+const HL_WORDS = new Set(("as async await break case catch class const continue crate def default del do elif else enum "
+  + "export extends false fn for from func function go if impl import in interface is lambda let loop match mod move mut "
+  + "new nil None not null or pass pub raise return self Self static struct super switch this throw true True False try "
+  + "type typeof undefined use var where while with yield").split(" "));
+const HL_HASH = /\.(py|sh|bash|zsh|rb|toml|ya?ml|cfg|conf|ini|pl|r|mk)$|(^|\/)(Makefile|Dockerfile|justfile)$/i;
+
+/* Escaped HTML for one line of `path`, with comments, strings, keywords, numbers and
+   type names wrapped in `hl-*` spans. Lines are coloured alone, so a block comment
+   or a string spanning lines colours only the lines that show its delimiter. */
+function highlightLine(text, path) {
+  if (/\.(md|markdown|txt|rst)$/i.test(path)) {
+    return esc(text).replace(/`([^`]+)`/g, '<span class="hl-str">`$1`</span>').replace(/^(#+ .*)$/, '<span class="hl-kw">$1</span>');
+  }
+  const comment = HL_HASH.test(path) ? "#.*$" : "\\/\\/.*$|\\/\\*.*?(?:\\*\\/|$)|^\\s*\\*.*$";
+  const re = new RegExp(`(${comment})|("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|\`[^\`]*\`)|\\b([A-Za-z_][A-Za-z0-9_]*)\\b|\\b(\\d[\\d_.xa-fA-F]*)\\b`, "g");
+  let out = "", last = 0, m;
+  while ((m = re.exec(text))) {
+    if (!m[0]) { re.lastIndex++; continue; }
+    let cls = "";
+    if (m[1]) cls = "com";
+    else if (m[2]) cls = "str";
+    else if (m[3]) cls = HL_WORDS.has(m[3]) ? "kw" : /^[A-Z][a-z0-9]/.test(m[3]) ? "ty" : "";
+    else if (m[4]) cls = "num";
+    out += esc(text.slice(last, m.index)) + (cls ? `<span class="hl-${cls}">${esc(m[0])}</span>` : esc(m[0]));
+    last = re.lastIndex;
+  }
+  return out + esc(text.slice(last));
+}
+
+/* Pairs removed and added lines side by side for the split view. */
+function splitPairs(rows) {
+  const out = [];
+  for (let i = 0; i < rows.length;) {
+    const r = rows[i];
+    if (r.type === "hunk" || r.type === "ctx") { out.push({ l: r, r }); i++; continue; }
+    const dels = [], adds = [];
+    while (i < rows.length && rows[i].type === "del") dels.push(rows[i++]);
+    while (i < rows.length && rows[i].type === "add") adds.push(rows[i++]);
+    for (let k = 0; k < Math.max(dels.length, adds.length); k++) out.push({ l: dels[k] || null, r: adds[k] || null });
+  }
+  return out;
+}
+
+function diffTable(f) {
+  const split = FILES_UI.mode === "split";
+  const mark = { add: "+", del: "-", ctx: "" };
+  const code = (r, cls = "") => `<td class="pvc ${r.type}${cls}"><span class="pvmk">${mark[r.type]}</span>${highlightLine(r.text, f.path) || " "}</td>`;
+  const hunk = (r, span) => `<tr class="pvhunk"><td class="pvn"></td><td class="pvc" colspan="${span}">`
+    + `<span class="pvhh">${esc(r.text.replace(/ @@ .*$/, " @@"))}</span> ${esc(r.context || "")}</td></tr>`;
+  let body = "";
+  if (split) {
+    const half = (r, which) => r
+      ? `<td class="pvn ${r.type}">${(which === "l" ? r.old : r.new) ?? ""}</td>${code(r, which === "l" ? " lhalf" : "")}`
+      : `<td class="pvn empty"></td><td class="pvc empty${which === "l" ? " lhalf" : ""}"></td>`;
+    for (const p of splitPairs(f.rows)) body += p.l && p.l.type === "hunk" ? hunk(p.l, 3) : `<tr>${half(p.l, "l")}${half(p.r, "r")}</tr>`;
+  } else {
+    for (const r of f.rows) body += r.type === "hunk" ? hunk(r, 2)
+      : `<tr><td class="pvn ${r.type}">${r.old ?? ""}</td><td class="pvn ${r.type}">${r.new ?? ""}</td>${code(r)}</tr>`;
+  }
+  const cols = split ? `<col class="n"><col><col class="n"><col>` : `<col class="n"><col class="n"><col>`;
+  return `<table class="pvdiff ${split ? "split" : "unified"}"><colgroup>${cols}</colgroup><tbody>${body}</tbody></table>`;
+}
+
+const fileMatches = f => !FILES_UI.filter.trim() || f.path.toLowerCase().includes(FILES_UI.filter.trim().toLowerCase());
+
+function fileCard(f) {
+  const folded = FILES_UI.fold.has(f.path);
+  const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/") + 1) : "";
+  const moved = f.previous ? `<span class="t-faint" title="Renamed from ${esc(f.previous)}">← ${esc(f.previous)}</span>` : "";
+  const pr = prByNumber(PRVIEW);
+  const page = pr && safeHref(pr.url) ? `${pr.url}/files` : "";
+  let body = "";
+  if (!folded) {
+    body = !f.rows
+      ? `<div class="pvfnote">${f.status === "renamed" && !f.additions && !f.deletions ? "Renamed without changes."
+        : `GitHub shows no diff for this file. It is binary or too large.`} ${extLink(page, "", "Open it on GitHub ↗")}</div>`
+      : f.rows.length > FILES_BIG && !FILES_UI.shown.has(f.path)
+        ? `<div class="pvfnote">A large diff of ${f.rows.length} lines. <button class="rbtn tiny" data-pvf="show" data-path="${esc(f.path)}">Show it</button></div>`
+        : diffTable(f);
+  }
+  return `<section class="pvfile${folded ? " folded" : ""}" data-file="${esc(f.path)}"${fileMatches(f) ? "" : " hidden"}>
+    <header class="pvfh"><button class="pvfold" data-pvf="fold" data-path="${esc(f.path)}" title="${folded ? "Show" : "Hide"} the diff">${pvIcon(FILE_ICONS.chev)}</button>
+      <span class="pvfpath" title="${esc(f.path)}"><span>${esc(dir)}</span>${esc(f.path.slice(dir.length))}</span>${moved}
+      ${diffStat(f)}${diffBlocks(f)}<span class="sp"></span>
+      <label class="pvviewed"><input type="checkbox" data-pvf="viewed" data-path="${esc(f.path)}"${f.viewed ? " checked" : ""}>Viewed</label></header>
+    ${body}</section>`;
+}
+
+function fileTreeHTML(files) {
+  const shown = files.filter(fileMatches);
+  if (!shown.length) return `<div class="t-mut">No file matches “${esc(FILES_UI.filter)}”.</div>`;
+  const root = { dirs: new Map(), files: [] };
+  for (const f of shown) {
+    let at = root;
+    for (const d of f.path.split("/").slice(0, -1)) {
+      if (!at.dirs.has(d)) at.dirs.set(d, { dirs: new Map(), files: [] });
+      at = at.dirs.get(d);
+    }
+    at.files.push(f);
+  }
+  const walk = (nd, depth) => [...nd.dirs].map(([name, sub]) =>
+    `<div class="pvtr dir" style="--d:${depth}">${pvIcon(FILE_ICONS.folder)}<span class="nm">${esc(name)}</span></div>${walk(sub, depth + 1)}`).join("")
+    + nd.files.map(f => `<button class="pvtr file${f.viewed ? " viewed" : ""}${FILES_UI.active === f.path ? " on" : ""}" style="--d:${depth}"
+        data-pvf="goto" data-path="${esc(f.path)}" title="${esc(f.path)}">${pvIcon(f.viewed ? FILE_ICONS.check : FILE_ICONS.file)}
+        <span class="nm">${esc(f.path.split("/").pop())}</span><span class="pvtstat">${diffStat(f)}</span></button>`).join("");
+  return walk(root, 0);
+}
+
+function filesTopHTML(files) {
+  const pr = prByNumber(PRVIEW) || {};
+  const seen = files.filter(f => f.viewed).length;
+  const local = pr.local_head && pr.remote_head && pr.local_head.sha !== pr.remote_head.sha;
+  const head = PR_FILES.head ? PR_FILES.head.slice(0, 7) : "";
+  return `<button class="rbtn pvtreebtn${FILES_UI.tree ? " on" : ""}" data-pvf="tree" title="${FILES_UI.tree ? "Hide" : "Show"} the file tree">${pvIcon(FILE_ICONS.tree)}</button>
+    <span class="t-mut">Changes from all commits${head ? ` on <span class="pvsha mono">${esc(head)}</span>` : ""}</span>
+    ${local ? `<span class="t-faint">${esc(pr.local_head.sha.slice(0, 7))} in the worktree is not pushed, so it is not in this diff.</span>` : ""}
+    ${PR_FILES.error ? `<span class="t-warn">Could not refresh: ${esc(PR_FILES.error)}</span>` : ""}
+    <span class="sp"></span>
+    <span class="pvprog" title="Files you marked as viewed on GitHub"><i><b style="width:${files.length ? 100 * seen / files.length : 0}%"></b></i>${seen} of ${files.length} files viewed</span>
+    <span class="pvseg"><button class="rbtn tiny" data-pvf="mode" data-mode="unified" aria-pressed="${FILES_UI.mode === "unified"}">Unified</button>
+      <button class="rbtn tiny" data-pvf="mode" data-mode="split" aria-pressed="${FILES_UI.mode === "split"}">Split</button></span>`;
+}
+
+/* Draws the tab while it shows. `full` redraws the diffs and the tree too, keeping
+   their scroll. */
+function renderPRFiles(full = false) {
+  const pane = el("pv-files");
+  if (!pane || PR_TAB !== "files") return;
+  // A pull request outside the board's read starts no read, so `PR_FILES` can hold the one viewed before.
+  const mine = PR_FILES && PR_FILES.number === String(PRVIEW);
+  if (!mine || (PR_FILES.loading && !PR_FILES.files)) {
+    const why = mine || prByNumber(PRVIEW) ? "Reading the files from GitHub…" : "This pull request is not in the board's current read.";
+    pane.innerHTML = `<div class="pvnarrow"><div class="empty">${why}</div></div>`;
+    return;
+  }
+  const files = PR_FILES.files;
+  if (!files || !files.length) {
+    pane.innerHTML = `<div class="pvnarrow"><div class="empty">${esc(PR_FILES.error || "This pull request changes no files.")}</div></div>`;
+    return;
+  }
+  const diffs = pane.querySelector(".pvdiffs");
+  if (!full && diffs) {
+    const top = pane.querySelector(".pvftop");
+    const html = filesTopHTML(files);
+    // Left alone while unchanged, so a poll never takes the focus or a click from its buttons.
+    if (top.dataset.html !== html) {
+      top.innerHTML = html;
+      top.dataset.html = html;
+    }
+    return;
+  }
+  const keep = diffs ? diffs.scrollTop : 0;
+  const list = pane.querySelector(".pvtreelist");
+  const keepTree = list ? list.scrollTop : 0;
+  const filter = pane.querySelector("[data-pvf-filter]");
+  const typing = filter && document.activeElement === filter;
+  pane.innerHTML = `<div class="pvfiles">
+    <div class="pvftop">${filesTopHTML(files)}</div>
+    <div class="pvfgrid${FILES_UI.tree ? "" : " notree"}">
+      ${FILES_UI.tree ? `<nav class="pvtree"><label class="pvfilter">${pvIcon(FILE_ICONS.search)}
+        <input data-pvf-filter placeholder="Filter files…" value="${esc(FILES_UI.filter)}"></label>
+        <div class="pvtreelist">${fileTreeHTML(files)}</div></nav>` : ""}
+      <div class="pvdiffs">${files.map(fileCard).join("")}</div>
+    </div></div>`;
+  const fresh = pane.querySelector(".pvdiffs");
+  if (fresh) {
+    fresh.scrollTop = keep;
+    fresh.addEventListener("scroll", trackActiveFile, { passive: true });
+  }
+  const tree = pane.querySelector(".pvtreelist");
+  if (tree) tree.scrollTop = keepTree;
+  const input = typing && pane.querySelector("[data-pvf-filter]");
+  if (input) {
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+  trackActiveFile();
+}
+
+/* The tree marks the file at the top of the diff column. */
+function trackActiveFile() {
+  const pane = el("pv-files");
+  const diffs = pane && pane.querySelector(".pvdiffs");
+  if (!diffs) return;
+  let cur = null;
+  for (const sec of diffs.querySelectorAll(".pvfile:not([hidden])")) {
+    if (sec.offsetTop - diffs.offsetTop - diffs.scrollTop <= 24) cur = sec.dataset.file;
+  }
+  const first = diffs.querySelector(".pvfile:not([hidden])");
+  FILES_UI.active = cur || (first ? first.dataset.file : null);
+  for (const b of pane.querySelectorAll(".pvtr.file")) b.classList.toggle("on", b.dataset.path === FILES_UI.active);
+}
+
+/* Where the card of `path` sits in the diff column, or null while it is not drawn. */
+function fileSpot(path) {
+  const pane = el("pv-files");
+  const diffs = pane && pane.querySelector(".pvdiffs");
+  const sec = diffs && [...diffs.querySelectorAll(".pvfile")].find(s => s.dataset.file === path);
+  return sec ? { diffs, top: sec.offsetTop - diffs.offsetTop, height: sec.offsetHeight } : null;
+}
+
+function scrollToFile(path) {
+  const spot = fileSpot(path);
+  if (spot) spot.diffs.scrollTop = spot.top;
+  trackActiveFile();
+}
+
+/* Redraws after the reader folded or unfolded `path`. Folding a file they are scrolled
+   inside goes to its header, since the old scroll would now land in a later file. */
+function redrawFold(path) {
+  const spot = fileSpot(path);
+  const inside = spot && spot.top < spot.diffs.scrollTop && spot.diffs.scrollTop < spot.top + spot.height;
+  renderPRFiles(true);
+  if (inside && FILES_UI.fold.has(path)) scrollToFile(path);
+}
+
+/* Ticks or unticks a file on GitHub. The page changes at once and goes back to the last
+   state GitHub accepted if it refuses. */
+async function setFileViewed(path, viewed) {
+  // Looked up each time, since a read that ends meanwhile replaces the file objects.
+  const find = () => PR_FILES && PR_FILES.files && PR_FILES.files.find(x => x.path === path);
+  if (!find()) return;
+  const number = PR_FILES.number;
+  const key = tickKey(number, path);
+  const last = VIEWED_TICKS.get(key);
+  const before = last && last.settled === Infinity ? last.accepted : find().viewed;
+  const tick = { on: viewed, settled: Infinity, accepted: null };
+  VIEWED_TICKS.set(key, tick);
+  const apply = on => {
+    const f = find();
+    if (f) f.viewed = on;
+    if (on) FILES_UI.fold.add(path);
+    else FILES_UI.fold.delete(path);
+    redrawFold(path);
+  };
+  apply(viewed);
+  if (FIXTURE) return;
+  const post = async () => {
+    // Waits for the file's previous POST, since two at once can reach GitHub in either order.
+    const held = await before;
+    try {
+      const res = await fetchWithin(
+        "/api/pr/viewed",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pr: number, path, viewed }),
+        },
+        PR_FILES_TIMEOUT_MS,
+      );
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `GitHub refused (${res.status})`);
+      return viewed;
+    } catch (err) {
+      // A newer tick of this file decides what shows.
+      if (VIEWED_TICKS.get(key) === tick) {
+        tick.on = held;
+        if (PR_FILES && PR_FILES.number === number) apply(held);
+      }
+      toast(String(err.message || err), null, true);
+      return held;
+    } finally {
+      tick.settled = ++FILES_CLOCK;
+    }
+  };
+  tick.accepted = post();
+  await tick.accepted;
+}
+
+function wireFilesPane(pane) {
+  pane.addEventListener("click", ev => {
+    const b = ev.target.closest("[data-pvf]");
+    if (!b || b.dataset.pvf === "viewed") return;
+    const path = b.dataset.path;
+    const act = b.dataset.pvf;
+    if (act === "fold") {
+      if (FILES_UI.fold.has(path)) FILES_UI.fold.delete(path);
+      else FILES_UI.fold.add(path);
+      redrawFold(path);
+    } else if (act === "show") {
+      FILES_UI.shown.add(path);
+      renderPRFiles(true);
+    } else if (act === "mode") {
+      FILES_UI.mode = b.dataset.mode;
+      renderPRFiles(true);
+    } else if (act === "tree") {
+      FILES_UI.tree = !FILES_UI.tree;
+      renderPRFiles(true);
+    } else if (act === "goto") {
+      FILES_UI.fold.delete(path);
+      renderPRFiles(true);
+      scrollToFile(path);
+    }
+  });
+  pane.addEventListener("change", ev => {
+    const box = ev.target.closest("[data-pvf=\"viewed\"]");
+    if (box) setFileViewed(box.dataset.path, box.checked);
+  });
+  pane.addEventListener("input", ev => {
+    if (!ev.target.matches("[data-pvf-filter]")) return;
+    FILES_UI.filter = ev.target.value;
+    for (const sec of pane.querySelectorAll(".pvfile")) {
+      const f = PR_FILES.files.find(x => x.path === sec.dataset.file);
+      sec.hidden = !f || !fileMatches(f);
+    }
+    pane.querySelector(".pvtreelist").innerHTML = fileTreeHTML(PR_FILES.files);
+    trackActiveFile();
+  });
+}
