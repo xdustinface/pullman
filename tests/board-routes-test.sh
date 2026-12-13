@@ -23,7 +23,7 @@ TABLES = ("GET_ROUTES", "POST_ROUTES", "RAW_POST_ROUTES")
 WANT = {
     "GET_ROUTES": {
         "/", "/project.css", "/board-theme.js", "/api/sessions", "/api/workflow", "/api/review", "/api/backlog",
-        "/api/pr-detail", "/api/pr-commits", "/api/pr-conversation", "/api/devices", "/api/adb-pair", "/api/term",
+        "/api/pr-detail", "/api/pr-commits", "/api/pr-conversation", "/api/pr-files", "/api/devices", "/api/adb-pair", "/api/term",
         "/api/term/history", "/api/state", "/api/history", "/api/search", "/api/closed",
         "/api/clipboard/files", "/api/healthz", "/api/agent",
     },
@@ -33,7 +33,7 @@ WANT = {
         "/api/adb-pair", "/api/settings", "/api/session", "/api/ask", "/api/coordinator",
         "/api/term/input", "/api/term/note", "/api/term/resize", "/api/term/paste",
         "/api/gate", "/api/refresh", "/api/clipboard", "/api/reveal", "/api/pr/open-editor",
-        "/api/pr/self-review", "/api/pr/ready", "/api/agent", "/api/restart",
+        "/api/pr/self-review", "/api/pr/ready", "/api/pr/viewed", "/api/agent", "/api/restart",
     },
     "RAW_POST_ROUTES": {"/api/drop"},
 }

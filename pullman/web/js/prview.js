@@ -918,6 +918,7 @@ const PR_TABS = [
   ["conversation", "Conversation", '<path d="M1.75 3.25c0-.55.45-1 1-1h7.5c.55 0 1 .45 1 1v5c0 .55-.45 1-1 1H6L3.5 11.5V9.25h-.75c-.55 0-1-.45-1-1z"/><path d="M13.25 5.75c.55 0 1 .45 1 1v4.5c0 .55-.45 1-1 1h-.75v2l-2.25-2H7.5"/>'],
   ["commits", "Commits", '<circle cx="8" cy="8" r="2.6"/><path d="M1 8h4.4M10.6 8H15"/>'],
   ["checks", "Checks", '<path d="M2 4.25l1.5 1.5L6.25 3M2 10.75l1.5 1.5 2.75-2.75M8.75 4.5h5.5M8.75 11h5.5"/>'],
+  ["files", "Files changed", '<path d="M3.25 1.75h6.5l3 3v9.5h-9.5z"/><path d="M8 5.5v4M6 7.5h4M6 11.75h4"/>'],
 ];
 let PR_TAB = "session";
 // The Commits tab's count, known once the branch's commits are read.
@@ -935,6 +936,7 @@ function showPRTab(tab) {
   });
   if (tab === "conversation") renderConversation(String(PRVIEW));
   renderPRView();
+  if (tab === "files") renderPRFiles(true);
 }
 
 /* The tab row's selection and counts, redrawn on every poll. */
@@ -945,6 +947,7 @@ function renderPRTabs(pr) {
     conversation: conv ? String(convCount(conv)) : "",
     commits: PR_COMMIT_COUNT == null ? "" : String(PR_COMMIT_COUNT),
     checks: list.length ? `${list.filter(checkDone).length}/${list.length}` : "",
+    files: PR_FILES && PR_FILES.files && PR_FILES.number === String(PRVIEW) ? String(PR_FILES.files.length) : "",
   };
   document.querySelectorAll("#pv-tabs [data-pv-tab]").forEach(b => {
     b.setAttribute("aria-selected", String(b.dataset.pvTab === PR_TAB));
@@ -1669,6 +1672,7 @@ function renderPRView() {
         <div class="pvpane" id="pv-conv" data-pv-pane="conversation" hidden></div>
         <div class="pvpane" data-pv-pane="commits" hidden><div class="pvnarrow" id="pv-history"></div></div>
         <div class="pvpane" id="pv-checks-list" data-pv-pane="checks" hidden></div>
+        <div class="pvpane pvfilespane" id="pv-files" data-pv-pane="files" hidden></div>
       </div>`;
     PRVIEW_BUILT = PRVIEW;
     // Wired here because this runs once per pull request.
@@ -1676,6 +1680,7 @@ function renderPRView() {
     // The strip and the commit chip open their tabs.
     el("pv-checks").onclick = ev => { ev.stopPropagation(); showPRTab("checks"); };
     el("pv-heads").onclick = () => showPRTab("commits");
+    wireFilesPane(el("pv-files"));
     wireBacklog();
     const pastToggle = el("pv-past-toggle");
     const past = el("pv-past");
@@ -1701,6 +1706,7 @@ function renderPRView() {
   renderHeads(pr);
   refreshHistory(pr);
   refreshConversation(String(PRVIEW), pr);
+  refreshPRFiles(pr);
   // Withheld while a session still prints, like the card's own exit: Remove ends
   // every session, and a merge run keeps working after the merge.
   const pvDismiss = el("pv-dismiss");

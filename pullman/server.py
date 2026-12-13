@@ -758,6 +758,23 @@ class BoardHandler(BaseHTTPRequestHandler):
         board.cache.expire("github")
         self._json(HTTPStatus.OK, {"ok": True, "message": f"posted {comment} on #{number}"})
 
+    def _pr_viewed(self, payload: dict) -> None:
+        """Marks or unmarks one file of a pull request as viewed, on GitHub."""
+        number = pr_number(payload.get("pr"))
+        path = str(payload.get("path") or "")
+        if not path:
+            raise ActionError("no file was named", 400)
+        board = self.server.board
+        if board.github is None:
+            raise ActionError("this board reads no GitHub repository", 409)
+        viewed = bool(payload.get("viewed"))
+        try:
+            board.github.set_viewed(number, path, viewed)
+        except RuntimeError as exc:
+            word = "viewed" if viewed else "unviewed"
+            raise ActionError(f"GitHub did not mark {path} {word}: {exc}", 502) from exc
+        self._json(HTTPStatus.OK, {"ok": True})
+
     def _ready(self, payload: dict) -> None:
         """Marks a draft pull request ready for review."""
         number = pr_number(payload.get("pr"))
@@ -1049,6 +1066,18 @@ class BoardHandler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.BAD_GATEWAY, "GitHub did not answer")
             return
         self._json(HTTPStatus.OK, {"ok": True, **found})
+
+    def _pr_files(self, query: dict) -> None:
+        """Returns a pull request's changed files from GitHub, at its pushed head."""
+        # Validated as a number because it reaches a `gh` argument.
+        number = pr_number((query.get("number") or [""])[0])
+        board = self.server.board
+        pull = board.pull(number) or {}
+        files = board.github.files(number, pull.get("head_sha")) if board.github else None
+        if files is None:
+            self._error(HTTPStatus.BAD_GATEWAY, f"GitHub did not list the files of #{number}")
+            return
+        self._json(HTTPStatus.OK, {"ok": True, "head": files["head"], "files": files["files"]})
 
     def _pr_commits(self, query: dict) -> None:
         """Returns a pull request's recent commits from local git, uncached."""
@@ -1574,6 +1603,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/pr-detail": _pr_detail,
         "/api/pr-commits": _pr_commits,
         "/api/pr-conversation": _pr_conversation,
+        "/api/pr-files": _pr_files,
         "/api/devices": _devices,
         "/api/adb-pair": _adb_pair_status,
         "/api/term": _term_stream,
@@ -1597,6 +1627,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/pr/park": _park,
         "/api/pr/self-review": _self_review,
         "/api/pr/ready": _ready,
+        "/api/pr/viewed": _pr_viewed,
         "/api/backlog": _backlog_post,
         "/api/todo": _todo,
         "/api/account": _account,

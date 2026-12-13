@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Guard the PR view's Files changed tab: GitHub's files are read with their patches
+# and Viewed state, cached per head, and a Viewed tick goes back when GitHub refuses it.
+set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+expect() {
+    if printf '%s\n' "$OUT" | contains -xF -- "$1"; then pass "$2"; else fail "$2 (wanted '$1' in: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
+}
+
+section "what is asked of GitHub"
+
+out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
+import json
+from pullman.providers import github as gh
+
+calls = []
+FAIL = False
+def fake(argv, timeout=None):
+    calls.append(argv)
+    if FAIL:
+        raise RuntimeError("gh is down")
+    if "--paginate" in argv:
+        return "\n".join(json.dumps(r) for r in [
+            {"filename": "src/a.rs", "previous_filename": None, "status": "modified",
+             "additions": 2, "deletions": 1, "patch": "@@ -1 +1,2 @@\n-a\n+b\n+c"},
+            {"filename": "logo.png", "previous_filename": "old.png", "status": "renamed",
+             "additions": 0, "deletions": 0},
+        ]) + "\n"
+    query = next(a for a in argv if a.startswith("query="))
+    if "mutation" in query:
+        return json.dumps({"data": {}})
+    after = any(a.startswith("after=") for a in argv)
+    node = {"path": "logo.png", "viewerViewedState": "UNVIEWED"} if after else {"path": "src/a.rs", "viewerViewedState": "VIEWED"}
+    return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": "abc",
+        "files": {"pageInfo": {"hasNextPage": not after, "endCursor": "CUR"}, "nodes": [node]}}}}})
+gh.run = fake
+
+class Cfg:
+    repo = "o/r"
+    author = None
+
+g = gh.GitHubPRProvider(Cfg())
+try:
+    g.set_viewed("7", "src/a.rs", True)
+except RuntimeError as exc:
+    print("unread", exc)
+got = g.files("7", "abc")
+print("files", [(f["path"], f["status"], f["additions"], f["deletions"], f["viewed"], f["previous"]) for f in got["files"]])
+print("patch", got["files"][0]["patch"] is not None, got["files"][1]["patch"])
+print("head", got["head"], got["id"])
+print("paged", sum(1 for c in calls if "graphql" in c), "after=CUR" in calls[-1], "number=7" in calls[-1])
+asked = len(calls)
+g.files("7", "abc")
+print("cached", len(calls) == asked)
+g.files("7", "def")
+print("moved", len(calls) > asked)
+
+g.set_viewed("7", "logo.png", True)
+m = calls[-1]
+print("mark", "markFileAsViewed" in next(a for a in m if a.startswith("query=")), "id=PR_1" in m, "path=logo.png" in m)
+print("cache", [f["viewed"] for f in g._files["7"]["files"]])
+g.set_viewed("7", "src/a.rs", False)
+print("unmark", "unmarkFileAsViewed" in next(a for a in calls[-1] if a.startswith("query=")), [f["viewed"] for f in g._files["7"]["files"]])
+
+FAIL = True
+g = gh.GitHubPRProvider(Cfg())
+print("failed", g.files("7", "abc"), len(g._files))
+PYSRC
+)
+echo "$out" | contains "^unread the files of #7 have not been read yet" \
+    && pass "a Viewed tick before the files were read is refused" || fail "unread: $out"
+echo "$out" | contains "^files \[('src/a.rs', 'modified', 2, 1, True, None), ('logo.png', 'renamed', 0, 0, False, 'old.png')\]" \
+    && pass "each file carries its status, counts, rename and GitHub's Viewed state" || fail "files: $out"
+echo "$out" | contains "^patch True None" \
+    && pass "a file GitHub cannot diff has no patch" || fail "patch: $out"
+echo "$out" | contains "^head abc PR_1" && echo "$out" | contains "^paged 2 True True" \
+    && pass "the Viewed state is read a page at a time with the cursor" || fail "paged: $out"
+echo "$out" | contains "^cached True" && echo "$out" | contains "^moved True" \
+    && pass "the files are read again only once the head moves" || fail "cache: $out"
+echo "$out" | contains "^mark True True True" && echo "$out" | contains "^cache \[True, True\]" \
+    && pass "a tick marks the file viewed on GitHub and in the cache" || fail "mark: $out"
+echo "$out" | contains "^unmark True \[False, True\]" \
+    && pass "an untick unmarks it" || fail "unmark: $out"
+echo "$out" | contains "^failed None 0" \
+    && pass "a failed read answers None and caches nothing" || fail "failed: $out"
+
+section "the tab"
+
+if have node "the page cannot be drawn"; then
+	OUT=$(page_js - 2>&1 <<'JS'
+const rows = parsePatch("@@ -3,3 +3,3 @@ fn main() {\n ctx\n-old\n+new\n\\ No newline at end of file\n");
+console.log("rows", rows.map(r => `${r.type}:${r.old ?? "-"}/${r.new ?? "-"}`).join(" "), rows[0].context);
+console.log("pairs", splitPairs(parsePatch("@@ -1,3 +1,2 @@\n-a\n-b\n+c\n d")).map(p => [p.l, p.r].map(r => (r ? (r.type === "hunk" ? "hunk" : r.text) : "_")).join("|")).join(" "));
+console.log("hl", highlightLine('let x = "<b>"; // done', "a.rs"));
+console.log("hash", highlightLine("x = 1  # note", "a.py"));
+console.log("order", ["b.txt", "src/z.rs", "a/b/c.rs", "a/a.rs"].map(p => ({ path: p })).sort(fileTreeOrder).map(f => f.path).join(" "));
+
+STATE = makeFixture(false);
+for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
+const toasts = [];
+toast = (text, undo, bad) => toasts.push([text, !!bad]);
+let viewedReply = { ok: false, status: 502, body: { error: "GitHub did not mark docs/a.md viewed: gh is down" } };
+const posts = [];
+const patch = "@@ -1,2 +1,2 @@\n-a\n+b\n c";
+fetch = async (url, opts) => {
+  if (url.startsWith("/api/pr-files")) return { ok: true, status: 200, json: async () => ({ ok: true, head: "h1", files: [
+    { path: "src/x.rs", status: "modified", additions: 1, deletions: 1, viewed: false, patch },
+    { path: "docs/a.md", status: "modified", additions: 1, deletions: 1, viewed: true, patch },
+    { path: "img.png", status: "added", additions: 0, deletions: 0, viewed: false, patch: null },
+  ] }) };
+  if (url === "/api/pr/viewed") {
+    posts.push(JSON.parse(opts.body));
+    return { ok: viewedReply.ok, status: viewedReply.status, json: async () => viewedReply.body };
+  }
+  return { ok: false, status: 404, json: async () => ({}) };
+};
+(async () => {
+  PRVIEW = "412";
+  el("pv-device").options = [];
+  const pr = prByNumber("412");
+  pr.head_sha = "h1";
+  // Opening the view reads the files, so the count shows before the tab does.
+  renderPRView();
+  await new Promise(done => setTimeout(done, 10));
+  console.log("read", PR_FILES.files.map(f => f.path).join(" "), [...FILES_UI.fold].join(" "), el("pv-count-files").textContent);
+  showPRTab("files");
+  const html = el("pv-files").innerHTML;
+  console.log("drawn", html.includes("1 of 3 files viewed"), html.includes("binary or too large"), (html.match(/class="pvfile folded"/g) || []).length);
+  await setFileViewed("docs/a.md", false);
+  console.log("refused", JSON.stringify(posts[0]), PR_FILES.files.find(f => f.path === "docs/a.md").viewed, FILES_UI.fold.has("docs/a.md"), JSON.stringify(toasts));
+  viewedReply = { ok: true, status: 200, body: { ok: true } };
+  await setFileViewed("src/x.rs", true);
+  console.log("ticked", PR_FILES.files.find(f => f.path === "src/x.rs").viewed, FILES_UI.fold.has("src/x.rs"));
+  const before = PR_FILES;
+  await refreshPRFiles(pr);
+  console.log("kept", PR_FILES === before);
+})();
+JS
+)
+	expect "rows hunk:-/- ctx:3/3 del:4/- add:-/4 fn main() {" "a patch parses to rows with both line numbers, the no-newline marker dropped"
+	expect "pairs hunk|hunk a|c b|_ d|d" "the split view pairs removed lines with added ones"
+	expect 'hl <span class="hl-kw">let</span> x = <span class="hl-str">&quot;&lt;b&gt;&quot;</span>; <span class="hl-com">// done</span>' \
+		"a line is escaped, with its keywords, strings and comments coloured"
+	expect 'hash x = <span class="hl-num">1</span>  <span class="hl-com"># note</span>' "a Python file's comments start with #"
+	expect "order a/b/c.rs a/a.rs src/z.rs b.txt" "files list in GitHub's tree order, folders first"
+	expect "read docs/a.md src/x.rs img.png docs/a.md 3" "a viewed file opens folded, and the tab counts the files"
+	expect "drawn true true 1" "the tab shows the viewed count, folds the viewed file and says when GitHub has no diff"
+	expect 'refused {"pr":"412","path":"docs/a.md","viewed":false} true true [["GitHub did not mark docs/a.md viewed: gh is down",true]]' \
+		"an untick GitHub refuses goes back, and says why"
+	expect "ticked true true" "a tick GitHub takes folds the file"
+	expect "kept true" "the files are not read again while the head stays"
+fi
+
+finish

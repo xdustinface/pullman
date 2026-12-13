@@ -45,6 +45,33 @@ HEADER_END = re.compile(r"\r?\n\r?\n")
 # The search qualifier for each filter the closed list offers.
 CLOSED_FILTERS = {"all": "", "merged": " is:merged", "closed": " is:unmerged"}
 # GitHub search cannot sort by closing time, so the latest touched come first.
+# The files of one pull request with the viewer's Viewed state. The patches come
+# from REST, since GraphQL has none.
+FILES_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      id
+      headRefOid
+      files(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { path viewerViewedState }
+      }
+    }
+  }
+}
+"""
+VIEWED_MUTATION = """
+mutation($id: ID!, $path: String!) {
+  %s(input: {pullRequestId: $id, path: $path}) { clientMutationId }
+}
+"""
+VIEWED_MUTATIONS = {
+    True: VIEWED_MUTATION % "markFileAsViewed",
+    False: VIEWED_MUTATION % "unmarkFileAsViewed",
+}
+# GitHub lists at most 3000 files of a pull request, 100 to a page.
+FILES_PAGES = 30
 CLOSED_QUERY = """
 query($q: String!, $first: Int!, $after: String) {
   search(type: ISSUE, query: $q, first: $first, after: $after) {
@@ -166,6 +193,8 @@ class GitHubPRProvider:
         self._details: dict[str, dict] = {}
         # Each pull request's conversation as (head, read at, conversation).
         self._conversations: dict[str, tuple[str, float, dict]] = {}
+        # Each pull request's files at the head they were read at.
+        self._files: dict[str, dict] = {}
         self._searches: dict[str, tuple[float, list | dict]] = {}
         # The login `gh` posts as, so the board acts only on the viewer's own pull requests.
         self.viewer: str | None = None
@@ -548,6 +577,92 @@ class GitHubPRProvider:
             return None
         self._conversations[number] = (head, now, out)
         return out
+
+    def files(self, number: str, head: str | None) -> dict | None:
+        """Returns a pull request's changed files at `head`, with patches and Viewed state.
+
+        Cached per head, so the diff is read again only after a push. None when GitHub
+        did not answer, which caches nothing.
+        """
+        cached = self._files.get(number)
+        if cached is not None and head and cached["head"] == head:
+            return cached
+        owner, _, name = self.cfg.repo.partition("/")
+        try:
+            lines = run(
+                [
+                    "gh",
+                    "api",
+                    "--paginate",
+                    f"repos/{self.cfg.repo}/pulls/{number}/files?per_page=100",
+                    "--jq",
+                    ".[] | {filename, previous_filename, status, additions, deletions, patch}",
+                ],
+                timeout=60,
+            )
+            rows = [json.loads(line) for line in lines.splitlines() if line.strip()]
+            viewed: dict[str, str] = {}
+            pull_id, oid, after = "", "", None
+            for _ in range(FILES_PAGES):
+                argv = ["gh", "api", "graphql", "-f", f"query={FILES_QUERY}"]
+                argv += ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
+                if after:
+                    argv += ["-f", f"after={after}"]
+                pull = json.loads(run(argv, timeout=30))["data"]["repository"]["pullRequest"]
+                pull_id, oid = pull["id"], pull["headRefOid"]
+                page = pull["files"]
+                for node in page["nodes"]:
+                    viewed[node["path"]] = node["viewerViewedState"]
+                if not page["pageInfo"]["hasNextPage"]:
+                    break
+                after = page["pageInfo"]["endCursor"]
+        except (RuntimeError, ValueError, OSError, KeyError, TypeError):
+            return None
+        out = {
+            "id": pull_id,
+            "head": oid,
+            "files": [
+                {
+                    "path": str(r.get("filename") or ""),
+                    "previous": r.get("previous_filename") or None,
+                    "status": str(r.get("status") or ""),
+                    "additions": int(r.get("additions") or 0),
+                    "deletions": int(r.get("deletions") or 0),
+                    # Absent for a binary file or one too large for GitHub to diff.
+                    "patch": r.get("patch"),
+                    "viewed": viewed.get(str(r.get("filename") or "")) == "VIEWED",
+                }
+                for r in rows
+            ],
+        }
+        self._files[number] = out
+        return out
+
+    def set_viewed(self, number: str, path: str, viewed: bool) -> None:
+        """Marks or unmarks `path` as viewed on GitHub, for the viewer only.
+
+        Raises RuntimeError when GitHub refuses or the pull request's files were never read.
+        """
+        cached = self._files.get(number)
+        if cached is None or not cached["id"]:
+            raise RuntimeError(f"the files of #{number} have not been read yet")
+        run(
+            [
+                "gh",
+                "api",
+                "graphql",
+                "-f",
+                f"query={VIEWED_MUTATIONS[viewed]}",
+                "-f",
+                f"id={cached['id']}",
+                "-f",
+                f"path={path}",
+            ],
+            timeout=30,
+        )
+        for entry in cached["files"]:
+            if entry["path"] == path:
+                entry["viewed"] = viewed
 
 
 def parse_ts(value: object) -> float | None:
