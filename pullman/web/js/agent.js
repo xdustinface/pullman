@@ -739,6 +739,9 @@ const AGENT_SENTENCE_END = /(?<=\?)\s+(?=[#[\d])|(?<=[.!?])(?<!\b(?:[Ee]\.g|[Ii]
 // A numbered run inside a paragraph, as "Two picks: (1) This. (2) That."
 const AGENT_NUMBERED = /(?:^|(?<=[.:;!?]["')*`]*))\s*\((\d{1,2})\)\s+/;
 
+// An item opening with a question in a list marked "(a)", "a)", "1.", "1)" or "-".
+const AGENT_ASKING_ITEM = /(?:^|\n\s*|[.:;!?]["')*`]*\s+)(?:\(?[a-z]\)|\d{1,2}[.)]|[-*])\s(?:[^.!?]|[.!?](?=\S))*\?/i;
+
 /* What a question rests on, as paragraphs, and the sentence that asks it: the last one
    ending in a question mark, else the last one. Questions directly before it lead with it. */
 function agentAskSplit(text) {
@@ -760,8 +763,10 @@ function agentAskSplit(text) {
       return { ctx: [...intro.ctx, intro.ask && list, said.slice(end).join(" ")].filter(Boolean), ask: intro.ask || list };
     }
   }
+  // A question closing a list leads alone. The questions before it belong to the list's items.
+  const closesList = AGENT_ASKING_ITEM.test(said.slice(0, at).join(" ")) && !AGENT_ASKING_ITEM.test(said[at]);
   let from = at;
-  while (from > 0 && asks[at] && asks[from - 1] && !nums[from - 1]) from--;
+  while (!closesList && from > 0 && asks[at] && asks[from - 1] && !nums[from - 1]) from--;
   const before = said.slice(0, from).join(" "), after = said.slice(at + 1).join(" ");
   // Words after the question would read as part of a list's last entry.
   const ctx = agentNumbered(before) ? [before, after] : [[before, after].filter(Boolean).join(" ")];
