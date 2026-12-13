@@ -1067,14 +1067,30 @@ async function refreshConversation(number, pr, force = false) {
   if (String(PRVIEW) === number) {
     // A redraw drops the focus and any selected text, so one that changes nothing is skipped.
     const same = held && held.data && !held.error && !entry.error && convKey(held.data) === convKey(entry.data);
-    if (!same) drawConversation(number);
+    if (same) renewSignatures(entry.data);
+    else drawConversation(number);
     renderPRTabs(prByNumber(number));
   }
   if (entry.again) refreshConversation(number, prByNumber(number), true);
 }
 
-// A conversation as text to compare. GitHub signs a private image's URL anew for each read.
-const convKey = conv => JSON.stringify(conv).replace(/([?&]|&amp;)jwt=[\w.-]+/g, "");
+// GitHub signs a private file's URL anew for each read. A signature expires after a few minutes.
+const unsigned = text => text.replace(/([?&]|&amp;)jwt=[\w.-]+/g, "");
+// A conversation as text to compare.
+const convKey = conv => unsigned(JSON.stringify(conv));
+
+/* Puts the signatures of `conv` into the links and images already drawn. An image that has
+   loaded is left alone, since a new URL would load it again. */
+function renewSignatures(conv) {
+  const signed = JSON.stringify(conv).match(/https:[^"\\\s<>]+?jwt=[^"\\\s<>]+/g) || [];
+  const fresh = new Map(signed.map(url => url.replace(/&amp;/g, "&")).map(url => [unsigned(url), url]));
+  for (const attr of ["href", "src"]) {
+    for (const node of document.querySelectorAll(`#pv-conv [${attr}*="jwt="]`)) {
+      const url = fresh.get(unsigned(node.getAttribute(attr)));
+      if (url && !(node.complete && node.naturalWidth)) node.setAttribute(attr, url);
+    }
+  }
+}
 
 /* Every text in a conversation: the description, comments, reviews and thread comments. */
 function convTexts(conv) {

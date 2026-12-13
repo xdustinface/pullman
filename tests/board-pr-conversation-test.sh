@@ -468,9 +468,18 @@ const ok = (ticks, digest) => () => ({ ok: true, json: async () => ({ text: { id
   drawConversation("412");
   console.log("fold", fold.open);
   let was = draws;
+  // What the last read drew: an expired image, one still loading, one that loaded, and a link.
+  const signed = [["src", true, 0], ["src", false, 0], ["src", true, 40], ["href"]].map(([attr, complete, naturalWidth]) => {
+    const node = Object.assign(document.createElement(attr === "src" ? "img" : "a"), { complete, naturalWidth });
+    node.setAttribute(attr, "https://x.test/i?jwt=a");
+    return node;
+  });
+  document.querySelectorAll = sel => signed.filter(n => ["src", "href"].some(a => sel === `#pv-conv [${a}*="jwt="]` && n.hasAttribute(a)));
   answer = conv("", "d0", "b");
   await refreshConversation("412", null, true);
   console.log("same read", draws - was);
+  console.log("signatures", signed.map(n => (n.getAttribute("src") || n.getAttribute("href")).split("jwt=")[1]).join(" "));
+  document.querySelectorAll = () => [];
   answer = conv("", "d0 ");
   await refreshConversation("412", null, true);
   console.log("other read", draws - was);
@@ -539,6 +548,7 @@ JS
     expect "avatars read https://avatars.githubusercontent.com/1" "a conversation read brings the avatars"
     expect "fold true" "a redraw keeps an open fold open"
     expect "same read 0" "a read that changed only an image's signature redraws nothing"
+    expect "signatures b b a b" "but an image that has not loaded and a link get the new signature"
     expect "other read 1" "and one that changed a text does"
     expect "held xheld _held" "a tick holds every box of its text until GitHub answers"
     expect "redrawn xheld _held" "also over a redraw"
