@@ -18,6 +18,7 @@ import struct
 import subprocess
 import threading
 import time
+from collections.abc import Iterator
 from importlib import metadata
 from pathlib import Path
 
@@ -1087,19 +1088,11 @@ class CodexDriver(Emitter):
         """
         ended, _ = self._logged()
         missed: list[dict] = []
-        cursor = None
         try:
-            for _ in range(BACKFILL_PAGES):
-                params = {"threadId": self.thread, "sortDirection": "desc"}
-                params.update(limit=BACKFILL_PAGE, itemsView="full")
-                if cursor:
-                    params["cursor"] = cursor
-                page = self._request("thread/turns/list", params)
-                turns = page.get("data") or []
+            for turns in self._turns(self.thread):
                 fresh = list(itertools.takewhile(lambda t: t.get("id") not in ended, turns))
                 missed += fresh
-                cursor = page.get("nextCursor")
-                if len(fresh) < len(turns) or not cursor:
+                if len(fresh) < len(turns):
                     break
         except AgentError as exc:
             self._emit("notice", level="warning", text=f"The earlier history is missing: {exc}")
@@ -1182,6 +1175,17 @@ class CodexDriver(Emitter):
     def _latest_turn(self, thread: str) -> dict | None:
         params = {"threadId": thread, "sortDirection": "desc", "limit": 1, "itemsView": "full"}
         return next(iter(self._request("thread/turns/list", params).get("data") or ()), None)
+
+    def _turns(self, thread: str) -> Iterator[list[dict]]:
+        """Yields the turns of `thread` a page at a time, newest first, up to `BACKFILL_PAGES`."""
+        params = {"threadId": thread, "sortDirection": "desc"}
+        params.update(limit=BACKFILL_PAGE, itemsView="full")
+        for _ in range(BACKFILL_PAGES):
+            page = self._request("thread/turns/list", params)
+            yield page.get("data") or []
+            if not page.get("nextCursor"):
+                return
+            params = {**params, "cursor": page["nextCursor"]}
 
     def _follow(self, child: str, item: dict) -> None:
         """Follows a subagent that started before this connection, which hears nothing of it.
