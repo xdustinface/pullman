@@ -4,8 +4,9 @@ The board does the watching and the session only the judging, so it is woken onl
 with the pull request lines that changed into a state needing action. A machine
 problem (memory pressure, swap, low disk) shows on the button as it stands, and is
 told when the `health_every_minutes` check finds it, at most once a day. A dead session
-is resumed with the trunk-red lead's backoff. A conversation past `fresh_above_tokens`,
-or past `fresh_when_idle_tokens` after an hour of silence, starts fresh at its next pass.
+is started again with the trunk-red lead's backoff. A conversation past
+`fresh_above_tokens`, or past `fresh_when_idle_tokens` after an hour of silence, starts
+fresh at its next pass or when a dead session is started again.
 """
 
 from __future__ import annotations
@@ -411,20 +412,28 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         spawns = [
             t for t in memory.get("spawns") or [] if now - t < trunkred.RESPAWN_WINDOW_SECONDS
         ]
+        # A dead session resumes its conversation unless a pass would replace it too.
+        full = context_full(cfg, now, memory)
         memory.update(passed, spawns=[*spawns, now])
+        if full:
+            memory["floor"] = None
         # Counted before it is attempted, as the lead's is, so a start that
         # hangs or fails still pushes the next one back.
         store(memory)
         try:
             work.start_coordinator(
                 board.cfg.repo_root,
-                launch_message(lines, checkout, [p["text"] for p in problems], cfg.merge),
+                launch_message(
+                    lines, checkout, fresh if full else [p["text"] for p in problems], cfg.merge
+                ),
+                fresh=full,
                 model=cfg.model,
                 engine=engine,
             )
             memory.pop("error", None)
             state = "working"
-            print("board: started the coordinator", flush=True)
+            where = " in a fresh conversation" if full else ""
+            print(f"board: started the coordinator{where}", flush=True)
         except common.ActionError as exc:
             memory["error"] = str(exc)
     elif action == "pass" and context_full(cfg, now, memory):

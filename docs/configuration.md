@@ -346,7 +346,7 @@ The built-in script reads GitHub CI through `gh`, so a repo needs no claim recor
 
 ## `[coordinator]`
 
-One always-running session, `<name>-coordinator`, that steers every open pull request towards merge. It runs in the main checkout, briefed by `prompts/coordinator.md` (or your own in `[claude] brief_dir`). The board restarts it with a growing delay if it dies, and resumes its conversation.
+One always-running session, `<name>-coordinator`, that steers every open pull request towards merge. It runs in the main checkout, briefed by `prompts/coordinator.md` (or your own in `[claude] brief_dir`). The board restarts it with a growing delay if it dies, and resumes its conversation unless the limits below say to start a fresh one.
 
 | Key | Default | Meaning |
 |-----|---------|---------|

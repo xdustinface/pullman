@@ -466,6 +466,7 @@ class Engine:
         self.calls.append("ensure")
         return sessions.session_name(pr, kind), started
     def restart(self, pr, cwd, command, kind):
+        self.up = True
         self.calls.append("restart")
         return sessions.session_name(pr, kind)
     def wait_until_ready(self, name, timeout): return True
@@ -517,6 +518,10 @@ print("told", s["step"], s["pending"])
 print("costly-start", *wake(now + 9500, 900, silent=7200.0), coordinator.load().get("floor"))
 print("not-grown", *wake(now + 11400, 1200, silent=7200.0))
 print("full", *wake(now + 13300, 1500, sidechain=5))
+eng.up = False
+print("died-small", *wake(now + 20000, 400, silent=7200.0)[:2], eng.calls[-1])
+eng.up = False
+print("died-large", *wake(now + 30000, 900, silent=7200.0)[:2], eng.calls[-1], len(coordinator.load()["spawns"]))
 PY
 )
 expect "measured 600 None" "the context is read from the last reply, and a missing conversation says nothing"
@@ -529,6 +534,8 @@ expect "told wait 0" "and the fresh session is not told the same lines again"
 expect "costly-start pass 1 False 900.0" "a fresh conversation already past the idle limit at its first pass is kept, and measured"
 expect "not-grown pass 1 False" "and kept past both limits until it has grown by half"
 expect "full pass 2 True" "then replaced, and a sidechain's usage never counts"
+expect "died-small spawn 2 ensure" "a session that died resumes a conversation a pass would keep"
+expect "died-large spawn 3 restart 1" "and starts fresh on one a pass would replace, still counted as a spawn"
 
 echo "== its report =="
 OUT=$(py <<'PY'
