@@ -1666,7 +1666,12 @@ async function prAction(action, cid) {
     if (PRVIEW !== pr) return;
     // Review replaces its session, so the terminal has to follow it to the new
     // one rather than stay pointed at a session that no longer exists.
-    if (ok && body.session) mountTerminal(body.session, true);
+    // Merge can be pressed from any tab, so bring the session's tab forward or the
+    // new session would wait for input unseen.
+    if (ok && body.session) {
+      showPRTab("session");
+      mountTerminal(body.session, true);
+    }
     // Refresh the session chip at once after an action.
     if (ok) {
       fetch(`/api/sessions?pr=${encodeURIComponent(pr)}`)
