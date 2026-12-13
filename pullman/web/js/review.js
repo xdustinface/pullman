@@ -264,8 +264,10 @@ async function reviewSend(key, route, payload, apply, done = () => {}) {
   }
   hold(false);
   if (failed) toast(failed, null, true);
-  // Read after a failure too, since a write that timed out may have landed.
-  if (!FIXTURE && String(PRVIEW) === number) refreshConversation(number, prByNumber(number), true);
+  // Read after a failure too, since a write that timed out may have landed. With the view
+  // closed, only a read under way is followed by another, since it may predate the write.
+  const entry = PR_CONV.get(number);
+  if (!FIXTURE && (String(PRVIEW) === number || (entry && entry.busy))) refreshConversation(number, prByNumber(number), true);
   return !failed;
 }
 

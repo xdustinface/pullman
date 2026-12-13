@@ -319,6 +319,19 @@ const under = mark => {
   type("new:412", "hello");
   await press({ pvr: "comment" });
   console.log("comment", last());
+  // A comment that lands after the view closed, while an older read is under way.
+  const reading = PR_CONV.get("412");
+  reading.busy = true;
+  held = new Promise(done => { answer = done; });
+  type("new:412", "bye");
+  press({ pvr: "comment" });
+  PRVIEW = "9";
+  answer();
+  held = null;
+  await settle();
+  console.log("closed", reading.again);
+  PRVIEW = "412";
+  Object.assign(reading, { busy: false, again: false });
   await press({ pvr: "reply", id: "OLD" });
   type("reply:OLD", "agreed");
   reply = "GitHub did not post the reply: no";
@@ -386,6 +399,7 @@ JS
     expect "own 2" "your own pull request can only be commented on"
     expect "end true 3" "Conversation ends in a comment box, and an open thread can be replied to"
     expect 'comment ["/api/pr/comment",{"pr":"412","body":"hello"}]' "a comment posts from there"
+    expect "closed true" "one that lands after the view closed has a read under way followed by another"
     expect 'reply kept ["/api/pr/reply",{"pr":"412","thread":"OLD","body":"agreed"}] true bad: GitHub did not post the reply: no' "a refused reply keeps its text"
     expect "replied true false" "a reply shows, and its box closes"
     expect 'resolved ["/api/pr/resolve",{"pr":"412","thread":"OLD","resolved":true}] 2' "a resolved thread folds"
