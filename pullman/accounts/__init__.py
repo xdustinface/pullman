@@ -1,0 +1,174 @@
+"""The operator's accounts, for every provider Pullman knows.
+
+To add a provider, write a `base.Provider` and list it in `PROVIDERS`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import subprocess
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
+
+from .. import agents
+from ..providers import UnreadableState
+from . import store
+from .base import Limit, Login, Provider, ProviderError, Usage
+from .claude import ClaudeAccounts
+from .codex import CodexAccounts
+from .store import Account
+
+__all__ = ["Account", "Limit", "Login", "Provider", "ProviderError", "Report", "Usage"]
+
+PROVIDERS: dict[str, Provider] = {p.id: p for p in (ClaudeAccounts(), CodexAccounts())}
+
+# What an account's state can be.
+OK = "ok"
+EXPIRING = "expiring"
+SIGNED_OUT = "signed_out"
+NO_PLAN = "no_plan"
+UNKNOWN = "unknown"
+
+# How long before a sign-in ends it counts as ending soon.
+EXPIRING_SECONDS = 3 * 86400.0
+SIGN_OUT_SECONDS = 30.0
+
+
+@dataclass(frozen=True)
+class Report:
+    """What a check of one account found. `error` says why something could not be read."""
+
+    account: Account
+    state: str
+    expires_at: float | None = None
+    usage: Usage | None = None
+    error: str = ""
+
+
+def listed(provider: str | None = None) -> list[Account]:
+    """Returns every account of the installed providers, each provider's own login first.
+
+    Raises `UnreadableState`.
+    """
+    added = store.added()
+    return [
+        account
+        for name in PROVIDERS
+        if name in agents.installed() and provider in (None, name)
+        for account in (store.default(name), *(a for a in added if a.provider == name))
+    ]
+
+
+def check(account: Account, now: float | None = None) -> Report:
+    """Asks the provider's CLI who `account` is signed in as, and for its limits."""
+    provider = PROVIDERS[account.provider]
+    try:
+        login = provider.login(account.home)
+    except ProviderError as exc:
+        return Report(account, UNKNOWN, error=str(exc))
+    if not login.signed_in:
+        return Report(account, SIGNED_OUT)
+    error = ""
+    try:
+        account = store.note(account, login.email, login.identity, login.plan)
+    except (OSError, UnreadableState) as exc:
+        error = str(exc)
+    if not login.plan:
+        return Report(account, NO_PLAN, login.expires_at, error=error)
+    usage = None
+    try:
+        usage = provider.usage(account.home)
+    except ProviderError as exc:
+        error = str(exc)
+    left = None if login.expires_at is None else login.expires_at - (now or time.time())
+    state = EXPIRING if left is not None and left < EXPIRING_SECONDS else OK
+    return Report(account, state, login.expires_at, usage, error)
+
+
+def check_all(accounts: list[Account]) -> list[Report]:
+    """Checks every account at once, since each check waits on a process of its own."""
+    if not accounts:
+        return []
+    with ThreadPoolExecutor(max_workers=len(accounts)) as pool:
+        return list(pool.map(check, accounts))
+
+
+def add(provider: str, sign_in: Callable[[Provider, Account], None]) -> Account:
+    """Adds an account to `provider` and returns it once `sign_in` signed in to its new folder.
+
+    Raises `ProviderError` when nobody signed in, or somebody already added did. The folder is
+    then deleted again.
+    """
+    account = store.new_home(provider)
+    try:
+        sign_in(PROVIDERS[provider], account)
+        signed = _signed_in(account)
+        store.save(signed)
+    except BaseException:
+        with contextlib.suppress(ProviderError):
+            _sign_out(account)
+        store.delete_home(account)
+        raise
+    return signed
+
+
+def sign_in_again(account: Account, sign_in: Callable[[Provider, Account], None]) -> Account:
+    """Signs in to `account`'s folder again. Raises `ProviderError` as `add` does."""
+    sign_in(PROVIDERS[account.provider], account)
+    signed = _signed_in(account)
+    return store.note(account, signed.email, signed.identity, signed.plan)
+
+
+def remove(account: Account) -> None:
+    """Signs `account` out and deletes its folder. Conversations live elsewhere and stay."""
+    if account.is_default:
+        raise ProviderError("this is the login your own terminal uses, so Pullman leaves it alone")
+    _sign_out(account)
+    store.drop(account)
+
+
+def _sign_out(account: Account) -> None:
+    """Has the CLI drop the login, which can sit outside the folder in the system's keychain."""
+    provider = PROVIDERS[account.provider]
+    try:
+        subprocess.run(  # noqa: S603 - the program is the board's configured agent
+            provider.sign_out_argv(),
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=SIGN_OUT_SECONDS,
+            check=False,
+            env=provider.env(account.home),
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ProviderError(f"{provider.label} could not be signed out: {exc}") from exc
+
+
+def _signed_in(account: Account) -> Account:
+    """Returns `account` as its folder is signed in now. Raises `ProviderError`.
+
+    Two folders on one login would be one account with two names and one set of limits.
+    """
+    provider = PROVIDERS[account.provider]
+    login = provider.login(account.home)
+    if not login.signed_in:
+        raise ProviderError(f"nobody signed in to {provider.label}")
+    for other in listed(account.provider):
+        if other.id == account.id or not login.identity:
+            continue
+        if _identity(other) == login.identity:
+            if not account.is_default:
+                _sign_out(account)
+            raise ProviderError(f"{login.email} is already added")
+    return replace(account, email=login.email, identity=login.identity, plan=login.plan)
+
+
+def _identity(account: Account) -> str:
+    """Returns who an account is, asking the CLI only for its own login, which is not stored."""
+    if not account.is_default:
+        return account.identity
+    try:
+        return PROVIDERS[account.provider].login(None).identity
+    except ProviderError:
+        return ""

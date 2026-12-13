@@ -402,6 +402,34 @@ The `--result` file is the workflow's result object. Every field is optional:
 | `1` | The record could not be written or removed |
 | `2` | `--root` is not a directory, or `--phase` is missing |
 
+### `pullman accounts`
+
+Lists the agent accounts on this machine, which every board shares. It needs no board and no config.
+
+```
+pullman accounts [--json]
+pullman accounts add claude|codex
+pullman accounts login <account>
+pullman accounts remove <account>
+```
+
+`<account>` is the account's `id`, or its email when only one account has it. `add` and `login` run the provider's own sign-in in the terminal. The ids `claude` and `codex` are the logins your terminal uses in `~/.claude` and `~/.codex`, which `remove` refuses.
+
+`--json` prints `{"accounts": [...]}`. Each entry has:
+
+| Field | Meaning |
+|-------|---------|
+| `account` | `provider`, `id`, `email`, `plan` and `added_at` |
+| `state` | `ok`, `expiring` (the sign-in ends within 3 days), `signed_out`, `no_plan` or `unknown` (the provider's CLI did not answer) |
+| `expires_at` | When the sign-in ends, in epoch seconds, or null when the provider does not say |
+| `usage` | `updated_at`, `limits`, `reset_credits` and `credits_expire_at`, or null when there are no numbers. Each limit has `id`, `label`, `used_percentage`, `resets_at` and `model`, which is null for a limit on every model |
+| `error` | Why something could not be read, or empty |
+
+| Exit | Meaning |
+|------|---------|
+| `0` | Done |
+| `1` | The sign-in did not finish, the account is already added or unknown, or the list could not be read |
+
 ### `pullman request converge`
 
 Asks the running board to start a converge on a pull request, exactly as its Converge button does, after checking that the pull request is worth one.

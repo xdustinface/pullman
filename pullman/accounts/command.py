@@ -1,0 +1,116 @@
+"""`pullman accounts`: lists the accounts and their limits, and adds, signs in or removes one."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import time
+from dataclasses import asdict
+
+from .. import accounts
+from ..providers import UnreadableState
+from .base import Provider, ProviderError
+from .store import Account
+
+STATES = {
+    accounts.OK: "signed in",
+    accounts.EXPIRING: "sign-in ends soon",
+    accounts.SIGNED_OUT: "signed out",
+    accounts.NO_PLAN: "no paid plan",
+    accounts.UNKNOWN: "could not be read",
+}
+
+
+def add_parser(sub) -> None:
+    parser = sub.add_parser("accounts", help="list, add, sign in or remove agent accounts")
+    parser.add_argument("--json", action="store_true", help="print the list as JSON")
+    actions = parser.add_subparsers(dest="action")
+    add = actions.add_parser("add", help="add an account through the provider's own sign-in")
+    add.add_argument("provider", choices=tuple(accounts.PROVIDERS))
+    for name, text in (
+        ("login", "sign in to an account again"),
+        ("remove", "sign an account out and delete its folder"),
+    ):
+        action = actions.add_parser(name, help=text)
+        action.add_argument("account", help="its id, or its email when only one account has it")
+
+
+def run(args: argparse.Namespace) -> int:
+    try:
+        if args.action == "add":
+            account = accounts.add(args.provider, _in_terminal)
+            print(f"pullman: added {account.email or account.id}")
+        elif args.action == "login":
+            account = accounts.sign_in_again(_find(args.account), _in_terminal)
+            print(f"pullman: signed in to {account.email or account.id}")
+        elif args.action == "remove":
+            account = _find(args.account)
+            accounts.remove(account)
+            print(f"pullman: removed {account.email or account.id}")
+        else:
+            _print(accounts.check_all(accounts.listed()), as_json=args.json)
+    except KeyboardInterrupt:
+        return _refuse("stopped")
+    except (ProviderError, UnreadableState, OSError) as exc:
+        return _refuse(str(exc))
+    return 0
+
+
+def _refuse(why: str) -> int:
+    print(f"pullman: {why}", file=sys.stderr)
+    return 1
+
+
+def _find(name: str) -> Account:
+    known = accounts.listed()
+    found = [a for a in known if a.id == name] or [a for a in known if a.email == name]
+    if len(found) == 1:
+        return found[0]
+    raise ProviderError(
+        f"several accounts are called {name}, so name one by its id"
+        if found
+        else f"there is no account {name}"
+    )
+
+
+def _in_terminal(provider: Provider, account: Account) -> None:
+    """Runs the provider's own sign-in on this terminal."""
+    argv = provider.sign_in_argv(account.email)
+    try:
+        done = subprocess.run(argv, env=provider.env(account.home), check=False)  # noqa: S603
+    except OSError as exc:
+        raise ProviderError(f"{provider.label} could not be started: {exc}") from exc
+    if done.returncode != 0:
+        raise ProviderError(f"{provider.label}'s sign-in did not finish")
+
+
+def _print(reports: list[accounts.Report], as_json: bool) -> None:
+    if as_json:
+        rows = [asdict(r) for r in reports]
+        for row in rows:
+            # Only tells accounts apart, so it stays out of the output.
+            del row["account"]["identity"]
+        print(json.dumps({"accounts": rows}, indent=2))
+        return
+    for report in reports:
+        account = report.account
+        own = " (your terminal's own login)" if account.is_default else ""
+        head = [accounts.PROVIDERS[account.provider].label, account.email or "no email"]
+        if account.plan:
+            head.append(account.plan)
+        print(f"{account.id}: {', '.join(head)}{own}")
+        until = f" until {_day(report.expires_at)}" if report.expires_at else ""
+        print(f"  {STATES[report.state]}{until}")
+        for limit in report.usage.limits if report.usage else ():
+            resets = f", resets {_day(limit.resets_at)}" if limit.resets_at else ""
+            print(f"  {limit.label}: {limit.used_percentage:.0f}% used{resets}")
+        if report.usage and report.usage.reset_credits:
+            print(f"  {report.usage.reset_credits} unused limit reset")
+        if report.error:
+            print(f"  {report.error}")
+
+
+def _day(at: float) -> str:
+    return time.strftime("%a %d %b %H:%M", time.localtime(at))

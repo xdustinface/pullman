@@ -1,0 +1,205 @@
+"""Codex accounts. Each one is a `CODEX_HOME`, asked through a short-lived `codex app-server`."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import shlex
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+from .. import agents
+from ..agent_driver import LIMIT_WINDOWS, JsonLines, is_number
+from ..codex_driver import client_info
+from .base import Limit, Login, Provider, ProviderError, Usage, conversation
+
+# How long a question may take before its `codex app-server` is killed.
+ASK_SECONDS = 20.0
+
+PLANS = {
+    "free": "Free",
+    "go": "Go",
+    "plus": "Plus",
+    "pro": "Pro",
+    "prolite": "Pro Lite",
+    "promax": "Pro Max",
+    "team": "Team",
+    "business": "Business",
+    "enterprise": "Enterprise",
+    "edu": "Edu",
+}
+# The limit that holds for every model. Any other id is a meter of its own.
+MAIN_LIMIT = "codex"
+DAY_MINUTES = 1440
+
+
+class AppServer:
+    """The questions Pullman asks a running `codex app-server`."""
+
+    def __init__(self, lines: JsonLines, timeout: float) -> None:
+        self._lines = lines
+        self._timeout = timeout
+        self._deadline = time.monotonic() + timeout
+        self._last_id = 0
+
+    def notify(self, method: str) -> None:
+        self._lines.send(json.dumps({"method": method}))
+
+    def request(self, method: str, params: dict | None = None) -> dict:
+        """Returns the result of `method`, skipping notifications. Raises `ProviderError`."""
+        self._last_id += 1
+        message = {"id": self._last_id, "method": method}
+        if params is not None:
+            message["params"] = params
+        self._lines.send(json.dumps(message))
+        while True:
+            reply = self._next()
+            if reply.get("id") != self._last_id:
+                continue
+            if "error" in reply:
+                error = reply["error"]
+                text = error.get("message") if isinstance(error, dict) else error
+                raise ProviderError(f"Codex refused the check: {text}")
+            result = reply.get("result")
+            return result if isinstance(result, dict) else {}
+
+    def _next(self) -> dict:
+        while True:
+            try:
+                text = self._lines.recv(self._deadline)
+            except TimeoutError:
+                raise ProviderError(
+                    f"Codex did not answer within {self._timeout:.0f} seconds"
+                ) from None
+            if text is None:
+                raise ProviderError("Codex exited before it answered")
+            try:
+                message = json.loads(text)
+            except ValueError:
+                continue
+            if isinstance(message, dict):
+                return message
+
+
+@contextlib.contextmanager
+def app_server(
+    command: list[str], env: dict[str, str], timeout: float = ASK_SECONDS
+) -> Iterator[AppServer]:
+    """Runs a `codex app-server` ready for requests. It runs no turn, so it spends no usage."""
+    try:
+        with conversation([*command, "app-server"], env) as lines:
+            server = AppServer(lines, timeout)
+            server.request("initialize", {"clientInfo": client_info()})
+            server.notify("initialized")
+            yield server
+    except OSError as exc:
+        raise ProviderError(f"Codex could not be asked: {exc}") from exc
+
+
+class CodexAccounts(Provider):
+    id = agents.CODEX
+    label = "Codex"
+    home_env = "CODEX_HOME"
+
+    def command(self) -> list[str]:
+        return shlex.split(agents.command(agents.CODEX))
+
+    def sign_in_argv(self, email: str = "") -> list[str]:  # noqa: ARG002 - Codex takes none
+        return [*self.command(), "login"]
+
+    def sign_out_argv(self) -> list[str]:
+        return [*self.command(), "logout"]
+
+    def env(self, home: Path | None) -> dict[str, str]:
+        return super().env(home or agents.CODEX_HOME)
+
+    def login(self, home: Path | None) -> Login:
+        with app_server(self.command(), self.env(home)) as server:
+            return login_of(server.request("account/read", {}))
+
+    def usage(self, home: Path | None) -> Usage:
+        with app_server(self.command(), self.env(home)) as server:
+            return usage_of(server.request("account/rateLimits/read"), time.time())
+
+
+def login_of(result: dict) -> Login:
+    """Returns who an `account/read` result names. An API key counts as signed in, unnamed."""
+    account = result.get("account")
+    if not isinstance(account, dict):
+        return Login(signed_in=False)
+    email = account.get("email") if isinstance(account.get("email"), str) else ""
+    plan = account.get("planType") if isinstance(account.get("planType"), str) else ""
+    routing = result.get("workspaceRouting")
+    workspace = routing.get("chatgptAccountId") if isinstance(routing, dict) else None
+    return Login(
+        signed_in=True,
+        email=email,
+        identity=f"{workspace or ''}:{email}" if email else "",
+        plan=PLANS.get(plan, plan) if account.get("type") == "chatgpt" else "API key",
+    )
+
+
+def usage_of(result: dict, now: float) -> Usage:
+    """Returns the limits an `account/rateLimits/read` result holds. Raises `ProviderError`."""
+    by_id = result.get("rateLimitsByLimitId")
+    if not isinstance(by_id, dict) or not by_id:
+        by_id = {MAIN_LIMIT: result.get("rateLimits")}
+    found = []
+    for limit_id, snapshot in sorted(by_id.items(), key=lambda item: item[0] != MAIN_LIMIT):
+        if isinstance(snapshot, dict):
+            found += _limits(limit_id, snapshot)
+    if not found:
+        raise ProviderError("Codex answered without any limits")
+    credits = result.get("rateLimitResetCredits")
+    credits = credits if isinstance(credits, dict) else {}
+    count = credits.get("availableCount")
+    rows = credits.get("credits")
+    ends = [
+        row["expiresAt"]
+        for row in (rows if isinstance(rows, list) else ())
+        if isinstance(row, dict)
+        and row.get("status") == "available"
+        and is_number(row.get("expiresAt"))
+    ]
+    return Usage(
+        limits=tuple(found),
+        updated_at=now,
+        reset_credits=int(count) if is_number(count) else 0,
+        credits_expire_at=min(ends, default=None),
+    )
+
+
+def _limits(limit_id: str, snapshot: dict) -> list[Limit]:
+    """Returns a snapshot's windows, named by their length, since which slot holds one varies."""
+    main = limit_id == MAIN_LIMIT
+    named = snapshot.get("limitName") or snapshot.get("normalModelSlug") or limit_id
+    found = []
+    for slot in ("primary", "secondary"):
+        window = snapshot.get(slot)
+        if not isinstance(window, dict) or not is_number(window.get("usedPercent")):
+            continue
+        minutes = window.get("windowDurationMins")
+        length = _length(minutes)
+        name = LIMIT_WINDOWS.get(minutes, f"{minutes}m")
+        resets = window.get("resetsAt")
+        found.append(
+            Limit(
+                id=name if main else f"{name}:{limit_id}",
+                label=length if main else f"{length}, {named}",
+                used_percentage=float(window["usedPercent"]),
+                resets_at=float(resets) if is_number(resets) else None,
+                model=None if main else str(named),
+            )
+        )
+    return found
+
+
+def _length(minutes: object) -> str:
+    if not is_number(minutes):
+        return "Usage"
+    if minutes == 7 * DAY_MINUTES:
+        return "Weekly"
+    if minutes % DAY_MINUTES == 0:
+        return f"{minutes // DAY_MINUTES} days"
+    return f"{minutes / 60:g} hours"
