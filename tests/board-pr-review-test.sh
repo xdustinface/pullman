@@ -188,7 +188,7 @@ const thread = (id, path, line, side, more) => ({ kind: "thread", id, path, line
 const github = { author: "dev", bot: false, reviewers: [], timeline: [
   thread("OLD", "a.rs", 2, "LEFT"), thread("NEW", "a.rs", 2, "RIGHT"), thread("DONE", "a.rs", 3, "RIGHT", { resolved: true }),
   thread("GONE", "a.rs", 1, "RIGHT", { outdated: true })] };
-let head = "aaaaaaa1", reply = null, files = ["a.rs", "b.rs"], held = null;
+let head = "aaaaaaa1", reply = null, files = ["a.rs", "b.rs"], held = null, rewritten;
 fetch = async (url, opts) => {
   const answer = (status, body) => ({ ok: status < 400, status, json: async () => body });
   if (url.startsWith("/api/pr-files")) return answer(200, { head, files: files.map(path => ({ path, status: "modified",
@@ -197,7 +197,7 @@ fetch = async (url, opts) => {
   if (opts && opts.method === "POST") {
     posts.push([url, JSON.parse(opts.body)]);
     if (held) await held;
-    return reply ? answer(502, { error: reply }) : answer(200, { ok: true });
+    return reply ? answer(502, { error: reply }) : answer(200, { ok: true, text: rewritten });
   }
   return answer(404, {});
 };
@@ -335,6 +335,20 @@ const under = mark => {
   await press({ pvr: "goto", id: "NEW", path: "b.rs" });
   console.log("goto", PR_TAB, /data-file="b.rs">/.test(text()));
 
+  // A thread's text is GitHub's own, and its task boxes work here as in Conversation.
+  files = ["a.rs"];
+  head = pr.head_sha = "ddddddd4";
+  github.timeline[1].comments = [{ ...say(""), id: "N1", digest: "d1", html: "<i>to do</i>" }];
+  renderPRView();
+  await settle();
+  console.log("rendered", under("<i>to do</i>"));
+  rewritten = { id: "N1", digest: "d2", html: "<i>done</i>" };
+  const tickBox = { dataset: { ghtask: "0" }, checked: true, closest: sel => ({ "[data-ghtask]": tickBox,
+    "[data-body]": { dataset: { body: "N1" }, querySelectorAll: () => [] } })[sel] || null };
+  pane.dispatchEvent({ type: "change", target: tickBox });
+  await settle();
+  console.log("task", last(), under("<i>done</i>"));
+
   await press({ pvr: "pop" });
   const opened = REVIEW_POP.open;
   closePRView();
@@ -376,6 +390,9 @@ JS
     expect "replied true false" "a reply shows, and its box closes"
     expect 'resolved ["/api/pr/resolve",{"pr":"412","thread":"OLD","resolved":true}] 2' "a resolved thread folds"
     expect "goto files true" "a thread's path opens Files changed, past a filter that hides its file"
+    expect "rendered /2" "a thread in Files changed shows its text as GitHub rendered it"
+    expect 'task ["/api/pr/task",{"pr":"412","id":"N1","digest":"d1","index":0,"checked":true}] /2' \
+        "and a task ticked there is written to GitHub and redrawn"
     expect "reopened true prview false" "a popover left open when the view closed takes no Escape after it reopens"
 fi
 

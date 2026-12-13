@@ -301,7 +301,7 @@ function renderPRFiles(full = false) {
   }
   const diffs = pane.querySelector(".pvdiffs");
   // A new or changed review thread redraws the diffs it sits in.
-  const threads = JSON.stringify(files.map(f => fileThreads(PR_FILES.number, f.path)));
+  const threads = unsigned(JSON.stringify(files.map(f => fileThreads(PR_FILES.number, f.path))));
   if (!full && diffs && pane.dataset.threads === threads) {
     const top = pane.querySelector(".pvftop");
     const html = filesTopHTML(files);
@@ -319,7 +319,7 @@ function renderPRFiles(full = false) {
   const keepTree = list ? list.scrollTop : 0;
   const filter = pane.querySelector("[data-pvf-filter]");
   const typing = filter && document.activeElement === filter;
-  pane.innerHTML = `<div class="pvfiles">
+  writeTexts(pane, `<div class="pvfiles">
     <div class="pvftop">${filesTopHTML(files)}</div>
     <div id="pv-reviewpop">${reviewPopHTML(PR_FILES.number)}</div>
     <div class="pvfgrid${FILES_UI.tree ? "" : " notree"}">
@@ -327,7 +327,7 @@ function renderPRFiles(full = false) {
         <input data-pvf-filter placeholder="Filter files…" value="${esc(FILES_UI.filter)}"></label>
         <div class="pvtreelist">${fileTreeHTML(files)}</div></nav>` : ""}
       <div class="pvdiffs">${files.map(fileCard).join("")}${strayComments(files)}</div>
-    </div></div>`;
+    </div></div>`);
   const fresh = pane.querySelector(".pvdiffs");
   if (fresh) {
     fresh.scrollTop = keep;
@@ -461,6 +461,7 @@ function wireFilesPane(pane) {
     }
   });
   pane.addEventListener("change", ev => {
+    taskChange(ev);
     const box = ev.target.closest("[data-pvf=\"viewed\"]");
     if (box) setFileViewed(box.dataset.path, box.checked);
   });

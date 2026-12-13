@@ -1909,7 +1909,7 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .gh img[width] { height: auto; }
 .gh sub, .gh sup { line-height: 1; }
 .gh kbd { font: 11px var(--mono); padding: 2px 5px; border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 5px; background: var(--surf2); }
-.pvconv .gh pre code { font-size: inherit; padding: 0; background: none; }
+:is(.pvconv, .pvfiles) .gh pre code { font-size: inherit; padding: 0; background: none; }
 .gh details { margin: 0 0 10px; }
 .gh summary { cursor: pointer; }
 .gh details[open] > summary { margin-bottom: 8px; }

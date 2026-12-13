@@ -1070,7 +1070,7 @@ function renewSignatures(conv) {
   const signed = JSON.stringify(conv).match(/https:[^"\\\s<>]+?jwt=[^"\\\s<>]+/g) || [];
   const fresh = new Map(signed.map(url => url.replace(/&amp;/g, "&")).map(url => [unsigned(url), url]));
   for (const attr of ["href", "src"]) {
-    for (const node of document.querySelectorAll(`#pv-conv [${attr}*="jwt="]`)) {
+    for (const node of document.querySelectorAll(`#prviewbody [data-body] [${attr}*="jwt="]`)) {
       const url = fresh.get(unsigned(node.getAttribute(attr)));
       if (url && !(node.complete && node.naturalWidth)) node.setAttribute(attr, url);
     }
@@ -1137,9 +1137,15 @@ async function setTask(box) {
   }
   PR_TASKS.delete(id);
   if (failed) toast(failed, null, true);
-  if (String(PRVIEW) === number) drawConversation(number);
+  redrawReview(number);
   const entry = PR_CONV.get(number);
   if (failed || (entry && entry.busy)) refreshConversation(number, prByNumber(number), true);
+}
+
+/* A task box ticked in Conversation or Files changed. */
+function taskChange(ev) {
+  const box = ev.target.closest("[data-ghtask]");
+  if (box) setTask(box);
 }
 
 function pvCard(e, head) {
@@ -1275,10 +1281,7 @@ async function renderConversation(number) {
     </div>`;
     host.onclick = reviewClick;
     host.oninput = reviewInput;
-    host.onchange = ev => {
-      const box = ev.target.closest && ev.target.closest("[data-ghtask]");
-      if (box) setTask(box);
-    };
+    host.onchange = taskChange;
     drawConversation(number);
     try {
       const detail = await prDetail(number);
