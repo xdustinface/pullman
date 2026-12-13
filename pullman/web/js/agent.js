@@ -747,8 +747,10 @@ function agentAskSplit(text) {
   const at = asks.includes(true) ? asks.lastIndexOf(true) : said.length - 1;
   const first = nums.indexOf(true), last = nums.lastIndexOf(true);
   // An item of a numbered run cannot lead, so the words before the run do. The last question is an
-  // item's when it opens one, or when an earlier item asks something too.
-  if (nums[at] || asks.slice(first, last).includes(true)) {
+  // item's when it opens one, or when an earlier item asks something too. But when the last item opens
+  // with its own question, and no earlier item asks after its first sentence, the last question leads.
+  const closing = at > last && asks[last] && !asks.slice(first, last).some((ask, i) => ask && !nums[first + i]);
+  if (nums[at] || (!closing && asks.slice(first, last).includes(true))) {
     // The last item ends at its question when every item before it does. Else it runs to the end.
     const endOnAsk = at >= last && said.slice(first, last).every((_, i) => asks[first + i] || !nums[first + i + 1]);
     const end = endOnAsk ? at + 1 : said.length;
