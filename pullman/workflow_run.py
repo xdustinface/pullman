@@ -502,8 +502,8 @@ class Converge:
         judge = next((a for a in agents if a["label"].startswith("bot:judge:")), None)
         if judge is None:
             return
-        sources = (
-            {i.get("key"): i.get("source") for i in _dicts(wait["answer"].get("items"))}
+        raised = (
+            {i.get("key"): i for i in _dicts(wait["answer"].get("items"))}
             if wait is not None
             else {}
         )
@@ -511,8 +511,9 @@ class Converge:
         kept, tally = [], dict.fromkeys(states, 0)
         for item in _dicts(judge["answer"].get("items")):
             verdict = item.get("verdict") if item.get("verdict") in states else "fix"
+            origin = raised.get(item.get("key"), {})
             # Converge leaves a maintainer's item to the person, whatever the judge said.
-            if sources.get(item.get("key")) == "maintainer":
+            if origin.get("source") == "maintainer":
                 verdict = "ask"
             # Converge hands an item the person has decided to the fixer in the same cycle.
             if verdict == "ask" and any(_names(d, _github_id(item)) for d in self.decided):
@@ -524,7 +525,10 @@ class Converge:
             finding = {**item, "title": item.get("summary")}
             if verdict == "ask":
                 finding["ruled"] = item.get("question") or "What should this branch do?"
-            held = self._add(cycle, f"bot|{item.get('key')}", finding, ["the review bot"], state)
+            by = "the review bot"
+            if origin.get("source") in ("also", "maintainer"):
+                by = str(origin.get("author") or "a reviewer")
+            held = self._add(cycle, f"bot|{item.get('key')}", finding, [by], state)
             self._github[held["id"]] = _github_id(item)
             if state == "open":
                 kept.append(held)

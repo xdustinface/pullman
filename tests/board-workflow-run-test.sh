@@ -179,11 +179,12 @@ e = run(("bot:wait:1", {"state": "changes", "items": [{"key": i["key"], "source"
         args={"reviewBot": {"login": "bot"}}, status="completed")
 same("an item known by its id alone", states(e), {"Do 3": "later", "Do 4": "ask", "Do 13": "fixed"})
 same("no id in the event", set(e["findings"][0]), {"id", "cycle", "commit", "title", "file", "line", "severity", "by", "why", "ruled", "state"})
-waited = {"state": "changes", "items": [{"key": "thread:1", "source": "bot"}, {"key": "thread:2", "source": "bot"}, {"key": "review:3", "source": "maintainer"}]}
+waited = {"state": "changes", "items": [{"key": "thread:1", "source": "bot"}, {"key": "thread:2", "source": "bot"}, {"key": "review:3", "source": "maintainer", "author": "ann"}]}
 items.append({"key": "review:3", "verdict": "fix", "summary": "Rename it", "rationale": "Fair.", "file": "b.rs", "line": 5})
 e = run(("bot:wait:1", waited), ("bot:judge:1", {"items": items}), ("fix:review:1", fixed("abcdef1 fix: this")), args={"reviewBot": {"login": "bot"}}, status="completed")
 same("a maintainer asks the person", states(e), {"Fix this": "fixed", "Wrong": "rejected", "Rename it": "ask"})
 same("what it asks", (e["findings"][2]["ruled"], results(e)[1][2]), ("What should this branch do?", "1 confirmed, 1 rejected, 1 for you"))
+same("who raised each", [f["by"] for f in e["findings"]], [["the review bot"], ["the review bot"], ["ann"]])
 answered = lambda fixer, **args: run(("bot:wait:1", waited), ("bot:judge:1", {"items": items}), ("fix:review:1", fixer), args={"reviewBot": {"login": "bot"}, **args})
 e = answered(None, decisions={"ann review 3": "Fix it"})
 same("once decided the fixer has it", (states(e), results(e)[1][2]), ({"Fix this": "fixing", "Wrong": "rejected", "Rename it": "fixing"}, "2 confirmed, 1 rejected"))
