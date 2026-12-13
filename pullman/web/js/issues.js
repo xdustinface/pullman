@@ -123,9 +123,11 @@ const issueGroup = () => (issueDimOn(ISSUE_SHOW.group) ? ISSUE_SHOW.group : "");
 
 /* Whether the filters let `i` through. `skip` leaves one out, for the counts in its own menu. */
 function issuePasses(i, skip) {
-  const words = (el("iq").value || "").toLowerCase().split(/\s+/).filter(Boolean);
+  const words = (el("iq").value || "").toLowerCase().split(/[\s,]+/).filter(Boolean);
   const text = words.length ? `#${i.number} ${i.title} ${i.labels.map(l => l.name).join(" ")}`.toLowerCase() : "";
-  return words.every(w => text.includes(w))
+  // A list of numbers, as a check's report ends with, finds each of them.
+  const numbers = words.length > 1 && words.every(w => /^#?\d+$/.test(w));
+  return (numbers ? words.some(w => w.replace("#", "") === String(i.number)) : words.every(w => text.includes(w)))
     && (skip === "age" || !ISSUE_SHOW.age || ISSUE_AGES[ISSUE_SHOW.age][1](i))
     && Object.keys(ISSUE_DIMS).every(d => d === skip || !issueDimOn(d) || !ISSUE_SHOW[d].size || ISSUE_DIMS[d][1](i).some(v => ISSUE_SHOW[d].has(v)));
 }
@@ -339,8 +341,9 @@ function showDeck(tab) {
 
 /* --- menus -------------------------------------------------------------- */
 
-// The open menu's name, or null.
+// The open menu's name, or null, and the issues a menu that changes them is for.
 let ISSUE_MENU = null;
+let ISSUE_MENU_FOR = [];
 
 function closeIssueMenu() {
   if (!ISSUE_MENU) return false;
@@ -352,6 +355,7 @@ function closeIssueMenu() {
 function issueMenuHTML(menu) {
   const item = (value, html, count, on) => `<button role="menuitemcheckbox" aria-checked="${!!on}" data-issue-pick="${esc(value)}">`
     + `<span class="tick">${on ? "✓" : ""}</span><span>${html}</span>${count == null ? "" : `<span class="mono">${count}</span>`}</button>`;
+  if (menu === "setlabel" || menu === "setmilestone") return issueSetMenuHTML(menu, item);
   if (menu === "sort") return Object.entries(ISSUE_SORTS).map(([v, [name]]) => item(v, name, null, ISSUE_SHOW.sort === v)).join("");
   if (menu === "group") return Object.entries(ISSUE_GROUPS).filter(([v]) => issueDimOn(v)).map(([v, [name]]) => item(v, name, null, issueGroup() === v)).join("");
   if (menu === "age") {
@@ -367,8 +371,15 @@ function openIssueMenu(button) {
   const menu = button.dataset.issueMenu;
   if (ISSUE_MENU === menu) { closeIssueMenu(); return; }
   ISSUE_MENU = menu;
+  ISSUE_MENU_FOR = button.dataset.issueOne ? [Number(button.dataset.issueOne)] : [...ISSUE_PICKED];
+  if (/^set/.test(menu)) readIssueOptions(button);
+  showIssueMenu(button);
+}
+
+/* Draws the open menu under its button, or above it when there is no room. */
+function showIssueMenu(button) {
   const pop = el("issue-menu");
-  pop.innerHTML = issueMenuHTML(menu);
+  pop.innerHTML = issueMenuHTML(ISSUE_MENU);
   pop.hidden = false;
   placeMenu(pop, button);
 }
@@ -383,6 +394,7 @@ function placeMenu(pop, button) {
 /* Applies a menu's pick. A filter's menu stays open, to tick several values. */
 function pickIssueMenu(value) {
   const menu = ISSUE_MENU;
+  if (/^set/.test(menu)) { closeIssueMenu(); pickIssueSet(menu, value, ISSUE_MENU_FOR); return; }
   if (menu === "sort" || menu === "group") {
     ISSUE_SHOW[menu] = value;
     try { localStorage.setItem(ISSUE_VIEW_KEY, JSON.stringify({ sort: ISSUE_SHOW.sort, group: ISSUE_SHOW.group })); } catch { /* storage may be blocked */ }
@@ -459,6 +471,14 @@ async function readIssue(number) {
   else drawIssue();
 }
 
+/* Reads an issue again after a write. A read under way may predate it, so another follows. */
+function rereadIssue(number) {
+  const read = ISSUE_READS.get(number);
+  if (read && read.busy) { read.again = true; return; }
+  if (read) read.at = 0;
+  readIssue(number);
+}
+
 const issueLink = ref => markRefs(extLink(ref.url, `class="pvlink"`, `<span class="mono">#${esc(ref.number)}</span> ${esc(ref.title)}`));
 
 function issueTimelineItem(e) {
@@ -522,21 +542,18 @@ function drawIssue() {
   const near = i ? relatedIssues(i) : [];
   const children = (data && data.children) || [];
   const done = children.filter(c => c.state !== "issue_open").length;
-  writeTexts(el("iv-body"), `<div class="pvconv">
-    <div class="pvtl">
-      <div class="pvit">${pvAvatar((i && i.author) || "?", i && i.bot)}<div class="pvcard desc"><div class="pvcard-h">${head}</div><div class="pvcard-b">${body}</div></div></div>
+  writeTexts(el("iv-tl"), `<div class="pvit">${pvAvatar((i && i.author) || "?", i && i.bot)}<div class="pvcard desc"><div class="pvcard-h">${head}</div><div class="pvcard-b">${body}</div></div></div>
       ${error ? `<div class="pvtlnote">${esc(error)}</div>` : data ? "" : `<div class="pvtlnote">Reading the timeline…</div>`}
-      ${((data && data.timeline) || []).map(issueTimelineItem).join("")}
-    </div>
-    <aside class="pvside">
-      ${section("Pull requests", links(pulls) || `<div class="t-mut">None yet.</div>`)}
+      ${((data && data.timeline) || []).map(issueTimelineItem).join("")}`);
+  drawIssueSay(i);
+  const edit = menu => ` <button class="pvlink" data-issue-menu="${menu}" data-issue-one="${ISSUE_OPEN}" aria-haspopup="true">Edit</button>`;
+  issueWrite(el("iv-side"), `${section("Pull requests", links(pulls) || `<div class="t-mut">None yet.</div>`)}
       ${section("Work", i && issueWork(i.number) && `<div class="pvsr">${issueWorkChip(i.number)} ${esc(cardName(issueWork(i.number)))}</div>`)}
-      ${section("Labels", `<div class="pvchips">${((i && i.labels) || []).map(issueLabel).join("") || `<span class="t-mut">None yet.</span>`}</div>`)}
-      ${section("Milestone", (i && i.milestone && esc(i.milestone)) || `<span class="t-mut">None.</span>`)}
+      ${section(`Labels${edit("setlabel")}`, `<div class="pvchips">${((i && i.labels) || []).map(issueLabel).join("") || `<span class="t-mut">None yet.</span>`}</div>`)}
+      ${section(`Milestone${edit("setmilestone")}`, (i && i.milestone && esc(i.milestone)) || `<span class="t-mut">None.</span>`)}
       ${section("Part of", data && data.parent && links([data.parent]))}
       ${section(`Parts, ${done} of ${children.length} done`, links(children))}
-      ${section("Looks related", near.length && links(near) + `<div class="t-faint">Same type and area.</div>`)}
-    </aside></div>`);
+      ${section("Looks related", near.length && links(near) + `<div class="t-faint">Same type and area.</div>`)}`);
 }
 
 /* --- clicks and keys ---------------------------------------------------- */

@@ -45,6 +45,7 @@ def connection(nodes, cursor=None):
 
 calls, pages, pulls, one = [], [], [], {}
 refuse, is_issue = "", True
+options, text = [], {}
 
 
 def fake(argv, timeout=None, stdin=None):
@@ -54,6 +55,12 @@ def fake(argv, timeout=None, stdin=None):
         if refuse and refuse in sent:
             raise RuntimeError("gh: you may not")
         return json.dumps({"data": {}})
+    if "milestones(" in sent:
+        return json.dumps({"data": {"repository": {
+            "labels": connection([{"id": "L1", "name": "web", "color": "ff0000"}], options.pop(0)),
+            "milestones": {"nodes": [{"id": "M1", "title": "v1"}]}}}})
+    if "node(id: $id)" in sent:
+        return json.dumps({"data": {"node": text}})
     if "{ id }" in sent:
         return json.dumps({"data": {"repository": {"issue": {"id": "I_1"} if is_issue else None}}})
     if "pullRequests(" in sent:
@@ -241,6 +248,36 @@ def refused(write):
     return None
 
 
+
+options[:] = ["MORE", None]
+got = p.options()
+check("labels are read to the last page", len(got["labels"]) == 2 and got["milestones"][0]["title"] == "v1", got)
+p.set_label("1", "web", True)
+check("a label is put on by its id", "addLabelsToLabelable" in calls[-1] and '"labels": ["L1", "L1"]' in calls[-1], calls[-1])
+p.set_label("1", "web", False)
+check("and taken off", "removeLabelsFromLabelable" in calls[-1], calls[-1])
+p.set_milestone("1", "v1")
+check("a milestone is set by its id", '"milestone": "M1"' in calls[-1], calls[-1])
+p.set_milestone("1", None)
+check("and cleared", '"milestone": null' in calls[-1], calls[-1])
+count = len(calls)
+check("a label or milestone the repo lacks is refused unsent",
+      "no label" in (refused(lambda: p.set_label("1", "nope", True)) or "")
+      and "no open milestone" in (refused(lambda: p.set_milestone("1", "nope")) or "") and len(calls) == count)
+
+text.update(id="N1", body="- [ ] a", bodyHTML="", viewerCanUpdate=True, __typename="IssueComment",
+            issue={"number": 1}, repository={"nameWithOwner": "o/r"})
+digest = gh.written(text, "")["digest"]
+refuse = "updateIssueComment"
+check("a task box in a comment is ticked by rewriting it",
+      "may not" in (refused(lambda: p.set_task("1", "N1", 0, True, digest)) or "") and '"body": "- [x] a"' in calls[-1], calls[-1])
+text.update(__typename="Issue", number=1)
+refuse = "updateIssue("
+check("and one in the description",
+      "may not" in (refused(lambda: p.set_task("1", "N1", 0, True, digest)) or "") and "updateIssue(" in calls[-1], calls[-1])
+check("a text of another issue is refused", "not part of #2" in (refused(lambda: p.set_task("2", "N1", 0, True, digest)) or ""))
+check("a text that changed is left alone", p.set_task("1", "N1", 0, True, "0" * 16) is None)
+
 refuse = "closeIssue"
 check("a refused close says why and keeps the row",
       "may not" in (refused(lambda: p.set_state("2", "completed")) or "") and 2 in p._rows)
@@ -326,6 +363,28 @@ print("badreason", write(Writes(), state="closed", reason="spam"))
 print("badstate", write(Writes(), state="gone"))
 print("refused", write(Writes("state"), state="closed", reason="completed", comment="hi"))
 print("lost", write(Writes("comment"), state="closed", reason="completed", comment="hi"))
+
+
+class Edits:
+    def __init__(self):
+        self.did = []
+
+    def __getattr__(self, name):
+        return lambda *args: self.did.append((name, *args))
+
+
+def edit(route, **payload):
+    issues = Edits()
+    try:
+        return ask(route, issues, {"number": "5", **payload})[0], issues.did
+    except server.ActionError as exc:
+        return exc.status, issues.did
+
+
+print("label", edit("_issue_edit", label="web", on=False))
+print("milestone", edit("_issue_edit", milestone="v1"), edit("_issue_edit", milestone=None))
+print("badedit", edit("_issue_edit"), edit("_issue_edit", label="web"), edit("_issue_edit", milestone=3))
+print("comment", edit("_issue_comment", body="hi"), edit("_issue_comment", body=" "))
 print("down", ask("_issues", down, {"state": ["closed"]})[0], ask("_issue", down, {"number": ["12"]})[0])
 PYSRC
 )
@@ -348,6 +407,15 @@ echo "$out" | contains "^refused (502, 'GitHub did not close #5: no', \[('5', 'c
     pass "a close that failed posts no comment" || fail "refused: $out"
 echo "$out" | contains "^lost ((200, .*#5 is closed, but the comment was not posted: no" &&
     pass "a comment lost after the close is told" || fail "lost: $out"
+
+echo "$out" | contains -xF "label (200, [('set_label', '5', 'web', False)])" &&
+    pass "a label is changed by its name" || fail "label: $out"
+echo "$out" | contains -xF "milestone (200, [('set_milestone', '5', 'v1')]) (200, [('set_milestone', '5', None)])" &&
+    pass "a milestone is set or cleared" || fail "milestone: $out"
+echo "$out" | contains -xF "badedit (400, []) (400, []) (400, [])" &&
+    pass "an edit that names nothing to change is refused" || fail "badedit: $out"
+echo "$out" | contains -xF "comment (200, [('comment', '5', 'hi')]) (400, [])" &&
+    pass "a comment is posted, an empty one refused" || fail "comment: $out"
 
 echo
 echo "== the work card =="

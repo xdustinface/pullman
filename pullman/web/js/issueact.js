@@ -16,6 +16,14 @@ const ISSUE_CARDS_MAX = 20;
 // A close with a comment is two lookups and two writes, each with the server's 30 seconds.
 const ISSUE_WRITE_TIMEOUT_MS = 130000;
 
+// The labels and milestones an issue can get, or why they could not be read.
+let ISSUE_OPTIONS = { labels: [], milestones: [], at: 0, error: null };
+const ISSUE_OPTIONS_MS = 300000;
+// More at once would make a report nobody reads.
+const ISSUE_CHECK_MAX = 50;
+// Issues with a comment on its way to GitHub, so a second press sends nothing.
+const ISSUE_SAYING = new Set();
+
 const manyIssues = n => `${n} issue${n === 1 ? "" : "s"}`;
 
 /* The work card made from issue `number`, or null. */
@@ -53,7 +61,8 @@ function issueBulkHTML() {
   return issueBox(`data-issue-boxes=""`, allPicked(issuesShown()), "Select every issue shown")
     + `<b>${ISSUE_PICKED.size} selected</b>`
     + (ISSUE_SHOW.state === "closed" ? act("reopen", "Reopen")
-      : act("work", "Add to Work", " go") + act("start", "Start now") + act("close", "Close…", " stop"))
+      : act("work", "Add to Work", " go") + act("start", "Start now") + act("check", "Check with Claude") + act("close", "Close…", " stop"))
+    + `<span class="ibtns">${issueMenuButton("setlabel", "Label")}${issueMenuButton("setmilestone", "Milestone")}</span>`
     + `<span class="sp"></span><button class="pvlink" data-issue-act="copy">Copy as a list</button>`
     + `<button class="pvlink" data-issue-act="none">Clear selection <span class="mono">esc</span></button>`;
 }
@@ -65,7 +74,7 @@ function issueActsHTML(i) {
   const card = issueWork(i.number);
   const lead = i.pull ? issuePull(i.pull, "rbtn go", `Open #${esc(i.pull.number)}`)
     : card && card.session ? `<button class="rbtn go" data-issue-session="${esc(card.id)}">Open its session</button>`
-    : act("start", "Start work", " go") + (card ? "" : act("work", "Add to Work"));
+    : act("start", "Start work", " go") + (card ? "" : act("work", "Add to Work") + act("check", "Check with Claude"));
   return lead + act("close", "Close…", " stop");
 }
 
@@ -95,14 +104,14 @@ function closeIssueAsk() {
 const issueAskActs = (note, ok, cls) => `<div class="composeacts"><span class="t-faint">${note}</span><span class="sp"></span>
   <button type="button" class="rbtn" data-issue-act="cancel">Cancel</button><button type="submit" class="rbtn ${cls}" id="issue-ask-ok">${ok}</button></div>`;
 
-function askCloseIssues(numbers) {
+function askCloseIssues(numbers, comment = "") {
   const one = numbers.length === 1;
   const busy = numbers.filter(n => issueStand(issueByNumber(n) || issueData()) !== "free");
   openIssueAsk({ kind: "close", numbers }, `<div class="composehead">Close ${manyIssues(numbers.length)}?</div>${issueNames(numbers)}
     ${busy.length ? `<div class="composenote t-warn">${busy.length === 1 ? `#${busy[0]} already has` : `${busy.length} of these already have`} a work card or a pull request. Closing the issue leaves that as it is.</div>` : ""}
     <div class="ireason">${issueChoice("reason", "completed", "Completed", "The work is done.", { on: true })}
       ${issueChoice("reason", "not_planned", "Not planned", "It will not be done, or no longer applies.")}</div>
-    <textarea name="comment" placeholder="Add a comment to ${one ? "it" : "each"} (optional)"></textarea>
+    <textarea name="comment" placeholder="Add a comment to ${one ? "it" : "each"} (optional)">${esc(comment)}</textarea>
     ${issueAskActs(`This closes ${one ? "it" : "them"} on GitHub. You can reopen ${one ? "it" : "them"} later.`, `Close ${manyIssues(numbers.length)}`, "stop")}`);
 }
 
@@ -211,6 +220,8 @@ async function setIssuesState(numbers, state, reason, comment) {
     number => issueSend("/api/issue/state", { number: String(number), state, reason, comment }))
     .finally(() => holdIssues(numbers, false));
   const changed = done.map(([number]) => number);
+  // What was written under the issue went out with the close.
+  for (const [n, body] of done) if (!body.warning && comment && comment === reviewDraft(`new:${n}`)) keepReviewDraft(`new:${n}`, "");
   const held = closing ? ISSUES : ISSUES_CLOSED;
   held.rows = held.rows.filter(i => !changed.includes(i.number));
   // Read again when next shown, with the issues just closed at the top.
@@ -279,6 +290,13 @@ function fixtureIssueSend(route, payload) {
     f[from] = f[from].filter(i => i !== row);
     if (row) f[to] = [{ ...row, state: payload.state === "open" ? "issue_open" : payload.reason === "completed" ? "issue_completed" : "issue_skipped", closed: now() }, ...f[to]];
     Object.assign(f, { total: f.issues.length, closed: f.closed_issues.length });
+  } else if (route === "/api/issue/edit") {
+    const row = f.issues.concat(f.closed_issues).find(i => String(i.number) === payload.number);
+    if ("label" in payload) row.labels = row.labels.filter(l => l.name !== payload.label).concat(payload.on ? FIXTURE_STATE.issue_options.labels.filter(l => l.name === payload.label) : []);
+    else row.milestone = payload.milestone;
+  } else if (route === "/api/issue/comment") {
+    const details = FIXTURE_STATE.issue_details, held = details[payload.number] || {};
+    details[payload.number] = { ...held, timeline: (held.timeline || []).concat({ kind: "comment", ...myComment(payload.body) }) };
   } else if (payload.action === "remove") STATE.todos = STATE.todos.filter(t => t.id !== payload.id);
   else if (payload.action === "start") {
     const session = `rocket-pr-${payload.id}-work`;
@@ -290,6 +308,153 @@ function fixtureIssueSend(route, payload) {
     return { ok: true, [payload.start ? "session" : "added"]: payload.start ? `rocket-pr-${id}-work` : id };
   }
   return { ok: true };
+}
+
+/* --- labels and milestones ---------------------------------------------- */
+
+/* Reads what the open menu offers, then draws it again under `button`. */
+async function readIssueOptions(button) {
+  if (ISSUE_OPTIONS.at && !ISSUE_OPTIONS.error && Date.now() - ISSUE_OPTIONS.at < ISSUE_OPTIONS_MS) return;
+  const menu = ISSUE_MENU;
+  try {
+    let body = FIXTURE && FIXTURE_STATE.issue_options;
+    if (!body) {
+      const res = await fetchWithin("/api/issue/options", { cache: "no-store" }, ISSUE_WRITE_TIMEOUT_MS);
+      body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `status ${res.status}`);
+    }
+    ISSUE_OPTIONS = { labels: body.labels, milestones: body.milestones, at: Date.now(), error: null };
+  } catch (err) {
+    ISSUE_OPTIONS = { ...ISSUE_OPTIONS, at: Date.now(), error: String(err.message || err) };
+  }
+  if (ISSUE_MENU === menu) showIssueMenu(button);
+}
+
+const issuesFor = numbers => numbers.map(n => issueByNumber(n) || (String(n) === ISSUE_OPEN && issueData())).filter(Boolean);
+const hasLabel = (i, name) => i.labels.some(l => l.name === name);
+
+/* The menu that changes the issues in `ISSUE_MENU_FOR`. A tick means all of them have it. */
+function issueSetMenuHTML(menu, item) {
+  const { labels, milestones, at, error } = ISSUE_OPTIONS;
+  const list = issuesFor(ISSUE_MENU_FOR);
+  if (!at) return `<div class="empty">Reading from GitHub…</div>`;
+  if (error) return `<div class="empty">${esc(error)}</div>`;
+  if (menu === "setlabel") {
+    return labels.map(l => item(l.name, issueLabel(l), null, list.every(i => hasLabel(i, l.name)))).join("")
+      || `<div class="empty">This repo has no labels.</div>`;
+  }
+  return milestones.map(m => item(m, esc(m), null, list.every(i => i.milestone === m))).join("")
+    + (list.some(i => i.milestone) ? item("", "No milestone", null, false) : milestones.length ? "" : `<div class="empty">This repo has no open milestones.</div>`);
+}
+
+/* Applies a pick from that menu. A label all of them have comes off, else it goes on the rest. */
+function pickIssueSet(menu, value, numbers) {
+  const list = issuesFor(numbers);
+  if (menu === "setlabel") {
+    const on = !list.every(i => hasLabel(i, value));
+    editIssues(list.filter(i => hasLabel(i, value) !== on).map(i => ({ number: i.number, label: value, on })), true);
+    return;
+  }
+  editIssues(list.filter(i => (i.milestone || "") !== value).map(i => ({ number: i.number, milestone: value || null })), true);
+}
+
+/* Makes each change on GitHub and shows it at once. `undoable` offers to put things back. */
+async function editIssues(edits, undoable) {
+  if (!edits.length) return;
+  const back = new Map(edits.map(e => [e, "label" in e ? { ...e, on: !e.on } : { ...e, milestone: issuesFor([e.number])[0].milestone || null }]));
+  const { done, failed } = await issueEach(edits, "Changing", e => issueSend("/api/issue/edit", { ...e, number: String(e.number) }));
+  for (const [e] of done) {
+    const row = issueByNumber(e.number);
+    if (row && "label" in e) {
+      const color = (ISSUE_OPTIONS.labels.find(l => l.name === e.label) || {}).color || "";
+      row.labels = row.labels.filter(l => l.name !== e.label).concat(e.on ? [{ name: e.label, color }] : []);
+    } else if (row) row.milestone = e.milestone;
+  }
+  renderIssues();
+  loadIssues();
+  if (ISSUE_OPEN && done.some(([e]) => String(e.number) === ISSUE_OPEN)) rereadIssue(ISSUE_OPEN);
+  const what = done.length === 1 ? `#${done[0][0].number}` : manyIssues(done.length);
+  const first = done.length && done[0][0];
+  const said = !first ? "" : "label" in first ? (first.on ? `Labelled ${what} ${first.label}` : `Took ${first.label} off ${what}`)
+    : first.milestone ? `Put ${what} in ${first.milestone}` : `Took ${what} out of the milestone`;
+  toast([said, failed[0]].filter(Boolean).join(". "), undoable && first ? () => editIssues(done.map(([e]) => back.get(e)), false) : null, failed.length > 0);
+}
+
+/* --- comments and task boxes -------------------------------------------- */
+
+/* The box under the opened issue. Drawn once per issue and state, so a read of the issue
+   never takes the caret out of it. */
+function drawIssueSay(i) {
+  const host = el("iv-say"), key = i ? `${ISSUE_OPEN} ${issueOpenState(i)}` : "";
+  if (host.dataset.drawn === key) return;
+  host.dataset.drawn = key;
+  host.innerHTML = i ? reviewCommentBox(ISSUE_OPEN, (issueOpenState(i)
+    ? `<button class="rbtn" data-issue-act="closewith" data-issue-one="${ISSUE_OPEN}">Close with comment…</button>` : "")
+    + `<button class="rbtn go" data-issue-act="comment">Comment</button>`) : "";
+}
+
+async function postIssueComment(number) {
+  const key = `new:${number}`, body = draftText(key);
+  if (body == null || ISSUE_SAYING.has(number)) return;
+  ISSUE_SAYING.add(number);
+  const box = () => (ISSUE_OPEN === number ? el("iv-say").querySelector("textarea") : null);
+  if (box()) box().disabled = true;
+  let failed = null;
+  try { await issueSend("/api/issue/comment", { number, body }); }
+  catch (err) { failed = String(err.message || err); }
+  ISSUE_SAYING.delete(number);
+  if (!failed) {
+    keepReviewDraft(key, "");
+    if (box()) box().value = "";
+    const data = (ISSUE_READS.get(number) || {}).data;
+    if (data && !FIXTURE) data.timeline.push({ kind: "comment", ...myComment(body) });
+    if (ISSUE_OPEN === number) drawIssue();
+  }
+  if (box()) box().disabled = false;
+  if (failed) toast(failed, null, true);
+  // After a failure too, since a write that timed out may have landed.
+  rereadIssue(number);
+}
+
+/* Where a task box of the open issue is read, written and drawn. */
+function issueTaskHome() {
+  const number = ISSUE_OPEN;
+  return {
+    route: "/api/issue/task",
+    name: { number },
+    data: () => (ISSUE_READS.get(number) || {}).data,
+    done(failed) {
+      if (ISSUE_OPEN === number) drawIssue();
+      if (failed || (ISSUE_READS.get(number) || {}).busy) rereadIssue(number);
+    },
+  };
+}
+
+/* --- checking with Claude ----------------------------------------------- */
+
+/* Starts a session that says which issues still apply. It changes nothing itself. */
+async function checkIssues(numbers) {
+  if (numbers.length > ISSUE_CHECK_MAX) { toast(`Claude can check at most ${ISSUE_CHECK_MAX} at a time`, null, true); return; }
+  const list = issuesFor(numbers), one = list.length === 1;
+  const prompt = `Check whether ${one ? "this issue still applies" : "these issues still apply"} to the code on \`${STATE.project.trunk || "main"}\`:\n`
+    + `${list.map(i => `- #${i.number} ${i.title.replace(/\s+/g, " ")}`).join("\n")}\n\n`
+    + "This is a check only. Change no code, and do not close, label or comment on anything.\n\n"
+    + "Read each one with its comments (`gh issue view <number> --comments`), then look at the code and the merged pull requests. "
+    + "Say for each whether it still applies, is done already or no longer makes sense, with the file, commit or pull request that shows it. "
+    + "Say so when you cannot tell.\n\n"
+    + "End with two lines of numbers to close, one for completed and one for not planned, such as `#12 #34`. "
+    + "Pasted into the search of the board's Issues tab, such a line finds those issues.";
+  toast(`Starting a check of ${manyIssues(list.length)}…`);
+  try {
+    const body = await issueSend("/api/todo", { action: "add", start: true, plain: true, prompt,
+      title: one ? `Check #${list[0].number}: ${list[0].text}` : `Check ${manyIssues(list.length)}` });
+    noteSessionView(body.session, body);
+    pickIssues(numbers, false);
+    ETAG = null;
+    await poll();
+    render(true);
+    toast(`Claude is checking ${one ? `#${list[0].number}` : manyIssues(list.length)}`, () => openWorkSession(body.session), false, "Open it");
+  } catch (err) { toast(String(err.message || err), null, true); }
 }
 
 /* Copies issues as a Markdown list of links. */
@@ -324,7 +489,10 @@ function issueActClick(ev) {
     if (kind === "cancel") closeIssueAsk();
     else if (kind === "none") pickIssues(numbers, false);
     else if (kind === "copy") copyIssues(numbers);
+    else if (kind === "comment") postIssueComment(ISSUE_OPEN);
     else if (numbers.some(n => ISSUE_BUSY.has(n))) toast("Still sending the last change…");
+    else if (kind === "check") checkIssues(numbers);
+    else if (kind === "closewith") askCloseIssues(numbers, reviewDraft(`new:${one}`));
     else if (kind === "close") askCloseIssues(numbers);
     else if (kind === "reopen") setIssuesState(numbers, "open");
     else askWorkIssues(numbers, kind === "start");
@@ -332,6 +500,8 @@ function issueActClick(ev) {
   return true;
 }
 
+el("iv-body").addEventListener("input", reviewInput);
+el("iv-body").addEventListener("change", ev => taskChange(ev, issueTaskHome()));
 el("issue-form").addEventListener("submit", ev => { ev.preventDefault(); sendIssueAsk(); });
 el("issue-form").addEventListener("change", ev => {
   if (ev.target.name === "cards") issueAskChanged(ev.target.value === "each");

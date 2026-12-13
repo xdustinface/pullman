@@ -70,6 +70,10 @@ ROUTE_FEATURES = {
     "/api/issues": "github",
     "/api/issue": "github",
     "/api/issue/state": "github",
+    "/api/issue/options": "github",
+    "/api/issue/edit": "github",
+    "/api/issue/comment": "github",
+    "/api/issue/task": "github",
     "/api/pr/self-review": "github",
     "/api/pr/ready": "github",
 }

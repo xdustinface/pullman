@@ -200,6 +200,32 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   closeIssueAsk();
   ISSUES.rows = ROWS.map(issueRow);
 
+  // Labels, milestones and the check.
+  posts.length = 0; answer = () => ({ ok: true });
+  reply = url => (url === "/api/issue/options" ? { ok: true, labels: [{ name: "bug", color: "d73a4a" }, { name: "web", color: "ff0000" }], milestones: ["v2"] }
+    : { version: "4", reading: false, complete: true, total: 4, closed: 7, error: null });
+  pickIssues([...ISSUE_PICKED], false);
+  tick(11); tick(13); click("issue-menu", "setlabel");
+  check("the label menu reads what the repo has", el("issue-menu").innerHTML.includes("Reading"));
+  await drain();
+  check("and offers it", el("issue-menu").innerHTML.includes('data-issue-pick="web"'));
+  click("issue-pick", "bug"); await drain();
+  check("a label goes only on the issues without it", JSON.stringify(posts.map(p => p[1])) === JSON.stringify([{ number: "11", label: "bug", on: true }])
+    && hasLabel(issueByNumber(11), "bug"), JSON.stringify(posts));
+  posts.length = 0; undoFn(); await drain();
+  check("Undo takes it off just that one", posts.length === 1 && posts[0][1].number === "11" && posts[0][1].on === false && hasLabel(issueByNumber(13), "bug"));
+  posts.length = 0; click("issue-menu", "setmilestone"); click("issue-pick", "v2"); await drain();
+  check("a milestone is set on each", posts.map(p => p[1].milestone).join() === "v2,v2" && issueByNumber(13).milestone === "v2");
+  posts.length = 0; undoFn(); await drain();
+  check("and Undo restores what each had", posts.map(p => p[1].milestone).join() === "," && issueByNumber(13).milestone === null, JSON.stringify(posts));
+  STATE.project.trunk = "main"; posts.length = 0; answer = () => ({ ok: true, session: "s9" });
+  click("issue-act", "check"); await drain();
+  check("a check starts a session that only reports, outside Work's issues", posts.length === 1 && posts[0][1].start && posts[0][1].plain
+    && !posts[0][1].issues && posts[0][1].prompt.includes("- #13") && posts[0][1].prompt.includes("do not close"), JSON.stringify(posts));
+  el("iq").value = "#11, #14"; renderIssues();
+  check("a list of numbers in the search finds each", shown() === "11 14", shown());
+  el("iq").value = ""; renderIssues();
+
   STATE.todos = [{ id: "c1", prompt: "p", title: "Date card", issues: [14], session: "s1", running: true }];
   issueWorkChanged();
   check("an issue with a card shows as in Work", issueStand(issueByNumber(14)) === "work" && list().includes('data-issue-session="c1"'));
@@ -226,7 +252,6 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   check("starting its issues starts that card once", JSON.stringify(posts.map(p => p[1])) === JSON.stringify([{ action: "start", id: "c2" }])
     && !ticked() && toastText() === "Started one session", JSON.stringify(posts));
   STATE.todos = []; issueWorkChanged();
-  fetch = realFetch;
   ISSUE_AT = 12;
 
   const full = { ...ROWS[1], description: { id: "I", html: "<p>Body</p>", digest: "d" }, parent: null, avatars: {},
@@ -238,18 +263,32 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   press("Enter");
   check("Enter opens the issue over the list", !el("issueview").hidden && ISSUE_OPEN === "12" && location.hash === "#issue=12", location.hash);
   await settle();
-  const body = el("iv-body").innerHTML;
+  const body = el("iv-tl").innerHTML + el("iv-side").innerHTML;
   check("the view draws the description and the timeline",
     ["Body", "Said", "closed this as not planned", "added"].every(t => body.includes(t)), body);
   check("the bar offers the pull request", el("iv-acts").innerHTML.includes("Open #90"));
   check("other issues of the same type and area are named", body.includes("Looks related") && body.includes("date picker"));
+  // A comment, from the box under the issue.
+  const sayBox = { value: "", disabled: false };
+  el("iv-say").querySelector = () => sayBox;
+  posts.length = 0; answer = () => ({ error: "GitHub did not post the comment: no" });
+  sayBox.value = "Hello"; reviewInput({ target: { dataset: { pvrDraft: "new:12" }, value: "Hello" } });
+  await postIssueComment("12");
+  check("a refused comment keeps its text", sayBox.value === "Hello" && reviewDraft("new:12") === "Hello" && !sayBox.disabled && toastText().includes("did not post"));
+  answer = () => ({ ok: true });
+  await drain(); await postIssueComment("12");
+  check("a posted one shows at once and empties the box", posts.length === 2 && posts[1][0] === "/api/issue/comment" && posts[1][1].body === "Hello"
+    && sayBox.value === "" && reviewDraft("new:12") === "" && el("iv-tl").innerHTML.includes("Hello"));
+  await drain();
+  const home = issueTaskHome();
+  check("a task box is written through the issue's own route", home.route === "/api/issue/task" && home.name.number === "12" && convTexts(home.data()).some(t => t.id === "C"));
   const reads = asked.length;
   readIssue("12");
   check("an issue just read is not read again", asked.length === reads);
   reply = () => ({ error: "GitHub did not return issue #13" });
   press("j"); await settle();
   check("j steps to the next issue", ISSUE_OPEN === "13", ISSUE_OPEN);
-  check("an issue that cannot be read says so", el("iv-body").innerHTML.includes("GitHub did not return issue #13"));
+  check("an issue that cannot be read says so", el("iv-tl").innerHTML.includes("GitHub did not return issue #13"));
   closeInnermostView();
   check("closing lands back on the list", el("issueview").hidden && location.hash === "#issues", location.hash);
   reply = url => (url === "/api/issue/state" ? { ok: true }

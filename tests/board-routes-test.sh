@@ -25,7 +25,7 @@ WANT = {
         "/", "/project.css", "/board-theme.js", "/api/sessions", "/api/workflow", "/api/review", "/api/backlog",
         "/api/pr-detail", "/api/pr-commits", "/api/pr-opening", "/api/pr-conversation", "/api/pr-files", "/api/devices", "/api/adb-pair", "/api/term",
         "/api/term/history", "/api/state", "/api/history", "/api/refs", "/api/ref", "/api/search", "/api/closed",
-        "/api/issues", "/api/issue",
+        "/api/issues", "/api/issue", "/api/issue/options",
         "/api/mentionable", "/api/clipboard/files", "/api/healthz", "/api/agent",
     },
     "POST_ROUTES": {
@@ -34,7 +34,7 @@ WANT = {
         "/api/adb-pair", "/api/settings", "/api/session", "/api/ask", "/api/coordinator",
         "/api/term/input", "/api/term/note", "/api/term/resize", "/api/term/paste",
         "/api/gate", "/api/refresh", "/api/clipboard", "/api/reveal", "/api/pr/open-editor",
-        "/api/pr/self-review", "/api/pr/ready", "/api/pr/viewed", "/api/issue/state", "/api/pr/task", "/api/pr/rerun", "/api/pr/comment", "/api/pr/reply",
+        "/api/pr/self-review", "/api/pr/ready", "/api/pr/viewed", "/api/issue/state", "/api/issue/edit", "/api/issue/comment", "/api/issue/task", "/api/pr/task", "/api/pr/rerun", "/api/pr/comment", "/api/pr/reply",
         "/api/pr/resolve", "/api/pr/line-comment", "/api/pr/review", "/api/agent", "/api/restart",
     },
     "RAW_POST_ROUTES": {"/api/drop"},
