@@ -1686,7 +1686,9 @@ div.agworkh:hover { background: none; }
 #pv-checks-list .cklist { margin: 0; }
 #pv-checks-list .ckrow { font-size: 12.5px; padding: 6px 10px; }
 .card .foot .chip { font-size: 9.5px; }
-.bucket.stale .card .foot { display: none; }
+/* A stale card's footer holds only its Hand over button. */
+.bucket.stale .card .foot:not(:has(.handbtn)),
+.bucket.stale .card .foot > :not(.handbtn) { display: none; }
 .card a.open { text-decoration: none; }
 
 /* ---- attention ---- */
