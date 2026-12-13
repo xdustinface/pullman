@@ -23,7 +23,7 @@ Every event is one JSON object with the same envelope:
 | `turn.start` | `turn` | The agent started working on a prompt. |
 | `turn.end` | `turn`, `status`, `error`?, `backfill`? | The turn ended: `completed`, `interrupted` or `failed`. |
 | `message.delta` | `turn`, `item`, `text` | A piece of a message still being written. |
-| `message` | `turn`, `item`, `role`, `text`, `phase`?, `backfill`? | A whole message. `role` is `user` or `assistant`. Codex marks assistant messages `commentary` or `final_answer` in `phase`. |
+| `message` | `turn`, `item`, `role`, `text`, `phase`?, `origin`?, `backfill`? | A whole message. `role` is `user` or `assistant`. Codex marks assistant messages `commentary` or `final_answer` in `phase`. `origin` is `task` on a user message the agent wrote itself when a background task ended or reported, and `text` is then the task's summary. |
 | `tool.start` | `turn`, `item`, `kind`, `title`, `parent`?, details | The agent started a tool call. |
 | `tool.output` | `turn`, `item`, `text`, `parent`? | Output the tool printed so far. |
 | `tool.end` | `turn`, `item`, `kind`, `title`, `status`, `parent`?, `output`?, details, `backfill`? | The tool call ended: `completed`, `failed` or `declined`. |
@@ -193,6 +193,7 @@ The host writes the event log itself and serves `agents/<session>.sock` in the s
 | `system/init` | `turn.start`, since Claude sends it as each turn begins. Its `uuid` is the turn's id. The first is checked for `capabilities`. Its `skills` and `slash_commands` give each entry of `skills` its `kind`. |
 | `system/commands_changed` | `skills`, from its `commands` |
 | a replayed `user` message (`isReplay`) | `message` with role `user` |
+| `system/task_notification` | `message` with role `user` and `origin` `task`, from its `summary`. Claude sends it before the turn it starts for the task, and replays no prompt for that turn, so the message is logged in that turn once its first other message arrives. In a transcript the same notice is a `<task-notification>` user entry, whose `summary` and any `event` become the text. |
 | `stream_event` text deltas | `message.delta`, with the item `<message id>:<block index>` |
 | `assistant` text blocks | `message` with role `assistant` |
 | `assistant` `tool_use` blocks, `user` `tool_result` blocks | `tool.start`, `tool.end` (`declined` when the person refused it) |
@@ -217,6 +218,7 @@ The control protocol is not documented as public. The first `system/init` lists 
 - `ask.ndjson`: a question answered.
 - `interrupt.ndjson`: `set_model`, `set_permission_mode`, a message queued while a turn runs, an interrupt, and the queued message running next.
 - `resume.ndjson`: resuming the conversation from `turn.ndjson` for one more turn.
+- `wake.ndjson`: a command run in the background, and the turn Claude starts by itself when it ends, recorded from Claude Code 2.1.346.
 - `background.ndjson`: a command approved and then moved to the background while it runs, recorded from Claude Code 2.1.346.
 - `subagent.ndjson`: a subagent that reads a file, edits it and writes another, each edit approved, then a command in the conversation itself.
 - `skills.ndjson`: two turns, with a project skill added between them, which Claude reports in `system/commands_changed` during the second. The commands are replaced by a few of each kind.

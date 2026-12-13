@@ -109,7 +109,7 @@ function agentFold(events, sent) {
       it.text += ev.text;
       it.live = true;
     } else if (ev.type === "message" && t && ev.role === "user") {
-      const it = Object.assign({ t: "user", id: ev.item, at: ev.at }, agentSent(ev.text));
+      const it = Object.assign({ t: "user", id: ev.item, at: ev.at }, agentSentBy(ev));
       // The first words of a turn are its prompt. Any later ones steered it.
       if (!t.prompt && !t.items.length) t.prompt = it;
       else t.items.push(Object.assign(it, { steer: true }));
@@ -177,6 +177,9 @@ function agentSent(text) {
   const name = /\b(?:from-name|teammate_id)="([^"]*)"/.exec(found[0][2]);
   return { text: found.map(f => f[3].trim()).join("\n\n"), from: (name && name[1]) || "Another session" };
 }
+
+/* A user message as `agentSent` reads it. A background task's notice names that as its sender. */
+const agentSentBy = ev => (ev.origin === "task" ? { text: String(ev.text || ""), from: "Background task", task: true } : agentSent(ev.text));
 
 const agentPending = m => m.order.map(id => m.reqs[id]).filter(r => r.decision === undefined);
 const agentCurrent = m => m.turns[m.turns.length - 1] || null;
@@ -390,10 +393,10 @@ function agentUserRow(it, t, spec) {
   const long = it.text.length > AGENT_SENT_MAX || it.text.split("\n").length > AGENT_SENT_LINES;
   const key = `${t.id}:m:${it.id}`;
   const all = !long || agentOpen(key, false);
-  const from = [it.from ? `<b>${esc(it.from)}</b><span>another session</span>` : "",
+  const from = [it.from ? `<b>${esc(it.from)}</b>${it.task ? "" : "<span>another session</span>"}` : "",
     it.steer ? `<span>${spec === AGENT_SPECS.codex ? "steered the running turn" : "sent while it worked"}</span>` : ""].join("");
   const more = long ? `<button class="more" data-agact="fold" data-key="${esc(key)}" data-open="${all ? 1 : 0}">${all ? "Show less" : "Show all"}</button>` : "";
-  return agentRow(`user${it.from ? " peer" : ""}`, it.from ? "Session" : "You", it.at,
+  return agentRow(`user${it.from ? " peer" : ""}`, it.task ? "Task" : it.from ? "Session" : "You", it.at,
     `<div class="um${it.steer ? " steer" : ""}">${from ? `<div class="from">${from}</div>` : ""}`
     + `<div class="txt${all ? "" : " clamp"}">${body}</div>${more}</div>`);
 }
@@ -572,7 +575,8 @@ function agentTurnSpend(t) {
    its file name, which is what tells one prompt from another. An open turn links each path
    whole, as the rail does. */
 function agentTurnAsk(t, spec, open) {
-  if (!t.prompt) return `<span class="t-faint">No prompt recorded.</span>`;
+  // A turn Claude starts for a background task it reported nothing about has no prompt.
+  if (!t.prompt) return `<span class="t-faint">${esc(spec.name)} started this turn on its own.</span>`;
   const [skill, rest] = agentSkill(t.prompt.text, spec);
   let at = 0, text = "";
   for (const { start, end } of open ? [] : findPaths(rest)) {
@@ -1352,10 +1356,10 @@ function agentRenderSkills() {
 }
 
 /* The messages typed into this session, oldest first, with the ones still queued last.
-   A message another session sent in is left out, and a repeat follows only a different one. */
+   A message another session or a background task sent in is left out, and a repeat follows only a different one. */
 function agentSentTexts(v) {
   const typed = v.events.filter(ev => ev.type === "message" && ev.role === "user")
-    .map(ev => agentSent(ev.text)).filter(m => !m.from).map(m => m.text);
+    .map(agentSentBy).filter(m => !m.from).map(m => m.text);
   return typed.concat(v.queued).filter((t, i, all) => t !== all[i - 1]);
 }
 

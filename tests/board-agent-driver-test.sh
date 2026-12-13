@@ -620,6 +620,19 @@ if controls("background_tasks") != [{"subtype": "background_tasks"}] or of(drive
 driver.stop()
 print("ok")'
 
+probe "a turn Claude starts for a background task that ended takes the notice of the task as its prompt" '
+driver = ClaudeDriver("rocket-cl-12", **fake("wake"))
+driver.open(WORK)
+driver.send("Run it in the background.")
+wait_for(driver, "the turn the task started", lambda e: e["type"] == "turn.end" and len(of(driver, "turn.end")) == 2)
+turns = [e["turn"] for e in of(driver, "turn.start")]
+said = [(turns.index(e["turn"]), e["role"], e.get("origin"), e["text"]) for e in of(driver, "message")]
+if said[0][:3] != (0, "user", None) or said[-2:] != [
+    (1, "user", "task", "Background command \"Sleep 4 seconds then echo done\" completed (exit code 0)"), (1, "assistant", None, "seen")]:
+    raise SystemExit("said " + repr(said))
+driver.stop()
+print("ok")'
+
 probe "an option of a question carries its description, and leaves it out when there is none" '
 if agent_driver.question_option({"label": "A", "description": "why"}) != {"label": "A", "description": "why"}:
     raise SystemExit("described " + repr(agent_driver.question_option({"label": "A", "description": "why"})))
@@ -771,12 +784,19 @@ last = max(e["seq"] for e in driver.history() if e.get("backfill"))
 if any(e["seq"] < last for e in driver.history() if e["type"] == "message" and not e.get("backfill")):
     raise SystemExit("the live turn came before the backfill")
 driver.stop()
-records += [said("user", "And a third", uuid="u-4", promptId="p-4"), {"type": "assistant", "message": {"id": "msg_4", "content": [{"type": "text", "text": "Third."}]}}]
+woke = "<task-notification>\n<task-id>b1</task-id>\n<summary>Monitor event: &quot;push &amp; gate&quot;</summary>\n<event>PUSH-EXIT=0\n</event>\n</task-notification>"
+records += [said("user", "And a third", uuid="u-4", promptId="p-4"), {"type": "assistant", "message": {"id": "msg_4", "content": [{"type": "text", "text": "Third."}]}},
+            said("user", woke, uuid="u-5"), {"type": "assistant", "message": {"id": "msg_5", "content": [{"type": "text", "text": "Pushed."}]}}]
 transcript(cid, records)
 again = ClaudeDriver("rocket-cl-20", **fake("resume"))
 again.open(WORK, conversation=cid)
-if filled(again) != want + [("message", "p-4", "u-4", "And a third"), ("message", "p-4", "msg_4:0", "Third."), ("turn.end", "p-4", None, "completed"), ("usage", None, None, None)]:
+if filled(again) != want + [("message", "p-4", "u-4", "And a third"), ("message", "p-4", "msg_4:0", "Third."), ("turn.end", "p-4", None, "completed"),
+                            ("message", "u-5", "u-5", "Monitor event: \"push & gate\": `PUSH-EXIT=0`"), ("message", "u-5", "msg_5:0", "Pushed."),
+                            ("turn.end", "u-5", None, "completed"), ("usage", None, None, None)]:
     raise SystemExit("backfilled again " + repr(filled(again)[len(want):]))
+# Only the background task notice says where it came from.
+if [e.get("origin") for e in of(again, "message") if e["role"] == "user" and e.get("backfill")] != [None, None, None, "task"]:
+    raise SystemExit("origins " + repr(of(again, "message")))
 again.stop()
 print("ok")'
 

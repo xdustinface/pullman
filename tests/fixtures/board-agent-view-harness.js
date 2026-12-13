@@ -342,6 +342,24 @@ agentEvents([
 check("a turn of your own after a rest says how long the session waited for you",
   /class="tbody"><div class="agrow aside gap you"><span class="at"><\/span><span class="rail"><\/span><div class="body">Waited 5m for you<\/div><\/div><\/div>/.test(open()), open());
 
+// --- turns a background task started --------------------------------------------
+SEQ = 0;
+v = mount("claude", [
+  E("turn.start", { turn: "k", at: 8000 }),
+  E("message", { turn: "k", item: "uk", role: "user", text: "Monitor event: \"push\": `PUSH-EXIT=0`", origin: "task", at: 8000 }),
+  said("k", "rk", "Pushed.", 8004), E("turn.end", { turn: "k", status: "completed", at: 8004 }),
+  E("turn.start", { turn: "q", at: 8900 }), said("q", "rq", "Noted.", 8901), E("turn.end", { turn: "q", status: "completed", at: 8901 }),
+  E("turn.start", { turn: "z", at: 9000 }), E("message", { turn: "z", item: "uz", role: "user", text: "Go on", at: 9000 }),
+  E("message", { turn: "z", item: "uz2", role: "user", text: "Agent \"<scan>\" completed", origin: "task", at: 9010 }),
+  E("state", { state: "working" })]);
+check("a turn a background task started names the task's notice as its prompt",
+  past().includes('<span class="ask">Background task: Monitor event: &quot;push&quot;: <code>PUSH-EXIT=0</code></span>'), past());
+check("a turn started with no notice says the agent started it", text(past()).includes("Claude started this turn on its own."), past());
+check("a notice that arrives during a turn shows as the task's own row",
+  /class="agrow user peer"><span class="at"><span><b>Task<\/b>/.test(open())
+  && open().includes('<div class="from"><b>Background task</b><span>sent while it worked</span></div><div class="txt">Agent &quot;&lt;scan&gt;&quot; completed</div>'), open());
+check("Up never brings back a background task's notice", agentSentTexts(v).join("|") === "Go on", agentSentTexts(v));
+
 // --- a turn read back from history ----------------------------------------------
 SEQ = 0;
 const history = [
@@ -589,7 +607,7 @@ check("Esc does nothing with no turn running", (closeInnermostView(true), !sent.
 agentSubmit("  /fixup now ");
 check("a message to an idle agent starts a turn", JSON.stringify(sent.pop()) === '{"command":"send","text":"/fixup now"}');
 check("the sent message shows as the prompt before the turn starts",
-  v.m.turns.length === 2 && text(open()).includes("now") && !text(open()).includes("No prompt recorded"), open());
+  v.m.turns.length === 2 && text(open()).includes("now") && !text(open()).includes("on its own"), open());
 agentEvents([E("turn.start", { turn: "s1" }), E("state", { state: "working" })]);
 check("the turn the message started shows it until Claude echoes it",
   v.m.turns.length === 2 && v.m.turns[1].id === "s1" && v.m.turns[1].prompt.text === "/fixup now", v.m.turns);
