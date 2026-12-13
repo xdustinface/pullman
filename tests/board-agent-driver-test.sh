@@ -375,6 +375,38 @@ if driver.state() != "exited" or proc.poll() is None or of(driver, "state")[-1][
     raise SystemExit("stop left " + driver.state())
 print("ok")'
 
+probe "a restarted board starts a command still running again only when the session exited meanwhile and its turn goes on" '
+lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
+listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line)
+missed = next(i for i, line in enumerate(lines) if line.startswith('"'"'{"dir":"in","msg":{"id":3,'"'"'))
+limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
+reply = json.loads(lines[missed])
+turn, before = reply["msg"]["result"]["data"]
+done = dict(next(i for i in before["items"] if i["type"] == "commandExecution"), id="exec-running")
+turn["items"] = [dict(done, status="inProgress", aggregatedOutput=None, exitCode=None)]
+live = {"dir": "in", "msg": {"method": "item/completed", "params": {"item": done, "threadId": TH, "turnId": turn["id"]}}}
+script = home / "reattach-running.ndjson"
+started, ended = ("tool.start", "exec-running", True), ("tool.end", "exec-running", False)
+for session, exited, status, want in (
+    ("rocket-pr-26", True, "inProgress", [started, ended]),
+    ("rocket-pr-27", False, "inProgress", [ended]),
+    ("rocket-pr-28", True, "interrupted", [ended]),
+):
+    left_by_a_board(session)
+    log = agent_driver.EventLog(agent_driver.log_path(session))
+    seen = log.append(session, "tool.start", {"turn": turn["id"], "item": "exec-running", "kind": "command", "title": CMD})["seq"]
+    if exited:
+        seen = log.append(session, "state", {"state": "exited"})["seq"]
+    turn.update(status=status, completedAt=None)
+    script.write_text("\n".join(lines[: listed + 1] + [json.dumps(reply)] + lines[limits : limits + 2] + [json.dumps(live)]) + "\n")
+    driver = CodexDriver.reattach(session, **argvs(script))
+    wait_for(driver, "the end of the command", lambda e: e["type"] == "tool.end" and e["item"] == "exec-running")
+    logged = [(e["type"], e["item"], bool(e.get("backfill"))) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
+    if logged != want:
+        raise SystemExit(session + " logged " + repr(logged))
+    driver.stop()
+print("ok")'
+
 probe "with no daemon to reach it runs its own app-server, lists the models and reports refusals" '
 driver = CodexDriver("rocket-pr-9", **argvs("models", refuse=True, then_exit=True))
 models = driver.models()

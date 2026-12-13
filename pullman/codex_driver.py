@@ -1156,6 +1156,7 @@ class CodexDriver(Emitter):
             self._emit("notice", level="warning", text=f"The earlier history is missing: {exc}")
         # The reader logs in order, so what Codex sent live before the last page is in the log now.
         ended, logged = self._logged()
+        shown = self._shown()
         # An agent call whose end is logged is never ended again.
         self._agents_ended |= logged
         adopted: dict[str, dict] = {}
@@ -1192,6 +1193,14 @@ class CodexDriver(Emitter):
                     done = item.get("completedAtMs")
                     at = done / 1000 if is_number(done) else turn.get("startedAt")
                     self._item_done(turn.get("id"), item, backfill=True, at=at)
+                elif (
+                    turn.get("status") == item.get("status") == "inProgress"
+                    and item.get("id") not in logged | shown
+                ):
+                    tool = _tool(item)
+                    if tool:
+                        ids = {"turn": turn.get("id"), "item": item.get("id")}
+                        self._emit("tool.start", **ids, **tool, backfill=True)
                 if finished:
                     self._log_steps(child, finished)
             if turn.get("status") in TURN_ENDS and turn.get("id") not in ended:
