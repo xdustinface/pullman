@@ -1706,10 +1706,8 @@ function renderPRView() {
     el("pv-extra").innerHTML = `
       <div id="pv-checks"></div>
       <span id="pv-heads"></span>`;
-    // Used every day, so kept in the bar on every tab. Remove takes Merge's place
-    // on a finished pull request, so Park never moves.
+    // These act on the card rather than the session, so they stay in the bar on every tab.
     el("pv-acts").innerHTML = `
-      <button class="rbtn" id="pv-merge" data-pv-merge>Merge</button>
       <button class="rbtn" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
         title="Remove this pull request from the board and end its sessions">Remove</button>
       <button class="rbtn" id="pv-park" data-pr-park="${PRVIEW}"
@@ -1742,6 +1740,7 @@ function renderPRView() {
               <button class="rbtn" id="pv-gate" data-pv-gate>Run gate</button>
             </span>
             <button class="rbtn" id="pv-self-review" data-pv-self-review hidden>Self-reviewed</button>
+            <button class="rbtn" id="pv-merge" data-pv-merge>Merge</button>
             <span class="pvagent" id="pv-agent" hidden>Agent view
               <button class="rbtn" data-pv-agent="claude">Claude</button>
               <button class="rbtn" data-pv-agent="codex">Codex</button></span>
@@ -1960,8 +1959,8 @@ async function prAction(action, cid) {
     if (PRVIEW !== pr) return;
     // Review replaces its session, so the terminal has to follow it to the new
     // one rather than stay pointed at a session that no longer exists.
-    // Merge can be pressed from any tab, so bring the session's tab forward or the
-    // new session would wait for input unseen.
+    // The reader may have changed tabs while it launched, so bring the session's tab
+    // forward or the new session would wait for input unseen.
     if (ok && body.session) {
       showPRTab("session");
       mountTerminal(body.session, true);
