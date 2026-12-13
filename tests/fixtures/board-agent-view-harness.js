@@ -975,6 +975,7 @@ const trip = "[the clip](/Users/dev/Field%20Trip/V8p.mp4)";
 v = mount("claude", [
   E("turn.start", { turn: "o" }),
   E("message", { turn: "o", item: "uo", role: "user", text: `cut ${trip} and \`/Users/dev/Field Trip/V9.mp4\`` }),
+  E("message", { turn: "o", item: "mo", role: "assistant", text: "Done." }),
   E("turn.end", { turn: "o", status: "completed" }),
   E("turn.start", { turn: "p" }),
   E("message", { turn: "p", item: "up", role: "user", text: "open " + trip }),
