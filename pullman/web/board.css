@@ -1893,6 +1893,7 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .gh hr { height: 1px; margin: 16px 0; border: 0; background: var(--line2); }
 .gh blockquote { margin: 0 0 10px; padding: 0 14px; border-left: 3px solid var(--line2); color: var(--mut); }
 .gh img { max-width: 100%; vertical-align: middle; }
+.gh img[width] { height: auto; }
 .gh sub, .gh sup { line-height: 1; }
 .gh kbd { font: 11px var(--mono); padding: 2px 5px; border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 5px; background: var(--surf2); }
 .gh pre code { font-size: inherit; padding: 0; background: none; }
