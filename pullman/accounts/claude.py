@@ -73,6 +73,13 @@ class ClaudeAccounts(Provider):
     def sign_out_argv(self) -> list[str]:
         return [*self.command(), "auth", "logout"]
 
+    def env(self, home: Path | None) -> dict[str, str]:
+        env = super().env(home)
+        if home is not None:
+            # A profile in the shared `~/.config/anthropic` signs in a folder that holds no login.
+            env["ANTHROPIC_CONFIG_DIR"] = str(home / "anthropic")
+        return env
+
     def login(self, home: Path | None) -> Login:
         try:
             # Exits 1 when signed out, and still prints the status.

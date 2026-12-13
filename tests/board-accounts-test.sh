@@ -32,6 +32,10 @@ if args[:2] == ["auth", "status"]:
     if pathlib.Path(".claude/settings.json").exists():
         print(json.dumps({"loggedIn": True, "authMethod": "api_key_helper"}))
         sys.exit(0)
+    profiles = pathlib.Path(os.environ.get("ANTHROPIC_CONFIG_DIR") or os.path.expanduser("~/.config/anthropic"))
+    if not login.exists() and (profiles / "profile").exists():
+        print(json.dumps({"loggedIn": True, "authMethod": "oauth_token"}))
+        sys.exit(0)
     if not login.exists():
         print(json.dumps({"loggedIn": False, "authMethod": "none"}))
         sys.exit(1)
@@ -213,6 +217,16 @@ for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_PROFILE", "CLAUDE_CODE_USE_MANTLE")
     own = claude.login(None)
     same((own.plan, own.identity), ("API billing", ""), "the own login by " + name)
     del os.environ[name]
+# Nor does a shared Anthropic profile, which signs in a folder without a login.
+profile = home / ".config/anthropic/profile"
+profile.parent.mkdir(parents=True)
+profile.touch()
+report = accounts.check(accounts.listed("claude")[1])
+same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out beside a profile")
+(home / ".claude/login").rename(home / ".claude/away")
+same(claude.login(None).plan, "API billing", "the own login by a profile")
+(home / ".claude/away").rename(home / ".claude/login")
+profile.unlink()
 # Nor does the project the caller stands in.
 os.chdir(home / "checkout")
 report = accounts.check(accounts.listed("claude")[1])
