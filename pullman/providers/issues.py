@@ -113,6 +113,25 @@ query($owner: String!, $name: String!, $number: Int!) {{
   }}
 }}
 """
+# Each reason the page may close an issue with, as GitHub names it.
+CLOSE_REASONS = {"completed": "COMPLETED", "not_planned": "NOT_PLANNED"}
+# Found through `issue`, which answers nothing for a pull request's number.
+ID_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { issue(number: $number) { id } }
+}
+"""
+CLOSE_MUTATION = """
+mutation($id: ID!, $reason: IssueClosedStateReason!) {
+  closeIssue(input: {issueId: $id, stateReason: $reason}) { issue { state } }
+}
+"""
+REOPEN_MUTATION = "mutation($id: ID!) { reopenIssue(input: {issueId: $id}) { issue { state } } }"
+COMMENT_MUTATION = """
+mutation($id: ID!, $body: String!) {
+  addComment(input: {subjectId: $id, body: $body}) { clientMutationId }
+}
+"""
 # What a malformed or refused answer raises while it is taken apart.
 ANSWER_ERRORS = (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError)
 
@@ -226,6 +245,8 @@ class IssueProvider:
         self._error: str | None = None
         self._total = 0
         self._closed = 0
+        # Counts this board's own writes. A read that one landed in may hold the old state.
+        self._writes = 0
         # The newest `updatedAt` seen, where the next read of changes starts.
         self._since: str | None = None
         # Each opened issue as (read at, issue).
@@ -275,6 +296,7 @@ class IssueProvider:
     def _read(self, full: bool) -> None:
         """Brings the held list up to date. Runs on its own thread, one at a time."""
         error = None
+        writes = self._writes
         try:
             self._read_issues(full)
             links = self._read_links()
@@ -287,7 +309,7 @@ class IssueProvider:
         finally:
             with self._lock:
                 self._reading = False
-                self._at = time.time()
+                self._at = time.time() if writes == self._writes else 0.0
                 self._error = error
                 if self._again:
                     self._again = False
@@ -395,6 +417,39 @@ class IssueProvider:
             return None
         self._issues[number] = (now, out)
         return out
+
+    # -- writes --------------------------------------------------------------
+
+    def _write(self, number: str, mutation: str, **variables: object) -> None:
+        """Runs `mutation` on issue `number`, or raises RuntimeError with GitHub's reason.
+
+        The next reads ask GitHub again, after a failure too, since a write that timed out may
+        have landed.
+        """
+        try:
+            found = self._ask(ID_QUERY, number=int(number))["issue"]
+            _graphql(mutation, id=found["id"], **variables)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise RuntimeError("it did not answer with that issue") from exc
+        finally:
+            with self._lock:
+                self._at = 0.0
+                self._writes += 1
+                self._issues.pop(number, None)
+
+    def set_state(self, number: str, reason: str | None) -> None:
+        """Closes issue `number` for `reason`, a key of CLOSE_REASONS, or reopens it with None."""
+        if reason is None:
+            self._write(number, REOPEN_MUTATION)
+            return
+        self._write(number, CLOSE_MUTATION, reason=CLOSE_REASONS[reason])
+        with self._lock:
+            self._closed += 1
+            self._apply({int(number): None})
+
+    def comment(self, number: str, body: str) -> None:
+        """Posts a comment on issue `number`."""
+        self._write(number, COMMENT_MUTATION, body=body)
 
 
 def _read_only(node: dict) -> dict:

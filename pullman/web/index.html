@@ -259,7 +259,8 @@
         <button class="rbtn tiny" data-issues="refresh" title="Read every issue from GitHub again">Refresh</button>
       </header>
       <div class="itop">
-        <div class="ibar">
+        <div class="ibar ibulk" id="issue-bulk" hidden></div>
+        <div class="ibar" id="issue-bar">
           <span class="iseg" id="issue-state"></span>
           <input class="logfilter" id="iq" placeholder="Search issues…" title="Search by number, title or label (/)" autocomplete="off">
           <span class="ibtns" id="issue-filters"></span>
@@ -307,6 +308,11 @@
 <div class="toast" id="toast" hidden><span id="toast-text"></span>
   <button class="btn sm" id="toast-undo">Undo</button></div>
 
+<!-- Closing issues or putting them in Work, drawn by `openIssueAsk`. -->
+<div class="composedim" id="issuedlg" hidden>
+  <form class="composecard" id="issue-form" role="dialog" aria-modal="true" aria-label="Issues"></form>
+</div>
+
 <!-- The page's own confirm and prompt, drawn by `askOpen`. -->
 <div class="composedim" id="askdim" hidden>
   <div class="composecard askcard" id="ask-card" role="alertdialog" aria-modal="true"
@@ -349,6 +355,7 @@
 <script src="js/review.js"></script>
 <script src="js/people.js"></script>
 <script src="js/issues.js"></script>
+<script src="js/issueact.js"></script>
 <script src="js/settings.js"></script>
 <script src="js/terminal.js"></script>
 <script src="js/agent.js"></script>

@@ -104,6 +104,91 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   pick("type", "feat");
   check("Enter leaves a row the filters hide", !press("Enter") && ISSUE_OPEN === null, ISSUE_OPEN);
   click("issue-drop", "type", { value: "feat" });
+
+  // Ticking, and what can be done with the ticked.
+  const ticked = () => [...ISSUE_PICKED].sort().join(" ");
+  const tick = (n, shiftKey = false) => issueClick({ shiftKey, target: { closest: sel => (sel === "[data-issue-box]" ? { dataset: { issueBox: String(n) } } : null) } });
+  const form = {};
+  el("issue-form").querySelector = sel => (sel === "textarea" ? (form.text = form.text || {}) : sel.startsWith("input") ? { value: form.pick, focus() {} } : null);
+  const formHTML = () => el("issue-form").innerHTML;
+  const posts = [];
+  const realFetch = fetch;
+  let answer = () => ({ ok: true });
+  fetch = async (url, opts = {}) => {
+    if (opts.method !== "POST") return realFetch(url);
+    posts.push([url, JSON.parse(opts.body)]);
+    const body = answer(url, posts[posts.length - 1][1]);
+    return { ok: !body.error, status: body.error ? 502 : 200, json: async () => body };
+  };
+  poll = async () => {}; render = () => {};
+  const drain = async () => { for (let i = 0; i < 20; i++) await settle(); };
+  const toastText = () => el("toast-text").textContent;
+
+  tick(11); tick(13, true);
+  check("a Shift-click ticks everything between", ticked() === "11 12 13", ticked());
+  check("the actions take the filters' place", el("issue-bar").hidden && !el("issue-bulk").hidden && el("issue-bulk").innerHTML.includes("3 selected"));
+  click("issue-boxes", "");
+  check("the top box ticks every issue shown", ticked() === "11 12 13 14", ticked());
+  press("Escape");
+  check("Escape clears the ticks", !ISSUE_PICKED.size && !el("issue-bar").hidden);
+  press("x");
+  check("x ticks the issue the keyboard is on", ticked() === "12", ticked());
+
+  tick(13);
+  click("issue-act", "close");
+  check("closing asks first and names what is being worked on", posts.length === 0 && !el("issuedlg").hidden
+    && formHTML().includes("Close 2 issues?") && formHTML().includes("#12 is being worked on") && !formHTML().includes("<img"), formHTML());
+  closeInnermostView(true);
+  check("Escape closes the question and nothing else", el("issuedlg").hidden && ticked() === "12 13" && posts.length === 0);
+  click("issue-act", "close");
+  form.pick = "not_planned"; form.text = { value: "Why" };
+  answer = (url, sent) => (sent.number === "13" ? { error: "GitHub did not close #13: no" } : { ok: true, warning: null });
+  reply = () => ({ issues: ROWS.filter(i => i.number !== 12), version: "3", reading: false, complete: true, total: 3, closed: 8, error: null });
+  sendIssueAsk(); await drain();
+  check("each issue is closed with the reason and the comment", JSON.stringify(posts.map(p => p[1]))
+    === JSON.stringify(["12", "13"].map(number => ({ number, state: "closed", reason: "not_planned", comment: "Why" }))), JSON.stringify(posts));
+  check("a closed issue leaves the list, one that failed stays ticked", shown() === "11 13 14" && ticked() === "13", `${shown()} / ${ticked()}`);
+  check("the outcome names both", toastText() === "Closed #12. GitHub did not close #13: no", toastText());
+  posts.length = 0; answer = () => ({ ok: true });
+  reply = () => ({ issues: ROWS, version: "4", reading: false, complete: true, total: 4, closed: 7, error: null });
+  undoFn(); await drain();
+  check("Undo opens it again", posts.length === 1 && posts[0][1].state === "open" && posts[0][1].number === "12" && shown() === "11 12 13 14", JSON.stringify(posts));
+  pickIssues([...ISSUE_PICKED], false);
+
+  posts.length = 0;
+  answer = (url, sent) => ({ ok: true, added: `c${sent.issues}` });
+  tick(11); click("issue-act", "work"); await drain();
+  check("one issue goes to Work at once", posts.length === 1 && posts[0][0] === "/api/todo" && posts[0][1].issues[0] === 11
+    && posts[0][1].title === "feat(api): page the search" && posts[0][1].prompt.includes("Closes #11") && !posts[0][1].start, JSON.stringify(posts));
+  posts.length = 0;
+  tick(11); tick(12); tick(14); click("issue-act", "work");
+  check("several are asked about, without those being worked on", posts.length === 0 && formHTML().includes("1 of the 3 selected is already being worked on"));
+  form.pick = "one"; form.text = { value: "Both" }; sendIssueAsk(); await drain();
+  check("one card can hold them all", posts.length === 1 && posts[0][1].prompt === "Both" && posts[0][1].issues.join() === "11,14" && posts[0][1].title === null, JSON.stringify(posts));
+  posts.length = 0;
+  answer = (url, sent) => ({ ok: true, session: `s${sent.issues}` });
+  tick(11); tick(14); click("issue-act", "start");
+  form.pick = "each"; sendIssueAsk(); await drain();
+  check("or each gets its own session", posts.map(p => p[1].issues.join()).join(" ") === "11 14" && posts.every(p => p[1].start)
+    && toastText() === "Started 2 sessions", toastText());
+  ISSUES.rows = ISSUES.rows.concat(Array.from({ length: 21 }, (_, i) => issueRow(row(100 + i, "fix: many"))));
+  askWorkIssues(Array.from({ length: 21 }, (_, i) => 100 + i), false);
+  check("too many for one card each can only share one", /value="each" disabled/.test(formHTML()), formHTML().slice(-900));
+  closeIssueAsk();
+  ISSUES.rows = ROWS.map(issueRow);
+
+  STATE.todos = [{ id: "c1", prompt: "p", title: "Date card", issues: [14], session: "s1", running: true }];
+  issueWorkChanged();
+  check("an issue with a card shows as in Work", issueStand(issueByNumber(14)) === "work" && list().includes('data-issue-session="c1"'));
+  pick("stand", "work");
+  check("and can be filtered by it", shown() === "14", shown());
+  click("issues", "clear");
+  check("its view opens the session instead of starting another",
+    issueActsHTML(issueByNumber(14)).includes("Open its session") && !issueActsHTML(issueByNumber(14)).includes("Start work"));
+  STATE.todos = []; issueWorkChanged();
+  fetch = realFetch;
+  ISSUE_AT = 12;
+
   const full = { ...ROWS[1], description: { id: "I", html: "<p>Body</p>", digest: "d" }, parent: null, avatars: {},
     children: [], pulls: [ROWS[1].pull], timeline: [
       { kind: "labels", author: "ana", at, added: [{ name: "web", color: "ff0000" }], removed: [] },

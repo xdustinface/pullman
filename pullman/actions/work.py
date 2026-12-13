@@ -68,11 +68,14 @@ def todo_action(
             prompt,
             plain=bool(payload.get("plain")),
             model=settings.clean_model(payload.get("model")),
+            issues=payload.get("issues"),
+            auto_title=payload.get("title"),
         )
-        titles.request(item)
+        if not item["auto_title"]:
+            titles.request(item)
         if payload.get("start"):
             return _todo_start(repo_root, item, prefix, drivers)
-        return ActionResult(True, 0, "saved", []), None
+        return ActionResult(True, 0, "saved", [item["id"]]), None
     if action == "remove":
         return _todo_remove(str(payload.get("id", "")), bool(payload.get("end")), drivers), None
     if action == "edit":

@@ -2371,9 +2371,34 @@ a.rbtn { text-decoration: none; }
   font-size: 13.5px; cursor: pointer; content-visibility: auto; contain-intrinsic-height: 40px; }
 .irow:hover { background: var(--surf2); }
 .irow.at { box-shadow: inset 2px 0 0 var(--accent); background: var(--surf2); }
+.irow.on { background: var(--accent-wash); }
 .irow > * { flex: none; }
 .irow > .ghicon { width: 15px; height: 15px; margin: 0; }
 .irow.pull > .ghicon.t-ok { color: var(--warn); }
+.irow.work > .ghicon.t-ok { color: var(--accent); }
+.iwork { font: inherit; font-size: 11px; cursor: pointer; }
+.ibar[hidden] { display: none; }
+.ibulk { background: var(--accent-wash); }
+.ibulk b { margin-right: 8px; font-size: 13px; }
+.ibulk .rbtn.tiny.go { background: var(--accent); }
+.ibulk .rbtn.tiny.stop { background: var(--bad-wash); }
+.ibox { display: inline-grid; place-items: center; width: 24px; height: 28px; margin: 0 -4px 0 -5px; cursor: pointer; }
+.ibox input, .ireason input { accent-color: var(--accent); cursor: pointer; }
+.ibox input { width: 14px; height: 14px; margin: 0; }
+[data-theme="night"] .ibox input, [data-theme="night"] .ireason input { color-scheme: dark; }
+.idlglist { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.idlgrow { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.idlgrow:last-child { border: 0; }
+.idlgrow > .mono { font-size: 12px; color: var(--faint); }
+.idlgrow > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ireason { display: grid; gap: 8px; }
+.ireason label { font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.ireason label span { margin-left: 6px; font-weight: 400; color: var(--mut); }
+.ireason input { margin-right: 6px; }
+#issue-form .composenote.t-warn { color: var(--warn); border-left-color: var(--warn); }
+#issue-form textarea { min-height: 84px; }
+#issue-form textarea[hidden] { display: none; }
+#issue-form .composeacts .t-faint { font-size: 12px; }
 .inum { min-width: 40px; font-size: 12px; color: var(--faint); }
 .irow > .ittl { flex: 0 1 auto; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .ipre { color: var(--mut); font-weight: 400; }
@@ -2390,8 +2415,10 @@ a.rbtn { text-decoration: none; }
 .iparts { width: 54px; height: 4px; border-radius: 3px; background: var(--surf3); overflow: hidden; }
 .iparts i { display: block; height: 100%; background: var(--ok); }
 .iparts + .mono { font-size: 11px; }
-.igrp { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 16px; border: 0;
-  border-bottom: 1px solid var(--line); background: var(--surf3); color: var(--ink2); font: 650 12.5px var(--ui); text-align: left; cursor: pointer; }
+.igrp { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 0 16px;
+  border-bottom: 1px solid var(--line); background: var(--surf3); }
+.igrp button { display: flex; align-items: center; gap: 8px; flex: 1; padding: 8px 0; border: 0; background: none; color: var(--ink2);
+  font: 650 12.5px var(--ui); text-align: left; cursor: pointer; }
 .igrp .mono { font-size: 11px; font-weight: 400; color: var(--faint); }
 .ipop { position: fixed; z-index: 55; min-width: 210px; max-width: 420px; max-height: 420px; padding: 5px; overflow: auto;
   border: 1px solid var(--line2); border-radius: var(--r); background: var(--surf); box-shadow: var(--shadow-lg); }

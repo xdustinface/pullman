@@ -7,7 +7,7 @@
 let ISSUES_ON = false;
 /* The open issues as the board last sent them. `version` names that answer, and the board
    leaves the rows out while it still holds the same one. */
-let ISSUES = { rows: [], version: "", total: 0, closed: 0, reading: false, complete: false, error: null, at: 0, busy: false, again: false };
+let ISSUES = { rows: [], version: "", total: 0, closed: 0, reading: false, complete: false, error: null, at: 0, busy: false, again: "" };
 // Closed issues, a page at a time. `seq` drops the answer to a read that was replaced.
 let ISSUES_CLOSED = { rows: [], next: null, state: "idle", error: null, seq: 0 };
 const ISSUES_EVERY_MS = 30000;
@@ -59,8 +59,8 @@ function issueTitle(title) {
 const issueRow = row => ({ ...row, ...issueTitle(row.title) });
 
 const issueOpenState = i => i.state === "issue_open";
-const issueStand = i => (i.pull ? "pull" : "free");
-const ISSUE_STANDS = { free: "Not started", pull: "Has a pull request" };
+const issueStand = i => (i.pull ? "pull" : issueWork(i.number) ? "work" : "free");
+const ISSUE_STANDS = { free: "Not started", work: "In Work", pull: "Has a pull request" };
 function issuePriority(i) {
   for (const l of i.labels) {
     const m = ISSUE_PRIORITY.exec(l.name);
@@ -166,11 +166,20 @@ const issueParts = i => (i.parts ? `<span class="iparts" title="${i.parts[0]} of
 // The pull request that closes an issue. `openMention` opens one the board holds.
 const issuePull = (p, cls, inner) => extLink(p.url, `class="${cls}" data-mention="${esc(p.number)}" title="${esc(p.title)}"`, inner);
 
-const issueRowHTML = i => `<div class="irow ${issueStand(i)}${String(i.number) === String(ISSUE_AT) ? " at" : ""}" data-issue="${i.number}">
-  ${refIcon(i.state)}<span class="mono inum">#${i.number}</span>
+// The work card an issue is in, which opens its session once it has one.
+function issueWorkChip(number) {
+  const card = issueWork(number);
+  if (!card) return "";
+  return card.session
+    ? `<button class="chip iwork accent" data-issue-session="${esc(card.id)}" title="Open its session: ${esc(cardName(card))}">In Work</button>`
+    : `<span class="chip accent" title="${esc(cardName(card))}">In Work</span>`;
+}
+
+const issueRowHTML = i => `<div class="irow ${issueStand(i)}${String(i.number) === String(ISSUE_AT) ? " at" : ""}${ISSUE_PICKED.has(i.number) ? " on" : ""}" data-issue="${i.number}">
+  ${issueBox(`data-issue-box="${i.number}"`, ISSUE_PICKED.has(i.number), `Select #${i.number}`)}${refIcon(i.state)}<span class="mono inum">#${i.number}</span>
   <span class="ittl" title="${esc(i.title)}"><span class="ipre">${esc(i.prefix)}</span>${esc(i.text)}</span>${issueParts(i)}
   <span class="ilabs">${i.labels.map(issueLabel).join("")}</span>
-  ${i.pull ? issuePull(i.pull, "chip ipull", `${refIcon(i.pull.state)}#${esc(i.pull.number)}`) : ""}${i.milestone ? `<span class="ims">${esc(i.milestone)}</span>` : ""}
+  ${i.pull ? issuePull(i.pull, "chip ipull", `${refIcon(i.pull.state)}#${esc(i.pull.number)}`) : issueWorkChip(i.number)}${i.milestone ? `<span class="ims">${esc(i.milestone)}</span>` : ""}
   <span class="icm"${i.comments ? ` title="${i.comments} comment${i.comments === 1 ? "" : "s"}"` : ""}>${i.comments ? pvIcon(PV_GLYPH.comment) + i.comments : ""}</span>
   <span class="iago mono" title="${i.closed ? "Closed" : "Last changed"}">${issueAge(i.closed || i.updated)}</span></div>`;
 
@@ -183,7 +192,8 @@ function issueListHTML() {
   const rows = issueGroups().map(([name, list]) => {
     if (!name) return list.map(issueRowHTML).join("");
     const shut = ISSUE_FOLDED.has(name);
-    return `<button class="igrp" data-issue-fold="${esc(name)}" aria-expanded="${!shut}"><span class="icar">${shut ? "▸" : "▾"}</span>${esc(name)}<span class="mono">${list.length}</span></button>`
+    return `<div class="igrp">${issueBox(`data-issue-boxes="${esc(name)}"`, allPicked(list), `Select every issue under ${name}`)}`
+      + `<button data-issue-fold="${esc(name)}" aria-expanded="${!shut}"><span class="icar">${shut ? "▸" : "▾"}</span>${esc(name)}<span class="mono">${list.length}</span></button></div>`
       + (shut ? "" : list.map(issueRowHTML).join(""));
   }).join("");
   const none = reading ? `<div class="empty">Reading the issues from GitHub…</div>`
@@ -233,6 +243,12 @@ function renderIssues() {
   const on = Object.keys(ISSUE_DIMS).filter(issueDimOn).flatMap(d => [...ISSUE_SHOW[d]].map(v => [d, v, issueValue(d, v)]));
   if (ISSUE_SHOW.age) on.push(["age", "", ISSUE_AGES[ISSUE_SHOW.age][0]]);
   el("issue-active").hidden = !on.length;
+  // One closed or moved meanwhile is in no list to act on.
+  const held = new Set(issueRows().map(i => i.number));
+  for (const n of ISSUE_PICKED) if (!held.has(n)) ISSUE_PICKED.delete(n);
+  el("issue-bar").hidden = ISSUE_PICKED.size > 0;
+  el("issue-bulk").hidden = !ISSUE_PICKED.size;
+  issueWrite(el("issue-bulk"), issueBulkHTML());
   issueWrite(el("issue-active"), on.map(([d, v, text]) =>
     `<button class="chip accent" data-issue-drop="${d}" data-value="${esc(v)}" title="Take this filter off">${esc(text)} ×</button>`).join("")
     + `<button class="pvlink" data-issues="clear">Clear</button>`);
@@ -242,12 +258,12 @@ function renderIssues() {
 /* --- reading the list --------------------------------------------------- */
 
 async function loadIssues(fresh = false) {
-  // The read under way may not be a fresh one, so a fresh one follows it.
+  // The answer under way may be from before a change, or not a fresh one, so another read follows it.
   if (ISSUES.busy) {
-    ISSUES.again = ISSUES.again || fresh;
+    ISSUES.again = fresh || ISSUES.again === "fresh" ? "fresh" : "read";
     return;
   }
-  Object.assign(ISSUES, { busy: true, again: false });
+  Object.assign(ISSUES, { busy: true, again: "" });
   try {
     let body;
     if (FIXTURE) body = { ...FIXTURE_STATE.issues, version: "1", reading: false, complete: true, error: null };
@@ -268,7 +284,7 @@ async function loadIssues(fresh = false) {
   ISSUES.at = Date.now();
   renderIssues();
   if (ISSUE_OPEN) renderIssueBar();
-  if (ISSUES.again) loadIssues(true);
+  if (ISSUES.again) loadIssues(ISSUES.again === "fresh");
 }
 
 async function loadClosedIssues(fresh) {
@@ -299,11 +315,13 @@ async function loadClosedIssues(fresh) {
 
 /* Reads what is on screen again once it is old. Called every second. */
 function refreshIssues() {
-  if (document.hidden || (FIXTURE && ISSUES.at)) return;
+  if (document.hidden) return;
+  issueWorkChanged();
+  if (FIXTURE && ISSUES.at) return;
   if (ISSUE_OPEN) readIssue(ISSUE_OPEN);
   if (!feature("github")) return;
   const every = ISSUES.reading ? ISSUES_READING_MS : ISSUES_ON ? ISSUES_EVERY_MS : ISSUES_HIDDEN_MS;
-  if (Date.now() - ISSUES.at >= every) loadIssues();
+  if (!ISSUES.busy && Date.now() - ISSUES.at >= every) loadIssues();
 }
 
 /* Shows one of the main panel's tabs: "queue", "issues" or "work". */
@@ -414,7 +432,8 @@ async function readIssue(number) {
   ISSUE_READS.set(number, entry);
   try {
     if (FIXTURE) {
-      const row = issueByNumber(number) || {};
+      const { issues, closed_issues } = FIXTURE_STATE.issues;
+      const row = issues.concat(closed_issues).find(i => String(i.number) === number);
       entry.data = { ...row, description: { body: "" }, timeline: [], children: [], pulls: [], ...FIXTURE_STATE.issue_details[number] };
     } else {
       const res = await fetchWithin(`/api/issue?number=${number}`, { cache: "no-store" }, ISSUES_TIMEOUT_MS);
@@ -484,8 +503,7 @@ function renderIssueBar() {
   const [word] = i ? REF_STATES[i.state] : [""];
   issueWrite(el("iv-meta"), i ? `<span class="chip ${issueOpenState(i) ? "ok" : i.state === "issue_completed" ? "merged" : ""}">${refIcon(i.state)}${word.replace("Issue closed", "Closed").replace(" issue", "")}</span>`
     + `<span>opened ${issueAge(i.created)} ago by ${esc(i.author)}, ${i.comments} comment${i.comments === 1 ? "" : "s"}</span>` : "");
-  const pull = i && i.pull;
-  issueWrite(el("iv-acts"), pull ? issuePull(pull, "rbtn go", `Open #${esc(pull.number)}`) : "");
+  issueWrite(el("iv-acts"), i ? issueActsHTML(i) : "");
   // An issue opened from a mention may not be in the list.
   el("iv-step").hidden = !ISSUES_ON || !issuesShown().some(o => String(o.number) === ISSUE_OPEN);
 }
@@ -512,6 +530,7 @@ function drawIssue() {
     </div>
     <aside class="pvside">
       ${section("Pull requests", links(pulls) || `<div class="t-mut">None yet.</div>`)}
+      ${section("Work", i && issueWork(i.number) && `<div class="pvsr">${issueWorkChip(i.number)} ${esc(cardName(issueWork(i.number)))}</div>`)}
       ${section("Labels", `<div class="pvchips">${((i && i.labels) || []).map(issueLabel).join("") || `<span class="t-mut">None yet.</span>`}</div>`)}
       ${section("Milestone", (i && i.milestone && esc(i.milestone)) || `<span class="t-mut">None.</span>`)}
       ${section("Part of", data && data.parent && links([data.parent]))}
@@ -548,11 +567,13 @@ function issueClick(ev) {
   if (menu) { openIssueMenu(menu); return true; }
   if (pick) { pickIssueMenu(pick.dataset.issuePick); return true; }
   closeIssueMenu();
+  if (issueActClick(ev)) return true;
   const act = hit("issues"), step = hit("issue-step"), state = hit("issue-state"), drop = hit("issue-drop"), fold = hit("issue-fold");
   if (act) ISSUE_ACTS[act.dataset.issues]();
   else if (step) stepIssue(Number(step.dataset.issueStep));
   else if (state) {
     ISSUE_SHOW.state = state.dataset.issueState;
+    ISSUE_PICKED.clear();
     if (ISSUE_SHOW.state === "closed") loadClosedIssues(true);
     else renderIssues();
   } else if (drop) {
@@ -583,7 +604,9 @@ function issueKey(ev) {
   if (ev.metaKey || ev.ctrlKey || ev.altKey || isTyping(ev.target) || !(front === "issue" || (ISSUES_ON && !front))) return false;
   if (ev.key === "j" || ev.key === "k") { if (ISSUES_ON) stepIssue(ev.key === "j" ? 1 : -1); return ISSUES_ON; }
   if (front) return false;
-  if (ev.key === "/") { el("iq").focus(); return true; }
+  if (ev.key === "/") { if (!ISSUE_PICKED.size) el("iq").focus(); return true; }
+  if (ev.key === "x" && ISSUE_AT) { pickIssue(Number(ISSUE_AT), false); return true; }
+  if (ev.key === "Escape" && ISSUE_PICKED.size) { ISSUE_PICKED.clear(); renderIssues(); return true; }
   // A focused control answers Enter itself, and a filter or a fold may have hidden the row.
   if (ev.key === "Enter" && !(ev.target.closest && ev.target.closest("a, button, [tabindex]"))
       && issuesShown().some(i => String(i.number) === String(ISSUE_AT))) { openIssue(ISSUE_AT); return true; }

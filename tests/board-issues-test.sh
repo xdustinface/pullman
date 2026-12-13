@@ -44,11 +44,18 @@ def connection(nodes, cursor=None):
 
 
 calls, pages, pulls, one = [], [], [], {}
+refuse, is_issue = "", True
 
 
 def fake(argv, timeout=None, stdin=None):
     sent = stdin
     calls.append(sent)
+    if sent.startswith('{"query": "\\nmutation') or sent.startswith('{"query": "mutation'):
+        if refuse and refuse in sent:
+            raise RuntimeError("gh: you may not")
+        return json.dumps({"data": {}})
+    if "{ id }" in sent:
+        return json.dumps({"data": {"repository": {"issue": {"id": "I_1"} if is_issue else None}}})
     if "pullRequests(" in sent:
         repo = {"pullRequests": connection(pulls)}
     elif "timelineItems" in sent:
@@ -196,6 +203,37 @@ check("the description is cleaned", "script" not in issue["description"]["html"]
 count = len(calls)
 p.issue("1")
 check("an issue just read comes from the cache", len(calls) == count)
+
+pages[:] = [connection([node(1), node(2)])]
+read(p, fresh=True)
+version = p.listing()["version"]
+calls.clear()
+p.set_state("1", "not_planned")
+check("a close sends its reason on the issue's own id",
+      "closeIssue" in calls[-1] and '"id": "I_1", "reason": "NOT_PLANNED"' in calls[-1], calls[-1])
+check("a closed issue leaves the list at once", list(p._rows) == [2] and p.listing(version).get("issues") is not None)
+p._reading = False
+check("the next look asks GitHub again", p._at == 0 and "1" not in p._issues)
+p.set_state("1", None)
+check("an issue can be opened again", "reopenIssue" in calls[-1], calls[-1])
+p.comment("1", "Said")
+check("a comment is posted with its text", "addComment" in calls[-1] and '"body": "Said"' in calls[-1], calls[-1])
+
+
+def refused(write):
+    try:
+        write()
+    except RuntimeError as exc:
+        return str(exc)
+    return None
+
+
+refuse = "closeIssue"
+check("a refused close says why and keeps the row",
+      "may not" in (refused(lambda: p.set_state("2", "completed")) or "") and 2 in p._rows)
+is_issue, refuse, count = False, "", len(calls)
+check("a pull request's number is never closed",
+      refused(lambda: p.set_state("2", "completed")) is not None and len(calls) == count + 1, calls[count:])
 one.clear()
 check("a number that is no issue answers nothing", p.issue("2") is None)
 sys.exit(failed)
@@ -245,6 +283,36 @@ up, down = Issues({"issues": []}), Issues(None)
 print("open", ask("_issues", up, {"have": ["7"], "fresh": ["1"]}), up.asked[-1])
 print("closed", ask("_issues", up, {"state": ["closed"], "after": ["CUR"]})[0], up.asked[-1])
 print("one", ask("_issue", up, {"number": ["12"]})[0], up.asked[-1])
+
+
+class Writes:
+    def __init__(self, fail=""):
+        self.fail, self.did = fail, []
+
+    def set_state(self, number, reason):
+        self.did.append((number, reason))
+        if self.fail == "state":
+            raise RuntimeError("no")
+
+    def comment(self, number, text):
+        self.did.append((number, text))
+        if self.fail == "comment":
+            raise RuntimeError("no")
+
+
+def write(issues, **payload):
+    try:
+        return ask("_issue_state", issues, {"number": "5", **payload}), issues.did
+    except server.ActionError as exc:
+        return exc.status, str(exc), issues.did
+
+
+print("close", write(Writes(), state="closed", reason="completed", comment=" hi "))
+print("reopen", write(Writes(), state="open", comment="ignored"))
+print("badreason", write(Writes(), state="closed", reason="spam"))
+print("badstate", write(Writes(), state="gone"))
+print("refused", write(Writes("state"), state="closed", reason="completed", comment="hi"))
+print("lost", write(Writes("comment"), state="closed", reason="completed", comment="hi"))
 print("down", ask("_issues", down, {"state": ["closed"]})[0], ask("_issue", down, {"number": ["12"]})[0])
 PYSRC
 )
@@ -256,6 +324,56 @@ echo "$out" | contains "^one 200 12" &&
     pass "one issue is answered by its number" || fail "one: $out"
 echo "$out" | contains "^down 502 502" &&
     pass "GitHub not answering is an error, not an empty answer" || fail "down: $out"
+
+echo "$out" | contains "^close ((200, {'ok': True, 'warning': None}), \[('5', 'completed'), ('5', ' hi ')\])" &&
+    pass "a close sends its reason and then its comment" || fail "close: $out"
+echo "$out" | contains "^reopen ((200, .*\[('5', None)\])" &&
+    pass "a reopen sends no comment" || fail "reopen: $out"
+echo "$out" | contains "^badreason (400, .*, \[\])" && echo "$out" | contains "^badstate (400, .*, \[\])" &&
+    pass "an unknown state or reason is refused before GitHub is asked" || fail "checks: $out"
+echo "$out" | contains "^refused (502, 'GitHub did not close #5: no', \[('5', 'completed')\])" &&
+    pass "a close that failed posts no comment" || fail "refused: $out"
+echo "$out" | contains "^lost ((200, .*#5 is closed, but the comment was not posted: no" &&
+    pass "a comment lost after the close is told" || fail "lost: $out"
+
+echo
+echo "== the work card =="
+
+out=$(PYTHONPATH="$BOARD" PULLMAN_T="$(mktemp -d)" python3 - <<'PYSRC'
+import os
+from pathlib import Path
+
+from pullman import todos
+from pullman.actions import titles, work
+
+todos.STATE_DIR = Path(os.environ["PULLMAN_T"])
+asked = []
+titles.request = lambda item: asked.append(item["id"])
+
+
+def add(**payload):
+    result, _ = work.todo_action(Path("."), {"action": "add", "prompt": "p", **payload})
+    return result.command[0]
+
+
+one = add(issues=[5, "6", -1, True], title="fix: it")
+two = add(issues=[7, 8])
+cards = {t["id"]: t for t in todos.load()}
+print("issues", cards[one]["issues"], cards[two]["issues"])
+print("titles", cards[one]["auto_title"], cards[two]["auto_title"], asked == [two])
+todos.remove(one)
+print("trash", todos.recently_removed()[0]["issues"])
+todos.restore(one)
+todos.rename(one, "named")
+print("kept", next(t for t in todos.load() if t["id"] == one)["issues"])
+PYSRC
+)
+echo "$out" | contains "^issues \[5\] \[7, 8\]" &&
+    pass "a card keeps the issues it was made from, and nothing that is no number" || fail "issues: $out"
+echo "$out" | contains "^titles fix: it None True" &&
+    pass "one issue's title names its card, several ask for an automatic one" || fail "titles: $out"
+echo "$out" | contains "^trash \[5\]" && echo "$out" | contains "^kept \[5\]" &&
+    pass "the issues survive a removal, a restore and a later change" || fail "kept: $out"
 
 echo
 echo "== the page =="

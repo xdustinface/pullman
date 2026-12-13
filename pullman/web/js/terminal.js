@@ -550,8 +550,8 @@ function fitTerminal() {
 // The clipboard write goes through the board, which hands it to the system's
 // clipboard tool. The web view refuses a clipboard write this far from a user
 // gesture, so nothing is claimed until the board says it landed.
-async function copySelection(text) {
-  const shown = text.length > 40 ? text.slice(0, 40) + "…" : text;
+async function copySelection(text, name) {
+  const shown = name || (text.length > 40 ? text.slice(0, 40) + "…" : text);
   try {
     const res = await fetch("/api/clipboard", {
       method: "POST",

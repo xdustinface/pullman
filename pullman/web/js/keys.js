@@ -26,6 +26,7 @@ const FIXED_KEYS = [
   { keys: "Esc", label: "Clear the merge queue search", where: "Search box" },
   { keys: "↑ ↓ ↩", label: "Move and pick", where: "Palette, accounts list" },
   { keys: "j  k  ↩", label: "Move and open", where: "Issues" },
+  { keys: "x", label: "Select for the actions above the list", where: "Issues" },
   { keys: "/", label: "Search the issues", where: "Issues" },
   { keys: "/", label: "Find a work card", where: "Work" },
   { binding: "mod+a", label: "Select the whole log", where: "App runner log", chords: ["meta+a"] },
