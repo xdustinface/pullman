@@ -803,7 +803,8 @@ function makeFixture(calm) {
 // The agent view's sessions, as the driver's events (`docs/agent-driver.md`).
 // ---------------------------------------------------------------------------
 /* Pull request 431's session driven by `agent` (`claude` or `codex`): two finished
-   turns, and a third stopped on an approval and a question. */
+   turns, and a third stopped on an approval and a question. With `&flow=1` the third is a
+   `/converge` whose run goes on, and with `&flow=done` the run has ended. */
 function makeAgentFixture(agent) {
   const codex = agent === "codex";
   const NOW = Date.parse("2026-07-26T14:32:10+10:00") / 1000;
@@ -908,6 +909,17 @@ function makeAgentFixture(agent) {
     + "| 1 | The **next** peer | 1s |\n| 2 | The one after | 2s |\n| 3 | Any peer left in `peer.rs` | 4s |\n\nAfter the third the sync reports an error.", "final_answer");
   end(t2 + 185, 0.58, 52000);
 
+  const flow = codex ? null : new URLSearchParams(location.search).get("flow");
+  if (flow) {
+    start("t3", NOW - 24 * 60, "/converge");
+    say(6, "The branch is current with `main`, so I'll start the review now.", "commentary");
+    const call = tool(4, "tool", "Workflow", {}, {}, 0.1);
+    ev("workflow", makeFlowFixture("t3", call, clock, NOW, flow === "done"));
+    if (flow !== "done") ev("workflow.now", { turn, item: call, run: "wf_431", text: `Edit ${headers}` });
+    say(5, "Converge is running on `fix/header-retry` against `origin/main`, with up to five cycles. I'll report when it finishes or needs a decision.", "final_answer");
+    end(clock + 1, 0.12, 54000);
+    return { session, agent, events, model: "opus", models: [["opus", "Opus 5.5"], ["sonnet", "Sonnet 5.5"]], mode: { permission_mode: "acceptEdits" } };
+  }
   start("t3", NOW - 30 * 60, "CI's macOS job fails `header_sync_retries_after_stall`. Fix it, then push.");
   say(4, "Let me reproduce it first.", "commentary");
   command(2, "cargo test --lib header_sync", testFail, 33.4, { status: "failed", exit_code: 101 });
@@ -957,6 +969,38 @@ function makeAgentFixture(agent) {
       mode: { permission_mode: "acceptEdits" } };
 }
 
+/* A converge run as the driver reports it: fixing in its second cycle, or `done` after three. */
+function makeFlowFixture(turn, item, started, at, done) {
+  const headers = "crates/sync/src/headers.rs", tests = "crates/sync/tests/header_sync.rs";
+  const step = (cycle, phase, models, seconds, result, more = {}) =>
+    Object.assign({ cycle, phase, models, agents: models.length, state: "done", seconds, result, hold: false }, more);
+  const find = (id, cycle, state, title, file, line, by, why, ruled, commit = null) =>
+    ({ id, cycle, state, title, file, line, by, why, ruled, commit, severity: state === "later" ? "suggestion" : "warning" });
+  const steps = [
+    step(1, "Review", ["Opus", "Sonnet"], 103, "2 to check, 2 notes"), step(1, "Verify", ["Opus"], 21, "2 confirmed"),
+    step(1, "Fix", ["Opus"], 660, "2 fixed"),
+    step(2, "Review", ["Opus", "Sonnet"], 98, "2 to check"), step(2, "Verify", ["Opus"], 16, "1 confirmed, 1 rejected"),
+  ].concat(done ? [step(2, "Fix", ["Opus"], 240, "1 fixed"), step(3, "Review", ["Sonnet"], 9, "Nothing critical"),
+    step(3, "Verdict", ["Opus"], 86, "Ready"), step(3, "Gate", ["Haiku", "Sonnet"], 190, "Passed")]
+    : [step(2, "Fix", ["Opus"], null, "", { state: "running" })]);
+  return {
+    turn, item, run: "wf_431", name: "converge", status: done ? "completed" : "running", started, ended: done ? at - 30 : null, earlier: 0,
+    outcome: done ? "ready" : null, phases: ["Review", "Verify", "Fix", "Verdict", "Gate"], bot: false, budget: 5, steps,
+    findings: [
+      find("1.1", 1, "fixed", "A peer that answers late is dropped for good", headers, 212, ["Opus", "Sonnet"],
+        "`mark_stalled` removes the peer, so one slow reply costs a connection that still works.", "Confirmed. Nothing adds the peer back.", "34da2da"),
+      find("1.2", 1, "fixed", "The retry count survives a finished sync", headers, 240, ["Opus"],
+        "`tries` is never reset, so the next stall starts at the limit and reports an error at once.", "Confirmed by tracing two syncs in a row.", "6aee7c6"),
+      find("1.3", 1, "later", "The backoff has no test of its own", tests, 88, ["Sonnet"], "The waits of 1s, 2s and 4s are only covered through a full sync.", ""),
+      find("1.4", 1, "later", "`STALL_TIMEOUT` could say its unit", headers, 18, ["Sonnet"], "Every other timeout here ends in `_SECS`.", ""),
+      find("2.5", 2, done ? "fixed" : "fixing", "Two stalled requests can go to the same peer", headers, 231, ["Opus"],
+        "Both pick the first idle peer before either marks it busy.", "Confirmed. The pick and the mark need one lock.", done ? "1947ae0" : null),
+      find("2.6", 2, "rejected", "The injected clock is never advanced in release builds", headers, 64, ["Sonnet"], "`Clock::now` looks like it returns a fixed value.",
+        "The fixed clock is behind `#[cfg(test)]`. Release builds use `Instant::now`."),
+    ],
+  };
+}
+
 /* The events a driver would send back for `cmd`, so the fixture's view answers. A new
    turn starts and then waits, since nothing really runs. */
 function agentFixtureReply(view, cmd) {
@@ -985,6 +1029,11 @@ function agentFixtureReply(view, cmd) {
     else ev("state", { state: !left.length ? "working" : left[0].kind === "question" ? "waiting_input" : "waiting_approval" });
   } else if (cmd.command === "interrupt" && cur) {
     stop();
+  } else if (cmd.command === "stop_workflow") {
+    const { after, doing, type, seq: _, at: __, ...run } = m.runs.find(r => r.item === cmd.item);
+    ev("workflow", Object.assign({}, run, { status: "stopped", outcome: "user", ended: now(),
+      steps: run.steps.map(s => (s.state === "running" ? Object.assign({}, s, { state: "stopped" }) : s)),
+      findings: run.findings.map(f => (f.state === "fixing" ? Object.assign({}, f, { state: "open" }) : f)) }));
   } else if (cmd.command === "send") {
     const turn = `t${m.turns.length + 1}`;
     ev("state", { state: "working" });

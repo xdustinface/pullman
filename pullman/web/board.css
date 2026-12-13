@@ -1162,6 +1162,65 @@ div.agworkh:hover { background: none; }
 .agsub > .am h3 { font-size: 13.5px; }
 .agsub > .am > :first-child { margin-top: 0; }
 
+/* A background workflow's card, between the turns. */
+.flowcard { margin-bottom: 8px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--surf); overflow: hidden; overflow: clip; }
+.flowcard.run { border-color: color-mix(in srgb, var(--accent) 45%, var(--line2)); }
+.flowcard.done { border-color: color-mix(in srgb, var(--ok) 45%, var(--line2)); }
+.flowcard.ask { border-color: color-mix(in srgb, var(--warn) 50%, var(--line2)); }
+.flowcard.bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--line2)); }
+.flowcard .ckglyph { flex: none; width: 16px; height: 16px; }
+.flowcard .ckglyph [stroke="var(--warn)"] { stroke: var(--accent); }
+.flowcard .rbtn { flex: none; }
+.flowring { display: inline-block; flex: none; width: 12px; height: 12px; margin: 2px; box-sizing: border-box; border: 1.5px solid var(--line2); border-radius: 50%; }
+.flowring.bad { border-color: var(--bad); }
+.flowring.skip { border-style: dashed; }
+.flowq { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--warn); color: var(--warn-ink); font: 700 11px/1 var(--ui); }
+.flowh { display: flex; align-items: center; gap: 10px; min-height: 26px; padding: 9px 12px; font-size: 13.5px; }
+.flowh b { flex: none; font-weight: 600; color: var(--ink); }
+.flowhd { min-width: 0; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flowm { flex: none; font: 10.5px/18px var(--mono); color: var(--faint); white-space: nowrap; }
+.flowsure { font-size: 12px; color: var(--mut); white-space: nowrap; }
+.flowstrip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-top: 1px solid var(--line); }
+.flowp { display: flex; gap: 9px; min-width: 0; padding: 9px 12px 10px; }
+.flowp + .flowp { border-left: 1px solid var(--line); }
+.flowp > span:last-child { display: grid; min-width: 0; }
+.flowp b { font-size: 12.5px; line-height: 17px; font-weight: 600; color: var(--ink); }
+.flowp i { font-style: normal; font-size: 12px; line-height: 17px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flowp.run { background: var(--accent-wash); }
+.flowp.wait b, .flowp.skip b { font-weight: 500; color: var(--mut); }
+.flowp.wait i, .flowp.skip i { color: var(--faint); }
+.flownow { display: flex; align-items: baseline; gap: 10px; padding: 7px 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--mut); }
+.flownow .who { flex: none; font-weight: 600; color: var(--ink2); }
+.agview .flownow code { min-width: 0; padding: 0; background: none; font: 11.5px/18px var(--mono); color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flowrows { padding: 4px 6px; border-top: 1px solid var(--line); }
+.flowfold { display: flex; align-items: baseline; gap: 9px; width: 100%; padding: 5px 6px; border: 0; border-radius: var(--r-sm); background: none; font: 12.5px/18px var(--ui); color: var(--mut); text-align: left; cursor: pointer; }
+.flowfold:hover, .flowfh > button:hover { background: var(--surf2); }
+.flowfold b { flex: none; font-weight: 600; color: var(--ink2); }
+.flowfold .r, .flowst .r { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flowfold .m, .flowst .m { margin-left: auto; font: 10.5px/18px var(--mono); color: var(--faint); white-space: nowrap; }
+.flowfold .chev { margin-left: auto; color: var(--faint); transition: transform .15s; }
+.flowfold .m + .chev { margin-left: 0; }
+.flowfold[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.flowfs, .flowcs { margin: 2px 0 6px; padding-left: 6px; }
+.flowf { border-radius: var(--r-sm); }
+.flowf.open { background: color-mix(in srgb, var(--ink) 4%, var(--surf)); }
+.flowfh { display: flex; align-items: flex-start; }
+.flowfh > button { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 10px; align-items: center; flex: 1; min-width: 0; padding: 5px 6px; border: 0; border-radius: var(--r-sm); background: none; font: 13px/19px var(--ui); color: var(--ink); text-align: left; cursor: pointer; }
+.flowfh .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flowf.open .flowfh .t { white-space: normal; }
+.flowfh .w { font: 10.5px/19px var(--mono); color: var(--faint); }
+.flowfh .s { flex: none; width: 92px; padding: 5px 6px 5px 0; font-size: 11.5px; line-height: 19px; color: var(--mut); text-align: right; white-space: nowrap; }
+.flowfh .pvsha { padding: 0; border: 0; background: none; font-size: 11px; color: var(--accent); }
+.flowf.later .t, .flowf.rejected .t { color: var(--mut); }
+.flowf.ask .s { color: var(--warn); font-weight: 600; }
+.flowf.fixing .s, .flowf.checking .s { color: var(--accent); }
+.flowfb { padding: 0 14px 10px 32px; font-size: 13px; line-height: 20px; color: var(--ink2); overflow-wrap: anywhere; }
+.flowfb p { max-width: 82ch; margin: 2px 0 6px; }
+.flowfb b { color: var(--ink); }
+.flowfa { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 11.5px; color: var(--faint); }
+.flowsts { padding: 0 6px 6px 16px; }
+.flowst { display: flex; align-items: center; gap: 9px; padding: 3px 0; font-size: 12.5px; line-height: 18px; color: var(--mut); }
+.flowst b { flex: none; min-width: 50px; font-weight: 500; color: var(--ink2); }
 .agview .cpnote { font-size: 11.5px; color: var(--mut); margin: 0 0 6px; display: flex; gap: 8px; align-items: center; }
 .agview .cpnote > span:not(.chip) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agview .cp { position: relative; border: 1px solid var(--line2); border-radius: var(--r); background: var(--surf); }
