@@ -2073,7 +2073,8 @@ a.pvsha:hover { color: var(--accent); }
 .pvfnote { padding: 14px 16px; color: var(--mut); font-size: 13px; }
 .pvdiff { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/20px var(--mono); }
 .pvdiff col.n { width: 50px; }
-.pvdiff td { padding: 0; vertical-align: top; }
+/* `:where`, so a table in a review comment keeps its own padding. */
+:where(.pvdiff) td { padding: 0; vertical-align: top; }
 .pvdiff td.pvn { text-align: right; padding: 0 10px 0 4px; color: var(--faint); user-select: none; font-size: 11.5px; }
 .pvdiff td.pvc { position: relative; padding: 0 16px 0 22px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
 .pvdiff td.add { background: var(--ok-wash); }

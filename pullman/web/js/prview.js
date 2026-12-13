@@ -1119,7 +1119,8 @@ async function setTask(box) {
   if (FIXTURE || !drawn) return;
   const task = { index: Number(box.dataset.ghtask), checked: box.checked };
   PR_TASKS.set(id, task);
-  holdTasks(text);
+  // A thread's text can be drawn in both tabs.
+  for (const t of [text, ...document.querySelectorAll("#prviewbody [data-body]")]) holdTasks(t);
   let failed = null;
   try {
     const res = await fetchWithin("/api/pr/task", {

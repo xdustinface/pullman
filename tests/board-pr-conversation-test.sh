@@ -489,7 +489,10 @@ const ok = (ticks, digest) => () => ({ ok: true, json: async () => ({ text: { id
   await refreshConversation("412", null, true);
   console.log("same read", draws - was);
   console.log("signatures", signed.map(n => (n.getAttribute("src") || n.getAttribute("href")).split("jwt=")[1]).join(" "));
-  document.querySelectorAll = () => [];
+  // The same text drawn in the other tab.
+  const twin = { dataset: { ghtask: "0" }, checked: false, disabled: false };
+  const twinText = { dataset: { body: "C1" }, querySelectorAll: () => [twin] };
+  document.querySelectorAll = sel => (sel === "#prviewbody [data-body]" ? [twinText] : []);
   answer = conv("", "d0 ");
   await refreshConversation("412", null, true);
   console.log("other read", draws - was);
@@ -500,7 +503,7 @@ const ok = (ticks, digest) => () => ({ ok: true, json: async () => ({ text: { id
   reply = () => new Promise(r => { land = () => r(ok("tick0", "d1")()); });
   boxes[0].checked = true;
   let done = setTask(boxes[0]);
-  console.log("held", state());
+  console.log("held", state(), twin.checked, twin.disabled);
   drawConversation("412");
   console.log("redrawn", state());
   land(); await done;
@@ -560,7 +563,7 @@ JS
     expect "same read 0" "a read that changed only an image's signature redraws nothing"
     expect "signatures b b a b" "but an image that has not loaded and a link get the new signature"
     expect "other read 1" "and one that changed a text does"
-    expect "held xheld _held" "a tick holds every box of its text until GitHub answers"
+    expect "held xheld _held true true" "a tick holds every box of its text, in both tabs, until GitHub answers"
     expect "redrawn xheld _held" "also over a redraw"
     expect "ticked x _ 4" "once it lands the text is drawn as rewritten, without another read"
     expect "second x x 412/C1/d0/0/true 412/C1/d1/1/true" "a second tick of the same text names the rewritten one"
