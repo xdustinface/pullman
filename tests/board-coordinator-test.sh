@@ -238,21 +238,26 @@ print("default", held())
 hand(pr="2", handed=True)
 hand(pr="1", handed=False)
 print("moved", held(), sent)
-(workflow.directory() / "pr-2.json").write_text("[]")
+hand(pr="2", handed=None)
+hand(pr="1", handed=None)
+print("dropped", held(), workflow.handed("1"), workflow.handed("2"))
+(workflow.directory() / "pr-1.json").write_text("[]")
 print("unreadable", held())
 for bad in ({"pr": "1"}, {"pr": "1", "handed": "no"}, {"pr": "x", "handed": True}):
     try:
         hand(**bad)
         print("taken")
     except ActionError as exc:
-        print("refused", exc)
+        print("refused", bad.get("handed", "missing"), exc)
 board.close()
 PY
 )
 expect "default [1]" "a pull request up for review with a worktree starts with the coordinator, a draft does not"
 expect "moved [2] [{'ok': True, 'handed': True}, {'ok': True, 'handed': False}]" "the operator's choice beats both defaults, and is kept"
+expect "dropped [1] None None" "a null drops the choice, so the defaults hold again"
 expect "unreadable []" "one whose record cannot be read is left alone, since the operator may have taken it back"
-expect 'refused `handed` must be true or false' "a choice that is neither is refused"
+expect 'refused missing `handed` must be true, false or null' "a missing choice is refused, so it never drops the stored one"
+expect 'refused no `handed` must be true, false or null' "a choice that is none of these is refused"
 
 echo "== the session =="
 config $'[coordinator]\nenabled = true\nevery_minutes = 10\nheartbeat_minutes = 120'

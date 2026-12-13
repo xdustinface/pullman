@@ -430,17 +430,22 @@ async function pinPR(number) {
   if (await switchPR("/api/pr/pin", { pr, pinned: want }, apply, want)) refreshWorkflow(true);
 }
 
-/* Hands a pull request to the coordinator, or takes it back. */
-async function handPR(number, want) {
+/* Hands a pull request to the coordinator, or takes it back. `choice` is what the board
+   stores. Undo passes the one from before the press, where null means none was made. */
+async function handPR(number, want, choice = want) {
   const pr = String(number);
+  const pull = (STATE.pulls || []).find(p => String(p.number) === pr);
+  const before = pull?.handed ?? null;
   const apply = value => {
     HAND_PENDING.set(pr, { want: value, at: Date.now() });
     renderMergeQueue();
     renderPRView();
   };
-  if (!await switchPR("/api/pr/hand", { pr, handed: want }, apply, want)) return;
+  if (!await switchPR("/api/pr/hand", { pr, handed: choice }, apply, want)) return;
+  // A press before the next poll, such as Undo, reads this as its own `before`.
+  if (pull) pull.handed = choice;
   toast(want ? `#${pr} is with the coordinator, which picks it up on its next pass` : `#${pr} is back in WIP, and the coordinator leaves it alone`,
-    () => handPR(pr, !want));
+    () => handPR(pr, !want, before));
   ETAG = null;
   poll();
 }

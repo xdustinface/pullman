@@ -1541,7 +1541,8 @@ console.log("needs", card("b-needs", 405).includes('data-pr-hand="405"'), card("
 let answer = true;
 const sent = [];
 poll = async () => {};
-toast = text => console.log("toast", text);
+let undo = null;
+toast = (text, fn) => { undo = fn; console.log("toast", text); };
 fetch = async (url, init) => { sent.push(`${url} ${init.body}`); return { ok: answer, status: answer ? 200 : 409, json: async () => ({ ok: answer }) }; };
 const at = name => ({ classList: { contains: c => c === name, add() {}, remove() {} } });
 const over = name => ({ closest: () => (name ? at(name) : null) });
@@ -1552,10 +1553,17 @@ const over = name => ({ closest: () => (name ? at(name) : null) });
   STATE.coordinated = STATE.coordinated.filter(n => n !== 412);
   renderMergeQueue();
   console.log("wip", card("b-active", 412).includes(">Hand over</button>"), HAND_PENDING.size);
+  const takenBack = undo;
   answer = false;
   await handPR(412, true);
   console.log("refused", nums("b-active").includes("412"));
   console.log("sent", sent.join(" | "));
+  answer = true;
+  sent.length = 0;
+  await takenBack();
+  console.log("undone", nums("b-ready").includes("412"));
+  await undo();
+  console.log("undo sent", sent.join(" | "), nums("b-active").includes("412"));
   DRAGGED = "412";
   console.log("drop", dropColumn(over("ready")).want, dropColumn(over("active")), dropColumn(over(null)));
   el("b-ready").innerHTML = "held";
@@ -1590,6 +1598,8 @@ JS
 	expect "wip true 0" "in WIP the card offers to hand it over"
 	expect "refused true" "a press the board refuses puts the card back"
 	expect 'sent /api/pr/hand {"pr":"412","handed":false} | /api/pr/hand {"pr":"412","handed":true}' "each press sends the choice itself, never a flip"
+	expect "undone true" "Undo puts the card back"
+	expect 'undo sent /api/pr/hand {"pr":"412","handed":null} | /api/pr/hand {"pr":"412","handed":false} true' "with the choice from before the press, where null is none, and undoing that takes it back again"
 	expect "drop true null null" "a drop counts only over the other of the two columns"
 	expect "held true" "the queue is not redrawn under a drag, which would end it"
 	expect "released null true" "and is once the drag ends"

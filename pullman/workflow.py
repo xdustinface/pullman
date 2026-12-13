@@ -209,10 +209,13 @@ def handed(pr: str) -> bool | None:
     return choice if isinstance(choice, bool) else None
 
 
-def set_handed(pr: str, value: bool) -> None:
-    """Hands a pull request to the coordinator, or takes it back."""
+def set_handed(pr: str, value: bool | None) -> None:
+    """Hands a pull request to the coordinator, takes it back, or with None drops the choice."""
     record = _load(pr)
-    record["handed"] = value
+    if value is None:
+        record.pop("handed", None)
+    else:
+        record["handed"] = value
     _store(pr, record)
 
 

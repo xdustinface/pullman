@@ -707,11 +707,11 @@ class BoardHandler(BaseHTTPRequestHandler):
         self._json(HTTPStatus.OK, {"ok": True, "pinned": workflow.pinned(number)})
 
     def _hand(self, payload: dict) -> None:
-        """Hands a pull request to the coordinator, or takes it back."""
+        """Hands a pull request to the coordinator, takes it back, or with null drops the choice."""
         number = pr_number(payload.get("pr"))
         handed = payload.get("handed")
-        if not isinstance(handed, bool):
-            raise ActionError("`handed` must be true or false")
+        if "handed" not in payload or not isinstance(handed, bool | None):
+            raise ActionError("`handed` must be true, false or null")
         workflow.set_handed(number, handed)
         self._json(HTTPStatus.OK, {"ok": True, "handed": workflow.handed(number)})
 
