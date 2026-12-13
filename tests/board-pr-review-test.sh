@@ -257,6 +257,7 @@ const under = mark => {
   await press({ pvr: "single" });
   console.log("single", last());
   console.log("refused", toasts.pop(), /<textarea[^>]*>single<\/textarea>/.test(text()));
+  console.log("draft", localStorage.getItem("board.reviewdrafts"));
   reply = null;
   let answer;
   held = new Promise(done => { answer = done; });
@@ -266,7 +267,7 @@ const under = mark => {
   answer();
   held = null;
   await settle();
-  console.log("posted", text().includes("Comment on line"), REVIEW_DRAFTS.size);
+  console.log("posted", text().includes("Comment on line"), REVIEW_DRAFTS.size, localStorage.getItem("board.reviewdrafts"));
 
   // A push while a comment waits and a box is open leaves both on the push they were written on.
   await press({ pvr: "compose", ...line });
@@ -381,8 +382,9 @@ JS
     expect "review on true" "a second comment joins the review"
     expect 'single ["/api/pr/line-comment",{"pr":"412","head":"aaaaaaa1","path":"a.rs","line":3,"side":"RIGHT","body":"single"}]' "a single comment posts at once"
     expect "refused bad: GitHub did not post the comment: gh is down true" "a refusal says why and keeps the text in its box"
+    expect 'draft {"acme/rocket#line:412:a.rs:RIGHT:3":"single"}' "unsent text is stored per repo, so a reload keeps it"
     expect "once 2 true" "a second press while it posts sends nothing"
-    expect "posted false 0" "the box closes once GitHub took it"
+    expect "posted false 0 {}" "the box closes once GitHub took it, and its text is forgotten"
     expect "old push true true" "after a push, a pending comment and an open box name the push they were written on"
     expect 'old single ["/api/pr/line-comment",{"pr":"412","head":"aaaaaaa1","path":"a.rs","line":3,"side":"RIGHT","body":"late"}]' "and the box still posts on that push"
     expect "mixed bad: Your pending comments are on another push, aaaaaaa. Submit or delete them first, or add this one as a single comment. 1 new push" \

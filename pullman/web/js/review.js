@@ -4,8 +4,10 @@
    Comments, replies, resolves and reviews post as the board's `gh` user. A review's
    line comments wait on the page, kept in this browser, until it is submitted. */
 
-// What each review text box holds, by its `data-pvr-draft` key, so a redraw keeps it.
-const REVIEW_DRAFTS = new Map();
+const REVIEW_DRAFT_KEY = "board.reviewdrafts";
+// What each review text box holds, by `repoKey` of its `data-pvr-draft` key. A redraw
+// reads it from here, and the copy in this browser brings it back after a reload.
+const REVIEW_DRAFTS = new Map(Object.entries(storedIn(REVIEW_DRAFT_KEY)));
 // The comment box open under a diff line, as { number, head, path, line, side }, or null.
 let REVIEW_BOX = null;
 // Threads whose reply box is open, by thread id.
@@ -22,27 +24,42 @@ const PENDING_REVIEW_KEY = "board.pendingreviews";
 
 const reviewViewer = () => (STATE && STATE.project && STATE.project.viewer) || "";
 const reviewMe = () => reviewViewer() || "you";
-const reviewDraft = key => REVIEW_DRAFTS.get(key) || "";
+const reviewDraft = key => REVIEW_DRAFTS.get(repoKey(key)) || "";
 const lineBoxKey = box => `line:${box.number}:${box.path}:${box.side}:${box.line}`;
 const onLine = at => `${at.side === "LEFT" ? "L" : "R"}${at.line}`;
 
-function pendingReviews() {
-  try { return JSON.parse(localStorage.getItem(PENDING_REVIEW_KEY) || "{}") || {}; } catch (e) { return {}; }
+/* The object this browser keeps under `key`, empty when there is none to read. */
+function storedIn(key) {
+  try { return JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (e) { return {}; }
 }
 // A later board of another repo can get this one's port, and so its storage.
-const pendingKey = number => `${(STATE && STATE.project && STATE.project.repo) || ""}#${number}`;
+const repoKey = id => `${(STATE && STATE.project && STATE.project.repo) || ""}#${id}`;
+
+/* Keeps `text` as the draft of box `key`, or drops the draft when it is empty. */
+function keepReviewDraft(key, text) {
+  const id = repoKey(key);
+  const drafts = storedIn(REVIEW_DRAFT_KEY);
+  delete drafts[id];
+  if (text) {
+    REVIEW_DRAFTS.set(id, text);
+    drafts[id] = text;
+  } else REVIEW_DRAFTS.delete(id);
+  // The latest draft goes last, so the ones dropped first are the longest untouched.
+  const kept = Object.fromEntries(Object.entries(drafts).slice(-AGENT_DRAFT_MAX));
+  try { localStorage.setItem(REVIEW_DRAFT_KEY, JSON.stringify(kept)); } catch (e) {}
+}
 
 /* Returns pull request `number`'s review in progress, empty when there is none. */
 function pendingReview(number) {
-  const held = pendingReviews()[pendingKey(number)];
+  const held = storedIn(PENDING_REVIEW_KEY)[repoKey(number)];
   return held && Array.isArray(held.comments) ? held : { head: "", comments: [] };
 }
 
 /* Keeps `review` in this browser. Whether it could be stored. */
 function savePendingReview(number, review) {
-  const all = pendingReviews();
-  if (review.comments.length) all[pendingKey(number)] = review;
-  else delete all[pendingKey(number)];
+  const all = storedIn(PENDING_REVIEW_KEY);
+  if (review.comments.length) all[repoKey(number)] = review;
+  else delete all[repoKey(number)];
   try {
     localStorage.setItem(PENDING_REVIEW_KEY, JSON.stringify(all));
     return true;
@@ -258,7 +275,7 @@ async function reviewSend(key, route, payload, apply, done = () => {}) {
   if (!failed) {
     const conv = (PR_CONV.get(number) || {}).data;
     if (conv) apply(conv);
-    REVIEW_DRAFTS.delete(key);
+    keepReviewDraft(key, "");
     for (const b of reviewBoxes(key)) b.value = "";
     done();
   }
@@ -345,7 +362,7 @@ function pendLineComment(box) {
     toast("This browser could not keep the comment. Add it as a single comment instead.", null, true);
     return false;
   }
-  REVIEW_DRAFTS.delete(key);
+  keepReviewDraft(key, "");
   REVIEW_BOX = null;
   redrawReview(number);
   return true;
@@ -440,11 +457,11 @@ function reviewClick(ev) {
   return true;
 }
 
-/* Keeps what is typed in a review box, so a redraw puts it back. A thread's reply box
-   can be open in both tabs, so the other one follows. */
+/* Keeps what is typed in a review box, so a redraw or a reload puts it back. A thread's
+   reply box can be open in both tabs, so the other one follows. */
 function reviewInput(ev) {
   const key = ev.target.dataset.pvrDraft;
   if (!key) return;
-  REVIEW_DRAFTS.set(key, ev.target.value);
+  keepReviewDraft(key, ev.target.value);
   for (const b of reviewBoxes(key)) if (b !== ev.target) b.value = ev.target.value;
 }
