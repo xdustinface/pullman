@@ -1930,9 +1930,9 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .gh summary { cursor: pointer; }
 .gh details[open] > summary { margin-bottom: 8px; }
 /* A block, so a table wider than its card scrolls on its own. */
-.gh table { display: block; width: max-content; max-width: 100%; margin: 0 0 12px; overflow: auto; border-collapse: collapse; font-size: 13px; }
-.gh th, .gh td { padding: 5px 12px; border: 1px solid var(--line2); vertical-align: top; overflow-wrap: normal; }
-.gh th { background: var(--surf2); font-weight: 600; }
+:is(.gh, .am) table { display: block; width: max-content; max-width: 100%; margin: 0 0 12px; overflow: auto; border-collapse: collapse; font-size: 13px; }
+:is(.gh, .am) :is(th, td) { padding: 5px 12px; border: 1px solid var(--line2); vertical-align: top; overflow-wrap: normal; }
+:is(.gh, .am) th { background: var(--surf2); font-weight: 600; }
 .gh ul.gh-contains-task-list, .gh ol.gh-contains-task-list { padding-left: 4px; list-style: none; }
 .gh .gh-contains-task-list ul.gh-contains-task-list { padding-left: 22px; }
 .gh .gh-task-list-item input { width: 14px; height: 14px; margin: 0 4px 0 0; vertical-align: -2px; accent-color: var(--accent); }

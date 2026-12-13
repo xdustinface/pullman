@@ -72,6 +72,26 @@ for (const [name, body, want] of [
     `<p>see (${mention(7)}) and ${mention(8)}</p>`],
   ["in bold", "**#9 merged**", `<p><strong>${mention(9)} merged</strong></p>`],
   ["in a bullet", "- #12", `<ul>\n<li>${mention(12)}</li>\n</ul>`],
+  ["in a table, whose cells hold inline marks and follow their column's alignment",
+    "| A | B | C | D |\r\n|---|:--|:-:|--:|\r\n| **x** | `y` | [z](#z) | #12 |",
+    `<table><thead><tr><th>A</th><th align="left">B</th><th align="center">C</th><th align="right">D</th></tr></thead>`
+    + `<tbody><tr><td><strong>x</strong></td><td align="left"><code>y</code></td>`
+    + `<td align="center"><a href="#z" target="_blank" rel="noopener">z</a></td><td align="right">${mention(12)}</td></tr></tbody></table>`],
+  ["a table needs no outer pipes, drops extra cells, and ends at a line without a pipe", "Before\na | b\n--- | ---\n1 |\n1 | 2 | 3\nafter",
+    "<p>Before</p>\n<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td></tr>"
+    + "<tr><td>1</td><td>2</td></tr></tbody></table>\n<p>after</p>"],
+  ["an empty cell keeps its column", "| | b |\n|---|---|\n| 1 | |",
+    "<table><thead><tr><th></th><th>b</th></tr></thead><tbody><tr><td>1</td><td></td></tr></tbody></table>"],
+  ["an escaped pipe stays in its cell, and a cell cannot write markup", "| `a\\|b` |\n|---|\n| <img src=x> \\| y |",
+    "<table><thead><tr><th><code>a|b</code></th></tr></thead><tbody><tr><td>&lt;img src=x&gt; | y</td></tr></tbody></table>"],
+  ["a table closes the list above it and ends at the list below", "- i\n| A |\n|---|\n- j | k",
+    "<ul>\n<li>i</li>\n</ul>\n<table><thead><tr><th>A</th></tr></thead><tbody></tbody></table>\n<ul>\n<li>j | k</li>\n</ul>"],
+  ["a heading ends a table", "| A |\n|---|\n## b | c",
+    "<table><thead><tr><th>A</th></tr></thead><tbody></tbody></table>\n<h2>b | c</h2>"],
+  ["a fence ends a table, and one inside it stays as written", "| A |\n|---|\n```\n| x |\n|---|\n```",
+    "<table><thead><tr><th>A</th></tr></thead><tbody></tbody></table>\n<pre>| x |\n|---|</pre>"],
+  ["pipes without a rule of as many columns are no table", "a | b\nc | d\n\n| a | b |\n|---|\n\na\n---",
+    "<p>a | b</p>\n<p>c | d</p>\n<p>| a | b |</p>\n<p>|---|</p>\n<p>a</p>\n<p>---</p>"],
   ["not inside code", "run `git log #170` now", "<p>run <code>git log #170</code> now</p>"],
   ["not inside a link's text", "[#170](https://example.test/x)",
     `<p><a href="https://example.test/x" target="_blank" rel="noopener">#170</a></p>`],
@@ -163,6 +183,10 @@ check("a long entity chain is refused", safeHref(chain), "");
 check("and refused quickly", Date.now() - started < 500, true);
 check("a doubly escaped https URL still passes",
   safeHref("https&amp;#58;//example.test"), "https&amp;#58;//example.test");
+
+const ruleStarted = Date.now();
+prMarkdown("| a |\n|-" + " ".repeat(100000) + "x|");
+check("a long line that is almost a table's rule is refused quickly", Date.now() - ruleStarted < 500, true);
 
 console.log(fails ? "\n" + fails + " failed" : "\nall markdown checks passed");
 process.exit(fails ? 1 : 0);

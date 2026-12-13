@@ -94,6 +94,8 @@ drawn("a markdown link keeps its own target, with no link inside it",
   "[the file " + F + "](https://host/x) and [x](" + F + ")",
   `<p><a href="https://host/x" target="_blank" rel="noopener">the file ${F}</a> and `
   + `<a href="${F}" target="_blank" rel="noopener">x</a></p>`);
+drawn("a path in a table cell is a link", "| File |\n|---|\n| " + F + " |",
+  `<table><thead><tr><th>File</th></tr></thead><tbody><tr><td>${link(F)}</td></tr></tbody></table>`);
 drawn("a path glued to the end of a code span is not one", "`x`" + F,
   `<p><code>x</code>${F}</p>`);
 // Escaped once, in the text and in the attribute, so a path cannot write markup.

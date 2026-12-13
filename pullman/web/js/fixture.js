@@ -884,7 +884,8 @@ function makeAgentFixture(agent) {
   edit(74, [headers]);
   command(41, "cargo test --lib header_sync", testOk.replace("0.21s", "31.52s"), 33.8);
   command(13, "git push", "To github.com:acme/rocket.git\n   a41d77e..6c1e0a2  fix/header-retry -> fix/header-retry", 1.9);
-  say(17, "Retries now back off 1s, 2s, 4s. Pushed as `6c1e0a2`.", "final_answer");
+  say(17, "Retries now back off. Pushed as `6c1e0a2`.\n\n| Try | Asks | Wait before it |\n|---|---|---:|\n"
+    + "| 1 | The **next** peer | 1s |\n| 2 | The one after | 2s |\n| 3 | Any peer left in `peer.rs` | 4s |\n\nAfter the third the sync reports an error.", "final_answer");
   end(t2 + 185, 0.58, 52000);
 
   start("t3", NOW - 30 * 60, "CI's macOS job fails `header_sync_retries_after_stall`. Fix it, then push.");

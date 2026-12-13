@@ -68,6 +68,7 @@ The first release will be 0.1.0. It contains everything below.
 - The ask session follows Session view in Settings, so it runs in the agent view when that is chosen and moves between the two views like a pull request's session.
 - Sessions in the agent view run without zmx, which only the terminal view needs. `pullman doctor` lists `terminal_view` as off without it, and the board says so at startup.
 - A file path in an agent view message is a link that shows the file in the file manager, as a path in the terminal view already was.
+- The agent view draws a markdown table in a message as a table, where each row used to show as a line of text with its `|` marks.
 - The agent view shows a Codex subagent's steps when Codex starts it through its collab tool, and a restarted board follows the subagents that started before it, with each one's answer on its call.
 - Opening a session in the agent view puts the caret in its composer, after any unsent draft, as the terminal view already did. A caret you have put somewhere yourself, the composer included, stays there. A session waiting on your answer leaves the caret out of the composer, so its single keys still answer.
 - The agent view's composer offers the session's own skills after `/` for Claude or `$` for Codex, as the agent lists them, and Claude's slash commands under their own heading. The list follows a skill added while the session runs.
