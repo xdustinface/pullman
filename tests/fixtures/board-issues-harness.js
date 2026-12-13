@@ -99,6 +99,8 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   press("j"); press("j");
   check("j moves down the list", String(ISSUE_AT) === "12", ISSUE_AT);
   check("a letter typed in a box is not a key", !press("j", { tagName: "INPUT" }) && String(ISSUE_AT) === "12");
+  const account = { tagName: "DIV", closest: sel => (sel.split(", ").includes("[tabindex]") ? account : null) };
+  check("Enter on a focused control is left to it", !press("Enter", account) && ISSUE_OPEN === null, ISSUE_OPEN);
   const full = { ...ROWS[1], description: { id: "I", html: "<p>Body</p>", digest: "d" }, parent: null, avatars: {},
     children: [], pulls: [ROWS[1].pull], timeline: [
       { kind: "labels", author: "ana", at, added: [{ name: "web", color: "ff0000" }], removed: [] },
