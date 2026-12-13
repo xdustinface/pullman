@@ -21,8 +21,8 @@ if args[:2] == ["auth", "status"]:
     if os.environ.get("FAKE") == "garbled":
         print("oops")
         sys.exit(1)
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        print(json.dumps({"loggedIn": True, "authMethod": "api_key"}))
+    if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_CODE_USE_MANTLE"):
+        print(json.dumps({"loggedIn": True, "authMethod": "third_party"}))
         sys.exit(0)
     if not login.exists():
         print(json.dumps({"loggedIn": False, "authMethod": "none"}))
@@ -194,15 +194,20 @@ same((home / ".claude/login").read_text(), "own@example.org", "the own login")
 (added.home / "login").unlink()
 report = accounts.check(accounts.listed("claude")[1])
 same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out")
-# A key in the environment signs in the own login, never an added account.
-os.environ["ANTHROPIC_API_KEY"] = "a-key"
-report = accounts.check(accounts.listed("claude")[1])
-same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out beside a key")
-own = claude.login(None)
-same((own.plan, own.identity), ("API billing", ""), "the own login by key")
-del os.environ["ANTHROPIC_API_KEY"]
+# A login in the environment signs in the own login, never an added account.
+for name in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_MANTLE"):
+    os.environ[name] = "1"
+    report = accounts.check(accounts.listed("claude")[1])
+    same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out beside " + name)
+    own = claude.login(None)
+    same((own.plan, own.identity), ("API billing", ""), "the own login by " + name)
+    del os.environ[name]
 accounts.sign_in_again(added, signs_in_as("work@example.org"))
 same(accounts.check(added).state, accounts.OK, "signed in again")
+known = accounts.listed("claude")[1]
+(added.home / "status.json").write_text(json.dumps({"email": None}))
+same((accounts.check(known).account, accounts.listed("claude")[1]), (known, known), "kept beside an unnamed login")
+(added.home / "status.json").unlink()
 print("ok")'
 
 probe "a sign-in nobody finished, or on an account already added, leaves nothing behind" '

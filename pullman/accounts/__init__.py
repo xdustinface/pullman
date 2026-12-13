@@ -82,10 +82,12 @@ def check(account: Account, now: float | None = None) -> Report:
     if not login.signed_in:
         return Report(account, SIGNED_OUT)
     error = ""
-    try:
-        account = store.note(account, login.email, login.identity, login.plan)
-    except (OSError, UnreadableState) as exc:
-        error = str(exc)
+    # An unnamed login can come from the environment, so it never replaces a known name.
+    if login.identity or not account.identity:
+        try:
+            account = store.note(account, login.email, login.identity, login.plan)
+        except (OSError, UnreadableState) as exc:
+            error = str(exc)
     if not login.plan:
         return Report(account, NO_PLAN, login.expires_at, error=error)
     usage = None
