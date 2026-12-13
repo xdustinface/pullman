@@ -464,6 +464,23 @@ agentEvents([
   E("state", { state: "exited" }),
 ]);
 check("a step the session exited on ends with it, without a spinner or a clock", inBackground("2 steps"), open());
+const tagged = label => new RegExp(`aria-label="${label}"[^>]*>(?:(?!</svg>)[^])*</svg><span class="t">Keep going</span>`).test(open());
+agentEvents([
+  E("state", { state: "working" }),
+  E("tool.start", { turn: "s", item: "ag6", kind: "agent", title: "Keep going" }),
+  E("tool.start", { turn: "s", item: "k8", parent: "ag6", kind: "command", title: "make slow", cwd: "/w" }),
+  E("state", { state: "exited" }),
+]);
+check("a subagent whose session exited reads as failed", tagged("failing"), open());
+agentEvents([E("tool.start", { turn: "s", item: "k9", parent: "ag6", kind: "command", title: "make next", cwd: "/w" })]);
+check("and as working again once it takes another step",
+  /class="ckspin"[^>]*><\/svg><span class="t">Keep going/.test(open()) && text(open()).includes("Ran make next"), open());
+agentEvents([
+  E("tool.end", { turn: "s", item: "k9", parent: "ag6", kind: "command", title: "make next", cwd: "/w", status: "completed" }),
+  E("tool.end", { turn: "s", item: "ag6", kind: "agent", title: "Keep going", status: "completed" }),
+  E("tool.end", { turn: "s", item: "k8", parent: "ag6", kind: "command", title: "make slow", cwd: "/w", status: "failed", backfill: true }),
+]);
+check("and as passed once its call ends", tagged("passed"), open());
 
 // --- the request bar and the questions -------------------------------------------
 const question = { id: "q1", header: "Timeout", question: "30s or 20s?", other: true, secret: false,

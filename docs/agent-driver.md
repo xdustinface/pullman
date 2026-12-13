@@ -24,7 +24,7 @@ Every event is one JSON object with the same envelope:
 | `turn.end` | `turn`, `status`, `error`?, `backfill`? | The turn ended: `completed`, `interrupted` or `failed`. |
 | `message.delta` | `turn`, `item`, `text` | A piece of a message still being written. |
 | `message` | `turn`, `item`, `role`, `text`, `phase`?, `origin`?, `backfill`? | A whole message. `role` is `user` or `assistant`. Codex marks assistant messages `commentary` or `final_answer` in `phase`. `origin` is `task` on a user message the agent wrote itself when a background task ended, and `text` is then the task's summary. A task that reported while still running has such a message only as `backfill`. |
-| `tool.start` | `turn`, `item`, `kind`, `title`, `parent`?, details | The agent started a tool call. |
+| `tool.start` | `turn`, `item`, `kind`, `title`, `parent`?, details, `backfill`? | The agent started a tool call. A second one for the same `item` says that a call from before an `exited` still runs. |
 | `tool.output` | `turn`, `item`, `text`, `parent`? | Output the tool printed so far. |
 | `tool.end` | `turn`, `item`, `kind`, `title`, `status`, `parent`?, `output`?, `background`?, details, `backfill`? | The tool call ended: `completed`, `failed` or `declined`. `background` is true on an `agent` call that ended while its subagent works on. |
 | `approval.request` | `request`, `kind`, `turn`, `item`, `title`, `choices`, `parent`?, `reason`?, details | The agent waits for a person. Answer with `approve`. A `request` key is never reused within a session. |
@@ -40,7 +40,7 @@ The states are:
 - `waiting_approval`: the agent waits for an `approval.request` of kind `command`, `file_change` or `permissions`.
 - `waiting_input`: the agent waits for an answer to a question (`approval.request` of kind `question`).
 - `idle`: nothing runs and the agent takes a prompt.
-- `exited`: the conversation's process is gone. Opening it again resumes it. The page shows a tool call that never got its `tool.end` as failed from here on, unless one arrives later.
+- `exited`: the conversation's process is gone. Opening it again resumes it. The page shows a tool call that never got its `tool.end` as failed from here on, unless one arrives later. A later `tool.start` or `tool.output` for the call or one of its steps shows it as running again.
 - `error`: the agent reported that it cannot go on.
 
 Tool kinds are `command` (details `cwd`, and on `tool.end` also `exit_code` and `output`), `file_change` (details `changes`, each `{path, change, added?, removed?, diff?}`), `mcp`, `tool`, `web_search`, `agent` and `image`.
@@ -160,7 +160,7 @@ Any other request Codex sends (`item/tool/call`, `mcpServer/elicitation/request`
 
 A Codex subagent runs in a thread of its own. Codex 0.174 names it in one of two ways, depending on the tool the model used: a `subAgentActivity` item, or a `spawnAgent` collab tool call with the thread in `receiverThreadIds`. The driver follows the threads both name, and a subagent waiting on a person makes the session wait too.
 
-The daemon reports a subagent's thread only to the connection that spawned it. So a reattach reads each subagent its backfill finds, and each one `agents/<session>.json` records under `subagents`. The driver records a subagent there when it starts and drops it once it is known to have ended, so a subagent still running from a turn the log saw end is followed too. A finished one ends its open `agent` call with its last message as `output`, read with `thread/turns/list` on its thread, and the steps it finished unheard are logged inside that call. A running one is resumed with `thread/resume` on its thread, which sends its events to the new connection, and the steps it finished unheard are logged inside its call. A step the log holds open from before is looked for in the subagent's earlier turns too, and ends `failed` when no turn shows it finished or still running. A recorded subagent whose thread Codex no longer has is dropped, and its open `agent` call and steps end `failed`. So do the open steps of one that finished but cannot be read.
+The daemon reports a subagent's thread only to the connection that spawned it. So a reattach reads each subagent its backfill finds, and each one `agents/<session>.json` records under `subagents`. The driver records a subagent there when it starts and drops it once it is known to have ended, so a subagent still running from a turn the log saw end is followed too. A finished one ends its open `agent` call with its last message as `output`, read with `thread/turns/list` on its thread, and the steps it finished unheard are logged inside that call. A running one is resumed with `thread/resume` on its thread, which sends its events to the new connection. Its `agent` call gets a `tool.start` again when the log holds an `exited` since the last one, and the steps it finished unheard are logged inside its call. A step the log holds open from before is looked for in the subagent's earlier turns too, and ends `failed` when no turn shows it finished or still running. A recorded subagent whose thread Codex no longer has is dropped, and its open `agent` call and steps end `failed`. So do the open steps of one that finished but cannot be read.
 
 ### Fixtures and the schema check
 

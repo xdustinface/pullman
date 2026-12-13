@@ -1266,7 +1266,13 @@ class CodexDriver(Emitter):
                     self._emit("tool.end", turn=turn, item=call, **fields)
                 self._log_steps(child, latest)
                 return
-            shown = {e.get("item") for e in self.log.read() if e.get("type") == "tool.start"}
+            # An `exited` ends every call on the page, so a call from before it is started again.
+            shown: set = set()
+            for event in self.log.read():
+                if event.get("type") == "tool.start":
+                    shown.add(event.get("item"))
+                elif event.get("type") == "state" and event.get("state") == "exited":
+                    shown.clear()
             if opened and call not in shown:
                 self._emit("tool.start", turn=turn, item=call, **_agent_call(item), backfill=True)
             self._request("thread/resume", {"threadId": child, "excludeTurns": True})

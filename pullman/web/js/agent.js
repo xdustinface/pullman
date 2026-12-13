@@ -102,8 +102,8 @@ function agentFold(events, sent) {
       if (ev.state === "exited") {
         // A crashed process logs no resolution, and the process that resumes it never asked.
         for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
-        // A process that is gone logs no end for the calls it was on.
-        for (const tl of Object.values(tools)) if (tl.status === "running") Object.assign(tl, { status: "failed", end: ev.at });
+        // A process that is gone logs no end for the calls it was on. `lost` marks those.
+        for (const tl of Object.values(tools)) if (tl.status === "running") Object.assign(tl, { status: "failed", end: ev.at, lost: true });
       }
     } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
@@ -126,13 +126,19 @@ function agentFold(events, sent) {
       Object.assign(it, { text: ev.text, live: false, phase: ev.phase || null });
     } else if (ev.type.startsWith("tool.") && t) {
       let tl = tools[ev.item];
+      // A subagent's own steps name the tool call that started it.
+      const caller = ev.parent != null ? tools[ev.parent] : null;
       if (!tl) {
         // A call read back from history logs only its end, so when it started is unknown.
         const at = ev.type === "tool.end" ? null : ev.at;
         tl = tools[ev.item] = { t: "tool", id: ev.item, status: "running", at, end: null, output: "", sub: [] };
-        // A subagent's own steps name the tool call that started it.
-        const parent = ev.parent != null ? tools[ev.parent] : null;
-        (parent ? parent.sub : t.items).push(tl);
+        (caller ? caller.sub : t.items).push(tl);
+      }
+      if (ev.type === "tool.end") tl.lost = false;
+      else {
+        // Codex's daemon keeps a subagent running after `exited`, so one heard from again works
+        // on. The driver then ends each of its steps that did not go on.
+        for (const x of [tl, ...tl.sub, caller]) if (x && x.lost) Object.assign(x, { status: "running", end: null, lost: false });
       }
       if (ev.type === "tool.output") { tl.output += ev.text; continue; }
       const { type, seq, at, session, turn, item, parent, backfill, ...details } = ev;

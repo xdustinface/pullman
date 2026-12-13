@@ -1091,7 +1091,7 @@ if agent_driver.load_meta("rocket-pr-11")["subagents"] != {}:
 driver.stop()
 print("ok")'
 
-probe "a restarted board follows a subagent still running from a turn the log saw end, whether or not it was messaged meanwhile" '
+probe "a restarted board follows a subagent still running from a turn the log saw end, whether or not it was messaged or the session exited meanwhile" '
 CH1, CALL = "0b9e6a52-9004-7004-8a00-000000000004", "call_rocketsub0001"
 # The second run finds the parent messaged the subagent in a later turn the board missed.
 lines = (SCRIPTS / "reattach-ended-turn.ndjson").read_text().splitlines()
@@ -1102,8 +1102,11 @@ later = dict(reply["msg"]["result"]["data"][0], id="0b9e6a52-9003-7003-8a00-0000
 reply["msg"]["result"]["data"].insert(0, later)
 messaged = home / "reattach-messaged.ndjson"
 messaged.write_text("\n".join(lines[:missed] + [json.dumps(reply)] + lines[missed + 1 :]) + "\n")
-for session, script in (("rocket-pr-12", "reattach-ended-turn"), ("rocket-pr-14", messaged)):
+for session, script in (("rocket-pr-12", "reattach-ended-turn"), ("rocket-pr-14", messaged), ("rocket-pr-20", "reattach-ended-turn")):
     seen = spawn_and_leave(session)
+    # The third run finds a log that shows the call as failed since the `exited`.
+    if session == "rocket-pr-20":
+        seen = agent_driver.EventLog(agent_driver.log_path(session)).append(session, "state", {"state": "exited"})["seq"]
     recorded = agent_driver.load_meta(session)["subagents"]
     if list(recorded) != [CH1] or recorded[CH1]["item"]["id"] != CALL:
         raise SystemExit("recorded " + repr(recorded))
@@ -1116,6 +1119,8 @@ for session, script in (("rocket-pr-12", "reattach-ended-turn"), ("rocket-pr-14"
         ("tool.end", "exec-0b9e6a52-9006-7006-8a00-000000000006", CALL, "hi\n", True),
         ("tool.end", CALL, None, "finished", False),
     ]
+    if session == "rocket-pr-20":
+        want.insert(0, ("tool.start", CALL, None, None, True))
     if calls != want:
         raise SystemExit(session + " logged " + repr(calls))
     if agent_driver.load_meta(session)["subagents"] != {}:
