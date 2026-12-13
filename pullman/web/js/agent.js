@@ -730,10 +730,102 @@ const agentAnswerWords = (q, a) => (q.secret ? "(hidden)" : (Array.isArray(a) ? 
 /* Whether request `r` is sent by its first pick: one question taking one answer. */
 const agentAskOnce = r => (r.questions || []).length === 1 && !r.questions[0].multiple;
 
-/* A question as what it rests on and its last sentence, which is what it asks. */
+// Quoted or bold words can end in a full stop mid-sentence, so after them only a capital or a
+// numbered item starts a new sentence. A full stop closing code, as in `ruff check .`, never ends one.
+// Nor does the one in "e.g.", "i.e.", "vs." or "cf.", or in a list marker such as "2.". A plain
+// question mark ends one whatever follows, unless a space stands before it, as in `a ? b : c`.
+const AGENT_SENTENCE_END = /(?<=\S\?)\s+|(?<=[.!?])(?<!\b(?:[Ee]\.g|[Ii]\.e|vs|cf)\.)(?<!(?:^|\n|[.:;!?]["')*`]*\s)\s*\d{1,2}\.)\s+(?=[A-Z`*"(])|(?<=[.!?]["')*]+)\s+(?=["'*`(]*[A-Z]|\(\d{1,2}\)\s)/;
+
+// Inline code or double-quoted words. A `"` right after a letter or digit, as in 5", opens no quote.
+const AGENT_QUOTED = /`[^`]+`|(?<!\w)"(?=\S)[^"]*(?<=\S)"(?!\w)/g;
+
+/* A text's sentences. Code and quoted words stay whole, whatever marks they hold. */
+function agentSentences(text) {
+  const masked = text.replace(AGENT_QUOTED, x => x.replace(/\s/g, "_"));
+  let end = 0;
+  return masked.split(AGENT_SENTENCE_END).map(x => {
+    const start = masked.indexOf(x, end);
+    end = start + x.length;
+    return text.slice(start, end);
+  });
+}
+
+// A numbered run inside a paragraph, as "Two picks: (1) This. (2) That."
+const AGENT_NUMBERED = /(?:^|(?<=[.:;!?]["')*`]*))\s*\((\d{1,2})\)\s+/;
+
+// The marks opening a list's items, one per style: "(1)", "1." or "1)", "(a)" or "a)", and "-" or "*".
+const AGENT_LIST_MARKS = [
+  AGENT_NUMBERED,
+  /(?:^|(?<=[.:;!?]["')*`]*)\s+)(\d{1,2})[.)]\s+/,
+  /(?:^|(?<=[.:;!?]["')*`]*)\s+)\(?([a-z])\)\s+/i,
+  /(?:^|(?<=[.:;!?]["')*`]*)\s+)([-*])\s+/,
+];
+
+// An item opening with a question in a list marked "(a)", "a)", "1.", "1)" or "-".
+const AGENT_ASKING_ITEM = /(?:^|\n\s*|[.:;!?]["')*`]*\s+)(?:\(?[a-z]\)|\d{1,2}[.)]|[-*])\s(?:[^.!?]|[.!?](?=\S))*\?/i;
+
+// A sentence asking in its own words: its question mark ends it, or the quotes or brackets around all of it do.
+const AGENT_ASKS = /\?\**$|^\**(?:"[^"]*\?\**"|'[^']*\?\**'|`[^`]*\?`|\([^)]*\?\**\))\**$/;
+
+/* The split of a text whose question `said[at]` belongs to a list marked by `mark`, or null when it
+   does not. An item cannot lead, so the words before the list do and the list stays whole. */
+function agentAskList(said, asks, at, mark) {
+  const marked = said.map(x => mark.test(x)), first = marked.indexOf(true), last = marked.lastIndexOf(true);
+  // The last question is an item's when it opens one, or when an earlier item asks something too. But when
+  // the last item opens with its own question, and no earlier item asks after its first sentence, it is not.
+  const closing = at > last && asks[last] && !asks.slice(first, last).some((ask, i) => ask && !marked[first + i]);
+  if (!marked[at] && (closing || !asks.slice(first, last).includes(true))) return null;
+  // The last item ends at its question when every item before it does. Else it runs to the end.
+  const endOnAsk = at >= last && said.slice(first, last).every((_, i) => asks[first + i] || !marked[first + i + 1]);
+  const end = endOnAsk ? at + 1 : said.length;
+  const upTo = said.slice(0, end).join(" "), run = agentNumbered(upTo, mark);
+  if (!run) return null;
+  const intro = agentAskSplit(run.lead), list = upTo.slice(run.lead.length).trim();
+  return { ctx: [...intro.ctx, intro.ask && list, said.slice(end).join(" ")].filter(Boolean), ask: intro.ask || list };
+}
+
+/* What a question rests on, as paragraphs, and the sentence that asks it: the last one
+   ending in a question mark, else the last one. Questions directly before it lead with it. */
 function agentAskSplit(text) {
-  const said = String(text || "").trim().split(/(?<=[.!?])\s+(?=[A-Z`*"(])/);
-  return { ctx: said.slice(0, -1).join(" "), ask: said[said.length - 1] || "" };
+  const whole = String(text || "").trim(), said = agentSentences(whole);
+  // A sentence ending in a quoted prompt, as in `It asks "Delete this file?"`, asks only when no other does.
+  const ends = said.some(x => AGENT_ASKS.test(x)) ? AGENT_ASKS : /\?["')*`]*$/;
+  const asks = said.map(x => ends.test(x));
+  const at = asks.includes(true) ? asks.lastIndexOf(true) : said.length - 1;
+  // Words on their own line below a list's last item end the list, so a question there leads.
+  const item = said.findLastIndex((x, i) => i <= at && AGENT_LIST_MARKS.some(m => m.test(x)));
+  let pos = 0;
+  const below = said.findIndex((x, i) => {
+    const start = whole.indexOf(x, pos);
+    pos = start + x.length;
+    return item >= 0 && i > item && i <= at && whole[start - 1] === "\n";
+  });
+  for (const mark of below < 0 ? AGENT_LIST_MARKS : []) {
+    const split = agentAskList(said, asks, at, mark);
+    if (split) return split;
+  }
+  // A question closing a list leads alone. The questions before it belong to the list's items.
+  const closesList = below < 0 && AGENT_ASKING_ITEM.test(said.slice(0, at).join(" ")) && !AGENT_ASKING_ITEM.test(said[at]);
+  let from = at;
+  while (!closesList && from > Math.max(below, 0) && asks[at] && asks[from - 1] && !AGENT_NUMBERED.test(said[from - 1])) from--;
+  const before = said.slice(0, from).join(" "), after = said.slice(at + 1).join(" ");
+  // Words after the question would read as part of a list's last entry.
+  const ctx = agentNumbered(before) ? [before, after] : [[before, after].filter(Boolean).join(" ")];
+  return { ctx: ctx.filter(Boolean), ask: said.slice(from, at + 1).join(" ") };
+}
+
+/* A text's list marked by `mark` as `{ lead, items }`, or null when it holds none counting up from 1 or "a". */
+function agentNumbered(text, mark = AGENT_NUMBERED) {
+  const [lead, ...rest] = text.split(mark);
+  const nums = rest.filter((_, i) => i % 2 === 0), items = rest.filter((_, i) => i % 2);
+  const counts = (n, i) => /[-*]/.test(n) || Number(n) === i + 1 || n.toLowerCase() === String.fromCharCode(97 + i);
+  return items.length > 1 && nums.every(counts) ? { lead, items } : null;
+}
+
+function agentAskProse(text, rows) {
+  const run = agentNumbered(text);
+  if (!run) return `<p>${agentInline(text, rows)}</p>`;
+  return `${run.lead ? `<p>${agentInline(run.lead, rows)}</p>` : ""}<ol>${run.items.map(x => `<li>${agentInline(x, rows)}</li>`).join("")}</ol>`;
 }
 
 const AGENT_REQ_LABEL = { command: "Run", file_change: "Edit", permissions: "Permission" };
@@ -779,8 +871,8 @@ function agentBarHTML(m, spec, focus) {
     + (rows.length ? `<div class="blockrow">${rows.map((r, i) => agentBarRow(r, i, m, spec, i === focus, said)).join("")}</div>` : "");
 }
 
-/* One question of request `r`: what it rests on, what it asks, each option with its
-   description, and a last option for the reader's own words. */
+/* One question of request `r`: what it asks, what that rests on, then one list with each
+   option and its description, and a last row for the reader's own words. */
 function agentAskBody(r, qi) {
   const q = r.questions[qi], a = agentAsk(r);
   const asked = q.question || r.title, rows = numberedRows(asked);
@@ -788,18 +880,20 @@ function agentAskBody(r, qi) {
   const picked = a.pick[q.id] || [];
   const req = esc(r.request);
   const opts = (q.options || []).map((o, k) => {
-    const label = agentOptLabel(o), note = agentOptNote(o);
+    const label = agentOptLabel(o), note = agentOptNote(o), key = k < 9 ? agentKeycap(k + 1) : "";
+    const rec = AGENT_RECOMMENDED.test(label) ? `<span class="rec">Recommended</span>` : "";
     return `<button class="agopt${picked.includes(label) ? " on" : ""}" data-agact="pick" data-req="${req}" data-q="${qi}" data-opt="${k}">`
-      + `<span class="mk">${k < 9 ? agentKeycap(k + 1) : ""}</span><span class="tx"><span class="l">${mdInline(label.replace(AGENT_RECOMMENDED, ""), true, rows)}`
-      + `${AGENT_RECOMMENDED.test(label) ? ` <span class="rec">Recommended</span>` : ""}</span>`
-      + `${note ? `<span class="d">${mdInline(note, true, rows)}</span>` : ""}</span></button>`;
+      + `<span class="mk">${q.multiple ? `<i class="box"></i>` : key}</span><span class="tx"><span class="l">${mdInline(label.replace(AGENT_RECOMMENDED, ""), true, rows)}</span>`
+      + `${note ? `<span class="d">${mdInline(note, true, rows)}</span>` : ""}</span><span class="end">${rec}${q.multiple ? key : ""}</span></button>`;
   }).join("");
   const none = !(q.options || []).length;
+  const val = a.own[q.id] || "";
   const own = q.other === false && !none ? "" : `<label class="agopt own${picked.includes(AGENT_OWN) ? " on" : ""}">`
     + `<span class="mk">${agentKeycap("o")}</span><span class="tx"><input data-agown="${req}" data-q="${qi}" type="${q.secret ? "password" : "text"}"`
-    + ` value="${esc(a.own[q.id] || "")}" placeholder="${none ? "Your answer" : "Something else, in your own words"}"></span></label>`;
-  return `${ctx ? `<div class="ctx">${agentInline(ctx, rows)}</div>` : ""}`
-    + `<div class="ask">${agentInline(ask, rows)}${q.multiple ? ` <span class="any">pick any</span>` : ""}</div>`
+    + ` value="${esc(val)}" placeholder="${none ? "Your answer" : "Write your own answer"}"></span>`
+    + `<span class="end">${val.trim() ? `${agentKeycap("↩")} ${r.questions.length > 1 ? "next" : "send"}` : ""}</span></label>`;
+  return `<div class="ask">${agentInline(ask, rows)}${q.multiple ? ` <span class="any">Pick any</span>` : ""}</div>`
+    + `${ctx.length ? `<div class="ctx">${ctx.map(x => agentAskProse(x, rows)).join("")}</div>` : ""}`
     + `<div class="opts">${opts}${own}</div>`;
 }
 
@@ -813,23 +907,22 @@ function agentAskReview(r) {
   }).join("") + "</div>";
 }
 
-/* The card's last line: the keys, then the way on, or Submit once there is nothing left. */
+/* The card's last line: the way on, or Send once there is nothing left. A lone question
+   taking one answer needs none, since its pick is the answer. */
 function agentAskFoot(r) {
+  if (agentAskOnce(r)) return "";
   const qs = r.questions, a = agentAsk(r), req = esc(r.request);
-  const q = qs[Math.min(a.tab, qs.length - 1)];
-  const keys = `<span class="agkeys"><span>${agentKeycap("1")}–${agentKeycap(String(Math.min(9, (q.options || []).length || 1)))} pick</span>`
-    + `<span>${agentKeycap("o")} own</span>${qs.length > 1 ? `<span>${agentKeycap("←")} ${agentKeycap("→")} questions</span>` : ""}</span>`;
-  if (agentAskOnce(r)) return `<div class="foot">${keys}</div>`;
+  const tab = (to, words) => `<button class="rbtn" data-agact="asktab" data-req="${req}" data-tab="${to}">${words}</button>`;
+  const back = qs.length > 1 && a.tab ? tab(a.tab - 1, "Back") : "";
   if (qs.length > 1 && a.tab < qs.length) {
-    return `<div class="foot">${keys}<span class="sp"></span>`
-      + `${a.tab ? `<button class="rbtn tiny" data-agact="asktab" data-req="${req}" data-tab="${a.tab - 1}">Back</button>` : ""}`
-      + `<button class="rbtn tiny" data-agact="asktab" data-req="${req}" data-tab="${a.tab + 1}">${a.tab + 1 < qs.length ? "Next" : "Review"}</button></div>`;
+    return `<div class="foot"><span class="sp"></span>${back}`
+      + `${tab(a.tab + 1, `${a.tab + 1 < qs.length ? "Next" : "Review"} ${agentKeycap("→")}`)}</div>`;
   }
   const left = qs.filter(x => !agentAnswered(r, x)).length;
   return `<div class="foot">${(r.choices || []).includes("decline")
-    ? `<button class="rbtn tiny" data-agact="approve" data-req="${req}" data-dec="decline">Don't answer</button>` : ""}<span class="sp"></span>`
-    + `<span class="left">${left ? `${left} of ${qs.length} not answered` : qs.length > 1 ? "All answered" : ""}</span>`
-    + `<button class="rbtn go" data-agact="asksend" data-req="${req}"${left ? " disabled" : ""}>Submit ${agentKeycap("↩")}</button></div>`;
+    ? `<button class="rbtn" data-agact="approve" data-req="${req}" data-dec="decline">Don't answer</button>` : ""}<span class="sp"></span>`
+    + `<span class="left">${left ? `${left} of ${qs.length} not answered` : qs.length > 1 ? "All answered" : ""}</span>${back}`
+    + `<button class="rbtn go" data-agact="asksend" data-req="${req}"${left ? " disabled" : ""}>Send ${agentKeycap("↩")}</button></div>`;
 }
 
 /* A request's questions as a card where the agent asked them. Several get a tab each and
@@ -842,7 +935,8 @@ function agentAskCard(r) {
     + ` data-agact="asktab" data-req="${esc(r.request)}" data-tab="${qi}"><span class="mk">${agentAnswered(r, q) ? "✓" : qi + 1}</span>`
     + `${esc(q.header || `Question ${qi + 1}`)}</button>`).join("")}<button class="tab rev${a.tab === qs.length ? " cur" : ""}"`
     + ` data-agact="asktab" data-req="${esc(r.request)}" data-tab="${qs.length}"><span class="mk">↩</span>Review</button></div>`
-    : `<div class="head">${esc((qs[0] || {}).header || r.title || "Question")}</div>`;
+    : `<div class="head"><span>${esc((qs[0] || {}).header || r.title || "Question")}</span>`
+      + `${agentAskOnce(r) && (qs[0].options || []).length ? `<span class="hint">Your pick is sent at once</span>` : ""}</div>`;
   const why = r.reason ? `<div class="ctx"><b>Why it asks.</b> ${agentInline(r.reason)}</div>` : "";
   const body = !qs.length ? "" : many && a.tab === qs.length ? agentAskReview(r) : agentAskBody(r, many ? a.tab : 0);
   return `<div class="agask" data-agask="${esc(r.request)}">${head}${why}${body}${qs.length ? agentAskFoot(r) : ""}</div>`;

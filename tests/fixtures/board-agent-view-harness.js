@@ -524,8 +524,8 @@ check("a request says what it rests on, once", (b.match(/It said\. Tests pass\. 
 check("a command says where it runs", b.includes("in /w"), b);
 check("the first request starts focused", /class="brow focus" data-agfocus="0"/.test(bar()), bar());
 check("the question waits as a card on the rail where it was asked",
-  open().includes('class="agrow ask"') && text(open()).includes("Asks you Timeout 30s or 20s? 1 30s keep 2 20s change 3 Setting both o"), text(open()));
-check("a lone question taking one answer has no tabs and no Submit", !open().includes('class="tabs"') && !open().includes('data-agact="asksend"'), open());
+  open().includes('class="agrow ask"') && text(open()).includes("Asks you Timeout Your pick is sent at once 30s or 20s? 1 30s keep 2 20s change 3 Setting both o"), text(open()));
+check("a lone question taking one answer has no tabs and no Send", !open().includes('class="tabs"') && !open().includes('data-agact="asksend"'), open());
 check("the turn points at the bar for an approval", text(open()).includes("Waiting on you: approval for git push origin x , at the top.")
   && text(open()).includes("needs approval"), text(open()));
 check("the composer hides while the agent asks, and says how to go on", el("agv-cp").hidden
@@ -659,11 +659,11 @@ v = mount("claude", [
   E("state", { state: "waiting_input" }),
 ]);
 check("the question stands apart from what it rests on",
-  open().includes('<div class="ctx">Three things came up.</div><div class="ask">Which should I file? <span class="any">pick any</span>'), open());
-check("a recommended option is marked, not labelled so", text(open()).includes("1 Flake Recommended Windows") && !text(open()).includes("(Recommended)"), text(open()));
+  open().includes('<div class="ask">Which should I file? <span class="any">Pick any</span></div><div class="ctx"><p>Three things came up.</p></div>'), open());
+check("a recommended option is marked, not labelled so", text(open()).includes("Flake Windows Recommended 1") && !text(open()).includes("(Recommended)"), text(open()));
 key("1"); key("3"); key("2"); key("2");
 check("numbers toggle a question taking several answers, and send nothing", !sent.length && (open().match(/agopt on/g) || []).length === 2, open());
-check("a lone question taking several answers ends on Submit", open().includes('data-agact="asksend"') && !open().includes('class="tabs"'), open());
+check("a lone question taking several answers ends on Send", open().includes('data-agact="asksend"') && !open().includes('class="tabs"'), open());
 check("Enter on a focused turn line or path link sends nothing",
   !key("Enter", { target: { tagName: "DIV", closest: () => ({}) } }) && !sent.length, sent);
 key("Enter");
@@ -687,6 +687,104 @@ const mentioned = html => Array.from(html.matchAll(/data-ref="[^"#]*#(\d+)"/g), 
 const card = open().slice(open().indexOf('class="agask"'));
 check("what an approval rests on keeps a row's number as text", mentioned(bar()) === "9" && text(bar()).includes("I will fix #2, then"), bar());
 check("a question and its options keep a row's number as text", mentioned(card) === "9 9 9 9" && text(card).includes("Fix #2 before"), card);
+
+// The question leads wherever it stands in its text, and the rest follows it.
+for (const [what, question, ask, ctx] of [
+  ["a question in the middle", "Icons change. How should it read? Two ways fit. The board is ours.", "How should it read?",
+    "<p>Icons change. Two ways fit. The board is ours.</p>"],
+  ["a question in bold", "Icons change. **How should it read?** Two ways fit. The board is ours.", "<strong>How should it read?</strong>",
+    "<p>Icons change. Two ways fit. The board is ours.</p>"],
+  ["a question with a full stop in its code", "Should the hook run `ruff check .` (the whole tree) or only the staged files?",
+    "Should the hook run <code>ruff check .</code> (the whole tree) or only the staged files?", ""],
+  ["a question with a count after its code", "Should the hook run `ruff check .` (12 files) or only the staged ones?",
+    "Should the hook run <code>ruff check .</code> (12 files) or only the staged ones?", ""],
+  ["a question with a capital after its code", "Should the hook run `ruff check .` (CI does too) or only the staged ones?",
+    "Should the hook run <code>ruff check .</code> (CI does too) or only the staged ones?", ""],
+  ["a question with an example in it", "Should the hook run a formatter, e.g. `ruff format`, or leave the files alone?",
+    "Should the hook run a formatter, e.g. <code>ruff format</code>, or leave the files alone?", ""],
+  ["a question weighing one thing vs. another", "Should the base be `dev` vs. `main`?", "Should the base be <code>dev</code> vs. <code>main</code>?", ""],
+  ["a run of questions in bold", "Two to settle. (1) **Merge now?** (2) **Squash?**", "Two to settle.",
+    "<ol><li><strong>Merge now?</strong></li><li><strong>Squash?</strong></li></ol>"],
+  ["a text with no question mark", "Two ways fit. Pick one.", "Pick one.", "<p>Two ways fit.</p>"],
+  ["a question alone", "Which?", "Which?", ""],
+  ["two questions in a row", "Should I merge now? Or wait for CI?", "Should I merge now? Or wait for CI?", ""],
+  ["two questions among other words", "CI is green. Should I rebase first? Or merge it as it is? Main moved twice today.",
+    "Should I rebase first? Or merge it as it is?", "<p>CI is green. Main moved twice today.</p>"],
+  ["a question before a mention", "Should I merge now? #209 is green. Main moved twice today.", "Should I merge now?",
+    `<p>${mdInline("#209 is green. Main moved twice today.")}</p>`],
+  ["a question before a count", "Should I merge now? 3 checks are red. The rest passed.", "Should I merge now?", "<p>3 checks are red. The rest passed.</p>"],
+  ["a question before a link", "Should I merge now? [#209](https://github.com/o/r/pull/209) is green. Main moved.", "Should I merge now?",
+    `<p>${mdInline("[#209](https://github.com/o/r/pull/209) is green. Main moved.")}</p>`],
+  ["a question before a lowercase word", "Should I merge now? pullman#209 is green. Main moved.", "Should I merge now?",
+    `<p>${mdInline("pullman#209 is green. Main moved.")}</p>`],
+  ["a question before a bullet", "Should I fix it?\n\n- The flake is on Windows. It blocks CI.", "Should I fix it?",
+    "<p>- The flake is on Windows. It blocks CI.</p>"],
+  ["a question before code with a question mark in it", "Should I merge now? The line reads `a ? b : c` today.", "Should I merge now?",
+    "<p>The line reads <code>a ? b : c</code> today.</p>"],
+  ["a question before a quoted prompt", 'Should I reword the dialog? It says "Delete this file? This cannot be undone." today.', "Should I reword the dialog?",
+    `<p>${mdInline('It says "Delete this file? This cannot be undone." today.')}</p>`],
+  ["a question before code holding a prompt", "Should I drop the prompt? It prints `Delete? [y/N]` today.", "Should I drop the prompt?",
+    "<p>It prints <code>Delete? [y/N]</code> today.</p>"],
+  ["a question before a closing quoted prompt", 'Should I reword the dialog? Users find it vague. It asks "Delete this file?"', "Should I reword the dialog?",
+    `<p>${mdInline('Users find it vague. It asks "Delete this file?"')}</p>`],
+  ["a question before a closing prompt in code", "Should I drop the prompt? CI hangs on it. It prints `Continue?`", "Should I drop the prompt?",
+    "<p>CI hangs on it. It prints <code>Continue?</code></p>"],
+  ["a question whose only mark is quoted", 'Users are lost. Should the dialog say "Delete this file?"', mdInline('Should the dialog say "Delete this file?"'),
+    "<p>Users are lost.</p>"],
+  ["a question in brackets", "CI is green. (Merge now?) Main moved twice today.", "(Merge now?)", "<p>CI is green. Main moved twice today.</p>"],
+  ["a question between inch marks", 'Is the 5" icon right? The 3" one is smaller.', mdInline('Is the 5" icon right?'),
+    `<p>${mdInline('The 3" one is smaller.')}</p>`],
+  ["a question after a run ending in one", "The picks: (1) One. (2) Two? Go?", "Go?", "<p>The picks:</p><ol><li>One.</li><li>Two?</li></ol>"],
+  ["a numbered run", "The picks: (1) CI only. No local run. (2) `fmt` first. Go with these?", "Go with these?",
+    "<p>The picks:</p><ol><li>CI only. No local run.</li><li><code>fmt</code> first.</li></ol>"],
+  ["words after a numbered run", "The picks: (1) One. (2) Two. Go? It ships today.", "Go?",
+    "<p>The picks:</p><ol><li>One.</li><li>Two.</li></ol><p>It ships today.</p>"],
+  ["numbers inside a sentence", "See (1) and (2) for why. Go?", "Go?", "<p>See (1) and (2) for why.</p>"],
+  ["a run of questions", "Two to settle. (1) Merge now or wait? (2) Squash or rebase?", "Two to settle.",
+    "<ol><li>Merge now or wait?</li><li>Squash or rebase?</li></ol>"],
+  ["a question over a run of questions", "It broke. Which of these should I do: (1) fix the flake? (2) file it? (3) skip it? All three are cheap.",
+    "Which of these should I do:", "<p>It broke.</p><ol><li>fix the flake?</li><li>file it?</li><li>skip it?</li></ol><p>All three are cheap.</p>"],
+  ["a question after a run of questions", "Three ways: (1) fix the flake? (2) file it? (3) skip it? Which do you want?", "Which do you want?",
+    "<p>Three ways:</p><ol><li>fix the flake?</li><li>file it?</li><li>skip it?</li></ol>"],
+  ["a question after a lettered list of questions", "Two ways: (a) fix it here? (b) file it? Which do you want?", "Which do you want?",
+    "<p>Two ways: (a) fix it here? (b) file it?</p>"],
+  ["a question after a list of questions marked 1.", "Two ways: 1. Fix it here? 2. File it? Which do you want?", "Which do you want?",
+    "<p>Two ways: 1. Fix it here? 2. File it?</p>"],
+  ["a question after a bulleted list of questions", "Two ways:\n- Fix it here?\n- File it?\nWhich do you want?", "Which do you want?",
+    "<p>Two ways:\n- Fix it here? - File it?</p>"],
+  ["a lettered list of questions alone", "Two ways: (a) fix it here? (b) file it?", "Two ways:", "<p>(a) fix it here? (b) file it?</p>"],
+  ["a list of questions marked 1. alone", "Two ways: 1. Fix it here? 2. File it?", "Two ways:", "<p>1. Fix it here? 2. File it?</p>"],
+  ["questions marked 1. on their own lines", "1. Merge now or wait?\n2. Squash or rebase?", "1. Merge now or wait? 2. Squash or rebase?", ""],
+  ["two questions after a lettered list", "Two ways: (a) Fix it. (b) File it. Should I pick? Or wait for you?", "Should I pick? Or wait for you?",
+    "<p>Two ways: (a) Fix it. (b) File it.</p>"],
+  ["a run whose items ask two questions each", "Two to settle. (1) Merge now? Or wait? (2) Squash? Or rebase?", "Two to settle.",
+    "<ol><li>Merge now? Or wait?</li><li>Squash? Or rebase?</li></ol>"],
+  ["a run whose last item asks nothing", "Which: (1) Merge now? (2) Wait.", "Which:", "<ol><li>Merge now?</li><li>Wait.</li></ol>"],
+  ["a run whose items hold several sentences", "Two decisions. (1) The flake on Windows. Fix it here or file it? (2) The changelog. Add a line or skip it?",
+    "Two decisions.", "<ol><li>The flake on Windows. Fix it here or file it?</li><li>The changelog. Add a line or skip it?</li></ol>"],
+  ...[["1.", "2."], ["1)", "2)"], ["(a)", "(b)"], ["-", "-"]].flatMap(([one, two]) => {
+    const list = `${one} The flake on Windows. Fix it here or file it?\n${two} The changelog. Add a line or skip it?`;
+    return [
+      [`a list marked ${one} whose items hold several sentences`, `Two to settle.\n${list}`, "Two to settle.", `<p>${list.replace("\n", " ")}</p>`],
+      [`a question below a list marked ${one} whose items ask too`, `Two to settle:\n${list}\nShould I do both?`, "Should I do both?",
+        `<p>Two to settle:\n${list.replace("\n", " ")}</p>`],
+    ];
+  }),
+  ["a run with words after its question", "Which: (1) Merge now? It is green. (2) Wait. It is red.", "Which:",
+    "<ol><li>Merge now? It is green.</li><li>Wait. It is red.</li></ol>"],
+  ["a run with no words before it", "(1) Merge now? (2) Squash?", "(1) Merge now? (2) Squash?", ""],
+  ["a run that skips a number", "Left: (1) One. (3) Three. Go?", "Go?", "<p>Left: (1) One. (3) Three.</p>"],
+]) {
+  SEQ = 0;
+  v = mount("claude", [
+    E("turn.start", { turn: "l" }),
+    E("approval.request", { request: "r6", turn: "l", item: "l1", kind: "question", choices: ["accept"],
+      questions: [{ id: "q1", header: "Lead", question, options: ["yes"], other: false, secret: false }] }),
+    E("state", { state: "waiting_input" }),
+  ]);
+  check(`${what} leads with what is asked`,
+    open().includes(`<div class="ask">${ask}</div>${ctx && `<div class="ctx">${ctx}</div>`}<div class="opts">`), open());
+}
 
 // A log written before options carried descriptions holds plain strings.
 SEQ = 0;
