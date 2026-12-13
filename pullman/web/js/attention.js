@@ -95,7 +95,7 @@ function needsDrawn() {
 
 /* What a work card with no pull request of its own waits on the reader for, or null. */
 function workNeed(t) {
-  if (foldsIntoCard(t.id)) return null;
+  if (ENDING_WORK.has(t.id) || foldsIntoCard(t.id)) return null;
   const since = WORK_ATTENTION[t.id] || null;
   if (WORK_CHOOSING.has(t.id))
     return { kind: "menu", since, ask: "Its session stopped on a menu, an approval or a question." };
@@ -210,9 +210,11 @@ function renderWork() {
     ? all.filter(t => wscores.has(t.id))
         .sort((a, b) => wscores.get(b.id) - wscores.get(a.id))
     : all;
-  const todos = matched.filter(t => !foldsIntoCard(t.id));
+  // A card whose session goes with its removed pull request card is off the board.
+  const kept = matched.filter(t => !ENDING_WORK.has(t.id));
+  const todos = kept.filter(t => !foldsIntoCard(t.id));
   // Counted after the query, or it would claim cards the search hid.
-  const folded = matched.length - todos.length;
+  const folded = kept.length - todos.length;
   // Pinned first within each group, never across groups.
   const running = pinnedFirst(todos.filter(t => t.running));
   const started = pinnedFirst(todos.filter(t => !t.running && t.session));

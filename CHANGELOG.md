@@ -10,6 +10,7 @@ The first release will be 0.1.0. It contains everything below.
 
 ### Added
 
+- Removing a merged or closed card whose pull request a work session opened now asks what happens to that session first: delete it too, keep it on the board as its own card, open it instead, or cancel. Deleting it ends the session and removes its work card, inside the same undo window as the card, and the trash can bring both back.
 - The agent view's work between your message and Claude's answer reads more easily. Claude's notes and its answer sit on soft cards at the same left edge as your message, and the steps under each note are smaller and fainter, with no time beside them. A finished stretch keeps its notes in sight: with more than five it shows the first two and last two, and a row such as "Show 7 more notes · 23 steps" opens the rest.
 - The agent view asks its questions in the conversation, where the agent asked them, as the terminal does: a tab per question and a Review tab, each option with its description, your own words as the last option, and number and arrow keys. The message box hides until you answer or stop the turn, and the top bar points to the questions.
 - A pasted screenshot or copied file reaches the message box about a second sooner: the board reads the clipboard in one quick call instead of up to four slow ones. Until its path is typed, the box shows a sweeping bar and a busy cursor. In a terminal a pasted file now types its path too, where a screenshot did nothing and a file copied in the Finder typed only its name.

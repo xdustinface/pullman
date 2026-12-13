@@ -475,11 +475,17 @@ let PENDING_DISMISS = new Map();
 /* Removals sent to the board, mapped to the last poll issued before it confirmed
    them, or null while it ends the sessions. Polls in that window still carry the card. */
 let REMOVING = new Map();
+/* Work cards whose session is deleted with a removed pull request card, mapped like
+   `REMOVING`. They stay off the board from the choice on, so one does not show again
+   while the board ends it, and leave the map once a poll no longer carries them. */
+let ENDING_WORK = new Map();
 let POLL_SEQ = 0;
 
 function settleRemovals(seq) {
-  for (const [key, after] of REMOVING) {
-    if (after !== null && seq > after) REMOVING.delete(key);
+  for (const removals of [REMOVING, ENDING_WORK]) {
+    for (const [key, after] of removals) {
+      if (after !== null && seq > after) removals.delete(key);
+    }
   }
 }
 
@@ -490,13 +496,36 @@ function isTyping(target) {
   return tag === "input" || tag === "textarea" || target.isContentEditable === true;
 }
 
-function dismissPR(number) {
+/* Remove a merged or closed card. A work card folded into it is a session the reader
+   sees on the card, so they choose first whether it goes too, stays on the board, or
+   opens instead. */
+async function confirmDismissPR(number) {
+  const key = String(number);
+  const work = foldedTodos(key);
+  if (!work.length || PENDING_DISMISS.has(key)) { dismissPR(key); return; }
+  const names = work.map(t => `“${cardName(t)}”`).join("\n");
+  const its = work.length === 1
+    ? "Its work session stays on the board unless you delete it too."
+    : "Its work sessions stay on the board unless you delete them too.";
+  const pick = await askChoice(`Remove #${key}? ${its}\n\n${names}`, [
+    { value: "open", label: "Open session" },
+    { value: "keep", label: "Keep session", focus: true },
+    { value: "delete", label: "Delete session too", danger: true },
+  ]);
+  if (pick === "open") todoAction("opensession", work[0].id);
+  else if (pick) dismissPR(key, pick === "delete" ? work.map(t => t.id) : []);
+}
+
+/* `work` holds the ids of work cards whose sessions end with this one. */
+function dismissPR(number, work = []) {
   const key = String(number);
   if (PENDING_DISMISS.has(key)) return;
   PENDING_DISMISS.set(key, {
     at: Date.now(),
     timer: setTimeout(() => reallyDismissPR(key), DISMISS_GRACE_MS),
+    work,
   });
+  work.forEach(id => ENDING_WORK.set(id, null));
   if (PRVIEW === key) closePRView();
   render();
   toast(`#${key} removed — ${shortcutLabel("undo")} to bring it back`, () => undismissPR(key), false, "Bring back");
@@ -518,6 +547,7 @@ function undismissPR(key) {
   if (!pending) return;
   clearTimeout(pending.timer);
   PENDING_DISMISS.delete(key);
+  pending.work.forEach(id => ENDING_WORK.delete(id));
   render();
   toast(`#${key} is back`);
 }
@@ -534,6 +564,7 @@ function dismissBody(key) {
 function flushPendingDismissals() {
   for (const [key, pending] of PENDING_DISMISS) {
     clearTimeout(pending.timer);
+    pending.work.forEach(id => endWorkSession(id, true));
     try {
       fetch("/api/pr/dismiss", {
         method: "POST",
@@ -550,8 +581,35 @@ function flushPendingDismissals() {
 // `pagehide`, not `beforeunload`: WebKit fires it reliably on a reload.
 addEventListener("pagehide", flushPendingDismissals);
 
+/* Remove a work card and end its session, the way Park ends it, so a restore from
+   the trash resumes the conversation. */
+async function endWorkSession(id, keepalive = false) {
+  try {
+    const res = await fetch("/api/todo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "remove", id, end: true }),
+      keepalive,
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.ok) {
+      ENDING_WORK.set(id, POLL_SEQ);
+      ETAG = null;
+      poll();
+      return;
+    }
+    toast(body.error || `could not delete its work session (${res.status})`, null, true);
+  } catch {
+    toast("the board did not answer, so the work session was kept", null, true);
+  }
+  ENDING_WORK.delete(id);
+  render();
+}
+
 async function reallyDismissPR(key) {
+  const pending = PENDING_DISMISS.get(key);
   PENDING_DISMISS.delete(key);
+  ((pending && pending.work) || []).forEach(id => endWorkSession(id));
   REMOVING.set(key, null);
   try {
     const res = await fetch("/api/pr/dismiss", {

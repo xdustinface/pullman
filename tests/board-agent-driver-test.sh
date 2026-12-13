@@ -1478,6 +1478,12 @@ if board.running(name) is not driver or len([m for m in sent() if m.get("method"
 working.todo_action(WORK, {"action": "park", "id": item["id"]}, drivers=board)
 if board.running(name) is not None:
     raise SystemExit("park left the session running")
+working.todo_action(WORK, {"action": "start", "id": item["id"]}, drivers=board)
+if board.running(name) is None:
+    raise SystemExit("a start after park did not reopen the session")
+working.todo_action(WORK, {"action": "remove", "id": item["id"], "end": True}, drivers=board)
+if board.running(name) is not None or any(i["id"] == item["id"] for i in todos.load()):
+    raise SystemExit("remove with end left the session or the card behind")
 board.options = {"codex": argvs("turn")}
 press("review", board=board)
 if board.running("rocket-pr-7-review") is None or request("turn/start")["params"]["input"][0]["text"] != "$check 7":
