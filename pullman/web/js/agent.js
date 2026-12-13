@@ -756,11 +756,16 @@ const AGENT_NUMBERED = /(?:^|(?<=[.:;!?]["')*`]*))\s*\((\d{1,2})\)\s+/;
 // An item opening with a question in a list marked "(a)", "a)", "1.", "1)" or "-".
 const AGENT_ASKING_ITEM = /(?:^|\n\s*|[.:;!?]["')*`]*\s+)(?:\(?[a-z]\)|\d{1,2}[.)]|[-*])\s(?:[^.!?]|[.!?](?=\S))*\?/i;
 
+// A sentence asking in its own words: its question mark ends it, or the quotes or brackets around all of it do.
+const AGENT_ASKS = /\?\**$|^\**(?:"[^"]*\?\**"|'[^']*\?\**'|`[^`]*\?`|\([^)]*\?\**\))\**$/;
+
 /* What a question rests on, as paragraphs, and the sentence that asks it: the last one
    ending in a question mark, else the last one. Questions directly before it lead with it. */
 function agentAskSplit(text) {
   const said = agentSentences(String(text || "").trim());
-  const asks = said.map(x => /\?["')*`]*$/.test(x)), nums = said.map(x => AGENT_NUMBERED.test(x));
+  // A sentence ending in a quoted prompt, as in `It asks "Delete this file?"`, asks only when no other does.
+  const ends = said.some(x => AGENT_ASKS.test(x)) ? AGENT_ASKS : /\?["')*`]*$/;
+  const asks = said.map(x => ends.test(x)), nums = said.map(x => AGENT_NUMBERED.test(x));
   const at = asks.includes(true) ? asks.lastIndexOf(true) : said.length - 1;
   const first = nums.indexOf(true), last = nums.lastIndexOf(true);
   // An item of a numbered run cannot lead, so the words before the run do. The last question is an
