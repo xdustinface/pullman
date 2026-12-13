@@ -1593,6 +1593,9 @@ div.agworkh:hover { background: none; }
 .prbranch .prname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* The head commit never truncates, so a long branch name gives way to it. */
 .prbranch .prsha { flex: none; color: var(--faint); }
+/* In many palettes `--faint` misses AA on a status wash, so tinted cards and lanes use `--mut`. */
+.bucket.ready .card :is(.prsha, .basechip:not(.stacked), .copybtn:not(:hover)),
+.lane:is(.dead, .wedged, .human) :is(.br, .bud, .t-faint) { color: var(--mut); }
 .bucket.stale .card .prbranch { font-size: 9.5px; color: var(--faint); }
 .card .st { margin-top: 6px; font-family: var(--mono); font-size: 11px; font-weight: 600; }
 .bucket.stale .card .st { font-size: 10px; font-weight: 400; color: var(--mut); }
