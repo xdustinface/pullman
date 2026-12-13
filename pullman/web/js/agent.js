@@ -738,7 +738,7 @@ const AGENT_SENTENCE_END = /(?<=[.!?])\s+(?=[A-Z`*"(])|(?<=[.!?]["')*]+)\s+(?=["
 const AGENT_NUMBERED = /(?:^|(?<=[.:;!?]["')*`]*))\s*\((\d{1,2})\)\s+/;
 
 /* What a question rests on, as paragraphs, and the sentence that asks it: the last one
-   ending in a question mark, else the last one. */
+   ending in a question mark, else the last one. Questions directly before it lead with it. */
 function agentAskSplit(text) {
   const said = String(text || "").trim().split(AGENT_SENTENCE_END);
   const asks = said.map(x => /\?["')*`]*$/.test(x)), nums = said.map(x => AGENT_NUMBERED.test(x));
@@ -756,10 +756,12 @@ function agentAskSplit(text) {
       return { ctx: [...intro.ctx, intro.ask && list, said.slice(end).join(" ")].filter(Boolean), ask: intro.ask || list };
     }
   }
-  const before = said.slice(0, at).join(" "), after = said.slice(at + 1).join(" ");
+  let from = at;
+  while (from > 0 && asks[at] && asks[from - 1] && !nums[from - 1]) from--;
+  const before = said.slice(0, from).join(" "), after = said.slice(at + 1).join(" ");
   // Words after the question would read as part of a list's last entry.
   const ctx = agentNumbered(before) ? [before, after] : [[before, after].filter(Boolean).join(" ")];
-  return { ctx: ctx.filter(Boolean), ask: said[at] };
+  return { ctx: ctx.filter(Boolean), ask: said.slice(from, at + 1).join(" ") };
 }
 
 /* A text's numbered run as `{ lead, items }`, or null when it holds none counting up from 1. */
