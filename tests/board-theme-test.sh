@@ -103,6 +103,9 @@ for name in PALETTES:
             for ground in ("surf", "surf2"):
                 wash = over(c[tone], c[ground], int(share) / 100)
                 worst.append((ratio(c[tone], wash), f"{tone} on its wash over {ground}"))
+            # A tinted card draws its secondary text in mut.
+            wash = over(c[tone], c["surf"], int(share) / 100)
+            worst.append((ratio(c["mut"], wash), f"mut on the {tone} wash over surf"))
         for fg, ground in FILLS + TERMINAL:
             worst.append((ratio(c[fg], c[ground]), f"{fg} on {ground}"))
         low, what = min(worst)
