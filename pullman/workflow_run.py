@@ -361,6 +361,8 @@ class Converge:
         self.findings: list[dict] = []
         self.said: dict[tuple[int, str], tuple[str, bool]] = {}
         self._keys: dict[str, dict] = {}
+        # The GitHub id of each review bot's item, which the fixer knows it by, by finding id.
+        self._github: dict[str, str] = {}
         self.last = max((a["cycle"] for a in agents), default=1)
         for cycle in sorted({a["cycle"] for a in agents}):
             mine = [a for a in agents if a["cycle"] == cycle]
@@ -502,6 +504,7 @@ class Converge:
             if verdict == "ask":
                 finding["ruled"] = item.get("question") or "What should this branch do?"
             held = self._add(cycle, f"bot|{item.get('key')}", finding, ["the review bot"], state)
+            self._github[held["id"]] = _github_id(item)
             if state == "open":
                 kept.append(held)
         parts = [
@@ -570,8 +573,8 @@ class Converge:
         asks, skipped = _dicts(answer.get("needsInput")), _dicts(answer.get("skipped"))
         fixed = []
         for finding in kept:
-            ask = next((a for a in asks if finding in _about(a, kept)), None)
-            skip = next((s for s in skipped if finding in _about(s, kept)), None)
+            ask = next((a for a in asks if finding in self._about(a, kept)), None)
+            skip = next((s for s in skipped if finding in self._about(s, kept)), None)
             if ask is not None:
                 asks.remove(ask)
                 # The run stops to ask, so a later cycle means the question was answered.
@@ -600,14 +603,28 @@ class Converge:
         parts = [f"{done} fixed" if done else "", f"{waits} for you" if waits else ""]
         self.said[cycle, "Fix"] = (", ".join(p for p in parts if p) or "Nothing changed", False)
 
+    def _about(self, entry: dict, findings: list[dict]) -> list[dict]:
+        """Returns the findings `entry` of a fixer names, by GitHub id, else title, else place."""
+        text = f"{entry.get('title') or ''}\n{entry.get('finding') or ''}"
+        named = [f for f in findings if _names(text, self._github.get(f["id"], ""))]
+        if named:
+            return named
+        # A verdict's blocker is listed with its first letter capitalised.
+        said = text.lower()
+        titled = [f for f in findings if f["title"] and f["title"].rstrip("…").lower() in said]
+        return titled or [f for f in findings if _places(text, f)]
 
-def _about(entry: dict, findings: list[dict]) -> list[dict]:
-    """Returns the findings a fixer's `entry` names by title, or by place when it names no title."""
-    text = f"{entry.get('title') or ''}\n{entry.get('finding') or ''}"
-    # A verdict's blocker is listed with its first letter capitalised.
-    said = text.lower()
-    titled = [f for f in findings if f["title"] and f["title"].rstrip("…").lower() in said]
-    return titled or [f for f in findings if _places(text, f)]
+
+def _github_id(item: dict) -> str:
+    """Returns the id in a review bot item's `<kind>:<id>` key."""
+    return str(item.get("key") or "").partition(":")[2]
+
+
+def _names(text: str, github_id: str) -> bool:
+    """Whether `text` holds the title converge gives a bot's item, `<author> <kind> <id>`."""
+    return bool(github_id) and (
+        re.search(rf"\s{re.escape(github_id)}(?![\w-])", text, re.I) is not None
+    )
 
 
 def _places(text: str, finding: dict) -> bool:

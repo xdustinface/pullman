@@ -156,6 +156,13 @@ items = [{"key": "thread:1", "verdict": "fix", "summary": "Fix this", "rationale
 e = run(("bot:wait:1", {"state": "waiting", "items": [{}, {}]}), ("bot:judge:1", {"items": items}), ("fix:review:1", None), args={"reviewBot": {"login": "bot"}})
 same("the items", states(e), {"Fix this": "fixing", "Wrong": "rejected"})
 same("the steps", (results(e)[:2], e["bot"]), ([(1, "Review", "2 to check"), (1, "Verify", "1 confirmed, 1 rejected")], True))
+nowhere = [{"key": "review:%d" % i, "verdict": "fix", "summary": "Do %d" % i, "rationale": "Right."} for i in (3, 4, 13)]
+e = run(("bot:wait:1", {"state": "changes", "items": [{"key": i["key"], "source": "bot"} for i in nowhere]}), ("bot:judge:1", {"items": nowhere}),
+        ("fix:review:1", fixed("abcdef1 fix: it", skipped=[{"title": "bot review 3", "reason": "Out of scope."}],
+                               asks=[{"title": "Which way?", "finding": "bot review 4", "question": "Which one?", "why": "Both work.", "options": []}])),
+        args={"reviewBot": {"login": "bot"}}, status="completed")
+same("an item known by its id alone", states(e), {"Do 3": "later", "Do 4": "ask", "Do 13": "fixed"})
+same("no id in the event", set(e["findings"][0]), {"id", "cycle", "commit", "title", "file", "line", "severity", "by", "why", "ruled", "state"})
 waited = {"state": "changes", "items": [{"key": "thread:1", "source": "bot"}, {"key": "thread:2", "source": "bot"}, {"key": "review:3", "source": "maintainer"}]}
 items.append({"key": "review:3", "verdict": "fix", "summary": "Rename it", "rationale": "Fair.", "file": "b.rs", "line": 5})
 e = run(("bot:wait:1", waited), ("bot:judge:1", {"items": items}), ("fix:review:1", fixed("abcdef1 fix: this")), args={"reviewBot": {"login": "bot"}}, status="completed")
