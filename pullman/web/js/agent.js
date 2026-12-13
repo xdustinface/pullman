@@ -99,8 +99,12 @@ function agentFold(events, sent) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
     if (ev.type === "state") {
       m.state = ev.state;
-      // A crashed process logs no resolution, and the process that resumes it never asked.
-      if (ev.state === "exited") for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
+      if (ev.state === "exited") {
+        // A crashed process logs no resolution, and the process that resumes it never asked.
+        for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
+        // A process that is gone logs no end for the calls it was on. `lost` marks those.
+        for (const tl of Object.values(tools)) if (tl.status === "running") Object.assign(tl, { status: "failed", end: ev.at, lost: true });
+      }
     } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
       // A Claude resumed after losing a background agent opens and ends a turn without doing anything.
@@ -122,13 +126,19 @@ function agentFold(events, sent) {
       Object.assign(it, { text: ev.text, live: false, phase: ev.phase || null });
     } else if (ev.type.startsWith("tool.") && t) {
       let tl = tools[ev.item];
+      // A subagent's own steps name the tool call that started it.
+      const caller = ev.parent != null ? tools[ev.parent] : null;
       if (!tl) {
         // A call read back from history logs only its end, so when it started is unknown.
         const at = ev.type === "tool.end" ? null : ev.at;
         tl = tools[ev.item] = { t: "tool", id: ev.item, status: "running", at, end: null, output: "", sub: [] };
-        // A subagent's own steps name the tool call that started it.
-        const parent = ev.parent != null ? tools[ev.parent] : null;
-        (parent ? parent.sub : t.items).push(tl);
+        (caller ? caller.sub : t.items).push(tl);
+      }
+      if (ev.type === "tool.end") tl.lost = false;
+      else {
+        // Codex's daemon keeps a subagent running after `exited`, so one heard from again works
+        // on. The driver then ends each of its steps that did not go on.
+        for (const x of [tl, ...tl.sub, caller]) if (x && x.lost) Object.assign(x, { status: "running", end: null, lost: false });
       }
       if (ev.type === "tool.output") { tl.output += ev.text; continue; }
       const { type, seq, at, session, turn, item, parent, backfill, ...details } = ev;
@@ -287,7 +297,6 @@ function agentToolMeta(tl, m) {
   if (tl.status === "running") return "running";
   if (tl.status === "declined") return "declined";
   const dur = tl.end != null && tl.at != null ? agentDur(tl.end - tl.at) : "";
-  if (tl.kind === "agent") return [agentCount(tl.sub.length, "1 tool", "# tools"), dur].filter(Boolean).join(" · ");
   if (tl.kind === "command") {
     return [tl.exit_code != null && tl.exit_code !== 0 ? `exit ${tl.exit_code}` : "", dur].filter(Boolean).join(" · ");
   }
@@ -323,11 +332,41 @@ function linkPaths(html) {
   }).join("");
 }
 
+/* The step a run of them is on: one waiting for an approval, else the newest one running,
+   else the last. It leaves out the `cd` a command starts with, which would hide the command. */
+function agentStepNow(steps, m) {
+  const newest = [...steps].reverse();
+  const step = newest.find(s => agentToolWaiting(s, m)) || newest.find(s => agentToolRunning(s, m)) || newest[0];
+  if (!step) return "";
+  const [verb, subject] = agentVerb(step);
+  return `<span class="agnow"><span>${esc(verb)}</span><span class="t">${esc(subject.replace(/^cd \S+\s*(;|&&)\s*/, ""))}</span>`
+    + `${agentToolWaiting(step, m) ? `<span class="t-warn">needs approval</span>` : ""}</span>`;
+}
+
+/* A subagent as one line with the step it is on. Opened, it gives its answer, under its
+   steps folded into one line. */
+function agentSubRow(tl, m, dflt) {
+  const open = agentOpen(tl.id, dflt);
+  // A call can end while its subagent still works: Codex ends one once the subagent is spawned,
+  // and Claude one it moves to the background. `background` marks those, and their end says
+  // nothing about the subagent's. A call that failed ended the subagent too, so a step whose
+  // end was never logged does not count.
+  const running = agentToolRunning(tl, m) || (tl.status === "completed" && tl.sub.some(s => s.status === "running"));
+  const took = running ? (tl.at != null ? ageSpan(tl.at, "", true) : "") : tl.background ? "" : esc(agentToolMeta(tl, m));
+  const meta = [agentCount(tl.sub.length, "1 step", "# steps"), took].filter(Boolean).join(" · ");
+  const state = running ? "running" : agentToolWaiting(tl, m) ? "pending"
+    : { failed: "failed", declined: "skipped" }[tl.status] || (tl.background ? "background" : "passed");
+  const steps = tl.sub.length > 1 ? agentGroup(tl.sub, `${tl.id}:steps`, m, false, running)
+    : tl.sub.map(s => agentToolRow(s, m, false)).join("");
+  const answer = tl.output ? `<div class="am">${linkPaths(prMarkdown(tl.output))}</div>` : "";
+  return `<div class="tl k-agent${open ? " open" : ""}">`
+    + `<button class="tlh" data-agact="fold" data-key="${esc(tl.id)}" data-open="${open ? 1 : 0}">`
+    + `${checkGlyph(state)}<span class="t">${esc(tl.title)}</span>${running && !open ? agentStepNow(tl.sub, m) : ""}`
+    + `<span class="m${tl.status === "failed" ? " bad" : ""}">${meta}</span><span class="chev">›</span></button>`
+    + `${open ? `<div class="agsub">${steps + answer || `<div class="agquiet">No steps yet.</div>`}</div>` : ""}</div>`;
+}
+
 function agentToolBody(tl, m) {
-  if (tl.kind === "agent") {
-    return `<div class="agsub">${tl.sub.map(s => agentToolRow(s, m, false)).join("")}`
-      + `${tl.output ? `<div class="res"><b>Its answer</b>${linkPaths(mdInline(tl.output))}</div>` : ""}</div>`;
-  }
   const parts = [];
   if (tl.kind === "file_change") {
     parts.push(`<div class="agfiles">${(tl.changes || []).map(c =>
@@ -340,6 +379,7 @@ function agentToolBody(tl, m) {
 
 /* One tool call. `dflt` is whether it starts open. */
 function agentToolRow(tl, m, dflt) {
+  if (tl.kind === "agent") return agentSubRow(tl, m, dflt);
   const open = agentOpen(tl.id, dflt);
   const [verb, subject] = agentVerb(tl);
   const glyph = agentToolRunning(tl, m) ? checkGlyph("running")
@@ -352,16 +392,21 @@ function agentToolRow(tl, m, dflt) {
     + `${open ? agentToolBody(tl, m) : ""}</div>`;
 }
 
-/* A run of steps between two messages, folded into one line. */
-function agentGroup(tools, key, m, live) {
-  const open = agentOpen(key, live);
+/* A run of steps, folded into one line. A `live` one also shows its subagents and the step
+   it is on. `dflt` is whether it starts open, which a live run of subagents alone does. */
+function agentGroup(tools, key, m, live, dflt = live && tools.every(tl => tl.kind === "agent")) {
+  const open = agentOpen(key, dflt);
   const running = tools.some(tl => agentToolRunning(tl, m));
   const failed = tools.some(tl => tl.status === "failed");
+  const row = tl => agentToolRow(tl, m, tl.status === "failed");
+  const agents = tools.filter(tl => tl.kind === "agent"), steps = tools.filter(tl => tl.kind !== "agent");
+  const busy = steps.some(tl => tl.status === "running");
+  const body = open ? `<div class="grpb${steps.length ? "" : " subs"}">${tools.map(row).join("")}</div>`
+    : live && steps.length ? `<div class="grpb subs">${agents.map(row).join("")}${busy || !agents.length ? agentStepNow(steps, m) : ""}</div>` : "";
   return `<div class="grp${open ? " open" : ""}">`
     + `<button class="grph" data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}">`
     + `${running ? checkGlyph("running") : failed ? checkGlyph("failed") : ""}<span>${esc(agentStepWords(tools))}</span>`
-    + `<span class="chev">›</span></button>`
-    + `${open ? `<div class="grpb">${tools.map(tl => agentToolRow(tl, m, tl.status === "failed" || tl.kind === "agent")).join("")}</div>` : ""}</div>`;
+    + `<span class="chev">›</span></button>${body}</div>`;
 }
 
 /* One entry of an open turn on the rail: who it is from and when in the gutter, the
@@ -486,7 +531,7 @@ function agentWorkHTML(parts, t, m, last) {
   const flush = end => {
     if (!run.length) return;
     out.push(agentRow("sub steps", "", null, run.length === 1
-      ? agentToolRow(run[0], m, run[0].kind === "agent" && run[0].status === "running")
+      ? agentToolRow(run[0], m, false)
       : agentGroup(run, `${t.id}:${run[0].id}`, m, live && last && end)));
     run = [];
   };

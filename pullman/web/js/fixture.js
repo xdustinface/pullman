@@ -902,7 +902,8 @@ function makeAgentFixture(agent) {
   command(6, "gh pr view 431 --json body", "{\"body\": \"Drops a peer that sends no header for 20s and asks the next one…\"}", 1.2, {}, review);
   clock += 26;
   ev("tool.end", Object.assign({}, reviewer, { status: "completed",
-    output: "The change is sound: the stall check reads the injected clock and the test no longer sleeps. One mismatch: `STALL_TIMEOUT` is 30s in `headers.rs`, but the PR description and `docs/sync.md` say 20s." }));
+    output: "## Verdict\n\nThe change is sound.\n\n- The stall check reads the injected clock.\n- The test no longer sleeps.\n\n"
+      + "**One mismatch:** `STALL_TIMEOUT` is 30s in `headers.rs`, but the PR description and `docs/sync.md` say 20s." }));
   say(9, "The test now passes in 0.2s instead of sleeping for 31s, so I'll push it.\n\nThe reviewer also found that the PR description and `docs/sync.md` say the stall timeout is 20s, while the code uses 30s. Only you can say which is meant, so I'm asking that alongside the push.", "commentary");
   spend(0.57, 84200);
   clock += 3;

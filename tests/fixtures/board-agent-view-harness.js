@@ -128,7 +128,11 @@ agentEvents([
   E("tool.end", { turn: "b", item: "b5", kind: "command", title: "make lint", cwd: "/w", status: "completed", exit_code: 0 }),
   E("tool.start", { turn: "b", item: "b6", kind: "web_search", title: "rust backoff" }),
 ]);
-check("the live run of steps starts open", /class="grp open"[^]*rust backoff/.test(open()) && text(open()).includes("Ran a command, searched the web"), text(open()));
+check("the live run of steps shows the step it is on and folds the rest",
+  text(open()).includes("Ran a command, searched the web › Searched rust backoff") && !text(open()).includes("make lint"), text(open()));
+agentAct("fold", { key: "b:b5", open: "0" });
+check("and opens to every step on a click", text(open()).includes("Ran make lint") && text(open()).includes("Searched rust backoff running"), text(open()));
+agentAct("fold", { key: "b:b5", open: "1" });
 agentEvents([
   E("tool.end", { turn: "b", item: "b6", kind: "web_search", title: "rust backoff", status: "completed" }),
   E("turn.end", { turn: "b", status: "interrupted" }),
@@ -389,29 +393,101 @@ v = mount("claude", [
   E("tool.start", { turn: "s", item: "ag", kind: "agent", title: "Review the change" }),
   E("tool.start", { turn: "s", item: "k1", parent: "ag", kind: "tool", title: "Read docs/sync.md" }),
   E("tool.end", { turn: "s", item: "k1", parent: "ag", kind: "tool", title: "Read docs/sync.md", status: "completed" }),
-  E("tool.start", { turn: "s", item: "k2", parent: "ag", kind: "command", title: "gh pr view", cwd: "/w" }),
+  E("tool.start", { turn: "s", item: "k2", parent: "ag", kind: "command", title: "cd /w && gh pr view", cwd: "/w" }),
 ]);
 const turnS = agentCurrent(v.m);
 check("a subagent's steps stay out of the turn's own items", turnS.items.length === 1 && turnS.items[0].sub.length === 2,
   turnS.items.map(i => i.id));
-check("a running subagent starts open with its steps under it",
-  /class="tl k-agent open"[^]*class="agsub"/.test(open()) && text(open()).includes("Agent Review the change running › Read docs/sync.md 1.0s › Ran gh pr view running"), text(open()));
+check("a running subagent is one line with the step it is on", !/k-agent open/.test(open())
+  && text(open()).includes(`Review the change Ran gh pr view 2 steps · ${fmtShort(now() - turnS.items[0].at)} ›`) && !text(open()).includes("docs/sync.md"), text(open()));
+agentAct("fold", { key: "ag", open: "0" });
+check("opened while it runs, it lists its steps", text(open()).includes("Read docs/sync.md 1.0s › Ran cd /w &amp;&amp; gh pr view running"), text(open()));
+agentAct("fold", { key: "ag", open: "1" });
 check("a subagent's steps count toward the turn", agentToolCount(turnS) === 3, agentToolCount(turnS));
 agentEvents([
-  E("tool.end", { turn: "s", item: "k2", parent: "ag", kind: "command", title: "gh pr view", cwd: "/w", status: "completed", exit_code: 0 }),
-  E("tool.end", { turn: "s", item: "ag", kind: "agent", title: "Review the change", status: "completed", output: "Sound, but `docs` disagree." }),
+  E("tool.end", { turn: "s", item: "k2", parent: "ag", kind: "command", title: "cd /w && gh pr view", cwd: "/w", status: "completed", exit_code: 0 }),
+  E("tool.end", { turn: "s", item: "ag", kind: "agent", title: "Review the change", status: "completed",
+    output: "## Verdict\nSound, but `docs` disagree.\n\n- see /Users/dev/V8p.mp4\n- <img src=x>" }),
 ]);
-check("a finished subagent folds to one line with its step count", !/k-agent open/.test(open()) && text(open()).includes("Review the change 2 tools"), text(open()));
+check("a finished subagent is one line with its step count", !/k-agent open/.test(open()) && text(open()).includes("Review the change 2 steps · 5.0s ›"), text(open()));
 agentAct("fold", { key: "ag", open: "0" });
-check("an opened subagent gives its answer", open().includes("Its answer") && open().includes("<code>docs</code>"), open());
+check("opened, it gives its answer as markdown, its paths linked and its markup escaped", open().includes("<h2>Verdict</h2>\n<p>Sound, but <code>docs</code> disagree.</p>")
+  && open().includes('<li>see <a class="pathlink"') && open().includes("<li>&lt;img src=x&gt;</li>"), open());
+check("its steps fold into one line above the answer",
+  text(open()).includes("Ran a command, read a file › Verdict") && !text(open()).includes("docs/sync.md"), text(open()));
+agentAct("fold", { key: "ag:steps", open: "0" });
+check("and open on a click", text(open()).includes("Read docs/sync.md 1.0s"), text(open()));
+agentAct("fold", { key: "ag", open: "1" });
 agentEvents([
   E("tool.start", { turn: "s", item: "ag2", kind: "agent", title: "Push the change" }),
   E("tool.start", { turn: "s", item: "k3", parent: "ag2", kind: "command", title: "git push", cwd: "/w" }),
   E("approval.request", { request: "rs", turn: "s", item: "k3", kind: "command", title: "git push", cwd: "/w", choices: ["accept", "decline"] }),
-  E("approval.resolved", { request: "rs", decision: "accept" }),
 ]);
+check("subagents in a live run stay one line each, and one waiting on you says so",
+  text(open()).includes("Ran 2 subagents › Review the change 2 steps · 5.0s › Push the change Ran git push needs approval 1 step"), text(open()));
+agentEvents([E("tool.end", { turn: "s", item: "ag2", kind: "agent", title: "Push the change", status: "completed" })]);
+check("it still says so and reads as working once its call has ended",
+  text(open()).includes("Push the change Ran git push needs approval 1 step")
+  && /class="ckspin"[^>]*><\/svg><span class="t">Push the change/.test(open()), open());
+agentEvents([E("approval.resolved", { request: "rs", decision: "accept" })]);
 check("a settled approval for a subagent's step shows as that step alone",
-  text(open()).includes("Ran git push") && !text(open()).includes("Asked git push"), text(open()));
+  text(open()).includes("Ran git push 1 step") && !text(open()).includes("Asked git push"), text(open()));
+agentEvents([E("tool.start", { turn: "s", item: "k4", kind: "command", title: "make lint", cwd: "/w" })]);
+check("a subagent whose call ended before its steps still reads as working, beside the run's own step",
+  text(open()).includes("Push the change Ran git push 1 step") && text(open()).includes("Ran make lint"), text(open()));
+agentEvents([
+  E("tool.end", { turn: "s", item: "k3", parent: "ag2", kind: "command", title: "git push", cwd: "/w", status: "completed" }),
+  E("tool.start", { turn: "s", item: "ag3", kind: "agent", title: "Wait for it" }),
+  E("approval.request", { request: "ra", turn: "s", item: "ag3", kind: "tool", title: "Wait for it", choices: ["accept", "decline"] }),
+]);
+check("a subagent whose own call waits on you is neither working nor done",
+  /stroke-dasharray[^>]*><\/svg><span class="t">Wait for it<\/span><span class="m">0 steps · needs approval/.test(open()), open());
+agentEvents([
+  E("approval.resolved", { request: "ra", decision: "accept" }),
+  E("tool.end", { turn: "s", item: "ag3", kind: "agent", title: "Wait for it", status: "failed", output: "Lost it." }),
+]);
+agentAct("fold", { key: "s:ag", open: "0" });
+check("a failed subagent starts open in an opened run, without a line for steps it never took",
+  /k-agent open[^]*<div class="agsub"><div class="am"><p>Lost it\.<\/p>/.test(open()), open());
+agentEvents([
+  E("tool.start", { turn: "s", item: "ag4", kind: "agent", title: "Check the docs" }),
+  E("tool.start", { turn: "s", item: "k5", parent: "ag4", kind: "command", title: "make docs", cwd: "/w" }),
+  E("tool.end", { turn: "s", item: "ag4", kind: "agent", title: "Check the docs", status: "failed" }),
+]);
+check("a failed subagent reads as failed although a step of it never ended",
+  /aria-label="failing"[^>]*>(?:(?!<\/svg>)[^])*<\/svg><span class="t">Check the docs<\/span><span class="m bad">1 step · 2\.0s/.test(open()), open());
+const inBackground = steps => new RegExp(`aria-label="background"[^>]*><circle[^>]*></svg><span class="t">Look around</span><span class="m">${steps}</span>`).test(open());
+agentEvents([
+  E("tool.start", { turn: "s", item: "ag5", kind: "agent", title: "Look around" }),
+  E("tool.end", { turn: "s", item: "ag5", kind: "agent", title: "Look around", status: "completed", background: true }),
+]);
+check("a subagent working on after its call ended reads as neither passed nor timed", inBackground("0 steps"), open());
+agentEvents([E("tool.start", { turn: "s", item: "k6", parent: "ag5", kind: "command", title: "ls docs", cwd: "/w" })]);
+check("it reads as working during a step", text(open()).includes("Look around Ran ls docs 1 step · "), text(open()));
+agentEvents([E("tool.end", { turn: "s", item: "k6", parent: "ag5", kind: "command", title: "ls docs", cwd: "/w", status: "completed" })]);
+check("and not as passed between two", inBackground("1 step"), open());
+agentEvents([
+  E("tool.start", { turn: "s", item: "k7", parent: "ag5", kind: "command", title: "make docs", cwd: "/w" }),
+  E("state", { state: "exited" }),
+]);
+check("a step the session exited on ends with it, without a spinner or a clock", inBackground("2 steps"), open());
+const tagged = label => new RegExp(`aria-label="${label}"[^>]*>(?:(?!</svg>)[^])*</svg><span class="t">Keep going</span>`).test(open());
+agentEvents([
+  E("state", { state: "working" }),
+  E("tool.start", { turn: "s", item: "ag6", kind: "agent", title: "Keep going" }),
+  E("tool.start", { turn: "s", item: "k8", parent: "ag6", kind: "command", title: "make slow", cwd: "/w" }),
+  E("state", { state: "exited" }),
+]);
+check("a subagent whose session exited reads as failed", tagged("failing"), open());
+agentEvents([E("tool.start", { turn: "s", item: "k9", parent: "ag6", kind: "command", title: "make next", cwd: "/w" })]);
+check("and as working again once it takes another step",
+  /class="ckspin"[^>]*><\/svg><span class="t">Keep going/.test(open()) && text(open()).includes("Ran make next"), open());
+agentEvents([
+  E("tool.end", { turn: "s", item: "k9", parent: "ag6", kind: "command", title: "make next", cwd: "/w", status: "completed" }),
+  E("tool.end", { turn: "s", item: "ag6", kind: "agent", title: "Keep going", status: "completed" }),
+  E("tool.end", { turn: "s", item: "k8", parent: "ag6", kind: "command", title: "make slow", cwd: "/w", status: "failed", backfill: true }),
+]);
+check("and as passed once its call ends", tagged("passed"), open());
 
 // --- the request bar and the questions -------------------------------------------
 const question = { id: "q1", header: "Timeout", question: "30s or 20s?", other: true, secret: false,

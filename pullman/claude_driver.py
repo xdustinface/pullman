@@ -104,6 +104,8 @@ QUESTION_TOOL = "AskUserQuestion"
 EDIT_TOOLS = {"Edit": "update", "MultiEdit": "update", "NotebookEdit": "update", "Write": "add"}
 # A file Claude overwrites is read for its diff only up to this size.
 DIFF_READ_LIMIT = 1024 * 1024
+# The result statuses of an agent call that ended while its subagent works on.
+AGENT_LAUNCHED = ("async_launched", "remote_launched", "teammate_spawned")
 # The argument that best names what a tool call is about, in order of preference.
 TOOL_SUBJECTS = ("file_path", "notebook_path", "pattern", "path", "url", "query", "skill")
 # A resume logs at most this many of the transcript's newest turns, as many as Codex's backfill.
@@ -988,6 +990,9 @@ def _tool_end(tool: dict, block: dict, result, decision: str | None) -> dict:
         output = _text_of(answer) if answer else _text_of(block.get("content"))
         if output:
             fields["output"] = output
+        launched = isinstance(result, dict) and result.get("status") in AGENT_LAUNCHED
+        if launched and status == "completed":
+            fields["background"] = True
     return fields
 
 

@@ -47,6 +47,7 @@ function checkGlyph(state) {
     running: `<circle cx="8" cy="8" r="6" fill="none" stroke="${tone}" stroke-opacity=".3" stroke-width="2.4"/><path class="ckspin" d="M8 2a6 6 0 0 1 6 6" stroke="${tone}" stroke-width="2.4" fill="none" stroke-linecap="round"/>`,
     pending: `<circle cx="8" cy="8" r="6" fill="none" stroke="${tone}" stroke-width="2" stroke-dasharray="2.5 2.2"/>`,
     queued: `<circle cx="8" cy="8" r="4" fill="${tone}"/>`,
+    background: `<circle cx="8" cy="8" r="4" fill="${tone}"/>`,
     skipped: `<circle cx="8" cy="8" r="6.2" fill="none" stroke="${tone}" stroke-width="1.6"/><path d="M4.5 11.5l7-7" stroke="${tone}" stroke-width="1.6"/>`,
   };
   return `<svg class="ckglyph" viewBox="0 0 16 16" aria-label="${CHECK_WORD[state] || state}">${shapes[state] || ""}</svg>`;
