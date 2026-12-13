@@ -3444,7 +3444,8 @@ grep -q 'el("runnerpair").hidden = !appRunLane(run.platform).pair;' "$PAGE_JS" &
 section "a request the web view never settles cannot freeze the board"
 
 # The workflow poll fetches with a timeout, since a fetch left pending holds every card.
-[ "$(grep -c 'await fetchWithin("/api/' "$PAGE_JS")" = 2 ] &&
+grep -q 'await fetchWithin("/api/workflow"' "$PAGE_JS" &&
+    grep -q 'await fetchWithin("/api/state"' "$PAGE_JS" &&
     ! grep -q 'await fetch("/api/workflow"' "$PAGE_JS" &&
     ! grep -q 'await fetch("/api/state"' "$PAGE_JS" \
     && pass "both polls give up on a request after a bound, so the next one goes out" \
