@@ -870,15 +870,13 @@ cid = "5e55a0d1-0004-4abc-8def-000000000004"
 transcript(cid, [{"type": "cost-state", "totalCostUSD": 0.001}, {"type": "cost-state", "totalCostUSD": 0.00608642}])
 driver = ClaudeDriver("rocket-cl-21", **fake("lost"))
 driver.open(WORK, conversation=cid)
-wait_for(driver, "the empty turn", lambda e: e["type"] == "turn.end")
+empty = wait_for(driver, "the empty turn", lambda e: e["type"] == "turn.end")
 driver.send("What word did I ask you to say last time? One word.")
-wait_for(driver, "the turn after it", lambda e: e["type"] == "message" and e["role"] == "assistant")
-settled(driver, "idle")
+wait_for(driver, "the turn after it", lambda e: e["type"] == "turn.end" and e["turn"] != empty["turn"])
 costs = [(e["cost_usd"], e["total_cost_usd"]) for e in of(driver, "usage") if "cost_usd" in e]
 if costs != [(0.0, 0.00608642), (0.00065639, 0.00674281)]:
     raise SystemExit("cost per turn " + repr(costs))
-first = of(driver, "turn.start")[0]["turn"]
-named = [e["text"] for e in of(driver, "message") if e["turn"] == first and e.get("origin") == "task"]
+named = [e["text"] for e in of(driver, "message") if e["turn"] == empty["turn"] and e.get("origin") == "task"]
 if len(named) != 1 or "Run 100-second sleep and report" not in named[0]:
     raise SystemExit("the empty turn names the lost agent as " + repr(named))
 driver.stop()

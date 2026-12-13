@@ -304,33 +304,42 @@ function agentToolMeta(tl, m) {
   return dur;
 }
 
+const PATH_LINK = `<a class="pathlink" role="link" tabindex="0" data-agact="reveal"`;
+
 /* Wraps each file path in `html` in a link that shows the file, as the terminal
-   does. `html` must be built from `esc`-ed text: every `<…>` in it is then a tag
-   the page wrote, and the text between two tags unescapes to what was written. */
+   does, and makes `mdInline`'s links to local files such links. `html` must be built
+   from `esc`-ed text: every `<…>` in it is then a tag the page wrote, and the text
+   between two tags unescapes to what was written. */
 function linkPaths(html) {
   if (!desktopCan("reveal")) return html;
   let inLink = false, afterClose = false;
-  return html.split(/(<[^>]*>)/).map((part, i) => {
+  return html.split(/(<[^>]*>)/).map((part, i, parts) => {
     if (i % 2) {
       inLink = part !== "</a>" && (inLink || /^<a[\s>]/.test(part));
       afterClose = part.startsWith("</");
-      return part;
+      return part.replace(/^<a(?= data-path=)/, PATH_LINK);
     }
     if (inLink || !part) return part;
     const text = unesc(part);
     // `<code>x</code>/a/b` is one word to the reader, so `/a/b` is not a path there.
-    const paths = findPaths(text).filter(found => found.start || !afterClose);
+    const paths = findPaths(text, parts[i - 1] === "<code>").filter(found => found.start || !afterClose);
     if (!paths.length) return part;
     let at = 0, out = "";
     for (const { start, end, path } of paths) {
       // No `href`, which would navigate the page. The click is `agentAct`'s.
-      out += `${esc(text.slice(at, start))}<a class="pathlink" role="link" tabindex="0" data-agact="reveal"`
+      out += `${esc(text.slice(at, start))}${PATH_LINK}`
         + ` data-path="${esc(path)}">${esc(text.slice(start, end))}</a>`;
       at = end;
     }
     return out + esc(text.slice(at));
   }).join("");
 }
+
+// `rows` is `mdInline`'s.
+const agentInline = (text, rows) => linkPaths(mdInline(text, true, rows));
+
+// `.agquiet` is a flex row, so the span keeps text and links wrapping as one run.
+const agentNotice = note => `<div class="agquiet ${esc(note.level || "")}"><span>${agentInline(note.text)}</span></div>`;
 
 /* The step a run of them is on: one waiting for an approval, else the newest one running,
    else the last. It leaves out the `cd` a command starts with, which would hide the command. */
@@ -544,7 +553,7 @@ function agentWorkHTML(parts, t, m, last) {
     if (!shown.has(p)) continue;
     if (p.t === "tool") { run.push(p); continue; }
     flush(false);
-    out.push(agentRow("sub said", "", p.at, `<div class="agnote">${linkPaths(mdInline(p.text.trim()))}</div>`));
+    out.push(agentRow("sub said", "", p.at, `<div class="agnote">${agentInline(p.text.trim())}</div>`));
   }
   flush(true);
   return out.join("");
@@ -600,7 +609,7 @@ function agentTurnBody(t, m, spec, prev) {
       chunks.push([agentRow("rep", spec.name, it.at,
         `<div class="agrep"><div class="am${it.live ? " live" : ""}">${linkPaths(prMarkdown(it.text))}</div></div>`), it.at, it.at]);
     } else if (it.t === "user") chunks.push([agentUserRow(it, t, spec), it.at, it.at]);
-    else if (it.t === "note") chunks.push([agentAside("", `<div class="agquiet ${esc(it.level || "")}">${mdInline(it.text)}</div>`)]);
+    else if (it.t === "note") chunks.push([agentAside("", agentNotice(it))]);
   });
   let end = null;
   return chunks.map(c => {
@@ -637,6 +646,8 @@ function agentTurnAsk(t, spec, open) {
   const [skill, rest] = agentSkill(t.prompt.text, spec);
   let at = 0, text = "";
   for (const { start, end } of open ? [] : findPaths(rest)) {
+    // A Markdown link's destination is not shown, and cutting it would change its target.
+    if (/\]\(<?$/.test(rest.slice(0, start))) continue;
     const path = rest.slice(start, end);
     text += rest.slice(at, start) + path.slice(path.lastIndexOf("/") + 1);
     at = end;
@@ -682,11 +693,11 @@ function agentChoice(r, decision, spec) {
 /* What a request rests on: the reason the agent gave, else what it said last before
    asking, so it can be answered without reading the turn. */
 function agentRestsOn(r, m) {
-  if (r.reason) return `<b>Why it asks.</b> ${mdInline(r.reason)}`;
+  if (r.reason) return `<b>Why it asks.</b> ${agentInline(r.reason)}`;
   const t = m.turns.find(x => x.id === r.turn);
   const at = t ? t.items.findIndex(i => i.t === "req" && i.request === r.request) : -1;
   const said = at > 0 ? t.items.slice(0, at).reverse().find(i => i.t === "msg" && i.text) : null;
-  return said ? `<b>It said.</b> ${mdInline(said.text.replace(/\s*\n+\s*/g, " "), true, numberedRows(said.text))}` : "";
+  return said ? `<b>It said.</b> ${agentInline(said.text.replace(/\s*\n+\s*/g, " "), numberedRows(said.text))}` : "";
 }
 
 /* An option's label. A log written before options carried descriptions holds plain strings. */
@@ -787,8 +798,8 @@ function agentAskBody(r, qi) {
   const own = q.other === false && !none ? "" : `<label class="agopt own${picked.includes(AGENT_OWN) ? " on" : ""}">`
     + `<span class="mk">${agentKeycap("o")}</span><span class="tx"><input data-agown="${req}" data-q="${qi}" type="${q.secret ? "password" : "text"}"`
     + ` value="${esc(a.own[q.id] || "")}" placeholder="${none ? "Your answer" : "Something else, in your own words"}"></span></label>`;
-  return `${ctx ? `<div class="ctx">${mdInline(ctx, true, rows)}</div>` : ""}`
-    + `<div class="ask">${mdInline(ask, true, rows)}${q.multiple ? ` <span class="any">pick any</span>` : ""}</div>`
+  return `${ctx ? `<div class="ctx">${agentInline(ctx, rows)}</div>` : ""}`
+    + `<div class="ask">${agentInline(ask, rows)}${q.multiple ? ` <span class="any">pick any</span>` : ""}</div>`
     + `<div class="opts">${opts}${own}</div>`;
 }
 
@@ -832,7 +843,7 @@ function agentAskCard(r) {
     + `${esc(q.header || `Question ${qi + 1}`)}</button>`).join("")}<button class="tab rev${a.tab === qs.length ? " cur" : ""}"`
     + ` data-agact="asktab" data-req="${esc(r.request)}" data-tab="${qs.length}"><span class="mk">↩</span>Review</button></div>`
     : `<div class="head">${esc((qs[0] || {}).header || r.title || "Question")}</div>`;
-  const why = r.reason ? `<div class="ctx"><b>Why it asks.</b> ${mdInline(r.reason)}</div>` : "";
+  const why = r.reason ? `<div class="ctx"><b>Why it asks.</b> ${agentInline(r.reason)}</div>` : "";
   const body = !qs.length ? "" : many && a.tab === qs.length ? agentAskReview(r) : agentAskBody(r, many ? a.tab : 0);
   return `<div class="agask" data-agask="${esc(r.request)}">${head}${why}${body}${qs.length ? agentAskFoot(r) : ""}</div>`;
 }
@@ -1061,7 +1072,7 @@ function agentDraw(v) {
   const past = m.turns.filter(t => t !== cur);
   el("agv-pastcol").innerHTML = past.map(t => agentTurnHTML(t, m, spec, false)).join("");
   el("agv-col").innerHTML = (cur ? agentTurnHTML(cur, m, spec, true) : "")
-    + m.notes.map(n => `<div class="agquiet ${esc(n.level || "")}">${mdInline(n.text)}</div>`).join("");
+    + m.notes.map(agentNotice).join("");
   const busy = AGENT_BUSY.has(m.state);
   // While the agent asks, the composer gives way, so the questions are the only way on.
   // It stays while the reader types in it, so their next keys never pick an option.
