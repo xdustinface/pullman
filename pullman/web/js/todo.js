@@ -427,24 +427,27 @@ async function pinPR(number) {
     renderMergeQueue();
     renderPRView();
   };
+  if (await switchPR("/api/pr/pin", { pr, pinned: want }, apply, want)) refreshWorkflow(true);
+}
+
+/* Draws a pull request's switch with `apply` at once, then asks the board, and puts it back
+   when the board refuses. Returns whether the board took it. */
+async function switchPR(route, payload, apply, want) {
   apply(want);
+  let refused = "the board did not answer";
   try {
-    const res = await fetch("/api/pr/pin", {
+    const res = await fetch(route, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pr, pinned: want }),
+      body: JSON.stringify(payload),
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok || !body.ok) {
-      apply(!want);
-      toast(body.error || `that did not work (${res.status})`, null, true);
-      return;
-    }
-    refreshWorkflow(true);
-  } catch {
-    apply(!want);
-    toast("the board did not answer", null, true);
-  }
+    if (res.ok && body.ok) return true;
+    refused = body.error || `that did not work (${res.status})`;
+  } catch {}
+  apply(!want);
+  toast(refused, null, true);
+  return false;
 }
 
 // Drop the cached merge-queue read so the next poll goes to GitHub. The new answer
