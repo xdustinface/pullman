@@ -557,8 +557,8 @@ class Converge:
         asks, skipped = _dicts(answer.get("needsInput")), _dicts(answer.get("skipped"))
         fixed = []
         for finding in kept:
-            ask = next((a for a in asks if _names(a, finding)), None)
-            skip = next((s for s in skipped if _names(s, finding)), None)
+            ask = next((a for a in asks if finding in _about(a, kept)), None)
+            skip = next((s for s in skipped if finding in _about(s, kept)), None)
             if ask is not None:
                 asks.remove(ask)
                 # The run stops to ask, so a later cycle means the question was answered.
@@ -588,10 +588,16 @@ class Converge:
         self.said[cycle, "Fix"] = (", ".join(p for p in parts if p) or "Nothing changed", False)
 
 
-def _names(entry: dict, finding: dict) -> bool:
-    """Whether a fixer's `entry` is about `finding`, which it names by place or title."""
+def _about(entry: dict, findings: list[dict]) -> list[dict]:
+    """Returns the findings a fixer's `entry` names by title, or by place when it names no title."""
     text = f"{entry.get('title') or ''}\n{entry.get('finding') or ''}"
-    if finding["title"] and finding["title"].rstrip("…") in text:
-        return True
-    place = f"{finding['file']}:{finding['line']}"
-    return bool(finding["file"] and finding["line"]) and place in text
+    titled = [f for f in findings if f["title"] and f["title"].rstrip("…") in text]
+    return titled or [f for f in findings if _places(text, f)]
+
+
+def _places(text: str, finding: dict) -> bool:
+    """Whether `text` holds the finding's `file:line`, and not just as part of a longer one."""
+    if not (finding["file"] and finding["line"]):
+        return False
+    place = re.escape(f"{finding['file']}:{finding['line']}")
+    return re.search(rf"(?<![\w./-]){place}(?!\d)", text) is not None

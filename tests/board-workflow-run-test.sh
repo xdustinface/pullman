@@ -110,6 +110,11 @@ same("the question", {f["title"]: f["ruled"] for f in e["findings"]}["Two"], "Wh
 same("the fix", results(e)[-1], (1, "Fix", "1 fixed, 2 for you"))
 e = run(scan, ("judge", ruled({}, {}, {})), fixer, ("scan:all:opus", None))
 same("answered", (states(e)["Two"], states(e)["Rename it?"]), ("settled", "settled"))
+ask = lambda title: ("fix:review:1", fixed("abcdef1 fix: it", asks=[{"title": title, "finding": "[warning] a.rs:11", "question": "Which one?", "why": "Both work.", "options": []}]))
+e = run(("scan:all:opus", found(finding("First", line=1), finding("Last", line=11))), ("judge", ruled({}, {})), ask("Which way?"))
+same("line 11 is not line 1", states(e), {"First": "fixed", "Last": "ask"})
+e = run(("scan:all:opus", found(finding("Left", line=11), finding("Right", line=11))), ("judge", ruled({}, {})), ask("Right"))
+same("a title over a place", states(e), {"Left": "fixed", "Right": "ask"})
 print("ok")'
 
 probe "a verdict blocker becomes a finding, and later cycles fix only what is critical" '
