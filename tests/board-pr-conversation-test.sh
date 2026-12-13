@@ -204,6 +204,12 @@ expect() {
     if printf '%s\n' "$OUT" | contains -xF "$1"; then pass "$2"; else fail "$2 (wanted '$1' in: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
 }
 
+# A read left pending would hold `busy` and block every later one.
+grep -q 'await fetchWithin(`/api/pr-conversation?' "$PAGE_SRC" &&
+    ! grep -q 'await fetch(`/api/pr-conversation?' "$PAGE_SRC" \
+    && pass "the conversation read gives up after a bound, so a later one goes out" \
+    || fail "the conversation read can wait forever on a request the web view never settles"
+
 if have node "the Conversation tab cannot be drawn"; then
     draw_conversation() {
         page_js - --search '?fixture=1' 2>&1 <<'JS'

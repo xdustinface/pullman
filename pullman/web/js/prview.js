@@ -971,6 +971,8 @@ function diffBlocks(pr) {
 // once a minute while the Conversation tab is open.
 const PR_CONV = new Map();
 const PR_CONV_EVERY_MS = 60000;
+// Longer than the 30 seconds the server gives `gh`, so its own error arrives first.
+const PR_CONV_TIMEOUT_MS = 40000;
 // Resolved threads the reader unfolded, by thread id.
 const PR_CONV_OPEN = new Set();
 
@@ -1038,7 +1040,8 @@ async function refreshConversation(number, pr) {
       entry.data = ((FIXTURE_STATE && FIXTURE_STATE.pr_conversation) || {})[number]
         || { author: (pr && pr.author) || "", bot: false, reviewers: [], timeline: [] };
     } else {
-      const res = await fetch(`/api/pr-conversation?number=${encodeURIComponent(number)}`);
+      const res = await fetchWithin(`/api/pr-conversation?number=${encodeURIComponent(number)}`,
+        { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `status ${res.status}`);
       entry.data = body;
