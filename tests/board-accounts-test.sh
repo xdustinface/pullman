@@ -224,7 +224,17 @@ try:
     accounts.add("claude", walked_away)
 except KeyboardInterrupt:
     pass
+path, os.environ["PATH"] = os.environ["PATH"], str(home)
+refused(lambda: accounts.add("claude", signs_in_as("late@example.org")), "not installed")
+os.environ["PATH"] = path
 same((accounts.listed(), folders()), (before, kept), "left behind")
+# A login that could not be signed out keeps its folder, which the error names.
+os.environ["FAKE"] = "stuck"
+refused(lambda: accounts.add("claude", signs_in_as("work@example.org")), str(store.root() / "accounts/claude/claude-"))
+del os.environ["FAKE"]
+(stuck,) = set(folders()) - set(kept)
+same(accounts.listed(), before, "listed while stuck")
+shutil.rmtree(store.root() / "accounts/claude" / stuck)
 # The same address at another provider is another account.
 accounts.add("codex", signs_in_as("new@example.org"))
 print("ok")'

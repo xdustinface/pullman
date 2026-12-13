@@ -6,6 +6,7 @@ To add a provider, write a `base.Provider` and list it in `PROVIDERS`.
 from __future__ import annotations
 
 import contextlib
+import shutil
 import subprocess
 import time
 from collections.abc import Callable
@@ -115,16 +116,23 @@ def add(provider: str, sign_in: Callable[[Provider, Account], None]) -> Account:
     """Adds an account to `provider` and returns it once `sign_in` signed in to its new folder.
 
     Raises `ProviderError` when nobody signed in, or somebody already added did. The folder is
-    then deleted again.
+    then deleted again, unless its sign-out failed. A login in the system's keychain is filed
+    under the folder's path, so the error names the path to sign out by hand.
     """
+    vendor = PROVIDERS[provider]
+    if not shutil.which(vendor.command()[0]):
+        raise ProviderError(f"{vendor.label} is not installed")
     account = store.new_home(provider)
     try:
-        sign_in(PROVIDERS[provider], account)
+        sign_in(vendor, account)
         signed = _signed_in(account)
         store.save(signed)
-    except BaseException:
-        with contextlib.suppress(ProviderError):
+    except BaseException as exc:
+        try:
             _sign_out(account)
+        except ProviderError as stuck:
+            why = str(exc) or "the sign-in was stopped"
+            raise ProviderError(f"{why}. {stuck}, so its login stays in {account.home}") from exc
         store.delete_home(account)
         raise
     return signed
