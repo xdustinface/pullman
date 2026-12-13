@@ -418,18 +418,25 @@ agentEvents([
 ]);
 check("subagents in a live run stay one line each, and one waiting on you says so",
   text(open()).includes("Ran 2 subagents › Review the change 2 steps · 5.0s › Push the change Ran git push needs approval 1 step"), text(open()));
+agentEvents([E("tool.end", { turn: "s", item: "ag2", kind: "agent", title: "Push the change", status: "completed" })]);
+check("it still says so and reads as working once its call has ended",
+  text(open()).includes("Push the change Ran git push needs approval 1 step")
+  && /class="ckspin"[^>]*><\/svg><span class="t">Push the change/.test(open()), open());
 agentEvents([E("approval.resolved", { request: "rs", decision: "accept" })]);
 check("a settled approval for a subagent's step shows as that step alone",
   text(open()).includes("Ran git push 1 step") && !text(open()).includes("Asked git push"), text(open()));
-agentEvents([
-  E("tool.end", { turn: "s", item: "ag2", kind: "agent", title: "Push the change", status: "completed" }),
-  E("tool.start", { turn: "s", item: "k4", kind: "command", title: "make lint", cwd: "/w" }),
-]);
+agentEvents([E("tool.start", { turn: "s", item: "k4", kind: "command", title: "make lint", cwd: "/w" })]);
 check("a subagent whose call ended before its steps still reads as working, beside the run's own step",
   text(open()).includes("Push the change Ran git push 1 step") && text(open()).includes("Ran make lint"), text(open()));
 agentEvents([
   E("tool.end", { turn: "s", item: "k3", parent: "ag2", kind: "command", title: "git push", cwd: "/w", status: "completed" }),
   E("tool.start", { turn: "s", item: "ag3", kind: "agent", title: "Wait for it" }),
+  E("approval.request", { request: "ra", turn: "s", item: "ag3", kind: "tool", title: "Wait for it", choices: ["accept", "decline"] }),
+]);
+check("a subagent whose own call waits on you is neither working nor done",
+  /stroke-dasharray[^>]*><\/svg><span class="t">Wait for it<\/span><span class="m">0 steps · needs approval/.test(open()), open());
+agentEvents([
+  E("approval.resolved", { request: "ra", decision: "accept" }),
   E("tool.end", { turn: "s", item: "ag3", kind: "agent", title: "Wait for it", status: "failed", output: "Lost it." }),
 ]);
 agentAct("fold", { key: "s:ag", open: "0" });

@@ -338,10 +338,11 @@ function agentStepNow(steps, m) {
 function agentSubRow(tl, m, dflt) {
   const open = agentOpen(tl.id, dflt);
   // Codex ends the call that started a subagent while the subagent still works.
-  const running = [tl, ...tl.sub].some(s => agentToolRunning(s, m));
+  const running = agentToolRunning(tl, m) || tl.sub.some(s => s.status === "running");
   const took = running ? (tl.at != null ? ageSpan(tl.at, "", true) : "") : esc(agentToolMeta(tl, m));
   const meta = [agentCount(tl.sub.length, "1 step", "# steps"), took].filter(Boolean).join(" · ");
-  const state = running ? "running" : { failed: "failed", declined: "skipped" }[tl.status] || "passed";
+  const state = running ? "running" : agentToolWaiting(tl, m) ? "pending"
+    : { failed: "failed", declined: "skipped" }[tl.status] || "passed";
   const steps = tl.sub.length > 1 ? agentGroup(tl.sub, `${tl.id}:steps`, m, false, running)
     : tl.sub.map(s => agentToolRow(s, m, false)).join("");
   const answer = tl.output ? `<div class="am">${linkPaths(prMarkdown(tl.output))}</div>` : "";
