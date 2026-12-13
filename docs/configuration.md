@@ -361,7 +361,7 @@ One always-running session, `<name>-coordinator`, that steers every open pull re
 
 A fresh conversation carries over only what the session keeps in `state.json`, so a brief of your own must have it write that file before it ends a turn. A conversation the board started fresh is replaced again only once it holds half as much again as it did at its first pass, so a session that needs most of the limit just to start is not restarted on every wake.
 
-A health problem shows on the Coordinator button and is handed to the session when it first appears. One that clears and comes back is handed over again at most once a day. The session writes its report to `workflow/coordinator/report.json` in the state directory, and the header shows it.
+A health problem shows on the Coordinator button and is handed to the session when it first appears. One that clears and comes back is handed over again at most once a day. The session writes its report to `workflow/coordinator/report.json` in the state directory, and the header shows it. The Coordinator button's tooltip also says how many pull requests are in scope and how many are left alone, by reason: in draft, dormant or without a worktree. With `merge = true` it names each reviewed pull request that cannot merge, and why.
 
 ## `[appruns]`
 

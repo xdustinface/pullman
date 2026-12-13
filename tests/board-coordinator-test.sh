@@ -146,6 +146,67 @@ expect "changes ['#4 d', '#2 B', '#1 left scope: merged, closed, drafted or dorm
 expect "unbriefed []" "the brief says what to do about every line the board can send"
 expect "stale []" "and names no line the board never sends"
 
+echo "== what is left alone, and what cannot merge =="
+config $'[coordinator]\nenabled = true'
+OUT=$(py <<'PY'
+import dataclasses, pathlib, sys
+from pullman import config, coordinator, model, snapshot
+cfg = config.load(str(pathlib.Path(sys.argv[1]) / "board.toml"))
+now = 10_000_000.0
+def hold(verdict="checks", **kw):
+    fields = {"number": 1, "title": "t", "branch": "b", "base": "dev", "url": "", "draft": False,
+              "bucket": "green", "mergeable": "MERGEABLE", "behind_trunk": 0}
+    fields.update(kw)
+    github = dataclasses.replace(cfg.github, verdict=verdict)
+    return snapshot.ready_hold(model.PullRequest(**fields), dataclasses.replace(cfg, github=github))
+print("clear", hold(), hold("artifacts"))
+print("draft", hold(draft=True))
+print("stacked", hold(base="feat/parent"))
+print("unverified", hold(bucket="active", verdict_detail="no checks ran"))
+print("sent-back", hold(bucket="active", review="CHANGES_REQUESTED"))
+print("conflict", hold(mergeable="CONFLICTING"))
+print("unknown", hold(mergeable="UNKNOWN"))
+print("review", hold(review="REVIEW_REQUIRED"), hold("artifacts", review="REVIEW_REQUIRED"))
+print("behind", hold("artifacts", behind_trunk=99), hold(behind_trunk=99))
+
+def pull(n, **kw):
+    base = {"number": n, "state": "OPEN", "base": "dev", "worktree": "/wt", "updated_ts": now}
+    base.update(kw)
+    return base
+pulls = [pull(1, pr_run={"verdict": "READY"}, hold="no checks ran"), pull(2, hold="it conflicts with the trunk"),
+         pull(3, pr_run={"verdict": "READY"}), pull(4, draft=True, pr_run={"verdict": "READY"}, hold="it is a draft"),
+         pull(5, worktree=None), pull(6, updated_ts=now - 8 * 86400), pull(7, draft=True), pull(8, state="MERGED")]
+lines = coordinator.digest(pulls, "dev", now)
+print("alone", sorted(lines), coordinator.left_alone(pulls, now))
+print("held", coordinator.held_back(pulls, lines))
+PY
+)
+expect "clear None None" "a green pull request that merges cleanly is held by nothing"
+expect "draft it is a draft" "a draft is held as one"
+expect "stacked it is stacked on feat/parent" "and a stacked one by its parent"
+expect "unverified no checks ran" "one whose verdict is not green is held by what the verdict says"
+expect "sent-back changes were requested" "or by the review that sent it back"
+expect "conflict it conflicts with the trunk" "a conflict holds it"
+expect "unknown GitHub has not said whether it merges cleanly" "and so does GitHub not knowing yet"
+expect "review a review is still required None" "a required review holds it under a GitHub verdict, never under artifacts"
+expect "behind it is too far behind the trunk for its gate to count None" "and trunk distance only under artifacts"
+expect "alone ['1', '2', '3'] {'draft': 2, 'no worktree': 1, 'dormant': 1}" "open pull requests out of scope are counted by reason, a closed one never"
+expect "held [{'pr': 1, 'why': 'no checks ran'}]" "only an in-scope pull request found READY is named as unable to merge"
+
+JS="$WORK/coord-line.js"
+cat >"$JS" <<'PAGEJS'
+fmtShort = s => Math.round(s) + "s";
+const line = sup => coordLine({ supervisor: sup, report: { merge_ready: [9] } }, 1000);
+const quiet = line({ in_scope: 3 });
+console.log("plain", quiet.text, "|", quiet.title.split("\n").filter(l => /scope|cannot/.test(l)).join(" / "));
+const busy = line({ in_scope: 17, left_alone: { draft: 8, dormant: 6, "no worktree": 6 },
+  held: [{ pr: 144, why: "no checks ran" }, { pr: 146, why: "no checks ran" }, { pr: 150, why: "a review is still required" }] });
+console.log("busy", busy.text, "|", busy.title.split("\n").filter(l => /scope|cannot/.test(l)).join(" / "));
+PAGEJS
+OUT=$(page_js "$JS" 2>&1)
+expect "plain Coordinator · 1 ready | 3 in scope." "the button says how many pull requests the coordinator has in scope"
+expect "busy Coordinator · 1 ready · 3 cannot merge | Reviewed but cannot merge: #144, #146. No checks ran. / Reviewed but cannot merge: #150. A review is still required. / 17 in scope. Left alone: 8 in draft, 6 dormant, 6 without a worktree." "and names what cannot merge with each reason once, and what it leaves alone"
+
 echo "== the session =="
 config $'[coordinator]\nenabled = true\nevery_minutes = 10\nheartbeat_minutes = 120'
 OUT=$(py <<'PY'

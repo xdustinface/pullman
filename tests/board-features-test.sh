@@ -978,6 +978,7 @@ board = snapshot.Board(load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\ncache_
 snap = board.snapshot(blocking=True)
 for p in snap["pulls"]:
     print(p["number"], p["verdict"], p["bucket"], ",".join(p["checks_failing"]) or "-", p["number"] in snap["summary"]["ready"])
+print("holds", {p["number"]: p["hold"] for p in snap["pulls"] if p["number"] in (21, 26, 27, 29)})
 data = snap["panels"]["github"]["data"]
 print("panel", data["verdict"], data["required_checks"], snap["project"]["trunk_patterns"])
 print("features", snap["features"]["gate_verdicts"], snap["features"]["check_verdicts"])
@@ -996,6 +997,7 @@ expect "26 checks_passed green - False" "a review GitHub still requires holds it
 expect "27 checks_passed green - False" "a draft is never ready"
 expect "28 checks_passed green - False" "a base that is not the trunk is stacked, never ready"
 expect "29 checks_passed green - False" "a conflict is never ready"
+expect "holds {29: 'it conflicts with the trunk', 27: 'it is a draft', 26: 'a review is still required', 21: None}" "and each pull request says what holds it back from ready"
 expect "30 checks_failed stale ci/legacy False" "a commit status counts as a check, and a quiet pull request without a pass goes stale"
 expect "panel checks [] []" "the merge queue panel says where its verdict comes from"
 expect "features False True" "and the snapshot turns on the check verdicts alone"

@@ -910,6 +910,7 @@ class Board:
                 pull,
                 local_head={"sha": local} if local else None,
                 remote_head={"sha": pull.head_sha} if pull.head_sha else None,
+                hold=ready_hold(pull, self.cfg),
             )
             pulls.append(pull)
         pulls = describe_heads(pulls, self.cfg.repo_root)
@@ -1353,20 +1354,36 @@ def bucket_for(pull: PullRequest, verdict: str, cfg, now: float) -> str:
     return "active"
 
 
-def is_ready(pull: PullRequest, cfg: BoardConfig) -> bool:
-    """Whether a pull request can be merged as it stands.
+def ready_hold(pull: PullRequest, cfg: BoardConfig) -> str | None:
+    """Why a pull request cannot be merged as it stands, or None when it can.
 
     A stacked pull request never qualifies: it would merge into its parent, not the
     trunk. Under a GitHub verdict a required review holds it back but trunk distance
-    does not, since the checks ran on the merge result.
+    does not, since the checks ran on the merge result. The reason carries no count,
+    so it reads the same until the pull request itself changes.
     """
-    if pull.bucket != "green" or pull.draft or pull.verdict in AWAITING_REVIEW:
-        return False
+    if pull.draft:
+        return "it is a draft"
     if cfg.github and pull.base and not cfg.github.is_trunk(pull.base):
-        return False
+        return f"it is stacked on {pull.base}"
+    if pull.verdict in AWAITING_REVIEW:
+        return "it waits on its author's self-review"
+    if pull.bucket != "green":
+        return "changes were requested" if on_author(pull, cfg) else pull.verdict_detail
     if pull.mergeable != "MERGEABLE":
-        return False
+        if pull.mergeable == "CONFLICTING":
+            return "it conflicts with the trunk"
+        return "GitHub has not said whether it merges cleanly"
     if cfg.verdict != "artifacts":
-        return pull.review != "REVIEW_REQUIRED"
+        return "a review is still required" if pull.review == "REVIEW_REQUIRED" else None
     behind = pull.behind_trunk
-    return behind is not None and behind < (cfg.github.behind_warn if cfg.github else 25)
+    if behind is None:
+        return "its distance behind the trunk is unknown"
+    if behind >= (cfg.github.behind_warn if cfg.github else 25):
+        return "it is too far behind the trunk for its gate to count"
+    return None
+
+
+def is_ready(pull: PullRequest, cfg: BoardConfig) -> bool:
+    """Whether a pull request can be merged as it stands."""
+    return ready_hold(pull, cfg) is None

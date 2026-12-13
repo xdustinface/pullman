@@ -69,6 +69,40 @@ def passive(line: str) -> bool:
     return line.endswith(PASSIVE)
 
 
+def out_of_scope(pull: dict, now: float) -> str | None:
+    """Why the coordinator leaves this pull request alone, or None when it is in scope."""
+    if str(pull.get("state") or "OPEN") != "OPEN":
+        return "closed"
+    if pull.get("draft"):
+        return "draft"
+    if not pull.get("worktree"):
+        return "no worktree"
+    updated = pull.get("updated_ts") or 0.0
+    if now - updated > DORMANT_SECONDS and not (pull.get("pr_run") or {}).get("running"):
+        return "dormant"
+    return None
+
+
+def left_alone(pulls: list[dict], now: float) -> dict[str, int]:
+    """How many open pull requests are out of scope, by reason."""
+    counts: dict[str, int] = {}
+    for pull in pulls:
+        reason = out_of_scope(pull, now)
+        if reason and reason != "closed":
+            counts[reason] = counts.get(reason, 0) + 1
+    return counts
+
+
+def held_back(pulls: list[dict], lines: dict[str, str]) -> list[dict]:
+    """The in-scope pull requests a converge found READY that still cannot merge, each with why."""
+    out = []
+    for pull in pulls:
+        reviewed = str((pull.get("pr_run") or {}).get("verdict") or "").upper() == "READY"
+        if reviewed and pull.get("hold") and str(pull.get("number")) in lines:
+            out.append({"pr": pull.get("number"), "why": pull["hold"]})
+    return out
+
+
 def classify(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] = ()) -> str | None:
     """One line saying what this pull request needs, or None when it is out of scope.
 
@@ -77,14 +111,9 @@ def classify(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] = ())
     session for every pull request at once. Neither is a running converge's
     phase or head, which move on every step and every fix commit it makes.
     """
-    if str(pull.get("state") or "OPEN") != "OPEN" or pull.get("draft"):
-        return None
-    if not pull.get("worktree"):
+    if out_of_scope(pull, now):
         return None
     run = pull.get("pr_run") or {}
-    updated = pull.get("updated_ts") or 0.0
-    if now - updated > DORMANT_SECONDS and not run.get("running"):
-        return None
     head = str(pull.get("head_sha") or "")[:9] or "?"
     tag = f"#{pull.get('number')} @{head}"
     base = pull.get("base") or trunk
@@ -385,8 +414,9 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         board.coordinator_status = status
         return status
     repo = board.cfg.github
+    pulls = snap.get("pulls") or []
     lines = digest(
-        snap.get("pulls") or [],
+        pulls,
         repo.trunk if repo else "main",
         now,
         repo.trunk_patterns if repo else (),
@@ -463,6 +493,9 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         "state": state,
         "step": action,
         "in_scope": len(lines),
+        "left_alone": left_alone(pulls, now),
+        # Only while the session may merge: otherwise the operator merges, and reads the queue.
+        "held": held_back(pulls, lines) if cfg.merge else [],
         "pending": len(actionable),
         "passed_at": memory.get("passed_at"),
         "next_spawn_at": trunkred.next_spawn_at(memory.get("spawns") or [], now),
