@@ -696,35 +696,6 @@ button { font: inherit; color: inherit; }
 .prdesc { position: absolute; z-index: 20; top: calc(100% + 2px); left: -1px; right: -1px;
   background: var(--surf); border: 1px solid var(--line2); border-radius: var(--r-lg);
   box-shadow: var(--shadow-lg); padding: 13px 17px 15px; }
-.prtabs { display: flex; gap: 6px; margin-bottom: 10px; }
-.prtab { border: 1px solid var(--line2); background: var(--surf2); color: var(--mut);
-  border-radius: 999px; padding: 4px 13px; font: inherit; font-size: 12.5px; cursor: pointer; }
-.prtab[aria-selected="true"] { background: var(--accent-wash); color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 38%, transparent); font-weight: 600; }
-.prpane { max-height: 320px; overflow: auto; padding-right: 8px; }
-.prpane .md h2 { font-family: var(--disp); font-size: 20px; margin: 16px 0 5px; font-weight: 700; }
-.prpane .md h2:first-child { margin-top: 0; }
-.prpane .md h3 { font-size: 14px; margin: 12px 0 4px; font-weight: 700; }
-.prpane .md p { margin: 0 0 9px; }
-.prpane .md ul { margin: 0 0 9px; padding-left: 20px; }
-.prpane .md code { font-family: var(--mono); font-size: 12px; background: var(--surf3);
-  padding: 1px 5px; border-radius: 4px; }
-.prpane .md a { color: var(--accent); }
-.prpane .md pre { background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
-  padding: 10px 12px; overflow: auto; font-family: var(--mono); font-size: 12px; }
-.headrow { display: flex; align-items: baseline; gap: 8px; font-size: 12px; min-width: 0; }
-.headlabel { font-family: var(--mono); font-size: 11px; color: var(--mut);
-  min-width: 52px; }
-.headrow.ahead .headlabel { color: var(--warn); }
-.headrow.same .headlabel { color: var(--ok); }
-.headsha { font-family: var(--mono); font-size: 11.5px; color: var(--ink2); }
-.headsubject { color: var(--mut); overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; min-width: 0; }
-.headwhen { color: var(--faint); font-size: 11px; white-space: nowrap; }
-.headdim { color: var(--faint); font-style: italic; }
-.historylist { display: grid; gap: 3px; max-height: 320px; overflow: auto; padding-right: 8px; }
-.historylist a.headsha { color: var(--accent); text-decoration: none; }
-
 .stacksum { color: var(--mut); font-size: 12.5px; margin-bottom: 9px; }
 .stacktree { max-height: 320px; overflow: auto; padding-right: 8px; }
 .stackroot { font-family: var(--mono); font-size: 12px; color: var(--mut);
@@ -736,10 +707,6 @@ button { font: inherit; color: inherit; }
 .stackdim { color: var(--mut); font-size: 11.5px; margin-left: 6px; }
 .stackhere { color: var(--accent); font-size: 11.5px; margin-left: 6px; }
 .stacktitle { color: var(--mut); font-size: 12px; padding-top: 1px; }
-.prjump { display: grid; gap: 2px; }
-.prjump button { text-align: left; background: none; border: 0; color: var(--ink2);
-  font: inherit; font-size: 12.5px; padding: 4px 8px; border-radius: var(--r-sm); cursor: pointer; }
-.prjump button:hover { background: var(--surf3); color: var(--accent); }
 .composedim { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center;
   justify-content: center; padding: 24px; background: color-mix(in srgb, var(--canvas) 72%, transparent);
   backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
@@ -1855,17 +1822,79 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvextra .ckstrip { width: 190px; margin: 0; }
 .pvhead { cursor: pointer; font-family: var(--mono); }
 .pvhead b { font-weight: 600; }
-/* The drawers' toggles, in a menu that floats over the conversation. */
-.pvmenu { position: relative; }
-.pvmenu > summary { list-style: none; display: inline-block; }
-.pvmenu > summary::-webkit-details-marker { display: none; }
-.pvmenu > summary::after { content: " ▾"; font-size: 11px; color: var(--faint); }
-.pvmenu[open] > summary { background: var(--surf3); }
-.pvmenulist { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 190px; padding: 5px;
-  display: grid; gap: 2px; background: var(--surf); border: 1px solid var(--line2); border-radius: 10px; box-shadow: var(--shadow-lg); }
-.pvmenulist .rbtn { border: 0; background: none; text-align: left; padding: 6px 10px; font-size: 12.5px; }
-.pvmenulist .rbtn:hover { background: var(--surf3); }
-.pvmenulist .rbtn[hidden] { display: none; }
+.pvacts { display: inline-flex; gap: 8px; }
+.pvacts:empty { display: none; }
+/* The tab row, GitHub's: the open tab's border runs into the body under it. */
+.pvtabs { display: flex; align-items: flex-end; gap: 2px; padding: 0 18px; border-bottom: 1px solid var(--line2); flex: none; }
+.pvtabs[hidden] { display: none; }
+.pvtab { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; margin-bottom: -1px;
+  border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: none; color: var(--mut);
+  font: 500 13.5px var(--ui); cursor: pointer; white-space: nowrap; }
+.pvtab:hover { color: var(--ink); }
+.pvtab[aria-selected="true"] { background: var(--bg); border-color: var(--line2); color: var(--ink); font-weight: 600; }
+.pvicon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4;
+  stroke-linecap: round; stroke-linejoin: round; color: var(--faint); }
+.pvtab[aria-selected="true"] .pvicon { color: var(--ink2); }
+.pvcount { min-width: 20px; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--ink2); font: 600 11.5px/19px var(--ui); text-align: center; }
+.pvcount:empty { display: none; }
+.pvtabstat { margin-left: auto; align-self: center; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.pvblocks { display: inline-flex; gap: 1px; }
+.pvblocks i { width: 8px; height: 8px; border-radius: 2px; background: var(--line2); }
+.pvblocks i.a { background: var(--ok); }
+.pvblocks i.d { background: var(--bad); }
+/* The session's own drawers, at the end of its toolbar. */
+.pvquiet { display: inline-flex; gap: 6px; padding-left: 10px; border-left: 1px solid var(--line); }
+.pvquiet:not(:has(> :not([hidden]))) { display: none; }
+.pvquiet > [hidden] { display: none; }
+/* The panes other than the session, each in the session's place. */
+.pvpane { flex: 1; min-height: 0; overflow: auto; }
+.pvpane[hidden], #prviewbody .rmain > [hidden] { display: none; }
+.pvnarrow { max-width: 1060px; margin: 0 auto; padding: 6px 12px 48px; }
+.pvbox { background: var(--surf); border: 1px solid var(--line2); border-radius: 8px; overflow: clip; margin-bottom: 22px; }
+.pvboxh { display: flex; align-items: center; gap: 9px; padding: 10px 16px; background: var(--surf2);
+  border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.pvboxh .sp { flex: 1; }
+.pvbox .cklist { margin: 0; border: 0; border-radius: 0; }
+.pvbox .ckrow { padding: 9px 16px; font-size: 13px; }
+.pvcksum { display: flex; align-items: center; gap: 14px; padding: 16px 18px; }
+.pvcksum > .ckglyph { width: 22px; height: 22px; }
+.pvcksum b { font-size: 15px; }
+.pvconv { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 40px; max-width: 1260px; margin: 0 auto; padding: 6px 12px 48px; }
+.pvcard { min-width: 0; align-self: start; background: var(--surf); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line2));
+  border-radius: 8px; overflow: clip; }
+.pvcard-h { padding: 9px 16px; background: var(--accent-wash); border-bottom: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line));
+  font-size: 13.5px; color: var(--mut); }
+.pvcard-h b { color: var(--ink); font-weight: 600; }
+.pvcard-b { padding: 14px 16px 16px; }
+.pvcard-b .md { font-size: 14px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+.pvcard-b .md h2 { font-size: 16.5px; font-weight: 650; margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.pvcard-b .md h2:first-child { margin-top: 0; }
+.pvcard-b .md h3 { font-size: 14px; margin: 14px 0 6px; }
+.pvcard-b .md p { margin: 0 0 10px; }
+.pvcard-b .md > :last-child { margin-bottom: 0; }
+.pvcard-b .md ul { margin: 0 0 10px; padding-left: 22px; }
+.pvcard-b .md li { margin: 3px 0; }
+.pvcard-b .md code { font-family: var(--mono); font-size: 12.5px; background: var(--surf3); padding: 1px 5px; border-radius: 5px; }
+.pvcard-b .md a { color: var(--accent); }
+.pvcard-b .md pre { background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
+  padding: 10px 12px; overflow: auto; font-family: var(--mono); font-size: 12px; }
+.pvside { position: sticky; top: 0; align-self: start; font-size: 13px; }
+.pvside section { padding: 0 0 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+.pvside section:last-child { border-bottom: 0; }
+.pvside h4 { margin: 0 0 10px; font: 600 12px var(--ui); color: var(--mut); }
+.pvside p { margin: 0 0 6px; }
+.pvside .stacktree { max-height: none; }
+.pvchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pvdayh { margin: 0 0 10px; color: var(--mut); font-size: 13.5px; }
+.pvcommit { display: flex; align-items: center; gap: 16px; padding: 12px 16px; }
+.pvcommit + .pvcommit { border-top: 1px solid var(--line); }
+.pvcommit.ahead { box-shadow: inset 3px 0 var(--warn); background: color-mix(in srgb, var(--warn) 5%, transparent); }
+.pvcommit-m { flex: 1; min-width: 0; display: grid; gap: 4px; font-size: 12.5px; }
+.pvcommit-s { font-weight: 600; font-size: 14px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pvsha { font-size: 11.5px; padding: 2px 7px; border: 1px solid var(--line2); border-radius: var(--r-sm);
+  background: var(--surf2); color: var(--ink2); white-space: nowrap; text-decoration: none; }
+a.pvsha:hover { color: var(--accent); }
 #prviewbody { padding: 16px 18px 18px; gap: 10px; }
 #prviewbody .rmain { gap: 0; }
 #prviewbody .rlogwrap > .pvterm:first-child { margin-top: 12px; }

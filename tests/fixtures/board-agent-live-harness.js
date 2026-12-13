@@ -55,6 +55,10 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("the view offers the agent's default and the session's model, never the other agent's",
     JSON.stringify(AGENT_VIEW.models.map(m => m[0])) === '["","codex:gpt-6-luna"]' && AGENT_VIEW.mode === "never|danger-full-access",
     [AGENT_VIEW.models, AGENT_VIEW.mode]);
+  PR_TAB = "checks";
+  check("the view's keys go quiet while another tab of the PR view is shown", !agentViewLive(), PR_TAB);
+  PR_TAB = "session";
+  check("and answer again on the Session tab", agentViewLive(), PR_TAB);
   mountTerminal("rocket-pr-7", true);
   check("opening the session again keeps its stream", streams.length === 1 && first.readyState === 1, streams.length);
 

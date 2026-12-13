@@ -577,6 +577,14 @@ console.log("pr", ids.filter(i => !el(i).hidden).join(" ") || "none");
 const body = el("prviewbody").innerHTML;
 console.log("typed", body.includes("Types /check 412"), body.includes("Types /rebase main"), el("pv-merge").title, "|", el("pv-gate").title);
 console.log("custom", body.includes('id="pv-act-audit"') && body.includes(">PR Audit</button>"), body.includes("Read-only audit of the pull request. Types /pr-audit 412"));
+const tabs = el("pv-tabs");
+console.log("tabs", tabs.hidden, (tabs.innerHTML.match(/data-pv-tab="[a-z]+"/g) || []).join(" "), PR_TAB,
+  el("pv-acts").innerHTML.includes('id="pv-merge"') && el("pv-acts").innerHTML.includes('id="pv-park"'), body.includes('id="pv-merge"'));
+showPRTab("checks");
+console.log("checks tab", PR_TAB, /All checks have passed|Some checks/.test(el("pv-checks-list").innerHTML), /\d+ of \d+ done/.test(el("pv-checks-list").innerHTML));
+PRVIEW = "work:rocket-work-1"; renderPRView();
+console.log("work tabs", el("pv-tabs").hidden, PR_TAB, el("pv-acts").innerHTML === "");
+PRVIEW = 412; PRVIEW_BUILT = null;
 WFLOW["412"] = { superseded: { audit: ["a1"], review: ["r1"] } };
 el("pv-past").hidden = false; renderPastSessions();
 console.log("past", el("pv-past-toggle").textContent, (el("pv-past").innerHTML.match(/data-past="[^"]*"/g) || []).join(" "));
@@ -592,6 +600,10 @@ JS
 	expect "pr pv-act-review pv-act-fix pv-act-converge pv-act-rebase pv-merge pv-gate pv-devrun pv-device" \
 		"with every feature on, the PR view draws every button and the device picker"
 	expect "custom true true" "a configured button is drawn after Rebase with its label, and says the command it types"
+	expect 'tabs false data-pv-tab="session" data-pv-tab="conversation" data-pv-tab="commits" data-pv-tab="checks" session true false' \
+		"a pull request opens on its Session tab, with Merge and Park in the bar rather than the session's toolbar"
+	expect "checks tab checks true true" "the Checks tab lists the checks under a summary, grouped by workflow"
+	expect "work tabs true session true" "a work session has no tabs and no pull request actions in its bar"
 	expect 'past Hide earlier (1) data-past="review"' "and its replaced conversations get no Bring back, which no action could serve"
 	expect "typed true true Types /merge 412 | Runs make gate in the branch's worktree" "and each one says the command it types or runs"
 	expect "deck false false none false /pr false" "the machine panel, merge queue, prefix switch and demo switch are all drawn"

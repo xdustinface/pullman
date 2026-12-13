@@ -808,6 +808,7 @@ function closePRView() {
     .forEach(k => PR_ACTION_ARMED.delete(k));
   PRVIEW = null;
   PRVIEW_BUILT = null;
+  PR_TAB = "session";
   PRVIEW_REVIVED = null;
   setViewHash("");
   closeTerminal();
@@ -890,73 +891,149 @@ function prMarkdown(src) {
   return out.join("\n");
 }
 
-// Fetched once per pull request per board run, so reopening the drawer costs no
+// Fetched once per pull request per board run, so opening the tab again costs no
 // round trip.
 const PR_DETAIL = new Map();
-let PR_DESC_TAB = 0;
 
 async function prDetail(number) {
   if (PR_DETAIL.has(number)) return PR_DETAIL.get(number);
-  const res = await fetch(`/api/pr-detail?number=${encodeURIComponent(number)}`);
-  if (!res.ok) throw new Error(`the description could not be read (${res.status})`);
-  const detail = await res.json();
+  let detail;
+  if (FIXTURE) detail = ((FIXTURE_STATE && FIXTURE_STATE.pr_details) || {})[number] || { body: "", issues: [] };
+  else {
+    const res = await fetch(`/api/pr-detail?number=${encodeURIComponent(number)}`);
+    if (!res.ok) throw new Error(`the description could not be read (${res.status})`);
+    detail = await res.json();
+  }
   PR_DETAIL.set(number, detail);
   return detail;
 }
 
-function renderPRDesc(number, detail) {
-  const tabsEl = el("pv-desc-tabs"), paneEl = el("pv-desc-pane");
-  if (!tabsEl || !paneEl) return;
-  const headings = String(detail.body || "").split("\n")
-    .filter(l => /^##\s/.test(l)).map(l => l.replace(/^##\s+/, ""));
-  const tabs = [
-    ["Description", () => detail.body
-      ? `<div class="md">${prMarkdown(detail.body)}</div>`
-      : `<div class="empty">This pull request has no description.</div>`],
-    // Only when there are headings to list.
-    ...(headings.length ? [["Outline", () =>
-      `<div class="prjump">${headings.map((h, i) =>
-        `<button data-pv-jump="${i}">§ ${esc(h)}</button>`).join("")}</div>`]] : []),
-    ["Links", () => {
-      const rows = (detail.issues || []).map(i =>
-        `<p>${extLink(i.url, `class="chip mono"`, `closes #${esc(i.number)}`)} ${esc(i.title || "")}</p>`);
-      if (!rows.length) rows.push(`<p class="t-mut">No linked issues.</p>`);
-      return `<div class="md">${rows.join("")}</div>`;
-    }],
-  ];
-  if (PR_DESC_TAB >= tabs.length) PR_DESC_TAB = 0;
-  tabsEl.innerHTML = tabs.map((t, i) =>
-    `<button class="prtab" aria-selected="${i === PR_DESC_TAB}">${esc(t[0])}</button>`).join("");
-  [...tabsEl.children].forEach((b, i) => {
-    b.onclick = () => { PR_DESC_TAB = i; renderPRDesc(number, detail); };
+/* The PR view's tabs, in order. Each pull request opens on its session. */
+const PR_TABS = [
+  ["session", "Session", '<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.75"/><path d="M4.5 6.25 6.75 8 4.5 9.75M8.5 10h3"/>'],
+  ["conversation", "Conversation", '<path d="M1.75 3.25c0-.55.45-1 1-1h7.5c.55 0 1 .45 1 1v5c0 .55-.45 1-1 1H6L3.5 11.5V9.25h-.75c-.55 0-1-.45-1-1z"/><path d="M13.25 5.75c.55 0 1 .45 1 1v4.5c0 .55-.45 1-1 1h-.75v2l-2.25-2H7.5"/>'],
+  ["commits", "Commits", '<circle cx="8" cy="8" r="2.6"/><path d="M1 8h4.4M10.6 8H15"/>'],
+  ["checks", "Checks", '<path d="M2 4.25l1.5 1.5L6.25 3M2 10.75l1.5 1.5 2.75-2.75M8.75 4.5h5.5M8.75 11h5.5"/>'],
+];
+let PR_TAB = "session";
+// The Commits tab's count, known once the branch's commits are read.
+let PR_COMMIT_COUNT = null;
+
+const pvIcon = path => `<svg class="pvicon" viewBox="0 0 16 16" aria-hidden="true">${path}</svg>`;
+
+/* Shows `tab` and hides every other pane. The session's pane stays mounted while
+   hidden, so its terminal or agent view keeps running. */
+function showPRTab(tab) {
+  if (!PR_TABS.some(t => t[0] === tab)) return;
+  PR_TAB = tab;
+  document.querySelectorAll("#prviewbody [data-pv-pane]").forEach(pane => {
+    pane.hidden = pane.dataset.pvPane !== tab;
   });
-  paneEl.innerHTML = tabs[PR_DESC_TAB][1]();
-  // The outline scrolls the pane rather than navigating: an anchor would move
-  // the whole board, and this pane is the thing that scrolls.
-  paneEl.querySelectorAll("[data-pv-jump]").forEach((b) => {
-    b.onclick = () => {
-      PR_DESC_TAB = 0;
-      renderPRDesc(number, detail);
-      const want = Number(b.dataset.pvJump);
-      const head = el("pv-desc-pane").querySelectorAll("h2")[want];
-      if (head) head.scrollIntoView({ block: "start" });
-    };
-  });
+  if (tab === "conversation") renderConversation(String(PRVIEW));
+  renderPRView();
 }
 
-/* The PR view's check strip, with its list as a drawer over the terminal. Written
-   only when the checks or the open state change, so a poll keeps the list's scroll. */
+/* The tab row's selection and counts, redrawn on every poll. */
+function renderPRTabs(pr) {
+  const list = (pr && pr.check_list) || [];
+  const counts = {
+    commits: PR_COMMIT_COUNT == null ? "" : String(PR_COMMIT_COUNT),
+    checks: list.length ? `${list.filter(checkDone).length}/${list.length}` : "",
+  };
+  document.querySelectorAll("#pv-tabs [data-pv-tab]").forEach(b => {
+    b.setAttribute("aria-selected", String(b.dataset.pvTab === PR_TAB));
+  });
+  for (const [id, text] of Object.entries(counts)) {
+    const c = el(`pv-count-${id}`);
+    if (c) c.textContent = text;
+  }
+}
+
+/* GitHub's five blocks beside a diffstat: green and red in proportion to the lines
+   added and removed. */
+function diffBlocks(pr) {
+  const add = Number(pr && pr.additions) || 0, del = Number(pr && pr.deletions) || 0;
+  if (!add && !del) return "";
+  let a = Math.round(5 * add / (add + del));
+  if (del && a === 5) a = 4;
+  if (add && a === 0) a = 1;
+  return `<span class="pvblocks" aria-hidden="true">${"<i class=\"a\"></i>".repeat(a)}${"<i class=\"d\"></i>".repeat(5 - a)}</span>`;
+}
+
+/* The Conversation tab: the description as the first card, with the linked issues,
+   labels and stack beside it. The stack is drawn on every visit, since merging a
+   parent re-points its child at the trunk. */
+async function renderConversation(number) {
+  const host = el("pv-conv");
+  if (!host) return;
+  const pr = prByNumber(number);
+  if (host.dataset.built !== number) {
+    host.dataset.built = number;
+    host.innerHTML = `<div class="pvconv">
+      <div class="pvcard">
+        <div class="pvcard-h">${pr && pr.author ? `<b>${esc(pr.author)}</b> opened this pull request` : "<b>Description</b>"}</div>
+        <div class="pvcard-b" id="pv-desc-body"><div class="empty">Reading the description…</div></div>
+      </div>
+      <aside class="pvside">
+        <section><h4>Linked issues</h4><div id="pv-issues"><div class="t-mut">Reading…</div></div></section>
+        <section><h4>Labels</h4><div class="pvchips" id="pv-labels"></div></section>
+        <section><h4>Stack</h4><div id="pv-stack"></div></section>
+      </aside>
+    </div>`;
+    try {
+      const detail = await prDetail(number);
+      if (String(PRVIEW) !== number) return;
+      el("pv-desc-body").innerHTML = detail.body
+        ? `<div class="md">${prMarkdown(detail.body)}</div>`
+        : `<div class="empty">This pull request has no description.</div>`;
+      const issues = (detail.issues || []).map(i =>
+        `<p>${extLink(i.url, `class="chip mono"`, `closes #${esc(i.number)}`)} ${esc(i.title || "")}</p>`);
+      el("pv-issues").innerHTML = issues.join("") || `<div class="t-mut">No linked issues.</div>`;
+    } catch (err) {
+      if (String(PRVIEW) !== number) return;
+      // Read again on the next visit, since the failure may have been passing.
+      host.dataset.built = "";
+      el("pv-desc-body").innerHTML = `<div class="empty">${esc(String(err.message || err))}</div>`;
+      el("pv-issues").innerHTML = "";
+    }
+  }
+  const labels = (pr && pr.labels) || [];
+  el("pv-labels").innerHTML = labels.map(l => `<span class="chip">${esc(l)}</span>`).join("")
+    || `<div class="t-mut">None yet.</div>`;
+  renderStack(number);
+}
+
+/* The PR view's check strip, and the Checks tab's list grouped by workflow. Written
+   only when the checks or the tab change, so a poll keeps the list's scroll. */
 function renderPRChecks(list) {
-  const strip = el("pv-checks"), drawer = el("pv-checks-list");
-  if (!strip || !drawer) return;
+  const strip = el("pv-checks"), pane = el("pv-checks-list");
+  if (!strip || !pane) return;
   const key = checksKey(PRVIEW, true);
-  const open = CHECKS_OPEN.has(key) && list.length > 0;
-  const sig = JSON.stringify([key, list, open, CHECKS_ALL.has(key)]);
+  const flows = [...new Set(list.map(c => c.workflow || "Checks"))];
+  const shown = PR_TAB === "checks";
+  const sig = JSON.stringify([key, list, shown, flows.map(w => CHECKS_ALL.has(`${key}:${w}`))]);
   if (strip.dataset.sig === sig) return;
   strip.dataset.sig = sig;
   strip.innerHTML = checksStrip(list, key);
-  drawer.hidden = !open;
-  drawer.innerHTML = open ? `<div class="prpane">${checksList(list, key)}</div>` : "";
+  if (!shown) return;
+  if (!list.length) {
+    pane.innerHTML = `<div class="pvnarrow"><div class="empty">No checks have reported on this pull request.</div></div>`;
+    return;
+  }
+  const counts = checkCounts(list);
+  const done = list.filter(checkDone).length;
+  const [word, glyph] = counts.failed ? ["Some checks were not successful", "failed"]
+    : done < list.length ? ["Some checks haven't completed yet", "running"]
+    : ["All checks have passed", "passed"];
+  pane.innerHTML = `<div class="pvnarrow">
+    <div class="pvbox pvcksum">${checkGlyph(glyph)}<div><b>${word}</b><div class="t-mut">${esc(checkSummary(list))}</div></div></div>
+    ${flows.map(w => {
+      const mine = list.filter(c => (c.workflow || "Checks") === w);
+      return `<div class="pvbox"><div class="pvboxh"><b>${esc(w)}</b><span class="sp"></span>
+        <span class="t-mut">${mine.filter(checkDone).length} of ${mine.length} done</span></div>
+        ${checksList(mine.map(c => ({ ...c, workflow: "" })), `${key}:${w}`)}</div>`;
+    }).join("")}
+  </div>`;
 }
 
 /* The prompt backlog for this session, read when the drawer opens. It owns a
@@ -1223,17 +1300,6 @@ function renderPastSessions() {
       moves into this list. A busy session asks first.</div>`;
 }
 
-/* Closes the PR view's Details menu, unless it is `keep`. Says whether one closed. */
-function closePRMenu(keep = null) {
-  let shut = false;
-  for (const menu of document.querySelectorAll("details.pvmenu[open]")) {
-    if (menu === keep) continue;
-    menu.open = false;
-    shut = true;
-  }
-  return shut;
-}
-
 /* The view's state line, which the bar cuts short, so its title holds all of it. */
 function setPRState(text) {
   const n = el("pv-state");
@@ -1268,6 +1334,11 @@ function renderPRView() {
       };
     }
     if (PRVIEW_BUILT !== PRVIEW) {
+      // A work session has no pull request to read, so it has no tabs.
+      PR_TAB = "session";
+      el("pv-tabs").hidden = true;
+      el("pv-tabs").innerHTML = "";
+      el("pv-acts").innerHTML = "";
       el("pv-meta").innerHTML = `
         <span>${own ? "the board's own session, no pull request" : "work session, no pull request yet"}</span>
         <span id="pv-state"></span>`;
@@ -1342,37 +1413,34 @@ function renderPRView() {
   if (PRVIEW_BUILT !== PRVIEW) {
     el("pv-meta").innerHTML = `
       <span id="pv-branch"></span>
-      <span id="pv-diff"></span>
       <span id="pv-state"></span>
       <span id="pv-conflict"></span>`;
-    // The drawers wait in one menu. Each toggle keeps its own Show and Hide label.
     el("pv-extra").innerHTML = `
       <div id="pv-checks"></div>
-      <span id="pv-heads"></span>
-      <details class="pvmenu">
-        <summary class="rbtn">Details</summary>
-        <div class="pvmenulist">
-          <button class="rbtn tiny" id="pv-desc-toggle">Show description</button>
-          <button class="rbtn tiny" id="pv-history-toggle" title="This branch's recent commits">Show history</button>
-          <button class="rbtn tiny" id="pv-stack-toggle">Show stack</button>
-          <button class="rbtn tiny" id="pv-backlog-toggle"></button>
-          <button class="rbtn tiny" id="pv-past-toggle" hidden></button>
-        </div>
-      </details>`;
+      <span id="pv-heads"></span>`;
+    // Used every day, so kept in the bar on every tab.
+    el("pv-acts").innerHTML = `
+      <button class="rbtn" id="pv-merge" data-merge="${PRVIEW}">Merge…</button>
+      <button class="rbtn" id="pv-park" data-pr-park="${PRVIEW}"
+        title="Close this pull request's sessions and free their memory. The card stays, and opening it resumes each conversation where it stopped.">Park</button>
+      <button class="rbtn" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
+        title="Remove this pull request from the board and end its sessions">Remove</button>`;
+    PR_TAB = "session";
+    PR_COMMIT_COUNT = null;
+    const tabs = el("pv-tabs");
+    tabs.hidden = false;
+    tabs.innerHTML = PR_TABS.map(([id, label, icon]) =>
+      `<button class="pvtab" role="tab" data-pv-tab="${id}" aria-selected="${id === PR_TAB}">${pvIcon(icon)}${label}`
+      + `<span class="pvcount" id="pv-count-${id}"></span></button>`).join("")
+      + `<span class="pvtabstat" id="pv-diff"></span>`;
+    tabs.querySelectorAll("[data-pv-tab]").forEach(b => { b.onclick = () => showPRTab(b.dataset.pvTab); });
     el("prviewbody").innerHTML = `
       <div class="rmain">
-        <div class="pvdrawers">
-          <div class="prdesc" id="pv-history" hidden></div>
-          <div class="prdesc" id="pv-desc" hidden>
-            <div class="prtabs" id="pv-desc-tabs"></div>
-            <div class="prpane" id="pv-desc-pane"></div>
-          </div>
-          <div class="prdesc" id="pv-stack" hidden></div>
+        <div class="pvdrawers" data-pv-pane="session">
           <div class="prdesc" id="pv-backlog" hidden></div>
           <div class="prdesc" id="pv-past" hidden></div>
-          <div class="prdesc" id="pv-checks-list" hidden></div>
         </div>
-        <div class="rlogwrap term">
+        <div class="rlogwrap term" data-pv-pane="session">
           <header>
             <span class="chip mono" id="pv-live"></span>
             <span class="pvseg">${prActions().map(a => `
@@ -1385,14 +1453,13 @@ function renderPRView() {
               <button class="rbtn" id="pv-gate" data-pv-gate>Run gate</button>
             </span>
             <button class="rbtn" id="pv-self-review" data-pv-self-review hidden>Self-reviewed</button>
-            <button class="rbtn" id="pv-merge" data-merge="${PRVIEW}">Merge…</button>
             <span class="pvagent" id="pv-agent" hidden>Agent view
               <button class="rbtn" data-pv-agent="claude">Claude</button>
               <button class="rbtn" data-pv-agent="codex">Codex</button></span>
-            <button class="rbtn" id="pv-park" data-pr-park="${PRVIEW}"
-              title="Close this pull request's sessions and free their memory. The card stays, and opening it resumes each conversation where it stopped.">Park</button>
-            <button class="rbtn" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
-              title="Remove this pull request from the board and end its sessions">Remove</button>
+            <span class="pvquiet">
+              <button class="rbtn tiny" id="pv-backlog-toggle"></button>
+              <button class="rbtn tiny" id="pv-past-toggle" hidden></button>
+            </span>
           </header>
           <!-- What the running app says it is costing, under the controls that
                started it. Hidden until a run on this pull request reports any,
@@ -1400,56 +1467,16 @@ function renderPRView() {
           <div id="pv-vitals" class="vitals" hidden></div>
           <div id="pv-term" class="pvterm"></div>
         </div>
+        <div class="pvpane" id="pv-conv" data-pv-pane="conversation" hidden></div>
+        <div class="pvpane" data-pv-pane="commits" hidden><div class="pvnarrow" id="pv-history"></div></div>
+        <div class="pvpane" id="pv-checks-list" data-pv-pane="checks" hidden></div>
       </div>`;
     PRVIEW_BUILT = PRVIEW;
-    // Wired here because this runs once per pull request. The drawer and its tab
-    // reset when a pull request opens.
-    PR_DESC_TAB = 0;
-    // Rendered on every open, since merging a parent re-points its child at the trunk.
-    const stackToggle = el("pv-stack-toggle");
-    const stack = el("pv-stack");
-    if (stackToggle && stack) {
-      stackToggle.onclick = () => {
-        stack.hidden = !stack.hidden;
-        stackToggle.textContent = stack.hidden ? "Show stack" : "Hide stack";
-        if (!stack.hidden) renderStack(PRVIEW);
-      };
-    }
-    const descToggle = el("pv-desc-toggle");
-    const desc = el("pv-desc");
-    if (descToggle && desc) {
-      const number = String(PRVIEW);
-      descToggle.onclick = async () => {
-        if (!desc.hidden) {
-          desc.hidden = true;
-          descToggle.textContent = "Show description";
-          return;
-        }
-        desc.hidden = false;
-        descToggle.textContent = "Hide description";
-        // Read on first open: it is wanted rarely, for one pull request.
-        el("pv-desc-pane").innerHTML = `<div class="empty">Reading the description…</div>`;
-        try {
-          renderPRDesc(number, await prDetail(number));
-        } catch (err) {
-          el("pv-desc-pane").innerHTML =
-            `<div class="empty">${esc(String(err.message || err))}</div>`;
-        }
-      };
-    }
-    const historyToggle = el("pv-history-toggle");
-    const history = el("pv-history");
-    if (historyToggle && history) {
-      PR_HISTORY_HEAD = null;
-      historyToggle.onclick = () => {
-        history.hidden = !history.hidden;
-        historyToggle.textContent = history.hidden ? "Show history" : "Hide history";
-        PR_HISTORY_HEAD = null;
-        if (!history.hidden) refreshHistory(prByNumber(PRVIEW));
-      };
-    }
-    // The commit chip says whether the branch is pushed. Its commits are in History.
-    el("pv-heads").onclick = () => { if (historyToggle && history && history.hidden) historyToggle.click(); };
+    // Wired here because this runs once per pull request.
+    PR_HISTORY_HEAD = null;
+    // The strip and the commit chip open their tabs.
+    el("pv-checks").onclick = ev => { ev.stopPropagation(); showPRTab("checks"); };
+    el("pv-heads").onclick = () => showPRTab("commits");
     wireBacklog();
     const pastToggle = el("pv-past-toggle");
     const past = el("pv-past");
@@ -1465,8 +1492,9 @@ function renderPRView() {
   setPRState(state);
   // Written on every poll, since a branch can start conflicting while it is open.
   if (el("pv-conflict")) el("pv-conflict").innerHTML = gone ? "" : conflictChip(pr);
-  if (el("pv-diff")) el("pv-diff").innerHTML = gone ? "" : diffStat(pr);
+  if (el("pv-diff")) el("pv-diff").innerHTML = gone ? "" : diffStat(pr) + diffBlocks(pr);
   renderPRChecks(gone ? [] : (pr && pr.check_list) || []);
+  renderPRTabs(pr);
   // Redrawn on every poll, since samples keep arriving while the view is open.
   labelBacklogToggle();
   renderPastSessions();
@@ -1638,7 +1666,12 @@ async function prAction(action, cid) {
     if (PRVIEW !== pr) return;
     // Review replaces its session, so the terminal has to follow it to the new
     // one rather than stay pointed at a session that no longer exists.
-    if (ok && body.session) mountTerminal(body.session, true);
+    // Merge can be pressed from any tab, so bring the session's tab forward or the
+    // new session would wait for input unseen.
+    if (ok && body.session) {
+      showPRTab("session");
+      mountTerminal(body.session, true);
+    }
     // Refresh the session chip at once after an action.
     if (ok) {
       fetch(`/api/sessions?pr=${encodeURIComponent(pr)}`)

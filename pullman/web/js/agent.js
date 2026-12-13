@@ -914,7 +914,8 @@ function agentCanBackground(v) {
 
 /* Whether the view is mounted and in front, so its keys may answer. */
 function agentViewLive() {
-  return !!AGENT_VIEW && AGENT_VIEW.pr === PRVIEW && frontView() === "prview";
+  // On another tab the view is out of sight, so its keys must not answer or interrupt.
+  return !!AGENT_VIEW && AGENT_VIEW.pr === PRVIEW && frontView() === "prview" && PR_TAB === "session";
 }
 
 /* Takes events from the driver. One already held, by `seq`, is skipped, so history
