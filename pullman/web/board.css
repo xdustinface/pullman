@@ -2008,7 +2008,6 @@ a.pvsha:hover { color: var(--accent); }
 .pvdiff td { padding: 0; vertical-align: top; }
 .pvdiff td.pvn { text-align: right; padding: 0 10px 0 4px; color: var(--faint); user-select: none; font-size: 11.5px; }
 .pvdiff td.pvc { position: relative; padding: 0 16px 0 22px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
-.pvmk { position: absolute; left: 8px; color: var(--mut); user-select: none; }
 .pvdiff td.add { background: var(--ok-wash); }
 .pvdiff td.pvn.add { background: color-mix(in srgb, var(--ok) 24%, transparent); color: var(--ink2); }
 .pvdiff td.del { background: var(--bad-wash); }

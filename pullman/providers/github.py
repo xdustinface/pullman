@@ -44,7 +44,6 @@ PROBE_RETRIES = 24
 HEADER_END = re.compile(r"\r?\n\r?\n")
 # The search qualifier for each filter the closed list offers.
 CLOSED_FILTERS = {"all": "", "merged": " is:merged", "closed": " is:unmerged"}
-# GitHub search cannot sort by closing time, so the latest touched come first.
 # The files of one pull request with the viewer's Viewed state. The patches come
 # from REST, since GraphQL has none.
 FILES_QUERY = """
@@ -72,6 +71,7 @@ VIEWED_MUTATIONS = {
 }
 # GitHub lists at most 3000 files of a pull request, 100 to a page.
 FILES_PAGES = 30
+# GitHub search cannot sort by closing time, so the latest touched come first.
 CLOSED_QUERY = """
 query($q: String!, $first: Int!, $after: String) {
   search(type: ISSUE, query: $q, first: $first, after: $after) {

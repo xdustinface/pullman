@@ -17,7 +17,6 @@ const FILES_UI = { number: null, mode: "unified", filter: "", tree: true, fold: 
 // A file with more diff lines than this opens folded, so a big pull request stays quick.
 const FILES_BIG = 400;
 
-const filesIcon = path => `<svg class="pvicon" viewBox="0 0 16 16" aria-hidden="true">${path}</svg>`;
 const FILE_ICONS = {
   file: '<path d="M3.25 1.75h6.5l3 3v9.5h-9.5z"/><path d="M9.5 1.75V5h3.25"/>',
   folder: '<path d="M1.75 3.25c0-.55.45-1 1-1h3.5l1.5 1.75h5.5c.55 0 1 .45 1 1v7.75c0 .55-.45 1-1 1H2.75c-.55 0-1-.45-1-1z"/>',
@@ -184,7 +183,6 @@ function diffTable(f) {
   return `<table class="pvdiff ${split ? "split" : "unified"}"><colgroup>${cols}</colgroup><tbody>${body}</tbody></table>`;
 }
 
-const fileStat = f => `<span class="diffstat"><span class="add">+${f.additions}</span> <span class="del">−${f.deletions}</span></span>`;
 const fileMatches = f => !FILES_UI.filter.trim() || f.path.toLowerCase().includes(FILES_UI.filter.trim().toLowerCase());
 
 function fileCard(f) {
@@ -203,9 +201,9 @@ function fileCard(f) {
         : diffTable(f);
   }
   return `<section class="pvfile${folded ? " folded" : ""}" data-file="${esc(f.path)}"${fileMatches(f) ? "" : " hidden"}>
-    <header class="pvfh"><button class="pvfold" data-pvf="fold" data-path="${esc(f.path)}" title="${folded ? "Show" : "Hide"} the diff">${filesIcon(FILE_ICONS.chev)}</button>
+    <header class="pvfh"><button class="pvfold" data-pvf="fold" data-path="${esc(f.path)}" title="${folded ? "Show" : "Hide"} the diff">${pvIcon(FILE_ICONS.chev)}</button>
       <span class="pvfpath" title="${esc(f.path)}"><span>${esc(dir)}</span>${esc(f.path.slice(dir.length))}</span>${moved}
-      ${fileStat(f)}${diffBlocks(f)}<span class="sp"></span>
+      ${diffStat(f)}${diffBlocks(f)}<span class="sp"></span>
       <label class="pvviewed"><input type="checkbox" data-pvf="viewed" data-path="${esc(f.path)}"${f.viewed ? " checked" : ""}>Viewed</label></header>
     ${body}</section>`;
 }
@@ -223,10 +221,10 @@ function fileTreeHTML(files) {
     at.files.push(f);
   }
   const walk = (nd, depth) => [...nd.dirs].map(([name, sub]) =>
-    `<div class="pvtr dir" style="--d:${depth}">${filesIcon(FILE_ICONS.folder)}<span class="nm">${esc(name)}</span></div>${walk(sub, depth + 1)}`).join("")
+    `<div class="pvtr dir" style="--d:${depth}">${pvIcon(FILE_ICONS.folder)}<span class="nm">${esc(name)}</span></div>${walk(sub, depth + 1)}`).join("")
     + nd.files.map(f => `<button class="pvtr file${f.viewed ? " viewed" : ""}${FILES_UI.active === f.path ? " on" : ""}" style="--d:${depth}"
-        data-pvf="goto" data-path="${esc(f.path)}" title="${esc(f.path)}">${filesIcon(f.viewed ? FILE_ICONS.check : FILE_ICONS.file)}
-        <span class="nm">${esc(f.path.split("/").pop())}</span><span class="pvtstat">${fileStat(f)}</span></button>`).join("");
+        data-pvf="goto" data-path="${esc(f.path)}" title="${esc(f.path)}">${pvIcon(f.viewed ? FILE_ICONS.check : FILE_ICONS.file)}
+        <span class="nm">${esc(f.path.split("/").pop())}</span><span class="pvtstat">${diffStat(f)}</span></button>`).join("");
   return walk(root, 0);
 }
 
@@ -235,7 +233,7 @@ function filesTopHTML(files) {
   const seen = files.filter(f => f.viewed).length;
   const local = pr.local_head && pr.remote_head && pr.local_head.sha !== pr.remote_head.sha;
   const head = PR_FILES.head ? PR_FILES.head.slice(0, 7) : "";
-  return `<button class="rbtn pvtreebtn${FILES_UI.tree ? " on" : ""}" data-pvf="tree" title="${FILES_UI.tree ? "Hide" : "Show"} the file tree">${filesIcon(FILE_ICONS.tree)}</button>
+  return `<button class="rbtn pvtreebtn${FILES_UI.tree ? " on" : ""}" data-pvf="tree" title="${FILES_UI.tree ? "Hide" : "Show"} the file tree">${pvIcon(FILE_ICONS.tree)}</button>
     <span class="t-mut">Changes from all commits${head ? ` on <span class="pvsha mono">${esc(head)}</span>` : ""}</span>
     ${local ? `<span class="t-faint">${esc(pr.local_head.sha.slice(0, 7))} in the worktree is not pushed, so it is not in this diff.</span>` : ""}
     <span class="sp"></span>
@@ -284,7 +282,7 @@ function renderPRFiles(full = false) {
   pane.innerHTML = `<div class="pvfiles">
     <div class="pvftop">${filesTopHTML(files)}</div>
     <div class="pvfgrid${FILES_UI.tree ? "" : " notree"}">
-      ${FILES_UI.tree ? `<nav class="pvtree"><label class="pvfilter">${filesIcon(FILE_ICONS.search)}
+      ${FILES_UI.tree ? `<nav class="pvtree"><label class="pvfilter">${pvIcon(FILE_ICONS.search)}
         <input data-pvf-filter placeholder="Filter files…" value="${esc(FILES_UI.filter)}"></label>
         <div class="pvtreelist">${fileTreeHTML(files)}</div></nav>` : ""}
       <div class="pvdiffs">${files.map(fileCard).join("")}</div>
