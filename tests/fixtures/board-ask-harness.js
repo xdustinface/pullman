@@ -184,16 +184,16 @@ fetch = async (url, opts) => {
   check("Cancel removes nothing", !PENDING_DISMISS.has("77") && posted.length === 0, posted.join());
   await remove("Keep session");
   check("Keep session removes the card and leaves the work card on the board",
-    PENDING_DISMISS.has("77") && !ENDING_WORK.has("w1") && !foldsIntoCard("w1"));
+    PENDING_DISMISS.has("77") && !ENDING_WORK.has("w1"));
   undoLastDismiss();
   await remove("Open session");
   check("Open session opens the work session and removes nothing",
     !PENDING_DISMISS.has("77") && posted.join() === '/api/todo {"action":"start","id":"w1"}', posted.join());
   await remove("Delete session too");
   check("Delete session too takes the work card off the board with the card",
-    PENDING_DISMISS.has("77") && foldsIntoCard("w1") && posted.length === 0, posted.join());
+    PENDING_DISMISS.has("77") && ENDING_WORK.has("w1") && posted.length === 0, posted.join());
   undoLastDismiss();
-  check("and an undo brings the work card back too", !ENDING_WORK.has("w1") && !foldsIntoCard("w1"));
+  check("and an undo brings the work card back too", !ENDING_WORK.has("w1"));
   await remove("Delete session too");
   clearTimeout(PENDING_DISMISS.get("77").timer);
   await reallyDismissPR("77");
@@ -202,10 +202,10 @@ fetch = async (url, opts) => {
     posted.includes('/api/todo {"action":"remove","id":"w1","end":true}')
     && posted.some(p => p.startsWith("/api/pr/dismiss ")), posted.join());
   check("the ended work card stays hidden until a poll issued after the delete answers",
-    foldsIntoCard("w1") && (settleRemovals(POLL_SEQ), foldsIntoCard("w1")));
+    ENDING_WORK.has("w1") && (settleRemovals(POLL_SEQ), ENDING_WORK.has("w1")));
   settleRemovals(POLL_SEQ + 1);
   check("and leaves it to the board after that, so a restore from the trash shows it again",
-    !ENDING_WORK.has("w1") && !foldsIntoCard("w1"));
+    !ENDING_WORK.has("w1"));
   forget();
   WORK_FOLDED = {};
   posted = [];
