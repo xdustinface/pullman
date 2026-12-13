@@ -707,10 +707,6 @@ button { font: inherit; color: inherit; }
 .stackdim { color: var(--mut); font-size: 11.5px; margin-left: 6px; }
 .stackhere { color: var(--accent); font-size: 11.5px; margin-left: 6px; }
 .stacktitle { color: var(--mut); font-size: 12px; padding-top: 1px; }
-.prjump { display: grid; gap: 2px; }
-.prjump button { text-align: left; background: none; border: 0; color: var(--ink2);
-  font: inherit; font-size: 12.5px; padding: 4px 8px; border-radius: var(--r-sm); cursor: pointer; }
-.prjump button:hover { background: var(--surf3); color: var(--accent); }
 .composedim { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center;
   justify-content: center; padding: 24px; background: color-mix(in srgb, var(--canvas) 72%, transparent);
   backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
