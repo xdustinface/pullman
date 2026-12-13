@@ -559,7 +559,9 @@ class Converge:
                 self.said[cycle, "Gate"] = ("Passed", False)
             else:
                 self.said[cycle, "Gate"] = (
-                    "Could not run" if gate.get("environment") else "Failed",
+                    "Could not run"
+                    if gate.get("environment") or gate.get("baseConflict")
+                    else "Failed",
                     True,
                 )
             self._fix(cycle, [], agents, "fix:gate:", False)

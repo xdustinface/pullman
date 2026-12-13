@@ -148,6 +148,7 @@ same("started", gate(("gate:start:1", {"passed": True}))["result"], "")
 same("passed", gate(("gate:start:1", {"passed": True}), ("gate:wait:ios+web:1", {"ending": "done", "halves": []}), ("gate:verdict:1", {"passed": True}))["result"], "Passed")
 same("failed", [gate(("gate:1", {"passed": False}))[k] for k in ("result", "hold")], ["Failed", True])
 same("blocked", gate(("gate:1:retry", {"passed": False, "environment": True}))["result"], "Could not run")
+same("held by a base conflict", gate(("gate:1", {"passed": False, "baseConflict": True}))["result"], "Could not run")
 print("ok")'
 
 probe "a run reviewed by a bot on GitHub shows what the bot raised" '
