@@ -848,11 +848,12 @@ const PATH_LINE_SUFFIX = /:\d+(?::\d+)?$/;
 function isSpacedPath(text) {
   const [, head, rest] = /^([^ ]+) (.+)$/.exec(text.replace(PATH_LINE_SUFFIX, "")) || [];
   return !!rest
-    && !/\/(?:s?bin|libexec)\/[^/]+$/.test(head)
+    // A cited line or punctuation ends the path too, as in `/a/Dockerfile:12: See y.md`.
+    && !/\/(?:s?bin|libexec)\/[^/]+$|[:,]$|:\d+$/.test(head)
     && /^(?:[\p{Lu}\d(]|[-&] )/u.test(rest)
     && !/ (?:--?\w|[/~])|[\\|;<>$*="`]/.test(rest)
     // A word that ends in an extension ends the path, as in `/a/run.sh Debug/x` or `/a/x.md:12: See y.md`.
-    && !/[^/ ]\.[a-z]\w*(?:[:,]\S*)? /i.test(`${head} ${rest}`)
+    && !/[^/ ]\.[a-z]\w*(?:[.:,]\S*)? /i.test(`${head} ${rest}`)
     && /\/|\.[a-z]\w*$/i.test(rest);
 }
 
