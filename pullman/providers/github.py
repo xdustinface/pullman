@@ -81,6 +81,7 @@ query($owner: String!, $name: String!, $number: Int!) {{
       labels(first: 20) {{ nodes {{ name }} }}
       reviewRequests(first: 20) {{ nodes {{ requestedReviewer {_REVIEWER} }} }}
       reviews(last: 100) {{ nodes {{ id author {_ACTOR} state body submittedAt }} }}
+      latestOpinionatedReviews(first: 100) {{ nodes {{ author {_ACTOR} state }} }}
       reviewThreads(last: 100) {{
         nodes {{
           id isResolved isOutdated path line originalLine diffSide
@@ -716,7 +717,9 @@ def reviewers(pull: dict, author: str) -> list[dict]:
     A pending request wins, since GitHub asks the reviewer again. The author is left out.
     """
     out: dict[str, dict] = {}
-    for review in _nodes(pull.get("reviews")):
+    # Thread replies count as reviews, so they can push a standing one out of `reviews`.
+    standing = _nodes(pull.get("latestOpinionatedReviews"))
+    for review in _nodes(pull.get("reviews")) + standing:
         who, state = _who(review.get("author")), review.get("state")
         if who["author"] == author or state == "PENDING":
             continue

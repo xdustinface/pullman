@@ -31,6 +31,11 @@ PULL = {
         {"id": "R4", "author": who("dev"), "state": "COMMENTED", "body": "", "submittedAt": "2026-12-01T12:30:00Z"},
         {"id": "R5", "author": who("bob"), "state": "CHANGES_REQUESTED", "body": "", "submittedAt": "2026-12-01T13:00:00Z"},
         {"id": "R6", "author": who("zed"), "state": "PENDING", "body": "", "submittedAt": None},
+        {"id": "R7", "author": who("dana"), "state": "COMMENTED", "body": "", "submittedAt": "2026-12-01T13:30:00Z"},
+    ]},
+    "latestOpinionatedReviews": {"nodes": [
+        {"author": who("dana"), "state": "APPROVED"},
+        {"author": who("alice"), "state": "APPROVED"},
     ]},
     "reviewThreads": {"nodes": [
         {"id": "T2", "isResolved": False, "isOutdated": True, "path": "b.rs", "line": None, "originalLine": 9,
@@ -139,8 +144,8 @@ echo "$out" | contains -x "excerpt \[('ctx', 10, 10, 'ctx'), ('del', 11, None, '
     || fail "excerpt: $out"
 echo "$out" | contains -x "outdated 9 True 3" \
     && pass "an outdated thread falls back to its original line" || fail "outdated: $out"
-echo "$out" | contains -x "reviewers \[('alice', False, 'APPROVED'), ('bot', True, 'COMMENTED'), ('bob', False, 'REQUESTED'), ('core', False, 'REQUESTED')\]" \
-    && pass "a reviewer's approval outlasts a later comment, a new request wins, and the author is no reviewer" \
+echo "$out" | contains -x "reviewers \[('alice', False, 'APPROVED'), ('bot', True, 'COMMENTED'), ('bob', False, 'REQUESTED'), ('dana', False, 'APPROVED'), ('core', False, 'REQUESTED')\]" \
+    && pass "a reviewer's approval outlasts a later comment, even one older than the reviews read, a new request wins, and the author is no reviewer" \
     || fail "reviewers: $out"
 echo "$out" | contains -x "cached 1" \
     && pass "the same head read again soon comes from the cache" || fail "cache: $out"
