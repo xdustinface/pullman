@@ -8,7 +8,9 @@ set -u
 
 # Both stand-ins keep a login as a `login` file in the account's folder, holding the email.
 # `claude` answers usage from `usage.json` there, and signs in as $SIGN_IN_AS.
-mkdir -p "$HOME/bin" "$HOME/.claude" "$HOME/.codex"
+# In `checkout`, whose project settings hold an API key, `claude` says that key is signed in.
+mkdir -p "$HOME/bin" "$HOME/.claude" "$HOME/.codex" "$HOME/checkout/.claude"
+printf '{"apiKeyHelper": "echo key"}' >"$HOME/checkout/.claude/settings.json"
 cat >"$HOME/bin/claude" <<'FAKE'
 #!/usr/bin/env python3
 import json, os, pathlib, sys
@@ -16,13 +18,16 @@ home = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~
 login = home / "login"
 args = sys.argv[1:]
 with open(os.path.expanduser("~/heard"), "a") as log:
-    log.write(" ".join(["claude", *args[:2], home.name, os.environ.get("CLAUDE_CODE_SESSION_ID", "-")]) + "\n")
+    log.write(" ".join(["claude", *args[:2], home.name, os.environ.get("CLAUDE_CODE_SESSION_ID", "-"), os.getcwd()]) + "\n")
 if args[:2] == ["auth", "status"]:
     if os.environ.get("FAKE") == "garbled":
         print("oops")
         sys.exit(1)
     if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_CODE_USE_MANTLE"):
         print(json.dumps({"loggedIn": True, "authMethod": "third_party"}))
+        sys.exit(0)
+    if pathlib.Path(".claude/settings.json").exists():
+        print(json.dumps({"loggedIn": True, "authMethod": "api_key_helper"}))
         sys.exit(0)
     if not login.exists():
         print(json.dumps({"loggedIn": False, "authMethod": "none"}))
@@ -205,6 +210,10 @@ for name in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_MANTLE"):
     own = claude.login(None)
     same((own.plan, own.identity), ("API billing", ""), "the own login by " + name)
     del os.environ[name]
+# Nor does the project the caller stands in.
+os.chdir(home / "checkout")
+report = accounts.check(accounts.listed("claude")[1])
+same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out in a checkout")
 accounts.sign_in_again(added, signs_in_as("work@example.org"))
 same(accounts.check(added).state, accounts.OK, "signed in again")
 known = accounts.listed("claude")[1]
@@ -293,7 +302,8 @@ print("ok")'
 
 section "pullman accounts"
 
-pullman() { PYTHONPATH="$BOARD" python3 -m pullman accounts "$@" 2>&1; }
+# Run from inside a project, as it usually is.
+pullman() { (cd "$HOME/checkout" && PYTHONPATH="$BOARD" python3 -m pullman accounts "$@" 2>&1); }
 
 out=$(SIGN_IN_AS=cli@example.org pullman add claude)
 [ "$out" = "pullman: added cli@example.org" ] && pass "add runs the provider's own sign-in" || fail "add said: $out"
@@ -328,5 +338,11 @@ fi
 printf 'own@example.org' >"$HOME/.codex/login"
 out=$(pullman remove cli@example.org)
 [ "$out" = "pullman: removed cli@example.org" ] && pass "remove takes an email" || fail "remove said: $out"
+if contains "claude auth login" <"$HOME/heard" && contains "claude auth logout" <"$HOME/heard" &&
+    ! contains "$HOME/checkout" <"$HOME/heard"; then
+    pass "no sign-in, sign-out or check runs inside the project"
+else
+    fail "claude ran in: $(cat "$HOME/heard")"
+fi
 
 finish

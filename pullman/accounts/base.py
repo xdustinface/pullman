@@ -11,13 +11,13 @@ import contextlib
 import os
 import signal
 import subprocess
-import tempfile
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..agent_driver import JsonLines, Pipe
+from ..cache import cache_dir
 
 # Environment a session gives the commands it runs. A CLI started with it would take itself for
 # part of that session.
@@ -116,6 +116,15 @@ class Provider(ABC):
         return env
 
 
+def neutral_dir() -> Path:
+    """Returns an empty private folder to run a CLI in, so no project's own settings apply.
+
+    The temp folder itself can be shared, and another user could put settings there. Raises
+    `PermissionError` as `cache_dir` does.
+    """
+    return cache_dir("neutral")
+
+
 @contextlib.contextmanager
 def conversation(argv: list[str], env: dict[str, str]) -> Iterator[JsonLines]:
     """Runs a CLI that talks JSON lines, for a few questions. Raises `OSError` when it cannot.
@@ -130,8 +139,7 @@ def conversation(argv: list[str], env: dict[str, str]) -> Iterator[JsonLines]:
         stderr=subprocess.DEVNULL,
         bufsize=0,
         start_new_session=True,
-        # Away from any checkout, so no project's own settings apply.
-        cwd=tempfile.gettempdir(),
+        cwd=neutral_dir(),
         env=env,
     ) as proc:
         try:

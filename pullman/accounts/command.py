@@ -11,7 +11,7 @@ from dataclasses import asdict
 
 from .. import accounts
 from ..providers import UnreadableState
-from .base import Provider, ProviderError
+from .base import Provider, ProviderError, neutral_dir
 from .store import Account
 
 STATES = {
@@ -81,7 +81,9 @@ def _in_terminal(provider: Provider, account: Account) -> None:
     """Runs the provider's own sign-in on this terminal."""
     argv = provider.sign_in_argv(account.email)
     try:
-        done = subprocess.run(argv, env=provider.env(account.home), check=False)  # noqa: S603
+        done = subprocess.run(  # noqa: S603 - the program is the board's configured agent
+            argv, cwd=neutral_dir(), env=provider.env(account.home), check=False
+        )
     except OSError as exc:
         raise ProviderError(f"{provider.label} could not be started: {exc}") from exc
     if done.returncode != 0:

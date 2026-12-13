@@ -17,7 +17,7 @@ from .. import agents
 from ..providers import UnreadableState
 from ..state import private_dir
 from . import store
-from .base import Limit, Login, Provider, ProviderError, Usage
+from .base import Limit, Login, Provider, ProviderError, Usage, neutral_dir
 from .claude import ClaudeAccounts
 from .codex import CodexAccounts
 from .store import Account
@@ -172,6 +172,7 @@ def _sign_out(account: Account) -> None:
             stdin=subprocess.DEVNULL,
             timeout=SIGN_OUT_SECONDS,
             check=False,
+            cwd=neutral_dir(),
             env=provider.env(account.home),
         )
     except (OSError, subprocess.SubprocessError) as exc:

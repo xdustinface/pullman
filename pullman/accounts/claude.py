@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .. import agents
 from ..agent_driver import JsonLines, is_number
-from .base import Limit, Login, Provider, ProviderError, Usage, conversation
+from .base import Limit, Login, Provider, ProviderError, Usage, conversation, neutral_dir
 
 STATUS_SECONDS = 30.0
 USAGE_SECONDS = 30.0
@@ -82,6 +82,7 @@ class ClaudeAccounts(Provider):
                 timeout=STATUS_SECONDS,
                 check=False,
                 stdin=subprocess.DEVNULL,
+                cwd=neutral_dir(),
                 env=self.env(home),
             ).stdout
             status = json.loads(out)
