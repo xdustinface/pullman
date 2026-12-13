@@ -247,6 +247,16 @@ fetch = async (url, opts) => {
   PRVIEW = null;
   await reading;
   console.log("closed", !!PR_FILES.loading, PR_FILES.files.length);
+  // That read asked for h2 and GitHub answered h1, so a poll asks again only after a minute.
+  const asks = urls.length;
+  await refreshPRFiles(pr);
+  const waited = urls.length === asks;
+  FETCHED_AT -= 61;
+  await refreshPRFiles(pr);
+  const retried = urls.length === asks + 1;
+  pr.head_sha = "h3";
+  await refreshPRFiles(pr);
+  console.log("ahead", waited, retried, urls.length === asks + 2);
   // A pull request the board has not read never shows the files of the one viewed before.
   PRVIEW = "999999";
   renderPRFiles(true);
@@ -275,6 +285,7 @@ JS
 	expect "scroll 30 70" "a full redraw keeps the scroll of the diffs and of the tree"
 	expect "folded 40 40 10 2050" "folding a file while scrolled inside it goes to its header, and any other fold keeps the scroll"
 	expect "closed false 3" "a read that ends after the view closed still settles"
+	expect "ahead true true true" "files GitHub answered for another head are read again after a minute, or at once when the board's head moves"
 	expect "unknown true false" "a pull request outside the board's read says so instead of showing another one's files"
 fi
 
