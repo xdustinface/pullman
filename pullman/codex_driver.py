@@ -1115,6 +1115,8 @@ class CodexDriver(Emitter):
         for child, held in recorded:
             self._children[child] = (held["item"].get("id"), held.get("turn"))
             adopted[child] = held["item"]
+        # A subagent messaged again can finish more than once, and one read covers them all.
+        read: set[str] = set()
         for turn in reversed(missed):
             for item in turn.get("items") or ():
                 finished = None
@@ -1122,9 +1124,12 @@ class CodexDriver(Emitter):
                 for child in self._adopt(turn.get("id"), item):
                     adopted[child] = item
                 if item.get("type") == "subAgentActivity" and item.get("kind") in AGENT_ENDS:
-                    adopted.pop(item.get("agentThreadId"), None)
-                    self._forget(item.get("agentThreadId"))
-                    finished = self._fill_answer(item.get("agentThreadId"))
+                    child = item.get("agentThreadId")
+                    adopted.pop(child, None)
+                    self._forget(child)
+                    if child in self._children and child not in read:
+                        read.add(child)
+                        finished = self._fill_answer(child)
                 # An unfinished item ends live, through `item/completed`.
                 if item.get("id") not in logged and item.get("status") != "inProgress":
                     # An item Codex does not date keeps the start of its turn.
@@ -1132,7 +1137,7 @@ class CodexDriver(Emitter):
                     at = done / 1000 if is_number(done) else turn.get("startedAt")
                     self._item_done(turn.get("id"), item, backfill=True, at=at)
                 if finished:
-                    self._log_steps(item["agentThreadId"], finished)
+                    self._log_steps(child, finished)
             if turn.get("status") in TURN_ENDS and turn.get("id") not in ended:
                 fields = {"turn": turn.get("id"), "status": TURN_ENDS[turn["status"]]}
                 if turn.get("completedAt") is not None:
@@ -1146,21 +1151,19 @@ class CodexDriver(Emitter):
         for child, item in adopted.items():
             self._follow(child, item)
 
-    def _fill_answer(self, child: str | None) -> dict | None:
-        """Reads the last message of a subagent that finished unheard, for its call's `output`.
+    def _fill_answer(self, child: str) -> dict | None:
+        """Returns the latest turn of a subagent that finished unheard, or None if unreadable.
 
-        Returns the subagent's turn that holds it, or None when nothing was read.
+        Its last message is kept for its call's `output`, unless that call has already ended.
         """
-        call = self._children.get(child or "")
-        if call is None or call[0] in self._answers or call[0] in self._agents_ended:
-            return None
+        call, _ = self._children[child]
         try:
             latest = self._latest_turn(child)
         except AgentError:
             return None
         said = _last_words(latest)
-        if said:
-            self._answers[call[0]] = said
+        if said and call not in self._answers and call not in self._agents_ended:
+            self._answers[call] = said
         return latest
 
     def _log_steps(self, child: str, latest: dict | None) -> None:

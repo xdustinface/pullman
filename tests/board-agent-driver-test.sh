@@ -1123,10 +1123,8 @@ for session, script in (("rocket-pr-12", "reattach-ended-turn"), ("rocket-pr-14"
     driver.stop()
 print("ok")'
 
-probe "a restarted board ends the step a subagent was on when it finished meanwhile" '
-seen = spawn_and_leave("rocket-pr-15")
+probe "a restarted board ends the step a subagent was on when it finished meanwhile, whether or not its call had ended before" '
 CH1, CALL, STEP = "0b9e6a52-9004-7004-8a00-000000000004", "call_rocketsub0001", "exec-0b9e6a52-9006-7006-8a00-000000000006"
-agent_driver.EventLog(agent_driver.log_path("rocket-pr-15")).append("rocket-pr-15", "tool.start", {"turn": "t", "item": STEP, "parent": CALL, "kind": "command", "title": "echo hi"})
 lines = (SCRIPTS / "reattach-ended-turn.ndjson").read_text().splitlines()
 listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line and CH1 in line)
 reply = json.loads(lines[listed + 1])
@@ -1134,16 +1132,35 @@ turn = reply["msg"]["result"]["data"][0]
 turn["status"] = "completed"
 turn["items"].append({"type": "agentMessage", "id": "msg_rocketsub0003", "text": "finished"})
 limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
-script = home / "subagent-finished.ndjson"
-script.write_text("\n".join(lines[: listed + 1] + [json.dumps(reply)] + lines[limits : limits + 2]) + "\n")
-driver = CodexDriver.reattach("rocket-pr-15", **argvs(script))
-wait_for(driver, "the end of the step", lambda e: e["type"] == "tool.end" and e["item"] == STEP)
-ended = [(e["item"], e.get("parent"), e["status"], e.get("output")) for e in of(driver, "tool.end", seen)]
-if ended != [(CALL, None, "completed", "finished"), (STEP, CALL, "completed", "hi\n")]:
-    raise SystemExit("logged " + repr(ended))
-if of(driver, "tool.end", seen)[-1]["at"] != 1796738002.685:
-    raise SystemExit("the step ended at " + repr(of(driver, "tool.end", seen)[-1]["at"]))
-driver.stop()
+# The second run finds the subagent finished, messaged again and finished again in one missed turn.
+missed = next(i for i, line in enumerate(lines) if line.startswith('"'"'{"dir":"in","msg":{"id":3,'"'"'))
+main = json.loads(lines[missed])
+kinds = (("call_rocketsub0001", "started"), ("subagent-completed-1", "completed"), ("subagent-interacted-1", "interacted"), ("subagent-completed-2", "completed"))
+acts = [{"type": "subAgentActivity", "id": item, "kind": kind, "agentThreadId": CH1, "agentPath": "/root/echo_task"} for item, kind in kinds]
+again = dict(main["msg"]["result"]["data"][0], id="0b9e6a52-9003-7003-8a00-000000000003", items=acts)
+main["msg"]["result"]["data"].insert(0, again)
+for session, listing in (("rocket-pr-15", lines[missed]), ("rocket-pr-16", json.dumps(main))):
+    spawn_and_leave(session)
+    log = agent_driver.EventLog(agent_driver.log_path(session))
+    want = [(STEP, CALL, "completed", "hi\n")]
+    if session == "rocket-pr-16":
+        log.append(session, "tool.end", {"turn": "t", "item": CALL, "kind": "agent", "title": "echo_task", "status": "completed"})
+    else:
+        want.insert(0, (CALL, None, "completed", "finished"))
+    log.append(session, "tool.start", {"turn": "t", "item": STEP, "parent": CALL, "kind": "command", "title": "echo hi"})
+    seen = log.seq
+    script = home / "subagent-finished.ndjson"
+    script.write_text("\n".join(lines[:missed] + [listing] + lines[missed + 1 : listed + 1] + [json.dumps(reply)] + lines[limits : limits + 2]) + "\n")
+    driver = CodexDriver.reattach(session, **argvs(script))
+    wait_for(driver, "the end of the step", lambda e: e["type"] == "tool.end" and e["item"] == STEP)
+    ended = [(e["item"], e.get("parent"), e["status"], e.get("output")) for e in of(driver, "tool.end", seen)]
+    if ended != want:
+        raise SystemExit(session + " logged " + repr(ended))
+    if of(driver, "tool.end", seen)[-1]["at"] != 1796738002.685:
+        raise SystemExit("the step ended at " + repr(of(driver, "tool.end", seen)[-1]["at"]))
+    if [p["threadId"] for p in asked("thread/turns/list")].count(CH1) != 1:
+        raise SystemExit(session + " listed " + repr(asked("thread/turns/list")))
+    driver.stop()
 print("ok")'
 
 probe "a restarted board drops a recorded subagent whose thread Codex no longer has" '
