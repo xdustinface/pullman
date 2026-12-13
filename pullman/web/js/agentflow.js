@@ -148,8 +148,8 @@ function flowFindingHTML(r, f) {
     : esc(f.state === "open" && r.status !== "running" ? "still open" : FLOW_FINDING_WORD[f.state] || f.state);
   const label = { rejected: "Why it was rejected", later: "Why it waits", ask: "The question", settled: "The question" }[f.state] || "The check";
   const ruled = f.ruled || (f.state === "later" ? "It does not hold the branch, so it is left as a follow-up." : "");
-  const body = open ? `<div class="flowfb">${f.why ? `<p>${linkPaths(mdInline(f.why))}</p>` : ""}`
-    + `${ruled ? `<p><b>${label}:</b> ${linkPaths(mdInline(ruled))}</p>` : ""}`
+  const body = open ? `<div class="flowfb">${f.why ? `<p>${agentInline(f.why)}</p>` : ""}`
+    + `${ruled ? `<p><b>${label}:</b> ${agentInline(ruled)}</p>` : ""}`
     + `<div class="flowfa">${pr && f.file ? `<button class="rbtn tiny" data-agact="flowfile" data-path="${esc(f.file)}">Show in Files changed</button>` : ""}`
     + `<span>Found by ${esc((f.by || []).join(" and "))} in cycle ${f.cycle}</span></div></div>` : "";
   return `<div class="flowf ${esc(f.state)}${open ? " open" : ""}"><div class="flowfh">`
