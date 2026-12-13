@@ -1907,7 +1907,7 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 :is(.pvconv, .pvfiles) .md ul { margin: 0 0 10px; padding-left: 22px; }
 :is(.pvconv, .pvfiles) .md li { margin: 3px 0; }
 :is(.pvconv, .pvfiles) .md code { font-family: var(--mono); font-size: 12.5px; background: var(--surf3); padding: 1px 5px; border-radius: 5px; }
-:is(.pvconv, .pvfiles) .md a { color: var(--accent); }
+:is(.pvconv, .pvfiles) .md a:where([href]) { color: var(--accent); }
 :is(.pvconv, .pvfiles) .md pre { background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
   padding: 10px 12px; overflow: auto; font-family: var(--mono); font-size: 12px; }
 /* Text as GitHub rendered it. `ghbody.py` gives GitHub's own classes the `gh-` prefix. */

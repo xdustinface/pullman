@@ -805,6 +805,10 @@ function closePRView() {
   closeTerminal();
 }
 
+// A link to a local file gets no `href`, which would open a board URL. `linkPaths` makes
+// it a control where the agent view can show the file.
+const MD_LOCAL_LINK = /\[([^\]]+)\]\((?:&lt;((?:\/(?!\/)|~\/|file:).*?)&gt;|((?:\/(?!\/)|~\/|file:)(?:[^()\n]|\([^()\n]*\))*?))(?: +&quot;(?:(?!&quot;)[^\n])*&quot;)?\)/gi;
+
 // A markdown subset for what agents write: headings, paragraphs, bullets, inline
 // code, fences, tables, bold, links and `#123` mentions. GitHub renders its own text. Text is escaped first and
 // every construct is built from escaped text, so a body cannot inject markup.
@@ -815,6 +819,10 @@ function mdInline(t, mentions = true, rows = numberedRows(t)) {
   const html = esc(t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(MD_LOCAL_LINK, (link, text, quoted, bare) => {
+      const path = esc(localPath(unesc(quoted || bare)));
+      return path ? `<a data-path="${path}" title="${path}">${text}</a>` : text;
+    })
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => safeHref(href)
       ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text);
   return mentions ? markRefs(html, rows) : html;

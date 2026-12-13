@@ -842,17 +842,47 @@ const PATH_TRAILING = /[.,;:!?]+$/;
 // manager cannot select a line.
 const PATH_LINE_SUFFIX = /:\d+(?::\d+)?$/;
 
+/* Whether `text`, all of a quoted or code-formatted span, is one path with spaces in it.
+   A command with arguments or a sentence can start with a path too, so anything that
+   could be one is refused. */
+function isSpacedPath(text) {
+  const [, head, rest] = /^([^ ]+) (.+)$/.exec(text.replace(PATH_LINE_SUFFIX, "")) || [];
+  return !!rest
+    && !/\/(?:s?bin|libexec)\/[^/]+$/.test(head)
+    && /^(?:[\p{Lu}\d(]|[-&] )/u.test(rest)
+    && !/ (?:--?\w|[/~])|[\\|;<>$*="`]/.test(rest)
+    // A word that ends in an extension ends the path, as in `/a/run.sh Debug/x`.
+    && !/[^/ ]\.[a-z]\w* /i.test(`${head} ${rest}`)
+    && /\/|\.[a-z]\w*$/i.test(rest);
+}
+
+/* The file a Markdown link's destination names, or "" when it names none on this
+   machine. The line suffix goes before decoding, so an encoded `#` stays in the name. */
+function localPath(dest) {
+  const url = /^file:(?:\/\/(?:localhost)?)?(\/(?!\/)[^?#]*)/i.exec(dest);
+  const raw = url ? url[1] : /^(?:~\/|\/(?!\/))/.test(dest) ? dest.replace(/#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$/, "") : "";
+  let path = raw.replace(PATH_LINE_SUFFIX, "");
+  try { path = decodeURIComponent(path); } catch { /* A bare `%` in a name is no escape. */ }
+  return /[\u0000-\u001f\u007f]/.test(path) ? "" : path;
+}
+
 /* Returns the paths in `text` as `{ start, end, path }`. `start` and `end` bound
-   the link's text, which keeps a line number. `path` is the file alone. */
-function findPaths(text) {
+   the link's text, which keeps a line number. `path` is the file alone. `code` says
+   that `text` is all of a code span, whose backticks are gone. */
+function findPaths(text, code = false) {
   const found = [];
   PATH_RE.lastIndex = 0;
   let m;
   while ((m = PATH_RE.exec(text)) !== null) {
-    const matched = m[2].replace(PATH_TRAILING, "");
+    const start = m.index + m[1].length;
+    const close = code && !start ? text.length : /['"`]/.test(m[1]) ? text.indexOf(m[1], start) : -1;
+    const whole = text.slice(start, Math.max(start, close));
+    // A quote mark with a letter after it is an apostrophe, not the end.
+    const spaced = isSpacedPath(whole) && !/\w/.test(text[close + 1] || "");
+    if (spaced) PATH_RE.lastIndex = close;
+    const matched = spaced ? whole.replace(/\/+$/, "") : m[2].replace(PATH_TRAILING, "");
     const path = matched.replace(PATH_LINE_SUFFIX, "");
     if (!path.includes("/", 1)) continue;
-    const start = m.index + m[1].length;
     found.push({ start, end: start + matched.length, path });
   }
   return found;

@@ -966,6 +966,22 @@ agentFieldKey({ key: "Enter", target: { tagName: "DIV", dataset: { agact: "fold"
 check("Enter on an open turn's line folds it", open().includes('data-key="p" data-open="0"'), open());
 agentAct("fold", { key: "p", open: "0" });
 
+SEQ = 0;
+const trip = "[the clip](/Users/dev/Field%20Trip/V8p.mp4)";
+v = mount("claude", [
+  E("turn.start", { turn: "o" }),
+  E("message", { turn: "o", item: "uo", role: "user", text: `cut ${trip} and \`/Users/dev/Field Trip/V9.mp4\`` }),
+  E("turn.end", { turn: "o", status: "completed" }),
+  E("turn.start", { turn: "p" }),
+  E("message", { turn: "p", item: "up", role: "user", text: "open " + trip }),
+  E("approval.request", { turn: "p", request: "rp", kind: "command", title: "ls", reason: "To read " + trip, choices: ["accept"] }),
+]);
+const tripLink = `data-agact="reveal" data-path="/Users/dev/Field Trip/V8p.mp4" title="/Users/dev/Field Trip/V8p.mp4">the clip</a>`;
+check("a markdown link to a local file shows the file from an open turn's line", open().includes(tripLink), open());
+check("and from the reason of an approval", agentRestsOn(v.m.reqs.rp, v.m).includes(tripLink), agentRestsOn(v.m.reqs.rp, v.m));
+check("a folded turn's line keeps the link's label with no control in it, and cuts a spaced path to its file name",
+  past().includes(">the clip</a> and <code>V9.mp4</code></span>") && !past().includes("pathlink") && !past().includes("href="), past());
+
 // --- Codex's usage, the fixture and Settings -------------------------------------
 SEQ = 0;
 const later = now() + 3600;
