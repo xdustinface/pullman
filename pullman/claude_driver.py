@@ -295,8 +295,8 @@ class ClaudeSession(Emitter):
         self._message: str | None = None
         self._blocks: dict[str, int] = {}
         self._tools: dict[str, dict] = {}
-        # Background tasks that ended while no turn ran, as `(uuid, text)`. Claude starts a
-        # turn for them, which takes them as its prompt.
+        # Background tasks that ended while no turn ran, as `(uuid, text)`. They become the
+        # prompt of the next turn, unless the person's prompt starts that turn.
         self._woke: list[tuple[str, str]] = []
 
     # -- the contract ---------------------------------------------------------
@@ -644,9 +644,11 @@ class ClaudeSession(Emitter):
             self._on_rate_limit(message.get("rate_limit_info") or {})
             return
         # A turn Claude started for a background task has no prompt to replay, and its first
-        # other message is where it is known that none is coming.
-        replay = kind == "user" and message.get("isReplay")
-        if kind in ("stream_event", "assistant", "result", "user") and not replay:
+        # other message is where it is known that none is coming. A replayed prompt means the
+        # person started the turn, so the held notices started none and are dropped.
+        if kind == "user" and message.get("isReplay"):
+            self._woke = []
+        elif kind in ("stream_event", "assistant", "result", "user"):
             self._wake()
         parent = message.get("parent_tool_use_id")
         if parent:

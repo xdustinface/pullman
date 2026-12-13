@@ -633,6 +633,26 @@ if said[0][:3] != (0, "user", None) or said[-2:] != [
 driver.stop()
 print("ok")'
 
+probe "a background task notice that starts no turn stays out of the turn the person starts next" '
+steps = [json.loads(line) for line in (CLAUDE / "wake.ndjson").read_text().splitlines()]
+prompt = {**steps[4], "msg": {**steps[4]["msg"], "uuid": "u-2", "message": {"role": "user", "content": "Thanks."}}}
+script = home / "quiet-wake.ndjson"
+script.write_text("".join(json.dumps(s) + "\n" for s in steps[:15] + [steps[2], steps[15], prompt, steps[16], steps[17]]))
+claude = fake("wake")
+claude["claude"][2] = str(script)
+driver = ClaudeDriver("rocket-cl-13", **claude)
+driver.open(WORK)
+driver.send("Run it in the background.")
+wait_for(driver, "the first turn", lambda e: e["type"] == "turn.end")
+driver.send("Thanks.")
+wait_for(driver, "the second turn", lambda e: e["type"] == "turn.end" and len(of(driver, "turn.end")) == 2)
+turns = [e["turn"] for e in of(driver, "turn.start")]
+said = [(turns.index(e["turn"]), e["role"], e.get("origin"), e["text"]) for e in of(driver, "message") if e["role"] == "user"]
+if said[1:] != [(1, "user", None, "Thanks.")]:
+    raise SystemExit("said " + repr(said))
+driver.stop()
+print("ok")'
+
 probe "an option of a question carries its description, and leaves it out when there is none" '
 if agent_driver.question_option({"label": "A", "description": "why"}) != {"label": "A", "description": "why"}:
     raise SystemExit("described " + repr(agent_driver.question_option({"label": "A", "description": "why"})))
