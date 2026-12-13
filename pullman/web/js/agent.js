@@ -575,8 +575,12 @@ function agentTurnSpend(t) {
    its file name, which is what tells one prompt from another. An open turn links each path
    whole, as the rail does. */
 function agentTurnAsk(t, spec, open) {
-  // A turn Claude starts for a background task it reported nothing about has no prompt.
-  if (!t.prompt) return `<span class="t-faint">${esc(spec.name)} started this turn on its own.</span>`;
+  if (!t.prompt) {
+    // Claude echoes a prompt before it answers, so a turn that opens with its own work had none.
+    const first = t.items.find(i => i.t !== "note");
+    const own = spec === AGENT_SPECS.claude && first && first.t !== "user";
+    return `<span class="t-faint">${own ? `${esc(spec.name)} started this turn on its own.` : "No prompt recorded."}</span>`;
+  }
   const [skill, rest] = agentSkill(t.prompt.text, spec);
   let at = 0, text = "";
   for (const { start, end } of open ? [] : findPaths(rest)) {

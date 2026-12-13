@@ -607,7 +607,7 @@ check("Esc does nothing with no turn running", (closeInnermostView(true), !sent.
 agentSubmit("  /fixup now ");
 check("a message to an idle agent starts a turn", JSON.stringify(sent.pop()) === '{"command":"send","text":"/fixup now"}');
 check("the sent message shows as the prompt before the turn starts",
-  v.m.turns.length === 2 && text(open()).includes("now") && !text(open()).includes("on its own"), open());
+  v.m.turns.length === 2 && text(open()).includes("now") && !text(open()).includes("No prompt recorded"), open());
 agentEvents([E("turn.start", { turn: "s1" }), E("state", { state: "working" })]);
 check("the turn the message started shows it until Claude echoes it",
   v.m.turns.length === 2 && v.m.turns[1].id === "s1" && v.m.turns[1].prompt.text === "/fixup now", v.m.turns);
@@ -640,7 +640,10 @@ check("a busy Claude composer queues", el("agv-send").textContent === "Queue" &&
 agentSubmit("and the docs");
 check("a message to a busy Claude is sent to wait its turn", JSON.stringify(sent.pop()) === '{"command":"steer","text":"and the docs"}');
 check("it waits in the composer as queued", !el("agv-queued").hidden && text(el("agv-queued").innerHTML) === "Queued: and the docs", el("agv-queued").innerHTML);
-agentEvents([E("turn.start", { turn: "j" }), E("message", { turn: "j", item: "uj", role: "user", text: "and the docs" })]);
+agentEvents([E("turn.start", { turn: "j" }), E("notice", { level: "warning", text: "Claude is retrying: overloaded" })]);
+check("a turn the queued message started never says Claude started it",
+  text(open()).includes("No prompt recorded.") && !text(open()).includes("on its own"), open());
+agentEvents([E("message", { turn: "j", item: "uj", role: "user", text: "and the docs" })]);
 check("the queued message leaves once Claude takes it", el("agv-queued").hidden && !v.queued.length, v.queued);
 
 // --- moving work to the background -------------------------------------------------
