@@ -741,11 +741,15 @@ const AGENT_NUMBERED = /(?:^|(?<=[.:;!?]["')*`]*))\s*\((\d{1,2})\)\s+/;
    ending in a question mark, else the last one. */
 function agentAskSplit(text) {
   const said = String(text || "").trim().split(AGENT_SENTENCE_END);
-  const asks = said.map(x => /\?["')*`]*$/.test(x)).lastIndexOf(true);
-  const at = asks < 0 ? said.length - 1 : asks;
-  if (AGENT_NUMBERED.test(said[at])) {
-    // An item of a numbered run cannot lead. The words before the run do, and the run stays whole.
-    const end = said.map(x => AGENT_NUMBERED.test(x)).lastIndexOf(true) + 1;
+  const asks = said.map(x => /\?["')*`]*$/.test(x)), nums = said.map(x => AGENT_NUMBERED.test(x));
+  const at = asks.includes(true) ? asks.lastIndexOf(true) : said.length - 1;
+  const first = nums.indexOf(true), last = nums.lastIndexOf(true);
+  // An item of a numbered run cannot lead, so the words before the run do. The last question is an
+  // item's when it opens one, or when an earlier item asks something too.
+  if (nums[at] || asks.slice(first, last).includes(true)) {
+    // The last item ends at its question when every item before it does. Else it runs to the end.
+    const endOnAsk = at >= last && said.slice(first, last).every((_, i) => asks[first + i] || !nums[first + i + 1]);
+    const end = endOnAsk ? at + 1 : said.length;
     const upTo = said.slice(0, end).join(" "), run = agentNumbered(upTo);
     if (run) {
       const intro = agentAskSplit(run.lead), list = upTo.slice(run.lead.length).trim();

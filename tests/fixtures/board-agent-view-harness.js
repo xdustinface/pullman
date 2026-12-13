@@ -710,6 +710,10 @@ for (const [what, question, ask, ctx] of [
   ["a question over a run of questions", "It broke. Which of these should I do: (1) fix the flake? (2) file it? (3) skip it? All three are cheap.",
     "Which of these should I do:", "<p>It broke.</p><ol><li>fix the flake?</li><li>file it?</li><li>skip it?</li></ol><p>All three are cheap.</p>"],
   ["a run whose last item asks nothing", "Which: (1) Merge now? (2) Wait.", "Which:", "<ol><li>Merge now?</li><li>Wait.</li></ol>"],
+  ["a run whose items hold several sentences", "Two decisions. (1) The flake on Windows. Fix it here or file it? (2) The changelog. Add a line or skip it?",
+    "Two decisions.", "<ol><li>The flake on Windows. Fix it here or file it?</li><li>The changelog. Add a line or skip it?</li></ol>"],
+  ["a run with words after its question", "Which: (1) Merge now? It is green. (2) Wait. It is red.", "Which:",
+    "<ol><li>Merge now? It is green.</li><li>Wait. It is red.</li></ol>"],
   ["a run with no words before it", "(1) Merge now? (2) Squash?", "(1) Merge now? (2) Squash?", ""],
   ["a run that skips a number", "Left: (1) One. (3) Three. Go?", "Go?", "<p>Left: (1) One. (3) Three.</p>"],
 ]) {
