@@ -115,6 +115,12 @@ echo "$out" | contains "^gone gh returned no pull request #8" \
 
 section "the tab"
 
+# A read left pending would hold `PR_FILES.loading` and block every later one.
+grep -q 'await fetchWithin(`/api/pr-files?' "$PAGE_SRC" &&
+    ! grep -q 'await fetch(`/api/pr-files?' "$PAGE_SRC" \
+    && pass "the files read gives up after a bound, so a later one goes out" \
+    || fail "the files read can wait forever on a request the web view never settles"
+
 if have node "the page cannot be drawn"; then
 	OUT=$(page_js - 2>&1 <<'JS'
 const rows = parsePatch("@@ -3,3 +3,3 @@ fn main() {\n ctx\n-old\n+new\n\\ No newline at end of file\n");

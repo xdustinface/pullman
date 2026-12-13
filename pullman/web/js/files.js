@@ -16,6 +16,8 @@ const tickKey = (number, path) => `${number} ${path}`;
 const FILES_UI = { number: null, mode: "unified", filter: "", tree: true, fold: new Set(), shown: new Set(), active: null };
 // A file with more diff lines than this opens folded, so a big pull request stays quick.
 const FILES_BIG = 400;
+// Longer than the server gives `gh` for one page of Viewed states and the patches.
+const PR_FILES_TIMEOUT_MS = 120000;
 
 const FILE_ICONS = {
   file: '<path d="M3.25 1.75h6.5l3 3v9.5h-9.5z"/><path d="M9.5 1.75V5h3.25"/>',
@@ -59,7 +61,8 @@ async function refreshPRFiles(pr, fresh = false) {
   try {
     if (FIXTURE) body = { ...(((FIXTURE_STATE && FIXTURE_STATE.pr_files) || {})[number] || { files: [] }), head: pr.head_sha };
     else {
-      const res = await fetch(`/api/pr-files?number=${encodeURIComponent(number)}${fresh ? "&fresh=1" : ""}`);
+      const res = await fetchWithin(`/api/pr-files?number=${encodeURIComponent(number)}${fresh ? "&fresh=1" : ""}`,
+        { cache: "no-store" }, PR_FILES_TIMEOUT_MS);
       body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `the files could not be read (${res.status})`);
     }
