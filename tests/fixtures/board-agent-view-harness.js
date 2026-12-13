@@ -475,6 +475,14 @@ check("a click on an answer sends it", sent.pop().decision === "accept");
 agentAct("pick", { req: "r2", q: "0", opt: "0" });
 check("a click on an option answers with its label", sent.pop().answers.q1 === "30s");
 
+// As in a browser, the composer takes its height from the transcript and the scroll clamps.
+let txTop = 0;
+Object.defineProperties(tx, {
+  clientHeight: { get: () => el("agv-cp").hidden ? 600 : 500, configurable: true },
+  scrollTop: { get: () => txTop, set: t => { txTop = Math.max(0, Math.min(t, tx.scrollHeight - tx.clientHeight)); }, configurable: true },
+});
+tx.scrollTop = tx.scrollHeight;
+check("the transcript waits at its bottom while the question is open", el("agv-cp").hidden && tx.scrollTop === 400, tx.scrollTop);
 agentEvents([
   E("approval.resolved", { request: "r1", decision: "accept_session" }),
   E("approval.resolved", { request: "r3", decision: "accept" }),
@@ -484,6 +492,7 @@ agentEvents([
 ]);
 check("the bar empties once every request is resolved", el("agv-bar").hidden && bar() === "", bar());
 check("the composer is back once nothing is asked", !el("agv-cp").hidden, "");
+check("the transcript stays at its bottom as the composer comes back", tx.scrollTop === 500, tx.scrollTop);
 check("keys answer nothing with nothing pending", !key("y") && !sent.length, sent);
 check("an approved command shows as its tool row", text(open()).includes("Ran git push origin x") && !text(open()).includes("needs approval"), text(open()));
 check("a question answered elsewhere says so", text(open()).includes("Answered Timeout: answered elsewhere, or no longer asked"), text(open()));
