@@ -990,6 +990,7 @@ async function renderConversation(number) {
         `<p>${extLink(i.url, `class="chip mono"`, `closes #${esc(i.number)}`)} ${esc(i.title || "")}</p>`);
       el("pv-issues").innerHTML = issues.join("") || `<div class="t-mut">No linked issues.</div>`;
     } catch (err) {
+      if (String(PRVIEW) !== number) return;
       // Read again on the next visit, since the failure may have been passing.
       host.dataset.built = "";
       el("pv-desc-body").innerHTML = `<div class="empty">${esc(String(err.message || err))}</div>`;
