@@ -1112,19 +1112,22 @@ class CodexDriver(Emitter):
             adopted[child] = held["item"]
         for turn in reversed(missed):
             for item in turn.get("items") or ():
+                finished = None
                 # The subagents of an item logged before are followed again too.
                 for child in self._adopt(turn.get("id"), item):
                     adopted[child] = item
                 if item.get("type") == "subAgentActivity" and item.get("kind") in AGENT_ENDS:
                     adopted.pop(item.get("agentThreadId"), None)
                     self._forget(item.get("agentThreadId"))
-                    self._fill_answer(item.get("agentThreadId"))
+                    finished = self._fill_answer(item.get("agentThreadId"))
                 # An unfinished item ends live, through `item/completed`.
                 if item.get("id") not in logged and item.get("status") != "inProgress":
                     # An item Codex does not date keeps the start of its turn.
                     done = item.get("completedAtMs")
                     at = done / 1000 if is_number(done) else turn.get("startedAt")
                     self._item_done(turn.get("id"), item, backfill=True, at=at)
+                if finished:
+                    self._log_steps(item["agentThreadId"], finished)
             if turn.get("status") in TURN_ENDS and turn.get("id") not in ended:
                 fields = {"turn": turn.get("id"), "status": TURN_ENDS[turn["status"]]}
                 if turn.get("completedAt") is not None:
@@ -1138,17 +1141,35 @@ class CodexDriver(Emitter):
         for child, item in adopted.items():
             self._follow(child, item)
 
-    def _fill_answer(self, child: str | None) -> None:
-        """Reads the last message of a subagent that finished unheard, for its call's `output`."""
+    def _fill_answer(self, child: str | None) -> dict | None:
+        """Reads the last message of a subagent that finished unheard, for its call's `output`.
+
+        Returns the subagent's turn that holds it, or None when nothing was read.
+        """
         call = self._children.get(child or "")
         if call is None or call[0] in self._answers or call[0] in self._agents_ended:
-            return
+            return None
         try:
-            said = _last_words(self._latest_turn(child))
+            latest = self._latest_turn(child)
         except AgentError:
-            return
+            return None
+        said = _last_words(latest)
         if said:
             self._answers[call[0]] = said
+        return latest
+
+    def _log_steps(self, child: str, latest: dict | None) -> None:
+        """Logs the steps of a subagent's `latest` turn that finished unheard, inside its call.
+
+        The call has to be in the log first, or its steps would show outside it.
+        """
+        call, turn = self._children[child]
+        _, logged = self._logged()
+        for done in (latest or {}).get("items") or ():
+            if done.get("id") not in logged and done.get("status") != "inProgress":
+                ended = done.get("completedAtMs")
+                at = ended / 1000 if is_number(ended) else None
+                self._item_done(turn, done, backfill=True, parent=call, at=at)
 
     def _latest_turn(self, thread: str) -> dict | None:
         params = {"threadId": thread, "sortDirection": "desc", "limit": 1, "itemsView": "full"}
@@ -1174,6 +1195,7 @@ class CodexDriver(Emitter):
                     if answer:
                         fields["output"] = answer
                     self._emit("tool.end", turn=turn, item=call, **fields)
+                self._log_steps(child, latest)
                 return
             shown = {e.get("item") for e in self.log.read() if e.get("type") == "tool.start"}
             if opened and call not in shown:
@@ -1189,7 +1211,4 @@ class CodexDriver(Emitter):
                     fields = {"status": "failed", **_agent_call(item), "backfill": True}
                     self._emit("tool.end", turn=turn, item=call, **fields)
             return
-        _, logged = self._logged()
-        for done in (latest or {}).get("items") or ():
-            if done.get("id") not in logged and done.get("status") != "inProgress":
-                self._item_done(turn, done, backfill=True, parent=call)
+        self._log_steps(child, latest)

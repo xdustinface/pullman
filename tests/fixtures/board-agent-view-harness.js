@@ -442,6 +442,13 @@ agentEvents([
 agentAct("fold", { key: "s:ag", open: "0" });
 check("a failed subagent starts open in an opened run, without a line for steps it never took",
   /k-agent open[^]*<div class="agsub"><div class="am"><p>Lost it\.<\/p>/.test(open()), open());
+agentEvents([
+  E("tool.start", { turn: "s", item: "ag4", kind: "agent", title: "Check the docs" }),
+  E("tool.start", { turn: "s", item: "k5", parent: "ag4", kind: "command", title: "make docs", cwd: "/w" }),
+  E("tool.end", { turn: "s", item: "ag4", kind: "agent", title: "Check the docs", status: "failed" }),
+]);
+check("a failed subagent reads as failed although a step of it never ended",
+  /aria-label="failing"[^>]*>(?:(?!<\/svg>)[^])*<\/svg><span class="t">Check the docs<\/span><span class="m bad">1 step · 2\.0s/.test(open()), open());
 
 // --- the request bar and the questions -------------------------------------------
 const question = { id: "q1", header: "Timeout", question: "30s or 20s?", other: true, secret: false,

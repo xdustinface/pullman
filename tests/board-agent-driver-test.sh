@@ -1061,8 +1061,9 @@ if request("thread/resume")["params"]["threadId"] != TH or asked("thread/resume"
 fresh = driver.history(after=seen)
 calls = [(e["type"], e["item"], e.get("parent"), e.get("output"), bool(e.get("backfill"))) for e in fresh if e["type"] in ("tool.start", "tool.end")]
 want = [
-    # Finished while nobody listened: its answer is read from the subagent.
+    # Finished while nobody listened: its answer and its steps are read from the subagent.
     ("tool.end", "call_rocketsub0009", None, "notes read", True),
+    ("tool.end", "exec-0b9e6a52-9a16-7a16-8a00-00000000aa16", "call_rocketsub0009", "hi\n", True),
     # Still running: its call opens, its finished work is logged inside it, and it ends live.
     ("tool.start", "call_rocketsub0001", None, None, True),
     ("tool.end", "exec-0b9e6a52-9006-7006-8a00-000000000006", "call_rocketsub0001", "hi\n", True),
@@ -1111,6 +1112,29 @@ for session, script in (("rocket-pr-12", "reattach-ended-turn"), ("rocket-pr-14"
     if agent_driver.load_meta(session)["subagents"] != {}:
         raise SystemExit("a subagent that ended is still recorded: " + repr(agent_driver.load_meta(session)))
     driver.stop()
+print("ok")'
+
+probe "a restarted board ends the step a subagent was on when it finished meanwhile" '
+seen = spawn_and_leave("rocket-pr-15")
+CH1, CALL, STEP = "0b9e6a52-9004-7004-8a00-000000000004", "call_rocketsub0001", "exec-0b9e6a52-9006-7006-8a00-000000000006"
+agent_driver.EventLog(agent_driver.log_path("rocket-pr-15")).append("rocket-pr-15", "tool.start", {"turn": "t", "item": STEP, "parent": CALL, "kind": "command", "title": "echo hi"})
+lines = (SCRIPTS / "reattach-ended-turn.ndjson").read_text().splitlines()
+listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line and CH1 in line)
+reply = json.loads(lines[listed + 1])
+turn = reply["msg"]["result"]["data"][0]
+turn["status"] = "completed"
+turn["items"].append({"type": "agentMessage", "id": "msg_rocketsub0003", "text": "finished"})
+limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
+script = home / "subagent-finished.ndjson"
+script.write_text("\n".join(lines[: listed + 1] + [json.dumps(reply)] + lines[limits : limits + 2]) + "\n")
+driver = CodexDriver.reattach("rocket-pr-15", **argvs(script))
+wait_for(driver, "the end of the step", lambda e: e["type"] == "tool.end" and e["item"] == STEP)
+ended = [(e["item"], e.get("parent"), e["status"], e.get("output")) for e in of(driver, "tool.end", seen)]
+if ended != [(CALL, None, "completed", "finished"), (STEP, CALL, "completed", "hi\n")]:
+    raise SystemExit("logged " + repr(ended))
+if of(driver, "tool.end", seen)[-1]["at"] != 1796738002.685:
+    raise SystemExit("the step ended at " + repr(of(driver, "tool.end", seen)[-1]["at"]))
+driver.stop()
 print("ok")'
 
 probe "a restarted board drops a recorded subagent whose thread Codex no longer has" '

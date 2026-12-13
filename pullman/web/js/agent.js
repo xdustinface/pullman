@@ -337,8 +337,9 @@ function agentStepNow(steps, m) {
    steps folded into one line. */
 function agentSubRow(tl, m, dflt) {
   const open = agentOpen(tl.id, dflt);
-  // Codex ends the call that started a subagent while the subagent still works.
-  const running = agentToolRunning(tl, m) || tl.sub.some(s => s.status === "running");
+  // Codex ends the call that started a subagent while the subagent still works. A call that
+  // failed ended the subagent too, so a step whose end was never logged does not count.
+  const running = agentToolRunning(tl, m) || (tl.status === "completed" && tl.sub.some(s => s.status === "running"));
   const took = running ? (tl.at != null ? ageSpan(tl.at, "", true) : "") : esc(agentToolMeta(tl, m));
   const meta = [agentCount(tl.sub.length, "1 step", "# steps"), took].filter(Boolean).join(" · ");
   const state = running ? "running" : agentToolWaiting(tl, m) ? "pending"
