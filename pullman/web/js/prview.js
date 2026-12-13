@@ -514,13 +514,13 @@ function foldedState(t) {
     : { tone: "idle", word: "session ended — Open resumes it" };
 }
 
-/* The work cards folded into this pull request's card, as compact rows.
-   `cardShowsWait` is false for a card that draws no waiting chip of its own. */
 /* The work cards the server links to this pull request, drawn on its card or not. */
 function foldedTodos(number) {
   return ((STATE && STATE.todos) || []).filter(t => String(WORK_FOLDED[t.id] || "") === String(number));
 }
 
+/* The work cards folded into this pull request's card, as compact rows.
+   `cardShowsWait` is false for a card that draws no waiting chip of its own. */
 function foldedRows(number, cardShowsWait = true) {
   const todos = foldedTodos(number);
   if (!todos.length) return "";
