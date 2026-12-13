@@ -385,12 +385,15 @@ function agentSkill(text, spec) {
 
 const agentSkillChip = skill => `<span class="skill">${esc(skill)}</span>`;
 
+/* Whether a message is too long to show whole unasked. */
+const agentLong = text => text.length > AGENT_SENT_MAX || text.split("\n").length > AGENT_SENT_LINES;
+
 /* A message sent to the agent, by the reader or by another session. A long one shows
    its first lines, so it cannot push the reports and the work out of sight. */
 function agentUserRow(it, t, spec) {
   const [skill, rest] = agentSkill(it.text, spec);
   const body = linkPaths(skill ? agentSkillChip(skill) + esc(rest) : mdInline(it.text));
-  const long = it.text.length > AGENT_SENT_MAX || it.text.split("\n").length > AGENT_SENT_LINES;
+  const long = agentLong(it.text);
   const key = `${t.id}:m:${it.id}`;
   const all = !long || agentOpen(key, false);
   const from = [it.from ? `<b>${esc(it.from)}</b>${it.task ? "" : "<span>another session</span>"}` : "",
@@ -510,14 +513,19 @@ function agentPause(sec, before) {
   return before.from ? agentAside("gap", `Idle for ${esc(fmtShort(sec))}`) : agentAside("gap you", `Waited ${esc(fmtShort(sec))} for you`);
 }
 
+/* The items of a turn that draw something. A settled request shows as its step, and a
+   message without words shows nothing. */
+function agentTurnItems(t, m) {
+  const asked = new Set(t.items.flatMap(i => (i.t === "tool" ? [i, ...i.sub] : [])).map(tl => tl.asked));
+  return t.items.filter(it => !(it.t === "req" && m.reqs[it.request].decision !== undefined && asked.has(it.request))
+    && !(it.t === "msg" && !it.live && !String(it.text || "").trim()));
+}
+
 /* A turn's items on one rail. A report reads in full beside the agent's name and the
    time. The notes and steps between two reports fold into one line. `prev` is the
    turn before it. */
 function agentTurnBody(t, m, spec, prev) {
-  const asked = new Set(t.items.flatMap(i => (i.t === "tool" ? [i, ...i.sub] : [])).map(tl => tl.asked));
-  // A settled request shows as its step, and a message without words shows nothing.
-  const items = t.items.filter(it => !(it.t === "req" && m.reqs[it.request].decision !== undefined && asked.has(it.request))
-    && !(it.t === "msg" && !it.live && !String(it.text || "").trim()));
+  const items = agentTurnItems(t, m);
   // Each chunk is `[html, from, to]`, or a stretch of work as `{ parts }`.
   const chunks = [];
   // The prompt heads the turn's line, so the rail starts with what came after it.
