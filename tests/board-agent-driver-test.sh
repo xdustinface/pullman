@@ -1190,17 +1190,26 @@ activity = [dict(nudge, id=item, kind=kind) for item, kind in kinds[:3]]
 # The state a message call carries can be the one from before the message.
 calls = [collab(CALL, "spawnAgent", "pendingInit"), collab("call_wait", "wait", "completed"), collab("call_send", "sendInput", "completed")]
 script.write_text("\n".join(lines[:listed] + again(40) + lines[resumed : resumed + 2] + again(41) + lines[limits : limits + 2] + [json.dumps(live)]) + "\n")
-for session, story in (("rocket-pr-23", activity), ("rocket-pr-24", calls)):
+# The last run finds a log that shows the step as failed since an `exited`, for the second time.
+for session, story in (("rocket-pr-23", activity), ("rocket-pr-24", calls), ("rocket-pr-25", calls)):
     seen = spawn_and_leave(session, [told("item/completed", MAIN, item) for item in story] + [told("item/started", CH1, dict(step, status="inProgress"))])
     recorded = agent_driver.load_meta(session)["subagents"]
     if list(recorded) != [CH1] or recorded[CH1]["item"]["id"] != CALL:
         raise SystemExit(session + " recorded " + repr(recorded))
+    if session == "rocket-pr-25":
+        log = agent_driver.EventLog(agent_driver.log_path(session))
+        log.append(session, "state", {"state": "exited"})
+        log.append(session, "tool.start", {"turn": "t", "item": STEP, "parent": CALL, "kind": "command", "title": "echo hi", "backfill": True})
+        seen = log.append(session, "state", {"state": "exited"})["seq"]
     driver = CodexDriver.reattach(session, **argvs(script))
     wait_for(driver, "the end of the step", lambda e: e["type"] == "tool.end" and e["item"] == STEP)
     if [p["threadId"] for p in asked("thread/resume")] != [MAIN, CH1]:
         raise SystemExit(session + " resumed " + repr(asked("thread/resume")))
     logged = [(e["type"], e["item"], e.get("parent"), e.get("status"), bool(e.get("backfill"))) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
-    if logged != [("tool.end", STEP, CALL, "completed", False)]:
+    want = [("tool.end", STEP, CALL, "completed", False)]
+    if session == "rocket-pr-25":
+        want.insert(0, ("tool.start", STEP, CALL, None, True))
+    if logged != want:
         raise SystemExit(session + " logged " + repr(logged))
     driver.stop()
 print("ok")'

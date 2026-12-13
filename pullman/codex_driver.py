@@ -1104,11 +1104,26 @@ class CodexDriver(Emitter):
         """Returns the `tool.start` fields of each subagent step the log never saw end."""
         events = self.log.read()
         ended = {e.get("item") for e in events if e.get("type") == "tool.end"}
+        dropped = ("seq", "at", "session", "type", "backfill")
         return {
-            e["item"]: {k: v for k, v in e.items() if k not in ("seq", "at", "session", "type")}
+            e["item"]: {k: v for k, v in e.items() if k not in dropped}
             for e in events
             if e.get("type") == "tool.start" and e.get("parent") and e.get("item") not in ended
         }
+
+    def _shown(self) -> set:
+        """Returns the ids of the tool calls started since the last `exited` in the log.
+
+        An `exited` ends every running call on the page, so one from before it that still runs
+        has to be started again.
+        """
+        shown: set = set()
+        for event in self.log.read():
+            if event.get("type") == "tool.start":
+                shown.add(event.get("item"))
+            elif event.get("type") == "state" and event.get("state") == "exited":
+                shown.clear()
+        return shown
 
     def _end_left_open(self) -> None:
         """Ends as failed the steps in `_left_open` that no history read since shows finished."""
@@ -1226,9 +1241,12 @@ class CodexDriver(Emitter):
         missing = {i for i, step in self._left_open.items() if step["parent"] == call}
         missing -= {item.get("id") for item in items}
         if latest.get("status") == "inProgress":
+            shown = self._shown()
             for item in items:
                 if item.get("status") == "inProgress":
-                    self._left_open.pop(item.get("id"), None)
+                    step = self._left_open.pop(item.get("id"), None)
+                    if step and item.get("id") not in shown:
+                        self._emit("tool.start", **step, backfill=True)
         turns = (self._turns_back_to(child, missing) if missing else []) or [latest]
         _, logged = self._logged()
         for done in [i for t in reversed(turns) for i in t.get("items") or ()]:
@@ -1297,14 +1315,7 @@ class CodexDriver(Emitter):
                     self._emit("tool.end", turn=turn, item=call, **fields)
                 self._log_steps(child, latest)
                 return
-            # An `exited` ends every call on the page, so a call from before it is started again.
-            shown: set = set()
-            for event in self.log.read():
-                if event.get("type") == "tool.start":
-                    shown.add(event.get("item"))
-                elif event.get("type") == "state" and event.get("state") == "exited":
-                    shown.clear()
-            if opened and call not in shown:
+            if opened and call not in self._shown():
                 self._emit("tool.start", turn=turn, item=call, **_agent_call(item), backfill=True)
             self._request("thread/resume", {"threadId": child, "excludeTurns": True})
             latest = self._latest_turn(child)
