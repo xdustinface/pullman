@@ -635,6 +635,22 @@ function makeFixture(calm) {
       work("4d5e6f708192", "Find the slow queries behind the search page", { started_at: ago(h(26)) }),
       work("5e6f708192a3", "Let the invoice PDF follow dark mode", { model: "opus" }),
     ],
+    // What `/api/pr-detail` and `/api/pr-commits` would answer, for the PR view's tabs.
+    pr_details: {
+      412: { body: "Pages the search endpoint, so a broad query no longer returns every match at once.\n\n"
+        + "## Change\n\n- `GET /search` takes `cursor` and `limit`, 50 by default and 200 at most.\n"
+        + "- The response carries `next_cursor` until the last page.\n\n"
+        + "## What to test\n\n1. Search for `a`, expect 50 results and a `next_cursor`.\n"
+        + "2. Follow the cursor to the end, expect no repeats.\n\nCloses #398",
+        issues: [{ number: "398", url: "#", title: "Search returns every match in one response" }] },
+    },
+    pr_commits: {
+      412: [
+        { sha: "9e1c5a7f0b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f", subject: "docs(api): describe the cursor", ts: ago(m(25)), unpushed: true },
+        { sha: "7b3d9f1e5a2c4b6d8e0f1a2b3c4d5e6f7a8b9c0d", subject: "test(api): page through a large result", ts: ago(h(3)), unpushed: false },
+        { sha: "5a2c8e4b6d1f3a5c7e9b0d2f4a6c8e0b1d3f5a7c", subject: "feat(api): paginate the search endpoint", ts: ago(h(5)), unpushed: false },
+      ],
+    },
     // What `/api/workflow` would answer. The invoice card opened #415, so it is drawn on that card.
     workflow_api: {
       workflow: {

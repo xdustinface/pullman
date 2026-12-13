@@ -185,9 +185,6 @@ async function readyPR(number) {
 }
 
 document.addEventListener("click", ev => {
-  // The Details menu closes on a click outside it, and once a drawer is picked from it.
-  const menu = ev.target.closest("details.pvmenu");
-  closePRMenu(menu && !ev.target.closest(".pvmenulist button") ? menu : null);
   if (openMention(ev)) return;
   // A link in a work card's ask opens that link, not the session.
   const td = ev.target.closest("[data-todo]");
