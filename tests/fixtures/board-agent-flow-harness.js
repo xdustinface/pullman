@@ -48,6 +48,10 @@ check("the findings fold into what became of them", card(open()).includes("2 fin
 check("one card follows one run", open().split('class="flowcard').length === 2, open());
 check("the card sits under the turn that started it", open().indexOf("flowcard") > open().indexOf("Did a."), open());
 check("the line above the message box says the run goes on", note() === "converging Fixing 1 finding. A message reaches Claude now and leaves the run going.", note());
+agentEvents([run([review, step(1, "Fix", "running")], [find("1", "rejected")], { bot: true })]);
+check("a bot run with nothing to fix replies to the review", card(open()).startsWith("Converge Replying to the review") && note().startsWith("converging Replying to the review."), card(open()));
+agentEvents([run([review, step(1, "Gate", "done", "Failed", { hold: true }), step(1, "Fix", "running")], [find("1", "rejected")], { bot: true })]);
+check("a fix after a failed gate says so", card(open()).startsWith("Converge Fixing what the gate found"), card(open()));
 agentEvents(turn("b", "How is it going?"));
 check("a later turn goes below the card", past().includes("flowcard") && !open().includes("flowcard") && open().includes("Did b."), past());
 

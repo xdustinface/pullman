@@ -80,7 +80,8 @@ function flowHead(r, m) {
     Review: r.bot ? "Waiting for the review bot" : s.cycle > 2 ? "Reading for critical problems"
       : s.agents > 1 ? `${s.agents === 2 ? "Two" : s.agents} reviewers are reading the change` : "Reading the change",
     Verify: checking ? `Checking ${agentCount(checking, "1 finding", "# findings")}` : "Checking what was found",
-    Fix: fixing ? `Fixing ${agentCount(fixing, "1 finding", "# findings")}` : "Fixing what the gate found",
+    Fix: fixing ? `Fixing ${agentCount(fixing, "1 finding", "# findings")}`
+      : r.steps.some(x => x.cycle === s.cycle && x.phase === "Gate") ? "Fixing what the gate found" : r.bot ? "Replying to the review" : "Fixing",
     Verdict: "Taking the verdict",
     Gate: "Running the gate",
   }[s.phase] || s.phase, "run"];
