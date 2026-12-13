@@ -475,14 +475,17 @@ let PENDING_DISMISS = new Map();
 /* Removals sent to the board, mapped to the last poll issued before it confirmed
    them, or null while it ends the sessions. Polls in that window still carry the card. */
 let REMOVING = new Map();
-/* Work cards whose session is deleted with a removed pull request card. They stay off
-   the board from the choice on, so one does not show again while the board ends it. */
-let ENDING_WORK = new Set();
+/* Work cards whose session is deleted with a removed pull request card, mapped like
+   `REMOVING`. They stay off the board from the choice on, so one does not show again
+   while the board ends it, and leave the map once a poll no longer carries them. */
+let ENDING_WORK = new Map();
 let POLL_SEQ = 0;
 
 function settleRemovals(seq) {
-  for (const [key, after] of REMOVING) {
-    if (after !== null && seq > after) REMOVING.delete(key);
+  for (const removals of [REMOVING, ENDING_WORK]) {
+    for (const [key, after] of removals) {
+      if (after !== null && seq > after) removals.delete(key);
+    }
   }
 }
 
@@ -522,7 +525,7 @@ function dismissPR(number, work = []) {
     timer: setTimeout(() => reallyDismissPR(key), DISMISS_GRACE_MS),
     work,
   });
-  work.forEach(id => ENDING_WORK.add(id));
+  work.forEach(id => ENDING_WORK.set(id, null));
   if (PRVIEW === key) closePRView();
   render();
   toast(`#${key} removed — ${shortcutLabel("undo")} to bring it back`, () => undismissPR(key), false, "Bring back");
@@ -589,7 +592,12 @@ async function endWorkSession(id, keepalive = false) {
       keepalive,
     });
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) return;
+    if (res.ok && body.ok) {
+      ENDING_WORK.set(id, POLL_SEQ);
+      ETAG = null;
+      poll();
+      return;
+    }
     toast(body.error || `could not delete its work session (${res.status})`, null, true);
   } catch {
     toast("the board did not answer, so the work session was kept", null, true);
