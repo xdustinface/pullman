@@ -1217,6 +1217,11 @@ class CodexDriver(Emitter):
         _, logged = self._logged()
         for done in [i for t in reversed(turns) for i in t.get("items") or ()]:
             if done.get("id") not in logged and done.get("status") != "inProgress":
+                if done.get("type") == "subAgentActivity" and done.get("kind") in AGENT_ENDS:
+                    # The call of a nested subagent ends with its answer, so that is read first.
+                    nested = self._children.get(done.get("agentThreadId"))
+                    if nested and nested[0] not in self._agents_ended:
+                        self._fill_answer(done["agentThreadId"])
                 ended = done.get("completedAtMs")
                 at = ended / 1000 if is_number(ended) else None
                 self._item_done(turn, done, backfill=True, parent=call, at=at)

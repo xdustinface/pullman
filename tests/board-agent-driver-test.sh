@@ -1192,6 +1192,11 @@ again = dict(main["msg"]["result"]["data"][0], id="0b9e6a52-9003-7003-8a00-00000
 main["msg"]["result"]["data"].insert(0, again)
 # The third finds the step in the turn before the latest, and another one in no turn at all.
 latest = {"id": "0b9e6a52-9007-7007-8a00-000000000007", "status": "completed", "items": [{"type": "agentMessage", "id": "msg_rocketsub0005", "text": "finished again"}]}
+# The fifth finds it finished after a subagent of its own, which the log holds open inside its call.
+CH2, NESTED = "0b9e6a52-9008-7008-8a00-000000000008", "call_rocketsub0002"
+nested = [{"type": "subAgentActivity", "id": item, "kind": kind, "agentThreadId": CH2, "agentPath": "/root/echo_task/nested_task"}
+          for item, kind in ((NESTED, "started"), ("subagent-completed-3", "completed"))]
+delegated = dict(turn, items=nested + turn["items"])
 
 def answered_with(rpc_id, turns):
     return [json.dumps({"dir": "out", "msg": dict(json.loads(lines[listed])["msg"], id=rpc_id)}),
@@ -1206,6 +1211,8 @@ for session, listing, replies, call_ended, want in (
     # The fourth finds it finished, but Codex does not say what it did.
     ("rocket-pr-19", json.dumps(main), [answered_with(4, [])[0], json.dumps({"dir": "in", "msg": {"id": 4, "error": {"code": -32603, "message": "busy"}}})],
      True, [(STEP, CALL, "failed", None)]),
+    ("rocket-pr-21", lines[missed], answered_with(4, [delegated]) + answered_with(8, [latest]) + answered_with(9, [latest]), False,
+     [(CALL, None, "completed", "finished"), (NESTED, CALL, "completed", "finished again"), step]),
 ):
     spawn_and_leave(session)
     log = agent_driver.EventLog(agent_driver.log_path(session))
@@ -1213,6 +1220,11 @@ for session, listing, replies, call_ended, want in (
         log.append(session, "tool.end", {"turn": "t", "item": CALL, "kind": "agent", "title": "echo_task", "status": "completed"})
     for item in (STEP, "exec-lost") if session == "rocket-pr-17" else (STEP,):
         log.append(session, "tool.start", {"turn": "t", "item": item, "parent": CALL, "kind": "command", "title": "echo hi"})
+    if session == "rocket-pr-21":
+        log.append(session, "tool.start", {"turn": "t", "item": NESTED, "parent": CALL, "kind": "agent", "title": "nested_task"})
+        meta = agent_driver.load_meta(session)
+        meta["subagents"][CH2] = {"turn": "t", "item": {key: nested[0][key] for key in ("type", "id", "agentPath")}}
+        agent_driver.save_meta(session, meta)
     seen = log.seq
     script = home / "subagent-finished.ndjson"
     script.write_text("\n".join(lines[:missed] + [listing] + lines[missed + 1 : listed] + replies + lines[limits : limits + 2]) + "\n")
@@ -1224,7 +1236,7 @@ for session, listing, replies, call_ended, want in (
     at = next(e["at"] for e in of(driver, "tool.end", seen) if e["item"] == STEP)
     if step in want and at != 1796738002.685:
         raise SystemExit("the step ended at " + repr(at))
-    if [p["threadId"] for p in asked("thread/turns/list")].count(CH1) != len(replies) // 2:
+    if len(asked("thread/turns/list")) != 1 + len(replies) // 2:
         raise SystemExit(session + " listed " + repr(asked("thread/turns/list")))
     driver.stop()
 print("ok")'
