@@ -826,6 +826,8 @@ function openMention(ev) {
   const number = a.dataset.mention;
   if (!prByNumber(number)) return false;
   ev.preventDefault();
+  // The Closed pull requests dialog would cover the view.
+  closedAction("close");
   if (el("prview").hidden || PRVIEW !== number) openPRView(number);
   return true;
 }
