@@ -52,6 +52,7 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
     pullRequest(number: $number) {
       id
       headRefOid
+      baseRefOid
       files(first: 100, after: $after) {
         pageInfo { hasNextPage endCursor }
         nodes { path viewerViewedState }
@@ -578,49 +579,50 @@ class GitHubPRProvider:
         self._conversations[number] = (head, now, out)
         return out
 
-    def _viewed_state(self, number: str) -> tuple[str, str, dict[str, str]]:
-        """Returns the pull request's node id, head and each file's `viewerViewedState`."""
+    def _viewed_state(self, number: str) -> tuple[str, str, str, dict[str, str]]:
+        """Returns the pull request's node id, head, base and each file's `viewerViewedState`."""
         owner, _, name = self.cfg.repo.partition("/")
         viewed: dict[str, str] = {}
-        pull_id, oid, after = "", "", None
+        pull_id, oid, base, after = "", "", "", None
         for _ in range(FILES_PAGES):
             argv = ["gh", "api", "graphql", "-f", f"query={FILES_QUERY}"]
             argv += ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
             if after:
                 argv += ["-f", f"after={after}"]
             pull = json.loads(run(argv, timeout=30))["data"]["repository"]["pullRequest"]
-            pull_id, oid = pull["id"], pull["headRefOid"]
+            pull_id, oid, base = pull["id"], pull["headRefOid"], pull["baseRefOid"]
             page = pull["files"]
             for node in page["nodes"]:
                 viewed[node["path"]] = node["viewerViewedState"]
             if not page["pageInfo"]["hasNextPage"]:
                 break
             after = page["pageInfo"]["endCursor"]
-        return pull_id, oid, viewed
+        return pull_id, oid, base, viewed
 
     def files(self, number: str, head: str | None, fresh: bool = False) -> dict | None:
         """Returns a pull request's changed files at `head`, with patches and Viewed state.
 
-        Cached per head, so the diff is read again only after a push. `fresh` reads the
-        Viewed state again for a cached head, keeping the patches, and keeps the cached
-        ticks when that read fails. None when GitHub did not answer, which caches nothing.
+        Cached per head. `fresh` reads the Viewed state again for a cached head, and the
+        patches too when the base moved, since that changes the diff without a push. It
+        keeps the cached files when the Viewed state cannot be read. None when GitHub did
+        not answer, which caches nothing.
         """
         cached = self._files.get(number)
         if cached is not None and head and cached["head"] == head:
             if not fresh:
                 return cached
             try:
-                _, oid, viewed = self._viewed_state(number)
+                _, oid, base, viewed = self._viewed_state(number)
             except (RuntimeError, ValueError, OSError, KeyError, TypeError):
                 return cached
-            if oid == head:
+            if oid == head and base == cached["base"]:
                 for entry in cached["files"]:
                     entry["viewed"] = viewed.get(entry["path"]) == "VIEWED"
                 return cached
         try:
             # Read before the patches: a push in between then leaves them under the old
             # head, and the next poll reads again.
-            pull_id, oid, viewed = self._viewed_state(number)
+            pull_id, oid, base, viewed = self._viewed_state(number)
             lines = run(
                 [
                     "gh",
@@ -639,6 +641,7 @@ class GitHubPRProvider:
         out = {
             "id": pull_id,
             "head": oid,
+            "base": base,
             "files": [
                 {
                     "path": str(r.get("filename") or ""),

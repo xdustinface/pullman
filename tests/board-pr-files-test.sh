@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Guard the PR view's Files changed tab: GitHub's files are read with their patches
-# and Viewed state, cached per head, and a Viewed tick goes back when GitHub refuses it.
+# and Viewed state, cached per head and base, and a Viewed tick goes back when GitHub refuses it.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -19,6 +19,7 @@ calls = []
 FAIL = False
 GONE = False
 HEAD = "abc"
+BASE = "old"
 PUSHED = None
 def fake(argv, timeout=None):
     global HEAD
@@ -40,7 +41,7 @@ def fake(argv, timeout=None):
         return json.dumps({"data": {"repository": {"pullRequest": None}}})
     after = any(a.startswith("after=") for a in argv)
     node = {"path": "logo.png", "viewerViewedState": "UNVIEWED"} if after else {"path": "src/a.rs", "viewerViewedState": "VIEWED"}
-    return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": HEAD,
+    return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": HEAD, "baseRefOid": BASE,
         "files": {"pageInfo": {"hasNextPage": not after, "endCursor": "CUR"}, "nodes": [node]}}}}})
 gh.run = fake
 
@@ -71,6 +72,13 @@ print("unmark", "unmarkFileAsViewed" in next(a for a in calls[-1] if a.startswit
 asked = len(calls)
 got = g.files("7", "abc", fresh=True)
 print("fresh", [f["viewed"] for f in got["files"]], not any("--paginate" in c for c in calls[asked:]), got is g._files["7"])
+BASE = "main"
+paginated = lambda: sum("--paginate" in c for c in calls)
+asked = paginated()
+g.files("7", "abc", fresh=True)
+moved = paginated() - asked
+g.files("7", "abc", fresh=True)
+print("retargeted", moved, paginated() - asked)
 FAIL = True
 print("stale", g.files("7", "abc", fresh=True) is g._files["7"])
 g = gh.GitHubPRProvider(Cfg())
@@ -95,13 +103,15 @@ echo "$out" | contains "^patch True None" \
 echo "$out" | contains "^head abc PR_1" && echo "$out" | contains "^paged 2 True True" \
     && pass "the Viewed state is read a page at a time with the cursor" || fail "paged: $out"
 echo "$out" | contains "^cached True" && echo "$out" | contains "^moved True" \
-    && pass "the files are read again only once the head moves" || fail "cache: $out"
+    && pass "the files are read again once the head moves" || fail "cache: $out"
 echo "$out" | contains "^mark True True True" && echo "$out" | contains "^cache \[True, True\]" \
     && pass "a tick marks the file viewed on GitHub and in the cache" || fail "mark: $out"
 echo "$out" | contains "^unmark True \[False, True\]" \
     && pass "an untick unmarks it" || fail "unmark: $out"
 echo "$out" | contains "^fresh \[True, False\] True True" \
     && pass "a fresh read takes GitHub's Viewed state again and keeps the patches" || fail "fresh: $out"
+echo "$out" | contains "^retargeted 1 1" \
+    && pass "a fresh read takes the patches again once the base moves, and only once" || fail "retargeted: $out"
 echo "$out" | contains "^stale True" \
     && pass "a fresh read GitHub does not answer keeps the cached ticks" || fail "stale: $out"
 echo "$out" | contains "^failed None 0" \
