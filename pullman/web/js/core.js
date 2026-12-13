@@ -7,6 +7,9 @@ const qs = k => new URLSearchParams(location.search).get(k);
 const el = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Turns `esc`-ed text back into what was written.
+const unesc = s => s.replace(/&(amp|lt|gt|quot|#39);/g, (e, name) =>
+  ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[name]));
 
 // The URL if it may become a link, or "". A `javascript:` link could type into
 // every session, so the scheme is read as a browser reads it.
