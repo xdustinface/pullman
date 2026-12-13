@@ -135,6 +135,7 @@ for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
 const toasts = [];
 toast = (text, undo, bad) => toasts.push([text, !!bad]);
 let viewedReply = { ok: false, status: 502, body: { error: "GitHub did not mark docs/a.md viewed: gh is down" } };
+const replies = [];
 const posts = [];
 const urls = [];
 let imgViewed = false;
@@ -150,7 +151,8 @@ fetch = async (url, opts) => {
   if (url === "/api/pr/viewed") {
     posts.push(JSON.parse(opts.body));
     await held;
-    return { ok: viewedReply.ok, status: viewedReply.status, json: async () => viewedReply.body };
+    const reply = replies.shift() || viewedReply;
+    return { ok: reply.ok, status: reply.status, json: async () => reply.body };
   }
   return { ok: false, status: 404, json: async () => ({}) };
 };
@@ -204,6 +206,21 @@ fetch = async (url, opts) => {
   showPRTab("files");
   await new Promise(done => setTimeout(done, 10));
   console.log("cleared", imgTick(), FILES_UI.fold.has("img.png"));
+  // Ticked and unticked again before GitHub answered the first.
+  const taken = { ok: true, status: 200, body: { ok: true } };
+  const down = { ok: false, status: 502, body: { error: "gh is down" } };
+  const tickTwice = async (...answers) => {
+    replies.push(...answers);
+    held = new Promise(done => { release = done; });
+    const from = posts.length;
+    const both = [setFileViewed("img.png", true), setFileViewed("img.png", false)];
+    await new Promise(done => setTimeout(done, 10));
+    const sent = posts.length - from;
+    release();
+    await Promise.all(both);
+    return [sent, posts.length - from, imgTick()].join();
+  };
+  console.log("twice", await tickTwice(down, down), await tickTwice(down, taken), await tickTwice(taken, down));
   const before = PR_FILES;
   await refreshPRFiles(pr);
   console.log("kept", PR_FILES === before);
@@ -292,6 +309,7 @@ JS
 	expect "posting false false" "a tick still being posted survives a read that starts meanwhile"
 	expect "settled true" "a read that starts after the tick settled shows GitHub's state"
 	expect "cleared false false" "a file whose tick GitHub cleared opens again"
+	expect "twice 1,2,false 1,2,false 1,2,true" "two quick ticks of a file are posted one by one, and a refusal goes back to what GitHub last accepted"
 	expect "kept true" "the files are not read again while the head stays"
 	expect "unpushed true true true" "a poll adds the unpushed commit's notice without redrawing the diffs"
 	expect "scroll 30 70" "a full redraw keeps the scroll of the diffs and of the tree"

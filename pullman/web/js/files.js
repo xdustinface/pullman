@@ -9,14 +9,15 @@ let PR_FILES = null;
 // Counts up as files reads start and Viewed ticks settle, to tell which came first.
 let FILES_CLOCK = 0;
 // The last Viewed tick on each file, by `tickKey`. `settled` is the `FILES_CLOCK` at which
-// its POST ended. A read that started before that may answer without the tick.
+// its POST ended. A read that started before that may answer without the tick. `accepted`
+// is a promise of the state GitHub holds once that POST ended.
 const VIEWED_TICKS = new Map();
 const tickKey = (number, path) => `${number} ${path}`;
 // What the reader chose in the tab. Reset when another pull request opens.
 const FILES_UI = { number: null, mode: "unified", filter: "", tree: true, fold: new Set(), shown: new Set(), active: null };
 // A file with more diff lines than this opens folded, so a big pull request stays quick.
 const FILES_BIG = 400;
-// Longer than the server gives `gh` for one page of Viewed states and the patches.
+// Longer than the server gives `gh` for one page of Viewed states and the patches, or for a tick.
 const PR_FILES_TIMEOUT_MS = 120000;
 
 const FILE_ICONS = {
@@ -344,15 +345,18 @@ function redrawFold(path) {
   if (inside && FILES_UI.fold.has(path)) scrollToFile(path);
 }
 
-/* Ticks or unticks a file on GitHub. The page changes at once and goes back if
-   GitHub refuses. */
+/* Ticks or unticks a file on GitHub. The page changes at once and goes back to the last
+   state GitHub accepted if it refuses. */
 async function setFileViewed(path, viewed) {
   // Looked up each time, since a read that ends meanwhile replaces the file objects.
   const find = () => PR_FILES && PR_FILES.files && PR_FILES.files.find(x => x.path === path);
   if (!find()) return;
   const number = PR_FILES.number;
-  const tick = { on: viewed, settled: Infinity };
-  VIEWED_TICKS.set(tickKey(number, path), tick);
+  const key = tickKey(number, path);
+  const last = VIEWED_TICKS.get(key);
+  const before = last && last.settled === Infinity ? last.accepted : find().viewed;
+  const tick = { on: viewed, settled: Infinity, accepted: null };
+  VIEWED_TICKS.set(key, tick);
   const apply = on => {
     const f = find();
     if (f) f.viewed = on;
@@ -362,21 +366,36 @@ async function setFileViewed(path, viewed) {
   };
   apply(viewed);
   if (FIXTURE) return;
-  try {
-    const res = await fetch("/api/pr/viewed", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pr: number, path, viewed }),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body.error || `GitHub refused (${res.status})`);
-  } catch (err) {
-    tick.on = !viewed;
-    if (PR_FILES && PR_FILES.number === number) apply(!viewed);
-    toast(String(err.message || err), null, true);
-  } finally {
-    tick.settled = ++FILES_CLOCK;
-  }
+  const post = async () => {
+    // Waits for the file's previous POST, since two at once can reach GitHub in either order.
+    const held = await before;
+    try {
+      const res = await fetchWithin(
+        "/api/pr/viewed",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pr: number, path, viewed }),
+        },
+        PR_FILES_TIMEOUT_MS,
+      );
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `GitHub refused (${res.status})`);
+      return viewed;
+    } catch (err) {
+      // A newer tick of this file decides what shows.
+      if (VIEWED_TICKS.get(key) === tick) {
+        tick.on = held;
+        if (PR_FILES && PR_FILES.number === number) apply(held);
+      }
+      toast(String(err.message || err), null, true);
+      return held;
+    } finally {
+      tick.settled = ++FILES_CLOCK;
+    }
+  };
+  tick.accepted = post();
+  await tick.accepted;
 }
 
 function wireFilesPane(pane) {
