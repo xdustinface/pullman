@@ -25,14 +25,15 @@ grep -qF 'pvback' "$HTML" "$PKG/web/board.css" &&
 
 if have node "the close chain cannot be driven"; then
   OUT=$(page_js - 2>&1 <<'JS'
-const views = ["panel-machine", "compose", "trashdim", "closeddim", "palette", "settings", "runner", "prview"];
+const views = ["panel-machine", "compose", "trashdim", "closeddim", "palette", "settings", "runner", "issueview", "prview"];
 const shut = () => views.forEach(id => { el(id).hidden = true; });
 const closed = [];
 closePalette = () => closed.push("palette");
 closeRunner = () => closed.push("runner");
 closePRView = () => closed.push("prview");
 closeSettings = () => closed.push("settings");
-for (const id of ["palette", "settings", "runner", "prview"]) { shut(); el(id).hidden = false; closeInnermostView(); }
+closeIssue = () => closed.push("issueview");
+for (const id of ["palette", "settings", "runner", "issueview", "prview"]) { shut(); el(id).hidden = false; closeInnermostView(); }
 shut(); el("palette").hidden = false; el("prview").hidden = false; closeInnermostView();
 console.log("closed", closed.join(" "));
 shut(); el("panel-machine").hidden = false; el("prview").hidden = false; closed.length = 0; closeInnermostView();
@@ -42,7 +43,7 @@ console.log("ctrl", shortcutIs("close", { key: "w", code: "KeyW", ctrlKey: true 
 shut(); closed.length = 0; closeInnermostView(); console.log("board", closed.length);
 JS
 )
-  printf '%s\n' "$OUT" | contains -xF "closed palette settings runner prview palette" ||
+  printf '%s\n' "$OUT" | contains -xF "closed palette settings runner issueview prview palette" ||
     fail "the close chain does not shut each view, innermost first: $OUT"
   printf '%s\n' "$OUT" | contains -xF "drawer false 1" ||
     fail "close shuts the machine drawer under the pull request view rather than the view in front of it: $OUT"

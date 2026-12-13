@@ -157,6 +157,28 @@
     <div class="runnerbody one" id="prviewbody"></div>
   </div>
 
+  <!-- The issue list's open menu. -->
+  <div class="ipop" id="issue-menu" role="menu" hidden></div>
+
+  <!-- One issue, full-cover, over a pull request when it was opened from one. -->
+  <div class="runner" id="issueview" hidden>
+    <div class="runnerbar pvbar">
+      <div class="pvid">
+        <div class="pvttl"><span class="mono" id="iv-num"></span><h3 id="iv-title"></h3></div>
+        <div class="pvmeta" id="iv-meta"></div>
+      </div>
+      <span class="sp"></span>
+      <span class="iseg" id="iv-step">
+        <button data-issue-step="-1" title="Previous issue in the list (k)" aria-label="Previous issue">↑</button>
+        <button data-issue-step="1" title="Next issue in the list (j)" aria-label="Next issue">↓</button>
+      </span>
+      <a class="rbtn" id="iv-gh" href="#" target="_blank" rel="noreferrer">GitHub&nbsp;↗</a>
+      <span class="pvacts" id="iv-acts"></span>
+      <button class="rbtn pvclose" data-issues="close" aria-label="Close" data-keytitle="close Close" title="Close (⌘W)"><span aria-hidden="true">×</span></button>
+    </div>
+    <div class="pvpane" id="iv-body"></div>
+  </div>
+
   <!-- Settings, full-cover. Each change applies at once and is kept with the board. -->
   <div class="runner" id="settings" hidden role="dialog" aria-modal="true" aria-label="Settings">
     <div class="runnerbar">
@@ -193,7 +215,10 @@
 
     <section class="mq" id="panel-mq">
       <header>
-        <h2>Merge queue</h2>
+        <div class="mtabs" role="tablist">
+          <h2><button role="tab" aria-selected="true">Merge queue</button></h2>
+          <h2><button role="tab" aria-selected="false" data-issues="show">Issues<span class="mono" data-issue-count></span></button></h2>
+        </div>
         <span class="sum" id="mq-sum"></span>
         <span class="sp"></span>
         <input class="logfilter" id="mqq" placeholder="Search…" autocomplete="off">
@@ -214,6 +239,31 @@
         <div class="bucket active"><h3><span id="h-active">In progress</span><span class="c" id="c-active"></span></h3><div class="list" id="b-active"></div></div>
         <div class="bucket stale"><h3>Stale<span class="c" id="c-stale"></span></h3><div class="list" id="b-stale"></div></div>
       </div>
+    </section>
+
+    <!-- The repo's issues, in the merge queue's place. -->
+    <section class="mq issues" id="panel-issues" hidden>
+      <header>
+        <div class="mtabs" role="tablist">
+          <h2><button role="tab" aria-selected="false" data-issues="queue">Merge queue</button></h2>
+          <h2><button role="tab" aria-selected="true">Issues<span class="mono" data-issue-count></span></button></h2>
+        </div>
+        <span class="sum" id="issue-sum"></span>
+        <span class="sp"></span>
+        <a class="rbtn tiny" id="issue-new" target="_blank" rel="noreferrer">New issue&nbsp;↗</a>
+        <button class="rbtn tiny" data-issues="refresh" title="Read every issue from GitHub again">Refresh</button>
+      </header>
+      <div class="itop">
+        <div class="ibar">
+          <span class="iseg" id="issue-state"></span>
+          <input class="logfilter" id="iq" placeholder="Search issues…" title="Search by number, title or label (/)" autocomplete="off">
+          <span class="ibtns" id="issue-filters"></span>
+          <span class="sp"></span>
+          <span class="ibtns" id="issue-order"></span>
+        </div>
+        <div class="iact" id="issue-active" hidden></div>
+      </div>
+      <div class="ilist" id="issue-list"></div>
     </section>
 
     <!-- Work in flight before it has a pull request. -->
@@ -278,6 +328,7 @@
 <script src="js/files.js"></script>
 <script src="js/review.js"></script>
 <script src="js/people.js"></script>
+<script src="js/issues.js"></script>
 <script src="js/settings.js"></script>
 <script src="js/terminal.js"></script>
 <script src="js/agent.js"></script>

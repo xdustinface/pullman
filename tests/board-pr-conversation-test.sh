@@ -484,7 +484,7 @@ const ok = (ticks, digest) => () => ({ ok: true, json: async () => ({ text: { id
     node.setAttribute(attr, "https://x.test/i?jwt=a");
     return node;
   });
-  document.querySelectorAll = sel => signed.filter(n => ["src", "href"].some(a => sel === `#prviewbody [data-body] [${a}*="jwt="]` && n.hasAttribute(a)));
+  document.querySelectorAll = sel => signed.filter(n => ["src", "href"].some(a => sel === `[data-body] [${a}*="jwt="]` && n.hasAttribute(a)));
   answer = conv("", "d0", "b");
   await refreshConversation("412", null, true);
   console.log("same read", draws - was);

@@ -44,6 +44,7 @@ from .providers.accounts import AccountsProvider
 from .providers.appruns import AppRunProvider
 from .providers.exec_provider import ExecProvider
 from .providers.github import GitHubPRProvider, to_pull_request
+from .providers.issues import IssueProvider
 from .providers.leases import LeasePoolProvider
 from .providers.processes import (
     ACTIVE,
@@ -113,6 +114,7 @@ class Board:
             else None
         )
         self.github = GitHubPRProvider(cfg.github) if cfg.github else None
+        self.issues = IssueProvider(cfg.github.repo) if cfg.github else None
         # When the probe last saw GitHub hold news the open list lacks.
         self._github_news = 0.0
         # `[review]` needs `[github]`, which config refuses to load without.

@@ -391,7 +391,8 @@ function layoutDeck() {
   const machine = feature("machine"), queue = feature("github");
   el("machinesum").hidden = !machine;
   if (!machine) showMachine(false);
-  el("panel-mq").hidden = !queue;
+  el("panel-mq").hidden = !queue || ISSUES_ON;
+  el("panel-issues").hidden = !queue || !ISSUES_ON;
   el("deckmain").classList.toggle("no-mq", !queue);
 }
 

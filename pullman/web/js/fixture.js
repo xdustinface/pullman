@@ -672,6 +672,8 @@ function makeFixture(calm) {
       412: { issues: [{ number: "398", url: "https://github.com/acme/rocket/issues/398", title: "Search returns every match in one response" }] },
     },
     // What `/api/pr-conversation` would answer, with every kind of timeline entry an open pull request can show.
+    issues: fixtureIssues(ago),
+    issue_details: fixtureIssueDetails(ago),
     pr_conversation: {
       412: {
         author: "dev", bot: false, created: ago(h(6)),
@@ -1004,6 +1006,71 @@ function makeFlowFixture(turn, item, started, at, done) {
       find("2.6", 2, "rejected", "The injected clock is never advanced in release builds", headers, 64, ["Sonnet"], "`Clock::now` looks like it returns a fixed value.",
         "The fixed clock is behind `#[cfg(test)]`. Release builds use `Instant::now`."),
     ],
+  };
+}
+
+const FIXTURE_LABELS = { bug: "d73a4a", enhancement: "4fb3bf", epic: "8b63d9", docs: "3b82d0", "priority: high": "e0792a", "priority: low": "8a94a6" };
+
+/* What `/api/issues` would answer. The closed ones stand for its `state=closed` page. */
+function fixtureIssues(ago) {
+  const H = 3600, D = 86400;
+  const epics = { 394: "epic: searchable archive for every account", 350: "epic: every record scoped to a tenant" };
+  const pulls = { 412: "feat(api): paginate the search endpoint", 415: "feat(web): invoice export — part 2, CSV rows" };
+  const row = ([number, title, labels, milestone, comments, updated, created, extra = {}]) => ({
+    number, title, url: `https://github.com/acme/rocket/issues/${number}`, state: extra.state || "issue_open",
+    author: extra.author || "dev", bot: false, created: ago(created), updated: ago(updated), closed: extra.state ? ago(updated) : null,
+    labels: labels.map(name => ({ name, color: FIXTURE_LABELS[name] })), milestone, comments, parts: extra.parts || null,
+    parent: extra.parent ? { number: extra.parent, title: epics[extra.parent] } : null,
+    pull: extra.pull ? { number: extra.pull, title: pulls[extra.pull], url: `https://github.com/acme/rocket/pull/${extra.pull}`, state: "open" } : null,
+  });
+  const issues = [
+    [394, epics[394], ["epic", "priority: high"], "v2.3", 9, 2 * H, 61 * D, { parts: [2, 5] }],
+    [398, "feat(api): search returns every match in one response", ["enhancement", "priority: high"], "v2.3", 2, 3 * H, 24 * D, { parent: 394, pull: 412, author: "ana" }],
+    [400, "fix(api): rate limiter counts a retried request twice", ["bug"], null, 1, 11 * H, 14 * H],
+    [399, "fix: review follow-ups from #409", [], null, 0, 20 * H, 20 * H],
+    [397, "feat(core): tenant-scoped audit log", ["enhancement"], "v2.4", 7, 1 * D, 52 * D, { parent: 350 }],
+    [396, "feat(web): invoices can leave as a CSV file", ["enhancement"], "v2.3", 3, 2 * D, 19 * D, { pull: 415 }],
+    [395, "fix(android): list jumps to the top after a sync", ["bug"], null, 2, 3 * D, 15 * D, { author: "ben" }],
+    [393, "refactor(web): settings forms share one save handler", [], null, 0, 5 * D, 7 * D],
+    [389, "test(api): pagination past the last page", [], null, 0, 6 * D, 9 * D, { parent: 394 }],
+    [386, "feat(web): let the invoice PDF follow dark mode", ["enhancement"], null, 2, 10 * D, 33 * D],
+    [383, "fix(core): archive job keeps a database lock while uploading", ["bug", "priority: high"], "v2.3", 8, 11 * D, 28 * D],
+    [380, "feat(ios): widget for unpaid invoices", ["enhancement"], "v2.4", 5, 13 * D, 70 * D, { author: "ana" }],
+    [368, "fix(web): table header overlaps the filter row in Safari", ["bug"], null, 1, 21 * D, 25 * D],
+    [365, "chore(infra): pin the CI image by digest", [], null, 0, 23 * D, 23 * D],
+    [359, "docs: write down how a release is cut", ["docs"], null, 0, 30 * D, 30 * D],
+    [350, epics[350], ["epic"], "v2.4", 12, 46 * D, 120 * D, { parts: [4, 9] }],
+    [336, "fix(ios): haptics fire twice on delete", ["bug", "priority: low"], null, 0, 66 * D, 66 * D],
+    [314, "Desktop: tooltip flickers at the edge of the window", ["bug", "priority: low"], null, 0, 104 * D, 104 * D, { author: "ben" }],
+  ].map(row);
+  const closed_issues = [
+    [392, "fix(core): migration lint reads the wrong trunk", ["bug"], null, 2, 4 * H, 2 * D, { state: "issue_completed" }],
+    [390, "feat(web): sidebar keeps its width", ["enhancement"], "v2.3", 1, 2 * D, 20 * D, { state: "issue_completed" }],
+    [361, "feat(web): export to the old spreadsheet format", ["enhancement"], null, 4, 9 * D, 40 * D, { state: "issue_skipped" }],
+  ].map(row);
+  return { issues, closed_issues, total: issues.length, closed: closed_issues.length };
+}
+
+/* What `/api/issue` would add to the row, for the one issue with a whole conversation. */
+function fixtureIssueDetails(ago) {
+  const H = 3600, D = 86400;
+  const ref = (number, title, state, kind = "issues") => ({ number, title, state, url: `https://github.com/acme/rocket/${kind}/${number}` });
+  return {
+    398: {
+      description: { body: "`GET /v1/search` builds the whole result set before it answers. An account with 40,000 invoices waits eleven seconds, and the phone apps give up after ten.\n\n"
+        + "## What to do\n\n- Agree on the shape of the cursor\n- Add a `cursor` and a `limit`, 50 rows by default\n- Keep the old shape while a client sends neither\n\n"
+        + "## Done when\n\nA search on the largest test account answers its first page in under 200 ms.\n\n```\nGET /v1/search?q=rail&limit=50\n{ \"rows\": [ … ], \"next\": \"eyJpZCI6…\" }\n```" },
+      parent: ref(394, "epic: searchable archive for every account", "issue_open"),
+      children: [], pulls: [ref(412, "feat(api): paginate the search endpoint", "open", "pull")],
+      timeline: [
+        { kind: "labels", author: "ana", at: ago(24 * D), added: [{ name: "enhancement", color: FIXTURE_LABELS.enhancement }], removed: [] },
+        { kind: "milestone", author: "dev", at: ago(22 * D), title: "v2.3", on: true },
+        { kind: "comment", author: "ben", at: ago(15 * D), body: "The Android app hits this too. Its timeout is eight seconds, so it fails on smaller accounts." },
+        { kind: "renamed", author: "dev", at: ago(14 * D), before: "feat(api): search is slow", after: "feat(api): search returns every match in one response" },
+        { kind: "mentioned", author: "dev", at: ago(2 * D), closes: true, ref: ref(412, "feat(api): paginate the search endpoint", "open", "pull") },
+        { kind: "comment", author: "dev", at: ago(3 * H), body: "The cursor stays readable in the first version. #389 covers the page past the end." },
+      ],
+    },
   };
 }
 

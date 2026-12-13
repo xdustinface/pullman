@@ -1,0 +1,572 @@
+"use strict";
+
+// ---------------------------------------------------------------------------
+// Issues: the repo's issues in the merge queue's place, and one issue full-cover
+// ---------------------------------------------------------------------------
+// Whether the Issues tab shows in the merge queue's place.
+let ISSUES_ON = false;
+/* The open issues as the board last sent them. `version` names that answer, and the board
+   leaves the rows out while it still holds the same one. */
+let ISSUES = { rows: [], version: "", total: 0, closed: 0, reading: false, complete: false, error: null, at: 0, busy: false };
+// Closed issues, a page at a time. `seq` drops the answer to a read that was replaced.
+let ISSUES_CLOSED = { rows: [], next: null, state: "idle", error: null, seq: 0 };
+const ISSUES_EVERY_MS = 30000;
+// Out of sight, only the count on the tab is kept.
+const ISSUES_HIDDEN_MS = 300000;
+// While the board still reads from GitHub, which shows each page as it lands.
+const ISSUES_READING_MS = 1000;
+const ISSUES_TIMEOUT_MS = 40000;
+
+const ISSUE_VIEW_KEY = "board.issues";
+const issueKept = (() => {
+  try { return JSON.parse(localStorage.getItem(ISSUE_VIEW_KEY)) || {}; } catch { return {}; }
+})();
+// What the list shows. A set per dimension of `ISSUE_DIMS`, empty for no filter.
+const ISSUE_SHOW = {
+  state: "open", age: "", sort: issueKept.sort || "updated", group: issueKept.group || "",
+  stand: new Set(), type: new Set(), area: new Set(), prio: new Set(), label: new Set(), milestone: new Set(),
+};
+// The groups the reader folded, by name.
+const ISSUE_FOLDED = new Set();
+// The row the keyboard is on, and the issue open in the view, by number.
+let ISSUE_AT = null;
+let ISSUE_OPEN = null;
+// The view hash the issue was opened over, put back when it closes.
+let ISSUE_UNDER = "";
+// Each opened issue as last read, by number.
+const ISSUE_READS = new Map();
+
+// The types a title's `type(area): ` prefix may name. Any other word there is an area.
+const ISSUE_TYPES = new Set(["build", "bug", "chore", "ci", "design", "docs", "epic", "feat", "feature", "fix",
+  "perf", "refactor", "research", "revert", "security", "style", "test"]);
+const ISSUE_PREFIX = /^([A-Za-z]{2,16})(?:\(([^)]{1,60})\))?!?:\s+(?=\S)/;
+const ISSUE_PRIORITY = /^(?:priority\s*[:/-]\s*(.+)|(p[0-4]))$/i;
+const ISSUE_PRIORITY_RANK = { critical: 0, urgent: 0, highest: 0, p0: 0, high: 1, p1: 1, medium: 2, normal: 2, p2: 2,
+  low: 4, p3: 4, lowest: 5, p4: 5 };
+const ISSUE_DAY = 86400;
+
+/* What a title's prefix says, as `{type, areas, prefix, text}`. Most issues carry their type
+   and area there rather than in a label. */
+function issueTitle(title) {
+  const m = ISSUE_PREFIX.exec(title);
+  if (!m) return { type: "", areas: [], prefix: "", text: title };
+  const word = m[1].toLowerCase(), known = ISSUE_TYPES.has(word);
+  const areas = (m[2] || "").toLowerCase().split(/[,/\s]+/).filter(Boolean);
+  return { type: known ? word : "", areas: known ? areas : [word, ...areas], prefix: m[0], text: title.slice(m[0].length) };
+}
+
+// A row with what its title says, read once per row.
+const issueRow = row => ({ ...row, ...issueTitle(row.title) });
+
+const issueOpenState = i => i.state === "issue_open";
+const issueStand = i => (i.pull ? "pull" : "free");
+const ISSUE_STANDS = { free: "Not started", pull: "Has a pull request" };
+function issuePriority(i) {
+  for (const l of i.labels) {
+    const m = ISSUE_PRIORITY.exec(l.name);
+    if (m) return (m[1] || m[2]).toLowerCase();
+  }
+  return "";
+}
+
+// Each filter: its name, the values an issue has in it, and the word for having none.
+const ISSUE_DIMS = {
+  stand: ["Where it stands", i => [issueStand(i)], ""],
+  type: ["Type", i => [i.type], "No type"],
+  area: ["Area", i => (i.areas.length ? i.areas : [""]), "No area"],
+  prio: ["Priority", i => [issuePriority(i)], "No priority"],
+  label: ["Label", i => {
+    const names = i.labels.map(l => l.name).filter(n => !ISSUE_PRIORITY.test(n));
+    return names.length ? names : [""];
+  }, "No label"],
+  milestone: ["Milestone", i => [i.milestone || ""], "No milestone"],
+};
+const issueValue = (dim, value) => (dim === "stand" ? ISSUE_STANDS[value] : value) || ISSUE_DIMS[dim][2];
+const ISSUE_AGES = {
+  today: ["New in the last day", i => now() - i.created < ISSUE_DAY],
+  week: ["Changed this week", i => now() - i.updated < 7 * ISSUE_DAY],
+  quiet: ["Quiet for 60 days", i => now() - i.updated > 60 * ISSUE_DAY],
+};
+const issueRank = i => ISSUE_PRIORITY_RANK[issuePriority(i)] ?? 3;
+const ISSUE_SORTS = {
+  updated: ["Recently changed", (a, b) => b.updated - a.updated],
+  created: ["Newest", (a, b) => b.number - a.number],
+  oldest: ["Oldest", (a, b) => a.number - b.number],
+  priority: ["Priority", (a, b) => issueRank(a) - issueRank(b) || b.updated - a.updated],
+  comments: ["Most discussed", (a, b) => b.comments - a.comments || b.updated - a.updated],
+};
+// How the list can be split, and the group each issue belongs to.
+const ISSUE_GROUPS = {
+  "": ["No groups", null],
+  area: ["Area", i => i.areas.join(", ") || "No area"],
+  type: ["Type", i => i.type || "No type"],
+  priority: ["Priority", i => issuePriority(i) || "No priority"],
+  milestone: ["Milestone", i => i.milestone || "No milestone"],
+  stand: ["Where it stands", i => ISSUE_STANDS[issueStand(i)]],
+  parent: ["Parent issue", i => (i.parent ? `#${i.parent.number} ${i.parent.title}`
+    : i.parts ? `#${i.number} ${i.title}` : "No parent issue")],
+};
+
+const issueRows = () => (ISSUE_SHOW.state === "closed" ? ISSUES_CLOSED.rows : ISSUES.rows);
+const issueByNumber = number => ISSUES.rows.concat(ISSUES_CLOSED.rows).find(i => String(i.number) === String(number)) || null;
+
+/* Whether `number` is known to be an issue of this repo rather than a pull request. */
+function isIssue(number) {
+  return !!issueByNumber(number) || ISSUE_READS.has(String(number))
+    || /^issue_/.test((REFS.get(`${refBoardRepo()}#${number}`.toLowerCase()) || {}).state || "");
+}
+
+/* Whether the filters let `i` through. `skip` leaves one out, for the counts in its own menu. */
+function issuePasses(i, skip) {
+  const words = (el("iq").value || "").toLowerCase().split(/\s+/).filter(Boolean);
+  const text = words.length ? `#${i.number} ${i.title} ${i.labels.map(l => l.name).join(" ")}`.toLowerCase() : "";
+  return words.every(w => text.includes(w))
+    && (skip === "age" || !ISSUE_SHOW.age || ISSUE_AGES[ISSUE_SHOW.age][1](i))
+    && Object.keys(ISSUE_DIMS).every(d => d === skip || !ISSUE_SHOW[d].size || ISSUE_DIMS[d][1](i).some(v => ISSUE_SHOW[d].has(v)));
+}
+
+/* The issues the list shows, in its order, group by group. A folded group's are left out
+   with `unfolded`, as the keyboard cannot reach them. */
+function issueGroups(unfolded) {
+  const list = issueRows().filter(i => issuePasses(i)).sort(ISSUE_SORTS[ISSUE_SHOW.sort] ? ISSUE_SORTS[ISSUE_SHOW.sort][1] : undefined);
+  const groupOf = (ISSUE_GROUPS[ISSUE_SHOW.group] || [])[1];
+  if (!groupOf) return [["", list]];
+  const groups = new Map();
+  for (const i of list) {
+    const name = groupOf(i);
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(i);
+  }
+  // The largest first, and what has none last.
+  return [...groups].filter(([name]) => !unfolded || !ISSUE_FOLDED.has(name))
+    .sort((a, b) => /^No /.test(a[0]) - /^No /.test(b[0]) || b[1].length - a[1].length);
+}
+const issuesShown = () => issueGroups(true).flatMap(([, rows]) => rows);
+
+/* How many issues each value of `dim` would show, the most first and "none" last. */
+function issueCounts(dim) {
+  const counts = new Map([...ISSUE_SHOW[dim]].map(v => [v, 0]));
+  for (const i of issueRows()) {
+    if (issuePasses(i, dim)) for (const v of ISSUE_DIMS[dim][1](i)) counts.set(v, (counts.get(v) || 0) + 1);
+  }
+  return [...counts].sort((a, b) => !a[0] - !b[0] || b[1] - a[1]);
+}
+
+/* --- drawing the list --------------------------------------------------- */
+
+const issueLabel = l => `<span class="ilab"><i${/^[0-9a-f]{6}$/i.test(l.color) ? ` style="background:#${l.color}"` : ""}></i>${esc(l.name)}</span>`;
+const issueAge = at => fmtShort(Math.max(0, now() - at));
+const issueParts = i => (i.parts ? `<span class="iparts" title="${i.parts[0]} of ${i.parts[1]} parts done"><i style="width:${Math.round(100 * i.parts[0] / i.parts[1])}%"></i></span>`
+  + `<span class="mono t-faint">${i.parts[0]}/${i.parts[1]}</span>` : "");
+// The pull request that closes an issue. `openMention` opens one the board holds.
+const issuePull = (p, cls, inner) => extLink(p.url, `class="${cls}" data-mention="${esc(p.number)}" title="${esc(p.title)}"`, inner);
+
+const issueRowHTML = i => `<div class="irow ${issueStand(i)}${String(i.number) === String(ISSUE_AT) ? " at" : ""}" data-issue="${i.number}">
+  ${refIcon(i.state)}<span class="mono inum">#${i.number}</span>
+  <span class="ittl" title="${esc(i.title)}"><span class="ipre">${esc(i.prefix)}</span>${esc(i.text)}</span>${issueParts(i)}
+  <span class="ilabs">${i.labels.map(issueLabel).join("")}</span>
+  ${i.pull ? issuePull(i.pull, "chip ipull", `${refIcon(i.pull.state)}#${esc(i.pull.number)}`) : ""}${i.milestone ? `<span class="ims">${esc(i.milestone)}</span>` : ""}
+  <span class="icm"${i.comments ? ` title="${i.comments} comment${i.comments === 1 ? "" : "s"}"` : ""}>${i.comments ? pvIcon(PV_GLYPH.comment) + i.comments : ""}</span>
+  <span class="iago mono" title="${i.closed ? "Closed" : "Last changed"}">${issueAge(i.closed || i.updated)}</span></div>`;
+
+function issueListHTML() {
+  const closed = ISSUE_SHOW.state === "closed";
+  const read = closed ? ISSUES_CLOSED : ISSUES;
+  const error = read.error ? `<div class="note"><b>The issues could not be read.</b> ${esc(read.error)}
+    <button class="rbtn tiny" data-issues="${closed ? "more" : "refresh"}">Try again</button></div>` : "";
+  const reading = closed ? read.state === "loading" : !read.complete && !read.error;
+  const rows = issueGroups().map(([name, list]) => {
+    if (!name) return list.map(issueRowHTML).join("");
+    const shut = ISSUE_FOLDED.has(name);
+    return `<button class="igrp" data-issue-fold="${esc(name)}" aria-expanded="${!shut}"><span class="icar">${shut ? "▸" : "▾"}</span>${esc(name)}<span class="mono">${list.length}</span></button>`
+      + (shut ? "" : list.map(issueRowHTML).join(""));
+  }).join("");
+  const none = reading ? `<div class="empty">Reading the issues from GitHub…</div>`
+    : read.error ? ""
+    : read.rows.length ? `<div class="empty">No issue matches. <button class="pvlink" data-issues="clear">Clear the search and filters</button></div>`
+    : `<div class="empty">This repo has no ${closed ? "closed" : "open"} issues.</div>`;
+  const more = closed && read.next && read.state !== "loading"
+    ? `<button class="rbtn closedmore" data-issues="more">Load more</button><div class="empty">The search and filters look at the ${read.rows.length} read so far.</div>` : "";
+  return error + (rows || none) + more;
+}
+
+const issueMenuButton = (menu, text, on) =>
+  `<button class="rbtn tiny${on ? " on" : ""}" data-issue-menu="${menu}" aria-haspopup="true">${esc(text)} <span class="icar">▾</span></button>`;
+
+function issueSummary() {
+  if (!ISSUES.complete) return ISSUES.error ? "" : `reading ${ISSUES.rows.length} of ${ISSUES.total || "…"}`;
+  const free = ISSUES.rows.filter(i => issueStand(i) === "free").length;
+  const fresh = ISSUES.rows.filter(ISSUE_AGES.today[1]).length;
+  return `${ISSUES.rows.length} open, ${free} not started${fresh ? `, ${fresh} new today` : ""}`;
+}
+
+/* Writes `html` into `host` unless it is there already, so a read that changed nothing keeps
+   the reader's selection and hover. */
+function issueWrite(host, html) {
+  if (host.dataset.html === html) return;
+  host.dataset.html = html;
+  host.innerHTML = html;
+}
+
+function renderIssues() {
+  const open = ISSUES.complete ? String(ISSUES.rows.length) : ISSUES.total ? String(ISSUES.total) : "";
+  document.querySelectorAll("[data-issue-count]").forEach(n => { n.textContent = open; });
+  if (!ISSUES_ON) return;
+  const repo = refBoardRepo();
+  el("issue-new").href = `https://github.com/${repo}/issues/new`;
+  el("issue-sum").textContent = issueSummary();
+  issueWrite(el("issue-state"), [["open", "Open", open], ["closed", "Closed", ISSUES.closed || ""]].map(([s, name, n]) =>
+    `<button data-issue-state="${s}" aria-pressed="${ISSUE_SHOW.state === s}">${name} <span class="mono">${n}</span></button>`).join(""));
+  // A filter nothing in the repo uses, such as milestones, gets no button.
+  const dims = Object.keys(ISSUE_DIMS).filter(d => (d === "stand" ? ISSUE_SHOW.state === "open"
+    : ISSUE_SHOW[d].size || issueRows().some(i => ISSUE_DIMS[d][1](i).some(Boolean))));
+  issueWrite(el("issue-filters"), dims.map(d => issueMenuButton(d, ISSUE_DIMS[d][0], ISSUE_SHOW[d].size)).join("")
+    + issueMenuButton("age", "Age", ISSUE_SHOW.age));
+  issueWrite(el("issue-order"), issueMenuButton("group", ISSUE_SHOW.group ? `By ${ISSUE_GROUPS[ISSUE_SHOW.group][0].toLowerCase()}` : "Group", ISSUE_SHOW.group)
+    + issueMenuButton("sort", (ISSUE_SORTS[ISSUE_SHOW.sort] || ISSUE_SORTS.updated)[0]));
+  const on = Object.keys(ISSUE_DIMS).flatMap(d => [...ISSUE_SHOW[d]].map(v => [d, v, issueValue(d, v)]));
+  if (ISSUE_SHOW.age) on.push(["age", "", ISSUE_AGES[ISSUE_SHOW.age][0]]);
+  el("issue-active").hidden = !on.length;
+  issueWrite(el("issue-active"), on.map(([d, v, text]) =>
+    `<button class="chip accent" data-issue-drop="${d}" data-value="${esc(v)}" title="Take this filter off">${esc(text)} ×</button>`).join("")
+    + `<button class="pvlink" data-issues="clear">Clear</button>`);
+  issueWrite(el("issue-list"), issueListHTML());
+}
+
+/* --- reading the list --------------------------------------------------- */
+
+async function loadIssues(fresh = false) {
+  if (ISSUES.busy) return;
+  ISSUES.busy = true;
+  try {
+    let body;
+    if (FIXTURE) body = { ...FIXTURE_STATE.issues, version: "1", reading: false, complete: true, error: null };
+    else {
+      const res = await fetchWithin(`/api/issues?have=${ISSUES.version}${fresh ? "&fresh=1" : ""}`, { cache: "no-store" }, ISSUES_TIMEOUT_MS);
+      body = await res.json().catch(() => ({}));
+      // The page is read from disk, so it can be newer than the board process behind it.
+      if (res.status === 404) throw new Error("The running board is older than this page. Restart the board to read issues.");
+      if (!res.ok) throw new Error(body.error || `The board answered ${res.status}.`);
+    }
+    const { issues, version, total, closed, reading, complete, error } = body;
+    Object.assign(ISSUES, { version, total, closed, reading, complete, error });
+    if (issues) ISSUES.rows = issues.map(issueRow);
+  } catch (err) {
+    Object.assign(ISSUES, { reading: false, error: String(err.message || err) });
+  }
+  ISSUES.busy = false;
+  ISSUES.at = Date.now();
+  renderIssues();
+  if (ISSUE_OPEN) renderIssueBar();
+}
+
+async function loadClosedIssues(fresh) {
+  if (fresh) ISSUES_CLOSED = { rows: [], next: null, state: "idle", error: null, seq: ISSUES_CLOSED.seq + 1 };
+  if (ISSUES_CLOSED.state === "loading") return;
+  const read = ISSUES_CLOSED;
+  Object.assign(read, { state: "loading", error: null });
+  renderIssues();
+  try {
+    let body;
+    if (FIXTURE) body = { issues: FIXTURE_STATE.issues.closed_issues, next: null };
+    else {
+      const after = read.next ? `&after=${encodeURIComponent(read.next)}` : "";
+      const res = await fetchWithin(`/api/issues?state=closed${after}`, { cache: "no-store" }, ISSUES_TIMEOUT_MS);
+      body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `The board answered ${res.status}.`);
+    }
+    // One touched between two pages moves up the order and would come twice.
+    const seen = new Set(read.rows.map(i => i.number));
+    read.rows = read.rows.concat(body.issues.filter(i => !seen.has(i.number)).map(issueRow));
+    read.next = body.next;
+  } catch (err) {
+    read.error = String(err.message || err);
+  }
+  read.state = "done";
+  if (read === ISSUES_CLOSED) renderIssues();
+}
+
+/* Reads what is on screen again once it is old. Called every second. */
+function refreshIssues() {
+  if (document.hidden || (FIXTURE && ISSUES.at)) return;
+  if (ISSUE_OPEN) readIssue(ISSUE_OPEN);
+  if (!feature("github")) return;
+  const every = !ISSUES_ON ? ISSUES_HIDDEN_MS : ISSUES.reading ? ISSUES_READING_MS : ISSUES_EVERY_MS;
+  if (Date.now() - ISSUES.at >= every) loadIssues();
+}
+
+/* Shows the issues in the merge queue's place, or the merge queue again. */
+function showIssues(on) {
+  ISSUES_ON = on;
+  closeIssueMenu();
+  setViewHash("");
+  layoutDeck();
+  renderIssues();
+  if (on && (!ISSUES.at || Date.now() - ISSUES.at >= ISSUES_EVERY_MS)) loadIssues();
+}
+
+/* --- menus -------------------------------------------------------------- */
+
+// The open menu's name, or null.
+let ISSUE_MENU = null;
+
+function closeIssueMenu() {
+  if (!ISSUE_MENU) return false;
+  ISSUE_MENU = null;
+  el("issue-menu").hidden = true;
+  return true;
+}
+
+function issueMenuHTML(menu) {
+  const item = (value, html, count, on) => `<button role="menuitemcheckbox" aria-checked="${!!on}" data-issue-pick="${esc(value)}">`
+    + `<span class="tick">${on ? "✓" : ""}</span><span>${html}</span>${count == null ? "" : `<span class="mono">${count}</span>`}</button>`;
+  if (menu === "sort") return Object.entries(ISSUE_SORTS).map(([v, [name]]) => item(v, name, null, ISSUE_SHOW.sort === v)).join("");
+  if (menu === "group") return Object.entries(ISSUE_GROUPS).map(([v, [name]]) => item(v, name, null, ISSUE_SHOW.group === v)).join("");
+  if (menu === "age") {
+    return Object.entries(ISSUE_AGES).map(([v, [name, test]]) =>
+      item(v, name, issueRows().filter(i => issuePasses(i, "age") && test(i)).length, ISSUE_SHOW.age === v)).join("");
+  }
+  const labels = new Map(menu === "label" ? issueRows().flatMap(i => i.labels.map(l => [l.name, l])) : []);
+  return issueCounts(menu).map(([v, n]) =>
+    item(v, labels.has(v) ? issueLabel(labels.get(v)) : esc(issueValue(menu, v)), n, ISSUE_SHOW[menu].has(v))).join("");
+}
+
+function openIssueMenu(button) {
+  const menu = button.dataset.issueMenu;
+  if (ISSUE_MENU === menu) { closeIssueMenu(); return; }
+  ISSUE_MENU = menu;
+  const pop = el("issue-menu");
+  pop.innerHTML = issueMenuHTML(menu);
+  pop.hidden = false;
+  const at = button.getBoundingClientRect(), size = pop.getBoundingClientRect();
+  pop.style.top = `${Math.max(8, Math.min(at.bottom + 5, innerHeight - size.height - 8))}px`;
+  pop.style.left = `${Math.max(8, Math.min(at.left, innerWidth - size.width - 8))}px`;
+}
+
+/* Applies a menu's pick. A filter's menu stays open, to tick several values. */
+function pickIssueMenu(value) {
+  const menu = ISSUE_MENU;
+  if (menu === "sort" || menu === "group") {
+    ISSUE_SHOW[menu] = value;
+    try { localStorage.setItem(ISSUE_VIEW_KEY, JSON.stringify({ sort: ISSUE_SHOW.sort, group: ISSUE_SHOW.group })); } catch { /* storage may be blocked */ }
+    closeIssueMenu();
+  } else if (menu === "age") {
+    ISSUE_SHOW.age = ISSUE_SHOW.age === value ? "" : value;
+    closeIssueMenu();
+  } else if (!ISSUE_SHOW[menu].delete(value)) ISSUE_SHOW[menu].add(value);
+  if (ISSUE_MENU) el("issue-menu").innerHTML = issueMenuHTML(menu);
+  renderIssues();
+}
+
+function clearIssueFilters() {
+  for (const dim of Object.keys(ISSUE_DIMS)) ISSUE_SHOW[dim].clear();
+  ISSUE_SHOW.age = "";
+  el("iq").value = "";
+}
+
+/* --- one issue ---------------------------------------------------------- */
+
+function openIssue(number) {
+  if (el("issueview").hidden) ISSUE_UNDER = location.hash.replace(/^#/, "");
+  ISSUE_OPEN = String(number);
+  ISSUE_AT = ISSUE_OPEN;
+  closeIssueMenu();
+  setViewHash(`issue=${ISSUE_OPEN}`);
+  el("issueview").hidden = false;
+  el("iv-body").scrollTop = 0;
+  drawIssue();
+  renderIssues();
+  readIssue(ISSUE_OPEN);
+}
+
+function closeIssue() {
+  if (!ISSUE_OPEN) return;
+  ISSUE_OPEN = null;
+  el("issueview").hidden = true;
+  setViewHash(/^issue/.test(ISSUE_UNDER) ? "" : ISSUE_UNDER);
+}
+
+/* Reads one issue when it was never read or the last read is a minute old. */
+async function readIssue(number) {
+  const held = ISSUE_READS.get(number);
+  if (held && (held.busy || Date.now() - held.at < PR_CONV_EVERY_MS)) return;
+  const entry = { at: Date.now(), busy: true, data: held ? held.data : null, error: null };
+  ISSUE_READS.set(number, entry);
+  try {
+    if (FIXTURE) {
+      const row = issueByNumber(number) || {};
+      entry.data = { ...row, description: { body: "" }, timeline: [], children: [], pulls: [], ...FIXTURE_STATE.issue_details[number] };
+    } else {
+      const res = await fetchWithin(`/api/issue?number=${number}`, { cache: "no-store" }, ISSUES_TIMEOUT_MS);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `status ${res.status}`);
+      entry.data = body;
+    }
+  } catch (err) {
+    entry.error = `The issue could not be read: ${String(err.message || err)}.`;
+  }
+  entry.busy = false;
+  entry.at = Date.now();
+  const data = entry.data || {};
+  for (const [who, url] of Object.entries(data.avatars || {})) PR_AVATARS.set(who, url);
+  // Known here already, so each link has its icon and opens in the board at once.
+  for (const ref of [data.parent, ...(data.children || []), ...(data.pulls || []), ...(data.timeline || []).map(e => e.ref)]) {
+    const at = ref && REF_HREF.exec(ref.url);
+    if (at) REFS.set(refKey({ owner: at[1], repo: at[2], number: at[3] }), { state: ref.state, at: Date.now() });
+  }
+  if (ISSUE_OPEN !== number) return;
+  // A redraw drops any selected text, so one that changes nothing is skipped.
+  if (held && held.data && !held.error && !entry.error && convKey(held.data) === convKey(entry.data)) renewSignatures(entry.data);
+  else drawIssue();
+}
+
+const issueLink = ref => markRefs(extLink(ref.url, `class="pvlink"`, `<span class="mono">#${esc(ref.number)}</span> ${esc(ref.title)}`));
+
+function issueTimelineItem(e) {
+  const line = (glyph, html, tone) => pvEvent(glyph, `${pvWho(e)} ${html} ${pvAgo(e.at)}`, tone);
+  if (e.kind === "labels") {
+    const words = [["added", e.added], ["removed", e.removed]].filter(([, l]) => l.length)
+      .map(([word, l]) => `${word} ${l.map(issueLabel).join(" ")}`).join(" and ");
+    return line("tag", words);
+  }
+  if (e.kind === "milestone") return line("flag", `${e.on ? "added this to" : "took this off"} the <b>${esc(e.title)}</b> milestone`);
+  if (e.kind === "renamed") return line("draft", `changed the title from <s>${esc(e.before)}</s> to <b>${esc(e.after)}</b>`);
+  if (e.kind === "mentioned") return line("comment", `${e.closes ? "linked a pull request that closes this," : "mentioned this in"} ${issueLink(e.ref)}`);
+  if (e.kind === "closed") {
+    const skipped = e.reason === "not_planned" || e.reason === "duplicate";
+    const how = e.reason ? ` as ${e.reason.replace("_", " ")}` : "";
+    return line(skipped ? "closed" : "check", `closed this${how}${e.ref ? ` in ${issueLink(e.ref)}` : ""}`, skipped ? "" : "merged");
+  }
+  return pvTimelineItem(e, null);
+}
+
+/* Open issues with the same type and first area as `i`, which often belong in one change. */
+function relatedIssues(i) {
+  if (!i.type || !i.areas.length) return [];
+  return ISSUES.rows.filter(o => o.number !== i.number && o.type === i.type && o.areas[0] === i.areas[0])
+    .sort(ISSUE_SORTS.updated[1]).slice(0, 5);
+}
+
+/* The open issue from its last read, else from its row, else only its number. */
+function issueData() {
+  const held = (ISSUE_READS.get(ISSUE_OPEN) || {}).data;
+  const row = issueByNumber(ISSUE_OPEN);
+  return held ? { ...issueRow(held), pull: row ? row.pull : held.pull } : row;
+}
+
+/* The view's top bar, which follows the list as well as the issue's own reads. */
+function renderIssueBar() {
+  const i = issueData();
+  el("iv-num").textContent = `#${ISSUE_OPEN}`;
+  el("iv-title").textContent = i ? i.title : "";
+  el("iv-title").title = i ? i.title : "";
+  el("iv-gh").href = `https://github.com/${refBoardRepo()}/issues/${ISSUE_OPEN}`;
+  const [word] = i ? REF_STATES[i.state] : [""];
+  issueWrite(el("iv-meta"), i ? `<span class="chip ${issueOpenState(i) ? "ok" : i.state === "issue_completed" ? "merged" : ""}">${refIcon(i.state)}${word.replace("Issue closed", "Closed").replace(" issue", "")}</span>`
+    + `<span>opened ${issueAge(i.created)} ago by ${esc(i.author)}, ${i.comments} comment${i.comments === 1 ? "" : "s"}</span>` : "");
+  const pull = i && i.pull;
+  issueWrite(el("iv-acts"), pull ? issuePull(pull, "rbtn go", `Open #${esc(pull.number)}`) : "");
+  // An issue opened from a mention may not be in the list.
+  el("iv-step").hidden = !ISSUES_ON || !issuesShown().some(o => String(o.number) === ISSUE_OPEN);
+}
+
+function drawIssue() {
+  renderIssueBar();
+  const i = issueData();
+  const { data, error } = ISSUE_READS.get(ISSUE_OPEN) || {};
+  const text = data && data.description;
+  const head = i ? `${pvWho(i)} opened this issue ${pvAgo(i.created)}` : "<b>Description</b>";
+  const body = text && pvSaid(text) ? pvBody(text)
+    : `<div class="empty">${text ? "This issue has no description." : error ? "The description could not be read." : "Reading the description…"}</div>`;
+  const section = (name, html) => (html ? `<section><h4>${name}</h4>${html}</section>` : "");
+  const links = refs => refs.map(ref => `<div class="pvsr">${issueLink(ref)}</div>`).join("");
+  const pulls = data ? data.pulls : i && i.pull ? [i.pull] : [];
+  const near = i ? relatedIssues(i) : [];
+  const children = (data && data.children) || [];
+  const done = children.filter(c => c.state !== "issue_open").length;
+  writeTexts(el("iv-body"), `<div class="pvconv">
+    <div class="pvtl">
+      <div class="pvit">${pvAvatar((i && i.author) || "?", i && i.bot)}<div class="pvcard desc"><div class="pvcard-h">${head}</div><div class="pvcard-b">${body}</div></div></div>
+      ${error ? `<div class="pvtlnote">${esc(error)}</div>` : data ? "" : `<div class="pvtlnote">Reading the timeline…</div>`}
+      ${((data && data.timeline) || []).map(issueTimelineItem).join("")}
+    </div>
+    <aside class="pvside">
+      ${section("Pull requests", links(pulls) || `<div class="t-mut">None yet.</div>`)}
+      ${section("Labels", `<div class="pvchips">${((i && i.labels) || []).map(issueLabel).join("") || `<span class="t-mut">None yet.</span>`}</div>`)}
+      ${section("Milestone", (i && i.milestone && esc(i.milestone)) || `<span class="t-mut">None.</span>`)}
+      ${section("Part of", data && data.parent && links([data.parent]))}
+      ${section(`Parts, ${done} of ${children.length} done`, links(children))}
+      ${section("Looks related", near.length && links(near) + `<div class="t-faint">Same type and area.</div>`)}
+    </aside></div>`);
+}
+
+/* --- clicks and keys ---------------------------------------------------- */
+
+/* Moves the row the keyboard is on, or the open issue, by `by`. */
+function stepIssue(by) {
+  const list = issuesShown();
+  if (!list.length) return;
+  const at = list.findIndex(i => String(i.number) === String(ISSUE_AT));
+  const to = list[Math.max(0, Math.min(list.length - 1, at < 0 ? 0 : at + by))].number;
+  if (ISSUE_OPEN) { if (String(to) !== ISSUE_OPEN) openIssue(to); }
+  else { ISSUE_AT = to; renderIssues(); }
+  const row = document.querySelector("#issue-list .irow.at");
+  if (row) row.scrollIntoView({ block: "nearest" });
+}
+
+const ISSUE_ACTS = {
+  show: () => showIssues(true),
+  queue: () => showIssues(false),
+  close: closeIssue,
+  refresh: () => { loadIssues(true); if (ISSUE_SHOW.state === "closed") loadClosedIssues(true); },
+  more: () => loadClosedIssues(false),
+  clear: () => { clearIssueFilters(); renderIssues(); },
+};
+
+/* Handles a click in the issue list, its menus or the issue view. Whether it was one. */
+function issueClick(ev) {
+  const hit = name => ev.target.closest(`[data-${name}]`);
+  const menu = hit("issue-menu"), pick = hit("issue-pick");
+  if (menu) { openIssueMenu(menu); return true; }
+  if (pick) { pickIssueMenu(pick.dataset.issuePick); return true; }
+  closeIssueMenu();
+  const act = hit("issues"), step = hit("issue-step"), state = hit("issue-state"), drop = hit("issue-drop"), fold = hit("issue-fold");
+  if (act) ISSUE_ACTS[act.dataset.issues]();
+  else if (step) stepIssue(Number(step.dataset.issueStep));
+  else if (state) {
+    ISSUE_SHOW.state = state.dataset.issueState;
+    if (ISSUE_SHOW.state === "closed" && ISSUES_CLOSED.state === "idle") loadClosedIssues(true);
+    renderIssues();
+  } else if (drop) {
+    if (drop.dataset.issueDrop === "age") ISSUE_SHOW.age = "";
+    else ISSUE_SHOW[drop.dataset.issueDrop].delete(drop.dataset.value);
+    renderIssues();
+  } else if (fold) {
+    if (!ISSUE_FOLDED.delete(fold.dataset.issueFold)) ISSUE_FOLDED.add(fold.dataset.issueFold);
+    renderIssues();
+  } else {
+    const row = hit("issue");
+    if (!row || ev.target.closest("a, button, label")) return false;
+    openIssue(row.dataset.issue);
+  }
+  return true;
+}
+
+/* Handles a key pressed in the issue list or the issue view. Whether it was one. */
+function issueKey(ev) {
+  const search = ev.target && ev.target.id === "iq";
+  if (ev.key === "Escape" && closeIssueMenu()) return true;
+  if (ev.key === "Escape" && search) {
+    if (ev.target.value) { ev.target.value = ""; renderIssues(); }
+    else ev.target.blur();
+    return true;
+  }
+  const front = frontView();
+  if (ev.metaKey || ev.ctrlKey || ev.altKey || isTyping(ev.target) || !(front === "issue" || (ISSUES_ON && !front))) return false;
+  if (ev.key === "j" || ev.key === "k") { if (ISSUES_ON) stepIssue(ev.key === "j" ? 1 : -1); return ISSUES_ON; }
+  if (front) return false;
+  if (ev.key === "/") { el("iq").focus(); return true; }
+  // A focused button answers Enter itself.
+  if (ev.key === "Enter" && ISSUE_AT && !(ev.target.closest && ev.target.closest("a, button"))) { openIssue(ISSUE_AT); return true; }
+  return false;
+}

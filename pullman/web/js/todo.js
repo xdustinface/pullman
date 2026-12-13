@@ -227,6 +227,7 @@ function openWorkSession(session) {
   if (!el("settings").hidden) closeSettings();
   composeReset();
   PRVIEW = "work:" + session;
+  closeIssue();
   setViewHash(`work=${session}`);
   el("prview").hidden = false;
   renderPRView();

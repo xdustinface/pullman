@@ -1,0 +1,384 @@
+"""The repo's issues, read through `gh`: the open list, closed ones by page, and one with its
+timeline.
+
+A busy repo has hundreds of open issues and GitHub answers a hundred at a time, so the open
+list is kept in memory. After the first full read only the issues changed since are asked for.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+from .github import (
+    _ACTOR,
+    _WRITTEN,
+    CONVERSATION_TTL_SECONDS,
+    _graphql,
+    _nodes,
+    _who,
+    avatars,
+    parse_ts,
+    ref_state,
+    timeline_entry,
+    written,
+)
+
+# How old the open list may get before a page that shows it has it read again.
+LIST_TTL_SECONDS = 25
+# GitHub's largest page.
+PAGE = 100
+CLOSED_PAGE = 50
+# Open pull requests read for the issues they close, newest first.
+LINKS_PAGES = 5
+# Label changes by one person this close together are one entry, as GitHub shows them.
+LABELS_APART_SECONDS = 60
+
+_ROW = """
+  number title url state stateReason createdAt updatedAt closedAt
+  author { __typename login }
+  labels(first: 20) { nodes { name color } }
+  milestone { title }
+  comments { totalCount }
+  parent { number title }
+  subIssuesSummary { total completed }
+"""
+LIST_QUERY = f"""
+query($owner: String!, $name: String!, $first: Int!, $after: String,
+    $states: [IssueState!], $since: DateTime) {{
+  repository(owner: $owner, name: $name) {{
+    issues(first: $first, after: $after, states: $states, filterBy: {{since: $since}},
+        orderBy: {{field: UPDATED_AT, direction: DESC}}) {{
+      totalCount
+      pageInfo {{ hasNextPage endCursor }}
+      nodes {{ {_ROW} }}
+    }}
+    closed: issues(states: [CLOSED]) {{ totalCount }}
+  }}
+}}
+"""
+# Read from the pull requests, since linking one does not touch the issue's `updatedAt`.
+LINKS_QUERY = """
+query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: [OPEN], first: 100, after: $after,
+        orderBy: {field: CREATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { number title url isDraft closingIssuesReferences(first: 20) { nodes { number url } } }
+    }
+  }
+}
+"""
+_REF = "__typename number title url state"
+ISSUE_QUERY = f"""
+query($owner: String!, $name: String!, $number: Int!) {{
+  repository(owner: $owner, name: $name) {{
+    issue(number: $number) {{
+      {_ROW} {_WRITTEN}
+      author {_ACTOR}
+      parent {{ {_REF} stateReason }}
+      subIssues(first: 100) {{ nodes {{ {_REF} stateReason }} }}
+      closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {{
+        nodes {{ {_REF} isDraft }}
+      }}
+      timelineItems(last: 200, itemTypes: [ISSUE_COMMENT, CLOSED_EVENT, REOPENED_EVENT,
+          LABELED_EVENT, UNLABELED_EVENT, MILESTONED_EVENT, DEMILESTONED_EVENT,
+          RENAMED_TITLE_EVENT, CROSS_REFERENCED_EVENT]) {{
+        nodes {{
+          __typename
+          ... on IssueComment {{ {_WRITTEN} author {_ACTOR} createdAt }}
+          ... on ClosedEvent {{
+            actor {_ACTOR} createdAt stateReason
+            closer {{ ... on PullRequest {{ {_REF} isDraft }} }}
+          }}
+          ... on ReopenedEvent {{ actor {_ACTOR} createdAt }}
+          ... on LabeledEvent {{ actor {_ACTOR} createdAt label {{ name color }} }}
+          ... on UnlabeledEvent {{ actor {_ACTOR} createdAt label {{ name color }} }}
+          ... on MilestonedEvent {{ actor {_ACTOR} createdAt milestoneTitle }}
+          ... on DemilestonedEvent {{ actor {_ACTOR} createdAt milestoneTitle }}
+          ... on RenamedTitleEvent {{ actor {_ACTOR} createdAt previousTitle currentTitle }}
+          ... on CrossReferencedEvent {{
+            actor {_ACTOR} createdAt willCloseTarget
+            source {{
+              ... on PullRequest {{ {_REF} isDraft }}
+              ... on Issue {{ {_REF} stateReason }}
+            }}
+          }}
+        }}
+      }}
+    }}
+  }}
+}}
+"""
+# What a malformed or refused answer raises while it is taken apart.
+ANSWER_ERRORS = (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError)
+
+
+def _label(node: dict) -> dict:
+    return {"name": str(node.get("name") or ""), "color": str(node.get("color") or "")}
+
+
+def _ref(node: object) -> dict | None:
+    """Returns a linked issue or pull request with its status as the page's `REF_STATES` key."""
+    if not isinstance(node, dict) or not node.get("number"):
+        return None
+    return {
+        "number": node["number"],
+        "title": node.get("title") or "",
+        "url": node.get("url") or "",
+        "state": ref_state(node),
+    }
+
+
+def _refs(connection: object) -> list[dict]:
+    return [ref for ref in map(_ref, _nodes(connection)) if ref]
+
+
+def to_row(node: dict) -> dict:
+    """Returns one issue as a row of the page's list."""
+    parts = node.get("subIssuesSummary") or {}
+    parent = node.get("parent") or {}
+    return {
+        "number": node["number"],
+        "title": node.get("title") or "",
+        "url": node.get("url") or "",
+        "state": ref_state(node),
+        **_who(node.get("author")),
+        "created": parse_ts(node.get("createdAt")),
+        "updated": parse_ts(node.get("updatedAt")),
+        "closed": parse_ts(node.get("closedAt")),
+        "labels": [_label(n) for n in _nodes(node.get("labels"))],
+        "milestone": (node.get("milestone") or {}).get("title"),
+        "comments": (node.get("comments") or {}).get("totalCount") or 0,
+        "parent": {"number": parent["number"], "title": parent.get("title") or ""}
+        if parent.get("number")
+        else None,
+        "parts": [parts["completed"], parts["total"]] if parts.get("total") else None,
+    }
+
+
+def event(node: dict, page: str) -> dict | None:
+    """Returns one item of an issue's timeline as the page draws it, or None to leave it out."""
+    kind = node.get("__typename")
+    who = {**_who(node.get("actor")), "at": parse_ts(node.get("createdAt"))}
+    if kind in ("LabeledEvent", "UnlabeledEvent"):
+        label = [_label(node.get("label") or {})]
+        on = kind == "LabeledEvent"
+        return {"kind": "labels", **who, "added": label * on, "removed": label * (not on)}
+    if kind in ("MilestonedEvent", "DemilestonedEvent"):
+        on = kind == "MilestonedEvent"
+        return {"kind": "milestone", **who, "title": node.get("milestoneTitle") or "", "on": on}
+    if kind == "RenamedTitleEvent":
+        before, after = node.get("previousTitle") or "", node.get("currentTitle") or ""
+        return {"kind": "renamed", **who, "before": before, "after": after}
+    if kind == "CrossReferencedEvent":
+        source = _ref(node.get("source"))
+        closes = bool(node.get("willCloseTarget"))
+        return {"kind": "mentioned", **who, "ref": source, "closes": closes} if source else None
+    entry = timeline_entry(node, page)
+    if entry and kind == "ClosedEvent":
+        entry["reason"] = str(node.get("stateReason") or "").lower()
+        entry["ref"] = _ref(node.get("closer"))
+    return entry
+
+
+def timeline(nodes: list[dict], page: str) -> list[dict]:
+    """Returns an issue's timeline, with label changes made together joined into one entry."""
+    out: list[dict] = []
+    for entry in filter(None, (event(node, page) for node in nodes)):
+        last = out[-1] if out else {}
+        if (
+            entry["kind"] == last.get("kind") == "labels"
+            and entry["author"] == last["author"]
+            and (entry["at"] or 0) - (last["at"] or 0) <= LABELS_APART_SECONDS
+        ):
+            last["added"] += entry["added"]
+            last["removed"] += entry["removed"]
+            continue
+        out.append(entry)
+    return out
+
+
+class IssueProvider:
+    """One repo's issues."""
+
+    def __init__(self, repo: str) -> None:
+        self.repo = repo
+        self._lock = threading.Lock()
+        # The open issues by number, and the open pull request that closes each one.
+        self._rows: dict[int, dict] = {}
+        self._links: dict[int, dict] = {}
+        # Sent back by the page, so an unchanged list is not sent twice. It starts at the
+        # clock, so that a restarted board never repeats an earlier one's.
+        self._version = int(time.time() * 1000)
+        self._reading = False
+        # Whether every open issue has been read once.
+        self._complete = False
+        # When the last read ended, well or not, and why it failed.
+        self._at = 0.0
+        self._error: str | None = None
+        self._total = 0
+        self._closed = 0
+        # The newest `updatedAt` seen, where the next read of changes starts.
+        self._since: str | None = None
+        # Each opened issue as (read at, issue).
+        self._issues: dict[str, tuple[float, dict]] = {}
+
+    def _ask(self, query: str, **variables: object) -> dict:
+        owner, _, name = self.repo.partition("/")
+        return _graphql(query, owner=owner, name=name, **variables)["repository"]
+
+    # -- the open list -------------------------------------------------------
+
+    def listing(self, have: str = "", fresh: bool = False) -> dict:
+        """Returns the open issues as held, and starts a read behind it when they are old.
+
+        `have` is the version the page holds, which leaves `issues` out when it is current.
+        `fresh` reads every issue again, which also drops a deleted or transferred one.
+        """
+        with self._lock:
+            old = time.time() - self._at >= LIST_TTL_SECONDS
+            if not self._reading and (fresh or old):
+                self._reading = True
+                full = fresh or not self._complete
+                threading.Thread(target=self._read, args=(full,), daemon=True).start()
+            out = {
+                "version": str(self._version),
+                "reading": self._reading,
+                "complete": self._complete,
+                "error": self._error,
+                "at": self._at or None,
+                "total": len(self._rows) if self._complete else self._total,
+                "closed": self._closed,
+            }
+            if have != out["version"]:
+                out["issues"] = [
+                    {**row, "pull": self._links.get(number)} for number, row in self._rows.items()
+                ]
+            return out
+
+    def _read(self, full: bool) -> None:
+        """Brings the held list up to date. Runs on its own thread, one at a time."""
+        error = None
+        try:
+            self._read_issues(full)
+            links = self._read_links()
+            with self._lock:
+                if links != self._links:
+                    self._links = links
+                    self._version += 1
+        except ANSWER_ERRORS as exc:
+            error = str(exc) or type(exc).__name__
+        finally:
+            with self._lock:
+                self._reading = False
+                self._at = time.time()
+                self._error = error
+
+    def _read_issues(self, full: bool) -> None:
+        states = ["OPEN"] if full else ["OPEN", "CLOSED"]
+        since = None if full else self._since
+        found: dict[int, dict | None] = {}
+        newest = since or ""
+        after = None
+        while True:
+            answer = self._ask(LIST_QUERY, first=PAGE, after=after, states=states, since=since)
+            page = answer["issues"]
+            part: dict[int, dict | None] = {}
+            for node in _nodes(page):
+                part[node["number"]] = to_row(node) if node["state"] == "OPEN" else None
+                newest = max(newest, node["updatedAt"])
+            # An issue touched between two pages moves up the order and would come twice.
+            found = {**part, **found}
+            with self._lock:
+                self._closed = answer["closed"]["totalCount"]
+                if full:
+                    self._total = page["totalCount"]
+                # The first read shows each page as it lands, since all of them take a while.
+                if not self._complete:
+                    self._apply(part)
+            if not page["pageInfo"]["hasNextPage"]:
+                break
+            after = page["pageInfo"]["endCursor"]
+        with self._lock:
+            if full:
+                found = {**dict.fromkeys(self._rows), **found}
+            self._apply(found)
+            self._complete = True
+            self._since = newest or None
+
+    def _apply(self, changes: dict[int, dict | None]) -> None:
+        """Puts changed rows in and takes closed ones, given as None, out. Needs the lock."""
+        rows = {**self._rows, **changes}
+        rows = {number: row for number, row in rows.items() if row is not None}
+        if rows != self._rows:
+            self._rows = rows
+            self._version += 1
+
+    def _read_links(self) -> dict[int, dict]:
+        """Returns the open pull request that closes each issue, the newest when several do."""
+        links: dict[int, dict] = {}
+        after = None
+        for _ in range(LINKS_PAGES):
+            page = self._ask(LINKS_QUERY, after=after)["pullRequests"]
+            for pull in _nodes(page):
+                ref = _ref({**pull, "__typename": "PullRequest", "state": "OPEN"})
+                for issue in _nodes(pull.get("closingIssuesReferences")):
+                    # A pull request can close another repo's issue, which may share a number.
+                    if f"/{self.repo}/issues/".lower() in str(issue.get("url")).lower():
+                        links.setdefault(issue["number"], ref)
+            if not page["pageInfo"]["hasNextPage"]:
+                break
+            after = page["pageInfo"]["endCursor"]
+        return links
+
+    # -- closed issues, and one issue ----------------------------------------
+
+    def closed(self, after: str | None) -> dict | None:
+        """Returns one page of closed issues, latest touched first, or None on failure."""
+        try:
+            page = self._ask(
+                LIST_QUERY, first=CLOSED_PAGE, after=after, states=["CLOSED"], since=None
+            )["issues"]
+            info = page["pageInfo"]
+            return {
+                "issues": [to_row(node) for node in _nodes(page)],
+                "total": page["totalCount"],
+                "next": info["endCursor"] if info["hasNextPage"] else None,
+            }
+        except ANSWER_ERRORS:
+            return None
+
+    def issue(self, number: str) -> dict | None:
+        """Returns one issue with its description, timeline and links, or None on failure.
+
+        Cached for CONVERSATION_TTL_SECONDS. A failure caches nothing.
+        """
+        now = time.time()
+        hit = self._issues.get(number)
+        if hit is not None and now - hit[0] < CONVERSATION_TTL_SECONDS:
+            return hit[1]
+        page = f"https://github.com/{self.repo}/issues/{number}"
+        try:
+            node = self._ask(ISSUE_QUERY, number=int(number))["issue"]
+            # A box is ticked by rewriting the text, which only a pull request's route does.
+            node = _read_only(node)
+            out = {
+                **to_row(node),
+                "description": written(node, page),
+                "timeline": timeline(_nodes(node.get("timelineItems")), page),
+                "parent": _ref(node.get("parent")),
+                "children": _refs(node.get("subIssues")),
+                "pulls": _refs(node.get("closedByPullRequestsReferences")),
+                "avatars": avatars(node),
+            }
+        except ANSWER_ERRORS:
+            return None
+        self._issues[number] = (now, out)
+        return out
+
+
+def _read_only(node: dict) -> dict:
+    """Returns an issue with each text marked as not the viewer's to edit, so no box ticks."""
+    items = [{**n, "viewerCanUpdate": False} for n in _nodes(node.get("timelineItems"))]
+    return {**node, "viewerCanUpdate": False, "timelineItems": {"nodes": items}}
