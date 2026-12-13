@@ -245,7 +245,8 @@ fetch = async (url, opts) => {
   posted = [];
   // Every click listener sees the press. `Element` only for their `instanceof` checks.
   globalThis.Element = class {};
-  const target = { closest: sel => (sel === "[data-pv-self-review]" ? target : null) };
+  let pressed = "[data-pv-self-review]";
+  const target = { closest: sel => (sel === pressed ? target : null) };
   const click = () => (document.listeners.click || []).forEach(fn => fn({ target, stopPropagation() {} }));
   click();
   check("Self-reviewed asks first, naming the comment and the pull request",
@@ -257,6 +258,22 @@ fetch = async (url, opts) => {
   el("ask-ok").click();
   await tick();
   check("a confirm posts the self-review", posted.join() === '/api/pr/self-review {"pr":412}', posted.join());
+
+  pressed = "[data-pv-merge]";
+  posted = [];
+  const merges = () => posted.filter(p => p.startsWith("/api/session ") && p.includes('"action":"merge"')).length;
+  click();
+  await tick();
+  check("Merge merges on the first click and asks nothing", merges() === 1 && !open(), posted.join());
+  click();
+  await tick();
+  check("the second click of a double click does not merge again", merges() === 1, posted.join());
+  const now = Date.now;
+  Date.now = () => now() + 5000;
+  click();
+  await tick();
+  Date.now = now;
+  check("a later click merges again", merges() === 2, posted.join());
 
   process.exit(fails ? 1 : 0);
 })();

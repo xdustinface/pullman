@@ -321,26 +321,7 @@ document.addEventListener("click", ev => {
   }
   const pvAct = ev.target.closest("[data-pv-act]");
   if (pvAct) { prAction(pvAct.dataset.pvAct); return; }
-  const mergeB = ev.target.closest("[data-merge]");
-  if (mergeB) {
-    const pr = mergeB.dataset.merge;
-    // A double click confirms, armed or not: its second click can beat the re-render.
-    if (!mergeArmed(pr) && ev.detail < 2) {
-      MERGE_ARMED = { pr: String(pr), until: Date.now() + 5000 };
-      renderMergeQueue();
-      renderPRView();
-      setTimeout(() => {
-        if (MERGE_ARMED && !mergeArmed(MERGE_ARMED.pr)) {
-          MERGE_ARMED = null;
-          renderMergeQueue();
-          renderPRView();
-        }
-      }, 5200);
-      return;
-    }
-    confirmMerge(pr);
-    return;
-  }
+  if (ev.target.closest("[data-pv-merge]")) { startMerge(); return; }
   const pvGate = ev.target.closest("[data-pv-gate]");
   if (pvGate) {
     const pr = PRVIEW;

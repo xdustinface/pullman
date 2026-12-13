@@ -370,7 +370,7 @@ t = FakeEngine(other=[Sess('abc123def456', 'work')])
 print('work-ignored', merge(t).command[0])
 ")
 [ "$(echo "$out" | sed -n 1p)" = "/merge 9" ] \
-	&& pass "the confirmed click types /merge into a session, not a bare gh merge" || fail "merge cmd: $out"
+	&& pass "Merge types /merge into a session, not a bare gh merge" || fail "merge cmd: $out"
 [ "$(echo "$out" | sed -n 2p)" = "/main-checkout merge" ] \
 	&& pass "and that session lives in the main checkout, never the worktree /merge will tear down" \
 	|| fail "merge home: $out"

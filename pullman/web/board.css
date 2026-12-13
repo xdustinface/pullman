@@ -1233,7 +1233,6 @@ div.agworkh:hover { background: none; }
 /* Sits where the exit would be, so the card does not reflow when the work stops. */
 .stillworking { margin-left: auto; color: var(--mut); font-size: 11px; line-height: 1;
   padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; }
-[data-merge].armed { background: var(--bad); border-color: var(--bad); color: var(--bad-ink); }
 .blhead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .blhead .sp { flex: 1; }
 .blrow { display: flex; align-items: center; gap: 9px; padding: 7px 9px; margin-bottom: 5px;

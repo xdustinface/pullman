@@ -52,9 +52,6 @@ function withPendingPins(fromBoard) {
   }
   return pins;
 }
-/* Merge arms on the first click and fires on the second, since it cannot be
-   undone. Held as state so a poll re-rendering the card keeps the arming. */
-let MERGE_ARMED = null;
 /* What a run can target per lane, and the target each lane last used.
    `DEVICE_ERRORS` says why a lane's list could not be read. */
 let DEVICES = {};
@@ -219,27 +216,16 @@ function paintPRViewRun() {
   button.title = run ? `${run.step || run.phase}. Stops the run on ${runLabel(run.platform)}` : "";
 }
 
-/* The confirmed click runs the merge command in its own session and opens the
-   view on it, because it narrates and can ask. A double click can arrive as both a
-   click and a `dblclick`, so the later of two within a few seconds is dropped. */
+/* Merges the open pull request on one click. The session running the merge comes
+   to the front, so a merge started by accident can be interrupted there. A second
+   click within a few seconds is dropped, or a double click would merge twice. */
 let MERGE_FIRED = null;
 
-function confirmMerge(pr) {
-  pr = String(pr);
-  MERGE_ARMED = null;
+function startMerge() {
+  const pr = String(PRVIEW);
   if (MERGE_FIRED && MERGE_FIRED.pr === pr && Date.now() - MERGE_FIRED.at < 3000) return;
   MERGE_FIRED = { pr, at: Date.now() };
-  if (el("prview").hidden || PRVIEW !== pr) openPRView(pr);
   prAction("merge");
-}
-
-document.addEventListener("dblclick", ev => {
-  const mergeB = ev.target instanceof Element ? ev.target.closest("[data-merge]") : null;
-  if (mergeB) confirmMerge(mergeB.dataset.merge);
-});
-
-function mergeArmed(pr) {
-  return MERGE_ARMED && MERGE_ARMED.pr === String(pr) && Date.now() < MERGE_ARMED.until;
 }
 
 /* A board request that gives up after `ms`. A suspended web view can leave a
@@ -1625,7 +1611,7 @@ function renderPRView() {
       <span id="pv-heads"></span>`;
     // Used every day, so kept in the bar on every tab.
     el("pv-acts").innerHTML = `
-      <button class="rbtn" id="pv-merge" data-merge="${PRVIEW}">Merge…</button>
+      <button class="rbtn" id="pv-merge" data-pv-merge>Merge</button>
       <button class="rbtn" id="pv-park" data-pr-park="${PRVIEW}"
         title="Close this pull request's sessions and free their memory. The card stays, and opening it resumes each conversation where it stopped.">Park</button>
       <button class="rbtn" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
@@ -1776,8 +1762,6 @@ function renderPRView() {
   if (mergeB) {
     mergeB.hidden = !feature("merge");
     mergeB.title = feature("merge") ? `Types ${actionCommand("merge", pr)}` : "";
-    mergeB.textContent = mergeArmed(PRVIEW) ? `Really merge #${PRVIEW}?` : "Merge…";
-    mergeB.classList.toggle("armed", !!mergeArmed(PRVIEW));
   }
   const live = el("pv-live");
   if (live) {
