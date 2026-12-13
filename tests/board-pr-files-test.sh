@@ -193,6 +193,11 @@ fetch = async (url, opts) => {
   showPRTab("files");
   await new Promise(done => setTimeout(done, 10));
   console.log("settled", imgTick());
+  // GitHub clears the tick, as it does when a push changes the file.
+  imgViewed = false;
+  showPRTab("files");
+  await new Promise(done => setTimeout(done, 10));
+  console.log("cleared", imgTick(), FILES_UI.fold.has("img.png"));
   const before = PR_FILES;
   await refreshPRFiles(pr);
   console.log("kept", PR_FILES === before);
@@ -280,6 +285,7 @@ JS
 	expect "undone true true" "a refused tick goes back on the files a read replaced meanwhile"
 	expect "posting false false" "a tick still being posted survives a read that starts meanwhile"
 	expect "settled true" "a read that starts after the tick settled shows GitHub's state"
+	expect "cleared false false" "a file whose tick GitHub cleared opens again"
 	expect "kept true" "the files are not read again while the head stays"
 	expect "unpushed true true true" "a poll adds the unpushed commit's notice without redrawing the diffs"
 	expect "scroll 30 70" "a full redraw keeps the scroll of the diffs and of the tree"

@@ -78,10 +78,12 @@ async function refreshPRFiles(pr, fresh = false) {
     const tick = VIEWED_TICKS.get(tickKey(number, f.path));
     if (tick && started < tick.settled) f.viewed = tick.on;
   }
-  // A file folds once it turns viewed, as GitHub folds it, so a file the reader unfolded stays open.
+  // A file folds once it turns viewed and opens once its tick is gone, as on GitHub. One the
+  // reader folded or unfolded by hand stays as it is.
   for (const f of files) {
     const was = prev.get(f.path);
     if ((f.viewed && !(was && was.viewed)) || (!was && f.rows && f.rows.length > FILES_BIG)) FILES_UI.fold.add(f.path);
+    else if (was && was.viewed && !f.viewed) FILES_UI.fold.delete(f.path);
   }
   PR_FILES = { number, head: body.head || asked, asked, at: now(), files };
   if (String(PRVIEW) !== number) return;
