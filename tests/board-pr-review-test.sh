@@ -331,8 +331,9 @@ const under = mark => {
   github.timeline[0].resolved = true;
   await press({ pvr: "resolve", id: "OLD", resolved: "true" });
   console.log("resolved", last(), (timeline().match(/class="pvthread folded"/g) || []).length);
+  FILES_UI.filter = "a.rs";
   await press({ pvr: "goto", id: "NEW", path: "b.rs" });
-  console.log("goto", PR_TAB);
+  console.log("goto", PR_TAB, /data-file="b.rs">/.test(text()));
 
   await press({ pvr: "pop" });
   const opened = REVIEW_POP.open;
@@ -374,7 +375,7 @@ JS
     expect 'reply kept ["/api/pr/reply",{"pr":"412","thread":"OLD","body":"agreed"}] true bad: GitHub did not post the reply: no' "a refused reply keeps its text"
     expect "replied true false" "a reply shows, and its box closes"
     expect 'resolved ["/api/pr/resolve",{"pr":"412","thread":"OLD","resolved":true}] 2' "a resolved thread folds"
-    expect "goto files" "a thread's path opens Files changed"
+    expect "goto files true" "a thread's path opens Files changed, past a filter that hides its file"
     expect "reopened true prview false" "a popover left open when the view closed takes no Escape after it reopens"
 fi
 

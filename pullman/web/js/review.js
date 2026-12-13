@@ -372,6 +372,7 @@ async function submitReview(number) {
 
 /* Shows a thread under its line in Files changed. */
 function gotoThread(id, path) {
+  if (!fileMatches({ path })) FILES_UI.filter = "";
   FILES_UI.fold.delete(path);
   FILES_UI.shown.add(path);
   showPRTab("files");
