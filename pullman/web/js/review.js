@@ -234,6 +234,8 @@ function heldCaret() {
 
 /* Puts the caret in the visible box of `caret.key`, at its end when no place is given. */
 function putCaret(caret) {
+  // The redraw may have moved the box the list of people hangs from.
+  setTimeout(settlePeople);
   const box = caret && reviewBoxes(caret.key).find(b => !b.closest("[data-pv-pane]").hidden);
   if (!box || box === document.activeElement) return;
   box.focus({ preventScroll: caret.from != null });

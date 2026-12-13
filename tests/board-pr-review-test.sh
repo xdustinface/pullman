@@ -415,4 +415,219 @@ JS
     expect "reopened true prview false" "a popover left open when the view closed takes no Escape after it reopens"
 fi
 
+section "who can be mentioned"
+
+OUT=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC' 2>&1
+import json
+import types
+from pullman import features, server
+from pullman.providers import github as gh
+
+sent, says = [], None
+def fake(argv, timeout=None, stdin=None):
+    sent.append(json.loads(stdin)["variables"])
+    if isinstance(says, Exception):
+        raise says
+    return says
+gh.run = fake
+g = gh.GitHubPRProvider(types.SimpleNamespace(repo="o/r"))
+def answer(*nodes, more=False):
+    return json.dumps({"data": {"repository": {"mentionableUsers": {"pageInfo": {"hasNextPage": more}, "nodes": nodes}}}})
+
+says = answer({"login": "ann", "name": None, "avatarUrl": "https://avatars.githubusercontent.com/u/1"},
+              {"login": "bo_corp", "name": "Bo", "avatarUrl": "https://elsewhere.example/x"}, more=True)
+print("people", g.mentionable("b"), sent[-1])
+for name, says in (("down", RuntimeError("no")), ("not json", "oops"), ("no repo", '{"data":{"repository":null}}')):
+    print(name, g.mentionable(""))
+
+def get(q, github=g):
+    out = []
+    h = server.BoardHandler.__new__(server.BoardHandler)
+    h.server = types.SimpleNamespace(board=types.SimpleNamespace(github=github))
+    h._json = lambda status, body: out.append((int(status), body))
+    h._error = lambda status, text: out.append((int(status), text))
+    server.BoardHandler.GET_ROUTES["/api/mentionable"](h, q)
+    return out[0]
+says = answer()
+print("route", get({}), sent[-1]["typed"] == "")
+before = len(sent)
+print("odd", get({"q": ["a b"]}), get({"q": ["a" * 40]})[0], len(sent) == before)
+says = RuntimeError("no")
+print("route down", get({"q": ["a"]}), get({}, None)[0])
+print("gated", features.ROUTE_FEATURES["/api/mentionable"])
+PYSRC
+)
+expect "people {'people': [{'login': 'ann', 'name': '', 'avatar': 'https://avatars.githubusercontent.com/u/1'}, {'login': 'bo_corp', 'name': 'Bo', 'avatar': ''}], 'more': True} {'owner': 'o', 'name': 'r', 'typed': 'b'}" \
+    "GitHub is asked for the typed part, and a picture from another host is dropped"
+for failure in "down" "not json" "no repo"; do expect "$failure None" "no list when GitHub's answer is: $failure"; done
+expect "route (200, {'ok': True, 'people': [], 'more': False}) True" "nothing typed asks for everyone"
+expect "odd (400, 'q must be part of a GitHub login') 400 True" "what cannot be in a login is refused before GitHub is asked"
+expect "route down (502, 'GitHub did not answer') 502" "a failure says so"
+expect "gated github" "the route needs a repository"
+
+section "completing a name"
+
+if have node "the page cannot be drawn"; then
+    draw_people() {
+        page_js - 2>&1 <<'JS'
+STATE = makeFixture(false);
+STATE.project.viewer = "me";
+const settle = (ms = 5) => new Promise(done => setTimeout(done, ms));
+const fire = (type, ev) => document.listeners[type].forEach(f => f(ev));
+let asked = [], answers = {};
+fetch = async url => {
+  const q = new URL(url, "http://x").searchParams.get("q");
+  asked.push(q);
+  const people = answers[q];
+  return { ok: !!people, status: people ? 200 : 502, json: async () => people };
+};
+const person = (login, name = "") => ({ login, name, avatar: "" });
+let box;
+const open = key => {
+  box = document.createElement("textarea");
+  box.matches = sel => sel === "textarea.pvta";
+  box.dataset.pvrDraft = key;
+  document.activeElement = box;
+};
+// Types `text`, with the caret at `|` or at the end.
+const type = text => {
+  const at = text.indexOf("|");
+  box.value = text.replace("|", "");
+  box.setSelectionRange(at < 0 ? box.value.length : at, at < 0 ? box.value.length : at);
+  fire("input", { target: box });
+  return settle();
+};
+const press = (key, more = {}) => {
+  let took = 0;
+  // The other listeners run after this captured one, and not at all once it takes the key.
+  peopleKey({ key, target: box, preventDefault() { took += 1; }, stopPropagation() { took += 1; }, ...more });
+  return took === 2;
+};
+const rows = () => (el("people").hidden ? "closed" : [...el("people").innerHTML.matchAll(/data-login="([^"]*)" aria-selected="(\w+)"/g)]
+  .map(m => (m[2] === "true" ? "*" : "") + m[1]).join(" "));
+const reset = (all, conv = null) => {
+  hidePeople();
+  PEOPLE_FOUND.clear();
+  Object.assign(PEOPLE_READ, { failed: 0 });
+  asked = [];
+  answers = { "": { more: false, people: all } };
+  PR_CONV.set("7", { data: conv });
+};
+const said = (author, bot = false) => ({ kind: "comment", author, bot });
+(async () => {
+  PRVIEW = "7";
+  open("new:7");
+  reset([person("ann"), person("bob")]);
+  for (const text of ["@", "hi @", "hi\n@", "(@", "@|nn", "@an", "@AN", "a@", "a.b/@", "@an ", "@ann/", "`@", "```\n@", "```\n```\n@", "@x"]) {
+    await type(text);
+    console.log("typed", JSON.stringify(text), rows());
+  }
+  box.value = "@an";
+  box.setSelectionRange(0, 3);
+  settlePeople();
+  console.log("selected", rows(), asked.length);
+
+  const comments = [{ author: "Cy", bot: false }, { author: "ghost", bot: false }];
+  reset([person("me", "Cyd Me"), person("zed", "Ann Cyr"), person("macy"), person("cy", "Cy Low"), person("cyan"), person("dé", "Renée <b>")],
+    { author: "dev", bot: false, reviewers: [{ author: "cy team" }], timeline: [said("cybot", true), said("copilot-cy", true),
+      { kind: "commit", author: "cy git" }, { kind: "thread", comments }] });
+  await type("@");
+  console.log("all", rows());
+  await type("@cy");
+  console.log("order", rows());
+  await type("@renee");
+  console.log("accents", rows(), el("people").innerHTML.includes("Renée &lt;b&gt;"));
+
+  reset([person("ann"), person("anton"), person("andy")]);
+  await type("@an");
+  const steps = ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp"].map(k => press(k) && rows());
+  console.log("steps", steps.join(", "));
+  console.log("left alone", press("Enter", { isComposing: true }), press("Enter", { keyCode: 229 }), press("Enter", { metaKey: true }), press("a"), rows());
+  await type("@and");
+  console.log("typed on", rows());
+  for (const [text, key] of [["(@an| now", "Enter"], ["@a|nx!", "Tab"]]) {
+    await type(text);
+    console.log("took", press(key), JSON.stringify(box.value), box.selectionStart, rows(), REVIEW_DRAFTS.get("acme/rocket#new:7") === box.value);
+  }
+  await type("@an");
+  el("people").dispatchEvent({ type: "mousedown", button: 0, preventDefault() {}, target: { closest: () => ({ dataset: { login: "andy" } }) } });
+  console.log("clicked", JSON.stringify(box.value));
+  console.log("closed keys", press("Enter"), press("Escape"));
+
+  await type("@a");
+  REVIEW_POP.number = "7"; REVIEW_POP.open = true;
+  console.log("escape", press("Escape"), rows(), REVIEW_POP.open);
+  await type("@an");
+  console.log("stays closed", rows());
+  await type("");
+  await type("@an");
+  console.log("again", rows());
+
+  // A redraw puts another box under the caret.
+  const old = box;
+  open("new:7");
+  Object.assign(box, { value: old.value });
+  box.setSelectionRange(3, 3);
+  fire("focusout", {});
+  await settle();
+  console.log("redrawn", rows());
+  document.activeElement = null;
+  fire("focusout", {});
+  await settle();
+  console.log("left", rows());
+  for (const key of ["reply:T", "line:7:a:RIGHT:1", "review:7"]) { open(key); await type("@an"); console.log("box", key, rows()); }
+  closePRView();
+  console.log("view closed", rows());
+
+  // A cut list asks again for what is typed, once it rests, and once for each text.
+  PRVIEW = "7";
+  open("new:7");
+  reset([person("ann")], { author: "dev", timeline: [] });
+  answers[""].more = true;
+  answers.zoe = { more: false, people: [person("zoe"), person("zoey")] };
+  for (const text of ["@", "@z", "@zo", "@zoe"]) await type(text);
+  await settle(PEOPLE_WAIT_MS + 50);
+  console.log("cut", asked.join(), rows());
+  await type("@zoey");
+  await settle(PEOPLE_WAIT_MS + 50);
+  console.log("known", asked.length, rows());
+
+  reset([], { author: "dev", timeline: [] });
+  answers = {};
+  await type("@");
+  await type("@d");
+  console.log("down", asked.length, rows());
+})();
+JS
+    }
+    OUT=$(draw_people)
+    for text in '"@" *ann bob' '"hi @" *ann bob' '"hi\n@" *ann bob' '"(@" *ann bob' '"@|nn" *ann bob' '"@an" *ann' '"@AN" *ann' '"```\n```\n@" *ann bob'; do
+        expect "typed $text" "the list opens on $text"
+    done
+    for text in '"a@"' '"a.b/@"' '"@an "' '"@ann/"' '"`@"' '"```\n@"' '"@x"'; do
+        expect "typed $text closed" "and not on $text"
+    done
+    expect "selected closed 1" "a selection closes it, and a small repository is read once"
+    expect "all *dev cy cybot zed macy" "nothing typed lists five, the conversation's people first"
+    expect "order *cy cybot cyan zed me" "a login comes before a name, you come last among equals, and git names, teams and ghost are left out"
+    expect "accents *dé true" "a name matches without its accents and is escaped"
+    expect "steps ann *anton andy, ann anton *andy, *ann anton andy, ann anton *andy" "the arrows move and wrap"
+    expect "left alone false false false false ann anton *andy" "other keys and an IME go to the text"
+    expect "typed on *andy" "typing on picks the best match again"
+    expect 'took true "(@ann  now" 6 closed true' "Enter completes inside a text and the draft is kept"
+    expect 'took true "@ann !" 5 closed true' "Tab replaces the whole word"
+    expect 'clicked "@andy "' "a click completes"
+    expect "closed keys false false" "a closed list takes no key"
+    expect "escape true closed true" "Escape closes the list and not the popover under it"
+    expect "stays closed closed" "and typing on leaves it closed"
+    expect "again *ann anton andy" "until the next @"
+    expect "redrawn *ann anton andy" "a redraw keeps it open"
+    expect "left closed" "leaving the box closes it"
+    for box in "reply:T" "line:7:a:RIGHT:1" "review:7"; do expect "box $box *ann anton andy" "it works in $box"; done
+    expect "view closed closed" "closing the view closes it"
+    expect "cut ,zoe *zoe zoey" "a large repository is asked once typing rests"
+    expect "known 2 *zoey" "and not again for what a full answer holds"
+    expect "down 1 *dev" "without GitHub the conversation's people are still offered"
+fi
+
 finish

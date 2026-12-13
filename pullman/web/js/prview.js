@@ -801,6 +801,7 @@ function closePRView() {
   PRVIEW_BUILT = null;
   PR_TAB = "session";
   REVIEW_POP.open = false;
+  hidePeople();
   PRVIEW_REVIVED = null;
   setViewHash("");
   closeTerminal();

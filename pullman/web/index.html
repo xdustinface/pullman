@@ -255,6 +255,10 @@
 <!-- The popup on a pull request or issue mention, drawn by `drawRefCard`. -->
 <div class="refcard" id="refcard" role="tooltip" hidden></div>
 
+<!-- The people an `@` in a comment box completes to, drawn by `settlePeople`. -->
+<div class="people" id="people" role="listbox" aria-label="People to mention" hidden></div>
+<div class="pvta" id="people-ruler" aria-hidden="true"></div>
+
 <div class="chrome" id="chrome" hidden>
   <button data-act="fixture" id="chrome-fixture"></button>
 </div>
@@ -273,6 +277,7 @@
 <script src="js/prview.js"></script>
 <script src="js/files.js"></script>
 <script src="js/review.js"></script>
+<script src="js/people.js"></script>
 <script src="js/settings.js"></script>
 <script src="js/terminal.js"></script>
 <script src="js/agent.js"></script>

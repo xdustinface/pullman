@@ -30,6 +30,7 @@ PREFIXES = (
     "TERM",
     "LOG",
     "PAL",
+    "PEOPLE",
     "STATE",
     "SCRIPT_ERRORS",
     "TOAST",

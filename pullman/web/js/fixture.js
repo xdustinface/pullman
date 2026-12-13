@@ -661,6 +661,12 @@ function makeFixture(calm) {
       "upstream/cursors#64": { repo: "upstream/cursors", state: "issue_completed", title: "Cursor decoding panics on an empty string", event: "closed", at: ago(h(900)),
         opening: "<code>decode(&quot;&quot;)</code> panics instead of returning an error.", labels: ["bug"], comments: 0 },
     },
+    // The people `/api/mentionable` would answer.
+    people: [
+      { login: "alice", name: "Alice Nguyen", avatar: "" }, { login: "bob-k", name: "Bob Keller", avatar: "" },
+      { login: "carol", name: "Carol Díaz", avatar: "" }, { login: "dev", name: "Dev Account", avatar: "" },
+      { login: "erin", name: "Erin Alvarez", avatar: "" }, { login: "kim", name: "", avatar: "" },
+    ],
     // What `/api/pr-detail` and `/api/pr-commits` would answer, for the PR view's tabs.
     pr_details: {
       412: { issues: [{ number: "398", url: "https://github.com/acme/rocket/issues/398", title: "Search returns every match in one response" }] },

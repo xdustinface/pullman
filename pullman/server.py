@@ -83,7 +83,7 @@ from .agent_driver import AgentError, LogTail, log_path
 from .ghbody import IMAGE_HOSTS
 from .model import find_pull
 from .providers import UnreadableState, file_stamp, run
-from .providers.github import CLOSED_FILTERS, REF, REFS_MAX
+from .providers.github import CLOSED_FILTERS, MENTION_TYPED, REF, REFS_MAX
 from .snapshot import HISTORY_LIMIT, Board, branch_history
 
 TOKEN_HEADER = "X-Board-Token"  # noqa: S105 - a header name, not a secret
@@ -1188,6 +1188,19 @@ class BoardHandler(BaseHTTPRequestHandler):
             return
         self._json(HTTPStatus.OK, {"ok": True, "card": cards[wanted[0]]})
 
+    def _mentionable(self, query: dict) -> None:
+        """Returns the people a comment can mention, by the part of a name typed after `@`."""
+        typed = (query.get("q") or [""])[0]
+        if not MENTION_TYPED.fullmatch(typed):
+            self._error(HTTPStatus.BAD_REQUEST, "q must be part of a GitHub login")
+            return
+        provider = self.server.board.github
+        found = provider.mentionable(typed) if provider is not None else None
+        if found is None:
+            self._error(HTTPStatus.BAD_GATEWAY, "GitHub did not answer")
+            return
+        self._json(HTTPStatus.OK, {"ok": True, **found})
+
     def _search(self, query: dict) -> None:
         """Returns GitHub issues and pull requests matching the query, empty when unreachable."""
         wanted = (query.get("q") or [""])[0]
@@ -1716,6 +1729,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/history": _history,
         "/api/refs": _refs,
         "/api/ref": _ref_card,
+        "/api/mentionable": _mentionable,
         "/api/search": _search,
         "/api/closed": _closed,
         "/api/clipboard/files": _clipboard_files,
