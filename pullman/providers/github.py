@@ -618,6 +618,9 @@ class GitHubPRProvider:
                     entry["viewed"] = viewed.get(entry["path"]) == "VIEWED"
                 return cached
         try:
+            # Read before the patches: a push in between then leaves them under the old
+            # head, and the next poll reads again.
+            pull_id, oid, viewed = self._viewed_state(number)
             lines = run(
                 [
                     "gh",
@@ -630,7 +633,6 @@ class GitHubPRProvider:
                 timeout=60,
             )
             rows = [json.loads(line) for line in lines.splitlines() if line.strip()]
-            pull_id, oid, viewed = self._viewed_state(number)
         except (RuntimeError, ValueError, OSError, KeyError, TypeError):
             return None
         out = {

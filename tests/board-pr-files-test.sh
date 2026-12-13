@@ -17,11 +17,15 @@ from pullman.providers import github as gh
 
 calls = []
 FAIL = False
+HEAD = "abc"
+PUSHED = None
 def fake(argv, timeout=None):
+    global HEAD
     calls.append(argv)
     if FAIL:
         raise RuntimeError("gh is down")
     if "--paginate" in argv:
+        HEAD = PUSHED or HEAD
         return "\n".join(json.dumps(r) for r in [
             {"filename": "src/a.rs", "previous_filename": None, "status": "modified",
              "additions": 2, "deletions": 1, "patch": "@@ -1 +1,2 @@\n-a\n+b\n+c"},
@@ -33,7 +37,7 @@ def fake(argv, timeout=None):
         return json.dumps({"data": {}})
     after = any(a.startswith("after=") for a in argv)
     node = {"path": "logo.png", "viewerViewedState": "UNVIEWED"} if after else {"path": "src/a.rs", "viewerViewedState": "VIEWED"}
-    return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": "abc",
+    return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": HEAD,
         "files": {"pageInfo": {"hasNextPage": not after, "endCursor": "CUR"}, "nodes": [node]}}}}})
 gh.run = fake
 
@@ -50,7 +54,8 @@ got = g.files("7", "abc")
 print("files", [(f["path"], f["status"], f["additions"], f["deletions"], f["viewed"], f["previous"]) for f in got["files"]])
 print("patch", got["files"][0]["patch"] is not None, got["files"][1]["patch"])
 print("head", got["head"], got["id"])
-print("paged", sum(1 for c in calls if "graphql" in c), "after=CUR" in calls[-1], "number=7" in calls[-1])
+asks = [c for c in calls if "graphql" in c]
+print("paged", len(asks), "after=CUR" in asks[-1], "number=7" in asks[-1])
 asked = len(calls)
 g.files("7", "abc")
 print("cached", len(calls) == asked)
@@ -71,6 +76,9 @@ FAIL = True
 print("stale", g.files("7", "abc", fresh=True) is g._files["7"])
 g = gh.GitHubPRProvider(Cfg())
 print("failed", g.files("7", "abc"), len(g._files))
+FAIL = False
+PUSHED = "new"
+print("pushed", g.files("7", "abc")["head"], g.files("7", "new")["head"])
 PYSRC
 )
 echo "$out" | contains "^unread the files of #7 have not been read yet" \
@@ -93,6 +101,8 @@ echo "$out" | contains "^stale True" \
     && pass "a fresh read GitHub does not answer keeps the cached ticks" || fail "stale: $out"
 echo "$out" | contains "^failed None 0" \
     && pass "a failed read answers None and caches nothing" || fail "failed: $out"
+echo "$out" | contains "^pushed abc new" \
+    && pass "a push during the read leaves the files under the old head" || fail "pushed: $out"
 
 section "the tab"
 
