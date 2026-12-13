@@ -729,7 +729,7 @@ function renderQueueColumns() {
   el("b-needs").innerHTML = needsColumn(needs);
   el("b-active").innerHTML = shown.active.length
     ? pinnedPRs(stableOrder("active", shown.active)).map(p => prCard(p)).join("")
-    : stackedAll.length
+    : STACKED_HIDDEN && stackedAll.length
       ? `<div class="empty">${stackedAll.length} stacked, hidden</div>`
       : `<div class="empty">nothing in progress</div>`;
   el("b-stale").innerHTML = shown.stale.length ? pinnedPRs(stableOrder("stale", shown.stale)).map(p => prCard(p)).join("")

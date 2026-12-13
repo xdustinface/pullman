@@ -1577,6 +1577,15 @@ const over = name => ({ closest: () => (name ? at(name) : null) });
   STATE.coordinated = [STATE.pulls.find(p => p.bucket === "stale").number];
   renderMergeQueue();
   show("revived");
+  const everyPull = STATE.pulls;
+  STATE.pulls = [{ ...everyPull.find(p => p.number === 401), base: "feat/web-invoice-export" }];
+  STATE.coordinated = [401];
+  renderMergeQueue();
+  console.log("stacked", nums("b-ready"), el("b-active").innerHTML);
+  toggleStacked();
+  console.log("stacked away", nums("b-ready"), el("b-active").innerHTML);
+  toggleStacked();
+  STATE.pulls = everyPull;
   STATE.review_pulls = [STATE.pulls.find(p => p.number === 412)];
   toggleReview();
   console.log("reviewing", card("b-ready", 412).includes('data-pr-hand="412"'), card("b-ready", 412).includes("draggable"));
@@ -1604,6 +1613,8 @@ JS
 	expect "held true" "the queue is not redrawn under a drag, which would end it"
 	expect "released null true" "and is once the drag ends"
 	expect "revived Coordinated/WIP 356 412,409,403,401,415,410 1 6" "a stale pull request the coordinator has is drawn in Coordinated, not in Stale"
+	expect 'stacked 401 <div class="empty">nothing in progress</div>' "WIP does not call a stacked pull request hidden while Coordinated draws it"
+	expect 'stacked away none <div class="empty">1 stacked, hidden</div>' "and does once the stacked ones are hidden"
 	expect "reviewing true false" "a card in the review list has the button only, since a drop inside that list would hand it over"
 	expect "off Review/In progress false false" "without a coordinator the columns are Review and In progress, and nothing can be handed over"
 fi
