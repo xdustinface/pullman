@@ -632,7 +632,8 @@ class GitHubPRProvider:
                 ],
                 timeout=60,
             )
-            rows = [json.loads(line) for line in lines.splitlines() if line.strip()]
+            # `splitlines` would also split at U+0085, which `gh` writes unescaped in a patch.
+            rows = [json.loads(line) for line in lines.split("\n") if line.strip()]
         except (RuntimeError, ValueError, OSError, KeyError, TypeError):
             return None
         out = {

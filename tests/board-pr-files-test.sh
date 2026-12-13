@@ -26,9 +26,9 @@ def fake(argv, timeout=None):
         raise RuntimeError("gh is down")
     if "--paginate" in argv:
         HEAD = PUSHED or HEAD
-        return "\n".join(json.dumps(r) for r in [
+        return "\n".join(json.dumps(r, ensure_ascii=False) for r in [
             {"filename": "src/a.rs", "previous_filename": None, "status": "modified",
-             "additions": 2, "deletions": 1, "patch": "@@ -1 +1,2 @@\n-a\n+b\n+c"},
+             "additions": 2, "deletions": 1, "patch": "@@ -1 +1,2 @@\n-a\n+b\u0085\n+c"},
             {"filename": "logo.png", "previous_filename": "old.png", "status": "renamed",
              "additions": 0, "deletions": 0},
         ]) + "\n"
@@ -52,7 +52,7 @@ except RuntimeError as exc:
     print("unread", exc)
 got = g.files("7", "abc")
 print("files", [(f["path"], f["status"], f["additions"], f["deletions"], f["viewed"], f["previous"]) for f in got["files"]])
-print("patch", got["files"][0]["patch"] is not None, got["files"][1]["patch"])
+print("patch", "\u0085" in got["files"][0]["patch"], got["files"][1]["patch"])
 print("head", got["head"], got["id"])
 asks = [c for c in calls if "graphql" in c]
 print("paged", len(asks), "after=CUR" in asks[-1], "number=7" in asks[-1])
@@ -86,7 +86,7 @@ echo "$out" | contains "^unread the files of #7 have not been read yet" \
 echo "$out" | contains "^files \[('src/a.rs', 'modified', 2, 1, True, None), ('logo.png', 'renamed', 0, 0, False, 'old.png')\]" \
     && pass "each file carries its status, counts, rename and GitHub's Viewed state" || fail "files: $out"
 echo "$out" | contains "^patch True None" \
-    && pass "a file GitHub cannot diff has no patch" || fail "patch: $out"
+    && pass "a patch keeps a raw U+0085, and a file GitHub cannot diff has no patch" || fail "patch: $out"
 echo "$out" | contains "^head abc PR_1" && echo "$out" | contains "^paged 2 True True" \
     && pass "the Viewed state is read a page at a time with the cursor" || fail "paged: $out"
 echo "$out" | contains "^cached True" && echo "$out" | contains "^moved True" \
