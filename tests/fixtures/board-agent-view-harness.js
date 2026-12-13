@@ -752,8 +752,8 @@ for (const [what, question, ask, ctx] of [
     "<p>Two ways: 1. Fix it here? 2. File it?</p>"],
   ["a question after a bulleted list of questions", "Two ways:\n- Fix it here?\n- File it?\nWhich do you want?", "Which do you want?",
     "<p>Two ways:\n- Fix it here? - File it?</p>"],
-  ["a lettered list of questions alone", "Two ways: (a) fix it here? (b) file it?", "Two ways: (a) fix it here? (b) file it?", ""],
-  ["a list of questions marked 1. alone", "Two ways: 1. Fix it here? 2. File it?", "Two ways: 1. Fix it here? 2. File it?", ""],
+  ["a lettered list of questions alone", "Two ways: (a) fix it here? (b) file it?", "Two ways:", "<p>(a) fix it here? (b) file it?</p>"],
+  ["a list of questions marked 1. alone", "Two ways: 1. Fix it here? 2. File it?", "Two ways:", "<p>1. Fix it here? 2. File it?</p>"],
   ["questions marked 1. on their own lines", "1. Merge now or wait?\n2. Squash or rebase?", "1. Merge now or wait? 2. Squash or rebase?", ""],
   ["two questions after a lettered list", "Two ways: (a) Fix it. (b) File it. Should I pick? Or wait for you?", "Should I pick? Or wait for you?",
     "<p>Two ways: (a) Fix it. (b) File it.</p>"],
@@ -762,6 +762,14 @@ for (const [what, question, ask, ctx] of [
   ["a run whose last item asks nothing", "Which: (1) Merge now? (2) Wait.", "Which:", "<ol><li>Merge now?</li><li>Wait.</li></ol>"],
   ["a run whose items hold several sentences", "Two decisions. (1) The flake on Windows. Fix it here or file it? (2) The changelog. Add a line or skip it?",
     "Two decisions.", "<ol><li>The flake on Windows. Fix it here or file it?</li><li>The changelog. Add a line or skip it?</li></ol>"],
+  ...[["1.", "2."], ["1)", "2)"], ["(a)", "(b)"], ["-", "-"]].flatMap(([one, two]) => {
+    const list = `${one} The flake on Windows. Fix it here or file it?\n${two} The changelog. Add a line or skip it?`;
+    return [
+      [`a list marked ${one} whose items hold several sentences`, `Two to settle.\n${list}`, "Two to settle.", `<p>${list.replace("\n", " ")}</p>`],
+      [`a question below a list marked ${one} whose items ask too`, `Two to settle:\n${list}\nShould I do both?`, "Should I do both?",
+        `<p>Two to settle:\n${list.replace("\n", " ")}</p>`],
+    ];
+  }),
   ["a run with words after its question", "Which: (1) Merge now? It is green. (2) Wait. It is red.", "Which:",
     "<ol><li>Merge now? It is green.</li><li>Wait. It is red.</li></ol>"],
   ["a run with no words before it", "(1) Merge now? (2) Squash?", "(1) Merge now? (2) Squash?", ""],

@@ -753,50 +753,73 @@ function agentSentences(text) {
 // A numbered run inside a paragraph, as "Two picks: (1) This. (2) That."
 const AGENT_NUMBERED = /(?:^|(?<=[.:;!?]["')*`]*))\s*\((\d{1,2})\)\s+/;
 
+// The marks opening a list's items, one per style: "(1)", "1." or "1)", "(a)" or "a)", and "-" or "*".
+const AGENT_LIST_MARKS = [
+  AGENT_NUMBERED,
+  /(?:^|(?<=[.:;!?]["')*`]*)\s+)(\d{1,2})[.)]\s+/,
+  /(?:^|(?<=[.:;!?]["')*`]*)\s+)\(?([a-z])\)\s+/i,
+  /(?:^|(?<=[.:;!?]["')*`]*)\s+)([-*])\s+/,
+];
+
 // An item opening with a question in a list marked "(a)", "a)", "1.", "1)" or "-".
 const AGENT_ASKING_ITEM = /(?:^|\n\s*|[.:;!?]["')*`]*\s+)(?:\(?[a-z]\)|\d{1,2}[.)]|[-*])\s(?:[^.!?]|[.!?](?=\S))*\?/i;
 
 // A sentence asking in its own words: its question mark ends it, or the quotes or brackets around all of it do.
 const AGENT_ASKS = /\?\**$|^\**(?:"[^"]*\?\**"|'[^']*\?\**'|`[^`]*\?`|\([^)]*\?\**\))\**$/;
 
+/* The split of a text whose question `said[at]` belongs to a list marked by `mark`, or null when it
+   does not. An item cannot lead, so the words before the list do and the list stays whole. */
+function agentAskList(said, asks, at, mark) {
+  const marked = said.map(x => mark.test(x)), first = marked.indexOf(true), last = marked.lastIndexOf(true);
+  // The last question is an item's when it opens one, or when an earlier item asks something too. But when
+  // the last item opens with its own question, and no earlier item asks after its first sentence, it is not.
+  const closing = at > last && asks[last] && !asks.slice(first, last).some((ask, i) => ask && !marked[first + i]);
+  if (!marked[at] && (closing || !asks.slice(first, last).includes(true))) return null;
+  // The last item ends at its question when every item before it does. Else it runs to the end.
+  const endOnAsk = at >= last && said.slice(first, last).every((_, i) => asks[first + i] || !marked[first + i + 1]);
+  const end = endOnAsk ? at + 1 : said.length;
+  const upTo = said.slice(0, end).join(" "), run = agentNumbered(upTo, mark);
+  if (!run) return null;
+  const intro = agentAskSplit(run.lead), list = upTo.slice(run.lead.length).trim();
+  return { ctx: [...intro.ctx, intro.ask && list, said.slice(end).join(" ")].filter(Boolean), ask: intro.ask || list };
+}
+
 /* What a question rests on, as paragraphs, and the sentence that asks it: the last one
    ending in a question mark, else the last one. Questions directly before it lead with it. */
 function agentAskSplit(text) {
-  const said = agentSentences(String(text || "").trim());
+  const whole = String(text || "").trim(), said = agentSentences(whole);
   // A sentence ending in a quoted prompt, as in `It asks "Delete this file?"`, asks only when no other does.
   const ends = said.some(x => AGENT_ASKS.test(x)) ? AGENT_ASKS : /\?["')*`]*$/;
-  const asks = said.map(x => ends.test(x)), nums = said.map(x => AGENT_NUMBERED.test(x));
+  const asks = said.map(x => ends.test(x));
   const at = asks.includes(true) ? asks.lastIndexOf(true) : said.length - 1;
-  const first = nums.indexOf(true), last = nums.lastIndexOf(true);
-  // An item of a numbered run cannot lead, so the words before the run do. The last question is an
-  // item's when it opens one, or when an earlier item asks something too. But when the last item opens
-  // with its own question, and no earlier item asks after its first sentence, the last question leads.
-  const closing = at > last && asks[last] && !asks.slice(first, last).some((ask, i) => ask && !nums[first + i]);
-  if (nums[at] || (!closing && asks.slice(first, last).includes(true))) {
-    // The last item ends at its question when every item before it does. Else it runs to the end.
-    const endOnAsk = at >= last && said.slice(first, last).every((_, i) => asks[first + i] || !nums[first + i + 1]);
-    const end = endOnAsk ? at + 1 : said.length;
-    const upTo = said.slice(0, end).join(" "), run = agentNumbered(upTo);
-    if (run) {
-      const intro = agentAskSplit(run.lead), list = upTo.slice(run.lead.length).trim();
-      return { ctx: [...intro.ctx, intro.ask && list, said.slice(end).join(" ")].filter(Boolean), ask: intro.ask || list };
-    }
+  // Words on their own line below a list's last item end the list, so a question there leads.
+  const item = said.findLastIndex((x, i) => i <= at && AGENT_LIST_MARKS.some(m => m.test(x)));
+  let pos = 0;
+  const below = said.findIndex((x, i) => {
+    const start = whole.indexOf(x, pos);
+    pos = start + x.length;
+    return item >= 0 && i > item && i <= at && whole[start - 1] === "\n";
+  });
+  for (const mark of below < 0 ? AGENT_LIST_MARKS : []) {
+    const split = agentAskList(said, asks, at, mark);
+    if (split) return split;
   }
   // A question closing a list leads alone. The questions before it belong to the list's items.
-  const closesList = AGENT_ASKING_ITEM.test(said.slice(0, at).join(" ")) && !AGENT_ASKING_ITEM.test(said[at]);
+  const closesList = below < 0 && AGENT_ASKING_ITEM.test(said.slice(0, at).join(" ")) && !AGENT_ASKING_ITEM.test(said[at]);
   let from = at;
-  while (!closesList && from > 0 && asks[at] && asks[from - 1] && !nums[from - 1]) from--;
+  while (!closesList && from > Math.max(below, 0) && asks[at] && asks[from - 1] && !AGENT_NUMBERED.test(said[from - 1])) from--;
   const before = said.slice(0, from).join(" "), after = said.slice(at + 1).join(" ");
   // Words after the question would read as part of a list's last entry.
   const ctx = agentNumbered(before) ? [before, after] : [[before, after].filter(Boolean).join(" ")];
   return { ctx: ctx.filter(Boolean), ask: said.slice(from, at + 1).join(" ") };
 }
 
-/* A text's numbered run as `{ lead, items }`, or null when it holds none counting up from 1. */
-function agentNumbered(text) {
-  const [lead, ...rest] = text.split(AGENT_NUMBERED);
+/* A text's list marked by `mark` as `{ lead, items }`, or null when it holds none counting up from 1 or "a". */
+function agentNumbered(text, mark = AGENT_NUMBERED) {
+  const [lead, ...rest] = text.split(mark);
   const nums = rest.filter((_, i) => i % 2 === 0), items = rest.filter((_, i) => i % 2);
-  return items.length > 1 && nums.every((n, i) => Number(n) === i + 1) ? { lead, items } : null;
+  const counts = (n, i) => /[-*]/.test(n) || Number(n) === i + 1 || n.toLowerCase() === String.fromCharCode(97 + i);
+  return items.length > 1 && nums.every(counts) ? { lead, items } : null;
 }
 
 function agentAskProse(text, rows) {
