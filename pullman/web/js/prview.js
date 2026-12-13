@@ -805,7 +805,7 @@ function closePRView() {
 }
 
 // A markdown subset for what agents write: headings, paragraphs, bullets, inline
-// code, fences, bold, links and `#123` mentions. GitHub renders its own text. Text is escaped first and
+// code, fences, tables, bold, links and `#123` mentions. GitHub renders its own text. Text is escaped first and
 // every construct is built from escaped text, so a body cannot inject markup.
 // `mdInline` is the part inside one line. Pass `mentions` false for text placed
 // inside a button, which cannot hold a link.
@@ -832,13 +832,35 @@ function openMention(ev) {
   return true;
 }
 
+// The cells of a table's line. As on GitHub, a `|` in code splits too unless it is escaped.
+function mdCells(line) {
+  const cells = line.trim().split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|"));
+  if (!cells[0]) cells.shift();
+  if (cells.length && !cells[cells.length - 1]) cells.pop();
+  return cells;
+}
+
+// The `align` attribute of each column when `head` and `rule` open a table, else null.
+// The rule is tested cell by cell, since one pattern for all of it backtracks badly.
+function mdTableColumns(head, rule = "") {
+  if (!head.includes("|") || !rule.includes("|")) return null;
+  const marks = mdCells(rule);
+  if (!marks.length || marks.length !== mdCells(head).length || !marks.every(c => /^:?-+:?$/.test(c))) return null;
+  return marks.map(c => c.endsWith(":") ? ` align="${c.startsWith(":") ? "center" : "right"}"`
+    : c.startsWith(":") ? ` align="left"` : "");
+}
+
+// A line without a `|` ends the table, so a sentence right after one is no row.
+const MD_TABLE_ROW = /^(?!\s*(?:```|[-*]\s|#{1,3}\s)).*\|/;
+
 function prMarkdown(src) {
   const lines = String(src || "").split("\n");
   const inline = mdInline;
   const out = [];
   let list = false, fence = false, buf = [];
   const closeList = () => { if (list) { out.push("</ul>"); list = false; } };
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     if (/^\s*```/.test(line)) {
       if (fence) { out.push("<pre>" + esc(buf.join("\n")) + "</pre>"); buf = []; fence = false; }
       else { closeList(); fence = true; }
@@ -851,9 +873,17 @@ function prMarkdown(src) {
       continue;
     }
     closeList();
+    const columns = mdTableColumns(line, lines[i + 1]);
     if (/^###\s/.test(line)) out.push("<h3>" + inline(line.slice(4)) + "</h3>");
     else if (/^##\s/.test(line)) out.push("<h2>" + inline(line.slice(3)) + "</h2>");
     else if (/^#\s/.test(line)) out.push("<h2>" + inline(line.slice(2)) + "</h2>");
+    else if (columns) {
+      const row = (text, tag) => "<tr>" + mdCells(text).slice(0, columns.length)
+        .map((cell, c) => `<${tag}${columns[c]}>${inline(cell)}</${tag}>`).join("") + "</tr>";
+      let body = "";
+      for (i++; MD_TABLE_ROW.test(lines[i + 1] || ""); i++) body += row(lines[i + 1], "td");
+      out.push(`<table><thead>${row(line, "th")}</thead><tbody>${body}</tbody></table>`);
+    }
     else if (line.trim()) out.push("<p>" + inline(line) + "</p>");
   }
   closeList();
