@@ -1272,7 +1272,6 @@ class CodexDriver(Emitter):
             self._request("thread/resume", {"threadId": child, "excludeTurns": True})
             latest = self._latest_turn(child)
         except AgentError as exc:
-            self._keep_open(call)
             self._emit("notice", level="warning", text=f"A subagent cannot be followed: {exc}")
             if any(word in str(exc) for word in THREAD_GONE):
                 self._forget(child)
@@ -1280,5 +1279,7 @@ class CodexDriver(Emitter):
                     self._agents_ended.add(call)
                     fields = {"status": "failed", **_agent_call(item), "backfill": True}
                     self._emit("tool.end", turn=turn, item=call, **fields)
+            else:
+                self._keep_open(call)
             return
         self._log_steps(child, latest)

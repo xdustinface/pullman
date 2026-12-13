@@ -1151,6 +1151,9 @@ for session, listing, replies, call_ended, want in (
     ("rocket-pr-16", json.dumps(main), answered_with(4, [turn]), True, [step]),
     ("rocket-pr-17", lines[missed], answered_with(4, [latest]) + answered_with(8, [latest, turn]), False,
      [(CALL, None, "completed", "finished again"), step, ("exec-lost", CALL, "failed", None)]),
+    # The fourth finds it finished, but Codex does not say what it did.
+    ("rocket-pr-19", json.dumps(main), [answered_with(4, [])[0], json.dumps({"dir": "in", "msg": {"id": 4, "error": {"code": -32603, "message": "busy"}}})],
+     True, [(STEP, CALL, "failed", None)]),
 ):
     spawn_and_leave(session)
     log = agent_driver.EventLog(agent_driver.log_path(session))
@@ -1167,16 +1170,15 @@ for session, listing, replies, call_ended, want in (
     if ended != want:
         raise SystemExit(session + " logged " + repr(ended))
     at = next(e["at"] for e in of(driver, "tool.end", seen) if e["item"] == STEP)
-    if at != 1796738002.685:
+    if step in want and at != 1796738002.685:
         raise SystemExit("the step ended at " + repr(at))
     if [p["threadId"] for p in asked("thread/turns/list")].count(CH1) != len(replies) // 2:
         raise SystemExit(session + " listed " + repr(asked("thread/turns/list")))
     driver.stop()
 print("ok")'
 
-probe "a restarted board drops a recorded subagent whose thread Codex no longer has" '
-seen = spawn_and_leave("rocket-pr-13")
-CH1, CALL = "0b9e6a52-9004-7004-8a00-000000000004", "call_rocketsub0001"
+probe "a restarted board drops a recorded subagent whose thread Codex no longer has, and ends the step it was on" '
+CH1, CALL, STEP = "0b9e6a52-9004-7004-8a00-000000000004", "call_rocketsub0001", "exec-0b9e6a52-9006-7006-8a00-000000000006"
 # Codex refuses to list the subagent'"'"'s turns, as for a thread whose rollout is gone.
 lines = (SCRIPTS / "reattach-ended-turn.ndjson").read_text().splitlines()
 listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line and CH1 in line)
@@ -1184,18 +1186,25 @@ refused = {"dir": "in", "msg": {"id": json.loads(lines[listed])["msg"]["id"], "e
 limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
 script = home / "subagent-gone.ndjson"
 script.write_text("\n".join(lines[: listed + 1] + [json.dumps(refused)] + lines[limits : limits + 2]) + "\n")
-driver = CodexDriver.reattach("rocket-pr-13", **argvs(script))
-wait_for(driver, "the end of the agent call", lambda e: e["type"] == "tool.end" and e["item"] == CALL)
-ended = [(e["type"], e["item"], e.get("status"), bool(e.get("backfill"))) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
-if ended != [("tool.end", CALL, "failed", True)]:
-    raise SystemExit("logged " + repr(ended))
-if not any("thread not loaded" in e["text"] for e in of(driver, "notice", seen)):
-    raise SystemExit("no notice in " + repr(of(driver, "notice", seen)))
-if [p["threadId"] for p in asked("thread/resume")] != ["0b9e6a52-9001-7001-8a00-000000000001"]:
-    raise SystemExit("resumed " + repr(asked("thread/resume")))
-if agent_driver.load_meta("rocket-pr-13")["subagents"] != {}:
-    raise SystemExit("a subagent Codex no longer has is still recorded: " + repr(agent_driver.load_meta("rocket-pr-13")))
-driver.stop()
+for session, call_ended in (("rocket-pr-13", False), ("rocket-pr-18", True)):
+    spawn_and_leave(session)
+    log = agent_driver.EventLog(agent_driver.log_path(session))
+    if call_ended:
+        log.append(session, "tool.end", {"turn": "t", "item": CALL, "kind": "agent", "title": "echo_task", "status": "completed"})
+    log.append(session, "tool.start", {"turn": "t", "item": STEP, "parent": CALL, "kind": "command", "title": "echo hi"})
+    seen = log.seq
+    driver = CodexDriver.reattach(session, **argvs(script))
+    wait_for(driver, "the end of the step", lambda e: e["type"] == "tool.end" and e["item"] == STEP)
+    ended = [(e["type"], e["item"], e.get("parent"), e.get("status"), bool(e.get("backfill"))) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
+    if ended != [("tool.end", CALL, None, "failed", True)][call_ended:] + [("tool.end", STEP, CALL, "failed", True)]:
+        raise SystemExit(session + " logged " + repr(ended))
+    if not any("thread not loaded" in e["text"] for e in of(driver, "notice", seen)):
+        raise SystemExit("no notice in " + repr(of(driver, "notice", seen)))
+    if [p["threadId"] for p in asked("thread/resume")] != ["0b9e6a52-9001-7001-8a00-000000000001"]:
+        raise SystemExit("resumed " + repr(asked("thread/resume")))
+    if agent_driver.load_meta(session)["subagents"] != {}:
+        raise SystemExit("a subagent Codex no longer has is still recorded: " + repr(agent_driver.load_meta(session)))
+    driver.stop()
 print("ok")'
 
 probe "a Claude subagent's tool calls and approvals sit inside its agent call, which ends with its answer, and an edit carries its diff" '
