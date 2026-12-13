@@ -21,6 +21,9 @@ if args[:2] == ["auth", "status"]:
     if os.environ.get("FAKE") == "garbled":
         print("oops")
         sys.exit(1)
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        print(json.dumps({"loggedIn": True, "authMethod": "api_key"}))
+        sys.exit(0)
     if not login.exists():
         print(json.dumps({"loggedIn": False, "authMethod": "none"}))
         sys.exit(1)
@@ -189,6 +192,13 @@ same((home / ".claude/login").read_text(), "own@example.org", "the own login")
 (added.home / "login").unlink()
 report = accounts.check(accounts.listed("claude")[1])
 same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out")
+# A key in the environment signs in the own login, never an added account.
+os.environ["ANTHROPIC_API_KEY"] = "a-key"
+report = accounts.check(accounts.listed("claude")[1])
+same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out beside a key")
+own = claude.login(None)
+same((own.plan, own.identity), ("API billing", ""), "the own login by key")
+del os.environ["ANTHROPIC_API_KEY"]
 accounts.sign_in_again(added, signs_in_as("work@example.org"))
 same(accounts.check(added).state, accounts.OK, "signed in again")
 print("ok")'

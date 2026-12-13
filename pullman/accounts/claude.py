@@ -46,6 +46,14 @@ class ClaudeAccounts(Provider):
     id = agents.CLAUDE
     label = "Claude"
     home_env = "CLAUDE_CONFIG_DIR"
+    login_env = (
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_FOUNDRY",
+        "CLAUDE_CODE_USE_VERTEX",
+    )
 
     def command(self) -> list[str]:
         return shlex.split(agents.command(agents.CLAUDE))
@@ -82,7 +90,7 @@ class ClaudeAccounts(Provider):
         return Login(
             signed_in=True,
             email=email,
-            identity=f"{_text(status.get('orgId'))}:{email}",
+            identity=f"{_text(status.get('orgId'))}:{email}" if email else "",
             plan=API_BILLING if billed else PLANS.get(tier, tier),
             expires_at=_epoch(status.get("loginExpiresAt")),
         )

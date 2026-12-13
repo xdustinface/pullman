@@ -80,6 +80,8 @@ class Provider(ABC):
     label: str
     # The variable that points the CLI at an account's folder.
     home_env: str
+    # Variables that sign the CLI in by themselves, whatever the folder it is pointed at holds.
+    login_env: tuple[str, ...] = ()
 
     @abstractmethod
     def command(self) -> list[str]:
@@ -108,6 +110,8 @@ class Provider(ABC):
         """Returns the environment the CLI runs in to use the account in `home`."""
         env = {k: v for k, v in os.environ.items() if k not in SESSION_ENV}
         if home is not None:
+            for name in self.login_env:
+                env.pop(name, None)
             env[self.home_env] = str(home)
         return env
 
