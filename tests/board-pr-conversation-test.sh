@@ -73,6 +73,9 @@ PULL = {
         {"__typename": "MergedEvent", "actor": who("dev"), "createdAt": "2026-12-01T14:00:00Z", "commit": {"oid": "m1"}},
         {"__typename": "ClosedEvent", "actor": who("dev"), "createdAt": "2026-12-01T14:00:01Z"},
         {"__typename": "SomethingNew"},
+        {"__typename": "PullRequestCommit", "commit": {"oid": "def", "messageHeadline": "fix: b",
+         "committedDate": "2026-12-01T14:00:02Z",
+         "author": {"name": "dev", "user": None, "avatarUrl": "https://avatars.githubusercontent.com/u/e"}}},
     ]},
 }
 
@@ -133,8 +136,8 @@ echo "$out" | contains -x "author dev False" \
 echo "$out" | contains -xF 'description PR1 <ul><li><input type="checkbox" aria-label="Task" data-ghtask="0"> a</li></ul> 16' \
     && pass "the description comes as GitHub rendered it, made safe, with its task clickable" || fail "description: $out"
 echo "$out" | contains -xF "avatars https://avatars.githubusercontent.com/dev https://avatars.githubusercontent.com/ci False False" \
-    && pass "everyone's avatar comes by name, a bot's apart from a person's and none from another host" || fail "avatars: $out"
-echo "$out" | contains -x "kinds commit review_requested thread:T3 comment review:R3 thread:T1 thread:T2 force_pushed draft ready closed reopened merged" \
+    && pass "everyone's avatar comes by name, a bot's apart from a person's, a login's over a git name's and none from another host" || fail "avatars: $out"
+echo "$out" | contains -x "kinds commit review_requested thread:T3 comment review:R3 thread:T1 thread:T2 force_pushed draft ready closed reopened merged commit" \
     && pass "the timeline runs oldest first, threads under their review by time, a stray one by its own time, a pending review and its thread, a merge's own close and an unknown item left out" \
     || fail "kinds: $out"
 echo "$out" | contains -x "commit abc feat: a dev failed True" \

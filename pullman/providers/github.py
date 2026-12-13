@@ -831,17 +831,23 @@ def written(node: dict, page: str) -> dict:
 def avatars(value: object) -> dict[str, str]:
     """Returns the avatar URL of everyone named anywhere in a GraphQL answer, by name.
 
-    A bot's name ends in `[bot]`, since a person can hold the same login.
+    A bot's name ends in `[bot]`, since a person can hold the same login. A login wins over
+    a plain name, since anyone can commit under someone else's login as their git name.
     """
+    return {**_avatars_by("name", value), **_avatars_by("login", value)}
+
+
+def _avatars_by(field: str, value: object) -> dict[str, str]:
+    """Returns the avatar URL of everyone in a GraphQL answer whose `field` names them."""
     out: dict[str, str] = {}
     if isinstance(value, dict):
-        name = value.get("login") or value.get("name")
+        name = value.get(field)
         url = ghbody.image_url(value.get("avatarUrl"))
         if name and url:
             out[f"{name}[bot]" if value.get("__typename") == "Bot" else name] = url
     for inner in value.values() if isinstance(value, dict) else value:
         if isinstance(inner, (dict, list)):
-            out.update(avatars(inner))
+            out.update(_avatars_by(field, inner))
     return out
 
 
