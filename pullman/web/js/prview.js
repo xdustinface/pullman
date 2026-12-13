@@ -1345,7 +1345,7 @@ function renderPRView() {
       <div id="pv-checks"></div>
       <span id="pv-heads"></span>
       <details class="pvmenu">
-        <summary class="rbtn tiny">Details</summary>
+        <summary class="rbtn">Details</summary>
         <div class="pvmenulist">
           <button class="rbtn tiny" id="pv-desc-toggle">Show description</button>
           <button class="rbtn tiny" id="pv-history-toggle" title="This branch's recent commits">Show history</button>
@@ -1371,22 +1371,22 @@ function renderPRView() {
           <header>
             <span class="chip mono" id="pv-live"></span>
             <span class="pvseg">${prActions().map(a => `
-              <button class="rbtn tiny" id="pv-act-${a.id}" data-pv-act="${a.id}" title="${esc(prActionHint(a, pr))}">${esc(a.label)}</button>
+              <button class="rbtn" id="pv-act-${a.id}" data-pv-act="${a.id}" title="${esc(prActionHint(a, pr))}">${esc(a.label)}</button>
             `).join("")}</span>
             <span class="sp"></span>
             <span class="pvseg">
-              <select class="rbtn tiny" id="pv-device" title="Which device to run this PR on"></select>
-              <button class="rbtn tiny" id="pv-devrun" data-pv-devrun>Run</button>
-              <button class="rbtn tiny" id="pv-gate" data-pv-gate>Run gate</button>
+              <select class="rbtn" id="pv-device" title="Which device to run this PR on"></select>
+              <button class="rbtn" id="pv-devrun" data-pv-devrun>Run</button>
+              <button class="rbtn" id="pv-gate" data-pv-gate>Run gate</button>
             </span>
-            <button class="rbtn tiny" id="pv-self-review" data-pv-self-review hidden>Self-reviewed</button>
-            <button class="rbtn tiny" id="pv-merge" data-merge="${PRVIEW}">Merge…</button>
+            <button class="rbtn" id="pv-self-review" data-pv-self-review hidden>Self-reviewed</button>
+            <button class="rbtn" id="pv-merge" data-merge="${PRVIEW}">Merge…</button>
             <span class="pvagent" id="pv-agent" hidden>Agent view
-              <button class="rbtn tiny" data-pv-agent="claude">Claude</button>
-              <button class="rbtn tiny" data-pv-agent="codex">Codex</button></span>
-            <button class="rbtn tiny" id="pv-park" data-pr-park="${PRVIEW}"
+              <button class="rbtn" data-pv-agent="claude">Claude</button>
+              <button class="rbtn" data-pv-agent="codex">Codex</button></span>
+            <button class="rbtn" id="pv-park" data-pr-park="${PRVIEW}"
               title="Close this pull request's sessions and free their memory. The card stays, and opening it resumes each conversation where it stopped.">Park</button>
-            <button class="rbtn tiny" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
+            <button class="rbtn" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
               title="Remove this pull request from the board and end its sessions">Remove</button>
           </header>
           <!-- What the running app says it is costing, under the controls that
