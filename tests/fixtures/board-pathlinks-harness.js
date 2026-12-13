@@ -105,7 +105,9 @@ drawn("a path in a table cell is a link", "| File |\n|---|\n| " + F + " |",
   `<table><thead><tr><th>File</th></tr></thead><tbody><tr><td>${link(F)}</td></tr></tbody></table>`);
 
 // A Markdown link to a local file shows the file under the link's own label.
-const local = (path, label) => link(path, "\0").replace(">\0", ` title="${esc(path)}">${label}`);
+const brackets = html => html.replace(/\[/g, "&#91;").replace(/\]/g, "&#93;");
+const local = (path, label) =>
+  brackets(link(path, "\0").replace(">\0", ` title="${esc(path)}">\0`)).replace("\0", label);
 for (const [name, dest, path] of [
   ["an encoded space", "/Users/dev/Field%20Trip/clip.mp4", S],
   ["a literal space", S, S],
@@ -120,9 +122,13 @@ for (const [name, dest, path] of [
   ["a bare % in the name", "/a/100%.txt", "/a/100%.txt"],
   ["a file URL", "file:///Users/dev/Field%20Trip/clip.mp4", S],
   ["markup characters", "/a/R%26D%22%3Cb%3E", '/a/R&D"<b>'],
+  ["a web link in the name", "/a/[x](https://h/q)", "/a/[x](https://h/q)"],
+  ["an encoded web link in the name", "/a/%5Bx%5D%28https://h/style=color:red%29", "/a/[x](https://h/style=color:red)"],
 ]) drawn(`a markdown link to a local file shows it: ${name}`, `[Watch](${dest}) it`, `<p>${local(path, "Watch")} it</p>`);
 drawn("a markdown link's label holds no second link", "[`" + F + "`](" + F + ")",
   `<p>${local(F, `<code>${F}</code>`)}</p>`);
+drawn("a bracket in one label does not pair with one in a later link's path", "[[a](/x) [b](/y/](https://h))",
+  `<p>${local("/x", "[a")} ${local("/y/](https://h)", "b")}</p>`);
 for (const dest of ["https://host/a/b", "mailto:a@host", "//host/a/b", "#usage", "../a.md"])
   drawn(`a markdown link to ${dest} is still a web link`, `[x](${dest})`,
     `<p><a href="${dest}" target="_blank" rel="noopener">x</a></p>`);

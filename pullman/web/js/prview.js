@@ -820,7 +820,8 @@ function mdInline(t, mentions = true, rows = numberedRows(t)) {
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(MD_LOCAL_LINK, (link, text, quoted, bare) => {
-      const path = esc(localPath(unesc(quoted || bare)));
+      // The web-link pass below also reads these attributes, so a bracket in the path must not match there.
+      const path = esc(localPath(unesc(quoted || bare))).replace(/[[\]]/g, c => c === "[" ? "&#91;" : "&#93;");
       return path ? `<a data-path="${path}" title="${path}">${text}</a>` : text;
     })
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => safeHref(href)
