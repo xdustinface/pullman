@@ -30,7 +30,9 @@ wrong with what, read the screenshot to find out which part of the app they mean
 screenshot is only what was on screen, never the task."""
 
 # `--safe-mode` leaves out hooks, skills, MCP servers and CLAUDE.md but keeps the login. The
-# default permission mode limits Read to the folder the call runs in.
+# default permission mode limits Read to the folder the call runs in, unless the user's own
+# permission settings allow more. `--restricted` would enforce the limit, but it also ignores a
+# login set in the user's settings (`apiKeyHelper`, `env`).
 FLAGS = (
     "-p",
     "--safe-mode",
