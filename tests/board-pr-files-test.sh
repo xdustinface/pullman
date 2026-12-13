@@ -187,6 +187,17 @@ fetch = async (url, opts) => {
   pr.local_head = { sha: "h1local" };
   renderPRView();
   console.log("unpushed", quiet, notice(), pane.innerHTML === drawnDiffs);
+  // A full redraw replaces both scrolling boxes, so their scroll has to be carried over.
+  let boxes;
+  const rebuild = () => { boxes = { ".pvdiffs": document.createElement("div"), ".pvtreelist": document.createElement("div") }; };
+  rebuild();
+  pane.querySelector = sel => boxes[sel] || null;
+  Object.defineProperty(pane, "innerHTML", { configurable: true, get: () => "", set: rebuild });
+  boxes[".pvdiffs"].scrollTop = 30;
+  boxes[".pvtreelist"].scrollTop = 70;
+  renderPRFiles(true);
+  console.log("scroll", boxes[".pvdiffs"].scrollTop, boxes[".pvtreelist"].scrollTop);
+  Object.defineProperty(pane, "innerHTML", { configurable: true, writable: true, value: "" });
   delete pane.querySelector;
   // A read that ends after the view closed still settles, so reopening it is not stuck.
   pr.head_sha = "h2";
@@ -217,6 +228,7 @@ JS
 	expect "undone true true" "a refused tick goes back on the files a read replaced meanwhile"
 	expect "kept true" "the files are not read again while the head stays"
 	expect "unpushed true true true" "a poll adds the unpushed commit's notice without redrawing the diffs"
+	expect "scroll 30 70" "a full redraw keeps the scroll of the diffs and of the tree"
 	expect "closed false 3" "a read that ends after the view closed still settles"
 	expect "unknown true false" "a pull request outside the board's read says so instead of showing another one's files"
 fi

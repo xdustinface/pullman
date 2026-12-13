@@ -263,6 +263,8 @@ function renderPRFiles(full = false) {
     return;
   }
   const keep = diffs ? diffs.scrollTop : 0;
+  const list = pane.querySelector(".pvtreelist");
+  const keepTree = list ? list.scrollTop : 0;
   const filter = pane.querySelector("[data-pvf-filter]");
   const typing = filter && document.activeElement === filter;
   pane.innerHTML = `<div class="pvfiles">
@@ -278,6 +280,8 @@ function renderPRFiles(full = false) {
     fresh.scrollTop = keep;
     fresh.addEventListener("scroll", trackActiveFile, { passive: true });
   }
+  const tree = pane.querySelector(".pvtreelist");
+  if (tree) tree.scrollTop = keepTree;
   const input = typing && pane.querySelector("[data-pvf-filter]");
   if (input) {
     input.focus();
