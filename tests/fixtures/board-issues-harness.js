@@ -142,6 +142,12 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   click("issue-state", "open"); click("issue-state", "closed"); await settle();
   check("coming back to Closed reads it again",
     asked[asked.length - 1] === "/api/issues?state=closed" && shown() === "6", shown());
+  click("issue-state", "open"); pick("stand", "pull"); pick("group", "stand");
+  click("issue-state", "closed"); await settle();
+  check("where an issue stands neither filters nor splits the closed ones",
+    shown() === "6" && !list().includes("data-issue-fold") && el("issue-active").hidden && !issueMenuHTML("group").includes('"stand"'), list());
+  click("issue-state", "open");
+  check("the open ones keep that filter and group", shown() === "12" && list().includes('data-issue-fold="Has a pull request"'), list());
 
   click("issues", "queue");
   check("the merge queue comes back", !el("panel-mq").hidden && el("panel-issues").hidden && !ISSUES_ON);

@@ -116,20 +116,25 @@ function isIssue(number) {
     || /^issue_/.test((REFS.get(`${refBoardRepo()}#${number}`.toLowerCase()) || {}).state || "");
 }
 
+/* Whether the list can be filtered or split by `dim`. A closed issue's row carries no `pull`, so
+   where it stands is unknown. */
+const issueDimOn = dim => dim !== "stand" || ISSUE_SHOW.state === "open";
+const issueGroup = () => (issueDimOn(ISSUE_SHOW.group) ? ISSUE_SHOW.group : "");
+
 /* Whether the filters let `i` through. `skip` leaves one out, for the counts in its own menu. */
 function issuePasses(i, skip) {
   const words = (el("iq").value || "").toLowerCase().split(/\s+/).filter(Boolean);
   const text = words.length ? `#${i.number} ${i.title} ${i.labels.map(l => l.name).join(" ")}`.toLowerCase() : "";
   return words.every(w => text.includes(w))
     && (skip === "age" || !ISSUE_SHOW.age || ISSUE_AGES[ISSUE_SHOW.age][1](i))
-    && Object.keys(ISSUE_DIMS).every(d => d === skip || !ISSUE_SHOW[d].size || ISSUE_DIMS[d][1](i).some(v => ISSUE_SHOW[d].has(v)));
+    && Object.keys(ISSUE_DIMS).every(d => d === skip || !issueDimOn(d) || !ISSUE_SHOW[d].size || ISSUE_DIMS[d][1](i).some(v => ISSUE_SHOW[d].has(v)));
 }
 
 /* The issues the list shows, in its order, group by group. A folded group's are left out
    with `unfolded`, as the keyboard cannot reach them. */
 function issueGroups(unfolded) {
   const list = issueRows().filter(i => issuePasses(i)).sort(ISSUE_SORTS[ISSUE_SHOW.sort] ? ISSUE_SORTS[ISSUE_SHOW.sort][1] : undefined);
-  const groupOf = (ISSUE_GROUPS[ISSUE_SHOW.group] || [])[1];
+  const groupOf = (ISSUE_GROUPS[issueGroup()] || [])[1];
   if (!groupOf) return [["", list]];
   const groups = new Map();
   for (const i of list) {
@@ -218,13 +223,14 @@ function renderIssues() {
   issueWrite(el("issue-state"), [["open", "Open", open], ["closed", "Closed", ISSUES.closed || ""]].map(([s, name, n]) =>
     `<button data-issue-state="${s}" aria-pressed="${ISSUE_SHOW.state === s}">${name} <span class="mono">${n}</span></button>`).join(""));
   // A filter nothing in the repo uses, such as milestones, gets no button.
-  const dims = Object.keys(ISSUE_DIMS).filter(d => (d === "stand" ? ISSUE_SHOW.state === "open"
+  const dims = Object.keys(ISSUE_DIMS).filter(d => (d === "stand" ? issueDimOn(d)
     : ISSUE_SHOW[d].size || issueRows().some(i => ISSUE_DIMS[d][1](i).some(Boolean))));
   issueWrite(el("issue-filters"), dims.map(d => issueMenuButton(d, ISSUE_DIMS[d][0], ISSUE_SHOW[d].size)).join("")
     + issueMenuButton("age", "Age", ISSUE_SHOW.age));
-  issueWrite(el("issue-order"), issueMenuButton("group", ISSUE_SHOW.group ? `By ${ISSUE_GROUPS[ISSUE_SHOW.group][0].toLowerCase()}` : "Group", ISSUE_SHOW.group)
+  const group = issueGroup();
+  issueWrite(el("issue-order"), issueMenuButton("group", group ? `By ${ISSUE_GROUPS[group][0].toLowerCase()}` : "Group", group)
     + issueMenuButton("sort", (ISSUE_SORTS[ISSUE_SHOW.sort] || ISSUE_SORTS.updated)[0]));
-  const on = Object.keys(ISSUE_DIMS).flatMap(d => [...ISSUE_SHOW[d]].map(v => [d, v, issueValue(d, v)]));
+  const on = Object.keys(ISSUE_DIMS).filter(issueDimOn).flatMap(d => [...ISSUE_SHOW[d]].map(v => [d, v, issueValue(d, v)]));
   if (ISSUE_SHOW.age) on.push(["age", "", ISSUE_AGES[ISSUE_SHOW.age][0]]);
   el("issue-active").hidden = !on.length;
   issueWrite(el("issue-active"), on.map(([d, v, text]) =>
@@ -326,7 +332,7 @@ function issueMenuHTML(menu) {
   const item = (value, html, count, on) => `<button role="menuitemcheckbox" aria-checked="${!!on}" data-issue-pick="${esc(value)}">`
     + `<span class="tick">${on ? "✓" : ""}</span><span>${html}</span>${count == null ? "" : `<span class="mono">${count}</span>`}</button>`;
   if (menu === "sort") return Object.entries(ISSUE_SORTS).map(([v, [name]]) => item(v, name, null, ISSUE_SHOW.sort === v)).join("");
-  if (menu === "group") return Object.entries(ISSUE_GROUPS).map(([v, [name]]) => item(v, name, null, ISSUE_SHOW.group === v)).join("");
+  if (menu === "group") return Object.entries(ISSUE_GROUPS).filter(([v]) => issueDimOn(v)).map(([v, [name]]) => item(v, name, null, issueGroup() === v)).join("");
   if (menu === "age") {
     return Object.entries(ISSUE_AGES).map(([v, [name, test]]) =>
       item(v, name, issueRows().filter(i => issuePasses(i, "age") && test(i)).length, ISSUE_SHOW.age === v)).join("");
