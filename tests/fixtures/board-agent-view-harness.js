@@ -734,6 +734,8 @@ for (const [what, question, ask, ctx] of [
   ["a question after a bulleted list of questions", "Two ways:\n- Fix it here?\n- File it?\nWhich do you want?", "Which do you want?",
     `<p>${mdInline("Two ways:\n- Fix it here?\n- File it?")}</p>`],
   ["a lettered list of questions alone", "Two ways: (a) fix it here? (b) file it?", "Two ways: (a) fix it here? (b) file it?", ""],
+  ["a list of questions marked 1. alone", "Two ways: 1. Fix it here? 2. File it?", "Two ways: 1. Fix it here? 2. File it?", ""],
+  ["questions marked 1. on their own lines", "1. Merge now or wait?\n2. Squash or rebase?", "1. Merge now or wait? 2. Squash or rebase?", ""],
   ["two questions after a lettered list", "Two ways: (a) Fix it. (b) File it. Should I pick? Or wait for you?", "Should I pick? Or wait for you?",
     "<p>Two ways: (a) Fix it. (b) File it.</p>"],
   ["a run whose items ask two questions each", "Two to settle. (1) Merge now? Or wait? (2) Squash? Or rebase?", "Two to settle.",
