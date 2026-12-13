@@ -128,7 +128,9 @@ for (const [name, dest, path] of [
 drawn("a markdown link's label holds no second link", "[`" + F + "`](" + F + ")",
   `<p>${local(F, `<code>${F}</code>`)}</p>`);
 drawn("a bracket in one label does not pair with one in a later link's path", "[[a](/x) [b](/y/](https://h))",
-  `<p>${local("/x", "[a")} ${local("/y/](https://h)", "b")}</p>`);
+  `<p>${local("/x", brackets("[a"))} ${local("/y/](https://h)", "b")}</p>`);
+drawn("nor with a later web link", "[see [a](/a/x.md) or [b](https://h/y)]",
+  `<p>${local("/a/x.md", brackets("see [a"))} or <a href="https://h/y" target="_blank" rel="noopener">b</a>]</p>`);
 for (const dest of ["https://host/a/b", "mailto:a@host", "//host/a/b", "#usage", "../a.md"])
   drawn(`a markdown link to ${dest} is still a web link`, `[x](${dest})`,
     `<p><a href="${dest}" target="_blank" rel="noopener">x</a></p>`);
