@@ -62,15 +62,7 @@ def todo_action(
             return _todo_start(repo_root, item, prefix, drivers)
         return ActionResult(True, 0, "saved", []), None
     if action == "remove":
-        removed = todos.remove(str(payload.get("id", "")))
-        # The id comes back so the page can offer an undo.
-        if removed is None:
-            # The trash tells a second press of Remove from an unknown id.
-            if todos.was_removed(str(payload.get("id", ""))):
-                return ActionResult(True, 0, "already gone", []), None
-            raise ActionError("no saved prompt with that id")
-        short = removed["prompt"][:48] + ("…" if len(removed["prompt"]) > 48 else "")
-        return ActionResult(True, 0, f"removed “{short}”", [removed["id"]]), None
+        return _todo_remove(str(payload.get("id", "")), bool(payload.get("end")), drivers), None
     if action == "edit":
         prompt = str(payload.get("prompt", "")).strip()
         if not prompt:
@@ -114,10 +106,32 @@ def todo_action(
         item = next((i for i in todos.load() if i["id"] == wanted), None)
         if item is None:
             raise ActionError("no saved prompt with that id")
-        ended = park_sessions(backends.current(), lambda s: s.name == item.get("session"), drivers)
+        ended = _park_card(item, drivers)
         # The card keeps `started_at`, so the next start resumes instead of retyping the prompt.
         return ActionResult(True, 0, "parked" if ended else "nothing to park", []), None
     raise ActionError("action must be add, edit, remove, rename, pin, restore, start or park")
+
+
+def _todo_remove(wanted: str, end: bool, drivers=None) -> ActionResult:
+    """Removes a card, first ending its session when `end` is set."""
+    if end:
+        item = next((i for i in todos.load() if i["id"] == wanted), None)
+        if item is not None:
+            _park_card(item, drivers)
+    removed = todos.remove(wanted)
+    # The id comes back so the page can offer an undo.
+    if removed is None:
+        # The trash tells a second press of Remove from an unknown id.
+        if todos.was_removed(wanted):
+            return ActionResult(True, 0, "already gone", [])
+        raise ActionError("no saved prompt with that id")
+    short = removed["prompt"][:48] + ("…" if len(removed["prompt"]) > 48 else "")
+    return ActionResult(True, 0, f"removed “{short}”", [removed["id"]])
+
+
+def _park_card(item: dict, drivers=None) -> list[str]:
+    """Ends a card's session and returns the names ended. The conversation id is kept."""
+    return park_sessions(backends.current(), lambda s: s.name == item.get("session"), drivers)
 
 
 def _todo_start(
