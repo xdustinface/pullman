@@ -736,6 +736,20 @@ const agentAskOnce = r => (r.questions || []).length === 1 && !r.questions[0].mu
 // question mark ends one whatever follows, unless a space stands before it, as in `a ? b : c`.
 const AGENT_SENTENCE_END = /(?<=\S\?)\s+|(?<=[.!?])(?<!\b(?:[Ee]\.g|[Ii]\.e|vs|cf)\.)(?<!(?:^|\n|[.:;!?]["')*`]*\s)\s*\d{1,2}\.)\s+(?=[A-Z`*"(])|(?<=[.!?]["')*]+)\s+(?=["'*`(]*[A-Z]|\(\d{1,2}\)\s)/;
 
+// Inline code or double-quoted words. A `"` right after a letter or digit, as in 5", opens no quote.
+const AGENT_QUOTED = /`[^`]+`|(?<!\w)"(?=\S)[^"]*(?<=\S)"(?!\w)/g;
+
+/* A text's sentences. Code and quoted words stay whole, whatever marks they hold. */
+function agentSentences(text) {
+  const masked = text.replace(AGENT_QUOTED, x => x.replace(/\s/g, "_"));
+  let end = 0;
+  return masked.split(AGENT_SENTENCE_END).map(x => {
+    const start = masked.indexOf(x, end);
+    end = start + x.length;
+    return text.slice(start, end);
+  });
+}
+
 // A numbered run inside a paragraph, as "Two picks: (1) This. (2) That."
 const AGENT_NUMBERED = /(?:^|(?<=[.:;!?]["')*`]*))\s*\((\d{1,2})\)\s+/;
 
@@ -745,7 +759,7 @@ const AGENT_ASKING_ITEM = /(?:^|\n\s*|[.:;!?]["')*`]*\s+)(?:\(?[a-z]\)|\d{1,2}[.
 /* What a question rests on, as paragraphs, and the sentence that asks it: the last one
    ending in a question mark, else the last one. Questions directly before it lead with it. */
 function agentAskSplit(text) {
-  const said = String(text || "").trim().split(AGENT_SENTENCE_END);
+  const said = agentSentences(String(text || "").trim());
   const asks = said.map(x => /\?["')*`]*$/.test(x)), nums = said.map(x => AGENT_NUMBERED.test(x));
   const at = asks.includes(true) ? asks.lastIndexOf(true) : said.length - 1;
   const first = nums.indexOf(true), last = nums.lastIndexOf(true);
