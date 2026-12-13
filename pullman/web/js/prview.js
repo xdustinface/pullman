@@ -500,9 +500,11 @@ function foldedState(t) {
     : { tone: "idle", word: "session ended — Open resumes it" };
 }
 
-/* The work cards the server links to this pull request, drawn on its card or not. */
+/* The work cards the server links to this pull request, drawn on its card or not.
+   One being deleted is left out. */
 function foldedTodos(number) {
-  return ((STATE && STATE.todos) || []).filter(t => String(WORK_FOLDED[t.id] || "") === String(number));
+  return ((STATE && STATE.todos) || []).filter(t =>
+    String(WORK_FOLDED[t.id] || "") === String(number) && !ENDING_WORK.has(t.id));
 }
 
 /* The work cards folded into this pull request's card, as compact rows.
@@ -519,7 +521,9 @@ function foldedRows(number, cardShowsWait = true) {
     return `<div class="foldwork">
       <div class="fwtop"><b>${esc(cardName(t))}</b>
         <button class="rbtn tiny" data-todo="opensession" data-id="${esc(t.id)}"
-          title="Open the work session that opened this pull request">Open</button></div>
+          title="Open the work session that opened this pull request">Open</button>
+        <button class="rbtn tiny stop bin" data-todo="delete" data-id="${esc(t.id)}"
+          title="Delete this work session" aria-label="Delete this work session">${BIN_GLYPH}</button></div>
       <div class="fwmeta"><span class="t-${st.tone}">${esc(st.word)}</span>
         <span class="age">${t.started_at ? ageSpan(t.started_at) : ageSpan(t.created_at)}</span>
         ${stalled ? idleChip(stalled, "This run's session has sat at its prompt this long.") : ""}</div></div>`;

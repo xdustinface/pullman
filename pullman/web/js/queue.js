@@ -110,6 +110,9 @@ function stableOrder(column, list) {
 const COPY_GLYPH = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">`
   + `<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1.5 1.5 0 0 0-1.5-1.5H4a1.5 1.5 0 0 0-1.5 1.5V9A1.5 1.5 0 0 0 4 10.5h1.5"/></svg>`;
 
+const BIN_GLYPH = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">`
+  + `<path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.8 7.2v3.8M9.2 7.2v3.8"/></svg>`;
+
 function prNumber(number) {
   return `<span class="prnum">#${number}</span><button class="copybtn" data-copy="#${number}"`
     + ` title="Copy #${number}" aria-label="Copy #${number}">${COPY_GLYPH}</button>`;
