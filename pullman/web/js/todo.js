@@ -437,14 +437,16 @@ async function handPR(number, want, choice = want) {
   const pull = (STATE.pulls || []).find(p => String(p.number) === pr);
   const before = pull?.handed ?? null;
   const apply = value => {
-    HAND_PENDING.set(pr, { want: value, at: Date.now() });
+    HAND_PENDING.set(pr, { want: value, choice: value === want ? choice : before, at: Date.now() });
     renderMergeQueue();
     renderPRView();
   };
   if (!await switchPR("/api/pr/hand", { pr, handed: choice }, apply, want)) return;
   // A press before the next poll, such as Undo, reads this as its own `before`.
   if (pull) pull.handed = choice;
-  toast(want ? `#${pr} is with the coordinator, which picks it up on its next pass` : `#${pr} is back in WIP, and the coordinator leaves it alone`,
+  // Undoing a first hand over returns the card to its default column, which can be Stale.
+  const place = choice === null ? "where it was" : "in WIP";
+  toast(want ? `#${pr} is with the coordinator, which picks it up on its next pass` : `#${pr} is back ${place}, and the coordinator leaves it alone`,
     () => handPR(pr, !want, before));
   ETAG = null;
   poll();

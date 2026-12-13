@@ -45,6 +45,12 @@ function coordinatedPRs() {
   return withPending(HAND_PENDING, ((STATE && STATE.coordinated) || []).map(String));
 }
 
+/* Whether the operator took this pull request back, rather than it starting outside the
+   coordinator's scope. */
+function takenBack(pr) {
+  return pr.handed === false || (HAND_PENDING.get(String(pr.number)) || {}).choice === false;
+}
+
 /* Whether the reader can hand this pull request over or take it back. The coordinator works
    in the branch's worktree, so one without a worktree cannot be handed over. */
 function canHand(pr) {
@@ -634,8 +640,9 @@ function renderQueueColumns() {
       settled: flowReady.filter(theirs),
       green: green.filter(theirs),
       rest: [...flowJudging, ...active, ...stale].filter(theirs),
-      active: [...flowReady, ...green, ...flowJudging, ...active].filter(yours),
-      stale: stale.filter(yours),
+      // Stale is hidden by default, so a card taken back there would leave the page.
+      active: [...flowReady, ...green, ...flowJudging, ...active, ...stale.filter(takenBack)].filter(yours),
+      stale: stale.filter(p => yours(p) && !takenBack(p)),
     };
   }
   // Cards a work card may fold into. A hidden stale column is excluded: folding into

@@ -1577,6 +1577,22 @@ const over = name => ({ closest: () => (name ? at(name) : null) });
   STATE.coordinated = [STATE.pulls.find(p => p.bucket === "stale").number];
   renderMergeQueue();
   show("revived");
+  const old = STATE.pulls.find(p => p.bucket === "stale");
+  const where = () => ["b-ready", "b-active", "b-stale"].filter(id => nums(id).split(",").includes(String(old.number))).join(",");
+  old.handed = true;
+  const takingBack = handPR(old.number, false);
+  console.log("stale pressed", where());
+  await takingBack;
+  STATE.coordinated = [];
+  renderMergeQueue();
+  console.log("stale taken back", where());
+  old.handed = null;
+  renderMergeQueue();
+  console.log("stale untouched", where());
+  await handPR(old.number, true);
+  await undo();
+  renderMergeQueue();
+  console.log("stale undone", where());
   const everyPull = STATE.pulls;
   STATE.pulls = [{ ...everyPull.find(p => p.number === 401), base: "feat/web-invoice-export" }];
   STATE.coordinated = [401];
@@ -1613,6 +1629,11 @@ JS
 	expect "held true" "the queue is not redrawn under a drag, which would end it"
 	expect "released null true" "and is once the drag ends"
 	expect "revived Coordinated/WIP 356 412,409,403,401,415,410 1 6" "a stale pull request the coordinator has is drawn in Coordinated, not in Stale"
+	expect "stale pressed b-active" "taking a stale one back moves it to WIP at once, since the Stale column may be hidden"
+	expect "stale taken back b-active" "and it stays there once the board agrees"
+	expect "stale untouched b-stale" "one the operator never moved is in Stale"
+	expect "toast #356 is back where it was, and the coordinator leaves it alone" "undoing a first hand over does not claim the card went to WIP"
+	expect "stale undone b-stale" "and puts a stale one back in Stale"
 	expect 'stacked 401 <div class="empty">nothing in progress</div>' "WIP does not call a stacked pull request hidden while Coordinated draws it"
 	expect 'stacked away none <div class="empty">1 stacked, hidden</div>' "and does once the stacked ones are hidden"
 	expect "reviewing true false" "a card in the review list has the button only, since a drop inside that list would hand it over"
