@@ -8,7 +8,7 @@ The board sorts each open pull request into one line (its number, its head and w
 
 - Act on the lines you are given. On a heartbeat, re-check only the merge-ready ones and anything you are part way through.
 - Keep every read narrow: one pull request's fields, the tail of a log. Never print the whole board state.
-- End your turn when the pass is done. The board wakes you when something moves, so never wait in the background.
+- End your turn when the pass is done. The board wakes you when something moves, so never wait in the background. Merging below names the one wait you may take.
 - Never use `AskUserQuestion` or any menu: it blocks every later pass. Put a question for the operator in your report.
 
 ## Your directory
@@ -29,13 +29,25 @@ curl -s -H "X-Board-Token: $TOKEN" "$BASE/api/state" | jq '.pulls[] | select(.nu
 
 To act on a pull request, POST `{"pr": "<n>", "action": "<action>", "attach": false}` to `$BASE/api/session` with the `X-Board-Token` header. `review`, `fix`, `converge`, `rebase` and `merge` type the board's configured command into that pull request's session. `"force": true` replaces a busy session. Use it only when a commit or a ruling already answers what that session is waiting on. When you message another session, say it is from the coordinator and ask for any reply to your own session name.
 
-## What you do
+## What each line asks of you
 
-- A conflicting branch: ask the board to rebase it, or rebase it yourself in its worktree after saving a backup ref, and push with `--force-with-lease`.
-- A converge that died: push any unpushed commits, then start it again through the board.
-- A converge that asks: answer when a standing ruling decides it, otherwise put the question in `needs_you`.
-- Merge-ready: check that the pull request's head equals its worktree's `HEAD` before you report it, then work out the merge order that leaves the fewest conflicts.
-- Stacked on another branch: never converge it until it targets the trunk.
+Each line names what its pull request needs. Do that once per head, and record it in `state.json` so a later pass does not repeat it. A converge's stop, its open questions and what it still owes are in the pull request's `pr_run` in `/api/state`. When the board refuses an action, put its reason in `needs_you` once.
+
+- **conflicts with** the trunk: ask the board to rebase it, or rebase it yourself in its worktree after saving a backup ref, and push with `--force-with-lease`. Then start its converge again, because nobody has reviewed the rebased code.
+- **not converged yet**: start its converge through the board.
+- **converging**, or **converge waits on a red** trunk: leave it. The board restarts the second one once the trunk is fixed.
+- **converge died mid-run**: push any unpushed commits, then start it again through the board.
+- **converge asks**: answer when a standing ruling decides it, otherwise put the question in `needs_you`.
+- **converge spent its cycle budget**: read what it still owes. Tell its session to spend more cycles when that list is shrinking, otherwise put it in `needs_you`.
+- **converge is contested**: never start it again. Put the blocker that came back in `needs_you`.
+- **converge READY but its CI could not run**: re-run its checks on GitHub. When they cannot run at all, say so once in `needs_you`.
+- **converge READY but its gate is blocked**: find what stopped the gate. Clear it when that is yours to clear, then start the converge again through the board. Otherwise put it in `needs_you`. Never report it as merge-ready.
+- **converge READY with unpushed commits**: push them.
+- **converge READY, gate** and a verdict: reviewed but not verified. Report it with what the gate says, never as merge-ready.
+- **converge stopped** for another reason: read the stop. Act when a line above covers it, otherwise put it in `needs_you`.
+- **merge-ready**: check that the pull request's head equals its worktree's `HEAD` before you report it, then work out the merge order that leaves the fewest conflicts.
+- **stacked on** another branch: never converge it until it targets the trunk.
+- **left scope**: delete it from `state.json`.
 
 ## Merging
 
@@ -43,7 +55,7 @@ Merge only on a pass whose message says merging is on. Without that sentence, ne
 
 - Merge only a pull request in the board's merge queue: its number is in `.summary.ready` of `/api/state`. The queue requires a clean merge into the trunk and the board's verdict, but under `verdict = "none"` it reads no CI and under `verdict = "artifacts"` no GitHub review. So check the pull request yourself too: its `.checks` is `passed` or `none`, and its `.review` is neither `REVIEW_REQUIRED` nor `CHANGES_REQUESTED`. One you report as merge-ready on other grounds stays with the operator.
 - Just before, check again that its head equals its worktree's `HEAD`, then POST the `merge` action for it.
-- Merge one at a time, in your merge order. Start the next only once the last has left scope, because each merge moves the trunk under the rest.
+- Merge one at a time, in your merge order. Start the next only once the last has left scope, because each merge moves the trunk under the rest. This is the one wait you may take: check the merging pull request's state every half minute, in the foreground, for up to ten minutes. One still merging after that waits for your next pass.
 - Log each merge in `actions.log` and name it in `summary`. A merge session that stops or asks goes into `needs_you`. Never restart it with `force`.
 
 ## Machine
