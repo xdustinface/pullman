@@ -1072,8 +1072,8 @@ div.agworkh:hover { background: none; }
 .agnote { padding: 7px 12px; font-size: 13.5px; line-height: 21px; color: var(--ink);
   background: color-mix(in srgb, var(--ink) 4%, var(--surf)); border: 1px solid var(--line); border-radius: var(--r); }
 /* The steps after a note, kept small so the notes carry the reading. */
-.agrow.sub.steps > .body > .grp > .grph, .agrow.sub.steps > .body > .tl > .tlh { padding: 1px 6px; font-size: 11px; color: var(--faint); }
-.agrow.sub.steps > .body > .tl > .tlh .t { font-size: 10.5px; color: var(--faint); }
+.agrow.sub.steps > .body > .grp > .grph, .agrow.sub.steps > .body > .tl:not(.k-agent) > .tlh { padding: 1px 6px; font-size: 11px; color: var(--faint); }
+.agrow.sub.steps > .body > .tl:not(.k-agent) > .tlh .t { font-size: 10.5px; color: var(--faint); }
 .agmore { display: inline-flex; gap: 0; padding: 3px 8px; margin-left: -8px; border: 0; border-radius: var(--r-sm); background: none;
   font: inherit; font-size: 12px; color: var(--accent); cursor: pointer; }
 .agmore:hover { background: var(--accent-wash); }
@@ -1095,7 +1095,8 @@ div.agworkh:hover { background: none; }
 .agview .tlh .v { flex: none; width: 56px; }
 .agview .tlh .t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: var(--mono); font-size: 11.5px; color: var(--ink2); }
-.agview .tl.k-agent > .tlh .t { font-family: var(--ui); font-size: 12.5px; }
+.agview .tl.k-agent > .tlh { gap: 9px; }
+.agview .tl.k-agent > .tlh > .t { flex: none; max-width: 60%; font-family: var(--ui); font-size: 13px; line-height: 20px; font-weight: 500; color: var(--ink); }
 .agview .tlh .m { flex: none; margin-left: auto; padding-left: 8px; font-family: var(--mono); font-size: 10.5px; color: var(--faint); white-space: nowrap; }
 .agview .tlh .m.bad { color: var(--bad); }
 .agview .tlb { margin: 2px 0 6px 70px; }
@@ -1105,11 +1106,23 @@ div.agworkh:hover { background: none; }
 .agcwd { margin-top: 3px; font-family: var(--mono); font-size: 10.5px; color: var(--faint); }
 .agfiles { font-family: var(--mono); font-size: 11px; color: var(--ink2); margin-bottom: 4px; }
 .agfiles .ch { display: inline-block; width: 52px; color: var(--faint); }
-/* A subagent: one block under the tool call that started it. */
-.agsub { margin: 2px 0 6px 70px; padding: 4px 0 4px 10px; border-left: 2px solid var(--line2); }
-.agsub .tlh .v { width: 50px; }
-.agsub .res { margin: 5px 0 2px 6px; font-size: 12.5px; line-height: 1.5; color: var(--ink2); }
-.agsub .res b { font-size: 11px; color: var(--faint); font-weight: 600; display: block; margin-bottom: 1px; }
+/* Subagents and the step a live run is on line up under the run's own line. */
+.agview .grpb.subs { margin: 3px 0 4px; padding-left: 0; border-left: 0; }
+.agnow { display: flex; gap: 7px; min-width: 0; font-size: 11.5px; line-height: 18px; color: var(--faint); }
+.grpb > .agnow { padding: 0 6px; }
+.tlh > .agnow { flex: 1 1 0; }
+.agnow > * { flex: none; }
+.agview .agnow .t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--mono); font-size: 11px; color: var(--faint); }
+/* An opened subagent: its steps, then its answer, on a card like a note's. */
+.agsub { margin: 3px 0 10px 26px; padding: 9px 14px; border: 1px solid var(--line); border-radius: var(--r);
+  background: color-mix(in srgb, var(--ink) 4%, var(--surf)); }
+.agsub > :is(.grp, .tl) { margin: -2px -6px; }
+.agsub > .am { line-height: 21px; }
+.agsub > * + .am { margin-top: 8px; }
+.agsub > .am h2, .agsub > .am h3 { margin: 14px 0 5px; font-size: 14.5px; line-height: 20px; font-weight: 650; }
+.agsub > .am h3 { font-size: 13.5px; }
+.agsub > .am > :first-child { margin-top: 0; }
 
 .agview .cpnote { font-size: 11.5px; color: var(--mut); margin: 0 0 6px; display: flex; gap: 8px; align-items: center; }
 .agview .cpnote > span:not(.chip) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
