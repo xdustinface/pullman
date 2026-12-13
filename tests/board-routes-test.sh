@@ -33,7 +33,8 @@ WANT = {
         "/api/adb-pair", "/api/settings", "/api/session", "/api/ask", "/api/coordinator",
         "/api/term/input", "/api/term/note", "/api/term/resize", "/api/term/paste",
         "/api/gate", "/api/refresh", "/api/clipboard", "/api/reveal", "/api/pr/open-editor",
-        "/api/pr/self-review", "/api/pr/ready", "/api/pr/viewed", "/api/pr/task", "/api/agent", "/api/restart",
+        "/api/pr/self-review", "/api/pr/ready", "/api/pr/viewed", "/api/pr/task", "/api/pr/comment", "/api/pr/reply",
+        "/api/pr/resolve", "/api/pr/line-comment", "/api/pr/review", "/api/agent", "/api/restart",
     },
     "RAW_POST_ROUTES": {"/api/drop"},
 }

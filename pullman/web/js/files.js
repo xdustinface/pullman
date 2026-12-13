@@ -169,26 +169,58 @@ function splitPairs(rows) {
   return out;
 }
 
+/* The index in `rows` of the line a comment on `line` and `side` sits on, or -1. LEFT
+   numbers the lines as before the change, RIGHT as after it. */
+function diffAnchor(rows, line, side) {
+  const left = side === "LEFT";
+  return rows.findIndex(r => r.type !== "hunk" && (left ? r.type !== "add" && r.old === line : r.type !== "del" && r.new === line));
+}
+
+/* One file's diff, with its review threads and the open comment box under their lines. */
 function diffTable(f) {
   const split = FILES_UI.mode === "split";
+  const span = split ? 4 : 3;
+  const number = PR_FILES.number;
+  // What sits under each row. What has no row in this diff goes at its end, under null.
+  const under = new Map();
+  const put = (at, html) => {
+    const r = at.old ? null : f.rows[diffAnchor(f.rows, at.line, at.side)] || null;
+    under.set(r, `${under.get(r) || ""}<tr class="pvtrow"><td colspan="${span}">${html}</td></tr>`);
+  };
+  for (const t of fileThreads(number, f.path)) put(t, pvThread(t, true));
+  const box = openLineBox(number, f.path);
+  if (box) put(box, reviewLineBox(box));
+  const after = (...rows) => [...new Set(rows.filter(Boolean))].map(r => under.get(r) || "").join("");
   const mark = { add: "+", del: "-", ctx: "" };
-  const code = (r, cls = "") => `<td class="pvc ${r.type}${cls}"><span class="pvmk">${mark[r.type]}</span>${highlightLine(r.text, f.path) || " "}</td>`;
+  const plus = (r, side) => `<button class="pvplus" data-pvr="compose" data-path="${esc(f.path)}" data-line="${side === "LEFT" ? r.old : r.new}"
+    data-side="${side}" title="Comment on this line">+</button>`;
+  const code = (r, side, cls = "") => `<td class="pvc ${r.type}${cls}">${plus(r, side)}<span class="pvmk">${mark[r.type]}</span>${highlightLine(r.text, f.path) || " "}</td>`;
   const hunk = (r, span) => `<tr class="pvhunk"><td class="pvn"></td><td class="pvc" colspan="${span}">`
     + `<span class="pvhh">${esc(r.text.replace(/ @@ .*$/, " @@"))}</span> ${esc(r.context || "")}</td></tr>`;
   let body = "";
   if (split) {
     const half = (r, which) => r
-      ? `<td class="pvn ${r.type}">${(which === "l" ? r.old : r.new) ?? ""}</td>${code(r, which === "l" ? " lhalf" : "")}`
+      ? `<td class="pvn ${r.type}">${(which === "l" ? r.old : r.new) ?? ""}</td>${code(r, which === "l" ? "LEFT" : "RIGHT", which === "l" ? " lhalf" : "")}`
       : `<td class="pvn empty"></td><td class="pvc empty${which === "l" ? " lhalf" : ""}"></td>`;
-    for (const p of splitPairs(f.rows)) body += p.l && p.l.type === "hunk" ? hunk(p.l, 3) : `<tr>${half(p.l, "l")}${half(p.r, "r")}</tr>`;
+    for (const p of splitPairs(f.rows)) {
+      body += p.l && p.l.type === "hunk" ? hunk(p.l, 3) : `<tr class="pvline">${half(p.l, "l")}${half(p.r, "r")}</tr>${after(p.l, p.r)}`;
+    }
   } else {
-    for (const r of f.rows) body += r.type === "hunk" ? hunk(r, 2)
-      : `<tr><td class="pvn ${r.type}">${r.old ?? ""}</td><td class="pvn ${r.type}">${r.new ?? ""}</td>${code(r)}</tr>`;
+    for (const r of f.rows) {
+      body += r.type === "hunk" ? hunk(r, 2)
+        : `<tr class="pvline"><td class="pvn ${r.type}">${r.old ?? ""}</td><td class="pvn ${r.type}">${r.new ?? ""}</td>${code(r, r.type === "del" ? "LEFT" : "RIGHT")}</tr>${after(r)}`;
+    }
   }
+  body += under.get(null) || "";
   const cols = split ? `<col class="n"><col><col class="n"><col>` : `<col class="n"><col class="n"><col>`;
   return `<table class="pvdiff ${split ? "split" : "unified"}"><colgroup>${cols}</colgroup><tbody>${body}</tbody></table>`;
 }
 
+/* How many comments sit on file `f`, the pending ones too, as an icon and a count. */
+function fileTalk(f, cls = "") {
+  const n = fileThreads(PR_FILES.number, f.path).reduce((sum, t) => sum + t.comments.length, 0);
+  return n ? `<span class="pvtalk${cls ? " " + cls : ""}" title="${n} ${n === 1 ? "comment" : "comments"}">${pvIcon(PV_GLYPH.comment)}${n}</span>` : "";
+}
 const fileMatches = f => !FILES_UI.filter.trim() || f.path.toLowerCase().includes(FILES_UI.filter.trim().toLowerCase());
 
 function fileCard(f) {
@@ -209,7 +241,7 @@ function fileCard(f) {
   return `<section class="pvfile${folded ? " folded" : ""}" data-file="${esc(f.path)}"${fileMatches(f) ? "" : " hidden"}>
     <header class="pvfh"><button class="pvfold" data-pvf="fold" data-path="${esc(f.path)}" title="${folded ? "Show" : "Hide"} the diff">${pvIcon(FILE_ICONS.chev)}</button>
       <span class="pvfpath" title="${esc(f.path)}"><span>${esc(dir)}</span>${esc(f.path.slice(dir.length))}</span>${moved}
-      ${diffStat(f)}${diffBlocks(f)}<span class="sp"></span>
+      ${diffStat(f)}${diffBlocks(f)}<span class="sp"></span>${fileTalk(f, "big")}
       <label class="pvviewed"><input type="checkbox" data-pvf="viewed" data-path="${esc(f.path)}"${f.viewed ? " checked" : ""}>Viewed</label></header>
     ${body}</section>`;
 }
@@ -230,7 +262,7 @@ function fileTreeHTML(files) {
     `<div class="pvtr dir" style="--d:${depth}">${pvIcon(FILE_ICONS.folder)}<span class="nm">${esc(name)}</span></div>${walk(sub, depth + 1)}`).join("")
     + nd.files.map(f => `<button class="pvtr file${f.viewed ? " viewed" : ""}${FILES_UI.active === f.path ? " on" : ""}" style="--d:${depth}"
         data-pvf="goto" data-path="${esc(f.path)}" title="${esc(f.path)}">${pvIcon(f.viewed ? FILE_ICONS.check : FILE_ICONS.file)}
-        <span class="nm">${esc(f.path.split("/").pop())}</span><span class="pvtstat">${diffStat(f)}</span></button>`).join("");
+        <span class="nm">${esc(f.path.split("/").pop())}</span>${fileTalk(f)}<span class="pvtstat">${diffStat(f)}</span></button>`).join("");
   return walk(root, 0);
 }
 
@@ -246,7 +278,8 @@ function filesTopHTML(files) {
     <span class="sp"></span>
     <span class="pvprog" title="Files you marked as viewed on GitHub"><i><b style="width:${files.length ? 100 * seen / files.length : 0}%"></b></i>${seen} of ${files.length} files viewed</span>
     <span class="pvseg"><button class="rbtn tiny" data-pvf="mode" data-mode="unified" aria-pressed="${FILES_UI.mode === "unified"}">Unified</button>
-      <button class="rbtn tiny" data-pvf="mode" data-mode="split" aria-pressed="${FILES_UI.mode === "split"}">Split</button></span>`;
+      <button class="rbtn tiny" data-pvf="mode" data-mode="split" aria-pressed="${FILES_UI.mode === "split"}">Split</button></span>
+    ${reviewButton(PR_FILES.number)}`;
 }
 
 /* Draws the tab while it shows. `full` redraws the diffs and the tree too, keeping
@@ -267,7 +300,9 @@ function renderPRFiles(full = false) {
     return;
   }
   const diffs = pane.querySelector(".pvdiffs");
-  if (!full && diffs) {
+  // A new or changed review thread redraws the diffs it sits in.
+  const threads = JSON.stringify(files.map(f => fileThreads(PR_FILES.number, f.path)));
+  if (!full && diffs && pane.dataset.threads === threads) {
     const top = pane.querySelector(".pvftop");
     const html = filesTopHTML(files);
     // Left alone while unchanged, so a poll never takes the focus or a click from its buttons.
@@ -277,6 +312,8 @@ function renderPRFiles(full = false) {
     }
     return;
   }
+  pane.dataset.threads = threads;
+  const caret = heldCaret();
   const keep = diffs ? diffs.scrollTop : 0;
   const list = pane.querySelector(".pvtreelist");
   const keepTree = list ? list.scrollTop : 0;
@@ -284,11 +321,12 @@ function renderPRFiles(full = false) {
   const typing = filter && document.activeElement === filter;
   pane.innerHTML = `<div class="pvfiles">
     <div class="pvftop">${filesTopHTML(files)}</div>
+    <div id="pv-reviewpop">${reviewPopHTML(PR_FILES.number)}</div>
     <div class="pvfgrid${FILES_UI.tree ? "" : " notree"}">
       ${FILES_UI.tree ? `<nav class="pvtree"><label class="pvfilter">${pvIcon(FILE_ICONS.search)}
         <input data-pvf-filter placeholder="Filter files…" value="${esc(FILES_UI.filter)}"></label>
         <div class="pvtreelist">${fileTreeHTML(files)}</div></nav>` : ""}
-      <div class="pvdiffs">${files.map(fileCard).join("")}</div>
+      <div class="pvdiffs">${files.map(fileCard).join("")}${strayComments(files)}</div>
     </div></div>`;
   const fresh = pane.querySelector(".pvdiffs");
   if (fresh) {
@@ -302,6 +340,7 @@ function renderPRFiles(full = false) {
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
   }
+  putCaret(caret);
   trackActiveFile();
 }
 
@@ -397,6 +436,7 @@ async function setFileViewed(path, viewed) {
 
 function wireFilesPane(pane) {
   pane.addEventListener("click", ev => {
+    if (reviewClick(ev)) return;
     const b = ev.target.closest("[data-pvf]");
     if (!b || b.dataset.pvf === "viewed") return;
     const path = b.dataset.path;
@@ -425,6 +465,7 @@ function wireFilesPane(pane) {
     if (box) setFileViewed(box.dataset.path, box.checked);
   });
   pane.addEventListener("input", ev => {
+    reviewInput(ev);
     if (!ev.target.matches("[data-pvf-filter]")) return;
     FILES_UI.filter = ev.target.value;
     for (const sec of pane.querySelectorAll(".pvfile")) {

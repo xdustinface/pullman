@@ -76,6 +76,7 @@ from .actions.pr_sessions import (
 )
 from .actions.preferences import settings_action
 from .actions.queue import reprioritize
+from .actions.review import review_write
 from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import backlog_action, start_ask, start_coordinator, todo_action
 from .agent_driver import AgentError, LogTail, log_path
@@ -776,6 +777,38 @@ class BoardHandler(BaseHTTPRequestHandler):
             word = "viewed" if viewed else "unviewed"
             raise ActionError(f"GitHub did not mark {path} {word}: {exc}", 502) from exc
         self._json(HTTPStatus.OK, {"ok": True})
+
+    def _review_write(self, kind: str, payload: dict) -> None:
+        """Makes one write of `kind` on a pull request, as `review_write` checks it."""
+        number = pr_number(payload.get("pr"))
+        board = self.server.board
+        if board.github is None:
+            raise ActionError("this board reads no GitHub repository", 409)
+        review_write(board.github, kind, number, payload)
+        if kind == "review":
+            # A review can change where the pull request stands on the board.
+            board.cache.expire("github")
+        self._json(HTTPStatus.OK, {"ok": True})
+
+    def _pr_comment(self, payload: dict) -> None:
+        """Posts a comment on a pull request's conversation."""
+        self._review_write("comment", payload)
+
+    def _pr_reply(self, payload: dict) -> None:
+        """Replies to a review thread."""
+        self._review_write("reply", payload)
+
+    def _pr_resolve(self, payload: dict) -> None:
+        """Resolves a review thread, or with `resolved` false opens it again."""
+        self._review_write("resolve", payload)
+
+    def _pr_line_comment(self, payload: dict) -> None:
+        """Comments on one line of a pull request's diff, outside a review."""
+        self._review_write("line-comment", payload)
+
+    def _pr_review(self, payload: dict) -> None:
+        """Submits a review with its line comments."""
+        self._review_write("review", payload)
 
     def _pr_task(self, payload: dict) -> None:
         """Ticks or clears one task box of a pull request's text on GitHub, and returns the text."""
@@ -1665,6 +1698,11 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/pr/self-review": _self_review,
         "/api/pr/ready": _ready,
         "/api/pr/viewed": _pr_viewed,
+        "/api/pr/comment": _pr_comment,
+        "/api/pr/reply": _pr_reply,
+        "/api/pr/resolve": _pr_resolve,
+        "/api/pr/line-comment": _pr_line_comment,
+        "/api/pr/review": _pr_review,
         "/api/pr/task": _pr_task,
         "/api/backlog": _backlog_post,
         "/api/todo": _todo,

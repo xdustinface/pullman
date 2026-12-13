@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from .. import ghbody
 from ..config import GitHubConfig, SelfReviewConfig
 from ..model import PullRequest
-from . import run
+from . import CommandFailed, run
 
 FIELDS = (
     "number,title,url,headRefName,headRefOid,baseRefName,isDraft,author,createdAt,updatedAt,"
@@ -87,6 +87,24 @@ REF_FIELDS = """{ issueOrPullRequest(number: %s) {
   } }"""
 # GitHub lists at most 3000 files of a pull request, 100 to a page.
 FILES_PAGES = 30
+REPLY_MUTATION = """
+mutation($id: ID!, $body: String!) {
+  addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $id, body: $body}) {
+    comment { id }
+  }
+}
+"""
+RESOLVE_MUTATION = """
+mutation($id: ID!) {
+  %s(input: {threadId: $id}) { thread { id } }
+}
+"""
+RESOLVE_MUTATIONS = {
+    True: RESOLVE_MUTATION % "resolveReviewThread",
+    False: RESOLVE_MUTATION % "unresolveReviewThread",
+}
+# The events a review is submitted with, as GitHub names them.
+REVIEW_EVENTS = ("COMMENT", "APPROVE", "REQUEST_CHANGES")
 # GitHub search cannot sort by closing time, so the latest touched come first.
 CLOSED_QUERY = """
 query($q: String!, $first: Int!, $after: String) {
@@ -253,8 +271,8 @@ class GitHubPRProvider:
         self._details: dict[str, dict] = {}
         # Each pull request's conversation as (head, read at, conversation).
         self._conversations: dict[str, tuple[str, float, dict]] = {}
-        # When each pull request last had a task box ticked, and one tick at a time.
-        self._ticked: dict[str, float] = {}
+        # When each pull request was last written to from the board, and one tick at a time.
+        self._wrote: dict[str, float] = {}
         self._tick_lock = threading.Lock()
         # Each pull request's files at the head they were read at.
         self._files: dict[str, dict] = {}
@@ -696,8 +714,8 @@ class GitHubPRProvider:
             out = to_conversation(pull, self._page(number))
         except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError):
             return None
-        # A read that began before a tick may not hold it.
-        if self._ticked.get(number, 0.0) < now:
+        # A read that began before a write may not hold it.
+        if self._wrote.get(number, 0.0) < now:
             self._conversations[number] = (head, now, out)
         return out
 
@@ -735,7 +753,7 @@ class GitHubPRProvider:
                 raise RuntimeError("GitHub's answer holds no such task") from exc
             finally:
                 # Dropped after a failure too, since a write that timed out may have landed.
-                self._ticked[number] = dt.datetime.now(dt.UTC).timestamp()
+                self._wrote[number] = dt.datetime.now(dt.UTC).timestamp()
                 self._conversations.pop(number, None)
 
     def _viewed_state(self, number: str) -> tuple[str, str, str, dict[str, str]]:
@@ -850,6 +868,66 @@ class GitHubPRProvider:
             if entry["path"] == path:
                 entry["viewed"] = viewed
 
+    def _write(self, number: str, argv: list[str], stdin: str | None = None) -> None:
+        """Runs one `gh api` write on pull request `number`, as the `gh` user.
+
+        Raises RuntimeError with GitHub's own reason when it refuses. Expires the cached
+        conversation, so the next read shows what was written.
+        """
+        try:
+            run(argv, timeout=30, stdin=stdin)
+        except CommandFailed as exc:
+            raise RuntimeError(github_reason(exc.stdout) or str(exc)) from exc
+        finally:
+            # Expired after a failure too, since a write that timed out may have landed.
+            self._wrote[number] = dt.datetime.now(dt.UTC).timestamp()
+            self._conversations.pop(number, None)
+
+    def comment(self, number: str, body: str) -> None:
+        """Posts a comment on pull request `number`'s conversation."""
+        path = f"repos/{self.cfg.repo}/issues/{number}/comments"
+        self._write(number, ["gh", "api", "--method", "POST", path, "-f", f"body={body}"])
+
+    def reply(self, number: str, thread: str, body: str) -> None:
+        """Replies to review thread `thread` of pull request `number`."""
+        argv = ["gh", "api", "graphql", "-f", f"query={REPLY_MUTATION}"]
+        self._write(number, [*argv, "-f", f"id={thread}", "-f", f"body={body}"])
+
+    def resolve(self, number: str, thread: str, resolved: bool) -> None:
+        """Resolves review thread `thread` of pull request `number`, or opens it again."""
+        argv = ["gh", "api", "graphql", "-f", f"query={RESOLVE_MUTATIONS[resolved]}"]
+        self._write(number, [*argv, "-f", f"id={thread}"])
+
+    def line_comment(
+        self, number: str, head: str, path: str, line: int, side: str, body: str
+    ) -> None:
+        """Comments on one line of pull request `number`'s diff at `head`, outside a review.
+
+        `side` is LEFT for a removed line, numbered as before the change, and RIGHT otherwise.
+        """
+        argv = ["gh", "api", "--method", "POST", f"repos/{self.cfg.repo}/pulls/{number}/comments"]
+        argv += ["-f", f"body={body}", "-f", f"commit_id={head}", "-f", f"path={path}"]
+        self._write(number, [*argv, "-F", f"line={line}", "-f", f"side={side}"])
+
+    def submit_review(
+        self, number: str, head: str, event: str, body: str, comments: list[dict]
+    ) -> None:
+        """Submits a review of pull request `number` with its line comments, in one request.
+
+        `event` is one of REVIEW_EVENTS. Each comment carries `path`, `line`, `side` and
+        `body`, on the diff at `head`.
+        """
+        review: dict = {"event": event}
+        if body:
+            review["body"] = body
+        if head:
+            review["commit_id"] = head
+        if comments:
+            review["comments"] = comments
+        path = f"repos/{self.cfg.repo}/pulls/{number}/reviews"
+        argv = ["gh", "api", "--method", "POST", path, "--input", "-"]
+        self._write(number, argv, stdin=json.dumps(review))
+
 
 def ref_state(node: dict) -> str:
     """Returns a pull request's or issue's status as a key of the page's `REF_STATES`."""
@@ -870,6 +948,22 @@ def parse_ts(value: object) -> float | None:
         return dt.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
     except ValueError:
         return None
+
+
+def github_reason(answer: str) -> str:
+    """Returns why GitHub refused a request, read from the JSON `gh api` printed, or "".
+
+    REST puts the detail in `errors` beside a general `message`, and GraphQL in `errors` alone.
+    """
+    try:
+        body = json.loads(answer)
+    except ValueError:
+        return ""
+    if not isinstance(body, dict):
+        return ""
+    errors = body.get("errors") if isinstance(body.get("errors"), list) else []
+    said = [e.get("message") if isinstance(e, dict) else e for e in errors]
+    return ", ".join(s for s in said if isinstance(s, str) and s) or str(body.get("message") or "")
 
 
 def _nodes(connection: object) -> list[dict]:

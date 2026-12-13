@@ -1882,17 +1882,17 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvcard.desc { border-color: color-mix(in srgb, var(--accent) 35%, var(--line2)); }
 .pvcard.desc > .pvcard-h { background: var(--accent-wash); border-bottom-color: color-mix(in srgb, var(--accent) 25%, var(--line)); }
 .pvconv .sp { flex: 1; }
-.pvconv .md { font-size: 14px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
-.pvconv .md h2 { font-size: 16.5px; font-weight: 650; margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-.pvconv .md h2:first-child { margin-top: 0; }
-.pvconv .md h3 { font-size: 14px; margin: 14px 0 6px; }
-.pvconv .md p { margin: 0 0 10px; }
-.pvconv .md > :last-child { margin-bottom: 0; }
-.pvconv .md ul { margin: 0 0 10px; padding-left: 22px; }
-.pvconv .md li { margin: 3px 0; }
-.pvconv .md code { font-family: var(--mono); font-size: 12.5px; background: var(--surf3); padding: 1px 5px; border-radius: 5px; }
-.pvconv .md a { color: var(--accent); }
-.pvconv .md pre { background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
+:is(.pvconv, .pvfiles) .md { font-size: 14px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+:is(.pvconv, .pvfiles) .md h2 { font-size: 16.5px; font-weight: 650; margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+:is(.pvconv, .pvfiles) .md h2:first-child { margin-top: 0; }
+:is(.pvconv, .pvfiles) .md h3 { font-size: 14px; margin: 14px 0 6px; }
+:is(.pvconv, .pvfiles) .md p { margin: 0 0 10px; }
+:is(.pvconv, .pvfiles) .md > :last-child { margin-bottom: 0; }
+:is(.pvconv, .pvfiles) .md ul { margin: 0 0 10px; padding-left: 22px; }
+:is(.pvconv, .pvfiles) .md li { margin: 3px 0; }
+:is(.pvconv, .pvfiles) .md code { font-family: var(--mono); font-size: 12.5px; background: var(--surf3); padding: 1px 5px; border-radius: 5px; }
+:is(.pvconv, .pvfiles) .md a { color: var(--accent); }
+:is(.pvconv, .pvfiles) .md pre { background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
   padding: 10px 12px; overflow: auto; font-family: var(--mono); font-size: 12px; }
 /* Text as GitHub rendered it. `ghbody.py` gives GitHub's own classes the `gh-` prefix. */
 .gh h1, .gh h2, .gh h3, .gh h4, .gh h5, .gh h6 { font-weight: 650; line-height: 1.35; margin: 16px 0 8px; }
@@ -2085,6 +2085,61 @@ a.pvsha:hover { color: var(--accent); }
 .pvhunk td { background: var(--accent-wash); color: var(--ink2); line-height: 30px; }
 .pvhunk td.pvc { padding-left: 12px; }
 .pvhh { color: var(--faint); }
+/* Writing to GitHub: the + on a hovered line, the rows under a line, the comment boxes
+   and the review popover. */
+.pvfiles { position: relative; }
+.pvfiles .sp { flex: 1; }
+.pvplus { display: none; position: absolute; left: -11px; top: 1px; z-index: 2; width: 21px; height: 18px; padding: 0; border: 0;
+  border-radius: 5px; background: var(--accent); color: var(--accent-ink); font: 700 14px/18px var(--ui); cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .25); user-select: none; }
+.pvdiff.unified tr.pvline:hover .pvplus, .pvdiff.split td.pvc:hover .pvplus { display: block; }
+.pvplus:hover { transform: scale(1.12); }
+.pvdiff tr.pvline:hover td.pvc:not(.add):not(.del):not(.empty) { background: var(--surf2); }
+.pvtrow > td { padding: 10px 16px 12px; background: var(--surf2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  font-family: var(--ui); white-space: normal; }
+:is(.pvtrow, .pvstray) :is(.pvthread, .pvcompose) { max-width: 880px; }
+.pvstray { background: var(--surf); border: 1px solid var(--line2); border-radius: 8px; margin-bottom: 16px; overflow: clip; }
+.pvstray .pvfh { padding: 9px 16px; }
+.pvstray-b { display: grid; gap: 10px; padding: 10px 16px 12px; background: var(--surf2); }
+.pvcompose { background: var(--surf); border: 1px solid var(--line2); border-radius: 8px; padding: 10px 12px 12px; display: grid; gap: 9px; font-size: 13px; }
+.pvcompose-h { color: var(--mut); font-size: 12.5px; }
+.pvtalk { display: inline-flex; align-items: center; gap: 3px; font: 11px var(--mono); color: var(--mut); }
+.pvtalk .pvicon { width: 12px; height: 12px; }
+.pvtalk.big { font-size: 12px; }
+.pvtalk.big .pvicon { width: 14px; height: 14px; }
+.pvrow { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.pvta { display: block; width: 100%; min-height: 76px; resize: vertical; padding: 8px 11px; box-sizing: border-box; border: 1px solid var(--line2);
+  border-radius: var(--r-sm); background: var(--surf); color: var(--ink); font: 13.5px/1.5 var(--ui); }
+.pvta.tall { min-height: 104px; }
+.pvta:focus { outline: 3px solid var(--accent-wash); border-color: var(--accent); }
+.pvta:disabled { opacity: .6; }
+.pvth-fold { display: flex; align-items: center; gap: 8px; padding: 8px 14px; color: var(--mut); font-size: 12.5px; background: var(--surf2); }
+.pvthread:not(.folded) .pvth-fold { border-bottom: 1px solid var(--line); }
+.pvth-fold .pvicon { width: 15px; height: 15px; }
+.pvcm-h .chip { font-size: 10.5px; }
+.pvth-foot { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--surf2); font-size: 12.5px; }
+.pvth-foot.col { display: grid; }
+.pvreplyfake { flex: 1; text-align: left; padding: 6px 11px; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf);
+  color: var(--faint); font: 13px var(--ui); cursor: text; }
+.pvconvmain { min-width: 0; }
+.pvtlend { height: 2px; background: var(--line2); margin: 6px 0 22px 56px; }
+.pvnewc { margin-left: 56px; }
+.pvnewc-b { padding: 12px; }
+.pvnewc-b .pvrow { margin-top: 10px; }
+.pvrev { display: inline-flex; align-items: center; gap: 7px; }
+.pvpill { min-width: 18px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent-ink) 25%, transparent);
+  font: 700 11px/17px var(--ui); text-align: center; }
+.pvcar { font-size: 10px; opacity: .8; }
+.pvpop { position: absolute; top: 40px; right: 0; z-index: 40; width: 440px; padding: 14px 16px; display: grid; gap: 10px;
+  background: var(--surf); border: 1px solid var(--line2); border-radius: 10px; box-shadow: var(--shadow-lg); font-size: 13px; }
+.pvpop-h { display: flex; align-items: center; font-size: 14px; }
+.pvx { border: 0; background: none; color: var(--mut); font-size: 20px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.pvradio { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; cursor: pointer; }
+.pvradio input { margin: 3px 0 0; accent-color: var(--accent); }
+.pvradio small { display: block; color: var(--mut); font-size: 12px; margin-top: 1px; }
+.pvradio.off { cursor: default; opacity: .55; }
+.pvpop-note { padding: 8px 10px; border-radius: var(--r-sm); background: var(--warn-wash); color: var(--ink2); font-size: 12.5px; }
+.pvpop-f { display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .hl-kw { color: var(--bad); }
 .hl-str, .hl-num { color: var(--accent); }
 .hl-com { color: var(--faint); font-style: italic; }

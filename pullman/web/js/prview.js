@@ -899,6 +899,7 @@ const pvIcon = path => `<svg class="pvicon" viewBox="0 0 16 16" aria-hidden="tru
 function showPRTab(tab) {
   if (!PR_TABS.some(t => t[0] === tab)) return;
   PR_TAB = tab;
+  REVIEW_POP.open = false;
   document.querySelectorAll("#prviewbody [data-pv-pane]").forEach(pane => {
     pane.hidden = pane.dataset.pvPane !== tab;
   });
@@ -1014,8 +1015,8 @@ function convCount(conv) {
   return n;
 }
 
-/* Reads the conversation when the head moved, when a ticked task asks with `force`, or
-   when the tab is open and the last read is a minute old. Never on every render. */
+/* Reads the conversation when the head moved, when a write asks with `force`, or when a
+   tab showing it is open and the last read is a minute old. Never on every render. */
 async function refreshConversation(number, pr, force = false) {
   const head = (pr && pr.head_sha) || "";
   const held = PR_CONV.get(number);
@@ -1024,7 +1025,7 @@ async function refreshConversation(number, pr, force = false) {
     held.again = held.again || force;
     return;
   }
-  const old = held && PR_TAB === "conversation" && Date.now() - held.at >= PR_CONV_EVERY_MS;
+  const old = held && ["conversation", "files"].includes(PR_TAB) && Date.now() - held.at >= PR_CONV_EVERY_MS;
   if (held && held.head === head && !old && !force) return;
   const entry = { head, at: Date.now(), busy: true, data: held ? held.data : null, error: null };
   PR_CONV.set(number, entry);
@@ -1052,6 +1053,7 @@ async function refreshConversation(number, pr, force = false) {
     if (same) renewSignatures(entry.data);
     else drawConversation(number);
     renderPRTabs(prByNumber(number));
+    renderPRFiles();
   }
   if (entry.again) refreshConversation(number, prByNumber(number), true);
 }
@@ -1157,17 +1159,29 @@ function pvExcerpt(rows) {
   }</tbody></table>`;
 }
 
-function pvThread(t) {
+/* A review thread. Conversation shows its file and the lines it sits on above the
+   comments. Files changed draws it under its line, so it shows neither. A `pending`
+   one is a comment of the review in progress. */
+function pvThread(t, inFiles = false) {
   const open = !t.resolved || PR_CONV_OPEN.has(t.id);
   const first = t.comments[0];
   const people = [...new Set(t.comments.map(c => c.author))].join(", ");
-  const head = `<div class="pvth-path">${pvIcon(PV_GLYPH.file)}<span class="mono" title="${esc(t.path)}">${esc(t.path)}</span>`
-    + `${t.outdated ? `<span class="chip warn">Outdated</span>` : ""}${t.resolved ? `<span class="chip">Resolved</span>` : ""}<span class="sp"></span>`
-    + (t.resolved ? `<span class="pvth-who">${t.comments.length} ${t.comments.length === 1 ? "comment" : "comments"} from ${esc(people)}</span>`
-      + `<button class="pvlink" data-pv-fold="${esc(t.id)}">${open ? "Hide" : "Show"} conversation</button>` : "") + `</div>`;
-  const list = open ? pvExcerpt(t.excerpt) + `<div class="pvth-list">${t.comments.map(c => `<div class="pvcm">${pvAvatar(c.author, c.bot, "sm")}
-    <div class="pvcm-b"><div class="pvcm-h">${pvWho(c)}${pvAgo(c.at)}</div>${pvBody(c)}</div></div>`).join("")}</div>` : "";
-  return `<div class="pvit">${pvAvatar(first.author, first.bot)}<div class="pvthread${open ? "" : " folded"}" data-thread="${esc(t.id)}">${head}${list}</div></div>`;
+  const said = `${t.comments.length} ${t.comments.length === 1 ? "comment" : "comments"} from ${esc(people)}`;
+  const fold = t.resolved ? `<button class="pvlink" data-pv-fold="${esc(t.id)}">${open ? "Hide" : "Show"} conversation</button>` : "";
+  const name = t.outdated ? `<span class="mono" title="${esc(t.path)}">${esc(t.path)}</span>`
+    : `<button class="pvlink mono" data-pvr="goto" data-id="${esc(t.id)}" data-path="${esc(t.path)}" title="Show it in Files changed">${esc(t.path)}</button>`;
+  const head = inFiles
+    ? (t.resolved ? `<div class="pvth-fold"><span class="t-ok">${pvIcon(PV_GLYPH.check)}</span><span>Resolved conversation · ${said}</span>`
+      + `<span class="sp"></span>${fold}</div>` : "")
+    : `<div class="pvth-path">${pvIcon(PV_GLYPH.file)}${name}`
+      + `${t.outdated ? `<span class="chip warn">Outdated</span>` : ""}${t.resolved ? `<span class="chip">Resolved</span>` : ""}<span class="sp"></span>`
+      + (t.resolved ? `<span class="pvth-who">${said}</span>${fold}` : "") + `</div>`;
+  const chip = t.pending ? `<span class="chip warn">Pending</span>` : "";
+  const list = open ? (inFiles ? "" : pvExcerpt(t.excerpt)) + `<div class="pvth-list">${t.comments.map(c => `<div class="pvcm">${pvAvatar(c.author, c.bot, "sm")}
+    <div class="pvcm-b"><div class="pvcm-h">${pvWho(c)}${pvAgo(c.at)}${chip}</div>${pvBody(c)}</div></div>`).join("")}</div>`
+    + reviewFoot(t) : "";
+  const card = `<div class="pvthread${open ? "" : " folded"}" data-thread="${esc(t.id)}">${head}${list}</div>`;
+  return inFiles ? card : `<div class="pvit">${pvAvatar(first.author, first.bot)}${card}</div>`;
 }
 
 function pvTimelineItem(e, pr) {
@@ -1201,6 +1215,7 @@ function drawConversation(number) {
   const host = el("pv-timeline");
   if (!host || el("pv-conv").dataset.conv !== number) return;
   const pr = prByNumber(number);
+  const caret = heldCaret();
   const entry = PR_CONV.get(number);
   const conv = entry && entry.data;
   const author = (conv && conv.author) || (pr && pr.author) || "";
@@ -1227,6 +1242,7 @@ function drawConversation(number) {
     return `<div class="pvsr">${pvAvatar(r.author, r.bot, "xs")}<span class="nm">${esc(r.author)}</span>${pvBot(r.bot)}`
       + `<span class="sp"></span><span class="t-${tone}" title="${title}">${pvIcon(PV_GLYPH[glyph])}</span></div>`;
   }).join("") || `<div class="t-mut">${conv ? "No reviews yet." : "Reading…"}</div>`;
+  putCaret(caret);
 }
 
 /* The Conversation tab: the description as the first card, then the reviews,
@@ -1242,13 +1258,13 @@ async function renderConversation(number) {
     // Kept when the linked issues fail and clear `built`, so the timeline still draws.
     host.dataset.conv = number;
     host.innerHTML = `<div class="pvconv">
-      <div class="pvtl">
+      <div class="pvconvmain"><div class="pvtl">
         <div class="pvit"><span class="pvav" id="pv-desc-av"></span><div class="pvcard desc">
           <div class="pvcard-h" id="pv-desc-h"></div>
           <div class="pvcard-b" id="pv-desc-body"></div>
         </div></div>
         <div id="pv-timeline"></div>
-      </div>
+      </div>${reviewCommentBox(number)}</div>
       <aside class="pvside">
         <section><h4>Reviewers</h4><div id="pv-reviewers"></div></section>
         <section><h4>Labels</h4><div class="pvchips" id="pv-labels"></div></section>
@@ -1256,14 +1272,8 @@ async function renderConversation(number) {
         <section><h4>Stack</h4><div id="pv-stack"></div></section>
       </aside>
     </div>`;
-    host.onclick = ev => {
-      const fold = ev.target.closest && ev.target.closest("[data-pv-fold]");
-      if (!fold) return;
-      const id = fold.dataset.pvFold;
-      if (PR_CONV_OPEN.has(id)) PR_CONV_OPEN.delete(id);
-      else PR_CONV_OPEN.add(id);
-      drawConversation(number);
-    };
+    host.onclick = reviewClick;
+    host.oninput = reviewInput;
     host.onchange = ev => {
       const box = ev.target.closest && ev.target.closest("[data-ghtask]");
       if (box) setTask(box);

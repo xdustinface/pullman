@@ -239,7 +239,7 @@ print("down", *tick(), "7" in g._conversations)
 
 # A conversation read that a tick overtook is answered but not kept.
 def overtaken(argv, timeout=None):
-    g._ticked["7"] = float("inf")
+    g._wrote["7"] = float("inf")
     return json.dumps({"data": {"repository": {"pullRequest": {"author": None}}}})
 gh.run = overtaken
 print("overtaken", g.conversation("7", "h") is not None, "7" in g._conversations)
