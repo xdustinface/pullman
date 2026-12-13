@@ -123,6 +123,7 @@ let viewedReply = { ok: false, status: 502, body: { error: "GitHub did not mark 
 const posts = [];
 const urls = [];
 let imgViewed = false;
+let held = null;
 const patch = "@@ -1,2 +1,2 @@\n-a\n+b\n c";
 fetch = async (url, opts) => {
   urls.push(url);
@@ -133,6 +134,7 @@ fetch = async (url, opts) => {
   ] }) };
   if (url === "/api/pr/viewed") {
     posts.push(JSON.parse(opts.body));
+    await held;
     return { ok: viewedReply.ok, status: viewedReply.status, json: async () => viewedReply.body };
   }
   return { ok: false, status: 404, json: async () => ({}) };
@@ -158,6 +160,18 @@ fetch = async (url, opts) => {
   viewedReply = { ok: true, status: 200, body: { ok: true } };
   await setFileViewed("src/x.rs", true);
   console.log("ticked", PR_FILES.files.find(f => f.path === "src/x.rs").viewed, FILES_UI.fold.has("src/x.rs"));
+  // GitHub answers the read with the ticks from before this one, then refuses this one.
+  let release;
+  held = new Promise(done => { release = done; });
+  viewedReply = { ok: false, status: 502, body: { error: "gh is down" } };
+  showPRTab("files");
+  const late = setFileViewed("img.png", false);
+  await new Promise(done => setTimeout(done, 10));
+  const imgTick = () => PR_FILES.files.find(f => f.path === "img.png").viewed;
+  console.log("raced", !!PR_FILES.loading, imgTick());
+  release();
+  await late;
+  console.log("undone", imgTick(), FILES_UI.fold.has("img.png"));
   const before = PR_FILES;
   await refreshPRFiles(pr);
   console.log("kept", PR_FILES === before);
@@ -182,6 +196,8 @@ JS
 	expect 'refused {"pr":"412","path":"docs/a.md","viewed":false} true true [["GitHub did not mark docs/a.md viewed: gh is down",true]]' \
 		"an untick GitHub refuses goes back, and says why"
 	expect "ticked true true" "a tick GitHub takes folds the file"
+	expect "raced false false" "a tick made during a read survives the older answer"
+	expect "undone true true" "a refused tick goes back on the files a read replaced meanwhile"
 	expect "kept true" "the files are not read again while the head stays"
 	expect "closed false 3" "a read that ends after the view closed still settles"
 fi

@@ -62,6 +62,9 @@ async function refreshPRFiles(pr, fresh = false) {
   }
   if (!PR_FILES || PR_FILES.number !== number) return;
   const files = (body.files || []).slice().sort(fileTreeOrder).map(f => ({ ...f, rows: f.patch ? parsePatch(f.patch) : null }));
+  // A tick made during the read is newer than the answer, which may not hold it yet.
+  const ticked = PR_FILES.ticked || new Map();
+  for (const f of files) if (ticked.has(f.path)) f.viewed = ticked.get(f.path);
   // A file folds once it turns viewed, as GitHub folds it, so a file the reader unfolded stays open.
   for (const f of files) {
     const was = prev.get(f.path);
@@ -292,11 +295,14 @@ function trackActiveFile() {
 /* Ticks or unticks a file on GitHub. The page changes at once and goes back if
    GitHub refuses. */
 async function setFileViewed(path, viewed) {
-  const f = PR_FILES && PR_FILES.files && PR_FILES.files.find(x => x.path === path);
-  if (!f) return;
+  // Looked up each time, since a read that ends meanwhile replaces the file objects.
+  const find = () => PR_FILES && PR_FILES.files && PR_FILES.files.find(x => x.path === path);
+  if (!find()) return;
   const number = PR_FILES.number;
   const apply = on => {
-    f.viewed = on;
+    const f = find();
+    if (f) f.viewed = on;
+    if (PR_FILES.loading) (PR_FILES.ticked ||= new Map()).set(path, on);
     if (on) FILES_UI.fold.add(path);
     else FILES_UI.fold.delete(path);
     renderPRFiles(true);
