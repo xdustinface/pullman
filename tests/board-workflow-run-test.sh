@@ -23,7 +23,7 @@ BOT = {"bot:wait": "Review", "bot:judge": "Verify"}
 def run(*agents, args=None, name="converge", phases=PHASES, status=None):
     """Returns the event of a run whose agents are `(label, answer)`.
 
-    An answer of None is an agent still at work, and "lost" one that failed.
+    An answer of None is an agent still at work, "lost" one that failed, and "cut" one the end of the run stopped.
     """
     home = pathlib.Path(tempfile.mkdtemp(dir=os.environ["PULLMAN_TEST_HOME"]))
     run = WorkflowRun("toolu_1", "t1", {"taskId": "w1", "runId": "wf_1", "workflowName": name, "transcriptDir": str(home)}, args, 100.0)
@@ -31,10 +31,12 @@ def run(*agents, args=None, name="converge", phases=PHASES, status=None):
     rows = []
     for i, (label, answer) in enumerate(agents, 1):
         phase = BOT.get(":".join(label.split(":")[:2])) or PHASE_OF.get(label.split(":")[0], phases[0])
-        state = "progress" if answer is None else "error" if answer == "lost" else "done"
+        state = "progress" if answer is None else "error" if answer in ("lost", "cut") else "done"
         model = "sonnet" if "sonnet" in label else "claude-haiku-5-5" if label == "triage" else "claude-opus-5-5"
         agent = {"type": "workflow_agent", "index": i, "label": label, "phaseTitle": phase, "agentId": "a%d" % i, "model": model,
                  "state": state, "startedAt": 100000 + i * 1000}
+        if answer == "cut":
+            agent["endedWithRun"] = "stopped"
         if state == "done":
             agent["durationMs"] = 2000
             rows.append({"type": "result", "agentId": "a%d" % i, "result": answer})
@@ -83,8 +85,12 @@ same("the check", results(e)[1], (1, "Verify", "1 confirmed, 1 rejected"))
 e = run(*judged, ("fix:review:1", fixed("abcdef1234 fix: one")), ("scan:all:opus", None))
 same("once fixed", (states(e)["One"], e["findings"][0]["commit"]), ("fixed", "abcdef1"))
 same("the next cycle", [(s["cycle"], s["phase"], s["state"]) for s in e["steps"]][-2:], [(1, "Fix", "done"), (2, "Review", "running")])
-e = run(*judged, ("fix:review:1", None), status="stopped")
+e = run(*judged, ("fix:review:1", "cut"), status="stopped")
 same("stopped", (states(e)["One"], e["steps"][-1]["state"]), ("open", "stopped"))
+e = run(scans[0], ("scan:all:sonnet", "cut"), status="stopped")
+same("stopped with one reviewer done", results(e) + [e["steps"][0]["state"]], [(1, "Review", ""), "stopped"])
+e = run(scans[0], ("scan:all:sonnet", "lost"), ("judge", "cut"), status="stopped")
+same("a reviewer lost before the stop", [s["state"] for s in e["steps"]], ["done", "stopped"])
 e = run(*judged, ("fix:review:1", "lost"))
 same("a lost fixer", (states(e)["One"], e["steps"][-1]["state"]), ("open", "failed"))
 print("ok")'

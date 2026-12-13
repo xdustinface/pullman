@@ -762,7 +762,7 @@ item = wait_for(driver, "an agent at work", lambda e: e["type"] == "workflow" an
 wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
 driver.stop_workflow(item)
 end = wait_for(driver, "the stopped run", lambda e: e["type"] == "workflow" and e["status"] != "running")
-if (end["status"], end["outcome"], end["item"]) != ("stopped", "user", item) or [s["state"] for s in end["steps"]] != ["done", "failed"]:
+if (end["status"], end["outcome"], end["item"]) != ("stopped", "user", item) or [s["state"] for s in end["steps"]] != ["done", "stopped"]:
     raise SystemExit("stopped " + repr(end))
 if [c["task_id"] for c in controls("stop_task")] != ["whpu10b91"]:
     raise SystemExit("asked " + repr(controls("stop_task")))

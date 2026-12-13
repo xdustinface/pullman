@@ -274,6 +274,9 @@ class WorkflowRun:
             states = [a.get("state") for a in mine]
             if any(s in WORKING for s in states):
                 state = "running" if self.ended is None else "stopped"
+            # Stopping a run turns its working agents to `error`, marked apart from a real failure.
+            elif any(a.get("endedWithRun") == "stopped" for a in mine):
+                state = "stopped"
             elif "done" in states:
                 state = "done"
             else:
