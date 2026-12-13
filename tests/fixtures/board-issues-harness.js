@@ -135,6 +135,10 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   check("Load more passes the cursor and draws a moved row once",
     asked[asked.length - 1] === "/api/issues?state=closed&after=CUR" && shown().split(" ").sort().join(" ") === "4 5", shown());
   check("the last page drops Load more", !list().includes('data-issues="more"'));
+  reply = () => ({ issues: [row(6, "fix: just closed", { state: "issue_completed" })], next: null });
+  click("issue-state", "open"); click("issue-state", "closed"); await settle();
+  check("coming back to Closed reads it again",
+    asked[asked.length - 1] === "/api/issues?state=closed" && shown() === "6", shown());
 
   click("issues", "queue");
   check("the merge queue comes back", !el("panel-mq").hidden && el("panel-issues").hidden && !ISSUES_ON);

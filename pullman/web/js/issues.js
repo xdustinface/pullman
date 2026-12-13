@@ -540,8 +540,8 @@ function issueClick(ev) {
   else if (step) stepIssue(Number(step.dataset.issueStep));
   else if (state) {
     ISSUE_SHOW.state = state.dataset.issueState;
-    if (ISSUE_SHOW.state === "closed" && ISSUES_CLOSED.state === "idle") loadClosedIssues(true);
-    renderIssues();
+    if (ISSUE_SHOW.state === "closed") loadClosedIssues(true);
+    else renderIssues();
   } else if (drop) {
     if (drop.dataset.issueDrop === "age") ISSUE_SHOW.age = "";
     else ISSUE_SHOW[drop.dataset.issueDrop].delete(drop.dataset.value);
