@@ -876,7 +876,7 @@ function findPaths(text, code = false) {
   while ((m = PATH_RE.exec(text)) !== null) {
     const start = m.index + m[1].length;
     const close = code && !start ? text.length : /['"`]/.test(m[1]) ? text.indexOf(m[1], start) : -1;
-    const whole = text.slice(start, Math.max(start, close));
+    const whole = text.slice(start, Math.max(start, close)).replace(PATH_TRAILING, "");
     // A quote mark with a letter after it is an apostrophe, not the end.
     const spaced = isSpacedPath(whole) && !/\w/.test(text[close + 1] || "");
     if (spaced) PATH_RE.lastIndex = close;

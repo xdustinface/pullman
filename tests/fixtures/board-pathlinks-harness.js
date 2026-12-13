@@ -150,6 +150,8 @@ for (const [text, ...paths] of [
   ["/a/b does not exist", "/a/b"],
   ["/a/b > Out.txt", "/a/b"],
 ]) same(`a command or a sentence is not one path: ${text}`, findPaths(text, true).map(f => f.path), paths);
+for (const path of [S, "/Users/dev/My Clip.mp4"])
+  drawn(`a full stop inside the closing quote is not part of the path: ${path}`, `"${path}."`, `<p>&quot;${link(path)}.&quot;</p>`);
 drawn("an apostrophe does not end a quoted path", `'/a/b Isn't/here.md'`, `<p>&#39;${link("/a/b")} Isn&#39;t/here.md&#39;</p>`);
 drawn("a path glued to the end of a code span is not one", "`x`" + F,
   `<p><code>x</code>${F}</p>`);
