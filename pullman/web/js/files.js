@@ -230,7 +230,8 @@ function filesTopHTML(files) {
       <button class="rbtn tiny" data-pvf="mode" data-mode="split" aria-pressed="${FILES_UI.mode === "split"}">Split</button></span>`;
 }
 
-/* Draws the tab while it shows. `full` redraws the diffs too, keeping their scroll. */
+/* Draws the tab while it shows. `full` redraws the diffs and the tree too, keeping
+   their scroll. */
 function renderPRFiles(full = false) {
   const pane = el("pv-files");
   if (!pane || PR_TAB !== "files") return;
@@ -249,9 +250,13 @@ function renderPRFiles(full = false) {
   }
   const diffs = pane.querySelector(".pvdiffs");
   if (!full && diffs) {
-    pane.querySelector(".pvftop").innerHTML = filesTopHTML(files);
-    const list = pane.querySelector(".pvtreelist");
-    if (list) list.innerHTML = fileTreeHTML(files);
+    const top = pane.querySelector(".pvftop");
+    const html = filesTopHTML(files);
+    // Left alone while unchanged, so a poll never takes the focus or a click from its buttons.
+    if (top.dataset.html !== html) {
+      top.innerHTML = html;
+      top.dataset.html = html;
+    }
     return;
   }
   const keep = diffs ? diffs.scrollTop : 0;

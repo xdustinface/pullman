@@ -175,6 +175,19 @@ fetch = async (url, opts) => {
   const before = PR_FILES;
   await refreshPRFiles(pr);
   console.log("kept", PR_FILES === before);
+  // A commit made in the worktree while the tab shows: a poll says it is not in the diff.
+  const pane = el("pv-files");
+  const parts = { ".pvdiffs": document.createElement("div"), ".pvftop": document.createElement("div") };
+  pane.querySelector = sel => parts[sel] || null;
+  const notice = () => parts[".pvftop"].innerHTML.includes("is not pushed, so it is not in this diff");
+  pr.local_head = pr.remote_head = { sha: "h1" };
+  renderPRView();
+  const quiet = !notice();
+  const drawnDiffs = pane.innerHTML;
+  pr.local_head = { sha: "h1local" };
+  renderPRView();
+  console.log("unpushed", quiet, notice(), pane.innerHTML === drawnDiffs);
+  delete pane.querySelector;
   // A read that ends after the view closed still settles, so reopening it is not stuck.
   pr.head_sha = "h2";
   const reading = refreshPRFiles(pr);
@@ -199,6 +212,7 @@ JS
 	expect "raced false false" "a tick made during a read survives the older answer"
 	expect "undone true true" "a refused tick goes back on the files a read replaced meanwhile"
 	expect "kept true" "the files are not read again while the head stays"
+	expect "unpushed true true true" "a poll adds the unpushed commit's notice without redrawing the diffs"
 	expect "closed false 3" "a read that ends after the view closed still settles"
 fi
 

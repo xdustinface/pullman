@@ -1710,6 +1710,7 @@ function renderPRView() {
   refreshHistory(pr);
   refreshConversation(String(PRVIEW), pr);
   refreshPRFiles(pr);
+  renderPRFiles();
   // Withheld while a session still prints, like the card's own exit: Remove ends
   // every session, and a merge run keeps working after the merge.
   const pvDismiss = el("pv-dismiss");
