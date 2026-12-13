@@ -2,7 +2,7 @@
 timeline.
 
 A busy repo has hundreds of open issues and GitHub answers a hundred at a time, so the open
-list is kept in memory. After the first full read only the issues changed since are asked for.
+list is kept in memory. Between full reads only the issues changed since are asked for.
 """
 
 from __future__ import annotations
@@ -26,6 +26,9 @@ from .github import (
 
 # How old the open list may get before a page that shows it has it read again.
 LIST_TTL_SECONDS = 25
+# How often every open issue is read again. Closing a part does not touch its parent's
+# `updatedAt`, and a deleted or transferred issue is never reported as changed.
+FULL_EVERY_SECONDS = 600
 # GitHub's largest page.
 PAGE = 100
 CLOSED_PAGE = 50
@@ -214,6 +217,8 @@ class IssueProvider:
         self._reading = False
         # Whether every open issue has been read once.
         self._complete = False
+        # When every open issue was last read.
+        self._full_at = 0.0
         # When the last read ended, well or not, and why it failed.
         self._at = 0.0
         self._error: str | None = None
@@ -240,7 +245,8 @@ class IssueProvider:
             old = time.time() - self._at >= LIST_TTL_SECONDS
             if not self._reading and (fresh or old):
                 self._reading = True
-                full = fresh or not self._complete
+                stale = time.time() - self._full_at >= FULL_EVERY_SECONDS
+                full = fresh or not self._complete or stale
                 threading.Thread(target=self._read, args=(full,), daemon=True).start()
             out = {
                 "version": str(self._version),
@@ -279,7 +285,7 @@ class IssueProvider:
         states = ["OPEN"] if full else ["OPEN", "CLOSED"]
         since = None if full else self._since
         found: dict[int, dict | None] = {}
-        newest = since or ""
+        newest = self._since or ""
         after = None
         while True:
             answer = self._ask(LIST_QUERY, first=PAGE, after=after, states=states, since=since)
@@ -303,6 +309,7 @@ class IssueProvider:
         with self._lock:
             if full:
                 found = {**dict.fromkeys(self._rows), **found}
+                self._full_at = time.time()
             self._apply(found)
             self._complete = True
             self._since = newest or None

@@ -119,6 +119,15 @@ check("a failed read keeps the list and says why",
 pages[:] = [connection([node(1)])]
 check("Refresh drops an issue that was deleted", numbers(read(p, fresh=True)) == [1])
 
+p._full_at = 0
+pages[:] = [connection([node(1, subIssuesSummary={"total": 2, "completed": 1})])]
+check("a full read now and then catches a closed part", read(p)["issues"][0]["parts"] == [1, 2])
+calls.clear()
+pages[:] = [connection([])]
+read(p)
+check("changes are still asked for from the newest seen",
+      any('"since": "2026-12-07T10:00:00Z"' in c for c in calls), calls)
+
 pages[:] = [connection([node(5, "CLOSED")], "NEXT")]
 page = p.closed(None)
 check("closed issues come a page at a time",
