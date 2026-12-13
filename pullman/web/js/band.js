@@ -93,6 +93,7 @@ function trunkRedLine(p, pulls, now) {
 const COORD_STATE = {
   asking: "has a menu open", ended: "stopped", absent: "not running", moving: "moving accounts",
 };
+const LEFT_ALONE = { draft: "in draft", "no worktree": "without a worktree", dormant: "dormant" };
 function coordLine(c, now) {
   if (!c) return null;
   const sup = c.supervisor || {};
@@ -100,8 +101,10 @@ function coordLine(c, now) {
   const needs = report.needs_you || [];
   const ready = report.merge_ready || [];
   const machine = (sup.machine || {}).problems || [];
+  const held = sup.held || [];
   const bits = ["Coordinator", ...machine.map(p => p.text)];
   if (ready.length) bits.push(`${ready.length} ready`);
+  if (held.length) bits.push(`${held.length} cannot merge`);
   if (needs.length) bits.push(`${needs.length} need${needs.length === 1 ? "s" : ""} you`);
   let state = COORD_STATE[sup.state];
   if ((sup.state === "ended" || sup.state === "absent") && sup.next_spawn_at > now)
@@ -112,6 +115,13 @@ function coordLine(c, now) {
   if (report.summary) lines.push(report.summary);
   if (order.length) lines.push("Merge order: " + order.map(n => `#${n}`).join(" → "));
   for (const n of needs) lines.push((n.pr ? `#${n.pr}: ` : "") + n.question);
+  for (const why of new Set(held.map(h => h.why))) {
+    const which = held.filter(h => h.why === why).map(h => `#${h.pr}`).join(", ");
+    lines.push(`Reviewed but cannot merge: ${which}. ${why[0].toUpperCase()}${why.slice(1)}.`);
+  }
+  const alone = Object.entries(sup.left_alone || {}).map(([why, n]) => `${n} ${LEFT_ALONE[why] || why}`);
+  if (sup.in_scope != null)
+    lines.push(`${sup.in_scope} in scope.` + (alone.length ? ` Left alone: ${alone.join(", ")}.` : ""));
   if (sup.error) lines.push(`Last start failed: ${sup.error}`);
   if (sup.passed_at) lines.push(`Last pass ${fmtShort(now - sup.passed_at)} ago.`);
   lines.push("Click to open the coordinator.");

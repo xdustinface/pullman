@@ -185,6 +185,8 @@ class PullRequest:
     verdict_detail: str = "no local worktree, gate state unknown"
     gates: tuple[GateRun, ...] = ()
     bucket: str = "active"
+    # Why the pull request is outside the merge queue, or None when it can be merged.
+    hold: str | None = None
     checks: str = "none"
     checks_detail: str | None = None
     # The names of the checks that failed, when `checks` is `failed`.
