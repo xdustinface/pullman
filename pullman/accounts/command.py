@@ -103,7 +103,8 @@ def _print(reports: list[accounts.Report], as_json: bool) -> None:
         if account.plan:
             head.append(account.plan)
         print(f"{account.id}: {', '.join(head)}{own}")
-        until = f" until {_day(report.expires_at)}" if report.expires_at else ""
+        ends = ", ended" if report.state == accounts.SIGNED_OUT else " until"
+        until = f"{ends} {_day(report.expires_at)}" if report.expires_at else ""
         print(f"  {STATES[report.state]}{until}")
         for limit in report.usage.limits if report.usage else ():
             resets = f", resets {_day(limit.resets_at)}" if limit.resets_at else ""

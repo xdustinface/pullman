@@ -420,8 +420,8 @@ pullman accounts remove <account>
 | Field | Meaning |
 |-------|---------|
 | `account` | `provider`, `id`, `email`, `plan` and `added_at` |
-| `state` | `ok`, `expiring` (the sign-in ends within 3 days), `signed_out`, `no_plan` or `unknown` (the provider's CLI did not answer) |
-| `expires_at` | When the sign-in ends, in epoch seconds, or null when the provider does not say |
+| `state` | `ok`, `expiring` (the sign-in ends within 3 days), `signed_out` (also when the sign-in has ended), `no_plan` or `unknown` (the provider's CLI did not answer) |
+| `expires_at` | When the sign-in ends or ended, in epoch seconds, or null when the provider does not say |
 | `usage` | `updated_at`, `limits`, `reset_credits` and `credits_expire_at`, or null when there are no numbers. Each limit has `id`, `label`, `used_percentage`, `resets_at` and `model`, which is null for a limit on every model |
 | `error` | Why something could not be read, or empty |
 

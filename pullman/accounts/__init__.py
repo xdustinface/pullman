@@ -88,6 +88,10 @@ def check(account: Account, now: float | None = None) -> Report:
             account = store.note(account, login.email, login.identity, login.plan)
         except (OSError, UnreadableState) as exc:
             error = str(exc)
+    left = None if login.expires_at is None else login.expires_at - (now or time.time())
+    # The CLI can still call an ended sign-in logged in.
+    if left is not None and left <= 0:
+        return Report(account, SIGNED_OUT, login.expires_at, error=error)
     if not login.plan:
         return Report(account, NO_PLAN, login.expires_at, error=error)
     usage = None
@@ -95,7 +99,6 @@ def check(account: Account, now: float | None = None) -> Report:
         usage = provider.usage(account.home)
     except ProviderError as exc:
         error = str(exc)
-    left = None if login.expires_at is None else login.expires_at - (now or time.time())
     state = EXPIRING if left is not None and left < EXPIRING_SECONDS else OK
     return Report(account, state, login.expires_at, usage, error)
 

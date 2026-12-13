@@ -172,7 +172,8 @@ print("ok")'
 probe "an account is expiring, signed out or without a plan when its CLI says so" '
 own = store.default("claude")
 end = 1893542400.0
-same([accounts.check(own, now=at).state for at in (end - 4 * 86400, end - 2 * 86400)], [accounts.OK, accounts.EXPIRING], "expiry")
+same([accounts.check(own, now=at).state for at in (end - 4 * 86400, end - 2 * 86400, end + 86400)],
+    [accounts.OK, accounts.EXPIRING, accounts.SIGNED_OUT], "expiry")
 status = home / ".claude/status.json"
 status.write_text(json.dumps({"planTier": None}))
 same(accounts.check(own).state, accounts.NO_PLAN, "no plan")
