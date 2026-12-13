@@ -276,6 +276,17 @@ assert "identity" not in rows[0]["account"]
 out=$(pullman add claude) && fail "a sign-in that did not finish passed" || pass "a sign-in that did not finish fails ($out)"
 out=$(pullman remove nobody@example.org) && fail "an unknown account was removed" || pass "an unknown account is refused ($out)"
 out=$(pullman remove claude) && fail "removed the own login: $out" || pass "the terminal's own login is not removed ($out)"
+printf 'terminal@example.org' >"$HOME/.codex/login"
+out=$(SIGN_IN_AS=terminal@example.org pullman login terminal@example.org)
+[ "$out" = "pullman: signed in to terminal@example.org" ] && pass "the terminal's own login is found by its email" || fail "login said: $out"
+printf 'cli@example.org' >"$HOME/.codex/login"
+out=$(pullman remove cli@example.org)
+if contains "several accounts are called cli@example.org" <<<"$out"; then
+    pass "an email the terminal's own login shares is refused as ambiguous"
+else
+    fail "remove by a shared email said: $out"
+fi
+printf 'own@example.org' >"$HOME/.codex/login"
 out=$(pullman remove cli@example.org)
 [ "$out" = "pullman: removed cli@example.org" ] && pass "remove takes an email" || fail "remove said: $out"
 

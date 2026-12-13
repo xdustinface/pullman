@@ -61,6 +61,17 @@ def listed(provider: str | None = None) -> list[Account]:
     ]
 
 
+def identified(account: Account) -> Account:
+    """Returns `account` with who it is, asking the CLI only about its own login."""
+    if not account.is_default:
+        return account
+    try:
+        login = PROVIDERS[account.provider].login(None)
+    except ProviderError:
+        return account
+    return replace(account, email=login.email, identity=login.identity, plan=login.plan)
+
+
 def check(account: Account, now: float | None = None) -> Report:
     """Asks the provider's CLI who `account` is signed in as, and for its limits."""
     provider = PROVIDERS[account.provider]
@@ -157,18 +168,8 @@ def _signed_in(account: Account) -> Account:
     for other in listed(account.provider):
         if other.id == account.id or not login.identity:
             continue
-        if _identity(other) == login.identity:
+        if identified(other).identity == login.identity:
             if not account.is_default:
                 _sign_out(account)
             raise ProviderError(f"{login.email} is already added")
     return replace(account, email=login.email, identity=login.identity, plan=login.plan)
-
-
-def _identity(account: Account) -> str:
-    """Returns who an account is, asking the CLI only for its own login, which is not stored."""
-    if not account.is_default:
-        return account.identity
-    try:
-        return PROVIDERS[account.provider].login(None).identity
-    except ProviderError:
-        return ""

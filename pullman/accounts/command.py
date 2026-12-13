@@ -65,7 +65,9 @@ def _refuse(why: str) -> int:
 
 def _find(name: str) -> Account:
     known = accounts.listed()
-    found = [a for a in known if a.id == name] or [a for a in known if a.email == name]
+    found = [a for a in known if a.id == name] or [
+        a for a in map(accounts.identified, known) if a.email == name
+    ]
     if len(found) == 1:
         return found[0]
     raise ProviderError(
