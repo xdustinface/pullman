@@ -1123,12 +1123,11 @@ for session, script in (("rocket-pr-12", "reattach-ended-turn"), ("rocket-pr-14"
     driver.stop()
 print("ok")'
 
-probe "a restarted board ends the step a subagent was on when it finished meanwhile, whether or not its call had ended before" '
+probe "a restarted board ends the steps a subagent was on when it finished meanwhile, whichever of its turns held them" '
 CH1, CALL, STEP = "0b9e6a52-9004-7004-8a00-000000000004", "call_rocketsub0001", "exec-0b9e6a52-9006-7006-8a00-000000000006"
 lines = (SCRIPTS / "reattach-ended-turn.ndjson").read_text().splitlines()
 listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line and CH1 in line)
-reply = json.loads(lines[listed + 1])
-turn = reply["msg"]["result"]["data"][0]
+turn = json.loads(lines[listed + 1])["msg"]["result"]["data"][0]
 turn["status"] = "completed"
 turn["items"].append({"type": "agentMessage", "id": "msg_rocketsub0003", "text": "finished"})
 limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
@@ -1139,26 +1138,38 @@ kinds = (("call_rocketsub0001", "started"), ("subagent-completed-1", "completed"
 acts = [{"type": "subAgentActivity", "id": item, "kind": kind, "agentThreadId": CH1, "agentPath": "/root/echo_task"} for item, kind in kinds]
 again = dict(main["msg"]["result"]["data"][0], id="0b9e6a52-9003-7003-8a00-000000000003", items=acts)
 main["msg"]["result"]["data"].insert(0, again)
-for session, listing in (("rocket-pr-15", lines[missed]), ("rocket-pr-16", json.dumps(main))):
+# The third finds the step in the turn before the latest, and another one in no turn at all.
+latest = {"id": "0b9e6a52-9007-7007-8a00-000000000007", "status": "completed", "items": [{"type": "agentMessage", "id": "msg_rocketsub0005", "text": "finished again"}]}
+
+def answered_with(rpc_id, turns):
+    return [json.dumps({"dir": "out", "msg": dict(json.loads(lines[listed])["msg"], id=rpc_id)}),
+            json.dumps({"dir": "in", "msg": {"id": rpc_id, "result": {"data": turns, "nextCursor": None}}})]
+
+step = (STEP, CALL, "completed", "hi\n")
+for session, listing, replies, call_ended, want in (
+    ("rocket-pr-15", lines[missed], answered_with(4, [turn]), False, [(CALL, None, "completed", "finished"), step]),
+    ("rocket-pr-16", json.dumps(main), answered_with(4, [turn]), True, [step]),
+    ("rocket-pr-17", lines[missed], answered_with(4, [latest]) + answered_with(8, [latest, turn]), False,
+     [(CALL, None, "completed", "finished again"), step, ("exec-lost", CALL, "failed", None)]),
+):
     spawn_and_leave(session)
     log = agent_driver.EventLog(agent_driver.log_path(session))
-    want = [(STEP, CALL, "completed", "hi\n")]
-    if session == "rocket-pr-16":
+    if call_ended:
         log.append(session, "tool.end", {"turn": "t", "item": CALL, "kind": "agent", "title": "echo_task", "status": "completed"})
-    else:
-        want.insert(0, (CALL, None, "completed", "finished"))
-    log.append(session, "tool.start", {"turn": "t", "item": STEP, "parent": CALL, "kind": "command", "title": "echo hi"})
+    for item in (STEP, "exec-lost") if session == "rocket-pr-17" else (STEP,):
+        log.append(session, "tool.start", {"turn": "t", "item": item, "parent": CALL, "kind": "command", "title": "echo hi"})
     seen = log.seq
     script = home / "subagent-finished.ndjson"
-    script.write_text("\n".join(lines[:missed] + [listing] + lines[missed + 1 : listed + 1] + [json.dumps(reply)] + lines[limits : limits + 2]) + "\n")
+    script.write_text("\n".join(lines[:missed] + [listing] + lines[missed + 1 : listed] + replies + lines[limits : limits + 2]) + "\n")
     driver = CodexDriver.reattach(session, **argvs(script))
     wait_for(driver, "the end of the step", lambda e: e["type"] == "tool.end" and e["item"] == STEP)
     ended = [(e["item"], e.get("parent"), e["status"], e.get("output")) for e in of(driver, "tool.end", seen)]
     if ended != want:
         raise SystemExit(session + " logged " + repr(ended))
-    if of(driver, "tool.end", seen)[-1]["at"] != 1796738002.685:
-        raise SystemExit("the step ended at " + repr(of(driver, "tool.end", seen)[-1]["at"]))
-    if [p["threadId"] for p in asked("thread/turns/list")].count(CH1) != 1:
+    at = next(e["at"] for e in of(driver, "tool.end", seen) if e["item"] == STEP)
+    if at != 1796738002.685:
+        raise SystemExit("the step ended at " + repr(at))
+    if [p["threadId"] for p in asked("thread/turns/list")].count(CH1) != len(replies) // 2:
         raise SystemExit(session + " listed " + repr(asked("thread/turns/list")))
     driver.stop()
 print("ok")'
