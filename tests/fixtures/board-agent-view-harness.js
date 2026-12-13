@@ -648,7 +648,7 @@ check("the queued message leaves once Claude takes it", el("agv-queued").hidden 
 
 // --- a turn with nothing in it ------------------------------------------------------
 SEQ = 0;
-// What a resumed Claude logs after losing a background agent, then a turn of your own.
+// A turn of your own, then what an older log holds of a resume that lost a background agent: no notice names it.
 const lost = (status, more = {}) => [
   E("turn.start", { turn: "a" }), E("message", { turn: "a", item: "ua", role: "user", text: "Build it" }), E("turn.end", { turn: "a", status: "completed" }),
   E("turn.start", { turn: "b" }), E("usage", { turn: "b", tokens: { total: 0 }, cost_usd: 0, total_cost_usd: 49.5 }),

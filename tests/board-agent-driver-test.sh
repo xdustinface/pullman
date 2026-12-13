@@ -835,6 +835,10 @@ settled(driver, "idle")
 costs = [(e["cost_usd"], e["total_cost_usd"]) for e in of(driver, "usage") if "cost_usd" in e]
 if costs != [(0.0, 0.00608642), (0.00065639, 0.00674281)]:
     raise SystemExit("cost per turn " + repr(costs))
+first = of(driver, "turn.start")[0]["turn"]
+named = [e["text"] for e in of(driver, "message") if e["turn"] == first and e.get("origin") == "task"]
+if len(named) != 1 or "Run 100-second sleep and report" not in named[0]:
+    raise SystemExit("the empty turn names the lost agent as " + repr(named))
 driver.stop()
 print("ok")'
 
