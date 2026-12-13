@@ -1286,7 +1286,7 @@ button { font: inherit; color: inherit; }
 /* The status chip gives way first, so the controls are never squeezed or pushed out of view. */
 .rlogwrap > header {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
-  padding: 8px 12px; border-bottom: 1px solid var(--line); min-width: 0;
+  padding: 10px 14px; border-bottom: 1px solid var(--line); min-width: 0;
 }
 /* Controls never shrink or wrap their label. The row wraps only once the chip
    has given up all it can. */
@@ -1295,7 +1295,7 @@ button { font: inherit; color: inherit; }
    breaks on natural widths. Below the floor the row wraps. `max-width` stops it
    growing past its text, so the spacer takes the free space. */
 .rlogwrap > header #pv-live {
-  flex: 1 1 0; min-width: 8ch; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1 1 0; min-width: 12ch; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .rlogwrap > header .sp { flex: 1; }
 #pv-live .pvkind { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
@@ -1817,12 +1817,12 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 /* --- PR view bar --------------------------------------------------------- */
 /* One row names the pull request or session and carries its links. The title
    gives way first, so the links never leave the row. */
-.pvbar { flex-wrap: wrap; row-gap: 8px; padding: 9px 12px 9px 18px; }
+.pvbar { flex-wrap: wrap; row-gap: 8px; padding: 14px 12px 14px 18px; }
 .pvbar > :not(.pvid) { flex-shrink: 0; white-space: nowrap; }
 .pvclose { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; background: transparent; border-color: transparent; color: var(--mut); }
 .pvclose:hover { background: var(--surf3); color: var(--ink); }
 .pvclose > span { font-size: 22px; line-height: 1; }
-.pvid { flex: 1 1 320px; min-width: 0; display: grid; gap: 2px; }
+.pvid { flex: 1 1 320px; min-width: 0; display: grid; gap: 5px; }
 .pvttl { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
 .pvttl #pv-num { flex: none; color: var(--accent); font-weight: 600; font-size: 15px; }
 .pvttl h3 { margin: 0; min-width: 0; font-family: var(--disp); font-size: 21px; line-height: 1.2; font-weight: 700;
@@ -1840,14 +1840,14 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvmenu { position: relative; }
 .pvmenu > summary { list-style: none; display: inline-block; }
 .pvmenu > summary::-webkit-details-marker { display: none; }
-.pvmenu > summary::after { content: " ▾"; font-size: 9px; color: var(--faint); }
+.pvmenu > summary::after { content: " ▾"; font-size: 11px; color: var(--faint); }
 .pvmenu[open] > summary { background: var(--surf3); }
 .pvmenulist { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 190px; padding: 5px;
   display: grid; gap: 2px; background: var(--surf); border: 1px solid var(--line2); border-radius: 10px; box-shadow: var(--shadow-lg); }
 .pvmenulist .rbtn { border: 0; background: none; text-align: left; padding: 6px 10px; font-size: 12.5px; }
 .pvmenulist .rbtn:hover { background: var(--surf3); }
 .pvmenulist .rbtn[hidden] { display: none; }
-#prviewbody { padding: 10px 14px 14px; gap: 10px; }
+#prviewbody { padding: 16px 18px 18px; gap: 10px; }
 #prviewbody .rmain { gap: 0; }
 #prviewbody .rlogwrap > .pvterm:first-child { margin-top: 12px; }
 /* Buttons that belong together share one outline. */

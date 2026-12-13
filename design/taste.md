@@ -12,6 +12,7 @@ Read before every design round, updated after it. See the design-variations rule
 ## What loses
 
 - Olive, yellow-leaning greens on the surfaces and the accent: "just not my green". Fern's muted grey-green with a clean green accent replaced them.
+- Saving height by shrinking the everyday buttons and the padding around them: the compacted PR view header felt "so squashy" and harder to use. Win height by moving things, not by squeezing them.
 - Buttons used every day (App runner, Park) behind a ⋯ overflow menu. Keep them in sight. A menu is only for things opened now and then, such as the PR's drawers.
 
 ## Needs a reason
