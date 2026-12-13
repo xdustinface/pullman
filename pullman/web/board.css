@@ -900,13 +900,14 @@ button { font: inherit; color: inherit; }
 .agview .cp[hidden] { display: none; }
 
 /* The agent's questions, as a card on the rail where it asked them. */
-.agrow.ask { --y: 10px; --lh: 18px; --seg: color-mix(in srgb, var(--warn) 70%, var(--surf)); }
+.agrow.ask { --y: 17px; --lh: 18px; --seg: color-mix(in srgb, var(--warn) 70%, var(--surf)); }
 .agrow.ask > .at b { color: var(--warn); }
 .agrow.ask > .rail i { border-radius: 2px; background: var(--warn); }
-.agask { padding: 12px 16px 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: var(--r);
-  background: var(--surf); box-shadow: inset 3px 0 0 var(--warn); }
-.agask .head { margin-bottom: 8px; font-size: 11.5px; font-weight: 600; color: var(--warn); }
-.agask .tabs { display: flex; gap: 2px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.agask { max-width: 820px; padding: 16px 20px 18px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: var(--r);
+  background: var(--surf); }
+.agask .head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--warn); }
+.agask .head .hint { margin-left: auto; font-weight: 400; color: var(--mut); }
+.agask .tabs { display: flex; gap: 2px; margin: -4px 0 16px; border-bottom: 1px solid var(--line); }
 .agask .tab { flex: none; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; margin-bottom: -1px; padding: 7px 12px 8px; border: 0;
   border-bottom: 2px solid transparent; background: none; color: var(--mut); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
 .agask .tab:hover, .agask .tab.cur { color: var(--ink); }
@@ -917,35 +918,49 @@ button { font: inherit; color: inherit; }
 .agask .tab.done .mk { background: var(--ok); color: var(--surf); }
 .agask .tab.rev { margin-left: auto; }
 .agask .tab.rev .mk { width: auto; background: none; font-size: 12px; }
-.agask .ctx { max-width: 78ch; margin-bottom: 6px; font-size: 12.5px; line-height: 19px; color: var(--mut); }
-.agask .ctx b { color: var(--ink2); font-weight: 600; }
-.agask .ask { max-width: 72ch; margin-bottom: 10px; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--ink); }
-.agask .ask .any { margin-left: 6px; font-size: 11px; font-weight: 500; color: var(--mut); }
-.agask .opts, .agask .revlist { display: grid; gap: 4px; max-width: 760px; }
-.agopt { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; align-items: start; width: 100%; padding: 7px 10px;
-  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surf); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-.agopt:hover { border-color: var(--line2); background: var(--surf2); }
-.agopt.on { border-color: var(--accent); background: var(--accent-wash); }
-.agopt .mk { display: flex; justify-content: center; padding-top: 1px; }
+.agask .ctx { max-width: 80ch; margin-top: 8px; font-size: 13.5px; line-height: 21px; color: var(--ink2); text-wrap: pretty; }
+.agask .head + .ctx, .agask .tabs + .ctx { margin: 0 0 12px; }
+.agask .ctx b { color: var(--ink); font-weight: 600; }
+.agask .ctx p { margin: 0; }
+.agask .ctx ol { display: grid; gap: 5px; margin: 8px 0 0; padding-left: 22px; }
+.agask .ctx ol + p { margin-top: 8px; }
+.agask .ctx li::marker { color: var(--mut); }
+.agask .ask { max-width: 64ch; font-size: 17px; line-height: 25px; font-weight: 600; color: var(--ink); text-wrap: pretty; }
+.agask .ask .any { margin-left: 6px; font-size: 12px; font-weight: 500; color: var(--mut); }
+.agask .opts { margin-top: 16px; border: 1px solid var(--line2); border-radius: var(--r-sm); overflow: hidden; }
+.agask .revlist { display: grid; gap: 4px; margin-top: 12px; }
+.agopt { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 12px; align-items: start; width: 100%; padding: 11px 14px;
+  border: 0; border-radius: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.agopt + .agopt { border-top: 1px solid var(--line); }
+.agopt:hover { background: var(--surf2); }
+.agopt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.agopt.on { background: var(--accent-wash); }
+.agopt .mk { display: flex; align-items: center; justify-content: center; height: 20px; }
+.agopt .mk .kbd, .agopt .end .kbd { padding: 1px 6px; font-size: 11px; }
 .agopt.on .mk .kbd { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.agopt .tx { display: grid; gap: 1px; min-width: 0; }
-.agopt .l { font-size: 13.5px; line-height: 19px; font-weight: 500; }
-.agopt .d { font-size: 12px; line-height: 17px; color: var(--mut); }
-.agopt .rec { margin-left: 4px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--ok) 14%, transparent);
-  color: var(--ok); font-size: 10.5px; font-weight: 600; }
+.agopt .box { position: relative; width: 16px; height: 16px; border: 1.5px solid var(--faint); border-radius: 4px; }
+.agopt.on .box { border-color: var(--accent); background: var(--accent); }
+.agopt.on .box::after { content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid var(--accent-ink);
+  border-width: 0 2px 2px 0; transform: rotate(42deg); }
+.agopt .tx { display: grid; gap: 2px; min-width: 0; }
+.agopt .l { font-size: 14px; line-height: 20px; font-weight: 600; }
+.agopt .d { max-width: 82ch; font-size: 13px; line-height: 19px; color: var(--mut); text-wrap: pretty; }
+.agopt .end { display: flex; align-items: center; gap: 8px; min-height: 20px; font-size: 12px; color: var(--mut); white-space: nowrap; }
+.agopt .rec { padding: 0 8px; border-radius: 999px; background: var(--ok-wash); color: var(--ok); font-size: 11px; line-height: 20px; font-weight: 600; }
 .agopt.own { cursor: text; }
-.agopt.own:focus-within { border-color: var(--accent); }
-.agopt.own input { width: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13.5px; line-height: 19px; }
+.agopt.own:focus-within { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.agopt.own input { width: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; line-height: 20px; }
+.agopt.own input::placeholder { color: var(--mut); }
 .agopt.own input:focus { outline: none; }
 .agask .revrow { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 12px; padding: 7px 10px; border: 0; border-radius: var(--r-sm);
   background: var(--surf2); color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .agask .revrow:hover { background: var(--surf3); }
 .agask .revrow .h { font-size: 12px; font-weight: 600; color: var(--mut); }
 .agask .revrow .a.none { color: var(--warn); }
-.agask .foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.agask .foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.agask .foot .rbtn .kbd { margin-left: 4px; }
 .agask .foot .left { font-size: 12px; color: var(--mut); }
 .agask .rbtn[disabled] { opacity: .45; cursor: default; }
-.agask .rbtn.go { display: inline-flex; align-items: center; gap: 6px; }
 .agask .rbtn.go .kbd { background: transparent; border-color: color-mix(in srgb, var(--accent-ink) 45%, transparent); color: var(--accent-ink); }
 
 /* `clip` cuts the corners as `hidden` does without making the turn a scroller, so a row's

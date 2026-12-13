@@ -524,8 +524,8 @@ check("a request says what it rests on, once", (b.match(/It said\. Tests pass\. 
 check("a command says where it runs", b.includes("in /w"), b);
 check("the first request starts focused", /class="brow focus" data-agfocus="0"/.test(bar()), bar());
 check("the question waits as a card on the rail where it was asked",
-  open().includes('class="agrow ask"') && text(open()).includes("Asks you Timeout 30s or 20s? 1 30s keep 2 20s change 3 Setting both o"), text(open()));
-check("a lone question taking one answer has no tabs and no Submit", !open().includes('class="tabs"') && !open().includes('data-agact="asksend"'), open());
+  open().includes('class="agrow ask"') && text(open()).includes("Asks you Timeout Your pick is sent at once 30s or 20s? 1 30s keep 2 20s change 3 Setting both o"), text(open()));
+check("a lone question taking one answer has no tabs and no Send", !open().includes('class="tabs"') && !open().includes('data-agact="asksend"'), open());
 check("the turn points at the bar for an approval", text(open()).includes("Waiting on you: approval for git push origin x , at the top.")
   && text(open()).includes("needs approval"), text(open()));
 check("the composer hides while the agent asks, and says how to go on", el("agv-cp").hidden
@@ -659,11 +659,11 @@ v = mount("claude", [
   E("state", { state: "waiting_input" }),
 ]);
 check("the question stands apart from what it rests on",
-  open().includes('<div class="ctx">Three things came up.</div><div class="ask">Which should I file? <span class="any">pick any</span>'), open());
-check("a recommended option is marked, not labelled so", text(open()).includes("1 Flake Recommended Windows") && !text(open()).includes("(Recommended)"), text(open()));
+  open().includes('<div class="ask">Which should I file? <span class="any">Pick any</span></div><div class="ctx"><p>Three things came up.</p></div>'), open());
+check("a recommended option is marked, not labelled so", text(open()).includes("Flake Windows Recommended 1") && !text(open()).includes("(Recommended)"), text(open()));
 key("1"); key("3"); key("2"); key("2");
 check("numbers toggle a question taking several answers, and send nothing", !sent.length && (open().match(/agopt on/g) || []).length === 2, open());
-check("a lone question taking several answers ends on Submit", open().includes('data-agact="asksend"') && !open().includes('class="tabs"'), open());
+check("a lone question taking several answers ends on Send", open().includes('data-agact="asksend"') && !open().includes('class="tabs"'), open());
 check("Enter on a focused turn line or path link sends nothing",
   !key("Enter", { target: { tagName: "DIV", closest: () => ({}) } }) && !sent.length, sent);
 key("Enter");
@@ -687,6 +687,30 @@ const mentioned = html => Array.from(html.matchAll(/data-ref="[^"#]*#(\d+)"/g), 
 const card = open().slice(open().indexOf('class="agask"'));
 check("what an approval rests on keeps a row's number as text", mentioned(bar()) === "9" && text(bar()).includes("I will fix #2, then"), bar());
 check("a question and its options keep a row's number as text", mentioned(card) === "9 9 9 9" && text(card).includes("Fix #2 before"), card);
+
+// The question leads wherever it stands in its text, and the rest follows it.
+for (const [what, question, ask, ctx] of [
+  ["a question in the middle", "Icons change. How should it read? Two ways fit. The board is ours.", "How should it read?",
+    "<p>Icons change. Two ways fit. The board is ours.</p>"],
+  ["a text with no question mark", "Two ways fit. Pick one.", "Pick one.", "<p>Two ways fit.</p>"],
+  ["a question alone", "Which?", "Which?", ""],
+  ["a numbered run", "The picks: (1) CI only. No local run. (2) `fmt` first. Go with these?", "Go with these?",
+    "<p>The picks:</p><ol><li>CI only. No local run.</li><li><code>fmt</code> first.</li></ol>"],
+  ["words after a numbered run", "The picks: (1) One. (2) Two. Go? It ships today.", "Go?",
+    "<p>The picks:</p><ol><li>One.</li><li>Two.</li></ol><p>It ships today.</p>"],
+  ["numbers inside a sentence", "See (1) and (2) for why. Go?", "Go?", "<p>See (1) and (2) for why.</p>"],
+  ["a run that skips a number", "Left: (1) One. (3) Three. Go?", "Go?", "<p>Left: (1) One. (3) Three.</p>"],
+]) {
+  SEQ = 0;
+  v = mount("claude", [
+    E("turn.start", { turn: "l" }),
+    E("approval.request", { request: "r6", turn: "l", item: "l1", kind: "question", choices: ["accept"],
+      questions: [{ id: "q1", header: "Lead", question, options: ["yes"], other: false, secret: false }] }),
+    E("state", { state: "waiting_input" }),
+  ]);
+  check(`${what} leads with what is asked`,
+    open().includes(`<div class="ask">${ask}</div>${ctx && `<div class="ctx">${ctx}</div>`}<div class="opts">`), open());
+}
 
 // A log written before options carried descriptions holds plain strings.
 SEQ = 0;
