@@ -225,7 +225,8 @@ const REF_CARD_CLOSE_MS = 180;
 // What was last read for each reference, by `refKey`: `{ card, at, asking, failed }`.
 const REF_CARDS = new Map();
 // The mention the popup is open on, where that was on screen, and the timer of the next change.
-const REF_POP = { key: null, link: null, at: null, timer: 0 };
+// `dismissed` is the key of a mention that stays closed until the pointer leaves it.
+const REF_POP = { key: null, link: null, at: null, timer: 0, dismissed: null };
 
 /* The popup's content for `key`. `card` is what `/api/ref` answered, or null before it has. */
 function refCardHTML(key, card, failed) {
@@ -307,6 +308,7 @@ function hideRefCard() {
 /* Escape closes the popup before anything else. Whether it did. */
 function refCardEscape() {
   if (!REF_POP.key) return false;
+  REF_POP.dismissed = REF_POP.key;
   hideRefCard();
   return true;
 }
@@ -349,7 +351,9 @@ document.addEventListener("mouseover", ev => {
   if (el("refcard").contains(ev.target)) { clearTimeout(REF_POP.timer); return; }
   settleRefCard();
   const link = refCardLink(ev.target);
-  if (link) { awaitRefCard(link, ev.clientX, ev.clientY); return; }
+  // A redraw under a resting pointer fires this too, for the link that replaced the old one.
+  if (!link || link.dataset.ref !== REF_POP.dismissed) REF_POP.dismissed = null;
+  if (link && !REF_POP.dismissed) { awaitRefCard(link, ev.clientX, ev.clientY); return; }
   clearTimeout(REF_POP.timer);
   if (REF_POP.key) REF_POP.timer = setTimeout(hideRefCard, REF_CARD_CLOSE_MS);
 });
@@ -361,6 +365,11 @@ document.addEventListener("focusin", ev => {
 document.addEventListener("focusout", ev => { if (refCardLink(ev.target)) hideRefCard(); });
 // Captured, since a handler further down may stop the event.
 for (const type of ["mousedown", "click"]) {
-  document.addEventListener(type, ev => { if (!el("refcard").contains(ev.target)) hideRefCard(); }, true);
+  document.addEventListener(type, ev => {
+    if (el("refcard").contains(ev.target)) return;
+    const link = refCardLink(ev.target);
+    if (link) REF_POP.dismissed = link.dataset.ref;
+    hideRefCard();
+  }, true);
 }
 document.addEventListener("scroll", settleRefCard, true);
