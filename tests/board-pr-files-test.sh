@@ -210,7 +210,17 @@ fetch = async (url, opts) => {
   console.log("unpushed", quiet, notice(), pane.innerHTML === drawnDiffs);
   // A full redraw replaces both scrolling boxes, so their scroll has to be carried over.
   let boxes;
-  const rebuild = () => { boxes = { ".pvdiffs": document.createElement("div"), ".pvtreelist": document.createElement("div") }; };
+  const rebuild = () => {
+    boxes = { ".pvdiffs": document.createElement("div"), ".pvtreelist": document.createElement("div") };
+    // A folded card is 40px high and an open one 2000px, in a column that starts at 500px.
+    let at = 500;
+    const cards = PR_FILES.files.map(f => {
+      const offsetHeight = FILES_UI.fold.has(f.path) ? 40 : 2000;
+      at += offsetHeight;
+      return { dataset: { file: f.path }, offsetTop: at - offsetHeight, offsetHeight };
+    });
+    Object.assign(boxes[".pvdiffs"], { offsetTop: 500, querySelectorAll: () => cards });
+  };
   rebuild();
   pane.querySelector = sel => boxes[sel] || null;
   Object.defineProperty(pane, "innerHTML", { configurable: true, get: () => "", set: rebuild });
@@ -218,6 +228,17 @@ fetch = async (url, opts) => {
   boxes[".pvtreelist"].scrollTop = 70;
   renderPRFiles(true);
   console.log("scroll", boxes[".pvdiffs"].scrollTop, boxes[".pvtreelist"].scrollTop);
+  // src/x.rs starts at 40px, below the folded docs/a.md.
+  const toggleFold = path => pane.dispatchEvent({ type: "click", target: { closest: () => ({ dataset: { pvf: "fold", path } }) } });
+  const foldedFrom = async (scrollTop, fold) => {
+    FILES_UI.fold = new Set(["docs/a.md", "img.png"]);
+    renderPRFiles(true);
+    boxes[".pvdiffs"].scrollTop = scrollTop;
+    await fold();
+    return boxes[".pvdiffs"].scrollTop;
+  };
+  console.log("folded", await foldedFrom(1900, () => toggleFold("src/x.rs")), await foldedFrom(1900, () => setFileViewed("src/x.rs", true)),
+    await foldedFrom(10, () => toggleFold("src/x.rs")), await foldedFrom(2050, () => toggleFold("src/x.rs")));
   Object.defineProperty(pane, "innerHTML", { configurable: true, writable: true, value: "" });
   delete pane.querySelector;
   // A read that ends after the view closed still settles, so reopening it is not stuck.
@@ -252,6 +273,7 @@ JS
 	expect "kept true" "the files are not read again while the head stays"
 	expect "unpushed true true true" "a poll adds the unpushed commit's notice without redrawing the diffs"
 	expect "scroll 30 70" "a full redraw keeps the scroll of the diffs and of the tree"
+	expect "folded 40 40 10 2050" "folding a file while scrolled inside it goes to its header, and any other fold keeps the scroll"
 	expect "closed false 3" "a read that ends after the view closed still settles"
 	expect "unknown true false" "a pull request outside the board's read says so instead of showing another one's files"
 fi

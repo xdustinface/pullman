@@ -312,6 +312,29 @@ function trackActiveFile() {
   for (const b of pane.querySelectorAll(".pvtr.file")) b.classList.toggle("on", b.dataset.path === FILES_UI.active);
 }
 
+/* Where the card of `path` sits in the diff column, or null while it is not drawn. */
+function fileSpot(path) {
+  const pane = el("pv-files");
+  const diffs = pane && pane.querySelector(".pvdiffs");
+  const sec = diffs && [...diffs.querySelectorAll(".pvfile")].find(s => s.dataset.file === path);
+  return sec ? { diffs, top: sec.offsetTop - diffs.offsetTop, height: sec.offsetHeight } : null;
+}
+
+function scrollToFile(path) {
+  const spot = fileSpot(path);
+  if (spot) spot.diffs.scrollTop = spot.top;
+  trackActiveFile();
+}
+
+/* Redraws after the reader folded or unfolded `path`. Folding a file they are scrolled
+   inside goes to its header, since the old scroll would now land in a later file. */
+function redrawFold(path) {
+  const spot = fileSpot(path);
+  const inside = spot && spot.top < spot.diffs.scrollTop && spot.diffs.scrollTop < spot.top + spot.height;
+  renderPRFiles(true);
+  if (inside && FILES_UI.fold.has(path)) scrollToFile(path);
+}
+
 /* Ticks or unticks a file on GitHub. The page changes at once and goes back if
    GitHub refuses. */
 async function setFileViewed(path, viewed) {
@@ -326,7 +349,7 @@ async function setFileViewed(path, viewed) {
     if (f) f.viewed = on;
     if (on) FILES_UI.fold.add(path);
     else FILES_UI.fold.delete(path);
-    renderPRFiles(true);
+    redrawFold(path);
   };
   apply(viewed);
   if (FIXTURE) return;
@@ -356,7 +379,7 @@ function wireFilesPane(pane) {
     if (act === "fold") {
       if (FILES_UI.fold.has(path)) FILES_UI.fold.delete(path);
       else FILES_UI.fold.add(path);
-      renderPRFiles(true);
+      redrawFold(path);
     } else if (act === "show") {
       FILES_UI.shown.add(path);
       renderPRFiles(true);
@@ -369,10 +392,7 @@ function wireFilesPane(pane) {
     } else if (act === "goto") {
       FILES_UI.fold.delete(path);
       renderPRFiles(true);
-      const sec = [...pane.querySelectorAll(".pvfile")].find(s => s.dataset.file === path);
-      const diffs = pane.querySelector(".pvdiffs");
-      if (sec && diffs) diffs.scrollTop = sec.offsetTop - diffs.offsetTop;
-      trackActiveFile();
+      scrollToFile(path);
     }
   });
   pane.addEventListener("change", ev => {
