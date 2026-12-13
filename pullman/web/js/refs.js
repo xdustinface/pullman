@@ -31,8 +31,14 @@ const REF_NUMBER = "([1-9]\\d{0,8})";
 const REF_URL = `https?://github\\.com/${REF_NAME}/(?:pull|issues)/${REF_NUMBER}`;
 const REF_HREF = new RegExp(`^${REF_URL}(?:([/?#].*))?$`, "i");
 // A mention in plain text: a GitHub URL, `owner/repo#123` or `#123`, each a word of its own.
+// Claude writes a pasted picture as `[Image #1]`, which is none.
 const REF_TEXT = new RegExp(
-  `(^|[\\s(\\["',])(?:${REF_URL}(/|[/?#][^\\s<>"'\`)\\]]*[\\w/-])?|(?:${REF_NAME})?#${REF_NUMBER})(?!\\w)`, "gi");
+  `(^|[\\s(\\["',])(?:${REF_URL}(/|[/?#][^\\s<>"'\`)\\]]*[\\w/-])?|(?:${REF_NAME}|(?<!\\[Image ))#${REF_NUMBER})(?!\\w)`, "gi");
+// A row its author numbered: `3.`, `3)`, `### 3.`, `**3.**` or `| 3 |`.
+const REF_ROW = /^[ \t]*(?:(?:#{1,6}|[-*]) )?(?:\|[ \t]*\*{0,2}(\d{1,3})\*{0,2}[ \t]*\||\*{0,2}(\d{1,3})\*{0,2}[.)]\*{0,2}[ \t])/gm;
+// Words that make the number after them a reference, and what joins it to the next one.
+const REF_NAMED = /\b(?:PRs?|pull requests?|issues?|part of|closes|fixes|resolves)[\s:(]*$/i;
+const REF_JOINED = /^(?:[\s,&]|and|or|to)+$/i;
 
 const refBoardRepo = () => ((STATE && STATE.project) || {}).repo || "";
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -112,27 +118,45 @@ function markLink(link) {
    text between its links stays as it is. */
 const markLinks = html => html.replace(/<a\b[^>]*>[\s\S]*?<\/a>/g, link => markLink(link));
 
+/* How far `text` numbers its own rows, counting up from 1. Claude calls row 3 of its list `#3`. */
+function numberedRows(text) {
+  const rows = new Set(Array.from(String(text || "").matchAll(REF_ROW), m => Number(m[1] || m[2])));
+  let last = 0;
+  while (rows.has(last + 1)) last += 1;
+  return last;
+}
+
 /* Links every mention in `html`, as GitHub does: outside code, and a word of its own. `html`
-   must be built from `esc`-ed text, so that every `<…>` in it is a tag. */
-function markRefs(html) {
+   must be built from `esc`-ed text, so that every `<…>` in it is a tag. A bare `#3` up to
+   `rows`, from `numberedRows`, means that row unless the words before it name a reference. */
+function markRefs(html, rows = 0) {
   // `&#39;` is an escaped quote, not a mention.
   if (!/(^|[^&])#\d|github\.com\//i.test(html)) return html;
   const board = refBoardRepo().split("/");
-  let code = 0;
+  let code = 0, before = "", named = false;
   return html.split(/(<a\b[^>]*>[\s\S]*?<\/a>|<[^>]*>)/).map((part, i) => {
     if (i % 2) {
       if (/^<(code|pre)\b/.test(part)) code += 1;
       else if (/^<\/(code|pre)>/.test(part)) code -= 1;
+      before = (before + unesc(part.replace(/<[^>]*>/g, ""))).slice(-40);
       return code || !/^<a\b/.test(part) ? part : markLink(part);
     }
-    if (code || !part) return part;
     const text = unesc(part);
-    let at = 0, out = "";
+    if (code || !part) {
+      before = (before + text).slice(-40);
+      return part;
+    }
+    let at = 0, seen = 0, out = "";
     for (const m of text.matchAll(REF_TEXT)) {
       const [all, lead, urlOwner, urlRepo, urlNumber, rest = "", owner = board[0], repo = board[1], number] = m;
       const ref = urlNumber ? { owner: urlOwner, repo: urlRepo, number: urlNumber } : { owner, repo, number };
-      if (!ref.repo) continue;
       const start = m.index + lead.length;
+      before = (before + text.slice(seen, start)).slice(-40);
+      named = REF_NAMED.test(before) || (named && REF_JOINED.test(before));
+      before = "";
+      seen = m.index + all.length;
+      const isRow = text[start] === "#" && Number(number) <= rows && !named;
+      if (!ref.repo || isRow) continue;
       // GitHub sends an issues URL on to the pull request when the number is one.
       const href = urlNumber ? text.slice(start, m.index + all.length)
         : `https://github.com/${ref.owner}/${ref.repo}/issues/${ref.number}`;
@@ -140,6 +164,7 @@ function markRefs(html) {
         + `${refIcon(refState(refKey(ref)))}${esc(refLabel(ref) + refPart(rest))}</a>`;
       at = m.index + all.length;
     }
+    before = (before + text.slice(seen)).slice(-40);
     return out + esc(text.slice(at));
   }).join("");
 }
