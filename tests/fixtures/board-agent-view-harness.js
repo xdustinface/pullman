@@ -694,6 +694,8 @@ for (const [what, question, ask, ctx] of [
     "<p>Icons change. Two ways fit. The board is ours.</p>"],
   ["a question in bold", "Icons change. **How should it read?** Two ways fit. The board is ours.", "<strong>How should it read?</strong>",
     "<p>Icons change. Two ways fit. The board is ours.</p>"],
+  ["a question with a full stop in its code", "Should the hook run `ruff check .` (the whole tree) or only the staged files?",
+    "Should the hook run <code>ruff check .</code> (the whole tree) or only the staged files?", ""],
   ["a run of questions in bold", "Two to settle. (1) **Merge now?** (2) **Squash?**", "Two to settle.",
     "<ol><li><strong>Merge now?</strong></li><li><strong>Squash?</strong></li></ol>"],
   ["a text with no question mark", "Two ways fit. Pick one.", "Pick one.", "<p>Two ways fit.</p>"],

@@ -730,13 +730,17 @@ const agentAnswerWords = (q, a) => (q.secret ? "(hidden)" : (Array.isArray(a) ? 
 /* Whether request `r` is sent by its first pick: one question taking one answer. */
 const agentAskOnce = r => (r.questions || []).length === 1 && !r.questions[0].multiple;
 
+// Quoted or marked-up words can end in a full stop mid-sentence, as "Run `ruff check .` (all of it)?".
+// So after closing markup only a capital or a numbered item starts a new sentence.
+const AGENT_SENTENCE_END = /(?<=[.!?])\s+(?=[A-Z`*"(])|(?<=[.!?]["')*`]+)\s+(?=["'*`(]*[A-Z]|\(\d)/;
+
 // A numbered run inside a paragraph, as "Two picks: (1) This. (2) That."
 const AGENT_NUMBERED = /(?:^|(?<=[.:;!?]["')*`]*))\s*\((\d{1,2})\)\s+/;
 
 /* What a question rests on, as paragraphs, and the sentence that asks it: the last one
    ending in a question mark, else the last one. */
 function agentAskSplit(text) {
-  const said = String(text || "").trim().split(/(?<=[.!?]["')*`]*)\s+(?=[A-Z`*"(])/);
+  const said = String(text || "").trim().split(AGENT_SENTENCE_END);
   const asks = said.map(x => /\?["')*`]*$/.test(x)).lastIndexOf(true);
   const at = asks < 0 ? said.length - 1 : asks;
   if (AGENT_NUMBERED.test(said[at])) {
