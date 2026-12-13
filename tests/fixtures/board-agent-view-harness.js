@@ -667,6 +667,23 @@ check("Enter sends every pick, with the label as Claude gave it",
   JSON.stringify(sent.pop()) === '{"command":"approve","request":"r7","decision":"accept","answers":{"Which should I file?":["Flake (Recommended)","Test"]}}');
 check("Don't answer declines", (agentAct("approve", { req: "r7", dec: "decline" }), sent.pop().decision === "decline"));
 
+// A `#2` that means row 2 of the message or the question is no mention. `#9` is past both lists.
+SEQ = 0;
+v = mount("claude", [
+  E("turn.start", { turn: "n" }),
+  E("message", { turn: "n", item: "mn", role: "assistant", text: "1. Flake\n2. Docs\n\nI will fix #2, then #9." }),
+  E("tool.start", { turn: "n", item: "n1", kind: "command", title: "make docs", cwd: "/w" }),
+  E("approval.request", { request: "r10", turn: "n", item: "n1", kind: "command", title: "make docs", choices: ["accept", "decline"] }),
+  E("approval.request", { request: "r11", turn: "n", item: "n2", kind: "question", choices: ["accept", "decline"],
+    questions: [{ id: "q1", header: "Order", question: "It found:\n1. Flake\n2. Docs\n\nI can start with #2 or #9. Fix #2 before #9?", other: true, secret: false,
+      options: [{ label: "#2 first", description: "then #9" }, { label: "#9 first", description: "then #2" }] }] }),
+  E("state", { state: "waiting_approval" }),
+]);
+const mentioned = html => Array.from(html.matchAll(/data-ref="[^"#]*#(\d+)"/g), x => x[1]).join(" ");
+const card = open().slice(open().indexOf('class="agask"'));
+check("what an approval rests on keeps a row's number as text", mentioned(bar()) === "9" && text(bar()).includes("I will fix #2, then"), bar());
+check("a question and its options keep a row's number as text", mentioned(card) === "9 9 9 9" && text(card).includes("Fix #2 before"), card);
+
 // A log written before options carried descriptions holds plain strings.
 SEQ = 0;
 v = mount("codex", [

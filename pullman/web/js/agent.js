@@ -686,7 +686,7 @@ function agentRestsOn(r, m) {
   const t = m.turns.find(x => x.id === r.turn);
   const at = t ? t.items.findIndex(i => i.t === "req" && i.request === r.request) : -1;
   const said = at > 0 ? t.items.slice(0, at).reverse().find(i => i.t === "msg" && i.text) : null;
-  return said ? `<b>It said.</b> ${mdInline(said.text.replace(/\s*\n+\s*/g, " "))}` : "";
+  return said ? `<b>It said.</b> ${mdInline(said.text.replace(/\s*\n+\s*/g, " "), true, numberedRows(said.text))}` : "";
 }
 
 /* An option's label. A log written before options carried descriptions holds plain strings. */
@@ -772,22 +772,23 @@ function agentBarHTML(m, spec, focus) {
    description, and a last option for the reader's own words. */
 function agentAskBody(r, qi) {
   const q = r.questions[qi], a = agentAsk(r);
-  const { ctx, ask } = agentAskSplit(q.question || r.title);
+  const asked = q.question || r.title, rows = numberedRows(asked);
+  const { ctx, ask } = agentAskSplit(asked);
   const picked = a.pick[q.id] || [];
   const req = esc(r.request);
   const opts = (q.options || []).map((o, k) => {
     const label = agentOptLabel(o), note = agentOptNote(o);
     return `<button class="agopt${picked.includes(label) ? " on" : ""}" data-agact="pick" data-req="${req}" data-q="${qi}" data-opt="${k}">`
-      + `<span class="mk">${k < 9 ? agentKeycap(k + 1) : ""}</span><span class="tx"><span class="l">${mdInline(label.replace(AGENT_RECOMMENDED, ""))}`
+      + `<span class="mk">${k < 9 ? agentKeycap(k + 1) : ""}</span><span class="tx"><span class="l">${mdInline(label.replace(AGENT_RECOMMENDED, ""), true, rows)}`
       + `${AGENT_RECOMMENDED.test(label) ? ` <span class="rec">Recommended</span>` : ""}</span>`
-      + `${note ? `<span class="d">${mdInline(note)}</span>` : ""}</span></button>`;
+      + `${note ? `<span class="d">${mdInline(note, true, rows)}</span>` : ""}</span></button>`;
   }).join("");
   const none = !(q.options || []).length;
   const own = q.other === false && !none ? "" : `<label class="agopt own${picked.includes(AGENT_OWN) ? " on" : ""}">`
     + `<span class="mk">${agentKeycap("o")}</span><span class="tx"><input data-agown="${req}" data-q="${qi}" type="${q.secret ? "password" : "text"}"`
     + ` value="${esc(a.own[q.id] || "")}" placeholder="${none ? "Your answer" : "Something else, in your own words"}"></span></label>`;
-  return `${ctx ? `<div class="ctx">${mdInline(ctx)}</div>` : ""}`
-    + `<div class="ask">${mdInline(ask)}${q.multiple ? ` <span class="any">pick any</span>` : ""}</div>`
+  return `${ctx ? `<div class="ctx">${mdInline(ctx, true, rows)}</div>` : ""}`
+    + `<div class="ask">${mdInline(ask, true, rows)}${q.multiple ? ` <span class="any">pick any</span>` : ""}</div>`
     + `<div class="opts">${opts}${own}</div>`;
 }
 
