@@ -1934,8 +1934,9 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .gh .gh-pl-md { color: var(--bad); background: var(--bad-wash); }
 .gh .gh-pl-mi1 .gh-pl-mi1, .gh .gh-pl-md .gh-pl-md { background: none; }
 /* The timeline: avatars in a gutter, events on a rail through the badges' centres. */
-.pvtl { position: relative; min-width: 0; padding-left: 56px; }
-.pvtl::before { content: ""; position: absolute; top: 8px; bottom: 0; left: 73px; width: 2px; background: var(--line); }
+/* The rail stops behind the last entry, so the column may not stretch to the sidebar's height. */
+.pvtl { position: relative; align-self: start; min-width: 0; padding-left: 56px; }
+.pvtl::before { content: ""; position: absolute; top: 8px; bottom: 24px; left: 73px; width: 2px; background: var(--line); }
 .pvit { position: relative; display: flex; margin: 0 0 18px; }
 .pvit > .pvav { position: absolute; left: -56px; top: 0; }
 .pvit > .pvthread { flex: 1; min-width: 0; }
