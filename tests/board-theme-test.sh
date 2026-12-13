@@ -4,6 +4,7 @@
 #   1. Every text colour in each palette of `web/board.css` holds WCAG AA,
 #      4.5:1, on every ground and status wash it is drawn on, in both modes. A
 #      palette edit that loses that fails here rather than in somebody's eyes.
+#      A palette with its own washes also keeps the status cards apart.
 #   2. `[theme]` reaches the page as tokens per theme, an accent only when one
 #      is set, and the page sets and clears them as the theme flips.
 #   3. The defaults are Pullman's own: system fonts and the accent the
@@ -29,12 +30,14 @@ report() {
 section "every text colour is readable on what it sits on"
 
 OUT=$(PYTHONPATH="$BOARD" CSS="$PKG/web/board.css" python3 - <<'PY' 2>&1
+import itertools
+import math
 import os
 import re
 
 css = open(os.environ["CSS"]).read()
 DECL = re.compile(r"--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\b")
-WASH = re.compile(r"--([a-z]+)-wash:\s*color-mix\(in srgb, var\(--[a-z]+\) (\d+)%")
+WASH = re.compile(r"--([a-z]+)-wash:\s*color-mix\(in srgb, (#[0-9a-fA-F]{6}|var\(--[a-z]+\)) (\d+)%")
 
 
 def block(marker):
@@ -46,9 +49,17 @@ def block(marker):
 
 PALETTES = list(dict.fromkeys(re.findall(r'\[data-palette="(\w+)"\] \{', css)))
 pullman_day = dict(DECL.findall(block('[data-palette="pullman"] {')))
-pullman_washes = {
-    "day": dict(WASH.findall(block('[data-palette="pullman"] {'))),
-    "night": dict(WASH.findall(block('[data-theme="night"] [data-palette="pullman"] {'))),
+
+
+def declared_washes(rule):
+    """Each tone's wash in a rule, as its colour and its share in percent."""
+    return {tone: (colour, int(share)) for tone, colour, share in WASH.findall(rule)}
+
+
+pullman_washes = {"day": declared_washes(block('[data-palette="pullman"] {'))}
+pullman_washes["night"] = {
+    **pullman_washes["day"],
+    **declared_washes(block('[data-theme="night"] [data-palette="pullman"] {')),
 }
 
 
@@ -70,7 +81,26 @@ def over(fg, ground, share):
     return tuple(f * share + g * (1 - share) for f, g in zip(fg, ground, strict=True))
 
 
+def oklab(colour):
+    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in colour)
+    lo = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    me = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    sh = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (
+        0.2104542553 * lo + 0.7936177850 * me - 0.0040720468 * sh,
+        1.9779984951 * lo - 2.4285922050 * me + 0.4505937099 * sh,
+        0.0259040371 * lo + 0.7827717662 * me - 0.8086757660 * sh,
+    )
+
+
+def apart(a, b):
+    """How different two colours look, in hundredths of OKLab."""
+    return 100 * math.dist(oklab(a), oklab(b))
+
+
 AA = 4.5
+# The least two status cards may differ, in a palette that sets its own washes.
+APART = 3.0
 # The least ink may differ from mut, so a title still leads the text around it.
 STEP = 1.6
 GROUNDS = ("bg", "canvas", "surf", "surf2", "surf3")
@@ -85,8 +115,8 @@ def palette(name):
     # A token a palette leaves out falls back to Pullman's.
     day = {**pullman_day, **dict(DECL.findall(day_css))}
     night = {**day, **dict(DECL.findall(night_css))}
-    washes = {"day": {**pullman_washes["day"], **dict(WASH.findall(day_css))}}
-    washes["night"] = {**pullman_washes["night"], **dict(WASH.findall(night_css))}
+    washes = {"day": {**pullman_washes["day"], **declared_washes(day_css)}}
+    washes["night"] = {**pullman_washes["night"], **declared_washes(night_css)}
     return day, night, washes
 
 
@@ -99,13 +129,17 @@ for name in PALETTES:
         for fg in TEXT:
             for ground in GROUNDS:
                 worst.append((ratio(c[fg], c[ground]), f"{fg} on {ground}"))
-        for tone, share in washes[theme].items():
+        cards = {}
+        for tone, (colour, share) in washes[theme].items():
+            tint = rgb(colour) if colour.startswith("#") else c[tone]
             for ground in ("surf", "surf2"):
-                wash = over(c[tone], c[ground], int(share) / 100)
+                wash = over(tint, c[ground], share / 100)
                 worst.append((ratio(c[tone], wash), f"{tone} on its wash over {ground}"))
             # A tinted card draws its secondary text in mut.
-            wash = over(c[tone], c["surf"], int(share) / 100)
+            wash = over(tint, c["surf"], share / 100)
             worst.append((ratio(c["mut"], wash), f"mut on the {tone} wash over surf"))
+            if colour.startswith("#"):
+                cards[tone] = wash
         for fg, ground in FILLS + TERMINAL:
             worst.append((ratio(c[fg], c[ground]), f"{fg} on {ground}"))
         low, what = min(worst)
@@ -113,6 +147,9 @@ for name in PALETTES:
         print(("ok   " if ok else "FAIL ") + f"{name} {theme}: every text colour holds {AA}:1, the lowest {what} at {low:.2f}")
         step = ratio(c["ink"], c["mut"])
         print(("ok   " if step >= STEP else "FAIL ") + f"{name} {theme}: ink stands out from mut, {step:.2f}:1")
+        if cards:
+            near, pair = min((apart(cards[a], cards[b]), f"{a} and {b}") for a, b in itertools.combinations(cards, 2))
+            print(("ok   " if near >= APART else "FAIL ") + f"{name} {theme}: status cards look different, the closest {pair} at {near:.1f}")
 PY
 )
 report "$OUT"
