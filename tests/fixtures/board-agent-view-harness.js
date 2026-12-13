@@ -600,7 +600,7 @@ check("o does nothing where no own answer is taken", !key("o"), "");
 
 // --- queue for Claude, steer for Codex -------------------------------------------
 SEQ = 0;
-const idle = [E("turn.start", { turn: "i" }), E("turn.end", { turn: "i", status: "completed" }), E("state", { state: "idle" })];
+const idle = [E("turn.start", { turn: "i" }), E("message", { turn: "i", item: "ui", role: "user", text: "Wait" }), E("turn.end", { turn: "i", status: "completed" }), E("state", { state: "idle" })];
 v = mount("claude", idle);
 check("an idle composer sends", el("agv-send").textContent === "Send" && el("agv-stop").hidden, el("agv-send").textContent);
 check("Esc does nothing with no turn running", (closeInnermostView(true), !sent.length), sent);
@@ -616,11 +616,11 @@ check("the echo takes its place", !v.sent && v.m.turns[1].prompt.id === "us1" &&
 agentEvents([E("turn.end", { turn: "s1", status: "completed" }), E("state", { state: "idle" })]);
 agentSubmit("no echo");
 agentEvents([E("turn.start", { turn: "s2" }), E("turn.end", { turn: "s2", status: "completed" }), E("state", { state: "idle" })]);
-check("a turn that ends without the echo drops the stand-in", !v.sent && !v.m.turns[2].prompt, v.m.turns);
+check("a turn that ends without the echo drops the stand-in", !v.sent && v.m.turns.length === 2, v.m.turns);
 agentSubmit("first");
 agentSubmit("second");
 check("a second message sent before the turn starts leaves the first as the prompt",
-  v.sent.text === "first" && v.m.turns.length === 4 && v.m.turns[3].prompt.text === "first", v.m.turns);
+  v.sent.text === "first" && v.m.turns.length === 3 && v.m.turns[2].prompt.text === "first", v.m.turns);
 agentEvents([E("turn.start", { turn: "s3" }), E("message", { turn: "s3", item: "us3", role: "user", text: "first" }),
   E("turn.end", { turn: "s3", status: "completed" }), E("state", { state: "idle" })]);
 agentSubmit("lost");
@@ -645,6 +645,24 @@ check("a turn the queued message started never says Claude started it",
   text(open()).includes("No prompt recorded.") && !text(open()).includes("on its own"), open());
 agentEvents([E("message", { turn: "j", item: "uj", role: "user", text: "and the docs" })]);
 check("the queued message leaves once Claude takes it", el("agv-queued").hidden && !v.queued.length, v.queued);
+
+// --- a turn with nothing in it ------------------------------------------------------
+SEQ = 0;
+// What a resumed Claude logs after losing a background agent, then a turn of your own.
+const lost = (status, more = {}) => [
+  E("turn.start", { turn: "a" }), E("message", { turn: "a", item: "ua", role: "user", text: "Build it" }), E("turn.end", { turn: "a", status: "completed" }),
+  E("turn.start", { turn: "b" }), E("usage", { turn: "b", tokens: { total: 0 }, cost_usd: 0, total_cost_usd: 49.5 }),
+  E("turn.end", Object.assign({ turn: "b", status }, more)), E("state", { state: "idle" })];
+v = mount("claude", lost("completed"));
+check("a completed turn with nothing in it is not drawn", v.m.turns.map(t => t.id).join() === "a" && !text(past() + open()).includes("No prompt recorded"), v.m.turns);
+check("its usage still counts for the conversation", v.m.cost === 49.5, v.m.cost);
+check("a turn with only a prompt has no blank body", text(open()).includes("Build it") && !open().includes('class="tbody"'), open());
+agentEvents([E("turn.start", { turn: "c" }), E("message", { turn: "c", item: "uc", role: "user", text: "Go on" })]);
+check("the next turn takes its number", v.m.turns.length === 2 && v.m.turns[1].n === 2, v.m.turns);
+for (const status of ["failed", "interrupted"]) {
+  v = mount("claude", lost(status));
+  check(`an empty ${status} turn is still drawn`, v.m.turns.length === 2 && v.m.turns[1].status === status, v.m.turns);
+}
 
 // --- moving work to the background -------------------------------------------------
 SEQ = 0;
@@ -840,11 +858,11 @@ SEQ = 0;
 const later = now() + 3600;
 v = mount("codex", [
   E("usage", { limits: { plan: "pro", five_hour: { used_percentage: 87, resets_at: later }, seven_day: { used_percentage: 12, resets_at: later } } }),
-  E("turn.start", { turn: "u" }),
+  E("turn.start", { turn: "u" }), E("message", { turn: "u", item: "uu", role: "user", text: "Build it" }),
   E("usage", { turn: "u", tokens: { total: 900000 }, last: { total: 25800 }, context_window: 258000 }),
   E("usage", { limits: { plan: "pro", five_hour: { used_percentage: 91, resets_at: later }, seven_day: { used_percentage: 12, resets_at: later } } }),
   E("turn.end", { turn: "u", status: "completed" }),
-  E("turn.start", { turn: "w" }),
+  E("turn.start", { turn: "w" }), E("message", { turn: "w", item: "uw", role: "user", text: "Test it" }),
   E("usage", { limits: { plan: "pro", five_hour: { used_percentage: 3, resets_at: later + 18000 }, seven_day: { used_percentage: 13, resets_at: later } } }),
   E("turn.end", { turn: "w", status: "completed" })]);
 check("Codex's usage is the context and the plan's limits", text(el("agv-usage").innerHTML) === "ctx 10% 5h 3% wk 13%", el("agv-usage").innerHTML);
