@@ -452,7 +452,8 @@ fetchWithin = async (url, init) => {
   reads++;
   const read = answer;
   await gate;
-  return { ok: true, json: async () => read };
+  // A copy, since a tick rewrites the conversation the page holds.
+  return { ok: true, json: async () => JSON.parse(JSON.stringify(read)) };
 };
 renderPRTabs = () => {};
 PRVIEW = "412"; PR_TAB = "conversation"; el("pv-conv").dataset.conv = "412";
@@ -488,19 +489,29 @@ const ok = (ticks, digest) => () => ({ ok: true, json: async () => ({ text: { id
   console.log("second", state(), posts.map(p => [p.pr, p.id, p.digest, p.index, p.checked].join("/")).join(" "));
 
   // A read under way when the tick lands may not hold it, so another follows.
-  answer = conv("tick0 tick1", "d2");
-  let open;
-  gate = new Promise(r => { open = r; });
-  const busy = refreshConversation("412", null, true);
-  was = reads;
-  reply = ok("tick0", "d3");
-  boxes[1].checked = false;
-  await setTask(boxes[1]);
-  answer = conv("tick0", "d3");
-  open(); gate = null;
-  await busy;
-  await new Promise(r => setTimeout(r, 5));
-  console.log("asks again", reads - was, state());
+  const digest = () => PR_CONV.get("412").data.timeline[0].digest;
+  for (const [name, view] of [["asks again", "412"], ["asks again closed", "9"]]) {
+    answer = conv("tick0 tick1", "d2");
+    await refreshConversation("412", null, true);
+    let landOld, landNew;
+    gate = new Promise(r => { landOld = r; });
+    const busy = refreshConversation("412", null, true);
+    was = reads;
+    reply = ok("tick0", "d3");
+    boxes[1].checked = false;
+    await setTask(boxes[1]);
+    answer = conv("tick0", "d3 read");
+    gate = new Promise(r => { landNew = r; });
+    PRVIEW = view;
+    landOld();
+    await busy;
+    PRVIEW = "412";
+    drawConversation("412");
+    console.log(name, reads - was, state(), digest());
+    landNew(); gate = null;
+    await new Promise(r => setTimeout(r, 5));
+    console.log(name, "then", reads - was, state(), digest());
+  }
 
   answer = conv("", "d4");
   await refreshConversation("412", null, true);
@@ -530,7 +541,10 @@ JS
     expect "redrawn xheld _held" "also over a redraw"
     expect "ticked x _ 4" "once it lands the text is drawn as rewritten, without another read"
     expect "second x x 412/C1/d0/0/true 412/C1/d1/1/true" "a second tick of the same text names the rewritten one"
-    expect "asks again 1 x _" "a read under way when a tick lands is followed by another"
+    expect "asks again 1 x _ d3" "a read under way when a tick lands is followed by another and does not undo the tick"
+    expect "asks again then 1 x _ d3 read" "and the one that follows replaces the text"
+    expect "asks again closed 1 x _ d3" "the same holds when the view closed meanwhile"
+    expect "asks again closed then 1 x _ d3 read" "where the one that follows is still read"
     expect "refused _ _ the text changed 1" "a refused tick goes back, says why and reads again"
     expect "closed 0 d5 0" "a tick that lands after the view closed is kept and draws nothing"
 fi

@@ -1055,7 +1055,8 @@ async function refreshConversation(number, pr, force = false) {
         { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `status ${res.status}`);
-      entry.data = body;
+      // Older than a task ticked meanwhile. The read asked for with `again` replaces it.
+      if (!entry.again) entry.data = body;
     }
   } catch (err) {
     entry.error = `The reviews and timeline could not be read: ${String(err.message || err)}.`;
@@ -1063,11 +1064,12 @@ async function refreshConversation(number, pr, force = false) {
   entry.busy = false;
   entry.at = Date.now();
   for (const [who, url] of Object.entries((entry.data && entry.data.avatars) || {})) PR_AVATARS.set(who, url);
-  if (String(PRVIEW) !== number) return;
-  // A redraw drops the focus and any selected text, so one that changes nothing is skipped.
-  const same = held && held.data && !held.error && !entry.error && convKey(held.data) === convKey(entry.data);
-  if (!same) drawConversation(number);
-  renderPRTabs(prByNumber(number));
+  if (String(PRVIEW) === number) {
+    // A redraw drops the focus and any selected text, so one that changes nothing is skipped.
+    const same = held && held.data && !held.error && !entry.error && convKey(held.data) === convKey(entry.data);
+    if (!same) drawConversation(number);
+    renderPRTabs(prByNumber(number));
+  }
   if (entry.again) refreshConversation(number, prByNumber(number), true);
 }
 
