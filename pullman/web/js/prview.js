@@ -809,14 +809,15 @@ function closePRView() {
 // code, fences, tables, bold, links and `#123` mentions. GitHub renders its own text. Text is escaped first and
 // every construct is built from escaped text, so a body cannot inject markup.
 // `mdInline` is the part inside one line. Pass `mentions` false for text placed
-// inside a button, which cannot hold a link.
-function mdInline(t, mentions = true) {
+// inside a button, which cannot hold a link. `rows` is the numbering of the whole message
+// when `t` is only a part of it.
+function mdInline(t, mentions = true, rows = numberedRows(t)) {
   const html = esc(t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => safeHref(href)
       ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text);
-  return mentions ? markRefs(html) : html;
+  return mentions ? markRefs(html, rows) : html;
 }
 
 // Whether a click on a mention of this repo opened that pull request's view. Any other
@@ -856,7 +857,8 @@ const MD_TABLE_ROW = /^(?!\s*(?:```|[-*]\s|#{1,3}\s)).*\|/;
 
 function prMarkdown(src) {
   const lines = String(src || "").split("\n");
-  const inline = mdInline;
+  const rows = numberedRows(src);
+  const inline = t => mdInline(t, true, rows);
   const out = [];
   let list = false, fence = false, buf = [];
   const closeList = () => { if (list) { out.push("</ul>"); list = false; } };

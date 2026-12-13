@@ -45,6 +45,32 @@ for (const [name, body] of [
   ["a commit, a repo or another host",
     `${GH}/acme/rocket/commit/7 ${GH}/acme/rocket ${GH}.evil.test/a/b/pull/7 https://evil.test/github.com/a/b/pull/7`],
 ]) check(`${name} is no mention`, mdInline(body).includes("ghref"), false);
+const numbers = html => Array.from(html.matchAll(/data-ref="[^"#]*#(\d+)"/g), m => Number(m[1]));
+const table = "| # | Headline |\n|---|---|\n" + Array.from({ length: 10 }, (_, i) => `| ${i + 1} | Nugget |\n`).join("") + "\n";
+for (const [name, body, want] of [
+  ["a row of the message's own table", `${table}My favourite is **#3**, possibly with #5 or #10.`, []],
+  ["one named before the table", `#3 wins.\n\n${table}`, []],
+  ["a row of a numbered list, but not one past its end", "1. a\n2) b\n\n#1 #2 #3", [3]],
+  ["a numbered heading or bold number", "### 1. a\n**2. b**\n**3.** c\n- 4. d\n| **5** | e |\n#1 #2 #3 #4 #5", []],
+  ...["PR #3", "pull request #3", "Issue #3", "Part of #3", "Closes: #3", "fixes #3", "PR **#3**"]
+    .map(words => [`but "${words}"`, table + words, [3]]),
+  ["but each of several issues", `${table}issues #1, #2 and #3. Then #4`, [1, 2, 3]],
+  ["but a fixed finding", `${table}I fixed #1 and #3`, []],
+  ["but another repo's number or a URL", `${table}up/x#3 ${GH}/acme/rocket/pull/4`, [3, 4]],
+  ["a decimal is no row", "1.5 ms\n#1", [1]],
+  ["nor is a pull request's own number", "| #1 | a |\n- #2: b\n| 7 | c |\n#1 #2 #7", [1, 2, 1, 2, 7]],
+  ["a pasted picture", "[Image #1] like #7", [7]],
+]) {
+  check(`${name}, in a message`, numbers(prMarkdown(body)), want);
+  check(`${name}, in a prompt`, numbers(mdInline(body)), want);
+}
+check("the numbering ends with its message", [prMarkdown(table), prMarkdown("#3")].map(numbers), [[], [3]]);
+for (const [name, body] of [["newlines", "\n".repeat(1e5) + "#1"], ["spaces", " ".repeat(1e5) + "#1"],
+  ["mentions", "1. a\n" + "#1 ".repeat(2e4)]]) {
+  const from = process.hrtime.bigint();
+  mdInline(body);
+  check(`many ${name} are read quickly`, Number(process.hrtime.bigint() - from) / 1e6 < 1000, true);
+}
 check("a fenced block is left alone", prMarkdown("```\n#7\n```"), "<pre>#7</pre>");
 check("a link to anything else is left alone", mdInline(link("#7", "https://example.test/7")).includes("ghref"), false);
 check("text for a button holds no mention", mdInline("#7", false), "#7");
