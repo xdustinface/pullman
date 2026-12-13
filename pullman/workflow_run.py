@@ -479,15 +479,25 @@ class Converge:
         judge = next((a for a in agents if a["label"].startswith("bot:judge:")), None)
         if judge is None:
             return
+        sources = (
+            {i.get("key"): i.get("source") for i in _dicts(wait["answer"].get("items"))}
+            if wait is not None
+            else {}
+        )
         states = {"fix": "open", "reject": "rejected", "ask": "ask"}
         kept, tally = [], dict.fromkeys(states, 0)
         for item in _dicts(judge["answer"].get("items")):
             verdict = item.get("verdict") if item.get("verdict") in states else "fix"
+            # Converge leaves a maintainer's item to the person, whatever the judge said.
+            if sources.get(item.get("key")) == "maintainer":
+                verdict = "ask"
             tally[verdict] += 1
             state = states[verdict]
             if state == "ask" and cycle < self.last:
                 state = "settled"
             finding = {**item, "title": item.get("summary")}
+            if verdict == "ask":
+                finding["ruled"] = item.get("question") or "What should this branch do?"
             held = self._add(cycle, f"bot|{item.get('key')}", finding, ["the review bot"], state)
             if state == "open":
                 kept.append(held)

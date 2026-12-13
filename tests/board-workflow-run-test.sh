@@ -146,6 +146,11 @@ items = [{"key": "thread:1", "verdict": "fix", "summary": "Fix this", "rationale
 e = run(("bot:wait:1", {"state": "waiting", "items": [{}, {}]}), ("bot:judge:1", {"items": items}), ("fix:review:1", None), args={"reviewBot": {"login": "bot"}})
 same("the items", states(e), {"Fix this": "fixing", "Wrong": "rejected"})
 same("the steps", (results(e)[:2], e["bot"]), ([(1, "Review", "2 to check"), (1, "Verify", "1 confirmed, 1 rejected")], True))
+waited = {"state": "changes", "items": [{"key": "thread:1", "source": "bot"}, {"key": "thread:2", "source": "bot"}, {"key": "review:3", "source": "maintainer"}]}
+items.append({"key": "review:3", "verdict": "fix", "summary": "Rename it", "rationale": "Fair.", "file": "b.rs", "line": 5})
+e = run(("bot:wait:1", waited), ("bot:judge:1", {"items": items}), ("fix:review:1", fixed("abcdef1 fix: this")), args={"reviewBot": {"login": "bot"}}, status="completed")
+same("a maintainer asks the person", states(e), {"Fix this": "fixed", "Wrong": "rejected", "Rename it": "ask"})
+same("what it asks", (e["findings"][2]["ruled"], results(e)[1][2]), ("What should this branch do?", "1 confirmed, 1 rejected, 1 for you"))
 print("ok")'
 
 probe "the budget comes from the arguments, as an object or as JSON text, and another workflow shows its phases alone" '
