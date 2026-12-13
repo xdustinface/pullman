@@ -17,6 +17,9 @@ let termPastes = [];
 let dropRefused = false;
 toast = msg => { toasts.push(msg); };
 const later = () => new Promise(r => setTimeout(r, 5));
+// Waits until every request a paste makes has answered. Node fires timers of one duration in the
+// order they were set, so each turn lets every pending `fetch` take a step, however slow the machine.
+const settled = async () => { for (let i = 0; i < 8; i++) await later(); };
 
 fetch = async (url, opts) => {
   await later();
@@ -134,12 +137,12 @@ async function paste(dt, pasted = true) {
   pasteOn(field, [shot]);
   pasteOn(field, [shot]);
   check("a box marks the files still on their way", field.dataset.attaching === "2", field.dataset.attaching);
-  await new Promise(r => setTimeout(r, 60));
+  await settled();
   check("and drops the mark once the last has landed",
     field.dataset.attaching === undefined && landed.length === 2, JSON.stringify({ mark: field.dataset.attaching, landed }));
   dropRefused = true;
   pasteOn(field, [shot]);
-  await new Promise(r => setTimeout(r, 60));
+  await settled();
   dropRefused = false;
   check("a file the board refuses drops the mark too, and says why",
     field.dataset.attaching === undefined && landed.length === 2 && toasts[0] === "disk full",
@@ -171,13 +174,13 @@ async function paste(dt, pasted = true) {
   termPastes = []; uploads = [];
   boardPaths = [];
   pasteOn(term, [shot]);
-  await new Promise(r => setTimeout(r, 60));
+  await settled();
   check("a screenshot pasted into a terminal types where the board stored it",
     termPastes.length === 1 && termPastes[0].text === "/drops/image.png ", JSON.stringify(termPastes));
   termPastes = [];
   boardPaths = ["/Users/me/notes one.txt"];
   pasteOn(term, [shot], "notes one.txt");
-  await new Promise(r => setTimeout(r, 60));
+  await settled();
   check("a file copied in the Finder types its path, not its name",
     termPastes.length === 1 && termPastes[0].text === "'/Users/me/notes one.txt' ", JSON.stringify(termPastes));
 
@@ -191,7 +194,7 @@ async function paste(dt, pasted = true) {
   boardPaths = [];
   pasteOn(term, office, "1\t2", officeTypes);
   pasteOn(message, office, "1\t2", officeTypes);
-  await new Promise(r => setTimeout(r, 60));
+  await settled();
   check("cells copied from a spreadsheet paste into a terminal as their text",
     termPastes.length === 1 && termPastes[0].text === "1\t2" && uploads.length === 0, JSON.stringify(termPastes));
   check("and a message box leaves them to the browser",
