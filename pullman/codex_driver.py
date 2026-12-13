@@ -1137,6 +1137,8 @@ class CodexDriver(Emitter):
             adopted[child] = held["item"]
         # A subagent messaged again can finish more than once, and one read covers them all.
         read: set[str] = set()
+        # The subagents that finished once and are running again, with the item to follow them by.
+        rerun: dict[str, dict] = {}
         for turn in reversed(missed):
             for item in turn.get("items") or ():
                 finished = None
@@ -1150,6 +1152,9 @@ class CodexDriver(Emitter):
                     if child in self._children and child not in read:
                         read.add(child)
                         finished = self._fill_answer(child)
+                        if (finished or {}).get("status") == "inProgress":
+                            rerun[child] = {**item, "id": self._children[child][0]}
+                            finished = None
                 # An unfinished item ends live, through `item/completed`.
                 if item.get("id") not in logged and item.get("status") != "inProgress":
                     # An item Codex does not date keeps the start of its turn.
@@ -1168,6 +1173,10 @@ class CodexDriver(Emitter):
             # A turn that ended live during the round trip has already left the state idle.
             if turn.get("status") == "inProgress" and self._state not in ("idle", "exited"):
                 self.turn = turn.get("id")
+        # Only now, since every completion among the missed turns drops its subagent.
+        for child, item in rerun.items():
+            self._remember(child, self._children[child][1], item)
+            adopted[child] = item
         for child, item in adopted.items():
             self._follow(child, item)
         self._end_left_open()
@@ -1175,14 +1184,15 @@ class CodexDriver(Emitter):
     def _fill_answer(self, child: str) -> dict | None:
         """Returns the latest turn of a subagent that finished unheard, or None if unreadable.
 
-        Its last message is kept for its call's `output`, unless that call has already ended.
+        Its last message is kept for its call's `output`, unless that call has already ended or
+        the turn still runs, since the message is no answer then.
         """
         call, _ = self._children[child]
         try:
             latest = self._latest_turn(child)
         except AgentError:
             return None
-        said = _last_words(latest)
+        said = _last_words(latest) if (latest or {}).get("status") != "inProgress" else None
         if said and call not in self._answers and call not in self._agents_ended:
             self._answers[call] = said
         return latest
