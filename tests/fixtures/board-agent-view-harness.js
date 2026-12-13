@@ -692,6 +692,10 @@ check("a question and its options keep a row's number as text", mentioned(card) 
 for (const [what, question, ask, ctx] of [
   ["a question in the middle", "Icons change. How should it read? Two ways fit. The board is ours.", "How should it read?",
     "<p>Icons change. Two ways fit. The board is ours.</p>"],
+  ["a question in bold", "Icons change. **How should it read?** Two ways fit. The board is ours.", "<strong>How should it read?</strong>",
+    "<p>Icons change. Two ways fit. The board is ours.</p>"],
+  ["a run of questions in bold", "Two to settle. (1) **Merge now?** (2) **Squash?**", "Two to settle.",
+    "<ol><li><strong>Merge now?</strong></li><li><strong>Squash?</strong></li></ol>"],
   ["a text with no question mark", "Two ways fit. Pick one.", "Pick one.", "<p>Two ways fit.</p>"],
   ["a question alone", "Which?", "Which?", ""],
   ["a numbered run", "The picks: (1) CI only. No local run. (2) `fmt` first. Go with these?", "Go with these?",
