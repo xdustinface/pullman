@@ -122,8 +122,8 @@ class Board:
             else None
         )
         self._live_sessions: tuple[float, list] = (0.0, [])
-        # Bumped by `forget_sessions`. A read already under way stores its answer
-        # only if this has not moved, so it cannot put a removed card back.
+        # Bumped by `forget_sessions` and `forget_snapshot`. A read already under way stores
+        # its answer only if this has not moved, so it cannot put a removed card back.
         self._sessions_epoch = 0
         self._live_read_ok = False
         self.processes = ProcessProvider(cfg.processes) if cfg.processes else None
@@ -284,7 +284,8 @@ class Board:
         """Returns the whole board, assembled from the panel caches.
 
         Memoised for `SNAPSHOT_MEMO_SECONDS`, since one page poll asks for it twice.
-        Expiring any panel drops the memo, and `blocking` callers bypass it.
+        Expiring any panel or calling `forget_snapshot` drops the memo, and `blocking`
+        callers bypass it.
         """
         if not blocking:
             cached = self._memoised()
@@ -1133,7 +1134,12 @@ class Board:
             self._sessions_epoch += 1
         self._live_sessions = (0.0, [])
         self._live_read_ok = False
+        self.forget_snapshot()
+
+    def forget_snapshot(self) -> None:
+        """Drops the memoised snapshot, so a saved setting is visible on the next poll."""
         with self._memo_lock:
+            self._sessions_epoch += 1
             self._memo = None
 
     def _sessions_live(self) -> list:

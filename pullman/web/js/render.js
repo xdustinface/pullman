@@ -86,17 +86,26 @@ async function poll() {
       return;
     }
     BOARD_OUT_SINCE = 0;
-    if (res.status === 304) { settleRemovals(seq); connection(true, "up to date", ""); return; }
+    if (res.status === 304) {
+      POLL_TAKEN = Math.max(POLL_TAKEN, seq);
+      settleConfirmed(seq);
+      connection(true, "up to date", "");
+      return;
+    }
     if (res.status === 401) {
       connection(false, "wrong or missing token. Reopen the URL the board printed.", "bad");
       showBootError("This page needs the token the board printed when it started. Reopen that URL.");
       return;
     }
     if (!res.ok) { connection(false, `the board answered ${res.status}`, "bad"); return; }
+    const state = await res.json();
+    // Polls can overlap, and a slow one would put back what a newer answer replaced.
+    if (seq < POLL_TAKEN) return;
+    POLL_TAKEN = seq;
     ETAG = res.headers.get("ETag");
-    STATE = await res.json();
+    STATE = state;
     FETCHED_AT = Date.now() / 1000;
-    settleRemovals(seq);
+    settleConfirmed(seq);
     // A tab outlives its source, so reload once when the page on disk changed.
     // The guard keeps a flapping version from looping.
     if (STATE.page_version) {

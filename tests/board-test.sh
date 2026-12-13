@@ -4046,8 +4046,9 @@ section "the poll costs the machine once, not once per request"
 # Both requests of one page poll share one snapshot build. A caller's edits never
 # reach the next caller, and expiring a panel still forces a rebuild.
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1
-import pathlib, sys, time
-from pullman import config, state
+import pathlib, sys, time, types
+from pullman import config, server, settings, snapshot, state
+from pullman.actions.common import ActionError
 from pullman.snapshot import Board, SNAPSHOT_MEMO_SECONDS
 
 cfg = config.load(pathlib.Path(sys.argv[1]))
@@ -4079,13 +4080,51 @@ if board.cache.generation != before:
 # And the memo is a beat, not a cache: it lets go on its own.
 if SNAPSHOT_MEMO_SECONDS >= 2.0:
     bad.append(f"the memo ({SNAPSHOT_MEMO_SECONDS}s) is not shorter than the page's 2s poll")
+
+# A saved setting shows on the next poll. The memo is held, so only the save can drop it.
+snapshot.SNAPSHOT_MEMO_SECONDS = 3600
+def mode():
+    return board.snapshot()["settings"]["mode"]
+replies = []
+handler = types.SimpleNamespace(
+    server=types.SimpleNamespace(board=board), _reply=lambda result: replies.append(mode())
+)
+def save(value):
+    server.BoardHandler._settings(handler, {"mode": value})
+mode()
+save("night")
+if replies != ["night"]:
+    bad.append(f"the snapshot still held the old setting when the save was answered: {replies}")
+
+# `_build` reads the mode before the shortcuts, so this saves in the middle of a build.
+read_keys = settings.keys
+def keys_after_a_save():
+    settings.keys = read_keys
+    save("day")
+    return read_keys()
+board.forget_snapshot()
+settings.keys = keys_after_a_save
+mode()
+if mode() != "day":
+    bad.append("a build that a save overtook was kept as the next poll's answer")
+
+def stores_then_fails(payload, pool):
+    settings.set_mode(payload["mode"])
+    raise ActionError("the lanes could not be changed")
+server.settings_action = stores_then_fails
+try:
+    save("night")
+except ActionError:
+    pass
+if mode() != "night":
+    bad.append("a setting stored before its action failed did not show")
 board.close()
 if bad:
     sys.exit("; ".join(bad))
 print("ok")
 PY
     ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
-    pass "a snapshot is assembled once per poll and never shared mutably"
+    pass "a snapshot is assembled once per poll, never shared mutably, and dropped by a saved setting"
 else
     fail "snapshot memo: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
 fi

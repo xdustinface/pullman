@@ -124,14 +124,14 @@ const check = (name, got, want) => {
 };
 (async () => {
   reallyDismissPR("42");
-  settleRemovals(++POLL_SEQ);
+  settleConfirmed(++POLL_SEQ);
   check("a poll answered while the sessions are being ended keeps the card hidden", REMOVING.has("42"), true);
   const before = ++POLL_SEQ;
   reply(true);
   await tick(); await tick();
-  settleRemovals(before);
+  settleConfirmed(before);
   check("a poll issued before the board confirmed keeps it hidden", REMOVING.has("42"), true);
-  settleRemovals(POLL_SEQ);
+  settleConfirmed(POLL_SEQ);
   check("the first poll issued after the confirmation hands the card back to the board", REMOVING.has("42"), false);
 
   reallyDismissPR("43");
@@ -155,7 +155,7 @@ fi
 
 grep -qF '&& !REMOVING.has(String(p.number)));' "$HTML" ||
   fail "a removal the board is still carrying out is not hidden from the deck"
-awk '/^async function poll\(\)/,/^\}/' "$HTML" | contains -F 'settleRemovals(seq)' ||
+awk '/^async function poll\(\)/,/^\}/' "$HTML" | contains -F 'settleConfirmed(seq)' ||
   fail "the poll never hands a confirmed removal back to the board's list, so a card started again stays hidden"
 pass "a removal stays gone while the board ends its sessions"
 

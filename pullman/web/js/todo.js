@@ -27,16 +27,20 @@ function modelOptions(selected, emptyLabel) {
     `<optgroup label="${esc((AGENT_SPECS[agent] || {}).name || agent)}">${opts}</optgroup>`).join("");
 }
 
-// The board settings with a change in flight and the value asked for, so a poll
-// that lands first does not undo the pick on screen.
-const BOARD_SETTING_BUSY = new Map();
-// The lane count in flight, or false, so a poll does not undo the pick on screen.
-let BOARD_LANES_BUSY = false;
+// The picks the page shows over the board's own settings, by key. `after` is the last poll
+// issued before the board confirmed the pick, or null until it does. Polls up to that one
+// can still carry the old value.
+const BOARD_SETTING_HELD = new Map();
 
-/* A board setting as the page should show it: the value in flight, else the board's. */
+/* A board setting as the page should show it: the held pick, else the board's value. */
 function boardSetting(key) {
-  if (BOARD_SETTING_BUSY.has(key)) return BOARD_SETTING_BUSY.get(key);
+  if (BOARD_SETTING_HELD.has(key)) return BOARD_SETTING_HELD.get(key).value;
   return ((STATE && STATE.settings) || {})[key];
+}
+
+/* Whether a pick for `key` still waits for the board's answer. */
+function settingSaving(key) {
+  return BOARD_SETTING_HELD.has(key) && BOARD_SETTING_HELD.get(key).after === null;
 }
 
 // Rebuilt only when the markup changes, so a poll never shuts the open list.
@@ -49,33 +53,50 @@ function renderModels() {
   }
 }
 
-/* Saves a board-wide setting, then redraws with `render`. Empty is sent as null,
-   the setting's "no preference". `said` replaces the board's message, and `undo`
-   replaces putting the previous value back. */
-async function setBoardSetting(key, value, render, { said, undo } = {}) {
-  const previous = boardSetting(key) || "";
-  BOARD_SETTING_BUSY.set(key, value || null);
-  render();
+// Long enough for a lane change, which waits several seconds for each build it stops.
+const SETTING_TIMEOUT_MS = 120000;
+
+/* Sends `change` to the board once `earlier` is answered, so the last of two quick picks is
+   stored last. Never rejects: a failure comes back as `{ok: false, message}`. */
+async function postSetting(change, earlier) {
+  await earlier;
   try {
-    const res = await fetch("/api/settings", {
+    const res = await fetchWithin("/api/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ [key]: value || null }),
-    });
+      body: JSON.stringify(change),
+    }, SETTING_TIMEOUT_MS);
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) {
-      // Carried locally too, so polls before the next snapshot do not undo it.
-      if (STATE && STATE.settings) STATE.settings[key] = value || null;
-      toast(said || body.message || "saved",
-        previous === value ? null : undo || (() => setBoardSetting(key, previous, render)));
-    } else {
-      // A refusal changes nothing locally, so the redraw below puts the control back.
-      toast(body.message || body.error || `the board refused this (${res.status})`, null, true);
-    }
+    if (res.ok && body.ok) return { ok: true, message: body.message || "saved" };
+    return { ok: false, message: body.message || body.error || `the board refused this (${res.status})` };
   } catch (err) {
-    toast(`the board could not save that: ${err}`, null, true);
+    return { ok: false, message: `the board could not save that: ${err}` };
   }
-  BOARD_SETTING_BUSY.delete(key);
+}
+
+/* Saves a board-wide setting, then redraws with `render`. Empty is sent as null,
+   the setting's "no preference". `said` replaces the board's message, `undo` replaces
+   putting the previous value back, and `extra` is sent along with the setting. */
+async function setBoardSetting(key, value, render, { said, undo, extra } = {}) {
+  const previous = boardSetting(key) || "";
+  const earlier = BOARD_SETTING_HELD.get(key);
+  const held = { value: value || null, after: null };
+  held.saved = postSetting({ [key]: held.value, ...extra }, earlier && earlier.saved);
+  BOARD_SETTING_HELD.set(key, held);
+  render();
+  const { ok, message } = await held.saved;
+  if (ok) {
+    held.after = POLL_SEQ;
+    toast(said || message,
+      previous === value ? null : undo || (() => setBoardSetting(key, previous, render)));
+  } else {
+    // A newer pick stays on screen. Otherwise the last confirmed value comes back.
+    if (BOARD_SETTING_HELD.get(key) === held) {
+      if (earlier && earlier.after !== null) BOARD_SETTING_HELD.set(key, earlier);
+      else BOARD_SETTING_HELD.delete(key);
+    }
+    toast(message, null, true);
+  }
   render();
   ETAG = null;
   poll();
@@ -84,7 +105,7 @@ async function setBoardSetting(key, value, render, { said, undo } = {}) {
 /* The editor a worktree opens in, as `{id, label}`, or null when none is installed. */
 function boardEditor() {
   const s = (STATE && STATE.settings) || {};
-  return (s.editors || []).find(e => e.id === s.editor) || null;
+  return (s.editors || []).find(e => e.id === boardSetting("editor")) || null;
 }
 
 /* How many lanes agents get out of `total`. The reserve comes from the board, so the
@@ -115,35 +136,15 @@ function laneChangeNeedsAsking(wanted, previous, answered, runningCount) {
 }
 
 async function setBoardLanes(value, stop = [], answered = false) {
-  const previous = (STATE && STATE.settings && STATE.settings.lanes) || null;
+  const previous = boardSetting("lanes") || null;
   const wanted = Number(value);
   const running = lanesInTheWay(wanted);
   if (laneChangeNeedsAsking(wanted, Number(previous), answered, running.length)) {
     askFewerLanes(wanted, running);
     return;
   }
-  BOARD_LANES_BUSY = wanted;
-  renderSettings();
-  try {
-    const res = await fetch("/api/settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ lanes: wanted, stop }),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) {
-      if (STATE && STATE.settings) STATE.settings.lanes = wanted;
-      toast(body.message || "saved", previous === wanted ? null : () => setBoardLanes(previous));
-    } else {
-      toast(body.message || body.error || `the board refused this (${res.status})`, null, true);
-    }
-  } catch (err) {
-    toast(`the board could not save that: ${err}`, null, true);
-  }
-  BOARD_LANES_BUSY = false;
-  renderSettings();
-  ETAG = null;
-  poll();
+  await setBoardSetting("lanes", wanted, renderSettings,
+    { undo: () => setBoardLanes(previous), extra: { stop } });
 }
 
 function renderTrash() {
@@ -481,8 +482,14 @@ let REMOVING = new Map();
    while the board ends it, and leave the map once a poll no longer carries them. */
 let ENDING_WORK = new Map();
 let POLL_SEQ = 0;
+// The newest poll whose answer the page took.
+let POLL_TAKEN = 0;
 
-function settleRemovals(seq) {
+/* Lets go of every removal and pick the board confirmed before poll `seq` was issued. */
+function settleConfirmed(seq) {
+  for (const [key, held] of BOARD_SETTING_HELD) {
+    if (held.after !== null && seq > held.after) BOARD_SETTING_HELD.delete(key);
+  }
   for (const removals of [REMOVING, ENDING_WORK]) {
     for (const [key, after] of removals) {
       if (after !== null && seq > after) removals.delete(key);

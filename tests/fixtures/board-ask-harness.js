@@ -205,8 +205,8 @@ fetch = async (url, opts) => {
     posted.includes('/api/todo {"action":"remove","id":"w1","end":true}')
     && posted.some(p => p.startsWith("/api/pr/dismiss ")), posted.join());
   check("the ended work card stays hidden until a poll issued after the delete answers",
-    ENDING_WORK.has("w1") && (settleRemovals(POLL_SEQ), ENDING_WORK.has("w1")));
-  settleRemovals(POLL_SEQ + 1);
+    ENDING_WORK.has("w1") && (settleConfirmed(POLL_SEQ), ENDING_WORK.has("w1")));
+  settleConfirmed(POLL_SEQ + 1);
   check("and leaves it to the board after that, so a restore from the trash shows it again",
     !ENDING_WORK.has("w1"));
   forget();
