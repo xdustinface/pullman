@@ -1008,7 +1008,8 @@ const pvAvatar = (who, bot, cls = "") => `<span class="pvav${cls ? " " + cls : "
 const pvBot = bot => (bot ? `<span class="pvbot">bot</span>` : "");
 const pvAgo = at => (at == null ? "" : `<span class="pvage">${ageSpan(at, "", true)} ago</span>`);
 const pvWho = e => `<b>${esc(e.author)}</b>${pvBot(e.bot)}`;
-const pvSha = (sha, pr) => extLink(sha && pr && pr.url ? `${pr.url}/commits/${sha}` : "", `class="pvsha mono"`, esc(String(sha || "").slice(0, 7)));
+// `/pull/N/commits/` has no page for a merge commit or a replaced head. `/commit/` has one for each.
+const pvSha = (sha, pr) => extLink(sha && pr && pr.url ? `${pr.url.replace(/\/pull\/\d+$/, "")}/commit/${sha}` : "", `class="pvsha mono"`, esc(String(sha || "").slice(0, 7)));
 
 /* The comments the Conversation tab's pill counts: plain comments, review bodies
    and every comment in a thread. */

@@ -227,6 +227,10 @@ renderPRView();
   el("pv-conv").onclick({ target: { closest: () => ({ dataset: { pvFold: "T1" } }) } });
   console.log("unfolded", (el("pv-timeline").innerHTML.match(/class="pvthread folded"/g) || []).length, /Hide conversation/.test(el("pv-timeline").innerHTML));
   console.log("merged", /merged commit .*c0ffee1/.test(pvTimelineItem({ kind: "merged", author: "dev", commit: "c0ffee1abc", at: 1 }, null)));
+  const linked = { url: "https://github.com/o/r/pull/7" };
+  const hrefs = (e) => (pvTimelineItem(e, linked).match(/href="[^"]+"/g) || []).join(" ");
+  console.log("merge link", hrefs({ kind: "merged", author: "dev", commit: "m1", at: 1 }));
+  console.log("push links", hrefs({ kind: "force_pushed", author: "dev", before: "b0", after: "a1", at: 1 }));
   const before = PR_CONV.get("412");
   renderPRView();
   console.log("no re-read", PR_CONV.get("412") === before);
@@ -250,6 +254,8 @@ JS
     expect "count 9" "and the pill still counts them once the tab is open"
     expect "unfolded 0 true" "Show conversation unfolds a resolved thread"
     expect "merged true" "a merge reads as merged with its commit"
+    expect 'merge link href="https://github.com/o/r/commit/m1"' "a merge links to the repository's page for its commit"
+    expect 'push links href="https://github.com/o/r/commit/b0" href="https://github.com/o/r/commit/a1"' "a force push links both heads there too"
     expect "no re-read true" "a poll with the same head and a fresh read reads nothing"
     expect "re-read after a minute true" "a poll on the open tab reads again once the last read is a minute old"
     expect "error true true" "a failed read says so in the pane and keeps what was drawn"
