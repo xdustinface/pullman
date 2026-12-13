@@ -342,6 +342,24 @@ agentEvents([
 check("a turn of your own after a rest says how long the session waited for you",
   /class="tbody"><div class="agrow aside gap you"><span class="at"><\/span><span class="rail"><\/span><div class="body">Waited 5m for you<\/div><\/div><\/div>/.test(open()), open());
 
+// --- turns a background task started --------------------------------------------
+SEQ = 0;
+v = mount("claude", [
+  E("turn.start", { turn: "k", at: 8000 }),
+  E("message", { turn: "k", item: "uk", role: "user", text: "Monitor event: \"push\": `PUSH-EXIT=0`", origin: "task", at: 8000 }),
+  said("k", "rk", "Pushed.", 8004), E("turn.end", { turn: "k", status: "completed", at: 8004 }),
+  E("turn.start", { turn: "q", at: 8900 }), said("q", "rq", "Noted.", 8901), E("turn.end", { turn: "q", status: "completed", at: 8901 }),
+  E("turn.start", { turn: "z", at: 9000 }), E("message", { turn: "z", item: "uz", role: "user", text: "Go on", at: 9000 }),
+  E("message", { turn: "z", item: "uz2", role: "user", text: "Agent \"<scan>\" completed", origin: "task", at: 9010 }),
+  E("state", { state: "working" })]);
+check("a turn a background task started names the task's notice as its prompt",
+  past().includes('<span class="ask">Background task: Monitor event: &quot;push&quot;: <code>PUSH-EXIT=0</code></span>'), past());
+check("a turn started with no notice says the agent started it", text(past()).includes("Claude started this turn on its own."), past());
+check("a notice that arrives during a turn shows as the task's own row",
+  /class="agrow user peer"><span class="at"><span><b>Task<\/b>/.test(open())
+  && open().includes('<div class="from"><b>Background task</b><span>sent while it worked</span></div><div class="txt">Agent &quot;&lt;scan&gt;&quot; completed</div>'), open());
+check("Up never brings back a background task's notice", agentSentTexts(v).join("|") === "Go on", agentSentTexts(v));
+
 // --- a turn read back from history ----------------------------------------------
 SEQ = 0;
 const history = [
@@ -622,7 +640,10 @@ check("a busy Claude composer queues", el("agv-send").textContent === "Queue" &&
 agentSubmit("and the docs");
 check("a message to a busy Claude is sent to wait its turn", JSON.stringify(sent.pop()) === '{"command":"steer","text":"and the docs"}');
 check("it waits in the composer as queued", !el("agv-queued").hidden && text(el("agv-queued").innerHTML) === "Queued: and the docs", el("agv-queued").innerHTML);
-agentEvents([E("turn.start", { turn: "j" }), E("message", { turn: "j", item: "uj", role: "user", text: "and the docs" })]);
+agentEvents([E("turn.start", { turn: "j" }), E("notice", { level: "warning", text: "Claude is retrying: overloaded" })]);
+check("a turn the queued message started never says Claude started it",
+  text(open()).includes("No prompt recorded.") && !text(open()).includes("on its own"), open());
+agentEvents([E("message", { turn: "j", item: "uj", role: "user", text: "and the docs" })]);
 check("the queued message leaves once Claude takes it", el("agv-queued").hidden && !v.queued.length, v.queued);
 
 // --- moving work to the background -------------------------------------------------

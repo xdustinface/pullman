@@ -11,8 +11,10 @@ from __future__ import annotations
 import collections
 import contextlib
 import functools
+import html
 import json
 import os
+import re
 import select
 import socket
 import subprocess
@@ -108,6 +110,26 @@ TOOL_SUBJECTS = ("file_path", "notebook_path", "pattern", "path", "url", "query"
 BACKFILL_TURNS = 100
 # The words Claude files as the person's message when they stop a turn.
 INTERRUPTED = "[Request interrupted by user"
+# Claude Code writes one of these as a user message when a background task it watches ends or
+# reports, and the turn that message starts has no prompt from the person.
+_NOTIFICATION = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
+_SUMMARY = re.compile(r"<summary>(.*?)</summary>", re.S)
+_EVENT = re.compile(r"<event>(.*?)</event>", re.S)
+
+
+def _notifications(rec: dict) -> list[str]:
+    """Returns what each background task notification in transcript record `rec` says."""
+    said = []
+    for block in conversations.text_blocks(rec) or ():
+        for found in _NOTIFICATION.finditer(block):
+            summary, event = _SUMMARY.search(found[1]), _EVENT.search(found[1])
+            if not summary:
+                continue
+            text = html.unescape(summary[1]).strip()
+            if event:
+                text += ": `" + " ".join(html.unescape(event[1]).split()) + "`"
+            said.append(text)
+    return said
 
 
 def check_model(model: str | None) -> None:
@@ -273,6 +295,11 @@ class ClaudeSession(Emitter):
         self._message: str | None = None
         self._blocks: dict[str, int] = {}
         self._tools: dict[str, dict] = {}
+        # Whether the running turn had its first message, which is the prompt if it has one.
+        self._begun = False
+        # Background tasks that ended before that message, as `(uuid, text, turn)`, where `turn`
+        # is None for one that ended while no turn ran.
+        self._woke: list[tuple[str, str, str | None]] = []
 
     # -- the contract ---------------------------------------------------------
 
@@ -555,16 +582,19 @@ class ClaudeSession(Emitter):
                     more = functools.partial(self._transcript_tool_end, use, block, rec)
                     add("tool.end", more, item=use.get("id"))
             entry = conversations.entry_text(rec)
-            if entry is None:
+            woke = [] if entry or results or rec.get("isMeta") else _notifications(rec)
+            text = "\n\n".join(woke) if woke else entry and entry[1]
+            if not text:
                 continue
-            if entry[1].startswith(INTERRUPTED):
+            if text.startswith(INTERRUPTED) and not woke:
                 if turns:
                     turns[-1]["status"] = "interrupted"
                     turns[-1]["end"] = at or turns[-1]["end"]
             elif not results:
                 turn = rec.get("promptId") or rec.get("uuid")
                 turns.append({"id": turn, "events": [], "status": "completed", "end": None})
-                add("message", item=rec.get("uuid"), role="user", text=entry[1])
+                origin = {"origin": "task"} if woke else {}
+                add("message", item=rec.get("uuid"), role="user", text=text, **origin)
         for turn in turns:
             fields = {"turn": turn["id"], "status": turn["status"]}
             if turn["end"] is not None:
@@ -616,6 +646,14 @@ class ClaudeSession(Emitter):
             self._on_rate_limit(message.get("rate_limit_info") or {})
             return
         parent = message.get("parent_tool_use_id")
+        # A turn Claude started for a background task has no prompt to replay, and its first
+        # other message is where it is known that none is coming. A replayed prompt means the
+        # person started the turn, so a notice from before it started none and is dropped.
+        # A background subagent can speak before the prompt, so its messages do not count.
+        if kind == "user" and message.get("isReplay"):
+            self._woke = [notice for notice in self._woke if notice[2]]
+        elif not parent and kind in ("stream_event", "assistant", "result", "user"):
+            self._wake()
         if parent:
             # Of a subagent's own traffic only its tool calls are shown, inside the call that
             # started it. Its answer arrives as that call's result.
@@ -635,10 +673,21 @@ class ClaudeSession(Emitter):
         elif kind == "result":
             self._on_result(message)
 
+    def _wake(self) -> None:
+        """Marks the running turn as begun and logs the held notices as a user message of it."""
+        self._begun = True
+        if self.turn is None or not self._woke:
+            return
+        item, said = self._woke[0][0], "\n\n".join(text for _, text, _ in self._woke if text)
+        self._woke = []
+        if said:
+            self._emit("message", turn=self.turn, item=item, role="user", text=said, origin="task")
+
     def _start_turn(self, turn: str | None) -> None:
         if self.turn is None:
             self.turn = turn or str(uuid.uuid4())
             self._interrupted = False
+            self._begun = False
             self._emit("turn.start", turn=self.turn)
             self._settle()
 
@@ -660,6 +709,15 @@ class ClaudeSession(Emitter):
         elif subtype == "commands_changed":
             self._commands = message.get("commands") or []
             self._list_skills()
+        elif subtype == "task_notification":
+            # A foreground call still waits for its result here, and the result reports its end.
+            if message.get("tool_use_id") in self._tools:
+                return
+            item = message.get("uuid") or str(uuid.uuid4())
+            self._woke.append((item, message.get("summary") or "", self.turn))
+            # The prompt is replayed only after `init`, and it has to stay the turn's first message.
+            if self._begun:
+                self._wake()
         elif subtype == "compact_boundary":
             self._emit("notice", level="info", text="Claude compacted the conversation.")
         elif subtype == "api_retry":
@@ -741,6 +799,7 @@ class ClaudeSession(Emitter):
             if entry is not None:
                 item = message.get("uuid")
                 self._emit("message", turn=self.turn, item=item, role="user", text=entry[1])
+            self._wake()
             return
         for block in content if isinstance(content, list) else ():
             if isinstance(block, dict) and block.get("type") == "tool_result":

@@ -281,6 +281,20 @@ def _prose(block: str) -> str:
     return text
 
 
+def text_blocks(obj: dict) -> list[str] | None:
+    """Returns the text blocks of a transcript entry's message, or None when it has no content."""
+    content = (obj.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return [content]
+    if isinstance(content, list):
+        return [
+            block.get("text", "")
+            for block in content
+            if isinstance(block, dict) and block.get("type") == "text"
+        ]
+    return None
+
+
 def entry_text(obj: dict) -> tuple[str, str] | None:
     """Returns `(role, text)` from an entry's text blocks only, else None."""
     role = obj.get("type")
@@ -289,16 +303,8 @@ def entry_text(obj: dict) -> tuple[str, str] | None:
     # `isMeta` marks bookkeeping the CLI injects as user messages for the model.
     if obj.get("isMeta"):
         return None
-    content = (obj.get("message") or {}).get("content")
-    if isinstance(content, str):
-        blocks = [content]
-    elif isinstance(content, list):
-        blocks = [
-            block.get("text", "")
-            for block in content
-            if isinstance(block, dict) and block.get("type") == "text"
-        ]
-    else:
+    blocks = text_blocks(obj)
+    if blocks is None:
         return None
     # Per block too: the CLI can append a reminder beside what the person typed.
     blocks = [text for text in (_prose(b) for b in blocks) if text]

@@ -620,6 +620,42 @@ if controls("background_tasks") != [{"subtype": "background_tasks"}] or of(drive
 driver.stop()
 print("ok")'
 
+probe "a turn Claude starts for a background task that ended takes the notice of the task as its prompt" '
+driver = ClaudeDriver("rocket-cl-12", **fake("wake"))
+driver.open(WORK)
+driver.send("Run it in the background.")
+wait_for(driver, "the turn the task started", lambda e: e["type"] == "turn.end" and len(of(driver, "turn.end")) == 2)
+turns = [e["turn"] for e in of(driver, "turn.start")]
+said = [(turns.index(e["turn"]), e["role"], e.get("origin"), e["text"]) for e in of(driver, "message")]
+if said[0][:3] != (0, "user", None) or said[-2:] != [
+    (1, "user", "task", "Background command \"Sleep 4 seconds then echo done\" completed (exit code 0)"), (1, "assistant", None, "seen")]:
+    raise SystemExit("said " + repr(said))
+driver.stop()
+print("ok")'
+
+probe "a background task notice from before the turn the person starts stays out of it, and one from before its prompt is replayed follows the prompt" '
+steps = [json.loads(line) for line in (CLAUDE / "wake.ndjson").read_text().splitlines()]
+prompt = {**steps[4], "msg": {**steps[4]["msg"], "uuid": "u-2", "message": {"role": "user", "content": "Thanks."}}}
+late = {**steps[13], "msg": {**steps[13]["msg"], "uuid": "n-2", "summary": "Agent \"scan\" completed"}}
+# A subagent still at work in the background can speak before the prompt is replayed.
+busy = {**steps[4], "msg": {"type": "assistant", "parent_tool_use_id": "toolu_scan", "message": {"id": "msg_scan", "role": "assistant", "content": [{"type": "text", "text": "Scanning."}]}}}
+script = home / "quiet-wake.ndjson"
+script.write_text("".join(json.dumps(s) + "\n" for s in steps[:15] + [steps[2], steps[15], busy, late, prompt, steps[16], steps[17]]))
+claude = fake("wake")
+claude["claude"][2] = str(script)
+driver = ClaudeDriver("rocket-cl-13", **claude)
+driver.open(WORK)
+driver.send("Run it in the background.")
+wait_for(driver, "the first turn", lambda e: e["type"] == "turn.end")
+driver.send("Thanks.")
+wait_for(driver, "the second turn", lambda e: e["type"] == "turn.end" and len(of(driver, "turn.end")) == 2)
+turns = [e["turn"] for e in of(driver, "turn.start")]
+said = [(turns.index(e["turn"]), e["role"], e.get("origin"), e["text"]) for e in of(driver, "message") if e["role"] == "user"]
+if said[1:] != [(1, "user", None, "Thanks."), (1, "user", "task", "Agent \"scan\" completed")]:
+    raise SystemExit("said " + repr(said))
+driver.stop()
+print("ok")'
+
 probe "an option of a question carries its description, and leaves it out when there is none" '
 if agent_driver.question_option({"label": "A", "description": "why"}) != {"label": "A", "description": "why"}:
     raise SystemExit("described " + repr(agent_driver.question_option({"label": "A", "description": "why"})))
@@ -771,12 +807,19 @@ last = max(e["seq"] for e in driver.history() if e.get("backfill"))
 if any(e["seq"] < last for e in driver.history() if e["type"] == "message" and not e.get("backfill")):
     raise SystemExit("the live turn came before the backfill")
 driver.stop()
-records += [said("user", "And a third", uuid="u-4", promptId="p-4"), {"type": "assistant", "message": {"id": "msg_4", "content": [{"type": "text", "text": "Third."}]}}]
+woke = "<task-notification>\n<task-id>b1</task-id>\n<summary>Monitor event: &quot;push &amp; gate&quot;</summary>\n<event>PUSH-EXIT=0\n</event>\n</task-notification>"
+records += [said("user", "And a third", uuid="u-4", promptId="p-4"), {"type": "assistant", "message": {"id": "msg_4", "content": [{"type": "text", "text": "Third."}]}},
+            said("user", woke, uuid="u-5"), {"type": "assistant", "message": {"id": "msg_5", "content": [{"type": "text", "text": "Pushed."}]}}]
 transcript(cid, records)
 again = ClaudeDriver("rocket-cl-20", **fake("resume"))
 again.open(WORK, conversation=cid)
-if filled(again) != want + [("message", "p-4", "u-4", "And a third"), ("message", "p-4", "msg_4:0", "Third."), ("turn.end", "p-4", None, "completed"), ("usage", None, None, None)]:
+if filled(again) != want + [("message", "p-4", "u-4", "And a third"), ("message", "p-4", "msg_4:0", "Third."), ("turn.end", "p-4", None, "completed"),
+                            ("message", "u-5", "u-5", "Monitor event: \"push & gate\": `PUSH-EXIT=0`"), ("message", "u-5", "msg_5:0", "Pushed."),
+                            ("turn.end", "u-5", None, "completed"), ("usage", None, None, None)]:
     raise SystemExit("backfilled again " + repr(filled(again)[len(want):]))
+# Only the background task notice says where it came from.
+if [e.get("origin") for e in of(again, "message") if e["role"] == "user" and e.get("backfill")] != [None, None, None, "task"]:
+    raise SystemExit("origins " + repr(of(again, "message")))
 again.stop()
 print("ok")'
 
@@ -1095,6 +1138,8 @@ if (done["status"], done["output"]) != ("completed", "finished"):
     raise SystemExit("the agent call ended as " + repr(done))
 if [e["text"] for e in of(driver, "message") if e["role"] == "assistant"] != ["done"] or [e["text"] for e in of(driver, "message.delta")] != ["done"]:
     raise SystemExit("a subagent message reached the conversation: " + repr(of(driver, "message")))
+if any("origin" in e for e in of(driver, "message")):
+    raise SystemExit("the end of a foreground subagent was logged as a background task: " + repr(of(driver, "message")))
 if "parent" in of(driver, "tool.start")[-1]:
     raise SystemExit("the main conversation'"'"'s own command carries a parent")
 edit, write = (e["changes"] for e in of(driver, "tool.end") if e["kind"] == "file_change")
