@@ -36,6 +36,8 @@ elif args[:2] == ["auth", "login"]:
         sys.exit(1)
     login.write_text(os.environ["SIGN_IN_AS"])
 elif args[:2] == ["auth", "logout"]:
+    if os.environ.get("FAKE") == "stuck":
+        sys.exit(1)
     login.unlink(missing_ok=True)
 else:
     for line in sys.stdin:
@@ -227,6 +229,11 @@ shared = home / ".claude/projects"
 shared.mkdir()
 (shared / "talk.jsonl").write_text("{}")
 (work.home / "projects").symlink_to(shared)
+os.environ["FAKE"] = "stuck"
+refused(lambda: accounts.remove(work), "could not be signed out")
+same((work.home.exists(), accounts.listed("claude")[1].id), (True, work.id), "kept while still signed in")
+del os.environ["FAKE"]
+(home / "heard").write_text("")
 accounts.remove(work)
 same((work.home.exists(), (shared / "talk.jsonl").exists()), (False, True), "folder")
 if "claude auth logout " + work.id not in (home / "heard").read_text():

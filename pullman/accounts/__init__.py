@@ -133,7 +133,10 @@ def sign_in_again(account: Account, sign_in: Callable[[Provider, Account], None]
 
 
 def remove(account: Account) -> None:
-    """Signs `account` out and deletes its folder. Conversations live elsewhere and stay."""
+    """Signs `account` out and deletes its folder. Conversations live elsewhere and stay.
+
+    Raises `ProviderError` when the sign-out failed, and then keeps both the folder and the entry.
+    """
     if account.is_default:
         raise ProviderError("this is the login your own terminal uses, so Pullman leaves it alone")
     _sign_out(account)
@@ -141,10 +144,13 @@ def remove(account: Account) -> None:
 
 
 def _sign_out(account: Account) -> None:
-    """Has the CLI drop the login, which can sit outside the folder in the system's keychain."""
+    """Has the CLI drop the login, which can sit outside the folder in the system's keychain.
+
+    Raises `ProviderError` when it did not.
+    """
     provider = PROVIDERS[account.provider]
     try:
-        subprocess.run(  # noqa: S603 - the program is the board's configured agent
+        done = subprocess.run(  # noqa: S603 - the program is the board's configured agent
             provider.sign_out_argv(),
             capture_output=True,
             stdin=subprocess.DEVNULL,
@@ -154,6 +160,8 @@ def _sign_out(account: Account) -> None:
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise ProviderError(f"{provider.label} could not be signed out: {exc}") from exc
+    if done.returncode != 0:
+        raise ProviderError(f"{provider.label} could not be signed out")
 
 
 def _signed_in(account: Account) -> Account:
@@ -170,6 +178,7 @@ def _signed_in(account: Account) -> Account:
             continue
         if identified(other).identity == login.identity:
             if not account.is_default:
-                _sign_out(account)
+                with contextlib.suppress(ProviderError):
+                    _sign_out(account)
             raise ProviderError(f"{login.email} is already added")
     return replace(account, email=login.email, identity=login.identity, plan=login.plan)
