@@ -50,17 +50,20 @@ async function refreshPRFiles(pr) {
       if (!res.ok) throw new Error(body.error || `the files could not be read (${res.status})`);
     }
   } catch (err) {
-    if (String(PRVIEW) !== number) return;
+    // Settled even once the view closed, so reopening it does not wait on a read that ended.
+    if (!PR_FILES || PR_FILES.number !== number) return;
     PR_FILES = { number, error: String(err.message || err), files: null, at: now() };
+    if (String(PRVIEW) !== number) return;
     renderPRFiles(true);
     renderPRTabs(prByNumber(PRVIEW));
     return;
   }
-  if (String(PRVIEW) !== number) return;
+  if (!PR_FILES || PR_FILES.number !== number) return;
   const files = (body.files || []).slice().sort(fileTreeOrder).map(f => ({ ...f, rows: f.patch ? parsePatch(f.patch) : null }));
   // A viewed file starts folded, as GitHub folds it.
   for (const f of files) if (f.viewed || (f.rows && f.rows.length > FILES_BIG)) FILES_UI.fold.add(f.path);
   PR_FILES = { number, head: body.head || pr.head_sha, files };
+  if (String(PRVIEW) !== number) return;
   renderPRFiles(true);
   renderPRTabs(prByNumber(PRVIEW));
 }

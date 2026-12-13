@@ -136,6 +136,12 @@ fetch = async (url, opts) => {
   const before = PR_FILES;
   await refreshPRFiles(pr);
   console.log("kept", PR_FILES === before);
+  // A read that ends after the view closed still settles, so reopening it is not stuck.
+  pr.head_sha = "h2";
+  const reading = refreshPRFiles(pr);
+  PRVIEW = null;
+  await reading;
+  console.log("closed", !!PR_FILES.loading, PR_FILES.files.length);
 })();
 JS
 )
@@ -151,6 +157,7 @@ JS
 		"an untick GitHub refuses goes back, and says why"
 	expect "ticked true true" "a tick GitHub takes folds the file"
 	expect "kept true" "the files are not read again while the head stays"
+	expect "closed false 3" "a read that ends after the view closed still settles"
 fi
 
 finish
