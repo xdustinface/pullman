@@ -55,6 +55,7 @@ from .agent_driver import (
     start_child,
     unified_diff,
 )
+from .workflow_run import STOPPED_BY_USER, WorkflowRun
 
 CLAUDE_ARGV = ("claude",)
 # `--bare` is never passed, because it drops the user's hooks and skills.
@@ -100,6 +101,10 @@ CAPABILITIES = {
 }
 
 QUESTION_TOOL = "AskUserQuestion"
+WORKFLOW_TOOL = "Workflow"
+WORKFLOW_TASK = "local_workflow"
+# How long after a workflow ends its run file is looked for.
+OUTCOME_WAIT = 60.0
 # The tools that change files, and the change each makes.
 EDIT_TOOLS = {"Edit": "update", "MultiEdit": "update", "NotebookEdit": "update", "Write": "add"}
 # A file Claude overwrites is read for its diff only up to this size.
@@ -303,6 +308,12 @@ class ClaudeSession(Emitter):
         self._message: str | None = None
         self._blocks: dict[str, int] = {}
         self._tools: dict[str, dict] = {}
+        # The arguments of each `Workflow` call not answered yet, and the runs the calls started,
+        # by the call's id. `_drawn` holds the last `workflow` event of each.
+        self._launching: dict[str, object] = {}
+        self._runs: dict[str, WorkflowRun] = {}
+        self._drawn: dict[str, dict] = {}
+        self._doing: dict[str, str] = {}
         # Whether the running turn had its first message, which is the prompt if it has one.
         self._begun = False
         # Background tasks that ended before that message, as `(uuid, text, turn)`, where `turn`
@@ -375,6 +386,20 @@ class ClaudeSession(Emitter):
     def background(self) -> None:
         if self.turn:
             self._control({"subtype": "background_tasks"})
+
+    def stop_workflow(self, item: str) -> None:
+        run = self._runs.get(item)
+        if run is None:
+            raise AgentError("that workflow is not running here")
+        if run.ended is not None:
+            return
+        # Set first, since Claude can report the end before it answers the request.
+        run.outcome = STOPPED_BY_USER
+        try:
+            self._control({"subtype": "stop_task", "task_id": run.task})
+        except AgentError:
+            run.outcome = None
+            raise
 
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         if decision not in DECISIONS:
@@ -656,6 +681,7 @@ class ClaudeSession(Emitter):
         if kind == "rate_limit_event":
             self._on_rate_limit(message.get("rate_limit_info") or {})
             return
+        self._settle_workflows()
         parent = message.get("parent_tool_use_id")
         # A turn Claude started for a background task has no prompt to replay, and its first
         # other message is where it is known that none is coming. A replayed prompt means the
@@ -720,7 +746,13 @@ class ClaudeSession(Emitter):
         elif subtype == "commands_changed":
             self._commands = message.get("commands") or []
             self._list_skills()
+        elif subtype == "task_progress":
+            self._on_workflow(message)
         elif subtype == "task_notification":
+            # A workflow's agents run commands of their own, whose ends are no news to this session.
+            if message.get("owned_by_subagent"):
+                return
+            self._on_workflow(message, ended=True)
             # A foreground call still waits for its result here, and the result reports its end.
             if message.get("tool_use_id") in self._tools:
                 return
@@ -734,6 +766,51 @@ class ClaudeSession(Emitter):
         elif subtype == "api_retry":
             error = message.get("error") or "the API failed"
             self._emit("notice", level="warning", text=f"Claude is retrying: {error}")
+
+    def _launch_workflow(self, item: str, args, result) -> None:
+        """Follows the workflow the tool call `item` started, when its `result` says it did."""
+        if not isinstance(result, dict) or result.get("taskType") != WORKFLOW_TASK:
+            return
+        run = WorkflowRun(item, self.turn, result, args, time.time())
+        # A resumed run keeps its id, and its card moves to the call that resumed it.
+        before = [old for old in self._runs.values() if old.key == run.key]
+        run.resumes(before[-1] if before else None)
+        self._runs[item] = run
+        self._draw_workflow(run)
+
+    def _on_workflow(self, message: dict, ended: bool = False) -> None:
+        """Logs where a background workflow stands after a message about its task."""
+        run = self._runs.get(message.get("tool_use_id"))
+        if run is None or run.ended is not None or message.get("task_id") != run.task:
+            return
+        listed = message.get("workflow_progress")
+        run.take(listed)
+        if ended:
+            run.finish(message.get("status"), time.time())
+        if listed or ended or run.owes():
+            self._draw_workflow(run)
+        calls = message.get("workflow_agent_tool_calls")
+        for call in calls if isinstance(calls, list) and not ended else ():
+            text = run.now(call.get("index")) if isinstance(call, dict) else None
+            if text and text != self._doing.get(run.item):
+                self._doing[run.item] = text
+                self._emit("workflow.now", turn=run.turn, item=run.item, run=run.key, text=text)
+
+    def _draw_workflow(self, run: WorkflowRun) -> None:
+        fields = run.event()
+        if fields != self._drawn.get(run.item):
+            self._drawn[run.item] = fields
+            self._emit("workflow", **fields)
+
+    def _settle_workflows(self) -> None:
+        """Logs how each completed workflow ended, once its run file says so."""
+        for run in self._runs.values():
+            if run.status != "completed" or run.settled:
+                continue
+            if run.settle():
+                self._draw_workflow(run)
+            elif time.time() - run.ended > OUTCOME_WAIT:
+                run.settled = True
 
     def _list_skills(self) -> None:
         self._set_skills(_offered(self._commands, self._kinds))
@@ -798,6 +875,8 @@ class ClaudeSession(Emitter):
                 tool = self._tool(block.get("name") or "", block.get("input") or {})
                 if parent:
                     tool["parent"] = parent
+                elif block["name"] == WORKFLOW_TOOL:
+                    self._launching[block.get("id")] = (block.get("input") or {}).get("args")
                 self._tools[block.get("id")] = tool
                 self._emit("tool.start", turn=self.turn, item=block.get("id"), **tool)
 
@@ -826,6 +905,9 @@ class ClaudeSession(Emitter):
         decision = (meta.get("permission_decision") or {}).get("decision")
         fields = _tool_end(tool, block, message.get("tool_use_result"), decision)
         self._emit("tool.end", turn=self.turn, item=item, **fields)
+        if item in self._launching:
+            args = self._launching.pop(item)
+            self._launch_workflow(item, args, message.get("tool_use_result"))
 
     def _on_result(self, message: dict) -> None:
         failed = message.get("is_error") or message.get("subtype") != "success"
@@ -1159,6 +1241,9 @@ class ClaudeDriver:
 
     def background(self) -> None:
         self._call("background")
+
+    def stop_workflow(self, item: str) -> None:
+        self._call("stop_workflow", item=item)
 
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         self._call("approve", request=request, decision=decision, answers=answers)

@@ -1,0 +1,597 @@
+"""Reads a workflow Claude runs in the background, for the card the agent view draws of it.
+
+Claude reports a run's agents in `task_progress` messages. What each agent answered is only in the
+run's journal on disk, and how the run ended only in its run file. A converge run is also read for
+its cycles and findings, from the labels its script gives the agents. Every other workflow shows
+its phases alone.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+# The outcome of a run stopped from the page. Every other one is the script's own word.
+STOPPED_BY_USER = "user"
+CONVERGE = "converge"
+CONVERGE_PHASES = ["Review", "Verify", "Fix", "Verdict", "Gate"]
+CONVERGE_BUDGET = 5
+# From the third cycle on, converge fixes only critical findings.
+FULL_BAR_CYCLES = 2
+
+# Converge's agents that size up a review rather than do it.
+HELPERS = ("triage", "classify")
+
+# An agent in one of these states has not answered yet.
+WORKING = ("start", "progress")
+MODELS = ("opus", "sonnet", "haiku", "fable", "mythos")
+# The argument that best says what a tool call is about, in order of preference.
+SUBJECTS = ("command", "file_path", "notebook_path", "pattern", "path", "url", "query", "skill")
+# The tool an agent answers with, which is no step of its work.
+ANSWER_TOOL = "StructuredOutput"
+# How much of an agent's transcript is read for its latest tool call.
+TAIL_READ = 256 * 1024
+TEXT_MAX = 900
+TITLE_MAX = 140
+
+_NUMBERED = re.compile(r"^(?:fix:\w+|verdict|gate(?::[^:]*)?|bot:\w+):(\d+)(?::|$)")
+_GRADE = re.compile(r"^\s*\[(critical|warning|suggestion|nitpick)[^\]]*\]\s*", re.I)
+_PLACE = re.compile(r"`?((?:[\w.@-]+/)*[\w@-][\w.@-]*\.[A-Za-z]\w*)(?::(\d+))?`?")
+_PLACED = re.compile(r"(?:[^\n\"(.]|\.(?=\S)|\([^()\n]*\)){0,160}?:\s+(?=\S)")
+_SHA = re.compile(r"^[0-9a-f]{7,40}\b")
+
+
+def _dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _dicts(value) -> list[dict]:
+    return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+
+
+def _strings(value) -> list[str]:
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def _number(value, default: int = 0) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else default
+
+
+def _cut(text, limit: int) -> str:
+    text = str(text or "").strip()
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def _count(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else many or one}"
+
+
+def _model(name) -> str:
+    """Returns a model's family, such as `Opus` for `claude-opus-5-5`, or its id."""
+    said = str(name or "")
+    return next((m.capitalize() for m in MODELS if m in said.lower()), said)
+
+
+def _unique(values) -> list[str]:
+    return list(dict.fromkeys(v for v in values if v))
+
+
+def read_json(path: Path) -> dict:
+    try:
+        return _dict(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return {}
+
+
+class WorkflowRun:
+    """One background workflow, from its launch to its end."""
+
+    def __init__(self, item: str, turn: str | None, launched: dict, args, at: float):
+        self.item = item
+        self.turn = turn
+        self.task = str(launched.get("taskId") or "")
+        self.run = str(launched.get("runId") or "")
+        self.name = str(launched.get("workflowName") or "")
+        self.dir = Path(str(launched.get("transcriptDir") or ""))
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                args = {}
+        self.args = _dict(args)
+        self.started = at
+        self.ended: float | None = None
+        self.status = "running"
+        self.outcome: str | None = None
+        # Whether the run file said how the run ended, or is no longer looked for.
+        self.settled = False
+        self.phases: list[str] = []
+        self.agents: list[dict] = []
+        # Seconds earlier launches of a resumed run took, and each agent's, which a resume forgets.
+        self.earlier = 0.0
+        self.took: dict[str, float] = {}
+        self._answers: dict = {}
+
+    @property
+    def key(self) -> str:
+        """The id a resumed run keeps, or the launching call's when Claude named none."""
+        return self.run or self.item
+
+    def resumes(self, before: WorkflowRun | None) -> None:
+        """Carries over the time an earlier launch of this run took."""
+        if before is not None:
+            ended = self.started if before.ended is None else before.ended
+            self.earlier = before.earlier + max(0.0, ended - before.started)
+            self.took = before.took
+            return
+        # A host started since knows nothing of the launch before, but its run file does.
+        spent = read_json(self._file()).get("durationMs")
+        if isinstance(spent, int | float):
+            self.earlier = spent / 1000
+
+    def take(self, progress) -> None:
+        """Takes the agents and phases a message lists. One without a list changes nothing."""
+        entries = _dicts(progress)
+        if not entries:
+            return
+        self.phases = [str(e.get("title")) for e in entries if e.get("type") == "workflow_phase"]
+        self.agents = [e for e in entries if e.get("type") == "workflow_agent"]
+        for agent in self.agents:
+            if isinstance(agent.get("durationMs"), int | float):
+                self.took[str(agent.get("agentId"))] = agent["durationMs"] / 1000
+
+    def finish(self, status, at: float) -> None:
+        self.ended = at
+        self.status = {"completed": "completed", "failed": "failed"}.get(status, "stopped")
+
+    def settle(self) -> bool:
+        """Reads how a completed run ended, and returns whether its run file said so yet.
+
+        Claude writes the file a moment after it reports the end. A resumed run finds the file of
+        the launch before, which names another task.
+        """
+        said = read_json(self._file())
+        if said.get("taskId") != self.task:
+            return False
+        self.settled = True
+        stop = _dict(said.get("result")).get("stop")
+        self.outcome = stop if isinstance(stop, str) else None
+        return True
+
+    def owes(self) -> bool:
+        """Whether an agent is done whose answer the journal did not hold at the last look."""
+        return any(
+            a.get("state") == "done" and a.get("agentId") not in self._answers for a in self.agents
+        )
+
+    def now(self, index) -> str | None:
+        """Returns the latest tool call of the agent numbered `index`, as its transcript has it."""
+        agent = next((a for a in self.agents if a.get("index") == index), None)
+        if agent is None or not agent.get("agentId"):
+            return None
+        path = self.dir / f"agent-{agent['agentId']}.jsonl"
+        try:
+            with path.open("rb") as lines:
+                lines.seek(max(0, path.stat().st_size - TAIL_READ))
+                tail = lines.read().decode(errors="replace")
+        except OSError:
+            return None
+        for line in reversed(tail.splitlines()):
+            if '"tool_use"' not in line:
+                continue
+            try:
+                content = _dict(_dict(json.loads(line)).get("message")).get("content")
+            except ValueError:
+                continue
+            for block in reversed(_dicts(content)):
+                if block.get("type") == "tool_use" and block.get("name") != ANSWER_TOOL:
+                    return _tool_words(str(block.get("name") or ""), _dict(block.get("input")))
+        return None
+
+    def event(self) -> dict:
+        """Returns the fields of a `workflow` event: where the run stands now."""
+        self._answers = self._journal()
+        converge = self.name == CONVERGE and set(CONVERGE_PHASES) <= set(self.phases)
+        agents = self._numbered() if converge else self._plain()
+        fields = {
+            "turn": self.turn,
+            "item": self.item,
+            "run": self.key,
+            "name": self.name,
+            "status": self.status,
+            "started": round(self.started, 3),
+            "ended": None if self.ended is None else round(self.ended, 3),
+            "earlier": round(self.earlier, 3),
+            "outcome": self.outcome,
+            "phases": CONVERGE_PHASES if converge else self.phases,
+        }
+        if not converge:
+            return {**fields, "steps": self._steps(agents, {})}
+        read = Converge(agents, self.ended is not None, self.args.get("blockersOnly") is not False)
+        cap = _number(self.args.get("cycleCap")) or CONVERGE_BUDGET
+        fields["bot"] = bool(self.args.get("reviewBot"))
+        fields["budget"] = cap + _number(self.args.get("approvedCycles"))
+        return {**fields, "steps": self._steps(agents, read.said), "findings": read.findings}
+
+    def _file(self) -> Path:
+        # `<session>/subagents/workflows/<run>` holds the agents, `<session>/workflows` the runs.
+        return self.dir.parent.parent.parent / "workflows" / f"{self.run}.json"
+
+    def _journal(self) -> dict:
+        """Returns what each agent answered, by its id."""
+        answers = {}
+        try:
+            with (self.dir / "journal.jsonl").open(encoding="utf-8") as lines:
+                for line in lines:
+                    try:
+                        row = _dict(json.loads(line))
+                    except ValueError:
+                        continue
+                    if row.get("type") == "result":
+                        answers[row.get("agentId")] = row.get("result")
+        except (OSError, UnicodeDecodeError):
+            pass
+        return answers
+
+    def _plain(self) -> list[dict]:
+        return [
+            {
+                **agent,
+                "label": str(agent.get("label") or ""),
+                "phase": str(agent.get("phaseTitle") or ""),
+                "cycle": 1,
+                "answer": _dict(self._answers.get(agent.get("agentId"))),
+            }
+            for agent in self.agents
+        ]
+
+    def _numbered(self) -> list[dict]:
+        """Returns the agents with the converge cycle each belongs to.
+
+        Most labels carry the cycle. A reviewer's does not, so a review after a fix starts the next.
+        """
+        agents = self._plain()
+        cycle, fixed = 1, False
+        for agent in agents:
+            named = _NUMBERED.match(agent["label"])
+            if named:
+                cycle = int(named[1])
+            elif agent["phase"] == "Review" and fixed:
+                cycle += 1
+            fixed = agent["phase"] == "Fix" or (fixed and agent["phase"] != "Review")
+            agent["cycle"] = cycle
+        return agents
+
+    def _steps(self, agents: list[dict], said: dict) -> list[dict]:
+        """Returns one entry per cycle and phase. `said` has the words for what each came to."""
+        groups: dict[tuple[int, str], list[dict]] = {}
+        for agent in agents:
+            groups.setdefault((agent["cycle"], agent["phase"]), []).append(agent)
+        steps = []
+        for (cycle, phase), mine in groups.items():
+            readers = [a for a in mine if a["label"] not in HELPERS] or mine
+            states = [a.get("state") for a in mine]
+            if any(s in WORKING for s in states):
+                state = "running" if self.ended is None else "stopped"
+            elif "done" in states:
+                state = "done"
+            else:
+                state = "failed"
+            result, hold = said.get((cycle, phase), ("", False))
+            steps.append(
+                {
+                    "cycle": cycle,
+                    "phase": phase,
+                    "models": _unique(_model(a.get("model")) for a in readers),
+                    "agents": len(readers),
+                    "state": state,
+                    "seconds": self._seconds(mine),
+                    "result": result if state == "done" else "",
+                    "hold": hold and state == "done",
+                }
+            )
+        return steps
+
+    def _seconds(self, agents: list[dict]) -> float | None:
+        """Returns how long a step took, or None when an agent of it runs or its time is lost.
+
+        Agents of one step can run side by side, so a step's time is from the first start to the
+        last end. A resumed run replays an agent at once, so a replayed one counts as it first took.
+        """
+        took = [self.took.get(str(a.get("agentId"))) for a in agents]
+        if any(t is None for t in took):
+            return None
+        starts = [a.get("startedAt") for a in agents]
+        if any(a.get("cached") or not isinstance(a.get("startedAt"), int | float) for a in agents):
+            return round(max(took), 1)
+        ends = [start / 1000 + t for start, t in zip(starts, took, strict=True)]
+        return round(max(ends) - min(starts) / 1000, 1)
+
+
+def _tool_words(name: str, given: dict) -> str:
+    subject = next((given[k] for k in SUBJECTS if isinstance(given.get(k), str)), "")
+    line = next((row.strip() for row in subject.splitlines() if row.strip()), "")
+    return _cut(line if name == "Bash" and line else f"{name} {line}".strip(), 200)
+
+
+def _finding_key(finding: dict) -> str:
+    """Returns what converge tells two reviewers' findings apart by."""
+    title = re.sub(r"\s+", " ", str(finding.get("title") or "").lower())[:60]
+    return f"{finding.get('file')}|{finding.get('category')}|{title}"
+
+
+def _blocker(text: str) -> dict:
+    """Returns a verdict's blocker, which is one sentence or more, as a finding."""
+    grade = _GRADE.match(text)
+    rest = text[grade.end() :] if grade else text
+    place = _PLACE.search(rest[:200])
+    title = rest
+    placed = None
+    if place and place.start() < 4:
+        # What the blocker says follows the places it names, after the first colon of that sentence.
+        placed = _PLACED.match(rest[place.end() :])
+        if placed:
+            title = rest[place.end() + placed.end() :]
+    title = re.split(r"(?<=[.!?])\s+(?=[A-Z`])|\n", title.strip(), maxsplit=1)[0]
+    return {
+        "severity": grade[1].lower() if grade else "warning",
+        # A title that still starts with its path keeps it as written.
+        "title": (title[:1].upper() + title[1:] if placed else title).rstrip("."),
+        "file": place[1] if place else "",
+        "line": int(place[2]) if place and place[2] else None,
+        "why": rest,
+    }
+
+
+class Converge:
+    """The findings of a converge run, and what each of its steps came to.
+
+    `agents` are the run's agents with their cycle and answer. `said` maps a cycle and phase to
+    `(words, hold)`, where `hold` marks a result that sends the branch back for another fix.
+    """
+
+    def __init__(self, agents: list[dict], ended: bool, blockers_only: bool = True):
+        self.agents = agents
+        self.ended = ended
+        self.blocking = ("critical", "warning") + (() if blockers_only else ("suggestion",))
+        self.findings: list[dict] = []
+        self.said: dict[tuple[int, str], tuple[str, bool]] = {}
+        self._keys: dict[str, dict] = {}
+        self.last = max((a["cycle"] for a in agents), default=1)
+        for cycle in sorted({a["cycle"] for a in agents}):
+            mine = [a for a in agents if a["cycle"] == cycle]
+            self._review(cycle, mine)
+            self._bot(cycle, mine)
+            self._verdict(cycle, mine)
+            self._gate(cycle, mine)
+
+    def _add(self, cycle: int, key: str, finding: dict, by: list[str], state: str) -> dict:
+        """Returns the listed finding, reusing one an earlier cycle left or rejected."""
+        held = self._keys.get(key)
+        if held is None or held["state"] in ("fixed", "settled"):
+            held = {"id": f"{cycle}.{len(self.findings) + 1}", "cycle": cycle, "commit": None}
+            self.findings.append(held)
+            self._keys[key] = held
+        held.update(
+            title=_cut(finding.get("title"), TITLE_MAX),
+            file=str(finding.get("file") or ""),
+            line=_number(finding.get("line")) or None,
+            severity=str(finding.get("severity") or ""),
+            by=by,
+            why=_cut(finding.get("why") or finding.get("rationale"), TEXT_MAX),
+            ruled=_cut(finding.get("ruled"), TEXT_MAX),
+            state=state,
+        )
+        return held
+
+    def _review(self, cycle: int, agents: list[dict]) -> None:
+        scans = [a for a in agents if a["label"].startswith("scan:")]
+        if not scans:
+            return
+        merged: dict[str, dict] = {}
+        notes: dict[str, dict] = {}
+        for scan in scans:
+            for finding in _dicts(scan["answer"].get("findings")):
+                bucket = merged if finding.get("severity") in self.blocking else notes
+                entry = bucket.setdefault(
+                    _finding_key(finding), {"finding": dict(finding), "by": [], "from": []}
+                )
+                entry["by"].append(_model(scan.get("model")))
+                entry["from"].append(scan["label"])
+        critical_only = all(a["label"] == "scan:critical" for a in scans)
+        words = _count(len(merged), "to check") if merged else ""
+        if notes:
+            words += (", " if words else "") + _count(len(notes), "note", "notes")
+        nothing = "Nothing critical" if critical_only else "Nothing found"
+        self.said[cycle, "Review"] = (words or nothing, False)
+
+        judges = [a for a in agents if a["label"] == "judge" or a["label"].startswith("verify:")]
+        self._judge(judges, merged)
+        ruled = {k: e for k, e in merged.items() if not e.get("folded")}
+        judged = bool(judges) and all(a.get("state") not in WORKING for a in judges)
+        moved_on = cycle < self.last or any(
+            a["phase"] in ("Fix", "Verdict", "Gate") for a in agents
+        )
+        kept = []
+        for key, entry in ruled.items():
+            finding = entry["finding"]
+            blocks = finding.get("severity") in self.blocking and (
+                finding.get("severity") == "critical" or cycle <= FULL_BAR_CYCLES
+            )
+            if entry.get("refuted"):
+                state = "rejected"
+            elif not (judged or moved_on or critical_only):
+                state = "open" if self.ended else "checking"
+            elif not blocks or finding.get("category") == "commit":
+                state = "later"
+            else:
+                state = "open"
+            held = self._add(cycle, key, finding, _unique(entry["by"]), state)
+            if state == "open":
+                kept.append(held)
+        for key, entry in notes.items():
+            if key not in self._keys:
+                self._add(cycle, key, entry["finding"], _unique(entry["by"]), "later")
+        if judged:
+            rejected = sum(1 for e in ruled.values() if e.get("refuted"))
+            parts = [(len(ruled) - rejected, "confirmed"), (rejected, "rejected")]
+            said = ", ".join(f"{n} {word}" for n, word in parts if n)
+            self.said[cycle, "Verify"] = (said or "Nothing to check", False)
+        self._fix(cycle, kept, agents, "fix:review:", moved_on)
+
+    def _judge(self, judges: list[dict], merged: dict[str, dict]) -> None:
+        """Notes on each merged finding what the judges made of it.
+
+        A judge names findings by their place in the list it was given, counted from 1. The one
+        judge gets them all, and `verify:<area>` those of that area's reviewers.
+        """
+        for judge in judges:
+            area = judge["label"].removeprefix("verify:")
+            items = [
+                entry
+                for entry in merged.values()
+                if judge["label"] == "judge"
+                or any(f"{label}:".startswith(f"scan:{area}:") for label in entry["from"])
+            ]
+            verdicts = {_number(v.get("index")): v for v in _dicts(judge["answer"].get("verdicts"))}
+            for index, entry in enumerate(items, 1):
+                verdict = verdicts.get(index, {})
+                root = _number(verdict.get("duplicateOf"))
+                if 0 < root < index:
+                    entry["folded"] = True
+                    items[root - 1]["by"] += entry["by"]
+                    continue
+                entry["refuted"] = bool(verdict.get("refuted"))
+                entry["finding"]["ruled"] = verdict.get("reason")
+                if verdict.get("severity"):
+                    entry["finding"]["severity"] = verdict["severity"]
+
+    def _bot(self, cycle: int, agents: list[dict]) -> None:
+        """Reads a run whose reviewer is a bot on GitHub."""
+        if not any(a["label"].startswith("bot:") for a in agents):
+            return
+        wait = next((a for a in reversed(agents) if a["label"].startswith("bot:wait:")), None)
+        if wait is not None:
+            count = len(_dicts(wait["answer"].get("items")))
+            said = _count(count, "to check") if count else "Nothing open"
+            self.said[cycle, "Review"] = (said, False)
+        judge = next((a for a in agents if a["label"].startswith("bot:judge:")), None)
+        if judge is None:
+            return
+        states = {"fix": "open", "reject": "rejected", "ask": "ask"}
+        kept, tally = [], dict.fromkeys(states, 0)
+        for item in _dicts(judge["answer"].get("items")):
+            verdict = item.get("verdict") if item.get("verdict") in states else "fix"
+            tally[verdict] += 1
+            state = states[verdict]
+            if state == "ask" and cycle < self.last:
+                state = "settled"
+            finding = {**item, "title": item.get("summary")}
+            held = self._add(cycle, f"bot|{item.get('key')}", finding, ["the review bot"], state)
+            if state == "open":
+                kept.append(held)
+        parts = [
+            (tally["fix"], "confirmed"),
+            (tally["reject"], "rejected"),
+            (tally["ask"], "for you"),
+        ]
+        said = ", ".join(f"{n} {word}" for n, word in parts if n)
+        self.said[cycle, "Verify"] = (said or "Nothing to check", False)
+        self._fix(cycle, kept, agents, "fix:review:", cycle < self.last)
+
+    def _verdict(self, cycle: int, agents: list[dict]) -> None:
+        verdict = next((a["answer"] for a in agents if a["label"].startswith("verdict:")), {})
+        if not verdict:
+            return
+        if verdict.get("verdict") == "READY":
+            self.said[cycle, "Verdict"] = ("Ready", False)
+            return
+        blockers = [b for b in _strings(verdict.get("blockers")) if b.strip()]
+        blockers = blockers or [str(verdict.get("summary") or "")]
+        self.said[cycle, "Verdict"] = (f"{len(blockers)} to fix first", True)
+        kept = []
+        for text in blockers:
+            key = f"verdict|{text[:120].lower()}"
+            kept.append(self._add(cycle, key, _blocker(text), ["the verdict"], "open"))
+        self._fix(cycle, kept, agents, "fix:verdict:", False)
+
+    def _gate(self, cycle: int, agents: list[dict]) -> None:
+        # A started gate reports `passed` too. Only a refused start is a result of its own.
+        gates = [
+            a["answer"]
+            for a in agents
+            if a["label"].startswith("gate:")
+            and isinstance(a["answer"].get("passed"), bool)
+            and not (a["label"].startswith("gate:start:") and a["answer"]["passed"])
+        ]
+        if gates:
+            gate = gates[-1]
+            if gate["passed"]:
+                self.said[cycle, "Gate"] = ("Passed", False)
+            else:
+                self.said[cycle, "Gate"] = (
+                    "Could not run" if gate.get("environment") else "Failed",
+                    True,
+                )
+            self._fix(cycle, [], agents, "fix:gate:", False)
+
+    def _fix(
+        self, cycle: int, kept: list[dict], agents: list[dict], label: str, moved_on: bool
+    ) -> None:
+        """Settles the findings `kept` handed to the fixer whose label starts with `label`.
+
+        `moved_on` says the run went past them, so without a fixer they were left for later.
+        """
+        fixer = next((a for a in agents if a["label"].startswith(label)), None)
+        if fixer is None:
+            for finding in kept if moved_on else ():
+                finding["state"] = "later"
+            return
+        answer = fixer["answer"]
+        if fixer.get("state") != "done" or not answer:
+            if not self.ended and fixer.get("state") != "error":
+                for finding in kept:
+                    finding["state"] = "fixing"
+            return
+        asks, skipped = _dicts(answer.get("needsInput")), _dicts(answer.get("skipped"))
+        fixed = []
+        for finding in kept:
+            ask = next((a for a in asks if _names(a, finding)), None)
+            skip = next((s for s in skipped if _names(s, finding)), None)
+            if ask is not None:
+                asks.remove(ask)
+                # The run stops to ask, so a later cycle means the question was answered.
+                finding["state"] = "settled" if cycle < self.last else "ask"
+                finding["ruled"] = _cut(ask.get("question"), TEXT_MAX)
+            elif skip is not None:
+                finding["state"] = "later"
+                finding["ruled"] = _cut(skip.get("reason"), TEXT_MAX)
+            else:
+                finding["state"] = "fixed"
+                fixed.append(finding)
+        for ask in asks:
+            # A fixer can ask about something no reviewer raised.
+            new = {**ask, "why": ask.get("question"), "ruled": ask.get("why")}
+            state = "settled" if cycle < self.last else "ask"
+            self._add(cycle, f"ask|{ask.get('title')}", new, ["the fix"], state)
+        shas = [m[0][:7] for m in map(_SHA.match, _strings(answer.get("commits"))) if m]
+        if len(shas) == len(fixed):
+            for finding, sha in zip(fixed, shas, strict=True):
+                finding["commit"] = sha
+        elif len(shas) == 1:
+            for finding in fixed:
+                finding["commit"] = shas[0]
+        done = len(fixed) or len(_strings(answer.get("addressed")))
+        waits = len(_dicts(answer.get("needsInput")))
+        parts = [f"{done} fixed" if done else "", f"{waits} for you" if waits else ""]
+        self.said[cycle, "Fix"] = (", ".join(p for p in parts if p) or "Nothing changed", False)
+
+
+def _names(entry: dict, finding: dict) -> bool:
+    """Whether a fixer's `entry` is about `finding`, which it names by place or title."""
+    text = f"{entry.get('title') or ''}\n{entry.get('finding') or ''}"
+    if finding["title"] and finding["title"].rstrip("…") in text:
+        return True
+    place = f"{finding['file']}:{finding['line']}"
+    return bool(finding["file"] and finding["line"]) and place in text

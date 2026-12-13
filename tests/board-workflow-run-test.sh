@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Guard how the board reads a workflow Claude runs in the background: the cycle each step of a
+# converge run belongs to, what each step came to, and where every finding stands, from the
+# reviewers that raised it through the judge, the fixer and the verdict.
+set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+probe() {
+  local what=$1 out
+  out=$(PYTHONPATH="$BOARD" python3 -c "$HARNESS$2" 2>&1 | tail -1)
+  if [ "$out" = "ok" ]; then pass "$what"; else fail "$what (got: $out)"; fi
+}
+
+HARNESS='
+import json, os, pathlib, tempfile
+from pullman.workflow_run import WorkflowRun
+
+PHASES = ["Review", "Verify", "Fix", "Verdict", "Gate"]
+PHASE_OF = {"triage": "Review", "scan": "Review", "judge": "Verify", "verify": "Verify", "fix": "Fix", "verdict": "Verdict", "gate": "Gate"}
+BOT = {"bot:wait": "Review", "bot:judge": "Verify"}
+
+def run(*agents, args=None, name="converge", phases=PHASES, status=None):
+    """Returns the event of a run whose agents are `(label, answer)`.
+
+    An answer of None is an agent still at work, and "lost" one that failed.
+    """
+    home = pathlib.Path(tempfile.mkdtemp(dir=os.environ["PULLMAN_TEST_HOME"]))
+    run = WorkflowRun("toolu_1", "t1", {"taskId": "w1", "runId": "wf_1", "workflowName": name, "transcriptDir": str(home)}, args, 100.0)
+    progress = [{"type": "workflow_phase", "index": i, "title": p} for i, p in enumerate(phases, 1)]
+    rows = []
+    for i, (label, answer) in enumerate(agents, 1):
+        phase = BOT.get(":".join(label.split(":")[:2])) or PHASE_OF.get(label.split(":")[0], phases[0])
+        state = "progress" if answer is None else "error" if answer == "lost" else "done"
+        model = "sonnet" if "sonnet" in label else "claude-haiku-5-5" if label == "triage" else "claude-opus-5-5"
+        agent = {"type": "workflow_agent", "index": i, "label": label, "phaseTitle": phase, "agentId": "a%d" % i, "model": model,
+                 "state": state, "startedAt": 100000 + i * 1000}
+        if state == "done":
+            agent["durationMs"] = 2000
+            rows.append({"type": "result", "agentId": "a%d" % i, "result": answer})
+        progress.append(agent)
+    (home / "journal.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    run.take(progress)
+    if status:
+        run.finish(status, 200.0)
+    return run.event()
+
+def finding(title, severity="warning", file="a.rs", line=7, category="correctness"):
+    return {"title": title, "severity": severity, "file": file, "line": line, "category": category, "triage": "clear-bug", "rationale": "Why " + title}
+
+def found(*findings):
+    return {"findings": list(findings)}
+
+def ruled(*verdicts):
+    return {"verdicts": [{"index": i, "refuted": False, "reason": "Seen.", **v} for i, v in enumerate(verdicts, 1)]}
+
+def fixed(*commits, skipped=(), asks=(), addressed=()):
+    return {"addressed": list(addressed), "skipped": list(skipped), "commits": list(commits), "needsInput": list(asks), "touchedFiles": []}
+
+READY = {"verdict": "READY", "summary": "Fine."}
+states = lambda e: {f["title"]: f["state"] for f in e["findings"]}
+results = lambda e: [(s["cycle"], s["phase"], s["result"]) for s in e["steps"]]
+
+def same(what, got, want):
+    if got != want:
+        raise SystemExit(what + " " + repr(got))
+'
+
+probe "a finding is checked, confirmed, fixed and tied to its commit as the run goes on" '
+start = [("triage", {"paired": True})]
+scans = [("scan:all:opus", found(finding("One"), finding("Note", "suggestion"))), ("scan:all:sonnet", found(finding("one"), finding("Two", file="b.rs")))]
+e = run(*start, ("scan:all:opus", scans[0][1]), ("scan:all:sonnet", None))
+same("while reviewing", (states(e), e["steps"][0]["models"], e["steps"][0]["agents"]), ({"One": "checking", "Note": "later"}, ["Opus", "Sonnet"], 2))
+e = run(*start, *scans, ("judge", None))
+same("while judging", states(e), {"One": "checking", "Two": "checking", "Note": "later"})
+same("raised by both", e["findings"][0]["by"], ["Opus", "Sonnet"])
+same("the review", results(e)[0], (1, "Review", "2 to check, 1 note"))
+judged = [*start, *scans, ("judge", ruled({}, {"refuted": True, "reason": "It is handled."}))]
+e = run(*judged, ("fix:review:1", None))
+same("while fixing", states(e), {"One": "fixing", "Two": "rejected", "Note": "later"})
+same("the ruling", e["findings"][1]["ruled"], "It is handled.")
+same("the check", results(e)[1], (1, "Verify", "1 confirmed, 1 rejected"))
+e = run(*judged, ("fix:review:1", fixed("abcdef1234 fix: one")), ("scan:all:opus", None))
+same("once fixed", (states(e)["One"], e["findings"][0]["commit"]), ("fixed", "abcdef1"))
+same("the next cycle", [(s["cycle"], s["phase"], s["state"]) for s in e["steps"]][-2:], [(1, "Fix", "done"), (2, "Review", "running")])
+e = run(*judged, ("fix:review:1", None), status="stopped")
+same("stopped", (states(e)["One"], e["steps"][-1]["state"]), ("open", "stopped"))
+e = run(*judged, ("fix:review:1", "lost"))
+same("a lost fixer", (states(e)["One"], e["steps"][-1]["state"]), ("open", "failed"))
+print("ok")'
+
+probe "a judge folds a duplicate into the finding it names, and regrades one below the bar" '
+many = ("scan:all:opus", found(finding("One"), finding("Same as one", file="b.rs"), finding("Small")))
+e = run(many, ("judge", ruled({}, {"duplicateOf": 1}, {"severity": "nitpick"})), ("fix:review:1", None))
+same("folded", states(e), {"One": "fixing", "Small": "later"})
+e = run(("scan:correctness:opus", found(finding("One"))), ("scan:security", found(finding("Two", file="b.rs"))),
+        ("verify:correctness", ruled({})), ("verify:security", ruled({"refuted": True})), ("fix:review:1", None))
+same("each area its own judge", states(e), {"One": "fixing", "Two": "rejected"})
+same("one cycle", {s["cycle"] for s in e["steps"]}, {1})
+print("ok")'
+
+probe "what the fixer skips is left for later, and what it asks waits for the person until the run goes on" '
+scan = ("scan:all:opus", found(finding("One"), finding("Two", line=9), finding("Three", line=11)))
+asks = [{"title": "Two", "finding": "[warning] a.rs:9", "question": "Which one?", "why": "Both work.", "options": []},
+        {"title": "Rename it?", "question": "Is the name right?", "why": "It is locked.", "options": []}]
+fixer = ("fix:review:1", fixed("abcdef1 fix: one", skipped=[{"title": "a.rs:11 Three", "reason": "Out of scope."}], asks=asks))
+e = run(scan, ("judge", ruled({}, {}, {})), fixer, status="completed")
+same("asked", states(e), {"One": "fixed", "Two": "ask", "Three": "later", "Rename it?": "ask"})
+same("the question", {f["title"]: f["ruled"] for f in e["findings"]}["Two"], "Which one?")
+same("the fix", results(e)[-1], (1, "Fix", "1 fixed, 2 for you"))
+e = run(scan, ("judge", ruled({}, {}, {})), fixer, ("scan:all:opus", None))
+same("answered", (states(e)["Two"], states(e)["Rename it?"]), ("settled", "settled"))
+print("ok")'
+
+probe "a verdict blocker becomes a finding, and later cycles fix only what is critical" '
+blocker = "[warning] src/a.rs:12 and src/b.rs:3 (`go`): the retry never ends. It loops."
+early = [("scan:all:opus", found()), ("verdict:1", {"verdict": "ADDRESS_FIRST", "summary": "One.", "blockers": [blocker]})]
+e = run(*early, ("fix:verdict:1", None))
+f = e["findings"][0]
+same("the blocker", (f["title"], f["file"], f["line"], f["severity"], f["by"], f["state"]),
+     ("The retry never ends", "src/a.rs", 12, "warning", ["the verdict"], "fixing"))
+same("the verdict", [(s["result"], s["hold"]) for s in e["steps"]][:2], [("Nothing found", False), ("1 to fix first", True)])
+late = [*early, ("fix:verdict:1", fixed("abcdef1 fix: end it")), ("scan:all:opus", found()), ("verdict:2", {"verdict": "ADDRESS_FIRST", "summary": "Two things.", "blockers": []}),
+        ("fix:verdict:2", fixed("1234567 fix: both")), ("scan:critical", found(finding("Late"), finding("Worst", "critical", line=1)))]
+e = run(*late, ("fix:review:3", None))
+same("the third cycle", (e["steps"][-1]["cycle"], states(e)), (3, {"The retry never ends": "fixed", "Two things": "fixed", "Late": "later", "Worst": "fixing"}))
+print("ok")'
+
+probe "a started gate is no result, and a failed or blocked one says so" '
+base = [("scan:all:opus", found()), ("verdict:1", READY)]
+gate = lambda *agents: run(*base, *agents)["steps"][-1]
+same("started", gate(("gate:start:1", {"passed": True}))["result"], "")
+same("passed", gate(("gate:start:1", {"passed": True}), ("gate:wait:ios+web:1", {"ending": "done", "halves": []}), ("gate:verdict:1", {"passed": True}))["result"], "Passed")
+same("failed", [gate(("gate:1", {"passed": False}))[k] for k in ("result", "hold")], ["Failed", True])
+same("blocked", gate(("gate:1:retry", {"passed": False, "environment": True}))["result"], "Could not run")
+print("ok")'
+
+probe "a run reviewed by a bot on GitHub shows what the bot raised" '
+items = [{"key": "thread:1", "verdict": "fix", "summary": "Fix this", "rationale": "Right.", "file": "a.rs", "line": 3},
+         {"key": "thread:2", "verdict": "reject", "summary": "Wrong", "rationale": "Handled."}]
+e = run(("bot:wait:1", {"state": "waiting", "items": [{}, {}]}), ("bot:judge:1", {"items": items}), ("fix:review:1", None), args={"reviewBot": {"login": "bot"}})
+same("the items", states(e), {"Fix this": "fixing", "Wrong": "rejected"})
+same("the steps", (results(e)[:2], e["bot"]), ([(1, "Review", "2 to check"), (1, "Verify", "1 confirmed, 1 rejected")], True))
+print("ok")'
+
+probe "the budget comes from the arguments, as an object or as JSON text, and another workflow shows its phases alone" '
+scan = ("scan:all:opus", None)
+same("by default", run(scan)["budget"], 5)
+same("given", run(scan, args={"cycleCap": 2, "approvedCycles": 3})["budget"], 5)
+same("as text", run(scan, args=json.dumps({"cycleCap": 7}))["budget"], 7)
+same("as nonsense", run(scan, args="nothing")["budget"], 5)
+e = run(("look", {"x": 1}), ("look again", None), name="survey", phases=["Look"])
+same("another workflow", ("findings" in e, "budget" in e, [(s["phase"], s["agents"], s["state"]) for s in e["steps"]]), (False, False, [("Look", 2, "running")]))
+print("ok")'
+
+finish
