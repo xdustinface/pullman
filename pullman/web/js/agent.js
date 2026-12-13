@@ -732,8 +732,9 @@ const agentAskOnce = r => (r.questions || []).length === 1 && !r.questions[0].mu
 
 // Quoted or bold words can end in a full stop mid-sentence, so after them only a capital or a
 // numbered item starts a new sentence. A full stop closing code, as in `ruff check .`, never ends one.
-// Nor does the one in "e.g.", "i.e.", "vs." or "cf.".
-const AGENT_SENTENCE_END = /(?<=[.!?])(?<!\b(?:[Ee]\.g|[Ii]\.e|vs|cf)\.)\s+(?=[A-Z`*"(])|(?<=[.!?]["')*]+)\s+(?=["'*`(]*[A-Z]|\(\d{1,2}\)\s)/;
+// Nor does the one in "e.g.", "i.e.", "vs." or "cf.". After a plain question mark, a sentence can
+// also start with a mention such as `#209`, a link or a digit.
+const AGENT_SENTENCE_END = /(?<=\?)\s+(?=[#[\d])|(?<=[.!?])(?<!\b(?:[Ee]\.g|[Ii]\.e|vs|cf)\.)\s+(?=[A-Z`*"(])|(?<=[.!?]["')*]+)\s+(?=["'*`(]*[A-Z]|\(\d{1,2}\)\s)/;
 
 // A numbered run inside a paragraph, as "Two picks: (1) This. (2) That."
 const AGENT_NUMBERED = /(?:^|(?<=[.:;!?]["')*`]*))\s*\((\d{1,2})\)\s+/;
