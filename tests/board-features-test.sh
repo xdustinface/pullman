@@ -581,13 +581,14 @@ const pr = STATE.pulls.find(p => p.number === 412);
 const drawn = (state, busy = []) => {
   pr.state = state; WF_BUSY = new Set(busy); renderPRView();
   const bar = [...el("pv-acts").innerHTML.matchAll(/id="(pv-[a-z]+)"/g)].map(m => m[1]);
-  return [...bar, "pv-act-review", "pv-act-fix", "pv-act-rebase", "pv-gate"].filter(i => !el(i).hidden)
+  return [...bar, "pv-act-review", "pv-act-fix", "pv-act-rebase", "pv-gate", "pv-merge"].filter(i => !el(i).hidden)
     .map(i => i.replace(/^pv-(act-)?/, "")).join(" ");
 };
 console.log("states", [drawn("OPEN"), drawn("MERGED"), drawn("CLOSED"), drawn("MERGED", ["412"]), drawn("OPEN")].join(" | "));
 const tabs = el("pv-tabs");
 console.log("tabs", tabs.hidden, (tabs.innerHTML.match(/data-pv-tab="[a-z]+"/g) || []).join(" "), PR_TAB,
-  el("pv-acts").innerHTML.includes('id="pv-merge"') && el("pv-acts").innerHTML.includes('id="pv-park"'), body.includes('id="pv-merge"'));
+  el("pv-acts").innerHTML.includes('id="pv-park"'), el("pv-acts").innerHTML.includes('id="pv-merge"'),
+  /<div class="rlogwrap term" data-pv-pane="session">\s*<header>(?:(?!<\/header>)[^])*id="pv-merge"/.test(body));
 showPRTab("checks");
 console.log("checks tab", PR_TAB, /All checks have passed|Some checks/.test(el("pv-checks-list").innerHTML), /\d+ of \d+ done/.test(el("pv-checks-list").innerHTML));
 PRVIEW = "work:rocket-work-1"; renderPRView();
@@ -608,10 +609,10 @@ JS
 	expect "pr pv-act-review pv-act-fix pv-act-converge pv-act-rebase pv-merge pv-gate pv-devrun pv-device" \
 		"with every feature on, the PR view draws every button and the device picker"
 	expect "custom true true" "a configured button is drawn after Rebase with its label, and says the command it types"
-	expect 'tabs false data-pv-tab="session" data-pv-tab="conversation" data-pv-tab="commits" data-pv-tab="checks" data-pv-tab="files" session true false' \
-		"a pull request opens on its Session tab, with Merge and Park in the bar rather than the session's toolbar"
-	expect "states merge park review fix rebase gate | dismiss park review | dismiss park review | park review | merge park review fix rebase gate" \
-		"a merged or closed pull request has no Merge, Fix, Rebase or gate button, and Remove takes Merge's place"
+	expect 'tabs false data-pv-tab="session" data-pv-tab="conversation" data-pv-tab="commits" data-pv-tab="checks" data-pv-tab="files" session true false true' \
+		"a pull request opens on its Session tab, with Merge in that tab's toolbar and Park in the bar"
+	expect "states park review fix rebase gate merge | dismiss park review | dismiss park review | park review | park review fix rebase gate merge" \
+		"a merged or closed pull request has no Merge, Fix, Rebase or gate button, and has Remove beside Park"
 	expect "checks tab checks true true" "the Checks tab lists the checks under a summary, grouped by workflow"
 	expect "work tabs true session true" "a work session has no tabs and no pull request actions in its bar"
 	expect 'past Hide earlier (1) data-past="review"' "and its replaced conversations get no Bring back, which no action could serve"
