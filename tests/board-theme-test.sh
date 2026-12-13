@@ -46,6 +46,10 @@ def block(marker):
 
 PALETTES = list(dict.fromkeys(re.findall(r'\[data-palette="(\w+)"\] \{', css)))
 pullman_day = dict(DECL.findall(block('[data-palette="pullman"] {')))
+pullman_washes = {
+    "day": dict(WASH.findall(block('[data-palette="pullman"] {'))),
+    "night": dict(WASH.findall(block('[data-theme="night"] [data-palette="pullman"] {'))),
+}
 
 
 def rgb(hex_colour):
@@ -67,6 +71,8 @@ def over(fg, ground, share):
 
 
 AA = 4.5
+# The least ink may differ from mut, so a title still leads the text around it.
+STEP = 1.6
 GROUNDS = ("bg", "canvas", "surf", "surf2", "surf3")
 TEXT = ("ink", "ink2", "mut", "faint", "accent", "ok", "warn", "bad", "merged", "idle")
 FILLS = (("accent-ink", "accent"), ("bad-ink", "bad"), ("warn-ink", "warn"))
@@ -79,8 +85,8 @@ def palette(name):
     # A token a palette leaves out falls back to Pullman's.
     day = {**pullman_day, **dict(DECL.findall(day_css))}
     night = {**day, **dict(DECL.findall(night_css))}
-    washes = {"day": dict(WASH.findall(day_css))}
-    washes["night"] = {**washes["day"], **dict(WASH.findall(night_css))}
+    washes = {"day": {**pullman_washes["day"], **dict(WASH.findall(day_css))}}
+    washes["night"] = {**pullman_washes["night"], **dict(WASH.findall(night_css))}
     return day, night, washes
 
 
@@ -102,6 +108,8 @@ for name in PALETTES:
         low, what = min(worst)
         ok = low >= AA
         print(("ok   " if ok else "FAIL ") + f"{name} {theme}: every text colour holds {AA}:1, the lowest {what} at {low:.2f}")
+        step = ratio(c["ink"], c["mut"])
+        print(("ok   " if step >= STEP else "FAIL ") + f"{name} {theme}: ink stands out from mut, {step:.2f}:1")
 PY
 )
 report "$OUT"
