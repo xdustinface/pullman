@@ -493,6 +493,8 @@ check_noise_seconds = 5.0
 # does a wake after an hour of silence, once it holds `fresh_when_idle_tokens`: by
 # then Claude has dropped its cache of the conversation, and resuming pays for all
 # of it again. A fresh conversation is replaced only once it has grown by half.
+# It works on the pull requests in the board's Coordinated column. A draft, a dormant
+# one or one without a worktree starts in WIP, and the operator moves cards between them.
 # It never merges unless `merge` is true. Then it merges what the board's merge
 # queue holds, one at a time in the order it worked out. The queue checks only
 # what `verdict` reads, so before each merge the coordinator also checks that no

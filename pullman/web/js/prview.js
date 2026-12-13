@@ -38,19 +38,20 @@ let WFLOW_SIG = "";
 let WF_BUSY = new Set();
 // Pull request numbers held at the top of their column, as strings.
 let PINS = new Set();
-/* Pins set here, held until the board's answer agrees, so an in-flight refresh
-   cannot flip the card back. Each entry lapses. */
 const PIN_PENDING = new Map();
-const PIN_PENDING_MS = 15000;
-function withPendingPins(fromBoard) {
-  const pins = new Set(fromBoard);
+const PENDING_MS = 15000;
+/* The pull requests the board lists, with the presses made here laid over them. A press in
+   `pending` is held until the board's answer agrees, so an in-flight refresh cannot flip the
+   card back. Each entry lapses. */
+function withPending(pending, fromBoard) {
+  const held = new Set(fromBoard);
   const now = Date.now();
-  for (const [pr, { want, at }] of PIN_PENDING) {
-    if (pins.has(pr) === want || now - at > PIN_PENDING_MS) { PIN_PENDING.delete(pr); continue; }
-    if (want) pins.add(pr);
-    else pins.delete(pr);
+  for (const [pr, { want, at }] of pending) {
+    if (held.has(pr) === want || now - at > PENDING_MS) { pending.delete(pr); continue; }
+    if (want) held.add(pr);
+    else held.delete(pr);
   }
-  return pins;
+  return held;
 }
 /* What a run can target per lane, and the target each lane last used.
    `DEVICE_ERRORS` says why a lane's list could not be read. */
@@ -288,7 +289,7 @@ async function refreshWorkflow(force) {
   WORK_WAITS = body.work_waits || {};
   WORK_CHOOSING = new Set(body.work_choosing || []);
   WF_BUSY = new Set((body.busy || []).map(String));
-  PINS = withPendingPins((body.pins || []).map(String));
+  PINS = withPending(PIN_PENDING, (body.pins || []).map(String));
   ACCOUNT_MOVE = body.account_move || null;
   ACCOUNT_WATCH = body.account_watch || null;
   // The deck first: where a card sits matters more than the header chip.
@@ -1764,6 +1765,7 @@ function renderPRView() {
       <span id="pv-heads"></span>`;
     // These act on the card rather than the session, so they stay in the bar on every tab.
     el("pv-acts").innerHTML = `
+      <button class="rbtn" id="pv-hand" data-pr-hand="${PRVIEW}" hidden></button>
       <button class="rbtn" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
         title="Remove this pull request from the board and end its sessions">Remove</button>
       <button class="rbtn" id="pv-park" data-pr-park="${PRVIEW}"
@@ -1913,6 +1915,13 @@ function renderPRView() {
     }
   }
   paintPRViewRun();
+  const handB = el("pv-hand");
+  if (handB) {
+    handB.hidden = !canHand(pr);
+    const { label, hint } = handWords({ number: PRVIEW });
+    handB.textContent = label;
+    handB.title = hint;
+  }
   const mergeB = el("pv-merge");
   if (mergeB) {
     mergeB.hidden = !!gone || !feature("merge");

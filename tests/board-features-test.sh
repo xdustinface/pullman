@@ -611,7 +611,7 @@ JS
 	expect "custom true true" "a configured button is drawn after Rebase with its label, and says the command it types"
 	expect 'tabs false data-pv-tab="session" data-pv-tab="conversation" data-pv-tab="commits" data-pv-tab="checks" data-pv-tab="files" session true false true' \
 		"a pull request opens on its Session tab, with Merge in that tab's toolbar and Park in the bar"
-	expect "states park review fix rebase gate merge | dismiss park review | dismiss park review | park review | park review fix rebase gate merge" \
+	expect "states hand park review fix rebase gate merge | dismiss park review | dismiss park review | park review | hand park review fix rebase gate merge" \
 		"a merged or closed pull request has no Merge, Fix, Rebase or gate button, and has Remove beside Park"
 	expect "checks tab checks true true" "the Checks tab lists the checks under a summary, grouped by workflow"
 	expect "work tabs true session true" "a work session has no tabs and no pull request actions in its bar"
@@ -1161,6 +1161,7 @@ if have node "the verdict cannot be drawn"; then
 	draw_verdict() {
 		page_js - --search "$1" 2>&1 <<'JS'
 STATE = makeFixture(false);
+STATE.features.coordinator = false;
 renderQueueColumns();
 const cards = id => [...el(id).innerHTML.matchAll(/prnum">#(\d+)<\/span>[\s\S]*?(?:<div class="st t-(\w+)">([\s\S]*?)<\/div>)?\s*(?:<div class="checks">[\s\S]*?)?<div class="foot"/g)]
   .map(m => `#${m[1]} ${m[2] || "-"} ${(m[3] || "").split(" · ").filter(w => !/behind|computing/.test(w)).join(" · ") || "-"}`);
@@ -1180,7 +1181,7 @@ JS
 	expect "review|#412 idle approved|#409 idle -|#403 idle -|#401 idle -|#415 idle -|#410 idle review required|#407 - -" \
 		"none: every pull request up for review waits in Review"
 	expect "active|#405 idle changes requested" "and one with changes requested stays in progress"
-	expect 'sum "" false Nothing verifies a pull request on this board: one up for review waits in Review, and a draft or one with changes requested stays in progress.' \
+	expect 'sum "" false Nothing verifies a pull request on this board: green means it is up for review, and a draft or one with changes requested is not.' \
 		"and the banner says nothing verifies one"
 	OUT=$(draw_verdict '?fixture=1')
 	expect "review|#412 ok gated|#409 ok gated|#403 ok gated" "artifacts: only gated pull requests wait in Review, as before"
@@ -1343,6 +1344,7 @@ if have node "the review list cannot be drawn"; then
 	draw_review() {
 		page_js - --search "$1" 2>&1 <<'JS'
 STATE = makeFixture(false);
+STATE.features.coordinator = false;
 const nums = id => [...el(id).innerHTML.matchAll(/prnum">#(\d+)</g)].map(m => m[1]).join(",") || "none";
 const show = tag => console.log(tag, el("review-toggle").hidden, JSON.stringify(el("review-toggle").textContent),
   String(el("buckets").classList).includes("reviewonly"), el("h-ready").textContent, el("stale-toggle").hidden, nums("b-ready"));
@@ -1495,6 +1497,7 @@ const ready = el("b-needs").innerHTML;
 console.log("land", ready.indexOf("Ready for you") > ready.indexOf("Stopped on you"), /prnum">#409</.test(ready),
   /prnum">#409</.test(el("b-ready").innerHTML), /can land/.test(el("b-ready").innerHTML));
 STATE.pulls.find(p => p.number === 409).base = "feat/web-invoice-export";
+STATE.features.coordinator = false;
 renderMergeQueue();
 console.log("stacked", /prnum">#409</.test(el("b-needs").innerHTML), /prnum">#409</.test(el("b-active").innerHTML));
 WFLOW = {}; WORK_WAITS = {}; WORK_CHOOSING = new Set();
@@ -1514,6 +1517,127 @@ JS
 	expect "land true true false false" "a pull request ready to merge joins Needs you after the blocked asks, and still counts as landable"
 	expect "stacked false true" "a stacked pull request reviewed and gated stays in In progress, since merging it lands in its parent's branch"
 	expect "empty true 0" "with nothing waiting the column says so"
+fi
+
+section "with a coordinator, the columns say who has each pull request"
+
+if have node "the Coordinated and WIP columns cannot be drawn"; then
+	draw_owners() {
+		page_js - --search '?fixture=1' 2>&1 <<'JS'
+STATE = makeFixture(false);
+WFLOW = STATE.workflow_api.workflow;
+const nums = id => [...el(id).innerHTML.matchAll(/prnum">#(\d+)</g)].map(m => m[1]).join(",") || "none";
+const card = (id, n) => el(id).innerHTML.split('<div class="card ').find(c => c.includes(`data-pr-open="${n}"`)) || "";
+const words = () => `${el("h-ready").textContent}/${el("h-active").textContent}`;
+const show = tag => console.log(tag, words(), nums("b-ready"), nums("b-active"), el("c-ready").textContent, el("c-active").textContent);
+renderPRView = () => {};
+renderMergeQueue();
+show("start");
+console.log("tint", card("b-ready", 412).startsWith("plain"), card("b-ready", 401).startsWith("plain"));
+console.log("button", card("b-ready", 412).includes('data-pr-hand="412"'), card("b-ready", 412).includes(">Take back</button>"),
+  card("b-ready", 412).includes('draggable="true"'));
+console.log("no worktree", card("b-active", 410).includes("data-pr-hand"), card("b-active", 410).includes("draggable"));
+console.log("needs", card("b-needs", 405).includes('data-pr-hand="405"'), card("b-needs", 405).includes("draggable"));
+let answer = true;
+const sent = [];
+poll = async () => {};
+let undo = null;
+toast = (text, fn) => { undo = fn; console.log("toast", text); };
+fetch = async (url, init) => { sent.push(`${url} ${init.body}`); return { ok: answer, status: answer ? 200 : 409, json: async () => ({ ok: answer }) }; };
+const at = name => ({ classList: { contains: c => c === name, add() {}, remove() {} } });
+const over = name => ({ closest: () => (name ? at(name) : null) });
+(async () => {
+  const pending = handPR(412, false);
+  show("pressed");
+  await pending;
+  STATE.coordinated = STATE.coordinated.filter(n => n !== 412);
+  renderMergeQueue();
+  console.log("wip", card("b-active", 412).includes(">Hand over</button>"), HAND_PENDING.size);
+  const takenBack = undo;
+  answer = false;
+  await handPR(412, true);
+  console.log("refused", nums("b-active").includes("412"));
+  console.log("sent", sent.join(" | "));
+  answer = true;
+  sent.length = 0;
+  await takenBack();
+  console.log("undone", nums("b-ready").includes("412"));
+  await undo();
+  console.log("undo sent", sent.join(" | "), nums("b-active").includes("412"));
+  DRAGGED = "412";
+  console.log("drop", dropColumn(over("ready")).want, dropColumn(over("active")), dropColumn(over(null)));
+  el("b-ready").innerHTML = "held";
+  renderMergeQueue();
+  console.log("held", el("b-ready").innerHTML === "held");
+  endDrag();
+  console.log("released", DRAGGED, el("b-ready").innerHTML !== "held");
+  STATE.coordinated = [];
+  HAND_PENDING.clear();
+  STATE.pulls.find(p => p.bucket === "stale").worktree = "/w";
+  STATE.coordinated = [STATE.pulls.find(p => p.bucket === "stale").number];
+  renderMergeQueue();
+  show("revived");
+  const old = STATE.pulls.find(p => p.bucket === "stale");
+  const where = () => ["b-ready", "b-active", "b-stale"].filter(id => nums(id).split(",").includes(String(old.number))).join(",");
+  old.handed = true;
+  const takingBack = handPR(old.number, false);
+  console.log("stale pressed", where());
+  await takingBack;
+  STATE.coordinated = [];
+  renderMergeQueue();
+  console.log("stale taken back", where());
+  old.handed = null;
+  renderMergeQueue();
+  console.log("stale untouched", where());
+  await handPR(old.number, true);
+  await undo();
+  renderMergeQueue();
+  console.log("stale undone", where());
+  const everyPull = STATE.pulls;
+  STATE.pulls = [{ ...everyPull.find(p => p.number === 401), base: "feat/web-invoice-export" }];
+  STATE.coordinated = [401];
+  renderMergeQueue();
+  console.log("stacked", nums("b-ready"), el("b-active").innerHTML);
+  toggleStacked();
+  console.log("stacked away", nums("b-ready"), el("b-active").innerHTML);
+  toggleStacked();
+  STATE.pulls = everyPull;
+  STATE.review_pulls = [STATE.pulls.find(p => p.number === 412)];
+  toggleReview();
+  console.log("reviewing", card("b-ready", 412).includes('data-pr-hand="412"'), card("b-ready", 412).includes("draggable"));
+  toggleReview();
+  STATE.features.coordinator = false;
+  renderMergeQueue();
+  console.log("off", words(), el("b-ready").innerHTML.includes("data-pr-hand"), el("b-ready").innerHTML.includes("draggable"));
+})();
+JS
+	}
+	OUT=$(draw_owners)
+	expect "start Coordinated/WIP 412,409,403,401,415 410 5 1" "what the coordinator works on is in Coordinated, ready ones first, and the rest is in WIP"
+	expect "tint false true" "only one that passed is tinted green"
+	expect "button true true true" "its card can be taken back by button or by dragging"
+	expect "no worktree false false" "one with no worktree cannot be handed over, since the coordinator would have nowhere to work"
+	expect "needs true false" "a card under Needs you has the button only, since it stays there whoever has it"
+	expect "pressed Coordinated/WIP 409,403,401,415 412,410 4 2" "a press moves the card before the board has answered"
+	expect "toast #412 is back in WIP, and the coordinator leaves it alone" "and says what it did once the board took it"
+	expect "wip true 0" "in WIP the card offers to hand it over"
+	expect "refused true" "a press the board refuses puts the card back"
+	expect 'sent /api/pr/hand {"pr":"412","handed":false} | /api/pr/hand {"pr":"412","handed":true}' "each press sends the choice itself, never a flip"
+	expect "undone true" "Undo puts the card back"
+	expect 'undo sent /api/pr/hand {"pr":"412","handed":null} | /api/pr/hand {"pr":"412","handed":false} true' "with the choice from before the press, where null is none, and undoing that takes it back again"
+	expect "drop true null null" "a drop counts only over the other of the two columns"
+	expect "held true" "the queue is not redrawn under a drag, which would end it"
+	expect "released null true" "and is once the drag ends"
+	expect "revived Coordinated/WIP 356 412,409,403,401,415,410 1 6" "a stale pull request the coordinator has is drawn in Coordinated, not in Stale"
+	expect "stale pressed b-active" "taking a stale one back moves it to WIP at once, since the Stale column may be hidden"
+	expect "stale taken back b-active" "and it stays there once the board agrees"
+	expect "stale untouched b-stale" "one the operator never moved is in Stale"
+	expect "toast #356 is back where it was, and the coordinator leaves it alone" "undoing a first hand over does not claim the card went to WIP"
+	expect "stale undone b-stale" "and puts a stale one back in Stale"
+	expect 'stacked 401 <div class="empty">nothing in progress</div>' "WIP does not call a stacked pull request hidden while Coordinated draws it"
+	expect 'stacked away none <div class="empty">1 stacked, hidden</div>' "and does once the stacked ones are hidden"
+	expect "reviewing true false" "a card in the review list has the button only, since a drop inside that list would hand it over"
+	expect "off Review/In progress false false" "without a coordinator the columns are Review and In progress, and nothing can be handed over"
 fi
 
 section "the machine folds into one line in the band"

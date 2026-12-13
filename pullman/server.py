@@ -706,6 +706,20 @@ class BoardHandler(BaseHTTPRequestHandler):
         workflow.set_pinned(number, bool(payload.get("pinned")))
         self._json(HTTPStatus.OK, {"ok": True, "pinned": workflow.pinned(number)})
 
+    def _hand(self, payload: dict) -> None:
+        """Hands a pull request to the coordinator, takes it back, or with null drops the choice."""
+        number = pr_number(payload.get("pr"))
+        handed = payload.get("handed")
+        if "handed" not in payload or not isinstance(handed, bool | None):
+            raise ActionError("`handed` must be true, false or null")
+        workflow.set_handed(number, handed)
+        # Before the reply, because the page polls as soon as it has one.
+        self.server.board.forget_snapshot()
+        # A take back holds the coordinator off, so one that was not written must not pass as done.
+        if workflow.handed(number) is not handed:
+            raise ActionError("the choice could not be saved", HTTPStatus.INTERNAL_SERVER_ERROR)
+        self._json(HTTPStatus.OK, {"ok": True, "handed": handed})
+
     def _dismiss(self, payload: dict) -> None:
         """Removes a merged or closed pull request's card by ending its sessions.
 
@@ -1700,6 +1714,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/run/stop": _stop_run,
         "/api/pr/dismiss": _dismiss,
         "/api/pr/pin": _pin,
+        "/api/pr/hand": _hand,
         "/api/pr/restore": _restore_pr,
         "/api/pr/park": _park,
         "/api/pr/self-review": _self_review,

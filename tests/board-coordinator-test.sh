@@ -82,7 +82,9 @@ def pull(n, **kw):
     return base
 def line(**kw):
     return coordinator.classify(pull(1, **kw), "dev", now)
-print("draft", line(draft=True))
+print("draft", line(draft=True), line(draft=True, handed=False))
+print("handed", line(draft=True, handed=True), "|", line(updated_ts=now - 8 * 86400, handed=True), "|", line(worktree=None, handed=True))
+print("taken", line(handed=False), line(handed=False, pr_run={"running": True}))
 print("closed", line(state="MERGED"))
 print("no-worktree", line(worktree=None))
 print("dormant", line(updated_ts=now - 8 * 86400))
@@ -122,7 +124,9 @@ print("unbriefed", [text for text in every if not any(name in text for name in n
 print("stale", [name for name in named if not any(name in text for text in every)])
 PY
 )
-expect "draft None" "a draft is out of scope"
+expect "draft None None" "a draft is out of scope"
+expect "handed #1 @abcdef123 not converged yet | #1 @abcdef123 not converged yet | None" "one handed over is worked on though it is a draft or dormant, but never without a worktree"
+expect "taken None None" "and one taken back is left alone, even mid-converge"
 expect "closed None" "and so is a pull request that left the open set"
 expect "no-worktree None" "and one with no worktree to work in"
 expect "dormant None" "and one that has not moved in a week"
@@ -142,7 +146,7 @@ expect "behind True" "falling further behind dev changes nothing, so a merge to 
 expect "pushed True" "a push is a change"
 expect "progress True" "but a running converge's phases and fix commits are not"
 expect "passive True True False False" "running or waiting on a red dev asks nothing, a conflict or a merge-ready does"
-expect "changes ['#4 d', '#2 B', '#1 left scope: merged, closed, drafted or dormant']" "only what moved is told, and what left is named"
+expect "changes ['#4 d', '#2 B', '#1 left scope: merged, closed, taken back, drafted or dormant']" "only what moved is told, and what left is named"
 expect "unbriefed []" "the brief says what to do about every line the board can send"
 expect "stale []" "and names no line the board never sends"
 
@@ -175,7 +179,8 @@ def pull(n, **kw):
     return base
 pulls = [pull(1, pr_run={"verdict": "READY"}, hold="no checks ran"), pull(2, hold="it conflicts with the trunk"),
          pull(3, pr_run={"verdict": "READY"}), pull(4, draft=True, pr_run={"verdict": "READY"}, hold="it is a draft"),
-         pull(5, worktree=None), pull(6, updated_ts=now - 8 * 86400), pull(7, draft=True), pull(8, state="MERGED")]
+         pull(5, worktree=None), pull(6, updated_ts=now - 8 * 86400), pull(7, draft=True), pull(8, state="MERGED"),
+         pull(9, handed=False, pr_run={"verdict": "READY"}, hold="no checks ran")]
 lines = coordinator.digest(pulls, "dev", now)
 print("alone", sorted(lines), coordinator.left_alone(pulls, now))
 print("held", coordinator.held_back(pulls, lines))
@@ -190,7 +195,7 @@ expect "conflict it conflicts with the trunk" "a conflict holds it"
 expect "unknown GitHub has not said whether it merges cleanly" "and so does GitHub not knowing yet"
 expect "review a review is still required None" "a required review holds it under a GitHub verdict, never under artifacts"
 expect "behind it is too far behind the trunk for its gate to count None" "and trunk distance only under artifacts"
-expect "alone ['1', '2', '3'] {'draft': 2, 'no worktree': 1, 'dormant': 1}" "open pull requests out of scope are counted by reason, a closed one never"
+expect "alone ['1', '2', '3'] {'draft': 2, 'no worktree': 1, 'dormant': 1, 'taken back': 1}" "open pull requests out of scope are counted by reason, a closed one never"
 expect "held [{'pr': 1, 'why': 'no checks ran'}]" "only an in-scope pull request found READY is named as unable to merge"
 
 JS="$WORK/coord-line.js"
@@ -206,6 +211,65 @@ PAGEJS
 OUT=$(page_js "$JS" 2>&1)
 expect "plain Coordinator · 1 ready | 3 in scope." "the button says how many pull requests the coordinator has in scope"
 expect "busy Coordinator · 1 ready · 3 cannot merge | Reviewed but cannot merge: #144, #146. No checks ran. / Reviewed but cannot merge: #150. A review is still required. / 17 in scope. Left alone: 8 in draft, 6 dormant, 6 without a worktree." "and names what cannot merge with each reason once, and what it leaves alone"
+
+echo "== handing one over, and taking it back =="
+OUT=$(py <<'PY'
+import pathlib, sys, time, types
+from pullman import config, server, snapshot, state, workflow
+from pullman.actions.common import ActionError
+from pullman.model import Worktree
+work = pathlib.Path(sys.argv[1])
+state.adopt(work / "state-hand")
+board = snapshot.Board(config.load(str(work / "board.toml")))
+raw = lambda n, draft: {"number": n, "title": "t", "url": "u", "headRefName": f"b{n}", "headRefOid": f"{n:040d}",
+                        "baseRefName": "dev", "isDraft": draft, "mergeable": "MERGEABLE",
+                        "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+entry = types.SimpleNamespace(value={"pulls": [raw(1, False), raw(2, True), raw(3, False)]}, error=None, ts=time.time(), stale=False, loading=False)
+trees = [Worktree(path=f"/w/{n}", name=str(n), head=f"{n:040d}", branch=f"b{n}") for n in (1, 2)]
+github = board._github_panel
+board._github_panel = lambda _entry, _trees, now: github(entry, trees, now)
+sent = []
+handler = types.SimpleNamespace(
+    server=types.SimpleNamespace(board=board), _json=lambda status, body: sent.append(body)
+)
+hand = lambda **payload: server.BoardHandler._hand(handler, payload)
+# The memo outlives the test, so each choice shows only because the route drops it.
+snapshot.SNAPSHOT_MEMO_SECONDS = 3600
+def held():
+    return board.snapshot()["coordinated"]
+print("default", held())
+hand(pr="2", handed=True)
+hand(pr="1", handed=False)
+print("moved", held(), sent)
+hand(pr="2", handed=None)
+hand(pr="1", handed=None)
+print("dropped", held(), workflow.handed("1"), workflow.handed("2"))
+workflow.directory().chmod(0o500)
+try:
+    hand(pr="1", handed=False)
+    print("unwritten taken")
+except ActionError as exc:
+    print("unwritten", exc.status, exc)
+workflow.directory().chmod(0o700)
+(workflow.directory() / "pr-1.json").write_text("[]")
+board.forget_snapshot()
+print("unreadable", held())
+for bad in ({"pr": "1"}, {"pr": "1", "handed": "no"}, {"pr": "x", "handed": True}):
+    try:
+        hand(**bad)
+        print("taken")
+    except ActionError as exc:
+        print("refused", bad.get("handed", "missing"), exc)
+board.close()
+PY
+)
+expect "default [1]" "a pull request up for review with a worktree starts with the coordinator, a draft does not"
+expect "moved [2] [{'ok': True, 'handed': True}, {'ok': True, 'handed': False}]" "the operator's choice beats both defaults, and the next poll shows it"
+expect "dropped [1] None None" "a null drops the choice, so the defaults hold again"
+expect "unwritten 500 the choice could not be saved" "a take back that was not written is reported, never taken as done"
+expect "unreadable []" "one whose record cannot be read is left alone, since the operator may have taken it back"
+expect 'refused missing `handed` must be true, false or null' "a missing choice is refused, so it never drops the stored one"
+expect 'refused no `handed` must be true, false or null' "a choice that is none of these is refused"
 
 echo "== the session =="
 config $'[coordinator]\nenabled = true\nevery_minutes = 10\nheartbeat_minutes = 120'

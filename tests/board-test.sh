@@ -3500,10 +3500,10 @@ const eq = (want, got, what) => {
   eq(true, PINS.has("7034") && drawn === 1, "the card is pinned and redrawn before the board has answered");
   await pending;
   eq(1, refreshed, "and the board's own answer is asked for at once rather than at the next spaced-out refresh");
-  PINS = withPendingPins([]);
+  PINS = withPending(PIN_PENDING, []);
   eq(true, PINS.has("7034"), "a refresh carrying the set from before the press does not unpin it");
-  PINS = withPendingPins(["7034"]);
-  PINS = withPendingPins([]);
+  PINS = withPending(PIN_PENDING, ["7034"]);
+  PINS = withPending(PIN_PENDING, []);
   eq(false, PINS.has("7034"), "once the board has agreed, its answer is the truth again");
   answer = { ok: false, status: 500 };
   await pinPR(6999);

@@ -196,6 +196,29 @@ def set_pinned(pr: str, value: bool) -> None:
     _store(pr, record)
 
 
+def handed(pr: str) -> bool | None:
+    """Whether the operator handed this pull request to the coordinator or took it back.
+
+    None when they chose neither. An unreadable record counts as taken back, so the
+    coordinator never works on one the operator may have kept.
+    """
+    try:
+        choice = _load(pr).get("handed")
+    except UnreadableState:
+        return False
+    return choice if isinstance(choice, bool) else None
+
+
+def set_handed(pr: str, value: bool | None) -> None:
+    """Hands a pull request to the coordinator, takes it back, or with None drops the choice."""
+    record = _load(pr)
+    if value is None:
+        record.pop("handed", None)
+    else:
+        record["handed"] = value
+    _store(pr, record)
+
+
 def record_review(pr: str, verdict: str, sha: str, text: str | None = None) -> None:
     record = _load(pr)
     record["review"] = {"verdict": verdict, "sha": sha, "at": time.time()}

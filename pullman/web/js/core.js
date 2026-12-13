@@ -312,7 +312,7 @@ function verdictCaveat() {
       ? `Green here means the required GitHub checks (${required.join(", ")}) passed on the head commit.`
       : "Green here means every GitHub check passed on the head commit. A pull request with no checks is never green.";
   }
-  return "Nothing verifies a pull request on this board: one up for review waits in Review, and a draft or one with changes requested stays in progress.";
+  return "Nothing verifies a pull request on this board: green means it is up for review, and a draft or one with changes requested is not.";
 }
 
 /* Redraws the freshness chips and the band, leaving the deck alone. */

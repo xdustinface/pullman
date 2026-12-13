@@ -427,24 +427,49 @@ async function pinPR(number) {
     renderMergeQueue();
     renderPRView();
   };
+  if (await switchPR("/api/pr/pin", { pr, pinned: want }, apply, want)) refreshWorkflow(true);
+}
+
+/* Hands a pull request to the coordinator, or takes it back. `choice` is what the board
+   stores. Undo passes the one from before the press, where null means none was made. */
+async function handPR(number, want, choice = want) {
+  const pr = String(number);
+  const pull = (STATE.pulls || []).find(p => String(p.number) === pr);
+  const before = pull?.handed ?? null;
+  const apply = value => {
+    HAND_PENDING.set(pr, { want: value, choice: value === want ? choice : before, at: Date.now() });
+    renderMergeQueue();
+    renderPRView();
+  };
+  if (!await switchPR("/api/pr/hand", { pr, handed: choice }, apply, want)) return;
+  // A press before the next poll, such as Undo, reads this as its own `before`.
+  if (pull) pull.handed = choice;
+  // Undoing a first hand over returns the card to its default column, which can be Stale.
+  const place = choice === null ? "where it was" : "in WIP";
+  toast(want ? `#${pr} is with the coordinator, which picks it up on its next pass` : `#${pr} is back ${place}, and the coordinator leaves it alone`,
+    () => handPR(pr, !want, before));
+  ETAG = null;
+  poll();
+}
+
+/* Draws a pull request's switch with `apply` at once, then asks the board, and puts it back
+   when the board refuses. Returns whether the board took it. */
+async function switchPR(route, payload, apply, want) {
   apply(want);
+  let refused = "the board did not answer";
   try {
-    const res = await fetch("/api/pr/pin", {
+    const res = await fetch(route, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pr, pinned: want }),
+      body: JSON.stringify(payload),
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok || !body.ok) {
-      apply(!want);
-      toast(body.error || `that did not work (${res.status})`, null, true);
-      return;
-    }
-    refreshWorkflow(true);
-  } catch {
-    apply(!want);
-    toast("the board did not answer", null, true);
-  }
+    if (res.ok && body.ok) return true;
+    refused = body.error || `that did not work (${res.status})`;
+  } catch {}
+  apply(!want);
+  toast(refused, null, true);
+  return false;
 }
 
 // Drop the cached merge-queue read so the next poll goes to GitHub. The new answer

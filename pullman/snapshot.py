@@ -491,6 +491,11 @@ class Board:
                 "pins": [str(p.number) for p in pulls if workflow.pinned(str(p.number))],
                 "todos": self._todos_view(),
                 "coordinator": self._coordinator_view(),
+                "coordinated": [
+                    p.number
+                    for p in pulls
+                    if self.cfg.coordinator and not coordinator.out_of_scope(jsonable(p), now)
+                ],
                 # Counts only: the queued prompts are fetched when the drawer opens.
                 "backlog_counts": self._backlog_counts(),
                 # In the snapshot so undoing a misclicked Remove needs no round trip.
@@ -912,6 +917,7 @@ class Board:
                 local_head={"sha": local} if local else None,
                 remote_head={"sha": pull.head_sha} if pull.head_sha else None,
                 hold=ready_hold(pull, self.cfg),
+                handed=workflow.handed(str(pull.number)),
             )
             pulls.append(pull)
         pulls = describe_heads(pulls, self.cfg.repo_root)

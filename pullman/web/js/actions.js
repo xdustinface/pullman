@@ -199,6 +199,12 @@ document.addEventListener("click", ev => {
     pinPR(pin.dataset.prPin);
     return;
   }
+  const hand = ev.target.closest("[data-pr-hand]");
+  if (hand) {
+    ev.stopPropagation();
+    handPR(hand.dataset.prHand, !coordinatedPRs().has(hand.dataset.prHand));
+    return;
+  }
   const ready = ev.target.closest("[data-pr-ready]");
   if (ready) {
     ev.stopPropagation();

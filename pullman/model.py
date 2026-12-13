@@ -187,6 +187,8 @@ class PullRequest:
     bucket: str = "active"
     # Why the pull request is outside the merge queue, or None when it can be merged.
     hold: str | None = None
+    # The operator's choice to hand it to the coordinator or take it back, or None for neither.
+    handed: bool | None = None
     checks: str = "none"
     checks_detail: str | None = None
     # The names of the checks that failed, when `checks` is `failed`.
