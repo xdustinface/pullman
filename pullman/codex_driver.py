@@ -84,6 +84,8 @@ TURN_ENDS = {"completed": "completed", "interrupted": "interrupted", "failed": "
 THREAD_GONE = ("thread not loaded", "no rollout found")
 # The `subAgentActivity` kinds that end a subagent. `interacted` means it was messaged again.
 AGENT_ENDS = ("completed", "interrupted")
+# The collab tools that message a subagent already started.
+AGENT_MESSAGES = ("sendInput", "sendMessage", "followupTask")
 TOOL_ENDS = {"completed": "completed", "failed": "failed", "declined": "declined"}
 WAITING = ("waiting_approval", "waiting_input")
 # The `CollabAgentStatus` values of a subagent that has not stopped. Every other one in the
@@ -264,6 +266,15 @@ def _spawned(item: dict) -> list[str]:
     if item.get("type") == "subAgentActivity" and item.get("kind") == "started":
         return [item["agentThreadId"]] if item.get("agentThreadId") else []
     if item.get("type") == "collabAgentToolCall" and item.get("tool") == "spawnAgent":
+        return [str(t) for t in item.get("receiverThreadIds") or ()]
+    return []
+
+
+def _messaged(item: dict) -> list[str]:
+    """Returns the subagent threads an item messages again, which can set a finished one to work."""
+    if item.get("type") == "subAgentActivity" and item.get("kind") == "interacted":
+        return [item["agentThreadId"]] if item.get("agentThreadId") else []
+    if item.get("type") == "collabAgentToolCall" and item.get("tool") in AGENT_MESSAGES:
         return [str(t) for t in item.get("receiverThreadIds") or ()]
     return []
 
@@ -1076,6 +1087,11 @@ class CodexDriver(Emitter):
             if alive and item.get("tool") == "spawnAgent" and fields["status"] == "completed":
                 fields["background"] = True
             self._emit("tool.end", turn=turn, item=item.get("id"), **fields, **extra)
+        # After the states above, which can still be those from before the message.
+        for child in _messaged(item):
+            if child in self._children:
+                call, spawned_in = self._children[child]
+                self._remember(child, spawned_in, {**item, "id": call})
 
     def _logged(self) -> tuple[set, set]:
         """Returns the ids of the turns the log saw end and of the items it holds finished."""

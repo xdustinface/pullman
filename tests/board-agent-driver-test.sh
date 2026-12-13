@@ -63,12 +63,16 @@ def left_by_a_board(session):
     log.append(session, "turn.end", {"turn": T1, "status": "completed"})
     log.append(session, "state", {"state": "idle"})
 
-def spawn_and_leave(session):
-    """Leaves `session` as a board that went away holds it: a turn ended while its subagent runs on."""
+def spawn_and_leave(session, story=None):
+    """Leaves `session` as a board that went away holds it: a turn ended while its subagent runs on.
+
+    The lines of `story` stand in for the ones that start the subagent.
+    """
     lines = (SCRIPTS / "subagent.ndjson").read_text().splitlines()
     started = max(i for i, line in enumerate(lines) if '"'"'"kind":"started"'"'"' in line)
     script = home / "spawn-and-leave.ndjson"
-    script.write_text("\n".join(lines[: started + 1] + lines[-2:]) + "\n")
+    begun = lines[: started + 1] if story is None else lines[: started - 1] + story
+    script.write_text("\n".join(begun + lines[-2:]) + "\n")
     driver = CodexDriver(session, **argvs(script))
     driver.open(pathlib.Path("/work/rocket"))
     driver.send("Spawn one subagent.")
@@ -1173,6 +1177,32 @@ while agent_driver.load_meta(session)["subagents"] and time.time() < end:
 if agent_driver.load_meta(session)["subagents"] != {}:
     raise SystemExit("a subagent that ended again is still recorded: " + repr(agent_driver.load_meta(session)))
 driver.stop()
+# A subagent messaged after its call ended is on a step when the board goes away, whichever way Codex names it.
+MAIN = "0b9e6a52-9001-7001-8a00-000000000001"
+
+def told(method, thread, item):
+    return json.dumps({"dir": "in", "msg": {"method": method, "params": {"item": item, "threadId": thread, "turnId": "t"}}})
+
+def collab(item, tool, status):
+    return {"type": "collabAgentToolCall", "id": item, "tool": tool, "status": "completed", "receiverThreadIds": [CH1], "agentsStates": {CH1: {"status": status}}}
+
+activity = [dict(nudge, id=item, kind=kind) for item, kind in kinds[:3]]
+# The state a message call carries can be the one from before the message.
+calls = [collab(CALL, "spawnAgent", "pendingInit"), collab("call_wait", "wait", "completed"), collab("call_send", "sendInput", "completed")]
+script.write_text("\n".join(lines[:listed] + again(40) + lines[resumed : resumed + 2] + again(41) + lines[limits : limits + 2] + [json.dumps(live)]) + "\n")
+for session, story in (("rocket-pr-23", activity), ("rocket-pr-24", calls)):
+    seen = spawn_and_leave(session, [told("item/completed", MAIN, item) for item in story] + [told("item/started", CH1, dict(step, status="inProgress"))])
+    recorded = agent_driver.load_meta(session)["subagents"]
+    if list(recorded) != [CH1] or recorded[CH1]["item"]["id"] != CALL:
+        raise SystemExit(session + " recorded " + repr(recorded))
+    driver = CodexDriver.reattach(session, **argvs(script))
+    wait_for(driver, "the end of the step", lambda e: e["type"] == "tool.end" and e["item"] == STEP)
+    if [p["threadId"] for p in asked("thread/resume")] != [MAIN, CH1]:
+        raise SystemExit(session + " resumed " + repr(asked("thread/resume")))
+    logged = [(e["type"], e["item"], e.get("parent"), e.get("status"), bool(e.get("backfill"))) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
+    if logged != [("tool.end", STEP, CALL, "completed", False)]:
+        raise SystemExit(session + " logged " + repr(logged))
+    driver.stop()
 print("ok")'
 
 probe "a restarted board ends the steps a subagent was on when it finished meanwhile, whichever of its turns held them" '
