@@ -645,14 +645,15 @@ class ClaudeSession(Emitter):
         if kind == "rate_limit_event":
             self._on_rate_limit(message.get("rate_limit_info") or {})
             return
+        parent = message.get("parent_tool_use_id")
         # A turn Claude started for a background task has no prompt to replay, and its first
         # other message is where it is known that none is coming. A replayed prompt means the
         # person started the turn, so a notice from before it started none and is dropped.
+        # A background subagent can speak before the prompt, so its messages do not count.
         if kind == "user" and message.get("isReplay"):
             self._woke = [notice for notice in self._woke if notice[2]]
-        elif kind in ("stream_event", "assistant", "result", "user"):
+        elif not parent and kind in ("stream_event", "assistant", "result", "user"):
             self._wake()
-        parent = message.get("parent_tool_use_id")
         if parent:
             # Of a subagent's own traffic only its tool calls are shown, inside the call that
             # started it. Its answer arrives as that call's result.

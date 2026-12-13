@@ -637,8 +637,10 @@ probe "a background task notice from before the turn the person starts stays out
 steps = [json.loads(line) for line in (CLAUDE / "wake.ndjson").read_text().splitlines()]
 prompt = {**steps[4], "msg": {**steps[4]["msg"], "uuid": "u-2", "message": {"role": "user", "content": "Thanks."}}}
 late = {**steps[13], "msg": {**steps[13]["msg"], "uuid": "n-2", "summary": "Agent \"scan\" completed"}}
+# A subagent still at work in the background can speak before the prompt is replayed.
+busy = {**steps[4], "msg": {"type": "assistant", "parent_tool_use_id": "toolu_scan", "message": {"id": "msg_scan", "role": "assistant", "content": [{"type": "text", "text": "Scanning."}]}}}
 script = home / "quiet-wake.ndjson"
-script.write_text("".join(json.dumps(s) + "\n" for s in steps[:15] + [steps[2], steps[15], late, prompt, steps[16], steps[17]]))
+script.write_text("".join(json.dumps(s) + "\n" for s in steps[:15] + [steps[2], steps[15], busy, late, prompt, steps[16], steps[17]]))
 claude = fake("wake")
 claude["claude"][2] = str(script)
 driver = ClaudeDriver("rocket-cl-13", **claude)
