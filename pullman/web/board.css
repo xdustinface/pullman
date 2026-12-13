@@ -327,35 +327,29 @@
 }
 
 [data-theme="night"][data-palette="nord"], [data-theme="night"] [data-palette="nord"] {
-  --bg:         #2e3440;
-  --canvas:     #292e39;
-  --surf:       #353c4a;
-  --surf2:      #3b4252;
-  --surf3:      #434c5e;
+  --bg:         #242933;
+  --canvas:     #1f232c;
+  --surf:       #2a2f3a;
+  --surf2:      #2e3440;
+  --surf3:      #373e4c;
   --ink:        #eceff4;
   --ink2:       #d8dee9;
-  --mut:        #bcc4d2;
-  --faint:      #b4bdcc;
-  --line:       #434c5e;
+  --mut:        #afb9c9;
+  --faint:      #a1abbc;
+  --line:       #3b4252;
   --line2:      #4c566a;
-  --accent:     #95c8d4;
+  --accent:     #88c0d0;
   --accent-ink: #2e3440;
-  --ok:         #b0c89b;
+  --ok:         #a3be8c;
   --warn:       #ebcb8b;
   --warn-ink:   #2e3440;
-  --bad:        #efb2b8;
+  --bad:        #f3a7ad;
   --bad-ink:    #2e3440;
-  --merged:     #d8c0d5;
-  --idle:       #bcc4d2;
-  --term-bg:    #2a2f3a;
+  --merged:     #c59ebe;
+  --idle:       #aab4c5;
+  --term-bg:    #262b35;
   --term-fg:    #d8dee9;
-  --term-sel:   #4c566a;
-  /* Nord's night surfaces are lighter than most, so thinner washes keep the tones at AA. */
-  --ok-wash:     color-mix(in srgb, var(--ok) 9%, transparent);
-  --warn-wash:   color-mix(in srgb, var(--warn) 9%, transparent);
-  --bad-wash:    color-mix(in srgb, var(--bad) 9%, transparent);
-  --idle-wash:   color-mix(in srgb, var(--idle) 9%, transparent);
-  --accent-wash: color-mix(in srgb, var(--accent) 9%, transparent);
+  --term-sel:   #434c5e;
 }
 
 /* Colour-blind safe, from Okabe-Ito and Primer's colour-blind themes. */
@@ -819,6 +813,8 @@ button { font: inherit; color: inherit; }
 /* A bare glyph: the card around it is already the click target. */
 .pinbtn { background: none; border: 0; padding: 0 5px 0 0; cursor: pointer; font-size: 11px;
   opacity: 0.28; filter: grayscale(1); line-height: 1; }
+/* The grey emoji is dark, so night lightens it. */
+[data-theme="night"] .pinbtn:not(.on, :hover) { filter: grayscale(1) brightness(2.6); }
 .pinbtn:hover { opacity: 0.75; filter: none; }
 .pinbtn.on { opacity: 1; filter: none; }
 .readybtn { background: none; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px;
@@ -1597,6 +1593,9 @@ div.agworkh:hover { background: none; }
 .prbranch .prname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* The head commit never truncates, so a long branch name gives way to it. */
 .prbranch .prsha { flex: none; color: var(--faint); }
+/* In many palettes `--faint` misses AA on a status wash, so tinted cards and lanes use `--mut`. */
+.bucket.ready .card :is(.prsha, .basechip:not(.stacked), .copybtn:not(:hover)),
+.lane:is(.dead, .wedged, .human) :is(.br, .bud, .t-faint) { color: var(--mut); }
 .bucket.stale .card .prbranch { font-size: 9.5px; color: var(--faint); }
 .card .st { margin-top: 6px; font-family: var(--mono); font-size: 11px; font-weight: 600; }
 .bucket.stale .card .st { font-size: 10px; font-weight: 400; color: var(--mut); }
