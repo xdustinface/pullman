@@ -53,9 +53,11 @@ const hostile = mdInline(`${GH}/a/b/pull/7?x="onmouseover=alert(1) <img src=x> #
 check("a quote in a URL ends it, and markup stays text", /"onmouseover|<img/.test(hostile), false);
 check("a link's own class is kept",
   markRefs(extLink(`${GH}/a/b/issues/2`, `class="pvlink"`, "#2")).startsWith(`<a class="ghref short pvlink" href=`), true);
-const github = markRefs(`<a href="${GH}/acme/rocket/pull/7" target="_blank" rel="noopener noreferrer" data-mention="7">#7</a> <pre><code>#7</code></pre>`);
-check("HTML from elsewhere is marked the same, once",
-  [seen(github), github.match(/data-mention/g).length], ["[open|rocket#7|acme/rocket#7|opens here] <pre><code>#7</code></pre>", 1]);
+const github = pvBody({ html: `<p>Don&#x27;t merge <a href="${GH}/acme/rocket/pull/7" target="_blank" rel="noopener noreferrer" data-mention="7">#7</a> `
+  + `before #70</p><pre><code>#7</code></pre>` });
+check("text GitHub rendered gets the icon on its links, once, and nothing else in it changes",
+  [seen(github), github.match(/data-mention/g).length],
+  [`<div class="md gh"><p>Don&#x27;t merge [open|rocket#7|acme/rocket#7|opens here] before #70</p><pre><code>#7</code></pre></div>`, 1]);
 
 STATE.project.repo = null;
 check("with no repo, a bare number is text and a full one still links",

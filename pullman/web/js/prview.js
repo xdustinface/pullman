@@ -998,7 +998,7 @@ const pvSha = (sha, pr) => extLink(sha && pr && pr.url ? `${pr.url.replace(/\/pu
 
 // Text as GitHub rendered it, made safe by the server. The sample data and text that is
 // not on GitHub yet hold markdown instead.
-const pvBody = c => `<div class="md gh"${c.id ? ` data-body="${esc(c.id)}"` : ""}>${c.html == null ? prMarkdown(c.body) : c.html}</div>`;
+const pvBody = c => `<div class="md gh"${c.id ? ` data-body="${esc(c.id)}"` : ""}>${c.html == null ? prMarkdown(c.body) : markLinks(c.html)}</div>`;
 const pvSaid = c => !!(c.html || c.body);
 
 /* The comments the Conversation tab's pill counts: plain comments, review bodies

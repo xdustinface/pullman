@@ -108,6 +108,10 @@ function markLink(link) {
   return `<a class="ghref${/\s/.test(text) ? "" : " short"}${cls ? ` ${cls}` : ""}"${kept}${refAttrs(ref, rest)}>${refIcon(refState(refKey(ref)))}${text}</a>`;
 }
 
+/* Marks the mentions in HTML that GitHub rendered. GitHub has linked each one already, so the
+   text between its links stays as it is. */
+const markLinks = html => html.replace(/<a\b[^>]*>[\s\S]*?<\/a>/g, link => markLink(link));
+
 /* Links every mention in `html`, as GitHub does: outside code, and a word of its own. `html`
    must be built from `esc`-ed text, so that every `<…>` in it is a tag. */
 function markRefs(html) {
