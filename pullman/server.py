@@ -255,6 +255,23 @@ class BoardServer(ThreadingHTTPServer):
         super().server_close()
 
 
+def tick_task(provider, number: str, payload: dict) -> dict:
+    """Ticks or clears the task box `payload` names through `provider`. Returns the new text."""
+    index, checked = payload.get("index"), payload.get("checked")
+    if type(index) is not int or index < 0 or type(checked) is not bool:
+        raise ActionError("a task needs its index and whether it is checked")
+    if provider is None:
+        raise ActionError("this board reads no GitHub repository", 409)
+    node_id, digest = str(payload.get("id") or ""), str(payload.get("digest") or "")
+    try:
+        text = provider.set_task(number, node_id, index, checked, digest)
+    except RuntimeError as exc:
+        raise ActionError(f"GitHub did not change the task: {exc}", 502) from exc
+    if text is None:
+        raise ActionError("the text changed on GitHub since it was drawn, so try again", 409)
+    return text
+
+
 class BoardHandler(BaseHTTPRequestHandler):
     server_version = "pullman"
     sys_version = ""
@@ -837,20 +854,7 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     def _pr_task(self, payload: dict) -> None:
         """Ticks or clears one task box of a pull request's text on GitHub, and returns the text."""
-        number = pr_number(payload.get("pr"))
-        index, checked = payload.get("index"), payload.get("checked")
-        if type(index) is not int or index < 0 or type(checked) is not bool:
-            raise ActionError("a task needs its index and whether it is checked")
-        board = self.server.board
-        if board.github is None:
-            raise ActionError("this board reads no GitHub repository", 409)
-        node_id, digest = str(payload.get("id") or ""), str(payload.get("digest") or "")
-        try:
-            text = board.github.set_task(number, node_id, index, checked, digest)
-        except RuntimeError as exc:
-            raise ActionError(f"GitHub did not change the task: {exc}", 502) from exc
-        if text is None:
-            raise ActionError("the text changed on GitHub since it was drawn, so try again", 409)
+        text = tick_task(self.server.board.github, pr_number(payload.get("pr")), payload)
         self._json(HTTPStatus.OK, {"ok": True, "text": text})
 
     def _pr_rerun(self, payload: dict) -> None:
