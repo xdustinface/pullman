@@ -60,6 +60,84 @@ query($q: String!, $first: Int!, $after: String) {
   }
 }
 """
+# A conversation is read again after this long even when the head has not moved,
+# since comments arrive without a push.
+CONVERSATION_TTL_SECONDS = 30
+# The diff lines shown above a review thread, ending at its line.
+EXCERPT_LINES = 4
+_ACTOR = "{ __typename login }"
+_REVIEWER = (
+    "{ __typename ... on User { login } ... on Bot { login } "
+    "... on Mannequin { login } ... on Team { name } }"
+)
+# One pull request's reviews, review threads and timeline, for the Conversation tab.
+CONVERSATION_QUERY = f"""
+query($owner: String!, $name: String!, $number: Int!) {{
+  repository(owner: $owner, name: $name) {{
+    pullRequest(number: $number) {{
+      author {_ACTOR}
+      createdAt
+      labels(first: 20) {{ nodes {{ name }} }}
+      reviewRequests(first: 20) {{ nodes {{ requestedReviewer {_REVIEWER} }} }}
+      reviews(first: 100) {{ nodes {{ id author {_ACTOR} state body submittedAt }} }}
+      reviewThreads(first: 100) {{
+        nodes {{
+          id isResolved isOutdated path line originalLine diffSide
+          comments(first: 100) {{
+            nodes {{ author {_ACTOR} body createdAt diffHunk pullRequestReview {{ id }} }}
+          }}
+        }}
+      }}
+      timelineItems(first: 200, itemTypes: [PULL_REQUEST_COMMIT, ISSUE_COMMENT,
+          PULL_REQUEST_REVIEW, REVIEW_REQUESTED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT,
+          MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, READY_FOR_REVIEW_EVENT,
+          CONVERT_TO_DRAFT_EVENT]) {{
+        nodes {{
+          __typename
+          ... on PullRequestCommit {{
+            commit {{
+              oid messageHeadline committedDate
+              author {{ name user {{ login }} }}
+              statusCheckRollup {{ state }}
+            }}
+          }}
+          ... on IssueComment {{ author {_ACTOR} body createdAt }}
+          ... on PullRequestReview {{ id author {_ACTOR} state body submittedAt }}
+          ... on ReviewRequestedEvent {{
+            actor {_ACTOR} createdAt requestedReviewer {_REVIEWER}
+          }}
+          ... on HeadRefForcePushedEvent {{
+            actor {_ACTOR} createdAt beforeCommit {{ oid }} afterCommit {{ oid }}
+          }}
+          ... on MergedEvent {{ actor {_ACTOR} createdAt commit {{ oid }} }}
+          ... on ClosedEvent {{ actor {_ACTOR} createdAt }}
+          ... on ReopenedEvent {{ actor {_ACTOR} createdAt }}
+          ... on ReadyForReviewEvent {{ actor {_ACTOR} createdAt }}
+          ... on ConvertToDraftEvent {{ actor {_ACTOR} createdAt }}
+        }}
+      }}
+    }}
+  }}
+}}
+"""
+# The timeline kind of each event that carries only who and when.
+PLAIN_EVENTS = {
+    "ClosedEvent": "closed",
+    "ReopenedEvent": "reopened",
+    "ReadyForReviewEvent": "ready",
+    "ConvertToDraftEvent": "draft",
+}
+# A commit's check rollup in the page's check words.
+ROLLUP_STATES = {
+    "SUCCESS": "passed",
+    "FAILURE": "failed",
+    "ERROR": "failed",
+    "PENDING": "running",
+    "EXPECTED": "pending",
+}
+# The review states that say where a reviewer stands. A later comment keeps it.
+STANDING = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
+HUNK_HEAD = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
 def balance_search(issues: list[dict], pulls: list[dict]) -> list[dict]:
@@ -84,6 +162,8 @@ class GitHubPRProvider:
         self.cfg = cfg
         self._lookups: dict[str, dict] = {}
         self._details: dict[str, dict] = {}
+        # Each pull request's conversation as (head, read at, conversation).
+        self._conversations: dict[str, tuple[str, float, dict]] = {}
         self._searches: dict[str, tuple[float, list | dict]] = {}
         # The login `gh` posts as, so the board acts only on the viewer's own pull requests.
         self.viewer: str | None = None
@@ -446,6 +526,27 @@ class GitHubPRProvider:
         self._details[number] = out
         return out
 
+    def conversation(self, number: str, head: str = "") -> dict | None:
+        """Returns one pull request's reviewers, labels and timeline, or None on failure.
+
+        Cached per pull request and `head`, and for CONVERSATION_TTL_SECONDS at most.
+        A failure caches nothing, so the next read retries.
+        """
+        now = dt.datetime.now(dt.UTC).timestamp()
+        hit = self._conversations.get(number)
+        if hit is not None and hit[0] == head and now - hit[1] < CONVERSATION_TTL_SECONDS:
+            return hit[2]
+        owner, _, name = self.cfg.repo.partition("/")
+        argv = ["gh", "api", "graphql", "-f", f"query={CONVERSATION_QUERY}"]
+        argv += ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
+        try:
+            pull = json.loads(run(argv, timeout=30))["data"]["repository"]["pullRequest"]
+            out = to_conversation(pull)
+        except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError):
+            return None
+        self._conversations[number] = (head, now, out)
+        return out
+
 
 def parse_ts(value: object) -> float | None:
     if not isinstance(value, str) or not value:
@@ -454,6 +555,198 @@ def parse_ts(value: object) -> float | None:
         return dt.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
     except ValueError:
         return None
+
+
+def _nodes(connection: object) -> list[dict]:
+    """Returns a GraphQL connection's nodes that are objects, or none."""
+    found = (connection or {}).get("nodes") if isinstance(connection, dict) else None
+    return [n for n in found or [] if isinstance(n, dict)]
+
+
+def _who(node: object) -> dict:
+    """Returns an actor as its login and whether it is a bot. A deleted account is `ghost`."""
+    node = node if isinstance(node, dict) else {}
+    login = node.get("login") or node.get("name") or "ghost"
+    return {"author": str(login), "bot": node.get("__typename") == "Bot"}
+
+
+def hunk_excerpt(hunk: object, count: int = EXCERPT_LINES) -> list[dict]:
+    """Returns the last `count` lines of a diff hunk, each with its old and new line number.
+
+    GitHub ends a review comment's hunk at the commented line.
+    """
+    lines = str(hunk or "").split("\n")
+    head = HUNK_HEAD.match(lines[0])
+    if not head:
+        return []
+    old, new = int(head[1]), int(head[2])
+    rows = []
+    for text in lines[1:]:
+        mark = text[:1]
+        if mark == "\\":
+            continue
+        if mark == "+":
+            rows.append({"kind": "add", "old": None, "new": new, "text": text[1:]})
+            new += 1
+        elif mark == "-":
+            rows.append({"kind": "del", "old": old, "new": None, "text": text[1:]})
+            old += 1
+        else:
+            rows.append({"kind": "ctx", "old": old, "new": new, "text": text[1:]})
+            old += 1
+            new += 1
+    return rows[-count:]
+
+
+def timeline_entry(node: dict) -> dict | None:
+    """Returns one timeline item as the page draws it, or None for one it does not."""
+    kind = node.get("__typename")
+    if kind == "PullRequestCommit":
+        commit = node.get("commit") or {}
+        who = commit.get("author") or {}
+        rollup = (commit.get("statusCheckRollup") or {}).get("state")
+        return {
+            "kind": "commit",
+            "sha": commit.get("oid") or "",
+            "subject": commit.get("messageHeadline") or "",
+            "author": (who.get("user") or {}).get("login") or who.get("name") or "",
+            "checks": ROLLUP_STATES.get(rollup),
+            "at": parse_ts(commit.get("committedDate")),
+        }
+    if kind == "IssueComment":
+        return {
+            "kind": "comment",
+            **_who(node.get("author")),
+            "body": node.get("body") or "",
+            "at": parse_ts(node.get("createdAt")),
+        }
+    if kind == "PullRequestReview":
+        # A pending review is the viewer's own draft, which nobody else sees yet.
+        if node.get("state") == "PENDING":
+            return None
+        return {
+            "kind": "review",
+            "id": node.get("id") or "",
+            **_who(node.get("author")),
+            "state": node.get("state") or "COMMENTED",
+            "body": node.get("body") or "",
+            "at": parse_ts(node.get("submittedAt")),
+        }
+    at = parse_ts(node.get("createdAt"))
+    if kind == "ReviewRequestedEvent":
+        who = _who(node.get("requestedReviewer"))
+        return {
+            "kind": "review_requested",
+            **_who(node.get("actor")),
+            "who": who["author"],
+            "at": at,
+        }
+    if kind == "HeadRefForcePushedEvent":
+        return {
+            "kind": "force_pushed",
+            **_who(node.get("actor")),
+            "before": (node.get("beforeCommit") or {}).get("oid") or "",
+            "after": (node.get("afterCommit") or {}).get("oid") or "",
+            "at": at,
+        }
+    if kind == "MergedEvent":
+        return {
+            "kind": "merged",
+            **_who(node.get("actor")),
+            "commit": (node.get("commit") or {}).get("oid") or "",
+            "at": at,
+        }
+    if kind in PLAIN_EVENTS:
+        return {"kind": PLAIN_EVENTS[kind], **_who(node.get("actor")), "at": at}
+    return None
+
+
+def review_thread(node: dict) -> dict | None:
+    """Returns a review thread with its excerpt and comments, or None when it has none."""
+    raw = _nodes(node.get("comments"))
+    if not raw:
+        return None
+    comments = [
+        {**_who(c.get("author")), "body": c.get("body") or "", "at": parse_ts(c.get("createdAt"))}
+        for c in raw
+    ]
+    return {
+        "kind": "thread",
+        "id": node.get("id") or "",
+        "review": (raw[0].get("pullRequestReview") or {}).get("id") or "",
+        "path": node.get("path") or "",
+        "line": node.get("line") or node.get("originalLine"),
+        "side": node.get("diffSide") or "RIGHT",
+        "resolved": bool(node.get("isResolved")),
+        "outdated": bool(node.get("isOutdated")),
+        "excerpt": hunk_excerpt(raw[0].get("diffHunk")),
+        "comments": comments,
+        "at": comments[0]["at"],
+    }
+
+
+def place_thread(timeline: list[dict], thread: dict) -> None:
+    """Inserts `thread` after its review and that review's earlier threads, as GitHub shows it.
+
+    A thread whose review is not in the timeline goes where its first comment's time puts it.
+    """
+    reviews = (i for i, e in enumerate(timeline) if e["kind"] == "review")
+    at = next((i for i in reviews if timeline[i]["id"] == thread["review"]), None)
+    if at is not None:
+        at += 1
+        while (
+            at < len(timeline)
+            and timeline[at]["kind"] == "thread"
+            and timeline[at]["review"] == thread["review"]
+            and (timeline[at]["at"] or 0) <= (thread["at"] or 0)
+        ):
+            at += 1
+    else:
+        when = thread["at"] or 0
+        at = next((i for i, e in enumerate(timeline) if (e["at"] or 0) > when), len(timeline))
+    timeline.insert(at, thread)
+
+
+def reviewers(pull: dict, author: str) -> list[dict]:
+    """Returns who reviewed or is asked to, each with the state the sidebar shows.
+
+    A reviewer's latest approval, change request or dismissal stands over a later comment.
+    A pending request wins, since GitHub asks the reviewer again. The author is left out.
+    """
+    out: dict[str, dict] = {}
+    for review in _nodes(pull.get("reviews")):
+        who, state = _who(review.get("author")), review.get("state")
+        if who["author"] == author or state == "PENDING":
+            continue
+        held = out.get(who["author"])
+        if held is None or state in STANDING or held["state"] not in STANDING:
+            out[who["author"]] = {**who, "state": state}
+    for ask in _nodes(pull.get("reviewRequests")):
+        who = _who(ask.get("requestedReviewer"))
+        if who["author"] != "ghost":
+            out[who["author"]] = {**who, "state": "REQUESTED"}
+    return list(out.values())
+
+
+def to_conversation(pull: dict) -> dict:
+    """Returns a pull request's GraphQL answer as the Conversation tab draws it.
+
+    The timeline runs oldest first, with each review thread under the review that opened it.
+    """
+    author = _who(pull["author"])
+    timeline = [e for e in map(timeline_entry, _nodes(pull.get("timelineItems"))) if e]
+    # A merge closes the pull request too, and GitHub shows only the merge.
+    merged = {e["at"] for e in timeline if e["kind"] == "merged"}
+    timeline = [e for e in timeline if not (e["kind"] == "closed" and e["at"] in merged)]
+    for thread in filter(None, map(review_thread, _nodes(pull.get("reviewThreads")))):
+        place_thread(timeline, thread)
+    return {
+        **author,
+        "created": parse_ts(pull.get("createdAt")),
+        "labels": [n["name"] for n in _nodes(pull.get("labels")) if n.get("name")],
+        "reviewers": reviewers(pull, author["author"]),
+        "timeline": timeline,
+    }
 
 
 def check_name(check: dict) -> str:

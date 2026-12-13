@@ -861,7 +861,8 @@ function openMention(ev) {
 }
 
 function prMarkdown(src) {
-  const lines = String(src || "").split("\n");
+  // GitHub hides HTML comments, which bots use to mark their own posts.
+  const lines = String(src || "").replace(/<!--[\s\S]*?-->/g, "").split("\n");
   const inline = mdInline;
   const out = [];
   let list = false, fence = false, buf = [];
@@ -936,7 +937,9 @@ function showPRTab(tab) {
 /* The tab row's selection and counts, redrawn on every poll. */
 function renderPRTabs(pr) {
   const list = (pr && pr.check_list) || [];
+  const conv = (PR_CONV.get(String(PRVIEW)) || {}).data;
   const counts = {
+    conversation: conv ? String(convCount(conv)) : "",
     commits: PR_COMMIT_COUNT == null ? "" : String(PR_COMMIT_COUNT),
     checks: list.length ? `${list.filter(checkDone).length}/${list.length}` : "",
   };
@@ -960,8 +963,180 @@ function diffBlocks(pr) {
   return `<span class="pvblocks" aria-hidden="true">${"<i class=\"a\"></i>".repeat(a)}${"<i class=\"d\"></i>".repeat(5 - a)}</span>`;
 }
 
-/* The Conversation tab: the description as the first card, with the linked issues,
-   labels and stack beside it. The stack is drawn on every visit, since merging a
+// Each pull request's conversation as last read: the head it was read at, when,
+// and the answer or why it failed. Read again when the head moves, and at most
+// once a minute while the Conversation tab is open.
+const PR_CONV = new Map();
+const PR_CONV_EVERY_MS = 60000;
+// Resolved threads the reader unfolded, by thread id.
+const PR_CONV_OPEN = new Set();
+
+const PV_GLYPH = {
+  commit: '<circle cx="8" cy="8" r="2.6"/><path d="M1 8h4.4M10.6 8H15"/>',
+  file: '<path d="M3.25 1.75h6.5l3 3v9.5h-9.5z"/><path d="M9.5 1.75V5h3.25"/>',
+  changes: '<path d="M3.25 1.75h6.5l3 3v9.5h-9.5z"/><path d="M8 5.5v4M6 7.5h4M6 11.75h4"/>',
+  comment: '<path d="M2.25 3.25c0-.55.45-1 1-1h9.5c.55 0 1 .45 1 1v6.5c0 .55-.45 1-1 1H7l-3 2.75V10.75h-.75c-.55 0-1-.45-1-1z"/>',
+  eye: '<path d="M1.25 8S3.75 3.25 8 3.25 14.75 8 14.75 8 12.25 12.75 8 12.75 1.25 8 1.25 8z"/><circle cx="8" cy="8" r="2"/>',
+  check: '<path d="M3 8.5l3 3 7-7"/>',
+  issue: '<circle cx="8" cy="8" r="6.25"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/>',
+  push: '<path d="M8 14V3M4.5 6.5 8 3l3.5 3.5"/>',
+  merged: '<circle cx="4.5" cy="3.5" r="1.75"/><circle cx="4.5" cy="12.5" r="1.75"/><circle cx="11.5" cy="8.5" r="1.75"/><path d="M4.5 5.25v5.5M4.5 5.5c0 2.25 2 3 5.25 3"/>',
+  closed: '<circle cx="8" cy="8" r="6.25"/><path d="M5.75 5.75l4.5 4.5M10.25 5.75l-4.5 4.5"/>',
+  draft: '<path d="M3 13l1-3.5L11 2.5l2.5 2.5L6.5 12z"/>',
+  waiting: '<circle cx="8" cy="8" r="3" fill="currentColor"/>',
+};
+const PV_REVIEW = {
+  APPROVED: { word: "approved these changes", chip: ["ok", "Approved"], badge: ["ok", "check"] },
+  CHANGES_REQUESTED: { word: "requested changes", chip: ["bad", "Changes requested"], badge: ["bad", "changes"] },
+  COMMENTED: { word: "reviewed", chip: ["", "Commented"], badge: ["", "eye"] },
+  DISMISSED: { word: "reviewed", chip: ["", "Dismissed"], badge: ["", "eye"] },
+};
+// Where a reviewer stands, as the side column's icon: tone, glyph and its title.
+const PV_STANDING = {
+  APPROVED: ["ok", "check", "Approved"],
+  CHANGES_REQUESTED: ["bad", "changes", "Requested changes"],
+  COMMENTED: ["faint", "comment", "Left comments"],
+  DISMISSED: ["faint", "comment", "Review dismissed"],
+  REQUESTED: ["warn", "waiting", "Awaiting review"],
+};
+
+const pvAvatar = (who, bot, cls = "") => `<span class="pvav${cls ? " " + cls : ""}${bot ? " bot" : ""}" title="${esc(who)}">${
+  esc(String(who || "?")[0].toUpperCase())}</span>`;
+const pvBot = bot => (bot ? `<span class="pvbot">bot</span>` : "");
+const pvAgo = at => (at == null ? "" : `<span class="pvage">${ageSpan(at, "", true)} ago</span>`);
+const pvWho = e => `<b>${esc(e.author)}</b>${pvBot(e.bot)}`;
+const pvSha = (sha, pr) => extLink(sha && pr && pr.url ? `${pr.url}/commits/${sha}` : "", `class="pvsha mono"`, esc(String(sha || "").slice(0, 7)));
+
+/* The comments the Conversation tab's pill counts: plain comments, review bodies
+   and every comment in a thread. */
+function convCount(conv) {
+  let n = 0;
+  for (const e of conv.timeline || []) {
+    if (e.kind === "comment") n += 1;
+    else if (e.kind === "review") n += e.body ? 1 : 0;
+    else if (e.kind === "thread") n += (e.comments || []).length;
+  }
+  return n;
+}
+
+/* Reads the conversation when the head moved, or when the tab is open and the
+   last read is a minute old. Never on every render. */
+async function refreshConversation(number, pr) {
+  const head = (pr && pr.head_sha) || "";
+  const held = PR_CONV.get(number);
+  if (held && held.busy) return;
+  const old = held && PR_TAB === "conversation" && Date.now() - held.at >= PR_CONV_EVERY_MS;
+  if (held && held.head === head && !old) return;
+  const entry = { head, at: Date.now(), busy: true, data: held ? held.data : null, error: null };
+  PR_CONV.set(number, entry);
+  try {
+    if (FIXTURE) {
+      entry.data = ((FIXTURE_STATE && FIXTURE_STATE.pr_conversation) || {})[number]
+        || { author: (pr && pr.author) || "", bot: false, reviewers: [], timeline: [] };
+    } else {
+      const res = await fetch(`/api/pr-conversation?number=${encodeURIComponent(number)}`);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `status ${res.status}`);
+      entry.data = body;
+    }
+  } catch (err) {
+    entry.error = `The reviews and timeline could not be read: ${String(err.message || err)}.`;
+  }
+  entry.busy = false;
+  entry.at = Date.now();
+  if (String(PRVIEW) !== number) return;
+  drawConversation(number);
+  renderPRTabs(prByNumber(number));
+}
+
+function pvCard(e, head, body, cls = "") {
+  return `<div class="pvit">${pvAvatar(e.author, e.bot)}<div class="pvcard${cls}">
+    <div class="pvcard-h">${head}</div><div class="pvcard-b"><div class="md">${body}</div></div></div></div>`;
+}
+
+const pvEvent = (glyph, html, tone = "") =>
+  `<div class="pvev"><span class="pvbadge${tone ? " " + tone : ""}">${pvIcon(PV_GLYPH[glyph])}</span><div class="pvev-t">${html}</div></div>`;
+
+/* The diff lines a thread sits on, its own line last, as GitHub shows them above the comments. */
+function pvExcerpt(rows) {
+  if (!rows || !rows.length) return "";
+  const mark = { add: "+", del: "-" };
+  return `<table class="pvexcerpt"><colgroup><col class="n"><col class="n"><col></colgroup><tbody>${rows.map((r, i) =>
+    `<tr class="${esc(r.kind)}${i === rows.length - 1 ? " anchor" : ""}"><td class="pvn">${r.old == null ? "" : esc(r.old)}</td>`
+    + `<td class="pvn">${r.new == null ? "" : esc(r.new)}</td><td class="pvc"><span class="pvmk">${mark[r.kind] || ""}</span>${esc(r.text)}</td></tr>`).join("")
+  }</tbody></table>`;
+}
+
+function pvThread(t) {
+  const open = !t.resolved || PR_CONV_OPEN.has(t.id);
+  const first = t.comments[0];
+  const people = [...new Set(t.comments.map(c => c.author))].join(", ");
+  const head = `<div class="pvth-path">${pvIcon(PV_GLYPH.file)}<span class="mono" title="${esc(t.path)}">${esc(t.path)}</span>`
+    + `${t.outdated ? `<span class="chip warn">Outdated</span>` : ""}${t.resolved ? `<span class="chip">Resolved</span>` : ""}<span class="sp"></span>`
+    + (t.resolved ? `<span class="pvth-who">${t.comments.length} ${t.comments.length === 1 ? "comment" : "comments"} from ${esc(people)}</span>`
+      + `<button class="pvlink" data-pv-fold="${esc(t.id)}">${open ? "Hide" : "Show"} conversation</button>` : "") + `</div>`;
+  const list = open ? pvExcerpt(t.excerpt) + `<div class="pvth-list">${t.comments.map(c => `<div class="pvcm">${pvAvatar(c.author, c.bot, "sm")}
+    <div class="pvcm-b"><div class="pvcm-h">${pvWho(c)}${pvAgo(c.at)}</div><div class="md">${prMarkdown(c.body)}</div></div></div>`).join("")}</div>` : "";
+  return `<div class="pvit">${pvAvatar(first.author, first.bot)}<div class="pvthread${open ? "" : " folded"}" data-thread="${esc(t.id)}">${head}${list}</div></div>`;
+}
+
+function pvTimelineItem(e, pr) {
+  if (e.kind === "commit") {
+    return `<div class="pvev commit"><span class="pvbadge min">${pvIcon(PV_GLYPH.commit)}</span>${pvAvatar(e.author, false, "xs")}
+      <span class="pvev-subj" title="${esc(e.subject)}">${esc(e.subject)}</span><span class="sp"></span>
+      ${e.checks ? checkGlyph(e.checks) : ""}${pvAgo(e.at)}${pvSha(e.sha, pr)}</div>`;
+  }
+  if (e.kind === "review") {
+    const r = PV_REVIEW[e.state] || PV_REVIEW.COMMENTED;
+    const line = pvEvent(r.badge[1], `${pvWho(e)} ${r.word} ${pvAgo(e.at)}`, r.badge[0]);
+    return e.body ? line + pvCard(e, `${pvWho(e)} left a review ${pvAgo(e.at)}<span class="sp"></span>`
+      + `<span class="chip${r.chip[0] ? " " + r.chip[0] : ""}">${r.chip[1]}</span>`, prMarkdown(e.body)) : line;
+  }
+  if (e.kind === "thread") return e.comments && e.comments.length ? pvThread(e) : "";
+  if (e.kind === "comment") return pvCard(e, `${pvWho(e)} commented ${pvAgo(e.at)}`, prMarkdown(e.body));
+  if (e.kind === "review_requested") return pvEvent("eye", `${pvWho(e)} requested a review from <b>${esc(e.who)}</b> ${pvAgo(e.at)}`);
+  if (e.kind === "force_pushed") {
+    return pvEvent("push", `${pvWho(e)} force-pushed the branch from ${pvSha(e.before, pr)} to ${pvSha(e.after, pr)} ${pvAgo(e.at)}`);
+  }
+  if (e.kind === "merged") return pvEvent("merged", `${pvWho(e)} merged commit ${pvSha(e.commit, pr)} ${pvAgo(e.at)}`, "merged");
+  if (e.kind === "closed") return pvEvent("closed", `${pvWho(e)} closed this ${pvAgo(e.at)}`, "bad");
+  if (e.kind === "reopened") return pvEvent("issue", `${pvWho(e)} reopened this ${pvAgo(e.at)}`, "ok");
+  if (e.kind === "ready") return pvEvent("eye", `${pvWho(e)} marked this pull request as ready for review ${pvAgo(e.at)}`);
+  if (e.kind === "draft") return pvEvent("draft", `${pvWho(e)} marked this pull request as draft ${pvAgo(e.at)}`);
+  return "";
+}
+
+/* Writes the description's header, the timeline under it and the reviewers from the
+   last read. Called when a read lands or a thread folds, so a poll keeps the scroll. */
+function drawConversation(number) {
+  const host = el("pv-timeline");
+  if (!host || el("pv-conv").dataset.built !== number) return;
+  const pr = prByNumber(number);
+  const entry = PR_CONV.get(number);
+  const conv = entry && entry.data;
+  const author = (conv && conv.author) || (pr && pr.author) || "";
+  const created = conv && conv.created != null ? conv.created : pr && pr.created_ts;
+  const av = el("pv-desc-av");
+  av.textContent = (author || "?")[0].toUpperCase();
+  av.title = author;
+  av.classList.toggle("bot", !!(conv && conv.bot));
+  el("pv-desc-h").innerHTML = author
+    ? `${pvWho({ author, bot: conv && conv.bot })} opened this pull request ${pvAgo(created)}<span class="sp"></span><span class="chip">Author</span>`
+    : "<b>Description</b>";
+  const note = entry && entry.error ? `<div class="pvtlnote">${esc(entry.error)}</div>`
+    : !conv ? `<div class="pvtlnote">Reading the reviews and timeline…</div>` : "";
+  host.innerHTML = note + (conv ? (conv.timeline || []).map(e => pvTimelineItem(e, pr)).join("") : "");
+  const reviewers = (conv && conv.reviewers) || [];
+  el("pv-reviewers").innerHTML = reviewers.map(r => {
+    const [tone, glyph, title] = PV_STANDING[r.state] || PV_STANDING.COMMENTED;
+    return `<div class="pvsr">${pvAvatar(r.author, r.bot, "xs")}<span class="nm">${esc(r.author)}</span>${pvBot(r.bot)}`
+      + `<span class="sp"></span><span class="t-${tone}" title="${title}">${pvIcon(PV_GLYPH[glyph])}</span></div>`;
+  }).join("") || `<div class="t-mut">${conv ? "No reviews yet." : "Reading…"}</div>`;
+}
+
+/* The Conversation tab: the description as the first card, then the reviews,
+   threads, comments and events under it, with reviewers, labels, linked issues
+   and the stack beside it. The stack is drawn on every visit, since merging a
    parent re-points its child at the trunk. */
 async function renderConversation(number) {
   const host = el("pv-conv");
@@ -970,25 +1145,40 @@ async function renderConversation(number) {
   if (host.dataset.built !== number) {
     host.dataset.built = number;
     host.innerHTML = `<div class="pvconv">
-      <div class="pvcard">
-        <div class="pvcard-h">${pr && pr.author ? `<b>${esc(pr.author)}</b> opened this pull request` : "<b>Description</b>"}</div>
-        <div class="pvcard-b" id="pv-desc-body"><div class="empty">Reading the description…</div></div>
+      <div class="pvtl">
+        <div class="pvit"><span class="pvav" id="pv-desc-av"></span><div class="pvcard desc">
+          <div class="pvcard-h" id="pv-desc-h"></div>
+          <div class="pvcard-b" id="pv-desc-body"><div class="empty">Reading the description…</div></div>
+        </div></div>
+        <div id="pv-timeline"></div>
       </div>
       <aside class="pvside">
-        <section><h4>Linked issues</h4><div id="pv-issues"><div class="t-mut">Reading…</div></div></section>
+        <section><h4>Reviewers</h4><div id="pv-reviewers"></div></section>
         <section><h4>Labels</h4><div class="pvchips" id="pv-labels"></div></section>
+        <section><h4>Linked issues</h4><div id="pv-issues"><div class="t-mut">Reading…</div></div></section>
         <section><h4>Stack</h4><div id="pv-stack"></div></section>
       </aside>
     </div>`;
+    host.onclick = ev => {
+      const fold = ev.target.closest && ev.target.closest("[data-pv-fold]");
+      if (!fold) return;
+      const id = fold.dataset.pvFold;
+      if (PR_CONV_OPEN.has(id)) PR_CONV_OPEN.delete(id);
+      else PR_CONV_OPEN.add(id);
+      drawConversation(number);
+    };
+    drawConversation(number);
     try {
       const detail = await prDetail(number);
       if (String(PRVIEW) !== number) return;
       el("pv-desc-body").innerHTML = detail.body
         ? `<div class="md">${prMarkdown(detail.body)}</div>`
         : `<div class="empty">This pull request has no description.</div>`;
-      const issues = (detail.issues || []).map(i =>
-        `<p>${extLink(i.url, `class="chip mono"`, `closes #${esc(i.number)}`)} ${esc(i.title || "")}</p>`);
-      el("pv-issues").innerHTML = issues.join("") || `<div class="t-mut">No linked issues.</div>`;
+      const issues = (detail.issues || []).map(i => `<div class="pvsr"><span class="t-ok">${pvIcon(PV_GLYPH.issue)}</span>`
+        + `${extLink(i.url, `class="pvlink"`, `<span class="mono">#${esc(i.number)}</span> ${esc(i.title || "")}`)}</div>`);
+      el("pv-issues").innerHTML = issues.length
+        ? issues.join("") + `<div class="t-faint">Closes when this merges.</div>`
+        : `<div class="t-mut">No linked issues.</div>`;
     } catch (err) {
       if (String(PRVIEW) !== number) return;
       // Read again on the next visit, since the failure may have been passing.
@@ -1501,6 +1691,7 @@ function renderPRView() {
   renderVitals();
   renderHeads(pr);
   refreshHistory(pr);
+  refreshConversation(String(PRVIEW), pr);
   // Withheld while a session still prints, like the card's own exit: Remove ends
   // every session, and a merge run keeps working after the merge.
   const pvDismiss = el("pv-dismiss");

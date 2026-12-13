@@ -1034,6 +1034,22 @@ class BoardHandler(BaseHTTPRequestHandler):
         detail = provider.detail(number) if provider is not None else None
         self._json(HTTPStatus.OK, detail or {"body": "", "issues": []})
 
+    def _pr_conversation(self, query: dict) -> None:
+        """Returns a pull request's reviewers, labels and timeline, read from GitHub."""
+        number = pr_number((query.get("number") or [""])[0])
+        board = self.server.board
+        provider = board.github
+        if provider is None:
+            self._error(HTTPStatus.CONFLICT, "this board reads no GitHub repository")
+            return
+        # A pushed head re-reads at once, rather than waiting out the cache.
+        head = str((board.pull(number) or {}).get("head_sha") or "")
+        found = provider.conversation(number, head)
+        if found is None:
+            self._error(HTTPStatus.BAD_GATEWAY, "GitHub did not answer")
+            return
+        self._json(HTTPStatus.OK, {"ok": True, **found})
+
     def _pr_commits(self, query: dict) -> None:
         """Returns a pull request's recent commits from local git, uncached."""
         number = (query.get("number") or [""])[0].strip()
@@ -1557,6 +1573,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/backlog": _backlog,
         "/api/pr-detail": _pr_detail,
         "/api/pr-commits": _pr_commits,
+        "/api/pr-conversation": _pr_conversation,
         "/api/devices": _devices,
         "/api/adb-pair": _adb_pair_status,
         "/api/term": _term_stream,
