@@ -84,6 +84,9 @@ THREAD_GONE = ("thread not loaded", "no rollout found")
 AGENT_ENDS = ("completed", "interrupted")
 TOOL_ENDS = {"completed": "completed", "failed": "failed", "declined": "declined"}
 WAITING = ("waiting_approval", "waiting_input")
+# The `CollabAgentStatus` values of a subagent that has not stopped. Every other one in the
+# app-server schema means it has.
+AGENT_ALIVE = (None, "pendingInit", "running")
 
 
 def client_info() -> dict:
@@ -1061,10 +1064,12 @@ class CodexDriver(Emitter):
             if said:
                 fields["output"] = "\n\n".join(said)
             # No `subAgentActivity` reports the end of a collab subagent, so its state here does.
-            # Every other `CollabAgentStatus` in the app-server schema means the subagent stopped.
-            for child, state in states.items():
-                if state.get("status") not in (None, "pendingInit", "running"):
+            alive = [c for c, state in states.items() if state.get("status") in AGENT_ALIVE]
+            for child in states:
+                if child not in alive:
                     self._forget(child)
+            if alive and item.get("tool") == "spawnAgent" and fields["status"] == "completed":
+                fields["background"] = True
             self._emit("tool.end", turn=turn, item=item.get("id"), **fields, **extra)
 
     def _logged(self) -> tuple[set, set]:

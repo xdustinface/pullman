@@ -809,14 +809,20 @@ if any(e["seq"] < last for e in driver.history() if e["type"] == "message" and n
 driver.stop()
 woke = "<task-notification>\n<task-id>b1</task-id>\n<summary>Monitor event: &quot;push &amp; gate&quot;</summary>\n<event>PUSH-EXIT=0\n</event>\n</task-notification>"
 records += [said("user", "And a third", uuid="u-4", promptId="p-4"), {"type": "assistant", "message": {"id": "msg_4", "content": [{"type": "text", "text": "Third."}]}},
+            used("toolu_4", "Agent", {"description": "Look around"}), done("toolu_4", "launched", toolUseResult={"isAsync": True, "status": "async_launched"}),
+            used("toolu_5", "Agent", {"description": "Look again"}), done("toolu_5", "seen", toolUseResult={"status": "completed", "content": [{"type": "text", "text": "seen"}]}),
             said("user", woke, uuid="u-5"), {"type": "assistant", "message": {"id": "msg_5", "content": [{"type": "text", "text": "Pushed."}]}}]
 transcript(cid, records)
 again = ClaudeDriver("rocket-cl-20", **fake("resume"))
 again.open(WORK, conversation=cid)
-if filled(again) != want + [("message", "p-4", "u-4", "And a third"), ("message", "p-4", "msg_4:0", "Third."), ("turn.end", "p-4", None, "completed"),
+if filled(again) != want + [("message", "p-4", "u-4", "And a third"), ("message", "p-4", "msg_4:0", "Third."),
+                            ("tool.end", "p-4", "toolu_4", "completed"), ("tool.end", "p-4", "toolu_5", "completed"), ("turn.end", "p-4", None, "completed"),
                             ("message", "u-5", "u-5", "Monitor event: \"push & gate\": `PUSH-EXIT=0`"), ("message", "u-5", "msg_5:0", "Pushed."),
                             ("turn.end", "u-5", None, "completed"), ("usage", None, None, None)]:
     raise SystemExit("backfilled again " + repr(filled(again)[len(want):]))
+# Only the subagent launched into the background works on after its call.
+if [e["item"] for e in of(again, "tool.end") if e.get("background")] != ["toolu_4"]:
+    raise SystemExit("marked as in the background " + repr(of(again, "tool.end")))
 # Only the background task notice says where it came from.
 if [e.get("origin") for e in of(again, "message") if e["role"] == "user" and e.get("backfill")] != [None, None, None, "task"]:
     raise SystemExit("origins " + repr(of(again, "message")))
@@ -1077,6 +1083,9 @@ if calls != want:
     raise SystemExit("logged " + repr(calls))
 if "finished" in [e.get("text") for e in fresh if e["type"] == "message"]:
     raise SystemExit("the subagent said its answer into the conversation")
+# Only the spawn ended while its subagent worked on.
+if [e["item"] for e in fresh if e.get("background")] != ["call_rocketsub0030"]:
+    raise SystemExit("marked as in the background " + repr([e for e in fresh if e.get("background")]))
 if agent_driver.load_meta("rocket-pr-11")["subagents"] != {}:
     raise SystemExit("a subagent that ended is still recorded: " + repr(agent_driver.load_meta("rocket-pr-11")))
 driver.stop()

@@ -449,6 +449,16 @@ agentEvents([
 ]);
 check("a failed subagent reads as failed although a step of it never ended",
   /aria-label="failing"[^>]*>(?:(?!<\/svg>)[^])*<\/svg><span class="t">Check the docs<\/span><span class="m bad">1 step · 2\.0s/.test(open()), open());
+const inBackground = steps => new RegExp(`aria-label="background"[^>]*><circle[^>]*></svg><span class="t">Look around</span><span class="m">${steps}</span>`).test(open());
+agentEvents([
+  E("tool.start", { turn: "s", item: "ag5", kind: "agent", title: "Look around" }),
+  E("tool.end", { turn: "s", item: "ag5", kind: "agent", title: "Look around", status: "completed", background: true }),
+]);
+check("a subagent working on after its call ended reads as neither passed nor timed", inBackground("0 steps"), open());
+agentEvents([E("tool.start", { turn: "s", item: "k6", parent: "ag5", kind: "command", title: "ls docs", cwd: "/w" })]);
+check("it reads as working during a step", text(open()).includes("Look around Ran ls docs 1 step · "), text(open()));
+agentEvents([E("tool.end", { turn: "s", item: "k6", parent: "ag5", kind: "command", title: "ls docs", cwd: "/w", status: "completed" })]);
+check("and not as passed between two", inBackground("1 step"), open());
 
 // --- the request bar and the questions -------------------------------------------
 const question = { id: "q1", header: "Timeout", question: "30s or 20s?", other: true, secret: false,

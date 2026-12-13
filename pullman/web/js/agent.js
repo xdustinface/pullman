@@ -337,13 +337,15 @@ function agentStepNow(steps, m) {
    steps folded into one line. */
 function agentSubRow(tl, m, dflt) {
   const open = agentOpen(tl.id, dflt);
-  // Codex ends the call that started a subagent while the subagent still works. A call that
-  // failed ended the subagent too, so a step whose end was never logged does not count.
+  // A call can end while its subagent still works: Codex ends one once the subagent is spawned,
+  // and Claude one it moves to the background. `background` marks those, and their end says
+  // nothing about the subagent's. A call that failed ended the subagent too, so a step whose
+  // end was never logged does not count.
   const running = agentToolRunning(tl, m) || (tl.status === "completed" && tl.sub.some(s => s.status === "running"));
-  const took = running ? (tl.at != null ? ageSpan(tl.at, "", true) : "") : esc(agentToolMeta(tl, m));
+  const took = running ? (tl.at != null ? ageSpan(tl.at, "", true) : "") : tl.background ? "" : esc(agentToolMeta(tl, m));
   const meta = [agentCount(tl.sub.length, "1 step", "# steps"), took].filter(Boolean).join(" · ");
   const state = running ? "running" : agentToolWaiting(tl, m) ? "pending"
-    : { failed: "failed", declined: "skipped" }[tl.status] || "passed";
+    : { failed: "failed", declined: "skipped" }[tl.status] || (tl.background ? "background" : "passed");
   const steps = tl.sub.length > 1 ? agentGroup(tl.sub, `${tl.id}:steps`, m, false, running)
     : tl.sub.map(s => agentToolRow(s, m, false)).join("");
   const answer = tl.output ? `<div class="am">${linkPaths(prMarkdown(tl.output))}</div>` : "";
