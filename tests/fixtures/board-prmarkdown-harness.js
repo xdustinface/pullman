@@ -60,7 +60,9 @@ for (const [name, body, href] of [
   ["a relative link is kept", "[a](../blob/dev/README.md)", "../blob/dev/README.md"],
 ]) run(name, body, has(`href="${href}"`));
 
-const mention = (n) => `<a href="https://github.com/acme/rocket/issues/${n}" data-mention="${n}" target="_blank" rel="noopener">#${n}</a>`;
+// The status and label of a mention are board-mentions-harness.js's to check.
+const mention = (n) => `<a class="ghref short" href="https://github.com/acme/rocket/issues/${n}" target="_blank" rel="noopener"`
+  + ` data-ref="acme/rocket#${n}" data-mention="${n}">${refIcon(refState(`acme/rocket#${n}`))}rocket#${n}</a>`;
 run("a mention is text while the repo is unknown", "fixed in #170", lacks("<a"));
 STATE = { project: { repo: "acme/rocket" } };
 for (const [name, body, want] of [

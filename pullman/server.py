@@ -82,7 +82,7 @@ from .agent_driver import AgentError, LogTail, log_path
 from .ghbody import IMAGE_HOSTS
 from .model import find_pull
 from .providers import UnreadableState, file_stamp, run
-from .providers.github import CLOSED_FILTERS
+from .providers.github import CLOSED_FILTERS, REF, REFS_MAX
 from .snapshot import HISTORY_LIMIT, Board, branch_history
 
 TOKEN_HEADER = "X-Board-Token"  # noqa: S105 - a header name, not a secret
@@ -1113,6 +1113,21 @@ class BoardHandler(BaseHTTPRequestHandler):
         commits = branch_history(board.cfg.repo_root, pull)
         self._json(HTTPStatus.OK, {"commits": commits, "limit": HISTORY_LIMIT})
 
+    def _refs(self, query: dict) -> None:
+        """Returns the status of each `owner/repo#123` asked for, null for one GitHub hides."""
+        wanted = query.get("ref") or []
+        if len(wanted) > REFS_MAX or not all(REF.fullmatch(ref) for ref in wanted):
+            self._error(
+                HTTPStatus.BAD_REQUEST, f"ref must be owner/repo#number, {REFS_MAX} at most"
+            )
+            return
+        provider = self.server.board.github
+        states = provider.refs(wanted) if provider is not None else {}
+        if wanted and not states:
+            self._error(HTTPStatus.BAD_GATEWAY, "GitHub did not answer")
+            return
+        self._json(HTTPStatus.OK, {"ok": True, "states": states})
+
     def _search(self, query: dict) -> None:
         """Returns GitHub issues and pull requests matching the query, empty when unreachable."""
         wanted = (query.get("q") or [""])[0]
@@ -1632,6 +1647,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/agent": _agent_stream,
         "/api/state": _state,
         "/api/history": _history,
+        "/api/refs": _refs,
         "/api/search": _search,
         "/api/closed": _closed,
         "/api/clipboard/files": _clipboard_files,

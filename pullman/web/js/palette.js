@@ -134,14 +134,14 @@ function ghSearchFor(query) {
 
 /* Draws emphasis, code, links and list markers only, after escaping the body. */
 function ghBody(text) {
-  return esc(text || "")
+  return markRefs(esc(text || "")
     .replace(/^#{1,6}\s+(.*)$/gm, "<strong>$1</strong>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/`([^`\n]+)`/g, "<code>$1</code>")
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
     .replace(/^- \[x\] /gm, "☑ ")
     .replace(/^- \[ \] /gm, "☐ ")
-    .replace(/^[-*] /gm, "• ");
+    .replace(/^[-*] /gm, "• "));
 }
 
 /* `open` draws the row's overview beneath it. */

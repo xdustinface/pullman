@@ -815,30 +815,10 @@ function mdInline(t, mentions = true) {
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => safeHref(href)
       ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text);
-  return mentions ? linkMentions(html) : html;
+  return mentions ? markRefs(html) : html;
 }
 
-// A bare `#123` as GitHub links it: a word of its own, outside code and links.
-// The issues URL serves a pull request too, as GitHub redirects it. `openMention`
-// opens a pull request the board holds in its own view instead.
-function linkMentions(html) {
-  const repo = ((STATE && STATE.project) || {}).repo;
-  if (!repo) return html;
-  let inA = false, inCode = false;
-  return html.split(/(<[^>]*>)/).map((part, i) => {
-    if (i % 2) {
-      if (/^<a[\s>]/.test(part)) inA = true;
-      else if (part === "</a>") inA = false;
-      else if (/^<code[\s>]/.test(part)) inCode = true;
-      else if (part === "</code>") inCode = false;
-      return part;
-    }
-    return inA || inCode ? part : part.replace(/(^|[\s(])#(\d+)(?!\w)/g, (m, lead, n) =>
-      `${lead}<a href="${esc(`https://github.com/${repo}/issues/${n}`)}" data-mention="${n}" target="_blank" rel="noopener">#${n}</a>`);
-  }).join("");
-}
-
-// Whether a click on a `#123` mention opened that pull request's view. Any other
+// Whether a click on a mention of this repo opened that pull request's view. Any other
 // number, or a click asking for a new tab, follows the link to GitHub.
 function openMention(ev) {
   const a = ev.target.closest("a[data-mention]");
@@ -975,7 +955,6 @@ const PV_GLYPH = {
   comment: '<path d="M2.25 3.25c0-.55.45-1 1-1h9.5c.55 0 1 .45 1 1v6.5c0 .55-.45 1-1 1H7l-3 2.75V10.75h-.75c-.55 0-1-.45-1-1z"/>',
   eye: '<path d="M1.25 8S3.75 3.25 8 3.25 14.75 8 14.75 8 12.25 12.75 8 12.75 1.25 8 1.25 8z"/><circle cx="8" cy="8" r="2"/>',
   check: '<path d="M3 8.5l3 3 7-7"/>',
-  issue: '<circle cx="8" cy="8" r="6.25"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/>',
   push: '<path d="M8 14V3M4.5 6.5 8 3l3.5 3.5"/>',
   merged: '<circle cx="4.5" cy="3.5" r="1.75"/><circle cx="4.5" cy="12.5" r="1.75"/><circle cx="11.5" cy="8.5" r="1.75"/><path d="M4.5 5.25v5.5M4.5 5.5c0 2.25 2 3 5.25 3"/>',
   closed: '<circle cx="8" cy="8" r="6.25"/><path d="M5.75 5.75l4.5 4.5M10.25 5.75l-4.5 4.5"/>',
@@ -1290,8 +1269,8 @@ async function renderConversation(number) {
     try {
       const detail = await prDetail(number);
       if (String(PRVIEW) !== number) return;
-      const issues = (detail.issues || []).map(i => `<div class="pvsr"><span class="t-ok">${pvIcon(PV_GLYPH.issue)}</span>`
-        + `${extLink(i.url, `class="pvlink"`, `<span class="mono">#${esc(i.number)}</span> ${esc(i.title || "")}`)}</div>`);
+      const issues = (detail.issues || []).map(i => `<div class="pvsr">${markRefs(extLink(i.url, `class="pvlink"`,
+        `<span class="mono">#${esc(i.number)}</span> ${esc(i.title || "")}`))}</div>`);
       el("pv-issues").innerHTML = issues.length
         ? issues.join("") + `<div class="t-faint">Closes when this merges.</div>`
         : `<div class="t-mut">No linked issues.</div>`;
