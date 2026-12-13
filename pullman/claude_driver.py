@@ -241,6 +241,12 @@ def _limits(info: dict) -> dict:
     return found
 
 
+def _saved_cost(records: list[dict]) -> float:
+    """Returns the cost transcript `records` last saved, which a resumed Claude counts on from."""
+    saved = [r.get("totalCostUSD") for r in records if r.get("type") == "cost-state"]
+    return float(saved[-1]) if saved and is_number(saved[-1]) else 0.0
+
+
 def _reply_key(request_id) -> int | None:
     """Returns the number of one of our control requests, or None for any other id."""
     if isinstance(request_id, str) and request_id.startswith("pullman-"):
@@ -325,6 +331,9 @@ class ClaudeSession(Emitter):
         self.mode = check_mode(mode or {})
         self.model = model or None
         resume = bool(conversation) and conversations.has_transcript(conversation)
+        # Read before Claude starts, since it writes to the transcript as it resumes.
+        records = conversations.claude_records(conversation) if resume else []
+        self._cost = _saved_cost(records)
         cid = conversation or str(uuid.uuid4())
         argv = [*self.claude, *STREAM_FLAGS, "--resume" if resume else "--session-id", cid]
         if self.model:
@@ -334,7 +343,7 @@ class ClaudeSession(Emitter):
         self.info = self._start(argv, Path(cwd))
         self.conversation, self.cwd = cid, Path(cwd)
         if resume:
-            self._backfill()
+            self._backfill(records)
         self._set_state("idle")
         self._commands = self.info.get("commands") or []
         self._list_skills()
@@ -516,13 +525,13 @@ class ClaudeSession(Emitter):
 
     # -- the transcript ---------------------------------------------------------
 
-    def _backfill(self) -> None:
-        """Logs the transcript's turns after the last one the log holds, marked `backfill`.
+    def _backfill(self, records: list[dict]) -> None:
+        """Logs the turns of `records` after the last one the log holds, marked `backfill`.
 
         Those ran while no host listened, such as in Claude's own terminal. Only finished
         messages and tool calls are logged, and each turn ends, since no Claude runs it now.
         """
-        turns, usage = self._transcript_turns(conversations.claude_records(self.conversation))
+        turns, usage = self._transcript_turns(records)
         events = self.log.read()
         logged = {e.get("item") for e in events if e.get("type") in ("message", "tool.end")}
         held = [i for i, t in enumerate(turns) if any(f.get("item") in logged for _, f, _ in t)]
@@ -825,7 +834,7 @@ class ClaudeSession(Emitter):
         total = message.get("total_cost_usd")
         usage: dict = {"turn": self.turn, "tokens": _tokens(message.get("usage"))}
         if isinstance(total, (int, float)):
-            # Claude counts the cost from the process's start, so a turn's cost is the difference.
+            # Claude reports the conversation's cost so far, so a turn's cost is the difference.
             usage.update(cost_usd=round(total - self._cost, 8), total_cost_usd=total)
             self._cost = total
         for model, used in (message.get("modelUsage") or {}).items():
