@@ -112,6 +112,7 @@ def load() -> list[dict]:
                     # Rebuilt field by field: a field missing here is
                     # dropped on the next save.
                     "title": _clean_title(entry.get("title")),
+                    "auto_title": _clean_title(entry.get("auto_title")),
                     "plain": bool(entry.get("plain")),
                     # `None` follows the board's default model at start time.
                     "model": _clean_model(entry.get("model")),
@@ -149,6 +150,8 @@ def add(prompt: str, plain: bool = False, model: object = None) -> dict:
         "plain": bool(plain),
         "model": _clean_model(model),
         "title": None,
+        # Haiku's name for the card, shown until the person types a `title`.
+        "auto_title": None,
         "pinned": False,
         "created_at": time.time(),
         "started_at": None,
@@ -162,8 +165,8 @@ def add(prompt: str, plain: bool = False, model: object = None) -> dict:
 def _clean_title(value: object) -> str | None:
     """Collapses a title's whitespace, or returns `None` when it is blank.
 
-    Blank must be `None`, because clearing the title is how the prompt becomes the
-    card's name again.
+    Blank must be `None`, because clearing the title is how the card goes back to its
+    `auto_title`, or to its prompt without one.
     """
     text = " ".join(str(value or "").split())[:MAX_TITLE]
     return text or None
@@ -171,7 +174,7 @@ def _clean_title(value: object) -> str | None:
 
 @_locked
 def rename(item_id: str, title: str) -> dict | None:
-    """Sets a card's display title, or clears it so the prompt shows again.
+    """Sets a card's display title, or clears it so its automatic one shows again.
 
     Display only: the prompt is still what the session is given.
     """
@@ -185,17 +188,30 @@ def rename(item_id: str, title: str) -> dict | None:
 
 
 @_locked
+def set_auto_title(item_id: str, prompt: str, title: str) -> None:
+    """Stores the automatic title made for `prompt`, unless the card has gone or changed since."""
+    items = load()
+    for item in items:
+        if item["id"] == item_id and item["prompt"] == prompt:
+            item["auto_title"] = _clean_title(title)
+            save(items)
+
+
+@_locked
 def edit(item_id: str, prompt: str, plain: bool, model: object) -> dict | None:
     """Rewrites a card's prompt, plain flag and model, or returns `None` for an unknown id.
 
     The caller validates the content. `started_at` and `session` are left alone: a
     running session keeps the prompt it was given, and only a later start uses
-    the new one.
+    the new one. A changed prompt drops the automatic title made for the old one.
     """
     items = load()
     for item in items:
         if item["id"] == item_id:
-            item["prompt"] = prompt.strip()[:MAX_PROMPT]
+            text = prompt.strip()[:MAX_PROMPT]
+            if text != item["prompt"]:
+                item["auto_title"] = None
+            item["prompt"] = text
             item["plain"] = bool(plain)
             item["model"] = _clean_model(model)
             save(items)
@@ -231,6 +247,7 @@ def recently_removed() -> list[dict]:
                 "id": str(entry["id"]),
                 "prompt": str(entry["prompt"]),
                 "title": _clean_title(entry.get("title")),
+                "auto_title": _clean_title(entry.get("auto_title")),
                 "plain": bool(entry.get("plain")),
                 "model": _clean_model(entry.get("model")),
                 "removed_at": entry.get("removed_at"),

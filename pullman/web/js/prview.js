@@ -1685,7 +1685,7 @@ function renderPRView() {
       setPRState(`fixes every open claim on ${trunkRedName()} and merges its own fix. It never asks.`);
       return;
     }
-    el("pv-title").textContent = item ? (item.title || item.prompt.slice(0, 140)) : work;
+    el("pv-title").textContent = item ? cardName(item) : work;
     labelBacklogToggle();
     setPRState(item && item.session && item.running === false
       ? "its session has ended — what it printed is still above"

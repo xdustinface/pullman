@@ -94,4 +94,6 @@ Prompts off is what makes sessions run unattended, which the coordinator and the
 
 Each session gets `PULLMAN_BOARD` and `PULLMAN_STATE_DIR` in its environment. The state directory does not hold the token, but `board.lock` inside it does, and a session runs as you, so it can read it. Running sessions as you is the point, and nothing in Pullman tries to sandbox them from your own files.
 
+Saving a work card, or changing its prompt, sends the prompt to Claude Haiku at once for the card's title, before any session starts and also when the card's model is a Codex one. That call keeps no conversation and runs no command. Its only tool is Read, limited to the folder that holds files pasted into the board, so it can look at a screenshot the prompt points to. It is skipped when Claude is not installed.
+
 The ask and coordinator briefs tell those sessions what they may do, such as never changing anything from the ask session. A brief is an instruction to the model, not an enforcement. The permission mode is what Claude enforces.

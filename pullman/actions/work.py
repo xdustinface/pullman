@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .. import account_moves, agents, attention, backends, backlog, sessions, settings, todos
 from ..agent_driver import BUSY_STATES, AgentError
+from . import titles
 from .claude import (
     CLAUDE_BOOT_TIMEOUT,
     _brief,
@@ -58,6 +59,7 @@ def todo_action(
             plain=bool(payload.get("plain")),
             model=settings.clean_model(payload.get("model")),
         )
+        titles.request(item)
         if payload.get("start"):
             return _todo_start(repo_root, item, prefix, drivers)
         return ActionResult(True, 0, "saved", []), None
@@ -76,16 +78,18 @@ def todo_action(
         )
         if item is None:
             raise ActionError("no saved prompt with that id")
+        if not item["auto_title"]:
+            titles.request(item)
         # An edit after a start does not reach the running conversation.
         if item.get("started_at"):
             return ActionResult(True, 0, "saved — its session still has the old prompt", []), None
         return ActionResult(True, 0, "saved", []), None
     if action == "rename":
-        # A title is display only. Clearing it shows the prompt as the name again.
+        # A title is display only. Clearing it shows the automatic one again.
         item = todos.rename(str(payload.get("id", "")), str(payload.get("title", "")))
         if item is None:
             raise ActionError("no saved prompt with that id")
-        named = "named" if item.get("title") else "back to its prompt"
+        named = "named" if item.get("title") else "back to its automatic title"
         return ActionResult(True, 0, named, []), None
     if action == "pin":
         item = todos.set_pinned(str(payload.get("id", "")), bool(payload.get("pinned")))
@@ -125,7 +129,8 @@ def _todo_remove(wanted: str, end: bool, drivers=None) -> ActionResult:
         if todos.was_removed(wanted):
             return ActionResult(True, 0, "already gone", [])
         raise ActionError("no saved prompt with that id")
-    short = removed["prompt"][:48] + ("…" if len(removed["prompt"]) > 48 else "")
+    name = removed.get("title") or removed.get("auto_title") or removed["prompt"]
+    short = name[:48] + ("…" if len(name) > 48 else "")
     return ActionResult(True, 0, f"removed “{short}”", [removed["id"]])
 
 
