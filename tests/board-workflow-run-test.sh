@@ -168,6 +168,12 @@ items.append({"key": "review:3", "verdict": "fix", "summary": "Rename it", "rati
 e = run(("bot:wait:1", waited), ("bot:judge:1", {"items": items}), ("fix:review:1", fixed("abcdef1 fix: this")), args={"reviewBot": {"login": "bot"}}, status="completed")
 same("a maintainer asks the person", states(e), {"Fix this": "fixed", "Wrong": "rejected", "Rename it": "ask"})
 same("what it asks", (e["findings"][2]["ruled"], results(e)[1][2]), ("What should this branch do?", "1 confirmed, 1 rejected, 1 for you"))
+answered = lambda fixer, **args: run(("bot:wait:1", waited), ("bot:judge:1", {"items": items}), ("fix:review:1", fixer), args={"reviewBot": {"login": "bot"}, **args})
+e = answered(None, decisions={"ann review 3": "Fix it"})
+same("once decided the fixer has it", (states(e), results(e)[1][2]), ({"Fix this": "fixing", "Wrong": "rejected", "Rename it": "fixing"}, "2 confirmed, 1 rejected"))
+asked = [{"title": "Rename it?", "finding": "ann review 3"}]
+same("decided by its question", states(answered(fixed("abcdef1 fix: both"), decisions={"rename  it?": "Fix it"}, escalations=asked))["Rename it"], "fixed")
+same("another item decided", states(answered(None, decisions={"ann review 33": "Fix it"}))["Rename it"], "ask")
 print("ok")'
 
 probe "the budget comes from the arguments, as an object or as JSON text, and another workflow shows its phases alone" '

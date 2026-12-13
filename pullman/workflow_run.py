@@ -208,7 +208,7 @@ class WorkflowRun:
         }
         if not converge:
             return {**fields, "steps": self._steps(agents, {})}
-        read = Converge(agents, self.ended is not None, self.args.get("blockersOnly") is not False)
+        read = Converge(agents, self.ended is not None, self.args)
         cap = _number(self.args.get("cycleCap")) or CONVERGE_BUDGET
         fields["bot"] = bool(self.args.get("reviewBot"))
         fields["budget"] = cap + _number(self.args.get("approvedCycles"))
@@ -318,9 +318,13 @@ def _tool_words(name: str, given: dict) -> str:
     return _cut(line if name == "Bash" and line else f"{name} {line}".strip(), 200)
 
 
+def _norm(text) -> str:
+    return re.sub(r"\s+", " ", str(text or "").lower()).strip()
+
+
 def _finding_key(finding: dict) -> str:
     """Returns what converge tells two reviewers' findings apart by."""
-    title = re.sub(r"\s+", " ", str(finding.get("title") or "").lower())[:60]
+    title = _norm(finding.get("title"))[:60]
     return f"{finding.get('file')}|{finding.get('category')}|{title}"
 
 
@@ -350,14 +354,19 @@ def _blocker(text: str) -> dict:
 class Converge:
     """The findings of a converge run, and what each of its steps came to.
 
-    `agents` are the run's agents with their cycle and answer. `said` maps a cycle and phase to
-    `(words, hold)`, where `hold` marks a result that sends the branch back for another fix.
+    `agents` are the run's agents with their cycle and answer, `args` the script's arguments.
+    `said` maps a cycle and phase to `(words, hold)`, where `hold` marks a result that sends the
+    branch back for another fix.
     """
 
-    def __init__(self, agents: list[dict], ended: bool, blockers_only: bool = True):
+    def __init__(self, agents: list[dict], ended: bool, args: dict):
         self.agents = agents
         self.ended = ended
-        self.blocking = ("critical", "warning") + (() if blockers_only else ("suggestion",))
+        every = args.get("blockersOnly") is False
+        self.blocking = ("critical", "warning") + (("suggestion",) if every else ())
+        # What the person has decided, each keyed by its item or by the question asked about it.
+        asked = {_norm(e.get("title")): e.get("finding") for e in _dicts(args.get("escalations"))}
+        self.decided = [str(asked.get(_norm(k)) or k) for k in _dict(args.get("decisions"))]
         self.findings: list[dict] = []
         self.said: dict[tuple[int, str], tuple[str, bool]] = {}
         self._keys: dict[str, dict] = {}
@@ -496,6 +505,9 @@ class Converge:
             # Converge leaves a maintainer's item to the person, whatever the judge said.
             if sources.get(item.get("key")) == "maintainer":
                 verdict = "ask"
+            # Converge hands an item the person has decided to the fixer in the same cycle.
+            if verdict == "ask" and any(_names(d, _github_id(item)) for d in self.decided):
+                verdict = "fix"
             tally[verdict] += 1
             state = states[verdict]
             if state == "ask" and cycle < self.last:
