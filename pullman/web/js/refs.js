@@ -227,8 +227,8 @@ const REF_CARDS = new Map();
 // The mention the popup is open on, where that was on screen, and the timer of the next change.
 // `next` is the mention the timer is about to open, as `{ key, x, y }`. `dismissed` is the key
 // of a mention that stays closed until the pointer leaves it. `closing` is whether the timer
-// is about to close the popup.
-const REF_POP = { key: null, link: null, at: null, timer: 0, next: null, dismissed: null, closing: false };
+// is about to close the popup. `focused` is the mention the keyboard asked the popup for.
+const REF_POP = { key: null, link: null, at: null, timer: 0, next: null, dismissed: null, closing: false, focused: null };
 
 /* The popup's content for `key`. `card` is what `/api/ref` answered, or null before it has. */
 function refCardHTML(key, card, failed) {
@@ -291,9 +291,9 @@ async function readRefCard(key) {
 const refLinkBox = link => link.getClientRects()[0] || link.getBoundingClientRect();
 
 function showRefCard(link) {
+  const key = link.dataset.ref, { focused } = REF_POP;
   hideRefCard();
-  const key = link.dataset.ref;
-  Object.assign(REF_POP, { key, link, at: refLinkBox(link) });
+  Object.assign(REF_POP, { key, link, at: refLinkBox(link), focused });
   link.setAttribute("aria-describedby", "refcard");
   const reading = readRefCard(key);
   if (REF_POP.key === key) drawRefCard();
@@ -309,7 +309,7 @@ function stopRefTimer() {
 function hideRefCard() {
   stopRefTimer();
   if (REF_POP.link) REF_POP.link.removeAttribute("aria-describedby");
-  Object.assign(REF_POP, { key: null, link: null, at: null });
+  Object.assign(REF_POP, { key: null, link: null, at: null, focused: null });
   el("refcard").hidden = true;
 }
 
@@ -366,7 +366,13 @@ document.addEventListener("mouseover", ev => {
   const link = refCardLink(ev.target);
   // A redraw under a resting pointer fires this too, for the link that replaced the old one.
   if (!link || link.dataset.ref !== REF_POP.dismissed) REF_POP.dismissed = null;
-  if (link && !REF_POP.dismissed) { awaitRefCard(link, ev.clientX, ev.clientY); return; }
+  if (link && !REF_POP.dismissed) {
+    if (link !== REF_POP.focused) REF_POP.focused = null;
+    awaitRefCard(link, ev.clientX, ev.clientY);
+    return;
+  }
+  // Tabbing can scroll the page under a resting pointer, which fires this as well.
+  if (REF_POP.focused && REF_POP.focused === document.activeElement) return;
   // Steady redraws under a resting pointer would otherwise keep putting the close off.
   if (REF_POP.closing) return;
   stopRefTimer();
@@ -377,7 +383,9 @@ document.addEventListener("mouseover", ev => {
 document.addEventListener("focusin", ev => {
   const link = refCardLink(ev.target);
   // A click focuses the link too, and is about to open it.
-  if (link && link.matches(":focus-visible")) awaitRefCard(link, -1, -1);
+  if (!link || !link.matches(":focus-visible")) return;
+  awaitRefCard(link, -1, -1);
+  REF_POP.focused = link;
 });
 document.addEventListener("focusout", ev => { if (refCardLink(ev.target)) hideRefCard(); });
 // Captured, since a handler further down may stop the event.

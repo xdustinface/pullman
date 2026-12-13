@@ -274,9 +274,15 @@ fetchWithin = async url => {
   check("nor does one after the pointer left put the close off", [open(), timers.length], [true, leaving]);
   tick();
   check("so the popup closes", open(), false);
+  document.activeElement = under;
   fire("focusin", under);
+  fire("mouseover", away);
   tick();
-  check("the keyboard's focus opens it", open(), true);
+  check("the keyboard's focus opens it, whatever is under the pointer", open(), true);
+  fire("mouseover", away);
+  tick();
+  check("and keeps it open", open(), true);
+  document.activeElement = null;
   fire("focusout", under);
   check("and takes it away", open(), false);
 
