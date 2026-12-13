@@ -26,6 +26,9 @@ if args[:2] == ["auth", "status"]:
     if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_CODE_USE_MANTLE"):
         print(json.dumps({"loggedIn": True, "authMethod": "third_party"}))
         sys.exit(0)
+    if os.environ.get("ANTHROPIC_PROFILE"):
+        print(json.dumps({"loggedIn": True, "authMethod": "oauth_token"}))
+        sys.exit(0)
     if pathlib.Path(".claude/settings.json").exists():
         print(json.dumps({"loggedIn": True, "authMethod": "api_key_helper"}))
         sys.exit(0)
@@ -203,7 +206,7 @@ same((home / ".claude/login").read_text(), "own@example.org", "the own login")
 report = accounts.check(accounts.listed("claude")[1])
 same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out")
 # A login in the environment signs in the own login, never an added account.
-for name in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_MANTLE"):
+for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_PROFILE", "CLAUDE_CODE_USE_MANTLE"):
     os.environ[name] = "1"
     report = accounts.check(accounts.listed("claude")[1])
     same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out beside " + name)
