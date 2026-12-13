@@ -121,13 +121,26 @@ def as_float(value: str) -> float | None:
         return None
 
 
+class CommandFailed(RuntimeError):
+    """A command that exited non-zero. `stdout` keeps what it printed there."""
+
+    def __init__(self, message: str, stdout: str = "") -> None:
+        super().__init__(message)
+        self.stdout = stdout
+
+
 def run(
-    argv: list[str], *, cwd: Path | None = None, timeout: float = 30.0, check: bool = True
+    argv: list[str],
+    *,
+    cwd: Path | None = None,
+    timeout: float = 30.0,
+    check: bool = True,
+    stdin: str | None = None,
 ) -> str:
     """Run a command and return stdout, raising a readable error on failure.
 
     `check` false returns stdout whatever the exit status, for a command that says
-    more there than in its status.
+    more there than in its status. `stdin` is written to the command's input.
     """
     try:
         proc = subprocess.run(  # noqa: S603 - an argv list, never a shell
@@ -137,6 +150,7 @@ def run(
             text=True,
             timeout=timeout,
             check=False,
+            input=stdin,
         )
     except FileNotFoundError as exc:
         raise RuntimeError(f"{argv[0]} is not on PATH") from exc
@@ -145,5 +159,5 @@ def run(
     if check and proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip().splitlines()
         first = detail[0] if detail else f"exit {proc.returncode}"
-        raise RuntimeError(f"{' '.join(argv[:3])}: {first}")
+        raise CommandFailed(f"{' '.join(argv[:3])}: {first}", proc.stdout or "")
     return proc.stdout
