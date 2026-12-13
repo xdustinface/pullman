@@ -85,7 +85,7 @@ query($owner: String!, $name: String!, $number: Int!) {{
         nodes {{
           id isResolved isOutdated path line originalLine diffSide
           comments(first: 100) {{
-            nodes {{ author {_ACTOR} body createdAt diffHunk pullRequestReview {{ id }} }}
+            nodes {{ author {_ACTOR} body createdAt state diffHunk pullRequestReview {{ id }} }}
           }}
         }}
       }}
@@ -664,7 +664,8 @@ def timeline_entry(node: dict) -> dict | None:
 
 def review_thread(node: dict) -> dict | None:
     """Returns a review thread with its excerpt and comments, or None when it has none."""
-    raw = _nodes(node.get("comments"))
+    # A pending comment belongs to the viewer's own draft review.
+    raw = [c for c in _nodes(node.get("comments")) if c.get("state") != "PENDING"]
     if not raw:
         return None
     comments = [

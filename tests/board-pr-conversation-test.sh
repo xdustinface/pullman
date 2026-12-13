@@ -43,6 +43,8 @@ PULL = {
         {"id": "T3", "isResolved": False, "isOutdated": False, "path": "c.rs", "line": 3, "originalLine": 3,
          "diffSide": "RIGHT", "comments": {"nodes": [comment("carol", "2026-12-01T10:30:00Z", "GONE")]}},
         {"id": "T4", "comments": {"nodes": []}},
+        {"id": "T5", "path": "d.rs", "line": 1, "diffSide": "RIGHT", "comments": {"nodes": [
+            {**comment("zed", "2026-12-01T12:05:00Z", "R6"), "state": "PENDING"}]}},
     ]},
     "timelineItems": {"nodes": [
         {"__typename": "PullRequestCommit", "commit": {"oid": "abc", "messageHeadline": "feat: a",
@@ -120,7 +122,7 @@ echo "$out" | contains -x "asked \['gh', 'api', 'graphql'\] \['owner=o', 'name=r
 echo "$out" | contains -x "author dev False \['web'\]" \
     && pass "the author and labels come back, a nameless label left out" || fail "author: $out"
 echo "$out" | contains -x "kinds commit review_requested thread:T3 comment review:R3 thread:T1 thread:T2 force_pushed draft ready closed reopened merged" \
-    && pass "the timeline runs oldest first, threads under their review by time, a stray one by its own time, a pending review, a merge's own close and an unknown item left out" \
+    && pass "the timeline runs oldest first, threads under their review by time, a stray one by its own time, a pending review and its thread, a merge's own close and an unknown item left out" \
     || fail "kinds: $out"
 echo "$out" | contains -x "commit abc feat: a dev failed True" \
     && pass "a commit carries its subject, author and checks in the page's words" || fail "commit: $out"
