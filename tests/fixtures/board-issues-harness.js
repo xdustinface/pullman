@@ -136,5 +136,11 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
 
   click("issues", "queue");
   check("the merge queue comes back", !el("panel-mq").hidden && el("panel-issues").hidden && !ISSUES_ON);
+  const polled = () => { const n = asked.length; ISSUES.at = Date.now() - 2000; refreshIssues(); return asked.length - n; };
+  reply = () => ({ version: "3", reading: false, complete: true, total: 4, closed: 7, error: null });
+  ISSUES.reading = true;
+  check("a read under way is followed behind the merge queue", polled() === 1);
+  await settle();
+  check("the count is then left alone for a while", polled() === 0);
   process.exit(fails ? 1 : 0);
 })().catch(err => { console.log("  FAIL threw: " + err.stack); process.exit(1); });

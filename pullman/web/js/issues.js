@@ -291,7 +291,7 @@ function refreshIssues() {
   if (document.hidden || (FIXTURE && ISSUES.at)) return;
   if (ISSUE_OPEN) readIssue(ISSUE_OPEN);
   if (!feature("github")) return;
-  const every = !ISSUES_ON ? ISSUES_HIDDEN_MS : ISSUES.reading ? ISSUES_READING_MS : ISSUES_EVERY_MS;
+  const every = ISSUES.reading ? ISSUES_READING_MS : ISSUES_ON ? ISSUES_EVERY_MS : ISSUES_HIDDEN_MS;
   if (Date.now() - ISSUES.at >= every) loadIssues();
 }
 
