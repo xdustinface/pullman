@@ -2407,6 +2407,87 @@ for action in ('rename', 'pin'):
 [ "$(echo "$OUT" | sed -n 7p)" = "pin refused" ] \
     && pass "and so is pinning one" || fail "pin miss: $OUT"
 
+# Claude Haiku titles a new card in the background. This one answers from the prompt, and
+# holds a "slow" one until the gate file exists.
+mkdir -p "$STATE_HOME/titlebin"
+cat >"$STATE_HOME/titlebin/claude" <<'STUB'
+#!/bin/bash
+said=$(cat)
+printf '%s\n' "$*" >>"$TITLE_LOG"
+case "$said" in
+*slow*)
+    for _ in $(seq 200); do [ -e "$TITLE_GATE" ] && break; sleep 0.05; done
+    echo "Title for the slow prompt" ;;
+*broken*) echo "Please run /login"; exit 1 ;;
+*chatty*) printf 'Sure.\nHere is a title\n' ;;
+*silent*) ;;
+*) echo "\"Title for $(echo "$said" | sed -n 2p)\"" ;;
+esac
+STUB
+chmod +x "$STATE_HOME/titlebin/claude"
+OUT=$(PATH="$STATE_HOME/titlebin:$PATH" TITLE_LOG="$STATE_HOME/title.log" TITLE_GATE="$STATE_HOME/title.gate" \
+    PYTHONPATH="$BOARD" python3 -u -c "
+import os, pathlib, threading
+import pullman.actions.work
+from pullman import actions, state, todos
+state.adopt(pathlib.Path('$STATE_HOME/cardtitles'))
+root = pathlib.Path('$REPO')
+naming = lambda: [t for t in threading.enumerate() if t.name == actions.titles.THREAD_NAME]
+def act(**payload):
+    actions.work.todo_action(root, payload)
+def settle(threads=None):
+    for t in naming() if threads is None else threads:
+        t.join(15)
+        assert not t.is_alive()
+def card(i):
+    return next(c for c in todos.load() if c['id'] == i)
+def add(prompt):
+    act(action='add', prompt=prompt)
+    return todos.load()[0]['id']
+
+one = add('first'); settle()
+print('titled', card(one)['auto_title'], '/', card(one)['title'])
+argv = open(os.environ['TITLE_LOG']).read()
+print('call', '--model haiku' in argv, '--no-session-persistence' in argv, 'first' in argv)
+act(action='edit', id=one, prompt=' first ', model='opus')
+print('same-words', len(naming()), card(one)['auto_title'])
+act(action='edit', id=one, prompt='second'); settle()
+print('reworded', card(one)['auto_title'])
+act(action='rename', id=one, title='Mine')
+act(action='edit', id=one, prompt='third'); settle()
+print('typed-wins', card(one)['title'])
+act(action='rename', id=one, title='')
+todos.save(todos.load())
+print('cleared', card(one)['title'], card(one)['auto_title'])
+todos.remove(one)
+print('trash', todos.recently_removed()[0]['auto_title'], '/', todos.restore(one)['auto_title'])
+
+two, three = add('slow one'), add('slow two')
+late = naming()
+act(action='edit', id=two, prompt='quick'); settle([t for t in naming() if t not in late])
+todos.remove(three)
+pathlib.Path(os.environ['TITLE_GATE']).touch(); settle(late)
+print('late', card(two)['auto_title'], any(c['id'] == three for c in todos.load()))
+
+failed = [add(p) for p in ('silent', 'chatty', 'broken')]; settle()
+os.environ['PATH'] = '/nonexistent'
+failed.append(add('no claude here')); settle()
+print('failed', [card(i)['auto_title'] for i in failed])
+" 2>&1)
+EXPECTED="titled Title for first / None
+call True True False
+same-words 0 Title for first
+reworded Title for second
+typed-wins Mine
+cleared None Title for third
+trash Title for third / Title for third
+late Title for quick False
+pullman: a card got no title: CalledProcessError
+failed [None, None, None, None]"
+[ "$OUT" = "$EXPECTED" ] \
+    && pass "Haiku titles a new or reworded card, a typed name wins, and a late or failed answer is dropped" \
+    || fail "automatic titles: $OUT"
+
 # Fields survive the normalisation `load` applies, or the next save drops them.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib
@@ -2422,6 +2503,25 @@ print(back['title'], back['pinned'])
 [ "$OUT" = "Kept True" ] \
     && pass "and both survive the round trip every later write puts them through" \
     || fail "fields dropped on reload: $OUT"
+
+# The board answers each request on its own thread, so two changes can meet.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, threading, time
+from pullman import state, todos
+state.adopt(pathlib.Path('$STATE_HOME/cardrace'))
+load = todos.load
+def slow_load():
+    items = load()
+    time.sleep(0.02)
+    return items
+todos.load = slow_load
+adds = [threading.Thread(target=todos.add, args=(f'card {n}',)) for n in range(8)]
+for t in adds: t.start()
+for t in adds: t.join()
+print('kept', len(load()))
+" 2>&1)
+[ "$OUT" = "kept 8" ] \
+    && pass "and changes made at the same moment all land" || fail "a simultaneous change was lost: $OUT"
 
 # The two fields that decide how a card launches survive the same round trip.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "

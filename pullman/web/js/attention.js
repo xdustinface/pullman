@@ -28,10 +28,23 @@ function pinnedFirst(rows) {
   return [...rows.filter(r => r.pinned), ...rows.filter(r => !r.pinned)];
 }
 
-/* A card's title when it has one, else its prompt, truncated. */
+/* A prompt without its pasted files, whose paths say nothing about the work. Any other path
+   keeps its file name, and so does a pasted file when the prompt is nothing else. */
+function promptWords(prompt) {
+  let words = "", at = 0, name = "";
+  for (const { start, end, path } of findPaths(prompt)) {
+    name = path.slice(path.lastIndexOf("/") + 1);
+    words += prompt.slice(at, start) + (path.includes("/drops/") ? "" : name);
+    at = end;
+  }
+  return (words + prompt.slice(at)).replace(/\s+/g, " ").trim() || name || prompt;
+}
+
+/* The name the person typed, else the automatic title, else the prompt, truncated. */
 function cardName(t) {
-  if (t.title) return t.title;
-  return t.prompt.length > 90 ? t.prompt.slice(0, 90) + "…" : t.prompt;
+  if (t.title || t.auto_title) return t.title || t.auto_title;
+  const words = promptWords(t.prompt);
+  return words.length > 90 ? words.slice(0, 90) + "…" : words;
 }
 
 /* Whether a pull request's card carries this one instead. Needs both the

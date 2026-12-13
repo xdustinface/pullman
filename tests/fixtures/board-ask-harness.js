@@ -254,7 +254,7 @@ fetch = async (url, opts) => {
   posted = [];
   let pending = todoAction("rename", "a1");
   check("Rename asks for the name with its exact wording",
-    el("ask-text").textContent === "Name this card. Leave it empty to go back to the prompt.");
+    el("ask-text").textContent === "Name this card. Leave it empty to go back to its automatic title.");
   el("ask-input").value = "Short name";
   el("ask-ok").click();
   await pending;

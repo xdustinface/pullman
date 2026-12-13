@@ -194,6 +194,7 @@ for how in shapes():
         "add": lambda: todos.add("a new card"),
         "rename": lambda: todos.rename("aaa1", "named"),
         "edit": lambda: todos.edit("aaa1", "new words", False, None),
+        "auto title": lambda: todos.set_auto_title("aaa1", "on the board", "Named by Haiku"),
         "pin": lambda: todos.set_pinned("aaa1", True),
         "start": lambda: todos.mark_started("aaa1", "rocket-work-aaa1"),
         "remove": lambda: todos.remove("aaa1"),

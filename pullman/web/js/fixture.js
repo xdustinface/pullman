@@ -632,7 +632,8 @@ function makeFixture(calm) {
       work("1a2b3c4d5e6f", "Send rate-limit headers from the public API", { started_at: ago(m(18)), running: true }),
       work("2b3c4d5e6f70", "Add a health check endpoint for the load balancer", { started_at: ago(m(41)), running: true }),
       work("3c4d5e6f7081", "Invoice export: write the CSV rows", { started_at: ago(h(2)), running: true }),
-      work("4d5e6f708192", "Find the slow queries behind the search page", { started_at: ago(h(26)) }),
+      work("4d5e6f708192", null, { started_at: ago(h(26)), auto_title: "Find the slow queries behind the search page",
+        prompt: "/srv/state/rocket/drops/1-a/pasted.png why is this page so slow??" }),
       work("5e6f708192a3", "Let the invoice PDF follow dark mode", { model: "opus" }),
     ],
     // What `/api/refs` would answer, one of each status.

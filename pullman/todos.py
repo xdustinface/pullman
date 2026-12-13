@@ -7,7 +7,9 @@ Writes are atomic, so a crash mid-save leaves the previous list.
 from __future__ import annotations
 
 import contextlib
+import functools
 import subprocess
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -31,6 +33,20 @@ TRASH_UNDO_SECONDS = 60 * 60.0
 STATE_DIR: Path | None = None
 
 _CHECKOUTS: dict[str, Path] = {}
+
+# Every change loads the whole list, edits it and saves it back.
+_lock = threading.Lock()
+
+
+def _locked(change):
+    """Runs `change` alone, so two threads changing the list never undo each other."""
+
+    @functools.wraps(change)
+    def alone(*args, **kwargs):
+        with _lock:
+            return change(*args, **kwargs)
+
+    return alone
 
 
 def main_checkout(repo_root: Path) -> Path:
@@ -96,6 +112,7 @@ def load() -> list[dict]:
                     # Rebuilt field by field: a field missing here is
                     # dropped on the next save.
                     "title": _clean_title(entry.get("title")),
+                    "auto_title": _clean_title(entry.get("auto_title")),
                     "plain": bool(entry.get("plain")),
                     # `None` follows the board's default model at start time.
                     "model": _clean_model(entry.get("model")),
@@ -122,6 +139,7 @@ def _clean_model(value: object) -> str | None:
     return text or None
 
 
+@_locked
 def add(prompt: str, plain: bool = False, model: object = None) -> dict:
     items = load()
     item = {
@@ -132,6 +150,8 @@ def add(prompt: str, plain: bool = False, model: object = None) -> dict:
         "plain": bool(plain),
         "model": _clean_model(model),
         "title": None,
+        # Haiku's name for the card, shown until the person types a `title`.
+        "auto_title": None,
         "pinned": False,
         "created_at": time.time(),
         "started_at": None,
@@ -145,15 +165,16 @@ def add(prompt: str, plain: bool = False, model: object = None) -> dict:
 def _clean_title(value: object) -> str | None:
     """Collapses a title's whitespace, or returns `None` when it is blank.
 
-    Blank must be `None`, because clearing the title is how the prompt becomes the
-    card's name again.
+    Blank must be `None`, because clearing the title is how the card goes back to its
+    `auto_title`, or to its prompt without one.
     """
     text = " ".join(str(value or "").split())[:MAX_TITLE]
     return text or None
 
 
+@_locked
 def rename(item_id: str, title: str) -> dict | None:
-    """Sets a card's display title, or clears it so the prompt shows again.
+    """Sets a card's display title, or clears it so its automatic one shows again.
 
     Display only: the prompt is still what the session is given.
     """
@@ -166,17 +187,31 @@ def rename(item_id: str, title: str) -> dict | None:
     return None
 
 
+@_locked
+def set_auto_title(item_id: str, prompt: str, title: str) -> None:
+    """Stores the automatic title made for `prompt`, unless the card has gone or changed since."""
+    items = load()
+    for item in items:
+        if item["id"] == item_id and item["prompt"] == prompt:
+            item["auto_title"] = _clean_title(title)
+            save(items)
+
+
+@_locked
 def edit(item_id: str, prompt: str, plain: bool, model: object) -> dict | None:
     """Rewrites a card's prompt, plain flag and model, or returns `None` for an unknown id.
 
     The caller validates the content. `started_at` and `session` are left alone: a
     running session keeps the prompt it was given, and only a later start uses
-    the new one.
+    the new one. A changed prompt drops the automatic title made for the old one.
     """
     items = load()
     for item in items:
         if item["id"] == item_id:
-            item["prompt"] = prompt.strip()[:MAX_PROMPT]
+            text = prompt.strip()[:MAX_PROMPT]
+            if text != item["prompt"]:
+                item["auto_title"] = None
+            item["prompt"] = text
             item["plain"] = bool(plain)
             item["model"] = _clean_model(model)
             save(items)
@@ -212,6 +247,7 @@ def recently_removed() -> list[dict]:
                 "id": str(entry["id"]),
                 "prompt": str(entry["prompt"]),
                 "title": _clean_title(entry.get("title")),
+                "auto_title": _clean_title(entry.get("auto_title")),
                 "plain": bool(entry.get("plain")),
                 "model": _clean_model(entry.get("model")),
                 "removed_at": entry.get("removed_at"),
@@ -246,6 +282,7 @@ def pinned_ids() -> set[str]:
     return {item["id"] for item in load() if item.get("pinned")}
 
 
+@_locked
 def set_pinned(item_id: str, pinned: bool) -> dict | None:
     """Hold a card at the top of its column, or let it fall back into order."""
     items = load()
@@ -257,6 +294,7 @@ def set_pinned(item_id: str, pinned: bool) -> dict | None:
     return None
 
 
+@_locked
 def remove(item_id: str) -> dict | None:
     """Removes a card and returns it, keeping a copy in the bounded trash for undo."""
     items = load()
@@ -277,6 +315,7 @@ def was_removed(item_id: str) -> bool:
     return any(item.get("id") == item_id for item in _trash_items())
 
 
+@_locked
 def restore(item_id: str) -> dict | None:
     """Put a removed prompt back, keeping its id so its session re-links."""
     item = next((i for i in _trash_items() if i.get("id") == item_id), None)
@@ -290,6 +329,7 @@ def restore(item_id: str) -> dict | None:
     return item
 
 
+@_locked
 def mark_started(item_id: str, session: str) -> dict | None:
     items = load()
     for item in items:

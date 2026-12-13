@@ -51,5 +51,25 @@ run("the id is not searchable", "a1", CARDS, []);
          console.log("      got: " + JSON.stringify(ids)); }
 })();
 
+run("a card is found by its automatic title", "nord",
+  [{ id: "n1", title: null, auto_title: "Nord theme contrast", prompt: "why is it like this" }], ["n1"]);
+
+// What a card is called: the typed name, the automatic title, then the prompt's own words.
+const DROP = "/srv/state/rocket/drops/17-ab/pasted-1.png";
+for (const [name, card, expect] of [
+  ["a typed name wins", { title: "Mine", auto_title: "Haiku's", prompt: "p" }, "Mine"],
+  ["the automatic title comes next, in full", { title: null, auto_title: "x".repeat(80), prompt: "p" }, "x".repeat(80)],
+  ["a pasted file's path is left out", { prompt: `${DROP}  why is this empty?` }, "why is this empty?"],
+  ["wherever it stands", { prompt: `this ${DROP} and ${DROP}\nlook odd` }, "this and look odd"],
+  ["a prompt that is only a pasted file keeps its name", { prompt: DROP }, "pasted-1.png"],
+  ["any other path keeps its file name", { prompt: "fix ~/code/app/main.py and/or /pr" }, "fix main.py and/or /pr"],
+  ["a link is left alone", { prompt: "see https://example.org/a/b" }, "see https://example.org/a/b"],
+  ["a long prompt is cut", { prompt: "y".repeat(95) }, "y".repeat(90) + "…"],
+]) {
+  const got = cardName(card);
+  if (got !== expect) fails++;
+  console.log((got === expect ? "  ok  " : "  FAIL ") + name + (got === expect ? "" : `\n      got: ${got}`));
+}
+
 console.log(fails ? "\n" + fails + " failed" : "\nall work-card search checks passed");
 process.exit(fails ? 1 : 0);
