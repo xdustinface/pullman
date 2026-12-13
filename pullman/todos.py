@@ -7,7 +7,9 @@ Writes are atomic, so a crash mid-save leaves the previous list.
 from __future__ import annotations
 
 import contextlib
+import functools
 import subprocess
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -31,6 +33,20 @@ TRASH_UNDO_SECONDS = 60 * 60.0
 STATE_DIR: Path | None = None
 
 _CHECKOUTS: dict[str, Path] = {}
+
+# Every change loads the whole list, edits it and saves it back.
+_lock = threading.Lock()
+
+
+def _locked(change):
+    """Runs `change` alone, so two threads changing the list never undo each other."""
+
+    @functools.wraps(change)
+    def alone(*args, **kwargs):
+        with _lock:
+            return change(*args, **kwargs)
+
+    return alone
 
 
 def main_checkout(repo_root: Path) -> Path:
@@ -122,6 +138,7 @@ def _clean_model(value: object) -> str | None:
     return text or None
 
 
+@_locked
 def add(prompt: str, plain: bool = False, model: object = None) -> dict:
     items = load()
     item = {
@@ -152,6 +169,7 @@ def _clean_title(value: object) -> str | None:
     return text or None
 
 
+@_locked
 def rename(item_id: str, title: str) -> dict | None:
     """Sets a card's display title, or clears it so the prompt shows again.
 
@@ -166,6 +184,7 @@ def rename(item_id: str, title: str) -> dict | None:
     return None
 
 
+@_locked
 def edit(item_id: str, prompt: str, plain: bool, model: object) -> dict | None:
     """Rewrites a card's prompt, plain flag and model, or returns `None` for an unknown id.
 
@@ -246,6 +265,7 @@ def pinned_ids() -> set[str]:
     return {item["id"] for item in load() if item.get("pinned")}
 
 
+@_locked
 def set_pinned(item_id: str, pinned: bool) -> dict | None:
     """Hold a card at the top of its column, or let it fall back into order."""
     items = load()
@@ -257,6 +277,7 @@ def set_pinned(item_id: str, pinned: bool) -> dict | None:
     return None
 
 
+@_locked
 def remove(item_id: str) -> dict | None:
     """Removes a card and returns it, keeping a copy in the bounded trash for undo."""
     items = load()
@@ -277,6 +298,7 @@ def was_removed(item_id: str) -> bool:
     return any(item.get("id") == item_id for item in _trash_items())
 
 
+@_locked
 def restore(item_id: str) -> dict | None:
     """Put a removed prompt back, keeping its id so its session re-links."""
     item = next((i for i in _trash_items() if i.get("id") == item_id), None)
@@ -290,6 +312,7 @@ def restore(item_id: str) -> dict | None:
     return item
 
 
+@_locked
 def mark_started(item_id: str, session: str) -> dict | None:
     items = load()
     for item in items:

@@ -2423,6 +2423,25 @@ print(back['title'], back['pinned'])
     && pass "and both survive the round trip every later write puts them through" \
     || fail "fields dropped on reload: $OUT"
 
+# The board answers each request on its own thread, so two changes can meet.
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib, threading, time
+from pullman import state, todos
+state.adopt(pathlib.Path('$STATE_HOME/cardrace'))
+load = todos.load
+def slow_load():
+    items = load()
+    time.sleep(0.02)
+    return items
+todos.load = slow_load
+adds = [threading.Thread(target=todos.add, args=(f'card {n}',)) for n in range(8)]
+for t in adds: t.start()
+for t in adds: t.join()
+print('kept', len(load()))
+" 2>&1)
+[ "$OUT" = "kept 8" ] \
+    && pass "and changes made at the same moment all land" || fail "a simultaneous change was lost: $OUT"
+
 # The two fields that decide how a card launches survive the same round trip.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib
