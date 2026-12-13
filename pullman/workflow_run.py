@@ -627,7 +627,10 @@ class Converge:
         self.said[cycle, "Fix"] = (", ".join(p for p in parts if p) or "Nothing changed", False)
 
     def _about(self, entry: dict, findings: list[dict]) -> list[dict]:
-        """Returns the findings `entry` of a fixer names, by GitHub id, else title, else place."""
+        """Returns the findings `entry` of a fixer names, by GitHub id, else title, else place.
+
+        When several titles match, the place picks among them.
+        """
         text = f"{entry.get('title') or ''}\n{entry.get('finding') or ''}"
         named = [f for f in findings if _names(text, self._github.get(f["id"], ""))]
         if named:
@@ -635,7 +638,8 @@ class Converge:
         # A verdict's blocker is listed with its first letter capitalised.
         said = text.lower()
         titled = [f for f in findings if f["title"] and f["title"].rstrip("…").lower() in said]
-        return titled or [f for f in findings if _places(text, f)]
+        placed = [f for f in titled or findings if _places(text, f)]
+        return placed or titled
 
 
 def _github_id(item: dict) -> str:

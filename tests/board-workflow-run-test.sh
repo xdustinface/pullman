@@ -126,6 +126,10 @@ e = run(("scan:all:opus", found(finding("First", line=1), finding("Last", line=1
 same("line 11 is not line 1", states(e), {"First": "fixed", "Last": "ask"})
 e = run(("scan:all:opus", found(finding("Left", line=11), finding("Right", line=11))), ("judge", ruled({}, {})), ask("Right"))
 same("a title over a place", states(e), {"Left": "fixed", "Right": "ask"})
+twins = ("scan:all:opus", found(finding("Twin", file="x.rs", line=1), finding("Twin", file="y.rs", line=5)))
+by_file = lambda **answer: {f["file"]: f["state"] for f in run(twins, ("judge", ruled({}, {})), ("fix:review:1", fixed("abcdef1 fix: it", **answer)))["findings"]}
+same("a question on the second of two with one title", by_file(asks=[{"title": "Which way?", "finding": "y.rs:5 — Twin", "question": "Which one?", "why": "Both work.", "options": []}]), {"x.rs": "fixed", "y.rs": "ask"})
+same("a skip of the second", by_file(skipped=[{"title": "y.rs:5 — Twin", "reason": "Out of scope."}]), {"x.rs": "fixed", "y.rs": "later"})
 print("ok")'
 
 probe "a verdict blocker becomes a finding, and later cycles fix only what is critical" '
