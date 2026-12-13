@@ -2098,10 +2098,10 @@ a.pvsha:hover { color: var(--accent); }
 .pvdiff tr.pvline:hover td.pvc:not(.add):not(.del):not(.empty) { background: var(--surf2); }
 .pvtrow > td { padding: 10px 16px 12px; background: var(--surf2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
   font-family: var(--ui); white-space: normal; }
-:is(.pvtrow, .pvstray) :is(.pvthread, .pvcompose) { max-width: 880px; }
+:is(.pvtrow, .pvlone) :is(.pvthread, .pvcompose) { max-width: 880px; }
 .pvstray { background: var(--surf); border: 1px solid var(--line2); border-radius: 8px; margin-bottom: 16px; overflow: clip; }
 .pvstray .pvfh { padding: 9px 16px; }
-.pvstray-b { display: grid; gap: 10px; padding: 10px 16px 12px; background: var(--surf2); }
+.pvlone { display: grid; gap: 10px; padding: 10px 16px 12px; background: var(--surf2); }
 .pvcompose { background: var(--surf); border: 1px solid var(--line2); border-radius: 8px; padding: 10px 12px 12px; display: grid; gap: 9px; font-size: 13px; }
 .pvcompose-h { color: var(--mut); font-size: 12.5px; }
 .pvtalk { display: inline-flex; align-items: center; gap: 3px; font: 11px var(--mono); color: var(--mut); }

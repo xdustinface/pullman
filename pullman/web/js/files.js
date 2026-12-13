@@ -233,7 +233,7 @@ function fileCard(f) {
   if (!folded) {
     body = !f.rows
       ? `<div class="pvfnote">${f.status === "renamed" && !f.additions && !f.deletions ? "Renamed without changes."
-        : `GitHub shows no diff for this file. It is binary or too large.`} ${extLink(page, "", "Open it on GitHub ↗")}</div>`
+        : `GitHub shows no diff for this file. It is binary or too large.`} ${extLink(page, "", "Open it on GitHub ↗")}</div>${loneComments(PR_FILES.number, f.path)}`
       : f.rows.length > FILES_BIG && !FILES_UI.shown.has(f.path)
         ? `<div class="pvfnote">A large diff of ${f.rows.length} lines. <button class="rbtn tiny" data-pvf="show" data-path="${esc(f.path)}">Show it</button></div>`
         : diffTable(f);

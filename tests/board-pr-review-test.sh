@@ -192,7 +192,7 @@ let head = "aaaaaaa1", reply = null, files = ["a.rs", "b.rs"], held = null, rewr
 fetch = async (url, opts) => {
   const answer = (status, body) => ({ ok: status < 400, status, json: async () => body });
   if (url.startsWith("/api/pr-files")) return answer(200, { head, files: files.map(path => ({ path, status: "modified",
-    additions: 1, deletions: 1, viewed: false, patch: "@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three" })) });
+    additions: 1, deletions: 1, viewed: false, patch: path.endsWith(".png") ? null : "@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three" })) });
   if (url.startsWith("/api/pr-conversation")) return answer(200, structuredClone(github));
   if (opts && opts.method === "POST") {
     posts.push([url, JSON.parse(opts.body)]);
@@ -350,12 +350,14 @@ const under = mark => {
   console.log("goto", PR_TAB, /data-file="b.rs">/.test(text()));
 
   // A thread's text is GitHub's own, and its task boxes work here as in Conversation.
-  files = ["a.rs"];
+  files = ["a.rs", "c.png"];
   head = pr.head_sha = "ddddddd4";
+  github.timeline.push(thread("PIC", "c.png", null, "RIGHT"));
   github.timeline[1].comments = [{ ...say(""), id: "N1", digest: "d1", html: "<i>to do</i>" }];
   renderPRView();
   await settle();
   console.log("rendered", under("<i>to do</i>"));
+  console.log("no diff", /data-file="c.png"[\s\S]*GitHub shows no diff[\s\S]*data-thread="PIC"/.test(text()), text().includes('class="pvstray"'));
   rewritten = { id: "N1", digest: "d2", html: "<i>done</i>" };
   const tickBox = { dataset: { ghtask: "0" }, checked: true, closest: sel => ({ "[data-ghtask]": tickBox,
     "[data-body]": { dataset: { body: "N1" }, querySelectorAll: () => [] } })[sel] || null };
@@ -407,6 +409,7 @@ JS
     expect 'resolved ["/api/pr/resolve",{"pr":"412","thread":"OLD","resolved":true}] 2' "a resolved thread folds"
     expect "goto files true" "a thread's path opens Files changed, past a filter that hides its file"
     expect "rendered /2" "a thread in Files changed shows its text as GitHub rendered it"
+    expect "no diff true false" "a thread on a file without a diff sits in that file's card"
     expect 'task ["/api/pr/task",{"pr":"412","id":"N1","digest":"d1","index":0,"checked":true}] /2' \
         "and a task ticked there is written to GitHub and redrawn"
     expect "reopened true prview false" "a popover left open when the view closed takes no Escape after it reopens"

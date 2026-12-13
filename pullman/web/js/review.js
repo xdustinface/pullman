@@ -102,19 +102,24 @@ function openLineBox(number, path) {
   return { ...REVIEW_BOX, old: olderPush(number, REVIEW_BOX.head) };
 }
 
-/* The pending comments and the open box on files this diff does not show, as after a
-   push that reverts a file. */
+/* The threads and the open comment box on `path`, for a file with no diff lines to put
+   them under. Empty when there are none. */
+function loneComments(number, path) {
+  const box = openLineBox(number, path);
+  const html = fileThreads(number, path).map(t => pvThread(t, true)).join("") + (box ? reviewLineBox(box) : "");
+  return html && `<div class="pvlone">${html}</div>`;
+}
+
+/* The files that hold a pending comment or the open box but are not in this diff, as
+   after a push that reverts a file. */
 function strayComments(files) {
   const number = PR_FILES.number;
-  const shown = new Set(files.filter(f => f.rows).map(f => f.path));
+  const shown = new Set(files.map(f => f.path));
   const paths = new Set(pendingReview(number).comments.map(c => c.path));
   if (REVIEW_BOX && REVIEW_BOX.number === number) paths.add(REVIEW_BOX.path);
-  return [...paths].filter(path => !shown.has(path)).map(path => {
-    const box = openLineBox(number, path);
-    const why = files.some(f => f.path === path) ? "No lines to show" : "No longer in this diff";
-    return `<section class="pvstray"><header class="pvfh"><span class="pvfpath">${esc(path)}</span><span class="t-mut">${why}</span></header>
-      <div class="pvstray-b">${fileThreads(number, path).filter(t => t.pending).map(t => pvThread(t, true)).join("")}${box ? reviewLineBox(box) : ""}</div></section>`;
-  }).join("");
+  return [...paths].filter(path => !shown.has(path)).map(path =>
+    `<section class="pvstray"><header class="pvfh"><span class="pvfpath">${esc(path)}</span><span class="t-mut">No longer in this diff</span></header>
+      ${loneComments(number, path)}</section>`).join("");
 }
 
 /* A thread's last row: Reply and Resolve, the open reply box, or Delete for a comment
