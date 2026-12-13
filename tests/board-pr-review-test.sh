@@ -1,0 +1,418 @@
+#!/usr/bin/env bash
+# Guard writing to GitHub from the PR view: what each write asks of `gh`, what a route
+# refuses before it asks, review threads under their lines, the review in progress kept
+# in the browser, and typed text that outlives a refusal.
+set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+expect() {
+    if printf '%s\n' "$OUT" | contains -xF -- "$1"; then pass "$2"; else fail "$2 (wanted '$1' in: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
+}
+
+section "what is asked of GitHub"
+
+OUT=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC' 2>&1
+import json
+from pullman import providers
+from pullman.providers import github as gh
+
+print("stdin", providers.run(["cat"], stdin="typed"))
+try:
+    providers.run(["sh", "-c", "echo said; echo refused >&2; exit 1"])
+except providers.CommandFailed as exc:
+    print("stdout kept", isinstance(exc, RuntimeError), exc.stdout.strip(), "refused" in str(exc))
+
+calls = []
+fails = None
+def fake(argv, timeout=None, stdin=None):
+    calls.append((argv, stdin))
+    if fails:
+        raise fails
+    return "{}"
+gh.run = fake
+
+class Cfg:
+    repo = "o/r"
+
+g = gh.GitHubPRProvider(Cfg())
+def fields():
+    argv = calls[-1][0]
+    return [a for i, a in enumerate(argv) if argv[i - 1] in ("-f", "-F") and not a.startswith("query=")]
+def query():
+    return next(a for a in calls[-1][0] if a.startswith("query="))
+g._conversations["7"] = ("h", 0.0, {})
+g.comment("7", "@hi\nthere")
+print("comment", calls[-1][0][2:5], fields(), "7" in g._conversations)
+g.reply("7", "T1", "ok")
+print("reply", "addPullRequestReviewThreadReply" in query(), fields())
+g.resolve("7", "T1", True)
+print("resolve", " resolveReviewThread" in query(), fields())
+g.resolve("7", "T1", False)
+print("unresolve", "unresolveReviewThread" in query(), fields())
+g.line_comment("7", "abc1234", "a b.rs", 9, "LEFT", "why")
+print("line", calls[-1][0][4], fields(), calls[-1][0][calls[-1][0].index("line=9") - 1])
+g.submit_review("7", "abc1234", "COMMENT", "", [{"path": "a", "line": 3, "side": "RIGHT", "body": "x"}])
+print("review", calls[-1][0][4:], calls[-1][1])
+g.submit_review("7", "", "APPROVE", "", [])
+print("approve", calls[-1][1])
+
+def refused(stdout):
+    global fails
+    fails = providers.CommandFailed("gh api x: gh: Unprocessable Entity (HTTP 422)", stdout)
+    try:
+        g.comment("7", "x")
+    except RuntimeError as exc:
+        return str(exc)
+print("own", refused('{"message":"Unprocessable Entity","errors":["Can not approve your own pull request"]}'))
+print("graphql", refused('{"data":null,"errors":[{"message":"Could not resolve"}, 5]}'))
+print("bare", refused('{"message":"Validation Failed","errors":[{"code":"missing"}]}'))
+print("silent", refused(""))
+
+# A read that was under way while a write landed may not hold it, so it is not cached.
+fails = None
+PULL = {"author": {"login": "dev"}}
+def reads(argv, timeout=None, stdin=None):
+    if stdin is None and any("timelineItems" in a for a in argv):
+        g.comment("9", "meanwhile")
+        return json.dumps({"data": {"repository": {"pullRequest": PULL}}})
+    return "{}"
+gh.run = reads
+print("raced", g.conversation("9", "h")["timeline"], "9" in g._conversations)
+PYSRC
+)
+expect "stdin typed" "a command can be fed text"
+expect "stdout kept True said True" "a failed command keeps what it printed"
+expect "comment ['--method', 'POST', 'repos/o/r/issues/7/comments'] ['body=@hi\nthere'] False" "a comment posts its text as typed, and the cached conversation goes"
+expect "reply True ['id=T1', 'body=ok']" "a reply names its thread"
+expect "resolve True ['id=T1']" "a thread is resolved"
+expect "unresolve True ['id=T1']" "and opened again"
+expect "line repos/o/r/pulls/7/comments ['body=why', 'commit_id=abc1234', 'path=a b.rs', 'line=9', 'side=LEFT'] -F" \
+    "a line comment anchors to the commit, with its line as a number"
+expect 'review ['"'repos/o/r/pulls/7/reviews', '--input', '-'"'] {"event": "COMMENT", "commit_id": "abc1234", "comments": [{"path": "a", "line": 3, "side": "RIGHT", "body": "x"}]}' \
+    "a review goes as one request with its comments, an empty summary left out"
+expect 'approve {"event": "APPROVE"}' "a bare approval sends nothing but itself"
+expect "own Can not approve your own pull request" "a refusal says what GitHub said"
+expect "graphql Could not resolve" "a GraphQL refusal too"
+expect "bare Validation Failed" "errors without words fall back to the message"
+expect "silent gh api x: gh: Unprocessable Entity (HTTP 422)" "and a gh that printed no answer to its own error"
+expect "raced [] False" "a read a write overtook is not cached"
+
+section "what a route refuses"
+
+OUT=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC' 2>&1
+import types
+from pullman import server
+from pullman.actions.common import ActionError
+
+class Gh:
+    def __init__(self):
+        self.asked, self.down = [], False
+    def __getattr__(self, name):
+        def call(*args):
+            if self.down:
+                raise RuntimeError("Can not approve your own pull request")
+            self.asked.append((name, *args))
+        return call
+
+gh, expired = Gh(), []
+def post(route, github=gh, **payload):
+    sent = []
+    board = types.SimpleNamespace(github=github, cache=types.SimpleNamespace(expire=expired.append))
+    h = server.BoardHandler.__new__(server.BoardHandler)
+    h.server = types.SimpleNamespace(board=board)
+    h._json = lambda status, body: sent.append(int(status))
+    before = len(gh.asked)
+    try:
+        server.BoardHandler.POST_ROUTES[route](h, {"pr": "7", **payload})
+    except ActionError as exc:
+        return f"{exc.status} {exc}" + (" (asked)" if len(gh.asked) > before else "")
+    return sent[0], gh.asked[-1]
+
+line = {"path": "a.rs", "line": 3, "side": "RIGHT", "body": "x"}
+print("comment", post("/api/pr/comment", body="hi"))
+print("reply", post("/api/pr/reply", thread="PRRT_a-1=", body="hi"))
+print("resolve", post("/api/pr/resolve", thread="T", resolved=True), post("/api/pr/resolve", thread="T")[1])
+print("line", post("/api/pr/line-comment", head="abc1234", **line))
+print("review", post("/api/pr/review", head="abc1234", event="COMMENT", comments=[line | {"id": "p1"}]), expired)
+print("approve", post("/api/pr/review", event="APPROVE"))
+print("number", post("/api/pr/comment", pr="7;x", body="hi"))
+print("empty", post("/api/pr/comment", body=" \n"))
+print("thread", post("/api/pr/reply", thread="a b", body="hi"))
+print("no head", post("/api/pr/line-comment", **line))
+print("bad head", post("/api/pr/review", head="main", event="APPROVE"))
+print("bad line", post("/api/pr/line-comment", head="abc1234", **line | {"line": True}))
+print("bad side", post("/api/pr/line-comment", head="abc1234", **line | {"side": "BOTH"}))
+print("no path", post("/api/pr/line-comment", head="abc1234", **line | {"path": ""}))
+print("bad event", post("/api/pr/review", event="MERGE", body="x"))
+print("no words", post("/api/pr/review", event="REQUEST_CHANGES", body=""))
+print("headless", post("/api/pr/review", event="COMMENT", comments=[line]))
+print("no repo", post("/api/pr/comment", github=None, body="hi"))
+gh.down = True
+print("refused", post("/api/pr/review", event="APPROVE"))
+PYSRC
+)
+expect "comment (200, ('comment', '7', 'hi'))" "a comment reaches GitHub"
+expect "reply (200, ('reply', '7', 'PRRT_a-1=', 'hi'))" "a reply reaches its thread"
+expect "resolve (200, ('resolve', '7', 'T', True)) ('resolve', '7', 'T', False)" "resolving says which way"
+expect "line (200, ('line_comment', '7', 'abc1234', 'a.rs', 3, 'RIGHT', 'x'))" "a line comment carries its place"
+expect "review (200, ('submit_review', '7', 'abc1234', 'COMMENT', '', [{'path': 'a.rs', 'line': 3, 'side': 'RIGHT', 'body': 'x'}])) ['github']" \
+    "a review needs no summary once it has comments, and the board reads its pull requests again"
+expect "approve (200, ('submit_review', '7', '', 'APPROVE', '', []))" "an approval needs no words"
+expect "number 400 pr must be a pull request number" "a number is a number"
+expect "empty 400 the comment is empty" "blank text is refused"
+expect "thread 400 thread must be a review thread id" "a thread id is an id"
+expect "no head 400 head must be a commit sha" "a line comment needs its commit"
+expect "bad head 400 head must be a commit sha" "a branch is no commit"
+expect "bad line 400 line must be a line number" "a line is a number"
+expect "bad side 400 side must be LEFT or RIGHT" "a side is one of two"
+expect "no path 400 no file was named" "a line comment needs its file"
+expect "bad event 400 event must be COMMENT, APPROVE or REQUEST_CHANGES" "an event is one of three"
+expect "no words 400 the comment is empty" "requested changes need words"
+expect "headless 400 head must be a commit sha" "a review with comments needs their commit"
+expect "no repo 409 this board reads no GitHub repository" "a board without a repository says so"
+expect "refused 502 GitHub did not submit the review: Can not approve your own pull request" "GitHub's reason reaches the page"
+
+section "the page"
+
+if have node "the page cannot be drawn"; then
+    draw_review() {
+        page_js - 2>&1 <<'JS'
+STATE = makeFixture(false);
+STATE.project.viewer = "me";
+for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
+const toasts = [], posts = [];
+toast = (text, undo, bad) => toasts.push(`${bad ? "bad: " : ""}${text}`);
+const say = at => ({ author: "ann", bot: false, body: at, at: 1 });
+const thread = (id, path, line, side, more) => ({ kind: "thread", id, path, line, side, resolved: false, outdated: false, excerpt: [], at: 1, comments: [say(`on ${id}`)], ...more });
+const github = { author: "dev", bot: false, reviewers: [], timeline: [
+  thread("OLD", "a.rs", 2, "LEFT"), thread("NEW", "a.rs", 2, "RIGHT"), thread("DONE", "a.rs", 3, "RIGHT", { resolved: true }),
+  thread("GONE", "a.rs", 1, "RIGHT", { outdated: true })] };
+let head = "aaaaaaa1", reply = null, files = ["a.rs", "b.rs"], held = null, rewritten;
+fetch = async (url, opts) => {
+  const answer = (status, body) => ({ ok: status < 400, status, json: async () => body });
+  if (url.startsWith("/api/pr-files")) return answer(200, { head, files: files.map(path => ({ path, status: "modified",
+    additions: 1, deletions: 1, viewed: false, patch: path.endsWith(".png") ? null : "@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three" })) });
+  if (url.startsWith("/api/pr-conversation")) return answer(200, structuredClone(github));
+  if (opts && opts.method === "POST") {
+    posts.push([url, JSON.parse(opts.body)]);
+    if (held) await held;
+    return reply ? answer(502, { error: reply }) : answer(200, { ok: true, text: rewritten });
+  }
+  return answer(404, {});
+};
+const settle = () => new Promise(done => setTimeout(done, 10));
+const pane = el("pv-files");
+const text = () => pane.innerHTML;
+const IN_POP = ["pop", "event", "submit"];
+const press = (data, value) => {
+  const closest = sel => (sel === "[data-pvr]" || (sel.includes(".pvpop") && IN_POP.includes(data.pvr)) ? { dataset: data, value } : null);
+  reviewClick({ target: { closest } });
+  return settle();
+};
+const type = (key, value) => reviewInput({ target: { dataset: { pvrDraft: key }, value } });
+const last = () => JSON.stringify(posts[posts.length - 1]);
+// The line, as `old/new`, that the row holding `mark` is drawn under.
+const under = mark => {
+  const rows = text().split("<tr class=").slice(1);
+  let line = "";
+  for (const r of rows) {
+    const n = [...r.matchAll(/<td class="pvn[^>]*>(\d*)<\/td>/g)].map(m => m[1]);
+    if (r.startsWith('"pvline"')) line = n.join("/");
+    if (r.includes(mark)) return line;
+  }
+  return "none";
+};
+(async () => {
+  PRVIEW = "412";
+  el("pv-device").options = [];
+  const pr = prByNumber("412");
+  pr.head_sha = head;
+  renderPRView();
+  showPRTab("files");
+  await settle();
+  console.log("threads", under('data-thread="OLD"'), under('data-thread="NEW"'), under('data-thread="DONE"'), under('data-thread="GONE"'));
+  console.log("folded", !text().includes("on DONE"), /Resolved conversation · 1 comment from ann/.test(text()));
+  FILES_UI.mode = "split";
+  renderPRFiles(true);
+  console.log("split", under('data-thread="OLD"'), under('data-thread="NEW"'));
+  console.log("plus", /data-pvr="compose" data-path="a.rs" data-line="2"\s+data-side="LEFT"/.test(text()), /data-pvr="compose" data-path="a.rs" data-line="2"\s+data-side="RIGHT"/.test(text()));
+  FILES_UI.mode = "unified";
+
+  const line = { path: "a.rs", line: "3", side: "RIGHT" }, box = "line:412:a.rs:RIGHT:3";
+  await press({ pvr: "compose", ...line });
+  console.log("box", under("Start a review"), under("Add single comment"));
+  await press({ pvr: "pend" });
+  type(box, "mind this <b>");
+  await press({ pvr: "pend" });
+  console.log("pending", under("mind this"), />Pending</.test(text()), text().includes('title="Pending comments">1<'), posts.length, toasts.join());
+  // What a reload finds is what the browser stores.
+  const stored = JSON.parse(localStorage.getItem("board.pendingreviews"));
+  console.log("stored", Object.keys(stored).join(), stored["acme/rocket#412"].head, stored["acme/rocket#412"].comments[0].body);
+  await press({ pvr: "compose", ...line });
+  console.log("review on", text().includes(">Add review comment<"));
+
+  type(box, "single");
+  reply = "GitHub did not post the comment: gh is down";
+  await press({ pvr: "single" });
+  console.log("single", last());
+  console.log("refused", toasts.pop(), /<textarea[^>]*>single<\/textarea>/.test(text()));
+  console.log("draft", localStorage.getItem("board.reviewdrafts"));
+  reply = null;
+  let answer;
+  held = new Promise(done => { answer = done; });
+  press({ pvr: "single" });
+  press({ pvr: "single" });
+  console.log("once", posts.length, text().includes("Commenting…"));
+  answer();
+  held = null;
+  await settle();
+  console.log("posted", text().includes("Comment on line"), REVIEW_DRAFTS.size, localStorage.getItem("board.reviewdrafts"));
+
+  // A push while a comment waits and a box is open leaves both on the push they were written on.
+  await press({ pvr: "compose", ...line });
+  type(box, "late");
+  head = pr.head_sha = "bbbbbbb2";
+  files = ["b.rs", "a.rs"];
+  renderPRView();
+  await settle();
+  console.log("old push", text().includes("Written on line R3 of aaaaaaa, an older push."), text().includes("</b> of aaaaaaa, an older push"));
+  await press({ pvr: "single" });
+  console.log("old single", last());
+  await press({ pvr: "compose", path: "b.rs", line: "1", side: "RIGHT" });
+  type("line:412:b.rs:RIGHT:1", "new push");
+  await press({ pvr: "pend" });
+  console.log("mixed", toasts.pop(), pendingReview("412").comments.length, reviewDraft("line:412:b.rs:RIGHT:1"));
+  await press({ pvr: "compose-cancel" });
+  files = ["b.rs"];
+  head = pr.head_sha = "ccccccc3";
+  renderPRView();
+  await settle();
+  console.log("stray", /class="pvstray"[\s\S]*No longer in this diff[\s\S]*mind this/.test(text()));
+
+  await press({ pvr: "pop" });
+  type("review:412", "summary");
+  await press({ pvr: "event" }, "REQUEST_CHANGES");
+  console.log("pop", el("pv-reviewpop").innerHTML.includes("1 pending comment goes with it."), el("pv-reviewpop").innerHTML.includes("aaaaaaa, an older push"));
+  await press({ pvr: "pop" });
+  console.log("cancel", el("pv-reviewpop").innerHTML === "", pendingReview("412").comments.length, reviewDraft("review:412"), REVIEW_POP.event);
+  await press({ pvr: "pop" });
+  reply = "GitHub did not submit the review: no";
+  await press({ pvr: "submit" });
+  console.log("kept", toasts.pop(), pendingReview("412").comments.length, reviewDraft("review:412"), REVIEW_POP.open);
+  reply = null;
+  await press({ pvr: "submit" });
+  console.log("submitted", last());
+  console.log("cleared", pendingReview("412").comments.length, reviewDraft("review:412") === "", REVIEW_POP.open, REVIEW_POP.event, toasts.pop());
+  const sent = posts.length;
+  await press({ pvr: "pop" });
+  await press({ pvr: "submit" });
+  console.log("nothing to say", posts.length === sent, toasts.pop());
+  console.log("escape", reviewEscape(), REVIEW_POP.open, reviewEscape());
+  pr.author = "me";
+  await press({ pvr: "pop" });
+  console.log("own", (el("pv-reviewpop").innerHTML.match(/type="radio"[^>]* disabled/g) || []).length);
+
+  showPRTab("conversation");
+  await settle();
+  const timeline = () => el("pv-timeline").innerHTML;
+  console.log("end", /data-pvr-draft="new:412" placeholder="Leave a comment"/.test(el("pv-conv").innerHTML), (timeline().match(/data-pvr="reply"/g) || []).length);
+  type("new:412", "hello");
+  await press({ pvr: "comment" });
+  console.log("comment", last());
+  // A comment that lands after the view closed, while an older read is under way.
+  const reading = PR_CONV.get("412");
+  reading.busy = true;
+  held = new Promise(done => { answer = done; });
+  type("new:412", "bye");
+  press({ pvr: "comment" });
+  PRVIEW = "9";
+  answer();
+  held = null;
+  await settle();
+  console.log("closed", reading.again);
+  PRVIEW = "412";
+  Object.assign(reading, { busy: false, again: false });
+  await press({ pvr: "reply", id: "OLD" });
+  type("reply:OLD", "agreed");
+  reply = "GitHub did not post the reply: no";
+  await press({ pvr: "reply-send", id: "OLD" });
+  console.log("reply kept", last(), /<textarea[^>]*>agreed<\/textarea>/.test(timeline()), toasts.pop());
+  reply = null;
+  github.timeline[0].comments.push(say("agreed"));
+  await press({ pvr: "reply-send", id: "OLD" });
+  console.log("replied", timeline().includes("agreed"), timeline().includes('data-pvr-draft="reply:OLD"'));
+  github.timeline[0].resolved = true;
+  await press({ pvr: "resolve", id: "OLD", resolved: "true" });
+  console.log("resolved", last(), (timeline().match(/class="pvthread folded"/g) || []).length);
+  FILES_UI.filter = "a.rs";
+  await press({ pvr: "goto", id: "NEW", path: "b.rs" });
+  console.log("goto", PR_TAB, /data-file="b.rs">/.test(text()));
+
+  // A thread's text is GitHub's own, and its task boxes work here as in Conversation.
+  files = ["a.rs", "c.png"];
+  head = pr.head_sha = "ddddddd4";
+  github.timeline.push(thread("PIC", "c.png", null, "RIGHT"));
+  github.timeline[1].comments = [{ ...say(""), id: "N1", digest: "d1", html: "<i>to do</i>" }];
+  renderPRView();
+  await settle();
+  console.log("rendered", under("<i>to do</i>"));
+  console.log("no diff", /data-file="c.png"[\s\S]*GitHub shows no diff[\s\S]*data-thread="PIC"/.test(text()), text().includes('class="pvstray"'));
+  rewritten = { id: "N1", digest: "d2", html: "<i>done</i>" };
+  const tickBox = { dataset: { ghtask: "0" }, checked: true, closest: sel => ({ "[data-ghtask]": tickBox,
+    "[data-body]": { dataset: { body: "N1" }, querySelectorAll: () => [] } })[sel] || null };
+  pane.dispatchEvent({ type: "change", target: tickBox });
+  await settle();
+  console.log("task", last(), under("<i>done</i>"));
+
+  await press({ pvr: "pop" });
+  const opened = REVIEW_POP.open;
+  closePRView();
+  await openPRView("412");
+  console.log("reopened", opened, frontView(), reviewEscape());
+})();
+JS
+    }
+    OUT=$(draw_review)
+    expect "threads 2/ /2 3/3 none" "a thread sits under its line on its side, an outdated one only in Conversation"
+    expect "folded true true" "a resolved thread is folded"
+    expect "split 2/2 2/2" "the split view puts both sides' threads under the pair"
+    expect "plus true true" "each side of a line can be commented on"
+    expect "box 3/3 3/3" "the + opens a box under its line"
+    expect "pending 3/3 true true 0 bad: Write the comment first." "a review comment waits under its line and posts nothing, and an empty one is refused"
+    expect "stored acme/rocket#412 aaaaaaa1 mind this <b>" "the review in progress is stored per repo and pull request with its push"
+    expect "review on true" "a second comment joins the review"
+    expect 'single ["/api/pr/line-comment",{"pr":"412","head":"aaaaaaa1","path":"a.rs","line":3,"side":"RIGHT","body":"single"}]' "a single comment posts at once"
+    expect "refused bad: GitHub did not post the comment: gh is down true" "a refusal says why and keeps the text in its box"
+    expect 'draft {"acme/rocket#line:412:a.rs:RIGHT:3":"single"}' "unsent text is stored per repo, so a reload keeps it"
+    expect "once 2 true" "a second press while it posts sends nothing"
+    expect "posted false 0 {}" "the box closes once GitHub took it, and its text is forgotten"
+    expect "old push true true" "after a push, a pending comment and an open box name the push they were written on"
+    expect 'old single ["/api/pr/line-comment",{"pr":"412","head":"aaaaaaa1","path":"a.rs","line":3,"side":"RIGHT","body":"late"}]' "and the box still posts on that push"
+    expect "mixed bad: Your pending comments are on another push, aaaaaaa. Submit or delete them first, or add this one as a single comment. 1 new push" \
+        "a review never mixes pushes"
+    expect "stray true" "a pending comment on a file the diff lost still shows"
+    expect "pop true true" "the popover counts the comments and says they are on an older push"
+    expect "cancel true 1 summary REQUEST_CHANGES" "Cancel discards nothing"
+    expect "kept bad: GitHub did not submit the review: no 1 summary true" "a refused review keeps its comments and summary"
+    expect 'submitted ["/api/pr/review",{"pr":"412","head":"aaaaaaa1","event":"REQUEST_CHANGES","body":"summary","comments":[{"path":"a.rs","line":3,"side":"RIGHT","body":"mind this <b>"}]}]' \
+        "a review submits with its comments on their push"
+    expect "cleared 0 true false COMMENT Review submitted on #412" "and leaves nothing behind"
+    expect "nothing to say true bad: Write a comment, or add one on a line first." "an empty review is not sent"
+    expect "escape true false false" "Escape closes the popover first"
+    expect "own 2" "your own pull request can only be commented on"
+    expect "end true 3" "Conversation ends in a comment box, and an open thread can be replied to"
+    expect 'comment ["/api/pr/comment",{"pr":"412","body":"hello"}]' "a comment posts from there"
+    expect "closed true" "one that lands after the view closed has a read under way followed by another"
+    expect 'reply kept ["/api/pr/reply",{"pr":"412","thread":"OLD","body":"agreed"}] true bad: GitHub did not post the reply: no' "a refused reply keeps its text"
+    expect "replied true false" "a reply shows, and its box closes"
+    expect 'resolved ["/api/pr/resolve",{"pr":"412","thread":"OLD","resolved":true}] 2' "a resolved thread folds"
+    expect "goto files true" "a thread's path opens Files changed, past a filter that hides its file"
+    expect "rendered /2" "a thread in Files changed shows its text as GitHub rendered it"
+    expect "no diff true false" "a thread on a file without a diff sits in that file's card"
+    expect 'task ["/api/pr/task",{"pr":"412","id":"N1","digest":"d1","index":0,"checked":true}] /2' \
+        "and a task ticked there is written to GitHub and redrawn"
+    expect "reopened true prview false" "a popover left open when the view closed takes no Escape after it reopens"
+fi
+
+finish

@@ -530,6 +530,7 @@ document.addEventListener("keydown", ev => {
   }
   if (ev.key === "Escape") {
     if (settingsEscape()) return;
+    if (reviewEscape()) return;
     if (agentLeaveField(ev.target)) return;
     closeInnermostView(true);
     return;
