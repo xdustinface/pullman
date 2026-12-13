@@ -103,6 +103,9 @@ function agentFold(events, sent) {
       if (ev.state === "exited") for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
     } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
+      // A Claude resumed after losing a background agent opens and ends a turn without doing anything.
+      // Older logs lack the notice that names the agent, so the turn has no prompt either.
+      if (t.status === "completed" && !t.prompt && !t.items.length) m.turns.splice(m.turns.indexOf(t), 1);
     } else if (ev.type === "message.delta" && t) {
       let it = msgs[ev.item];
       if (!it) { it = msgs[ev.item] = { t: "msg", id: ev.item, text: "", at: ev.at }; t.items.push(it); }
@@ -597,6 +600,7 @@ function agentTurnHTML(t, m, spec, current) {
   const open = agentOpen(t.id, current);
   const tag = open ? `div role="button" tabindex="0"` : "button";
   const files = agentFiles(t);
+  const body = open ? agentTurnBody(t, m, spec, m.turns[m.turns.indexOf(t) - 1]) : "";
   const got = t.status === "running" ? `${agentStateChip(m)} ${esc(agentCap(agentNowDoing(m)))}` : esc(agentStoppedShort(t));
   const facts = [agentCount(agentToolCount(t), "1 tool", "# tools"),
     t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
@@ -605,7 +609,7 @@ function agentTurnHTML(t, m, spec, current) {
     + `<span class="n">Turn ${t.n}<br><span class="mono">${esc(fmtClock(t.at))}</span></span>`
     + `<span class="what"><span class="ask">${agentTurnAsk(t, spec, open)}</span>${got ? `<span class="got">${got}</span>` : ""}</span>`
     + `<span class="facts">${esc(facts)}${files.length ? `<span class="files">${esc(files.join(", "))}</span>` : ""}</span>${open ? "</div>" : "</button>"}`
-    + `${open ? `<div class="tbody">${agentTurnBody(t, m, spec, m.turns[m.turns.indexOf(t) - 1])}</div>` : ""}</div>`;
+    + `${body ? `<div class="tbody">${body}</div>` : ""}</div>`;
 }
 
 /* The words a decision button carries. A session-wide yes names what it covers. */

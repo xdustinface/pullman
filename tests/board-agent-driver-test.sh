@@ -823,6 +823,38 @@ if [e.get("origin") for e in of(again, "message") if e["role"] == "user" and e.g
 again.stop()
 print("ok")'
 
+probe "a resume that lost a background agent counts each turn from the cost Claude restored" '
+cid = "5e55a0d1-0004-4abc-8def-000000000004"
+transcript(cid, [{"type": "cost-state", "totalCostUSD": 0.001}, {"type": "cost-state", "totalCostUSD": 0.00608642}])
+driver = ClaudeDriver("rocket-cl-21", **fake("lost"))
+driver.open(WORK, conversation=cid)
+wait_for(driver, "the empty turn", lambda e: e["type"] == "turn.end")
+driver.send("What word did I ask you to say last time? One word.")
+wait_for(driver, "the turn after it", lambda e: e["type"] == "message" and e["role"] == "assistant")
+settled(driver, "idle")
+costs = [(e["cost_usd"], e["total_cost_usd"]) for e in of(driver, "usage") if "cost_usd" in e]
+if costs != [(0.0, 0.00608642), (0.00065639, 0.00674281)]:
+    raise SystemExit("cost per turn " + repr(costs))
+first = of(driver, "turn.start")[0]["turn"]
+named = [e["text"] for e in of(driver, "message") if e["turn"] == first and e.get("origin") == "task"]
+if len(named) != 1 or "Run 100-second sleep and report" not in named[0]:
+    raise SystemExit("the empty turn names the lost agent as " + repr(named))
+driver.stop()
+print("ok")'
+
+probe "a resume where Claude does not restore the saved cost counts the turn from zero" '
+cid = "5e55a0d1-0005-4abc-8def-000000000005"
+transcript(cid, [{"type": "cost-state", "totalCostUSD": 5.0}])
+driver = ClaudeDriver("rocket-cl-22", **fake("resume"))
+driver.open(WORK, conversation=cid)
+driver.send("What word did I ask you to say last time? One word.")
+wait_for(driver, "the live turn", lambda e: e["type"] == "turn.end")
+costs = [(e["cost_usd"], e["total_cost_usd"]) for e in of(driver, "usage") if "cost_usd" in e]
+if costs != [(0.00276824, 0.00276824)]:
+    raise SystemExit("cost per turn " + repr(costs))
+driver.stop()
+print("ok")'
+
 probe "a refused resume or a bad setting fails the open and leaves no host behind" '
 other = "5e55a0d1-0002-4abc-8def-000000000002"
 transcript(other)
