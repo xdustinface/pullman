@@ -699,6 +699,12 @@ for (const [what, question, ask, ctx] of [
   ["words after a numbered run", "The picks: (1) One. (2) Two. Go? It ships today.", "Go?",
     "<p>The picks:</p><ol><li>One.</li><li>Two.</li></ol><p>It ships today.</p>"],
   ["numbers inside a sentence", "See (1) and (2) for why. Go?", "Go?", "<p>See (1) and (2) for why.</p>"],
+  ["a run of questions", "Two to settle. (1) Merge now or wait? (2) Squash or rebase?", "Two to settle.",
+    "<ol><li>Merge now or wait?</li><li>Squash or rebase?</li></ol>"],
+  ["a question over a run of questions", "It broke. Which of these should I do: (1) fix the flake? (2) file it? (3) skip it? All three are cheap.",
+    "Which of these should I do:", "<p>It broke.</p><ol><li>fix the flake?</li><li>file it?</li><li>skip it?</li></ol><p>All three are cheap.</p>"],
+  ["a run whose last item asks nothing", "Which: (1) Merge now? (2) Wait.", "Which:", "<ol><li>Merge now?</li><li>Wait.</li></ol>"],
+  ["a run with no words before it", "(1) Merge now? (2) Squash?", "(1) Merge now? (2) Squash?", ""],
   ["a run that skips a number", "Left: (1) One. (3) Three. Go?", "Go?", "<p>Left: (1) One. (3) Three.</p>"],
 ]) {
   SEQ = 0;
