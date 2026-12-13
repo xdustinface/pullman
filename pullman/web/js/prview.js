@@ -957,6 +957,7 @@ const PV_GLYPH = {
   comment: '<path d="M2.25 3.25c0-.55.45-1 1-1h9.5c.55 0 1 .45 1 1v6.5c0 .55-.45 1-1 1H7l-3 2.75V10.75h-.75c-.55 0-1-.45-1-1z"/>',
   eye: '<path d="M1.25 8S3.75 3.25 8 3.25 14.75 8 14.75 8 12.25 12.75 8 12.75 1.25 8 1.25 8z"/><circle cx="8" cy="8" r="2"/>',
   check: '<path d="M3 8.5l3 3 7-7"/>',
+  issue: '<circle cx="8" cy="8" r="6.25"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/>',
   push: '<path d="M8 14V3M4.5 6.5 8 3l3.5 3.5"/>',
   merged: '<circle cx="4.5" cy="3.5" r="1.75"/><circle cx="4.5" cy="12.5" r="1.75"/><circle cx="11.5" cy="8.5" r="1.75"/><path d="M4.5 5.25v5.5M4.5 5.5c0 2.25 2 3 5.25 3"/>',
   closed: '<circle cx="8" cy="8" r="6.25"/><path d="M5.75 5.75l4.5 4.5M10.25 5.75l-4.5 4.5"/>',
