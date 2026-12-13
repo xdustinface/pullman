@@ -11,7 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from . import (
-    account_auto,
+    account_watch,
     agents,
     backends,
     backlog,
@@ -237,7 +237,7 @@ def poll(server) -> dict:
         "work_folded": folded,
         "work_waits": work_waits(snap.get("todos") or [], snap.get("worktrees") or [], by_pr),
         "account_move": account_move,
-        "account_watch": account_auto.report(server),
+        "account_watch": account_watch.report(server),
         # Which sessions the page shows in the agent view, with their agent, model and mode.
         "agent_sessions": {s.name: server.drivers.describe(s.name) for s in driven},
     }

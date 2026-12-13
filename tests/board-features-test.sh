@@ -46,7 +46,7 @@ print("minimal", on(minimal))
 full = config.load(str(fixtures / "full-board.toml"), cwd=work / "repo")
 print("full", on(full))
 ')
-expect "minimal ['check_verdicts', 'github']" "a config with only a name and [github] turns on the merge queue, judged by its GitHub checks"
+expect "minimal ['accounts', 'check_verdicts', 'github']" "a config with only a name and [github] turns on the merge queue, judged by its GitHub checks, beside the accounts every board has"
 expect "full ['accounts', 'app_pair', 'app_run', 'appruns', 'converge', 'coordinator', 'fix', 'gate', 'gate_verdicts', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'trunk_red', 'work_prefix', 'worktrees']" \
 	"a full config turns on every section it names"
 
@@ -56,7 +56,7 @@ for section, body in (
     ("worktrees", ""),
     ("processes", ""),
     ("appruns", "dir = \"runs\"\n[appruns.lanes.web]"),
-    ("accounts", "command = \"acct.sh\""),
+    ("accounts", ""),
     ("trunk_red", "script = \"red.py\""),
     ("coordinator", ""),
 ):
@@ -73,7 +73,7 @@ except config.ConfigError as exc:
 for section in github worktrees processes appruns accounts trunk_red coordinator; do
 	expect "$section True False" "[$section] is on when present and off with enabled = false"
 done
-expect "pool ['lanes', 'machine'] []" "a pool entry follows the same rule, and the machine panel with it"
+expect "pool ['accounts', 'lanes', 'machine'] ['accounts']" "a pool entry follows the same rule, and the machine panel with it"
 expect "bad enabled True" "an enabled flag that is not a boolean is refused rather than guessed at"
 
 section "a personal file merges over the project's"
@@ -88,13 +88,13 @@ mine.mkdir(parents=True, exist_ok=True)
 personal = mine / "rocket.toml"
 repo = (work / "repo").resolve()
 project = repo / ".pullman.toml"
-project.write_text("name = \"rocket\"\n[github]\nrepo = \"acme/rocket\"\nauthor = \"@me\"\n[claude]\npermission_mode = \"acceptEdits\"\nmodel = \"sonnet\"\n[processes]\nextra_patterns = [\"from-project\"]\n[worktrees]\n[accounts]\nttl = 9\n")
-personal.write_text("[claude]\npermission_mode = \"plan\"\n[processes]\nextra_patterns = [\"from-personal\"]\n[worktrees]\nenabled = false\n[accounts]\ncommand = \"~/bin/acct\"\n")
+project.write_text("name = \"rocket\"\n[github]\nrepo = \"acme/rocket\"\nauthor = \"@me\"\n[claude]\npermission_mode = \"acceptEdits\"\nmodel = \"sonnet\"\n[processes]\nextra_patterns = [\"from-project\"]\n[worktrees]\n[appruns]\nttl = 9\n")
+personal.write_text("[claude]\npermission_mode = \"plan\"\n[processes]\nextra_patterns = [\"from-personal\"]\n[worktrees]\nenabled = false\n[appruns]\ndir = \"~/runs\"\n[appruns.lanes.web]\n")
 cfg = config.load(cwd=repo)
 print("merged", cfg.claude.permission_mode, cfg.claude.model, cfg.github.repo, cfg.github.author)
 print("arrays", "from-personal" in cfg.processes.patterns, "from-project" in cfg.processes.patterns)
 print("off", cfg.worktrees)
-print("accounts", cfg.accounts.command == pathlib.Path.home() / "bin" / "acct", cfg.accounts.ttl)
+print("completed", cfg.appruns.dir == pathlib.Path.home() / "runs", cfg.appruns.ttl)
 print("sources", cfg.source == project, cfg.sources == (project, personal))
 
 (work / "repo-wt" / ".pullman.toml").write_text("name = \"branch-copy\"\n")
@@ -114,7 +114,7 @@ project.unlink()
 alone = mine / "repo.toml"
 alone.write_text("name = \"rocket\"\n")
 cfg = config.load(cwd=repo)
-print("alone", cfg.sources == (alone,), cfg.accounts is None)
+print("alone", cfg.sources == (alone,), cfg.worktrees is None)
 alone.unlink()
 
 def error(own, over):
@@ -130,7 +130,7 @@ print("bad-value", msg.startswith(str(personal)), "permission_mode" in msg, str(
 print("bad-unnamed", error("", "[coordinator]\nevery_minutes = 0\n") == f"{personal}: [coordinator] every_minutes must be above zero")
 msg = error("[claude]\npermission_mode = \"sideways\"\n", "[coordinator]\nevery_minutes = 5\n")
 print("project-own", msg.startswith(str(project)), "permission_mode" in msg)
-print("needs-both", error("[accounts]\nttl = 3\n", "[accounts]\ncommand = \"acct\"\n"))
+print("needs-both", error("[appruns]\nttl = 3\n[appruns.lanes.web]\n", "[appruns]\ndir = \"runs\"\n"))
 print("name", error("", "name = \"other\"\n") == f"{personal}: name can only be set in {project}")
 print("repo_root", error("", "repo_root = \"/elsewhere\"\n") == f"{personal}: repo_root can only be set in {project}")
 print("syntax", error("", "[claude\n").startswith(f"{personal}: "))
@@ -140,7 +140,7 @@ solo.unlink()
 expect "merged plan sonnet acme/rocket @me" "a personal table merges key by key into the project's"
 expect "arrays True False" "and a personal array replaces the project's whole"
 expect "off None" "a personal enabled = false turns a project's section off"
-expect "accounts True 9.0" "a personal key completes a project section that needs it, its path expanded"
+expect "completed True 9.0" "a personal key completes a project section that needs it, its path expanded"
 expect "sources True True" "the config names both files it read, the project's first"
 expect "worktree True True rocket 2" "from a linked worktree, the main checkout's file is read, never the worktree's"
 expect "explicit plan True" "a file --config names gets the personal file of its name over it"
@@ -164,7 +164,7 @@ print("bare", sorted(k for k, v in snap["features"].items() if v))
 print("same", snap["features"] == features.of(board.cfg))
 board.close()
 ')
-expect "bare []" "a board with only a name has every feature off"
+expect "bare ['accounts']" "a board with only a name has every feature off but the accounts"
 expect "same True" "and the snapshot sends the map the config builds"
 
 section "[actions] and [work]: the commands the buttons type"
@@ -212,8 +212,8 @@ expect "plugin [('converge', '/pullman:converge'), ('fix', '/pullman:fix'), ('me
 	"the pullman preset types the plugin's skills, each with the arguments it takes"
 expect "named claude-toolbox pullman None" "and the config remembers which preset it used"
 expect "mixed ['converge', 'fix', 'rebase', 'review'] /fix-all {branch} '/plan '" "a key beside the preset overrides it, and an empty one removes its button"
-expect "mixed on ['converge', 'fix', 'rebase', 'review', 'work_prefix']" "and the features map follows"
-expect "only ['review']" "a single command turns on a single button"
+expect "mixed on ['accounts', 'converge', 'fix', 'rebase', 'review', 'work_prefix']" "and the features map follows"
+expect "only ['accounts', 'review']" "a single command turns on a single button"
 for what in preset field type; do
 	expect "refused $what" "an [actions] $what that cannot be typed is refused"
 done
@@ -782,7 +782,7 @@ checks = full.replace("verdict = \"artifacts\"", "verdict = \"checks\"")
 print("self_review", config.parse(checks.encode(), None, work / "repo").github.self_review.check)
 print("enabled lines", len(re.findall(r"(?m)^#? *enabled *= *true", text)))
 ')
-expect "as shipped check_verdicts github" "as shipped, the example turns on the merge queue, judged by its checks, and nothing else"
+expect "as shipped accounts check_verdicts github" "as shipped, the example turns on the merge queue, judged by its checks, and nothing else but the accounts every board has"
 expect "uncommented ['check_verdicts'] artifacts" "and every commented section in it is valid config that turns its feature on, the one verdict source it names among them"
 expect "self_review PR Hygiene" "and its self-review table is valid config under the checks verdict"
 expect "enabled lines 0" "it never needs enabled = true, since a section turns its feature on"

@@ -1993,7 +1993,7 @@ print("ok")'
 
 probe "an account switch ends a cut-off Claude host, waits for it, and resumes the conversation in a new one told to carry on" "$LAUNCH"'
 import types
-from pullman import account_auto, account_mover, account_moves
+from pullman import account_mover, account_moves, account_watch
 launching.adopt(config.ClaudeConfig(command=" ".join(fake("limit")["claude"])))
 board = Drivers({"claude": {"timeout": 5}})
 name = "rocket-pr-7"
@@ -2022,10 +2022,10 @@ class Terms:
     def get(self, name): return None
 home_board = types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=WORK), accounts=None, forget_sessions=lambda: None)
 server = types.SimpleNamespace(terminals=Terms(), board=home_board, move_waiting={}, drivers=board,
-                               account_watch=account_auto.Watch(), login_checked_at=time.time())
+                               account_watch=account_watch.Watch(), login_checked_at=time.time())
 live = [sessions.Session(name=name, pr="7", kind="main", touched=0.0)]
 got = account_mover.advance_account_move(server, engine, live, {}, {name: time.time()})
-if server.account_watch.cut_off != {name: account_auto.CUT_PREVIOUS} or got["waiting"] != {name: "restarting now"}:
+if server.account_watch.cut_off != {name: account_watch.CUT_PREVIOUS} or got["waiting"] != {name: "restarting now"}:
     raise SystemExit("the cut-off session read as " + repr(server.account_watch.cut_off) + " " + repr(got["waiting"]))
 end = time.time() + 15
 while account_moves.is_moving(name) and time.time() < end:

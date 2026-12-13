@@ -95,7 +95,7 @@ Every feature but the core is a config section. A feature whose section is absen
 | Leases | One device per holder, such as simulators, with leaked leases flagged | `[[pools]]` |
 | Builds outside the lanes | Compilers and build daemons found in the process table, and an alarm when they overload the machine | `[processes]` |
 | App runs | A Run button that builds a pull request onto a phone, simulator or desktop, with a live log | `[appruns]` |
-| Accounts | A header chip for the Claude account in use, its limits, and automatic switching | `[accounts]` |
+| Accounts | Several Claude accounts with one in use, every limit your providers report, and an offer to switch before one runs out | always on |
 | Red trunk | A band when trunk is broken, and optionally a lead session that fixes it | `[trunk_red]` |
 | Coordinator | One always-running session that steers every open pull request towards merge | `[coordinator]` |
 | Custom panels | Any command that prints JSON becomes a panel | `[[providers]]` |

@@ -629,7 +629,7 @@ function agentTurnBody(t, m, spec, prev) {
 /* What a turn cost, or how much of the plan's shortest limit it used, for the turn's line. */
 function agentTurnSpend(t) {
   if (t.cost != null) return `$${t.cost.toFixed(2)}`;
-  for (const [key, name] of ACCOUNT_WINDOWS) {
+  for (const [key, name] of AGENT_WINDOWS) {
     const a = t.before && t.before[name], b = t.limits && t.limits[name];
     if (!a || !b) continue;
     const used = b.used_percentage - a.used_percentage;
@@ -949,6 +949,9 @@ function agentAskCard(r) {
 }
 
 /* Context used, what the conversation cost (Claude), then the plan's limits. */
+// The plan's limit windows by their short name, shortest first.
+const AGENT_WINDOWS = [["5h", "five_hour"], ["wk", "seven_day"]];
+
 function agentUsageHTML(m) {
   const parts = [];
   const u = m.usage;
@@ -957,7 +960,7 @@ function agentUsageHTML(m) {
     parts.push(chipMeter("ctx", { pct }));
   }
   if (m.cost != null) parts.push(`<span class="met"><em>cost</em>$${m.cost.toFixed(2)}</span>`);
-  for (const [key, name] of ACCOUNT_WINDOWS) {
+  for (const [key, name] of AGENT_WINDOWS) {
     const w = m.limits && m.limits[name];
     if (w) parts.push(chipMeter(key, accountWindow(w, now())));
   }

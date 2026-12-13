@@ -40,6 +40,7 @@ from .model import (
     jsonable,
 )
 from .providers import UnreadableState, prruns
+from .providers.accounts import TTL as ACCOUNTS_TTL
 from .providers.accounts import AccountsProvider
 from .providers.appruns import AppRunProvider
 from .providers.exec_provider import ExecProvider
@@ -130,7 +131,7 @@ class Board:
         self._live_read_ok = False
         self.processes = ProcessProvider(cfg.processes) if cfg.processes else None
         self.appruns = AppRunProvider(cfg.appruns) if cfg.appruns else None
-        self.accounts = AccountsProvider(cfg.accounts) if cfg.accounts else None
+        self.accounts = AccountsProvider() if cfg.accounts.enabled else None
         self.trunk_red = (
             TrunkRedProvider(cfg.trunk_red, todos.main_checkout(cfg.repo_root))
             if cfg.trunk_red
@@ -410,19 +411,19 @@ class Board:
                 blocking=blocking,
             )
 
-        # In the background, so a poll never waits on the account tool.
+        # In the background, so a poll never waits for it.
         panels["accounts"] = (
             self._panel(
                 "accounts",
-                "Claude accounts",
+                "Accounts",
                 "accounts",
-                self.accounts.cfg.ttl,
+                ACCOUNTS_TTL,
                 self.accounts.read,
                 background=True,
                 blocking=blocking,
             )
             if self.accounts is not None
-            else self._absent("accounts", "Claude accounts", "no [accounts] in the board config")
+            else self._absent("accounts", "Accounts", "[accounts] is off in the board config")
         )
 
         panels["trunk_red"] = self._trunk_red_panel(blocking=blocking)

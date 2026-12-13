@@ -24,6 +24,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import (
+    agents,
     backends,
     config,
     conversations,
@@ -49,6 +50,7 @@ NAMES = (
     "request",
     "stamp",
     "accounts",
+    "claude",
     "app",
 )
 
@@ -196,6 +198,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str]) -> int:
+    # Before argparse, which would take Claude's own flags for Pullman's.
+    if argv[:1] == [agents.CLAUDE]:
+        return accounts_command.run_agent(agents.CLAUDE, argv[1:])
     args = build_parser().parse_args(argv)
     return {
         "init": init,
@@ -469,9 +474,15 @@ def doctor(args: argparse.Namespace) -> int:
         {"name": "app", "state": "off" if cannot else "on", "detail": cannot or "can be built"}
     )
     problems = _problems(cfg)
+    details = {
+        "github": f"{cfg.github.repo} on {cfg.trunk}" if cfg.github else "",
+        "accounts": f"unused keys under [accounts]: {', '.join(cfg.accounts.ignored)}"
+        if cfg.accounts.ignored
+        else "",
+    }
     for name, on in features.of(cfg).items():
         if on:
-            detail = f"{cfg.github.repo} on {cfg.trunk}" if name == "github" and cfg.github else ""
+            detail = details.get(name, "")
             checks.append(check(name, problems.get(name), detail))
         else:
             checks.append({"name": name, "state": "off", "detail": "not configured"})
@@ -609,8 +620,6 @@ def _problems(cfg: config.BoardConfig) -> dict[str, str]:
         note("app_run", _program_problem(str(cfg.appruns.runner)))
     if features.of(cfg)["app_pair"] and platforms.android_tool("platform-tools/adb") is None:
         note("app_pair", "adb is not installed")
-    if cfg.accounts is not None:
-        note("accounts", _program_problem(str(cfg.accounts.command)))
     if cfg.trunk_red is not None:
         script = todos.main_checkout(root) / cfg.trunk_red.script
         problem = None if script.is_file() else f"{script} does not exist"

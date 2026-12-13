@@ -455,6 +455,11 @@ function makeFixture(calm) {
       mergeable: "CONFLICTING", bucket: "stale" }),
   ];
 
+  const account = (id, email, plan, rest) => ({ id, email, plan, is_default: false, state: "ok", expires_at: null,
+    subscribed_at: NOW - d(40), usage: null, error: "", checked_at: ago(m(2)), ...rest });
+  const usage = (minutes, limits, reset_credits = 0) => ({ updated_at: ago(m(minutes)), reset_credits,
+    credits_expire_at: null, limits: limits.map(([label, used_percentage, left, model = null]) =>
+      ({ id: label, label, used_percentage, resets_at: NOW + left, model })) });
   const snap = {
     now: NOW, project,
     capabilities: {
@@ -469,20 +474,22 @@ function makeFixture(calm) {
       ],
     },
     panels: {
-      accounts: panelOf("accounts", "Claude accounts", {
-        active: "one", refreshing: false, accounts: [
-          { name: "one", logged_in: true, active: true, email: "one@example.com", plan: "Max 20x",
-            limits: { updated_at: ago(m(2)), seven_day: { used_percentage: 40, resets_at: NOW + d(4) + h(3) } } },
-          { name: "two", logged_in: true, active: false, email: "two@example.com", plan: "Max 5x",
-            limits: { updated_at: ago(m(6)), seven_day: { used_percentage: 22, resets_at: NOW + d(3) + h(20) } } },
-          { name: "three", logged_in: true, active: false, email: "three@example.com", plan: "Pro",
-            limits: { updated_at: ago(m(48)), seven_day: { used_percentage: 71, resets_at: NOW + d(1) + h(2) } } },
-          { name: "four", logged_in: false, active: false, email: "", plan: "", limits: null },
-          { name: "five", logged_in: true, active: false, email: "five@example.com", plan: "Max 20x",
-            probe_failed_at: ago(h(3)), limits: { updated_at: ago(h(3)), seven_day: { used_percentage: 10, resets_at: NOW + d(2) } } },
+      accounts: panelOf("accounts", "Accounts", {
+        checking: false, providers: [
+          { id: "claude", label: "Claude", in_use: "claude", switched_at: null, accounts: [
+            account("claude", "one@example.com", "Max 20x", { is_default: true,
+              usage: usage(2, [["Weekly", 44, d(4) + h(3)], ["Weekly, Fable", 93, d(4) + h(3), "Fable"]]) }),
+            account("claude-a1", "two@example.com", "Max 5x", {
+              usage: usage(6, [["5 hours", 12, h(2)], ["Weekly", 22, d(3) + h(20)], ["Weekly, Fable", 8, d(3) + h(20), "Fable"]]) }),
+            account("claude-b2", "three@example.com", "Pro", { state: "expiring", expires_at: NOW + d(2),
+              usage: usage(48, [["5 hours", 3, h(4)], ["Weekly", 71, d(1) + h(2)]]) }),
+            account("claude-c3", "four@example.com", "Max 20x", { state: "signed_out" }),
+          ] },
+          { id: "codex", label: "Codex", in_use: "codex", switched_at: null, accounts: [
+            account("codex", "one@example.com", "Plus", { is_default: true, subscribed_at: null,
+              usage: usage(9, [["5 hours", 18, h(3)], ["Weekly", 63, d(2) + h(5)]], 1) }),
+          ] },
         ],
-        codex: { plan_type: "plus", checking: false, check_failed: null,
-          limits: { updated_at: ago(m(9)), five_hour: { used_percentage: 18, resets_at: NOW + h(3) }, seven_day: { used_percentage: 63, resets_at: NOW + d(2) + h(5) } } },
       }),
       lanes: panelOf("lanes", "build lanes", lanes, { ttl: 1 }),
       lanes_extra: {

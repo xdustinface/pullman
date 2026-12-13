@@ -1,88 +1,57 @@
-"""The operator's Claude accounts, as the configured account tool reports them, and Codex's usage.
-
-The tool owns the logins. The board only runs its `status --json`, `use` and
-`refresh` commands. Moving running sessions to an account lives in `account_moves`.
-"""
+"""The accounts of every provider, as the page shows them."""
 
 from __future__ import annotations
 
-import json
-import re
-import subprocess
+from .. import accounts
+from ..accounts import checks, store
 
-from .. import agents
-from ..account_codex import CodexUsage
-from ..config import AccountsConfig
-from . import run
-
-# The account tool's name rule, checked before a name from the page reaches a command.
-NAME = re.compile(r"^[a-z0-9][a-z0-9._+@-]*$")
+TTL = 5.0
+# An account the board has not checked yet.
+UNCHECKED = "unchecked"
 
 
 class AccountsProvider:
     kind = "accounts"
 
-    def __init__(self, cfg: AccountsConfig) -> None:
-        self.cfg = cfg
+    def __init__(self) -> None:
         self.name = "accounts"
-        self._refresh: subprocess.Popen | None = None
-        self.codex = CodexUsage()
+        self.checker = checks.Checker()
 
     def read(self) -> dict:
-        raw = run([str(self.cfg.command), "status", "--json"], timeout=20)
-        try:
-            payload = json.loads(raw)
-        except ValueError as exc:
-            raise RuntimeError(f"the account tool did not print JSON: {exc}") from exc
-        if not isinstance(payload, dict) or not isinstance(payload.get("accounts"), list):
-            raise RuntimeError("the account tool's status has no accounts list")
-        at, to = payload.get("switched_at"), payload.get("switched_to")
-        codex = self.codex.read() if _codex_installed() else None
-        return {
-            "active": payload.get("active"),
-            "accounts": [a for a in payload["accounts"] if isinstance(a, dict)],
-            "codex": codex,
-            "refreshing": self.refreshing() or bool(codex and codex["checking"]),
-            # The last switch by anyone: this board, another board or a terminal.
-            "switched_at": at if isinstance(at, int | float) and not isinstance(at, bool) else None,
-            "switched_to": to if isinstance(to, str) and NAME.match(to) else None,
-        }
+        """Returns every account with its last check, and starts the checks that are due."""
+        self.checker.start()
+        last = checks.read()
+        found = []
+        for account in accounts.listed():
+            if not found or found[-1]["id"] != account.provider:
+                in_use = store.in_use(account.provider)
+                found.append(
+                    {
+                        "id": account.provider,
+                        "label": accounts.PROVIDERS[account.provider].label,
+                        "in_use": in_use.account.id,
+                        "switched_at": in_use.switched_at,
+                        "accounts": [],
+                    }
+                )
+            found[-1]["accounts"].append(_row(account, last.get(account.id, {})))
+        return {"providers": found, "checking": self.checker.running()}
 
-    def use(self, name: str, since: float | None = None) -> str:
-        """Switches every session to `name` and returns the tool's last line of output.
-
-        With `since`, the tool refuses when another switch landed after it. Can take
-        minutes: the tool verifies the login and may wait on its own lock.
-        """
-        if not NAME.match(name):
-            raise ValueError(f"{name!r} is not an account name")
-        argv = [str(self.cfg.command), "use", name]
-        if since is not None:
-            argv += ["--since", str(int(since))]
-        out = run(argv, timeout=240)
-        return out.strip().splitlines()[-1] if out.strip() else f"switched to {name}"
-
-    def refresh(self, codex: bool = False) -> bool:
-        """Starts a detached limits check of every account, and with `codex` of Codex too.
-
-        False when nothing started, because every check is already running. Codex is
-        asked only on request, since its check starts a `codex app-server`.
-        """
-        started = self.codex.check() if codex and _codex_installed() else False
-        if self.refreshing():
-            return started
-        self._refresh = subprocess.Popen(  # noqa: S603 - the command is the board's config
-            [str(self.cfg.command), "refresh"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        return True
-
-    def refreshing(self) -> bool:
-        return self._refresh is not None and self._refresh.poll() is None
+    def refresh(self) -> bool:
+        """Checks every account now. Returns False when a check is already running."""
+        return self.checker.start(force=True)
 
 
-def _codex_installed() -> bool:
-    return agents.CODEX in agents.installed()
+def _row(account: store.Account, last: dict) -> dict:
+    return {
+        "id": account.id,
+        "is_default": account.is_default,
+        "email": account.email or last.get("email", ""),
+        "plan": account.plan or last.get("plan", ""),
+        "state": last.get("state", UNCHECKED),
+        "expires_at": last.get("expires_at"),
+        "subscribed_at": last.get("subscribed_at"),
+        "usage": last.get("usage"),
+        "error": last.get("error", ""),
+        "checked_at": last.get("checked_at"),
+    }

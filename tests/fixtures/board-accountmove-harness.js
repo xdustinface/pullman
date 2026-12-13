@@ -1,4 +1,5 @@
-// Drives the page's `accountMoveText()`, `accountWatchText()` and `accountChip()`, loaded by load-page.js.
+// Drives the page's `accountMoveText()`, `accountWatchText()`, `accountChip()` and `accountPanel()`,
+// loaded by load-page.js.
 //
 // A session the move settled as done (it exited, or ran no Claude) never reads
 // as still moving, though the record puts it in neither `moved` nor `left`.
@@ -31,25 +32,32 @@ check("a revived session that did not take the prompt to carry on is named",
   got.line.includes("1 restarted after a usage limit but did not take the prompt to carry on, so it waits for one.")
     && got.tip.includes("rocket-pr-3: restarted, but the prompt to carry on did not land"), got.line + " | " + got.tip);
 
-// What the board did about usage limits, in the chip and the panel.
-check("nothing to say draws nothing", accountWatchText(null) === null);
-const at = new Date(2026, 11, 5, 0, 13).getTime() / 1000;
-let watch = accountWatchText({ auto: { at, account: "two", previous: "one", why: "one reached 91% of its weekly limit" },
-  warning: null, cut_off: {} });
-check("an automatic switch says when, to which account and why",
-  watch.lines[0] === "Switched by itself to two at Sat 00:13, because one reached 91% of its weekly limit."
-    && !watch.alert, JSON.stringify(watch));
-watch = accountWatchText({ auto: null, warning: "One reached 95% of its weekly limit, and no other account has room.",
-  cut_off: { "rocket-pr-1": "moving: restarting now", "rocket-pr-2": "it ran out on the account in use: switch to another one to move it" } });
-check("a warning and the cut-off sessions are shown, with each one's move state",
-  watch.alert && watch.cut === 2 && watch.lines.includes("2 sessions were cut off by the usage limit.")
-    && watch.lines.includes("One reached 95% of its weekly limit, and no other account has room.")
-    && watch.tip === "rocket-pr-1: moving: restarting now\nrocket-pr-2: it ran out on the account in use: switch to another one to move it",
-  JSON.stringify(watch));
-ACCOUNT_WATCH = { auto: null, warning: null, cut_off: { "rocket-pr-1": "waiting to move" } };
-const chip = accountChip([{ name: "one", active: true, kind: "ok", w: { pct: 40, at: null }, stale: false }], false);
+// What to do about usage limits, in the chip and the panel.
+const limit = (label, pct, model = null) => ({ id: label, label, used_percentage: pct, resets_at: null, model });
+const view = (id, email, limits, extra = {}) => accountView(
+  { id, email, state: "ok", usage: { updated_at: 1000, limits }, ...extra }, "claude", 1000);
+const views = [view("claude", "one@example.com", [limit("Weekly", 40), limit("Weekly, Fable", 93, "Fable")]),
+  view("claude-1", "two@example.com", [limit("Weekly", 10)])];
+const offer = { provider: "claude", in_use: "claude", why: "it used 93% of its weekly Fable limit", model: "Fable", account: "claude-1" };
+check("nothing to say draws nothing", accountWatchText(null, views) === null);
+let watch = accountWatchText({ offer, cut_off: {} }, views);
+check("an offer says which account, why, and what to use instead",
+  watch.lines[0] === "one@example.com: it used 93% of its weekly Fable limit." && watch.to.id === "claude-1"
+    && watch.to.name === "two@example.com", JSON.stringify(watch));
+watch = accountWatchText({ offer: { ...offer, account: null }, cut_off: {} }, views);
+check("with nobody to switch to it says so and offers nothing",
+  watch.to === null && watch.lines[0].endsWith("No other account has room for Fable."), JSON.stringify(watch));
+watch = accountWatchText({ offer: null, cut_off: { "rocket-pr-1": "moving: restarting now", "rocket-pr-2": "waiting to move" } }, views);
+check("the cut-off sessions are counted, with each one's move state",
+  watch.cut === 2 && watch.lines.includes("2 sessions were cut off by the usage limit.")
+    && watch.tip === "rocket-pr-1: moving: restarting now\nrocket-pr-2: waiting to move", JSON.stringify(watch));
+ACCOUNT_WATCH = { offer, cut_off: { "rocket-pr-1": "waiting to move" } };
+const chip = accountChip(views, false);
 check("the chip counts the cut-off sessions and marks itself",
-  chip.includes(`<span class="met cut">1 cut off</span>`) && chip.includes(" out ")
+  chip.includes(`<span class="met cut">1 cut off</span>`) && /class="acct-chip[^"]* out/.test(chip)
     && chip.includes("rocket-pr-1: waiting to move"), chip);
+check("and shows a model's own limit once it runs low", chip.includes("<em>wk</em>") && chip.includes("<em>Fable</em>"), chip);
+const panelHTML = accountPanel([{ id: "claude", label: "Claude", views }], 1000, false);
+check("the panel carries the offer as a button", /<button[^>]*data-to="claude-1"[^>]*>Switch to two@example.com/.test(panelHTML), panelHTML);
 
 if (fails) process.exit(1);

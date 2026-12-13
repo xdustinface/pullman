@@ -1,33 +1,27 @@
-"""Switching the Claude account, and restarting a session onto it."""
+"""Switching the account in use, and restarting a session onto it."""
 
 from __future__ import annotations
 
 import subprocess
 from pathlib import Path
 
-from .. import account_moves, backends, sessions, todos, workflow
+from .. import account_moves, accounts, backends, sessions, todos, workflow
+from ..accounts import checks, store
 from .claude import _brief, _claude_launch, _conversation_path, conversation_home, mark_fresh
 from .common import ActionError, ActionResult
 from .pr_sessions import live_sessions
 
 
-def account_action(
-    provider,
-    payload: dict,
-    why: str | None = None,
-    since: float | None = None,
-    drivers=None,
-) -> ActionResult:
-    """Switches the Claude account every session uses, or checks every account's limits.
+def account_action(provider, payload: dict, drivers=None) -> ActionResult:
+    """Switches the account sessions start on, or checks every account's limits.
 
-    A running Claude keeps the token it holds, so each session live at the switch, in a
-    terminal or run by `drivers`, is recorded as owed a move and restarted once at rest
-    (`account_moves`). `why` marks a switch the board made by itself, and `since` has the
-    account tool refuse it when another switch landed after that time.
+    A running Claude keeps the login it started with, so each session live at the switch, in
+    a terminal or run by `drivers`, is recorded as owed a move and restarted once at rest
+    (`account_moves`).
     """
     op = payload.get("op")
     if op == "refresh":
-        started = provider.refresh(codex=True)
+        started = provider.refresh()
         return ActionResult(
             True,
             0,
@@ -36,26 +30,21 @@ def account_action(
         )
     if op != "use":
         raise ActionError("unknown account action")
-    name = str(payload.get("name") or "").strip()
-    try:
-        known = {a.get("name"): a for a in provider.read()["accounts"]}
-    except RuntimeError as exc:
-        raise ActionError(f"the account tool did not answer: {exc}", 409) from exc
-    account = known.get(name)
+    kind, wanted = payload.get("provider"), payload.get("account")
+    account = next((a for a in accounts.listed() if (a.provider, a.id) == (kind, wanted)), None)
     if account is None:
-        raise ActionError(f"{name!r} is not an account the board knows")
-    if not account.get("logged_in"):
-        raise ActionError(
-            f"{name} is not logged in yet, run claude-account {name} in a terminal first", 409
-        )
-    if account.get("active"):
-        return ActionResult(True, 0, f"{name} is already the active account", [])
-    previous = next((n for n, a in known.items() if a.get("active")), None)
+        raise ActionError("that account is not in the list any more", 409)
+    previous = checks.known(store.in_use(kind).account)
+    if previous.id == account.id:
+        return ActionResult(True, 0, f"{accounts.name(previous)} is already in use", [])
     try:
-        provider.use(name, since)
-    except (RuntimeError, ValueError) as exc:
+        account = accounts.use(account)
+    except accounts.ProviderError as exc:
         raise ActionError(str(exc), 409) from exc
-    account_moves.record_switch(name, previous, why)
+    except OSError as exc:
+        raise ActionError(f"the switch could not be saved: {exc}", 409) from exc
+    name = accounts.name(account)
+    account_moves.record_switch(name, accounts.name(previous))
     # Read after the switch, so a session opened during it is owed a move too.
     try:
         live = [s.name for s in live_sessions(backends.current(), drivers)]
@@ -88,7 +77,7 @@ def move_command(
     Never `_claude_command`, which starts an empty conversation when it cannot
     find the saved one, so a moved session would come back empty.
     """
-    found = _move_conversation(sess, launched_in, repo_root)
+    found = move_conversation(sess, launched_in, repo_root)
     if found is None:
         return None
     cid, where = found
@@ -98,14 +87,14 @@ def move_command(
 
 def conversation_file(sess: sessions.Session, launched_in: Path, repo_root: Path) -> Path | None:
     """Returns the transcript a move would resume, or None."""
-    found = _move_conversation(sess, launched_in, repo_root)
+    found = move_conversation(sess, launched_in, repo_root)
     return None if found is None else _conversation_path(found[1], found[0])
 
 
-def _move_conversation(
+def move_conversation(
     sess: sessions.Session, launched_in: Path, repo_root: Path
 ) -> tuple[str, Path] | None:
-    """Returns a session's conversation id and the folder Claude filed it under."""
+    """Returns a session's conversation id and the folder Claude filed it under, or None."""
     cid = workflow.claude_id(sess.pr, sess.kind)
     if not cid:
         return None

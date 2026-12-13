@@ -16,7 +16,8 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from .. import account_moves, agents, sessions, settings, todos, workflow
+from .. import account_moves, accounts, agents, sessions, settings, todos, workflow
+from ..accounts import store
 from ..agent_driver import AgentDriver, AgentError
 from ..config import ClaudeConfig, CodexConfig
 from ..drivers import Starting
@@ -80,6 +81,9 @@ CLAUDE_ENV_UNSET = (
     "CLAUDE_CODE_CHILD_SESSION",
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN",
+    # Picked again for every launch by `account_words`.
+    "ANTHROPIC_CONFIG_DIR",
+    "CLAUDE_CONFIG_DIR",
 )
 CLAUDE_ENV_SET = (
     ("CLAUDE_CODE_FORCE_SESSION_PERSISTENCE", "1"),
@@ -294,6 +298,7 @@ def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -
     """
     extra = shlex.join(_claude_args(kind, brief))
     env = "".join(f" {name}={shlex.quote(value)}" for name, value in _session_env(kind))
+    env += "".join(f" {shlex.quote(word)}" for word in account_words())
     return (
         f"{board_env()} {CLAUDE_ENV_GUARD}{env} {claude_cmd()}{_model_flag(model)}"
         f"{' ' + extra if extra else ''}"
@@ -310,6 +315,7 @@ def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
         "env",
         *(word for name in CLAUDE_ENV_UNSET for word in ("-u", name)),
         *(f"{name}={value}" for name, value in env),
+        *account_words(),
         *shlex.split(_CLAUDE.command),
         *_claude_args(kind, brief),
     ]
@@ -329,6 +335,20 @@ def _session_env(kind: str) -> tuple[tuple[str, str], ...]:
     """Returns the extra environment a session of this kind runs in."""
     # Applied to every launch line, so an account-switch relaunch keeps it too.
     return _LEAD_ENV if kind == sessions.TRUNK_RED_KIND else ()
+
+
+def account_words() -> list[str]:
+    """Returns the words between `env` and `claude` that start it on the account in use.
+
+    Raises `ActionError`.
+    """
+    provider = accounts.PROVIDERS[agents.CLAUDE]
+    account = store.in_use(provider.id).account
+    try:
+        accounts.prepare(account)
+    except accounts.ProviderError as exc:
+        raise ActionError(str(exc), 409) from exc
+    return provider.launch_words(account.home)
 
 
 def board_env() -> str:

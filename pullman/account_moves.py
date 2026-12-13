@@ -160,13 +160,8 @@ def _read_switch() -> dict | None:
     return record
 
 
-def record_switch(
-    account: str, previous: str | None, why: str | None = None, now: float | None = None
-) -> None:
-    """Records a switch to `account`: by hand when `why` is None, else automatic for `why`.
-
-    A Claude started before `at` still runs on `previous`.
-    """
+def record_switch(account: str, previous: str | None, now: float | None = None) -> None:
+    """Records a switch to `account`. A Claude started before it still runs on `previous`."""
     with _record_lock, contextlib.suppress(OSError):
         write_json(
             _switch_path(),
@@ -174,8 +169,6 @@ def record_switch(
                 "account": account,
                 "previous": previous,
                 "at": time.time() if now is None else now,
-                "auto": why is not None,
-                "why": why,
                 "revived": [],
             },
         )
@@ -187,10 +180,10 @@ def last_switch() -> dict | None:
 
 
 def adopt_switch(at: float, account: str | None, names: list[str]) -> bool:
-    """Takes on a switch the account tool reports and this board did not make.
+    """Takes on a switch this board did not make.
 
-    Only a switch newer than the board's own record counts, since the tool stamps a board's
-    own switch before the board records it. `names` are owed a move onto `account`.
+    Only a switch newer than the board's own record counts, since a board's own switch is
+    stored for every board before the board records it. `names` are owed a move onto `account`.
     Returns whether the switch was new.
     """
     with _record_lock:
@@ -204,8 +197,6 @@ def adopt_switch(at: float, account: str | None, names: list[str]) -> bool:
                     "account": account,
                     "previous": own.get("account") if own else None,
                     "at": at,
-                    "auto": False,
-                    "why": None,
                     "outside": True,
                     "revived": [],
                 },

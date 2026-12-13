@@ -1,9 +1,10 @@
-"""`pullman accounts`: lists the accounts and their limits, and adds, signs in or removes one."""
+"""`pullman accounts` manages the agent accounts. `pullman claude` runs Claude on the one in use."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -11,6 +12,7 @@ from dataclasses import asdict
 
 from .. import accounts
 from ..providers import UnreadableState
+from . import store
 from .base import Provider, ProviderError, neutral_dir
 from .store import Account
 
@@ -30,11 +32,14 @@ def add_parser(sub) -> None:
     add = actions.add_parser("add", help="add an account through the provider's own sign-in")
     add.add_argument("provider", choices=tuple(accounts.PROVIDERS))
     for name, text in (
+        ("use", "start sessions on this account"),
         ("login", "sign in to an account again"),
         ("remove", "sign an account out and delete its folder"),
     ):
         action = actions.add_parser(name, help=text)
         action.add_argument("account", help="its id, or its email when only one account has it")
+    # Never parsed here. It is listed for `pullman --help`, and `run_agent` gets its arguments.
+    sub.add_parser("claude", help="run Claude on the account in use, with any of its own arguments")
 
 
 def run(args: argparse.Namespace) -> int:
@@ -45,6 +50,10 @@ def run(args: argparse.Namespace) -> int:
         elif args.action == "login":
             account = accounts.sign_in_again(_find(args.account), _in_terminal)
             print(f"pullman: signed in to {account.email or account.id}")
+        elif args.action == "use":
+            account = accounts.use(_find(args.account))
+            label = accounts.PROVIDERS[account.provider].label
+            print(f"pullman: {label} sessions now start on {accounts.name(account)}")
         elif args.action == "remove":
             account = _find(args.account)
             accounts.remove(account)
@@ -56,6 +65,18 @@ def run(args: argparse.Namespace) -> int:
     except (ProviderError, UnreadableState, OSError) as exc:
         return _refuse(str(exc))
     return 0
+
+
+def run_agent(name: str, args: list[str]) -> int:
+    """Replaces this process with the provider's CLI on the account in use."""
+    provider = accounts.PROVIDERS[name]
+    argv = [*provider.command(), *args]
+    try:
+        account = store.in_use(name).account
+        accounts.prepare(account)
+        os.execvpe(argv[0], argv, provider.env(account.home))  # noqa: S606 - the operator's own CLI
+    except (ProviderError, UnreadableState, OSError) as exc:
+        return _refuse(str(exc))
 
 
 def _refuse(why: str) -> int:

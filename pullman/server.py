@@ -33,8 +33,8 @@ from typing import ClassVar
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import (
-    account_auto,
     account_moves,
+    account_watch,
     adbpair,
     agents,
     attention,
@@ -220,7 +220,7 @@ class BoardServer(ThreadingHTTPServer):
         self.login_checked_at = 0.0
         # When merged pull requests' sessions were last checked for being at rest.
         self.merged_checked_at = 0.0
-        self.account_watch = account_auto.Watch()
+        self.account_watch = account_watch.Watch()
         # The argv the board execs once it stops serving, and what it runs.
         self.restart: tuple[list[str], str] | None = None
         self.restart_lock = threading.Lock()
@@ -562,10 +562,10 @@ class BoardHandler(BaseHTTPRequestHandler):
         )
 
     def _account(self, payload: dict) -> None:
-        """Switches the active Claude account, or starts a limits check of all of them."""
+        """Switches the account sessions start on, or starts a limits check of all of them."""
         board = self.server.board
         if board.accounts is None:
-            raise ActionError("no Claude accounts are configured", 409)
+            raise ActionError("accounts are off in the board config", 409)
         result = account_action(board.accounts, payload, drivers=self.server.drivers)
         board.cache.expire("accounts")
         self._reply(result)

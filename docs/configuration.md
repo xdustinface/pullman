@@ -17,7 +17,7 @@ The board reads its config once, when it starts. Restart it after an edit.
 
 ## How sections turn features on
 
-A section's presence turns its feature on. A feature whose section is absent is not drawn: no panel, no button, and the server refuses its actions. A broken value stops the board at start with a message naming the file, the section and the key.
+A section's presence turns its feature on. A feature whose section is absent is not drawn: no panel, no button, and the server refuses its actions. Only `[accounts]` is on without its section. A broken value stops the board at start with a message naming the file, the section and the key.
 
 These sections also take `enabled = false`, which turns the feature off without deleting the section: `[github]`, `[worktrees]`, `[gate]`, `[processes]`, `[appruns]`, `[accounts]`, `[trunk_red]`, `[coordinator]`, `[review]`, and each `[[pools]]` and `[[providers]]` entry.
 
@@ -317,17 +317,17 @@ services = ["XCBBuildService", "SWBBuildService"]
 
 ## `[accounts]`
 
-The Claude account every session uses, and each account's limits. The header gets a chip naming the account in use, and the chip opens a panel listing them all. Picking one starts new sessions on it at once and moves running ones over as each comes to rest, in the terminal or the agent view.
+The agent accounts on this machine and their limits. Every board shares them, and this is on without the section. The header gets a chip naming the Claude account in use, and the chip opens a panel listing every account with each limit its provider reports, such as Claude's weekly Fable limit. Picking a Claude account starts new sessions on it at once, on every board, and moves running ones over as each comes to rest, in the terminal or the agent view.
+
+Accounts are added with [`pullman accounts`](contract.md#pullman-accounts), not here. The board checks the account in use every 5 minutes and the others every 15.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `command` | required | An external account tool that answers `status --json`, `use <name>` and `refresh` |
-| `ttl` | `5` | Seconds between status reads |
-| `switch_at` | none | Switch automatically once the account in use reaches this share of its weekly limit, in percent. Above 20, at most 100 |
+| `enabled` | `true` | `false` hides the accounts on this board. Its sessions still start on the account in use |
 
-An automatic switch picks the logged-in account with the least weekly use, as long as it is at least 20 points below `switch_at`. A session cut off by a usage limit switches at once.
+From 90% of a limit, or once a limit cuts a session off, the board offers the account with the most room. It never switches by itself.
 
-All account logic lives in the tool. A tool whose `status --json` also reports `switched_at` (epoch seconds) and `switched_to` lets the board follow a switch made elsewhere. One whose `use` takes `--since <epoch>` keeps two boards sharing the tool from switching at once.
+`command`, `switch_at` and `ttl` set up the external account tool of older versions. They do nothing, and `pullman doctor` names them.
 
 ## `[trunk_red]`
 

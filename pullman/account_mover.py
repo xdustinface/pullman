@@ -6,8 +6,10 @@ import threading
 import time
 from pathlib import Path
 
-from . import account_auto, account_moves, agents, backends, platforms, sessions, workflow
-from .actions.accounts import conversation_file, move_command, move_session
+from . import account_moves, account_watch, agents, backends, platforms, sessions, workflow
+from .accounts import checks, store
+from .accounts import name as account_name
+from .actions.accounts import conversation_file, move_conversation, move_session
 from .actions.claude import CLAUDE_BOOT_TIMEOUT
 from .actions.common import ActionError
 from .actions.pr_sessions import reopen, resume_launch, send_to_driver
@@ -38,9 +40,6 @@ def advance_account_move(
     rows = owe_login_restarts(server, engine, live_sessions)
     rows = adopt_outside_switch(server, engine, live_sessions, rows)
     rows = find_cut_off(server, engine, live_sessions, facts, rows)
-    account_auto.consider(
-        server, limit_hit=account_auto.CUT_ACTIVE in server.account_watch.cut_off.values()
-    )
     record = account_moves.pending()
     if record is None:
         server.move_waiting = {}
@@ -49,7 +48,7 @@ def advance_account_move(
     cut_off = set(record.get("cut_off", [])) & {
         name
         for name, where in server.account_watch.cut_off.items()
-        if where == account_auto.CUT_PREVIOUS
+        if where == account_watch.CUT_PREVIOUS
     }
     # A session cut off by a limit is stalled, so it goes first.
     owed = sorted(record["sessions"], key=lambda name: name not in cut_off)
@@ -82,8 +81,8 @@ def advance_account_move(
             claude, busy_below = account_moves.claude_under(rows or [], root)
             term = server.terminals.get(name)
             try:
-                command = launched_in and move_command(sess, launched_in, repo_root, None)
-                transcript = command and conversation_file(sess, launched_in, repo_root)
+                found = launched_in and move_conversation(sess, launched_in, repo_root)
+                transcript = found and conversation_file(sess, launched_in, repo_root)
             except UnreadableState as exc:
                 held[name] = str(exc)
                 continue
@@ -91,8 +90,8 @@ def advance_account_move(
             verdict, why = account_moves.decide(
                 ended=ended,
                 running_claude=claude is not None,
-                conversation=bool(command),
-                tree=bool(command) and command[1].is_dir(),
+                conversation=bool(found),
+                tree=bool(found) and found[1].is_dir(),
                 reader=driver is None and bool(term and term.has_readers),
                 busy_below=busy_below,
                 turn_open=(
@@ -145,12 +144,15 @@ def advance_account_move(
 def adopt_outside_switch(server, engine, live_sessions: list, rows: list[dict] | None):
     """Owes a move to the sessions a switch this board did not make left on the old account.
 
-    The account tool reports the last switch by anyone: a terminal, or another board. Only
-    sessions whose process started before it are owed one. Returns the process table if read.
+    The account in use is shared, so a terminal or another board can switch it. Only sessions
+    whose process started before that are owed a move. Returns the process table if read.
     """
-    status = account_auto.cached_status(server)
-    at = status and status.get("switched_at")
-    if not at:
+    try:
+        in_use = store.in_use(agents.CLAUDE)
+    except UnreadableState:
+        return rows
+    at = in_use.switched_at
+    if at is None:
         return rows
     own = account_moves.last_switch()
     if own is not None and at <= own["at"]:
@@ -163,7 +165,7 @@ def adopt_outside_switch(server, engine, live_sessions: list, rows: list[dict] |
         s.name: _launched(server, engine, s.name, server.drivers.running(s.name))[1]
         for s in live_sessions
     }
-    account = status.get("switched_to") or status.get("active")
+    account = account_name(checks.known(in_use.account))
     if account_moves.adopt_switch(at, account, account_moves.started_before(rows, roots, at)):
         print(f"board: took on a switch to {account} made outside this board", flush=True)
     return rows
@@ -190,7 +192,7 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
         if driver is not None:
             hit = account_moves.limit_hit(log_path(sess.name), log=True)
             if hit and _codex(driver):
-                cut[sess.name] = account_auto.CUT_CODEX
+                cut[sess.name] = account_watch.CUT_CODEX
             elif hit:
                 hits[sess.name] = (server.drivers.root(sess.name), hit[0])
             continue
@@ -203,7 +205,7 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
         if agents.of_conversation(cid) == agents.CODEX:
             rollout = agents.codex_rollout(cid)
             if rollout and account_moves.limit_hit(rollout, agents.CODEX):
-                cut[sess.name] = account_auto.CUT_CODEX
+                cut[sess.name] = account_watch.CUT_CODEX
             continue
         launched_in, root = engine.launched(sess.name)
         try:
@@ -222,16 +224,20 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
         claude, _ = account_moves.claude_under(rows or [], root)
         started = claude and claude.get("started")
         if started is None:
-            cut[name] = account_auto.CUT_UNKNOWN
+            cut[name] = account_watch.CUT_UNKNOWN
         elif hit_at >= started:
             cut[name] = (
-                account_auto.CUT_PREVIOUS
+                account_watch.CUT_PREVIOUS
                 if switch is not None and started < switch["at"]
-                else account_auto.CUT_ACTIVE
+                else account_watch.CUT_ACTIVE
             )
     account_moves.owe_revival(
-        [name for name, where in cut.items() if where == account_auto.CUT_PREVIOUS]
+        [name for name, where in cut.items() if where == account_watch.CUT_PREVIOUS]
     )
+    running_out = {name for name, where in cut.items() if where == account_watch.CUT_ACTIVE}
+    if server.board.accounts is not None and running_out - set(watch.cut_off):
+        # The limits last read can predate the cut-off, and the offer is made from them.
+        server.board.accounts.refresh()
     watch.cut_off = cut
     return rows
 

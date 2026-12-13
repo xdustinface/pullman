@@ -166,7 +166,7 @@ print(json.dumps({"summary": summary, "rows": rows}))
 ''']
 
 [accounts]
-command = "scripts/account.sh"
+enabled = true
 
 [trunk_red]
 script      = "scripts/dev-red.py"

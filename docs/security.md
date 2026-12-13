@@ -78,7 +78,7 @@ Resting on a mention, or reaching it with the keyboard, asks for its title, the 
 
 ## The config is code
 
-The config names commands the board runs as you: `[gate] run`, `[review] command`, `[[providers]] command`, `[trunk_red] script`, `[accounts] command`, the `[appruns]` runner and a pool's `control` script. The `[actions]` commands are typed into sessions.
+The config names commands the board runs as you: `[gate] run`, `[review] command`, `[[providers]] command`, `[trunk_red] script`, the `[appruns]` runner and a pool's `control` script. The `[actions]` commands are typed into sessions.
 
 So a `.pullman.toml` in a repo you clone is as trusted as that repo's `Makefile` or build scripts. Read it before you start a board on a repo you do not trust. A personal config in `~/.config/pullman/` takes effect only when the repo holds no `.pullman.toml` of its own.
 

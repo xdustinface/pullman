@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import shlex
 import subprocess
 import time
@@ -11,10 +13,55 @@ from pathlib import Path
 
 from .. import agents
 from ..agent_driver import JsonLines, is_number
-from .base import Limit, Login, Provider, ProviderError, Usage, conversation, neutral_dir
+from ..providers import write_json
+from . import store
+from .base import (
+    Limit,
+    Login,
+    Provider,
+    ProviderError,
+    Usage,
+    conversation,
+    link_shared,
+    neutral_dir,
+)
+
+ACCOUNT_SCRIPT = Path(__file__).parent.parent / "shell" / "claude-account.sh"
 
 STATUS_SECONDS = 30.0
 USAGE_SECONDS = 30.0
+
+# Entries of `~/.claude` that belong to one login or one running Claude. Everything else is
+# shared, so conversations, settings and memory are one set whichever account runs.
+PRIVATE = frozenset({"backups", "cache", "jobs", "statsig", "stats-cache.json", "telemetry"})
+PRIVATE_PREFIXES = (".", "daemon")
+# Made when missing, since Claude would otherwise create them in the account's own folder.
+SHARED_DIRS = ("projects", "sessions", "tasks", "file-history", "plans", "session-env")
+
+# Claude's state file, beside `~/.claude` and inside any other folder. It also names the login,
+# so it is not linked. These keys are copied, or a new account would ask about them again.
+STATE_FILE = ".claude.json"
+STATE_KEYS = (
+    "autoUpdates",
+    "autoUpdatesProtectedForNative",
+    "hasCompletedOnboarding",
+    "installMethod",
+    "lastOnboardingVersion",
+    "mcpServers",
+    "theme",
+)
+PROJECT_KEYS = (
+    "allowedTools",
+    "disabledMcpServers",
+    "disabledMcpjsonServers",
+    "enabledMcpjsonServers",
+    "hasClaudeMdExternalIncludesApproved",
+    "hasClaudeMdExternalIncludesWarningShown",
+    "hasTrustDialogAccepted",
+    "mcpServers",
+)
+# The folder Claude holds while it rewrites its state file. Older than this, its maker died.
+STATE_LOCK_STALE_SECONDS = 10.0
 
 PLANS = {
     "max_20x": "Max 20x",
@@ -77,12 +124,26 @@ class ClaudeAccounts(Provider):
     def sign_out_argv(self) -> list[str]:
         return [*self.command(), "auth", "logout"]
 
-    def env(self, home: Path | None) -> dict[str, str]:
-        env = super().env(home)
+    def selection(self, home: Path | None) -> dict[str, str | None]:
+        found = super().selection(home)
         if home is not None:
             # A profile in the shared `~/.config/anthropic` signs in a folder that holds no login.
-            env["ANTHROPIC_CONFIG_DIR"] = str(home / "anthropic")
-        return env
+            found["ANTHROPIC_CONFIG_DIR"] = str(home / "anthropic")
+        else:
+            found["ANTHROPIC_CONFIG_DIR"] = store.not_ours(os.environ.get("ANTHROPIC_CONFIG_DIR"))
+        return found
+
+    def launch_words(self, home: Path | None) -> list[str]:
+        if home is None:
+            return super().launch_words(home)
+        return ["sh", str(ACCOUNT_SCRIPT), str(home)]
+
+    def prepare(self, home: Path) -> None:
+        own = own_folder()
+        for name in SHARED_DIRS:
+            (own / name).mkdir(parents=True, exist_ok=True)
+        link_shared(own, home, _private)
+        _share_state(home)
 
     def login(self, home: Path | None) -> Login:
         try:
@@ -114,6 +175,7 @@ class ClaudeAccounts(Provider):
             identity=f"{_text(status.get('orgId'))}:{email}" if email else "",
             plan=API_BILLING if billed else PLANS.get(tier, tier),
             expires_at=_epoch(status.get("loginExpiresAt")),
+            subscribed_at=_subscribed_at(home),
         )
 
     def usage(self, home: Path | None) -> Usage:
@@ -126,6 +188,77 @@ class ClaudeAccounts(Provider):
         except OSError as exc:
             raise ProviderError(f"Claude could not be asked for its limits: {exc}") from exc
         return usage_of(answer, time.time())
+
+
+def own_folder() -> Path:
+    """Returns the folder Claude uses without an account of Pullman's."""
+    return Path.home() / ".claude"
+
+
+def _private(name: str) -> bool:
+    return name in PRIVATE or name.startswith(PRIVATE_PREFIXES)
+
+
+def _state_path(home: Path | None) -> Path:
+    return (home or Path.home()) / STATE_FILE
+
+
+def _state(home: Path | None) -> dict:
+    """Returns Claude's state for an account's folder, empty when it cannot be read."""
+    try:
+        state = json.loads(_state_path(home).read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def _share_state(home: Path) -> None:
+    """Copies the operator's answers and MCP servers into `home`'s state. Never a login.
+
+    Skipped while a running Claude rewrites the file, since the next launch tries again.
+    """
+    own = _state(None)
+    wanted = {key: own[key] for key in STATE_KEYS if key in own}
+    projects = {
+        folder: {key: entry[key] for key in PROJECT_KEYS if key in entry}
+        for folder, entry in (own.get("projects") or {}).items()
+        if isinstance(entry, dict)
+    }
+    lock = home / f"{STATE_FILE}.lock"
+    if not _take(lock):
+        return
+    try:
+        held = _state(home)
+        if not held and _state_path(home).exists():
+            return
+        kept = held.get("projects") or {}
+        merged = {folder: {**kept.get(folder, {}), **entry} for folder, entry in projects.items()}
+        state = {**held, **wanted, "projects": {**kept, **merged}}
+        if state != held:
+            write_json(_state_path(home), state, pretty=True)
+    finally:
+        with contextlib.suppress(OSError):
+            lock.rmdir()
+
+
+def _take(lock: Path) -> bool:
+    for _ in range(2):
+        try:
+            lock.mkdir()
+            return True
+        except FileExistsError:
+            with contextlib.suppress(OSError):
+                if time.time() - lock.stat().st_mtime > STATE_LOCK_STALE_SECONDS:
+                    lock.rmdir()
+                    continue
+            return False
+    return False
+
+
+def _subscribed_at(home: Path | None) -> float | None:
+    """Returns when the signed-in account's subscription began, from Claude's own notes on it."""
+    profile = _state(home).get("oauthAccount")
+    return _epoch(profile.get("subscriptionCreatedAt")) if isinstance(profile, dict) else None
 
 
 def _ask_usage(lines: JsonLines, deadline: float) -> dict:

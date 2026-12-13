@@ -47,6 +47,8 @@ class Report:
     expires_at: float | None = None
     usage: Usage | None = None
     error: str = ""
+    # When the subscription began, as `Login.subscribed_at`.
+    subscribed_at: float | None = None
 
 
 def listed(provider: str | None = None) -> list[Account]:
@@ -102,7 +104,7 @@ def check(account: Account, now: float | None = None) -> Report:
     except ProviderError as exc:
         error = str(exc)
     state = EXPIRING if left is not None and left < EXPIRING_SECONDS else OK
-    return Report(account, state, login.expires_at, usage, error)
+    return Report(account, state, login.expires_at, usage, error, login.subscribed_at)
 
 
 def check_all(accounts: list[Account]) -> list[Report]:
@@ -111,6 +113,44 @@ def check_all(accounts: list[Account]) -> list[Report]:
         return []
     with ThreadPoolExecutor(max_workers=len(accounts)) as pool:
         return list(pool.map(check, accounts))
+
+
+def prepare(account: Account) -> None:
+    """Makes `account` ready for a session to start on. Raises `ProviderError`."""
+    if account.is_default:
+        return
+    try:
+        PROVIDERS[account.provider].prepare(account.home)
+    except OSError as exc:
+        raise ProviderError(f"the folder of {name(account)} could not be set up: {exc}") from exc
+
+
+def name(account: Account) -> str:
+    """Returns what to call an account in a sentence."""
+    own = f"{PROVIDERS[account.provider].label}'s own login" if account.is_default else account.id
+    return account.email or own
+
+
+def use(account: Account) -> Account:
+    """Starts every later session on `account`, and returns it as it is signed in now.
+
+    Raises `ProviderError` when no session could run on it.
+    """
+    if account.provider != agents.CLAUDE:
+        raise ProviderError("only Claude sessions can change accounts so far")
+    report = check(account)
+    account = report.account
+    if report.state == SIGNED_OUT:
+        raise ProviderError(
+            f"{name(account)} is signed out. Run `pullman accounts login {account.id}` first"
+        )
+    if report.state == NO_PLAN:
+        raise ProviderError(f"{name(account)} has no paid plan, so no session could run on it")
+    if report.state == UNKNOWN:
+        raise ProviderError(f"{name(account)} could not be checked: {report.error}")
+    prepare(account)
+    store.use(account)
+    return account
 
 
 def add(provider: str, sign_in: Callable[[Provider, Account], None]) -> Account:
@@ -125,6 +165,8 @@ def add(provider: str, sign_in: Callable[[Provider, Account], None]) -> Account:
         raise ProviderError(f"{vendor.label} is not installed")
     account = store.new_home(provider)
     try:
+        # Before the sign-in, or the CLI would create its own copy of what is shared.
+        prepare(account)
         sign_in(vendor, account)
         signed = _signed_in(account)
         store.save(signed)
@@ -156,6 +198,8 @@ def remove(account: Account) -> None:
     """
     if account.is_default:
         raise ProviderError("this is the login your own terminal uses, so Pullman leaves it alone")
+    if store.in_use(account.provider).account.id == account.id:
+        raise ProviderError(f"{name(account)} is in use. Switch to another account first")
     # Codex refuses to sign out of a folder that is gone.
     private_dir(account.home)
     _sign_out(account)
