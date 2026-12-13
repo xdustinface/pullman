@@ -736,9 +736,10 @@ def to_conversation(pull: dict) -> dict:
     """
     author = _who(pull["author"])
     timeline = [e for e in map(timeline_entry, _nodes(pull.get("timelineItems"))) if e]
-    # A merge closes the pull request too, and GitHub shows only the merge.
-    merged = {e["at"] for e in timeline if e["kind"] == "merged"}
-    timeline = [e for e in timeline if not (e["kind"] == "closed" and e["at"] in merged)]
+    # A merge closes the pull request too, often a second later, and GitHub shows only the merge.
+    merged = next((e["at"] for e in timeline if e["kind"] == "merged"), None)
+    if merged is not None:
+        timeline = [e for e in timeline if e["kind"] != "closed" or (e["at"] or 0) < merged]
     for thread in filter(None, map(review_thread, _nodes(pull.get("reviewThreads")))):
         place_thread(timeline, thread)
     return {

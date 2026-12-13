@@ -62,7 +62,7 @@ PULL = {
         {"__typename": "ClosedEvent", "actor": who("dev"), "createdAt": "2026-12-01T12:22:00Z"},
         {"__typename": "ReopenedEvent", "actor": who("dev"), "createdAt": "2026-12-01T12:23:00Z"},
         {"__typename": "MergedEvent", "actor": who("dev"), "createdAt": "2026-12-01T14:00:00Z", "commit": {"oid": "m1"}},
-        {"__typename": "ClosedEvent", "actor": who("dev"), "createdAt": "2026-12-01T14:00:00Z"},
+        {"__typename": "ClosedEvent", "actor": who("dev"), "createdAt": "2026-12-01T14:00:01Z"},
         {"__typename": "SomethingNew"},
     ]},
 }
