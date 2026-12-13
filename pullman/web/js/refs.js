@@ -226,8 +226,9 @@ const REF_CARD_CLOSE_MS = 180;
 const REF_CARDS = new Map();
 // The mention the popup is open on, where that was on screen, and the timer of the next change.
 // `next` is the mention the timer is about to open, as `{ key, x, y }`. `dismissed` is the key
-// of a mention that stays closed until the pointer leaves it.
-const REF_POP = { key: null, link: null, at: null, timer: 0, next: null, dismissed: null };
+// of a mention that stays closed until the pointer leaves it. `closing` is whether the timer
+// is about to close the popup.
+const REF_POP = { key: null, link: null, at: null, timer: 0, next: null, dismissed: null, closing: false };
 
 /* The popup's content for `key`. `card` is what `/api/ref` answered, or null before it has. */
 function refCardHTML(key, card, failed) {
@@ -302,6 +303,7 @@ function showRefCard(link) {
 function stopRefTimer() {
   clearTimeout(REF_POP.timer);
   REF_POP.next = null;
+  REF_POP.closing = false;
 }
 
 function hideRefCard() {
@@ -365,8 +367,12 @@ document.addEventListener("mouseover", ev => {
   // A redraw under a resting pointer fires this too, for the link that replaced the old one.
   if (!link || link.dataset.ref !== REF_POP.dismissed) REF_POP.dismissed = null;
   if (link && !REF_POP.dismissed) { awaitRefCard(link, ev.clientX, ev.clientY); return; }
+  // Steady redraws under a resting pointer would otherwise keep putting the close off.
+  if (REF_POP.closing) return;
   stopRefTimer();
-  if (REF_POP.key) REF_POP.timer = setTimeout(hideRefCard, REF_CARD_CLOSE_MS);
+  if (!REF_POP.key) return;
+  REF_POP.closing = true;
+  REF_POP.timer = setTimeout(hideRefCard, REF_CARD_CLOSE_MS);
 });
 document.addEventListener("focusin", ev => {
   const link = refCardLink(ev.target);

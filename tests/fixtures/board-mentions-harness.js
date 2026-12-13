@@ -267,7 +267,13 @@ fetchWithin = async url => {
   check("a redraw during the wait does not start it again", timers.length, started);
   tick();
   check("and the popup opens on the new link", [open(), REF_POP.link === under], [true, true]);
-  fire("mousedown", away);
+  fire("mouseover", away);
+  const leaving = timers.length;
+  redraw();
+  fire("mouseover", away);
+  check("nor does one after the pointer left put the close off", [open(), timers.length], [true, leaving]);
+  tick();
+  check("so the popup closes", open(), false);
   fire("focusin", under);
   tick();
   check("the keyboard's focus opens it", open(), true);
