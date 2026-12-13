@@ -332,7 +332,9 @@ def _blocker(text: str) -> dict:
     """Returns a verdict's blocker, which is one sentence or more, as a finding."""
     grade = _GRADE.match(text)
     rest = text[grade.end() :] if grade else text
-    place = _PLACE.search(rest[:200])
+    # A bare `name.word` inside the sentence is as likely code as a file.
+    places = _PLACE.finditer(rest[:200])
+    place = next((m for m in places if "/" in m[1] or m[2] or m.start() < 4), None)
     title = rest
     placed = None
     if place and place.start() < 4:

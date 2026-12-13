@@ -135,6 +135,9 @@ bare = "[warning] src/a.rs: the retry never ends."
 e = run(early[0], ("verdict:1", {"verdict": "ADDRESS_FIRST", "summary": "One.", "blockers": [bare]}),
         ("fix:verdict:1", fixed(asks=[{"title": "How should it end?", "finding": bare, "question": "Which one?", "why": "Both work.", "options": []}])), status="completed")
 same("a blocker without a line", states(e), {"The retry never ends": "ask"})
+place = lambda text: [run(early[0], ("verdict:1", {"verdict": "ADDRESS_FIRST", "summary": "One.", "blockers": [text]}))["findings"][0][k] for k in ("file", "line")]
+same("a code name is no file", place("[warning] Stopping through `run.event` never redraws the card."), ["", None])
+same("a path after a code name", place("[warning] Stopping through `run.event` breaks src/a.rs:4."), ["src/a.rs", 4])
 late = [*early, ("fix:verdict:1", fixed("abcdef1 fix: end it")), ("scan:all:opus", found()), ("verdict:2", {"verdict": "ADDRESS_FIRST", "summary": "Two things.", "blockers": []}),
         ("fix:verdict:2", fixed("1234567 fix: both")), ("scan:critical", found(finding("Late"), finding("Worst", "critical", line=1)))]
 e = run(*late, ("fix:review:3", None))
