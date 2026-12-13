@@ -604,7 +604,9 @@ class Converge:
 def _about(entry: dict, findings: list[dict]) -> list[dict]:
     """Returns the findings a fixer's `entry` names by title, or by place when it names no title."""
     text = f"{entry.get('title') or ''}\n{entry.get('finding') or ''}"
-    titled = [f for f in findings if f["title"] and f["title"].rstrip("…") in text]
+    # A verdict's blocker is listed with its first letter capitalised.
+    said = text.lower()
+    titled = [f for f in findings if f["title"] and f["title"].rstrip("…").lower() in said]
     return titled or [f for f in findings if _places(text, f)]
 
 

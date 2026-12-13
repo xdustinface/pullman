@@ -131,6 +131,10 @@ f = e["findings"][0]
 same("the blocker", (f["title"], f["file"], f["line"], f["severity"], f["by"], f["state"]),
      ("The retry never ends", "src/a.rs", 12, "warning", ["the verdict"], "fixing"))
 same("the verdict", [(s["result"], s["hold"]) for s in e["steps"]][:2], [("Nothing found", False), ("1 to fix first", True)])
+bare = "[warning] src/a.rs: the retry never ends."
+e = run(early[0], ("verdict:1", {"verdict": "ADDRESS_FIRST", "summary": "One.", "blockers": [bare]}),
+        ("fix:verdict:1", fixed(asks=[{"title": "How should it end?", "finding": bare, "question": "Which one?", "why": "Both work.", "options": []}])), status="completed")
+same("a blocker without a line", states(e), {"The retry never ends": "ask"})
 late = [*early, ("fix:verdict:1", fixed("abcdef1 fix: end it")), ("scan:all:opus", found()), ("verdict:2", {"verdict": "ADDRESS_FIRST", "summary": "Two things.", "blockers": []}),
         ("fix:verdict:2", fixed("1234567 fix: both")), ("scan:critical", found(finding("Late"), finding("Worst", "critical", line=1)))]
 e = run(*late, ("fix:review:3", None))
