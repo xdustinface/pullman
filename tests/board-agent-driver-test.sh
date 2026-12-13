@@ -1135,6 +1135,8 @@ if (done["status"], done["output"]) != ("completed", "finished"):
     raise SystemExit("the agent call ended as " + repr(done))
 if [e["text"] for e in of(driver, "message") if e["role"] == "assistant"] != ["done"] or [e["text"] for e in of(driver, "message.delta")] != ["done"]:
     raise SystemExit("a subagent message reached the conversation: " + repr(of(driver, "message")))
+if any("origin" in e for e in of(driver, "message")):
+    raise SystemExit("the end of a foreground subagent was logged as a background task: " + repr(of(driver, "message")))
 if "parent" in of(driver, "tool.start")[-1]:
     raise SystemExit("the main conversation'"'"'s own command carries a parent")
 edit, write = (e["changes"] for e in of(driver, "tool.end") if e["kind"] == "file_change")

@@ -705,6 +705,9 @@ class ClaudeSession(Emitter):
             self._commands = message.get("commands") or []
             self._list_skills()
         elif subtype == "task_notification":
+            # A foreground call still waits for its result here, and the result reports its end.
+            if message.get("tool_use_id") in self._tools:
+                return
             item = message.get("uuid") or str(uuid.uuid4())
             self._woke.append((item, message.get("summary") or ""))
             if self.turn:
