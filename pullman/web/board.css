@@ -813,6 +813,8 @@ button { font: inherit; color: inherit; }
 /* A bare glyph: the card around it is already the click target. */
 .pinbtn { background: none; border: 0; padding: 0 5px 0 0; cursor: pointer; font-size: 11px;
   opacity: 0.28; filter: grayscale(1); line-height: 1; }
+/* The grey emoji is dark, so night lightens it. */
+[data-theme="night"] .pinbtn:not(.on, :hover) { filter: grayscale(1) brightness(2.6); }
 .pinbtn:hover { opacity: 0.75; filter: none; }
 .pinbtn.on { opacity: 1; filter: none; }
 .readybtn { background: none; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px;
