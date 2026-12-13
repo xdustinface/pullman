@@ -73,6 +73,18 @@ VIEWED_MUTATIONS = {
     True: VIEWED_MUTATION % "markFileAsViewed",
     False: VIEWED_MUTATION % "unmarkFileAsViewed",
 }
+# A pull request or issue as `/api/refs` names it: owner, repo and number.
+REF = re.compile(r"([A-Za-z0-9][A-Za-z0-9_-]{0,38})/([A-Za-z0-9._-]{1,100})#([1-9][0-9]{0,8})")
+# The most references one read asks for. A query of 200 still costs one rate limit point.
+REFS_MAX = 50
+REFS_TTL_SECONDS = 30
+# The cache is emptied at this size, since any text on the page can name new references.
+REFS_HELD_MAX = 2000
+REF_FIELDS = """{ issueOrPullRequest(number: %s) {
+    __typename
+    ... on PullRequest { state isDraft }
+    ... on Issue { state stateReason(enableDuplicate: true) }
+  } }"""
 # GitHub lists at most 3000 files of a pull request, 100 to a page.
 FILES_PAGES = 30
 # GitHub search cannot sort by closing time, so the latest touched come first.
@@ -247,6 +259,8 @@ class GitHubPRProvider:
         # Each pull request's files at the head they were read at.
         self._files: dict[str, dict] = {}
         self._searches: dict[str, tuple[float, list | dict]] = {}
+        # Each reference's last status and when it was read, by its lower-case name.
+        self._refs: dict[str, tuple[float, str | None]] = {}
         # The login `gh` posts as, so the board acts only on the viewer's own pull requests.
         self.viewer: str | None = None
         # Each probed REST path's last ETag and body.
@@ -322,6 +336,62 @@ class GitHubPRProvider:
             "body": body[:SEARCH_BODY_MAX],
             "truncated": len(body) > SEARCH_BODY_MAX,
         }
+
+    def refs(self, wanted: list[str]) -> dict[str, str | None]:
+        """Returns the status of each pull request or issue, by the name it was asked for.
+
+        `wanted` holds names that match `REF`. A status is a key of the page's `REF_STATES`,
+        or None for one that is missing or private. A name GitHub did not answer is left out.
+        """
+        now = dt.datetime.now(dt.UTC).timestamp()
+        if len(self._refs) > REFS_HELD_MAX:
+            self._refs = {}
+        held = self._refs
+        # A merge is final. Anything else can still change.
+        fresh = {
+            key
+            for key, (at, state) in list(held.items())
+            if state == "merged" or now - at < REFS_TTL_SECONDS
+        }
+        ask = sorted({ref.lower() for ref in wanted} - fresh)
+        if ask:
+            for key, state in self._read_refs(ask).items():
+                held[key] = (now, state)
+                fresh.add(key)
+        return {ref: held[ref.lower()][1] for ref in wanted if ref.lower() in fresh}
+
+    @staticmethod
+    def _read_refs(keys: list[str]) -> dict[str, str | None]:
+        """Returns what GitHub says of each reference, leaving out what it did not answer."""
+        names, parts, values = [], [], []
+        for i, key in enumerate(keys):
+            owner, repo, number = REF.fullmatch(key).groups()
+            names += [f"$o{i}: String!", f"$r{i}: String!"]
+            parts.append(f"q{i}: repository(owner: $o{i}, name: $r{i}) " + REF_FIELDS % number)
+            values += ["-f", f"o{i}={owner}", "-f", f"r{i}={repo}"]
+        query = f"query({', '.join(names)}) {{ {' '.join(parts)} }}"
+        try:
+            # `gh` exits 1 when a single reference is missing, and still prints the others.
+            raw = run(
+                ["gh", "api", "graphql", "-f", f"query={query}", *values], timeout=30, check=False
+            )
+            answer = json.loads(raw)
+            data = answer.get("data") or {}
+            hidden = {
+                error["path"][0]
+                for error in answer.get("errors") or []
+                if error.get("type") in ("NOT_FOUND", "FORBIDDEN") and error.get("path")
+            }
+        except (RuntimeError, ValueError, OSError, AttributeError, TypeError):
+            return {}
+        out: dict[str, str | None] = {}
+        for i, key in enumerate(keys):
+            node = (data.get(f"q{i}") or {}).get("issueOrPullRequest")
+            if node:
+                out[key] = ref_state(node)
+            elif f"q{i}" in hidden:
+                out[key] = None
+        return out
 
     def closed(self, which: str, after: str | None) -> dict | None:
         """Returns one page of merged or closed pull requests and the cursor for the next.
@@ -779,6 +849,18 @@ class GitHubPRProvider:
         for entry in cached["files"] if cached else []:
             if entry["path"] == path:
                 entry["viewed"] = viewed
+
+
+def ref_state(node: dict) -> str:
+    """Returns a pull request's or issue's status as a key of the page's `REF_STATES`."""
+    state = str(node.get("state") or "").lower()
+    if node.get("__typename") == "PullRequest":
+        # GitHub can still call a merged or closed pull request a draft.
+        return "draft" if state == "open" and node.get("isDraft") else state
+    if state == "open":
+        return "issue_open"
+    skipped = node.get("stateReason") in ("NOT_PLANNED", "DUPLICATE")
+    return "issue_skipped" if skipped else "issue_completed"
 
 
 def parse_ts(value: object) -> float | None:

@@ -21,6 +21,7 @@ if (FIXTURE) {
   setInterval(poll, 2000);
 }
 setInterval(tickAges, 1000);
+setInterval(paintRefs, 1000);
 function bootViews() {
   if (FIXTURE && feature("appruns")) DEVICES = FIXTURE_STATE.devices;
   restoreView();

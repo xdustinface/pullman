@@ -374,6 +374,7 @@ renderPRView();
   console.log("entries", count(/class="pvev commit"/g), count(/class="pvthread/g), count(/ commented /g),
     count(/ left a review /g), count(/requested a review from/g), count(/force-pushed the branch/g),
     count(/closed this/g), count(/reopened this/g), count(/as draft/g), count(/ready for review/g), count(/approved these changes/g));
+  console.log("icons", count(/<svg/g) > 0, count(/undefined/g));
   console.log("threads", count(/class="pvthread folded"/g), count(/>Resolved</g), count(/>Outdated</g), count(/class="pvexcerpt"/g));
   console.log("bots", count(/class="pvav bot"/g) > 0, count(/class="pvbot">bot</g) > 0);
   console.log("desc", /dev<\/b> opened this pull request/.test(el("pv-desc-h").innerHTML), el("pv-desc-av").innerHTML, /Pages the search endpoint/.test(el("pv-desc-body").innerHTML));
@@ -416,6 +417,7 @@ JS
     }
     OUT=$(draw_conversation)
     expect "count before the tab 10" "the Conversation pill counts comments, review bodies and thread comments as soon as the view opens"
+    expect "icons true 0" "and each has its icon"
     expect "entries 2 3 3 2 2 1 1 1 1 1 1" "the timeline draws commits, threads, comments, reviews, requests, a force push and each event"
     expect "threads 1 1 1 2" "a resolved thread is folded, an outdated one says so, and each open thread shows its lines"
     expect "bots true true" "a bot gets a square avatar and a bot tag"

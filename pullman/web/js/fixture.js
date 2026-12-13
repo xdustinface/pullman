@@ -635,9 +635,14 @@ function makeFixture(calm) {
       work("4d5e6f708192", "Find the slow queries behind the search page", { started_at: ago(h(26)) }),
       work("5e6f708192a3", "Let the invoice PDF follow dark mode", { model: "opus" }),
     ],
+    // What `/api/refs` would answer, one of each status.
+    refs: {
+      "acme/rocket#398": "issue_open", "acme/rocket#371": "merged", "acme/rocket#355": "closed",
+      "acme/rocket-web#88": "draft", "upstream/cursors#77": "issue_skipped", "upstream/cursors#64": "issue_completed",
+    },
     // What `/api/pr-detail` and `/api/pr-commits` would answer, for the PR view's tabs.
     pr_details: {
-      412: { issues: [{ number: "398", url: "#", title: "Search returns every match in one response" }] },
+      412: { issues: [{ number: "398", url: "https://github.com/acme/rocket/issues/398", title: "Search returns every match in one response" }] },
     },
     // What `/api/pr-conversation` would answer, with every kind of timeline entry an open pull request can show.
     pr_conversation: {
@@ -698,7 +703,8 @@ function makeFixture(calm) {
                 body: "The cursor names the row id outright. An opaque token would let the order change later." },
             ] },
           { kind: "comment", author: "dev", bot: false, at: ago(h(4) + m(5)),
-            body: "Thanks. The clamp is in. The cursor stays readable for now, see #398." },
+            body: "Thanks. The clamp is in. The cursor stays readable for now, see #398. #371 does the same for exports, and [#355](https://github.com/acme/rocket/pull/355) was the first try. "
+            + "The client side is acme/rocket-web#88, waiting on upstream/cursors#77 and https://github.com/upstream/cursors/issues/64#issuecomment-1." },
           { kind: "force_pushed", author: "dev", bot: false, before: "1f0e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
             after: "7b3d9f1e5a2c4b6d8e0f1a2b3c4d5e6f7a8b9c0d", at: ago(h(3) + m(10)) },
           { kind: "commit", sha: "7b3d9f1e5a2c4b6d8e0f1a2b3c4d5e6f7a8b9c0d", subject: "test(api): page through a large result",

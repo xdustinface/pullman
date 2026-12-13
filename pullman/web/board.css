@@ -503,6 +503,10 @@ button { font: inherit; color: inherit; }
 .t-ok { color: var(--ok); } .t-warn { color: var(--warn); } .t-bad { color: var(--bad); }
 .t-idle { color: var(--idle); } .t-accent { color: var(--accent); }
 .t-mut { color: var(--mut); } .t-faint { color: var(--faint); }
+/* A pull request or issue mention. Its label stays on one line with the icon. */
+.ghicon { width: 1em; height: 1em; margin-right: .25em; vertical-align: -.125em; fill: currentColor; }
+.ghref.short { white-space: nowrap; }
+.ghicon[data-state="none"] { display: none; }
 
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--idle); flex: none; }
 .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); }

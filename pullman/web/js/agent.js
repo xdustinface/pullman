@@ -292,9 +292,6 @@ function agentToolMeta(tl, m) {
   return dur;
 }
 
-const unesc = s => s.replace(/&(amp|lt|gt|quot|#39);/g, (e, name) =>
-  ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[name]));
-
 /* Wraps each file path in `html` in a link that shows the file, as the terminal
    does. `html` must be built from `esc`-ed text: every `<…>` in it is then a tag
    the page wrote, and the text between two tags unescapes to what was written. */

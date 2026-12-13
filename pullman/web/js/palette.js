@@ -134,14 +134,18 @@ function ghSearchFor(query) {
 
 /* Draws emphasis, code, links and list markers only, after escaping the body. */
 function ghBody(text) {
-  return esc(text || "")
-    .replace(/^#{1,6}\s+(.*)$/gm, "<strong>$1</strong>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
-    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
-    .replace(/^- \[x\] /gm, "☑ ")
-    .replace(/^- \[ \] /gm, "☐ ")
-    .replace(/^[-*] /gm, "• ");
+  // Each fenced block sits at an odd index and stays as written. One without its closing
+  // fence, as in a body that was cut, runs to the end.
+  return markRefs(esc(text || "")
+    .split(/(^[ \t]*```[^`\n]*$[\s\S]*?(?:^[ \t]*```[ \t]*$|(?![\s\S])))/m)
+    .map((part, i) => i % 2 ? `<code>${part}</code>` : part
+      .replace(/^#{1,6}\s+(.*)$/gm, "<strong>$1</strong>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
+      .replace(/^- \[x\] /gm, "☑ ")
+      .replace(/^- \[ \] /gm, "☐ ")
+      .replace(/^[-*] /gm, "• ")).join(""));
 }
 
 /* `open` draws the row's overview beneath it. */

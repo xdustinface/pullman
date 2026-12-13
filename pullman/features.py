@@ -54,6 +54,7 @@ ROUTE_FEATURES = {
     "/api/pr-files": "github",
     "/api/pr/viewed": "github",
     "/api/pr/task": "github",
+    "/api/refs": "github",
     "/api/search": "github",
     "/api/closed": "github",
     "/api/pr/self-review": "github",

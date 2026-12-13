@@ -62,6 +62,8 @@ A ticked task box in such a text is written to GitHub through your `gh` login, a
 
 A link from a pull request becomes a link only when its scheme is `http`, `https` or `mailto`. A `javascript:` link would run inside the board, where it could type into every session, so the page decodes the URL the way a browser does before it checks the scheme.
 
+A mention such as `owner/repo#123` makes the board ask GitHub for that pull request's or issue's status with your `gh` login, whoever wrote the text. The names are checked against a strict pattern first, and only the status comes back, never a title or a body.
+
 ## Files on disk
 
 - **`board.lock`** in the state directory is mode `0600`, because it records the URL with its token.

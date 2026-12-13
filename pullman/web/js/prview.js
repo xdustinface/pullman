@@ -815,30 +815,10 @@ function mdInline(t, mentions = true) {
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => safeHref(href)
       ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text);
-  return mentions ? linkMentions(html) : html;
+  return mentions ? markRefs(html) : html;
 }
 
-// A bare `#123` as GitHub links it: a word of its own, outside code and links.
-// The issues URL serves a pull request too, as GitHub redirects it. `openMention`
-// opens a pull request the board holds in its own view instead.
-function linkMentions(html) {
-  const repo = ((STATE && STATE.project) || {}).repo;
-  if (!repo) return html;
-  let inA = false, inCode = false;
-  return html.split(/(<[^>]*>)/).map((part, i) => {
-    if (i % 2) {
-      if (/^<a[\s>]/.test(part)) inA = true;
-      else if (part === "</a>") inA = false;
-      else if (/^<code[\s>]/.test(part)) inCode = true;
-      else if (part === "</code>") inCode = false;
-      return part;
-    }
-    return inA || inCode ? part : part.replace(/(^|[\s(])#(\d+)(?!\w)/g, (m, lead, n) =>
-      `${lead}<a href="${esc(`https://github.com/${repo}/issues/${n}`)}" data-mention="${n}" target="_blank" rel="noopener">#${n}</a>`);
-  }).join("");
-}
-
-// Whether a click on a `#123` mention opened that pull request's view. Any other
+// Whether a click on a mention of this repo opened that pull request's view. Any other
 // number, or a click asking for a new tab, follows the link to GitHub.
 function openMention(ev) {
   const a = ev.target.closest("a[data-mention]");
@@ -846,6 +826,8 @@ function openMention(ev) {
   const number = a.dataset.mention;
   if (!prByNumber(number)) return false;
   ev.preventDefault();
+  // The Closed pull requests dialog would cover the view.
+  closedAction("close");
   if (el("prview").hidden || PRVIEW !== number) openPRView(number);
   return true;
 }
@@ -1017,7 +999,7 @@ const pvSha = (sha, pr) => extLink(sha && pr && pr.url ? `${pr.url.replace(/\/pu
 
 // Text as GitHub rendered it, made safe by the server. The sample data and text that is
 // not on GitHub yet hold markdown instead.
-const pvBody = c => `<div class="md gh"${c.id ? ` data-body="${esc(c.id)}"` : ""}>${c.html == null ? prMarkdown(c.body) : c.html}</div>`;
+const pvBody = c => `<div class="md gh"${c.id ? ` data-body="${esc(c.id)}"` : ""}>${c.html == null ? prMarkdown(c.body) : markLinks(c.html)}</div>`;
 const pvSaid = c => !!(c.html || c.body);
 
 /* The comments the Conversation tab's pill counts: plain comments, review bodies
@@ -1290,8 +1272,8 @@ async function renderConversation(number) {
     try {
       const detail = await prDetail(number);
       if (String(PRVIEW) !== number) return;
-      const issues = (detail.issues || []).map(i => `<div class="pvsr"><span class="t-ok">${pvIcon(PV_GLYPH.issue)}</span>`
-        + `${extLink(i.url, `class="pvlink"`, `<span class="mono">#${esc(i.number)}</span> ${esc(i.title || "")}`)}</div>`);
+      const issues = (detail.issues || []).map(i => `<div class="pvsr">${markRefs(extLink(i.url, `class="pvlink"`,
+        `<span class="mono">#${esc(i.number)}</span> ${esc(i.title || "")}`))}</div>`);
       el("pv-issues").innerHTML = issues.length
         ? issues.join("") + `<div class="t-faint">Closes when this merges.</div>`
         : `<div class="t-mut">No linked issues.</div>`;

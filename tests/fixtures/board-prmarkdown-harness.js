@@ -60,7 +60,9 @@ for (const [name, body, href] of [
   ["a relative link is kept", "[a](../blob/dev/README.md)", "../blob/dev/README.md"],
 ]) run(name, body, has(`href="${href}"`));
 
-const mention = (n) => `<a href="https://github.com/acme/rocket/issues/${n}" data-mention="${n}" target="_blank" rel="noopener">#${n}</a>`;
+// The status and label of a mention are board-mentions-harness.js's to check.
+const mention = (n) => `<a class="ghref short" href="https://github.com/acme/rocket/issues/${n}" target="_blank" rel="noopener"`
+  + ` data-ref="acme/rocket#${n}" data-mention="${n}">${refIcon(refState(`acme/rocket#${n}`))}rocket#${n}</a>`;
 run("a mention is text while the repo is unknown", "fixed in #170", lacks("<a"));
 STATE = { project: { repo: "acme/rocket" } };
 for (const [name, body, want] of [
@@ -106,6 +108,16 @@ for (const [name, got, want] of [
   ["a cmd-click goes to GitHub", clickMention(7, { metaKey: true }), { opened: "", prevented: false }],
   ["a middle click goes to GitHub", clickMention(7, { button: 1 }), { opened: "", prevented: false }],
 ]) check(name, JSON.stringify(got), JSON.stringify(want));
+const closedDialog = el("closeddim");
+for (const [name, number, hidden] of [
+  ["a mention in the Closed pull requests dialog closes it, so the view shows", 7, true],
+  ["and one that goes to GitHub leaves it open", 9, false],
+]) {
+  closedDialog.hidden = false;
+  clickMention(number);
+  check(name, closedDialog.hidden, hidden);
+}
+closedDialog.hidden = true;
 viewHost.hidden = false;
 PRVIEW = "7";
 check("the open pull request's own mention stays put",

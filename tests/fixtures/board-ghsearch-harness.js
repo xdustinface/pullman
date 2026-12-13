@@ -39,6 +39,18 @@ const sneaky = ghBody("[click](javascript:alert(1))");
 check("a javascript: link is left as text rather than built into an anchor",
   !sneaky.includes("<a "), sneaky);
 
+STATE = { project: { repo: "acme/rocket" } };
+const frame = "#1 0x00007f in **foo**()";
+for (const [name, body, code] of [
+  ["a fenced block", `see #2\n\`\`\`text\n${frame}\n\`\`\`\nand #3`, `\`\`\`text\n${frame}\n\`\`\``],
+  ["and one cut before its closing fence", `see #2 and #3\n\`\`\`\n${frame}`, `\`\`\`\n${frame}`],
+]) {
+  const fenced = ghBody(body);
+  check(`${name} stays as written, and the text around it keeps its mentions`,
+    fenced.includes(`<code>${code}</code>`) && (fenced.match(/data-mention=/g) || []).length === 2, fenced);
+}
+STATE = null;
+
 // -- the row, and the overview that opens under it --------------------------
 
 GH_SEARCH = { query: "launch panel", state: "done", results: [REAL], open: null };
