@@ -332,6 +332,12 @@ same(shared(unanswered, answered), (answered["mcpServers"], answered), "answers 
 same(shared(answered, unanswered), (answered["mcpServers"], answered), "answers given on the own login")
 same(shared({**answered, "allowedTools": ["Read"], "mcpServers": {"own": {}}}, answered),
     ({"own": {}, "its": {}}, {**answered, "allowedTools": ["Bash", "Read"], "mcpServers": {"own": {}, "its": {}}}), "both")
+refusing = {**unanswered, "disabledMcpServers": ["tools"], "disabledMcpjsonServers": ["approved", "other"]}
+same(shared(refusing, unanswered)[1], refusing, "servers refused on the own login")
+allowing = {**answered, "disabledMcpServers": [], "enabledMcpjsonServers": ["approved"]}
+same(shared(refusing, allowing)[1], {**allowing, "disabledMcpjsonServers": ["other"]}, "servers allowed on the account")
+allowing["disabledMcpjsonServers"] = []
+same(shared(refusing, allowing)[1], allowing, "servers allowed again on the account")
 for path, text in before.items():
     path.write_text(text)
 (work.home / "settings.json").unlink()

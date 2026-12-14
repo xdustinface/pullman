@@ -60,6 +60,8 @@ PROJECT_KEYS = (
     "hasTrustDialogAccepted",
     "mcpServers",
 )
+# The project keys that list what was refused. Allowing an entry again removes it from its list.
+REFUSAL_KEYS = ("disabledMcpServers", "disabledMcpjsonServers")
 # The folder Claude holds while it rewrites its state file. Older than this, its maker died.
 STATE_LOCK_STALE_SECONDS = 10.0
 
@@ -245,8 +247,21 @@ def _share_state(home: Path) -> None:
 
 
 def _filled(held: dict, own: dict) -> dict:
-    """Returns the project entry `held` with the answers of `own` added to it."""
-    return {**held, **{key: _combined(held.get(key), value) for key, value in own.items()}}
+    """Returns the project entry `held` with the answers of `own` added to it.
+
+    A list of refusals is copied only when `held` has none. Merging the two would refuse a server
+    again after the account allowed it.
+    """
+    filled = dict(held)
+    for key, value in own.items():
+        if key not in REFUSAL_KEYS:
+            filled[key] = _combined(held.get(key), value)
+        elif key not in held:
+            filled[key] = value
+            if key == "disabledMcpjsonServers":
+                approved = held.get("enabledMcpjsonServers") or ()
+                filled[key] = [name for name in value or () if name not in approved]
+    return filled
 
 
 def _combined(held: object, own: object) -> object:
