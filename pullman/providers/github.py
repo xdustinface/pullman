@@ -343,6 +343,8 @@ class GitHubPRProvider:
         self._etags: dict[str, tuple[str, object]] = {}
         # How many probes in a row each mismatch has forced a re-read for.
         self._retries: dict[str, int] = {}
+        # Failed jobs run again from the board, until the open list no longer shows them.
+        self._rerun_jobs: set[int] = set()
 
     def search(self, query: str) -> list[dict]:
         """Returns issues and pull requests in any state matching free text, newest first.
@@ -661,7 +663,8 @@ class GitHubPRProvider:
 
         Each REST read sends its last ETag, and GitHub's "not modified" answer is free.
         A changed open list or check-run list is news. So is an open list or a check
-        result that `pulls` contradicts, for up to PROBE_RETRIES probes in a row.
+        result that `pulls` contradicts, or a job run again that `pulls` still shows, for
+        up to PROBE_RETRIES probes in a row.
         Raises RuntimeError when GitHub cannot be asked.
         """
         open_path = f"repos/{self.cfg.repo}/pulls?state=open&per_page={PROBE_PAGE}"
@@ -681,11 +684,29 @@ class GitHubPRProvider:
                 runs = payload.get("check_runs") if isinstance(payload, dict) else None
                 if isinstance(runs, list) and checks_differ(runs, rollup):
                     mismatched.add(sha)
+            mismatched |= {f"job {job}" for job in self._still_listed(pulls)}
         except BaseException:
             self._etags = before
             raise
         self._retries = {key: self._retries.get(key, 0) + 1 for key in mismatched}
         return changed or any(count <= PROBE_RETRIES for count in self._retries.values())
+
+    def _still_listed(self, pulls: list[dict]) -> set[int]:
+        """Returns the jobs run again that `pulls` still shows, and forgets the others.
+
+        GitHub gives every job of a run a new id when any of them is run again.
+        """
+        waiting = set(self._rerun_jobs)
+        if not waiting:
+            return waiting
+        listed = {
+            ids[1]
+            for pull in pulls
+            for check in pull.get("statusCheckRollup") or []
+            if (ids := actions_job(check))
+        }
+        self._rerun_jobs -= waiting - listed
+        return waiting & listed
 
     def _checks_path(self, sha: str) -> str:
         return f"repos/{self.cfg.repo}/commits/{sha}/check-runs?per_page={PROBE_PAGE}"
@@ -1088,6 +1109,22 @@ class GitHubPRProvider:
         argv += ["-f", f"body={body}", "-f", f"commit_id={head}", "-f", f"path={path}"]
         self._write(number, [*argv, "-F", f"line={line}", "-f", f"side={side}"])
 
+    def rerun(self, job: int, whole_run: int | None = None) -> None:
+        """Runs the failed Actions job `job` again, or every failed job of `whole_run`, its run.
+
+        Jobs that depend on them run again too. Raises RuntimeError with GitHub's own reason
+        when it refuses, as it does while the run still has a job going.
+        """
+        path = f"runs/{whole_run}/rerun-failed-jobs" if whole_run else f"jobs/{job}/rerun"
+        # Noted first and kept after a timeout, since GitHub may have taken the request.
+        self._rerun_jobs.add(job)
+        self._retries.pop(f"job {job}", None)
+        try:
+            run(["gh", "api", "--method", "POST", f"repos/{self.cfg.repo}/actions/{path}"])
+        except CommandFailed as exc:
+            self._rerun_jobs.discard(job)
+            raise RuntimeError(github_reason(exc.stdout) or str(exc)) from exc
+
     def submit_review(
         self, number: str, head: str, event: str, body: str, comments: list[dict]
     ) -> None:
@@ -1457,6 +1494,20 @@ def run_id(check: dict) -> int | None:
     return int(match.group(1)) if match else None
 
 
+# Anchored, because another app's check can link to a run it is no job of.
+ACTIONS_JOB = re.compile(r"https://github\.com/[^/]+/[^/]+/actions/runs/(\d+)/job/(\d+)")
+# The conclusions GitHub runs a job again for. One that needs approval is not among them.
+RERUN_CONCLUSIONS = ("FAILURE", "TIMED_OUT", "CANCELLED")
+
+
+def actions_job(check: dict) -> tuple[int, int] | None:
+    """Returns the run id and job id of a check that is an Actions job, else None."""
+    match = ACTIONS_JOB.fullmatch(str(check.get("detailsUrl") or ""))
+    if match is None or not check.get("workflowName"):
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
 def checks_differ(runs: list, rollup: list) -> bool:
     """Whether a commit's REST check runs show a result its rollup lacks.
 
@@ -1517,7 +1568,8 @@ def list_checks(
     """Returns every check for the page's check list: its name, state, times and log link.
 
     A failure dropped as noise is left out, as `summarise_checks` leaves it out.
-    A required check not reported yet is listed as `pending`.
+    A required check not reported yet is listed as `pending`. `run` is the workflow run of an
+    Actions job, and `rerun` its job id when it failed in a way GitHub can run again.
     """
     checks = [c for c in rollup if isinstance(c, dict)] if isinstance(rollup, list) else []
     out = []
@@ -1525,6 +1577,8 @@ def list_checks(
         state = run_state(check)
         if state is None or (state == "failed" and is_noise(check, noise_seconds)):
             continue
+        workflow_run, job = actions_job(check) or (None, None)
+        again = state == "failed" and check.get("conclusion") in RERUN_CONCLUSIONS
         out.append(
             {
                 "name": check_name(check) or "unnamed",
@@ -1533,6 +1587,8 @@ def list_checks(
                 "started": parse_ts(check.get("startedAt")),
                 "completed": parse_ts(check.get("completedAt")),
                 "url": str(check.get("detailsUrl") or check.get("targetUrl") or "") or None,
+                "run": workflow_run,
+                "rerun": job if again else None,
             }
         )
     reported = {check_name(c) for c in checks}
@@ -1544,6 +1600,8 @@ def list_checks(
             "started": None,
             "completed": None,
             "url": None,
+            "run": None,
+            "rerun": None,
         }
         for name in required
         if name not in reported

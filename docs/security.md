@@ -62,6 +62,8 @@ A ticked task box in such a text is written to GitHub through your `gh` login, a
 
 A link from a pull request becomes a link only when its scheme is `http`, `https` or `mailto`. A `javascript:` link would run inside the board, where it could type into every session, so the page decodes the URL the way a browser does before it checks the scheme.
 
+Re-run in the Checks tab starts GitHub Actions jobs again with your `gh` login. The server takes only a job it lists as failed on that pull request itself, so a request cannot start any other workflow run.
+
 Typing `@` in a comment box makes the board ask GitHub who can be mentioned in the repository, with your `gh` login. In a repository with more than 100 such people, the part of the name typed after the `@` goes to GitHub too, and nothing else of the comment.
 
 A mention such as `owner/repo#123` makes the board ask GitHub for that pull request's or issue's status with your `gh` login, whoever wrote the text. The names are checked against a strict pattern first, and only the status comes back.

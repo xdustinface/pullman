@@ -368,6 +368,11 @@ document.addEventListener("click", ev => {
     toggleChecks(CHECKS_OPEN, checks.dataset.checks);
     return;
   }
+  const rerun = ev.target.closest("[data-rerun]");
+  if (rerun) {
+    rerunChecks(PRVIEW, rerun.dataset.rerun, rerun.dataset.job);
+    return;
+  }
   const allChecks = ev.target.closest("[data-checks-all]");
   if (allChecks) {
     toggleChecks(CHECKS_ALL, allChecks.dataset.checksAll);

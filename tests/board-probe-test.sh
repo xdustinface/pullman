@@ -110,6 +110,33 @@ status = [{"__typename": "CheckRun", "name": "test", "status": "COMPLETED", "con
 g.probe([pull(7, status)])
 print("pending-status", [g.probe([pull(7, status)]) for _ in range(2)])
 
+# A job run again gets a new id, and the board is out of date until it shows that one.
+def job(n):
+    return [{"name": "test", "workflowName": "CI", "status": "COMPLETED", "conclusion": "FAILURE",
+             "detailsUrl": "https://github.com/o/r/actions/runs/5/job/%d" % n}]
+
+def answers(*_, **__):
+    return ""
+
+ANSWERS[OPEN] = ('W/"j"', [rest(8)])
+g.probe([pull(8, job(51))])
+print("failed", g.probe([pull(8, job(51))]))
+gh.run = answers
+g.rerun(51)
+gh.run = fake
+print("rerun", [g.probe([pull(8, job(51))]) for _ in range(2)])
+print("rerun-shown", g.probe([pull(8, job(52))]), g._rerun_jobs)
+gh.run = answers
+g.rerun(52)
+gh.run = fake
+for _ in range(gh.PROBE_RETRIES):
+    g.probe([pull(8, job(52))])
+print("rerun-never-shown", g.probe([pull(8, job(52))]))
+gh.run = answers
+g.rerun(52)
+gh.run = fake
+print("rerun-again", g.probe([pull(8, job(52))]))
+
 many = [pull(n, []) for n in range(10, 30)]
 for p in many:
     ANSWERS[checks(p["headRefOid"])] = ('W/"x"', {"check_runs": []})
@@ -163,6 +190,11 @@ expect "settled False False" "a settled pull request is no longer asked for, and
 expect "no-ci [False, False]" "a commit with no checks anywhere is not news"
 expect "registered True" "a check run GitHub lists while the board shows none is news"
 expect "pending-status [False, False]" "a pending commit status beside finished check runs is not news"
+expect "failed False" "a failed check nobody ran again is not news"
+expect "rerun [True, True]" "a job run again is news while the board still shows the failed one"
+expect "rerun-shown False set()" "and stops being news once the board shows its replacement"
+expect "rerun-never-shown False" "or once the retries run out"
+expect "rerun-again True" "and running it again starts the retries over"
 expect "capped True True False" "only the newest pull requests have their check runs asked for"
 expect "raised missing True" "an error status raises rather than reading as no news"
 expect "raised None True" "so does no answer at all, as when gh is signed out"

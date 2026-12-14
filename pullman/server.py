@@ -846,6 +846,33 @@ class BoardHandler(BaseHTTPRequestHandler):
             raise ActionError("the text changed on GitHub since it was drawn, so try again", 409)
         self._json(HTTPStatus.OK, {"ok": True, "text": text})
 
+    def _pr_rerun(self, payload: dict) -> None:
+        """Runs a pull request's failed Actions job again, or every failed job of one run."""
+        number = pr_number(payload.get("pr"))
+        run_id, job = payload.get("run"), payload.get("job")
+        if type(run_id) is not int or (job is not None and type(job) is not int):
+            raise ActionError("a re-run needs its workflow run, and may name one job of it")
+        board = self.server.board
+        if board.github is None:
+            raise ActionError("this board reads no GitHub repository", 409)
+        # Only what the board lists as failed here, so no request can start any other run.
+        failed = [
+            c["rerun"]
+            for c in (board.pull(number) or {}).get("check_list") or []
+            if c["run"] == run_id and c["rerun"] and job in (None, c["rerun"])
+        ]
+        if not failed:
+            raise ActionError(f"#{number} no longer shows that check as failed", 409)
+        try:
+            board.github.rerun(failed[0], None if job else run_id)
+        except RuntimeError as exc:
+            raise ActionError(f"GitHub did not re-run it: {exc}", 502) from exc
+        finally:
+            # After a failure too, since a request that timed out may have landed.
+            board.cache.expire("github")
+            board.cache.expire("review")
+        self._json(HTTPStatus.OK, {"ok": True})
+
     def _ready(self, payload: dict) -> None:
         """Marks a draft pull request ready for review."""
         number = pr_number(payload.get("pr"))
@@ -1794,6 +1821,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/pr/line-comment": _pr_line_comment,
         "/api/pr/review": _pr_review,
         "/api/pr/task": _pr_task,
+        "/api/pr/rerun": _pr_rerun,
         "/api/backlog": _backlog_post,
         "/api/todo": _todo,
         "/api/account": _account,

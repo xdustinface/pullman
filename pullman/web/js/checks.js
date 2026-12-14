@@ -10,6 +10,8 @@ const CHECK_WORD = {
   failed: "failing", running: "in progress", pending: "pending",
   queued: "queued", passed: "passed", skipped: "skipped",
 };
+// Workflow runs started again from here, by run id, until the board shows them going.
+const RERUN_PENDING = new Map();
 // The strips that are open, keyed by `checksKey`.
 const CHECKS_OPEN = new Set();
 // The open strips whose passed and skipped checks are unfolded too.
@@ -75,12 +77,59 @@ function checksStrip(list, key) {
     <span class="lbl">${label}</span><span class="chev">›</span></button>`;
 }
 
+// The runs GitHub would refuse to run again, because a job of theirs has not finished.
+const busyRuns = list => withPending(RERUN_PENDING,
+  list.filter(c => c.run && !checkDone(c)).map(c => String(c.run)));
+
+// A button that runs one failed job again, or without `job` every failed job of `run`.
+function rerunButton(run, job, busy) {
+  const held = busy.has(String(run));
+  const title = RERUN_PENDING.has(String(run)) ? "Asked GitHub to run it again"
+    : held ? "GitHub can run this again once every job of the workflow has finished"
+    : job ? "Runs this job again on GitHub, with the jobs that depend on it"
+    : "Runs every failed job of this workflow again on GitHub, with the jobs that depend on them";
+  return `<button class="rbtn tiny" data-rerun="${esc(run)}"${job ? ` data-job="${esc(job)}"` : ""}${held ? " disabled" : ""}
+    title="${title}">${job ? "Re-run" : "Re-run failed"}</button>`;
+}
+
+/* Asks GitHub to run a failed job again, or every failed job of a workflow run. The run's
+   buttons stay disabled until the board shows it going, or PENDING_MS after the answer. */
+async function rerunChecks(number, run, job) {
+  const key = String(run);
+  if (RERUN_PENDING.has(key)) return;
+  const press = { want: true, at: Infinity };
+  RERUN_PENDING.set(key, press);
+  renderPRView();
+  try {
+    if (!FIXTURE) {
+      const res = await fetchWithin("/api/pr/rerun", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pr: String(number), run: Number(run), job: job ? Number(job) : undefined }),
+      }, REVIEW_TIMEOUT_MS);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `the board could not re-run it (${res.status})`);
+    }
+    toast(FIXTURE ? "Re-run asked for. Fixture, so nothing ran." : `Re-running on GitHub for #${number}`);
+    press.at = Date.now();
+    // An unchanged board is not drawn again, so the lapse draws itself.
+    setTimeout(renderPRView, PENDING_MS + 50);
+  } catch (err) {
+    RERUN_PENDING.delete(key);
+    toast(err.name === "AbortError" ? "GitHub did not answer in time. The re-run may still have started."
+      : String(err.message || err), null, true);
+  }
+  renderPRView();
+  ETAG = null;
+  poll();
+}
+
 // The list behind the strip. Passed and skipped checks fold into one row while
-// anything else is listed.
-function checksList(list, key) {
+// anything else is listed. With `busy`, from `busyRuns`, failed jobs can be run again.
+function checksList(list, key, busy) {
   const row = c => `<div class="ckrow">${checkGlyph(c.state)}
     <span class="nm" title="${esc(checkLabel(c))}">${c.workflow ? `<span class="wf">${esc(c.workflow)} / </span>` : ""}${esc(c.name)}</span>
-    <span class="w">${checkWhen(c)}</span>${extLink(c.url, `class="cklog"`, "log ↗", "")}</div>`;
+    <span class="w">${checkWhen(c)}</span>${busy && c.rerun ? rerunButton(c.run, c.rerun, busy) : ""}${extLink(c.url, `class="cklog"`, "log ↗", "")}</div>`;
   const sorted = sortedChecks(list);
   const loud = sorted.filter(c => c.state !== "passed" && c.state !== "skipped");
   const quiet = sorted.filter(c => c.state === "passed" || c.state === "skipped");

@@ -37,6 +37,24 @@ for c in list_checks(rollup, 10, ("unit", "deploy")):
 print("coarse", [check_state(c) for c in rollup])
 print("not a list", list_checks(None, 10))
 
+def linked(name, conclusion, url, workflow="CI", **kw):
+    return run(name, conclusion, workflowName=workflow, detailsUrl=url, **kw)
+
+RUNS = "https://github.com/a/b/actions/runs"
+for c in list_checks([
+    linked("failed", "FAILURE", f"{RUNS}/5/job/51"),
+    linked("slow", "TIMED_OUT", f"{RUNS}/5/job/52"),
+    linked("stopped", "CANCELLED", f"{RUNS}/5/job/53"),
+    linked("approval", "ACTION_REQUIRED", f"{RUNS}/5/job/54"),
+    linked("passed", "SUCCESS", f"{RUNS}/5/job/55"),
+    linked("going", None, f"{RUNS}/5/job/56", status="IN_PROGRESS"),
+    linked("bot", "FAILURE", f"{RUNS}/6", workflow=""),
+    linked("bot job", "FAILURE", f"{RUNS}/6/job/61", workflow=""),
+    linked("elsewhere", "FAILURE", "https://ci.invalid/actions/runs/7/job/71"),
+    {"__typename": "StatusContext", "context": "legacy", "state": "FAILURE", "targetUrl": f"{RUNS}/5/job/57"},
+], 10, ("deploy",)):
+    print("rerun", c["name"], c["run"], c["rerun"])
+
 from pullman.config import GitHubConfig
 from pullman.providers.github import to_pull_request
 
@@ -78,6 +96,17 @@ if [[ $(grep -c "^unit " <<<"$OUT") == 1 ]]; then pass "a reported required chec
 expect "coarse ['failed', 'running', 'running', 'passed', 'passed', 'passed', 'failed', None, 'running']" \
     "the verdict's coarse states are unchanged"
 expect "not a list ()" "a missing rollup lists nothing"
+expect "rerun failed 5 51" "a failed Actions job can be run again"
+expect "rerun slow 5 52" "so can one that timed out"
+expect "rerun stopped 5 53" "and one that was cancelled"
+expect "rerun approval 5 None" "one that needs approval cannot"
+expect "rerun passed 5 None" "nor can one that passed"
+expect "rerun going 5 None" "an unfinished job names its run, which cannot run again before it ends"
+expect "rerun bot None None" "another app's check that links to a run is no job of that run"
+expect "rerun bot job None None" "even when it links to a job"
+expect "rerun elsewhere None None" "a job on another host is not GitHub's to run"
+expect "rerun legacy None None" "a commit status is no job"
+expect "rerun deploy None None" "a check not reported yet has nothing to run"
 expect "latest Hygiene reconcile passed https://example.invalid/actions/runs/103/job/1" \
     "a workflow run again on the same commit lists only its newest run"
 expect "latest CI Ubuntu / spv passed https://example.invalid/actions/runs/202/job/1" \
@@ -137,6 +166,53 @@ CHECKS_OPEN.add(checksKey(11, false));
 html = cardChecks(hostile);
 ok(!html.includes("<img") && !html.includes("<b>"), "check and workflow names are escaped");
 
+// The Checks tab, with one workflow that has finished and one that has not.
+const jobs = { number: 20, check_list: [
+  c("unit", "failed", { run: 5, rerun: 51 }), c("bot", "failed", { workflow: null, run: null, rerun: null }), c("fmt", "passed", { run: 5 }),
+  c("e2e", "failed", { workflow: "Slow", run: 6, rerun: 61 }), c("soak", "running", { workflow: "Slow", run: 6 }),
+] };
+CHECKS_OPEN.add(checksKey(20, false));
+ok(!cardChecks(jobs).includes("data-rerun"), "a card's list offers no re-run");
+const buttons = () => [...el("pv-checks-list").innerHTML.matchAll(/data-rerun="(\d+)"(?: data-job="(\d+)")?( disabled)?/g)]
+  .map(b => `${b[1]}${b[2] ? "/" + b[2] : ""}${b[3] || ""}`).sort().join(", ");
+const draw = () => renderPRChecks(jobs.check_list);
+PRVIEW = 20;
+PR_TAB = "checks";
+draw();
+ok(buttons() === "5, 5/51, 6 disabled, 6/61 disabled", `each workflow and failed job has a button, held while its run is going (${buttons()})`);
+
+const posts = [], toasts = [];
+let answer = { ok: true, status: 200, json: async () => ({ ok: true }) };
+fetch = async (url, opts) => { posts.push(`${url} ${opts.body}`); return answer; };
+toast = (text, undo, bad) => toasts.push(`${bad ? "bad: " : ""}${text}`);
+setTimeout = () => 0;
+poll = () => {};
+renderMergeQueue = () => {};
+renderPRView = draw;
+const rerunning = (async () => {
+  const first = rerunChecks(20, "5", "51");
+  ok(buttons() === "5 disabled, 5/51 disabled, 6 disabled, 6/61 disabled", "a press holds every button of its run at once");
+  await rerunChecks(20, "5");
+  await first;
+  ok(posts.join() === '/api/pr/rerun {"pr":"20","run":5,"job":51}', `a second press asks nothing (${posts.join()})`);
+  ok(buttons().startsWith("5 disabled"), "the buttons stay held after the answer, until the board shows the run going");
+  jobs.check_list[0].state = "queued";
+  draw();
+  ok(!RERUN_PENDING.size, "the press is settled once it does");
+  jobs.check_list[0].state = "failed";
+  draw();
+  ok(buttons().startsWith("5, 5/51"), "a job that fails again can be run again");
+  answer = { ok: false, status: 502, json: async () => ({ error: "GitHub did not re-run it: too old" }) };
+  await rerunChecks(20, "5");
+  ok(posts[1] === '/api/pr/rerun {"pr":"20","run":5}', "the workflow's button names no job");
+  ok(buttons().startsWith("5, 5/51") && toasts.at(-1) === "bad: GitHub did not re-run it: too old", "a refusal says why and frees the buttons");
+  fetch = (url, opts) => new Promise((_, refuse) => opts.signal.addEventListener("abort", () => refuse(opts.signal.reason)));
+  setTimeout = fn => { queueMicrotask(fn); return 0; };
+  await rerunChecks(20, "5");
+  ok(buttons().startsWith("5, 5/51") && toasts.at(-1).startsWith("bad: GitHub did not answer in time"), "a request that never answers gives up and frees the buttons");
+})();
+
+rerunning.then(() => {
 let drawn = 0;
 renderMergeQueue = () => { drawn += 1; };
 renderPRView = () => { drawn += 1; };
@@ -149,6 +225,7 @@ if (failures.length) {
   for (const line of failures) console.error(`FAIL: ${line}`);
   process.exit(1);
 }
+}).catch(err => { console.error(err); process.exit(1); });
 JS
 
 if page_js "$WORK/test.js"; then

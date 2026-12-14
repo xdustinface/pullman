@@ -61,6 +61,7 @@ ROUTE_FEATURES = {
     "/api/pr/line-comment": "github",
     "/api/pr/review": "github",
     "/api/pr/task": "github",
+    "/api/pr/rerun": "github",
     "/api/refs": "github",
     "/api/ref": "github",
     "/api/mentionable": "github",
