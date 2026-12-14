@@ -214,7 +214,10 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
     && hasLabel(issueByNumber(11), "bug"), JSON.stringify(posts));
   posts.length = 0; undoFn(); await drain();
   check("Undo takes it off just that one", posts.length === 1 && posts[0][1].number === "11" && posts[0][1].on === false && hasLabel(issueByNumber(13), "bug"));
-  posts.length = 0; click("issue-menu", "setmilestone"); click("issue-pick", "v2"); await drain();
+  posts.length = 0; click("issue-menu", "setmilestone"); click("issue-pick", "v2");
+  click("issue-menu", "setlabel"); click("issue-pick", "web");
+  check("a change during another is refused", toastText() === ISSUE_BUSY_TEXT, toastText());
+  await drain();
   check("a milestone is set on each", posts.map(p => p[1].milestone).join() === "v2,v2" && issueByNumber(13).milestone === "v2");
   posts.length = 0; undoFn(); await drain();
   check("and Undo restores what each had", posts.map(p => p[1].milestone).join() === "," && issueByNumber(13).milestone === null, JSON.stringify(posts));

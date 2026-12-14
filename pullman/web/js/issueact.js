@@ -11,6 +11,7 @@ let ISSUE_PICKED_LAST = null;
 let ISSUE_ASK = null;
 // The issues with a change on its way, by number. A second press would send it twice.
 const ISSUE_BUSY = new Set();
+const ISSUE_BUSY_TEXT = "Still sending the last change…";
 // More cards at once would bury the Work column, and starting them this machine.
 const ISSUE_CARDS_MAX = 20;
 // A close with a comment is two lookups and two writes, each with the server's 30 seconds.
@@ -356,9 +357,13 @@ function pickIssueSet(menu, value, numbers) {
 /* Makes each change on GitHub and shows it at once. `undoable` offers to put things back. */
 async function editIssues(edits, undoable) {
   if (!edits.length) return;
+  const numbers = edits.map(e => e.number);
+  if (numbers.some(n => ISSUE_BUSY.has(n))) { toast(ISSUE_BUSY_TEXT); return; }
   // Only for a pick, since an issue can be in no loaded list by the time of an Undo.
   const back = undoable && new Map(edits.map(e => [e, "label" in e ? { ...e, on: !e.on } : { ...e, milestone: issuesFor([e.number])[0].milestone || null }]));
-  const { done, failed } = await issueEach(edits, "Changing", e => issueSend("/api/issue/edit", { ...e, number: String(e.number) }));
+  holdIssues(numbers, true);
+  const { done, failed } = await issueEach(edits, "Changing", e => issueSend("/api/issue/edit", { ...e, number: String(e.number) }))
+    .finally(() => holdIssues(numbers, false));
   for (const [e] of done) {
     const row = issueByNumber(e.number);
     if (row && "label" in e) {
@@ -486,7 +491,7 @@ function issueActClick(ev) {
     else if (kind === "none") pickIssues(numbers, false);
     else if (kind === "copy") copyIssues(numbers);
     else if (kind === "comment") postIssueComment(ISSUE_OPEN);
-    else if (numbers.some(n => ISSUE_BUSY.has(n))) toast("Still sending the last change…");
+    else if (numbers.some(n => ISSUE_BUSY.has(n))) toast(ISSUE_BUSY_TEXT);
     else if (kind === "check") checkIssues(numbers);
     else if (kind === "closewith") askCloseIssues(numbers, reviewDraft(`new:${one}`));
     else if (kind === "close") askCloseIssues(numbers);
