@@ -546,7 +546,8 @@ document.addEventListener("keydown", ev => {
     closeInnermostView();
     return;
   }
-  if (ev.key === "Escape") {
+  // An Escape that cancels an IME composition belongs to the text field.
+  if (ev.key === "Escape" && !ev.isComposing) {
     if (refCardEscape()) return;
     if (settingsEscape()) return;
     if (reviewEscape()) return;

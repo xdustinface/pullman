@@ -558,8 +558,9 @@ typeOwn("r2", 0, "   ");
 enterOwn("r2", 0);
 check("an empty own answer sends nothing", !sent.length, sent);
 let left = false;
-const field = { tagName: "TEXTAREA", closest: sel => (sel === ".agview" ? {} : null), blur() { left = true; } };
-check("Esc in the composer leaves the box and keeps the turn running", agentLeaveField(field) && left && !sent.length, sent);
+const field = id => ({ id, tagName: "TEXTAREA", closest: sel => (sel === ".agview" ? {} : null), blur() { left = true; } });
+check("Esc in the composer goes on to stop a running turn and keeps the caret", !agentLeaveField(field("agv-in")) && !left);
+check("Esc in a question's own answer leaves it and keeps the turn running", agentLeaveField(field("")) && left && !sent.length, sent);
 check("Esc in a field outside the view is not the view's", !agentLeaveField({ tagName: "INPUT", closest: () => null, blur() {} }));
 check("Esc outside a field is not taken", !agentLeaveField({ tagName: "BUTTON", closest: () => ({}), blur() {} }));
 check("Esc stops the turn", (closeInnermostView(true), JSON.stringify(sent.pop()) === '{"command":"interrupt"}'));
@@ -806,6 +807,8 @@ const idle = [E("turn.start", { turn: "i" }), E("message", { turn: "i", item: "u
 v = mount("claude", idle);
 check("an idle composer sends", el("agv-send").textContent === "Send" && el("agv-stop").hidden, el("agv-send").textContent);
 check("Esc does nothing with no turn running", (closeInnermostView(true), !sent.length), sent);
+left = false;
+check("Esc in the composer leaves it with no turn running", agentLeaveField(field("agv-in")) && left && !sent.length, sent);
 agentSubmit("  /fixup now ");
 check("a message to an idle agent starts a turn", JSON.stringify(sent.pop()) === '{"command":"send","text":"/fixup now"}');
 check("the sent message shows as the prompt before the turn starts",

@@ -1605,11 +1605,12 @@ function agentFieldKey(ev) {
   }
 }
 
-/* Leaves a text field of the agent view on Escape, so a stray Esc while typing never
-   stops the turn. Returns whether it did. */
+/* Leaves a text field of the agent view on Escape. Returns whether it did. The composer
+   keeps its caret while a turn runs, since Escape stops the turn then. */
 function agentLeaveField(target) {
   if (!AGENT_VIEW || !target || !/^(TEXTAREA|INPUT)$/.test(target.tagName)) return false;
   if (!target.closest || !target.closest(".agview")) return false;
+  if (target.id === "agv-in" && AGENT_BUSY.has(AGENT_VIEW.m.state)) return false;
   target.blur();
   return true;
 }
