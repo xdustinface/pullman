@@ -4,7 +4,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .. import account_moves, agents, attention, backends, backlog, sessions, settings, todos
+from .. import (
+    account_moves,
+    agents,
+    attention,
+    backends,
+    backlog,
+    sessions,
+    settings,
+    todos,
+    workflow,
+)
 from ..agent_driver import BUSY_STATES, AgentError
 from . import titles
 from .claude import (
@@ -104,7 +114,7 @@ def todo_action(
         item = next((i for i in todos.load() if i["id"] == wanted), None)
         if item is None:
             raise ActionError("no saved prompt with that id")
-        return _todo_start(repo_root, item, prefix, drivers)
+        return _todo_start(repo_root, item, prefix, drivers, again=bool(payload.get("again")))
     if action == "park":
         wanted = str(payload.get("id", ""))
         item = next((i for i in todos.load() if i["id"] == wanted), None)
@@ -144,12 +154,38 @@ def _park_card(item: dict, drivers=None) -> list[str]:
     return park_sessions(backends.current(), lambda s: s.name == item.get("session"), drivers)
 
 
+def _refuse_lost_conversation(item: dict, name: str, engine: object, drivers) -> None:
+    """Refuses to start a card whose recorded conversation is gone, unless its session runs.
+
+    The refusal can be overridden, since a new start sends the prompt again and may redo
+    finished work. A Codex launch still waiting for its id never had a conversation to lose.
+    """
+    cid = workflow.claude_id(item["id"], "work")
+    if not cid or workflow.codex_launch(item["id"], "work") is not None:
+        return
+    if drivers is not None and drivers.running(name) is not None:
+        return
+    if engine.exists(name) and not engine.exited(name):
+        return
+    why = ""
+    if agents.of_conversation(cid) == agents.CLAUDE:
+        why = " Claude Code deletes conversations that were not used for a while."
+    raise ActionError(
+        f"This card's earlier conversation is no longer on this machine.{why}\n\n"
+        "Starting again sends the card's original prompt to a new conversation, "
+        "which may redo work that is already finished.",
+        409,
+        retry=True,
+    )
+
+
 def _todo_start(
-    repo_root: Path, item: dict, prefix: str | None, drivers=None
+    repo_root: Path, item: dict, prefix: str | None, drivers=None, again: bool = False
 ) -> tuple[ActionResult, str]:
     """Starts this prompt's session, or resumes its conversation.
 
-    Claude starts on the prompt only when the conversation is new or could not be found.
+    The agent starts on the prompt when the conversation is new, or when it is gone and
+    `again` confirms starting over.
     """
     engine = backends.current()
     first_time = not item.get("started_at")
@@ -161,6 +197,8 @@ def _todo_start(
     # first because `_launch_command` silently starts fresh when nothing is found.
     home = todos.main_checkout(repo_root)
     resuming = resumable_conversation(item["id"], "work", home)
+    if not (first_time or resuming or again):
+        _refuse_lost_conversation(item, name, engine, drivers)
     agent = next_agent(item["id"], "work", item.get("model"))
     lead = "" if item.get("plain") or not prefix else agents.skill_call(prefix, agent)
     prompt = lead + item["prompt"] if first_time or not resuming else None

@@ -23,7 +23,19 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import backends, config, desktop, features, platforms, server, sessions, stamp, state, todos
+from . import (
+    backends,
+    config,
+    conversations,
+    desktop,
+    features,
+    platforms,
+    server,
+    sessions,
+    stamp,
+    state,
+    todos,
+)
 from .accounts import command as accounts_command
 
 NAMES = (
@@ -440,6 +452,17 @@ def doctor(args: argparse.Namespace) -> int:
             f"permission mode {_mode_text(cfg.claude.permission_mode)}",
         ),
     ]
+    cleanup = conversations.default_cleanup_days()
+    checks.append(
+        {
+            "name": "conversations",
+            "state": "off" if cleanup else "on",
+            "detail": f"Claude Code deletes conversations not used for {cleanup} days. "
+            "Set cleanupPeriodDays in ~/.claude/settings.json to keep them"
+            if cleanup
+            else "kept as Claude Code's own settings say",
+        }
+    )
     checks.append(_plugin_check(cfg))
     cannot = desktop.build_problem()
     checks.append(

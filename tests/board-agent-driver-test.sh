@@ -1875,9 +1875,15 @@ if board.running(name) is not driver or len([m for m in sent() if m.get("method"
 working.todo_action(WORK, {"action": "park", "id": item["id"]}, drivers=board)
 if board.running(name) is not None:
     raise SystemExit("park left the session running")
-working.todo_action(WORK, {"action": "start", "id": item["id"]}, drivers=board)
+try:
+    working.todo_action(WORK, {"action": "start", "id": item["id"]}, drivers=board)
+    raise SystemExit("a card with no conversation on disk started over unasked")
+except ActionError as exc:
+    if not exc.retry or board.running(name) is not None:
+        raise SystemExit("the start after park was refused as " + str(exc))
+working.todo_action(WORK, {"action": "start", "id": item["id"], "again": True}, drivers=board)
 if board.running(name) is None:
-    raise SystemExit("a start after park did not reopen the session")
+    raise SystemExit("a confirmed start after park did not reopen the session")
 working.todo_action(WORK, {"action": "remove", "id": item["id"], "end": True}, drivers=board)
 if board.running(name) is not None or any(i["id"] == item["id"] for i in todos.load()):
     raise SystemExit("remove with end left the session or the card behind")

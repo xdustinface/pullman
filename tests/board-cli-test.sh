@@ -180,6 +180,17 @@ printf '%s\n' "$out" | contains -E '^on +github +acme/rocket on develop' && pass
     fail "github: $out"
 printf '%s\n' "$out" | contains -E '^off +lanes +not configured' && pass "lanes are off" || fail "lanes: $out"
 
+mkdir -p "$HOME/.claude/projects"
+out="$(cd "$REPO" && pullman doctor 2>&1)"
+rc=$?
+[ "$rc" = 0 ] && printf '%s\n' "$out" | contains -E '^off +conversations +.*not used for 30 days' &&
+    pass "Claude's default cleanup is named, and breaks nothing" || fail "cleanup exited $rc: $out"
+echo '{"cleanupPeriodDays": 3650}' >"$HOME/.claude/settings.json"
+out="$(cd "$REPO" && pullman doctor 2>&1)"
+printf '%s\n' "$out" | contains -E '^on +conversations ' && pass "and is on once the setting is there" ||
+    fail "conversations: $out"
+rm -r "$HOME/.claude/settings.json" "$HOME/.claude/projects"
+
 rm "$T/gh-logged-in"
 out="$(cd "$REPO" && pullman doctor 2>&1)"
 rc=$?

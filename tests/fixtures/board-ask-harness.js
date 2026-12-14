@@ -266,6 +266,45 @@ fetch = async (url, opts) => {
   await pending;
   check("a cancelled rename sends nothing", posted.length === 0, posted.join());
 
+  const gone = "This card's earlier conversation is no longer on this machine.";
+  const answerStart = fetch;
+  fetch = async (url, opts) => {
+    posted.push(`${url} ${opts.body}`);
+    return JSON.parse(opts.body).again
+      ? { ok: true, status: 200, json: async () => ({ ok: true, message: "started again" }) }
+      : { ok: false, status: 409, json: async () => ({ error: gone, retry: true }) };
+  };
+  posted = [];
+  toasts = [];
+  pending = todoAction("start", "a1");
+  await tick();
+  check("opening a card whose conversation is gone asks before starting over",
+    open() && el("ask-text").textContent === gone && el("ask-ok").textContent === "Start again");
+  el("ask-cancel").click();
+  await pending;
+  check("a cancel starts nothing", posted.length === 1 && toasts.length === 0, posted.join());
+  posted = [];
+  pending = todoAction("start", "a1");
+  await tick();
+  el("ask-ok").click();
+  await pending;
+  check("a confirm starts it again", posted[1] === '/api/todo {"action":"start","id":"a1","again":true}',
+    posted.join());
+  fetch = answerStart;
+
+  STATE = { conversation_cleanup_days: 30 };
+  renderCleanup();
+  check("the header says conversations are deleted by default",
+    !el("cleanupbtn").hidden && el("cleanupbtn").textContent === "Conversations deleted after 30 days");
+  answer = explainCleanup();
+  check("and its click shows the setting that keeps them",
+    open() && el("ask-text").textContent.includes('"cleanupPeriodDays": 3650'));
+  el("ask-cancel").click();
+  await answer;
+  STATE = { conversation_cleanup_days: null };
+  renderCleanup();
+  check("and it goes away once the setting is there", el("cleanupbtn").hidden);
+
   BACKLOG_DATA = { items: [{ id: "q1", prompt: "queued work" }] };
   posted = [];
   pending = backlogAction("remove", "q1");

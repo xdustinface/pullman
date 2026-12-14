@@ -22,6 +22,12 @@ SESSIONS_DIR = Path.home() / ".claude" / "sessions"
 # Transcripts, as `<launch dir>/<conversation-id>.jsonl`.
 PROJECTS_DIR = Path.home() / ".claude" / "projects"
 
+# Claude's own settings.
+SETTINGS_FILE = Path.home() / ".claude" / "settings.json"
+
+# How long Claude keeps an unused transcript when its settings do not say.
+DEFAULT_CLEANUP_DAYS = 30
+
 # A runaway bound on the rendered transcript, keeping the newest end.
 TRANSCRIPT_TEXT_MAX = 8 * 1024 * 1024
 
@@ -95,6 +101,23 @@ def _current_id(pids: list[int]) -> str | None:
 def has_transcript(cid: str) -> bool:
     """Whether Claude has filed a transcript for this conversation anywhere."""
     return any(PROJECTS_DIR.glob(f"*/{cid}.jsonl"))
+
+
+def default_cleanup_days() -> int | None:
+    """Returns the days after which Claude deletes unused conversations by default, or None.
+
+    None when the person set `cleanupPeriodDays` themselves, and where Claude never ran. Also
+    None when the settings are unreadable, since Claude then skips its cleanup.
+    """
+    try:
+        settings = json.loads(SETTINGS_FILE.read_text("utf-8"))
+    except FileNotFoundError:
+        return DEFAULT_CLEANUP_DAYS if PROJECTS_DIR.is_dir() else None
+    except (OSError, ValueError):
+        return None
+    if not isinstance(settings, dict) or "cleanupPeriodDays" in settings:
+        return None
+    return DEFAULT_CLEANUP_DAYS
 
 
 # A transcript never moves once filed, and finding it globs every project directory.
