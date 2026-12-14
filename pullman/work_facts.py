@@ -45,7 +45,8 @@ def read(cards: list[dict]) -> dict[str, dict]:
             "context": context,
             # The page draws everything again when a fact changes, so not for every second.
             "at": (conversations.last_written(cid) or 0) // 60 * 60,
-            "subagents": sum(f.suffix == ".jsonl" for f in files[1:]),
+            # A background workflow keeps its `journal.jsonl` beside its subagents' transcripts.
+            "subagents": sum(f.match("agent-*.jsonl") for f in files[1:]),
             **counts.get(card_id, {}),
         }
     return out

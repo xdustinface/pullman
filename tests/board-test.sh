@@ -4188,6 +4188,7 @@ write(claude(main),
       call("e", "gh pr create --fill", 40))
 write(claude(main).parent / main / "subagents" / "agent-1.jsonl",
       call("f", "gh pr create --fill", 50), result("f", URL + "7", 52))
+write(claude(main).parent / main / "subagents" / "workflows" / "wf_1" / "journal.jsonl", {"type": "started"})
 first = {"4": [[1, 3]], "5": [[10, 14]], "7": [[50, 52]]}
 expect(scan()[worker], first, "a replaced conversation, a subagent and the session itself each count, "
        "a viewed or foreign pull request does not")
