@@ -280,9 +280,7 @@ async function placeWork(id, category) {
   try {
     if (FIXTURE) card.category = category;
     else {
-      const res = await fetch("/api/todo", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "place", id, category }) });
-      const body = await res.json().catch(() => ({}));
+      const { res, body } = await postTodo({ action: "place", id, category });
       if (!res.ok || !body.ok) throw new Error(body.error || `that did not work (${res.status})`);
       ETAG = null;
       await poll();

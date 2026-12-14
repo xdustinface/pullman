@@ -39,7 +39,7 @@ else: [{"name": "1 to 3 plain words", "note": "what belongs there, in one short 
 
 _LINE = re.compile(r"\s*(\d+)\s*:\s*(.+?)\s*")
 
-# One filing at a time, so two presses never ask about the same cards twice.
+# One filing at a time, so a press during another one is refused.
 _filing = threading.Lock()
 
 
