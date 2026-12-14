@@ -144,7 +144,9 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   form.pick = "not_planned"; form.text = { value: "Why" };
   answer = (url, sent) => (sent.number === "13" ? { error: "GitHub did not close #13: no" } : { ok: true, warning: null });
   reply = () => ({ issues: ROWS.filter(i => i.number !== 12), version: "3", reading: false, complete: true, total: 3, closed: 8, error: null });
-  sendIssueAsk(); await drain();
+  sendIssueAsk(); click("issue-act", "close");
+  check("issues being closed are not asked about again", el("issuedlg").hidden);
+  await drain();
   check("each issue is closed with the reason and the comment", JSON.stringify(posts.map(p => p[1]))
     === JSON.stringify(["12", "13"].map(number => ({ number, state: "closed", reason: "not_planned", comment: "Why" }))), JSON.stringify(posts));
   check("a closed issue leaves the list, one that failed stays ticked", shown() === "11 13 14" && ticked() === "13", `${shown()} / ${ticked()}`);
@@ -161,6 +163,11 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   check("one issue goes to Work at once", posts.length === 1 && posts[0][0] === "/api/todo" && posts[0][1].issues[0] === 11
     && posts[0][1].title === "feat(api): page the search" && posts[0][1].prompt.includes("Closes #11") && !posts[0][1].start, JSON.stringify(posts));
   posts.length = 0;
+  answer = (url, sent) => ({ ok: true, session: `s${sent.issues}` });
+  tick(11); click("issue-act", "start"); click("issue-act", "start"); await drain();
+  check("a second press during a start is not sent", posts.length === 1 && toastText() === "Started one session", JSON.stringify(posts));
+  posts.length = 0;
+  answer = (url, sent) => ({ ok: true, added: `c${sent.issues}` });
   tick(11); tick(12); tick(14); click("issue-act", "work");
   check("several are asked about, without those being worked on", posts.length === 0 && formHTML().includes("1 of the 3 selected is already being worked on"));
   form.pick = "one"; form.text = { value: "Both" }; sendIssueAsk(); await drain();

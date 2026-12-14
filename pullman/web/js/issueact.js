@@ -8,6 +8,8 @@ const ISSUE_PICKED = new Set();
 let ISSUE_PICKED_LAST = null;
 // What the dialog asks about, as `{kind, numbers, start}`, or null while it is shut.
 let ISSUE_ASK = null;
+// The issues with a change on its way, by number. A second press would send it twice.
+const ISSUE_BUSY = new Set();
 // More cards at once would bury the Work column, and starting them this machine.
 const ISSUE_CARDS_MAX = 20;
 // A close is a lookup, the close and the comment, each with the server's 30 seconds.
@@ -182,11 +184,20 @@ async function issueEach(items, doing, send) {
   return { done, failed };
 }
 
+function holdIssues(numbers, on) {
+  for (const n of numbers) {
+    if (on) ISSUE_BUSY.add(n);
+    else ISSUE_BUSY.delete(n);
+  }
+}
+
 /* Closes or reopens issues on GitHub. One that failed stays ticked. */
 async function setIssuesState(numbers, state, reason, comment) {
   const closing = state === "closed";
+  holdIssues(numbers, true);
   const { done, failed } = await issueEach(numbers, closing ? "Closing" : "Reopening",
-    number => issueSend("/api/issue/state", { number: String(number), state, reason, comment }));
+    number => issueSend("/api/issue/state", { number: String(number), state, reason, comment }))
+    .finally(() => holdIssues(numbers, false));
   const changed = done.map(([number]) => number);
   const held = closing ? ISSUES : ISSUES_CLOSED;
   held.rows = held.rows.filter(i => !changed.includes(i.number));
@@ -209,6 +220,7 @@ async function setIssuesState(numbers, state, reason, comment) {
 /* Saves a work card for each group of issues, and starts it with `start`. `prompt` is the
    text to use for a single card. */
 async function makeIssueCards(groups, start, prompt) {
+  holdIssues(groups.flat(), true);
   const { done, failed } = await issueEach(groups, start ? "Starting" : "Adding", numbers => issueSend("/api/todo", {
     action: "add", start, issues: numbers, prompt: prompt || issuePrompt(numbers),
     // Several issues have no title of their own, so the card gets an automatic one.
@@ -216,7 +228,8 @@ async function makeIssueCards(groups, start, prompt) {
   }));
   pickIssues(done.flatMap(([numbers]) => numbers), false);
   ETAG = null;
-  await poll();
+  // Held until the new cards are known, which is what then stops another one.
+  await poll().finally(() => holdIssues(groups.flat(), false));
   render(true);
   issueWorkChanged();
   const bodies = done.map(([, body]) => body), n = bodies.length;
@@ -286,6 +299,7 @@ function issueActClick(ev) {
     if (kind === "cancel") closeIssueAsk();
     else if (kind === "none") pickIssues(numbers, false);
     else if (kind === "copy") copyIssues(numbers);
+    else if (numbers.some(n => ISSUE_BUSY.has(n))) toast("Still sending the last change…");
     else if (kind === "close") askCloseIssues(numbers);
     else if (kind === "reopen") setIssuesState(numbers, "open");
     else askWorkIssues(numbers, kind === "start");
