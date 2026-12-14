@@ -492,8 +492,10 @@ function issueActClick(ev) {
     if (kind === "cancel") closeIssueAsk();
     else if (kind === "none") pickIssues(numbers, false);
     else if (kind === "copy") copyIssues(numbers);
+    // A comment and a close with comment send the same text, so each waits for the other.
+    else if (kind === "comment" && ISSUE_BUSY.has(Number(ISSUE_OPEN))) toast(ISSUE_BUSY_TEXT);
     else if (kind === "comment") postIssueComment(ISSUE_OPEN);
-    else if (numbers.some(n => ISSUE_BUSY.has(n))) toast(ISSUE_BUSY_TEXT);
+    else if (numbers.some(n => ISSUE_BUSY.has(n)) || (kind === "closewith" && ISSUE_SAYING.has(one))) toast(ISSUE_BUSY_TEXT);
     else if (kind === "check") checkIssues(numbers);
     else if (kind === "closewith") askCloseIssues(numbers, reviewDraft(`new:${one}`));
     else if (kind === "close") askCloseIssues(numbers);

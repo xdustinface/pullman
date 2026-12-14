@@ -309,6 +309,15 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   const read = asked.length;
   openIssue(12); await drain();
   check("and so is one labelled from the list", asked.slice(read).includes("/api/issue?number=12"), asked.slice(read).join());
+  const say = text => reviewInput({ target: { dataset: { pvrDraft: "new:12" }, value: text } });
+  posts.length = 0; say("Once");
+  click("issue-act", "comment"); click("issue-act", "closewith", { issueOne: "12" });
+  check("Close with comment waits for a comment being sent", !ISSUE_ASK && toastText() === ISSUE_BUSY_TEXT, toastText());
+  await drain(); say("Later");
+  editIssues([{ number: 12, label: "web", on: true }], false); click("issue-act", "comment"); await drain();
+  check("and a comment for a change being sent", posts.map(p => p[0]).join() === "/api/issue/comment,/api/issue/edit"
+    && reviewDraft("new:12") === "Later", JSON.stringify(posts));
+  say("");
   closeInnermostView();
   const quick = fetch;
   let land;
