@@ -248,7 +248,7 @@ def poll(server) -> dict:
         # Todo ids whose work session waits on a choice: a menu, an approval or a question.
         "work_choosing": work_choosing,
         "work_folded": folded,
-        "work_cards": work_cards(snap, {**finished, **by_pr}, opened),
+        "work_cards": work_cards(snap, by_pr, finished, opened),
         "work_waits": work_waits(snap.get("todos") or [], snap.get("worktrees") or [], by_pr),
         "account_move": account_move,
         "account_watch": account_auto.report(server),
@@ -328,21 +328,29 @@ def work_waits(cards: list[dict], worktrees: list[dict], by_pr: dict[str, dict])
     return out
 
 
-def work_cards(snap: dict, pulls: dict[str, dict], opened: dict[str, dict]) -> dict[str, dict]:
+def work_cards(
+    snap: dict, by_pr: dict[str, dict], finished: dict[str, dict], opened: dict[str, dict]
+) -> dict[str, dict]:
     """Returns each started work card's `stage`, `branch` and `prs`, by todo id.
 
     `prs` holds every pull request its sessions opened, open ones first, each with its
-    `number`, `title` and `state` (a key of the page's `REF_STATES`). `pulls` holds those on
-    the board and the finished ones that left it.
+    `number`, `title` and `state` (a key of the page's `REF_STATES`). `by_pr` holds the pull
+    requests on the board and `finished` those that left it, whichever card they belong to.
     """
     trunk = (snap.get("project") or {}).get("trunk") or "main"
     branches = {w["branch"] for w in snap.get("worktrees") or []} - {None, "", trunk}
+    pulls = {**finished, **by_pr}
     out = {}
     for card in snap.get("todos") or []:
         if not card.get("session"):
             continue
         tid = str(card["id"])
-        prs = [pulls[n] for n in linked_prs(tid, pulls, opened.get(tid) or {})]
+        spans = opened.get(tid) or {}
+        # Kept out of `linked_prs`, whose branch fallback is only for pull requests on the board.
+        gone = [n for n in labelled_prs(tid) if n in finished]
+        gone += opened_prs.opened_by(spans, finished)
+        numbers = dict.fromkeys(linked_prs(tid, by_pr, spans) + gone)
+        prs = sorted((pulls[n] for n in numbers), key=lambda p: p.get("state", "OPEN") != "OPEN")
         branch = labels.work_branch(card)
         out[tid] = {
             "stage": work_stage.stage(card, prs, work_stage.stamped(tid), branch, branches),

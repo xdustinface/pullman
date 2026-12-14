@@ -4108,18 +4108,27 @@ if work_stage.stage({"id": "ffffffffffff"}, [], planning, "", set()) != "saved":
     raise SystemExit("a card never started is saved, whatever an old stamp says")
 
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\npr=#7\ntopic=t\n")
-pulls = {"7": {"number": 7, "title": "a", "state": "MERGED", "created_ts": 100.0, "branch": "feat/a"},
-         "9": {"number": 9, "title": "b", "draft": True, "created_ts": 1900.0, "branch": "feat/b"}}
-got = workflow_poll.work_cards({"todos": cards, "worktrees": []}, pulls, {work.pr: {"9": [[1900.0, 1905.0]]}})
+gone = {"7": {"number": 7, "title": "a", "state": "MERGED", "created_ts": 100.0, "branch": "feat/a"}}
+on_board = {"9": {"number": 9, "title": "b", "draft": True, "created_ts": 1900.0, "branch": "feat/b"}}
+no_trees = {"todos": cards, "worktrees": []}
+got = workflow_poll.work_cards(no_trees, on_board, gone, {work.pr: {"9": [[1900.0, 1905.0]]}})
 if got != {work.pr: {"stage": "build", "branch": "feat/plan", "prs": [
         {"number": 9, "title": "b", "state": "draft"}, {"number": 7, "title": "a", "state": "merged"}]}}:
     raise SystemExit(f"a started card must carry its stage and every pull request, open ones first: {got}")
 (stamps / f"{work.pr}.json").unlink()
+for what, branch, spans, want in [
+    ("an open pull request known by its branch beside a finished one", "feat/b", {"7": [[100.0, 105.0]]}, ("build", [9, 7])),
+    ("another card's finished pull request on the labelled branch", "feat/a", {}, ("talk", [])),
+]:
+    (labels.LABELS_DIR / "conv-work").write_text(f"activity=pr\nbranch={branch}\ntopic=t\n")
+    card = workflow_poll.work_cards(no_trees, on_board, gone, {work.pr: spans})[work.pr]
+    if (card["stage"], [p["number"] for p in card["prs"]]) != want:
+        raise SystemExit(f"{what} must read as {want}: {card}")
 for project, branch, want in [({"trunk": "dev"}, "dev", "talk"), ({"trunk": "dev"}, "main", "build"),
                               ({"trunk": None}, "main", "talk"), ({}, "feat/plan", "build")]:
     (labels.LABELS_DIR / "conv-work").write_text(f"activity=pr\nbranch={branch}\ntopic=t\n")
     trees = [{"path": "/w", "branch": branch}, {"path": "/d", "branch": None}]
-    got = workflow_poll.work_cards({"todos": cards, "worktrees": trees, "project": project}, {}, {})[work.pr]["stage"]
+    got = workflow_poll.work_cards({"todos": cards, "worktrees": trees, "project": project}, {}, {}, {})[work.pr]["stage"]
     if got != want:
         raise SystemExit(f"a session on {branch} with {project} reads as {got}, not {want}: the trunk is no build")
 says(phase="implementing", branch="feat/plan")
