@@ -343,10 +343,10 @@ def account_words() -> list[str]:
     Raises `ActionError`.
     """
     provider = accounts.PROVIDERS[agents.CLAUDE]
-    account = store.in_use(provider.id).account
     try:
+        account = store.in_use(provider.id).account
         accounts.prepare(account)
-    except accounts.ProviderError as exc:
+    except (accounts.ProviderError, UnreadableState) as exc:
         raise ActionError(str(exc), 409) from exc
     return provider.launch_words(account.home)
 

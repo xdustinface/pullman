@@ -402,6 +402,15 @@ try:
 except ActionError as exc:
     same("could not be set up" in str(exc), True, str(exc))
 shutil.move(home / "away", work.home)
+listing = store.root() / "accounts.json"
+good = listing.read_text()
+listing.write_text("{")
+try:
+    launch._claude_launch("main")
+    raise SystemExit("a session started without knowing the account in use")
+except ActionError as exc:
+    same(str(listing) in str(exc), True, str(exc))
+listing.write_text(good)
 accounts.use(store.default("claude"))
 print("ok")'
 
