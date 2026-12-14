@@ -1835,7 +1835,23 @@ def check(now, *names, driven={}):
 now = time.time() + 100
 if check(now, *roots) != ["build", "unknown"]:
     raise SystemExit("the terminal sessions read as " + repr(check(now, *roots)))
-roots["quiet"] = 1
+# Codex runs a command as a child of its own, and through the board only its server knows of one.
+workflow.set_claude_id("codex", sessions.WORK_KIND, "codex:0199a213-81c0-7800-8aa1-bbab2a035a53")
+roots["codex"] = 20
+at_rest = [{"pid": 20, "ppid": 0, "command": "bash"}, {"pid": 21, "ppid": 20, "command": "codex"}]
+for below, want in (([], []), ([{"pid": 22, "ppid": 21, "command": "cargo build"}], ["codex"])):
+    table, httpd.background_checked_at = at_rest + below, 0.0
+    if check(now, "codex") != want:
+        raise SystemExit("a Codex terminal running " + repr(below) + " reads as " + repr(check(now, "codex")))
+httpd.drivers.root = lambda session: None
+for count, want in ((0, []), (1, ["codex"])):
+    httpd.drivers.add("codex", types.SimpleNamespace(agent="codex", session="codex", listener=None, state=lambda: "idle", background_commands=lambda: count))
+    httpd.background_checked_at = 0.0
+    if check(now, "codex", driven={"codex": ("idle", 3600.0)}) != want:
+        raise SystemExit("a Codex session with " + str(count) + " commands left running does not read as " + repr(want))
+table = build + [{"pid": 10, "ppid": 0, "command": "bash"}, {"pid": 11, "ppid": 10, "command": "claude"}]
+roots["quiet"], httpd.background_checked_at = 1, now
+httpd.background = {"quiet": False}
 if check(now + 1, "quiet") or check(now + workflow_poll.BACKGROUND_CHECK_SECONDS, "quiet") != ["quiet"]:
     raise SystemExit("the check does not keep its answer for its interval")
 roots["fresh"] = 1

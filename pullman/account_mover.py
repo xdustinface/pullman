@@ -94,7 +94,7 @@ def advance_account_move(
             ended = driver is None and facts[name][0]
             if _codex(driver):
                 # The shared daemon can run it, so its processes are not told apart by a pid.
-                command, busy_below = "", _left_running(driver)
+                command, busy_below = "", left_running(driver)
             elif not ended and (rows is None or root is None):
                 # Only an agent positively seen gone is settled, never on an unreadable table.
                 held[name] = "what is running in it could not be read"
@@ -401,7 +401,7 @@ def _home(server, name: str) -> Path | None:
     return home and Path(home)
 
 
-def _left_running(driver) -> bool:
+def left_running(driver) -> bool:
     """Whether a Codex driver session at rest left commands running, which a move would end.
 
     Also when Codex does not say, since a build would be lost without a word.
