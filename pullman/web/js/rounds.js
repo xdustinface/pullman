@@ -87,7 +87,8 @@ function roundLine(round, open) {
   const commits = round.items.filter(e => e.kind === "commit").length;
   const [, chip] = (PV_REVIEW[state] || PV_REVIEW.COMMENTED).chip;
   const tone = { APPROVED: "ok", CHANGES_REQUESTED: "bad" }[state] || (left ? "warn" : "");
-  const said = round.reviews.flatMap(r => (pvSaid(r) ? plainLines(r) : []))[0];
+  // An approval without words must not show the words of the change request it settles.
+  const said = round.reviews.filter(r => verdict(r) === state).flatMap(r => (pvSaid(r) ? plainLines(r) : []))[0];
   const facts = [
     threads.length ? esc(agentCount(threads.length, "1 thread", "# threads")) + (left ? `, <b class="t-warn">${left} open</b>` : "") : "",
     replies ? agentCount(replies, "1 reply", "# replies") : "",
