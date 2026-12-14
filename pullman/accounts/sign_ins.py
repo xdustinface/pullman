@@ -79,14 +79,16 @@ class SignIns:
 
     def start(self, provider: str, account: Account | None) -> None:
         """Starts a sign-in, in place of one still waiting."""
-        self.cancel()
         begun = _SignIn(provider, account)
         begun.thread = threading.Thread(
             target=begun.run, args=(self.changed,), name="board-sign-in", daemon=True
         )
+        # One lock for the swap, so of two starts at once neither keeps running unseen.
         with self._lock:
-            self._current = begun
-        begun.thread.start()
+            dropped, self._current = self._current, begun
+            begun.thread.start()
+        if dropped is not None:
+            dropped.browser.cancel()
 
     def paste(self, code: str) -> bool:
         """Hands the provider's CLI a code its page showed. Returns whether one is awaited."""

@@ -90,10 +90,9 @@ def run_round(force: bool = False) -> None:
 
 def run_one(account: Account) -> None:
     """Checks `account` now, such as after a sign-in, and writes it down over any older answer."""
-    with contextlib.suppress(OSError, UnreadableState):
-        report = accounts.check(account)
-        with _locked():
-            _keep([report])
+    # Asked under the lock, so of two checks at once the later answer is the one kept.
+    with contextlib.suppress(OSError, UnreadableState), _locked():
+        _keep([accounts.check(account)])
 
 
 @contextlib.contextmanager
