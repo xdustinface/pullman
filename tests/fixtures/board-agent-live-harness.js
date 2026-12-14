@@ -303,6 +303,56 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("a request arriving while the reader is in another window still takes the caret out of the composer",
     document.activeElement !== box, document.activeElement === box);
   closeTerminal();
+
+  // --- the window coming to the front puts the caret in the open session -------------
+  const pressed = { tagName: "BUTTON", blur() { document.activeElement = document.body; } };
+  const field = { tagName: "INPUT" };
+  const picker = { tagName: "SELECT" };
+  const cover = id => [() => { el(id).hidden = false; }, () => { el(id).hidden = true; }];
+  const tab = [() => { PR_TAB = "checks"; }, () => { PR_TAB = "session"; }];
+  const selected = [() => { window.getSelection = () => "rm -rf build"; }, () => { window.getSelection = () => null; }];
+  const nothing = [() => {}, () => {}];
+  el("askdim").hidden = el("pairdim").hidden = true;
+  const returns = (kind, taken) => {
+    for (const [what, from, [set, unset], takes] of [
+      ["nothing focused", document.body, nothing, true],
+      ["a button focused", pressed, nothing, true],
+      ["a text field focused", field, nothing, false],
+      ["a dropdown focused", picker, nothing, false],
+      ["text selected", document.body, selected, false],
+      ["another tab shown", document.body, tab, false],
+      ["Settings in front", document.body, cover("settings"), false],
+      ["a question dialog open", document.body, cover("askdim"), false],
+      ["the pairing dialog open", document.body, cover("pairdim"), false],
+    ]) {
+      document.activeElement = from;
+      set();
+      focusSession();
+      check(`back in the window with ${what}, the ${kind} ${takes ? "takes" : "leaves"} the caret`,
+        takes ? taken() : document.activeElement === from, (document.activeElement || {}).tagName);
+      unset();
+    }
+  };
+  mountAgentSession("rocket-pr-8");
+  returns("composer", () => document.activeElement === box);
+  document.activeElement = document.body;
+  focusSession();
+  deliver(streams[streams.length - 1], E("state", { state: "working" }),
+    E("approval.request", { request: "r12", kind: "command", turn: "t12", item: "c12", title: "rm -rf build", choices: ["accept", "decline"] }));
+  await later(5);
+  check("a request takes the caret back out after a return put it there", document.activeElement !== box, document.activeElement === box);
+  focusSession();
+  check("back in the window with a request waiting, the composer leaves the caret", document.activeElement !== box, document.activeElement === box);
+  closeTerminal();
+  const screen = {};
+  const pane = el("pv-term");
+  pane.isConnected = true;
+  pane.querySelector = () => screen;
+  TERM = { focus() { document.activeElement = screen; }, dispose() {} };
+  returns("terminal", () => document.activeElement === screen);
+  TERM = null;
+  delete pane.isConnected;
+  delete pane.querySelector;
   document.activeElement = null;
   delete box.focus;
   delete box.blur;

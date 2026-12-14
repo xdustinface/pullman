@@ -27,6 +27,9 @@ grep -qF 'focused = focusTerminal()' "$HTML" ||
 awk '/const reveal = \(\) => \{/,/\};/' "$HTML" | contains -F 'focusTerminal();' ||
   fail "revealing the terminal does not focus it, so a session whose burst outlives the first frame opens with the caret nowhere"
 
+grep -qxF 'window.addEventListener("focus", focusSession);' "$HTML" ||
+  fail "bringing the window to the front does not put the caret in the open session"
+
 if grep -nF 'TERM.focus()' "$HTML" | grep -vF '`TERM.focus()`' | contains -vF '  TERM.focus();'; then
   fail "TERM.focus() is called somewhere other than inside focusTerminal"
 fi

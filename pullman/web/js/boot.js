@@ -33,4 +33,5 @@ const DEVICE_REFRESH_MS = 10000;
 setInterval(() => { if (!FIXTURE && feature("appruns") && !el("runner").hidden) fetchDevices(true); }, DEVICE_REFRESH_MS);
 // Mounted once, because the prompt box is in the page's markup rather than rendered.
 mountPathTarget(el("todo-prompt"), text => insertAtCaret(el("todo-prompt"), text));
+window.addEventListener("focus", focusSession);
 for (const type of ["dragover", "drop"]) window.addEventListener(type, refuseStrayFile);

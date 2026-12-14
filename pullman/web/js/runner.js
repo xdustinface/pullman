@@ -452,6 +452,19 @@ function frontView() {
   return open ? open[0] : null;
 }
 
+/* Puts the caret in the open card's session, unless a field already has it or a dialog is open. */
+function focusSession() {
+  if (frontView() !== "prview" || PR_TAB !== "session" || !el("askdim").hidden || !el("pairdim").hidden) return;
+  const active = document.activeElement;
+  if (isTyping(active) || (active && active.tagName === "SELECT")) return;
+  // Focusing a text box drops the page's selection, which the reader may be about to copy.
+  if (String(window.getSelection() || "")) return;
+  if (agentViewLive()) { focusComposer(); return; }
+  // `focusTerminal` refuses while a button holds the focus.
+  if (TERM && active) active.blur();
+  focusTerminal();
+}
+
 /* Closes the view in front, never the board. Escape also shuts the accounts list, and
    with nothing else to close it stops a busy agent's turn. */
 function closeInnermostView(escape) {
