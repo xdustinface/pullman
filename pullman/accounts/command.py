@@ -133,7 +133,8 @@ def _print(reports: list[accounts.Report], as_json: bool) -> None:
             resets = f", resets {_day(limit.resets_at)}" if limit.resets_at else ""
             print(f"  {limit.label}: {limit.used_percentage:.0f}% used{resets}")
         if report.usage and report.usage.reset_credits:
-            print(f"  {report.usage.reset_credits} unused limit reset")
+            count = report.usage.reset_credits
+            print(f"  {count} unused limit reset{'s' if count > 1 else ''}")
         if report.error:
             print(f"  {report.error}")
 
