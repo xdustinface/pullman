@@ -12,6 +12,7 @@ import contextlib
 import errno
 import json
 import os
+import signal
 import sys
 import threading
 import time
@@ -245,6 +246,8 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
         threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
     if args.exit_with_parent:
         threading.Thread(target=_watch_parent, args=(httpd,), daemon=True).start()
+    # `pullman stop` ends the board as Ctrl-C does, so it still cleans up after itself.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         httpd.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:
