@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import sessions, workflow
+from . import sessions, work_stage, workflow
 from .providers import UnreadableState
 
 # Where the external label tool writes one file per conversation id. A module global so a test
@@ -56,11 +56,19 @@ def branch(conversation_id: str) -> str:
 
 
 def work_branch(card: dict) -> str:
-    """Returns the branch the work card's session labelled, or empty."""
+    """Returns the branch the work card's session works on, or empty.
+
+    The branch of a stamped run wins until that run stops. After that the session's label
+    wins, since the session may have moved on to another branch without stamping it.
+    """
     if not card.get("session"):
         return ""
+    stamp = work_stage.stamped(str(card.get("id") or ""))
+    stamped = str(stamp.get("branch") or "")
+    if stamped and not stamp.get("stop"):
+        return stamped
     try:
         cid = workflow.claude_id(str(card.get("id") or ""), sessions.WORK_KIND)
     except UnreadableState:
-        return ""
-    return branch(cid or "")
+        return stamped
+    return branch(cid or "") or stamped

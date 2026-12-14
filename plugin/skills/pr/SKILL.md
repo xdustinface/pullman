@@ -25,15 +25,17 @@ If `$ARGUMENTS` holds no task, ask what the pull request should do before going 
 
 ## Keep the board informed
 
-Record each phase in the worktree's run record, which the board reads:
+Record each phase, which the board shows on the card:
 
 ```sh
 pullman stamp --root <worktree> --phase <phase> --pid <pid>
 ```
 
+Leave `--root` out while there is no worktree yet. The stamp then reaches the work card this session runs on, and does nothing outside a board session.
+
 | When | `--phase` |
 |---|---|
-| Planning starts, once the worktree exists | `planning` |
+| The run starts, and again once the worktree exists | `planning` |
 | The plan is posted and you are waiting for the user | `awaiting-approval` |
 | Implementation starts | `implementing` |
 | Pushing and opening the pull request | `pushing` |
@@ -46,6 +48,8 @@ Stamp `awaiting-approval` only when you have actually stopped to wait. A run tha
 Below, "stamp `done --stop <reason>`" means `--phase done --stop <reason>`. The stop reasons this skill uses are `pr-opened`, `ready-to-push`, `nothing-committed` and `needs-input`. If `pullman` is not on `PATH` or the stamp fails, say so once and carry on. Bookkeeping never stops the run.
 
 ## Step 1: Name the branch and its base
+
+Stamp `planning` first, without `--root`.
 
 1. **Base.** Take the first that applies:
    - `--base`,
@@ -75,9 +79,9 @@ The work happens on its own branch in its own worktree, so the checkout the user
 1. Pick the path the way the existing worktrees in `git worktree list` are laid out, sibling paths like `<repo>-<suffix>` or nested ones like `<repo>/.claude/worktrees/<suffix>`. With none to follow, use `<repo>/.claude/worktrees/<suffix>`, where `<suffix>` is the part of `BRANCH` after the `/`.
 2. Run `git worktree add <path> -b <BRANCH> origin/<BASE>`.
 3. Run every later command in that worktree.
-4. Stamp `planning`.
+4. Stamp `planning` again, with `--root`.
 
-The worktree comes before the plan so that the run record exists from the start. The board shows it on the pull request's card once the pull request exists. Before that, it shows only on a work card whose session labelled its branch for the board, which this skill does not do itself. If the user stops the run before anything is committed, remove the worktree again.
+The worktree comes before the plan so that the run record exists from the start. The board shows it on the pull request's card once the pull request exists. Before that, a session started from a work card shows it there. If the user stops the run before anything is committed, remove the worktree again.
 
 ## Step 4: Plan
 

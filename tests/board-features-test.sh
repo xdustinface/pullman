@@ -1485,6 +1485,29 @@ console.log("left", /prnum">#40[57]</.test(el("b-ready").innerHTML + el("b-activ
 console.log("idle", /idle <span class="age/.test(el("b-ready").innerHTML), /class="card [^"]*waiting/.test(el("b-ready").innerHTML));
 console.log("work", el("work").innerHTML.includes("shown under Needs you"), (el("work").innerHTML.match(/nydim/g) || []).length);
 console.log("sum", el("mq-sum").textContent);
+WORK_CARDS = api.work_cards;
+renderMergeQueue();
+const row = id => el("work").innerHTML.split('<div class="att ').find(r => r.includes(`data-id="${id}"`)) || "";
+const prs = id => [...row(id).matchAll(/class="wpr"[^>]*data-mention="(\d+)"/g)].map(m => m[1]).join(",") || "none";
+console.log("stages", ["1a2b3c4d5e6f", "2b3c4d5e6f70", "6f708192a3b4", "5e6f708192a3"].map(id =>
+  (row(id).match(/class="stg [^]*?<\/span><span>([^<]*)</) || [, "none"])[1]).join("|"));
+const sum = /wsum[^]*?2 merged[^]*?1 closed/;
+console.log("folded", prs("6f708192a3b4"), sum.test(row("6f708192a3b4")));
+todoAction("workprs", "6f708192a3b4");
+console.log("unfolded", prs("6f708192a3b4"), row("6f708192a3b4").includes("github.com/acme/rocket/pull/366"));
+todoAction("workprs", "6f708192a3b4");
+console.log("again", prs("6f708192a3b4"));
+WORK_CARDS["2b3c4d5e6f70"] = { stage: "review", branch: "", prs: [{ number: 407, title: "feat(x)!: <b>", state: "open" },
+  { number: 9, title: "t", state: "merged" }] };
+WORK_WAITS["2b3c4d5e6f70"] = { plan: true };
+renderMergeQueue();
+console.log("review", /class="stg s-review"[^]*?<\/span><span>In review</.test(row("2b3c4d5e6f70")));
+delete WORK_WAITS["2b3c4d5e6f70"];
+renderMergeQueue();
+console.log("lines", prs("2b3c4d5e6f70"), /class="pt">&lt;b&gt;</.test(row("2b3c4d5e6f70")), /class="pw /.test(row("2b3c4d5e6f70")));
+WORK_CARDS = {};
+renderMergeQueue();
+console.log("older", /class="stg|class="wprs/.test(el("work").innerHTML));
 const gh = STATE.panels.github;
 STATE.panels.github = { present: false, reason: "off" };
 renderMergeQueue();
@@ -1513,6 +1536,13 @@ JS
 	expect "idle true false" "a session at rest with nothing asked keeps its column with a quiet idle chip, not the waiting tint"
 	expect "work true 2" "a work card waiting on the reader stays in Work, dimmed, and says where it went"
 	expect "sum 4 need you, 4 stopped and 0 ready to merge" "the queue's summary counts them"
+	expect "stages Planning, waits for you|Building|Merged|none" "a work card names its stage, and one never started has none"
+	expect "folded none true" "its finished pull requests are one line of counts"
+	expect "unfolded 366,362,355 true" "which opens into a line each, linking to GitHub"
+	expect "again none" "and folds again"
+	expect "lines 407,9 true true" "an open one has a line with its state, and a single finished one is named rather than counted"
+	expect "review true" "a plan waiting beside an open pull request leaves the stage in review"
+	expect "older false" "a board server without the stages draws the cards without them"
 	expect "alone false true true" "without the Needs you column a work card keeps its own ask rather than pointing at nothing"
 	expect "land true true false false" "a pull request ready to merge joins Needs you after the blocked asks, and still counts as landable"
 	expect "stacked false true" "a stacked pull request reviewed and gated stays in In progress, since merging it lands in its parent's branch"

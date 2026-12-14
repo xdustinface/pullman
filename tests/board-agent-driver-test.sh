@@ -1560,7 +1560,7 @@ from pullman import attention, server, sessions, workflow, workflow_poll
 sessions.adopt("rocket")
 pulls = [{"number": n, "head_sha": "abc", "branch": "b" + str(n), "state": "OPEN"} for n in (2, 3)]
 board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root=WORK), features={}, accounts=None, forget_sessions=lambda: None,
-                              opened_prs=lambda: {}, snapshot=lambda: {"pulls": pulls, "todos": [], "worktrees": []})
+                              opened_prs=lambda: {}, finished_prs=lambda *_: {}, snapshot=lambda: {"pulls": pulls, "todos": [], "worktrees": []})
 httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
 httpd.attention = attention.Watch(idle_seconds=0)
@@ -1685,7 +1685,7 @@ from pullman import attention, server, sessions, workflow, workflow_poll
 sessions.adopt("rocket")
 pulls = [{"number": 5, "head_sha": "abc", "branch": "b5", "state": "OPEN"}]
 board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root=WORK), features={}, accounts=None, forget_sessions=lambda: None,
-                              opened_prs=lambda: {}, snapshot=lambda: {"pulls": pulls, "todos": [], "worktrees": []})
+                              opened_prs=lambda: {}, finished_prs=lambda *_: {}, snapshot=lambda: {"pulls": pulls, "todos": [], "worktrees": []})
 httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
 name = "rocket-pr-5-review"

@@ -6,6 +6,7 @@ fix that follows it share one conversation. zmx holds the sessions (`backends.Zm
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 
@@ -102,6 +103,11 @@ def board() -> str:
     if _BOARD is None:
         raise SessionError("no board name was adopted, so no session can be named")
     return _BOARD
+
+
+def own_session() -> str:
+    """Returns the name of the session this process runs in, or "" outside one."""
+    return os.environ.get(SESSION_ENV) or os.environ.get("ZMX_SESSION", "")
 
 
 def pr_prefix() -> str:

@@ -1,6 +1,7 @@
 """`pullman stamp`: records what a branch's PR or converge run is doing, for its card.
 
-Writes the run record `providers/prruns.py` reads, rewritten whole on every stamp.
+Writes the run record `providers/prruns.py` reads, rewritten whole on every stamp. A work
+session's own card gets the phase too (`work_stage.py`), which needs no worktree.
 """
 
 from __future__ import annotations
@@ -12,8 +13,10 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
+from . import sessions, work_stage
 from .providers import prruns, write_json
 from .providers.worktrees import tree_hash
 
@@ -49,6 +52,7 @@ EMPTY_RESULT = {
     "skipped": [],
 }
 GATE_KINDS = ("ci", "local")
+DETACHED = "detached-"
 # Within a run, a field this stamp does not set keeps its recorded value.
 CARRIED = ("cycle", "review_scope", "areas_reviewed", "result_error", *EMPTY_RESULT)
 # A blocker's leading `path:line`, or a bare path. A path has a slash or a file extension.
@@ -57,7 +61,11 @@ BLOCKER_AT = re.compile(r"^(?P<file>[^\s:]*(?:/[^\s:]*|\.[A-Za-z]{1,5}))(?::(?P<
 
 def add_parser(sub: argparse._SubParsersAction) -> None:
     parser = sub.add_parser("stamp", help="record a run's progress for the board's card")
-    parser.add_argument("--root", required=True, help="the worktree the run works in")
+    parser.add_argument(
+        "--root",
+        help="the worktree the run works in. Without one, only the work card of the board "
+        "session this runs in hears of it",
+    )
     parser.add_argument(
         "--phase", help=f"where the run is: {', '.join(STAGES)}, or another name (required)"
     )
@@ -90,11 +98,19 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
 
 
 def run(args: argparse.Namespace) -> int:
-    root = Path(args.root)
-    if not root.is_dir():
+    root = Path(args.root) if args.root else None
+    if root and not root.is_dir():
         _say(f"no such worktree: {root}")
         return 2
-    branch = _branch(root)
+    if not args.phase and not args.clear:
+        _say("--phase is required unless --clear")
+        return 2
+    branch = _branch(root) if root else None
+    told = _stamp_card(args, branch)
+    if root is None or branch is None:
+        if not told:
+            _say("no --root, and this is no work session of a board, so nothing was recorded")
+        return 0
     paths = prruns.record_paths(root, branch)
     if args.clear:
         try:
@@ -104,9 +120,6 @@ def run(args: argparse.Namespace) -> int:
             _say(f"cannot remove the run record: {exc}")
             return 1
         return 0
-    if not args.phase:
-        _say("--phase is required unless --clear")
-        return 2
 
     digest = tree_hash(root)
     if digest is None:
@@ -144,6 +157,39 @@ def run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _stamp_card(args: argparse.Namespace, branch: str | None) -> bool:
+    """Records the phase on the work card whose session this runs in. Returns whether it has one."""
+    board, state_dir = os.environ.get("PULLMAN_BOARD"), os.environ.get("PULLMAN_STATE_DIR")
+    if not board or not state_dir:
+        return False
+    try:
+        sessions.adopt(board)
+    except sessions.SessionError:
+        return False
+    card_id, kind = sessions.parse_name(sessions.own_session()) or ("", "")
+    if kind != sessions.WORK_KIND:
+        return False
+    path = work_stage.stamp_path(Path(state_dir) / "workflow", card_id)
+    try:
+        if args.clear:
+            path.unlink(missing_ok=True)
+            return True
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_json(
+            path,
+            {
+                "phase": args.phase,
+                "stop": args.stop or None,
+                "branch": None if (branch or "").startswith(DETACHED) else branch,
+                "owner_pid": args.pid if args.pid is not None else os.getppid(),
+                "at": time.time(),
+            },
+        )
+    except OSError as exc:
+        _say(f"cannot write {path}: {exc}")
+    return True
+
+
 def _say(message: str) -> None:
     print(f"pullman stamp: {message}", file=sys.stderr)
 
@@ -163,7 +209,7 @@ def _branch(root: Path) -> str:
     branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
     if branch and branch != "HEAD":
         return branch
-    return f"detached-{_git(root, 'rev-parse', '--short', 'HEAD') or 'unknown'}"
+    return f"{DETACHED}{_git(root, 'rev-parse', '--short', 'HEAD') or 'unknown'}"
 
 
 def _previous(paths: list[Path]) -> dict:

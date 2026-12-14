@@ -1797,6 +1797,30 @@ div.agworkh:hover { background: none; }
 .att .row .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .att .age { font-family: var(--mono); font-size: 10.5px; color: var(--mut); white-space: nowrap; }
 .att .btn { padding: 2px 8px; font-size: 10.5px; }
+/* How far a card is, one step each for plan, build, review and merge. */
+.stg { display: flex; align-items: center; gap: 7px; margin-top: 4px; font-size: 11px; font-weight: 600; color: var(--ink2); }
+.stg.waits { color: var(--warn); }
+.stg.s-merged { color: var(--merged); }
+.sb { display: inline-flex; gap: 2px; }
+.sb i { width: 15px; height: 4px; border-radius: 2px; background: var(--line2); }
+.sb i.on { background: color-mix(in srgb, var(--accent) 45%, var(--line2)); }
+.sb i.at { background: var(--accent); }
+.waits .sb i.at { background: var(--warn); }
+.s-merged .sb i.on { background: var(--merged); opacity: .75; }
+/* The pull requests a card's sessions opened. */
+.wprs { display: grid; gap: 1px; margin: 4px 0 0 -4px; }
+.wpr, .wsum {
+  display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; padding: 2px 4px; border: 0; border-radius: 4px;
+  background: none; color: var(--mut); font: 11.5px var(--ui); text-align: left; text-decoration: none; cursor: pointer;
+}
+.wpr:hover, .wsum:hover { background: var(--surf3); }
+.wpr > *, .wsum > * { flex: none; }
+.wpr .ghicon { width: 12px; height: 12px; margin: 0; }
+.wpr .mono { font-size: 11px; color: var(--ink2); }
+.wpr .pt { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wpr .pw { font-size: 11px; font-weight: 600; }
+.wsum .car { margin-left: auto; font-size: 10px; color: var(--faint); }
+.wall { max-height: 190px; overflow: auto; margin-top: 2px; padding-top: 2px; border-top: 1px solid var(--line); }
 .att .row .btn:first-of-type { margin-left: auto; }
 
 /* ---- worktree strip ---- */

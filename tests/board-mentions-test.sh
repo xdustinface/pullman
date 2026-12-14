@@ -86,6 +86,17 @@ for name, raw in [("limit", {"data": None, "errors": [{"type": "RATE_LIMITED"}]}
 SAYS.write_text("")
 print("silent", g.refs(["acme/a#1"]), g._refs)
 
+def pull(number, **more):
+    return {"issueOrPullRequest": {"__typename": "PullRequest", "number": number, "title": "t", "state": "MERGED",
+            "isDraft": False, "createdAt": "1970-01-01T00:01:40Z", "headRefName": "feat/a", **more}}
+says({"q0": pull(1), "q1": issue("OPEN"), "q2": None, "q3": None},
+     [{"type": "NOT_FOUND", "path": ["q2"]}, {"type": "SOMETHING", "path": ["q3"]}])
+before = asks()
+print("pulls", g.pulls(["1", "2", "3", "4"]), asks() - before)
+before = asks()
+g.pulls([str(n) for n in range(1, gh.PULLS_BATCH + 2)])
+print("batches", asks() - before, g.pulls([]), asks() - before)
+
 def check(name, conclusion, took=60, **more):
     return {"__typename": "CheckRun", "name": name, "status": "COMPLETED", "conclusion": conclusion,
             "startedAt": "2026-01-01T00:00:00Z", "completedAt": f"2026-01-01T00:{took // 60:02}:{took % 60:02}Z",
@@ -137,6 +148,9 @@ for name in open draft merged closed issue "done" "no reason" "not planned" dupl
 done
 expect "partial {'Acme/a#1': 'merged', 'acme/b#2': None, 'acme/c#3': None, 'acme/a#1': 'merged'}" \
     "a missing number or repo hides only itself, and an unexplained one is left out"
+expect "pulls {'1': {'number': 1, 'title': 't', 'state': 'MERGED', 'draft': False, 'created_ts': 100.0, 'branch': 'feat/a'}, '2': {}, '3': {}} 1" \
+    "the pull requests a work card opened are read in one query, an issue and a missing one as empty, an unanswered one left out"
+expect "batches 2 {} 2" "a long list is split into queries of a hundred, and none asks nothing"
 expect "one read 1 True True True False" "every reference goes into one query, its names as variables"
 expect "again {'ACME/d#4': 'open', 'acme/a#1': 'merged', 'acme/b#2': None} 1" \
     "a held answer is not asked for again, whatever the case of its name"
