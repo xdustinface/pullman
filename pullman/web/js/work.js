@@ -83,7 +83,7 @@ function workPRList(t) {
 
 /* --- what a card shows --------------------------------------------------- */
 
-const WORK_BYS = { stage: "Stage", time: "Last opened" };
+const WORK_BYS = { category: "Category", stage: "Stage", time: "Last opened" };
 /* What "Cards show" offers: its words, and whether it is on until the reader says otherwise. */
 const WORK_PARTS = {
   stage: ["Stage", true],
@@ -136,7 +136,7 @@ function workFactLine(t) {
 function workCard(t) {
   const id = esc(t.id), says = workSays(t), failed = workWaitNote(WORK_WAITS[t.id]), facts = workFactLine(t);
   const open = t.session ? "opensession" : "edit";
-  return `<div class="wc ${workAsk(t) ? "ask" : t.running ? "run" : ""}" data-todo="${open}" data-id="${id}">
+  return `<div class="wc ${workAsk(t) ? "ask" : t.running ? "run" : ""}"${workBy() === "category" ? ' draggable="true"' : ""} data-todo="${open}" data-id="${id}">
     <div class="wt">${t.pinned ? `<span class="pp" title="Pinned">${PIN_GLYPH}</span>` : ""}
       <button class="wname" data-todo="${open}" data-id="${id}">${esc(cardName(t))}</button>
       <span class="age">${ageSpan(workUsed(t), "", true)}</span>
@@ -161,15 +161,20 @@ function workWhen(t) {
   return days < 7 ? "This week" : days < 30 ? "This month" : "Older";
 }
 
-/* The columns as `[name, cards]`, without the empty ones. Pinned cards lead a column, then
-   those that ask, then running ones, then the last used. */
-function workColumns(cards) {
-  const [names, of] = workBy() === "time"
-    ? [["Now", "Today", "This week", "This month", "Older"], workWhen]
-    : [Object.values(WORK_STAGES).map(([name]) => name), t => WORK_STAGES[workStage(t)][0]];
+/* The columns as `[name, cards, category]`. Pinned cards lead a column, then those that ask,
+   then running ones, then the last used. An empty column is left out, unless it is a category
+   with `all` cards shown, which a card can be dropped on. */
+function workColumns(cards, all) {
+  const by = workBy();
+  const [keys, of] = by === "time" ? [["Now", "Today", "This week", "This month", "Older"], workWhen]
+    : by === "category" ? [[...workCategories().map(c => c.id), ""], workCategory]
+    : [Object.keys(WORK_STAGES), workStage];
+  const name = key => (by === "time" ? key : by === "stage" ? WORK_STAGES[key][0]
+    : key ? workCategories().find(c => c.id === key).name : "Unsorted");
   const rank = t => (t.pinned ? 0 : workAsk(t) ? 1 : t.running ? 2 : 3);
   const sorted = cards.slice().sort((a, b) => rank(a) - rank(b) || workUsed(b) - workUsed(a));
-  return names.map(name => [name, sorted.filter(t => of(t) === name)]).filter(([, list]) => list.length);
+  return keys.map(key => [name(key), sorted.filter(t => of(t) === key), by === "category" ? key : null])
+    .filter(([, list, category]) => list.length || (category && all));
 }
 
 /* Whether the find box's words lead to this card: its name and prompt as the merge queue's
@@ -207,6 +212,8 @@ function workEmpty(all) {
 }
 
 function renderWork() {
+  // Drawing it again would take the dragged card off the page, which ends the drag.
+  if (WORK_DRAGGED) return;
   // A card whose session goes with its removed pull request card is off the board.
   const all = ((STATE && STATE.todos) || []).filter(t => !ENDING_WORK.has(t.id));
   const running = all.filter(t => t.running).length;
@@ -224,9 +231,13 @@ function renderWork() {
   const shown = all.filter(t => (!found || found(t)) && (!WORK_OPEN_ONLY || workOpenPRs(t).length));
   const host = el("work");
   const at = host.scrollLeft, tops = new Map([...host.querySelectorAll(".wcol")].map(c => [c.dataset.col, c.lastElementChild.scrollTop]));
-  issueWrite(host, workColumns(shown).map(([name, cards]) => {
+  renderWorkCategories(all);
+  const bare = workBy() === "category" && !workCategories().length && all.length;
+  issueWrite(host, !all.length ? workEmpty(all) : bare ? workNoCategories() : workColumns(shown, shown.length === all.length).map(([name, cards, category]) => {
     const open = cards.reduce((n, t) => n + workOpenPRs(t).length, 0);
-    return `<section class="wcol" data-col="${esc(name)}"><h3><span>${esc(name)}</span>${
+    const head = category ? `<button class="cname" data-cat="edit" data-id="${esc(category)}" title="Rename, describe, move or remove this category">${esc(name)}</button>`
+      : `<span>${esc(name)}</span>`;
+    return `<section class="wcol" data-col="${esc(name)}"${category === null ? "" : ` data-drop="${esc(category)}"`}><h3>${head}${
       open ? `<span class="o" title="${open} open pull request${open === 1 ? "" : "s"}">${refIcon("open")}${open}</span>` : ""
     }<span class="c">${cards.length}</span></h3><div class="list">${cards.map(workCard).join("")}</div></section>`;
   }).join("") || workEmpty(all));
@@ -234,6 +245,195 @@ function renderWork() {
   host.querySelectorAll(".wcol").forEach(c => { c.lastElementChild.scrollTop = tops.get(c.dataset.col) || 0; });
   tickAges();
 }
+
+/* --- categories ---------------------------------------------------------- */
+
+/* The user's own categories, in their order, each `{id, name, note}`. */
+const workCategories = () => boardSetting("categories") || [];
+// Cards moved here before the board's next answer, by id.
+const WORK_PLACING = new Map();
+// The id of the card being dragged, or null.
+let WORK_DRAGGED = null;
+// The category open in its dialog: its id, "" for a new one, or null when it is shut.
+let CAT_OPEN = null;
+// Whether Claude is asked for a first set of categories.
+let CAT_SUGGESTING = false;
+
+/* The id of the card's category, or "" when it has none or one since removed. */
+function workCategory(t) {
+  const id = WORK_PLACING.has(t.id) ? WORK_PLACING.get(t.id) : t.category;
+  return workCategories().some(c => c.id === id) ? id : "";
+}
+
+/* Saves the categories, saying `said`, with Undo putting the last ones back. */
+function keepCategories(next, said) {
+  const before = workCategories();
+  return setBoardSetting("categories", next, renderWork, { said,
+    undo: () => setBoardSetting("categories", before, renderWork, { said: "Put back" }) });
+}
+
+async function placeWork(id, category) {
+  const card = ((STATE && STATE.todos) || []).find(t => t.id === id);
+  if (!card || workCategory(card) === category) return;
+  WORK_PLACING.set(id, category);
+  renderWork();
+  try {
+    if (FIXTURE) card.category = category;
+    else {
+      const res = await fetch("/api/todo", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "place", id, category }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.ok) throw new Error(body.error || `that did not work (${res.status})`);
+      ETAG = null;
+      await poll();
+    }
+  } catch (err) { toast(String(err.message || err), null, true); }
+  // A later move of the same card is still on its way.
+  if (WORK_PLACING.get(id) === category) WORK_PLACING.delete(id);
+  renderWork();
+}
+
+/* Asks the board to have Claude `suggest` categories or `file` the unsorted cards. Null when it failed. */
+async function askCategories(action) {
+  try {
+    const res = await fetch("/api/categories", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }) });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.ok) return body;
+    toast(body.error || `that did not work (${res.status})`, null, true);
+  } catch { toast("the board did not answer", null, true); }
+  return null;
+}
+
+async function suggestCategories() {
+  if (CAT_SUGGESTING) return;
+  CAT_SUGGESTING = true;
+  renderWork();
+  const body = await askCategories("suggest");
+  CAT_SUGGESTING = false;
+  renderWork();
+  if (!body) return;
+  const list = body.categories.map(c => `${c.name}${c.note ? `: ${c.note}` : ""}`).join("\n");
+  if (!await askConfirm(`Start with these categories? You can rename, move and remove each one, and Claude files your cards into them.\n\n${list}`,
+    { ok: "Use these" })) return;
+  await keepCategories(body.categories, `${body.categories.length} categories added`);
+  fileUnsorted();
+}
+
+async function fileUnsorted() {
+  const body = await askCategories("file");
+  if (body) toast(body.message);
+}
+
+function openCategory(id) {
+  const category = workCategories().find(c => c.id === id), at = workCategories().indexOf(category);
+  CAT_OPEN = category ? id : "";
+  el("cat-head").textContent = category ? "Category" : "New category";
+  el("cat-name").value = category ? category.name : "";
+  el("cat-note").value = category ? category.note : "";
+  el("cat-remove").hidden = el("cat-left").hidden = el("cat-right").hidden = !category;
+  el("cat-left").disabled = at === 0;
+  el("cat-right").disabled = at === workCategories().length - 1;
+  el("catdim").hidden = false;
+  el("cat-name").focus();
+}
+
+function closeCategory() {
+  CAT_OPEN = null;
+  el("catdim").hidden = true;
+}
+
+function saveCategory() {
+  const name = el("cat-name").value.trim(), note = el("cat-note").value.trim(), list = workCategories();
+  if (!name) { toast("give the category a name", null, true); return; }
+  if (name.toLowerCase() === "none" || list.some(c => c.id !== CAT_OPEN && c.name.toLowerCase() === name.toLowerCase())) {
+    toast(`“${name}” cannot be used, pick another name`, null, true);
+    return;
+  }
+  const fresh = !CAT_OPEN;
+  // The page names it, so a card can be dropped on it before the board has answered.
+  const id = CAT_OPEN || Date.now().toString(36);
+  const next = fresh ? [...list, { id, name, note }] : list.map(c => (c.id === id ? { id, name, note } : c));
+  closeCategory();
+  keepCategories(next, fresh ? `“${name}” added` : `“${name}” saved`);
+}
+
+function moveCategory(by) {
+  const list = workCategories().slice(), at = list.findIndex(c => c.id === CAT_OPEN), to = at + by;
+  if (at < 0 || to < 0 || to >= list.length) return;
+  [list[at], list[to]] = [list[to], list[at]];
+  keepCategories(list, `“${list[to].name}” moved`);
+  openCategory(CAT_OPEN);
+}
+
+function removeCategory() {
+  const gone = workCategories().find(c => c.id === CAT_OPEN);
+  closeCategory();
+  if (gone) keepCategories(workCategories().filter(c => c !== gone), `“${gone.name}” removed, its cards are under Unsorted`);
+}
+
+const CAT_ACTS = {
+  add: () => openCategory(""), edit: openCategory, close: closeCategory, save: saveCategory, remove: removeCategory,
+  left: () => moveCategory(-1), right: () => moveCategory(1), suggest: suggestCategories, file: fileUnsorted,
+  filing: () => setBoardSetting("filing", boardSetting("filing") === "off" ? "on" : "off", renderWork),
+};
+
+/* The bar's category buttons. */
+function renderWorkCategories(all) {
+  // A card the reader put under Unsorted stays there.
+  const loose = all.filter(t => !workCategory(t) && !(t.placed && !t.category)).length, on = boardSetting("filing") !== "off";
+  issueWrite(el("work-cats"), workBy() !== "category" ? "" : `<button class="rbtn tiny" data-cat="add">Add column</button>`
+    + (!workCategories().length ? "" : (loose ? `<button class="rbtn tiny" data-cat="file" title="Claude Haiku puts each unsorted card into the category that fits and leaves the rest">File ${loose} unsorted</button>` : "")
+      + `<button class="rbtn tiny${on ? " on" : ""}" data-cat="filing" aria-pressed="${on}" title="Claude Haiku puts each new card into one of your categories. It never adds a category and never moves a card you placed.">Claude files new cards</button>`));
+}
+
+function workNoCategories() {
+  return `<div class="empty"><b>No categories yet.</b><br>Make your own columns and drag cards between them.
+    <br>Claude can put new cards into them, and never adds one itself.
+    <br><br><button class="rbtn go" data-cat="add">Add a category</button>
+    <button class="rbtn" data-cat="suggest"${CAT_SUGGESTING ? " disabled" : ""}>${CAT_SUGGESTING ? "Claude is reading your cards…" : "Suggest some from my cards"}</button></div>`;
+}
+
+/* The category a new prompt goes in, in its sheet. Editing a card leaves its place alone. */
+function renderTodoCategory() {
+  const pick = el("todo-category"), list = workCategories();
+  pick.hidden = !list.length || !!TODO_EDITING;
+  const wanted = [["", boardSetting("filing") === "off" ? "Unsorted" : "File it for me"], ...list.map(c => [c.id, c.name])]
+    .map(([id, name]) => `<option value="${esc(id)}"${id === pick.value ? " selected" : ""}>${esc(name)}</option>`).join("");
+  // Rebuilt only when it changed, so a poll never shuts the open list.
+  if (pick.innerHTML !== wanted) issueWrite(pick, wanted);
+}
+
+document.addEventListener("dragstart", ev => {
+  // A link inside the card drags as a link.
+  if (!ev.target.matches || !ev.target.matches(".wc[draggable]")) return;
+  WORK_DRAGGED = ev.target.dataset.id;
+  ev.dataTransfer.effectAllowed = "move";
+  ev.dataTransfer.setData("application/x-pullman-card", WORK_DRAGGED);
+});
+const workDrop = ev => (WORK_DRAGGED && ev.target.closest && ev.target.closest(".wcol[data-drop]")) || null;
+document.addEventListener("dragover", ev => {
+  if (!WORK_DRAGGED) return;
+  const column = workDrop(ev);
+  markDropColumn(column);
+  if (column) ev.preventDefault();
+});
+document.addEventListener("drop", ev => {
+  const column = workDrop(ev), id = WORK_DRAGGED;
+  if (!column) return;
+  ev.preventDefault();
+  endWorkDrag();
+  placeWork(id, column.dataset.drop);
+});
+function endWorkDrag() {
+  if (!WORK_DRAGGED) return;
+  WORK_DRAGGED = null;
+  markDropColumn(null);
+  renderWork();
+}
+document.addEventListener("dragend", endWorkDrag);
+// A drag whose end never arrived would hold the tab still.
+document.addEventListener("pointerdown", endWorkDrag);
 
 /* --- menus, clicks and keys ---------------------------------------------- */
 
@@ -255,7 +455,10 @@ function workMenuHTML() {
   const t = ((STATE && STATE.todos) || []).find(c => c.id === WORK_MENU);
   if (!t) return "";
   return [["pin", t.pinned ? "Unpin" : "Pin to the top"], ["rename", "Name…"], ["edit", "Edit the prompt…"], ["remove", "Remove"]]
-    .map(([act, name]) => `<button role="menuitem" data-todo="${act}" data-id="${esc(t.id)}">${name}</button>`).join("");
+    .map(([act, name]) => `<button role="menuitem" data-todo="${act}" data-id="${esc(t.id)}">${name}</button>`).join("")
+    + (workCategories().length ? `<hr>${[...workCategories(), { id: "", name: "Unsorted" }].map(c =>
+      `<button role="menuitemradio" aria-checked="${workCategory(t) === c.id}" data-work-place="${esc(c.id)}" data-id="${esc(t.id)}">`
+      + `<span class="tick">${workCategory(t) === c.id ? "✓" : ""}</span><span>${esc(c.name)}</span></button>`).join("")}` : "");
 }
 
 function openWorkMenu(button) {
@@ -272,7 +475,7 @@ function openWorkMenu(button) {
    are `todoAction`'s. */
 function workClick(ev) {
   const hit = name => ev.target.closest(`[data-work-${name}]`);
-  const menu = hit("menu"), show = hit("show"), by = hit("by");
+  const menu = hit("menu"), show = hit("show"), by = hit("by"), place = hit("place"), cat = ev.target.closest("[data-cat]");
   if (menu) { openWorkMenu(menu); return true; }
   if (show) {
     keepWorkView({ show: { ...workView().show, [show.dataset.workShow]: !workShows(show.dataset.workShow) } });
@@ -280,7 +483,9 @@ function workClick(ev) {
     return true;
   }
   closeWorkMenu();
-  if (by) keepWorkView({ by: by.dataset.workBy });
+  if (cat) CAT_ACTS[cat.dataset.cat](cat.dataset.id);
+  else if (place) placeWork(place.dataset.id, place.dataset.workPlace);
+  else if (by) keepWorkView({ by: by.dataset.workBy });
   else if (hit("open")) { WORK_OPEN_ONLY = !WORK_OPEN_ONLY; renderWork(); }
   else if (hit("clear")) { WORK_OPEN_ONLY = false; el("wq").value = ""; renderWork(); }
   else return false;
@@ -290,6 +495,7 @@ function workClick(ev) {
 /* Handles a key pressed on the Work tab. Whether it was one. */
 function workKey(ev) {
   if (ev.key === "Escape" && closeWorkMenu()) return true;
+  if (ev.key === "Enter" && ev.target && /^cat-(name|note)$/.test(ev.target.id)) { saveCategory(); return true; }
   if (ev.key === "Escape" && ev.target && ev.target.id === "wq") {
     if (ev.target.value) { ev.target.value = ""; renderWork(); }
     else ev.target.blur();

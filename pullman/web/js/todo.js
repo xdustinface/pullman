@@ -45,6 +45,7 @@ function settingSaving(key) {
 
 // Rebuilt only when the markup changes, so a poll never shuts the open list.
 function renderModels() {
+  renderTodoCategory();
   const cardSel = el("todo-model");
   if (cardSel) {
     // Built around the current pick, so a poll mid-edit keeps it.
@@ -269,6 +270,7 @@ async function todoAction(kind, id, confirmed = null) {
     // The work-prefix opt-out is per prompt, so it resets on every open.
     if (el("todo-pr")) el("todo-pr").checked = true;
     // Rebuilt here too, for a dialog opened before the first snapshot.
+    if (el("todo-category")) el("todo-category").value = "";
     renderModels();
     if (el("todo-model")) el("todo-model").value = "";
     el("todo-prompt").focus();
@@ -328,7 +330,7 @@ async function todoAction(kind, id, confirmed = null) {
       payload = { action: "edit", id: TODO_EDITING, prompt, plain, model };
     } else {
       payload = { action: "add", prompt, start: kind === "addstart",
-        plain,
+        plain, category: (el("todo-category") || { value: "" }).value || null,
         // Empty follows the board's default, resolved at start rather than copied now.
         model };
     }

@@ -2488,6 +2488,109 @@ failed [None, None, None, None]"
     && pass "Haiku titles a new or reworded card, a typed name wins, and a late or failed answer is dropped" \
     || fail "automatic titles: $OUT"
 
+# Claude Haiku files cards into the user's categories. This one answers from each prompt's
+# last word, and one that holds "free" waits until the gate file exists.
+mkdir -p "$STATE_HOME/filebin"
+cat >"$STATE_HOME/filebin/claude" <<'STUB'
+#!/bin/bash
+said=$(cat)
+printf '%s\n%s\n===\n' "$*" "$said" >>"$FILE_LOG"
+case "$*" in
+*"You name cards"*) exit 0 ;;
+*"You suggest"*)
+    [ -e "$FILE_GATE" ] && { echo "I would not know."; exit 0; }
+    printf 'Here you go:\n[{"name": "Billing", "note": "Money"}, {"name": "Docs"}]\n' ;;
+*)
+    case "$said" in *slow*) for _ in $(seq 200); do [ -e "$FILE_GATE" ] && break; sleep 0.05; done ;; esac
+    n=0
+    while read -r line; do
+        case "$line" in "</card>") n=$((n + 1)); echo "$n: ${last##* }" ;; *) last=$line ;; esac
+    done <<<"${said#*</categories>}" ;;
+esac
+STUB
+chmod +x "$STATE_HOME/filebin/claude"
+OUT=$(PATH="$STATE_HOME/filebin:$PATH" FILE_LOG="$STATE_HOME/file.log" FILE_GATE="$STATE_HOME/file.gate" \
+    PYTHONPATH="$BOARD" python3 -u -c "
+import os, pathlib, threading
+from pullman import actions, settings, state, todos
+from pullman.actions import categories, haiku, work
+from pullman.actions.common import ActionError
+from pullman.actions.preferences import settings_action
+state.adopt(pathlib.Path('$STATE_HOME/filing'))
+root = pathlib.Path('$REPO')
+def act(**payload):
+    return work.todo_action(root, payload)[0].message
+def refused(call, *args, **more):
+    try:
+        call(*args, **more)
+    except ActionError as exc:
+        return str(exc)
+    return 'accepted'
+def settle():
+    for t in threading.enumerate():
+        if t.name in (categories.THREAD_NAME, actions.titles.THREAD_NAME):
+            t.join(15)
+            assert not t.is_alive()
+names = lambda: {c['id']: c['name'] for c in settings.categories()}
+where = lambda: ' '.join(str(names().get(c['category'])) + ('*' if c['placed'] else '') for c in reversed(todos.load()))
+def add(prompt, **more):
+    act(action='add', prompt=prompt, **more); settle()
+    return todos.load()[0]['id']
+
+first = add('pay the Billing')
+print('none', where(), '|', refused(categories.categories_action, {'action': 'file'}))
+got = categories.categories_action({'action': 'suggest'})[1]['categories']
+print('suggested', [(c['name'], c['note']) for c in got], settings.categories())
+settings_action({'categories': got})
+billing, docs = (c['id'] for c in got)
+print(categories.categories_action({'action': 'file'})[0].message); settle()
+add('write docs'); add('a riddle'); add('invent Something'); add('mine Docs', category=billing)
+print('filed', where())
+print(act(action='place', id=first, category=None), act(action='place', id=todos.load()[1]['id'], category=docs))
+print(categories.categories_action({'action': 'file'})[0].message); settle()
+print('placed', where())
+settings_action({'filing': 'off'}); add('more Docs'); print('off', where())
+settings_action({'filing': 'on'})
+settings_action({'categories': [got[1]]}); print('removed', where())
+settings_action({'categories': got}); print('back', where())
+act(action='add', prompt='slow Docs')
+act(action='place', id=todos.load()[0]['id'], category=billing)
+pathlib.Path(os.environ['FILE_GATE']).touch(); settle()
+print('late', where().split()[-1])
+print('gone', refused(act, action='place', id=first, category='0000'), '/', refused(act, action='place', id='nope', category=docs))
+print('no answer', refused(categories.suggest))
+for bad in ('x', [{'name': ' '}], [{'name': 'A'}, {'name': 'a'}], [{'name': 'None'}], [{'name': 'n' * 41}], [{'id': '../x', 'name': 'A'}]):
+    assert refused(settings_action, {'categories': bad}) != 'accepted', bad
+print('kept', list(names().values()), todos.load()[0]['category'] == billing)
+log = open(os.environ['FILE_LOG']).read()
+print('call', '--tools  --model haiku' in log, '- Billing: Money' in log, '- Docs' in log)
+def no_account():
+    raise ActionError('the account is gone', 409)
+haiku.account_words = no_account
+print('no account', refused(categories.suggest), flush=True)
+categories.categories_action({'action': 'file'}); settle()
+" 2>&1)
+EXPECTED="none None | there is no category to file cards into yet
+suggested [('Billing', 'Money'), ('Docs', '')] []
+Claude is filing 1 card
+filed Billing Docs None None Billing*
+moved moved
+Claude is filing 1 card
+placed None* Docs None Docs* Billing*
+off None* Docs None Docs* Billing* None
+removed None* Docs None Docs* None* None
+back None* Docs None Docs* Billing* None
+late Billing*
+gone that category is not on the board any more / no saved prompt with that id
+no answer Claude's answer held no categories. Try again
+kept ['Billing', 'Docs'] True
+call True True True
+no account the account is gone
+pullman: cards were not filed: ActionError"
+[ "$OUT" = "$EXPECTED" ] \
+    && pass "Haiku files a new card into the user's categories only, leaves what it is unsure of and what the user placed, and can be turned off" \
+    || fail "filing: $OUT"
+
 # Fields survive the normalisation `load` applies, or the next save drops them.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib

@@ -385,7 +385,7 @@ print("ok")'
 section "the account in use"
 
 probe "sessions start on the picked account, and on the own login until one is picked" '
-from pullman.actions import claude as launch
+from pullman.actions import claude as launch, haiku
 from pullman.actions.common import ActionError
 from pullman import sessions, state
 sessions.adopt("rocket")
@@ -402,6 +402,14 @@ same((now.account.id, now.switched_at > 0), (work.id, True), "picked")
 same(f"claude-account.sh {work.id} claude" in launch._claude_launch("main"), True, "a terminal session")
 argv = launch.claude_argv("main", None, "rocket-pr-1")
 same(argv[argv.index("sh") + 2:][:2], [work.id, "claude"], "an agent view session")
+asked = home / "asked"
+asked.mkdir()
+(asked / "claude").write_text("#!/bin/sh\necho \"$CLAUDE_CONFIG_DIR\"\n")
+(asked / "claude").chmod(0o755)
+path = os.environ["PATH"]
+os.environ["PATH"] = f"{asked}:{path}"
+same(haiku.ask("Name it.", "a card"), str(work.home), "a title or category")
+os.environ["PATH"] = path
 # Both run in the environment a check of the account does, whatever login the shell exports.
 for name in claude.login_env:
     os.environ[name] = "1"

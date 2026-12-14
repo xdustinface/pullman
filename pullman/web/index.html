@@ -63,9 +63,29 @@
         <!-- Opens on the board default every time, so a pick never outlives its prompt. -->
         <select class="rbtn tiny" id="todo-model"
           title="Which model this prompt's session runs on. Board default follows the default model in Settings."></select>
+        <!-- Only for a new prompt on a board with categories. -->
+        <select class="rbtn tiny" id="todo-category" title="Which Work category this card goes in" hidden></select>
         <span class="sp"></span>
         <button class="rbtn" id="todo-save" data-todo="add">Save</button>
         <button class="rbtn go" data-todo="addstart">Start</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- One work category: its name and what belongs there. -->
+  <div class="composedim" id="catdim" hidden>
+    <div class="composecard askcard" role="dialog" aria-modal="true" aria-labelledby="cat-head">
+      <div class="composehead" id="cat-head"></div>
+      <label class="catfield">Name<input class="askinput" id="cat-name" maxlength="40" autocomplete="off"></label>
+      <label class="catfield">What belongs here
+        <input class="askinput" id="cat-note" maxlength="200" autocomplete="off" placeholder="Optional. Claude reads it when it files a card."></label>
+      <div class="composeacts">
+        <button class="rbtn" id="cat-remove" data-cat="remove">Remove</button>
+        <button class="rbtn" id="cat-left" data-cat="left" title="Move this column to the left">←</button>
+        <button class="rbtn" id="cat-right" data-cat="right" title="Move this column to the right">→</button>
+        <span class="sp"></span>
+        <button class="rbtn" data-cat="close">Cancel</button>
+        <button class="rbtn go" data-cat="save">Save</button>
       </div>
     </div>
   </div>
@@ -293,6 +313,7 @@
           <input class="logfilter" id="wq" placeholder="Find by name, #number or PR title…" title="Find a work card (/)" autocomplete="off">
           <span class="ibtns" id="work-open"></span>
           <span class="sp"></span>
+          <span class="ibtns" id="work-cats"></span>
           <button class="rbtn tiny" data-work-menu="show">Cards show ▾</button>
         </div>
       </div>

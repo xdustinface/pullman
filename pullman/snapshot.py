@@ -536,6 +536,8 @@ class Board:
                     "palette": settings.palette(),
                     "keys": settings.keys(),
                     "work_view": settings.work_view(),
+                    "categories": settings.categories(),
+                    "filing": "on" if settings.filing() else "off",
                     # What applies with nothing set on the board, which Settings names.
                     "config_model": self.cfg.claude.model,
                     "config_permission_mode": self.cfg.claude.permission_mode,

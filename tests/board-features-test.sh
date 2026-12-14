@@ -1579,6 +1579,7 @@ const press = (name, data = {}) => {
   const target = { dataset: data, closest: q => (q === `[data-work-${name}]` ? target : null), getBoundingClientRect: () => ({ bottom: 0, left: 0 }) };
   return workClick({ target });
 };
+FRONT_VIEWS.forEach(([, id]) => { el(id).hidden = true; });
 showDeck("queue");
 console.log("hidden", el("panel-work").hidden, html() === "");
 showDeck("work");
@@ -1615,6 +1616,38 @@ console.log("escape", workKey({ key: "Escape", target: {} }), el("work-menu").hi
 keepWorkView({ by: "stage", show: {} });
 STATE.todos[3].pinned = true; renderWork();
 console.log("pinned", cols());
+STATE.todos[3].pinned = false;
+keepWorkView({ by: "category" });
+console.log("categories", cols(), html().includes('draggable="true"'));
+el("wq").value = "invoice"; renderWork();
+console.log("narrowed", cols());
+el("wq").value = ""; renderWork();
+const bar = () => [...el("work-cats").innerHTML.matchAll(/data-cat="(\w+)"/g)].map(m => m[1]).join(" ") + " " + (el("work-cats").innerHTML.match(/File \d+/) || ["-"])[0];
+console.log("buttons", bar());
+placeWork("5e6f708192a3", "d4e5f6");
+console.log("moved", cols());
+press("menu", { workMenu: "card", id: "5e6f708192a3" });
+console.log("places", [...el("work-menu").innerHTML.matchAll(/aria-checked="(\w+)" data-work-place="(\w*)"/g)].map(m => m[2] + (m[1] === "true" ? "*" : "")).join(" ").trim());
+press("place", { id: "5e6f708192a3", workPlace: "" });
+const names = () => workCategories().map(c => c.name + (c.note ? "!" : "")).join(",");
+openCategory("a1b2c3");
+console.log("dialog", el("cat-name").value, el("cat-note").value, el("cat-left").disabled, el("cat-right").disabled, frontView());
+el("cat-name").value = "Money"; el("cat-note").value = ""; saveCategory();
+console.log("renamed", names(), el("catdim").hidden, cols());
+openCategory("a1b2c3"); moveCategory(1); closeCategory();
+console.log("reordered", names());
+openCategory(""); el("cat-name").value = "docs"; saveCategory();
+console.log("twice", names(), el("catdim").hidden);
+el("cat-name").value = "Later"; saveCategory();
+console.log("added", names(), /^[a-z0-9]{4,32}$/.test(workCategories()[4].id));
+openCategory("b2c3d4"); removeCategory();
+console.log("removed", names(), cols());
+setBoardSetting("categories", [], renderWork);
+console.log("bare", html().includes("No categories yet"), html().includes('data-cat="suggest"'), bar());
+TODO_EDITING = null; renderTodoCategory();
+console.log("sheet", el("todo-category").hidden);
+setBoardSetting("categories", [{ id: "a1b2c3", name: "Billing", note: "" }], renderWork); renderTodoCategory();
+console.log("sheet", el("todo-category").hidden, el("todo-category").innerHTML.replace(/<[^>]*>/g, "|"));
 STATE.todos = []; renderWork();
 console.log("none", html().includes("No work in flight"));
 JS
@@ -1642,6 +1675,20 @@ JS
 	expect "card menu pin rename edit remove" "a card's own menu has the rest of its actions"
 	expect "escape true true false" "and Escape closes it"
 	expect "pinned Planning:1|Building:42|In review:3|Merged:6|Not started:5" "a pinned card leads its column"
+	expect "categories Billing:3|Public API:12|Docs:6|Desktop:|Unsorted:45 true" "the user's categories keep their order, an empty one included, with the rest under Unsorted"
+	expect "narrowed Billing:3|Unsorted:5" "a search leaves out the columns with nothing in them"
+	expect "buttons add file filing File 2" "the bar adds a column, files the unsorted cards and turns filing on and off"
+	expect "moved Billing:3|Public API:12|Docs:6|Desktop:5|Unsorted:4" "a card moves at once"
+	expect "places a1b2c3 b2c3d4 c3d4e5 d4e5f6*" "and its menu moves it too, the place it has ticked"
+	expect "dialog Billing Invoices and payments true false category" "a column's name opens what it is called and what belongs there"
+	expect "renamed Money,Public API,Docs,Desktop true Money:3|Public API:12|Docs:6|Desktop:|Unsorted:45" "a renamed category keeps its cards"
+	expect "reordered Public API,Money,Docs,Desktop" "a column moves one place"
+	expect "twice Public API,Money,Docs,Desktop false" "a second category of the same name is refused, and what was typed stays"
+	expect "added Public API,Money,Docs,Desktop,Later true" "a new one goes last"
+	expect "removed Money,Docs,Desktop,Later Money:3|Docs:6|Desktop:|Later:|Unsorted:1245" "a removed category's cards go to Unsorted"
+	expect "bare true true add -" "a board with no category offers to make one or to have some suggested"
+	expect "sheet true" "and asks for none on a new prompt"
+	expect "sheet false |File it for me||Billing|" "a new prompt can name its category or leave it to Claude"
 	expect "none true" "a board with no card says so"
 fi
 
@@ -1788,7 +1835,7 @@ console.log("calm", line());
 STATE.panels.processes.ts = null;
 console.log("unread", line());
 // The stand-in shows every element, and each of these views sits in front of the drawer.
-["issuedlg", "compose", "trashdim", "closeddim", "palette", "settings", "runner", "issueview", "prview"].forEach(id => { el(id).hidden = true; });
+["issuedlg", "compose", "catdim", "trashdim", "closeddim", "palette", "settings", "runner", "issueview", "prview"].forEach(id => { el(id).hidden = true; });
 showMachine(true);
 console.log("open", el("panel-machine").hidden, el("machine-scrim").hidden, el("machinesum").getAttribute("aria-expanded"),
   frontView());

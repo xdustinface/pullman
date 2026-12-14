@@ -55,6 +55,7 @@ from . import (
     workflow_poll,
 )
 from .actions.accounts import account_action
+from .actions.categories import categories_action
 from .actions.claude import consume_fresh as actions_consume_fresh
 from .actions.claude import conversation_age, conversation_cwd
 from .actions.common import ActionError, ActionResult, pr_number
@@ -685,6 +686,10 @@ class BoardHandler(BaseHTTPRequestHandler):
         if action == "add" and result.command and not session:
             extra["added"] = result.command[0]
         self._reply(result, extra)
+
+    def _categories(self, payload: dict) -> None:
+        """Has Claude file the unsorted work cards, or suggest categories for them."""
+        self._reply(*categories_action(payload))
 
     def _backlog(self, query: dict) -> None:
         """Returns one session's queued prompts.
@@ -1855,6 +1860,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/issue/state": _issue_state,
         "/api/backlog": _backlog_post,
         "/api/todo": _todo,
+        "/api/categories": _categories,
         "/api/account": _account,
         "/api/adb-pair": _adb_pair,
         "/api/settings": _settings,

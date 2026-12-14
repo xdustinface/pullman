@@ -85,13 +85,13 @@ Everything the board must not lose sits in one directory, `~/.local/state/pullma
 |------|---------------|
 | `board.lock` | The running board: see below |
 | `pool.lock` | Held while a board owns this name's sessions |
-| `todos.json` | Saved work prompts, with the issues each was made from, the title typed for it and its automatic one, from Claude Haiku or its issue |
+| `todos.json` | Saved work prompts, with the issues each was made from, the title typed for it, its automatic one, from Claude Haiku or its issue, and its Work category |
 | `todos-removed.json` | Removed prompts, for undo |
 | `backlog/` | Prompts queued behind a running session |
 | `workflow/` | Review verdicts, gate runs, conversation ids and who has it (the coordinator or the operator) per pull request, the pull requests each work card opened in `workflow/opened-prs.json`, the last `pullman stamp` of each work card's session in `workflow/stamps/`, and the coordinator's report and state in `workflow/coordinator/` |
 | `launch-prompts/` | The prompt each session was started with |
 | `drops/` | Files dropped or pasted into a session's terminal, removed again after a while |
-| `settings.json` | Settings changed on the page, such as permission prompts, the default model, the session view, the editor, the mode, the theme and the shortcuts |
+| `settings.json` | Settings changed on the page, such as permission prompts, the default model, the session view, the editor, the mode, the theme, the shortcuts, what the Work tab shows and its categories |
 | `account-*.json` | Account switches in progress |
 | `zmx-size.json` | The terminal size the browser last reported |
 
