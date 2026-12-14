@@ -41,6 +41,9 @@ CONVERGE_QUIET_SECONDS = 45.0
 # How long a live converge run may write no transcript before it is reported stalled. Its
 # agents write on every reply and tool result, so an hour of nothing means it stopped moving.
 CONVERGE_STALL_SECONDS = 3600.0
+# How long a terminal work session and its subagents may write no transcript before it counts as
+# resting. A subagent writes nothing while it composes a reply, which can take over a minute.
+WORK_QUIET_SECONDS = 180.0
 # Each check reads the whole process table, so it does not ride every poll.
 BACKGROUND_CHECK_SECONDS = 10.0
 # No idle timeout by default: an idle session for an open pull request holds findings a fix
@@ -281,16 +284,24 @@ def background_work(server, engine, resting: list, driver_facts: dict, now: floa
     expired = now - server.background_checked_at >= BACKGROUND_CHECK_SECONDS
     if names and (expired or names - found.keys()):
         rows = account_moves.process_table()
-        found = {name: _runs_unseen(server, engine, name, driver_facts, rows) for name in names}
+        found = {s.name: _runs_unseen(server, engine, s, driver_facts, rows, now) for s in resting}
         server.background, server.background_checked_at = found, now
     return sorted(s.pr for s in resting if found[s.name])
 
 
-def _runs_unseen(server, engine, name: str, driver_facts: dict, rows: list[dict] | None) -> bool:
+def _runs_unseen(
+    server,
+    engine,
+    sess: sessions.Session,
+    driver_facts: dict,
+    rows: list[dict] | None,
+    now: float,
+) -> bool:
     """Whether a session at its prompt may still run something, such as a workflow or a build.
 
-    One whose processes cannot be read counts, since ending it could cut work off.
+    One whose record or processes cannot be read counts, since ending it could cut work off.
     """
+    name = sess.name
     if name in driver_facts:
         # A background subagent logs its steps while the conversation is idle.
         if driver_facts[name][1] < CONVERGE_QUIET_SECONDS or server.drivers.runs_workflow(name):
@@ -300,6 +311,13 @@ def _runs_unseen(server, engine, name: str, driver_facts: dict, rows: list[dict]
             # A Codex session has no processes of its own.
             return False
     else:
+        # Subagents run inside the Claude process, so only their transcripts show them.
+        try:
+            written = conversations.last_written(workflow.claude_id(sess.pr, sess.kind))
+        except UnreadableState:
+            return True
+        if written is not None and now - written < WORK_QUIET_SECONDS:
+            return True
         root = engine.launched(name)[1]
     if rows is None or root is None:
         return True

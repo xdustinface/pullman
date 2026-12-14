@@ -1720,7 +1720,7 @@ print("ok")'
 
 probe "the page learns which resting work session on a merged card still runs something in the background" '
 import types
-from pullman import account_moves, attention, labels, server, sessions, workflow, workflow_poll
+from pullman import account_moves, attention, conversations, labels, server, sessions, workflow, workflow_poll
 sessions.adopt("rocket")
 TODO = "2b3c4d5e6f70"
 labels.LABELS_DIR = home / "background-labels"
@@ -1789,6 +1789,22 @@ if check(now + 1, "quiet") or check(now + workflow_poll.BACKGROUND_CHECK_SECONDS
 roots["fresh"] = 1
 if check(now + workflow_poll.BACKGROUND_CHECK_SECONDS + 1, "fresh") != ["fresh"]:
     raise SystemExit("a session not checked yet reads as having nothing running")
+
+# A terminal session whose workflow agents run inside Claude, so no shell child shows them.
+conversations.PROJECTS_DIR = home / "background-projects"
+transcript = conversations.PROJECTS_DIR / "repo" / "conv-agents.jsonl"
+step = transcript.with_suffix("") / "subagents" / "workflows" / "wf_1" / "agent-a.jsonl"
+step.parent.mkdir(parents=True)
+workflow.set_claude_id("agents", sessions.WORK_KIND, "conv-agents")
+roots["agents"] = 10
+later = now + 10 * workflow_poll.BACKGROUND_CHECK_SECONDS
+for path, age in ((transcript, 3600), (step, 60)):
+    path.write_text("{}\n")
+    os.utime(path, (later - age, later - age))
+if check(later, "agents") != ["agents"]:
+    raise SystemExit("a terminal session whose subagent just wrote reads as having nothing running")
+if check(later + workflow_poll.WORK_QUIET_SECONDS, "agents"):
+    raise SystemExit("a terminal session whose subagents went quiet still reads as running something")
 httpd.server_close()
 print("ok")'
 
