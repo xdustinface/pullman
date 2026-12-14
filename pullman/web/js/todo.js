@@ -548,12 +548,12 @@ function mayBeWorking(t) {
     && (!WORK_ATTENTION[t.id] || WORK_CHOOSING.has(t.id) || WORK_BACKGROUND.has(t.id));
 }
 
-/* The work cards that go with this merged or closed card, because only it shows them. One that
-   is pinned, or on another card as well, stays. */
+/* The work cards that go with this merged or closed card. One that is pinned, or has another pull
+   request on the board, stays, even while a filter or a hidden column leaves that one undrawn. */
 function leavingTodos(number) {
   const key = String(number);
   return foldedTodos(key).filter(t =>
-    !t.pinned && !workPRs(t.id).some(n => n !== key && FOLD_HOSTS.has(n)));
+    !t.pinned && !workPRs(t.id).some(n => n !== key && !PENDING_DISMISS.has(n)));
 }
 
 /* Whether a merged or closed card holds back its exit, because a session still prints. One

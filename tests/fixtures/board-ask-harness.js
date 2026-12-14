@@ -186,9 +186,9 @@ fetch = async (url, opts) => {
   forget();
 
   // A session with another pull request on the board, or pinned in Work, is not lost with the card.
-  for (const [what, folded, pinned] of [["shown on another card too", ["77", "78"], false], ["pinned", ["77"], true]]) {
+  for (const [what, folded, pinned] of [["on another pull request whose card is not drawn", ["77", "78"], false], ["pinned", ["77"], true]]) {
     WORK_FOLDED = { w1: folded };
-    FOLD_HOSTS = new Set(["77", "78"]);
+    FOLD_HOSTS = new Set(["77"]);
     STATE.todos[0].pinned = pinned;
     confirmDismissPR("77");
     check(`a card whose session is ${what} is removed without a question`,
@@ -196,6 +196,15 @@ fetch = async (url, opts) => {
     forget();
   }
   STATE.todos[0].pinned = false;
+  WORK_FOLDED = { w1: ["77", "78"] };
+  WORK_ATTENTION = { w1: 50 };
+  confirmDismissPR("78");
+  check("a session stays while one of its pull requests is left", !ENDING_WORK.has("w1"));
+  confirmDismissPR("77");
+  check("and goes with the last of them", bothGone());
+  undismissPR("77");
+  forget();
+  WORK_ATTENTION = {};
   WORK_FOLDED = { w1: ["77"] };
 
   // Deleting that work session alone, from its row on the card.
