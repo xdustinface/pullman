@@ -2224,6 +2224,48 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvexcerpt tr.del td { background: var(--bad-wash); }
 .pvexcerpt tr.del td.pvn { background: color-mix(in srgb, var(--bad) 24%, transparent); color: var(--ink2); }
 .pvexcerpt tr.anchor td.pvn:first-child { box-shadow: inset 2px 0 var(--accent); }
+/* Folded review rounds, and the open threads under them, as lines that share a box.
+   Positioned and opaque, so the rail stops at its edge. */
+.pvlines { position: relative; margin: 0 0 18px; background: var(--surf); border: 1px solid var(--line2); border-radius: 8px; overflow: clip; }
+.pvlines > * + * { border-top: 1px solid var(--line); }
+.pvline { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 38px; padding: 6px 14px 6px 10px; border: 0;
+  background: none; color: var(--mut); font: 13px/1.4 var(--ui); text-align: left; cursor: pointer; }
+.pvline:hover { background: var(--surf2); }
+.pvline:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pvline > * { flex: none; }
+.pvline > b { font-weight: 600; color: var(--ink); }
+.pvline > .kind { font-size: 11.5px; color: var(--mut); }
+.pvline > .kind.t-bad { color: var(--bad); }
+.pvline > .kind.t-warn { color: var(--warn); }
+.pvline > .said { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pvline > .said.ink { color: var(--ink); }
+.pvline > .sp { flex: 1 0 0; }
+.pvline > .facts { font-size: 12px; }
+.pvline .chev { width: 10px; color: var(--faint); transition: transform .15s; }
+.pvline .chev.open { transform: rotate(90deg); }
+.pvline .pvage { min-width: 62px; text-align: right; font-size: 12px; }
+.pvline.in { padding-left: 34px; background: color-mix(in srgb, var(--warn) 5%, transparent); }
+.pvline.in:hover { background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.pvdot { width: 8px; height: 8px; border: 2px solid var(--tone, var(--faint)); border-radius: 50%; background: var(--tone, var(--faint)); }
+.pvdot.ok { --tone: var(--ok); }
+.pvdot.bad { --tone: var(--bad); }
+.pvdot.warn { --tone: var(--warn); }
+.pvdot.past { background: none; }
+.pvunder { padding: 12px 14px; }
+.pvunder > .pvit { margin: 0; }
+.pvunder > .pvit > .pvav { display: none; }
+/* The bar that steps through open threads, over the timeline while it scrolls. */
+.pvstep { position: sticky; top: 0; z-index: 3; padding: 0 12px 12px; background: var(--bg); }
+.pvstep > div { display: flex; align-items: center; gap: 8px; max-width: 1236px; margin: 0 auto; padding: 7px 12px;
+  background: var(--surf); border: 1px solid var(--line2); border-radius: 8px; font-size: 12.5px; color: var(--mut); }
+.pvstep b { color: var(--ink); font-weight: 600; }
+.pvstep .mono { font-size: 12px; }
+.pvstep .sp { flex: 1; }
+.pvstep:not([hidden]) ~ .pvconv .pvside { top: 60px; }
+#pv-timeline .pvthread { scroll-margin-top: 68px; }
+/* Leaves the line it unfolded from in sight. */
+#pv-timeline .pvunder .pvthread { scroll-margin-top: 118px; }
+#pv-timeline .pvthread.at { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
 .pvcm { display: flex; gap: 11px; padding: 12px 16px; }
 .pvcm + .pvcm { border-top: 1px solid var(--line); }
 .pvcm-b { min-width: 0; flex: 1; }

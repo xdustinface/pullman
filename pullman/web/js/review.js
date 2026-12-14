@@ -417,6 +417,8 @@ const REVIEW_ACTIONS = {
   comment: (b, number) => postComment(number),
   reply: (b, number) => {
     REVIEW_REPLYING.add(b.dataset.id);
+    // Keeps the reply box in sight when the thread is resolved or its round folds.
+    PR_CONV_OPEN.add(b.dataset.id);
     redrawReview(number);
     putCaret({ key: `reply:${b.dataset.id}` });
   },
@@ -442,6 +444,7 @@ const REVIEW_ACTIONS = {
     renderPRFiles(true);
   },
   goto: b => gotoThread(b.dataset.id, b.dataset.path),
+  step: b => stepThread(Number(b.dataset.step)),
 };
 
 /* Clicks in Conversation and Files changed on what folds a thread or writes to GitHub.

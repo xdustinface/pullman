@@ -485,7 +485,7 @@ document.addEventListener("keydown", ev => {
     renderMergeQueue();
     return;
   }
-  if (workKey(ev) || issueKey(ev)) {
+  if (workKey(ev) || issueKey(ev) || threadKey(ev)) {
     ev.preventDefault();
     return;
   }
