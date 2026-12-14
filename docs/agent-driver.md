@@ -158,7 +158,7 @@ The driver speaks JSON-RPC to `codex app-server`. It joins the shared daemon (on
 
 The daemon runs on the terminal's own login. A conversation on an account added with `pullman accounts` gets a private `codex app-server` in that account's folder instead, with no `notice`, so a board restart ends its running turn. `agents/<session>.json` records the folder as `home` for a reattach.
 
-Only one Codex process can hold a conversation at a time, and the daemon keeps one for 30 minutes after its last listener left. So the driver opens each thread with `thread_unload_delay_secs` set to 5. Moving a session to a terminal or another account waits until `thread/loaded/list` no longer names it.
+Only one Codex process can hold a conversation at a time, and the daemon keeps one for 30 minutes after its last listener left. So the driver opens each thread with `thread_unload_delay_secs` set to 5. A board that stays down for longer therefore ends a command an idle conversation left running. Moving a session to a terminal or another account waits until `thread/loaded/list` no longer names it.
 
 | Codex message | Contract |
 | --- | --- |

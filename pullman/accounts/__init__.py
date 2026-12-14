@@ -18,12 +18,21 @@ from .. import agents
 from ..providers import UnreadableState
 from ..state import private_dir
 from . import store
-from .base import Limit, Login, Provider, ProviderError, Usage, neutral_dir
+from .base import AlreadyAdded, Limit, Login, Provider, ProviderError, Usage, neutral_dir
 from .claude import ClaudeAccounts
 from .codex import CodexAccounts
 from .store import Account
 
-__all__ = ["Account", "Limit", "Login", "Provider", "ProviderError", "Report", "Usage"]
+__all__ = [
+    "Account",
+    "AlreadyAdded",
+    "Limit",
+    "Login",
+    "Provider",
+    "ProviderError",
+    "Report",
+    "Usage",
+]
 
 PROVIDERS: dict[str, Provider] = {p.id: p for p in (ClaudeAccounts(), CodexAccounts())}
 
@@ -278,5 +287,5 @@ def _signed_in(account: Account) -> Account:
             if not account.is_default:
                 with contextlib.suppress(ProviderError):
                     _sign_out(account)
-            raise ProviderError(f"{login.email} is already added")
+            raise AlreadyAdded(f"{login.email} is already added")
     return replace(account, email=login.email, identity=login.identity, plan=login.plan)

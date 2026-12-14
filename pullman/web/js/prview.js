@@ -299,7 +299,7 @@ async function refreshWorkflow(force) {
   // The deck first: where a card sits matters more than the header chip.
   renderMergeQueue();
   renderPRView();
-  if (STATE) renderAccounts();
+  if (STATE) { renderAccounts(); renderSettings(); }
 }
 
 /* How much of a review a converge verdict actually is. Empty for a review the

@@ -12,6 +12,7 @@ import contextlib
 import errno
 import json
 import os
+import signal
 import sys
 import threading
 import time
@@ -114,6 +115,12 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as exc:
             print(f"pullman: the board could not restart: {exc}", file=sys.stderr)
         return 1
+    except _Terminated:
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        board.close()
+        # A normal exit would wait for every read in flight, which can outlast `pullman stop`.
+        os.kill(os.getpid(), signal.SIGTERM)
+        return 1
     finally:
         board.close()
 
@@ -183,6 +190,14 @@ def _watch_parent(httpd) -> None:
     httpd.shutdown()
 
 
+class _Terminated(KeyboardInterrupt):
+    """Raised by `SIGTERM`, so the board cleans up before it ends."""
+
+
+def _terminate(*_: object) -> None:
+    raise _Terminated
+
+
 def _serve(board: Board, args: argparse.Namespace) -> int:
     try:
         configured = _configured_token()
@@ -245,10 +260,13 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
         threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
     if args.exit_with_parent:
         threading.Thread(target=_watch_parent, args=(httpd,), daemon=True).start()
+    signal.signal(signal.SIGTERM, _terminate)
     try:
         httpd.serve_forever(poll_interval=0.2)
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as exc:
         print("\npullman: stopped", file=sys.stderr)
+        if isinstance(exc, _Terminated):
+            raise
     finally:
         httpd.server_close()
     if httpd.restart is not None:

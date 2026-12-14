@@ -7,6 +7,7 @@ set -u
 . "$(dirname "$0")/lib.sh"
 
 # Both stand-ins keep a login as a `.login` file in the account's folder, holding the email.
+# With FAKE=browser, `claude` waits for the code "right" and `codex` for a `finish` file in ~.
 # `claude` answers usage from `.usage.json` there, and signs in as $SIGN_IN_AS.
 # $CLAUDE_SECURESTORAGE_CONFIG_DIR moves its `.login` file, to ~/.claude when set but empty.
 # In `checkout`, whose project settings hold an API key, `claude` says that key is signed in.
@@ -46,6 +47,13 @@ if args[:2] == ["auth", "status"]:
     print(json.dumps({"loggedIn": True, "authMethod": "claude.ai", "email": email, "orgId": "org-" + email,
         "planTier": "max_20x", "loginExpiresAt": "2030-01-02T00:00:00.000Z", **extra}))
 elif args[:2] == ["auth", "login"]:
+    if os.environ.get("FAKE") == "browser":
+        print("Opening browser to sign in", flush=True)
+        print("If the browser did not open, visit:\nhttps://claude.example/code", flush=True)
+        print("Paste code here if prompted > ", end="", flush=True)
+        if (code := sys.stdin.readline().strip()) != "right":
+            print("Couldn't log in: That code was not accepted.", file=sys.stderr)
+            sys.exit(1)
     if not os.environ.get("SIGN_IN_AS"):
         sys.exit(1)
     by_token = os.environ.get("CLAUDE_CODE_OAUTH_REFRESH_TOKEN")
@@ -72,7 +80,7 @@ else:
 FAKE
 cat >"$HOME/bin/codex" <<'FAKE'
 #!/usr/bin/env python3
-import json, os, pathlib, sys
+import json, os, pathlib, sys, time
 named = os.environ.get("CODEX_HOME")
 home = pathlib.Path(named or os.path.expanduser("~/.codex"))
 login = home / ".login"
@@ -94,6 +102,18 @@ else:
         if ask["method"] == "account/read" and login.exists() and not os.environ.get("CODEX_ACCESS_TOKEN"):
             result = {"account": {"type": "chatgpt", "email": login.read_text(), "planType": "pro"},
                       "workspaceRouting": {"chatgptAccountId": "w1"}}
+        elif ask["method"] == "account/login/start":
+            print(json.dumps({"id": ask["id"], "result": {"type": ask["params"]["type"], "loginId": "l1",
+                "authUrl": "https://chatgpt.example/sign-in"}}), flush=True)
+            ended = pathlib.Path(os.path.expanduser("~/finish"))
+            while not ended.exists():
+                time.sleep(0.02)
+            error = ended.read_text() or None
+            ended.unlink()
+            if not error:
+                login.write_text(os.environ["SIGN_IN_AS"])
+            print(json.dumps({"method": "account/login/completed", "params": {"loginId": "l1", "success": not error, "error": error}}), flush=True)
+            continue
         elif ask["method"] == "account/rateLimits/read":
             result = json.loads((home / ".usage.json").read_text())
         print(json.dumps({"method": "noise"}), flush=True)
@@ -635,6 +655,124 @@ for bad in ("{", json.dumps({"accounts": [{"name": "x"}]})):
     same((path.read_text(), homes()), (bad, []), "overwritten, or a folder left behind")
 path.write_text(good)
 print("ok")'
+
+section "signing in from the page"
+
+# Codex's page is opened by Pullman, and this notes it. Claude opens its own.
+printf '#!/bin/sh\necho "$@" >>"$HOME/opened"\n' >"$HOME/bin/browser"
+chmod +x "$HOME/bin/browser"
+export BROWSER="$HOME/bin/browser"
+
+PAGE='
+import time
+from pullman.accounts import checks, sign_ins
+from pullman.actions.accounts import account_action
+from pullman.actions.common import ActionError
+from pullman.providers.accounts import AccountsProvider
+from pullman import state
+state.adopt(home / "state")
+os.environ["FAKE"] = "browser"
+page = AccountsProvider()
+changed = []
+page.sign_ins.changed = lambda: changed.append(1)
+def until(call, what):
+    for _ in range(500):
+        if found := call():
+            return found
+        time.sleep(0.02)
+    raise SystemExit("never: " + what + ": " + repr(page.sign_ins.shown()))
+def step(name):
+    return until(lambda: (s := page.sign_ins.shown()) and s["step"] == name and s, name)
+def asked(**payload):
+    return account_action(page, payload).message
+def turned_down(why, **payload):
+    try:
+        asked(**payload)
+    except ActionError as exc:
+        same(why in str(exc), True, str(exc))
+        return
+    raise SystemExit("not turned down: " + why)
+def homes(provider):
+    return sorted(p.name for p in (store.root() / "accounts" / provider).glob("*"))
+'
+
+SIGN_IN_AS=page@example.org probe "Claude's sign-in shows its page, takes the pasted code and adds the account with its limits" "$PAGE"'
+had = homes("claude")
+same(asked(op="add", provider="claude"), "finish signing in to Claude in your browser", "the answer")
+at = until(lambda: (s := page.sign_ins.shown())["takes_code"] and s, "a page that takes a code")
+same((at["step"], at["url"], at["account"]), ("waiting", "https://claude.example/code", None), "waiting")
+turned_down("not a sign-in code", op="code", code="two\nlines")
+asked(op="code", code=" right ")
+done = step("done")
+same(done["email"], "page@example.org", "who signed in")
+row = until(lambda: checks.read().get(done["signed"]), "its first check")
+same((row["state"], row["email"]), ("ok", "page@example.org"), "the check")
+turned_down("no sign-in is waiting", op="code", code="right")
+asked(op="cancel")
+same(page.sign_ins.shown(), None, "closed")
+same(done["signed"] in {a.id for a in accounts.listed()}, True, "listed")
+same(len(homes("claude")), len(had) + 1, "its folder")
+same(bool(changed), True, "the page is told")
+asked(op="remove", provider="claude", account=done["signed"])
+same(homes("claude"), had, "removed again")
+print("ok")'
+
+SIGN_IN_AS=own@example.org probe "a refused code, an account already added and a cancel leave no account, no folder and no old check" "$PAGE"'
+had = homes("claude"), accounts.listed()
+asked(op="add", provider="claude")
+until(lambda: page.sign_ins.shown()["takes_code"], "a code")
+asked(op="code", code="wrong")
+same(step("failed")["error"], "That code was not accepted.", "why")
+asked(op="add", provider="claude")
+until(lambda: page.sign_ins.shown()["takes_code"], "a code")
+asked(op="code", code="right")
+same(step("already_added")["error"], "own@example.org is already added", "why")
+renewed = accounts.add("claude", signs_in_as("renewed@example.org"))
+checks.run_one(renewed)
+same(checks.read()[renewed.id]["state"], "ok", "before the renewal")
+asked(op="sign_in", provider="claude", account=renewed.id)
+until(lambda: page.sign_ins.shown()["takes_code"], "a code")
+asked(op="code", code="right")
+step("already_added")
+until(lambda: checks.read()[renewed.id]["state"] == "signed_out", "a new check")
+asked(op="remove", provider="claude", account=renewed.id)
+asked(op="add", provider="claude")
+until(lambda: len(homes("claude")) > len(had[0]), "a folder")
+page.close()
+same((homes("claude"), accounts.listed()), had, "left behind")
+print("ok")'
+
+SIGN_IN_AS=page@example.org probe "Codex opens ChatGPT's own page, and an ended sign-in is renewed in place" "$PAGE"'
+opened = home / "opened"
+def finish(error):
+    # Renamed into place, since the stand-in would take a file not written yet for a success.
+    (home / "finishing").write_text(error)
+    (home / "finishing").rename(home / "finish")
+asked(op="add", provider="codex")
+at = until(lambda: (s := page.sign_ins.shown())["url"] and s, "the page")
+same((at["url"], at["takes_code"]), ("https://chatgpt.example/sign-in", False), "the page")
+same(until(lambda: opened.exists() and opened.read_text(), "opened"), "https://chatgpt.example/sign-in\n", "opened")
+finish("")
+added = step("done")["signed"]
+asked(op="sign_in", provider="codex", account=added)
+until(lambda: page.sign_ins.shown()["url"], "the page again")
+finish("access denied")
+same(step("failed")["error"], "access denied", "why")
+(store.root() / "accounts/codex" / added / ".login").unlink()
+until(lambda: not page.checker.running(), "no check")
+checks.run_one(next(a for a in accounts.listed() if a.id == added))
+same(checks.read()[added]["state"], "signed_out", "ended")
+asked(op="sign_in", provider="codex", account=added)
+until(lambda: page.sign_ins.shown()["url"], "the page again")
+finish("")
+same(step("done")["account"], added, "the same account")
+until(lambda: checks.read()[added]["state"] != "signed_out", "a new check")
+asked(op="remove", provider="codex", account=added)
+turned_down("not in the list", op="remove", provider="codex", account=added)
+turned_down("leaves it alone", op="remove", provider="codex", account="codex")
+turned_down("not installed", op="add", provider="gemini")
+print("ok")'
+export BROWSER=true
 
 section "pullman accounts"
 

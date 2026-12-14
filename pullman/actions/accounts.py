@@ -1,4 +1,4 @@
-"""Switching the account in use, and restarting a session onto it."""
+"""Adding, switching and removing accounts, and restarting a session onto the one in use."""
 
 from __future__ import annotations
 
@@ -20,14 +20,12 @@ from .claude import (
 from .common import ActionError, ActionResult
 from .pr_sessions import live_sessions
 
+# Longer than any code a provider shows, and it only guards against a paste gone wrong.
+CODE_MAX = 4096
+
 
 def account_action(provider, payload: dict, drivers=None) -> ActionResult:
-    """Switches the account sessions start on, or checks every account's limits.
-
-    A running agent keeps the login it started with, so each of its sessions live at the switch,
-    in a terminal or run by `drivers`, is recorded as owed a move and restarted once at rest
-    (`account_moves`).
-    """
+    """Does what the page asks of the accounts: use, add, sign in, remove or refresh."""
     op = payload.get("op")
     if op == "refresh":
         started = provider.refresh()
@@ -37,12 +35,65 @@ def account_action(provider, payload: dict, drivers=None) -> ActionResult:
             "checking every account's limits" if started else "a limits check is already running",
             [],
         )
-    if op != "use":
+    if op == "add":
+        return _add(provider, payload.get("provider"))
+    if op == "code":
+        return _paste(provider, payload.get("code"))
+    if op == "cancel":
+        provider.sign_ins.cancel()
+        return ActionResult(True, 0, "closed the sign-in", [])
+    act = {"use": _use, "sign_in": _sign_in, "remove": _remove}.get(op)
+    if act is None:
         raise ActionError("unknown account action")
-    kind, wanted = payload.get("provider"), payload.get("account")
-    account = next((a for a in accounts.listed() if (a.provider, a.id) == (kind, wanted)), None)
+    wanted = (payload.get("provider"), payload.get("account"))
+    account = next((a for a in accounts.listed() if (a.provider, a.id) == wanted), None)
     if account is None:
         raise ActionError("that account is not in the list any more", 409)
+    return act(provider, account, drivers)
+
+
+def _add(provider, kind: object) -> ActionResult:
+    if kind not in {a.provider for a in accounts.listed()}:
+        raise ActionError("that agent is not installed", 409)
+    provider.sign_ins.start(kind, None)
+    return ActionResult(True, 0, _finish_in_browser(kind), [])
+
+
+def _sign_in(provider, account: store.Account, _drivers) -> ActionResult:
+    provider.sign_ins.start(account.provider, account)
+    return ActionResult(True, 0, _finish_in_browser(account.provider), [])
+
+
+def _finish_in_browser(kind: str) -> str:
+    return f"finish signing in to {accounts.PROVIDERS[kind].label} in your browser"
+
+
+def _paste(provider, code: object) -> ActionResult:
+    code = code.strip() if isinstance(code, str) else ""
+    if not code or len(code) > CODE_MAX or not code.isprintable():
+        raise ActionError("that is not a sign-in code")
+    if not provider.sign_ins.paste(code):
+        raise ActionError("no sign-in is waiting for a code", 409)
+    return ActionResult(True, 0, "passed the code on", [])
+
+
+def _remove(_provider, account: store.Account, _drivers) -> ActionResult:
+    name = accounts.name(account)
+    try:
+        accounts.remove(account)
+    except (accounts.ProviderError, OSError) as exc:
+        raise ActionError(str(exc), 409) from exc
+    return ActionResult(True, 0, f"removed {name}", [])
+
+
+def _use(_provider, account: store.Account, drivers) -> ActionResult:
+    """Switches the account sessions start on.
+
+    A running agent keeps the login it started with, so each of its sessions live at the switch,
+    in a terminal or run by `drivers`, is recorded as owed a move and restarted once at rest
+    (`account_moves`).
+    """
+    kind = account.provider
     previous = checks.known(store.in_use(kind).account)
     if previous.id == account.id:
         return ActionResult(True, 0, f"{accounts.name(previous)} is already in use", [])

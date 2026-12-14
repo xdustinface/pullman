@@ -489,7 +489,7 @@ def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) 
 
 def reopen(launch: Launch, view: str, engine: object, drivers) -> Starting | None:
     """Ends whatever runs the session of `launch`, waits for it to be gone, then starts `launch`
-    in `view`. The new process reads the Claude login in force now.
+    in `view`. The new process starts on the account in use now.
 
     Returns the starting driver in the agent view, and None in a terminal.
     """

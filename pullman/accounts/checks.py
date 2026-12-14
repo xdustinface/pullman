@@ -7,6 +7,7 @@ import fcntl
 import os
 import threading
 import time
+from collections.abc import Iterator
 from dataclasses import asdict
 
 from .. import accounts
@@ -83,20 +84,35 @@ def due(now: float) -> list[Account]:
 
 def run_round(force: bool = False) -> None:
     """Checks what is due and writes it down. Does nothing while another board is at it."""
-    with contextlib.suppress(OSError, UnreadableState):
-        private_dir(store.root())
-        fd = os.open(store.root() / LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            reports = accounts.check_all(accounts.listed() if force else due(time.time()))
-            last, now = read(), time.time()
-            # Listed again, since an account can be removed while it is checked.
-            listed = {a.id for a in accounts.listed()}
-            fresh = {r.account.id: _entry(r, last.get(r.account.id, {}), now) for r in reports}
-            kept = {k: v for k, v in {**last, **fresh}.items() if k in listed}
-            write_json(store.root() / CHECKS_FILE, kept)
-        finally:
-            os.close(fd)
+    with contextlib.suppress(OSError, UnreadableState), _locked(fcntl.LOCK_NB):
+        _keep(accounts.check_all(accounts.listed() if force else due(time.time())))
+
+
+def run_one(account: Account) -> None:
+    """Checks `account` now, such as after a sign-in, and writes it down over any older answer."""
+    # Asked under the lock, so of two checks at once the later answer is the one kept.
+    with contextlib.suppress(OSError, UnreadableState), _locked():
+        _keep([accounts.check(account)])
+
+
+@contextlib.contextmanager
+def _locked(flags: int = 0) -> Iterator[None]:
+    private_dir(store.root())
+    fd = os.open(store.root() / LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | flags)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _keep(reports: list[accounts.Report]) -> None:
+    last, now = read(), time.time()
+    # Listed again, since an account can be removed while it is checked.
+    listed = {a.id for a in accounts.listed()}
+    fresh = {r.account.id: _entry(r, last.get(r.account.id, {}), now) for r in reports}
+    kept = {k: v for k, v in {**last, **fresh}.items() if k in listed}
+    write_json(store.root() / CHECKS_FILE, kept)
 
 
 def _entry(report: accounts.Report, last: dict, now: float) -> dict:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .. import accounts
-from ..accounts import checks, store
+from ..accounts import checks, sign_ins, store
 
 TTL = 5.0
 # An account the board has not checked yet.
@@ -16,6 +16,7 @@ class AccountsProvider:
     def __init__(self) -> None:
         self.name = "accounts"
         self.checker = checks.Checker()
+        self.sign_ins = sign_ins.SignIns()
 
     def read(self) -> dict:
         """Returns every account with its last check, and starts the checks that are due."""
@@ -40,6 +41,9 @@ class AccountsProvider:
     def refresh(self) -> bool:
         """Checks every account now. Returns False when a check is already running."""
         return self.checker.start(force=True)
+
+    def close(self) -> None:
+        self.sign_ins.close()
 
 
 def _row(account: store.Account, last: dict) -> dict:

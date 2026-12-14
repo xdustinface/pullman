@@ -1,7 +1,8 @@
-// Drives the page's `accountRenewal()`, `accountView()` and `accountRow()`, loaded by load-page.js.
+// Drives the accounts in the header's list (`accountRow()`) and in Settings (`accountsPane()`),
+// loaded by load-page.js.
 //
-// An account shows a meter for every limit and its next billing day, and says what to do once
-// its sign-in or its plan has ended.
+// An account shows every limit and its next billing day, and what to do once its sign-in or its
+// plan has ended.
 let fails = 0;
 function check(name, got, want) {
   if (got === want) { console.log("  ok  " + name); return; }
@@ -25,40 +26,80 @@ const account = (extra, ...limits) => ({ id: "claude-1", email: "one@example.com
   usage: { updated_at: t, limits, reset_credits: 0 }, ...extra });
 const view = (extra, ...limits) => accountView(account(extra, ...limits), "claude", t);
 const row = v => accountRow(v, t, false);
+const card = v => accountCard({ ...v, provider: "claude", vendor: "Claude" }, v.limits.map(l => l.key), t, null);
+const has = (html, ...parts) => parts.every(p => html.includes(p));
 
 const full = view({}, limit("5 hours", 5, t + 600), limit("Weekly", 63, t + 86400 * 2), limit("Weekly, Fable", 91, null, "Fable"));
-check("a paid plan shows its renewal day", full.renews, "20 Oct");
-check("each limit gets a meter by its short name", full.limits.map(l => `${l.key} ${l.pct}`).join(), "5h 5,wk 63,Fable 91");
-check("and all are drawn", (row(full).match(/class="m"/g) || []).length, 3);
-check("its room is what is left of its fullest limit on every model", full.room, 37);
+check("a paid plan shows its renewal day", has(card(full), "renews 20 Oct"), true);
+check("the list names every limit in short", row(full).replace(/<[^>]*>/g, "").includes("5h 5% · wk 63% · Fable 91%"), true);
+check("Settings draws a meter for each", (card(full).match(/class="lim"/g) || []).length, 3);
 check("a model's own used up limit never holds the account",
   view({}, limit("Weekly", 10), limit("Weekly, Fable", 100, null, "Fable")).blocked, false);
 const out = view({}, limit("5 hours", 100, t + 3600), limit("Weekly", 100, t + 7200));
 check("a used up limit holds it until the last one resets", out.blocked && out.until, t + 7200);
-check("but it can still be picked", row(out).includes("use anyway") && row(out).includes('data-to="claude-1"'), true);
+check("but it can still be picked", has(row(out), "Out of usage until Wed 14:00", 'data-to="claude-1"') && has(card(out), 'data-acct="use"'), true);
 const reset = view({}, limit("Weekly", 100, t - 60));
 check("a limit whose reset has passed reads empty", reset.blocked || reset.limits[0].pct, 0);
-check("old numbers are marked", view({ usage: { updated_at: t - 7200, limits: [limit("Weekly", 1)] } }).stale, true);
+const old = view({ usage: { updated_at: t - 7200, limits: [limit("Weekly", 1)] } });
+check("old numbers are marked, with a way to check again", old.stale && has(card(old), "Its limits are", 'data-acct="refresh"'), true);
 
-const gone = view({ state: "signed_out" }, limit("Weekly", 10));
+const gone = view({ state: "signed_out", expires_at: at(2026, 10, 9) }, limit("Weekly", 10));
 check("a signed out account shows no old numbers", gone.limits.length, 0);
-check("says how to sign in, and cannot be picked",
-  row(gone).includes("pullman accounts login claude-1") && !row(gone).includes("data-to"), true);
+check("says when its sign-in ended and offers it again, and cannot be used",
+  has(card(gone), "Its sign-in ended 9 Oct", 'data-acct="sign_in"') && !card(gone).includes('data-acct="use"') && !row(gone).includes("data-to"), true);
 const ended = view({ state: "no_plan", plan: "" });
 check("an ended plan shows no renewal", ended.renews, "");
-check("says so, and cannot be picked", row(ended).includes("no paid plan") && !row(ended).includes("data-to"), true);
+check("says so, and cannot be picked", has(row(ended), "No paid plan") && !row(ended).includes("data-to") && !card(ended).includes('data-acct="use"'), true);
 const ending = view({ state: "expiring", expires_at: t + 86400 }, limit("Weekly", 10));
-check("a sign-in that ends soon is named beside its limits, and it can be picked",
-  row(ending).includes("Its sign-in ends Thu 12:00") && row(ending).includes("data-to") && row(ending).includes(">10%<"), true);
-check("with nothing read the row offers a check",
-  row(view({ usage: null, error: "Claude did not answer" })).includes('data-act="refresh"'), true);
-check("and names what failed", row(view({ usage: null, error: "Claude did not answer" })).includes("The last check failed: Claude did not answer"), true);
-check("an account not checked yet says that", row(view({ usage: null, state: "unchecked" })).includes("Not checked yet."), true);
-check("the terminal's own login is named before its first check",
-  accountView({ id: "claude", email: "", is_default: true, state: "unchecked" }, "claude", t).name, "Your terminal's login");
-check("the account in use is marked and offers no switch to itself",
-  /aria-checked="true"/.test(row({ ...full, active: true })) && !row({ ...full, active: true }).includes("data-to"), true);
-check("unused limit resets are counted", row(view({ usage: { updated_at: t, limits: [], reset_credits: 2 } })).includes("2 unused limit resets."), true);
-check("a name never reaches the page as markup", row(view({ email: "<b>@x.y" })).includes("<b>"), false);
+check("a sign-in that ends soon can be renewed, and the account used",
+  has(card(ending), "Its sign-in ends Thu 12:00", "Renew", 'data-acct="use"') && has(row(ending), "Its sign-in ends Thu 12:00", "data-to"), true);
+const unread = view({ usage: null, error: "Claude did not answer" });
+check("with nothing read it offers a check and names what failed",
+  has(card(unread), "could not be read", 'data-acct="refresh"', "Claude did not answer") && has(row(unread), "The last check failed: Claude did not answer"), true);
+check("an account not checked yet says that", has(row(view({ usage: null, state: "unchecked" })), "Not checked yet"), true);
+const own = accountView({ id: "claude", email: "", is_default: true, state: "unchecked" }, "claude", t);
+check("the terminal's own login is named before its first check", own.name, "Your terminal's login");
+check("and is never offered for removal", card({ ...own, active: false }).includes('data-acct="remove"'), false);
+check("the account in use is marked, and offers neither a switch to itself nor its removal",
+  has(row({ ...full, active: true }), 'aria-checked="true"', "In use") && !row({ ...full, active: true }).includes("data-to")
+    && !/data-acct="(use|remove)"/.test(card({ ...full, active: true })), true);
+check("unused limit resets are counted, with the day the first ends",
+  has(card(view({ usage: { updated_at: t, limits: [], reset_credits: 2, credits_expire_at: at(2026, 12, 27) } })), "2 unused limit resets, the first expires 27 Dec"), true);
+check("a name never reaches the page as markup", (row(view({ email: "<b>@x.y" })) + card(view({ email: "<u>@x.y" }))).includes("<u>"), false);
+
+// The whole screen, with a sign-in at each step.
+const screen = (signIn, ...accounts) => {
+  STATE = { ...STATE, account_sign_in: signIn, panels: { accounts: { present: true, ok: true, data: { checking: false, providers: [
+    { id: "claude", label: "Claude", in_use: "claude", accounts: [account({ id: "claude", is_default: true }, limit("Weekly", 10)), ...accounts] },
+    { id: "gemini", label: "Gemini", in_use: "gemini", accounts: [account({ id: "gemini", is_default: true })] },
+  ] } } } };
+  return accountsPane();
+};
+const signIn = extra => ({ provider: "claude", account: null, step: "waiting", url: "", takes_code: false, error: "", email: "", signed: null, ...extra });
+check("every provider gets a card with its own Add button",
+  (screen(null).match(/data-acct="add"/g) || []).length === 2 && has(screen(null), 'aria-label="Add Claude account"', "1 account · checked"), true);
+check("one without a logo shows its first letter", has(screen(null), 'class="plogo gemini tile" aria-hidden="true">G<'), true);
+let html = screen(signIn());
+check("a sign-in says to finish it in the browser", has(html, "Finish signing in to Claude in your browser", 'data-acct="cancel"') && !html.includes("acct-code"), true);
+html = screen(signIn({ url: "https://claude.ai/oauth?a=1&b=2", takes_code: true }));
+check("its page can be opened again or copied, and takes a code", has(html, 'href="https://claude.ai/oauth?a=1&amp;b=2"', "data-copy=", 'id="acct-code"'), true);
+check("a page that is no web address is never linked", screen(signIn({ url: "javascript:alert(1)" })).includes("href="), false);
+check("an account signed in again is named on its own row",
+  has(screen(signIn({ account: "claude-1" }), account({ state: "signed_out" })).split('data-row="claude-1"')[1], "Sign in as <b>one@example.com</b>"), true);
+html = screen(signIn({ step: "done", email: "new@example.com", signed: "claude-2" }));
+check("an added account can be used at once", has(html, "new@example.com is added", 'data-acct="use" data-provider="claude" data-id="claude-2"'), true);
+check("an account added before says how to pick another", has(screen(signIn({ step: "already_added", error: "a@b.c is already added" })), "a@b.c is already added", "private window", "Try again"), true);
+check("a failed one says why and can be tried again", has(screen(signIn({ step: "failed", error: "that code expired" })), "Claude did not finish the sign-in", "That code expired.", 'data-acct="add"'), true);
+SETTINGS_FOLD = { kind: "account", id: "claude-1" };
+check("removing asks first", has(screen(null, account({})), "Remove one@example.com?", 'data-acct="gone"'), true);
+SETTINGS_FOLD = null;
+ACCOUNT_WATCH = { offers: [{ provider: "claude", in_use: "claude", why: "it used 93% of its weekly limit", model: null, account: "claude-1" }], cut_off: { a: "waiting to move" } };
+ACCOUNT_MOVE = { account: "two", total: 4, moved: 1, left: [], owed: 3, waiting: {}, finished_at: null };
+html = screen(null, account({ email: "two@example.com" }, limit("Weekly", 20)));
+check("an offer, the cut-off sessions and the move under way lead the screen",
+  has(html.split("acctcard")[0], "one@example.com used 93% of its weekly limit", "two@example.com has 80% left.", 'data-acct="use" data-id="claude-1"',
+    "1 session was cut off", "1 of 4 done", "width:25%"), true);
+STATE.panels.accounts = { present: true, ok: false, error: "the list is broken", data: null };
+check("accounts that cannot be read say why", has(accountsPane(), "The accounts could not be read: the list is broken"), true);
 
 process.exit(fails ? 1 : 0);

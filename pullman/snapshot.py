@@ -140,6 +140,8 @@ class Board:
         self.processes = ProcessProvider(cfg.processes) if cfg.processes else None
         self.appruns = AppRunProvider(cfg.appruns) if cfg.appruns else None
         self.accounts = AccountsProvider() if cfg.accounts.enabled else None
+        if self.accounts is not None:
+            self.accounts.sign_ins.changed = lambda: self.cache.expire("accounts")
         self.trunk_red = (
             TrunkRedProvider(cfg.trunk_red, todos.main_checkout(cfg.repo_root))
             if cfg.trunk_red
@@ -151,6 +153,8 @@ class Board:
         self.execs = tuple(ExecProvider(p) for p in cfg.providers)
 
     def close(self) -> None:
+        if self.accounts is not None:
+            self.accounts.close()
         self.cache.close()
 
     # -- panels ------------------------------------------------------------
