@@ -2151,8 +2151,9 @@ a.pvsha:hover { color: var(--accent); }
    and the review popover. */
 .pvfiles { position: relative; }
 .pvfiles .sp { flex: 1; }
-.pvplus { display: none; position: absolute; left: -11px; top: 1px; z-index: 2; width: 21px; height: 18px; padding: 0; border: 0;
-  border-radius: 5px; background: var(--accent); color: var(--accent-ink); font: 700 14px/18px var(--ui); cursor: pointer;
+/* Centred on the line's own + or -, which `.pvmk` draws 8px in, in the same font. */
+.pvplus { display: none; position: absolute; left: calc(8px + .5ch - 10.5px); top: 1px; z-index: 2; width: 21px; height: 18px; padding: 0; border: 0;
+  border-radius: 5px; background: var(--accent); color: var(--accent-ink); font: 700 12px/18px var(--mono); cursor: pointer;
   box-shadow: 0 1px 3px rgba(0, 0, 0, .25); user-select: none; }
 .pvdiff.unified tr.pvline:hover .pvplus, .pvdiff.split td.pvc:hover .pvplus { display: block; }
 .pvplus:hover { transform: scale(1.12); }
