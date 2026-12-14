@@ -4173,6 +4173,9 @@ main, old, gone = (f"{n}0000000-0000-4000-8000-000000000000" for n in "123")
 worker = card(old, main)
 write(claude(old), call("a", "gh pr create --fill", 1), result("a", URL + "4\n", 3))
 write(claude(main),
+      {"type": "user", "timestamp": stamp(5), "message": "gh pr create"},
+      {"type": "assistant", "timestamp": stamp(6), "message": {"content": [
+          {"type": "tool_use", "id": "z", "input": "gh pr create"}]}},
       call("b", "git push && gh pr create --draft \\\n  --title x", 10), result("b", URL + "5\n", 14, blocks=True),
       call("c", "gh pr view 6", 20), result("c", URL + "6", 21),
       call("d", "gh pr create -R x/y", 30), result("d", "https://github.com/x/y/pull/8", 31),
@@ -4195,6 +4198,8 @@ expect(scan()[worker], {**first, "9": [[40, 45]]}, "a result that came later")
 threads = [f"{n}1111111-1111-7111-8111-111111111111" for n in "abc"]
 lead = card(agents.CODEX_PREFIX + threads[0])
 write(codex(threads[0]), ran("gh pr create --fill", URL + "20\n", 60), ran("gh pr list", URL + "21", 70),
+      {"payload": {"item": {"type": "CollabAgentToolCall", "receiver_thread_ids": [{"id": threads[2]}],
+                            "agent_thread_id": 5}}},
       {"payload": {"item": {"type": "SubAgentActivity", "kind": "started", "agent_thread_id": threads[1]}}})
 write(codex(threads[1]), ran("gh pr create --fill", URL + "22\n", 80),
       {"payload": {"item": {"type": "CollabAgentToolCall", "receiver_thread_ids": [threads[2]]}}})
