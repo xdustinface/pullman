@@ -11,6 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from . import (
+    account_moves,
     account_watch,
     agents,
     backends,
@@ -40,6 +41,11 @@ CONVERGE_QUIET_SECONDS = 45.0
 # How long a live converge run may write no transcript before it is reported stalled. Its
 # agents write on every reply and tool result, so an hour of nothing means it stopped moving.
 CONVERGE_STALL_SECONDS = 3600.0
+# How long a work session and its subagents may write nothing before it counts as resting. A
+# subagent writes nothing while it composes a reply, which can take over a minute.
+WORK_QUIET_SECONDS = 180.0
+# Each check reads the whole process table, so it does not ride every poll.
+BACKGROUND_CHECK_SECONDS = 10.0
 # No idle timeout by default: an idle session for an open pull request holds findings a fix
 # still needs. `PULLMAN_SESSION_TTL` sets one in seconds.
 SESSION_TTL = float(os.environ.get("PULLMAN_SESSION_TTL") or 0) or None
@@ -230,6 +236,14 @@ def poll(server) -> dict:
         if quiet is not None and quiet >= CONVERGE_QUIET_SECONDS:
             idle.add(pr)
     server.printed_last = printing
+    # Only a merged or closed card ends its work session, so no other session is checked.
+    resting = [
+        s
+        for s in live_sessions
+        if s.pr in work_attention
+        and not ended[s.name]
+        and any(by_pr[pr].get("state", "OPEN") != "OPEN" for pr in folded.get(s.pr, []))
+    ]
     # Waiting only when every session of the pull request is, timed from the longest wait.
     # Never one waiting on a broken trunk, since the board restarts it once the trunk is fixed.
     attention_by_pr = {
@@ -247,6 +261,9 @@ def poll(server) -> dict:
         "work_attention": work_attention,
         # Todo ids whose work session waits on a choice: a menu, an approval or a question.
         "work_choosing": work_choosing,
+        # Todo ids on a merged or closed card whose work session rests at its prompt but may
+        # still run something.
+        "work_background": background_work(server, engine, resting, driver_facts, now),
         "work_folded": folded,
         "work_cards": work_cards(snap, by_pr, finished, opened),
         "work_waits": work_waits(snap.get("todos") or [], snap.get("worktrees") or [], by_pr),
@@ -255,6 +272,56 @@ def poll(server) -> dict:
         # Which sessions the page shows in the agent view, with their agent, model and mode.
         "agent_sessions": {s.name: server.drivers.describe(s.name) for s in driven},
     }
+
+
+def background_work(server, engine, resting: list, driver_facts: dict, now: float) -> list[str]:
+    """Returns the todo ids of the `resting` work sessions that may run something in the background.
+
+    The answer is kept for `BACKGROUND_CHECK_SECONDS`, unless it leaves out one of `resting`.
+    """
+    names = {s.name for s in resting}
+    found = server.background
+    expired = now - server.background_checked_at >= BACKGROUND_CHECK_SECONDS
+    if names and (expired or names - found.keys()):
+        rows = account_moves.process_table()
+        found = {s.name: _runs_unseen(server, engine, s, driver_facts, rows, now) for s in resting}
+        server.background, server.background_checked_at = found, now
+    return sorted(s.pr for s in resting if found[s.name])
+
+
+def _runs_unseen(
+    server,
+    engine,
+    sess: sessions.Session,
+    driver_facts: dict,
+    rows: list[dict] | None,
+    now: float,
+) -> bool:
+    """Whether a session at its prompt may still run something, such as a workflow or a build.
+
+    One whose record or processes cannot be read counts, since ending it could cut work off.
+    """
+    name = sess.name
+    # Claude's subagents run inside its process, so only their transcripts show all they do.
+    try:
+        written = conversations.last_written(workflow.claude_id(sess.pr, sess.kind))
+    except UnreadableState:
+        return True
+    if written is not None and now - written < WORK_QUIET_SECONDS:
+        return True
+    if name in driver_facts:
+        # A Codex subagent's steps show only in the driver's log.
+        if driver_facts[name][1] < WORK_QUIET_SECONDS or server.drivers.runs_workflow(name):
+            return True
+        root = server.drivers.root(name)
+        if root is None:
+            # A Codex session has no processes of its own.
+            return False
+    else:
+        root = engine.launched(name)[1]
+    if rows is None or root is None:
+        return True
+    return account_moves.claude_under(rows, root)[1]
 
 
 def driven_sessions(driver_facts: dict, terminal: set[str], now: float) -> list[sessions.Session]:

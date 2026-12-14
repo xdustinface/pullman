@@ -23,6 +23,8 @@ let WORK_ATTENTION = {};
 let WORK_WAITS = {};
 // Todo ids whose session waits on a choice: a menu, an approval or a question.
 let WORK_CHOOSING = new Set();
+// Todo ids on a merged or closed card whose session rests but may run something in the background.
+let WORK_BACKGROUND = new Set();
 /* Todo id -> the pull requests its work session opened, the one it works on first. The
    card folds into their cards only while one of them is on screen (FOLD_HOSTS). */
 let WORK_FOLDED = {};
@@ -33,7 +35,7 @@ let FOLD_HOSTS = new Set();
    triggers a re-render. */
 let WFLOW_SIG = "";
 /* Pull requests with a session still printing. A merged or closed card's exit ends
-   its sessions, so it is withheld meanwhile. */
+   its sessions, so `exitWithheld` may hold it back meanwhile. */
 let WF_BUSY = new Set();
 // Pull request numbers held at the top of their column, as strings.
 let PINS = new Set();
@@ -278,7 +280,7 @@ async function refreshWorkflow(force) {
   const fresh = JSON.stringify([body.workflow || {}, body.busy || [],
                                 body.pins || [], body.work_attention || {},
                                 body.work_folded || {}, body.work_waits || {}, body.work_choosing || [],
-                                body.work_cards || {},
+                                body.work_background || [], body.work_cards || {},
                                 body.account_move || null,
                                 body.account_watch || null]);
   if (fresh === WFLOW_SIG) return;
@@ -289,6 +291,7 @@ async function refreshWorkflow(force) {
   WORK_WAITS = body.work_waits || {};
   WORK_CARDS = body.work_cards || {};
   WORK_CHOOSING = new Set(body.work_choosing || []);
+  WORK_BACKGROUND = new Set(body.work_background || []);
   WF_BUSY = new Set((body.busy || []).map(String));
   PINS = withPending(PIN_PENDING, (body.pins || []).map(String));
   ACCOUNT_MOVE = body.account_move || null;
@@ -1902,7 +1905,7 @@ function renderPRView() {
   // Withheld while a session still prints, like the card's own exit: Remove ends
   // every session, and a merge run keeps working after the merge.
   const pvDismiss = el("pv-dismiss");
-  if (pvDismiss) pvDismiss.hidden = !gone || WF_BUSY.has(String(PRVIEW));
+  if (pvDismiss) pvDismiss.hidden = !gone || exitWithheld(PRVIEW);
   // A button with no configured command is not drawn. Converge also needs the
   // branch's worktree, so it is withheld without one. Fix and Rebase change the
   // branch, so a finished pull request has neither.

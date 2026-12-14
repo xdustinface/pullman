@@ -109,6 +109,21 @@ check("a merged card carries its folded run, and only its own", () => {
   eq(card(7).includes("chip idle"), true, "an idle session was silent on its merged card");
 });
 
+check("a merged card holds back its exit while a session prints, unless its own work session may be working", () => {
+  const exit = () => prCard({ number: 7, state: "MERGED", title: "merged pull" }).includes("data-pr-dismiss");
+  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
+  WF_BUSY = new Set(["7"]);
+  eq(exit(), true, "a working work session hid the exit that asks about it");
+  WORK_ATTENTION = { [RUN.id]: 50 };
+  eq(exit(), false, "another session's work was cut off without a question");
+  setUp({ hosts: [7] });
+  eq(exit(), false, "a busy card with no work session offered its exit");
+  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7], todos: [{ ...RUN, pinned: true }] });
+  eq(exit(), false, "a pinned run, which stays, offered an exit that asks nothing");
+  WF_BUSY = new Set();
+  eq(exit(), true, "a quiet merged card offered no exit");
+});
+
 check("the row reports its own wait only where the card is not already reporting it", () => {
   setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
   WORK_ATTENTION = { [RUN.id]: 50 };

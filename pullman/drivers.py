@@ -19,6 +19,7 @@ from .agent_driver import (
     PAGE_COMMANDS,
     AgentDriver,
     AgentError,
+    LogTail,
     agents_dir,
     dispatch,
     last_state,
@@ -83,6 +84,8 @@ class Drivers:
         # When each session last logged an event, and how many events woke its readers.
         self._last: dict[str, float] = {}
         self._version: dict[str, int] = {}
+        # Each session's log as far as it was read for workflows, and the runs not yet ended there.
+        self._workflows: dict[str, tuple[LogTail, set[str]]] = {}
 
     def reattach_all(self) -> None:
         """Joins every session the state directory holds that did not end."""
@@ -331,6 +334,21 @@ class Drivers:
             quiet = 0.0 if state == "working" else max(0.0, now - last.get(session, now))
             found[session] = (state, quiet)
         return found
+
+    def runs_workflow(self, session: str) -> bool:
+        """Whether a background workflow still runs in `session`, by its log.
+
+        The state says nothing about it, since the conversation is idle meanwhile.
+        """
+        with self._changed:
+            tail, runs = self._workflows.setdefault(session, (LogTail(log_path(session)), set()))
+            for event in tail.read():
+                if event.get("type") == "workflow":
+                    (runs.add if event.get("status") == "running" else runs.discard)(event["run"])
+                elif event.get("type") == "state" and event.get("state") in ("starting", "exited"):
+                    # A run ends with its process, which may have had no time to log that.
+                    runs.clear()
+            return bool(runs)
 
     def version(self, session: str) -> int:
         with self._changed:
