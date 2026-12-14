@@ -4071,6 +4071,13 @@ for over in ({"owner_pid": 2 ** 22 + 1}, {"stop": "needs-input"}):
 says(phase="implementing", branch="feat/plan")
 if waits(cards, worktree("failed"), {}) != {work.pr: {"verdict": "failed", "detail": "the `lint` gate exited 1"}}:
     raise SystemExit("the branch a session stamped must win over the one it labelled")
+says(phase="done", stop="pr-opened", branch="feat/plan")
+if labels.work_branch(cards[0]) != "feat/other":
+    raise SystemExit("the label must win over the branch of a run that stopped")
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\ntopic=t\n")
+if labels.work_branch(cards[0]) != "feat/plan":
+    raise SystemExit("without a labelled branch the one of the stopped run still counts")
+says(phase="implementing", branch="feat/plan")
 
 started = {"id": work.pr, "session": work.name}
 opened_pr = {"state": "OPEN", "created_ts": 100.0, "branch": "feat/a"}

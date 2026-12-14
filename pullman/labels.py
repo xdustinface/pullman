@@ -56,13 +56,19 @@ def branch(conversation_id: str) -> str:
 
 
 def work_branch(card: dict) -> str:
-    """Returns the branch the work card's session stamped last or else labelled, or empty."""
+    """Returns the branch the work card's session works on, or empty.
+
+    The branch of a stamped run wins until that run stops. After that the session's label
+    wins, since the session may have moved on to another branch without stamping it.
+    """
     if not card.get("session"):
         return ""
-    if stamped := work_stage.stamped(str(card.get("id") or "")).get("branch"):
-        return str(stamped)
+    stamp = work_stage.stamped(str(card.get("id") or ""))
+    stamped = str(stamp.get("branch") or "")
+    if stamped and not stamp.get("stop"):
+        return stamped
     try:
         cid = workflow.claude_id(str(card.get("id") or ""), sessions.WORK_KIND)
     except UnreadableState:
-        return ""
-    return branch(cid or "")
+        return stamped
+    return branch(cid or "") or stamped
