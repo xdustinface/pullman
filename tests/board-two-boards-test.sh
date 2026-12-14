@@ -59,7 +59,7 @@ from pullman.actions import claude
 from pullman.drivers import Drivers
 account_mover.adopt_outside_switch(types.SimpleNamespace(drivers=Drivers()), engine, [], None)
 own = account_moves.last_switch()
-print(own["account"], own.get("outside", False), "/accounts/claude/claude-" in claude._claude_launch("main"))
+print(own["account"], own.get("outside", False), "claude-account.sh claude-" in claude._claude_launch("main"))
 '
 out=$(as_board patch "$SWITCH" | tail -n 1)
 [ "$out" = "True" ] && pass "one board switches" || fail "the switch: $out"
