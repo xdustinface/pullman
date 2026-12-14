@@ -122,7 +122,8 @@ class CodexAccounts(Provider):
 
     def env(self, home: Path | None) -> dict[str, str]:
         env = super().env(home)
-        if home is None:
+        # Codex refuses a `CODEX_HOME` that does not exist, but creates its default one.
+        if home is None and agents.CODEX_HOME.is_dir():
             env[self.home_env] = str(agents.CODEX_HOME)
         return env
 

@@ -71,11 +71,13 @@ FAKE
 cat >"$HOME/bin/codex" <<'FAKE'
 #!/usr/bin/env python3
 import json, os, pathlib, sys
-home = pathlib.Path(os.environ["CODEX_HOME"])
+named = os.environ.get("CODEX_HOME")
+home = pathlib.Path(named or os.path.expanduser("~/.codex"))
 login = home / "login"
-if not home.is_dir():
+if named and not home.is_dir():
     sys.exit(1)
 if sys.argv[1] == "login":
+    home.mkdir(exist_ok=True)
     login.write_text(os.environ["SIGN_IN_AS"])
 elif sys.argv[1] == "logout":
     login.unlink(missing_ok=True)
@@ -381,5 +383,14 @@ if contains "claude auth login" <"$HOME/heard" && contains "claude auth logout" 
 else
     fail "claude ran in: $(cat "$HOME/heard")"
 fi
+rm -r "$HOME/.codex"
+out=$(pullman)
+if contains "  signed out" <<<"$out" && ! contains "could not be read" <<<"$out"; then
+    pass "a Codex that never ran is signed out"
+else
+    fail "a Codex that never ran was listed as: $out"
+fi
+out=$(SIGN_IN_AS=first@example.org pullman login codex)
+[ "$out" = "pullman: signed in to first@example.org" ] && pass "a Codex that never ran can be signed in" || fail "login said: $out"
 
 finish
