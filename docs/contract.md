@@ -277,7 +277,7 @@ Writes a config for the repo it runs in: `.pullman.toml`, or `~/.config/pullman/
 
 ### `pullman doctor`
 
-Says which features are on, off or broken. `--json` prints `{"config", "sources", "name", "repo_root", "state_dir", "permission_mode", "ok", "checks"}`, where each check is `{"name", "state", "detail"}` and `state` is `on`, `off`, `broken` or `unknown`. Only `broken` makes `ok` false and the exit code 1. `unknown` means doctor could not tell, such as whether the Claude Code plugin is installed (the `plugin` check).
+Says which features are on, off or broken. `--json` prints `{"config", "sources", "name", "repo_root", "state_dir", "permission_mode", "ok", "checks"}`, where each check is `{"name", "state", "detail"}` and `state` is `on`, `off`, `broken` or `unknown`. Only `broken` makes `ok` false and the exit code 1. `unknown` means doctor could not tell, such as whether the Claude Code plugin is installed (the `plugin` check). The `conversations` check is `off` while Claude Code deletes unused conversations by its default, because `cleanupPeriodDays` is not set.
 
 | Exit | Meaning |
 |------|---------|

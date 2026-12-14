@@ -42,6 +42,10 @@ Not directly. The server listens on loopback only, by design, because the board 
 
 In the state directory, `~/.local/state/pullman/<name>/todos.json`. A removed prompt goes to `todos-removed.json` first, so you can undo the removal.
 
+## Why is an old card's conversation gone?
+
+Claude Code deletes conversations that were not used for 30 days. Pullman keeps only their ids, so it cannot bring one back, and it asks before starting the card again from its prompt. To keep conversations, set `"cleanupPeriodDays": 3650` in `~/.claude/settings.json`. The board's header and `pullman doctor` say so while the setting is missing.
+
 ## How do I start over?
 
 Stop the board and delete its state directory, `~/.local/state/pullman/<name>`. That drops saved prompts, verdicts and conversation ids. The sessions themselves live in zmx: list them with `zmx list` and end the ones named `<name>-...` that you no longer want.

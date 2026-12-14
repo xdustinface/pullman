@@ -18,6 +18,7 @@ function renderBand() {
 
   renderAccounts();
   renderTrunkRed();
+  renderCleanup();
   renderCoordinator();
 
   renderModels();
@@ -138,6 +139,25 @@ function renderCoordinator() {
   node.className = `runnerbtn coord ${line.tone}`;
   node.textContent = line.text;
   node.title = line.title;
+}
+
+/* Shown while Claude Code deletes unused conversations by its default. */
+function renderCleanup() {
+  const days = STATE && STATE.conversation_cleanup_days;
+  const node = el("cleanupbtn");
+  node.hidden = !days;
+  if (days) node.textContent = `Conversations deleted after ${days} days`;
+}
+
+async function explainCleanup() {
+  const days = STATE && STATE.conversation_cleanup_days;
+  const line = '"cleanupPeriodDays": 3650,';
+  if (await askConfirm(`Claude Code deletes every conversation not used for ${days} days, `
+    + "so an older card cannot be resumed.\n\n"
+    + "To keep them, add this line to ~/.claude/settings.json:\n\n"
+    + `${line}\n\n`
+    + "This notice goes away once the setting is there, whatever number you choose.",
+  { ok: "Copy the line", cancel: "Close" })) copySelection(line);
 }
 
 function renderTrunkRed() {

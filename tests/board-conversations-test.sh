@@ -417,6 +417,29 @@ for want in "grid_drawn: True" "header_ruled: True" "cells_aligned: True" "too_w
     fi
 done
 
+echo "== the default cleanup is reported only while the person has not chosen one =="
+out=$(py "
+conversations.SETTINGS_FILE = pathlib.Path('$WORK/settings.json')
+def days(text=None):
+    conversations.SETTINGS_FILE.unlink(missing_ok=True)
+    if text is not None:
+        conversations.SETTINGS_FILE.write_text(text, 'utf-8')
+    return conversations.default_cleanup_days()
+print('never_ran:', days())
+PROJECTS.mkdir()
+print('no_file:', days())
+print('unset:', days('{\"model\": \"opus\"}'))
+print('kept:', days('{\"cleanupPeriodDays\": 3650}'))
+print('chosen_short:', days('{\"cleanupPeriodDays\": 30}'))
+print('broken:', days('{'))")
+for want in "never_ran: None" "no_file: 30" "unset: 30" "kept: None" "chosen_short: None" "broken: None"; do
+    if printf '%s\n' "$out" | contains -x "$want"; then
+        pass "$want"
+    else
+        fail "$want (got: $out)"
+    fi
+done
+
 echo "== a quiet converge is judged by its agents' writes, not its session =="
 # A converge session waits at its prompt while background agents work, so a
 # stall is judged by the agents' transcripts.

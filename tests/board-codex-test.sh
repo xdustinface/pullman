@@ -275,6 +275,52 @@ if got != ["codex", "resume", "--no-alt-screen", "--no-daemon", cid.split(":")[1
     raise SystemExit("restarted with " + repr(got) + ": " + res.message)
 print("ok")'
 
+probe "a work card whose conversation is gone starts over only once that is confirmed" '
+import pullman.actions.work
+from pullman import todos
+class Engine:
+    live, ended, cmd = False, False, None
+    def available(self): return True
+    def exists(self, name): return self.live
+    def exited(self, name): return self.ended
+    def ensure(self, pr, cwd, cmd, kind):
+        self.cmd = cmd
+        return ("rocket-work-" + pr, True)
+def start(**extra):
+    engine.cmd = None
+    return actions.work.todo_action(tree, {"action": "start", "id": item["id"], **extra})[0].message
+def refused():
+    try:
+        return "started: " + start()
+    except actions.common.ActionError as exc:
+        if exc.status != 409 or not exc.retry or engine.cmd is not None:
+            raise SystemExit("refused as " + repr((exc.status, exc.retry, engine.cmd)))
+        return str(exc)
+engine = Engine()
+actions.work.backends.current = lambda: engine
+for model, blamed in (("opus", True), ("codex", False)):
+    settings.set_model(model)
+    engine.live = engine.ended = False
+    item = todos.add("ship the search page")
+    if not start().startswith("started"):
+        raise SystemExit("the first start asked")
+    cid = str(uuid.uuid4())
+    workflow.set_claude_id(item["id"], "work", cid if blamed else "codex:" + cid)
+    why = refused()
+    if "no longer on this machine" not in why or ("Claude Code deletes" in why) != blamed:
+        raise SystemExit(model + " was told " + why)
+    engine.live = engine.ended = True
+    if "no longer on this machine" not in refused():
+        raise SystemExit("an exited session started over unasked")
+    engine.ended = False
+    if "no longer on this machine" in refused():
+        raise SystemExit("a running session was not opened")
+    engine.live = False
+    workflow.set_claude_id(item["id"], "work", cid if blamed else "codex:" + cid)
+    if "started again from the prompt" not in start(again=True) or engine.cmd is None:
+        raise SystemExit("a confirmed start did not start over")
+print("ok")'
+
 probe "a launch Codex never wrote gives way to a new Claude conversation once Claude is picked" '
 older = str(uuid.uuid4())
 workflow.set_claude_id("12", "main", older)

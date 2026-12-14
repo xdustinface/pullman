@@ -443,6 +443,7 @@ class Board:
         return jsonable(
             {
                 "now": now,
+                "conversation_cleanup_days": conversations.default_cleanup_days(),
                 "project": {
                     "name": self.cfg.name,
                     "root": str(self.cfg.repo_root),

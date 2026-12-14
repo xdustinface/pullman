@@ -246,6 +246,15 @@ function composeReset() {
   if (save) save.textContent = "Save";
 }
 
+async function postTodo(payload) {
+  const res = await fetch("/api/todo", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return { res, body: await res.json().catch(() => ({})) };
+}
+
 async function todoAction(kind, id, confirmed = null) {
   if (kind === "open") {
     // Reset here too: the sheet can be dismissed without a close, by a session opened
@@ -350,12 +359,11 @@ async function todoAction(kind, id, confirmed = null) {
   }
   if (!payload) return;
   try {
-    const res = await fetch("/api/todo", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const body = await res.json().catch(() => ({}));
+    let { res, body } = await postTodo(payload);
+    if (!res.ok && body.retry) {
+      if (!await askConfirm(body.error, { ok: "Start again" })) return;
+      ({ res, body } = await postTodo({ ...payload, again: true }));
+    }
     if (res.ok) noteSessionView(body.session, body);
     const undo = body.removed ? () => todoAction("restore", body.removed) : null;
     // A start from the sheet offers the way in rather than taking the reader there.

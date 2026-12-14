@@ -259,6 +259,7 @@ document.addEventListener("click", ev => {
     if (PRVIEW === `work:${sessionNames().coordinator}`) openCoordinator(true); else openAsk(true);
     return;
   }
+  if (ev.target.closest("#cleanupbtn")) { explainCleanup(); return; }
   if (ev.target.closest("#trunkred")) {
     const data = panel("trunk_red").data || {};
     const lead = (data.supervisor || {}).lead;
