@@ -1770,16 +1770,16 @@ expect([TODO], "a background build")
 table = None
 expect([TODO], "an unreadable process table")
 table = quiet
-httpd.drivers.add(name, driver)
-expect([TODO], "a session whose subagent just logged a step")
+httpd.drivers.add(name, driver, time.time() - 100)
+expect([TODO], "a session whose subagent logged a step over a minute ago")
 
 # Terminal sessions: one at rest, one with a build and one whose root pid is unknown.
 table = build + [{"pid": 10, "ppid": 0, "command": "bash"}, {"pid": 11, "ppid": 10, "command": "claude"}]
 roots = {"quiet": 10, "build": 1, "unknown": None}
 engine = types.SimpleNamespace(launched=lambda name: (None, roots[name]))
-def check(now, *names):
+def check(now, *names, driven={}):
     held = [sessions.Session(name=n, pr=n, kind=sessions.WORK_KIND, touched=0.0) for n in names]
-    return workflow_poll.background_work(httpd, engine, held, {}, now)
+    return workflow_poll.background_work(httpd, engine, held, driven, now)
 now = time.time() + 100
 if check(now, *roots) != ["build", "unknown"]:
     raise SystemExit("the terminal sessions read as " + repr(check(now, *roots)))
@@ -1790,21 +1790,24 @@ roots["fresh"] = 1
 if check(now + workflow_poll.BACKGROUND_CHECK_SECONDS + 1, "fresh") != ["fresh"]:
     raise SystemExit("a session not checked yet reads as having nothing running")
 
-# A terminal session whose workflow agents run inside Claude, so no shell child shows them.
+# Subagents run inside Claude, so no shell child shows them, in a terminal or through a driver.
 conversations.PROJECTS_DIR = home / "background-projects"
 transcript = conversations.PROJECTS_DIR / "repo" / "conv-agents.jsonl"
 step = transcript.with_suffix("") / "subagents" / "workflows" / "wf_1" / "agent-a.jsonl"
 step.parent.mkdir(parents=True)
 workflow.set_claude_id("agents", sessions.WORK_KIND, "conv-agents")
 roots["agents"] = 10
+httpd.drivers.root = lambda session: 10
 later = now + 10 * workflow_poll.BACKGROUND_CHECK_SECONDS
 for path, age in ((transcript, 3600), (step, 60)):
     path.write_text("{}\n")
     os.utime(path, (later - age, later - age))
-if check(later, "agents") != ["agents"]:
-    raise SystemExit("a terminal session whose subagent just wrote reads as having nothing running")
-if check(later + workflow_poll.WORK_QUIET_SECONDS, "agents"):
-    raise SystemExit("a terminal session whose subagents went quiet still reads as running something")
+for view, driven in (("terminal", {}), ("driver", {"agents": ("idle", 3600.0)})):
+    httpd.background_checked_at = 0.0
+    if check(later, "agents", driven=driven) != ["agents"]:
+        raise SystemExit("a " + view + " session whose subagent just wrote reads as having nothing running")
+    if check(later + workflow_poll.WORK_QUIET_SECONDS, "agents", driven=driven):
+        raise SystemExit("a " + view + " session whose subagents went quiet still reads as running something")
 httpd.server_close()
 print("ok")'
 

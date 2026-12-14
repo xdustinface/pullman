@@ -41,8 +41,8 @@ CONVERGE_QUIET_SECONDS = 45.0
 # How long a live converge run may write no transcript before it is reported stalled. Its
 # agents write on every reply and tool result, so an hour of nothing means it stopped moving.
 CONVERGE_STALL_SECONDS = 3600.0
-# How long a terminal work session and its subagents may write no transcript before it counts as
-# resting. A subagent writes nothing while it composes a reply, which can take over a minute.
+# How long a work session and its subagents may write nothing before it counts as resting. A
+# subagent writes nothing while it composes a reply, which can take over a minute.
 WORK_QUIET_SECONDS = 180.0
 # Each check reads the whole process table, so it does not ride every poll.
 BACKGROUND_CHECK_SECONDS = 10.0
@@ -302,22 +302,22 @@ def _runs_unseen(
     One whose record or processes cannot be read counts, since ending it could cut work off.
     """
     name = sess.name
+    # Claude's subagents run inside its process, so only their transcripts show all they do.
+    try:
+        written = conversations.last_written(workflow.claude_id(sess.pr, sess.kind))
+    except UnreadableState:
+        return True
+    if written is not None and now - written < WORK_QUIET_SECONDS:
+        return True
     if name in driver_facts:
-        # A background subagent logs its steps while the conversation is idle.
-        if driver_facts[name][1] < CONVERGE_QUIET_SECONDS or server.drivers.runs_workflow(name):
+        # A Codex subagent's steps show only in the driver's log.
+        if driver_facts[name][1] < WORK_QUIET_SECONDS or server.drivers.runs_workflow(name):
             return True
         root = server.drivers.root(name)
         if root is None:
             # A Codex session has no processes of its own.
             return False
     else:
-        # Subagents run inside the Claude process, so only their transcripts show them.
-        try:
-            written = conversations.last_written(workflow.claude_id(sess.pr, sess.kind))
-        except UnreadableState:
-            return True
-        if written is not None and now - written < WORK_QUIET_SECONDS:
-            return True
         root = engine.launched(name)[1]
     if rows is None or root is None:
         return True
