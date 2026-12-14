@@ -211,9 +211,10 @@ calls.clear()
 p.set_state("1", "not_planned")
 check("a close sends its reason on the issue's own id",
       "closeIssue" in calls[-1] and '"id": "I_1", "reason": "NOT_PLANNED"' in calls[-1], calls[-1])
-check("a closed issue leaves the list at once", list(p._rows) == [2] and p.listing(version).get("issues") is not None)
-p._reading = False
 check("the next look asks GitHub again", p._at == 0 and "1" not in p._issues)
+pages[:] = [connection([node(2)])]
+check("a closed issue leaves the list at once", list(p._rows) == [2] and p.listing(version).get("issues") is not None)
+ended(p)
 p.set_state("1", None)
 check("an issue can be opened again", "reopenIssue" in calls[-1], calls[-1])
 p.comment("1", "Said")
