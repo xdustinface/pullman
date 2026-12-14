@@ -62,6 +62,8 @@ A ticked task box in such a text is written to GitHub through your `gh` login, a
 
 A link from a pull request becomes a link only when its scheme is `http`, `https` or `mailto`. A `javascript:` link would run inside the board, where it could type into every session, so the page decodes the URL the way a browser does before it checks the scheme.
 
+Typing `@` in a comment box makes the board ask GitHub who can be mentioned in the repository, with your `gh` login. In a repository with more than 100 such people, the part of the name typed after the `@` goes to GitHub too, and nothing else of the comment.
+
 A mention such as `owner/repo#123` makes the board ask GitHub for that pull request's or issue's status with your `gh` login, whoever wrote the text. The names are checked against a strict pattern first, and only the status comes back.
 
 Resting on a mention, or reaching it with the keyboard, asks for its title, the first paragraph of its description, its labels, its size and its checks. Your login may reach a private repository, so these can be private too. They are drawn as escaped text with no link and no picture, stay in the page's memory, and are never sent to a session. A mention you only pass over asks for nothing more than its status.

@@ -822,9 +822,15 @@ function insertAtCaret(box, text) {
   const at = box.selectionStart ?? box.value.length;
   // A path typed onto the word before it reads as part of that word, not as a path.
   if (at && !/\s/.test(box.value[at - 1])) text = " " + text;
+  insertText(box, text);
+}
+
+/* Types `text` into `box`, which has the focus, over any selection. */
+function insertText(box, text) {
   // `insertText` puts the edit on the box's undo stack. Assigning `value` would
   // wipe that stack, so ⌘Z could no longer take back what was typed before.
   if (document.execCommand("insertText", false, text)) return;
+  const at = box.selectionStart ?? box.value.length;
   box.setRangeText(text, at, box.selectionEnd ?? at, "end");
 }
 

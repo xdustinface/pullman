@@ -25,7 +25,7 @@ WANT = {
         "/", "/project.css", "/board-theme.js", "/api/sessions", "/api/workflow", "/api/review", "/api/backlog",
         "/api/pr-detail", "/api/pr-commits", "/api/pr-conversation", "/api/pr-files", "/api/devices", "/api/adb-pair", "/api/term",
         "/api/term/history", "/api/state", "/api/history", "/api/refs", "/api/ref", "/api/search", "/api/closed",
-        "/api/clipboard/files", "/api/healthz", "/api/agent",
+        "/api/mentionable", "/api/clipboard/files", "/api/healthz", "/api/agent",
     },
     "POST_ROUTES": {
         "/api/reprioritize", "/api/run", "/api/run/stop", "/api/pr/dismiss", "/api/pr/pin", "/api/pr/hand",

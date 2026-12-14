@@ -108,6 +108,19 @@ REF_CARD_FIELDS = """{ issueOrPullRequest(number: %s) {
       comments { totalCount }
     }
   } }"""
+# What can be typed after an `@`. The underscore is in the logins of managed accounts.
+MENTION_TYPED = re.compile(r"[A-Za-z0-9_-]{0,39}")
+# Everyone for an empty `typed`, ordered by account id, so the page ranks them itself.
+MENTIONABLE_QUERY = """
+query($owner: String!, $name: String!, $typed: String!) {
+  repository(owner: $owner, name: $name) {
+    mentionableUsers(first: 100, query: $typed) {
+      pageInfo { hasNextPage }
+      nodes { login name avatarUrl(size: 72) }
+    }
+  }
+}
+"""
 # GitHub lists at most 3000 files of a pull request, 100 to a page.
 FILES_PAGES = 30
 REPLY_MUTATION = """
@@ -441,6 +454,30 @@ class GitHubPRProvider:
             "deletions": int(node.get("deletions") or 0),
             "check_list": list(checks),
         }
+
+    def mentionable(self, typed: str) -> dict | None:
+        """Returns the people a comment can mention whose login or name holds `typed`.
+
+        `more` says that GitHub has others, past the 100 it lists at once. The answer is
+        None on failure. Nothing is cached, since the page keeps what it read.
+        """
+        owner, _, name = self.cfg.repo.partition("/")
+        try:
+            data = _graphql(MENTIONABLE_QUERY, owner=owner, name=name, typed=typed)
+            found = data["repository"]["mentionableUsers"]
+            return {
+                "people": [
+                    {
+                        "login": str(node["login"]),
+                        "name": str(node.get("name") or ""),
+                        "avatar": ghbody.image_url(node.get("avatarUrl")) or "",
+                    }
+                    for node in _nodes(found)
+                ],
+                "more": bool(found["pageInfo"]["hasNextPage"]),
+            }
+        except (RuntimeError, ValueError, OSError, KeyError, TypeError):
+            return None
 
     @staticmethod
     def _read_refs(keys: list[str], fields: str) -> dict[str, dict | None]:

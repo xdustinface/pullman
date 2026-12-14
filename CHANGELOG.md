@@ -10,6 +10,7 @@ The first release will be 0.1.0. It contains everything below.
 
 ### Added
 
+- Typing `@` in a comment, a reply, a line comment or a review lists the people you can mention, as on GitHub. Keep typing part of a login or a name to narrow it, pick with the arrows and Enter or Tab, or click, and Escape closes it. The people already in the conversation come first, its bots included. If GitHub does not answer, they are still offered.
 - Resting on a mention of a pull request or issue opens a small popup with its status, title and the first lines of its description, then its age, size, checks and labels. It works in agent messages, the Conversation tab and everywhere else a mention is drawn, for any repo your GitHub login can read, and from the keyboard too. Escape, a click, scrolling or moving away closes it.
 - A theme, mode or other setting picked in Settings stays as picked. The board used to show the old one again for up to two seconds after the click, because it was still answering with the state from before the save.
 - A new work card gets a short readable title a few seconds after it is saved, written by Claude Haiku from the prompt and any pasted screenshot it points to. Editing the prompt titles it again. A name you type with Name always wins, and clearing it brings the automatic title back. Without Claude, and on cards saved earlier, the card shows the prompt without the paths of pasted files. The title is shown in full on a pull request's card and in Recently deleted too, where it used to be cut to one line.

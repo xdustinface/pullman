@@ -2988,9 +2988,9 @@ for item in 'PredefinedMenuItem::undo(' 'PredefinedMenuItem::redo(' '"pasteAsPla
         || fail "the Edit menu lost $item"
 done
 # A dropped path assigned to `value` would wipe the prompt's undo history.
-awk '/^function insertAtCaret/,/^\}/' "$PAGE_SRC" | contains -F 'execCommand("insertText"' \
+awk '/^function insertText/,/^\}/' "$PAGE_SRC" | contains -F 'execCommand("insertText"' \
     && pass "a dropped path is inserted on the prompt's undo stack" \
-    || fail "insertAtCaret no longer inserts through insertText, so a drop wipes the prompt's undo history"
+    || fail "the page no longer inserts through the browser's own insertText, so a drop wipes the prompt's undo history"
 if command -v node >/dev/null 2>&1; then
     OUT=$(page_js - 2>&1 <<'JS'
 const box = el("todo-prompt");
