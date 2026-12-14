@@ -2781,6 +2781,8 @@ print('owed', rec['login_owed'])
 print('stuck', m.stuck(rec, 'cut-off', t))
 print('fresh', m.stuck(rec, 'cut-off', t, now=time.time() - m.LOGIN_STUCK_SECONDS))
 print('account', m.stuck({'sessions': ['cut-off']}, 'cut-off', t))
+m.begin('codex-work', ['other'], agent='codex')
+print('kept', m.stuck(m.pending(), 'cut-off', t), m.pending()['login_owed'], m.pending()['login_at'])
 print('missing', m.stuck(rec, 'cut-off', None))
 at = dict(ended=False, running=True, conversation=True, tree=True, reader=False, turn_open=True,
           busy_below=True, screen='working', at_rest=False)
@@ -2796,6 +2798,7 @@ expect "owed ['cut-off']" "a restart owed for an ended login names the sessions 
 expect "stuck True" "one whose conversation has not moved for long enough is stuck"
 expect "fresh False" "one that wrote to it recently is not"
 expect "account False" "nor is one owed only an account move, which works normally and waits its turn"
+expect "kept True ['cut-off'] 1000.0" "a Codex switch meanwhile keeps the restart owed for the login"
 expect "missing False" "nor one whose conversation cannot be found"
 expect "decide move wait" "a stuck session is restarted mid-turn and over what hangs under it, where a working one waits"
 expect "reader wait" "but never while it is open in the board"
