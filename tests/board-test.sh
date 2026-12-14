@@ -4250,7 +4250,9 @@ held = json.loads(path.read_text())
 for card_held in held.values():
     del card_held["turns"], card_held["files"]
 path.write_text(json.dumps(held))
-expect((scan(), opened_prs.counts()[worker]), (found, {"turns": 2, "files": 2}), "a scan from before the counts is read again")
+claude(old).unlink()
+expect((scan(), opened_prs.counts()[worker]), (found, {"turns": 2, "files": 2}),
+       "a scan from before the counts is read again and keeps the links of a deleted transcript")
 
 # What was found outlives the transcript, and nothing is read twice.
 claude(main).unlink()

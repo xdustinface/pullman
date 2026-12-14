@@ -62,8 +62,10 @@ def scan(repo: str) -> dict[str, dict[str, list]]:
             continue
         card = held.get(card_id) or {}
         # A card last read before messages and files were counted is read again from the start.
+        # What it found is kept, since a transcript it came from may be deleted by now.
         if "turns" not in card:
-            card = {"prs": {}, "read": {}, "calls": {}, "threads": [], "turns": 0, "files": []}
+            kept = {"prs": card.get("prs") or {}, "threads": card.get("threads") or []}
+            card = {**kept, "read": {}, "calls": {}, "turns": 0, "files": []}
         # A copy, so the comparison with `held` below sees what changed.
         cards[card_id] = card = json.loads(json.dumps(card))
         for each in [cid, *replaced]:
@@ -151,7 +153,9 @@ def _count(obj: dict, card: dict, codex: bool) -> None:
 
 def _note(card: dict, url: re.Pattern, output: object, start: float, end: float) -> None:
     for number in dict.fromkeys(url.findall(json.dumps(output))):
-        card["prs"].setdefault(number, []).append([start, end])
+        spans = card["prs"].setdefault(number, [])
+        if [start, end] not in spans:
+            spans.append([start, end])
 
 
 def _claude_record(obj: dict, card: dict, url: re.Pattern) -> None:
