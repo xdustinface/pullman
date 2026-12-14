@@ -52,6 +52,8 @@ def request(item: dict) -> None:
 def categories_action(payload: dict) -> tuple[ActionResult, dict]:
     """Files every unsorted card (`file`), or returns a suggested first set (`suggest`)."""
     action = payload.get("action")
+    if action in ("file", "suggest") and not haiku.installed():
+        raise ActionError("Claude is not installed on this machine", 409)
     if action == "file":
         cards = [c for c in todos.load() if unsorted(c)]
         if not settings.categories():
@@ -80,11 +82,9 @@ def suggest() -> list[dict]:
     if not cards:
         raise ActionError("there is no card to suggest categories from")
     try:
-        answer = haiku.ask(SUGGEST_PROMPT, _numbered(cards), timeout=BATCH_TIMEOUT)
+        answer = haiku.ask(SUGGEST_PROMPT, _numbered(cards), timeout=BATCH_TIMEOUT) or ""
     except (OSError, subprocess.SubprocessError) as exc:
         raise ActionError(f"Claude did not answer: {type(exc).__name__}", 502) from exc
-    if answer is None:
-        raise ActionError("Claude is not installed on this machine", 409)
     found = re.search(r"\[.*\]", answer, re.DOTALL)
     try:
         wanted = settings.clean_categories(json.loads(found[0])) if found else None

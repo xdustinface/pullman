@@ -147,7 +147,7 @@ def _category(payload: dict) -> str | None:
     wanted = payload.get("category")
     if not wanted:
         return None
-    if wanted not in {c["id"] for c in settings.categories()}:
+    if not any(c["id"] == wanted for c in settings.categories()):
         raise ActionError("that category is not on the board any more")
     return wanted
 

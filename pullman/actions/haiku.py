@@ -13,6 +13,12 @@ from .claude import CLAUDE_ENV_SET, CLAUDE_ENV_UNSET, account_words
 TIMEOUT = 60.0
 
 
+def installed() -> bool:
+    """Whether this machine has Claude to ask."""
+    claude = shlex.split(agents.command(agents.CLAUDE))[0]
+    return shutil.which(claude) is not None and state.DROPS_DIR is not None
+
+
 def ask(system_prompt: str, text: str, *, tools: str = "", timeout: float = TIMEOUT) -> str | None:
     """Returns Haiku's answer to `text`, or None on a machine without Claude.
 
@@ -20,9 +26,9 @@ def ask(system_prompt: str, text: str, *, tools: str = "", timeout: float = TIME
     the account in use cannot be read. It runs in the folder of pasted screenshots, the only one
     `tools` such as `Read` may reach by default.
     """
-    claude = shlex.split(agents.command(agents.CLAUDE))
-    if shutil.which(claude[0]) is None or state.DROPS_DIR is None:
+    if not installed():
         return None
+    claude = shlex.split(agents.command(agents.CLAUDE))
     # The folder is only made by the first pasted file.
     state.DROPS_DIR.mkdir(parents=True, exist_ok=True)
     session_only = {*CLAUDE_ENV_UNSET, *dict(CLAUDE_ENV_SET)}

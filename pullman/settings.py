@@ -1,6 +1,5 @@
 """Board-wide preferences: session model, permission prompts, session view, lane count, editor,
-mode, palette, shortcuts what the Work tab shows and its
-categories.
+mode, palette, shortcuts, what the Work tab shows and its categories.
 
 Stored server-side, not in `localStorage`, because the server builds each session's
 launch command, the native shell and browser tabs must all see one value, and the

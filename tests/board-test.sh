@@ -2557,7 +2557,7 @@ act(action='add', prompt='slow Docs')
 act(action='place', id=todos.load()[0]['id'], category=billing)
 pathlib.Path(os.environ['FILE_GATE']).touch(); settle()
 print('late', where().split()[-1])
-print('gone', refused(act, action='place', id=first, category='0000'), '/', refused(act, action='place', id='nope', category=docs))
+print('gone', refused(act, action='place', id=first, category='0000'), '/', refused(act, action='place', id='nope', category=docs), '/', refused(act, action='place', id=first, category=[docs]))
 print('no answer', refused(categories.suggest))
 for bad in ('x', [{'name': ' '}], [{'name': 'A'}, {'name': 'a'}], [{'name': 'None'}], [{'name': 'n' * 41}], [{'id': '../x', 'name': 'A'}]):
     assert refused(settings_action, {'categories': bad}) != 'accepted', bad
@@ -2569,6 +2569,8 @@ def no_account():
 haiku.account_words = no_account
 print('no account', refused(categories.suggest), flush=True)
 categories.categories_action({'action': 'file'}); settle()
+haiku.shutil.which = lambda _: None
+print('no Claude', refused(categories.categories_action, {'action': 'file'}))
 " 2>&1)
 EXPECTED="none None | there is no category to file cards into yet
 suggested [('Billing', 'Money'), ('Docs', '')] []
@@ -2581,12 +2583,13 @@ off None* Docs None Docs* Billing* None
 removed None* Docs None Docs* None* None
 back None* Docs None Docs* Billing* None
 late Billing*
-gone that category is not on the board any more / no saved prompt with that id
+gone that category is not on the board any more / no saved prompt with that id / that category is not on the board any more
 no answer Claude's answer held no categories. Try again
 kept ['Billing', 'Docs'] True
 call True True True
 no account the account is gone
-pullman: cards were not filed: ActionError"
+pullman: cards were not filed: ActionError
+no Claude Claude is not installed on this machine"
 [ "$OUT" = "$EXPECTED" ] \
     && pass "Haiku files a new card into the user's categories only, leaves what it is unsure of and what the user placed, and can be turned off" \
     || fail "filing: $OUT"
