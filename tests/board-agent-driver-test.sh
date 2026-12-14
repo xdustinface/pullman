@@ -2117,6 +2117,7 @@ saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
 after = old.history()[-1]["seq"]
 old.send("go")
 wait_for(old, "the limit", lambda e: e["type"] == "turn.end" and e["seq"] > after)
+settled(old, "idle")
 host = old.host_pid()
 # The host that hit the limit started before the switch, and any later one after it.
 began = time.time() - 100
