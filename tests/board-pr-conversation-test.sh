@@ -528,6 +528,9 @@ console.log("wordless", shape([review("A"), thread("t1", "A"), review("A2", { ht
 console.log("alone", shape([review("A"), thread("gone", "X"), thread("t3", "P", false, { comments: [ann] }), said(bot, "late"), { kind: "merged", at: 1 }, said(bot, "after")]));
 console.log("tail", shape([review("A"), said(bot, "late"), commit("c1"), said(bot, "ci"), commit("c2")]));
 console.log("no bot", shape([commit("c1"), review("A", ann), thread("t1", "A"), review("B", { ...ann, html: "" }), push()]));
+console.log("replies", [[review("A"), thread("t1", "A"), review("P", { ...ann, html: "" }), review("R", { html: "" })],
+  [review("A"), thread("t1", "A"), review("R", { html: "", author: "other" }), thread("t2", "A")],
+  [review("A"), commit("c1"), review("R", { html: "" }), review("B")]].map(shape).join(" | "));
 const verdict = list => (roundLine(convRounds(list)[0].round, false).match(/class="pvdot[^"]*" title="([^"]*)"/) || [])[1];
 const asked = review("A", { state: "CHANGES_REQUESTED" });
 console.log("verdict", [[asked, review("A2", { html: "" }), thread("t1", "A2")], [asked, review("A2", { html: "", state: "APPROVED" })], [review("A")]].map(verdict).join(", "));
@@ -594,6 +597,7 @@ JS
     OUT=$(fold_rounds)
     expect "rounds [c1 status A t1 done] hi [force_pushed c2 B t2] [C]" "a round is a bot's review with its threads and what led to it, and a person's words end it"
     expect "wordless [A t1 A2 t2] [O]" "a bot's review without words joins its round before, never another bot's"
+    expect "replies [A t1] P R | [A t1 R t2] | [A] [c1 R B]" "a bot's reply in a thread starts no round, and stays in order"
     expect "verdict Changes requested, Approved, Commented" "a round's verdict stands over a later comment, and a later verdict over it"
     expect "alone [A] gone t3 late merged after" "a thread of no drawn review, a person's thread and a merge stand alone"
     expect "tail [A late] c1 ci c2" "a bot's comment right after a round joins it, and what no review followed is drawn as it is"

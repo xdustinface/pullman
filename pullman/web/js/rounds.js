@@ -9,10 +9,13 @@ const PR_ROUND_LAST = new Map();
 let PR_THREAD_AT = null;
 
 /* Splits a timeline into rounds and single entries. A round is a bot's review with its
-   threads, and the commits, pushes and bot comments that led to it. Everything else
+   threads, and the commits, pushes, bot comments and bot replies that led to it. Everything else
    stands alone, so a timeline no bot reviewed has no round. */
 function convRounds(timeline) {
   const out = [];
+  const opened = new Set(timeline.filter(e => e.kind === "thread").map(e => e.review));
+  // GitHub records each reply in a thread as a review of its own, without words or threads.
+  const isReply = e => e.state === "COMMENTED" && !pvSaid(e) && !opened.has(e.id);
   let round = null, before = [];
   const settle = () => {
     // A bot's comment straight after a round reports on it.
@@ -22,7 +25,8 @@ function convRounds(timeline) {
     before = [];
   };
   for (const e of timeline) {
-    if (e.kind === "review" && e.bot) {
+    if (e.kind === "review" && e.bot && isReply(e)) (round && !before.length ? round.items : before).push(e);
+    else if (e.kind === "review" && e.bot) {
       // A bot can approve in a second review without words, which settles the first one.
       if (round && !before.length && !pvSaid(e) && round.reviews[0].author === e.author) {
         round.reviews.push(e);
