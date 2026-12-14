@@ -74,6 +74,8 @@ PULL = {
         {"__typename": "ReopenedEvent", "actor": who("dev"), "createdAt": "2026-12-01T12:23:00Z"},
         {"__typename": "MergedEvent", "actor": who("dev"), "createdAt": "2026-12-01T14:00:00Z", "commit": {"oid": "m1"}},
         {"__typename": "ClosedEvent", "actor": who("dev"), "createdAt": "2026-12-01T14:00:01Z"},
+        {"__typename": "ReviewDismissedEvent", "previousReviewState": "APPROVED", "review": {"id": "R3"}},
+        {"__typename": "ReviewDismissedEvent", "previousReviewState": "APPROVED", "review": None},
         {"__typename": "SomethingNew"},
         {"__typename": "PullRequestCommit", "commit": {"oid": "def", "messageHeadline": "fix: b",
          "committedDate": "2026-12-01T14:00:02Z",
@@ -108,6 +110,7 @@ print("author", c["author"], c["bot"])
 print("description", c["description"]["id"], c["description"]["html"], len(c["description"]["digest"]))
 print("avatars", c["avatars"]["dev"], c["avatars"]["ci[bot]"], "ci" in c["avatars"], "Dev" in c["avatars"])
 print("kinds", " ".join(e["kind"] + (":" + e["id"] if e["kind"] in ("thread", "review") else "") for e in c["timeline"]))
+print("was", [(e["id"], e.get("was")) for e in c["timeline"] if e["kind"] == "review"], "previousReviewState" in gh.TIMELINE_QUERY)
 commit = c["timeline"][0]
 print("commit", commit["sha"], commit["subject"], commit["author"], commit["checks"], commit["at"] is not None)
 req = c["timeline"][1]
@@ -175,6 +178,8 @@ echo "$out" | contains -xF 'description PR1 <ul><li><input type="checkbox" aria-
     && pass "the description comes as GitHub rendered it, made safe, with its task clickable" || fail "description: $out"
 echo "$out" | contains -xF "avatars https://avatars.githubusercontent.com/dev https://avatars.githubusercontent.com/ci False False" \
     && pass "everyone's avatar comes by name, a bot's apart from a person's, a login's over a git name's and none from another host" || fail "avatars: $out"
+echo "$out" | contains -xF "was [('R3', 'APPROVED')] True" \
+    && pass "a dismissed review keeps the verdict it had" || fail "was: $out"
 echo "$out" | contains -x "kinds commit review_requested thread:T3 comment review:R3 thread:T1 thread:T2 force_pushed draft ready closed reopened merged commit" \
     && pass "the timeline runs oldest first, threads under their review by time, a stray one by its own time, a pending review and its thread, a merge's own close and an unknown item left out" \
     || fail "kinds: $out"
@@ -504,6 +509,108 @@ JS
     expect 'bodies <div class="md gh" data-body="C9"><p>as rendered</p></div> <div class="md gh"><p><strong>md</strong></p></div>' \
         "a text is drawn as GitHub rendered it, and from markdown only without that"
     expect "no issues true true" "a failed read of the linked issues leaves the timeline drawing"
+
+    fold_rounds() {
+        page_js - --search '?fixture=1' 2>&1 <<'JS'
+let at = 0;
+const bot = { author: "rev", bot: true }, ann = { author: "ann", bot: false };
+const review = (id, over = {}) => ({ kind: "review", id, ...bot, state: "COMMENTED", html: `<p>says ${id}</p>`, at: ++at, ...over });
+const thread = (id, of, resolved, over = {}) => ({ kind: "thread", id, review: of, path: "src/a.rs", line: 1, resolved, outdated: false, at: ++at,
+  comments: [{ ...bot, at, html: `<p>⚠️ <strong>Warning</strong> · Testing</p><p><strong>title ${id}</strong></p>` }], ...over });
+const commit = sha => ({ kind: "commit", sha, subject: sha, author: "dev", at: ++at });
+const said = (who, text) => ({ kind: "comment", id: text, ...who, html: `<p>${text}</p>`, at: ++at });
+const push = () => ({ kind: "force_pushed", author: "dev", before: "b", after: "a", at: ++at });
+const shape = list => convRounds(list).map(p => (p.round ? `[${p.round.items.map(e => e.id || e.sha || e.kind).join(" ")}]` : p.entry.id || p.entry.sha || p.entry.kind)).join(" ");
+console.log("rounds", shape([commit("c1"), said(bot, "status"), review("A"), thread("t1", "A"), said(bot, "done"), said(ann, "hi"),
+  push(), commit("c2"), review("B"), thread("t2", "B"), review("C", { author: "other" })]));
+console.log("wordless", shape([review("A"), thread("t1", "A"), review("A2", { html: "", state: "APPROVED" }), thread("t2", "A2"),
+  review("O", { html: "", state: "APPROVED", author: "other" })]));
+console.log("alone", shape([review("A"), thread("gone", "X"), thread("t3", "P", false, { comments: [ann] }), said(bot, "late"), { kind: "merged", at: 1 }, said(bot, "after")]));
+console.log("tail", shape([review("A"), said(bot, "late"), commit("c1"), said(bot, "ci"), commit("c2")]));
+console.log("no bot", shape([commit("c1"), review("A", ann), thread("t1", "A"), review("B", { ...ann, html: "" }), push()]));
+
+const first = html => JSON.stringify(plainLines({ html })[0] || null);
+console.log("line fold", first("<details><summary>a</summary><details><p>b</p></details><p>c</p></details><h3>head</h3><p>d <code>e</code>.</p>"));
+console.log("line skips", first('<p><img src="x"></p><ul><li class="gh-task-list-item"><input> tick</li><li>point</li></ul>'));
+console.log("line escaped", first("<p>✅ <strong>it&#x27;s</strong> &lt;b&gt;</p>"), first(""));
+console.log("title", ...["<p><em>Minor</em> | quick</p><p><b>Bold one</b></p>", "<p>Only text</p>", "<p><b>Lead</b></p><p>more</p>", ""]
+  .map(html => JSON.stringify(threadSays({ comments: [{ html }] }))));
+
+renderPRTabs = renderPRFiles = () => {};
+frontView = () => "prview";
+el("askdim").hidden = el("pairdim").hidden = true;
+PRVIEW = "7"; PR_TAB = "conversation"; el("pv-conv").dataset.conv = "7";
+const old = [review("A", { state: "DISMISSED", was: "CHANGES_REQUESTED" }),
+  thread("open", "A", false), thread("done", "A", true)];
+old[2].comments.push({ ...ann, at, html: "<p>fixed</p>" });
+const list = [...old, said(ann, "a person"), commit("c9"), review("B"), thread("late", "B", false)];
+const draw = timeline => {
+  PR_CONV.set("7", { data: { author: "dev", description: { html: "" }, timeline } });
+  drawConversation("7");
+  return el("pv-timeline").innerHTML;
+};
+// Each line with whether it is unfolded, and each thread drawn in full.
+const state = html => [...html.matchAll(/class="pvline[^"]*" data-pv-fold="([^"]+)" aria-expanded="(\w+)"|data-thread="([^"]+)"/g)]
+  .map(m => (m[3] ? `#${m[3]}` : m[1] + (m[2] === "true" ? "+" : "-"))).join(" ");
+const press = id => reviewClick({ target: { closest: sel => (sel === "[data-pv-fold]" ? { dataset: { pvFold: id } } : null) } });
+let html = draw(list);
+console.log("drawn", state(html), /a person/.test(html), />c9</.test(html));
+console.log("facts", (html.match(/class="facts">([^]*?)<\/span>/) || [])[1].replace(/<[^>]+>/g, ""), /pvdot bad past" title="Changes requested, since dismissed"/.test(html));
+press("A"); press("B"); press("open");
+console.log("pressed", state(draw(list)));
+const moved = [commit("c0"), ...list, review("N")];
+console.log("newer round", state(draw(moved)));
+press("A");
+REVIEW_REPLYING.add("done"); PR_CONV_OPEN.delete("open");
+console.log("replying", state(draw(moved)));
+REVIEW_REPLYING.clear();
+
+const key = (k, over = {}) => threadKey({ key: k, target: null, ...over });
+const bar = () => `${PR_THREAD_AT} "${el("pv-step-n").textContent}"`;
+draw(list);
+console.log("bar", el("pv-step").hidden, bar());
+console.log("steps", ["n", "n", "n", "p"].map(k => key(k) && bar()).join(", "));
+console.log("unfolds", PR_CONV_OPEN.has("open"));
+PR_THREAD_AT = null;
+key("p");
+console.log("back first", bar());
+PR_THREAD_AT = "open";
+draw([review("Z"), thread("zero", "Z", false), ...list.map(e => (e.id === "open" ? { ...e, resolved: true } : e))]);
+key("n");
+console.log("after resolving", bar());
+PR_THREAD_AT = null;
+const ignored = [key("n", { metaKey: true }), key("n", { target: { tagName: "TEXTAREA" } }), key("x")];
+PR_TAB = "files"; ignored.push(key("n")); PR_TAB = "conversation";
+frontView = () => "palette"; ignored.push(key("n")); frontView = () => "prview";
+el("askdim").hidden = false; ignored.push(key("n")); el("askdim").hidden = true;
+console.log("ignored", ignored.join(), PR_THREAD_AT);
+draw([said(ann, "only")]);
+console.log("none open", el("pv-step").hidden, key("n"), PR_THREAD_AT);
+JS
+    }
+    OUT=$(fold_rounds)
+    expect "rounds [c1 status A t1 done] hi [force_pushed c2 B t2] [C]" "a round is a bot's review with its threads and what led to it, and a person's words end it"
+    expect "wordless [A t1 A2 t2] [O]" "a bot's review without words joins its round before, never another bot's"
+    expect "alone [A] gone t3 late merged after" "a thread of no drawn review, a person's thread and a merge stand alone"
+    expect "tail [A late] c1 ci c2" "a bot's comment right after a round joins it, and what no review followed is drawn as it is"
+    expect "no bot c1 A t1 B force_pushed" "a timeline no bot reviewed has no round"
+    expect 'line fold {"text":"d e.","bold":false}' "a line skips folds, nested ones too, and headings"
+    expect 'line skips {"text":"point","bold":false}' "and an image and a task box"
+    expect "line escaped {\"text\":\"it's <b>\",\"bold\":false} null" "it is plain text, without the emoji in front"
+    expect 'title {"kind":"Minor","text":"Bold one"} {"kind":"","text":"Only text"} {"kind":"","text":"Lead"} {"kind":"","text":"Comment"}' \
+        "a thread reads as its bold title, with the word above it, or as its first line"
+    expect "drawn A- open- B+ #late true true" "an earlier round is one line with its open thread under it, and the newest round and a person's words are in full"
+    expect "facts 2 threads, 1 open · 1 reply true" "the line counts threads, open ones and people's replies, and keeps the verdict of a dismissed review"
+    expect "pressed A+ #open #done B- late-" "a press unfolds a round and folds the newest"
+    expect "newer round A+ #open #done B- late- N+" "folds hold when entries move, and only a newer round opens by itself"
+    expect "replying A- open- done+ #done B- late- N+" "a resolved thread being replied to stays in sight under its folded round"
+    expect 'bar false null "2"' "the bar counts the open threads"
+    expect 'steps open "1 of 2", late "2 of 2", open "1 of 2", late "2 of 2"' "n and p step through them, round the ends"
+    expect "unfolds true" "and unfold the thread they land on"
+    expect 'back first late "2 of 2"' "p starts at the last one"
+    expect 'after resolving late "2 of 2"' "a step after resolving goes on from that thread's place"
+    expect "ignored false,false,false,false,false,false null" "a key with a modifier, in a text box, on another tab or under a dialog is not one"
+    expect "none open true true null" "without an open thread there is no bar and nowhere to step"
 
     # The stand-in DOM parses no HTML, so the texts, folds and boxes are stand-ins too.
     tick_tasks() {

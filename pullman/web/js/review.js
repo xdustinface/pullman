@@ -442,6 +442,7 @@ const REVIEW_ACTIONS = {
     renderPRFiles(true);
   },
   goto: b => gotoThread(b.dataset.id, b.dataset.path),
+  step: b => stepThread(Number(b.dataset.step)),
 };
 
 /* Clicks in Conversation and Files changed on what folds a thread or writes to GitHub.

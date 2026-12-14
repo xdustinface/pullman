@@ -1012,7 +1012,7 @@ const PR_CONV_EVERY_MS = 60000;
 // Longer than the server takes to be cut off by GitHub after 10 seconds and to give `gh` 30 more,
 // so its own error arrives first.
 const PR_CONV_TIMEOUT_MS = 50000;
-// Resolved threads the reader unfolded, by thread id.
+// What the reader unfolded: review rounds by their review's id, and threads by their own.
 const PR_CONV_OPEN = new Set();
 
 const PV_GLYPH = {
@@ -1336,13 +1336,14 @@ function drawConversation(number) {
       : entry && entry.error ? "The description could not be read." : "Reading the description…"}</div>`);
   const note = entry && entry.error ? `<div class="pvtlnote">${esc(entry.error)}</div>`
     : !conv ? `<div class="pvtlnote">Reading the reviews and timeline…</div>` : "";
-  writeTexts(host, note + (conv ? (conv.timeline || []).map(e => pvTimelineItem(e, pr)).join("") : ""));
+  writeTexts(host, note + (conv ? roundsHTML(number, conv, pr) : ""));
   const reviewers = (opening && opening.reviewers) || [];
   el("pv-reviewers").innerHTML = reviewers.map(r => {
     const [tone, glyph, title] = PV_STANDING[r.state] || PV_STANDING.COMMENTED;
     return `<div class="pvsr">${pvAvatar(r.author, r.bot, "xs")}<span class="nm">${esc(r.author)}</span>${pvBot(r.bot)}`
       + `<span class="sp"></span><span class="t-${tone}" title="${title}">${pvIcon(PV_GLYPH[glyph])}</span></div>`;
   }).join("") || `<div class="t-mut">${opening ? "No reviews yet." : "Reading…"}</div>`;
+  drawThreadBar(conv);
   putCaret(caret);
 }
 
@@ -1358,7 +1359,7 @@ async function renderConversation(number) {
     host.dataset.built = number;
     // Kept when the linked issues fail and clear `built`, so the timeline still draws.
     host.dataset.conv = number;
-    host.innerHTML = `<div class="pvconv">
+    host.innerHTML = `${threadBar()}<div class="pvconv">
       <div class="pvconvmain"><div class="pvtl">
         <div class="pvit"><span class="pvav" id="pv-desc-av"></span><div class="pvcard desc">
           <div class="pvcard-h" id="pv-desc-h"></div>

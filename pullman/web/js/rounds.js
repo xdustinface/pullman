@@ -1,0 +1,187 @@
+"use strict";
+
+// ---------------------------------------------------------------------------
+// The Conversation tab's review rounds, and the bar that steps through open threads
+// ---------------------------------------------------------------------------
+// The newest round of each pull request when it was last drawn, by its review's id.
+const PR_ROUND_LAST = new Map();
+// The open thread the reader last stepped to.
+let PR_THREAD_AT = null;
+
+/* Splits a timeline into rounds and single entries. A round is a bot's review with its
+   threads, and the commits, pushes and bot comments that led to it. Everything else
+   stands alone, so a timeline no bot reviewed has no round. */
+function convRounds(timeline) {
+  const out = [];
+  let round = null, before = [];
+  const settle = () => {
+    // A bot's comment straight after a round reports on it.
+    while (round && before.length && before[0].kind === "comment") round.items.push(before.shift());
+    out.push(...before.map(entry => ({ entry })));
+    round = null;
+    before = [];
+  };
+  for (const e of timeline) {
+    if (e.kind === "review" && e.bot) {
+      // A bot can approve in a second review without words, which settles the first one.
+      if (round && !before.length && !pvSaid(e) && round.reviews[0].author === e.author) {
+        round.reviews.push(e);
+        round.items.push(e);
+      } else {
+        round = { id: e.id, reviews: [e], items: [...before, e] };
+        before = [];
+        out.push({ round });
+      }
+    } else if (e.kind === "thread" && round && round.reviews.some(r => r.id === e.review)) round.items.push(e);
+    else if (["commit", "force_pushed"].includes(e.kind) || (e.kind === "comment" && e.bot)) before.push(e);
+    else {
+      settle();
+      out.push({ entry: e });
+    }
+  }
+  settle();
+  return out;
+}
+
+/* The paragraphs and list items of a text as plain words, without what it folds away, its
+   alerts and its task boxes. `bold` says the whole of one is bold. */
+function plainLines(c) {
+  let html = c.html == null ? prMarkdown(c.body || "") : c.html;
+  for (let was = ""; was !== html;) {
+    was = html;
+    html = html.replace(/<details\b(?:(?!<details\b)[\s\S])*?<\/details>/g, "");
+  }
+  html = html.replace(/<div class="gh-markdown-alert[\s\S]*?<\/div>|<li class="gh-task-list-item[\s\S]*?<\/li>|<sub>[\s\S]*?<\/sub>/g, "");
+  return [...html.matchAll(/<(p|li)\b[^>]*>([\s\S]*?)<\/\1>/g)].map(([, , inner]) => ({
+    text: unesc(inner.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'")).replace(/\s+/g, " ").replace(/ (?=[.,:;!?)])/g, "")
+      .replace(/^[\p{Extended_Pictographic}️\s]+/u, "").trim(),
+    bold: /^\s*<(strong|b)>(?:(?!<\/\1>)[\s\S])*<\/\1>\s*$/.test(inner),
+  })).filter(line => line.text);
+}
+
+/* What a thread says in one line: its bold title, or else its first line. `kind` is the
+   first word or two of a line above the title, such as a bot's "Warning". */
+function threadSays(t) {
+  const lines = plainLines(t.comments[0]);
+  const title = lines.find(l => l.bold) || lines[0];
+  const kind = title && title !== lines[0] ? lines[0].text.split(/[,·|]/)[0].trim() : "";
+  return { kind: kind.length <= 24 ? kind : "", text: title ? title.text : "Comment" };
+}
+
+const threadReplies = t => t.comments.slice(1);
+const foldChev = open => `<span class="chev${open ? " open" : ""}">›</span>`;
+
+function roundLine(round, open) {
+  const review = round.reviews[round.reviews.length - 1];
+  const state = review.state === "DISMISSED" && review.was || review.state;
+  const threads = round.items.filter(e => e.kind === "thread" && e.comments.length);
+  const left = threads.filter(t => !t.resolved).length;
+  const replies = threads.flatMap(threadReplies).filter(c => !c.bot).length;
+  const commits = round.items.filter(e => e.kind === "commit").length;
+  const [, chip] = (PV_REVIEW[state] || PV_REVIEW.COMMENTED).chip;
+  const tone = { APPROVED: "ok", CHANGES_REQUESTED: "bad" }[state] || (left ? "warn" : "");
+  const said = round.reviews.flatMap(r => (pvSaid(r) ? plainLines(r) : []))[0];
+  const facts = [
+    threads.length ? esc(agentCount(threads.length, "1 thread", "# threads")) + (left ? `, <b class="t-warn">${left} open</b>` : "") : "",
+    replies ? agentCount(replies, "1 reply", "# replies") : "",
+    // A force push lists the whole branch again, so its commits are no measure of what is new.
+    round.items.some(e => e.kind === "force_pushed") ? "force-pushed" : commits ? agentCount(commits, "1 commit", "# commits") : "",
+  ].filter(Boolean).join(" · ");
+  return `<button class="pvline" data-pv-fold="${esc(round.id)}" aria-expanded="${open}">${foldChev(open)}${pvAvatar(review.author, true, "xs")}`
+    + `<i class="pvdot ${tone}${review.state === "DISMISSED" ? " past" : ""}" title="${chip}${review.state === "DISMISSED" ? ", since dismissed" : ""}"></i>`
+    + `<b>${esc(review.author)}</b><span class="said">${esc(said ? said.text : chip)}</span>`
+    + `<span class="sp"></span><span class="facts">${facts}</span>${pvAgo(review.at)}</button>`;
+}
+
+/* An open thread of a folded round, as a line that unfolds in place. */
+function threadLine(t) {
+  const open = PR_CONV_OPEN.has(t.id) || REVIEW_REPLYING.has(t.id);
+  const { kind, text } = threadSays(t);
+  const tone = /^(blocker|critical|major)/i.test(kind) ? "t-bad" : /^warning/i.test(kind) ? "t-warn" : "";
+  const replies = threadReplies(t);
+  const facts = [t.path.split("/").pop(), replies.length
+    ? `${agentCount(replies.length, "1 reply", "# replies")}, last by ${replies[replies.length - 1].author}` : ""].filter(Boolean).join(" · ");
+  return `<button class="pvline in" data-pv-fold="${esc(t.id)}" aria-expanded="${open}">${foldChev(open)}${pvAvatar(t.comments[0].author, t.comments[0].bot, "xs")}`
+    + `${kind ? `<b class="kind ${tone}">${esc(kind)}</b>` : ""}<span class="said ink">${esc(text)}</span>`
+    + `<span class="sp"></span><span class="facts" title="${esc(t.path)}">${esc(facts)}</span>${pvAgo(t.at)}</button>`
+    + (open ? `<div class="pvunder">${pvThread(t)}</div>` : "");
+}
+
+/* The timeline with each round as a line. The newest round starts open, and one the reader
+   has open stays open when a newer one lands. A folded round keeps its open threads in sight. */
+function roundsHTML(number, conv, pr) {
+  const parts = convRounds(conv.timeline || []);
+  const last = parts.filter(p => p.round).pop();
+  if (last && PR_ROUND_LAST.get(number) !== last.round.id) {
+    PR_ROUND_LAST.set(number, last.round.id);
+    PR_CONV_OPEN.add(last.round.id);
+  }
+  let html = "", lines = [];
+  const flush = () => {
+    if (lines.length) html += `<div class="pvlines">${lines.join("")}</div>`;
+    lines = [];
+  };
+  for (const { entry, round } of parts) {
+    if (entry) {
+      flush();
+      html += pvTimelineItem(entry, pr);
+      continue;
+    }
+    const open = PR_CONV_OPEN.has(round.id);
+    lines.push(roundLine(round, open));
+    if (open) {
+      flush();
+      html += round.items.map(e => pvTimelineItem(e, pr)).join("");
+    } else {
+      lines.push(...round.items.filter(e => e.kind === "thread" && e.comments.length && (!e.resolved || REVIEW_REPLYING.has(e.id))).map(threadLine));
+    }
+  }
+  flush();
+  return html;
+}
+
+const threadBar = () => `<div class="pvstep" id="pv-step" hidden><div><b>Open threads</b>
+  <button class="rbtn tiny" data-pvr="step" data-step="-1" title="Previous open thread">↑</button>
+  <button class="rbtn tiny" data-pvr="step" data-step="1" title="Next open thread">↓</button>
+  <span class="mono" id="pv-step-n"></span><span class="sp"></span><span class="t-faint"><span class="kbd">n</span> next <span class="kbd">p</span> previous</span></div></div>`;
+
+const drawnThreads = conv => ((conv && conv.timeline) || []).filter(e => e.kind === "thread" && e.comments.length);
+
+/* Says how many threads are open and which one the reader is at, and marks that one. */
+function drawThreadBar(conv) {
+  const open = drawnThreads(conv).filter(t => !t.resolved);
+  const at = open.findIndex(t => t.id === PR_THREAD_AT);
+  el("pv-step").hidden = !open.length;
+  el("pv-step-n").textContent = at < 0 ? String(open.length) : `${at + 1} of ${open.length}`;
+  const card = threadCard(PR_THREAD_AT);
+  if (card && at >= 0) card.classList.add("at");
+}
+
+// Files changed draws the same threads, so only this tab's are looked through.
+const threadCard = id => [...document.querySelectorAll("#pv-timeline [data-thread]")].find(c => c.dataset.thread === id);
+
+/* Shows the next open thread, or with a `step` of -1 the one before, round the ends. It counts
+   from the last one shown even after that one was resolved. */
+function stepThread(step) {
+  const number = String(PRVIEW);
+  const threads = drawnThreads((PR_CONV.get(number) || {}).data);
+  const n = threads.length;
+  const from = threads.findIndex(t => t.id === PR_THREAD_AT);
+  const start = from < 0 && step < 0 ? n : from;
+  const next = threads.map((_, i) => threads[(((start + step * (i + 1)) % n) + n) % n]).find(t => !t.resolved);
+  if (!next) return;
+  PR_THREAD_AT = next.id;
+  PR_CONV_OPEN.add(next.id);
+  drawConversation(number);
+  const card = threadCard(next.id);
+  if (card) card.scrollIntoView({ block: "start" });
+}
+
+/* Handles `n` and `p` in the Conversation tab. Whether it was one. */
+function threadKey(ev) {
+  const step = { n: 1, p: -1 }[ev.key];
+  if (!step || ev.metaKey || ev.ctrlKey || ev.altKey || isTyping(ev.target) || (ev.target && ev.target.tagName === "SELECT")
+    || frontView() !== "prview" || PR_TAB !== "conversation" || !el("askdim").hidden || !el("pairdim").hidden) return false;
+  stepThread(step);
+  return true;
+}

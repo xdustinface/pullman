@@ -773,6 +773,35 @@ function makeFixture(calm) {
           { kind: "review_requested", author: "dev", bot: false, who: "carol", at: ago(m(40)) },
         ],
       },
+      // Reviewed twice by a bot, so its first round shows as one line.
+      409: {
+        author: "dev", bot: false, created: ago(d(2)),
+        description: { body: "Keeps the sidebar as wide as it was left when the page loads again." },
+        reviewers: [{ author: "manki-review", bot: true, state: "APPROVED" }],
+        timeline: [
+          { kind: "commit", sha: "3c1d5e7f9a0b2c4d6e8f0a1b3c5d7e9f0a2b4c6d", subject: "fix(ui): keep the sidebar width on reload",
+            author: "dev", checks: "passed", at: ago(d(1) + h(9)) },
+          { kind: "review", id: "W1", author: "manki-review", bot: true, state: "DISMISSED", was: "CHANGES_REQUESTED", at: ago(d(1) + h(8)),
+            body: "**Changes requested:** 1 blocker and 1 suggestion in threads." },
+          { kind: "thread", id: "WT1", review: "W1", path: "web/src/sidebar.ts", line: 18, side: "RIGHT",
+            resolved: true, outdated: true, at: ago(d(1) + h(8)), excerpt: [],
+            comments: [
+              { author: "manki-review", bot: true, at: ago(d(1) + h(8)), body: "**Blocker** · Correctness\n\n**A width of 0 hides the sidebar for good**\n\nClamp it to the smallest width." },
+              { author: "dev", bot: false, at: ago(d(1) + h(3)), body: "Clamped." },
+            ] },
+          { kind: "thread", id: "WT2", review: "W1", path: "web/src/sidebar.ts", line: 31, side: "RIGHT",
+            resolved: false, outdated: false, at: ago(d(1) + h(8)),
+            excerpt: [{ kind: "add", old: null, new: 31, text: "  localStorage.setItem(KEY, String(width));" }],
+            comments: [
+              { author: "manki-review", bot: true, at: ago(d(1) + h(8)), body: "**Suggestion** · Performance\n\n**The width is written on every move of the pointer**\n\nWrite it once the drag ends." },
+            ] },
+          { kind: "comment", author: "dev", bot: false, at: ago(d(1) + h(2)), body: "The blocker is fixed. Is the write on every move worth a change?" },
+          { kind: "commit", sha: "8e0f2a4b6c8d0e1f3a5b7c9d1e3f5a7b9c0d2e4f", subject: "fix(ui): clamp the stored sidebar width",
+            author: "dev", checks: "passed", at: ago(d(1) + h(1)) },
+          { kind: "review", id: "W2", author: "manki-review", bot: true, state: "APPROVED", at: ago(d(1)),
+            body: "**Approved.** 1 suggestion is still open, and it does not block." },
+        ],
+      },
     },
     pr_files: {
       412: { head: "7b3d9f1e5a2c", files: [

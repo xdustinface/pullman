@@ -29,6 +29,7 @@ const FIXED_KEYS = [
   { keys: "x", label: "Select for the actions above the list", where: "Issues" },
   { keys: "/", label: "Search the issues", where: "Issues" },
   { keys: "/", label: "Find a work card", where: "Work" },
+  { keys: "n  p", label: "Next and previous open thread", where: "Conversation tab" },
   { binding: "mod+a", label: "Select the whole log", where: "App runner log", chords: ["meta+a"] },
   { binding: "meta+c", label: "Copy the selection", where: "Terminal", chords: ["meta+c"] },
   { binding: "shift+enter", label: "New line instead of send", where: "Terminal" },

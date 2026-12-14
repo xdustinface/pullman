@@ -220,7 +220,7 @@ TIMELINE_QUERY = _pull_query(f"""{_OPENING}
       timelineItems(last: 200, itemTypes: [PULL_REQUEST_COMMIT, ISSUE_COMMENT,
           PULL_REQUEST_REVIEW, REVIEW_REQUESTED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT,
           MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, READY_FOR_REVIEW_EVENT,
-          CONVERT_TO_DRAFT_EVENT]) {{
+          CONVERT_TO_DRAFT_EVENT, REVIEW_DISMISSED_EVENT]) {{
         nodes {{
           __typename
           ... on PullRequestCommit {{
@@ -243,6 +243,7 @@ TIMELINE_QUERY = _pull_query(f"""{_OPENING}
           ... on ReopenedEvent {{ actor {_ACTOR} createdAt }}
           ... on ReadyForReviewEvent {{ actor {_ACTOR} createdAt }}
           ... on ConvertToDraftEvent {{ actor {_ACTOR} createdAt }}
+          ... on ReviewDismissedEvent {{ previousReviewState review {{ id }} }}
         }}
       }}
 """)
@@ -1431,8 +1432,18 @@ def to_conversation(pull: dict, page: str) -> dict:
     """Returns the GraphQL answer for the pull request at `page` as the Conversation tab draws it.
 
     The timeline runs oldest first, with each review thread under the review that opened it.
+    A dismissed review carries its verdict from before the dismissal as `was`.
     """
-    timeline = [e for n in _nodes(pull.get("timelineItems")) if (e := timeline_entry(n, page))]
+    items = _nodes(pull.get("timelineItems"))
+    timeline = [e for n in items if (e := timeline_entry(n, page))]
+    was = {
+        (n.get("review") or {}).get("id"): n.get("previousReviewState")
+        for n in items
+        if n.get("__typename") == "ReviewDismissedEvent"
+    }
+    for e in timeline:
+        if e["kind"] == "review" and was.get(e["id"]):
+            e["was"] = was[e["id"]]
     # A merge closes the pull request too, often a second later, and GitHub shows only the merge.
     merged = next((e["at"] for e in timeline if e["kind"] == "merged"), None)
     if merged is not None:
