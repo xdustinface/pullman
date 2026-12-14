@@ -310,6 +310,7 @@ agentEvents = list => { draws++; drawEvents(list); };
   const picker = { tagName: "SELECT" };
   const cover = id => [() => { el(id).hidden = false; }, () => { el(id).hidden = true; }];
   const tab = [() => { PR_TAB = "checks"; }, () => { PR_TAB = "session"; }];
+  const selected = [() => { window.getSelection = () => "rm -rf build"; }, () => { window.getSelection = () => null; }];
   const nothing = [() => {}, () => {}];
   el("askdim").hidden = el("pairdim").hidden = true;
   const returns = (kind, taken) => {
@@ -318,6 +319,7 @@ agentEvents = list => { draws++; drawEvents(list); };
       ["a button focused", pressed, nothing, true],
       ["a text field focused", field, nothing, false],
       ["a dropdown focused", picker, nothing, false],
+      ["text selected", document.body, selected, false],
       ["another tab shown", document.body, tab, false],
       ["Settings in front", document.body, cover("settings"), false],
       ["a question dialog open", document.body, cover("askdim"), false],
