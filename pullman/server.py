@@ -515,9 +515,12 @@ class BoardHandler(BaseHTTPRequestHandler):
         fresher. `content_version` tells the page separately whether anything it
         draws changed.
         """
-        state = self.server.board.snapshot()
+        board = self.server.board
+        state = board.snapshot()
         # The page never re-fetches its own HTML, so it reloads when this changes.
         state["page_version"] = page_version()
+        # Outside the cached panel, so each step of a sign-in shows on the next poll.
+        state["account_sign_in"] = board.accounts and board.accounts.sign_ins.shown()
         volatile = state.pop("now")
         body = json.dumps(state, separators=(",", ":"), sort_keys=True).encode("utf-8")
         etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
@@ -567,7 +570,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         )
 
     def _account(self, payload: dict) -> None:
-        """Switches the account sessions start on, or starts a limits check of all of them."""
+        """Switches, adds, signs in or removes an account, or checks the limits of all."""
         board = self.server.board
         if board.accounts is None:
             raise ActionError("accounts are off in the board config", 409)

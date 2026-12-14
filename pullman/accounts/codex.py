@@ -6,13 +6,23 @@ import contextlib
 import json
 import shlex
 import time
+import webbrowser
 from collections.abc import Iterator
 from pathlib import Path
 
 from .. import agents
 from ..agent_driver import LIMIT_WINDOWS, JsonLines, is_number
 from ..codex_driver import client_info
-from .base import Limit, Login, Provider, ProviderError, Usage, conversation, link_shared
+from .base import (
+    BrowserSignIn,
+    Limit,
+    Login,
+    Provider,
+    ProviderError,
+    Usage,
+    conversation,
+    link_shared,
+)
 
 # How long a question may take before its `codex app-server` is killed.
 ASK_SECONDS = 20.0
@@ -87,6 +97,23 @@ class AppServer:
             result = reply.get("result")
             return result if isinstance(result, dict) else {}
 
+    def sign_in(self, browser: BrowserSignIn) -> None:
+        """Opens ChatGPT's sign-in and returns once it finished. Raises `ProviderError`."""
+        started = self.request("account/login/start", {"type": "chatgpt"})
+        browser.url = str(started.get("authUrl") or "")
+        if not browser.url.startswith("https://"):
+            raise ProviderError("Codex gave no page to sign in on")
+        webbrowser.open(browser.url)
+        while (line := browser.next_line(self._lines)) is not None:
+            with contextlib.suppress(ValueError):
+                message = json.loads(line)
+                if message.get("method") == "account/login/completed":
+                    ended = message.get("params") or {}
+                    if ended.get("success"):
+                        return
+                    raise ProviderError(str(ended.get("error") or "Codex's sign-in did not finish"))
+        raise ProviderError("Codex exited before the sign-in finished")
+
     def _next(self) -> dict:
         while True:
             try:
@@ -139,6 +166,10 @@ class CodexAccounts(Provider):
 
     def sign_in_argv(self, email: str = "") -> list[str]:  # noqa: ARG002 - Codex takes none
         return [*self.command(), "login"]
+
+    def sign_in(self, home: Path | None, email: str, browser: BrowserSignIn) -> None:  # noqa: ARG002 - Codex takes no email
+        with app_server(self.command(), self.env(home)) as server:
+            server.sign_in(browser)
 
     def sign_out_argv(self) -> list[str]:
         return [*self.command(), "logout"]

@@ -117,6 +117,8 @@ export XDG_RUNTIME_DIR="$PULLMAN_TEST_HOME/run"
 export TMPDIR="$PULLMAN_TEST_HOME/tmp"
 export PULLMAN_STATE_ROOT="$PULLMAN_TEST_HOME/board-state"
 export PYTHONDONTWRITEBYTECODE=1
+# A page opened by the code under test goes nowhere.
+export BROWSER=true
 mkdir -p "$HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" \
     "$XDG_RUNTIME_DIR" "$TMPDIR" "$PULLMAN_STATE_ROOT"
 chmod 700 "$XDG_RUNTIME_DIR"

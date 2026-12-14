@@ -12,7 +12,7 @@ from dataclasses import asdict
 
 from .. import accounts
 from ..providers import UnreadableState
-from . import store
+from . import checks, store
 from .base import Provider, ProviderError, neutral_dir
 from .store import Account
 
@@ -47,9 +47,11 @@ def run(args: argparse.Namespace) -> int:
     try:
         if args.action == "add":
             account = accounts.add(args.provider, _in_terminal)
+            checks.run_one(account)
             print(f"pullman: added {account.email or account.id}")
         elif args.action == "login":
             account = accounts.sign_in_again(_find(args.account), _in_terminal)
+            checks.run_one(account)
             print(f"pullman: signed in to {account.email or account.id}")
         elif args.action == "use":
             account = accounts.use(_find(args.account))

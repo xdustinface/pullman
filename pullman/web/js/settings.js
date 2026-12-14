@@ -185,17 +185,6 @@ function lanesRows(s, now) {
   })];
 }
 
-function accountsRows() {
-  return [settingRow({
-    id: "accounts", label: "Agent accounts",
-    help: "Which account every session uses, and how much of each account's limits is used. "
-      + "Switched from the account chip in the header.",
-    control: `<button class="rbtn tiny" data-settings="accounts">Open the account list</button>`,
-    off: feature("accounts") ? null
-      : { why: "Accounts are turned off in this board's config.", fix: SETTINGS_FIX.accounts },
-  })];
-}
-
 /* A card per palette, drawn in that palette's own colours by its `data-palette`. */
 function paletteCards(chosen) {
   return `<div class="swatches" role="radiogroup" aria-label="Theme">` + PALETTES.map(p =>
@@ -274,7 +263,7 @@ function shortcutsPane() {
     + `<div class="grouph">Fixed</div><table class="keys fixed"><tbody>${fixed}</tbody></table>`;
 }
 
-/* Every section, each with its rows drawn, in the order the list shows them. */
+/* Every section, each with its rows or its whole pane drawn, in the order the list shows them. */
 function settingsSections() {
   const s = (STATE && STATE.settings) || {};
   const now = settingsNow();
@@ -284,11 +273,16 @@ function settingsSections() {
     { id: "sessions", label: "Sessions", blurb: "How a session shows, and where a pull request's worktree opens.",
       rows: sessionsRows(s, now) },
     { id: "lanes", label: "Build lanes", blurb: "How many builds may run at once on this machine.", rows: lanesRows(s, now) },
-    { id: "accounts", label: "Accounts", blurb: "Which account every session uses.", rows: accountsRows() },
+    feature("accounts")
+      ? { id: "accounts", label: "Accounts", pane: accountsPane,
+        blurb: "The accounts sessions can run on. Each keeps its own sign-in, and they share your conversations and settings." }
+      : { id: "accounts", label: "Accounts", blurb: "The accounts sessions can run on.", rows: [settingRow({
+        id: "accounts", label: "Agent accounts", help: "Which account sessions run on, and how much of each account's limits is used.",
+        off: { why: "Accounts are turned off in this board's config.", fix: SETTINGS_FIX.accounts } })] },
     { id: "appearance", label: "Appearance", blurb: "How the board looks in this window and every other.",
       rows: appearanceRows(now) },
     { id: "shortcuts", label: "Shortcuts",
-      blurb: "Every key the board answers to. The ones the terminal or the system need are fixed." },
+      blurb: "Every key the board answers to. The ones the terminal or the system need are fixed.", pane: shortcutsPane },
   ];
 }
 
@@ -307,11 +301,18 @@ function renderSettings() {
     + `<div class="navfoot">Kept in the board's own settings. Your <code class="cfg">.pullman.toml</code> is never `
     + `rewritten: it only gives the values used while nothing is set here.</div>`;
   const pane = `<h1>${esc(current.label)}</h1><p class="blurb">${esc(current.blurb)}</p>`
-    + (current.rows ? `<div class="rows">${current.rows.join("")}</div>` : shortcutsPane());
+    + (current.rows ? `<div class="rows">${current.rows.join("")}</div>` : current.pane());
   if (nav + pane === SETTINGS_DRAWN) return;
   SETTINGS_DRAWN = nav + pane;
+  // A limit read meanwhile redraws the accounts, which must not lose a half-pasted code.
+  const typed = el("acct-code"), code = typed && typed.value, focused = typed && typed === document.activeElement;
+  el("settings-body").classList.toggle("wide", current.id === "accounts");
   el("settings-nav").innerHTML = nav;
   el("settings-pane").innerHTML = pane;
+  if (code || focused) {
+    const again = el("acct-code");
+    if (again) { again.value = code; if (focused) again.focus(); }
+  }
   tickAges();
 }
 
@@ -439,9 +440,6 @@ function settingsAction(act) {
     const { value, picks } = SETTINGS_FOLD;
     SETTINGS_FOLD = null;
     setBoardLanes(value, [...picks], true);
-  } else if (what === "accounts") {
-    closeSettings();
-    toggleAccounts(true);
   } else if (what === "reset") {
     const key = act.dataset.key, was = SETTINGS_INITIAL[key];
     if (key === "prompts") { if (was === "off") askPromptsOff(); else setPrompts("on"); }

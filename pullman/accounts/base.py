@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import contextlib
 import os
+import queue
 import signal
 import subprocess
+import threading
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -34,8 +37,55 @@ SESSION_ENV = (
 )
 
 
+# How long a sign-in in the browser may take, and how often it looks for a cancel or a code.
+SIGN_IN_SECONDS = 900.0
+SIGN_IN_POLL_SECONDS = 0.3
+
+
 class ProviderError(RuntimeError):
     """A provider's CLI could not be run, or did not answer in a shape Pullman knows."""
+
+
+class AlreadyAdded(ProviderError):
+    """The sign-in named an account that is in the list already."""
+
+
+class BrowserSignIn:
+    """A vendor's own sign-in that the operator finishes in the browser.
+
+    `url` is the vendor's page once it is known. With `takes_code`, that page can end in a code to
+    hand back through `paste`.
+    """
+
+    def __init__(self) -> None:
+        self.url = ""
+        self.takes_code = False
+        self._codes: queue.SimpleQueue[str] = queue.SimpleQueue()
+        self._cancelled = threading.Event()
+        self._deadline = time.monotonic() + SIGN_IN_SECONDS
+
+    def paste(self, code: str) -> None:
+        self._codes.put(code)
+
+    def cancel(self) -> None:
+        self._cancelled.set()
+
+    def cancelled(self) -> bool:
+        return self._cancelled.is_set()
+
+    def next_line(self, lines: JsonLines) -> str | None:
+        """Returns the CLI's next line, or None once it exited, and hands it any pasted code.
+
+        Raises `ProviderError` once the sign-in is cancelled or out of time.
+        """
+        while not self.cancelled():
+            if time.monotonic() > self._deadline:
+                raise ProviderError("nobody finished the sign-in in time")
+            with contextlib.suppress(queue.Empty):
+                lines.send(self._codes.get_nowait())
+            with contextlib.suppress(TimeoutError):
+                return lines.recv(time.monotonic() + SIGN_IN_POLL_SECONDS)
+        raise ProviderError("the sign-in was cancelled")
 
 
 @dataclass(frozen=True)
@@ -108,6 +158,13 @@ class Provider(ABC):
         """Returns the command that runs the vendor's own sign-in, filled in with `email`."""
 
     @abstractmethod
+    def sign_in(self, home: Path | None, email: str, browser: BrowserSignIn) -> None:
+        """Runs the vendor's own sign-in until the operator finished it in the browser.
+
+        Opens the vendor's page. Raises `ProviderError` when it did not finish.
+        """
+
+    @abstractmethod
     def sign_out_argv(self) -> list[str]:
         """Returns the command that drops a folder's login."""
 
@@ -178,7 +235,16 @@ def neutral_dir() -> Path:
 
 @contextlib.contextmanager
 def conversation(argv: list[str], env: dict[str, str]) -> Iterator[JsonLines]:
-    """Runs a CLI that talks JSON lines, for a few questions. Raises `OSError` when it cannot.
+    """Runs a CLI that talks JSON lines, for a few questions. Raises `OSError` when it cannot."""
+    with running(argv, env) as proc:
+        yield JsonLines(Pipe(proc))
+
+
+@contextlib.contextmanager
+def running(
+    argv: list[str], env: dict[str, str], stderr: int = subprocess.DEVNULL
+) -> Iterator[subprocess.Popen]:
+    """Runs a CLI that Pullman talks to through its stdin and stdout. Raises `OSError`.
 
     It is always killed with its whole process group, since an npm install runs the real
     binary as a child.
@@ -187,14 +253,14 @@ def conversation(argv: list[str], env: dict[str, str]) -> Iterator[JsonLines]:
         argv,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=stderr,
         bufsize=0,
         start_new_session=True,
         cwd=neutral_dir(),
         env=env,
     ) as proc:
         try:
-            yield JsonLines(Pipe(proc))
+            yield proc
         finally:
             with contextlib.suppress(OSError):
                 os.killpg(proc.pid, signal.SIGKILL)

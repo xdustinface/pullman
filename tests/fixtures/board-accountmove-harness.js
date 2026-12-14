@@ -42,11 +42,15 @@ const offer = { provider: "claude", in_use: "claude", why: "it used 93% of its w
 check("nothing to say draws nothing", accountWatchText(null, views) === null);
 let watch = accountWatchText({ offers: [offer], cut_off: {} }, views);
 check("an offer says which account, why, and what to use instead",
-  watch.lines[0] === "one@example.com: it used 93% of its weekly Fable limit." && watch.to[0].id === "claude-1"
-    && watch.to[0].name === "two@example.com", JSON.stringify(watch));
+  watch.lines[0] === "one@example.com used 93% of its weekly Fable limit." && watch.offers[0].to.id === "claude-1"
+    && watch.offers[0].to.name === "two@example.com", JSON.stringify(watch));
+check("and how much the other one has left, of the model that ran out too",
+  accountWatchText({ offers: [offer] }, [views[0], view("claude-1", "two@example.com", [limit("Weekly", 10), limit("Weekly, Fable", 30, "Fable")],
+    { state: "expiring", expires_at: new Date(2026, 9, 15, 12).getTime() / 1000 })]).offers[0].detail
+    === "two@example.com has 70% of Fable left, and its sign-in ends Thu 12:00.");
 watch = accountWatchText({ offers: [{ ...offer, account: null }], cut_off: {} }, views);
 check("with nobody to switch to it says so and offers nothing",
-  !watch.to.length && watch.lines[0].endsWith("No other account has room for Fable."), JSON.stringify(watch));
+  !watch.offers[0].to && watch.lines[0].endsWith("No other account has room for Fable."), JSON.stringify(watch));
 watch = accountWatchText({ offers: [], cut_off: { "rocket-pr-1": "moving: restarting now", "rocket-pr-2": "waiting to move" } }, views);
 check("the cut-off sessions are counted, with each one's move state",
   watch.cut === 2 && watch.lines.includes("2 sessions were cut off by the usage limit.")
@@ -57,13 +61,18 @@ check("the chip counts the cut-off sessions and marks itself",
   chip.includes(`<span class="met cut">1 cut off</span>`) && /class="acct-chip[^"]* out/.test(chip)
     && chip.includes("rocket-pr-1: waiting to move"), chip);
 check("and shows a model's own limit once it runs low", chip.includes("<em>wk</em>") && chip.includes("<em>Fable</em>"), chip);
-const panelHTML = accountPanel([{ id: "claude", label: "Claude", views }], 1000, false);
-check("the panel carries the offer as a button", /<button[^>]*data-to="claude-1"[^>]*>Switch to two@example.com/.test(panelHTML), panelHTML);
+check("the offer is a button beside the chip", /<button[^>]*acct-offer[^>]*data-to="claude-1".*Switch to two<\/button>/.test(chip), chip);
+ACCOUNT_SWITCH = { to: "claude-1", failed: null };
+check("and goes while a switch is under way", !accountChip(views, false).includes("acct-offer"));
+ACCOUNT_SWITCH = null;
+const panelHTML = accountPanel([{ id: "claude", label: "Claude", views }], 1000);
+check("the list says why, and leads to the accounts in Settings",
+  panelHTML.includes("one@example.com used 93%") && panelHTML.includes('data-act="manage"'), panelHTML);
 const both = [...views.map(v => ({ ...v, vendor: "Claude" })),
   { ...view("codex", "one@example.com", [limit("Weekly", 95)]), vendor: "Codex" }, { ...view("codex-1", "three@example.com", []), vendor: "Codex" }];
 watch = accountWatchText({ offers: [offer, { provider: "codex", in_use: "codex", why: "it used 95% of its weekly limit", model: null, account: "codex-1" }], cut_off: {} }, both);
 check("each provider gets its own offer, which says whose account it is about",
-  watch.lines[0].startsWith("Claude, one@example.com: ") && watch.lines[1].startsWith("Codex, one@example.com: ")
-    && watch.to.map(a => a.id).join() === "claude-1,codex-1", JSON.stringify(watch));
+  watch.lines[0].startsWith("Claude, one@example.com used ") && watch.lines[1].startsWith("Codex, one@example.com used ")
+    && watch.offers.map(o => o.to.id).join() === "claude-1,codex-1", JSON.stringify(watch));
 
 if (fails) process.exit(1);

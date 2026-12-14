@@ -11,6 +11,8 @@ The page loads these files as they are, with no build step. Each one is a file c
 
 The status icons in `web/js/refs.js` are paths from GitHub's [Octicons](https://github.com/primer/octicons), also MIT licensed. Their licence is in [`LICENSE-octicons.txt`](LICENSE-octicons.txt).
 
+The Claude and Codex marks in `web/js/accounts.js` are paths from [Lobe Icons](https://github.com/lobehub/lobe-icons) (`@lobehub/icons-static-svg` 1.107.0), also MIT licensed. Their licence is in [`LICENSE-lobe-icons.txt`](LICENSE-lobe-icons.txt). The marks are trademarks of Anthropic and OpenAI. The board shows them only to say whose account is meant, and neither company endorses it.
+
 Source: [github.com/xtermjs/xterm.js](https://github.com/xtermjs/xterm.js). The addon versions were identified by matching the files byte for byte against the npm releases. `addon-fit.js` is also identical in 0.9.0.
 
 The `.map` files the scripts name in their last line are not vendored, so a browser's developer tools report them missing. That is harmless.

@@ -12,10 +12,11 @@ from datetime import datetime
 from pathlib import Path
 
 from .. import agents
-from ..agent_driver import JsonLines, is_number
+from ..agent_driver import JsonLines, Pipe, is_number
 from ..providers import write_json
 from . import store
 from .base import (
+    BrowserSignIn,
     Limit,
     Login,
     Provider,
@@ -24,10 +25,13 @@ from .base import (
     conversation,
     link_shared,
     neutral_dir,
+    running,
 )
 
 STATUS_SECONDS = 30.0
 USAGE_SECONDS = 30.0
+# How long Claude may take to exit once its sign-in has closed its output.
+EXIT_SECONDS = 10.0
 
 # Entries of `~/.claude` that belong to one login or one running Claude. Everything else is
 # shared, so conversations, settings and memory are one set whichever account runs.
@@ -120,6 +124,26 @@ class ClaudeAccounts(Provider):
 
     def sign_in_argv(self, email: str = "") -> list[str]:
         return [*self.command(), "auth", "login", *(("--email", email) if email else ())]
+
+    def sign_in(self, home: Path | None, email: str, browser: BrowserSignIn) -> None:
+        # Claude opens the page itself. The address it prints is for a browser that cannot
+        # reach this machine, and ends in a code to paste back.
+        said = ""
+        try:
+            argv, env = self.sign_in_argv(email), self.env(home)
+            with running(argv, env, stderr=subprocess.STDOUT) as proc:
+                lines = JsonLines(Pipe(proc))
+                while (line := browser.next_line(lines)) is not None:
+                    # Claude's prompt for the code ends no line, so what it says next follows it.
+                    said = line.rpartition("> ")[2].strip()
+                    if said.startswith("https://"):
+                        browser.url, browser.takes_code = said, True
+                failed = proc.wait(timeout=EXIT_SECONDS) != 0
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ProviderError(f"Claude's sign-in could not run: {exc}") from exc
+        if failed:
+            why = said.partition("log in: ")[2]
+            raise ProviderError(why or "Claude's sign-in did not finish")
 
     def sign_out_argv(self) -> list[str]:
         return [*self.command(), "auth", "logout"]
