@@ -240,13 +240,16 @@ fetchWithin = async url => {
   closeInnermostView = () => { asked.push("closed a view"); };
   await hover(under);
   const keydown = { key: "Escape", target: null, preventDefault() {} };
-  const escape = () => document.listeners.keydown.forEach(fn => fn(keydown));
+  const escape = extra => document.listeners.keydown.forEach(fn => fn({ ...keydown, ...extra }));
   const redraw = () => { under.isConnected = false; under = mention(under.dataset.ref); };
   escape();
   check("Escape closes only the popup", [open(), asked.includes("closed a view")], [false, false]);
   redraw();
   await hover(under);
   check("a redraw under the resting pointer does not bring it back", open(), false);
+  escape({ isComposing: true });
+  escape({ keyCode: 229 });
+  check("an Escape that cancels an IME composition closes no view", asked.includes("closed a view"), false);
   escape();
   check("so the next Escape reaches the view", asked.includes("closed a view"), true);
   fire("mouseover", away);
