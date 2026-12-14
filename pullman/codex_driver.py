@@ -349,22 +349,22 @@ def _tokens(usage: dict | None) -> dict:
     }
 
 
-def limits_of(snapshot: dict, used: str, minutes: str, resets: str) -> dict:
-    """Returns a rate limit snapshot's windows by name, given the field names it uses.
+def _windows(snapshot: dict) -> dict:
+    """Returns a rate limit snapshot's windows by name.
 
-    Rollouts write snake_case fields and the app-server camelCase ones. Which slot holds which
-    window changed between Codex versions, so a window is named by its length, never its slot.
+    Which slot holds which window changed between Codex versions, so a window is named by its
+    length, never its slot.
     """
     found = {}
     for slot in ("primary", "secondary"):
         window = snapshot.get(slot)
-        if not isinstance(window, dict) or not is_number(window.get(used)):
+        if not isinstance(window, dict) or not is_number(window.get("usedPercent")):
             continue
-        name = LIMIT_WINDOWS.get(window.get(minutes))
+        name = LIMIT_WINDOWS.get(window.get("windowDurationMins"))
         if name:
-            at = window.get(resets)
+            at = window.get("resetsAt")
             found[name] = {
-                "used_percentage": float(window[used]),
+                "used_percentage": float(window["usedPercent"]),
                 "resets_at": at if is_number(at) else None,
             }
     return found
@@ -386,7 +386,7 @@ def _limits(snapshot: dict | None) -> dict | None:
     """
     if not isinstance(snapshot, dict) or snapshot.get("limitId") not in (None, "codex"):
         return None
-    windows = limits_of(snapshot, "usedPercent", "windowDurationMins", "resetsAt")
+    windows = _windows(snapshot)
     return {"plan": snapshot.get("planType"), **windows} if windows else None
 
 
