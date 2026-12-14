@@ -318,6 +318,22 @@ same((work.home / "new-folder").resolve(), (own / "new-folder").resolve(), "a la
 same(json.loads((work.home / ".claude.json").read_text())["oauthAccount"]["emailAddress"], "work@example.org", "its own login")
 same(claude.login(work.home).subscribed_at, 1769817600.0, "subscribed")
 same(json.loads((home / ".claude.json").read_text())["oauthAccount"]["emailAddress"], "own@example.org", "the own state")
+# Claude writes false and empty values for a project nobody answered about.
+unanswered = {"hasTrustDialogAccepted": False, "allowedTools": [], "mcpServers": {}}
+answered = {"hasTrustDialogAccepted": True, "allowedTools": ["Bash"], "mcpServers": {"its": {}}}
+before = {path: path.read_text() for path in (home / ".claude.json", work.home / ".claude.json")}
+def shared(own, held):
+    for path, entry in zip(before, (own, held)):
+        path.write_text(json.dumps({"mcpServers": entry["mcpServers"], "projects": {"/repo": entry}}))
+    accounts.prepare(work)
+    state = json.loads((work.home / ".claude.json").read_text())
+    return state["mcpServers"], state["projects"]["/repo"]
+same(shared(unanswered, answered), (answered["mcpServers"], answered), "answers given on the account")
+same(shared(answered, unanswered), (answered["mcpServers"], answered), "answers given on the own login")
+same(shared({**answered, "allowedTools": ["Read"], "mcpServers": {"own": {}}}, answered),
+    ({"own": {}, "its": {}}, {**answered, "allowedTools": ["Bash", "Read"], "mcpServers": {"own": {}, "its": {}}}), "both")
+for path, text in before.items():
+    path.write_text(text)
 (work.home / "settings.json").unlink()
 print("ok")'
 

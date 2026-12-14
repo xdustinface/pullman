@@ -215,7 +215,8 @@ def _state(home: Path | None) -> dict:
 def _share_state(home: Path) -> None:
     """Copies the operator's answers and MCP servers into `home`'s state. Never a login.
 
-    Skipped while a running Claude rewrites the file, since the next launch tries again.
+    Trust, tool permissions and MCP servers the account already holds are kept. Skipped while a
+    running Claude rewrites the file, since the next launch tries again.
     """
     own = _state(None)
     wanted = {key: own[key] for key in STATE_KEYS if key in own}
@@ -232,13 +233,32 @@ def _share_state(home: Path) -> None:
         if not held and _state_path(home).exists():
             return
         kept = held.get("projects") or {}
-        merged = {folder: {**kept.get(folder, {}), **entry} for folder, entry in projects.items()}
+        merged = {name: _filled(kept.get(name, {}), entry) for name, entry in projects.items()}
+        if "mcpServers" in wanted:
+            wanted["mcpServers"] = _combined(held.get("mcpServers"), wanted["mcpServers"])
         state = {**held, **wanted, "projects": {**kept, **merged}}
         if state != held:
             write_json(_state_path(home), state, pretty=True)
     finally:
         with contextlib.suppress(OSError):
             lock.rmdir()
+
+
+def _filled(held: dict, own: dict) -> dict:
+    """Returns the project entry `held` with the answers of `own` added to it."""
+    return {**held, **{key: _combined(held.get(key), value) for key, value in own.items()}}
+
+
+def _combined(held: object, own: object) -> object:
+    """Returns the answer `held` with what only `own` has added, or `own` when `held` is unset.
+
+    Claude writes false or an empty value for what was never answered.
+    """
+    if isinstance(held, dict) and isinstance(own, dict):
+        return {**own, **held}
+    if isinstance(held, list) and isinstance(own, list):
+        return [*held, *(entry for entry in own if entry not in held)]
+    return held or own
 
 
 def _take(lock: Path) -> bool:
