@@ -1056,7 +1056,9 @@ class Board:
             entry = self.cache.peek("finished-prs")
             # One back on the board was reopened, so what was held about it is out of date.
             held = {n: p for n, p in (entry and entry.value or {}).items() if n not in on_board}
-            ask = [n for n in wanted if (held.get(n) or {}).get("state") == "OPEN" or n not in held]
+            # An empty answer is asked again: lost access to the repo reads like a missing one.
+            final = ("MERGED", "CLOSED")
+            ask = [n for n in wanted if (held.get(n) or {}).get("state") not in final]
             return {**held, **self.github.pulls(sorted(ask, key=int))} if ask else held
 
         entry = self.cache.get(

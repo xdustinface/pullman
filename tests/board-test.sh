@@ -4634,6 +4634,19 @@ board._sessions_live = lambda: [sessions.Session(name="s10", pr="10", kind="revi
 if [p.number for p in board._session_held_pulls([], blocking=True)] != [10]:
     bad.append("a blocking snapshot left out a merged pull it had not read yet")
 
+# A work card's finished pulls: a merged one is asked about once, a hidden one until it answers.
+answers = {"20": {}, "21": {"number": 21, "state": "MERGED"}}
+asked = []
+board.github.pulls = lambda numbers: asked.append(numbers) or {n: answers[n] for n in numbers}
+for want in (["21"], ["20", "21"]):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and sorted(board.finished_prs({"20", "21"}, set())) != want:
+        time.sleep(0.05)
+    answers["20"] = {"number": 20, "state": "MERGED"}
+    board.cache.expire("finished-prs")
+if asked != [["20", "21"], ["20"]]:
+    bad.append(f"the finished pulls were asked for as {asked}")
+
 board.close()
 if bad:
     sys.exit("; ".join(bad))
