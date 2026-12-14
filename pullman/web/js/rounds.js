@@ -72,8 +72,11 @@ const threadReplies = t => t.comments.slice(1);
 const foldChev = open => `<span class="chev${open ? " open" : ""}">›</span>`;
 
 function roundLine(round, open) {
-  const review = round.reviews[round.reviews.length - 1];
-  const state = review.state === "DISMISSED" && review.was || review.state;
+  const verdict = r => (r.state === "DISMISSED" && r.was) || r.state;
+  // An approval or change request stands over a later comment.
+  const review = [...round.reviews].reverse().find(r => ["APPROVED", "CHANGES_REQUESTED"].includes(verdict(r)))
+    || round.reviews[round.reviews.length - 1];
+  const state = verdict(review);
   const threads = round.items.filter(e => e.kind === "thread" && e.comments.length);
   const left = threads.filter(t => !t.resolved).length;
   const replies = threads.flatMap(threadReplies).filter(c => !c.bot).length;
