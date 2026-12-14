@@ -231,6 +231,16 @@ assert checks["claude"]["detail"].startswith("permission mode acceptEdits"), che
 assert report["permission_mode"] == "acceptEdits", report["permission_mode"]
 ' && pass "--json reports the missing command as broken, the rest as on or off, and names keys that do nothing any more" ||
     fail "doctor --json: $out"
+sed -i.bak 's/^switch_at = 90$/switch_at = 90\
+enabled = false/' "$CFG"
+out="$(cd "$REPO" && pullman doctor --json 2>&1)"
+printf '%s' "$out" | python3 -c '
+import json, sys
+checks = {c["name"]: c for c in json.load(sys.stdin)["checks"]}
+assert checks["accounts"] == {"name": "accounts", "state": "off",
+    "detail": "unused keys under [accounts]: command, switch_at"}, checks["accounts"]
+' && pass "also with the accounts turned off" || fail "doctor with accounts off"
+mv "$CFG.bak" "$CFG"
 
 OVERLAY="$HOME/.config/pullman/rocket.toml"
 printf '[claude]\npermission_mode = "plan"\n' >"$OVERLAY"

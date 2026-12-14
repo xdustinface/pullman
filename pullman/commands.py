@@ -485,7 +485,8 @@ def doctor(args: argparse.Namespace) -> int:
             detail = details.get(name, "")
             checks.append(check(name, problems.get(name), detail))
         else:
-            checks.append({"name": name, "state": "off", "detail": "not configured"})
+            detail = details.get(name) or "not configured"
+            checks.append({"name": name, "state": "off", "detail": detail})
     ok = all(c["state"] != "broken" for c in checks)
     state_dir = state_dir_of(cfg, args.state_dir)
 
