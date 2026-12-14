@@ -31,7 +31,7 @@ function stageBar(t) {
   if (!at) return "";
   const steps = [1, 2, 3, 4].map(i =>
     `<i class="${i < at || stage === "merged" ? "on" : i === at ? "at" : ""}"></i>`).join("");
-  const waits = (WORK_WAITS[t.id] || {}).plan;
+  const waits = stage === "plan" && (WORK_WAITS[t.id] || {}).plan;
   return `<div class="stg s-${stage}${waits ? " waits" : ""}" title="Plan, build, review, merge">`
     + `<span class="sb" aria-hidden="true">${steps}</span><span>${waits ? "Planning, waits for you" : word}</span></div>`;
 }

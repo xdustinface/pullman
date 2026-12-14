@@ -1499,6 +1499,10 @@ todoAction("workprs", "6f708192a3b4");
 console.log("again", prs("6f708192a3b4"));
 WORK_CARDS["2b3c4d5e6f70"] = { stage: "review", branch: "", prs: [{ number: 407, title: "feat(x)!: <b>", state: "open" },
   { number: 9, title: "t", state: "merged" }] };
+WORK_WAITS["2b3c4d5e6f70"] = { plan: true };
+renderMergeQueue();
+console.log("review", /class="stg s-review"[^]*?<\/span><span>In review</.test(row("2b3c4d5e6f70")));
+delete WORK_WAITS["2b3c4d5e6f70"];
 renderMergeQueue();
 console.log("lines", prs("2b3c4d5e6f70"), /class="pt">&lt;b&gt;</.test(row("2b3c4d5e6f70")), /class="pw /.test(row("2b3c4d5e6f70")));
 WORK_CARDS = {};
@@ -1537,6 +1541,7 @@ JS
 	expect "unfolded 366,362,355 true" "which opens into a line each, linking to GitHub"
 	expect "again none" "and folds again"
 	expect "lines 407,9 true true" "an open one has a line with its state, and a single finished one is named rather than counted"
+	expect "review true" "a plan waiting beside an open pull request leaves the stage in review"
 	expect "older false" "a board server without the stages draws the cards without them"
 	expect "alone false true true" "without the Needs you column a work card keeps its own ask rather than pointing at nothing"
 	expect "land true true false false" "a pull request ready to merge joins Needs you after the blocked asks, and still counts as landable"
