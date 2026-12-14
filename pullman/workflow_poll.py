@@ -308,7 +308,12 @@ def work_waits(cards: list[dict], worktrees: list[dict], by_pr: dict[str, dict])
     out: dict[str, dict] = {}
     for card in cards:
         tid = str(card.get("id") or "")
-        if card.get("session") and work_stage.awaits_approval(work_stage.stamped(tid)):
+        stamp = work_stage.stamped(tid)
+        if (
+            card.get("session")
+            and stamp.get("branch") not in taken
+            and work_stage.awaits_approval(stamp)
+        ):
             out[tid] = {"plan": True}
             continue
         branch = labels.work_branch(card)

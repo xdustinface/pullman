@@ -4061,6 +4061,9 @@ def says(**fields):
 says(phase="awaiting-approval")
 if waits(cards, [], {}) != {work.pr: {"plan": True}}:
     raise SystemExit("a plan stamped before there is a worktree must reach the card")
+says(phase="awaiting-approval", branch="feat/plan")
+if waits(cards, [], {}) != {work.pr: {"plan": True}} or waits(cards, [], {"9": {"number": 9, "branch": "feat/plan"}}):
+    raise SystemExit("a stamped plan must wait until its branch has an open pull request, and no longer")
 for over in ({"owner_pid": 2 ** 22 + 1}, {"stop": "needs-input"}):
     says(phase="awaiting-approval", **over)
     if waits(cards, [], {}):
