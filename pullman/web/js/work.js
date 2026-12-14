@@ -295,6 +295,7 @@ async function placeWork(id, category) {
 
 /* Asks the board to have Claude `suggest` categories or `file` the unsorted cards. Null when it failed. */
 async function askCategories(action) {
+  if (FIXTURE) { toast("Fixture, so nothing ran."); return null; }
   try {
     const res = await fetch("/api/categories", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action }) });
@@ -319,7 +320,7 @@ async function suggestCategories() {
   // The user may have added some of their own while Claude was reading.
   const taken = new Set(workCategories().map(c => c.name.toLowerCase()));
   const fresh = body.categories.filter(c => !taken.has(c.name.toLowerCase()));
-  await keepCategories([...workCategories(), ...fresh], `${fresh.length} categories added`);
+  if (fresh.length) await keepCategories([...workCategories(), ...fresh], fresh.length === 1 ? "One category added" : `${fresh.length} categories added`);
   fileUnsorted();
 }
 

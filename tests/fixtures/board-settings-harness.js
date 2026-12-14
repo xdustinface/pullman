@@ -120,9 +120,12 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   rebind("ask", "ctrl+r");
   check("a terminal key unfolds why", SETTINGS_FOLD && SETTINGS_FOLD.conflict.kind === "terminal"
     && pane().includes("goes to the terminal"), SETTINGS_FOLD);
-  el("compose").hidden = false;
-  check("Escape leaves the fold to a sheet open over Settings", !settingsEscape() && SETTINGS_FOLD, null);
-  el("compose").hidden = true;
+  check("Escape leaves the fold to a sheet open over Settings", ["compose", "catdim", "issuedlg"].every(id => {
+    el(id).hidden = false;
+    const left = !settingsEscape() && SETTINGS_FOLD;
+    el(id).hidden = true;
+    return left;
+  }), null);
   check("Escape folds it away before it closes Settings", settingsEscape() && !SETTINGS_FOLD && !el("settings").hidden, null);
   closeInnermostView(true);
   check("Escape then closes Settings", el("settings").hidden, null);
