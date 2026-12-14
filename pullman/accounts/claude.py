@@ -27,6 +27,8 @@ PLANS = {
 API_BILLING = "API billing"
 # The windows that hold for every model, by the name Claude gives them.
 WINDOWS = {"five_hour": "5 hours", "seven_day": "Weekly"}
+# The weekly windows of one model that have a field of their own, beside the `model_scoped` list.
+MODEL_WINDOWS = {"seven_day_opus": "Opus", "seven_day_sonnet": "Sonnet"}
 
 # Asks for the usage alone: no settings, so no hooks, and no tools, MCP servers or transcript.
 USAGE_FLAGS = (
@@ -166,8 +168,12 @@ def usage_of(answer: dict, now: float) -> Usage:
     scoped = rates.get("model_scoped")
     for window in scoped if isinstance(scoped, list) else ():
         model = _text(window.get("display_name")) if isinstance(window, dict) else ""
-        limit = model and _limit(f"seven_day:{model.lower()}", f"Weekly, {model}", window, model)
+        limit = model and _model_limit(model, window)
         if limit:
+            found.append(limit)
+    for name, model in MODEL_WINDOWS.items():
+        limit = _model_limit(model, rates.get(name))
+        if limit and limit.id not in [known.id for known in found]:
             found.append(limit)
     if not found:
         raise ProviderError("Claude answered without any limits")
@@ -178,6 +184,10 @@ def _limit(name: str, label: str, window: object, model: str | None = None) -> L
     if not isinstance(window, dict) or not is_number(window.get("utilization")):
         return None
     return Limit(name, label, float(window["utilization"]), _epoch(window.get("resets_at")), model)
+
+
+def _model_limit(model: str, window: object) -> Limit | None:
+    return _limit(f"seven_day:{model.lower()}", f"Weekly, {model}", window, model)
 
 
 def _text(value: object) -> str:

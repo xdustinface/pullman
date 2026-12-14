@@ -97,8 +97,10 @@ export PATH="$HOME/bin:$PATH"
 USAGE='{"rate_limits": {
   "five_hour": null,
   "seven_day": {"utilization": 13, "resets_at": "2030-01-01T00:00:00+00:00"},
-  "seven_day_opus": null,
-  "model_scoped": [{"display_name": "Fable", "utilization": 91.5, "resets_at": null}, {"display_name": "Odd"}, 7]}}'
+  "seven_day_opus": {"utilization": 40, "resets_at": null},
+  "seven_day_sonnet": {"utilization": 5, "resets_at": null},
+  "model_scoped": [{"display_name": "Fable", "utilization": 91.5, "resets_at": null},
+    {"display_name": "Sonnet", "utilization": 6, "resets_at": null}, {"display_name": "Odd"}, 7]}}'
 printf '%s' "$USAGE" >"$HOME/.claude/usage.json"
 printf 'own@example.org' >"$HOME/.claude/login"
 printf 'own@example.org' >"$HOME/.codex/login"
@@ -152,7 +154,8 @@ probe "Claude's weekly limit and each model's own one are read, and a field that
 os.environ["CLAUDE_CODE_SESSION_ID"] = "the-session-the-board-runs-in"
 usage = claude.usage(None)
 same(rows(usage.limits), [("seven_day", "Weekly", 13.0, 1893456000.0, None),
-    ("seven_day:fable", "Weekly, Fable", 91.5, None, "Fable")], "limits")
+    ("seven_day:fable", "Weekly, Fable", 91.5, None, "Fable"),
+    ("seven_day:sonnet", "Weekly, Sonnet", 6.0, None, "Sonnet"), ("seven_day:opus", "Weekly, Opus", 40.0, None, "Opus")], "limits")
 login = claude.login(None)
 same((login.signed_in, login.email, login.plan, login.expires_at), (True, "own@example.org", "Max 20x", 1893542400.0), "login")
 if "the-session" in (home / "heard").read_text():
