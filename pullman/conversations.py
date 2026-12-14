@@ -394,7 +394,7 @@ _MIN_MATCH_WORDS = 6
 def _comparable(line: str) -> str:
     """Reduces a line to its words, without markup the drawn side lacks, for matching."""
     line = _MD_LINK.sub(r"\1", _OSC.sub("", _ANSI.sub("", line))).lstrip()
-    heading = _MD_HEADING.match(line)
+    heading = MD_HEADING.match(line)
     if heading:
         line = heading.group(2)
     line = _MD_BULLET.sub("", line)
@@ -403,7 +403,7 @@ def _comparable(line: str) -> str:
 
 # Deliberately minimal: anything cleverer risks mangling prose that was never markup.
 _MD_FENCE = re.compile(r"^\s*```")
-_MD_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
+MD_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 _MD_RULE = re.compile(r"^\s*([-*_])(?:\s*\1){2,}\s*$")
 _MD_BULLET = re.compile(r"^([-*+] |\d+\. )")
 _MD_TABLE = re.compile(r"^\s*\|.*\|\s*$")
@@ -486,7 +486,7 @@ def render_markdown(text: str, width: int) -> str:
         if _MD_RULE.match(line):
             out.append(f"{_FG_QUIET}{'─' * min(width, 60)}{_FG_OFF}")
             continue
-        heading = _MD_HEADING.match(line)
+        heading = MD_HEADING.match(line)
         if heading:
             drawn = f"{_BOLD}{_FG_HEADING}{_inline_markup(heading.group(2))}{_FG_OFF}{_BOLD_OFF}"
             out.extend(_wrap(drawn, width))

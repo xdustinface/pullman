@@ -65,6 +65,8 @@ def _last_reply(cid: str, path: Path) -> tuple[str, int | None]:
 
 def headline(reply: str) -> str:
     """Returns the first paragraph of a reply on one line, without a heading above it."""
-    paragraphs = [" ".join(p.split()) for p in reply.split("\n\n") if p.strip()]
-    said = next((p for p in paragraphs if not p.startswith("#")), "")
+    body = "\n".join(
+        "" if conversations.MD_HEADING.match(line) else line for line in reply.split("\n")
+    )
+    said = next((" ".join(p.split()) for p in body.split("\n\n") if p.strip()), "")
     return said if len(said) <= SAID_MAX else said[:SAID_MAX].rstrip() + "…"

@@ -4245,6 +4245,9 @@ expect(mine["at"] % 60 == 0 and mine["at"] > 0, True, "when it was last used, to
 expect({k: facts[lead][k] for k in ("said", "turns", "files")}, {"said": "Hi from Codex.", "turns": 1, "files": 2},
        "the facts of a Codex session")
 expect((facts[lost], "unstarted" in facts), ({"gone": True}, False), "a lost conversation and a card with none")
+for reply, want in [("#415 is open.\n\nMerge it?", "#415 is open."), ("## Done\nThe export works.", "The export works."),
+                    ("It works.\n## Next\nMore.", "It works."), ("## Done", "")]:
+    expect(work_facts.headline(reply), want, f"the headline of {reply!r}")
 path = workflow.directory() / opened_prs.STATE_FILE
 held = json.loads(path.read_text())
 for card_held in held.values():
