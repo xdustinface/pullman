@@ -399,6 +399,7 @@ class IssueProvider:
         hit = self._issues.get(number)
         if hit is not None and now - hit[0] < CONVERSATION_TTL_SECONDS:
             return hit[1]
+        writes = self._writes
         page = f"https://github.com/{self.repo}/issues/{number}"
         try:
             node = self._ask(ISSUE_QUERY, number=int(number))["issue"]
@@ -415,7 +416,10 @@ class IssueProvider:
             }
         except ANSWER_ERRORS:
             return None
-        self._issues[number] = (now, out)
+        # A read that began before a write may not hold it.
+        with self._lock:
+            if writes == self._writes:
+                self._issues[number] = (now, out)
         return out
 
     # -- writes --------------------------------------------------------------

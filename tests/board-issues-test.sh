@@ -221,6 +221,18 @@ p.comment("1", "Said")
 check("a comment is posted with its text", "addComment" in calls[-1] and '"body": "Said"' in calls[-1], calls[-1])
 
 
+def written_meanwhile(argv, timeout=None, stdin=None):
+    answer = fake(argv, timeout, stdin)
+    if "timelineItems" in stdin:
+        p.comment("1", "Meanwhile")
+    return answer
+
+
+gh.run = written_meanwhile
+check("an issue read while a write landed is not kept", p.issue("1") is not None and "1" not in p._issues)
+gh.run = fake
+
+
 def refused(write):
     try:
         write()
