@@ -39,15 +39,15 @@ function setUp({ folded = {}, hosts = [], todos = [RUN, SAVED] } = {}) {
 
 // --- the fold itself -------------------------------------------------------
 check("a run resolved to a drawn card folds out of the work panel", () => {
-  setUp({ folded: { [RUN.id]: "7" }, hosts: [7] });
-  eq(foldsIntoCard(RUN.id), true, "the run folds");
+  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
+  eq(foldsIntoCard(RUN), true, "the run folds");
   const html = panelHtml();
   eq(html.includes(RUN.title), false, "the work panel still drew the folded card");
   eq(html.includes(SAVED.prompt), true, "the panel dropped a card that never folded");
 });
 
 check("and the panel says why it is empty rather than calling live work absent", () => {
-  setUp({ folded: { [RUN.id]: "7" }, hosts: [7], todos: [RUN] });
+  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7], todos: [RUN] });
   const html = panelHtml();
   eq(html.includes("No work in flight"), false, "a running work session was reported as no work at all");
   eq(html.includes("shown on the pull request"), true, "the empty panel never says where the work went");
@@ -56,31 +56,31 @@ check("and the panel says why it is empty rather than calling live work absent",
 // --- and every way it must come back ---------------------------------------
 check("a run the server could not attribute keeps its own card", () => {
   setUp({ folded: {}, hosts: [7] });
-  eq(foldsIntoCard(RUN.id), false, "an unattributed run folded anyway");
+  eq(foldsIntoCard(RUN), false, "an unattributed run folded anyway");
   eq(panelHtml().includes(RUN.title), true, "an unattributed run lost its card");
 });
 
 check("a pull request whose card was not drawn does not swallow the card", () => {
-  setUp({ folded: { [RUN.id]: "7" }, hosts: [] });
-  eq(foldsIntoCard(RUN.id), false, "the run folded into a card nobody drew");
+  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [] });
+  eq(foldsIntoCard(RUN), false, "the run folded into a card nobody drew");
   eq(panelHtml().includes(RUN.title), true, "the run lost its card to a card that is not on screen");
 });
 
 check("attribution to one pull request never folds into another", () => {
-  setUp({ folded: { [RUN.id]: "7" }, hosts: [8] });
-  eq(foldsIntoCard(RUN.id), false, "the run folded against the wrong number");
+  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [8] });
+  eq(foldsIntoCard(RUN), false, "the run folded against the wrong number");
 });
 
 check("a run whose session has ended folds and keeps saying so", () => {
   const ended = { ...RUN, running: false };
-  setUp({ folded: { [ended.id]: "7" }, hosts: [7], todos: [ended] });
-  eq(foldsIntoCard(ended.id), true, "an ended run stopped folding");
+  setUp({ folded: { [ended.id]: ["7"] }, hosts: [7], todos: [ended] });
+  eq(foldsIntoCard(ended), true, "an ended run stopped folding");
   eq(foldedState(ended).word.includes("ended"), true, "an ended session is not named as ended");
 });
 
 // --- the row the pull request's card carries -------------------------------
 check("the folded row carries the run's name, its state, a way in and a delete", () => {
-  setUp({ folded: { [RUN.id]: "7" }, hosts: [7] });
+  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
   const row = foldedRows(7);
   eq(row.includes(RUN.title), true, "the row does not name the run");
   eq(row.includes("session running"), true, "the row does not say the run is running");
@@ -90,17 +90,17 @@ check("the folded row carries the run's name, its state, a way in and a delete",
 });
 
 check("a card carrying nothing draws no row at all", () => {
-  setUp({ folded: { [RUN.id]: "7" }, hosts: [7] });
+  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
   eq(foldedRows(8), "", "a pull request drew a row for somebody else's run");
   setUp({ folded: {}, hosts: [7] });
   eq(foldedRows(7), "", "a pull request drew a row for an unattributed run");
-  setUp({ folded: { [RUN.id]: "7" }, hosts: [7] });
+  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
   ENDING_WORK.set(RUN.id, null);
   eq(foldedRows(7), "", "a session being deleted kept its row");
 });
 
 check("a merged card carries its folded run, and only its own", () => {
-  setUp({ folded: { [RUN.id]: "7" }, hosts: [7, 8] });
+  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7, 8] });
   const card = n => prCard({ number: n, state: "MERGED", title: "merged pull" });
   eq(card(7).includes(`data-id="${RUN.id}"`), true, "the merged card hid the run folded into it");
   eq(card(8).includes("foldwork"), false, "a merged card drew a run that is not its own");
@@ -110,11 +110,40 @@ check("a merged card carries its folded run, and only its own", () => {
 });
 
 check("the row reports its own wait only where the card is not already reporting it", () => {
-  setUp({ folded: { [RUN.id]: "7" }, hosts: [7] });
+  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
   WORK_ATTENTION = { [RUN.id]: 50 };
   eq(foldedRows(7).includes("chip idle"), true, "an idle session was silent on the card");
   WFLOW = { 7: { attention: 50 } };
   eq(foldedRows(7).includes("chip idle"), false, "the same wait was reported twice on one card");
+});
+
+// --- a run that opened several pull requests --------------------------------
+check("a run with several pull requests has its row on each, and folds while one is drawn", () => {
+  setUp({ folded: { [RUN.id]: ["7", "8"] }, hosts: [8] });
+  eq(foldedRows(7).includes(RUN.title) && foldedRows(8).includes(RUN.title), true, "a pull request lost its row");
+  eq(foldsIntoCard(RUN), true, "the run stayed in Work although its second pull request is drawn");
+});
+
+check("a pinned run stays in Work and keeps its row on the pull request", () => {
+  const pinned = { ...RUN, pinned: true };
+  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7], todos: [pinned] });
+  eq(panelHtml().includes(RUN.title), true, "the pinned run left Work");
+  eq(foldedRows(7).includes(RUN.title), true, "the pinned run lost its row");
+});
+
+check("a question is asked on the open pull request, and by the run itself once that merged", () => {
+  for (const [state, asked] of [["OPEN", false], ["MERGED", true]]) {
+    setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
+    STATE.pulls = [{ number: 7, state }];
+    WORK_CHOOSING = new Set([RUN.id]);
+    eq(!!workNeed(RUN), asked, `with #7 ${state}, the run asking itself`);
+  }
+  WORK_CHOOSING = new Set();
+});
+
+check("a link from a board server older than the page still folds the run", () => {
+  setUp({ folded: { [RUN.id]: "7" }, hosts: [7] });
+  eq(foldsIntoCard(RUN), true, "a single number was not read");
 });
 
 // --- what an unattributed run's own worktree waits on ----------------------

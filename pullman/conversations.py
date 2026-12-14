@@ -205,19 +205,23 @@ def _codex_context(tail: str) -> int | None:
     return None
 
 
+def transcript_files(cid: str | None) -> list[Path]:
+    """Returns this conversation's transcript and those of the Claude subagents it started."""
+    path = _transcript(cid)
+    if path is None:
+        return []
+    if agents.of_conversation(cid) == agents.CODEX:
+        return [path]
+    return [path, *(f for f in (path.parent / cid / "subagents").rglob("*") if f.is_file())]
+
+
 def last_written(cid: str | None) -> float | None:
     """Returns when this conversation, or any subagent it started, last wrote a transcript.
 
     A session that delegated to background agents sits silent while they work.
     """
-    path = _transcript(cid)
-    if path is None:
-        return None
-    files = [path]
-    if agents.of_conversation(cid) == agents.CLAUDE:
-        files += [f for f in (path.parent / cid / "subagents").rglob("*") if f.is_file()]
     stamps = []
-    for f in files:
+    for f in transcript_files(cid):
         with contextlib.suppress(OSError):
             stamps.append(f.stat().st_mtime)
     return max(stamps, default=None)

@@ -23,9 +23,8 @@ let WORK_ATTENTION = {};
 let WORK_WAITS = {};
 // Todo ids whose session waits on a choice: a menu, an approval or a question.
 let WORK_CHOOSING = new Set();
-/* Todo id -> the pull request its work session opened, where the server knows it. The
-   card folds into that pull request's card only while that card is on screen
-   (FOLD_HOSTS). */
+/* Todo id -> the pull requests its work session opened, the one it works on first. The
+   card folds into their cards only while one of them is on screen (FOLD_HOSTS). */
 let WORK_FOLDED = {};
 /* The pull requests whose cards are drawn in a visible column. A work card folds
    only into a visible host, so a running session is never hidden. */
@@ -501,11 +500,17 @@ function foldedState(t) {
     : { tone: "idle", word: "session ended — Open resumes it" };
 }
 
+/* The pull requests a work card's session opened, as strings. A board server older than the
+   page sends one number instead of a list. */
+function workPRs(id) {
+  return [].concat(WORK_FOLDED[id] || []).map(String);
+}
+
 /* The work cards the server links to this pull request, drawn on its card or not.
    One being deleted is left out. */
 function foldedTodos(number) {
   return ((STATE && STATE.todos) || []).filter(t =>
-    String(WORK_FOLDED[t.id] || "") === String(number) && !ENDING_WORK.has(t.id));
+    workPRs(t.id).includes(String(number)) && !ENDING_WORK.has(t.id));
 }
 
 /* The work cards folded into this pull request's card, as compact rows.
