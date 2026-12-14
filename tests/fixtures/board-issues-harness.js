@@ -218,6 +218,10 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   check("a milestone is set on each", posts.map(p => p[1].milestone).join() === "v2,v2" && issueByNumber(13).milestone === "v2");
   posts.length = 0; undoFn(); await drain();
   check("and Undo restores what each had", posts.map(p => p[1].milestone).join() === "," && issueByNumber(13).milestone === null, JSON.stringify(posts));
+  click("issue-menu", "setmilestone"); click("issue-pick", "v2"); await drain();
+  posts.length = 0; ISSUES.rows = []; undoFn(); await drain();
+  check("also once they left the list", posts.map(p => p[1].milestone).join() === ",", JSON.stringify(posts));
+  ISSUES.rows = ROWS.map(issueRow); pickIssues([11, 13], true);
   STATE.project.trunk = "main"; posts.length = 0; answer = () => ({ ok: true, session: "s9" });
   click("issue-act", "check"); await drain();
   check("a check starts a session that only reports, outside Work's issues", posts.length === 1 && posts[0][1].start && posts[0][1].plain

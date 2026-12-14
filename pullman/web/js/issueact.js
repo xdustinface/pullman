@@ -361,7 +361,8 @@ function pickIssueSet(menu, value, numbers) {
 /* Makes each change on GitHub and shows it at once. `undoable` offers to put things back. */
 async function editIssues(edits, undoable) {
   if (!edits.length) return;
-  const back = new Map(edits.map(e => [e, "label" in e ? { ...e, on: !e.on } : { ...e, milestone: issuesFor([e.number])[0].milestone || null }]));
+  // Only for a pick, since an issue can be in no loaded list by the time of an Undo.
+  const back = undoable && new Map(edits.map(e => [e, "label" in e ? { ...e, on: !e.on } : { ...e, milestone: issuesFor([e.number])[0].milestone || null }]));
   const { done, failed } = await issueEach(edits, "Changing", e => issueSend("/api/issue/edit", { ...e, number: String(e.number) }));
   for (const [e] of done) {
     const row = issueByNumber(e.number);
