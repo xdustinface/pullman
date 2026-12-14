@@ -18,7 +18,7 @@ from .providers import UnreadableState
 LABELS_DIR = Path.home() / ".claude" / "session-labels"
 
 # `pr=` may list several numbers, comma-separated, each with or without `#`.
-_PR_RE = re.compile(r"#?(\d{1,7})\b")
+_PR_RE = re.compile(r"(?<!\d)([1-9]\d{0,6})\b")
 # A label is a few short lines. Anything larger is something else left at that path.
 MAX_BYTES = 4096
 

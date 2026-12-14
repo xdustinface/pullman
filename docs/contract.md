@@ -72,7 +72,7 @@ The phases `pullman stamp` knows, with the stage each belongs to:
 | `review`, `fix`, `gate`, `verdict` | `converge` |
 | `pushing`, `done` | `publish` |
 
-A run may use another phase name. The board shows it as written. It reads one phase by name: `awaiting-approval`, which it lists as a plan waiting for approval.
+A run may use another phase name. The board shows it as written. From a run record it reads one phase by name: `awaiting-approval`, which it lists as a plan waiting for approval. A work card's stage also reads `planning`, `awaiting-approval`, `implementing` and `pushing` by name, from what `pullman stamp` told the card.
 
 ### Running, finished or dead
 
@@ -364,6 +364,7 @@ Writes the branch's [run record](#run-records) in a worktree. In a work session 
 pullman stamp --root <worktree> --phase <phase> [options]
 pullman stamp --root <worktree> --clear
 pullman stamp --phase <phase> [--pid <pid>] [--stop <reason>]
+pullman stamp --clear
 ```
 
 | Flag | Meaning |
@@ -379,7 +380,7 @@ pullman stamp --phase <phase> [--pid <pid>] [--stop <reason>]
 | `--areas` | The areas it reviews, comma-separated |
 | `--stop` | Why the run stopped. A stop marks the run finished |
 | `--result` | A JSON file holding the converge workflow's result, merged into the record |
-| `--clear` | Remove the branch's record instead |
+| `--clear` | Remove the branch's record and what the work card was told instead. Without `--root`, only the latter |
 
 Each stamp writes a whole new record. It always keeps `started_at`, `budget` and `gate_kind` from the previous one. While the run goes on (the previous record has no `stop` and the same `owner_pid`), it also keeps `cycle`, `review_scope`, `areas_reviewed`, `result_error` and every field a `--result` sets, unless this stamp sets them again. A `--result` replaces all the result fields at once.
 

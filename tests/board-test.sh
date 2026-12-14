@@ -3909,6 +3909,10 @@ if labels.pull_requests("conv-1") != ["379"]:
 (labels.LABELS_DIR / "conv-2").write_text("activity=pr\npr=\ntopic=x\nbranch=y\n")
 if labels.pull_requests("conv-2"):
     raise SystemExit("an unset pr field must name nothing, never the topic or branch")
+# GitHub numbers start at 1, and asking it for another one fails the whole request.
+(labels.LABELS_DIR / "conv-2").write_text("activity=pr\npr=#0, 007, #12, 13, 123456789\n")
+if labels.pull_requests("conv-2") != ["12", "13"]:
+    raise SystemExit(f"only numbers GitHub can have must count: {labels.pull_requests('conv-2')}")
 if labels.pull_requests("nothing-here"):
     raise SystemExit("a missing label must read as nothing said")
 # Another tool's bookkeeping: a path that escapes the directory is never read.
