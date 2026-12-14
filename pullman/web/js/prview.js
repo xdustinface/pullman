@@ -1137,6 +1137,7 @@ async function refreshConversation(number, pr, force = false) {
   entry.busy = false;
   entry.at = Date.now();
   keepAvatars(entry.data);
+  foldResolved(held && held.data, entry.data);
   if (String(PRVIEW) === number) {
     // A redraw drops the focus and any selected text, so one that changes nothing is skipped.
     const same = held && held.data && !held.error && !entry.error && convKey(held.data) === convKey(entry.data);

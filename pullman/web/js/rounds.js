@@ -154,6 +154,15 @@ const threadBar = () => `<div class="pvstep" id="pv-step" hidden><div><b>Open th
 
 const drawnThreads = conv => ((conv && conv.timeline) || []).filter(e => e.kind === "thread" && e.comments.length);
 
+/* Folds each thread that was resolved since `before` was read. One with a reply being written
+   stays unfolded, since folding would hide the reply box. */
+function foldResolved(before, conv) {
+  const open = new Set(drawnThreads(before).filter(t => !t.resolved).map(t => t.id));
+  for (const t of drawnThreads(conv)) {
+    if (t.resolved && open.has(t.id) && !REVIEW_REPLYING.has(t.id)) PR_CONV_OPEN.delete(t.id);
+  }
+}
+
 /* Says how many threads are open and which one the reader is at, and marks that one. */
 function drawThreadBar(conv) {
   const open = drawnThreads(conv).filter(t => !t.resolved);

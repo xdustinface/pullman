@@ -596,6 +596,22 @@ el("askdim").hidden = false; ignored.push(key("n")); el("askdim").hidden = true;
 console.log("ignored", ignored.join(), PR_THREAD_AT);
 draw([said(ann, "only")]);
 console.log("none open", el("pv-step").hidden, key("n"), PR_THREAD_AT);
+
+(async () => {
+  const answered = [...list, thread("typing", "B", false)];
+  draw(answered);
+  PR_CONV_OPEN.delete("open");
+  key("n");
+  for (const id of ["late", "typing"]) REVIEW_ACTIONS.reply({ dataset: { id } }, "7");
+  keepReviewDraft("reply:late", "thanks");
+  await postReply("7", "late");
+  const unfolded = () => ["open", "late", "typing"].filter(id => PR_CONV_OPEN.has(id)).join();
+  const before = unfolded();
+  FIXTURE_STATE = { pr_conversation: { 7: { ...PR_CONV.get("7").data,
+    timeline: answered.map(e => (e.kind === "thread" ? { ...e, resolved: true } : e)) } } };
+  await refreshConversation("7", null, true);
+  console.log("resolved on GitHub", before, "then", unfolded());
+})();
 JS
     }
     OUT=$(fold_rounds)
@@ -624,6 +640,7 @@ JS
     expect 'after resolving late "2 of 2"' "a step after resolving goes on from that thread's place"
     expect "ignored false,false,false,false,false,false null" "a key with a modifier, in a text box, on another tab or under a dialog is not one"
     expect "none open true true null" "without an open thread there is no bar and nowhere to step"
+    expect "resolved on GitHub open,late,typing then typing" "a thread stepped or replied to folds once a read finds it resolved, unless a reply to it is being written"
 
     # The stand-in DOM parses no HTML, so the texts, folds and boxes are stand-ins too.
     tick_tasks() {
