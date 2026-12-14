@@ -94,7 +94,7 @@ _PULLMAN_REAL_HOME="$(cd "${HOME:?}" && pwd -P)"
 while IFS= read -r _pullman_var; do
     case "$_pullman_var" in
     PULLMAN_TEST_STRICT) ;;
-    GIT_* | GH_* | GITHUB_TOKEN | CODEX_HOME | ZMX_* | PULLMAN_* | XDG_*) unset "$_pullman_var" ;;
+    GIT_* | GH_* | GITHUB_TOKEN | CODEX_HOME | CLAUDE_CONFIG_DIR | ANTHROPIC_* | ZMX_* | PULLMAN_* | XDG_*) unset "$_pullman_var" ;;
     # An Android SDK the machine names would win over the fake `adb` below.
     ANDROID_HOME | ANDROID_SDK_ROOT) unset "$_pullman_var" ;;
     esac

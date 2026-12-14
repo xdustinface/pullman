@@ -27,7 +27,7 @@ Everything is in the `pullman` package:
 
 - `cli.py` parses the command line, loads the config, claims the state directory and starts the server.
 - `config.py` reads and validates the TOML file into frozen dataclasses. `features.py` turns the config into the map of features that are on.
-- `accounts/` holds the agent accounts: one module per agent provider behind `accounts/base.py`, and the list every board shares in `accounts/store.py`. An account is a folder the provider's CLI signs in to. Pullman passes the folder on and never reads the login in it.
+- `accounts/` holds the agent accounts: one module per agent provider behind `accounts/base.py`, and the list every board shares in `accounts/store.py`. An account is a folder the provider's CLI signs in to. Pullman passes the folder on and never reads the login in it. Everything else in an added Claude folder links to `~/.claude`, so conversations and settings are one set. `accounts/checks.py` keeps every account's state fresh and `accounts/offer.py` decides when to offer another.
 - `providers/` holds one module per source: GitHub, worktrees, slots and leases pools, processes, app runs, accounts, the trunk-red record, the review list and command providers.
 - `snapshot.py` builds the snapshot from the providers and joins them: a pull request's verdict, its distance from trunk, its column.
 - `server.py` is the HTTP surface. `actions/` holds what a button does: start a session, run a gate, reorder the queue, switch an account.
@@ -92,7 +92,7 @@ Everything the board must not lose sits in one directory, `~/.local/state/pullma
 | `launch-prompts/` | The prompt each session was started with |
 | `drops/` | Files dropped or pasted into a session's terminal, removed again after a while |
 | `settings.json` | Settings changed on the page, such as permission prompts, the default model, the session view, the editor, the mode, the theme and the shortcuts |
-| `account-*.json` | Account switches in progress, with `[accounts]` |
+| `account-*.json` | Account switches in progress |
 | `zmx-size.json` | The terminal size the browser last reported |
 
 Settings live on the server, not in the browser, so the page, the app and every tab see one value.

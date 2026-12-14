@@ -405,16 +405,17 @@ The `--result` file is the workflow's result object. Every field is optional:
 
 ### `pullman accounts`
 
-Lists the agent accounts on this machine, which every board shares. It needs no board and no config.
+Lists the agent accounts on this machine, which every board shares, and picks the one sessions start on. It needs no board and no config.
 
 ```
 pullman accounts [--json]
 pullman accounts add claude|codex
+pullman accounts use <account>
 pullman accounts login <account>
 pullman accounts remove <account>
 ```
 
-`<account>` is the account's `id`, or its email when only one account has it. `add` and `login` run the provider's own sign-in in the terminal. The ids `claude` and `codex` are the logins your terminal uses in `~/.claude` and `~/.codex`, which `remove` refuses.
+`<account>` is the account's `id`, or its email when only one account has it. `add` and `login` run the provider's own sign-in in the terminal. `use` starts every later session on that account, and every running board moves its sessions over as each comes to rest. It takes Claude accounts only so far. The ids `claude` and `codex` are the logins your terminal uses in `~/.claude` and `~/.codex`, which `remove` refuses. It also refuses the account in use, and one a session still runs on, such as a session that has not moved over yet after a switch.
 
 `--json` prints `{"accounts": [...]}`. Each entry has:
 
@@ -423,13 +424,24 @@ pullman accounts remove <account>
 | `account` | `provider`, `id`, `email`, `plan` and `added_at` |
 | `state` | `ok`, `expiring` (the sign-in ends within 3 days), `signed_out` (also when the sign-in has ended), `no_plan` or `unknown` (the provider's CLI did not answer) |
 | `expires_at` | When the sign-in ends or ended, in epoch seconds, or null when the provider does not say |
+| `subscribed_at` | When the subscription began, in epoch seconds, or null when the provider does not say |
 | `usage` | `updated_at`, `limits`, `reset_credits` and `credits_expire_at`, or null when there are no numbers. Each limit has `id`, `label`, `used_percentage`, `resets_at` and `model`, which is null for a limit on every model |
 | `error` | Why something could not be read, or empty |
 
 | Exit | Meaning |
 |------|---------|
 | `0` | Done |
-| `1` | The sign-in did not finish, the account is already added or unknown, or the list could not be read |
+| `1` | The sign-in did not finish, the account is already added or unknown, `remove` refused it, or the list could not be read |
+
+### `pullman claude`
+
+Runs Claude Code on the account in use, with whatever arguments follow. Plain `claude` keeps using the login in `~/.claude`.
+
+```
+pullman claude [<claude arguments>...]
+```
+
+The exit status is Claude's own, or `1` when the account could not be used.
 
 ### `pullman request converge`
 
@@ -459,16 +471,6 @@ Otherwise it posts to [`/api/session`](#post-apisession) with `"attach": false` 
 ## Not used by the plugin yet
 
 These are part of version 1 too, but no plugin skill reads or writes them yet. They are how the board reads tools you configure.
-
-### The accounts tool
-
-`[accounts] command` names a tool that answers three subcommands:
-
-- `status --json` prints `{"active", "accounts", "switched_at", "switched_to"}`. Each account is an object with `name`, and optionally `active`, `logged_in`, `email`, `plan`, `plan_type`, `subscribed_at`, `probe_failed_at` and `limits`. `limits` holds `updated_at` (epoch seconds) and `five_hour` and `seven_day` windows, each `{"used_percentage", "resets_at"}`. `switched_at` (epoch seconds) and `switched_to` name the last switch by anyone, and are optional.
-- `use <name>` switches to that account, and prints a line saying so. With `--since <epoch>`, it must refuse when another switch landed after that time. The board allows up to 240 seconds.
-- `refresh` checks every account's limits. The board starts it detached and does not read its output.
-
-An account name is lowercase letters, digits and `. _ + @ -`, starting with a letter or digit. A non-zero exit is a failure.
 
 ### Build lanes
 

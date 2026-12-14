@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 
 from . import account_moves, sessions, workflow
-from .actions.accounts import conversation_file, move_command
+from .actions.accounts import conversation_file, move_conversation
 from .actions.pr_sessions import dismiss_sessions
 from .providers import UnreadableState
 
@@ -113,8 +113,8 @@ def _at_rest(
     if not ended and root is None:
         return False
     claude, busy_below = account_moves.claude_under(rows, root)
-    command = launched_in and move_command(sess, launched_in, repo_root, None)
-    transcript = command and conversation_file(sess, launched_in, repo_root)
+    found = launched_in and move_conversation(sess, launched_in, repo_root)
+    transcript = found and conversation_file(sess, launched_in, repo_root)
     term = server.terminals.get(name)
     since = waiting.get(name)
     verdict, _ = account_moves.decide(

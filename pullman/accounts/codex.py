@@ -120,12 +120,12 @@ class CodexAccounts(Provider):
     def sign_out_argv(self) -> list[str]:
         return [*self.command(), "logout"]
 
-    def env(self, home: Path | None) -> dict[str, str]:
-        env = super().env(home)
+    def own_home(self) -> str | None:
         # Codex refuses a `CODEX_HOME` that does not exist, but creates its default one.
-        if home is None and agents.CODEX_HOME.is_dir():
-            env[self.home_env] = str(agents.CODEX_HOME)
-        return env
+        return str(agents.CODEX_HOME) if agents.CODEX_HOME.is_dir() else super().own_home()
+
+    def prepare(self, home: Path) -> None:
+        """Does nothing yet, since no session starts on an added Codex account."""
 
     def login(self, home: Path | None) -> Login:
         with app_server(self.command(), self.env(home)) as server:

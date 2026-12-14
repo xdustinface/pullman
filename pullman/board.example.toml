@@ -421,34 +421,16 @@ check_noise_seconds = 5.0
 # services = ["XCBBuildService", "SWBBuildService"]
 
 # ---------------------------------------------------------------------------
-# Claude accounts: which one every session uses, and each one's limits.
+# Agent accounts: which one sessions start on, and each one's limits.
 # ---------------------------------------------------------------------------
-# With this section the header carries a chip naming the account every session
-# is on, and the chip opens a panel listing them all with their limits. Picking
-# one starts new sessions on it at once, and moves running ones over as each
-# comes to rest. `command` is an external
-# account tool that answers `status --json`, `use <name>` and `refresh`. Leave
-# the section out and the header draws no chip.
-#
-# When Codex is installed, the panel also shows its usage, read from Codex's
-# own files under `CODEX_HOME` (~/.codex by default). The refresh button asks
-# Codex for it live as well. Codex is not switched.
-#
-# A tool whose `status --json` also reports `switched_at` (epoch seconds) and
-# `switched_to`, the last switch by anyone, lets the board move its sessions
-# after a switch made in a terminal or by another board. One whose `use` takes
-# `--since <epoch>`, refusing when another switch landed after it, keeps two
-# boards sharing the tool from both switching at once.
-#
-# `switch_at` turns on automatic switching: once the account in use reaches this
-# share of its weekly limit, in percent, the board switches to the logged-in
-# account with the least weekly use, as long as that one is at least 20 points
-# below `switch_at`. A session cut off by a usage limit switches at once,
-# whatever the share. Leave it out and only you switch.
+# On without this section. The header carries a chip naming the Claude account
+# in use, and the chip opens a panel listing every account with its limits.
+# `pullman accounts add claude` adds one through Claude's own sign-in. Picking
+# one starts new sessions on it at once, on every board of this machine, and
+# moves running ones over as each comes to rest. The board offers another
+# account near a limit, and never switches by itself. `enabled = false` only
+# hides the accounts: sessions still start on the one in use.
 # [accounts]
-# command   = "~/bin/claude-accounts"
-# ttl       = 5
-# switch_at = 90
 
 # ---------------------------------------------------------------------------
 # A red trunk: the repo's claim record, and the session that fixes it.

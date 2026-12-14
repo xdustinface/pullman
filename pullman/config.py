@@ -355,16 +355,14 @@ class AppRunConfig:
 
 @dataclass(frozen=True)
 class AccountsConfig:
-    """The Claude accounts shown in the header, and the external tool that switches them.
+    """Whether the board shows the agent accounts of this machine, which every board shares.
 
-    `command` answers `status --json`, `use <name>` and `refresh`. All account logic lives in
-    that tool, not the board. `switch_at` is the active account's weekly use, in percent, at
-    which the board switches by itself. None leaves every switch to the operator.
+    `ignored` names the keys of an older board's table. They set up the external tool Pullman
+    used to switch accounts with, and do nothing.
     """
 
-    command: Path
-    ttl: float = 5.0
-    switch_at: float | None = None
+    enabled: bool = True
+    ignored: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -552,7 +550,7 @@ class BoardConfig:
     gate: GateConfig | None = None
     processes: ProcessConfig | None = None
     appruns: AppRunConfig | None = None
-    accounts: AccountsConfig | None = None
+    accounts: AccountsConfig = AccountsConfig()
     trunk_red: TrunkRedConfig | None = None
     coordinator: CoordinatorConfig | None = None
     providers: tuple[ExecProviderConfig, ...] = field(default_factory=tuple)
@@ -754,7 +752,7 @@ def _build(
     worktrees = _worktrees(on["worktrees"], source)
     processes = _processes(on["processes"])
     appruns = _appruns(on["appruns"], repo_root, name)
-    accounts = _accounts(on["accounts"], repo_root)
+    accounts = _accounts(table.get("accounts"), source)
     trunk_red = _trunk_red(on["trunk_red"], source)
     coordinator = _coordinator(on["coordinator"])
     review = _review(on["review"], github, source)
@@ -1320,32 +1318,19 @@ def _apprun_device(table: object, where: str) -> AppRunDevice:
     return AppRunDevice(id=device_id, name=name, virtual=virtual, devicectl=devicectl)
 
 
-# How far below `switch_at` an account's weekly use must be for an automatic switch to pick
-# it. Less, and the board would switch onto an account that soon needs switching away from.
-SWITCH_MARGIN = 20.0
+# Keys of `[accounts]` that set up the external account tool of older boards.
+OLD_ACCOUNT_KEYS = ("command", "switch_at", "ttl")
 
 
-def _accounts(table: object, repo_root: Path) -> AccountsConfig | None:
+def _accounts(table: object, source: Path | None) -> AccountsConfig:
+    """Returns `[accounts]`, which is on unless it says `enabled = false`."""
     if table is None:
-        return None
+        return AccountsConfig()
     if not isinstance(table, dict):
         raise ConfigError("[accounts] must be a table")
-    command = table.get("command")
-    if not isinstance(command, str) or not command:
-        raise ConfigError("[accounts] needs command, the account tool")
-    switch_at = table.get("switch_at")
-    if switch_at is not None and (
-        isinstance(switch_at, bool)
-        or not isinstance(switch_at, int | float)
-        or not SWITCH_MARGIN < switch_at <= 100
-    ):
-        raise ConfigError(
-            f"[accounts] switch_at must be a percentage above {SWITCH_MARGIN:.0f} and at most 100"
-        )
     return AccountsConfig(
-        command=_resolve(command, repo_root),
-        ttl=float(table.get("ttl", 5.0)),
-        switch_at=None if switch_at is None else float(switch_at),
+        enabled=_switched(table, "accounts", source) is not None,
+        ignored=tuple(key for key in OLD_ACCOUNT_KEYS if key in table),
     )
 
 

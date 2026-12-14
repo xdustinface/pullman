@@ -2952,34 +2952,6 @@ grep -A 2 -F '.prbranch .prsha' "$PAGE_SRC" | contains -F 'flex: none' \
     && pass "and a long branch name truncates before the commit does" \
     || fail "the commit on the card can be truncated by a long branch name"
 
-section "accounts that need a login share one row"
-
-if ! command -v node >/dev/null 2>&1; then
-    skip "node is not installed, so the page's JS cannot be driven"
-else
-    OUT=$(page_js - 2>&1 <<'JS'
-const two = accountLoginRow([{ name: "five", kind: "dead" }, { name: "one", kind: "nologin" }]);
-const one = accountLoginRow([{ name: "four", kind: "nologin" }]);
-const checks = [
-  [accountLoginRow([]) === "", "no row when every account is logged in"],
-  [two.split("arow").length === 2, "two accounts share one row"],
-  [two.includes("Not logged in"), "the row says why"],
-  [two.includes("<code>claude-account five</code> or <code>claude-account one</code>"), "the row gives each login command"],
-  [two.includes('data-act="refresh"') && !two.includes("data-to"), "the row checks again and is never a switch target"],
-  [one.includes("Run <code>claude-account four</code> in a terminal"), "a single account reads as one command"],
-];
-const bad = checks.filter(([ok]) => !ok).map(([, what]) => what);
-console.log(bad.length ? bad.join("; ") + " | " + two : "ok");
-JS
-)
-    [ "$OUT" = "ok" ] \
-        && pass "idle accounts with no working login collapse into one row with each login command" \
-        || fail "account login row: $OUT"
-fi
-grep -qF 'vs.filter(v => !v.active && (v.kind === "nologin" || v.kind === "dead"))' "$PAGE_SRC" \
-    && pass "and the account in use always keeps its own row" \
-    || fail "the collapsed login row no longer leaves the account in use out"
-
 section "text boxes undo and edit as in any Mac app"
 
 # A text box in a web view undoes only when a menu item sends it `undo:`.
@@ -4883,174 +4855,40 @@ else
     fail "colours pinned outside the palette: $(echo "$STRAY" | head -4 | tr '\n' ' ')"
 fi
 
-section "the Claude accounts in the header, and switching between them"
-# A stand-in account tool: status from a file, every request logged, so a refused
-# one can be proven to have run nothing.
-ACCT="$WORK/accounts"
-mkdir -p "$ACCT"
-cat >"$ACCT/tool" <<'EOF'
-#!/bin/bash
-dir="$(dirname "$0")"
-case "$1" in
-    status) cat "$dir/status.json" ;;
-    use) echo "$*" >>"$dir/log"; echo "switched to $2 (x@example.com). New sessions use it at once." ;;
-    refresh) echo "refresh" >>"$dir/log"; sleep 1 ;;
-    *) exit 2 ;;
-esac
-EOF
-chmod +x "$ACCT/tool"
-cat >"$ACCT/status.json" <<'EOF'
-{"active": "one", "accounts": [
-  {"name": "one", "logged_in": true, "active": true, "email": "a@example.com", "plan": "Max 20x",
-   "limits": {"updated_at": 1789000000, "seven_day": {"used_percentage": 60, "resets_at": 1789747200}}},
-  {"name": "two", "logged_in": true, "active": false, "email": "b@example.com", "plan": "Max 20x", "limits": null},
-  {"name": "four", "logged_in": false, "active": false, "email": "", "plan": "", "limits": null}]}
-EOF
-: >"$ACCT/log"
+section "the agent accounts in the header"
 
-cat >"$WORK/accounts.toml" <<EOF
+# No CLI answers in the sandbox, so the accounts are listed and not checked.
+if dump "$WORK/repo.toml" "$WORK/accounts.json"; then
+    check "$WORK/accounts.json" \
+        "[(p['id'], p['in_use'], [a['id'] for a in p['accounts']]) for p in d['panels']['accounts']['data']['providers']][0] == ('claude', 'claude', ['claude'])" \
+        "a board shows the accounts without any config, the terminal's own login in use"
+fi
+cat >"$WORK/no-accounts.toml" <<EOF
 name = "board-accounts"
 repo_root = "$REPO"
 
 [accounts]
-command = "$ACCT/tool"
+enabled = false
 EOF
-if dump "$WORK/accounts.toml" "$WORK/accounts.json"; then
-    check "$WORK/accounts.json" \
-        "d['panels']['accounts']['present'] and d['panels']['accounts']['data']['active'] == 'one'" \
-        "a configured account tool puts the active account in the snapshot"
-    check "$WORK/accounts.json" \
-        "[a['name'] for a in d['panels']['accounts']['data']['accounts']] == ['one', 'two', 'four']" \
-        "every account the tool lists is carried, logged in or not"
-fi
-if dump "$WORK/repo.toml" "$WORK/no-accounts.json"; then
+if dump "$WORK/no-accounts.toml" "$WORK/no-accounts.json"; then
     check "$WORK/no-accounts.json" "d['panels']['accounts']['present'] is False" \
-        "a board with no [accounts] reports the panel absent, so the header draws no chip"
+        "a board with them off reports the panel absent, so the header draws no chip"
 fi
 
-# `switch_at` is off unless set, and only a share the 20-point margin leaves room under is taken.
+# The keys of the external tool older boards used still load, whatever they hold.
 out=$(PYTHONPATH="$BOARD" python3 -c "
 from pullman import config
-from pathlib import Path
-print('absent', config._accounts({'command': 'tool'}, Path('.')).switch_at)
-print('set', config._accounts({'command': 'tool', 'switch_at': 90}, Path('.')).switch_at)
-for bad in (20, 101, True, '90'):
-    try:
-        config._accounts({'command': 'tool', 'switch_at': bad}, Path('.'))
-        print('accepted', bad)
-    except config.ConfigError:
-        print('refused')
-" 2>&1)
-[ "$out" = "$(printf "absent None\nset 90.0\nrefused\nrefused\nrefused\nrefused")" ] &&
-    pass "switch_at is off unless set, and a share outside 21 to 100 is refused" ||
-    fail "switch_at is not read as a percentage: $out"
-grep -q '^# switch_at = 90$' "$PKG/board.example.toml" &&
-    pass "the example config documents switch_at" ||
-    fail "board.example.toml does not document switch_at"
-
-# Only a name the tool just listed, with a login, reaches `use`.
-OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib, time
-import pullman.actions.accounts
-import pullman.actions.common
-from pullman import account_moves, actions, backends, sessions, state
-from pullman.config import AccountsConfig
-from pullman.providers.accounts import AccountsProvider
-# A throwaway state directory and fake sessions, so no real session is read or recorded.
-state.adopt(pathlib.Path('$ACCT/state'))
-class Engine:
-    def live(self):
-        return [sessions.Session(name=n, pr='1', kind='main', touched=0.0)
-                for n in ('rocket-pr-1', 'rocket-pr-2')]
-backends.current = lambda: Engine()
-p = AccountsProvider(AccountsConfig(command=pathlib.Path('$ACCT/tool')))
-print('use', actions.accounts.account_action(p, {'op': 'use', 'name': 'two'}).message)
-print('owed', account_moves.pending()['sessions'])
-for bad in ('nobody', 'four', 'two; rm -rf /', ''):
-    try:
-        actions.accounts.account_action(p, {'op': 'use', 'name': bad})
-        print('refused no', bad)
-    except actions.common.ActionError as exc:
-        print('refused', exc.status)
-print('first', actions.accounts.account_action(p, {'op': 'refresh'}).message)
-print('second', actions.accounts.account_action(p, {'op': 'refresh'}).message)
-print('running', p.read()['refreshing'])
-for _ in range(50):
-    if not p.refreshing():
-        break
-    time.sleep(0.1)
-print('done', p.read()['refreshing'])
+for table in (None, {}, {'command': 'tool', 'switch_at': 90}, {'switch_at': 'odd', 'enabled': False}):
+    cfg = config._accounts(table, None)
+    print(cfg.enabled, *cfg.ignored)
 try:
-    actions.accounts.account_action(p, {'op': 'delete'})
-    print('op no')
-except actions.common.ActionError:
-    print('op refused')
+    config._accounts('on', None)
+except config.ConfigError:
+    print('refused')
 " 2>&1)
-[ "$(echo "$OUT" | sed -n 1p)" = "use switched to two. New sessions start on it now, and the 2 running sessions move over one by one as each finishes what it is doing" ] \
-    && pass "a switch says running sessions move over as each finishes, not that they already have" \
-    || fail "use: $OUT"
-[ "$(echo "$OUT" | sed -n 2p)" = "owed ['rocket-pr-1', 'rocket-pr-2']" ] \
-    && pass "and every session running at the moment of the switch is owed a move" || fail "owed: $OUT"
-[ "$(echo "$OUT" | sed -n 3,6p | tr '\n' ' ')" = "refused 400 refused 409 refused 400 refused 400 " ] \
-    && pass "an unknown, logged-out, hostile or empty name is refused" || fail "refusals: $OUT"
-[ "$(cat "$ACCT/log" | head -n 1)" = "use two" ] && [ "$(grep -c '^use' "$ACCT/log")" = "1" ] \
-    && pass "and a refused switch never reaches the tool" || fail "tool log: $(cat "$ACCT/log")"
-[ "$(echo "$OUT" | sed -n 7,8p | tr '\n' '|')" = "first checking every account's limits|second a limits check is already running|" ] \
-    && pass "a refresh starts once, and a second press while it runs starts nothing" || fail "refresh: $OUT"
-[ "$(echo "$OUT" | sed -n 9,10p | tr '\n' ' ')" = "running True done False " ] \
-    && pass "the panel reports a refresh as running until it exits" || fail "refreshing: $OUT"
-[ "$(echo "$OUT" | sed -n 11p)" = "op refused" ] \
-    && pass "an unknown account action is refused" || fail "op: $OUT"
-
-echo 'not json' >"$ACCT/status.json"
-OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import pathlib
-import pullman.actions.accounts
-import pullman.actions.common
-from pullman import actions
-from pullman.config import AccountsConfig
-from pullman.providers.accounts import AccountsProvider
-p = AccountsProvider(AccountsConfig(command=pathlib.Path('$ACCT/tool')))
-try:
-    actions.accounts.account_action(p, {'op': 'use', 'name': 'two'})
-    print('garbage no')
-except actions.common.ActionError as exc:
-    print('garbage', exc.status)
-" 2>&1)
-[ "$OUT" = "garbage 409" ] && [ "$(grep -c '^use' "$ACCT/log")" = "1" ] \
-    && pass "a tool that answers garbage refuses every switch rather than guessing" \
-    || fail "garbage status: $OUT"
-
-# The tool's last switch is passed on, so a switch made elsewhere counts, and a switch the
-# board makes by itself names the last one it knows of.
-printf '%s\n' '{"active": "one", "switched_at": 1789000000, "switched_to": "one", "accounts": []}' \
-    >"$ACCT/status.json"
-OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import json, pathlib
-from pullman.config import AccountsConfig
-from pullman.providers.accounts import AccountsProvider
-p = AccountsProvider(AccountsConfig(command=pathlib.Path('$ACCT/tool')))
-got = p.read()
-print(got['switched_at'], got['switched_to'])
-p.use('two', since=1789000000.7)
-pathlib.Path('$ACCT/status.json').write_text(json.dumps({'accounts': [], 'switched_at': 'soon', 'switched_to': 'a b'}))
-got = p.read()
-print(got['switched_at'], got['switched_to'])
-" 2>&1)
-[ "$OUT" = "$(printf '1789000000 one\nNone None')" ] \
-    && pass "the account tool's last switch is passed on, and a malformed one is dropped" \
-    || fail "switched_at: $OUT"
-[ "$(tail -n 1 "$ACCT/log")" = "use two --since 1789000000" ] \
-    && pass "a switch that names the last one it knows of hands it to the tool" \
-    || fail "tool log: $(cat "$ACCT/log")"
-
-OUT=$(PYTHONPATH="$BOARD" python3 -c "
-from pullman.providers.accounts import NAME
-print([bool(NAME.match(n)) for n in ('first.last+x@example.org', 'two', '../x', 'a/b', 'A@b.org', '')])
-" 2>&1)
-[ "$OUT" = "[True, True, False, False, False, False]" ] \
-    && pass "the board takes an email as an account name and still refuses a path" \
-    || fail "account name rule: $OUT"
+[ "$out" = "$(printf 'True\nTrue\nTrue command switch_at\nFalse switch_at\nrefused')" ] &&
+    pass "the keys of the old account tool are ignored and remembered, and only a table is taken" ||
+    fail "the accounts section reads as: $out"
 
 # The opening click redraws the chip's box and detaches the clicked node, so the
 # outside-click check runs in the capture phase, before any redraw.
@@ -5076,7 +4914,7 @@ if ! command -v node >/dev/null 2>&1; then
 else
     if OUT=$(page_js "$FIXTURES/board-accountplan-harness.js" 2>&1); then
         echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-        pass "an account says when it renews, when its plan has ended, and when its login has died, and Codex shows its usage"
+        pass "an account shows every limit and its renewal, and says when its sign-in or plan has ended"
     else
         fail "account plan: $(echo "$OUT" | grep -A2 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
@@ -5201,6 +5039,29 @@ cmd, _ = actions.claude._claude_command('ask', 'ask', pathlib.Path('/Users/someo
 print(len(shlex.join(backends.ZmxBackend._argv(cmd)).encode()) < 1024)
 " 2>&1)
 [ "$OUT" = True ] && pass "and its launch line fits what a terminal will take" || fail "ask line too long: $OUT"
+# The longest usual line: an added account, prompts off, and the long paths of a pipx install.
+OUT=$(HOME=/Users/someone PYTHONPATH="$BOARD" python3 -c "
+import pathlib
+import pullman.actions.claude as launch
+from pullman import accounts, backends, config, sessions, state, todos
+from pullman.accounts import claude, store
+home = pathlib.Path('/Users/someone')
+package = home / '.local/pipx/venvs/pullman-board/lib/python3.13/site-packages/pullman'
+claude.ACCOUNT_SCRIPT = package / 'shell/claude-account.sh'
+launch.PROMPTS_DIR = package / 'prompts'
+todos.STATE_DIR = pathlib.Path(state.DEFAULT_ROOT).expanduser() / 'rocket'
+sessions.adopt('rocket')
+launch.adopt(config.ClaudeConfig(model='claude-opus-5-5', permission_mode=launch.PROMPTS_OFF_MODE))
+store.in_use = lambda provider: store.InUse(store.Account(provider, 'claude-0a1b2c'))
+accounts.prepare = lambda account: None
+for kind in sessions.FIXED:
+    line = launch._launch_command(sessions.FIXED[kind], kind, home / 'src/rocket', True, brief=launch._brief(kind))[0]
+    assert 'claude-account.sh claude-0a1b2c claude ' in line, line
+    backends.ZmxBackend()._check_typed_length(line)
+print('ok')
+" 2>&1)
+[ "$OUT" = ok ] && pass "and so does every board-kept session's on an added account in a pipx install" ||
+    fail "added account line: $OUT"
 
 # The page reads this board's session names from the snapshot, never its own.
 OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1

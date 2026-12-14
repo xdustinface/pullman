@@ -2010,7 +2010,7 @@ print("ok")'
 
 probe "an account switch ends a cut-off Claude host, waits for it, and resumes the conversation in a new one told to carry on" "$LAUNCH"'
 import types
-from pullman import account_auto, account_mover, account_moves
+from pullman import account_mover, account_moves, account_watch
 launching.adopt(config.ClaudeConfig(command=" ".join(fake("limit")["claude"])))
 board = Drivers({"claude": {"timeout": 5}})
 name = "rocket-pr-7"
@@ -2039,10 +2039,10 @@ class Terms:
     def get(self, name): return None
 home_board = types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=WORK), accounts=None, forget_sessions=lambda: None)
 server = types.SimpleNamespace(terminals=Terms(), board=home_board, move_waiting={}, drivers=board,
-                               account_watch=account_auto.Watch(), login_checked_at=time.time())
+                               account_watch=account_watch.Watch(), login_checked_at=time.time())
 live = [sessions.Session(name=name, pr="7", kind="main", touched=0.0)]
 got = account_mover.advance_account_move(server, engine, live, {}, {name: time.time()})
-if server.account_watch.cut_off != {name: account_auto.CUT_PREVIOUS} or got["waiting"] != {name: "restarting now"}:
+if server.account_watch.cut_off != {name: account_watch.CUT_PREVIOUS} or got["waiting"] != {name: "restarting now"}:
     raise SystemExit("the cut-off session read as " + repr(server.account_watch.cut_off) + " " + repr(got["waiting"]))
 end = time.time() + 15
 while account_moves.is_moving(name) and time.time() < end:
@@ -2061,6 +2061,20 @@ server.account_watch.limits_checked_at = 0.0
 account_mover.find_cut_off(server, engine, live, {}, None)
 if server.account_watch.cut_off:
     raise SystemExit("the resumed session still reads as cut off: " + repr(server.account_watch.cut_off))
+from pullman.accounts import store
+gone = store.new_home("claude")
+store.save(gone)
+store.use(gone)
+store.delete_home(gone)
+account_moves.begin("gone", [name])
+account_mover.move_in_background(server, live[0], WORK, "claude", saved, 0, WORK, stuck=True, driven=True)
+end = time.time() + 15
+while account_moves.is_moving(name) and time.time() < end:
+    time.sleep(0.05)
+why = [entry["reason"] for entry in account_moves.pending()["left"]]
+if board.running(name) is not new or len(why) != 1 or "could not be set up" not in why[0]:
+    raise SystemExit("a move to an account without a folder ended the session: " + repr(why))
+(store.root() / "accounts.json").unlink()
 new.stop()
 print("ok")'
 

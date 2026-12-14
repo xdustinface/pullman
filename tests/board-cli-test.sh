@@ -203,9 +203,13 @@ cat >>"$CFG" <<'EOF'
 
 [accounts]
 command = "tools/accounts"
+switch_at = 90
 
 [trunk_red]
 script = "trunk-red.py"
+
+[review]
+command = ["tools/review"]
 EOF
 touch "$REPO/trunk-red.py"
 out="$(cd "$REPO" && pullman doctor --json 2>&1)"
@@ -216,14 +220,16 @@ import json, sys
 report = json.load(sys.stdin)
 checks = {c["name"]: c for c in report["checks"]}
 assert report["ok"] is False
-assert checks["accounts"]["state"] == "broken", checks["accounts"]
-assert checks["accounts"]["detail"].endswith("tools/accounts does not exist"), checks["accounts"]
+assert checks["to_review"]["state"] == "broken", checks["to_review"]
+assert checks["to_review"]["detail"].endswith("tools/review does not exist"), checks["to_review"]
+assert checks["accounts"] == {"name": "accounts", "state": "on",
+    "detail": "unused keys under [accounts]: command, switch_at"}, checks["accounts"]
 assert checks["trunk_red"]["state"] == "on", checks["trunk_red"]
 assert checks["lanes"] == {"name": "lanes", "state": "off", "detail": "not configured"}
 assert checks["claude"] == {"name": "claude", "state": "on", "detail": checks["claude"]["detail"]}
 assert checks["claude"]["detail"].startswith("permission mode acceptEdits"), checks["claude"]
 assert report["permission_mode"] == "acceptEdits", report["permission_mode"]
-' && pass "--json reports the missing account tool as broken, the rest as on or off" ||
+' && pass "--json reports the missing command as broken, the rest as on or off, and names keys that do nothing any more" ||
     fail "doctor --json: $out"
 
 OVERLAY="$HOME/.config/pullman/rocket.toml"

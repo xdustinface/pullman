@@ -21,7 +21,7 @@ let SETTINGS_DRAWN = "";
 const SETTINGS_FIX = {
   lanes: '[[pools]]\nkind    = "slots"\nname    = "build lanes"\n'
     + 'dir     = "$TMPDIR/my-build-slots"\ntotal   = 4\nreserve = 1',
-  accounts: '[accounts]\ncommand = "~/bin/claude-accounts"',
+  accounts: "[accounts]\nenabled = true",
 };
 
 const MODE_LABELS = { system: "System", day: "Day", night: "Night" };
@@ -187,12 +187,12 @@ function lanesRows(s, now) {
 
 function accountsRows() {
   return [settingRow({
-    id: "accounts", label: "Claude accounts",
-    help: "Which account every session uses, and how much of each account's week is used. "
+    id: "accounts", label: "Agent accounts",
+    help: "Which account every session uses, and how much of each account's limits is used. "
       + "Switched from the account chip in the header.",
     control: `<button class="rbtn tiny" data-settings="accounts">Open the account list</button>`,
     off: feature("accounts") ? null
-      : { why: "No account tool is configured for this repo.", fix: SETTINGS_FIX.accounts },
+      : { why: "Accounts are turned off in this board's config.", fix: SETTINGS_FIX.accounts },
   })];
 }
 

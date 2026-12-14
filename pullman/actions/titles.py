@@ -11,7 +11,8 @@ import threading
 
 from .. import agents, state, todos
 from ..providers import UnreadableState
-from .claude import CLAUDE_ENV_SET, CLAUDE_ENV_UNSET
+from .claude import CLAUDE_ENV_SET, CLAUDE_ENV_UNSET, account_words
+from .common import ActionError
 
 THREAD_NAME = "board-card-title"
 TIMEOUT = 60.0
@@ -55,7 +56,13 @@ def _title(item: dict) -> None:
         title = _ask(item["prompt"])
         if title:
             todos.set_auto_title(item["id"], item["prompt"], title)
-    except (OSError, ValueError, UnreadableState, subprocess.SubprocessError) as exc:
+    except (
+        ActionError,
+        OSError,
+        ValueError,
+        UnreadableState,
+        subprocess.SubprocessError,
+    ) as exc:
         # The exception's text can hold the whole command, so only its kind is printed.
         print(f"pullman: a card got no title: {type(exc).__name__}", file=sys.stderr)
 
@@ -69,7 +76,7 @@ def _ask(prompt: str) -> str | None:
     state.DROPS_DIR.mkdir(parents=True, exist_ok=True)
     session_only = {*CLAUDE_ENV_UNSET, *dict(CLAUDE_ENV_SET)}
     done = subprocess.run(  # noqa: S603 - the program is the board's configured Claude
-        [*claude, *FLAGS],
+        ["env", *account_words(), *claude, *FLAGS],
         input=f"<prompt>\n{prompt}\n</prompt>",
         capture_output=True,
         text=True,

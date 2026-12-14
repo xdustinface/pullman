@@ -624,7 +624,7 @@ out=$(PYTHONPATH="$BOARD" python3 -c "from pullman import agents; print(agents.C
 USAGE='
 import os
 from datetime import datetime, timezone
-from pullman import account_codex, account_moves
+from pullman import account_moves
 iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat().replace("+00:00", "Z")
 def window(pct, minutes, resets=None):
     return {"used_percent": pct, "window_minutes": minutes, "resets_at": resets or time.time() + 86400}
@@ -644,28 +644,6 @@ def usage(back, primary, secondary=None, limit_id="codex", plan="plus", extra=()
 limit = {"type": "event_msg", "timestamp": "2026-12-08T10:00:00.000Z",
          "payload": {"type": "error", "message": "You have hit your usage limit.", "codex_error_info": "usage_limit_exceeded"}}
 '
-
-probe "the newest reading in any rollout wins, each window named by its length and never by its slot" "$USAGE"'
-if account_codex.from_rollouts() is not None:
-    raise SystemExit("a reading came from nowhere")
-usage(3600, window(90, 300), window(30, 10080))
-got = account_codex.from_rollouts()
-if (got["limits"]["five_hour"]["used_percentage"], got["limits"]["seven_day"]["used_percentage"]) != (90.0, 30.0):
-    raise SystemExit("older layout: " + repr(got))
-usage(60, window(40, 10080))
-got = account_codex.from_rollouts()
-if "five_hour" in got["limits"] or got["limits"]["seven_day"]["used_percentage"] != 40.0 or got["plan_type"] != "plus":
-    raise SystemExit("newer layout, the weekly window as primary: " + repr(got))
-if abs(got["limits"]["updated_at"] - (time.time() - 60)) > 2:
-    raise SystemExit("not stamped with when Codex wrote it: " + repr(got["limits"]["updated_at"]))
-usage(30, window(55, 300), window(41, 10080), limit_id="codex_other_model")
-usage(20, None, None)
-if account_codex.from_rollouts()["limits"]["seven_day"]["used_percentage"] != 40.0:
-    raise SystemExit("another meter or an empty reading replaced the account one")
-usage(86400 * 12, window(99, 10080))
-if account_codex.from_rollouts()["limits"]["seven_day"]["used_percentage"] != 40.0:
-    raise SystemExit("a rollout from before the week counted")
-print("ok")'
 
 # A stand-in `codex app-server`: it logs what it hears and answers as `FAKE_CODEX` says.
 cat >"$HOME/fake-codex" <<'FAKE'
@@ -692,7 +670,7 @@ for line in sys.stdin:
         if mode == "refuse":
             say({"id": message["id"], "error": {"code": -32600, "message": "not signed in with ChatGPT"}})
         elif mode == "blank":
-            say({"id": message["id"], "result": {"rateLimits": {"primary": {"usedPercent": 5, "windowDurationMins": 60}}}})
+            say({"id": message["id"], "result": {"rateLimits": {"primary": {"usedPercent": None}}}})
         else:
             window = {"usedPercent": 64, "windowDurationMins": 10080, "resetsAt": 1792132218}
             say({"id": message["id"], "result": {
@@ -701,11 +679,16 @@ for line in sys.stdin:
 FAKE
 chmod +x "$HOME/fake-codex"
 
-probe "a live check asks a short-lived app-server, and kills it whether it answers, refuses, hangs or exits" "$USAGE"'
+probe "a limits check asks a short-lived app-server, and kills it whether it answers, refuses, hangs or exits" "$USAGE"'
+from pullman.accounts import ProviderError
+from pullman.accounts.codex import CodexAccounts, app_server, usage_of
+def ask(program, timeout=30.0):
+    with app_server([program], CodexAccounts().env(None), timeout) as server:
+        return usage_of(server.request("account/rateLimits/read"), 1.0)
 fake = str(pathlib.Path.home() / "fake-codex")
 agents.CODEX_HOME.mkdir(parents=True, exist_ok=True)
-got = account_codex.check_live(fake)
-if got["limits"]["seven_day"] != {"used_percentage": 64.0, "resets_at": 1792132218} or got["plan_type"] != "pro":
+got = ask(fake).limits
+if [(l.label, l.used_percentage, l.resets_at) for l in got] != [("Weekly", 64.0, 1792132218.0)]:
     raise SystemExit("answered: " + repr(got))
 heard = (agents.CODEX_HOME / "heard").read_text().split("\n")
 if heard[:3] != ["app-server initialize", "app-server initialized", "app-server account/rateLimits/read"]:
@@ -726,59 +709,29 @@ for mode, want in (("refuse", "not signed in with ChatGPT"), ("blank", "without 
     os.environ["FAKE_CODEX"] = mode
     started = time.monotonic()
     try:
-        account_codex.check_live(fake, timeout=0.5)
+        ask(fake, timeout=0.5)
         raise SystemExit(mode + " was taken for an answer")
-    except RuntimeError as exc:
+    except ProviderError as exc:
         if want not in str(exc):
             raise SystemExit(mode + ": " + str(exc))
     if time.monotonic() - started > 3 or not gone():
         raise SystemExit(mode + " was not stopped in time")
 try:
-    account_codex.check_live(str(home / "no-such-codex"))
+    ask(str(home / "no-such-codex"))
     raise SystemExit("a missing Codex answered")
-except RuntimeError:
+except ProviderError:
     pass
 print("ok")'
 
-probe "the accounts panel carries Codex only when it is installed, and the refresh button checks it too" "$USAGE"'
-from pullman.config import AccountsConfig
+probe "the accounts panel carries Codex only when it is installed" '
 from pullman.providers.accounts import AccountsProvider
-tool = home / "tool"
-tool.write_text("#!/bin/sh\ncase $1 in status) echo \"{\\\"accounts\\\": []}\" ;; refresh) sleep 0.2 ;; esac\n")
-tool.chmod(0o755)
-fake = str(pathlib.Path.home() / "fake-codex")
-provider = AccountsProvider(AccountsConfig(command=tool))
 agents.adopt("python3", "no-such-codex-here")
-if provider.read()["codex"] is not None:
-    raise SystemExit("a board without Codex shows it")
-agents.adopt("python3", fake + " --some-flag")
-before = provider.read()["codex"]
-if before != {"limits": None, "plan_type": None, "checking": False, "check_failed": None}:
-    raise SystemExit("unread: " + repr(before))
-usage(120, window(12, 10080))
-if provider.read()["codex"]["limits"]["seven_day"]["used_percentage"] != 12.0:
-    raise SystemExit("the rollout reading is not shown")
-def settle():
-    for _ in range(100):
-        if not provider.read()["refreshing"]:
-            return
-        time.sleep(0.05)
-provider.refresh()
-if provider.read()["codex"]["checking"]:
-    raise SystemExit("the automatic refresh started Codex")
-settle()
-if not provider.refresh(codex=True) or not provider.read()["refreshing"]:
-    raise SystemExit("the refresh did not start")
-settle()
-got = provider.read()["codex"]
-if got["limits"]["seven_day"]["used_percentage"] != 64.0 or got["plan_type"] != "pro":
-    raise SystemExit("the live check is not newer than the rollout: " + repr(got))
-os.environ["FAKE_CODEX"] = "refuse"
-provider.refresh(codex=True)
-settle()
-got = provider.read()["codex"]
-if "not signed in" not in (got["check_failed"] or "") or got["limits"]["seven_day"]["used_percentage"] != 64.0:
-    raise SystemExit("a failed check: " + repr(got))
+shown = lambda: [p["id"] for p in AccountsProvider().read()["providers"]]
+if shown() != ["claude"]:
+    raise SystemExit("without Codex: " + repr(shown()))
+agents.adopt("python3", str(pathlib.Path.home() / "fake-codex") + " --some-flag")
+if shown() != ["claude", "codex"]:
+    raise SystemExit("with Codex: " + repr(shown()))
 print("ok")'
 
 probe "a Codex rollout that ends on the usage limit cuts its session off, and anything said after clears it" "$USAGE"'
@@ -802,7 +755,7 @@ print("ok")'
 
 probe "a cut-off Codex session is reported, never moved and never a reason to switch Claude" "$USAGE"'
 import types
-from pullman import account_auto, account_mover
+from pullman import account_mover, account_watch
 cid = rollout(tree, "build it")
 with agents.codex_rollout(cid).open("a") as fh:
     fh.write(json.dumps(limit) + "\n")
@@ -811,14 +764,14 @@ workflow.set_claude_id("22", "main", rollout(tree, "other"))
 class Engine:
     def launched(self, name): raise SystemExit("a Codex session was looked up as a Claude one")
 server = types.SimpleNamespace(board=types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=tree), accounts=None),
-                               account_watch=account_auto.Watch(), move_waiting={})
+                               account_watch=account_watch.Watch(), move_waiting={})
 names = [live("21", "main"), live("22", "main")]
 account_mover.find_cut_off(server, Engine(), names, {s.name: (False, 0.0, "") for s in names}, None)
-if server.account_watch.cut_off != {"rocket-pr-21": account_auto.CUT_CODEX}:
+if server.account_watch.cut_off != {"rocket-pr-21": account_watch.CUT_CODEX}:
     raise SystemExit("found " + repr(server.account_watch.cut_off))
-if account_moves.pending() is not None or account_auto.CUT_ACTIVE in server.account_watch.cut_off.values():
+if account_moves.pending() is not None or account_watch.CUT_ACTIVE in server.account_watch.cut_off.values():
     raise SystemExit("a Codex session was owed a move or asked for a Claude switch")
-report = account_auto.report(server)["cut_off"]
+report = account_watch.report(server)["cut_off"]
 if report != {"rocket-pr-21": "it ran out of Codex usage, so it waits for Codex" + chr(39) + "s limit to reset"}:
     raise SystemExit("reported " + repr(report))
 print("ok")'

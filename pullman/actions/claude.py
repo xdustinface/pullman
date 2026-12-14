@@ -16,7 +16,8 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from .. import account_moves, agents, sessions, settings, todos, workflow
+from .. import account_moves, accounts, agents, sessions, settings, todos, workflow
+from ..accounts import store
 from ..agent_driver import AgentDriver, AgentError
 from ..config import ClaudeConfig, CodexConfig
 from ..drivers import Starting
@@ -76,21 +77,32 @@ def claude_cmd() -> str:
 # A conversation resumed under another login stops on Claude's "This session belongs
 # to another account" dialog. The board resumes its sessions after every account
 # switch, so it turns the dialog off rather than leave each one waiting on it.
-CLAUDE_ENV_UNSET = (
+SESSION_ENV_UNSET = (
     "CLAUDE_CODE_CHILD_SESSION",
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN",
 )
+# The last two pick the account, and every launch picks it again.
+CLAUDE_ENV_UNSET = (*SESSION_ENV_UNSET, "ANTHROPIC_CONFIG_DIR", "CLAUDE_CONFIG_DIR")
 CLAUDE_ENV_SET = (
     ("CLAUDE_CODE_FORCE_SESSION_PERSISTENCE", "1"),
     ("CLAUDE_CODE_NO_FLICKER", "1"),
     ("CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT", "1"),
     ("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "1"),
 )
-CLAUDE_ENV_GUARD = " ".join(
-    ["env", *(f"-u {name}" for name in CLAUDE_ENV_UNSET)]
-    + [f"{name}={value}" for name, value in CLAUDE_ENV_SET]
-)
+
+
+def _env_guard(unset: tuple[str, ...]) -> str:
+    return " ".join(
+        ["env", *(f"-u {name}" for name in unset)]
+        + [f"{name}={value}" for name, value in CLAUDE_ENV_SET]
+    )
+
+
+CLAUDE_ENV_GUARD = _env_guard(CLAUDE_ENV_UNSET)
+# `claude-account.sh` sets the account's variables itself. Leaving them out keeps the typed line
+# under the terminal's 1024-byte limit.
+ADDED_ACCOUNT_ENV_GUARD = _env_guard(SESSION_ENV_UNSET)
 
 
 def _conversation_path(cwd: Path, cid: str) -> Path:
@@ -294,8 +306,11 @@ def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -
     """
     extra = shlex.join(_claude_args(kind, brief))
     env = "".join(f" {name}={shlex.quote(value)}" for name, value in _session_env(kind))
+    account = _account_in_use()
+    env += "".join(f" {shlex.quote(word)}" for word in _launch_words(account))
+    guard = CLAUDE_ENV_GUARD if account.is_default else ADDED_ACCOUNT_ENV_GUARD
     return (
-        f"{board_env()} {CLAUDE_ENV_GUARD}{env} {claude_cmd()}{_model_flag(model)}"
+        f"{board_env()} {guard}{env} {claude_cmd()}{_model_flag(model)}"
         f"{' ' + extra if extra else ''}"
     )
 
@@ -310,6 +325,7 @@ def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
         "env",
         *(word for name in CLAUDE_ENV_UNSET for word in ("-u", name)),
         *(f"{name}={value}" for name, value in env),
+        *account_words(),
         *shlex.split(_CLAUDE.command),
         *_claude_args(kind, brief),
     ]
@@ -329,6 +345,28 @@ def _session_env(kind: str) -> tuple[tuple[str, str], ...]:
     """Returns the extra environment a session of this kind runs in."""
     # Applied to every launch line, so an account-switch relaunch keeps it too.
     return _LEAD_ENV if kind == sessions.TRUNK_RED_KIND else ()
+
+
+def account_words() -> list[str]:
+    """Returns the words between `env` and `claude` that start it on the account in use.
+
+    Raises `ActionError`.
+    """
+    return _launch_words(_account_in_use())
+
+
+def _launch_words(account: accounts.Account) -> list[str]:
+    return accounts.PROVIDERS[agents.CLAUDE].launch_words(account.home)
+
+
+def _account_in_use() -> accounts.Account:
+    """Returns the Claude account in use, ready to start on. Raises `ActionError`."""
+    try:
+        account = store.in_use(agents.CLAUDE).account
+        accounts.prepare(account)
+    except (accounts.ProviderError, UnreadableState) as exc:
+        raise ActionError(str(exc), 409) from exc
+    return account
 
 
 def board_env() -> str:
@@ -432,10 +470,14 @@ def plan_launch(
 ) -> Launch:
     """Decides which agent and conversation a launch of this kind starts, and where.
 
-    An unreadable record raises `ActionError`, like any other refusal.
+    An unreadable record raises `ActionError`, like any other refusal. So does an account no
+    Claude can start on, since callers end the running session before they start the launch.
     """
     try:
-        return _plan_conversation(pr, kind, cwd, fresh, home, model, cid, brief, prompt)
+        launch = _plan_conversation(pr, kind, cwd, fresh, home, model, cid, brief, prompt)
+        if launch.agent == agents.CLAUDE:
+            account_words()
+        return launch
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
 

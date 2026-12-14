@@ -38,116 +38,38 @@ for name in (sessions.session_name(7), sessions.session_name(7, "converge"), wor
 print(work)
 '
 
-section "two boards with automatic switching never both switch"
+section "two boards share the account in use"
 
-# One account tool both boards share, as on one machine: status from a file, the last
-# switch's time and account, and `use --since` refused under a lock once anyone switched
-# after the caller's last known switch. Every switch that lands is logged.
-TOOL="$PULLMAN_TEST_HOME/accounts"
-mkdir -p "$TOOL"
-cat >"$TOOL/tool" <<'TOOLEOF'
-#!/bin/bash
-dir="$(dirname "$0")"
-case "$1" in
-status) cat "$dir/status.json" ;;
-refresh) exit 0 ;;
-use)
-    until mkdir "$dir/lock" 2>/dev/null; do sleep 0.05; done
-    trap 'rmdir "$dir/lock"' EXIT
-    if [ "${3:-}" = "--since" ]; then
-        last="$(python3 -c 'import json, sys; print(int(json.load(open(sys.argv[1])).get("switched_at") or 0))' "$dir/status.json")"
-        if [ "$last" -gt "$4" ]; then
-            echo "another switch landed after $4, so nothing was switched" >&2
-            exit 3
-        fi
-    fi
-    python3 -c '
-import json, sys, time
-path, name = sys.argv[1], sys.argv[2]
-status = json.load(open(path))
-for account in status["accounts"]:
-    account["active"] = account["name"] == name
-status.update(active=name, switched_at=int(time.time()), switched_to=name)
-json.dump(status, open(path, "w"))
-' "$dir/status.json" "$2"
-    echo "use $2" >>"$dir/log"
-    echo "switched to $2"
-    ;;
-*) exit 2 ;;
-esac
-TOOLEOF
-chmod +x "$TOOL/tool"
-python3 -c '
-import json, sys, time
-now = int(time.time())
-def acct(name, used, active=False):
-    return {"name": name, "logged_in": True, "active": active, "probe_failed_at": None,
-            "limits": {"updated_at": now, "seven_day": {"used_percentage": used, "resets_at": now + 86400}}}
-json.dump({"active": "home", "switched_at": None, "switched_to": None,
-           "accounts": [acct("home", 95, True), acct("work", 30), acct("spare", 40)]}, open(sys.argv[1], "w"))
-' "$TOOL/status.json"
-: >"$TOOL/log"
-for b in patch dash; do
-    mkdir -p "$PULLMAN_TEST_HOME/boards/$b"
-    printf 'name = "%s"\n\n[accounts]\ncommand = "%s"\nswitch_at = 90\n' "$b" "$TOOL/tool" \
-        >"$PULLMAN_TEST_HOME/boards/$b/board.toml"
-done
-# One automatic-switch check on a board, after taking on any switch made elsewhere. It
-# decides on the status it read earlier when STALE names a file, else on the tool's now.
-CHECK='
-import json, os, types
-from pullman import account_auto, account_mover, account_moves
-from pullman.drivers import Drivers
-stale = os.environ.get("STALE")
-read = (lambda: json.load(open(stale))) if stale else board.accounts.read
-board.cache.get("accounts", 3600, read, blocking=True)
-server = types.SimpleNamespace(board=board, account_watch=account_auto.Watch(), move_waiting={}, drivers=Drivers())
-account_mover.adopt_outside_switch(server, engine, [], None)
-account_auto.consider(server, limit_hit=False)
-if server.account_watch.switching is not None:
-    server.account_watch.switching.join(10)
-own = account_moves.last_switch()
-print(own and own["account"], own and own.get("outside", False), server.account_watch.warning)
+# Switches through one board, as its page does, and has both take on what the other did.
+# The sandbox has no Claude, so the check of the new account is stubbed.
+SWITCH='
+from dataclasses import replace
+from pullman import accounts
+from pullman.accounts import store
+from pullman.actions.accounts import account_action
+work = replace(store.new_home("claude"), email="work@example.org")
+store.save(work)
+accounts.check = lambda account: accounts.Report(account, accounts.OK)
+print(account_action(None, {"op": "use", "provider": "claude", "account": work.id}).ok)
 '
-# dash reads the status now, and decides on it only after patch has switched. Its numbers
-# make it pick another account, so a second switch would flip the machine to that one.
-as_board dash "
-import json
-saw = board.accounts.read()
-for account in saw['accounts']:
-    if account['name'] == 'spare':
-        account['limits']['seven_day']['used_percentage'] = 10
-json.dump(saw, open('$TOOL/dash-saw.json', 'w'))" >/dev/null
-out=$(as_board patch "$CHECK" | tail -n 1)
-[ "$out" = "work False None" ] && pass "the first board past the threshold switches" || fail "first switch: $out"
-out=$(STALE="$TOOL/dash-saw.json" as_board dash "$CHECK" | tail -n 1)
-case "$out" in
-*"another switch landed after"*"nothing was switched"*)
-    pass "a board that decided on numbers from before that switch is refused" ;;
-*) fail "stale board: $out" ;;
-esac
-[ "$(cat "$TOOL/log")" = "use work" ] && pass "so only one switch landed" || fail "switches: $(cat "$TOOL/log")"
-out=$(as_board dash "$CHECK" | tail -n 1)
-[ "$out" = "work True None" ] && pass "the other board takes on the switch it did not make" ||
-    fail "taking on the switch: $out"
-# The account switched to fills up at once: neither board may switch again inside the gap.
-python3 -c '
-import json, sys
-status = json.load(open(sys.argv[1]))
-for account in status["accounts"]:
-    if account["name"] == "work":
-        account["limits"]["seven_day"]["used_percentage"] = 96
-json.dump(status, open(sys.argv[1], "w"))
-' "$TOOL/status.json"
-for b in patch dash; do
-    out=$(as_board "$b" "$CHECK" | tail -n 1)
-    case "$out" in
-    *"the last switch was under 15 minutes ago"*) pass "$b waits out the gap after the shared switch" ;;
-    *) fail "$b inside the gap: $out" ;;
-    esac
-done
-[ "$(cat "$TOOL/log")" = "use work" ] && pass "and neither board flips to another account" ||
-    fail "switches: $(cat "$TOOL/log")"
+SEEN='
+import types
+from pullman import account_mover, account_moves
+from pullman.actions import claude
+from pullman.drivers import Drivers
+account_mover.adopt_outside_switch(types.SimpleNamespace(drivers=Drivers()), engine, [], None)
+own = account_moves.last_switch()
+print(own["account"], own.get("outside", False), "claude-account.sh claude-" in claude._claude_launch("main"))
+'
+out=$(as_board patch "$SWITCH" | tail -n 1)
+[ "$out" = "True" ] && pass "one board switches" || fail "the switch: $out"
+out=$(as_board patch "$SEEN" | tail -n 1)
+[ "$out" = "work@example.org False True" ] && pass "it does not take its own switch for someone else's" ||
+    fail "the board that switched: $out"
+out=$(as_board dash "$SEEN" | tail -n 1)
+[ "$out" = "work@example.org True True" ] && pass "the other takes it on, and starts its sessions on the same account" ||
+    fail "the other board: $out"
+rm "$HOME/.local/share/pullman/accounts.json"
 
 section "two boards each end only their own sessions"
 

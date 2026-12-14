@@ -59,14 +59,60 @@ def default(provider: str) -> Account:
     return Account(provider=provider, id=provider)
 
 
+def is_ours(home: str | os.PathLike) -> bool:
+    """Whether `home` is the folder of an added account."""
+    return Path(home).is_relative_to(root() / HOMES_SUBDIR)
+
+
+def not_ours(value: str | None) -> str | None:
+    """Returns the folder `value` names, or None for none or one inside an added account's."""
+    return value if value and not is_ours(value) else None
+
+
+def _read() -> dict:
+    return read_state(root() / LIST_FILE, dict)
+
+
 def added() -> list[Account]:
     """Returns the added accounts, oldest first. Raises `UnreadableState`."""
-    path = root() / LIST_FILE
-    entries = read_state(path, dict).get("accounts", [])
     try:
-        return [Account(**entry) for entry in entries]
+        return [Account(**entry) for entry in _read().get("accounts", [])]
     except TypeError as exc:
-        raise UnreadableState(f"{path} does not hold a list of accounts") from exc
+        raise UnreadableState(f"{root() / LIST_FILE} does not hold a list of accounts") from exc
+
+
+@dataclass(frozen=True)
+class InUse:
+    """The account a provider's sessions start on, and when it was switched to."""
+
+    account: Account
+    switched_at: float | None = None
+
+
+def in_use(provider: str) -> InUse:
+    """Returns the account in use, the CLI's own until another is picked.
+
+    Raises `UnreadableState`, since guessing would start a session on the wrong account.
+    """
+    picked = _read().get("in_use", {}).get(provider, {})
+    known = (a for a in added() if a.provider == provider and a.id == picked.get("id"))
+    return InUse(next(known, default(provider)), picked.get("at"))
+
+
+def use(account: Account) -> None:
+    """Starts every later session of the account's provider on `account`, on every board.
+
+    Picking the one in use again changes nothing, or boards would restart every session.
+    """
+    with _locked():
+        if in_use(account.provider).account.id == account.id:
+            return
+        held = _read()
+        picks = {
+            **held.get("in_use", {}),
+            account.provider: {"id": account.id, "at": time.time()},
+        }
+        _write(added(), picks)
 
 
 def new_home(provider: str) -> Account:
@@ -103,10 +149,14 @@ def delete_home(account: Account) -> None:
 
 
 def note(account: Account, email: str, identity: str, plan: str) -> Account:
-    """Returns `account` as just signed in, and saves an added one when that changed."""
+    """Returns `account` as just signed in, and updates its entry in the list when that changed.
+
+    An account removed in the meantime stays removed.
+    """
     seen = replace(account, email=email, identity=identity, plan=plan)
     if seen != account and not account.is_default:
-        save(seen)
+        with _locked():
+            _write([seen if a.id == seen.id else a for a in added()])
     return seen
 
 
@@ -122,6 +172,9 @@ def _locked() -> Iterator[None]:
         os.close(fd)
 
 
-def _write(accounts: list[Account]) -> None:
+def _write(accounts: list[Account], in_use: dict | None = None) -> None:
+    """Writes the list, keeping what is in use unless `in_use` says otherwise."""
     ordered = sorted(accounts, key=lambda a: (a.added_at, a.id))
-    write_json(root() / LIST_FILE, {"accounts": [asdict(a) for a in ordered]}, pretty=True)
+    picks = _read().get("in_use", {}) if in_use is None else in_use
+    listed = {"accounts": [asdict(a) for a in ordered], "in_use": picks}
+    write_json(root() / LIST_FILE, listed, pretty=True)

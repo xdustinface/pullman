@@ -73,12 +73,12 @@ Resting on a mention, or reaching it with the keyboard, asks for its title, the 
 - **`board.lock`** in the state directory is mode `0600`, because it records the URL with its token.
 - **The temp directory**, `$TMPDIR/pullman-<uid>/`, is created `0700`. The board refuses to use it if it is not a directory owned by you that nobody else can write to, since on a shared temp folder another user could create it first and read what the board writes there.
 - **The state directory** holds your saved prompts, review verdicts and conversation ids. It and the state root above it are created `0700`. One that already exists and is more open is tightened to `0700` on start, and the board says so. The board refuses to start if another user owns either. Files inside keep their modes, since nobody else can reach them through a private directory. A symlinked state directory is checked and tightened at its target.
-- **Agent accounts** you add with `pullman accounts` get a folder each under `~/.local/share/pullman/accounts/`, mode `0700`. The agent's own CLI signs in there and keeps the login, in that folder or in the system's keychain. Pullman never reads, copies or sends it. `accounts.json` beside them holds each account's email and plan.
+- **Agent accounts** you add with `pullman accounts` get a folder each under `~/.local/share/pullman/accounts/`, mode `0700`. The agent's own CLI signs in there and keeps the login, in that folder or in the system's keychain. Pullman never reads, copies or sends it. `accounts.json` beside them holds each account's email, plan and organization or workspace id.
 - **Terminal traces** record every byte a session's terminal sends, which can include secrets. They are off unless you set `PULLMAN_TRACE=1`.
 
 ## The config is code
 
-The config names commands the board runs as you: `[gate] run`, `[review] command`, `[[providers]] command`, `[trunk_red] script`, `[accounts] command`, the `[appruns]` runner and a pool's `control` script. The `[actions]` commands are typed into sessions.
+The config names commands the board runs as you: `[gate] run`, `[review] command`, `[[providers]] command`, `[trunk_red] script`, the `[appruns]` runner and a pool's `control` script. The `[actions]` commands are typed into sessions.
 
 So a `.pullman.toml` in a repo you clone is as trusted as that repo's `Makefile` or build scripts. Read it before you start a board on a repo you do not trust. A personal config in `~/.config/pullman/` takes effect only when the repo holds no `.pullman.toml` of its own.
 

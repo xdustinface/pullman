@@ -1592,32 +1592,50 @@ expect "badmodel False" "a model read off a command line never reaches the shell
 
 # Every live session is owed a move, and switching to the account in use moves nothing.
 out=$(py "
-import pullman.actions.accounts
-from pullman import actions, backends, sessions, account_moves as m
-class Provider:
-    def __init__(self): self.used = []
-    def read(self):
-        return {'accounts': [{'name': 'home', 'logged_in': True, 'active': True},
-                             {'name': 'work', 'logged_in': True, 'active': False}]}
-    def use(self, name, since=None): self.used.append(name); return 'switched'
+import types
+from dataclasses import replace
+from pullman import accounts, backends, sessions, account_moves as m
+from pullman.accounts import store
+from pullman.actions.accounts import account_action
+from pullman.actions.common import ActionError
+from pullman.drivers import Drivers
+work = replace(store.new_home('claude'), email='work@example.org')
+store.save(work)
+states = {}
+accounts.check = lambda a: accounts.Report(a, states.get(a.id, accounts.OK), error='no answer')
 class Engine:
     def live(self):
         return [sessions.Session(name=n, pr='1', kind='main', touched=0.0) for n in ('rocket-pr-1', 'rocket-work-abcd')]
 backends.current = lambda: Engine()
-import types
-from pullman.drivers import Drivers
 board = Drivers()
 board.add('rocket-pr-2', types.SimpleNamespace(state=lambda: 'idle', agent='claude'))
-p = Provider()
-r = actions.accounts.account_action(p, {'op': 'use', 'name': 'work'}, drivers=board)
-print('switch', p.used, m.pending()['account'], m.pending()['sessions'], '3 running sessions' in r.message)
-p.used.clear()
-r = actions.accounts.account_action(p, {'op': 'use', 'name': 'home'})
-print('same', p.used, 'already' in r.message, m.pending()['account'])
+def switch(account, provider='claude'):
+    try:
+        return account_action(None, {'op': 'use', 'provider': provider, 'account': account}, drivers=board).message
+    except ActionError as exc:
+        return 'refused: ' + str(exc)
+states[work.id] = accounts.SIGNED_OUT
+print('out', switch(work.id).startswith('refused: work@example.org is signed out'), m.last_switch())
+del states[work.id]
+said = switch(work.id)
+print('switch', store.in_use('claude').account.id == work.id, m.pending()['account'], m.pending()['sessions'], '3 running sessions' in said)
+record = m.last_switch()
+print('record', record['account'], '|', record['previous'], record['at'] >= store.in_use('claude').switched_at)
+print('same', 'already' in switch(work.id), m.last_switch() == record)
+print('gone', switch('claude-ffffff'))
+provider = types.SimpleNamespace(refresh=lambda: True)
+print('refresh', account_action(provider, {'op': 'refresh'}).message)
+(store.root() / 'accounts.json').unlink(); store.delete_home(work)
+m._path().unlink(); m._switch_path().unlink()
 ")
-expect "switch ['work'] work ['rocket-pr-1', 'rocket-pr-2', 'rocket-work-abcd'] True" \
+expect "out True None" "an account that is signed out is refused, and nothing is recorded"
+expect "switch True work@example.org ['rocket-pr-1', 'rocket-pr-2', 'rocket-work-abcd'] True" \
 	"a switch owes every running session a move, in a terminal or a driver, and says how many"
-expect "same [] True work" "switching to the account already in use changes nothing"
+expect "record work@example.org | Claude's own login True" \
+	"the board's record is never older than the shared one, so it does not take on its own switch"
+expect "same True True" "switching to the account already in use changes nothing"
+expect "gone refused: that account is not in the list any more" "an account removed meanwhile is refused"
+expect "refresh checking every account's limits" "a refresh starts a check"
 
 # While a session restarts, nothing may be typed into it or open a second one.
 out=$(py "
@@ -1657,7 +1675,7 @@ expect "backlog True 1" "and a queued prompt is not sent into it even when force
 out=$(REST="$REST" WORKING="$WORKING" py "
 import os, threading, time, types
 import json
-from pullman import account_auto, account_mover, sessions, account_moves as m
+from pullman import account_mover, account_watch, sessions, account_moves as m
 from pullman.drivers import Drivers
 from pathlib import Path
 
@@ -1667,7 +1685,7 @@ def fake_move(engine, sess, repo_root, launched_in, claude_command):
     gate.wait(5)
     moved.append((sess.name, claude_command))
 account_mover.move_session = fake_move
-account_mover.move_command = lambda sess, where, root, model: ('cmd', where)
+account_mover.move_conversation = lambda sess, where, root: ('cid', where)
 closed_turn = json.dumps({'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}) + chr(10)
 def transcript_of(sess, where, root):
     path = Path('$WORK') / ('transcript-' + sess.name + '.jsonl')
@@ -1696,7 +1714,7 @@ class Board:
     accounts = None
     def forget_sessions(self): pass
 handler = types.SimpleNamespace(server=types.SimpleNamespace(
-    terminals=Terms(), board=Board(), move_waiting={}, account_watch=account_auto.Watch(), drivers=Drivers()))
+    terminals=Terms(), board=Board(), move_waiting={}, account_watch=account_watch.Watch(), drivers=Drivers()))
 facts = {
     'rocket-pr-1': (False, 0.0, os.environ['REST']),
     'rocket-pr-2': (False, 0.0, os.environ['REST']),
@@ -1825,7 +1843,7 @@ expect "woke False False" "any growth since the verdict refuses the kill, and so
 # A session mid-turn is held and named, and one that wakes before the kill keeps running.
 out=$(REST="$REST" py "
 import json, os, threading, time, types, pathlib
-from pullman import account_auto, account_mover, sessions, account_moves as m
+from pullman import account_mover, account_watch, sessions, account_moves as m
 from pullman.drivers import Drivers
 from pathlib import Path
 
@@ -1836,7 +1854,7 @@ result = {'type': 'user', 'message': {'content': [{'type': 'tool_result'}]}}
 (d / 'rocket-pr-1.jsonl').write_text(line(result))
 (d / 'rocket-pr-2.jsonl').write_text(line(end))
 account_mover.conversation_file = lambda sess, where, root: d / (sess.name + '.jsonl')
-account_mover.move_command = lambda sess, where, root, model: ('cmd', where)
+account_mover.move_conversation = lambda sess, where, root: ('cid', where)
 killed = []
 account_mover.move_session = lambda engine, sess, *a: killed.append(sess.name)
 
@@ -1860,7 +1878,7 @@ class Board:
     accounts = None
     def forget_sessions(self): pass
 handler = types.SimpleNamespace(server=types.SimpleNamespace(terminals=Terms(), board=Board(), move_waiting={},
-                                                             account_watch=account_auto.Watch(), drivers=Drivers()))
+                                                             account_watch=account_watch.Watch(), drivers=Drivers()))
 account_mover.owe_login_restarts = lambda *a: None
 facts = {n: (False, 0.0, os.environ['REST']) for n in names}
 m.begin('work', names)
@@ -1897,7 +1915,7 @@ def transcript_of(sess, where, root):
         path.write_text(line(end))
     return path
 merged_cards.conversation_file = transcript_of
-merged_cards.move_command = lambda sess, where, root, model: ('cmd', where)
+merged_cards.move_conversation = lambda sess, where, root: ('cid', where)
 (d / 'rocket-pr-907-converge.jsonl').write_text(line(result))
 
 # 901 at rest. 902 one of two sessions runs a build. 903 open in the board.
@@ -2050,10 +2068,9 @@ print('joins', m.owe_revival(['b', 'c']))
 rec = m.pending()
 print('joined', rec['sessions'], rec['cut_off'], rec['total'])
 s = m.last_switch()
-print('switch', s['account'], s['previous'], s['auto'], s['why'], s['revived'])
-m.record_switch('home', 'other', why='other reached 91% of its weekly limit')
-s = m.last_switch()
-print('auto', s['auto'], s['why'], s['revived'])
+print('switch', s['account'], s['previous'], s['revived'])
+m.record_switch('home', 'other')
+print('next', m.last_switch()['revived'])
 ")
 expect "noswitch []" "with no switch on record, nothing is owed a revival"
 expect "first ['a', 'b']" "a session cut off on the previous account is owed a move"
@@ -2061,8 +2078,8 @@ expect "record account work ['a', 'b'] ['a', 'b'] 2" "and starts a move of its o
 expect "again []" "but only once per switch"
 expect "joins ['b', 'c']" "a later switch owes it again, and joins the move that switch started"
 expect "joined ['b', 'c', 'x'] ['b', 'c'] 3" "counting only the session it did not already owe"
-expect "switch other work False None ['b', 'c']" "a switch by hand is recorded with the account it left"
-expect "auto True other reached 91% of its weekly limit []" "an automatic one with why, and its own revivals"
+expect "switch other work ['b', 'c']" "a switch is recorded with the account it left"
+expect "next []" "and the next one starts with no revivals"
 
 # A cut-off session is moved first, with no settle time, and told to carry on. One on
 # the account in use is not moved: that account ran out, so the board switches first.
@@ -2078,7 +2095,7 @@ LIMITED='⏺ Agent "Reproduce duplicate computer pairing" failed: Agent terminat
 out=$(REST="$REST" LIMITED="$LIMITED" DRAFT="$DRAFT" py "
 import json, os, threading, time, types, pathlib
 from datetime import datetime, timezone
-from pullman import account_auto, account_mover, backends, sessions, account_moves as m
+from pullman import account_mover, account_watch, backends, sessions, account_moves as m
 from pullman.drivers import Drivers
 from pathlib import Path
 
@@ -2099,7 +2116,7 @@ started = {'rocket-pr-1': 4000.0, 'rocket-pr-2': 6000.0, 'rocket-pr-3': 6000.0, 
 (d / 'rocket-pr-3.jsonl').write_text(cut(5900.0))
 (d / 'rocket-pr-4.jsonl').write_text(line({'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}))
 account_mover.conversation_file = lambda sess, where, root: d / (sess.name + '.jsonl')
-account_mover.move_command = lambda sess, where, root, model: ('cmd', where)
+account_mover.move_conversation = lambda sess, where, root: ('cid', where)
 names = sorted(started)
 live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in names]
 pid = {n: 100 * (i + 1) for i, n in enumerate(names)}
@@ -2128,10 +2145,10 @@ class Board:
     accounts = None
     def forget_sessions(self): pass
 server = types.SimpleNamespace(terminals=Terms(), board=Board(), move_waiting={},
-                               account_watch=account_auto.Watch(), drivers=Drivers(), login_checked_at=time.time())
+                               account_watch=account_watch.Watch(), drivers=Drivers(), login_checked_at=time.time())
 limit_hits = []
-real_consider = account_auto.consider
-account_auto.consider = lambda server, limit_hit: limit_hits.append(limit_hit)
+Board.accounts = types.SimpleNamespace(refresh=lambda: limit_hits.append(True))
+Board.cache = types.SimpleNamespace(peek=lambda key: None)
 
 m._path().unlink(missing_ok=True)
 m.record_switch('work', 'home', now=switch_at)
@@ -2153,15 +2170,15 @@ print('typed', [t[:2] for t in typed], typed[-1][2] == account_mover.CARRY_ON_PR
 # error, but that error is older than the Claude running now.
 server.account_watch.limits_checked_at = 0.0
 account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names})
-print('after', sorted(server.account_watch.cut_off), limit_hits[-1])
-print('report', sorted(account_auto.report(server)['cut_off'].items()))
+print('after', sorted(server.account_watch.cut_off), limit_hits)
+print('report', sorted(account_watch.report(server)['cut_off'].items()))
 
 # Cut off again before the board switches again: not moved a second time.
 started['rocket-pr-1'] = 4000.0
 server.account_watch.limits_checked_at = 0.0
 again = account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names})
 print('once', moved, 'rocket-pr-1' in m.pending()['sessions'])
-print('left', account_auto.report(server)['cut_off']['rocket-pr-1'])
+print('left', account_watch.report(server)['cut_off']['rocket-pr-1'])
 
 # The real shape: notifications queued behind the limit, the automatic-continue countdown,
 # a cut-short agent failure above the box and the agents marker on the status row.
@@ -2216,7 +2233,7 @@ print('unprompted', got['unprompted'])
 ")
 expect "found [('rocket-pr-1', 'previous'), ('rocket-pr-2', 'active')]" \
 	"a session cut off on the account switched away from, and one cut off on the account in use, are told apart"
-expect "switch [True]" "a limit hit on the account in use asks the board to switch"
+expect "switch [True]" "a limit hit on the account in use has its limits read again, since the offer is made from them"
 expect "owed ['rocket-pr-1', 'rocket-pr-4'] ['rocket-pr-1']" \
 	"only the one on the previous account is owed a move, never the one whose account is still in use"
 expect "first restarting now it has only just finished" \
@@ -2226,8 +2243,8 @@ expect "typed [('ready', 'rocket-pr-1'), ('prompt', 'rocket-pr-1')] True" \
 	"and once it is ready it is told to carry on with what was interrupted"
 expect "report [('rocket-pr-2', 'it ran out on the account in use: switch to another one to move it')]" \
 	"the page names the session still cut off and what it waits for"
-expect "after ['rocket-pr-2'] True" \
-	"a restarted session whose transcript still ends on the old error is not cut off, so it never triggers a switch"
+expect "after ['rocket-pr-2'] [True]" \
+	"a restarted session whose transcript still ends on the old error is not cut off, and the one still cut off asks for no second check"
 expect "once ['rocket-pr-1'] False" "a session cut off again after its revival is not moved twice for one switch"
 expect "left already restarted once since the last switch, so it is left alone" "and the page says so"
 expect "realscreen restarting now ['rocket-pr-1'] [('prompt', 'rocket-pr-1')]" \
@@ -2279,7 +2296,7 @@ expect "restarted True" "a restart alone does not, since the process start time 
 # one is counted but never moved, and a terminal session moves in the same switch.
 out=$(REST="$REST" py "
 import json, os, threading, time, types, pathlib
-from pullman import account_auto, account_mover, agent_driver, backends, sessions, workflow, account_moves as m
+from pullman import account_mover, account_watch, agent_driver, backends, sessions, workflow, account_moves as m
 from pullman.drivers import Drivers
 
 d = pathlib.Path('$WORK/driven'); d.mkdir(exist_ok=True)
@@ -2287,7 +2304,7 @@ line = lambda e: json.dumps(e) + chr(10)
 end = {'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}
 weekly = 'You' + chr(39) + 've hit your weekly limit · resets 6am'
 account_mover.conversation_file = lambda sess, where, root: d / (sess.name + '.jsonl')
-account_mover.move_command = lambda sess, where, root, model: ('cmd', where)
+account_mover.move_conversation = lambda sess, where, root: ('cid', where)
 for n in ('rocket-pr-1', 'rocket-pr-2', 'rocket-pr-3', 'rocket-pr-5', 'rocket-pr-6'):
     (d / (n + '.jsonl')).write_text(line(end))
 def limited(name, error, limits=None):
@@ -2344,8 +2361,7 @@ class Board:
     accounts = None
     def forget_sessions(self): pass
 server = types.SimpleNamespace(terminals=Terms(), board=Board(), move_waiting={}, drivers=board,
-                               account_watch=account_auto.Watch(), login_checked_at=time.time())
-account_auto.consider = lambda server, limit_hit: None
+                               account_watch=account_watch.Watch(), login_checked_at=time.time())
 m._path().unlink(missing_ok=True)
 m.record_switch('work', 'home', now=5000.0)
 m.begin('work', names, now=5000.0)
@@ -2390,146 +2406,49 @@ expect "idle rocket-pr-3 []" "and the working one moves once its turn ends"
 expect "stuck ['rocket-pr-3', 'rocket-pr-6'] ['rocket-pr-5']" \
 	"a stuck driver session waiting on an approval moves, and does not hold up the one behind it"
 
-echo "== the board switches by itself before the account in use runs out =="
-out=$(py "
-from pullman import account_auto as a
-now = 100000.0
-def acct(name, used, active=False, updated=now - 60, resets=now + 3600, **extra):
-    limits = None if used is None else {'updated_at': updated, 'seven_day': {'used_percentage': used, 'resets_at': resets}}
-    return {'name': name, 'logged_in': True, 'active': active, 'probe_failed_at': None, 'limits': limits, **extra}
-def plan(*accounts, hit=False, last=None):
-    return a.plan({'accounts': list(accounts)}, 90.0, limit_hit=hit, last_switch_at=last, now=now)
-print('below', plan(acct('home', 89, True), acct('work', 10)))
-print('at', plan(acct('home', 90, True), acct('work', 70), acct('spare', 40)))
-print('margin', plan(acct('home', 95, True), acct('work', 71))[0])
-print('edge', plan(acct('home', 95, True), acct('work', 70))[1])
-print('skipped', plan(acct('home', 95, True), acct('dead', 1, probe_failed_at=now - 5),
-                       acct('out', 1, logged_in=False), acct('never', None), acct('work', 60))[1])
-print('reset', plan(acct('home', 95, True), acct('work', 99, resets=now - 1))[1])
-print('none', plan(acct('home', 92, True), acct('work', 85)))
-print('hit', plan(acct('home', 40, True), acct('work', 10), hit=True))
-print('stale', plan(acct('home', 50, True, updated=now - a.LIMITS_FRESH_SECONDS), acct('work', 10)))
-print('unread', plan(acct('home', None, True), acct('work', 10))[0])
-print('stalepast', plan(acct('home', 93, True, updated=now - 86400), acct('work', 10))[:2])
-print('gap', plan(acct('home', 95, True), acct('work', 10), last=now - a.SWITCH_GAP_SECONDS + 60))
-print('gapdone', plan(acct('home', 95, True), acct('work', 10), last=now - a.SWITCH_GAP_SECONDS)[:2])
-print('noactive', plan(acct('home', 95), acct('work', 10)))
-")
-expect "below ('stay', None, '')" "an account below the threshold with fresh numbers is kept"
-expect "at ('switch', 'spare', 'home reached 90% of its weekly limit')" \
-	"at the threshold the board switches to the account with the least weekly use"
-expect "margin warn" "an account less than 20 points below the threshold is never picked"
-expect "edge work" "one exactly 20 points below is"
-expect "skipped work" "an account whose login stopped answering, not logged in, or never read is never picked"
-expect "reset work" "an account whose week has reset since it was read counts as empty"
-expect "none ('warn', None, 'home reached 92% of its weekly limit, and no other account has room: one needs to be logged in, answering, and at most 70% through its week')" \
-	"with no account to switch to, the board warns instead"
-expect "hit ('switch', 'work', \"a session hit home's usage limit\")" "a session hitting the limit switches whatever the threshold"
-expect "stale ('refresh', None, '')" "numbers below the threshold that are not fresh are read again before they keep the account"
-expect "unread refresh" "and so are numbers never read"
-expect "stalepast ('switch', 'work')" "stale numbers already past the threshold still switch, since use only grows"
-expect "gap ('warn', None, 'home reached 95% of its weekly limit, but the last switch was under 15 minutes ago, so the board waits before switching again')" \
-	"the board never switches again within 15 minutes of the last switch"
-expect "gapdone ('switch', 'work')" "and switches once that has passed"
-expect "noactive ('stay', None, '')" "with no account in use there is nothing to switch away from"
-
-# The check runs from the poll, reads the cached accounts and switches off the poll thread.
+echo "== another account is offered, never switched to =="
 out=$(py "
 import time, types
-from pullman import account_auto as a, account_moves as m, backends, cache, sessions
-from pullman.drivers import Drivers
-now = time.time()
-def acct(name, used, active=False, updated=None):
-    return {'name': name, 'logged_in': True, 'active': active, 'probe_failed_at': None,
-            'limits': {'updated_at': now - 60 if updated is None else updated,
-                       'seven_day': {'used_percentage': used, 'resets_at': now + 3600}}}
-class Provider:
-    def __init__(self, switch_at, accounts):
-        self.cfg = types.SimpleNamespace(switch_at=switch_at)
-        self.accounts = accounts
-        self.used, self.refreshes, self.fail = [], 0, None
-    def read(self): return {'active': None, 'accounts': self.accounts}
-    def use(self, name, since=None):
-        if self.fail: raise RuntimeError(self.fail)
-        self.used.append(name)
-        for x in self.accounts: x['active'] = x['name'] == name
-    def refresh(self): self.refreshes += 1; return True
-    def refreshing(self): return False
-class Engine:
-    def live(self): return [sessions.Session(name='rocket-pr-1', pr='1', kind='main', touched=0.0)]
-backends.current = lambda: Engine()
-def server_for(provider):
-    c = cache.Cache('accounts-test')
-    c.get('accounts', 60, provider.read)
-    board = types.SimpleNamespace(accounts=provider, cache=c)
-    return types.SimpleNamespace(board=board, account_watch=a.Watch(), drivers=Drivers(), move_waiting={})
-def settle(server):
-    t = server.account_watch.switching
-    if t is not None: t.join(5)
-
+from pullman import account_moves as m, account_watch as w, cache
 m._path().unlink(missing_ok=True); m._switch_path().unlink(missing_ok=True)
-off = Provider(None, [acct('home', 99, True), acct('work', 10)])
-s = server_for(off)
-a.consider(s, limit_hit=True)
-print('off', off.used, off.refreshes, s.account_watch.switching, m.last_switch(), a.report(s))
-
-stale = Provider(90.0, [acct('home', 50, True, updated=now - 3600), acct('work', 10)])
-s = server_for(stale)
-a.consider(s, limit_hit=False)
-s.account_watch.checked_at = 0.0
-a.consider(s, limit_hit=False)
-print('refresh', stale.refreshes, stale.used)
-
-p = Provider(90.0, [acct('home', 91, True), acct('work', 30)])
-s = server_for(p)
-a.consider(s, limit_hit=False); settle(s)
-sw = m.last_switch()
-print('switched', p.used, sw['account'], sw['previous'], sw['auto'], sw['why'])
-print('owed', m.pending()['account'], m.pending()['sessions'])
-r = a.report(s)
-print('shown', r['auto']['account'], r['auto']['previous'], r['auto']['why'], r['warning'])
-a.consider(s, limit_hit=True); settle(s)
-print('throttled', p.used)
-
-m._switch_path().unlink(missing_ok=True)
-bad = Provider(90.0, [acct('home', 91, True), acct('work', 30)])
-bad.fail = 'work did not answer through its saved login'
-s = server_for(bad)
-a.consider(s, limit_hit=False); settle(s)
-print('failed', m.last_switch(), s.account_watch.warning)
-bad.fail = None
-a.consider(s, limit_hit=True); settle(s)
-print('retry', bad.used)
-s.account_watch.failed_at -= a.RETRY_SECONDS
-a.consider(s, limit_hit=True); settle(s)
-print('retried', bad.used)
-
-full = Provider(90.0, [acct('home', 95, True), acct('work', 88)])
-m._switch_path().unlink(missing_ok=True)
-s = server_for(full)
-a.consider(s, limit_hit=False)
-print('warned', full.used, a.report(s)['warning'])
+def acct(name, used, state='ok'):
+    limits = [{'id': 'seven_day', 'label': 'Weekly', 'used_percentage': used, 'resets_at': None, 'model': None}]
+    return {'id': name, 'state': state, 'usage': {'limits': limits, 'updated_at': 1000.0}}
+def report(accounts, cut_off={}, enabled=True, provider='claude', switched_at=None):
+    c = cache.Cache('offer-test')
+    c.get('accounts', 60, lambda: {'providers': [{'id': provider, 'in_use': accounts[0]['id'], 'switched_at': switched_at, 'accounts': accounts}]}, blocking=True)
+    board = types.SimpleNamespace(accounts=object() if enabled else None, cache=c)
+    watch = w.Watch(cut_off=dict.fromkeys(cut_off, w.CUT_ACTIVE), hit_at=cut_off)
+    return w.report(types.SimpleNamespace(board=board, account_watch=watch, move_waiting={}))
+print('quiet', report([acct('claude', 20), acct('claude-1', 5)]))
+print('near', report([acct('claude', 92), acct('claude-1', 5)])['offer'])
+got = report([acct('claude', 20), acct('claude-1', 5)], cut_off={'rocket-pr-1': 1001.0})
+print('cut', got['offer']['why'], '|', got['offer']['account'], '|', sorted(got['cut_off']))
+got = report([acct('claude', 20), acct('claude-1', 5)], cut_off={'rocket-pr-1': 999.0})
+print('reset', got['offer'], '|', sorted(got['cut_off']))
+print('switched', report([acct('claude-1', 20), acct('claude', 5)], cut_off={'rocket-pr-1': 1001.0}, switched_at=1002.0)['offer'])
+print('off', report([acct('claude', 92), acct('claude-1', 5)], enabled=False))
+print('codex', report([acct('codex', 92), acct('codex-1', 5)], provider='codex'))
+print('untouched', m.last_switch(), m.pending())
 ")
-expect "off [] 0 None None None" "with no switch_at the board never switches, refreshes or warns, even on a limit hit"
-expect "refresh 1 []" "stale numbers ask for one limits check, and not again straight after"
-expect "switched ['work'] work home True home reached 91% of its weekly limit" \
-	"past the threshold the board switches by itself and records when and why"
-expect "owed work ['rocket-pr-1']" "and the sessions running at the switch are owed a move, as after a switch by hand"
-expect "shown work home home reached 91% of its weekly limit None" "the header is told about the automatic switch"
-expect "throttled ['work']" "a limit hit straight after a switch does not switch again"
-expect "failed None The automatic switch to work failed: work did not answer through its saved login." \
-	"a failed switch records nothing and says why"
-expect "retry []" "and is not tried again straight away"
-expect "retried ['work']" "but is once the retry time has passed"
-expect "warned [] Home reached 95% of its weekly limit, and no other account has room: one needs to be logged in, answering, and at most 70% through its week." \
-	"with no account to switch to, the header shows why"
+expect "quiet None" "with room left there is nothing to say"
+expect "near {'provider': 'claude', 'in_use': 'claude', 'why': 'it used 92% of its weekly limit', 'model': None, 'account': 'claude-1'}" \
+	"near a limit the page is told why, and which account has room"
+expect "cut a session ran into its usage limit | claude-1 | ['rocket-pr-1']" "and once a limit cut a session off"
+expect "reset None | ['rocket-pr-1']" "but not once a later check shows room again, though the session is still named"
+expect "switched None" "nor for a limit hit before the switch, which was on the account left"
+expect "off None" "a board with accounts off offers nothing"
+expect "codex None" "nor does one whose agent cannot change accounts yet"
+expect "untouched None None" "and the board itself never switches"
 
 echo "== a switch made outside the board moves its sessions too =="
-# The account tool reports the last switch by anyone. One newer than the board's own record
+# Every board and terminal shares the account in use. A switch newer than the board's own record
 # is taken on, and the sessions that started before it are owed a move.
 out=$(py "
-import time, types
-from pullman import account_auto, account_mover, cache, sessions, account_moves as m
+import json, types
+from dataclasses import replace
+from pullman import account_mover, sessions, account_moves as m
+from pullman.accounts import store
 from pullman.drivers import Drivers
 m._path().unlink(missing_ok=True); m._switch_path().unlink(missing_ok=True)
 at = 5000.0
@@ -2539,37 +2458,43 @@ m.process_table = lambda: rows
 class Engine:
     def launched(self, name): return (None, {'rocket-pr-1': 10, 'rocket-pr-2': 20}[name])
 live = [sessions.Session(name=n, pr=n[-1], kind='main', touched=0.0) for n in ('rocket-pr-1', 'rocket-pr-2')]
-def server_with(status):
-    c = cache.Cache('outside-test')
-    c.get('accounts', 3600, lambda: status, blocking=True)
-    board = types.SimpleNamespace(accounts=object(), cache=c)
-    return types.SimpleNamespace(board=board, account_watch=account_auto.Watch(), drivers=Drivers(), move_waiting={})
-status = {'active': 'work', 'accounts': [], 'switched_at': at, 'switched_to': 'work'}
-account_mover.adopt_outside_switch(server_with(status), Engine(), live, None)
+server = types.SimpleNamespace(drivers=Drivers())
+work = replace(store.new_home('claude'), email='work@example.org')
+store.save(work)
+def switched(account, at):
+    store._write(store.added(), {'claude': {'id': account, 'at': at}} if at else {})
+    account_mover.adopt_outside_switch(server, Engine(), live, None)
+switched('claude', None)
+print('none', m.last_switch())
+switched(work.id, at)
 own, rec = m.last_switch(), m.pending()
-print('taken', own['account'], own['at'], own['outside'], own['auto'], rec['account'], rec['sessions'])
+print('taken', own['account'], own['at'], own['outside'], rec['account'], rec['sessions'])
 m.settle(moved=['rocket-pr-1'])
-account_mover.adopt_outside_switch(server_with(status), Engine(), live, None)
+switched(work.id, at)
 print('once', m.pending()['sessions'], m.pending()['moved'])
 m.record_switch('home', 'work', now=at + 100)
-account_mover.adopt_outside_switch(server_with(dict(status, switched_at=at + 50)), Engine(), live, None)
+switched(work.id, at + 50)
 print('older', m.last_switch()['account'])
-account_mover.adopt_outside_switch(server_with(dict(status, switched_at=at + 200, switched_to=None)), Engine(), live, None)
-print('unnamed', m.last_switch()['account'], m.last_switch()['previous'])
+switched('claude', at + 200)
+print('own', m.last_switch()['account'], '|', m.last_switch()['previous'])
 m.process_table = lambda: None
 m.record_switch('home', 'work', now=at + 300)
-account_mover.adopt_outside_switch(server_with(dict(status, switched_at=at + 400)), Engine(), live, None)
+switched(work.id, at + 400)
 print('blind', m.last_switch()['at'])
-account_mover.adopt_outside_switch(server_with({'active': 'work', 'accounts': [], 'switched_at': None}), Engine(), live, None)
-print('none', m.last_switch()['at'])
+listing = store.root() / 'accounts.json'
+listing.write_text('{')
+account_mover.adopt_outside_switch(server, Engine(), live, rows)
+print('torn', m.last_switch()['at'])
+listing.unlink(); store.delete_home(work)
 ")
-expect "taken work 5000.0 True False work ['rocket-pr-1']" \
-	"a newer switch from the account tool is taken on, and only the sessions started before it are owed a move"
+expect "none None" "with no switch ever made nothing is owed"
+expect "taken work@example.org 5000.0 True work@example.org ['rocket-pr-1']" \
+	"a newer switch is taken on, and only the sessions started before it are owed a move"
 expect "once [] ['rocket-pr-1']" "and taken on once, not again on every poll"
 expect "older home" "a switch older than the board's own record is not taken on, so its own switch is never doubled"
-expect "unnamed work home" "with no account named, the active one is used, and the account left is kept"
+expect "own Claude's own login | home" "a switch back to the terminal's own login is named as that, and the account left is kept"
 expect "blind 5300.0" "a process table that could not be read takes nothing on yet, so the next poll tries again"
-expect "none 5300.0" "a tool that reports no switch changes nothing"
+expect "torn 5300.0" "and an unreadable account list changes nothing"
 
 echo "== a relaunch keeps the model the conversation is on =="
 # A relaunch takes the model from the conversation, so a `/model` switch survives.

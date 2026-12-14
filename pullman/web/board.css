@@ -588,7 +588,7 @@ button { font: inherit; color: inherit; }
 .ident b { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
 .ident span { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
 
-/* --- Claude accounts ---------------------------------------------------- */
+/* --- Agent accounts ----------------------------------------------------- */
 .accts { position: relative; flex: 0 0 auto; }
 .acct-chip {
   display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 11px;
@@ -620,6 +620,7 @@ button { font: inherit; color: inherit; }
 
 .acct-pop {
   position: absolute; z-index: 40; top: calc(100% + 9px); right: 0; width: 340px; padding: 7px;
+  max-height: calc(100vh - 80px); overflow-y: auto;
   border: 1px solid var(--line2); border-radius: var(--r); background: var(--surf);
   box-shadow: var(--shadow-lg);
 }
@@ -648,6 +649,8 @@ button { font: inherit; color: inherit; }
 .acct-foot { padding: 7px 7px 2px; font-size: 10.5px; color: var(--faint); line-height: 1.35;
   border-top: 1px solid var(--line); margin-top: 5px; }
 .acct-foot.alert { color: var(--warn); }
+.acct-foot code { font-family: var(--mono); color: var(--ink2); user-select: all; }
+.acct-foot .go { display: block; max-width: 100%; margin: 6px 0 4px; overflow: hidden; text-overflow: ellipsis; }
 
 .arow { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px;
   padding: 6px 8px 7px; border-radius: var(--r-sm); cursor: pointer; overflow: hidden;
@@ -668,7 +671,7 @@ button { font: inherit; color: inherit; }
 .arow .go { display: none; font-size: 11px; font-weight: 600; color: var(--accent); white-space: nowrap; justify-self: end; }
 .arow[data-to]:hover .tag.next, .arow[data-to]:hover .tag.out { display: none; }
 .arow[data-to]:hover .go { display: inline; }
-.arow .m { grid-column: 1 / -1; display: grid; grid-template-columns: 16px minmax(24px, 1fr) 32px minmax(0, auto);
+.arow .m { grid-column: 1 / -1; display: grid; grid-template-columns: 34px minmax(24px, 1fr) 32px minmax(0, auto);
   align-items: center; gap: 0 7px; min-width: 0; }
 .arow .m em { font-style: normal; font-family: var(--mono); font-size: 9.5px; color: var(--faint); }
 .arow .m .bar.stale > i { opacity: .55; }
@@ -687,10 +690,8 @@ button { font: inherit; color: inherit; }
   text-decoration: underline; text-underline-offset: 2px; font-size: 11px; }
 .arow.active { background: var(--accent-wash); box-shadow: inset 2px 0 0 var(--accent); cursor: default; }
 .arow.active .nm { color: var(--accent); }
-.arow.nologin, .arow.never, .arow.codex { cursor: default; }
-.arow.nologin .nm { color: var(--mut); font-weight: 500; }
+.arow:not([data-to]) { cursor: default; }
 .arow.dead:not(.active) .nm { color: var(--bad); }
-.arow.never { cursor: pointer; }
 .arow.pending::after, .pvterm[data-attaching]::after { content: ""; position: absolute; inset: auto 0 0 0; height: 2px;
   background: linear-gradient(90deg, transparent, var(--accent), transparent);
   background-size: 40% 100%; background-repeat: no-repeat; animation: acct-sweep 1.1s ease-in-out infinite; }
