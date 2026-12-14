@@ -317,6 +317,8 @@ const under = mark => {
   await settle();
   const timeline = () => el("pv-timeline").innerHTML;
   console.log("end", /data-pvr-draft="new:412" placeholder="Leave a comment"/.test(el("pv-conv").innerHTML), (timeline().match(/data-pvr="reply"/g) || []).length);
+  // A handler property that returns false cancels the click, so a link, a fold or a task box does nothing.
+  console.log("click kept", el("pv-conv").onclick({ target: { closest: () => null } }) !== false);
   type("new:412", "hello");
   await press({ pvr: "comment" });
   console.log("comment", last());
@@ -402,6 +404,7 @@ JS
     expect "escape true false false" "Escape closes the popover first"
     expect "own 2" "your own pull request can only be commented on"
     expect "end true 3" "Conversation ends in a comment box, and an open thread can be replied to"
+    expect "click kept true" "a click there on a link, a fold or a task box is not cancelled"
     expect 'comment ["/api/pr/comment",{"pr":"412","body":"hello"}]' "a comment posts from there"
     expect "closed true" "one that lands after the view closed has a read under way followed by another"
     expect 'reply kept ["/api/pr/reply",{"pr":"412","thread":"OLD","body":"agreed"}] true bad: GitHub did not post the reply: no' "a refused reply keeps its text"

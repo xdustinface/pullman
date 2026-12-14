@@ -1366,7 +1366,8 @@ async function renderConversation(number) {
         <section><h4>Stack</h4><div id="pv-stack"></div></section>
       </aside>
     </div>`;
-    host.onclick = reviewClick;
+    // `reviewClick` returns false for a click that is not its own, which would cancel the click here.
+    host.onclick = ev => { reviewClick(ev); };
     host.oninput = reviewInput;
     host.onchange = taskChange;
     drawConversation(number);
