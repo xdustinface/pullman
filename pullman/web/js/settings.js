@@ -7,7 +7,8 @@
 // ---------------------------------------------------------------------------
 let SETTINGS_SECTION = "agents";
 // A confirm or a choice unfolded under its row: `{kind: "prompts"}`,
-// `{kind: "lanes", value, picks, running}` or `{kind: "key", id, keys, conflict, swap}`.
+// `{kind: "lanes", value, picks, running}`, `{kind: "key", id, keys, conflict, swap}`
+// or `{kind: "account", id, busy}`.
 let SETTINGS_FOLD = null;
 // The shortcut waiting for its new keys.
 let SETTINGS_RECORDING = null;
