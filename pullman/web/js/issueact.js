@@ -64,7 +64,7 @@ function issueActsHTML(i) {
   const card = issueWork(i.number);
   const lead = i.pull ? issuePull(i.pull, "rbtn go", `Open #${esc(i.pull.number)}`)
     : card && card.session ? `<button class="rbtn go" data-issue-session="${esc(card.id)}">Open its session</button>`
-    : card ? "" : act("start", "Start work", " go") + act("work", "Add to Work");
+    : act("start", "Start work", " go") + (card ? "" : act("work", "Add to Work"));
   return lead + act("close", "Close…", " stop");
 }
 
@@ -98,7 +98,7 @@ function askCloseIssues(numbers) {
   const one = numbers.length === 1;
   const busy = numbers.filter(n => issueStand(issueByNumber(n) || issueData()) !== "free");
   openIssueAsk({ kind: "close", numbers }, `<div class="composehead">Close ${manyIssues(numbers.length)}?</div>${issueNames(numbers)}
-    ${busy.length ? `<div class="composenote t-warn">${busy.length === 1 ? `#${busy[0]} is` : `${busy.length} of these are`} being worked on. Closing the issue leaves the work as it is.</div>` : ""}
+    ${busy.length ? `<div class="composenote t-warn">${busy.length === 1 ? `#${busy[0]} already has` : `${busy.length} of these already have`} a work card or a pull request. Closing the issue leaves that as it is.</div>` : ""}
     <div class="ireason">${issueChoice("reason", "completed", "Completed", "The work is done.", { on: true })}
       ${issueChoice("reason", "not_planned", "Not planned", "It will not be done, or no longer applies.")}</div>
     <textarea name="comment" placeholder="Add a comment to ${one ? "it" : "each"} (optional)"></textarea>
@@ -117,16 +117,24 @@ function issuePrompt(numbers) {
     + "The pull request says `Closes #<number>` for each one it resolves.";
 }
 
-/* Puts issues in Work, at once for a single one, else after asking for one card or one each. */
+/* Puts issues in Work, at once for a single one, else after asking for one card or one each.
+   With `start`, issues whose card has no session yet get that card started. */
 function askWorkIssues(numbers, start) {
-  const free = numbers.filter(n => issueStand(issueByNumber(n) || issueData()) === "free");
-  if (!free.length) { toast("Every selected issue is already being worked on", null, true); return; }
-  if (free.length === 1) { makeIssueCards([free], start); return; }
+  const standing = stand => numbers.filter(n => issueStand(issueByNumber(n) || issueData()) === stand);
+  const free = standing("free");
+  const saved = start ? [...new Set(standing("work").map(issueWork))].filter(card => !card.session) : [];
+  if (!free.length && !saved.length) { toast("Every selected issue already has a work card or a pull request", null, true); return; }
+  if (free.length <= 1) {
+    const groups = [...free.map(n => [n]), ...saved.map(card => card.issues)];
+    if (groups.length > ISSUE_CARDS_MAX) toast(`At most ${ISSUE_CARDS_MAX} sessions start at a time`, null, true);
+    else makeIssueCards(groups, start);
+    return;
+  }
   const out = numbers.length - free.length, tooMany = free.length > ISSUE_CARDS_MAX;
   // Issues from different areas rarely belong in one pull request.
   const each = !tooMany && new Set(free.map(n => issueByNumber(n).areas[0] || "")).size > 1;
   openIssueAsk({ kind: "work", numbers: free, start }, `<div class="composehead">${start ? "Start work on" : "Add to Work:"} ${manyIssues(free.length)}</div>
-    ${out ? `<div class="composenote">${out} of the ${numbers.length} selected ${out === 1 ? "is" : "are"} already being worked on and left out.</div>` : ""}
+    ${out ? `<div class="composenote">${out} of the ${numbers.length} selected already ${out === 1 ? "has" : "have"} a work card or a pull request and ${out === 1 ? "is" : "are"} left out.</div>` : ""}
     ${issueNames(free)}
     <div class="ireason">${issueChoice("cards", "one", "One card for all of them", "One session, one pull request. Good for a batch of follow-ups.", { on: !each })}
       ${issueChoice("cards", "each", "One card each", tooMany ? `At most ${ISSUE_CARDS_MAX} at a time.` : `${free.length} sessions, ${free.length} pull requests.`, { on: each, off: tooMany })}</div>
@@ -217,15 +225,18 @@ async function setIssuesState(numbers, state, reason, comment) {
     closing && changed.length ? () => setIssuesState(changed, "open") : null, trouble.length > 0);
 }
 
-/* Saves a work card for each group of issues, and starts it with `start`. `prompt` is the
-   text to use for a single card. */
+/* Saves a work card for each group of issues, and starts it with `start`. A group that has
+   a card already only gets it started. `prompt` is the text to use for a single card. */
 async function makeIssueCards(groups, start, prompt) {
   holdIssues(groups.flat(), true);
-  const { done, failed } = await issueEach(groups, start ? "Starting" : "Adding", numbers => issueSend("/api/todo", {
-    action: "add", start, issues: numbers, prompt: prompt || issuePrompt(numbers),
-    // Several issues have no title of their own, so the card gets an automatic one.
-    title: numbers.length === 1 ? (issueByNumber(numbers[0]) || issueData()).title : null,
-  }));
+  const { done, failed } = await issueEach(groups, start ? "Starting" : "Adding", numbers => {
+    const card = start && issueWork(numbers[0]);
+    return issueSend("/api/todo", card ? { action: "start", id: card.id } : {
+      action: "add", start, issues: numbers, prompt: prompt || issuePrompt(numbers),
+      // Several issues have no title of their own, so the card gets an automatic one.
+      title: numbers.length === 1 ? (issueByNumber(numbers[0]) || issueData()).title : null,
+    });
+  });
   pickIssues(done.flatMap(([numbers]) => numbers), false);
   ETAG = null;
   // Held until the new cards are known, which is what then stops another one.
@@ -235,7 +246,9 @@ async function makeIssueCards(groups, start, prompt) {
   const bodies = done.map(([, body]) => body), n = bodies.length;
   for (const body of bodies) if (body.session) noteSessionView(body.session, body);
   const said = n ? (start ? `Started ${n === 1 ? "one session" : `${n} sessions`}` : `Added ${n === 1 ? "one card" : `${n} cards`} to Work`) : "";
-  const text = [said, failed[0]].filter(Boolean).join(". ");
+  // The board saves a card before it starts it, so a failed start can leave one behind.
+  const left = start && failed.length ? groups.map(([number]) => issueWork(number)).filter(card => card && !card.session).length : 0;
+  const text = [said, failed[0], left && `${left === 1 ? "Its card is" : `${left} cards are`} saved in Work`].filter(Boolean).join(". ");
   if (start) toast(text, n === 1 ? () => openWorkSession(bodies[0].session) : null, failed.length > 0, "Open it");
   else toast(text, n ? () => removeIssueCards(bodies.map(b => b.added)) : null, failed.length > 0);
 }
@@ -259,7 +272,11 @@ function fixtureIssueSend(route, payload) {
     if (row) f[to] = [{ ...row, state: payload.state === "open" ? "issue_open" : payload.reason === "completed" ? "issue_completed" : "issue_skipped", closed: now() }, ...f[to]];
     Object.assign(f, { total: f.issues.length, closed: f.closed_issues.length });
   } else if (payload.action === "remove") STATE.todos = STATE.todos.filter(t => t.id !== payload.id);
-  else {
+  else if (payload.action === "start") {
+    const session = `rocket-pr-${payload.id}-work`;
+    Object.assign(STATE.todos.find(t => t.id === payload.id), { started_at: now(), session, running: true });
+    return { ok: true, session };
+  } else {
     STATE.todos.unshift({ id, prompt: payload.prompt, title: null, auto_title: payload.title, issues: payload.issues, created_at: now(),
       started_at: payload.start ? now() : null, session: payload.start ? `rocket-pr-${id}-work` : null, running: payload.start });
     return { ok: true, [payload.start ? "session" : "added"]: payload.start ? `rocket-pr-${id}-work` : id };
