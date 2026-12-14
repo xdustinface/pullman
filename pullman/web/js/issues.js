@@ -451,7 +451,8 @@ async function readIssue(number) {
       const res = await fetchWithin(`/api/issue?number=${number}`, { cache: "no-store" }, ISSUES_TIMEOUT_MS);
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `status ${res.status}`);
-      entry.data = body;
+      // With `again`, this answer may be older than a write made meanwhile. The next read replaces it.
+      if (!entry.again || !entry.data) entry.data = body;
     }
   } catch (err) {
     entry.error = `The issue could not be read: ${String(err.message || err)}.`;

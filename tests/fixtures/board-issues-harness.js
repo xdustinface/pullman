@@ -321,10 +321,11 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   closeInnermostView();
   const quick = fetch;
   let land;
-  fetch = url => {
+  const slow = url => {
     const before = quick(url);
     return url.startsWith("/api/issue?") ? new Promise(r => { land = () => r(before); }) : before;
   };
+  fetch = slow;
   ISSUE_READS.get("12").at = 0;
   openIssue(12); setIssuesState([12], "open"); await drain();
   fetch = quick;
@@ -333,6 +334,12 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   reply = url => (url.startsWith("/api/issue?") ? full : listed(url));
   refreshIssues(); await drain();
   check("an issue reopened while it is being read is read again", !el("iv-acts").innerHTML.includes("Reopen"), el("iv-acts").innerHTML);
+  reply = url => (url.startsWith("/api/issue?") ? { ...full, timeline: [] } : listed(url));
+  ISSUE_READS.get("12").at = 0;
+  fetch = slow; readIssue("12"); fetch = quick;
+  say("Meanwhile"); await postIssueComment("12");
+  land(); await drain();
+  check("a comment posted while the issue is being read stays", el("iv-tl").innerHTML.includes("Meanwhile"), el("iv-tl").innerHTML);
   closeInnermostView();
 
   click("issue-menu", "type"); closeIssue();
