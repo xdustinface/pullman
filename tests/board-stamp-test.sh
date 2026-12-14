@@ -37,8 +37,6 @@ RECORD="$WT/.pr-runs/feat__x.json"
 
 section "usage"
 
-out=$(pullman stamp --phase review 2>&1)
-[ $? = 2 ] && pass "no --root exits 2" || fail "no --root: $out"
 out=$(pullman stamp --root "$T/missing" --phase review 2>&1)
 [ $? = 2 ] && printf '%s' "$out" | contains "no such worktree" && pass "a missing worktree exits 2" ||
     fail "missing worktree: $out"
@@ -241,5 +239,30 @@ out=$(pullman stamp --root "$T/plain" --phase review 2>&1)
 [ $? = 0 ] && printf '%s' "$out" | contains "could not hash the tree" && [ ! -e "$T/plain/.pr-runs" ] &&
     pass "a directory outside any repo is warned about, never stamped, and not an error" ||
     fail "plain directory: $out"
+
+section "a work session's card hears of it too"
+
+STATE="$T/state"
+CARD="$STATE/workflow/stamps/a1b2c3d4e5f6.json"
+in_session() {
+    env PULLMAN_BOARD=rocket PULLMAN_STATE_DIR="$STATE" ZMX_SESSION="$1" python3 "$BOARD" stamp "${@:2}"
+}
+out=$(env -u PULLMAN_BOARD -u PULLMAN_STATE_DIR python3 "$BOARD" stamp --phase planning 2>&1)
+[ $? = 0 ] && printf '%s' "$out" | contains "nothing was recorded" &&
+    pass "without --root, a run outside a board is told nothing was recorded, and goes on" || fail "no board: $out"
+in_session rocket-pr-7-converge --phase planning 2>/dev/null
+[ ! -e "$STATE" ] && pass "a pull request's session has no work card to tell" || fail "wrote $(ls -R "$STATE")"
+in_session rocket-work-a1b2c3d4e5f6 --phase planning --pid $$
+[ "$(field "$CARD" phase)" = "'planning'" ] && [ "$(field "$CARD" branch)" = None ] &&
+    [ "$(field "$CARD" owner_pid)" = $$ ] && pass "a plan reaches the card before there is a worktree" ||
+    fail "card: $(cat "$CARD" 2>&1)"
+git -C "$WT" checkout -q feat/x
+pullman stamp --root "$WT" --clear
+in_session rocket-work-a1b2c3d4e5f6 --root "$WT" --phase implementing --pid $$
+[ "$(field "$CARD" branch)" = "'feat/x'" ] && [ "$(field "$CARD" phase)" = "'implementing'" ] &&
+    [ "$(field "$RECORD" phase)" = "'implementing'" ] && pass "with a worktree, the card and the run record both hear" ||
+    fail "card: $(cat "$CARD" 2>&1), record: $(cat "$RECORD" 2>&1)"
+in_session rocket-work-a1b2c3d4e5f6 --clear
+[ ! -e "$CARD" ] && [ -f "$RECORD" ] && pass "--clear without --root clears only the card" || fail "card: $(cat "$CARD" 2>&1)"
 
 finish

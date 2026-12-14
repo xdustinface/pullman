@@ -358,16 +358,17 @@ pullman app open [--out <dir>]
 
 ### `pullman stamp`
 
-Writes the branch's [run record](#run-records) in a worktree.
+Writes the branch's [run record](#run-records) in a worktree. In a work session of a board it also tells the session's work card the phase and the branch, which is where the card's stage comes from before a pull request exists. Without `--root` it tells only the card, so a run can say it is planning before it has a worktree.
 
 ```
 pullman stamp --root <worktree> --phase <phase> [options]
 pullman stamp --root <worktree> --clear
+pullman stamp --phase <phase> [--pid <pid>] [--stop <reason>]
 ```
 
 | Flag | Meaning |
 |------|---------|
-| `--root` | The worktree the run works in. Required |
+| `--root` | The worktree the run works in. Without it no run record is written |
 | `--phase` | Where the run is. Required unless `--clear` |
 | `--stage` | The stage. Default: the one `--phase` belongs to, else `unknown` |
 | `--cycle` | The converge cycle |
@@ -398,7 +399,7 @@ The `--result` file is the workflow's result object. Every field is optional:
 
 | Exit | Meaning |
 |------|---------|
-| `0` | Written or removed. Also `0`, with a warning, when the tree could not be hashed or the stamp is from before a converge that already filled the record. Bookkeeping never fails a run |
+| `0` | Written or removed. Also `0`, with a warning, when there is no `--root` and no work session to tell, the tree could not be hashed, or the stamp is from before a converge that already filled the record. Bookkeeping never fails a run |
 | `1` | The record could not be written or removed |
 | `2` | `--root` is not a directory, or `--phase` is missing |
 

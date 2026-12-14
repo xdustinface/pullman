@@ -22,6 +22,7 @@ from . import (
     sessions,
     todos,
     trunkred,
+    work_stage,
     workflow,
 )
 from .account_mover import advance_account_move
@@ -62,7 +63,9 @@ def maintain(server) -> None:
     exited = reap_detached()
     # A trashed card keeps its backlog for as long as it can still be restored.
     try:
-        dropped = backlog.prune(todos.remembered_ids())
+        reachable = todos.remembered_ids()
+        dropped = backlog.prune(reachable)
+        work_stage.prune(reachable)
     except UnreadableState as exc:
         dropped = []
         print(f"board: ended no work session and pruned no backlog: {exc}", flush=True)
@@ -177,6 +180,8 @@ def poll(server) -> dict:
         for card_id in dict.fromkeys(started)
         if (prs := linked_prs(card_id, by_pr, opened.get(card_id) or {}))
     }
+    linked = {n for c in started for n in (*labelled_prs(c), *(opened.get(c) or {}))}
+    finished = server.board.finished_prs(linked, set(by_pr))
     pr_waiting: dict[str, list[float | None]] = {}
     # A pull request with any session at a menu, which waits on the reader however busy the rest,
     # to the kind of the session at the menu.
@@ -243,6 +248,7 @@ def poll(server) -> dict:
         # Todo ids whose work session waits on a choice: a menu, an approval or a question.
         "work_choosing": work_choosing,
         "work_folded": folded,
+        "work_cards": work_cards(snap, {**finished, **by_pr}, opened),
         "work_waits": work_waits(snap.get("todos") or [], snap.get("worktrees") or [], by_pr),
         "account_move": account_move,
         "account_watch": account_auto.report(server),
@@ -292,25 +298,68 @@ def quiet_run_state(cid: str | None, now: float) -> str:
 def work_waits(cards: list[dict], worktrees: list[dict], by_pr: dict[str, dict]) -> dict:
     """Returns what each work card's worktree waits on, by todo id.
 
-    The worktree is the branch the card's session labelled, and only one with no open pull
-    request counts, since that pull request's card shows it. `plan` is a `/pr` plan waiting
-    for approval. `verdict` and `detail` are a gate that failed in it.
+    The worktree is the one of the branch the card's session works on, and only one with no
+    open pull request counts, since that pull request's card shows it. `plan` is a plan waiting
+    for approval, which the session can also have stamped before it had a worktree. `verdict`
+    and `detail` are a gate that failed in it.
     """
     taken = {str(p.get("branch") or "") for p in by_pr.values()}
     trees = {w["branch"]: w for w in worktrees if w.get("branch")}
     out: dict[str, dict] = {}
     for card in cards:
+        tid = str(card.get("id") or "")
+        if card.get("session") and work_stage.awaits_approval(work_stage.stamped(tid)):
+            out[tid] = {"plan": True}
+            continue
         branch = labels.work_branch(card)
         tree = trees.get(branch)
         if tree is None or branch in taken:
             continue
-        tid = str(card.get("id") or "")
         run = prruns.load(tree["path"], branch, tree.get("tree_hash"), tree.get("head"))
         if run and not run.get("dead") and run.get("phase") == "awaiting-approval":
             out[tid] = {"plan": True}
         elif tree.get("verdict") in ("failed", "mutated"):
             out[tid] = {"verdict": tree["verdict"], "detail": tree.get("verdict_detail") or ""}
     return out
+
+
+def work_cards(snap: dict, pulls: dict[str, dict], opened: dict[str, dict]) -> dict[str, dict]:
+    """Returns each started work card's `stage`, `branch` and `prs`, by todo id.
+
+    `prs` holds every pull request its sessions opened, open ones first, each with its
+    `number`, `title` and `state` (a key of the page's `REF_STATES`). `pulls` holds those on
+    the board and the finished ones that left it.
+    """
+    branches = {w["branch"] for w in snap.get("worktrees") or [] if w.get("branch")}
+    out = {}
+    for card in snap.get("todos") or []:
+        if not card.get("session"):
+            continue
+        tid = str(card["id"])
+        prs = [pulls[n] for n in linked_prs(tid, pulls, opened.get(tid) or {})]
+        branch = labels.work_branch(card)
+        out[tid] = {
+            "stage": work_stage.stage(card, prs, work_stage.stamped(tid), branch, branches),
+            "branch": branch,
+            "prs": [
+                {"number": p["number"], "title": p.get("title") or "", "state": pr_state(p)}
+                for p in prs
+            ],
+        }
+    return out
+
+
+def pr_state(pull: dict) -> str:
+    state = str(pull.get("state") or "OPEN").lower()
+    return "draft" if state == "open" and pull.get("draft") else state
+
+
+def labelled_prs(card_id: str) -> list[str]:
+    """Returns the pull requests the work card's session labelled."""
+    try:
+        return labels.pull_requests(workflow.claude_id(card_id, sessions.WORK_KIND) or "")
+    except UnreadableState:
+        return []
 
 
 def linked_prs(card_id: str, by_pr: dict[str, dict], opened: dict[str, list]) -> list[str]:

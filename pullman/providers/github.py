@@ -87,6 +87,12 @@ REF_FIELDS = """{ issueOrPullRequest(number: %s) {
     ... on PullRequest { state isDraft }
     ... on Issue { state stateReason(enableDuplicate: true) }
   } }"""
+# How many pull requests one query reads for `pulls`.
+PULLS_BATCH = 100
+PULL_FIELDS = """{ issueOrPullRequest(number: %s) {
+    __typename
+    ... on PullRequest { number title state isDraft createdAt headRefName }
+  } }"""
 # What the popup on a mention shows, with the checks of the newest commit.
 REF_CARD_FIELDS = """{ issueOrPullRequest(number: %s) {
     __typename
@@ -415,6 +421,31 @@ class GitHubPRProvider:
                 held[key] = (now, ref_state(node) if node else None)
                 fresh.add(key)
         return {ref: held[ref.lower()][1] for ref in wanted if ref.lower() in fresh}
+
+    def pulls(self, numbers: list[str]) -> dict[str, dict]:
+        """Returns the board repo's pull requests by number, in any state, keyed as `read` does.
+
+        An empty entry stands for one that is missing, or an issue. One GitHub did not answer
+        is left out.
+        """
+        out = {}
+        for at in range(0, len(numbers), PULLS_BATCH):
+            keys = [f"{self.cfg.repo}#{n}" for n in numbers[at : at + PULLS_BATCH]]
+            for key, node in self._read_refs(keys, PULL_FIELDS).items():
+                known = node is not None and node.get("__typename") == "PullRequest"
+                out[key.rpartition("#")[2]] = (
+                    {
+                        "number": node["number"],
+                        "title": node.get("title") or "",
+                        "state": node.get("state"),
+                        "draft": bool(node.get("isDraft")),
+                        "created_ts": parse_ts(node.get("createdAt")),
+                        "branch": node.get("headRefName") or "",
+                    }
+                    if known
+                    else {}
+                )
+        return out
 
     def ref_card(self, ref: str) -> dict[str, dict | None]:
         """Returns what the popup on a mention shows, by the name it was asked for.

@@ -4049,11 +4049,71 @@ if waits(cards, worktree("failed"), {"9": {"number": 9, "branch": "feat/plan"}})
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=feat/other\ntopic=t\n")
 if waits(cards, worktree("failed"), {}):
     raise SystemExit("another branch's worktree is not the card's")
+
+# How far a card is: a pull request decides, and what the session stamped fills the gaps.
+from pullman import work_stage
+
+stamps = workflow.WORKFLOW_DIR / "stamps"
+stamps.mkdir()
+def says(**fields):
+    (stamps / f"{work.pr}.json").write_text(json.dumps(
+        {"stop": None, "branch": None, "owner_pid": os.getpid(), "at": 500.0, **fields}))
+says(phase="awaiting-approval")
+if waits(cards, [], {}) != {work.pr: {"plan": True}}:
+    raise SystemExit("a plan stamped before there is a worktree must reach the card")
+for over in ({"owner_pid": 2 ** 22 + 1}, {"stop": "needs-input"}):
+    says(phase="awaiting-approval", **over)
+    if waits(cards, [], {}):
+        raise SystemExit(f"a plan whose session is over waits on nobody: {over}")
+says(phase="implementing", branch="feat/plan")
+if waits(cards, worktree("failed"), {}) != {work.pr: {"verdict": "failed", "detail": "the `lint` gate exited 1"}}:
+    raise SystemExit("the branch a session stamped must win over the one it labelled")
+
+started = {"id": work.pr, "session": work.name}
+opened_pr = {"state": "OPEN", "created_ts": 100.0, "branch": "feat/a"}
+draft, merged, closed = {**opened_pr, "draft": True}, {**opened_pr, "state": "MERGED"}, {**opened_pr, "state": "CLOSED"}
+planning, building = {"phase": "planning", "at": 500.0}, {"phase": "implementing", "at": 500.0}
+for what, prs, stamped, branch, want in [
+    ("nothing yet", [], {}, "", "talk"),
+    ("a stamped plan", [], planning, "", "plan"),
+    ("a plan waiting for approval", [], {**planning, "phase": "awaiting-approval"}, "", "plan"),
+    ("a stamped build", [], building, "", "build"),
+    ("a run that stopped", [], {**building, "stop": "needs-input"}, "", "talk"),
+    ("a phase of a converge", [], {**building, "phase": "review"}, "", "talk"),
+    ("a worktree on its branch", [], {}, "feat/plan", "build"),
+    ("a branch with no worktree", [], {}, "feat/gone", "talk"),
+    ("an open pull request", [merged, opened_pr], planning, "", "review"),
+    ("a draft", [draft], planning, "", "build"),
+    ("a draft beside an open one", [draft, opened_pr], {}, "", "review"),
+    ("a merged pull request", [closed, merged], {}, "feat/a", "merged"),
+    ("a closed pull request only", [closed], {}, "", "talk"),
+    ("a plan for the next one", [merged], planning, "", "plan"),
+    ("a stamp from before the merged one", [merged], {**planning, "at": 50.0}, "", "merged"),
+    ("the merged branch's worktree", [merged], {}, "feat/a", "merged"),
+]:
+    got = work_stage.stage(started, prs, stamped, branch, {"feat/plan", "feat/a"})
+    if got != want:
+        raise SystemExit(f"{what} reads as {got}, not {want}")
+if work_stage.stage({"id": "ffffffffffff"}, [], planning, "", set()) != "saved":
+    raise SystemExit("a card never started is saved, whatever an old stamp says")
+
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\npr=#7\ntopic=t\n")
+pulls = {"7": {"number": 7, "title": "a", "state": "MERGED", "created_ts": 100.0, "branch": "feat/a"},
+         "9": {"number": 9, "title": "b", "draft": True, "created_ts": 1900.0, "branch": "feat/b"}}
+got = workflow_poll.work_cards({"todos": cards, "worktrees": []}, pulls, {work.pr: {"9": [[1900.0, 1905.0]]}})
+if got != {work.pr: {"stage": "build", "branch": "feat/plan", "prs": [
+        {"number": 9, "title": "b", "state": "draft"}, {"number": 7, "title": "a", "state": "merged"}]}}:
+    raise SystemExit(f"a started card must carry its stage and every pull request, open ones first: {got}")
+work_stage.prune({work.pr})
+kept = work_stage.stamped(work.pr)
+work_stage.prune(set())
+if not kept or work_stage.stamped(work.pr):
+    raise SystemExit("a stamp must go with its card and not before")
 print("ok")
 PROBE
 )
 if [ "$OUT" = "ok" ]; then
-    pass "a labelled work session is attributed to its pull request, stamp time and all, and an unattributed card hears what its worktree waits on"
+    pass "a labelled work session is attributed to its pull request, stamp time and all, and an unattributed card hears what its worktree waits on and shows its stage"
 else
     fail "work-session attribution: $OUT"
 fi

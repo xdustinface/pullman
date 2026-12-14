@@ -278,6 +278,7 @@ async function refreshWorkflow(force) {
   const fresh = JSON.stringify([body.workflow || {}, body.busy || [],
                                 body.pins || [], body.work_attention || {},
                                 body.work_folded || {}, body.work_waits || {}, body.work_choosing || [],
+                                body.work_cards || {},
                                 body.account_move || null,
                                 body.account_watch || null]);
   if (fresh === WFLOW_SIG) return;
@@ -286,6 +287,7 @@ async function refreshWorkflow(force) {
   WORK_ATTENTION = body.work_attention || {};
   WORK_FOLDED = body.work_folded || {};
   WORK_WAITS = body.work_waits || {};
+  WORK_CARDS = body.work_cards || {};
   WORK_CHOOSING = new Set(body.work_choosing || []);
   WF_BUSY = new Set((body.busy || []).map(String));
   PINS = withPending(PIN_PENDING, (body.pins || []).map(String));

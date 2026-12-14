@@ -637,6 +637,7 @@ function makeFixture(calm) {
       work("3c4d5e6f7081", "Invoice export: write the CSV rows", { started_at: ago(h(2)), running: true }),
       work("4d5e6f708192", null, { started_at: ago(h(26)), auto_title: "Find the slow queries behind the search page",
         prompt: "/srv/state/rocket/drops/1-a/pasted.png why is this page so slow??" }),
+      work("6f708192a3b4", "Move the changelog into the docs site", { started_at: ago(d(4)) }),
       work("5e6f708192a3", "Let the invoice PDF follow dark mode", { model: "opus" }),
     ],
     // What `/api/refs` would answer, one of each status.
@@ -800,6 +801,20 @@ function makeFixture(calm) {
       work_waits: {
         "1a2b3c4d5e6f": { plan: true },
         "4d5e6f708192": { verdict: "failed", detail: "the `lint` gate exited 1" },
+      },
+      work_cards: {
+        "1a2b3c4d5e6f": { stage: "plan", branch: "", prs: [] },
+        "2b3c4d5e6f70": { stage: "build", branch: "feat/health-check", prs: [] },
+        "3c4d5e6f7081": { stage: "review", branch: "feat/web-invoice-export", prs: [
+          { number: 415, title: "feat(web): invoice export — part 2, CSV rows", state: "open" },
+          { number: 371, title: "refactor(billing): split the invoice query", state: "merged" },
+        ] },
+        "4d5e6f708192": { stage: "build", branch: "fix/slow-search", prs: [] },
+        "6f708192a3b4": { stage: "merged", branch: "docs/changelog-page", prs: [
+          { number: 366, title: "docs: publish the changelog as a page", state: "merged" },
+          { number: 362, title: "docs: one changelog entry per line", state: "merged" },
+          { number: 355, title: "docs: generate the changelog from commits", state: "closed" },
+        ] },
       },
       busy: [], pins: [],
     },

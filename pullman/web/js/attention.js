@@ -189,7 +189,9 @@ function workRow(t, tone, note, { cls = "", own = false } = {}) {
     <div class="att ${tone} ${cls}" data-todo="opensession" data-id="${esc(t.id)}" style="cursor:pointer">
     <div class="rail"></div>
     <div><b>${esc(cardName(t))}</b>
+      ${stageBar(t)}
       <div class="w">${note}</div>
+      ${workPRList(t)}
       <div class="row">
         <span class="age">${t.started_at ? ageSpan(t.started_at) : ageSpan(t.created_at)}</span>
         ${stalled ? idleChip(stalled, "Its session has sat at its prompt this long.") : ""}

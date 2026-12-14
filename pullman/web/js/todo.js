@@ -256,6 +256,7 @@ async function postTodo(payload) {
 }
 
 async function todoAction(kind, id, confirmed = null) {
+  if (kind === "workprs") { toggleWorkPRs(id); return; }
   if (kind === "open") {
     // Reset here too: the sheet can be dismissed without a close, by a session opened
     // over it or a reload restoring the view.

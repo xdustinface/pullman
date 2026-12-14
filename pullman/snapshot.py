@@ -72,6 +72,8 @@ MAX_CLEAN_CHECKS = 80
 
 # How often the transcripts of the work cards are searched for pull requests they opened.
 OPENED_PRS_TTL = 15.0
+# How often GitHub is asked about those that left the board. A finished one is asked once.
+FINISHED_PRS_TTL = 30.0
 
 # Under the page's poll interval, so the memo only merges requests of one poll.
 SNAPSHOT_MEMO_SECONDS = 1.0
@@ -1043,6 +1045,24 @@ class Board:
             background=True,
         )
         return entry.value or {}
+
+    def finished_prs(self, numbers: set[str], on_board: set[str]) -> dict[str, dict]:
+        """Returns those of the pull requests `numbers` that are not `on_board`, by number."""
+        if self.github is None:
+            return {}
+        wanted = numbers - on_board
+
+        def read() -> dict[str, dict]:
+            entry = self.cache.peek("finished-prs")
+            # One back on the board was reopened, so what was held about it is out of date.
+            held = {n: p for n, p in (entry and entry.value or {}).items() if n not in on_board}
+            ask = [n for n in wanted if (held.get(n) or {}).get("state") == "OPEN" or n not in held]
+            return {**held, **self.github.pulls(sorted(ask, key=int))} if ask else held
+
+        entry = self.cache.get(
+            "finished-prs", FINISHED_PRS_TTL, read, background=True, persist=True
+        )
+        return {n: pull for n, pull in (entry.value or {}).items() if pull and n in wanted}
 
     def _work_cards(self) -> list[dict]:
         """Returns the saved prompts, or none when their file is unreadable."""
