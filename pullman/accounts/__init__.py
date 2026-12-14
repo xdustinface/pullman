@@ -141,6 +141,9 @@ def add(provider: str, sign_in: Callable[[Provider, Account], None]) -> Account:
 
 def sign_in_again(account: Account, sign_in: Callable[[Provider, Account], None]) -> Account:
     """Signs in to `account`'s folder again. Raises `ProviderError` as `add` does."""
+    if not account.is_default:
+        # Codex refuses to sign in to a folder that is gone.
+        private_dir(account.home)
     sign_in(PROVIDERS[account.provider], account)
     signed = _signed_in(account)
     return store.note(account, signed.email, signed.identity, signed.plan)

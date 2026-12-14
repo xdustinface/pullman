@@ -293,8 +293,11 @@ same([a.id for a in accounts.listed("claude")], ["claude"], "listed")
 refused(lambda: accounts.remove(store.default("claude")), "leaves it alone")
 print("ok")'
 
-probe "an account whose folder is gone can still be removed" '
+probe "an account whose folder is gone can be signed in again, and still be removed" '
 gone = accounts.add("codex", signs_in_as("gone@example.org"))
+shutil.rmtree(gone.home)
+accounts.sign_in_again(gone, signs_in_as("gone@example.org"))
+same((accounts.check(gone).state, gone.home.stat().st_mode & 0o777), (accounts.OK, 0o700), "signed in again")
 shutil.rmtree(gone.home)
 accounts.remove(gone)
 same((gone.home.exists(), gone.id in [a.id for a in accounts.listed("codex")]), (False, False), "removed")
