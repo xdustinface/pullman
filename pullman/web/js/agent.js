@@ -83,7 +83,7 @@ function shownSession() {
    requests by id in arrival order, and the latest usage. `sent` is a message the reader
    sent that the agent has not echoed yet, as `{text, at, after}`. */
 function agentFold(events, sent) {
-  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], skills: [] };
+  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], skills: [], runs: [] };
   const tools = {}, msgs = {};
   const turnOf = (id, at) => {
     let t = m.turns.find(x => x.id === id);
@@ -104,6 +104,7 @@ function agentFold(events, sent) {
         for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
         // A process that is gone logs no end for the calls it was on. `lost` marks those.
         for (const tl of Object.values(tools)) if (tl.status === "running") Object.assign(tl, { status: "failed", end: ev.at, lost: true });
+        flowsLost(m, ev.at);
       }
     } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
@@ -161,6 +162,11 @@ function agentFold(events, sent) {
       if (ev.context_window) m.usage = Object.assign({}, m.usage, { window: ev.context_window });
       if (ev.total_cost_usd != null) m.cost = ev.total_cost_usd;
       if (t && ev.cost_usd != null) t.cost = (t.cost || 0) + ev.cost_usd;
+    } else if (ev.type === "workflow") {
+      flowFold(m, ev, t);
+    } else if (ev.type === "workflow.now") {
+      const run = m.runs.find(r => r.run === ev.run);
+      if (run) run.doing = ev.text;
     } else if (ev.type === "skills") {
       m.skills = ev.skills || [];
     } else if (ev.type === "notice") {
@@ -993,7 +999,7 @@ function mountAgentView(host, opts) {
     pr: PRVIEW, session: opts.session, agent: opts.agent, spec, host,
     model: opts.model, mode: spec.modeValue(opts.mode), models: opts.models || [],
     events: [], m: agentFold([]), open: new Set(), focus: 0, queued: [], sent: null, asks: {}, answered: {}, skill: 0,
-    recall: null, caretAuto: false,
+    recall: null, caretAuto: false, stopping: null,
   };
   host.innerHTML = `<div class="agview">
     <div class="block" id="agv-bar" hidden></div>
@@ -1164,8 +1170,8 @@ function agentDraw(v) {
   // the reader scrolls back up.
   const cur = agentCurrent(m);
   const past = m.turns.filter(t => t !== cur);
-  el("agv-pastcol").innerHTML = past.map(t => agentTurnHTML(t, m, spec, false)).join("");
-  el("agv-col").innerHTML = (cur ? agentTurnHTML(cur, m, spec, true) : "")
+  el("agv-pastcol").innerHTML = past.map(t => agentTurnHTML(t, m, spec, false) + flowsAfter(t, v)).join("");
+  el("agv-col").innerHTML = (cur ? agentTurnHTML(cur, m, spec, true) + flowsAfter(cur, v) : "")
     + m.notes.map(agentNotice).join("");
   const busy = AGENT_BUSY.has(m.state);
   // While the agent asks, the composer gives way, so the questions are the only way on.
@@ -1177,7 +1183,7 @@ function agentDraw(v) {
     ? `<span class="t-warn">Answer ${esc(spec.name)}'s questions above to write to it again.</span><span>Or stop the turn with ${agentKeycap("esc")}</span>`
     : reqs.length
     ? `<span class="t-warn">Answer at the top to let it go on.</span><span>${esc(spec.busyNote)}</span>`
-    : `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`;
+    : flowNote(m, spec) || `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`;
   el("agv-stop").hidden = !busy;
   agentRenderHost(v);
   el("agv-send").textContent = busy ? spec.busySend : "Send";
@@ -1429,6 +1435,7 @@ function agentAct(act, data = {}) {
   const v = AGENT_VIEW;
   if (!v) return;
   const r = data.req != null ? v.m.reqs[data.req] : null;
+  if (flowAct(act, data, v)) return;
   if (act === "fold") {
     v.open.delete(data.key);
     v.open.delete(`-${data.key}`);

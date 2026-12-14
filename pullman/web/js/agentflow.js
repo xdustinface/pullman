@@ -1,0 +1,265 @@
+// A background workflow in the agent view: one card between the turns, right after the turn that
+// started it. A converge run also shows its cycles and findings, which the driver reads for it.
+
+// How a converge run that ended says so, as `[headline, tone]`.
+const FLOW_OUTCOMES = {
+  ready: ["Ready to merge", "done"],
+  "needs-input": ["Waiting for your decision", "ask"],
+  "needs-approval": ["Waiting for your approval", "ask"],
+  "decision-unapplied": ["A decision was not applied", "ask"],
+  "gate-failed": ["The gate did not finish", "bad"],
+  "gate-blocked": ["The gate could not run", "bad"],
+  "base-broken": ["The base branch fails its own gate", "bad"],
+  "base-conflict": ["The branch conflicts with its base", "bad"],
+  "fix-failed": ["A fix did not finish", "bad"],
+  "verdict-failed": ["The verdict did not finish", "bad"],
+  "not-converging": ["The same problem came back after its fix", "bad"],
+  "bot-held": ["The review bot holds its approval", "bad"],
+  "bot-silent": ["The review bot did not answer", "bad"],
+};
+const FLOW_FINDING_WORD = { ask: "needs you", fixing: "being fixed", checking: "being checked", open: "to fix", fixed: "fixed", settled: "settled by you", later: "left for later", rejected: "rejected" };
+// Findings in the order the reader needs them.
+const FLOW_FINDING_ORDER = Object.keys(FLOW_FINDING_WORD);
+const FLOW_WAIT_WORD = { Review: "up next", Verify: "if something is found", Fix: "if something is found", Verdict: "once a review is clean", Gate: "after the verdict" };
+// A run of more phases than this lists them in rows, since a strip of them would be unreadable.
+const FLOW_STRIP_MAX = 6;
+
+// ---------------------------------------------------------------------------
+// The run
+// ---------------------------------------------------------------------------
+/* Takes a `workflow` event into `m.runs`, in the order the runs started. A resumed run keeps its
+   id, so its card moves below the turn that resumed it. */
+function flowFold(m, ev, t) {
+  const i = m.runs.findIndex(r => r.run === ev.run);
+  const before = i >= 0 ? m.runs[i] : null;
+  const run = Object.assign({}, ev, { after: t ? t.id : null, doing: before && before.item === ev.item ? before.doing : "" });
+  // The last command belongs to the step it ran in.
+  const on = r => { const s = flowStep(r); return s ? `${s.cycle}:${s.phase}` : ""; };
+  if (before && on(before) !== on(run)) run.doing = "";
+  if (before && before.item === ev.item) m.runs[i] = run;
+  else {
+    if (before) m.runs.splice(i, 1);
+    m.runs.push(run);
+  }
+}
+
+/* Ends the runs of a process that is gone, which logs no end for them. */
+function flowsLost(m, at) {
+  m.runs = m.runs.map(r => (r.status !== "running" ? r : Object.assign({}, r, { status: "lost", ended: at,
+    steps: r.steps.map(s => (s.state === "running" ? Object.assign({}, s, { state: "stopped" }) : s)),
+    findings: r.findings && r.findings.map(f => (f.state === "fixing" || f.state === "checking" ? Object.assign({}, f, { state: "open" }) : f)) })));
+}
+
+/* The step a run is on: the running one, else the last. */
+function flowStep(r) {
+  return [...r.steps].reverse().find(s => s.state === "running") || r.steps[r.steps.length - 1] || null;
+}
+const flowIsConverge = r => Array.isArray(r.findings);
+const flowCycle = r => Math.max(1, ...r.steps.map(s => s.cycle));
+const flowFindings = (r, ...states) => (r.findings || []).filter(f => states.includes(f.state));
+const flowName = r => agentCap(String(r.name || "workflow").replace(/[-_]+/g, " "));
+/* Whether a later run of the same workflow took over from `r`. */
+const flowReplaced = (r, m) => m.runs.slice(m.runs.indexOf(r) + 1).some(x => x.name === r.name);
+/* The newest run still going, or undefined. */
+const flowLive = m => [...m.runs].reverse().find(r => r.status === "running");
+
+/* How a run is going, as `[headline, tone]`. The tones are `run`, `done`, `ask`, `bad` and `stopped`. */
+function flowHead(r, m) {
+  if (r.status === "lost") return ["Stopped when the session ended", "stopped"];
+  if (r.status === "stopped") return [r.outcome === "user" ? "Stopped by you" : "Stopped", "stopped"];
+  if (r.status === "failed") return ["Failed", "bad"];
+  if (r.status === "completed") {
+    const [words, tone] = (flowIsConverge(r) && FLOW_OUTCOMES[r.outcome]) || ["Finished", "done"];
+    return tone === "ask" && flowReplaced(r, m) ? ["Stopped for your decision", "stopped"] : [words, tone];
+  }
+  const s = flowStep(r);
+  if (!s) return ["Starting", "run"];
+  if (!flowIsConverge(r)) return [s.phase || "Running", "run"];
+  const checking = flowFindings(r, "checking").length, fixing = flowFindings(r, "fixing").length;
+  return [{
+    Review: r.bot ? "Waiting for the review bot" : s.cycle > 2 ? "Reading for critical problems"
+      : s.agents > 1 ? `${s.agents === 2 ? "Two" : s.agents} reviewers are reading the change` : "Reading the change",
+    Verify: checking ? `Checking ${agentCount(checking, "1 finding", "# findings")}` : "Checking what was found",
+    Fix: fixing ? `Fixing ${agentCount(fixing, "1 finding", "# findings")}`
+      : r.steps.some(x => x.cycle === s.cycle && x.phase === "Gate") ? "Fixing what the gate found" : r.bot ? "Replying to the review" : "Fixing",
+    Verdict: "Taking the verdict",
+    Gate: "Running the gate",
+  }[s.phase] || s.phase, "run"];
+}
+
+/* Every phase of cycle `c`, as `{phase, s, words, hold}` with `s` one of done, run, stop, bad, wait and skip. */
+function flowPhases(r, c) {
+  const mine = r.steps.filter(s => s.cycle === c), converge = flowIsConverge(r);
+  const cur = c === flowCycle(r) ? flowStep(r) : null, live = r.status === "running" && !!cur;
+  const at = p => r.phases.indexOf(p);
+  const last = Math.max(-1, ...mine.map(s => at(s.phase)));
+  return r.phases.map(phase => {
+    const s = mine.find(x => x.phase === phase);
+    if (s) {
+      const kind = { done: "done", running: "run", stopped: "stop", failed: "bad" }[s.state];
+      const words = kind === "done" ? s.result || (converge ? "done" : agentCount(s.agents, "1 agent", "# agents"))
+        : kind === "run" ? s.models.join(" + ") : kind === "stop" ? "stopped" : "failed";
+      return { phase, s: kind, words, hold: s.hold, step: s };
+    }
+    const waits = live ? at(phase) > at(cur.phase) : !mine.length && r.status === "running";
+    if (waits) return { phase, s: "wait", words: (converge && FLOW_WAIT_WORD[phase]) || "not started" };
+    // A cycle that ended early never got to its last phases. One it passed over had nothing to do.
+    return { phase, s: "skip", words: at(phase) > last ? "not reached" : "not needed" };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// The card
+// ---------------------------------------------------------------------------
+const flowMark = (c, word) => `<span class="flowq ${c}" role="img" aria-label="${word}">${c === "ask" ? "?" : "!"}</span>`;
+const flowRing = (c, word) => `<span class="flowring ${c}" role="img" aria-label="${word}"></span>`;
+function flowPhaseGlyph(p) {
+  if (p.s === "done") return p.hold ? flowMark("hold", "needs a fix") : checkGlyph("passed");
+  if (p.s === "run") return checkGlyph("running");
+  if (p.s === "wait") return flowRing("", "waiting");
+  return p.s === "skip" ? flowRing("skip", p.words) : checkGlyph("failed");
+}
+const flowHeadGlyph = tone => ({ run: checkGlyph("running"), done: checkGlyph("passed"), ask: flowMark("ask", "needs you"),
+  bad: checkGlyph("failed"), stopped: checkGlyph("skipped") })[tone];
+const flowFindingGlyph = state => ({ fixed: checkGlyph("passed"), settled: checkGlyph("passed"), fixing: checkGlyph("running"),
+  checking: checkGlyph("running"), ask: flowMark("ask", "needs you"), open: flowRing("bad", "to fix"), later: flowRing("", "left for later"),
+  rejected: checkGlyph("skipped") })[state] || "";
+
+/* A row that folds what is under it. `agentAct` opens and closes it by `key`. */
+function flowFoldRow(key, words, meta = "") {
+  const open = agentOpen(key, false);
+  return `<button class="flowfold" data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}" aria-expanded="${open}">`
+    + `${words}${meta ? `<span class="m">${meta}</span>` : ""}<span class="chev">›</span></button>`;
+}
+
+function flowTally(r) {
+  const said = [["ask", "needs you", "need you"], ["fixing", "being fixed"], ["checking", "being checked"], ["open", r.status === "running" ? "to fix" : "still open"],
+    ["fixed", "fixed"], ["settled", "settled by you"], ["later", "left for later"], ["rejected", "rejected"]];
+  return said.map(([state, one, many]) => [flowFindings(r, state).length, one, many || one])
+    .filter(x => x[0]).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`).join(" · ");
+}
+
+/* One finding. Opened, it says why it matters, what became of it and who found it. */
+function flowFindingHTML(r, f) {
+  const key = `${r.run}:f${f.id}`, open = agentOpen(key, false);
+  const pr = prByNumber(PRVIEW);
+  const name = String(f.file || "").split("/").pop();
+  const place = name ? `${name}${f.line ? `:${f.line}` : ""}` : "";
+  const side = f.state === "fixed" && f.commit ? pvSha(f.commit, pr)
+    : esc(f.state === "open" && r.status !== "running" ? "still open" : FLOW_FINDING_WORD[f.state] || f.state);
+  const label = { rejected: "Why it was rejected", later: "Why it waits", ask: "The question", settled: "The question" }[f.state] || "The check";
+  const ruled = f.ruled || (f.state === "later" ? "It does not hold the branch, so it is left as a follow-up." : "");
+  const body = open ? `<div class="flowfb">${f.why ? `<p>${agentInline(f.why)}</p>` : ""}`
+    + `${ruled ? `<p><b>${label}:</b> ${agentInline(ruled)}</p>` : ""}`
+    + `<div class="flowfa">${pr && f.file ? `<button class="rbtn tiny" data-agact="flowfile" data-path="${esc(f.file)}">Show in Files changed</button>` : ""}`
+    + `<span>Found by ${esc((f.by || []).join(" and "))} in cycle ${f.cycle}</span></div></div>` : "";
+  return `<div class="flowf ${esc(f.state)}${open ? " open" : ""}"><div class="flowfh">`
+    + `<button data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}" aria-expanded="${open}">${flowFindingGlyph(f.state)}`
+    + `<span class="t">${mdInline(f.title, false)}</span><span class="w">${esc(place)}</span></button><span class="s">${side}</span></div>${body}</div>`;
+}
+
+/* A finished step as one line under its cycle. */
+function flowStepHTML(p) {
+  const s = p.step, took = s.seconds != null ? fmtShort(s.seconds) : "";
+  return `<div class="flowst">${flowPhaseGlyph(p)}<b>${esc(p.phase)}</b><span class="r">${esc(p.words)}</span>`
+    + `<span class="m">${esc([s.models.join(" + "), took].filter(Boolean).join(" · "))}</span></div>`;
+}
+
+/* What a finished cycle came to, in a few words. */
+function flowCycleWords(r, c) {
+  const step = phase => r.steps.find(s => s.cycle === c && s.phase === phase && s.state === "done");
+  const fix = step("Fix"), gate = step("Gate"), verdict = step("Verdict");
+  return [verdict && !verdict.hold && "verdict ready", gate && `gate ${gate.result.toLowerCase()}`, fix && fix.result.toLowerCase()]
+    .filter(Boolean).join(", ") || "nothing to fix";
+}
+
+function flowCycleHTML(r, c) {
+  const key = `${r.run}:c${c}`, steps = r.steps.filter(s => s.cycle === c);
+  const took = steps.every(s => s.seconds != null) ? fmtShort(steps.reduce((n, s) => n + s.seconds, 0)) : "";
+  return flowFoldRow(key, `<b>Cycle ${c}</b><span class="r">${esc(flowCycleWords(r, c))}</span>`, took)
+    + (agentOpen(key, false) ? `<div class="flowsts">${flowPhases(r, c).filter(p => p.step).map(flowStepHTML).join("")}</div>` : "");
+}
+
+/* The button that stops the run, asking once, or resumes one that stopped. */
+function flowButtons(r, v) {
+  if (r.status === "running") {
+    if (!agentHostTakes(v, "stop_workflow")) return "";
+    const id = `data-item="${esc(r.item)}"`;
+    return v.stopping === r.item
+      ? `<span class="flowsure">The step in progress is lost.</span><button class="rbtn tiny stop" data-agact="flowstop" data-sure="1" ${id}>Stop it</button>`
+        + `<button class="rbtn tiny" data-agact="flowkeep">Keep going</button>`
+      : `<button class="rbtn tiny stop" data-agact="flowstop" ${id}>Stop</button>`;
+  }
+  return (r.status === "stopped" || r.status === "lost") && !flowReplaced(r, v.m)
+    ? `<button class="rbtn tiny" data-agact="flowagain" data-run="${esc(r.run)}" title="Asks Claude to resume this run where it stopped">Carry on</button>` : "";
+}
+
+/* The card of one run. */
+function flowCardHTML(r, v) {
+  const [head, tone] = flowHead(r, v.m), converge = flowIsConverge(r), live = r.status === "running";
+  const cycle = flowCycle(r), step = flowStep(r), settled = tone === "done";
+  const count = !converge || !r.steps.length ? "" : live ? `cycle ${cycle} of ${Math.max(cycle, r.budget)}` : agentCount(cycle, "1 cycle", "# cycles");
+  const took = live ? ageSpan(r.started - r.earlier, "", true) : esc(fmtShort(r.ended - r.started + r.earlier));
+  const strip = !settled && r.phases.length && r.phases.length <= FLOW_STRIP_MAX
+    ? `<div class="flowstrip">${flowPhases(r, cycle).map(p => `<div class="flowp ${p.s}">${flowPhaseGlyph(p)}<span><b>${esc(p.phase)}</b><i title="${esc(p.words)}">${esc(p.words)}</i></span></div>`).join("")}</div>` : "";
+  const who = live && step && step.models.length ? step.models.join(" and ") : "";
+  const now = who ? `<div class="flownow"><span class="who">${esc(who)}</span><code>${esc(r.doing.replace(/^cd \S+\s*(;|&&)\s*/, "") || "starting")}</code></div>` : "";
+  const rows = [];
+  if (converge && r.findings.length) {
+    const key = `${r.run}:finds`;
+    rows.push(flowFoldRow(key, `<b>${agentCount(r.findings.length, "1 finding", "# findings")}</b><span class="r">${flowTally(r)}</span>`));
+    if (agentOpen(key, false)) {
+      const sorted = [...r.findings].sort((a, b) => FLOW_FINDING_ORDER.indexOf(a.state) - FLOW_FINDING_ORDER.indexOf(b.state));
+      rows.push(`<div class="flowfs">${sorted.map(f => flowFindingHTML(r, f)).join("")}</div>`);
+    }
+  }
+  // The strip shows the cycle in hand, so the list holds it only once the strip is gone.
+  const past = converge ? [...new Set(r.steps.map(s => s.cycle))].filter(c => settled || c < cycle) : [];
+  if (past.length) {
+    const key = `${r.run}:past`, open = agentOpen(key, false);
+    const name = past.length === 1 ? `Cycle ${past[0]}` : settled ? `All ${past.length} cycles` : `Cycles ${past[0]} to ${past[past.length - 1]}`;
+    rows.push(flowFoldRow(key, `<b>${name}</b><span class="r">${past.length === 1 ? esc(flowCycleWords(r, past[0])) : "what each one found and did"}</span>`));
+    if (open) {
+      rows.push(`<div class="flowcs">${past.length === 1
+        ? `<div class="flowsts">${flowPhases(r, past[0]).filter(p => p.step).map(flowStepHTML).join("")}</div>`
+        : past.map(c => flowCycleHTML(r, c)).join("")}</div>`);
+    }
+  }
+  if (!converge && r.steps.length && !strip) {
+    const key = `${r.run}:steps`;
+    rows.push(flowFoldRow(key, `<b>${agentCount(r.steps.length, "1 phase", "# phases")}</b><span class="r">${agentCount(r.steps.reduce((n, s) => n + s.agents, 0), "1 agent", "# agents")}</span>`));
+    if (agentOpen(key, false)) rows.push(`<div class="flowsts">${flowPhases(r, 1).filter(p => p.step).map(flowStepHTML).join("")}</div>`);
+  }
+  return `<div class="flowcard ${tone}"><div class="flowh">${flowHeadGlyph(tone)}<b>${esc(flowName(r))}</b><span class="flowhd">${esc(head)}</span><span class="sp"></span>`
+    + `${count ? `<span class="flowm">${count}</span>` : ""}<span class="flowm">${took}</span>${flowButtons(r, v)}</div>`
+    + `${strip}${now}${rows.length ? `<div class="flowrows">${rows.join("")}</div>` : ""}</div>`;
+}
+
+/* The cards of the runs turn `t` started. */
+const flowsAfter = (t, v) => v.m.runs.filter(r => r.after === t.id).map(r => flowCardHTML(r, v)).join("");
+
+/* What the line above the message box says while a run goes on and no turn does, or "". */
+function flowNote(m, spec) {
+  const r = m.state === "idle" ? flowLive(m) : null;
+  if (!r) return "";
+  const word = flowIsConverge(r) ? "converging" : `running ${String(r.name || "a workflow")}`;
+  return `<span class="chip accent">${esc(word)}</span><span>${esc(flowHead(r, m)[0])}. A message reaches ${esc(spec.name)} now and leaves the run going.</span>`;
+}
+
+/* Runs one of the card's actions, and returns whether `act` is one. */
+function flowAct(act, data, v) {
+  if (act === "flowstop") {
+    if (data.sure) agentCommand({ command: "stop_workflow", item: data.item });
+    v.stopping = data.sure ? null : data.item;
+  } else if (act === "flowkeep") v.stopping = null;
+  else if (act === "flowagain") {
+    agentSubmit(`Resume the workflow run \`${data.run}\` from where it stopped, with the same script and arguments.`);
+    return true;
+  } else if (act === "flowfile") {
+    showPRTab("files");
+    scrollToFile(data.path);
+    return true;
+  } else return false;
+  agentRender(true);
+  return true;
+}

@@ -5,7 +5,7 @@
 # Codex steers, and a subagent is one block under the tool call that started it.
 # Wired to the board, Settings switches it on, it follows a session's event stream and
 # resumes it, every command is posted to the board, and the top bar moves a session
-# between the terminal and the agent view.
+# between the terminal and the agent view. A background workflow has a card between the turns.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -30,6 +30,16 @@ printf '%s\n' "$OUT" | contains '^FAIL\|Error' && fail "the agent view does not 
 printf '%s\n' "$OUT" | contains '^ok ' || fail "the agent view's checks did not run: $OUT"
 
 [ "$FAILURES" -eq 0 ] && pass "the agent view renders the driver's events and answers with contract commands"
+
+FLOW=$(page_js "$FIXTURES/board-agent-flow-harness.js" --search '?fixture=1' 2>&1)
+printf '%s\n' "$FLOW" | grep -v '^ok ' | sed 's/^/  /'
+if printf '%s\n' "$FLOW" | contains '^FAIL\|Error'; then
+  fail "a background workflow's card does not behave as its checks expect"
+elif printf '%s\n' "$FLOW" | contains '^ok the sample run can be stopped'; then
+  pass "a background workflow has one card that follows it, stops it and resumes it"
+else
+  fail "the workflow card's checks did not run to their end: $FLOW"
+fi
 
 LIVE=$(page_js "$FIXTURES/board-agent-live-harness.js" 2>&1)
 printf '%s\n' "$LIVE" | grep -v '^ok ' | sed 's/^/  /'

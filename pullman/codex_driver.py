@@ -546,6 +546,9 @@ class CodexDriver(Emitter):
     def background(self) -> None:
         raise AgentError("Codex cannot move a running command to the background")
 
+    def stop_workflow(self, item: str) -> None:
+        raise AgentError(f"Codex runs no background workflow {item}")
+
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         if decision not in DECISIONS:
             raise AgentError(f"unknown decision {decision!r}")

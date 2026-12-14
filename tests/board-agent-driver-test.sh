@@ -166,17 +166,18 @@ for command in (
     {"command": "history", "after": 4},
     {"command": "set_model", "model": "codex"},
     {"command": "set_mode", "mode": {"sandbox": "read-only"}},
-    {"command": "interrupt"}, {"command": "background"}, {"command": "detach"}, {"command": "stop"},
+    {"command": "interrupt"}, {"command": "background"}, {"command": "stop_workflow", "item": "toolu_1"},
+    {"command": "detach"}, {"command": "stop"},
 ):
     agent_driver.dispatch(stub, command)
 want = [
     ("send", "fix it", "check"), ("steer", "faster"), ("approve", "0", "accept_session", {"q": "yes"}),
     ("open", pathlib.Path("/work/rocket"), "codex:x", None, None), ("history", 4), ("set_model", "codex"),
-    ("set_mode", {"sandbox": "read-only"}), ("interrupt",), ("background",), ("detach",), ("stop",),
+    ("set_mode", {"sandbox": "read-only"}), ("interrupt",), ("background",), ("stop_workflow", "toolu_1"), ("detach",), ("stop",),
 ]
 if stub.calls != want:
     raise SystemExit(repr(stub.calls))
-for bad in ({"command": "fly"}, {"command": "send"}, {"command": "approve", "request": "0", "decision": "maybe"}, {}):
+for bad in ({"command": "fly"}, {"command": "send"}, {"command": "stop_workflow"}, {"command": "approve", "request": "0", "decision": "maybe"}, {}):
     try:
         agent_driver.dispatch(stub, bad)
     except AgentError:
@@ -691,6 +692,85 @@ if said[1:] != [(1, "user", None, "Thanks."), (1, "user", "task", "Agent \"scan\
     raise SystemExit("said " + repr(said))
 driver.stop()
 print("ok")'
+
+probe "a background workflow is followed to its end and through a resume, with what its agents run and how it ended" '
+def follow(session, name, task, journal, agents):
+    """Replays the recording `name` with the files of its run in the temporary directory."""
+    script = home / (session + ".ndjson")
+    root = home / session
+    script.write_text((CLAUDE / (name + ".ndjson")).read_text().replace("/work/claude/projects/-work-rocket/" + SID, str(root)))
+    launched = next(json.loads(line)["msg"]["tool_use_result"] for line in script.read_text().splitlines() if "\"runId\"" in line)
+    runs = pathlib.Path(launched["transcriptDir"])
+    runs.mkdir(parents=True)
+    (runs / "journal.jsonl").write_text("".join(json.dumps(row) + "\n" for row in journal) + "{\"type\":\"res")
+    for agent, calls in agents.items():
+        rows = [{"message": {"content": [{"type": "tool_use", "name": name, "input": given}]}} for name, given in calls]
+        (runs / ("agent-" + agent + ".jsonl")).write_text("".join(json.dumps(row) + "\n" for row in rows))
+    ended = runs.parent.parent.parent / "workflows"
+    ended.mkdir()
+    (ended / (launched["runId"] + ".json")).write_text(json.dumps({"taskId": task, "result": {"stop": "ready"}, "durationMs": 5000}))
+    claude = fake(name)
+    claude["claude"][2] = str(script)
+    return ClaudeDriver(session, **claude), launched
+driver, launched = follow("rocket-wf-1", "workflow", "w777bkn0b", [],
+    {"ab5f35fdb5efddb96": [("Bash", {"command": "\n  echo one\n  echo more"}), ("StructuredOutput", {"word": "one"})],
+     "a3bb95fc4935eb594": [("Read", {"file_path": "/work/rocket/a.rs"})]})
+driver.open(WORK)
+driver.send("Run the probe workflow.")
+wait_for(driver, "the outcome", lambda e: e["type"] == "workflow" and e["outcome"])
+runs = of(driver, "workflow")
+first, last = runs[0], runs[-1]
+turn = of(driver, "turn.start")[0]["turn"]
+if (first["name"], first["status"], first["steps"], first["turn"]) != ("probe", "running", [], turn) or first["run"] != launched["runId"]:
+    raise SystemExit("launched " + repr(first))
+if {e["item"] for e in runs} != {first["item"]} or first["item"] != next(e["item"] for e in of(driver, "tool.start") if e["title"] == "Workflow"):
+    raise SystemExit("items " + repr(runs))
+steps = [(s["phase"], s["state"], s["models"], s["agents"]) for s in last["steps"]]
+if steps != [("One", "done", ["Haiku"], 2), ("Two", "done", ["Haiku"], 1)] or last["phases"] != ["One", "Two"] or "findings" in last:
+    raise SystemExit("steps " + repr(last))
+if (last["status"], last["outcome"]) != ("completed", "ready") or last["ended"] is None or first["ended"] is not None:
+    raise SystemExit("ended " + repr(last))
+if [a for a, b in zip(runs, runs[1:]) if {**a, "seq": 0, "at": 0} == {**b, "seq": 0, "at": 0}]:
+    raise SystemExit("logged the same state twice")
+doing = [e["text"] for e in of(driver, "workflow.now")]
+if doing != ["echo one", "Read /work/rocket/a.rs"]:
+    raise SystemExit("doing " + repr(doing))
+told = [e["text"] for e in of(driver, "message") if e.get("origin") == "task"]
+if told != ["Dynamic workflow \"probe\" completed"]:
+    raise SystemExit("an agent of the workflow reached the session: " + repr(told))
+driver.send("Resume it.")
+again = wait_for(driver, "the resumed run", lambda e: e["type"] == "workflow" and e["item"] != first["item"] and e["status"] == "completed")
+if again["run"] != first["run"] or again["turn"] == turn or again["earlier"] <= 0 or again["outcome"] is not None:
+    raise SystemExit("resumed " + repr(again))
+if [s["seconds"] for s in again["steps"]] != [2.6, 5.3]:
+    raise SystemExit("a replayed step lost its time " + repr(again["steps"]))
+try:
+    driver.stop_workflow("toolu_none")
+except AgentError:
+    pass
+else:
+    raise SystemExit("stopped a workflow nobody started")
+driver.stop_workflow(first["item"])
+if controls("stop_task"):
+    raise SystemExit("stopped a run that had ended")
+driver.stop()
+
+driver, launched = follow("rocket-wf-2", "workflow-stop", "other", [], {})
+driver.open(WORK)
+driver.send("Run the probe workflow.")
+item = wait_for(driver, "an agent at work", lambda e: e["type"] == "workflow" and e["steps"])["item"]
+wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+driver.stop_workflow(item)
+end = wait_for(driver, "the stopped run", lambda e: e["type"] == "workflow" and e["status"] != "running")
+if (end["status"], end["outcome"], end["item"]) != ("stopped", "user", item) or [s["state"] for s in end["steps"]] != ["done", "stopped"]:
+    raise SystemExit("stopped " + repr(end))
+if [c["task_id"] for c in controls("stop_task")] != ["whpu10b91"]:
+    raise SystemExit("asked " + repr(controls("stop_task")))
+driver.stop()
+try:
+    CodexDriver("rocket-wf-3", **argvs("turn")).stop_workflow("x")
+except AgentError:
+    print("ok")'
 
 probe "an option of a question carries its description, and leaves it out when there is none" '
 if agent_driver.question_option({"label": "A", "description": "why"}) != {"label": "A", "description": "why"}:
@@ -1518,7 +1598,7 @@ if not card("3").get("attention") or not card("3").get("choosing"):
     raise SystemExit("a session waiting on an answer leaves its card " + repr(card("3")))
 commands = [
     {"command": "send", "text": "go", "skill": "check"}, {"command": "steer", "text": "faster"}, {"command": "interrupt"}, {"command": "background"},
-    {"command": "approve", "request": "r1", "decision": "decline"}, {"command": "set_model", "model": "codex"},
+    {"command": "stop_workflow", "item": "toolu_1"}, {"command": "approve", "request": "r1", "decision": "decline"}, {"command": "set_model", "model": "codex"},
     {"command": "set_mode", "mode": {"sandbox": "read-only"}}, {"command": "stop"},
 ]
 for command in commands:
