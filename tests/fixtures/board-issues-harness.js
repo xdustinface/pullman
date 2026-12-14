@@ -292,8 +292,13 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   const drawnAt = [await menuLeft([menuButton(true, 500)]), await menuLeft([])];
   check("a menu whose button was redrawn moves to the new one, or stays", drawnAt.join() === "500px,400px", drawnAt.join());
   // A comment, from the box under the issue.
-  const sayBox = { value: "", disabled: false };
+  let sayBox = { value: "", disabled: false }, sayHTML = el("iv-say").innerHTML;
   el("iv-say").querySelector = () => sayBox;
+  // Drawing the box replaces it with an enabled one that holds the draft.
+  Object.defineProperty(el("iv-say"), "innerHTML", { get: () => sayHTML, set(html) {
+    sayHTML = html;
+    sayBox = { value: (/<textarea[^>]*>([^<]*)</.exec(html) || ["", ""])[1], disabled: false };
+  } });
   posts.length = 0; answer = () => ({ error: "GitHub did not post the comment: no" });
   sayBox.value = "Hello"; reviewInput({ target: { dataset: { pvrDraft: "new:12" }, value: "Hello" } });
   await postIssueComment("12");
@@ -357,6 +362,15 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   land(); await drain();
   check("a comment posted while the issue is being read stays", el("iv-tl").innerHTML.includes("Meanwhile"), el("iv-tl").innerHTML);
   closeInnermostView();
+  for (const [what, said, kept] of [["refused", { error: "no" }, "Slow"], ["posted", { ok: true }, ""]]) {
+    answer = () => said;
+    say("Slow"); openIssue(12); click("issue-act", "comment");
+    closeInnermostView(); openIssue(12);
+    check(`a comment being sent keeps a reopened box disabled, before it is ${what}`, sayBox.disabled && sayBox.value === "Slow", JSON.stringify(sayBox));
+    closeInnermostView(); await drain(); openIssue(12);
+    check(`a comment ${what} while the view was closed leaves an enabled box`, !sayBox.disabled && sayBox.value === kept, JSON.stringify(sayBox));
+    await drain(); closeInnermostView();
+  }
 
   click("issue-menu", "type"); closeIssue();
   check("another view opening over the list closes its menu", el("issue-menu").hidden);

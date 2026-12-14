@@ -392,31 +392,34 @@ async function editIssues(edits, undoable) {
    never takes the caret out of it. */
 function drawIssueSay(i) {
   const host = el("iv-say"), key = i ? `${ISSUE_OPEN} ${issueOpenState(i)}` : "";
-  if (host.dataset.drawn === key) return;
-  host.dataset.drawn = key;
-  host.innerHTML = i ? reviewCommentBox(ISSUE_OPEN, (issueOpenState(i)
-    ? `<button class="rbtn" data-issue-act="closewith" data-issue-one="${ISSUE_OPEN}">Close with comment…</button>` : "")
-    + `<button class="rbtn go" data-issue-act="comment">Comment</button>`) : "";
+  if (host.dataset.drawn !== key) {
+    host.dataset.drawn = key;
+    host.innerHTML = i ? reviewCommentBox(ISSUE_OPEN, (issueOpenState(i)
+      ? `<button class="rbtn" data-issue-act="closewith" data-issue-one="${ISSUE_OPEN}">Close with comment…</button>` : "")
+      + `<button class="rbtn go" data-issue-act="comment">Comment</button>`) : "";
+  }
+  const box = host.querySelector("textarea");
+  if (box) box.disabled = ISSUE_SAYING.has(ISSUE_OPEN);
 }
 
 async function postIssueComment(number) {
   const key = `new:${number}`, body = draftText(key);
   if (body == null || ISSUE_SAYING.has(number)) return;
   ISSUE_SAYING.add(number);
-  const box = () => (ISSUE_OPEN === number ? el("iv-say").querySelector("textarea") : null);
-  if (box()) box().disabled = true;
+  drawIssueSay(issueData());
   let failed = null;
   try { await issueSend("/api/issue/comment", { number, body }); }
   catch (err) { failed = String(err.message || err); }
   ISSUE_SAYING.delete(number);
   if (!failed) {
     keepReviewDraft(key, "");
-    if (box()) box().value = "";
+    const box = ISSUE_OPEN === number && el("iv-say").querySelector("textarea");
+    if (box) box.value = "";
     const data = (ISSUE_READS.get(number) || {}).data;
     if (data && !FIXTURE) data.timeline.push({ kind: "comment", ...myComment(body) });
     if (ISSUE_OPEN === number) drawIssue();
   }
-  if (box()) box().disabled = false;
+  if (ISSUE_OPEN) drawIssueSay(issueData());
   if (failed) toast(failed, null, true);
   // After a failure too, since a write that timed out may have landed.
   rereadIssue(number);

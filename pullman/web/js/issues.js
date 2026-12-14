@@ -432,6 +432,8 @@ function closeIssue() {
   closeIssueMenu();
   if (!ISSUE_OPEN) return;
   ISSUE_OPEN = null;
+  // The draft can change while the view is closed, so the next open draws the box from it again.
+  delete el("iv-say").dataset.drawn;
   el("issueview").hidden = true;
   setViewHash(/^issue/.test(ISSUE_UNDER) ? "" : ISSUE_UNDER);
 }
