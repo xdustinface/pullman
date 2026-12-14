@@ -35,7 +35,8 @@ def read(cards: list[dict]) -> dict[str, dict]:
         if not card.get("session") or not cid:
             continue
         files = conversations.transcript_files(cid)
-        if not files:
+        # `transcript_files` still returns a path it found earlier after the file was deleted.
+        if not files or not files[0].is_file():
             out[card_id] = {"gone": True}
             continue
         said, context = _last_reply(cid, files[0])

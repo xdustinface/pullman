@@ -4256,6 +4256,7 @@ expect((scan(), opened_prs.counts()[worker]), (found, {"turns": 2, "files": 2}),
 
 # What was found outlives the transcript, and nothing is read twice.
 claude(main).unlink()
+expect(work_facts.read(cards)[worker], {"gone": True}, "a transcript deleted while the board runs")
 conversations._TRANSCRIPTS.clear()
 expect(scan(), found, "a deleted transcript took its links along")
 print("ok")
