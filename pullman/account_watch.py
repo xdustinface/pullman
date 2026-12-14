@@ -22,6 +22,8 @@ class Watch:
 
     limits_checked_at: float = 0.0
     cut_off: dict[str, str] = field(default_factory=dict)
+    # When each Claude session among them hit its limit, in epoch seconds.
+    hit_at: dict[str, float] = field(default_factory=dict)
 
 
 def _offer(server) -> dict | None:
@@ -37,9 +39,26 @@ def _offer(server) -> dict | None:
     found = next((p for p in entry.value["providers"] if p["id"] == agents.CLAUDE), None)
     if found is None:
         return None
-    cut_off = CUT_ACTIVE in server.account_watch.cut_off.values()
-    offered = offer(found["accounts"], found["in_use"], cut_off, time.time())
+    offered = offer(
+        found["accounts"], found["in_use"], _ran_out(server.account_watch, found), time.time()
+    )
     return offered and {"provider": found["id"], "in_use": found["in_use"], **offered}
+
+
+def _ran_out(watch: Watch, provider: dict) -> bool:
+    """Whether a limit cut a session off on the account in use since it was last checked.
+
+    A later check shows by itself whether the limit is still used up. A hit from before the
+    switch was on the account left.
+    """
+    current = next((a for a in provider["accounts"] if a["id"] == provider["in_use"]), {})
+    checked_at = (current.get("usage") or {}).get("updated_at") or 0.0
+    since = max(checked_at, provider["switched_at"] or 0.0)
+    return any(
+        watch.hit_at.get(name, 0.0) > since
+        for name, where in watch.cut_off.items()
+        if where == CUT_ACTIVE
+    )
 
 
 def report(server) -> dict | None:

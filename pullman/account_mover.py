@@ -215,6 +215,7 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
         hit = transcript and account_moves.limit_hit(transcript)
         if hit:
             hits[sess.name] = (root, hit[0])
+    watch.hit_at = {name: hit_at for name, (_, hit_at) in hits.items()}
     if not hits:
         watch.cut_off = cut
         return rows

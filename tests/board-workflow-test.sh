@@ -2413,17 +2413,20 @@ from pullman import account_moves as m, account_watch as w, cache
 m._path().unlink(missing_ok=True); m._switch_path().unlink(missing_ok=True)
 def acct(name, used, state='ok'):
     limits = [{'id': 'seven_day', 'label': 'Weekly', 'used_percentage': used, 'resets_at': None, 'model': None}]
-    return {'id': name, 'state': state, 'usage': {'limits': limits}}
-def report(accounts, cut_off=(), enabled=True, provider='claude'):
+    return {'id': name, 'state': state, 'usage': {'limits': limits, 'updated_at': 1000.0}}
+def report(accounts, cut_off={}, enabled=True, provider='claude', switched_at=None):
     c = cache.Cache('offer-test')
-    c.get('accounts', 60, lambda: {'providers': [{'id': provider, 'in_use': accounts[0]['id'], 'accounts': accounts}]}, blocking=True)
+    c.get('accounts', 60, lambda: {'providers': [{'id': provider, 'in_use': accounts[0]['id'], 'switched_at': switched_at, 'accounts': accounts}]}, blocking=True)
     board = types.SimpleNamespace(accounts=object() if enabled else None, cache=c)
-    watch = w.Watch(cut_off=dict.fromkeys(cut_off, w.CUT_ACTIVE))
+    watch = w.Watch(cut_off=dict.fromkeys(cut_off, w.CUT_ACTIVE), hit_at=cut_off)
     return w.report(types.SimpleNamespace(board=board, account_watch=watch, move_waiting={}))
 print('quiet', report([acct('claude', 20), acct('claude-1', 5)]))
 print('near', report([acct('claude', 92), acct('claude-1', 5)])['offer'])
-got = report([acct('claude', 20), acct('claude-1', 5)], cut_off=['rocket-pr-1'])
+got = report([acct('claude', 20), acct('claude-1', 5)], cut_off={'rocket-pr-1': 1001.0})
 print('cut', got['offer']['why'], '|', got['offer']['account'], '|', sorted(got['cut_off']))
+got = report([acct('claude', 20), acct('claude-1', 5)], cut_off={'rocket-pr-1': 999.0})
+print('reset', got['offer'], '|', sorted(got['cut_off']))
+print('switched', report([acct('claude-1', 20), acct('claude', 5)], cut_off={'rocket-pr-1': 1001.0}, switched_at=1002.0)['offer'])
 print('off', report([acct('claude', 92), acct('claude-1', 5)], enabled=False))
 print('codex', report([acct('codex', 92), acct('codex-1', 5)], provider='codex'))
 print('untouched', m.last_switch(), m.pending())
@@ -2432,6 +2435,8 @@ expect "quiet None" "with room left there is nothing to say"
 expect "near {'provider': 'claude', 'in_use': 'claude', 'why': 'it used 92% of its weekly limit', 'model': None, 'account': 'claude-1'}" \
 	"near a limit the page is told why, and which account has room"
 expect "cut a session ran into its usage limit | claude-1 | ['rocket-pr-1']" "and once a limit cut a session off"
+expect "reset None | ['rocket-pr-1']" "but not once a later check shows room again, though the session is still named"
+expect "switched None" "nor for a limit hit before the switch, which was on the account left"
 expect "off None" "a board with accounts off offers nothing"
 expect "codex None" "nor does one whose agent cannot change accounts yet"
 expect "untouched None None" "and the board itself never switches"
