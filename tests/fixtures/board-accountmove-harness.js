@@ -70,6 +70,9 @@ ACCOUNT_SWITCH = null;
 const panelHTML = accountPanel([claude], 1000);
 check("the list says why, and leads to the accounts in Settings",
   panelHTML.includes("one@example.com used 93%") && panelHTML.includes('data-act="manage"'), panelHTML);
+const unread = accountPanel([provider("claude", "Claude", [view("claude", "one@example.com", [])])], 1000);
+check("and keeps a limit column when no account has a limit, since `repeat(0)` is invalid CSS",
+  unread.includes('style="--limits:1"'), unread);
 const both = [...views.map(v => ({ ...v, vendor: "Claude" })),
   { ...view("codex", "one@example.com", [limit("Weekly", 95)]), vendor: "Codex" }, { ...view("codex-1", "three@example.com", []), vendor: "Codex" }];
 watch = accountWatchText({ offers: [offer, { provider: "codex", in_use: "codex", why: "it used 95% of its weekly limit", model: null, account: "codex-1" }], cut_off: {} }, both);
