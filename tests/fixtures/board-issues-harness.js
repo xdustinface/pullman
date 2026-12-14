@@ -196,6 +196,7 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
 
   const saved = { id: "c2", prompt: "p", title: "Saved card", issues: [11, 14], session: null };
   STATE.todos = [];
+  click("issue-act", "none");
   posts.length = 0;
   answer = () => { STATE.todos = [saved]; return { error: "no session" }; };
   tick(14); click("issue-act", "start"); await drain();
