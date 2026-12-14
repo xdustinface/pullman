@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import time
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -211,6 +212,42 @@ def _ask_codex(args: tuple[str, ...], parse):
 def _codex_version() -> tuple[int, ...] | None:
     """Returns the version of the Codex CLI the board launches, or None when unknown."""
     return _ask_codex(("--version",), _version)
+
+
+# The other name `ps` can show for an MCP server's command.
+_SHOWN_AS = {"npx": "npm", "python3": "python"}
+
+
+def codex_helper(command: str) -> bool:
+    """Whether a child of Codex is one of its own helpers, such as a configured MCP server.
+
+    `command` is the child's line in the process table. A server that is not in Codex's own
+    `config.toml`, or that cannot be recognised there, does not count.
+    """
+    words = command.split()
+    if words and os.path.basename(words[0]) == "codex-code-mode-host":
+        return True
+    shown = {*words, *(os.path.basename(word).lower() for word in words)}
+    for server in _mcp_servers():
+        program = os.path.basename(str(server["command"])).lower()
+        args = " ".join(map(str, server.get("args", ()))).split()
+        # `npm exec` leaves its own flags out of the line.
+        named = {arg for arg in args if not arg.startswith("-")}
+        if named <= shown and {program, _SHOWN_AS.get(program)} & shown:
+            return True
+    return False
+
+
+def _mcp_servers() -> list[dict]:
+    """Returns the MCP servers Codex's config starts as a process of their own."""
+    try:
+        config = tomllib.loads((CODEX_HOME / "config.toml").read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+    servers = config.get("mcp_servers")
+    if not isinstance(servers, dict):
+        return []
+    return [s for s in servers.values() if isinstance(s, dict) and s.get("command")]
 
 
 def of_conversation(cid: str | None) -> str:

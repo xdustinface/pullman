@@ -645,7 +645,7 @@ def process_table() -> list[dict] | None:
     return rows or None
 
 
-# An agent runs every command, foreground or background, through the user's shell. Its
+# Claude runs every command, foreground or background, through the user's shell. Its
 # other children (MCP servers, language servers, `caffeinate`) are its own, live as long as
 # it does and come back with a restart, so only a shell child counts as work.
 SHELLS = frozenset({"bash", "dash", "fish", "ksh", "sh", "zsh"})
@@ -654,6 +654,14 @@ SHELLS = frozenset({"bash", "dash", "fish", "ksh", "sh", "zsh"})
 def _program(command: str) -> str:
     first = command.split(None, 1)[0] if command.strip() else ""
     return os.path.basename(first)
+
+
+def _is_work(command: str, agent: str) -> bool:
+    """Whether a child of `agent` is a command it runs, rather than a helper of its own."""
+    if agent == agents.CODEX:
+        # Codex's `zsh -lc <command>` replaces itself with the command, so no shell is left to see.
+        return not agents.codex_helper(command)
+    return _program(command) in SHELLS
 
 
 def started_before(rows: list[dict], roots: dict[str, int | None], at: float) -> list[str]:
@@ -669,9 +677,9 @@ def started_before(rows: list[dict], roots: dict[str, int | None], at: float) ->
 def agent_under(
     rows: list[dict], root: int | None, agent: str = agents.CLAUDE
 ) -> tuple[dict | None, bool]:
-    """Returns the outermost `agent` process under `root`, and whether a `SHELLS` child is under it.
+    """Returns the outermost `agent` process under `root`, and whether a command runs under it.
 
-    Such a child, like a background build, is unseen work that dies with the session.
+    Such a command, like a background build, is unseen work that dies with the session.
     """
     if root is None:
         return None, False
@@ -684,7 +692,7 @@ def agent_under(
     )
     if outer is None:
         return None, False
-    busy = any(r["ppid"] == outer["pid"] and _program(r["command"]) in SHELLS for r in rows)
+    busy = any(r["ppid"] == outer["pid"] and _is_work(r["command"], agent) for r in rows)
     return outer, busy
 
 

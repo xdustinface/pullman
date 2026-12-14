@@ -767,10 +767,24 @@ for text, shown, typed in (("Ask Codex to do anything", hint, False), ("fix the"
         raise SystemExit(repr(text) + " did not read as typed: " + repr(typed))
 row = lambda pid, ppid, command: {"pid": pid, "ppid": ppid, "command": command, "started": 5.0}
 # An npm install runs the real Codex under a node script of the same name.
-rows = [row(1, 0, "bash -lc codex"), row(2, 1, "node /opt/bin/codex resume x"), row(3, 2, "/opt/lib/codex resume x"), row(4, 3, "npx some-server")]
+(agents.CODEX_HOME / "config.toml").write_text("""
+[mcp_servers.some]
+command = "npx"
+args = ["-y", "some-server"]
+[mcp_servers.plain]
+command = "/opt/bin/plain-server"
+[mcp_servers.remote]
+url = "https://example.com/mcp"
+""")
+rows = [row(1, 0, "bash -lc codex"), row(2, 1, "node /opt/bin/codex resume x"), row(3, 2, "/opt/lib/codex resume x"),
+        row(4, 3, "npm exec some-server"), row(5, 3, "node /opt/bin/plain-server"), row(6, 3, "/opt/lib/codex-code-mode-host --listen x")]
 found, busy = account_moves.agent_under(rows, 1, agents.CODEX)
-if (found["pid"], busy) != (3, False) or not account_moves.agent_under([*rows, row(5, 3, "/bin/zsh -lc make")], 1, agents.CODEX)[1]:
+if (found["pid"], busy) != (3, False):
     raise SystemExit("found " + repr((found, busy)))
+# zsh replaces itself with the last command it runs.
+for command in ("make", "npm exec jest", "/bin/zsh -lc make; make install"):
+    if not account_moves.agent_under([*rows, row(7, 3, command)], 1, agents.CODEX)[1]:
+        raise SystemExit(command + " does not read as running")
 if account_moves.agent_under(rows, 1)[0] is not None:
     raise SystemExit("a Codex session read as running Claude")
 print("ok")'
