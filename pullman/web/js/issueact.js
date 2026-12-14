@@ -323,7 +323,12 @@ async function readIssueOptions(button) {
   } catch (err) {
     ISSUE_OPTIONS = { ...ISSUE_OPTIONS, at: Date.now(), error: String(err.message || err) };
   }
-  if (ISSUE_MENU === menu) showIssueMenu(button);
+  if (ISSUE_MENU !== menu) return;
+  // The issue view may have been redrawn meanwhile, with a new button in place of this one.
+  const now = button.isConnected ? button
+    : [...document.querySelectorAll(`[data-issue-menu="${menu}"]`)].find(b => b.dataset.issueOne === button.dataset.issueOne);
+  if (now) showIssueMenu(now);
+  else el("issue-menu").innerHTML = issueMenuHTML(menu);
 }
 
 const issuesFor = numbers => numbers.map(n => issueByNumber(n) || (String(n) === ISSUE_OPEN && issueData())).filter(Boolean);

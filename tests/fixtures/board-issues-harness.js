@@ -275,6 +275,22 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
     ["Body", "Said", "closed this as not planned", "added"].every(t => body.includes(t)), body);
   check("the bar offers the pull request", el("iv-acts").innerHTML.includes("Open #90"));
   check("other issues of the same type and area are named", body.includes("Looks related") && body.includes("date picker"));
+  const menuButton = (isConnected, left) => ({ isConnected, dataset: { issueMenu: "setlabel", issueOne: "12" },
+    getBoundingClientRect() { return this.isConnected ? { bottom: 300, left } : { bottom: 0, left: 0 }; } });
+  const menuLeft = async redrawn => {
+    const button = menuButton(true, 400), { querySelectorAll } = document;
+    ISSUE_OPTIONS.at = 0;
+    openIssueMenu(button);
+    button.isConnected = false;
+    document.querySelectorAll = sel => (sel === '[data-issue-menu="setlabel"]' ? redrawn : querySelectorAll(sel));
+    await drain();
+    document.querySelectorAll = querySelectorAll;
+    closeIssueMenu();
+    return el("issue-menu").style.left;
+  };
+  reply = url => (url === "/api/issue/options" ? { ok: true, labels: [], milestones: [] } : full);
+  const drawnAt = [await menuLeft([menuButton(true, 500)]), await menuLeft([])];
+  check("a menu whose button was redrawn moves to the new one, or stays", drawnAt.join() === "500px,400px", drawnAt.join());
   // A comment, from the box under the issue.
   const sayBox = { value: "", disabled: false };
   el("iv-say").querySelector = () => sayBox;
