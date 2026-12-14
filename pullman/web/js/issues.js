@@ -445,7 +445,7 @@ async function readIssue(number) {
     entry.error = `The issue could not be read: ${String(err.message || err)}.`;
   }
   entry.busy = false;
-  entry.at = Date.now();
+  entry.at = entry.again ? 0 : Date.now();
   const data = entry.data || {};
   for (const [who, url] of Object.entries(data.avatars || {})) PR_AVATARS.set(who, url);
   // Known here already, so each link has its icon and opens in the board at once.

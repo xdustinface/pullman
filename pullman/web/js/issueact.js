@@ -220,7 +220,8 @@ async function setIssuesState(numbers, state, reason, comment) {
   loadIssues();
   for (const number of changed) {
     const read = ISSUE_READS.get(String(number));
-    if (read) read.at = 0;
+    // A read under way may predate the change, so it reads again after.
+    if (read) Object.assign(read, { at: 0, again: read.busy });
   }
   if (ISSUE_OPEN && changed.includes(Number(ISSUE_OPEN))) readIssue(ISSUE_OPEN);
   const said = changed.length ? `${closing ? "Closed" : "Reopened"} ${changed.length === 1 ? `#${changed[0]}` : manyIssues(changed.length)}` : "";
