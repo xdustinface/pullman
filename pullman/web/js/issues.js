@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 // Issues: the repo's issues in the merge queue's place, and one issue full-cover
 // ---------------------------------------------------------------------------
-// Whether the Issues tab shows in the merge queue's place.
+// Whether the Issues tab is the one shown. `WORK_ON` is the Work tab's, and `showDeck` sets both.
 let ISSUES_ON = false;
 /* The open issues as the board last sent them. `version` names that answer, and the board
    leaves the rows out while it still holds the same one. */
@@ -306,14 +306,17 @@ function refreshIssues() {
   if (Date.now() - ISSUES.at >= every) loadIssues();
 }
 
-/* Shows the issues in the merge queue's place, or the merge queue again. */
-function showIssues(on) {
-  ISSUES_ON = on;
+/* Shows one of the main panel's tabs: "queue", "issues" or "work". */
+function showDeck(tab) {
+  ISSUES_ON = tab === "issues";
+  WORK_ON = tab === "work";
   closeIssueMenu();
+  closeWorkMenu();
   setViewHash("");
   layoutDeck();
   renderIssues();
-  if (on && (!ISSUES.at || Date.now() - ISSUES.at >= ISSUES_EVERY_MS)) loadIssues();
+  renderWork();
+  if (ISSUES_ON && (!ISSUES.at || Date.now() - ISSUES.at >= ISSUES_EVERY_MS)) loadIssues();
 }
 
 /* --- menus -------------------------------------------------------------- */
@@ -349,6 +352,11 @@ function openIssueMenu(button) {
   const pop = el("issue-menu");
   pop.innerHTML = issueMenuHTML(menu);
   pop.hidden = false;
+  placeMenu(pop, button);
+}
+
+// Puts a shown menu under its button, inside the window.
+function placeMenu(pop, button) {
   const at = button.getBoundingClientRect(), size = pop.getBoundingClientRect();
   pop.style.top = `${Math.max(8, Math.min(at.bottom + 5, innerHeight - size.height - 8))}px`;
   pop.style.left = `${Math.max(8, Math.min(at.left, innerWidth - size.width - 8))}px`;
@@ -527,8 +535,6 @@ function stepIssue(by) {
 }
 
 const ISSUE_ACTS = {
-  show: () => showIssues(true),
-  queue: () => showIssues(false),
   close: closeIssue,
   refresh: () => { loadIssues(true); if (ISSUE_SHOW.state === "closed") loadClosedIssues(true); },
   more: () => loadClosedIssues(false),

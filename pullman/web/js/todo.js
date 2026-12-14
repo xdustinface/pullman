@@ -60,6 +60,8 @@ const SETTING_TIMEOUT_MS = 120000;
    stored last. Never rejects: a failure comes back as `{ok: false, message}`. */
 async function postSetting(change, earlier) {
   await earlier;
+  // The demo has no server, so a pick lasts until the page is loaded again.
+  if (FIXTURE) { Object.assign(STATE.settings, change); return { ok: true, message: "saved" }; }
   try {
     const res = await fetchWithin("/api/settings", {
       method: "POST",
@@ -76,8 +78,9 @@ async function postSetting(change, earlier) {
 
 /* Saves a board-wide setting, then redraws with `render`. Empty is sent as null,
    the setting's "no preference". `said` replaces the board's message, `undo` replaces
-   putting the previous value back, and `extra` is sent along with the setting. */
-async function setBoardSetting(key, value, render, { said, undo, extra } = {}) {
+   putting the previous value back, and `extra` is sent along with the setting. `quiet` says
+   nothing when it worked, for a pick that shows on screen at once. */
+async function setBoardSetting(key, value, render, { said, undo, extra, quiet } = {}) {
   const previous = boardSetting(key) || "";
   const earlier = BOARD_SETTING_HELD.get(key);
   const held = { value: value || null, after: null };
@@ -87,7 +90,7 @@ async function setBoardSetting(key, value, render, { said, undo, extra } = {}) {
   const { ok, message } = await held.saved;
   if (ok) {
     held.after = POLL_SEQ;
-    toast(said || message,
+    if (!quiet) toast(said || message,
       previous === value ? null : undo || (() => setBoardSetting(key, previous, render)));
   } else {
     // A newer pick stays on screen. Otherwise the last confirmed value comes back.

@@ -181,7 +181,7 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
       <div class="n">${pinned ? `<span class="pinmark" title="Pinned to the top">${PIN_GLYPH}</span> ` : ""}${prNumber(pr.number)}<span class="chip ${goneClass}">${goneWord}</span>
         ${leave}</div>
       <h5>${esc(pr.title)}</h5>
-      ${/* A work card folds into this card while it is drawn, so its row shows here. */
+      ${/* The work sessions that opened this pull request. */
         foldedRows(pr.number, false)}</div>`;
   }
   const tone = VERDICT_TONE[pr.verdict] || "idle";
@@ -538,8 +538,7 @@ function partitionPulls(pulls, inFlow, stackedTest) {
   };
 }
 
-/* The queue, then the work panel. Which work cards the panel draws depends on the
-   pull-request cards just drawn, so they always render together. */
+/* The queue, then the Work tab, whose cards show the same pull requests. */
 function renderMergeQueue() {
   // Redrawing would remove the dragged card from the page, which ends the drag.
   if (DRAGGED) return;
@@ -699,8 +698,8 @@ function renderQueueColumns() {
   // Nothing on the board matched in any column, so GitHub is asked. Checked against
   // the score map, or a pull request in Stale would still send the reader to GitHub.
   const query = ((el("mqq") || {}).value || "").trim();
-  // A matching work card counts as the board answering.
-  const workMatched = (todoScores(query) || new Map()).size > 0;
+  // A matching work card under Needs you counts as the board answering.
+  const workMatched = needs.some(i => i.todo);
   if (scores && scores.size === 0 && query && !workMatched) {
     ghSearchFor(query);
     readyHtml += ghResultsHTML(query);
@@ -711,7 +710,7 @@ function renderQueueColumns() {
   if (scores) {
     if (empty && !(scores.size === 0 && query && !workMatched)) {
       readyHtml += workMatched
-        ? `<div class="note">No open pull request matches that — the match is a work card, below.</div>`
+        ? `<div class="note">No open pull request matches that. The match is a work card under Needs you.</div>`
         : `<div class="note">No open pull request here matches that.</div>`;
     }
   } else {

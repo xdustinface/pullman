@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import sessions, work_stage
+from . import sessions, state, work_stage
 from .providers import prruns, write_json
 from .providers.worktrees import tree_hash
 
@@ -169,7 +169,7 @@ def _stamp_card(args: argparse.Namespace, branch: str | None) -> bool:
     card_id, kind = sessions.parse_name(sessions.own_session()) or ("", "")
     if kind != sessions.WORK_KIND:
         return False
-    path = work_stage.stamp_path(Path(state_dir) / "workflow", card_id)
+    path = work_stage.stamp_path(Path(state_dir) / state.WORKFLOW_SUBDIR, card_id)
     try:
         if args.clear:
             path.unlink(missing_ok=True)

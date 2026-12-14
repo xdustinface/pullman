@@ -24,7 +24,7 @@ function renderBand() {
   renderModels();
   renderWorkPrefix();
   renderSettings();
-  // Drawn here, not in the work panel, so it never depends on which pass ran.
+  // Drawn here, not in the Work tab, so it never depends on which pass ran.
   renderTrash();
 
   el("link").className = "link" + (CONNECTION.tone ? " " + CONNECTION.tone : "");

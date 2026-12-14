@@ -3909,6 +3909,10 @@ if labels.pull_requests("conv-1") != ["379"]:
 (labels.LABELS_DIR / "conv-2").write_text("activity=pr\npr=\ntopic=x\nbranch=y\n")
 if labels.pull_requests("conv-2"):
     raise SystemExit("an unset pr field must name nothing, never the topic or branch")
+# GitHub numbers start at 1, and asking it for another one fails the whole request.
+(labels.LABELS_DIR / "conv-2").write_text("activity=pr\npr=#0, 007, #12, 13, 123456789\n")
+if labels.pull_requests("conv-2") != ["12", "13"]:
+    raise SystemExit(f"only numbers GitHub can have must count: {labels.pull_requests('conv-2')}")
 if labels.pull_requests("nothing-here"):
     raise SystemExit("a missing label must read as nothing said")
 # Another tool's bookkeeping: a path that escapes the directory is never read.
@@ -4083,9 +4087,11 @@ if work_stage.stage({"id": "ffffffffffff"}, [], planning, "", set()) != "saved":
 gone = {"7": {"number": 7, "title": "a", "state": "MERGED", "created_ts": 100.0, "branch": "feat/a"}}
 on_board = {"9": {"number": 9, "title": "b", "draft": True, "created_ts": 1900.0, "branch": "feat/b"}}
 no_trees = {"todos": cards, "worktrees": []}
-got = workflow_poll.work_cards(no_trees, on_board, gone, {work.pr: {"9": [[1900.0, 1905.0]]}})
+got = workflow_poll.work_cards(no_trees, on_board, gone, {work.pr: {"9": [[1900.0, 1905.0]]}},
+                               {work.pr: {"said": "hi"}})
 if got != {work.pr: {"stage": "build", "branch": "feat/plan", "prs": [
-        {"number": 9, "title": "b", "state": "draft"}, {"number": 7, "title": "a", "state": "merged"}]}}:
+        {"number": 9, "title": "b", "state": "draft"}, {"number": 7, "title": "a", "state": "merged"}],
+        "facts": {"said": "hi"}}}:
     raise SystemExit(f"a started card must carry its stage and every pull request, open ones first: {got}")
 (stamps / f"{work.pr}.json").unlink()
 for what, branch, spans, want in [
@@ -4093,14 +4099,14 @@ for what, branch, spans, want in [
     ("another card's finished pull request on the labelled branch", "feat/a", {}, ("talk", [])),
 ]:
     (labels.LABELS_DIR / "conv-work").write_text(f"activity=pr\nbranch={branch}\ntopic=t\n")
-    card = workflow_poll.work_cards(no_trees, on_board, gone, {work.pr: spans})[work.pr]
+    card = workflow_poll.work_cards(no_trees, on_board, gone, {work.pr: spans}, {})[work.pr]
     if (card["stage"], [p["number"] for p in card["prs"]]) != want:
         raise SystemExit(f"{what} must read as {want}: {card}")
 for project, branch, want in [({"trunk": "dev"}, "dev", "talk"), ({"trunk": "dev"}, "main", "build"),
                               ({"trunk": None}, "main", "talk"), ({}, "feat/plan", "build")]:
     (labels.LABELS_DIR / "conv-work").write_text(f"activity=pr\nbranch={branch}\ntopic=t\n")
     trees = [{"path": "/w", "branch": branch}, {"path": "/d", "branch": None}]
-    got = workflow_poll.work_cards({"todos": cards, "worktrees": trees, "project": project}, {}, {}, {})[work.pr]["stage"]
+    got = workflow_poll.work_cards({"todos": cards, "worktrees": trees, "project": project}, {}, {}, {}, {})[work.pr]["stage"]
     if got != want:
         raise SystemExit(f"a session on {branch} with {project} reads as {got}, not {want}: the trunk is no build")
 says(phase="implementing", branch="feat/plan")
@@ -4121,8 +4127,8 @@ fi
 section "the board finds the pull requests a work card's sessions opened"
 
 if OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
-import json, pathlib, tempfile
-from pullman import agents, conversations, opened_prs, sessions, state, todos, workflow
+import json, pathlib, tempfile, types
+from pullman import agents, conversations, opened_prs, sessions, snapshot, state, todos, workflow
 
 root = pathlib.Path(tempfile.mkdtemp())
 state.adopt(root / "state")
@@ -4182,6 +4188,7 @@ write(claude(main),
       call("e", "gh pr create --fill", 40))
 write(claude(main).parent / main / "subagents" / "agent-1.jsonl",
       call("f", "gh pr create --fill", 50), result("f", URL + "7", 52))
+write(claude(main).parent / main / "subagents" / "workflows" / "wf_1" / "journal.jsonl", {"type": "started"})
 first = {"4": [[1, 3]], "5": [[10, 14]], "7": [[50, 52]]}
 expect(scan()[worker], first, "a replaced conversation, a subagent and the session itself each count, "
        "a viewed or foreign pull request does not")
@@ -4209,14 +4216,70 @@ found = scan()
 expect(found[lead], {"20": [[60, 63]], "22": [[80, 83]], "23": [[90, 93]]}, "a Codex session and its subagents")
 expect(found[lost], {}, "a conversation with no transcript")
 
+# What a card says about its conversation: its last words and how much it did itself.
+from pullman import work_facts
+
+def said(text, at, **more):
+    return {"type": "assistant", "timestamp": stamp(at), "message": {"content": [{"type": "text", "text": text}],
+            "usage": {"input_tokens": 1000, "cache_read_input_tokens": 500}}, **more}
+def edits(path, at, **more):
+    return {"type": "assistant", "timestamp": stamp(at), "message": {"content": [
+        {"type": "tool_use", "id": path, "name": "Edit", "input": {"file_path": path}}]}, **more}
+def typed(text, at, **more):
+    return {"type": "user", "timestamp": stamp(at), "message": {"content": text}, **more}
+write(claude(main), typed("do it", 100), typed("bookkeeping", 100, isMeta=True),
+      typed("This session is being continued from a previous conversation.", 100, isCompactSummary=True),
+      typed('Another Claude session sent a message:\n<teammate-message teammate_id="a">hi</teammate-message>', 100),
+      typed([{"type": "text", "text": "[Request interrupted by user for tool use]"}], 100), edits("/a", 101), edits("/a", 102),
+      edits("/b", 103), edits("/c", 104, isSidechain=True), typed("and now?", 105),
+      said("## Done\n\nIt is\nfixed. " + "x" * 400 + "\n\nMore.", 106), said("a subagent", 107, isSidechain=True),
+      said("API Error: no network", 108, isApiErrorMessage=True))
+def message(role, text):
+    return {"type": "response_item", "payload": {"type": "message", "role": role, "content": [{"type": "text", "text": text}]}}
+write(codex(threads[0]), message("user", "hello"), message("assistant", "Hi from Codex."),
+      {"payload": {"item": {"type": "FileChange", "changes": {"/x": {}, "/y": {}}}}})
+write(codex(threads[1]), message("user", "a subagent's task"))
+found = scan()
+cards = [{"id": c, "session": "s"} for c in (worker, lead, lost)] + [{"id": "unstarted", "session": None}]
+facts = work_facts.read(cards)
+mine = facts[worker]
+expect((mine["said"][:15], len(mine["said"]), mine["context"], mine["turns"], mine["files"], mine["subagents"]),
+       ("It is fixed. xx", work_facts.SAID_MAX + 1, 1500, 2, 2, 1), "the facts of a Claude session")
+expect(mine["at"] % 60 == 0 and mine["at"] > 0, True, "when it was last used, to the minute")
+expect({k: facts[lead][k] for k in ("said", "turns", "files")}, {"said": "Hi from Codex.", "turns": 1, "files": 2},
+       "the facts of a Codex session")
+expect((facts[lost], "unstarted" in facts), ({"gone": True}, False), "a lost conversation and a card with none")
+for reply, want in [("#415 is open.\n\nMerge it?", "#415 is open."), ("## Done\nThe export works.", "The export works."),
+                    ("It works.\n## Next\nMore.", "It works."), ("## Done", "")]:
+    expect(work_facts.headline(reply), want, f"the headline of {reply!r}")
+
+# A board without GitHub counts too, and finds the pull requests once it has a repo.
+path = workflow.directory() / opened_prs.STATE_FILE
+path.unlink()
+cache = types.SimpleNamespace(get=lambda key, ttl, read, **_: types.SimpleNamespace(value=read()))
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(github=None), cache=cache)
+expect((snapshot.Board.opened_prs(board)[worker], opened_prs.counts()[worker]), ({}, {"turns": 2, "files": 2}),
+       "a scan without a repo")
+board.cfg.github = types.SimpleNamespace(repo="o/r")
+snapshot.Board.opened_prs(board)
+expect((scan(), opened_prs.counts()[worker]), (found, {"turns": 2, "files": 2}), "the first scan with a repo")
+held = json.loads(path.read_text())
+for card_held in held.values():
+    del card_held["turns"], card_held["files"]
+path.write_text(json.dumps(held))
+claude(old).unlink()
+expect((scan(), opened_prs.counts()[worker]), (found, {"turns": 2, "files": 2}),
+       "a scan from before the counts is read again and keeps the links of a deleted transcript")
+
 # What was found outlives the transcript, and nothing is read twice.
 claude(main).unlink()
+expect(work_facts.read(cards)[worker], {"gone": True}, "a transcript deleted while the board runs")
 conversations._TRANSCRIPTS.clear()
 expect(scan(), found, "a deleted transcript took its links along")
 print("ok")
 PY
     ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
-    pass "a work card keeps every pull request its sessions and their subagents opened, from Claude and Codex, and none they only named"
+    pass "a work card keeps every pull request its sessions and their subagents opened, from Claude and Codex, and none they only named, and says what its session did"
 else
     fail "opened pull requests: $(echo "$OUT" | tail -3 | tr '\n' ' ')"
 fi

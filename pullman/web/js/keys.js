@@ -27,6 +27,7 @@ const FIXED_KEYS = [
   { keys: "↑ ↓ ↩", label: "Move and pick", where: "Palette, accounts list" },
   { keys: "j  k  ↩", label: "Move and open", where: "Issues" },
   { keys: "/", label: "Search the issues", where: "Issues" },
+  { keys: "/", label: "Find a work card", where: "Work" },
   { binding: "mod+a", label: "Select the whole log", where: "App runner log", chords: ["meta+a"] },
   { binding: "meta+c", label: "Copy the selection", where: "Terminal", chords: ["meta+c"] },
   { binding: "shift+enter", label: "New line instead of send", where: "Terminal" },

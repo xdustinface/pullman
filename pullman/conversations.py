@@ -143,18 +143,44 @@ def _transcript(cid: str | None) -> Path | None:
 CONTEXT_TAIL_BYTES = 4 * 1024 * 1024
 
 
-def context_tokens(cid: str | None) -> int | None:
-    """Returns the context the last reply was sent (input plus cache reads and writes), or None."""
+def _tail(cid: str | None) -> str:
+    """Returns the end of this conversation's transcript, or "" when it cannot be read."""
     path = _transcript(cid)
     if path is None:
-        return None
+        return ""
     try:
         with path.open("rb") as fh:
             fh.seek(0, 2)
             fh.seek(max(fh.tell() - CONTEXT_TAIL_BYTES, 0))
-            tail = fh.read().decode("utf-8", errors="replace")
+            return fh.read().decode("utf-8", errors="replace")
     except OSError:
-        return None
+        return ""
+
+
+def last_reply(cid: str | None) -> str:
+    """Returns what the agent itself wrote last, without its subagents, or ""."""
+    codex = agents.of_conversation(cid) == agents.CODEX
+    for line in reversed(_tail(cid).splitlines()):
+        if '"assistant"' not in line:
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict) or entry.get("isSidechain"):
+            continue
+        # The CLI files a failed request as a reply of its own, with no context counted.
+        if entry.get("isApiErrorMessage"):
+            continue
+        role, text = (codex_entry(entry) if codex else entry_text(entry)) or ("", "")
+        if role == "assistant":
+            return text
+    return ""
+
+
+def context_tokens(cid: str | None) -> int | None:
+    """Returns the context the last reply was sent (input plus cache reads and writes), or None."""
+    tail = _tail(cid)
     if agents.of_conversation(cid) == agents.CODEX:
         return _codex_context(tail)
     for line in reversed(tail.splitlines()):
@@ -165,6 +191,9 @@ def context_tokens(cid: str | None) -> int | None:
         except ValueError:
             continue
         if not isinstance(entry, dict) or entry.get("isSidechain"):
+            continue
+        # The CLI files a failed request as a reply of its own, with no context counted.
+        if entry.get("isApiErrorMessage"):
             continue
         if entry.get("type") != "assistant":
             continue
@@ -365,7 +394,7 @@ _MIN_MATCH_WORDS = 6
 def _comparable(line: str) -> str:
     """Reduces a line to its words, without markup the drawn side lacks, for matching."""
     line = _MD_LINK.sub(r"\1", _OSC.sub("", _ANSI.sub("", line))).lstrip()
-    heading = _MD_HEADING.match(line)
+    heading = MD_HEADING.match(line)
     if heading:
         line = heading.group(2)
     line = _MD_BULLET.sub("", line)
@@ -374,7 +403,7 @@ def _comparable(line: str) -> str:
 
 # Deliberately minimal: anything cleverer risks mangling prose that was never markup.
 _MD_FENCE = re.compile(r"^\s*```")
-_MD_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
+MD_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 _MD_RULE = re.compile(r"^\s*([-*_])(?:\s*\1){2,}\s*$")
 _MD_BULLET = re.compile(r"^([-*+] |\d+\. )")
 _MD_TABLE = re.compile(r"^\s*\|.*\|\s*$")
@@ -457,7 +486,7 @@ def render_markdown(text: str, width: int) -> str:
         if _MD_RULE.match(line):
             out.append(f"{_FG_QUIET}{'─' * min(width, 60)}{_FG_OFF}")
             continue
-        heading = _MD_HEADING.match(line)
+        heading = MD_HEADING.match(line)
         if heading:
             drawn = f"{_BOLD}{_FG_HEADING}{_inline_markup(heading.group(2))}{_FG_OFF}{_BOLD_OFF}"
             out.extend(_wrap(drawn, width))
@@ -617,7 +646,7 @@ _CODEX_CONTEXT = re.compile(r"<([a-z_]+)[\s>].*</\1>", re.S)
 _CODEX_MACHINERY = ("# AGENTS.md instructions", "<image ", "</image>")
 
 
-def _codex_entry(obj: object) -> tuple[str, str] | None:
+def codex_entry(obj: object) -> tuple[str, str] | None:
     """Returns `(role, text)` from a rollout record's message text only, else None."""
     payload = _codex_payload(obj, "message")
     if payload is None or obj.get("type") != "response_item":
@@ -659,7 +688,7 @@ def _codex_entries(cid: str) -> list[tuple[str, str]]:
                 starts = [i for i, (role, _) in enumerate(entries) if role == "user"]
                 del entries[starts[-turns] if turns <= len(starts) else 0 :]
                 continue
-            entry = _codex_entry(obj)
+            entry = codex_entry(obj)
             if entry is not None:
                 entries.append(entry)
     except OSError:

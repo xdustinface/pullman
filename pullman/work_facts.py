@@ -1,0 +1,73 @@
+"""What a work card says about its session: its last words, when it was used and how big it is."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from . import conversations, opened_prs, sessions, workflow
+from .providers import UnreadableState
+
+# A card shows two lines of the reply.
+SAID_MAX = 300
+
+# Each conversation's last words and context, with the transcript size they were read at.
+_READ: dict[str, tuple[int, str, int | None]] = {}
+
+
+def read(cards: list[dict]) -> dict[str, dict]:
+    """Returns the facts of each card whose session's conversation is known, by todo id.
+
+    `said` is the first paragraph of the agent's last reply, `at` when the session last wrote,
+    to the minute, and `context` the tokens its conversation holds. `subagents`, `turns` and
+    `files` are counts. A conversation with no transcript on this machine is only `gone`.
+    """
+    try:
+        counts = opened_prs.counts()
+    except UnreadableState:
+        counts = {}
+    out = {}
+    for card in cards:
+        card_id = str(card["id"])
+        try:
+            cid = workflow.claude_id(card_id, sessions.WORK_KIND)
+        except UnreadableState:
+            continue
+        if not card.get("session") or not cid:
+            continue
+        files = conversations.transcript_files(cid)
+        # `transcript_files` still returns a path it found earlier after the file was deleted.
+        if not files or not files[0].is_file():
+            out[card_id] = {"gone": True}
+            continue
+        said, context = _last_reply(cid, files[0])
+        out[card_id] = {
+            "said": said,
+            "context": context,
+            # The page draws everything again when a fact changes, so not for every second.
+            "at": (conversations.last_written(cid) or 0) // 60 * 60,
+            # A background workflow keeps its `journal.jsonl` beside its subagents' transcripts.
+            "subagents": sum(f.match("agent-*.jsonl") for f in files[1:]),
+            **counts.get(card_id, {}),
+        }
+    return out
+
+
+def _last_reply(cid: str, path: Path) -> tuple[str, int | None]:
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return "", None
+    held = _READ.get(cid)
+    if held is None or held[0] != size:
+        held = (size, headline(conversations.last_reply(cid)), conversations.context_tokens(cid))
+        _READ[cid] = held
+    return held[1], held[2]
+
+
+def headline(reply: str) -> str:
+    """Returns the first paragraph of a reply on one line, without a heading above it."""
+    body = "\n".join(
+        "" if conversations.MD_HEADING.match(line) else line for line in reply.split("\n")
+    )
+    said = next((" ".join(p.split()) for p in body.split("\n\n") if p.strip()), "")
+    return said if len(said) <= SAID_MAX else said[:SAID_MAX].rstrip() + "…"

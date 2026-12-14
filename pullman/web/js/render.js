@@ -20,7 +20,7 @@ function render(force) {
   if (!force && selectionLive()) return false;
   renderBand();
   renderMachine();
-  // Also draws the work panel, whose cards depend on the pull-request cards drawn.
+  // Also draws the Work tab.
   renderMergeQueue();
   const noRuns = appRuns().length === 0;
   el("runnerbtn").hidden = noRuns;

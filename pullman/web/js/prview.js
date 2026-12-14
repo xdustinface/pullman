@@ -25,11 +25,11 @@ let WORK_WAITS = {};
 let WORK_CHOOSING = new Set();
 // Todo ids on a merged or closed card whose session rests but may run something in the background.
 let WORK_BACKGROUND = new Set();
-/* Todo id -> the pull requests its work session opened, the one it works on first. The
-   card folds into their cards only while one of them is on screen (FOLD_HOSTS). */
+/* Todo id -> the pull requests its work session opened, the one it works on first. Each of
+   their cards has a row for the session. */
 let WORK_FOLDED = {};
-/* The pull requests whose cards are drawn in a visible column. A work card folds
-   only into a visible host, so a running session is never hidden. */
+/* The pull requests whose cards are drawn in a visible column. Only such a card can ask for
+   what its work session waits on. */
 let FOLD_HOSTS = new Set();
 /* The whole last workflow answer as one string, so a change in any part of it
    triggers a re-render. */
@@ -578,7 +578,7 @@ function prByNumber(number) {
    keeps it out of the back button's history. */
 function setViewHash(hash) {
   const url = new URL(location.href);
-  url.hash = hash || (ISSUES_ON ? "issues" : "");
+  url.hash = hash || (ISSUES_ON ? "issues" : WORK_ON ? "worktab" : "");
   history.replaceState(null, "", url);
 }
 
@@ -599,8 +599,10 @@ function openViewForHash(h) {
   else if (work) openWorkSession(work[1]);
   else if (runner) { if (runner[1]) RUNNER_DEV = runner[1]; openRunner(); }
   else if (settings) openSettings(settings[1]);
-  else if (h === "issues") showIssues(true);
-  else if (/^issue=\d+$/.test(h)) { showIssues(true); openIssue(h.slice(6)); }
+  else if (h === "issues") showDeck(h);
+  // Never `#work`, which is the id of the cards' element and would scroll to it.
+  else if (h === "worktab") showDeck("work");
+  else if (/^issue=\d+$/.test(h)) { showDeck("issues"); openIssue(h.slice(6)); }
   else if (h === "todo") { composeReset(); el("compose").hidden = false; el("todo-prompt").focus(); }
   else setViewHash("");
 }

@@ -1,7 +1,5 @@
-// Drives the page's fold decision: a work session's card folds into its pull
-// request's card only when the server resolved that pull request and the queue
-// drew its card. Otherwise the work card stays, so a running session never
-// loses its surface.
+// Drives how a work session shows on the pull requests it opened: a row on each of their
+// cards, and one place that asks what the session waits on. The Work tab lists it either way.
 
 let failures = 0;
 function check(name, fn) {
@@ -37,45 +35,12 @@ function setUp({ folded = {}, hosts = [], todos = [RUN, SAVED] } = {}) {
   FOLD_HOSTS = new Set(hosts.map(String));
 }
 
-// --- the fold itself -------------------------------------------------------
-check("a run resolved to a drawn card folds out of the work panel", () => {
+// --- the Work tab lists every card ------------------------------------------
+check("a run shown on its pull request's card keeps its own in Work", () => {
   setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
-  eq(foldsIntoCard(RUN), true, "the run folds");
   const html = panelHtml();
-  eq(html.includes(RUN.title), false, "the work panel still drew the folded card");
-  eq(html.includes(SAVED.prompt), true, "the panel dropped a card that never folded");
-});
-
-check("and the panel says why it is empty rather than calling live work absent", () => {
-  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7], todos: [RUN] });
-  const html = panelHtml();
-  eq(html.includes("No work in flight"), false, "a running work session was reported as no work at all");
-  eq(html.includes("shown on the pull request"), true, "the empty panel never says where the work went");
-});
-
-// --- and every way it must come back ---------------------------------------
-check("a run the server could not attribute keeps its own card", () => {
-  setUp({ folded: {}, hosts: [7] });
-  eq(foldsIntoCard(RUN), false, "an unattributed run folded anyway");
-  eq(panelHtml().includes(RUN.title), true, "an unattributed run lost its card");
-});
-
-check("a pull request whose card was not drawn does not swallow the card", () => {
-  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [] });
-  eq(foldsIntoCard(RUN), false, "the run folded into a card nobody drew");
-  eq(panelHtml().includes(RUN.title), true, "the run lost its card to a card that is not on screen");
-});
-
-check("attribution to one pull request never folds into another", () => {
-  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [8] });
-  eq(foldsIntoCard(RUN), false, "the run folded against the wrong number");
-});
-
-check("a run whose session has ended folds and keeps saying so", () => {
-  const ended = { ...RUN, running: false };
-  setUp({ folded: { [ended.id]: ["7"] }, hosts: [7], todos: [ended] });
-  eq(foldsIntoCard(ended), true, "an ended run stopped folding");
-  eq(foldedState(ended).word.includes("ended"), true, "an ended session is not named as ended");
+  eq(html.includes(RUN.title) && html.includes(SAVED.prompt), true, "both cards are listed");
+  eq(el("work").innerHTML.includes("No work in flight"), false, "a board with work reads as empty");
 });
 
 // --- the row the pull request's card carries -------------------------------
@@ -133,17 +98,9 @@ check("the row reports its own wait only where the card is not already reporting
 });
 
 // --- a run that opened several pull requests --------------------------------
-check("a run with several pull requests has its row on each, and folds while one is drawn", () => {
+check("a run with several pull requests has its row on each", () => {
   setUp({ folded: { [RUN.id]: ["7", "8"] }, hosts: [8] });
   eq(foldedRows(7).includes(RUN.title) && foldedRows(8).includes(RUN.title), true, "a pull request lost its row");
-  eq(foldsIntoCard(RUN), true, "the run stayed in Work although its second pull request is drawn");
-});
-
-check("a pinned run stays in Work and keeps its row on the pull request", () => {
-  const pinned = { ...RUN, pinned: true };
-  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7], todos: [pinned] });
-  eq(panelHtml().includes(RUN.title), true, "the pinned run left Work");
-  eq(foldedRows(7).includes(RUN.title), true, "the pinned run lost its row");
 });
 
 check("a question is asked on the open pull request, and by the run itself once that merged", () => {
@@ -152,13 +109,14 @@ check("a question is asked on the open pull request, and by the run itself once 
     STATE.pulls = [{ number: 7, state }];
     WORK_CHOOSING = new Set([RUN.id]);
     eq(!!workNeed(RUN), asked, `with #7 ${state}, the run asking itself`);
+    eq(panelHtml().includes("Waiting on a choice."), true, "its card in Work hid the question");
   }
   WORK_CHOOSING = new Set();
 });
 
-check("a link from a board server older than the page still folds the run", () => {
+check("a link from a board server older than the page still links the run", () => {
   setUp({ folded: { [RUN.id]: "7" }, hosts: [7] });
-  eq(foldsIntoCard(RUN), true, "a single number was not read");
+  eq(foldedRows(7).includes(RUN.title), true, "a single number was not read");
 });
 
 // --- what an unattributed run's own worktree waits on ----------------------
@@ -166,11 +124,9 @@ check("a plan waiting for approval moves the run to Needs you, and its card says
   setUp();
   WORK_WAITS = { [RUN.id]: { plan: true } };
   const html = panelHtml();
-  eq(html.includes("shown under Needs you") && html.includes("nydim"), true, "the card never pointed at Needs you");
-  eq(html.includes("open it to follow along"), false, "the card still read as merely running");
+  eq(html.includes("Plan to approve.</b> The plan is written") && html.includes('class="wc ask"'), true, "the card hid its plan");
+  eq(html.includes("Running</b>"), false, "the card still read as merely running");
   eq((workNeed(RUN) || {}).kind, "plan", "the run was not asked for in Needs you");
-  STATE.panels = {};
-  eq(panelHtml().includes("Plan to approve.</span> The plan is written"), true, "without the queue the card hid its plan");
 });
 
 check("a failed gate in its worktree says so, with the gate's own detail", () => {
@@ -183,7 +139,7 @@ check("a failed gate in its worktree says so, with the gate's own detail", () =>
 
 check("a card whose worktree waits on nothing keeps its usual state", () => {
   setUp();
-  eq(panelHtml().includes("open it to follow along"), true, "the running card lost its state");
+  eq(panelHtml().includes("Running</b>"), true, "the running card lost its state");
 });
 
 if (failures) {

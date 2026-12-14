@@ -47,13 +47,6 @@ function cardName(t) {
   return words.length > 90 ? words.slice(0, 90) + "…" : words;
 }
 
-/* Whether a pull request's card carries this one instead. Needs both the
-   server's link to the pull request and that card being drawn. A pinned card
-   keeps its place in Work as well. */
-function foldsIntoCard(t) {
-  return !t.pinned && workPRs(t.id).some(n => FOLD_HOSTS.has(n));
-}
-
 /* Whether an open pull request's card asks for what this card's session waits on. Only the
    first pull request hears about the session, and a merged card never asks. */
 function askedOnPR(id) {
@@ -114,15 +107,21 @@ function needsDrawn() {
   return panel("github").present && !(REVIEW_ONLY && feature("to_review"));
 }
 
-/* What a work card waits on the reader for that no pull request's card asks, or null. */
-function workNeed(t) {
+/* What a work card's session waits on the reader for, or null. */
+function workAsk(t) {
   if (ENDING_WORK.has(t.id)) return null;
   const since = WORK_ATTENTION[t.id] || null;
-  if (WORK_CHOOSING.has(t.id) && !askedOnPR(t.id))
+  if (WORK_CHOOSING.has(t.id))
     return { kind: "menu", since, ask: "Its session stopped on a menu, an approval or a question." };
   if ((WORK_WAITS[t.id] || {}).plan)
     return { kind: "plan", since, ask: "The plan is written and waits for your approval." };
   return null;
+}
+
+/* The same for Needs you, where a pull request's card may already ask it. */
+function workNeed(t) {
+  const ask = workAsk(t);
+  return ask && ask.kind === "menu" && askedOnPR(t.id) ? null : ask;
 }
 
 // Blocked before ready, then the longest waiting first. An ask with no clock goes last.
@@ -179,113 +178,4 @@ function needsColumn(items) {
    moves its card to Needs you. `why` starts the chip's title. */
 function idleChip(since, why) {
   return `<span class="chip idle mono" title="${esc(why)} Opening it does not reset this. Only a prompt, or the session starting work again, does.">idle ${ageSpan(since, "", true)}</span>`;
-}
-
-/* One work card's row. `cls` adds classes, and `own` keeps `note` over the worktree's wait. */
-function workRow(t, tone, note, { cls = "", own = false } = {}) {
-  const stalled = WORK_ATTENTION[t.id] || null;
-  if (!own) note = workWaitNote(WORK_WAITS[t.id]) || note;
-  return `
-    <div class="att ${tone} ${cls}" data-todo="opensession" data-id="${esc(t.id)}" style="cursor:pointer">
-    <div class="rail"></div>
-    <div><b>${esc(cardName(t))}</b>
-      ${stageBar(t)}
-      <div class="w">${note}</div>
-      ${workPRList(t)}
-      <div class="row">
-        <span class="age">${t.started_at ? ageSpan(t.started_at) : ageSpan(t.created_at)}</span>
-        ${stalled ? idleChip(stalled, "Its session has sat at its prompt this long.") : ""}
-        ${t.session_unknown
-          ? `<span class="chip" title="The board has not been able to read the session list yet, so it cannot say whether this one is running. It is not a claim that the session has ended.">checking…</span>`
-          : t.session && !t.running
-          ? `<span class="chip closed" title="The session is closed — parked, or reclaimed. Open resumes the conversation where it stopped.">closed</span>`
-          : ""}
-        ${/* Only when the card overrides the board's model. */
-          t.model
-          ? `<span class="chip" title="This card was written for ${esc(modelName(t.model))}, overriding the board's default.">${esc(modelName(t.model))}</span>`
-          : ""}
-        <span class="acts">
-          <button class="rbtn tiny${t.pinned ? " on" : ""}" data-todo="pin" data-id="${esc(t.id)}"
-            title="${t.pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_GLYPH}</button>
-          <button class="rbtn tiny" data-todo="rename" data-id="${esc(t.id)}"
-            title="Give this card a name of its own. The prompt is unchanged.">Name</button>
-          <button class="rbtn tiny" data-todo="edit" data-id="${esc(t.id)}"
-            title="Change the prompt and the settings it starts with.">Edit</button>
-          ${t.session
-            ? `<button class="rbtn tiny" data-todo="opensession" data-id="${esc(t.id)}">Open</button>`
-            : `<button class="rbtn tiny" data-todo="start" data-id="${esc(t.id)}">Start</button>`}
-          ${/* Only while there is a process to close. */
-            t.session && t.running && !t.session_unknown
-            ? `<button class="rbtn tiny" data-todo="park" data-id="${esc(t.id)}"
-                title="Close this session and free its memory. The card stays and Open resumes the conversation.">Park</button>`
-            : ""}
-          <button class="rbtn tiny" data-todo="remove" data-id="${esc(t.id)}">Remove</button>
-        </span>
-      </div></div></div>`;
-}
-
-function renderWork() {
-  const all = (STATE && STATE.todos) || [];
-  // One search narrows both this panel and the pull request columns.
-  const wscores = todoScores((el("mqq") || {}).value || "");
-  const matched = wscores
-    ? all.filter(t => wscores.has(t.id))
-        .sort((a, b) => wscores.get(b.id) - wscores.get(a.id))
-    : all;
-  // A card whose session goes with its removed pull request card is off the board.
-  const kept = matched.filter(t => !ENDING_WORK.has(t.id));
-  const todos = kept.filter(t => !foldsIntoCard(t));
-  // Counted after the query, or it would claim cards the search hid.
-  const folded = kept.length - todos.length;
-  // Pinned first within each group, never across groups.
-  const running = pinnedFirst(todos.filter(t => t.running));
-  const started = pinnedFirst(todos.filter(t => !t.running && t.session));
-  const saved = pinnedFirst(todos.filter(t => !t.session));
-  // Counts this panel's cards only. A folded card counts on its pull request.
-  el("work-chip").textContent = running.length
-    ? `${running.length} running`
-    : todos.length ? `${todos.length} saved` : "";
-
-  let html = "";
-  // The configured work prefix, or "" when a prompt runs in a plain session.
-  const lead = esc((((STATE && STATE.project) || {}).work_prefix || "").trim());
-  // A card waiting on the reader points at Needs you, or says its ask itself when that column is not drawn.
-  const noted = t => {
-    const need = workNeed(t);
-    if (!need) return null;
-    return needsDrawn()
-      ? workRow(t, "", "<span class='t-mut'>Waiting on you, shown under Needs you</span>", { cls: "nydim", own: true })
-      : workRow(t, "attention", `<span style='color:var(--warn)'>${esc(NEED_KINDS[need.kind].lead)}</span> ${esc(need.ask)}`,
-        { own: true });
-  };
-  html += running.map(t => noted(t) || workRow(t, "attention", t.plain || !lead
-    ? "<span style='color:var(--ok)'>running</span> — open it to follow along"
-    : `<span style='color:var(--ok)'>${lead} running</span> — open it to answer its questions`)).join("");
-  html += started.map(t => noted(t) || workRow(t, "", "its session has ended — bring it back to resume that conversation")).join("");
-  html += saved.map(t => workRow(t, "", "saved, not started")).join("");
-  if (!todos.length && wscores) {
-    /* Filtered rather than empty, so it must not read as nothing saved. */
-    html += `<div class="empty">No work card matches that.
-       <br>Clear the search to see ${all.length === 1 ? "the one card" : `all ${all.length} cards`}.</div>`;
-  } else if (!todos.length && folded) {
-    /* Every card is shown on its pull request, which is not "no work in flight". */
-    const runs = lead ? `${lead} run` : "session";
-    html += `<div class="empty">${folded === 1 ? `The one ${runs} in flight is` : `All ${folded} ${runs}s in flight are`}
-       shown on the pull request${folded === 1 ? " it" : "s they"} opened.
-       <br>Press <b>New…</b> to write another prompt.</div>`;
-  } else if (!todos.length) {
-    /* An empty state directory is named, since a board pointed at the wrong
-       one looks exactly like an empty board. */
-    const st = (STATE && STATE.state) || {};
-    html += st.empty
-      ? `<div class="empty">Nothing is saved in this board's state directory yet.
-         <br><span class="mono">${esc(st.dir || "unknown")}</span>
-         <br>If saved prompts and sessions were expected here, this board is pointed
-         <br>somewhere else — set <span class="mono">[state] dir</span> in
-         <span class="mono">.pullman.toml</span>, or pass <span class="mono">--state-dir</span>.</div>`
-      : `<div class="empty">No work in flight.<br>Press <b>New…</b> to write a prompt${
-        lead ? `<br>and start it as a <span class="mono">${lead}</span>` : ""}.</div>`;
-  }
-  el("work").innerHTML = html;
-  tickAges();
 }

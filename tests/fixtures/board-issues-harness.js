@@ -42,7 +42,7 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   el("issue-menu").getBoundingClientRect = () => ({ width: 0, height: 0 });
   reply = () => ({ issues: ROWS.slice(0, 2), version: "1", reading: true, complete: false, total: 4, closed: 7, error: null });
 
-  click("issues", "show");
+  showDeck("issues");
   check("the tab takes the merge queue's place", el("panel-mq").hidden && !el("panel-issues").hidden);
   await settle();
   check("a page that has landed shows while the rest is read",
@@ -152,7 +152,7 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   click("issue-state", "open");
   check("the open ones keep that filter and group", shown() === "12" && list().includes('data-issue-fold="Has a pull request"'), list());
 
-  click("issues", "queue");
+  showDeck("queue");
   check("the merge queue comes back", !el("panel-mq").hidden && el("panel-issues").hidden && !ISSUES_ON);
   reply = () => ({ version: "3", reading: false, complete: true, total: 4, closed: 7, error: null });
   loadIssues(); loadIssues(true); await settle(); await settle();

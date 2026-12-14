@@ -1,4 +1,5 @@
-"""Finds the pull requests each work card's sessions opened, by reading their transcripts.
+"""Reads what each work card's sessions did from their transcripts: the pull requests they
+opened, the messages the person sent them and the files they edited.
 
 A command counts when it runs `gh pr create` and its output names a pull request. When it ran
 is kept with the number, so `opened_by` can check that GitHub created the pull request at that
@@ -13,6 +14,7 @@ import re
 from pathlib import Path
 
 from . import agents, conversations, sessions, todos, workflow
+from .claude_driver import INTERRUPTED
 from .providers import UnreadableState, read_state, write_json
 
 # In the workflow directory. Holds what was found and how far each transcript was read, since
@@ -20,6 +22,10 @@ from .providers import UnreadableState, read_state, write_json
 STATE_FILE = "opened-prs.json"
 
 _CREATE_RE = re.compile(r"\bgh\b[^\n|;&]*\bpr\s+create\b")
+_USER_RE = re.compile(rb'"(?:type|role)": ?"user"')
+_EDIT_RE = re.compile(rb'"name": ?"(?:Edit|MultiEdit|Write|NotebookEdit)"|"type": ?"FileChange"')
+# What Claude files as the person's message although another session or the CLI wrote it.
+_NOT_TYPED = ("Another Claude session sent a message:", INTERRUPTED)
 # How far this machine's clock may be from GitHub's, in seconds.
 CLOCK_SLACK = 60.0
 
@@ -36,15 +42,18 @@ def opened_by(card: dict, by_pr: dict[str, dict]) -> list[str]:
     return sorted(found, key=int, reverse=True)
 
 
-def scan(repo: str) -> dict[str, dict[str, list]]:
+def scan(repo: str | None) -> dict[str, dict[str, list]]:
     """Returns, per work card id, each number its commands named and when those commands ran.
 
-    Only what the transcripts gained since the last scan is read. Raises `UnreadableState` when
-    the cards or the stored result cannot be read.
+    Only what the transcripts gained since the last scan is read. Without a `repo` no pull
+    request is looked for, and the messages and files are still counted. Raises
+    `UnreadableState` when the cards or the stored result cannot be read.
     """
     path = workflow.directory() / STATE_FILE
     held = read_state(path, dict)
-    url = re.compile(rf"github\.com/{re.escape(repo)}/pull/(\d+)", re.IGNORECASE)
+    # `(?!)` matches nothing.
+    link = rf"github\.com/{re.escape(repo)}/pull/(\d+)" if repo else r"(?!)"
+    url = re.compile(link, re.IGNORECASE)
     cards = {}
     for card_id in todos.remembered_ids():
         try:
@@ -57,30 +66,52 @@ def scan(repo: str) -> dict[str, dict[str, list]]:
             continue
         if not cid:
             continue
-        card = {"prs": {}, "read": {}, "calls": {}, "threads": [], **(held.get(card_id) or {})}
+        card = held.get(card_id) or {}
+        # A card last read before messages and files were counted, or without a repo to find pull
+        # requests in, is read again from the start. What it found is kept, since a transcript it
+        # came from may be deleted by now.
+        if "turns" not in card or (repo and card.get("unlinked")):
+            kept = {"prs": card.get("prs") or {}, "threads": card.get("threads") or []}
+            card = {**kept, "read": {}, "calls": {}, "turns": 0, "files": []}
         # A copy, so the comparison with `held` below sees what changed.
         cards[card_id] = card = json.loads(json.dumps(card))
+        if not repo:
+            card["unlinked"] = True
         for each in [cid, *replaced]:
             _read_conversation(each, card, url)
         # A Codex subagent is a conversation of its own, and can start further ones.
         for thread in card["threads"]:
-            _read_conversation(agents.CODEX_PREFIX + thread, card, url)
+            _read_conversation(agents.CODEX_PREFIX + thread, card, url, own=False)
     if cards != held:
         workflow.directory().mkdir(parents=True, exist_ok=True)
         write_json(path, cards)
     return {card_id: card["prs"] for card_id, card in cards.items()}
 
 
-def _read_conversation(cid: str, card: dict, url: re.Pattern) -> None:
+def counts() -> dict[str, dict[str, int]]:
+    """Returns the `turns` and `files` the last scan counted, per work card id.
+
+    Those are the messages the person sent the card's sessions and the files they edited,
+    without their subagents. Raises `UnreadableState` when the stored result cannot be read.
+    """
+    held = read_state(workflow.directory() / STATE_FILE, dict)
+    return {
+        card_id: {"turns": card.get("turns") or 0, "files": len(card.get("files") or [])}
+        for card_id, card in held.items()
+    }
+
+
+def _read_conversation(cid: str, card: dict, url: re.Pattern, own: bool = True) -> None:
     codex = agents.of_conversation(cid) == agents.CODEX
     for path in conversations.transcript_files(cid):
         if path.suffix == ".jsonl":
             with contextlib.suppress(OSError):
-                _read_new(path, card, url, _codex_record if codex else _claude_record)
+                _read_new(path, card, url, codex, own)
 
 
-def _read_new(path: Path, card: dict, url: re.Pattern, take) -> None:
-    """Passes each record `path` gained since the last read to `take`."""
+def _read_new(path: Path, card: dict, url: re.Pattern, codex: bool, own: bool) -> None:
+    """Reads each record `path` gained since the last read. Only an `own` one is counted."""
+    take = _codex_record if codex else _claude_record
     at = card["read"].get(path.name, 0)
     if path.stat().st_size <= at:
         return
@@ -92,22 +123,50 @@ def _read_new(path: Path, card: dict, url: re.Pattern, take) -> None:
                 break
             at += len(line)
             # Parsing every line of a long transcript is slow, so most are passed over unparsed.
-            if (
-                b"pr create" in line
-                or b"_thread_id" in line
-                or (card["calls"] and b'"tool_result"' in line)
-            ):
+            result = b'"tool_result"' in line
+            opens = b"pr create" in line or b"_thread_id" in line or (card["calls"] and result)
+            counted = own and ((not result and _USER_RE.search(line)) or _EDIT_RE.search(line))
+            if opens or counted:
                 # A record of an unknown shape is skipped, or it would stop every later scan too.
                 with contextlib.suppress(ValueError, TypeError, AttributeError):
                     obj = json.loads(line)
                     if isinstance(obj, dict):
                         take(obj, card, url)
+                        if counted:
+                            _count(obj, card, codex)
     card["read"][path.name] = at
+
+
+def _count(obj: dict, card: dict, codex: bool) -> None:
+    """Adds a message the person sent, or the files the session edited, to the card's counts."""
+    if obj.get("isSidechain"):
+        return
+    if codex:
+        role = (conversations.codex_entry(obj) or ("",))[0]
+        payload = obj.get("payload")
+        item = payload.get("item") if isinstance(payload, dict) else None
+        changes = item.get("changes") if isinstance(item, dict) else None
+        files = list(changes) if isinstance(changes, dict) else []
+    else:
+        role, text = conversations.entry_text(obj) or ("", "")
+        if obj.get("isCompactSummary") or text.startswith(_NOT_TYPED):
+            role = ""
+        content = (obj.get("message") or {}).get("content")
+        files = [
+            (block.get("input") or {}).get("file_path")
+            or (block.get("input") or {}).get("notebook_path")
+            for block in (content if isinstance(content, list) else [])
+            if isinstance(block, dict) and block.get("type") == "tool_use"
+        ]
+    card["turns"] += role == "user"
+    card["files"] += [f for f in dict.fromkeys(files) if f and f not in card["files"]]
 
 
 def _note(card: dict, url: re.Pattern, output: object, start: float, end: float) -> None:
     for number in dict.fromkeys(url.findall(json.dumps(output))):
-        card["prs"].setdefault(number, []).append([start, end])
+        spans = card["prs"].setdefault(number, [])
+        if [start, end] not in spans:
+            spans.append([start, end])
 
 
 def _claude_record(obj: dict, card: dict, url: re.Pattern) -> None:

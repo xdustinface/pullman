@@ -418,6 +418,7 @@ el("pq").addEventListener("input", () => { PAL_ACTIVE = 0; renderPalette(); });
 document.addEventListener("input", ev => {
   if (ev.target && ev.target.id === "mqq") { renderMergeQueue(); return; }
   if (ev.target && ev.target.id === "iq") { renderIssues(); return; }
+  if (ev.target && ev.target.id === "wq") { renderWork(); return; }
   if (ev.target && ev.target.id === "rundevice") {
     const lane = ev.target.dataset.for || RUNNER_DEV;
     RUN_DEVICE[lane] = ev.target.value;
@@ -484,7 +485,7 @@ document.addEventListener("keydown", ev => {
     renderMergeQueue();
     return;
   }
-  if (issueKey(ev)) {
+  if (workKey(ev) || issueKey(ev)) {
     ev.preventDefault();
     return;
   }

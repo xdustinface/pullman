@@ -1,5 +1,5 @@
 """Board-wide preferences: session model, permission prompts, session view, lane count, editor,
-mode, palette and shortcuts.
+mode, palette, shortcuts and what the Work tab shows.
 
 Stored server-side, not in `localStorage`, because the server builds each session's
 launch command, the native shell and browser tabs must all see one value, and the
@@ -335,4 +335,35 @@ def set_keys(value: object) -> dict[str, str]:
     if chosen is None:
         raise ValueError("a shortcut names an unknown command or keys the board cannot use")
     store("keys", chosen or None)
+    return chosen
+
+
+# What the Work tab's columns can stand for, the default first.
+WORK_COLUMNS = ("stage", "time")
+# The parts of a work card that can be turned on and off.
+WORK_PARTS = frozenset(
+    ("stage", "prs", "said", "branch", "gone", "context", "turns", "subagents", "files")
+)
+
+
+def clean_work_view(value: object) -> dict | None:
+    """Returns `{by, show}` as the Work tab sends it, or `None` when it is not one."""
+    if not isinstance(value, dict) or value.get("by") not in WORK_COLUMNS:
+        return None
+    show = value.get("show")
+    if not isinstance(show, dict) or not WORK_PARTS.issuperset(show):
+        return None
+    return {"by": value["by"], "show": {part: bool(on) for part, on in show.items()}}
+
+
+def work_view() -> dict:
+    """Returns the Work tab's columns and the card parts moved off their default."""
+    return clean_work_view(load().get("work_view")) or {"by": WORK_COLUMNS[0], "show": {}}
+
+
+def set_work_view(value: object) -> dict:
+    chosen = clean_work_view(value)
+    if chosen is None:
+        raise ValueError("the Work tab has no such column or card part")
+    store("work_view", chosen)
     return chosen

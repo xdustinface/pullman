@@ -386,14 +386,15 @@ function extraLanes(laneActs, prs) {
   }).join("");
 }
 
-/* Gives a missing panel's width to the rest, rather than an empty column. */
+/* Shows the panel of the tab picked. Without a merge queue, Work is all there is. */
 function layoutDeck() {
   const machine = feature("machine"), queue = feature("github");
   el("machinesum").hidden = !machine;
   if (!machine) showMachine(false);
-  el("panel-mq").hidden = !queue || ISSUES_ON;
+  el("panel-mq").hidden = !queue || ISSUES_ON || WORK_ON;
   el("panel-issues").hidden = !queue || !ISSUES_ON;
-  el("deckmain").classList.toggle("no-mq", !queue);
+  el("panel-work").hidden = !workShown();
+  document.querySelectorAll('[data-deck="queue"], [data-deck="issues"]').forEach(b => { b.hidden = !queue; });
 }
 
 // Opens or folds the machine drawer.
