@@ -113,7 +113,7 @@ check("a run with a question waits for the reader", open().includes("flowcard as
 agentEvents([...turn("b", "The first one."), run([], [], { turn: "b", item: "w2", run: "wf_2" })]);
 check("a later run ends the wait", past().includes("flowcard stopped") && card(past()).includes("Stopped for your decision"), card(past()));
 v = mount([...turn("a", "/converge"), run([review], [], { ...ended, outcome: "gate-failed" })]);
-check("a failed gate is named", open().includes("flowcard bad") && card(open()).includes("The gate failed"), card(open()));
+check("a gate that did not finish is named", open().includes("flowcard bad") && card(open()).includes("The gate did not finish"), card(open()));
 const blocked = cycle => step(cycle, "Gate", "done", "Could not run", { hold: true });
 v = mount([...turn("a", "/converge"), run([step(1, "Review", "done", "Nothing found"), step(1, "Verdict", "done", "Ready"), blocked(1), blocked(2)], [], { ...ended, outcome: "gate-blocked" })]);
 check("a gate run again needed no new verdict", card(open()).includes("The gate could not run") && card(open()).includes("Verdict not needed ! Gate Could not run")

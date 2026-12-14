@@ -7,7 +7,7 @@ const FLOW_OUTCOMES = {
   "needs-input": ["Waiting for your decision", "ask"],
   "needs-approval": ["Waiting for your approval", "ask"],
   "decision-unapplied": ["A decision was not applied", "ask"],
-  "gate-failed": ["The gate failed", "bad"],
+  "gate-failed": ["The gate did not finish", "bad"],
   "gate-blocked": ["The gate could not run", "bad"],
   "base-broken": ["The base branch fails its own gate", "bad"],
   "base-conflict": ["The branch conflicts with its base", "bad"],
