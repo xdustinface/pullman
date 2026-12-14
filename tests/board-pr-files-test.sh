@@ -365,4 +365,14 @@ else
     fail "the file tree's column grows with its longest file name"
 fi
 
+section "the diff's own classes"
+
+# An unscoped rule for one of these, written for another tab, restyles the diff too.
+STRAY=$(grep -nE '(^|,) *\.(pvline|pvhunk|pvtrow|pvn|pvc|lhalf|add|del|ctx|split|unified)([.:][^ ,{]*)?( *[,{]|$)' "$PKG/web/board.css")
+if [ -z "$STRAY" ]; then
+    pass "no unscoped rule restyles the diff's rows or cells"
+else
+    fail "unscoped rules on the diff's classes: $(echo "$STRAY" | head -4 | cut -c1-60 | tr '\n' ' ')"
+fi
+
 finish
