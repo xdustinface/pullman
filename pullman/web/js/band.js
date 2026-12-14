@@ -489,7 +489,18 @@ function renderAccounts() {
     }
     tickAges();
   }
+  placeAccounts();
 }
+
+// Moves the open list left as far as it takes to stay inside the window. The list is
+// positioned inside the header's accounts box, so `left` counts from that box.
+function placeAccounts() {
+  const box = el("accounts"), pop = box.querySelector(".acct-pop");
+  if (!pop) return;
+  const at = box.getBoundingClientRect().left, width = pop.getBoundingClientRect().width;
+  pop.style.left = `${Math.max(8, Math.min(at, innerWidth - width - 8)) - at}px`;
+}
+window.addEventListener("resize", placeAccounts);
 
 function toggleAccounts(open) {
   const next = open === undefined ? !ACCOUNT_OPEN : open;

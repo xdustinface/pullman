@@ -1,5 +1,5 @@
-// Drives the page's `accountMoveText()`, `accountWatchText()`, `accountChip()` and `accountPanel()`,
-// loaded by load-page.js.
+// Drives the page's `accountMoveText()`, `accountWatchText()`, `accountChip()`, `accountPanel()`
+// and `placeAccounts()`, loaded by load-page.js.
 //
 // A session the move settled as done (it exited, or ran no Claude) never reads
 // as still moving, though the record puts it in neither `moved` nor `left`.
@@ -95,5 +95,15 @@ ACCOUNT_SWITCH = { to: "claude-1", failed: null };
 check("a switch shows on its own provider's line",
   line(claude).html.includes("switching…") && line(claude).html.includes(">two<") && !line(codex).html.includes("switching"));
 ACCOUNT_SWITCH = null;
+
+const pop = { style: {}, getBoundingClientRect: () => ({ width: 554 }) };
+Object.assign(el("accounts"), { querySelector: () => pop, getBoundingClientRect: () => ({ left: 478 }) });
+for (const [name, width, left] of [["the list opens under the chip when it fits", 1440, "0px"],
+  ["and moves left in a narrow window, to keep its last column in view", 1000, "-40px"],
+  ["but never past the window's left edge", 560, "-470px"]]) {
+  innerWidth = width;
+  placeAccounts();
+  check(name, pop.style.left === left, pop.style.left);
+}
 
 if (fails) process.exit(1);
