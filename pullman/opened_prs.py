@@ -137,7 +137,7 @@ def _codex_record(obj: dict, card: dict, url: re.Pattern) -> None:
         return
     if item.get("type") in ("CollabAgentToolCall", "SubAgentActivity"):
         for thread in [*(item.get("receiver_thread_ids") or []), item.get("agent_thread_id")]:
-            if thread and thread not in card["threads"]:
+            if isinstance(thread, str) and thread and thread not in card["threads"]:
                 card["threads"].append(thread)
     elif item.get("type") == "CommandExecution":
         start, end = payload.get("started_at_ms"), payload.get("completed_at_ms")

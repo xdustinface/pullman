@@ -4138,6 +4138,8 @@ expect(scan()[worker], {**first, "9": [[40, 45]]}, "a result that came later")
 threads = [f"{n}1111111-1111-7111-8111-111111111111" for n in "abc"]
 lead = card(agents.CODEX_PREFIX + threads[0])
 write(codex(threads[0]), ran("gh pr create --fill", URL + "20\n", 60), ran("gh pr list", URL + "21", 70),
+      {"payload": {"item": {"type": "CollabAgentToolCall", "receiver_thread_ids": [{"id": threads[2]}],
+                            "agent_thread_id": 5}}},
       {"payload": {"item": {"type": "SubAgentActivity", "kind": "started", "agent_thread_id": threads[1]}}})
 write(codex(threads[1]), ran("gh pr create --fill", URL + "22\n", 80),
       {"payload": {"item": {"type": "CollabAgentToolCall", "receiver_thread_ids": [threads[2]]}}})
