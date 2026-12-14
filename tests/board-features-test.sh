@@ -1644,8 +1644,9 @@ el("cat-name").value = "Later";
 const enter = extra => workKey({ key: "Enter", target: el("cat-name"), ...extra });
 console.log("composing", enter({ isComposing: true }), enter({ keyCode: 229 }), el("catdim").hidden, enter());
 console.log("added", names(), /^[a-z0-9]{4,32}$/.test(workCategories()[4].id));
+STATE.todos.find(t => t.id === "1a2b3c4d5e6f").placed = true;
 openCategory("b2c3d4"); removeCategory();
-console.log("removed", names(), cols());
+console.log("removed", names(), cols(), bar());
 setBoardSetting("categories", [], renderWork);
 console.log("bare", html().includes("No categories yet"), html().includes('data-cat="suggest"'), bar());
 TODO_EDITING = null; renderTodoCategory();
@@ -1697,7 +1698,7 @@ JS
 	expect "twice Public API,Money,Docs,Desktop false" "a second category of the same name is refused, and what was typed stays"
 	expect "composing false false false true" "Enter saves it, but not while an input method is composing"
 	expect "added Public API,Money,Docs,Desktop,Later true" "a new one goes last"
-	expect "removed Money,Docs,Desktop,Later Money:3|Docs:6|Desktop:|Later:|Unsorted:1245" "a removed category's cards go to Unsorted"
+	expect "removed Money,Docs,Desktop,Later Money:3|Docs:6|Desktop:|Later:|Unsorted:1245 add file filing File 3" "a removed category's cards go to Unsorted, where Claude files none the user placed"
 	expect "bare true true add -" "a board with no category offers to make one or to have some suggested"
 	expect "sheet true" "and asks for none on a new prompt"
 	expect "sheet false |File it for me||Billing|" "a new prompt can name its category or leave it to Claude"

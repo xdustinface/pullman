@@ -70,10 +70,8 @@ def categories_action(payload: dict) -> tuple[ActionResult, dict]:
 
 
 def unsorted(card: dict) -> bool:
-    """Whether Claude may file the card: it has no category, and the user did not put it there."""
-    if card["category"] is None:
-        return not card["placed"]
-    return card["category"] not in {c["id"] for c in settings.categories()}
+    """Whether Claude may file the card: in no existing category and never placed by the user."""
+    return not card["placed"] and card["category"] not in {c["id"] for c in settings.categories()}
 
 
 def suggest() -> list[dict]:

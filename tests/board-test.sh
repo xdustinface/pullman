@@ -2552,6 +2552,7 @@ print('placed', where())
 settings_action({'filing': 'off'}); add('more Docs'); print('off', where())
 settings_action({'filing': 'on'})
 settings_action({'categories': [got[1]]}); print('removed', where())
+print(categories.categories_action({'action': 'file'})[0].message); settle()
 settings_action({'categories': got}); print('back', where())
 act(action='add', prompt='slow Docs')
 act(action='place', id=todos.load()[0]['id'], category=billing)
@@ -2581,7 +2582,8 @@ Claude is filing 1 card
 placed None* Docs None Docs* Billing*
 off None* Docs None Docs* Billing* None
 removed None* Docs None Docs* None* None
-back None* Docs None Docs* Billing* None
+Claude is filing 2 cards
+back None* Docs None Docs* Billing* Docs
 late Billing*
 gone that category is not on the board any more / no saved prompt with that id / that category is not on the board any more
 no answer Claude's answer held no categories. Try again
