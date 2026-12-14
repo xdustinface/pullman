@@ -1095,7 +1095,7 @@ def _who(node: object) -> dict:
     return {"author": str(login), "bot": node.get("__typename") == "Bot"}
 
 
-def _graphql(query: str, **variables: str) -> dict:
+def _graphql(query: str, **variables: object) -> dict:
     """Returns the data GitHub answers `query` with, or raises RuntimeError.
 
     Sent on stdin, since a long body does not fit in one argument on every system.
@@ -1107,7 +1107,7 @@ def _graphql(query: str, **variables: str) -> dict:
 
 
 def written(node: dict, page: str) -> dict:
-    """Returns what someone wrote on the pull request at `page`, as its id, HTML and digest.
+    """Returns what someone wrote on the issue or pull request at `page`: its id, HTML and digest.
 
     The digest names the markdown the HTML came from. `set_task` compares it before it writes.
     """

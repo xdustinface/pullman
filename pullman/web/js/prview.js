@@ -568,7 +568,7 @@ function prByNumber(number) {
    keeps it out of the back button's history. */
 function setViewHash(hash) {
   const url = new URL(location.href);
-  url.hash = hash || "";
+  url.hash = hash || (ISSUES_ON ? "issues" : "");
   history.replaceState(null, "", url);
 }
 
@@ -589,6 +589,8 @@ function openViewForHash(h) {
   else if (work) openWorkSession(work[1]);
   else if (runner) { if (runner[1]) RUNNER_DEV = runner[1]; openRunner(); }
   else if (settings) openSettings(settings[1]);
+  else if (h === "issues") showIssues(true);
+  else if (/^issue=\d+$/.test(h)) { showIssues(true); openIssue(h.slice(6)); }
   else if (h === "todo") { composeReset(); el("compose").hidden = false; el("todo-prompt").focus(); }
   else setViewHash("");
 }
@@ -600,6 +602,7 @@ function restoreView() {
 /* `kind` names the session to attach first, such as the one a Needs you card asks from. */
 async function openPRView(number, kind = "") {
   PRVIEW = String(number);
+  closeIssue();
   setViewHash(`pr=${PRVIEW}`);
   el("prview").hidden = false;
   renderPRView();
@@ -831,16 +834,19 @@ function mdInline(t, mentions = true, rows = numberedRows(t)) {
   return mentions ? markRefs(html, rows) : html;
 }
 
-// Whether a click on a mention of this repo opened that pull request's view. Any other
-// number, or a click asking for a new tab, follows the link to GitHub.
+// Whether a click on a mention of this repo opened that pull request's or issue's view. Any
+// other number, or a click asking for a new tab, follows the link to GitHub.
 function openMention(ev) {
   const a = ev.target.closest("a[data-mention]");
   if (!a || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return false;
   const number = a.dataset.mention;
-  if (!prByNumber(number)) return false;
+  const pull = !!prByNumber(number);
+  if (!pull && !isIssue(number)) return false;
   ev.preventDefault();
   // The Closed pull requests dialog would cover the view.
   closedAction("close");
+  if (!pull) { openIssue(number); return true; }
+  closeIssue();
   if (el("prview").hidden || PRVIEW !== number) openPRView(number);
   return true;
 }
@@ -1007,6 +1013,8 @@ const PV_GLYPH = {
   merged: '<circle cx="4.5" cy="3.5" r="1.75"/><circle cx="4.5" cy="12.5" r="1.75"/><circle cx="11.5" cy="8.5" r="1.75"/><path d="M4.5 5.25v5.5M4.5 5.5c0 2.25 2 3 5.25 3"/>',
   closed: '<circle cx="8" cy="8" r="6.25"/><path d="M5.75 5.75l4.5 4.5M10.25 5.75l-4.5 4.5"/>',
   draft: '<path d="M3 13l1-3.5L11 2.5l2.5 2.5L6.5 12z"/>',
+  tag: '<path d="M2 2.5h5.2L14 9.3 9.3 14 2.5 7.2z"/><circle cx="5" cy="5.3" r=".9" fill="currentColor"/>',
+  flag: '<path d="M3.5 14V2.5h8l-1.8 3 1.8 3h-8"/>',
   waiting: '<circle cx="8" cy="8" r="3" fill="currentColor"/>',
 };
 const PV_REVIEW = {
@@ -1113,7 +1121,7 @@ function renewSignatures(conv) {
   const signed = JSON.stringify(conv).match(/https:[^"\\\s<>]+?jwt=[^"\\\s<>]+/g) || [];
   const fresh = new Map(signed.map(url => url.replace(/&amp;/g, "&")).map(url => [unsigned(url), url]));
   for (const attr of ["href", "src"]) {
-    for (const node of document.querySelectorAll(`#prviewbody [data-body] [${attr}*="jwt="]`)) {
+    for (const node of document.querySelectorAll(`[data-body] [${attr}*="jwt="]`)) {
       const url = fresh.get(unsigned(node.getAttribute(attr)));
       if (url && !(node.complete && node.naturalWidth)) node.setAttribute(attr, url);
     }

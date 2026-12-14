@@ -65,6 +65,8 @@ ROUTE_FEATURES = {
     "/api/mentionable": "github",
     "/api/search": "github",
     "/api/closed": "github",
+    "/api/issues": "github",
+    "/api/issue": "github",
     "/api/pr/self-review": "github",
     "/api/pr/ready": "github",
 }

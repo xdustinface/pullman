@@ -417,6 +417,7 @@ el("pq").addEventListener("input", () => { PAL_ACTIVE = 0; renderPalette(); });
 // Delegated, because the filter box is rebuilt with the panel.
 document.addEventListener("input", ev => {
   if (ev.target && ev.target.id === "mqq") { renderMergeQueue(); return; }
+  if (ev.target && ev.target.id === "iq") { renderIssues(); return; }
   if (ev.target && ev.target.id === "rundevice") {
     const lane = ev.target.dataset.for || RUNNER_DEV;
     RUN_DEVICE[lane] = ev.target.value;
@@ -443,7 +444,7 @@ document.addEventListener("input", ev => {
 // The views that cover the board, innermost first, each with the element that shows it.
 // The machine drawer sits inside the deck, under every other view.
 const FRONT_VIEWS = [["compose", "compose"], ["trash", "trashdim"], ["closed", "closeddim"],
-  ["palette", "palette"], ["settings", "settings"], ["runner", "runner"], ["prview", "prview"], ["machine", "panel-machine"]];
+  ["palette", "palette"], ["settings", "settings"], ["runner", "runner"], ["issue", "issueview"], ["prview", "prview"], ["machine", "panel-machine"]];
 
 /* The name of the view in front, or null when only the board shows. */
 function frontView() {
@@ -457,7 +458,7 @@ function closeInnermostView(escape) {
   const close = {
     compose: () => todoAction("close"), trash: () => todoAction("trashclose"),
     closed: () => closedAction("close"), palette: closePalette, settings: closeSettings,
-    runner: closeRunner, prview: escape ? null : closePRView, machine: () => showMachine(false),
+    runner: closeRunner, issue: closeIssue, prview: escape ? null : closePRView, machine: () => showMachine(false),
   }[frontView()];
   if (close) close();
   else if (escape && ACCOUNT_OPEN) closeAccounts();
@@ -468,6 +469,10 @@ document.addEventListener("keydown", ev => {
   if (ev.key === "Escape" && ev.target && ev.target.id === "mqq" && ev.target.value) {
     ev.target.value = "";
     renderMergeQueue();
+    return;
+  }
+  if (issueKey(ev)) {
+    ev.preventDefault();
     return;
   }
   if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "a" && !el("runner").hidden) {
@@ -515,7 +520,7 @@ document.addEventListener("keydown", ev => {
   // Undo takes back a removal, only on the deck and never while typing. Claimed even
   // with nothing to undo, or the app's Undo menu reaches a text box already left.
   if (shortcutIs("undo", ev, true)
-      && el("prview").hidden && el("runner").hidden && el("compose").hidden && el("settings").hidden
+      && el("prview").hidden && el("issueview").hidden && el("runner").hidden && el("compose").hidden && el("settings").hidden
       && !isTyping(ev.target)) {
     ev.preventDefault();
     if (shortcutIs("undo", ev) && PENDING_DISMISS.size) undoLastDismiss();

@@ -102,7 +102,7 @@ Stop the board with `Ctrl+C`. Your sessions keep running in zmx, and the next bo
 With only `[github]` configured, the board has three parts:
 
 - **The header** names the board, the repo and its trunk, and holds the Settings gear, Ask and New. Settings holds the default model, permission prompts, the editor, build lanes, the theme and the shortcuts.
-- **The merge queue** sorts every open pull request into **Review** (ready for a look) and **In progress** (still moving). A card shows the checks, how far behind trunk the branch is, conflicts and labels. Click a card for the pull request view, with its checks, its commits and the session terminal. With a [coordinator](configuration.md#coordinator), the columns say who has each pull request instead: **Coordinated** or **WIP**.
+- **The merge queue** sorts every open pull request into **Review** (ready for a look) and **In progress** (still moving). A card shows the checks, how far behind trunk the branch is, conflicts and labels. Click a card for the pull request view, with its checks, its commits and the session terminal. With a [coordinator](configuration.md#coordinator), the columns say who has each pull request instead: **Coordinated** or **WIP**. The **Issues** tab beside it lists the repo's issues, with filters and grouping, and opens each one the same way.
 - **The work column** lists the prompts you saved and the sessions they started.
 
 Which pull requests count as ready depends on the verdict source, `[github] verdict`. By default it is the pull request's GitHub checks on its head commit: all passing is green. See [Configuration](configuration.md#github).

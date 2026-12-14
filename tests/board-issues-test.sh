@@ -1,0 +1,273 @@
+#!/usr/bin/env bash
+# Guard the Issues tab: the open list is read once and then only for changes, the routes
+# answer as the page expects, and the page filters, groups, opens and steps through issues.
+set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+echo "== what is asked of GitHub =="
+
+if OUT=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PYSRC'
+import json
+import sys
+import threading
+import time
+
+from pullman.providers import github as gh
+from pullman.providers import issues as mod
+
+failed = False
+
+
+def check(name, ok, detail=""):
+    global failed
+    failed |= not ok
+    print(("  ok  " if ok else "  FAIL ") + name + (f": {detail}" if not ok else ""))
+
+
+def node(n, state="OPEN", updated="2026-12-06T10:00:00Z", **more):
+    return {
+        "number": n, "title": f"t{n}", "url": f"https://github.com/o/r/issues/{n}",
+        "state": state, "stateReason": "NOT_PLANNED" if state == "CLOSED" else None,
+        "__typename": "Issue", "createdAt": "2026-12-01T10:00:00Z", "updatedAt": updated,
+        "closedAt": "2026-12-06T10:00:00Z" if state == "CLOSED" else None,
+        "author": {"__typename": "User", "login": "a"},
+        "labels": {"nodes": [{"name": "web", "color": "ff0000"}]},
+        "milestone": {"title": "v1"}, "comments": {"totalCount": 3}, "parent": None,
+        "subIssuesSummary": {"total": 0, "completed": 0}, **more,
+    }
+
+
+def connection(nodes, cursor=None):
+    info = {"hasNextPage": bool(cursor), "endCursor": cursor}
+    return {"totalCount": 3, "pageInfo": info, "nodes": nodes}
+
+
+calls, pages, pulls, one = [], [], [], {}
+
+
+def fake(argv, timeout=None, stdin=None):
+    sent = stdin
+    calls.append(sent)
+    if "pullRequests(" in sent:
+        repo = {"pullRequests": connection(pulls)}
+    elif "timelineItems" in sent:
+        repo = {"issue": one}
+    else:
+        page = pages.pop(0)
+        if isinstance(page, Exception):
+            raise page
+        repo = {"issues": page, "closed": {"totalCount": 9}}
+    return json.dumps({"data": {"repository": repo}})
+
+
+gh.run = fake
+
+
+def ended(p, **asked):
+    """The list once no read is under way."""
+    end = time.time() + 10
+    while p._reading and time.time() < end:
+        time.sleep(0.005)
+    return p.listing(**{**asked, "fresh": False})
+
+
+def read(p, **asked):
+    """The list after the read this call starts has ended."""
+    p._at = 0
+    p.listing(**asked)
+    return ended(p, **asked)
+
+
+def numbers(got):
+    return sorted(row["number"] for row in got["issues"])
+
+
+pulls[:] = [
+    {"number": 8, "title": "p", "url": "u8", "isDraft": True, "closingIssuesReferences": {"nodes": [
+        {"number": 1, "url": "https://github.com/o/r/issues/1"},
+        {"number": 2, "url": "https://github.com/other/r/issues/2"},
+    ]}},
+]
+p = mod.IssueProvider("o/r")
+pages[:] = [connection([node(1), node(2)], "CUR"), connection([node(2), node(3)])]
+got = read(p)
+check("every page of the open issues is read", numbers(got) == [1, 2, 3], numbers(got))
+check("the second page is asked for by its cursor", any('"after": "CUR"' in c for c in calls), calls)
+check("the answer says it is complete, with both totals",
+      (got["complete"], got["reading"], got["total"], got["closed"], got["error"]) == (True, False, 3, 9, None), got)
+rows = {row["number"]: row for row in got["issues"]}
+check("a row carries what the list shows",
+      (rows[1]["state"], rows[1]["author"], rows[1]["milestone"], rows[1]["comments"], rows[1]["parts"],
+       rows[1]["labels"]) == ("issue_open", "a", "v1", 3, None, [{"name": "web", "color": "ff0000"}]), rows[1])
+check("an issue shows the open pull request that closes it", (rows[1]["pull"] or {}).get("number") == 8, rows[1])
+check("another repo's issue with the same number does not", rows[2]["pull"] is None, rows[2])
+check("the page's own version leaves the rows out", "issues" not in p.listing(got["version"]))
+count = len(calls)
+p.listing()
+check("a list just read is not read again", len(calls) == count)
+
+calls.clear()
+pages[:] = [connection([node(4, updated="2026-12-07T10:00:00Z"), node(2, "CLOSED")])]
+newer = read(p)
+check("the next read asks only for what changed", any('"since": "2026-12-06T10:00:00Z"' in c for c in calls), calls)
+check("a closed issue leaves the list and a new one joins", numbers(newer) == [1, 3, 4], numbers(newer))
+check("a changed list has a new version", newer["version"] != got["version"])
+
+pages[:] = [connection([])]
+check("a read that found nothing keeps the version", read(p)["version"] == newer["version"])
+
+pages[:] = [RuntimeError("gh is down")]
+down = read(p)
+check("a failed read keeps the list and says why",
+      numbers(down) == [1, 3, 4] and "gh is down" in (down["error"] or ""), down["error"])
+
+pages[:] = [connection([node(1)])]
+check("Refresh drops an issue that was deleted", numbers(read(p, fresh=True)) == [1])
+
+gate = threading.Event()
+gh.run = lambda *args, **more: gate.wait(10) and fake(*args, **more)
+pages[:] = [connection([node(6)]), connection([node(1)])]
+p._at = 0
+p.listing()
+p.listing(fresh=True)
+gate.set()
+check("Refresh during a read reads everything after it", numbers(ended(p)) == [1] and not pages, pages)
+gh.run = fake
+
+p._full_at = 0
+pages[:] = [connection([node(1, subIssuesSummary={"total": 2, "completed": 1})])]
+check("a full read now and then catches a closed part", read(p)["issues"][0]["parts"] == [1, 2])
+calls.clear()
+pages[:] = [connection([])]
+read(p)
+check("changes are still asked for from the newest seen",
+      any('"since": "2026-12-07T10:00:00Z"' in c for c in calls), calls)
+
+bare = mod.IssueProvider("o/r")
+for _ in range(2):
+    calls.clear()
+    pages[:] = [connection([])]
+    read(bare)
+check("a repo without open issues never has its closed ones read", not any('"CLOSED"' in c for c in calls), calls)
+
+pages[:] = [connection([node(5, "CLOSED")], "NEXT")]
+page = p.closed(None)
+check("closed issues come a page at a time",
+      (page["next"], page["issues"][0]["state"], page["issues"][0]["closed"] is not None)
+      == ("NEXT", "issue_skipped", True), page)
+pages[:] = [RuntimeError("down")]
+check("a closed page that fails is no page", p.closed(None) is None)
+
+who = {"actor": {"__typename": "User", "login": "a"}}
+
+
+def at(second):
+    return {**who, "createdAt": f"2026-12-02T10:00:{second:02}Z"}
+
+
+pull = {"__typename": "PullRequest", "number": 8, "title": "p", "url": "u8", "state": "MERGED"}
+one.update(node(1), id="I_1", body="- [ ] do it", viewerCanUpdate=True,
+           bodyHTML="<p>Hello <script>x()</script></p>", timelineItems={"nodes": [
+    {"__typename": "LabeledEvent", **at(1), "label": {"name": "web", "color": "ff0000"}},
+    {"__typename": "UnlabeledEvent", **at(2), "label": {"name": "api", "color": "00ff00"}},
+    {"__typename": "MilestonedEvent", **at(3), "milestoneTitle": "v1"},
+    {"__typename": "RenamedTitleEvent", **at(4), "previousTitle": "old", "currentTitle": "new"},
+    {"__typename": "CrossReferencedEvent", **at(5), "willCloseTarget": True, "source": pull},
+    {"__typename": "CrossReferencedEvent", **at(6), "willCloseTarget": False, "source": {}},
+    {"__typename": "ClosedEvent", **at(7), "stateReason": "COMPLETED", "closer": pull},
+    {"__typename": "ReopenedEvent", **at(8)},
+]})
+one.update(parent={**node(9), "stateReason": None}, subIssues={"nodes": [node(6, "CLOSED")]},
+           closedByPullRequestsReferences={"nodes": [pull]})
+issue = p.issue("1")
+kinds = [e["kind"] for e in issue["timeline"]]
+check("the timeline keeps its order and leaves out a source it cannot see",
+      kinds == ["labels", "milestone", "renamed", "mentioned", "closed", "reopened"], kinds)
+labels, closed = issue["timeline"][0], issue["timeline"][4]
+check("label changes made together are one entry",
+      ([x["name"] for x in labels["added"]], [x["name"] for x in labels["removed"]]) == (["web"], ["api"]), labels)
+check("a closing says why and what closed it",
+      (closed["reason"], closed["ref"]["number"], closed["ref"]["state"]) == ("completed", 8, "merged"), closed)
+check("the issue comes with its parent, parts and pull requests",
+      (issue["parent"]["number"], issue["children"][0]["state"], issue["pulls"][0]["state"])
+      == (9, "issue_skipped", "merged"), issue)
+check("the description is cleaned", "script" not in issue["description"]["html"], issue["description"])
+count = len(calls)
+p.issue("1")
+check("an issue just read comes from the cache", len(calls) == count)
+one.clear()
+check("a number that is no issue answers nothing", p.issue("2") is None)
+sys.exit(failed)
+PYSRC
+); then
+    echo "$OUT" | grep '^  ok'
+else
+    fail "provider: $(echo "$OUT" | grep -v '^  ok' | tail -12 | tr '\n' ' ')"
+fi
+
+echo
+echo "== the routes =="
+
+out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
+import types
+
+from pullman import server
+
+
+class Issues:
+    def __init__(self, found):
+        self.found, self.asked = found, []
+
+    def listing(self, have, fresh):
+        self.asked.append((have, fresh))
+        return {"version": "7"}
+
+    def closed(self, after):
+        self.asked.append(after)
+        return self.found
+
+    def issue(self, number):
+        self.asked.append(number)
+        return self.found
+
+
+def ask(route, issues, query):
+    got = []
+    h = types.SimpleNamespace(server=types.SimpleNamespace(board=types.SimpleNamespace(issues=issues)))
+    h._json = lambda status, body: got.append((int(status), body))
+    h._error = lambda status, msg: got.append((int(status), msg))
+    getattr(server.BoardHandler, route)(h, query)
+    return got[0]
+
+
+up, down = Issues({"issues": []}), Issues(None)
+print("open", ask("_issues", up, {"have": ["7"], "fresh": ["1"]}), up.asked[-1])
+print("closed", ask("_issues", up, {"state": ["closed"], "after": ["CUR"]})[0], up.asked[-1])
+print("one", ask("_issue", up, {"number": ["12"]})[0], up.asked[-1])
+print("down", ask("_issues", down, {"state": ["closed"]})[0], ask("_issue", down, {"number": ["12"]})[0])
+PYSRC
+)
+echo "$out" | contains "^open (200, {'ok': True, 'version': '7'}) ('7', True)" &&
+    pass "the open list is answered for the version the page holds" || fail "open: $out"
+echo "$out" | contains "^closed 200 CUR" &&
+    pass "closed issues are asked for by their cursor" || fail "closed: $out"
+echo "$out" | contains "^one 200 12" &&
+    pass "one issue is answered by its number" || fail "one: $out"
+echo "$out" | contains "^down 502 502" &&
+    pass "GitHub not answering is an error, not an empty answer" || fail "down: $out"
+
+echo
+echo "== the page =="
+
+if ! command -v node >/dev/null 2>&1; then
+    skip "node is not installed, so the Issues tab cannot be driven"
+else
+    if OUT=$(page_js "$FIXTURES/board-issues-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+    else
+        fail "page: $(echo "$OUT" | grep -v '^  ok' | head -12 | tr '\n' ' ')"
+    fi
+fi
+
+finish

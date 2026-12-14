@@ -1208,6 +1208,29 @@ class BoardHandler(BaseHTTPRequestHandler):
         found = provider.search(wanted) if provider is not None else []
         self._json(HTTPStatus.OK, {"ok": True, "query": wanted, "results": found})
 
+    def _issues(self, query: dict) -> None:
+        """Returns the open issues the board holds, or with `state=closed` one page of those."""
+        provider = self.server.board.issues
+        if (query.get("state") or ["open"])[0] != "closed":
+            have = (query.get("have") or [""])[0]
+            fresh = (query.get("fresh") or [""])[0] == "1"
+            self._json(HTTPStatus.OK, {"ok": True, **provider.listing(have, fresh)})
+            return
+        page = provider.closed((query.get("after") or [""])[0] or None)
+        if page is None:
+            self._error(HTTPStatus.BAD_GATEWAY, "GitHub did not answer")
+            return
+        self._json(HTTPStatus.OK, {"ok": True, **page})
+
+    def _issue(self, query: dict) -> None:
+        """Returns one issue's description, timeline and links, read from GitHub."""
+        number = pr_number((query.get("number") or [""])[0])
+        found = self.server.board.issues.issue(number)
+        if found is None:
+            self._error(HTTPStatus.BAD_GATEWAY, f"GitHub did not return issue #{number}")
+            return
+        self._json(HTTPStatus.OK, {"ok": True, **found})
+
     def _closed(self, query: dict) -> None:
         """Returns one page of merged or closed pull requests, newest touched first."""
         which = (query.get("state") or ["all"])[0]
@@ -1732,6 +1755,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/mentionable": _mentionable,
         "/api/search": _search,
         "/api/closed": _closed,
+        "/api/issues": _issues,
+        "/api/issue": _issue,
         "/api/clipboard/files": _clipboard_files,
         "/api/healthz": _healthz,
     }
