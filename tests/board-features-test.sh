@@ -1595,9 +1595,9 @@ const over = name => ({ closest: () => (name ? at(name) : null) });
   console.log("stale undone", where());
   const everyPull = STATE.pulls;
   STATE.pulls = [{ ...everyPull.find(p => p.number === 401), base: "feat/web-invoice-export" }];
-  STATE.coordinated = [401];
+  STATE.coordinated = [];
   renderMergeQueue();
-  console.log("stacked", nums("b-ready"), el("b-active").innerHTML);
+  console.log("stacked", nums("b-ready"), nums("b-active"), card("b-active", 401).includes("data-pr-hand"), card("b-active", 401).includes("draggable"));
   toggleStacked();
   console.log("stacked away", nums("b-ready"), el("b-active").innerHTML);
   toggleStacked();
@@ -1634,8 +1634,8 @@ JS
 	expect "stale untouched b-stale" "one the operator never moved is in Stale"
 	expect "toast #356 is back where it was, and the coordinator leaves it alone" "undoing a first hand over does not claim the card went to WIP"
 	expect "stale undone b-stale" "and puts a stale one back in Stale"
-	expect 'stacked 401 <div class="empty">nothing in progress</div>' "WIP does not call a stacked pull request hidden while Coordinated draws it"
-	expect 'stacked away none <div class="empty">1 stacked, hidden</div>' "and does once the stacked ones are hidden"
+	expect "stacked none 401 false false" "a stacked pull request is in WIP and cannot be handed over, though it has a worktree"
+	expect 'stacked away none <div class="empty">1 stacked, hidden</div>' "and WIP says how many it hides once the stacked ones are hidden"
 	expect "reviewing true false" "a card in the review list has the button only, since a drop inside that list would hand it over"
 	expect "off Review/In progress false false" "without a coordinator the columns are Review and In progress, and nothing can be handed over"
 fi

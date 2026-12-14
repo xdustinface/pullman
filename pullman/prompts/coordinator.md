@@ -48,8 +48,7 @@ Each line names what its pull request needs. Do that once per head, and record i
 - **converge READY, gate** and a verdict: reviewed but not verified. Report it with what the gate says, never as merge-ready.
 - **converge stopped** for another reason: read the stop. Act when a line above covers it, otherwise put it in `needs_you`.
 - **merge-ready**: check that the pull request's head equals its worktree's `HEAD` before you report it, then work out the merge order that leaves the fewest conflicts.
-- **stacked on** another branch: never converge it until it targets the trunk.
-- **left scope**: delete it from `state.json`, and do nothing more to it. The operator may have taken it back.
+- **left scope**: delete it from `state.json`, and do nothing more to it. The operator may have taken it back, or it may now be stacked on another branch. A stacked one comes back by itself once it targets the trunk.
 
 ## Merging
 

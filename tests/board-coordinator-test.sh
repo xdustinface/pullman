@@ -89,7 +89,7 @@ print("closed", line(state="MERGED"))
 print("no-worktree", line(worktree=None))
 print("dormant", line(updated_ts=now - 8 * 86400))
 print("dormant-running", line(updated_ts=now - 8 * 86400, pr_run={"running": True, "phase": "review"}))
-print("stacked", line(base="feat/parent"))
+print("stacked", line(base="feat/parent"), line(base="feat/parent", handed=True), "|", line(base=None))
 print("conflict", line(mergeable="CONFLICTING"))
 print("died", line(pr_run={"dead": True}))
 print("asks", line(pr_run={"stop": "needs-input", "questions": ["Widen it?"]}))
@@ -108,7 +108,7 @@ print("passive", coordinator.passive(line(pr_run={"running": True})), coordinato
 told = {"3": "#3 a", "2": "#2 b", "1": "#1 c"}
 print("changes", coordinator.changes(told, {"3": "#3 a", "2": "#2 B", "4": "#4 d"}))
 
-every = [line(base="feat/parent"), line(mergeable="CONFLICTING"), line(pr_run={"dead": True}),
+every = [line(mergeable="CONFLICTING"), line(pr_run={"dead": True}),
          line(pr_run={"running": True}), line(pr_run={"stop": "needs-input"}),
          line(pr_run={"stop": "base-broken"}), line(pr_run={"stop": "needs-approval"}),
          line(pr_run={"stop": "not-converging"}), line(pr_run={"stop": "scope-widened"}),
@@ -131,7 +131,7 @@ expect "closed None" "and so is a pull request that left the open set"
 expect "no-worktree None" "and one with no worktree to work in"
 expect "dormant None" "and one that has not moved in a week"
 expect "dormant-running #1 converging" "unless a converge is running on it"
-expect "stacked #1 @abcdef123 stacked on feat/parent: never converge it" "a stacked pull request is never converged"
+expect "stacked None None | #1 @abcdef123 not converged yet" "a stacked pull request is out of scope even when handed over, and one whose base is unknown is not stacked"
 expect "conflict #1 @abcdef123 conflicts with dev: rebase it" "a conflict asks for a rebase"
 expect "died #1 @abcdef123 converge died mid-run: restart it" "a dead converge asks for a restart"
 expect "asks #1 @abcdef123 converge asks: Widen it?" "a converge's question is carried in its line"
@@ -146,12 +146,12 @@ expect "behind True" "falling further behind dev changes nothing, so a merge to 
 expect "pushed True" "a push is a change"
 expect "progress True" "but a running converge's phases and fix commits are not"
 expect "passive True True False False" "running or waiting on a red dev asks nothing, a conflict or a merge-ready does"
-expect "changes ['#4 d', '#2 B', '#1 left scope: merged, closed, taken back, drafted or dormant']" "only what moved is told, and what left is named"
+expect "changes ['#4 d', '#2 B', '#1 left scope: merged, closed, taken back, drafted, stacked or dormant']" "only what moved is told, and what left is named"
 expect "unbriefed []" "the brief says what to do about every line the board can send"
 expect "stale []" "and names no line the board never sends"
 
 echo "== what is left alone, and what cannot merge =="
-config $'[coordinator]\nenabled = true'
+config $'trunk_patterns = ["v*-dev"]\n[coordinator]\nenabled = true'
 OUT=$(py <<'PY'
 import dataclasses, pathlib, sys
 from pullman import config, coordinator, model, snapshot
@@ -180,9 +180,10 @@ def pull(n, **kw):
 pulls = [pull(1, pr_run={"verdict": "READY"}, hold="no checks ran"), pull(2, hold="it conflicts with the trunk"),
          pull(3, pr_run={"verdict": "READY"}), pull(4, draft=True, pr_run={"verdict": "READY"}, hold="it is a draft"),
          pull(5, worktree=None), pull(6, updated_ts=now - 8 * 86400), pull(7, draft=True), pull(8, state="MERGED"),
-         pull(9, handed=False, pr_run={"verdict": "READY"}, hold="no checks ran")]
+         pull(9, handed=False, pr_run={"verdict": "READY"}, hold="no checks ran"),
+         pull(10, base="feat/parent", handed=True, pr_run={"verdict": "READY"}, hold="it is stacked on feat/parent")]
 lines = coordinator.digest(pulls, "dev", now)
-print("alone", sorted(lines), coordinator.left_alone(pulls, now))
+print("alone", sorted(lines), coordinator.left_alone(pulls, "dev", now))
 print("held", coordinator.held_back(pulls, lines))
 PY
 )
@@ -195,7 +196,7 @@ expect "conflict it conflicts with the trunk" "a conflict holds it"
 expect "unknown GitHub has not said whether it merges cleanly" "and so does GitHub not knowing yet"
 expect "review a review is still required None" "a required review holds it under a GitHub verdict, never under artifacts"
 expect "behind it is too far behind the trunk for its gate to count None" "and trunk distance only under artifacts"
-expect "alone ['1', '2', '3'] {'draft': 2, 'no worktree': 1, 'dormant': 1, 'taken back': 1}" "open pull requests out of scope are counted by reason, a closed one never"
+expect "alone ['1', '2', '3'] {'draft': 2, 'no worktree': 1, 'dormant': 1, 'taken back': 1, 'stacked': 1}" "open pull requests out of scope are counted by reason, a closed one never"
 expect "held [{'pr': 1, 'why': 'no checks ran'}]" "only an in-scope pull request found READY is named as unable to merge"
 
 JS="$WORK/coord-line.js"
@@ -204,13 +205,13 @@ fmtShort = s => Math.round(s) + "s";
 const line = sup => coordLine({ supervisor: sup, report: { merge_ready: [9] } }, 1000);
 const quiet = line({ in_scope: 3 });
 console.log("plain", quiet.text, "|", quiet.title.split("\n").filter(l => /scope|cannot/.test(l)).join(" / "));
-const busy = line({ in_scope: 17, left_alone: { draft: 8, dormant: 6, "no worktree": 6 },
+const busy = line({ in_scope: 17, left_alone: { draft: 8, dormant: 6, "no worktree": 6, stacked: 2 },
   held: [{ pr: 144, why: "no checks ran" }, { pr: 146, why: "no checks ran" }, { pr: 150, why: "a review is still required" }] });
 console.log("busy", busy.text, "|", busy.title.split("\n").filter(l => /scope|cannot/.test(l)).join(" / "));
 PAGEJS
 OUT=$(page_js "$JS" 2>&1)
 expect "plain Coordinator · 1 ready | 3 in scope." "the button says how many pull requests the coordinator has in scope"
-expect "busy Coordinator · 1 ready · 3 cannot merge | Reviewed but cannot merge: #144, #146. No checks ran. / Reviewed but cannot merge: #150. A review is still required. / 17 in scope. Left alone: 8 in draft, 6 dormant, 6 without a worktree." "and names what cannot merge with each reason once, and what it leaves alone"
+expect "busy Coordinator · 1 ready · 3 cannot merge | Reviewed but cannot merge: #144, #146. No checks ran. / Reviewed but cannot merge: #150. A review is still required. / 17 in scope. Left alone: 8 in draft, 6 dormant, 6 without a worktree, 2 stacked on another branch." "and names what cannot merge with each reason once, and what it leaves alone"
 
 echo "== handing one over, and taking it back =="
 OUT=$(py <<'PY'
@@ -224,8 +225,8 @@ board = snapshot.Board(config.load(str(work / "board.toml")))
 raw = lambda n, draft: {"number": n, "title": "t", "url": "u", "headRefName": f"b{n}", "headRefOid": f"{n:040d}",
                         "baseRefName": "dev", "isDraft": draft, "mergeable": "MERGEABLE",
                         "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-entry = types.SimpleNamespace(value={"pulls": [raw(1, False), raw(2, True), raw(3, False)]}, error=None, ts=time.time(), stale=False, loading=False)
-trees = [Worktree(path=f"/w/{n}", name=str(n), head=f"{n:040d}", branch=f"b{n}") for n in (1, 2)]
+entry = types.SimpleNamespace(value={"pulls": [raw(1, False), raw(2, True), raw(3, False), raw(4, True)]}, error=None, ts=time.time(), stale=False, loading=False)
+trees = [Worktree(path=f"/w/{n}", name=str(n), head=f"{n:040d}", branch=f"b{n}") for n in (1, 2, 4)]
 github = board._github_panel
 board._github_panel = lambda _entry, _trees, now: github(entry, trees, now)
 sent = []
@@ -244,6 +245,12 @@ print("moved", held(), sent)
 hand(pr="2", handed=None)
 hand(pr="1", handed=None)
 print("dropped", held(), workflow.handed("1"), workflow.handed("2"))
+hand(pr="4", handed=True)
+def based_on(base):
+    entry.value["pulls"][3]["baseRefName"] = base
+    board.forget_snapshot()
+    return 4 in held()
+print("retargeted", [based_on(base) for base in ("feat/parent", "v2-dev", "dev", "feat/parent")])
 workflow.directory().chmod(0o500)
 try:
     hand(pr="1", handed=False)
@@ -266,6 +273,7 @@ PY
 expect "default [1]" "a pull request up for review with a worktree starts with the coordinator, a draft does not"
 expect "moved [2] [{'ok': True, 'handed': True}, {'ok': True, 'handed': False}]" "the operator's choice beats both defaults, and the next poll shows it"
 expect "dropped [1] None None" "a null drops the choice, so the defaults hold again"
+expect "retargeted [False, True, True, False]" "a stacked one that was handed over joins the coordinator only while it targets the trunk or a trunk pattern"
 expect "unwritten 500 the choice could not be saved" "a take back that was not written is reported, never taken as done"
 expect "unreadable []" "one whose record cannot be read is left alone, since the operator may have taken it back"
 expect 'refused missing `handed` must be true, false or null' "a missing choice is refused, so it never drops the stored one"
