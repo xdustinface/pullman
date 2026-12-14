@@ -97,7 +97,8 @@ def _read_new(path: Path, card: dict, url: re.Pattern, take) -> None:
                 or b"_thread_id" in line
                 or (card["calls"] and b'"tool_result"' in line)
             ):
-                with contextlib.suppress(ValueError):
+                # A record of an unknown shape is skipped, or it would stop every later scan too.
+                with contextlib.suppress(ValueError, TypeError, AttributeError):
                     obj = json.loads(line)
                     if isinstance(obj, dict):
                         take(obj, card, url)

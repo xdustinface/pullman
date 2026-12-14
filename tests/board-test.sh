@@ -4113,6 +4113,9 @@ main, old, gone = (f"{n}0000000-0000-4000-8000-000000000000" for n in "123")
 worker = card(old, main)
 write(claude(old), call("a", "gh pr create --fill", 1), result("a", URL + "4\n", 3))
 write(claude(main),
+      {"type": "user", "timestamp": stamp(5), "message": "gh pr create"},
+      {"type": "assistant", "timestamp": stamp(6), "message": {"content": [
+          {"type": "tool_use", "id": "z", "input": "gh pr create"}]}},
       call("b", "git push && gh pr create --draft \\\n  --title x", 10), result("b", URL + "5\n", 14, blocks=True),
       call("c", "gh pr view 6", 20), result("c", URL + "6", 21),
       call("d", "gh pr create -R x/y", 30), result("d", "https://github.com/x/y/pull/8", 31),
