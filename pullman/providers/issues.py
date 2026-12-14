@@ -147,6 +147,14 @@ query($owner: String!, $name: String!, $after: String) {
   }
 }
 """
+# The milestones whose title matches, closed ones too.
+MILESTONE_QUERY = """
+query($owner: String!, $name: String!, $title: String!) {
+  repository(owner: $owner, name: $name) {
+    milestones(first: 100, query: $title) { nodes { id title } }
+  }
+}
+"""
 OPTIONS_PAGES = 5
 OPTIONS_TTL_SECONDS = 300
 LABEL_MUTATIONS = {
@@ -529,11 +537,21 @@ class IssueProvider:
         self._write(number, LABEL_MUTATIONS[on], labels=found)
 
     def set_milestone(self, number: str, title: str | None) -> None:
-        """Puts issue `number` in the open milestone `title`, or with None in none."""
-        found = [m["id"] for m in self.options()["milestones"] if m["title"] == title]
-        if title is not None and not found:
-            raise RuntimeError(f"the repo has no open milestone {title}")
-        self._write(number, MILESTONE_MUTATION, milestone=found[0] if found else None)
+        """Puts issue `number` in the milestone `title`, or with None in none.
+
+        The milestone may be closed, since an Undo can put an issue back in one.
+        """
+        if title is None:
+            self._write(number, MILESTONE_MUTATION, milestone=None)
+            return
+        try:
+            nodes = _nodes(self._ask(MILESTONE_QUERY, title=title)["milestones"])
+            found = [node["id"] for node in nodes if node["title"] == title]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise RuntimeError("its answer holds no milestones") from exc
+        if not found:
+            raise RuntimeError(f"the repo has no milestone {title}")
+        self._write(number, MILESTONE_MUTATION, milestone=found[0])
 
     def set_task(
         self, number: str, node_id: str, index: int, checked: bool, digest: str

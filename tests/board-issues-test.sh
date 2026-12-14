@@ -55,6 +55,9 @@ def fake(argv, timeout=None, stdin=None):
         if refuse and refuse in sent:
             raise RuntimeError("gh: you may not")
         return json.dumps({"data": {}})
+    if "$title" in sent:
+        found = [{"id": "M3", "title": "v1.1"}, {"id": "M1", "title": "v1"}]
+        return json.dumps({"data": {"repository": {"milestones": {"nodes": found}}}})
     if "milestones(" in sent:
         return json.dumps({"data": {"repository": {
             "labels": connection([{"id": "L1", "name": "web", "color": "ff0000"}], options.pop(0)),
@@ -258,12 +261,14 @@ p.set_label("1", "web", False)
 check("and taken off", "removeLabelsFromLabelable" in calls[-1], calls[-1])
 p.set_milestone("1", "v1")
 check("a milestone is set by its id", '"milestone": "M1"' in calls[-1], calls[-1])
+check("and looked up among the closed ones too", "OPEN" not in calls[-3] and '"title": "v1"' in calls[-3], calls[-3])
 p.set_milestone("1", None)
 check("and cleared", '"milestone": null' in calls[-1], calls[-1])
 count = len(calls)
 check("a label or milestone the repo lacks is refused unsent",
       "no label" in (refused(lambda: p.set_label("1", "nope", True)) or "")
-      and "no open milestone" in (refused(lambda: p.set_milestone("1", "nope")) or "") and len(calls) == count)
+      and "no milestone" in (refused(lambda: p.set_milestone("1", "nope")) or "")
+      and not any("mutation" in sent for sent in calls[count:]))
 
 text.update(id="N1", body="- [ ] a", bodyHTML="", viewerCanUpdate=True, __typename="IssueComment",
             issue={"number": 1}, repository={"nameWithOwner": "o/r"})
