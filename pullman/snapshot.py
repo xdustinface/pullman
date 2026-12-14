@@ -494,7 +494,11 @@ class Board:
                 "coordinated": [
                     p.number
                     for p in pulls
-                    if self.cfg.coordinator and not coordinator.out_of_scope(jsonable(p), now)
+                    if self.cfg.coordinator
+                    and self.cfg.github
+                    and not coordinator.out_of_scope(
+                        jsonable(p), self.cfg.github.trunk, now, self.cfg.github.trunk_patterns
+                    )
                 ],
                 # Counts only: the queued prompts are fetched when the drawer opens.
                 "backlog_counts": self._backlog_counts(),

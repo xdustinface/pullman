@@ -94,7 +94,7 @@ const COORD_STATE = {
   asking: "has a menu open", ended: "stopped", absent: "not running", moving: "moving accounts",
 };
 const LEFT_ALONE = { draft: "in draft", "no worktree": "without a worktree", dormant: "dormant",
-  "taken back": "taken back" };
+  "taken back": "taken back", stacked: "stacked on another branch" };
 function coordLine(c, now) {
   if (!c) return null;
   const sup = c.supervisor || {};

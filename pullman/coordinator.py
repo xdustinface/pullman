@@ -69,10 +69,12 @@ def passive(line: str) -> bool:
     return line.endswith(PASSIVE)
 
 
-def out_of_scope(pull: dict, now: float) -> str | None:
+def out_of_scope(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] = ()) -> str | None:
     """Why the coordinator leaves this pull request alone, or None when it is in scope.
 
     The operator's own choice beats the defaults, which leave a draft or a dormant one alone.
+    A stacked one stays out even when handed over, because its base keeps moving until it
+    targets the trunk.
     """
     if str(pull.get("state") or "OPEN") != "OPEN":
         return "closed"
@@ -83,6 +85,8 @@ def out_of_scope(pull: dict, now: float) -> str | None:
         return "draft"
     if not pull.get("worktree"):
         return "no worktree"
+    if not config.on_trunk(pull.get("base") or trunk, trunk, patterns):
+        return "stacked"
     updated = pull.get("updated_ts") or 0.0
     running = (pull.get("pr_run") or {}).get("running")
     if now - updated > DORMANT_SECONDS and not handed and not running:
@@ -90,11 +94,13 @@ def out_of_scope(pull: dict, now: float) -> str | None:
     return None
 
 
-def left_alone(pulls: list[dict], now: float) -> dict[str, int]:
+def left_alone(
+    pulls: list[dict], trunk: str, now: float, patterns: tuple[str, ...] = ()
+) -> dict[str, int]:
     """How many open pull requests are out of scope, by reason."""
     counts: dict[str, int] = {}
     for pull in pulls:
-        reason = out_of_scope(pull, now)
+        reason = out_of_scope(pull, trunk, now, patterns)
         if reason and reason != "closed":
             counts[reason] = counts.get(reason, 0) + 1
     return counts
@@ -118,14 +124,11 @@ def classify(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] = ())
     session for every pull request at once. Neither is a running converge's
     phase or head, which move on every step and every fix commit it makes.
     """
-    if out_of_scope(pull, now):
+    if out_of_scope(pull, trunk, now, patterns):
         return None
     run = pull.get("pr_run") or {}
     head = str(pull.get("head_sha") or "")[:9] or "?"
     tag = f"#{pull.get('number')} @{head}"
-    base = pull.get("base") or trunk
-    if not config.on_trunk(base, trunk, patterns):
-        return f"{tag} stacked on {base}: never converge it"
     if pull.get("mergeable") == "CONFLICTING":
         return f"{tag} conflicts with {trunk}: rebase it"
     stop = run.get("stop")
@@ -181,7 +184,9 @@ def changes(told: dict[str, str], lines: dict[str, str]) -> list[str]:
     """
     out = [lines[pr] for pr in sorted(lines, key=int, reverse=True) if told.get(pr) != lines[pr]]
     gone = sorted((pr for pr in told if pr not in lines), key=int, reverse=True)
-    out += [f"#{pr} left scope: merged, closed, taken back, drafted or dormant" for pr in gone]
+    out += [
+        f"#{pr} left scope: merged, closed, taken back, drafted, stacked or dormant" for pr in gone
+    ]
     return out
 
 
@@ -422,12 +427,9 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         return status
     repo = board.cfg.github
     pulls = snap.get("pulls") or []
-    lines = digest(
-        pulls,
-        repo.trunk if repo else "main",
-        now,
-        repo.trunk_patterns if repo else (),
-    )
+    trunk = repo.trunk if repo else "main"
+    patterns = repo.trunk_patterns if repo else ()
+    lines = digest(pulls, trunk, now, patterns)
     engine = engine if engine is not None else backends.current()
     told = memory.get("told") or {}
     moved = changes(told, lines)
@@ -500,7 +502,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         "state": state,
         "step": action,
         "in_scope": len(lines),
-        "left_alone": left_alone(pulls, now),
+        "left_alone": left_alone(pulls, trunk, now, patterns),
         # Only while the session may merge: otherwise the operator merges, and reads the queue.
         "held": held_back(pulls, lines) if cfg.merge else [],
         "pending": len(actionable),
