@@ -44,6 +44,9 @@ function tickAges() {
     const until = node.getAttribute("data-until");
     if (until) node.textContent = fmtAge(Number(until) - t);
   });
+  // Nothing else redraws an idle conversation, and after midnight its times need their day.
+  // The view outlives its markup while another pull request view mounts.
+  if (AGENT_VIEW && el("agv-tx") && !sameDay(AGENT_VIEW.drawn, t) && !selectionLive()) agentRender();
 }
 
 function connection(ok, message, tone) {

@@ -424,10 +424,17 @@ function agentGroup(tools, key, m, live, dflt = live && tools.every(tl => tl.kin
     + `<span class="chev">›</span></button>${body}</div>`;
 }
 
+/* When something happened: the time, with the day on a line under it unless that is today. */
+function agentStamp(at) {
+  const full = new Date(at * 1000).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  return `<span class="mono" title="${esc(`${full}, ${fmtClock(at)}`)}">${esc(fmtClock(at))}</span>`
+    + (sameDay(at, now()) ? "" : `<span class="mono day">${esc(fmtDay(at))}</span>`);
+}
+
 /* One entry of an open turn on the rail: who it is from and when in the gutter, the
    rail's mark, then the entry itself. */
 function agentRow(cls, who, at, body) {
-  const time = at != null ? `<span class="mono">${esc(fmtClock(at))}</span>` : "";
+  const time = at != null ? agentStamp(at) : "";
   return `<div class="agrow ${cls}"><span class="at"><span>${who ? `<b>${esc(who)}</b>` : ""}${time}</span></span>`
     + `<span class="rail"><span><i></i></span></span><div class="body">${body}</div></div>`;
 }
@@ -522,7 +529,8 @@ function agentWorkHTML(parts, t, m, last) {
   const open = foldable && agentOpen(key, working);
   const [from, to] = agentSpan(parts);
   const took = working ? (from != null ? ageSpan(from, "", true) : "") : to > from ? esc(fmtShort(to - from)) : "";
-  const until = from == null ? "" : working ? "to now" : fmtClock(to) !== fmtClock(from) ? `to ${fmtClock(to)}` : "";
+  const ended = from == null ? "" : `${sameDay(from, to) ? "" : `${fmtDay(to)} `}${fmtClock(to)}`;
+  const until = from == null ? "" : working ? "to now" : ended !== fmtClock(from) ? `to ${ended}` : "";
   const failed = tools.filter(tl => tl.status === "failed").length;
   const did = [agentStepWords(tools), agentCount(notes.length, "1 note", "# notes")].filter((w, i) => i === 0 || notes.length).join(", ");
   const line = `<span class="w">${working ? "Working" : "Worked"}${took ? ` ${took}` : ""}</span>`
@@ -678,7 +686,7 @@ function agentTurnHTML(t, m, spec, current) {
     t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
   return `<div class="agturn${current ? " cur" : ""}${open ? " open" : ""}${bare ? " bare" : ""}">`
     + `<${tag} class="trow"${fold}><span class="chev">${bare ? "" : "›"}</span>`
-    + `<span class="n">Turn ${t.n}<br><span class="mono">${esc(fmtClock(t.at))}</span></span>`
+    + `<span class="n">Turn ${t.n}${agentStamp(t.at)}</span>`
     + `<span class="what"><span class="ask">${agentTurnAsk(t, spec, open)}</span>${got ? `<span class="got">${got}</span>` : ""}</span>`
     + `<span class="facts">${esc(facts)}${files.length ? `<span class="files">${esc(files.join(", "))}</span>` : ""}</span></${tag}>`
     + `${body ? `<div class="tbody">${body}</div>` : ""}</div>`;
@@ -1165,6 +1173,7 @@ function agentRender(hold) {
 /* Draws the request bar, the transcript and the dock of view `v`. */
 function agentDraw(v) {
   const { m, spec } = v;
+  v.drawn = now();
   const reqs = agentPending(m);
   v.focus = Math.min(v.focus, Math.max(0, agentApprovals(m).length - 1));
   const bar = el("agv-bar");

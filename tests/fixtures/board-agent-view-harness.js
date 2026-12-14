@@ -5,6 +5,8 @@ const text = html => String(html).replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'"
 const sent = [];
 agentCommand = c => sent.push(c);
 STATE = makeFixture(false);
+// The same day as the events, so their times carry no date.
+STATE.now = 40000;
 PRVIEW = "431";
 for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
 
@@ -196,7 +198,7 @@ check("the last work of a running turn shows its note and its step",
   /class="agnote"[^]*Asking first\./.test(open()) && text(open()).includes("git push needs approval")
   && text(open()).includes(`Working ${fmtShort(now() - 3720)}`), text(open()));
 check("your message while it works stays outside the work", /class="um steer"[^]*And this[^]*Asking first/.test(open()), open());
-const row = (kind, at, body) => `<div class="agrow sub ${kind}"><span class="at"><span>${at == null ? "" : `<span class="mono">${fmtClock(at)}</span>`}</span></span>`
+const row = (kind, at, body) => `<div class="agrow sub ${kind}"><span class="at"><span>${at == null ? "" : agentStamp(at)}</span></span>`
   + `<span class="rail"><span><i></i></span></span><div class="body">${body}`;
 check("notes sit on the rail with their times and the steps under them without, a message without words left out",
   open().includes(row("said", 3000, '<div class="agnote">Reading &lt;b&gt;first&lt;/b&gt;.</div>')) && open().includes(row("steps", null, '<div class="tl k-command">'))
@@ -388,6 +390,34 @@ check("work read back from history gives one time and no duration",
   text(open()).includes(`${fmtClock(460)} › Worked Ran a command`) && !text(open()).includes("Ran a command to ") && !/NaN|undefined/.test(open()), text(open()));
 const read = agentFold(history);
 check("a call read back from history gives no duration", agentToolMeta(read.turns[0].items[0], read) === "", agentToolMeta(read.turns[0].items[0], read));
+
+// --- entries from another day ----------------------------------------------------
+{
+  const was = STATE.now;
+  const local = (day, h, min) => new Date(2026, 11, day, h, min).getTime() / 1000;
+  const turn = (id, at, end) => [
+    E("turn.start", { turn: id, at }),
+    E("message", { turn: id, item: `${id}u`, role: "user", text: `Ask ${id}`, at }),
+    E("tool.start", { turn: id, item: `${id}c`, kind: "command", title: "make", cwd: "/w", at }),
+    E("tool.end", { turn: id, item: `${id}c`, kind: "command", title: "make", cwd: "/w", status: "completed", exit_code: 0, at: end }),
+    E("message", { turn: id, item: `${id}m`, role: "assistant", text: `Done ${id}.`, at: end }),
+    E("turn.end", { turn: id, status: "completed", at: end }),
+  ];
+  STATE.now = local(14, 20, 0);
+  SEQ = 0;
+  mount("claude", [...turn("d1", local(12, 23, 50), local(13, 0, 20)), ...turn("d2", local(14, 19, 15), local(14, 19, 20))]);
+  agentAct("fold", { key: "d1", open: "0" });
+  check("a turn from another day shows its date under its time", text(past()).includes("Turn 1 23:50 Dec 12 Ask d1"), text(past()));
+  check("a message from another day shows its own date", text(past()).includes("Claude 00:20 Dec 13 Done d1."), text(past()));
+  check("work that ran past midnight names the day it ended", text(past()).includes("to Dec 13 00:20"), text(past()));
+  check("today's entries show no date", text(open()).includes("Turn 2 19:15 Ask d2") && text(open()).includes("to 19:20")
+    && text(open()).includes("Claude 19:20 Done d2.") && !open().includes("mono day"), text(open()));
+  check("a time names its full date on hover", past().includes('title="Sat, Dec 12, 2026, 23:50"'), past());
+  STATE.now = local(15, 0, 1);
+  tickAges();
+  check("an idle view dates its entries once midnight passes", text(open()).includes("Turn 2 19:15 Dec 14 Ask d2"), text(open()));
+  STATE.now = was;
+}
 
 // --- a subagent ------------------------------------------------------------------
 SEQ = 0;
