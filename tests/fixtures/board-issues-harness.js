@@ -226,8 +226,8 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   check("also once they left the list", posts.map(p => p[1].milestone).join() === ",", JSON.stringify(posts));
   ISSUES.rows = ROWS.map(issueRow); pickIssues([11, 13], true);
   STATE.project.trunk = "main"; posts.length = 0; answer = () => ({ ok: true, session: "s9" });
-  click("issue-act", "check"); await drain();
-  check("a check starts a session that only reports, outside Work's issues", posts.length === 1 && posts[0][1].start && posts[0][1].plain
+  click("issue-act", "check"); click("issue-act", "check"); await drain();
+  check("a check starts one session that only reports, outside Work's issues", posts.length === 1 && !ISSUE_BUSY.size && posts[0][1].start && posts[0][1].plain
     && !posts[0][1].issues && posts[0][1].prompt.includes("- #13") && posts[0][1].prompt.includes("do not close"), JSON.stringify(posts));
   el("iq").value = "#11, #14"; renderIssues();
   check("a list of numbers in the search finds each", shown() === "11 14", shown());

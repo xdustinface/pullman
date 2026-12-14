@@ -446,6 +446,7 @@ async function checkIssues(numbers) {
     + "End with two lines of numbers to close, one for completed and one for not planned, such as `#12 #34`. "
     + "Pasted into the search of the board's Issues tab, such a line finds those issues.";
   toast(`Starting a check of ${manyIssues(list.length)}…`);
+  holdIssues(numbers, true);
   try {
     const body = await issueSend("/api/todo", { action: "add", start: true, plain: true, prompt,
       title: one ? `Check #${list[0].number}: ${list[0].text}` : `Check ${manyIssues(list.length)}` });
@@ -456,6 +457,7 @@ async function checkIssues(numbers) {
     render(true);
     toast(`Claude is checking ${one ? `#${list[0].number}` : manyIssues(list.length)}`, () => openWorkSession(body.session), false, "Open it");
   } catch (err) { toast(String(err.message || err), null, true); }
+  finally { holdIssues(numbers, false); }
 }
 
 /* Copies issues as a Markdown list of links. */
