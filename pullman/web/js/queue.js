@@ -173,7 +173,7 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
   if (pr.state && pr.state !== "OPEN") {
     const goneWord = pr.state === "MERGED" ? "Merged" : "Closed";
     const goneClass = pr.state === "MERGED" ? "merged" : "closedpr";
-    const leave = WF_BUSY.has(String(pr.number))
+    const leave = exitWithheld(pr.number)
       ? `<span class="stillworking" title="Its session is still printing. The exit ends every session this pull request has, so it waits until the work has stopped.">still working</span>`
       : `<button class="dismiss" data-pr-dismiss="${pr.number}" title="Remove this card and end its sessions">✕</button>`;
     return `<div class="card gonecard ${goneClass}" data-pr-open="${pr.number}"

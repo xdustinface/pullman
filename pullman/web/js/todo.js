@@ -539,25 +539,39 @@ function isTyping(target) {
   return tag === "input" || tag === "textarea" || target.isContentEditable === true;
 }
 
-/* Remove a merged or closed card. A work card shown only there is a session the reader
-   sees on the card, so they choose first whether it goes too, stays on the board, or
-   opens instead. One that is pinned, or on another card as well, just stays. */
+/* Whether a work card's session may be in the middle of something. The board counts one as at
+   rest only after a minute at its prompt, so a session that just finished still says yes. */
+function mayBeWorking(t) {
+  return !!(t.running || t.session_unknown) && !WORK_ATTENTION[t.id];
+}
+
+/* The work cards that go with this merged or closed card, because only it shows them. One that
+   is pinned, or on another card as well, stays. */
+function leavingTodos(number) {
+  const key = String(number);
+  return foldedTodos(key).filter(t =>
+    !t.pinned && !workPRs(t.id).some(n => n !== key && FOLD_HOSTS.has(n)));
+}
+
+/* Whether a merged or closed card holds back its exit, because a session still prints. One
+   whose leaving work session may be working offers the exit, since that asks first. */
+function exitWithheld(number) {
+  return WF_BUSY.has(String(number)) && !leavingTodos(number).some(mayBeWorking);
+}
+
+/* Remove a merged or closed card with its `leavingTodos`. It asks only when one of them may
+   still be working. */
 async function confirmDismissPR(number) {
   const key = String(number);
-  const work = foldedTodos(key).filter(t =>
-    !t.pinned && !workPRs(t.id).some(n => n !== key && FOLD_HOSTS.has(n)));
-  if (!work.length || PENDING_DISMISS.has(key)) { dismissPR(key); return; }
-  const names = work.map(t => `“${cardName(t)}”`).join("\n");
-  const its = work.length === 1
-    ? "Its work session stays on the board unless you delete it too."
-    : "Its work sessions stay on the board unless you delete them too.";
-  const pick = await askChoice(`Remove #${key}? ${its}\n\n${names}`, [
-    { value: "open", label: "Open session" },
-    { value: "keep", label: "Keep session", focus: true },
-    { value: "delete", label: "Delete session too", danger: true },
-  ]);
-  if (pick === "open") todoAction("opensession", work[0].id);
-  else if (pick) dismissPR(key, pick === "delete" ? work.map(t => t.id) : []);
+  if (PENDING_DISMISS.has(key)) return;
+  const work = leavingTodos(key);
+  const live = work.filter(mayBeWorking);
+  if (live.length && !await askConfirm(
+    `#${key}'s work session${live.length === 1 ? "" : "s"} may still be working. `
+    + "Removing the card ends all its sessions, and anything they are doing stops.\n\n"
+    + live.map(t => `“${cardName(t)}”`).join("\n"),
+    { ok: "Stop and remove", danger: true })) return;
+  dismissPR(key, work.map(t => t.id));
 }
 
 /* `work` holds the ids of work cards whose sessions end with this one. */
@@ -572,7 +586,9 @@ function dismissPR(number, work = []) {
   work.forEach(id => ENDING_WORK.set(id, null));
   if (PRVIEW === key) closePRView();
   render();
-  toast(`#${key} removed — ${shortcutLabel("undo")} to bring it back`, () => undismissPR(key), false, "Bring back");
+  const gone = !work.length ? "" : work.length === 1 ? " and its session" : " and its sessions";
+  toast(`#${key}${gone} removed — ${shortcutLabel("undo")} to bring ${gone ? "them" : "it"} back`,
+    () => undismissPR(key), false, "Bring back");
 }
 
 /* Only the most recent removal: ⌘Z means the last thing done. */

@@ -33,7 +33,7 @@ let FOLD_HOSTS = new Set();
    triggers a re-render. */
 let WFLOW_SIG = "";
 /* Pull requests with a session still printing. A merged or closed card's exit ends
-   its sessions, so it is withheld meanwhile. */
+   its sessions, so `exitWithheld` may hold it back meanwhile. */
 let WF_BUSY = new Set();
 // Pull request numbers held at the top of their column, as strings.
 let PINS = new Set();
@@ -1902,7 +1902,7 @@ function renderPRView() {
   // Withheld while a session still prints, like the card's own exit: Remove ends
   // every session, and a merge run keeps working after the merge.
   const pvDismiss = el("pv-dismiss");
-  if (pvDismiss) pvDismiss.hidden = !gone || WF_BUSY.has(String(PRVIEW));
+  if (pvDismiss) pvDismiss.hidden = !gone || exitWithheld(PRVIEW);
   // A button with no configured command is not drawn. Converge also needs the
   // branch's worktree, so it is withheld without one. Fix and Rebase change the
   // branch, so a finished pull request has neither.
