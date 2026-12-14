@@ -567,8 +567,12 @@ console.log("pressed", state(draw(list)));
 const moved = [commit("c0"), ...list, review("N")];
 console.log("newer round", state(draw(moved)));
 press("A");
-REVIEW_REPLYING.add("done"); PR_CONV_OPEN.delete("open");
-console.log("replying", state(draw(moved)));
+PR_CONV_OPEN.delete("open");
+reviewClick({ target: { closest: sel => (sel === "[data-pvr]" ? { dataset: { pvr: "reply", id: "done" } } : null) } });
+const replyBox = () => el("pv-timeline").innerHTML.includes('data-pvr-draft="reply:done"');
+console.log("replying", state(draw(moved)), replyBox());
+press("done");
+console.log("reply folded", state(draw(moved)), replyBox());
 REVIEW_REPLYING.clear();
 
 const key = (k, over = {}) => threadKey({ key: k, target: null, ...over });
@@ -611,7 +615,8 @@ JS
     expect "facts 2 threads, 1 open · 1 reply true" "the line counts threads, open ones and people's replies, and keeps the verdict of a dismissed review"
     expect "pressed A+ #open #done B- late-" "a press unfolds a round and folds the newest"
     expect "newer round A+ #open #done B- late- N+" "folds hold when entries move, and only a newer round opens by itself"
-    expect "replying A- open- done+ #done B- late- N+" "a resolved thread being replied to stays in sight under its folded round"
+    expect "replying A- open- done+ #done B- late- N+ true" "a resolved thread being replied to stays in sight with its reply box under its folded round"
+    expect "reply folded A- open- done- B- late- N+ false" "and its line still folds"
     expect 'bar false null "2"' "the bar counts the open threads"
     expect 'steps open "1 of 2", late "2 of 2", open "1 of 2", late "2 of 2"' "n and p step through them, round the ends"
     expect "unfolds true" "and unfold the thread they land on"

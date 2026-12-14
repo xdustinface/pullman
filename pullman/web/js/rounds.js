@@ -102,7 +102,7 @@ function roundLine(round, open) {
 
 /* An open thread of a folded round, as a line that unfolds in place. */
 function threadLine(t) {
-  const open = PR_CONV_OPEN.has(t.id) || REVIEW_REPLYING.has(t.id);
+  const open = PR_CONV_OPEN.has(t.id);
   const { kind, text } = threadSays(t);
   const tone = /^(blocker|critical|major)/i.test(kind) ? "t-bad" : /^warning/i.test(kind) ? "t-warn" : "";
   const replies = threadReplies(t);

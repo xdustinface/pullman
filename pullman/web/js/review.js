@@ -417,6 +417,8 @@ const REVIEW_ACTIONS = {
   comment: (b, number) => postComment(number),
   reply: (b, number) => {
     REVIEW_REPLYING.add(b.dataset.id);
+    // Keeps the reply box in sight when the thread is resolved or its round folds.
+    PR_CONV_OPEN.add(b.dataset.id);
     redrawReview(number);
     putCaret({ key: `reply:${b.dataset.id}` });
   },
