@@ -136,7 +136,7 @@ class ClaudeAccounts(Provider):
     def launch_words(self, home: Path | None) -> list[str]:
         if home is None:
             return super().launch_words(home)
-        return ["sh", str(ACCOUNT_SCRIPT), str(home)]
+        return ["sh", str(ACCOUNT_SCRIPT), home.name]
 
     def prepare(self, home: Path) -> None:
         own = own_folder()

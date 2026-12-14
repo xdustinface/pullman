@@ -4824,6 +4824,29 @@ cmd, _ = actions.claude._claude_command('ask', 'ask', pathlib.Path('/Users/someo
 print(len(shlex.join(backends.ZmxBackend._argv(cmd)).encode()) < 1024)
 " 2>&1)
 [ "$OUT" = True ] && pass "and its launch line fits what a terminal will take" || fail "ask line too long: $OUT"
+# The longest usual line: an added account, prompts off, and the long paths of a pipx install.
+OUT=$(HOME=/Users/someone PYTHONPATH="$BOARD" python3 -c "
+import pathlib
+import pullman.actions.claude as launch
+from pullman import accounts, backends, config, sessions, todos
+from pullman.accounts import claude, store
+home = pathlib.Path('/Users/someone')
+package = home / '.local/pipx/venvs/pullman-board/lib/python3.13/site-packages/pullman'
+claude.ACCOUNT_SCRIPT = package / 'shell/claude-account.sh'
+launch.PROMPTS_DIR = package / 'prompts'
+todos.STATE_DIR = home / '.local/state/pullman/rocket'
+sessions.adopt('rocket')
+launch.adopt(config.ClaudeConfig(model='claude-opus-5-5', permission_mode=launch.PROMPTS_OFF_MODE))
+store.in_use = lambda provider: store.InUse(store.Account(provider, 'claude-0a1b2c'))
+accounts.prepare = lambda account: None
+for kind in sessions.FIXED:
+    line = launch._launch_command(sessions.FIXED[kind], kind, home / 'src/rocket', True, brief=launch._brief(kind))[0]
+    assert 'claude-account.sh claude-0a1b2c claude ' in line, line
+    backends.ZmxBackend()._check_typed_length(line)
+print('ok')
+" 2>&1)
+[ "$OUT" = ok ] && pass "and so does every board-kept session's on an added account in a pipx install" ||
+    fail "added account line: $OUT"
 
 # The page reads this board's session names from the snapshot, never its own.
 OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1

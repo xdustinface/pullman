@@ -135,7 +135,7 @@ class Provider(ABC):
     def launch_words(self, home: Path | None) -> list[str]:
         """Returns the words that go between `env` and the CLI to run it on the account in `home`.
 
-        That `env` has to drop the variables of `selection` itself.
+        For the CLI's own login, that `env` has to drop the variables of `selection` itself.
         """
         return [f"{name}={value}" for name, value in self.selection(home).items() if value]
 

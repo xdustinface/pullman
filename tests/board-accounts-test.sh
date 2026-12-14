@@ -371,9 +371,9 @@ same("-u CLAUDE_CONFIG_DIR" in launch._claude_launch("main"), True, "an inherite
 accounts.use(work)
 now = store.in_use("claude")
 same((now.account.id, now.switched_at > 0), (work.id, True), "picked")
-same(f"claude-account.sh {work.home} claude" in launch._claude_launch("main"), True, "a terminal session")
+same(f"claude-account.sh {work.id} claude" in launch._claude_launch("main"), True, "a terminal session")
 argv = launch.claude_argv("main", None, "rocket-pr-1")
-same(argv[argv.index("sh") + 2:][:2], [str(work.home), "claude"], "an agent view session")
+same(argv[argv.index("sh") + 2:][:2], [work.id, "claude"], "an agent view session")
 # Both run in the environment a check of the account does, whatever login the shell exports.
 for name in claude.login_env:
     os.environ[name] = "1"

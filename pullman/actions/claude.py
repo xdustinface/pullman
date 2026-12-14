@@ -77,24 +77,32 @@ def claude_cmd() -> str:
 # A conversation resumed under another login stops on Claude's "This session belongs
 # to another account" dialog. The board resumes its sessions after every account
 # switch, so it turns the dialog off rather than leave each one waiting on it.
-CLAUDE_ENV_UNSET = (
+SESSION_ENV_UNSET = (
     "CLAUDE_CODE_CHILD_SESSION",
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN",
-    # Picked again for every launch by `account_words`.
-    "ANTHROPIC_CONFIG_DIR",
-    "CLAUDE_CONFIG_DIR",
 )
+# The last two pick the account, and every launch picks it again.
+CLAUDE_ENV_UNSET = (*SESSION_ENV_UNSET, "ANTHROPIC_CONFIG_DIR", "CLAUDE_CONFIG_DIR")
 CLAUDE_ENV_SET = (
     ("CLAUDE_CODE_FORCE_SESSION_PERSISTENCE", "1"),
     ("CLAUDE_CODE_NO_FLICKER", "1"),
     ("CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT", "1"),
     ("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "1"),
 )
-CLAUDE_ENV_GUARD = " ".join(
-    ["env", *(f"-u {name}" for name in CLAUDE_ENV_UNSET)]
-    + [f"{name}={value}" for name, value in CLAUDE_ENV_SET]
-)
+
+
+def _env_guard(unset: tuple[str, ...]) -> str:
+    return " ".join(
+        ["env", *(f"-u {name}" for name in unset)]
+        + [f"{name}={value}" for name, value in CLAUDE_ENV_SET]
+    )
+
+
+CLAUDE_ENV_GUARD = _env_guard(CLAUDE_ENV_UNSET)
+# `claude-account.sh` sets the account's variables itself. Leaving them out keeps the typed line
+# under the terminal's 1024-byte limit.
+ADDED_ACCOUNT_ENV_GUARD = _env_guard(SESSION_ENV_UNSET)
 
 
 def _conversation_path(cwd: Path, cid: str) -> Path:
@@ -298,9 +306,11 @@ def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -
     """
     extra = shlex.join(_claude_args(kind, brief))
     env = "".join(f" {name}={shlex.quote(value)}" for name, value in _session_env(kind))
-    env += "".join(f" {shlex.quote(word)}" for word in account_words())
+    account = _account_in_use()
+    env += "".join(f" {shlex.quote(word)}" for word in _launch_words(account))
+    guard = CLAUDE_ENV_GUARD if account.is_default else ADDED_ACCOUNT_ENV_GUARD
     return (
-        f"{board_env()} {CLAUDE_ENV_GUARD}{env} {claude_cmd()}{_model_flag(model)}"
+        f"{board_env()} {guard}{env} {claude_cmd()}{_model_flag(model)}"
         f"{' ' + extra if extra else ''}"
     )
 
@@ -342,13 +352,21 @@ def account_words() -> list[str]:
 
     Raises `ActionError`.
     """
-    provider = accounts.PROVIDERS[agents.CLAUDE]
+    return _launch_words(_account_in_use())
+
+
+def _launch_words(account: accounts.Account) -> list[str]:
+    return accounts.PROVIDERS[agents.CLAUDE].launch_words(account.home)
+
+
+def _account_in_use() -> accounts.Account:
+    """Returns the Claude account in use, ready to start on. Raises `ActionError`."""
     try:
-        account = store.in_use(provider.id).account
+        account = store.in_use(agents.CLAUDE).account
         accounts.prepare(account)
     except (accounts.ProviderError, UnreadableState) as exc:
         raise ActionError(str(exc), 409) from exc
-    return provider.launch_words(account.home)
+    return account
 
 
 def board_env() -> str:
