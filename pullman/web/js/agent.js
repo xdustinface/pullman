@@ -1055,11 +1055,16 @@ function mountAgentView(host, opts) {
   el("agv-mode").addEventListener("change", ev => agentAct("mode", { value: ev.target.value }));
   agentEvents(opts.events || []);
   const box = el("agv-in");
-  if (caretFreeFor(host) && !agentPending(AGENT_VIEW.m).length) {
-    box.focus();
-    box.setSelectionRange(box.value.length, box.value.length);
-    AGENT_VIEW.caretAuto = true;
-  }
+  if (caretFreeFor(host) && focusComposer()) box.setSelectionRange(box.value.length, box.value.length);
+}
+
+/* Puts the caret in the composer, and says whether it went. Refused while a request waits,
+   so the request bar's single keys answer it. */
+function focusComposer() {
+  if (agentPending(AGENT_VIEW.m).length) return false;
+  el("agv-in").focus({ preventScroll: true });
+  AGENT_VIEW.caretAuto = true;
+  return true;
 }
 
 function closeAgentView() {
