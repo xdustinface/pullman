@@ -12,8 +12,8 @@ let ISSUE_ASK = null;
 const ISSUE_BUSY = new Set();
 // More cards at once would bury the Work column, and starting them this machine.
 const ISSUE_CARDS_MAX = 20;
-// A close is a lookup, the close and the comment, each with the server's 30 seconds.
-const ISSUE_WRITE_TIMEOUT_MS = 100000;
+// A close with a comment is two lookups and two writes, each with the server's 30 seconds.
+const ISSUE_WRITE_TIMEOUT_MS = 130000;
 
 const manyIssues = n => `${n} issue${n === 1 ? "" : "s"}`;
 
