@@ -542,13 +542,20 @@ refused(lambda: accounts.remove(store.default("claude")), "leaves it alone")
 print("ok")'
 
 probe "an account whose folder is gone can be signed in again, and still be removed" '
-gone = accounts.add("codex", signs_in_as("gone@example.org"))
-shutil.rmtree(gone.home)
-accounts.sign_in_again(gone, signs_in_as("gone@example.org"))
-same((accounts.check(gone).state, gone.home.stat().st_mode & 0o777), (accounts.OK, 0o700), "signed in again")
-shutil.rmtree(gone.home)
-accounts.remove(gone)
-same((gone.home.exists(), gone.id in [a.id for a in accounts.listed("codex")]), (False, False), "removed")
+def sign_in(provider, account):
+    # Claude makes its own folder for conversations when none is linked by now.
+    if provider.id == "claude":
+        (account.home / "projects").mkdir(exist_ok=True)
+    signs_in_as("gone@example.org")(provider, account)
+for provider in ("codex", "claude"):
+    gone = accounts.add(provider, sign_in)
+    shutil.rmtree(gone.home)
+    accounts.sign_in_again(gone, sign_in)
+    same((accounts.check(gone).state, gone.home.stat().st_mode & 0o777), (accounts.OK, 0o700), "signed in again")
+    same((gone.home / "projects").is_symlink(), provider == "claude", "shared conversations")
+    shutil.rmtree(gone.home)
+    accounts.remove(gone)
+    same((gone.home.exists(), gone.id in [a.id for a in accounts.listed(provider)]), (False, False), "removed")
 print("ok")'
 
 probe "an unreadable list is reported and never overwritten" '

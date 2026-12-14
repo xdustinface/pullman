@@ -186,6 +186,8 @@ def sign_in_again(account: Account, sign_in: Callable[[Provider, Account], None]
     if not account.is_default:
         # Codex refuses to sign in to a folder that is gone.
         private_dir(account.home)
+        # Before the sign-in, as in `add`.
+        prepare(account)
     sign_in(PROVIDERS[account.provider], account)
     signed = _signed_in(account)
     return store.note(account, signed.email, signed.identity, signed.plan)
