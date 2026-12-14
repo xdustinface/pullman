@@ -1492,6 +1492,11 @@ console.log("idle", /idle <span class="age/.test(el("b-ready").innerHTML), /clas
 showDeck("work");
 console.log("work", (el("work").innerHTML.match(/class="wc ask"/g) || []).length, el("panel-mq").hidden, el("panel-work").hidden);
 console.log("sum", el("mq-sum").textContent);
+for (const query of ["slow queries", "changelog into the docs"]) {
+  el("mqq").value = query; renderMergeQueue();
+  console.log("search", query, /work card under Needs you/.test(el("b-ready").innerHTML), /asking GitHub/.test(el("b-ready").innerHTML));
+}
+el("mqq").value = ""; renderMergeQueue();
 WORK_CARDS = api.work_cards;
 keepWorkView({ by: "time" });
 const row = id => el("work").innerHTML.split('<div class="wc ').find(r => r.includes(`data-id="${id}"`)) || "";
@@ -1543,6 +1548,8 @@ JS
 	expect "idle true false" "a session at rest with nothing asked keeps its column with a quiet idle chip, not the waiting tint"
 	expect "work 2 true false" "a work card waiting on the reader is marked in Work too, which shows in the merge queue's place"
 	expect "sum 4 need you, 4 stopped and 0 ready to merge" "the queue's summary counts them"
+	expect "search slow queries true false" "a search that finds only a work card waiting on the reader points at Needs you"
+	expect "search changelog into the docs false true" "and one that finds a card only the Work tab draws asks GitHub"
 	expect "stages Planning, waits for you|Building|Merged|none" "a work card names its stage, and one never started has none"
 	expect "folded none true" "its finished pull requests are one line of counts"
 	expect "unfolded 366,362,355 true" "which opens into a line each, linking to GitHub"

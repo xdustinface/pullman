@@ -698,8 +698,8 @@ function renderQueueColumns() {
   // Nothing on the board matched in any column, so GitHub is asked. Checked against
   // the score map, or a pull request in Stale would still send the reader to GitHub.
   const query = ((el("mqq") || {}).value || "").trim();
-  // A matching work card counts as the board answering.
-  const workMatched = (todoScores(query) || new Map()).size > 0;
+  // A matching work card under Needs you counts as the board answering.
+  const workMatched = needs.some(i => i.todo);
   if (scores && scores.size === 0 && query && !workMatched) {
     ghSearchFor(query);
     readyHtml += ghResultsHTML(query);
@@ -710,7 +710,7 @@ function renderQueueColumns() {
   if (scores) {
     if (empty && !(scores.size === 0 && query && !workMatched)) {
       readyHtml += workMatched
-        ? `<div class="note">No open pull request matches that — the match is a work card, below.</div>`
+        ? `<div class="note">No open pull request matches that. The match is a work card under Needs you.</div>`
         : `<div class="note">No open pull request here matches that.</div>`;
     }
   } else {
