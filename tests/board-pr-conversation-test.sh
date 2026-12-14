@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Guard the PR view's Conversation tab: one GraphQL read becomes a timeline with each
-# review thread under its review, a ticked task rewrites its text on GitHub, the routes
+# Guard the PR view's Conversation tab: two GraphQL reads become a timeline with each
+# review thread under its review, the description comes ahead of it, a ticked task rewrites its text on GitHub, the routes
 # answer or say why not, and the page draws every kind of entry and counts the comments.
 set -uo pipefail
 # shellcheck source=lib.sh
@@ -10,6 +10,8 @@ section "what is read from GitHub"
 
 out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
 import json
+import threading
+from pullman.providers import CommandFailed
 from pullman.providers import github as gh
 
 def who(login, bot=False):
@@ -80,12 +82,20 @@ PULL = {
 }
 
 calls = []
-FAIL = False
+# What each query fails with, by the connection it reads, one per try.
+FAIL = {}
+def part(argv):
+    query = next(a for a in argv if a.startswith("query="))
+    return next((name for name in ("reviewThreads", "timelineItems") if name in query), "opening")
 def fake(argv, timeout=None):
     calls.append(argv)
-    if FAIL:
-        raise RuntimeError("gh is down")
-    return json.dumps({"data": {"repository": {"pullRequest": PULL}}})
+    name = part(argv)
+    if FAIL.get(name):
+        raise FAIL[name].pop(0)
+    # Only what the query asks for, so a field read by neither is missed.
+    pull = PULL and {k: v for k, v in PULL.items() if k == name or (
+        name != "reviewThreads" and k not in ("reviewThreads", "timelineItems"))}
+    return json.dumps({"data": {"repository": {"pullRequest": pull}}})
 gh.run = fake
 
 class Cfg:
@@ -121,12 +131,40 @@ g._conversations["7"] = ("h2", 0.0, c)
 g.conversation("7", "h2")
 print("aged", len(calls))
 
-FAIL = True
+def failing(name, *errors):
+    FAIL[name] = list(errors)
+    g = gh.GitHubPRProvider(Cfg())
+    calls.clear()
+    got = g.conversation("7", "h1")
+    left = len(FAIL.pop(name))
+    return got == c, len(g._conversations), sum(part(a) == name for a in calls), left
+CUT = CommandFailed("gh api graphql: gh: HTTP 502")
+SLOW = CommandFailed("gh api graphql: gh: Something went wrong while executing your query. This may be the result of a timeout, or it could be a GitHub bug.")
+for name in ("reviewThreads", "timelineItems"):
+    print("failed", name, *failing(name, RuntimeError("gh is down")))
+    print("refused", name, *failing(name, CommandFailed("gh api graphql: gh: Bad credentials (HTTP 401)")))
+    print("cut", name, *failing(name, CUT))
+    print("slow", name, *failing(name, SLOW))
+    print("cut twice", name, *failing(name, CUT, CUT))
+
+# Each read waits for the other, so one after the other would break the barrier.
+both = threading.Barrier(2, timeout=5)
+def together(argv, timeout=None):
+    both.wait()
+    return fake(argv)
+gh.run = together
+print("parallel", gh.GitHubPRProvider(Cfg()).conversation("7", "h1") == c)
+gh.run = fake
+
 g = gh.GitHubPRProvider(Cfg())
-print("failed", g.conversation("7", "h1"), len(g._conversations))
-FAIL = False
+calls.clear()
+early = g.opening("7")
+print("opening", [part(a) for a in calls], len(g._conversations), "timeline" in early,
+      all(early[k] == c[k] for k in ("author", "bot", "created", "description", "reviewers")))
+FAIL["opening"] = [RuntimeError("gh is down")]
+print("no opening", g.opening("7"))
 PULL = None
-print("missing", g.conversation("8", ""), len(g._conversations))
+print("missing", g.conversation("8", ""), g.opening("8"), len(g._conversations))
 PYSRC
 )
 echo "$out" | contains -x "asked \['gh', 'api', 'graphql'\] \['owner=o', 'name=r', 'number=7'\]" \
@@ -158,15 +196,29 @@ echo "$out" | contains -x "outdated 9 True 3" \
 echo "$out" | contains -x "reviewers \[('alice', False, 'APPROVED'), ('bot', True, 'COMMENTED'), ('bob', False, 'REQUESTED'), ('dana', False, 'APPROVED'), ('core', False, 'REQUESTED')\]" \
     && pass "a reviewer's approval outlasts a later comment, even one older than the reviews read, a new request wins, and the author is no reviewer" \
     || fail "reviewers: $out"
-echo "$out" | contains -x "cached 1" \
+echo "$out" | contains -x "cached 2" \
     && pass "the same head read again soon comes from the cache" || fail "cache: $out"
-echo "$out" | contains -x "moved 2" \
+echo "$out" | contains -x "moved 4" \
     && pass "a moved head reads again at once" || fail "moved: $out"
-echo "$out" | contains -x "aged 3" \
+echo "$out" | contains -x "aged 6" \
     && pass "an old read is read again on the same head, since comments come without a push" || fail "aged: $out"
-echo "$out" | contains -x "failed None 0" \
-    && pass "a failed read answers nothing and caches nothing" || fail "failure: $out"
-echo "$out" | contains -x "missing None 0" \
+for name in reviewThreads timelineItems; do
+    echo "$out" | contains -x "failed $name False 0 1 0" \
+        && pass "a failed read of $name answers nothing and caches nothing" || fail "failure: $out"
+    echo "$out" | contains -x "refused $name False 0 1 0" \
+        && pass "and one GitHub refused is not asked again" || fail "refused: $out"
+    echo "$out" | contains -x "cut $name True 1 2 0" && echo "$out" | contains -x "slow $name True 1 2 0" \
+        && pass "one GitHub cut off is asked again, and then answers in full" || fail "cut: $out"
+    echo "$out" | contains -x "cut twice $name False 0 2 0" \
+        && pass "but only once" || fail "cut twice: $out"
+done
+echo "$out" | contains -x "parallel True" \
+    && pass "the threads and the rest are read at the same time" || fail "parallel: $out"
+echo "$out" | contains -xF "opening ['opening'] 0 False True" \
+    && pass "the opening is the description and reviewers alone, the same as in the whole read, and is not cached" || fail "opening: $out"
+echo "$out" | contains -x "no opening None" \
+    && pass "a failed read of the opening answers nothing" || fail "no opening: $out"
+echo "$out" | contains -x "missing None None 0" \
     && pass "a pull request GitHub does not know answers nothing" || fail "missing: $out"
 
 section "ticking a task"
@@ -276,15 +328,18 @@ class Gh:
     def conversation(self, number, head):
         self.asked.append((number, head))
         return self.conv
+    def opening(self, number):
+        self.asked.append(number)
+        return self.conv
 
-def ask(gh, query):
+def ask(gh, query, route=server.BoardHandler._pr_conversation):
     got = []
     board = types.SimpleNamespace(github=gh, pull=lambda n: {"head_sha": "h" + n} if n == "5" else None)
     h = types.SimpleNamespace(server=types.SimpleNamespace(board=board))
     h._json = lambda status, body: got.append((int(status), body))
     h._error = lambda status, msg: got.append((int(status), msg))
     try:
-        server.BoardHandler._pr_conversation(h, query)
+        route(h, query)
     except ActionError as exc:
         return ("refused", str(exc))
     return got[0]
@@ -295,6 +350,10 @@ print("unknown", ask(gh, {"number": ["6"]})[0], gh.asked[-1])
 print("bad", ask(gh, {"number": ["5;rm"]}), len(gh.asked))
 print("nogh", ask(None, {"number": ["5"]})[0])
 print("down", ask(Gh(None), {"number": ["5"]}))
+opening = server.BoardHandler._pr_opening
+gh = Gh({"author": "dev"})
+print("opening", ask(gh, {"number": ["5"]}, opening), ask(gh, {"number": ["5;rm"]}, opening)[0], gh.asked,
+      ask(Gh(None), {"number": ["5"]}, opening)[0], ask(None, {"number": ["5"]}, opening)[0])
 
 class Tasks:
     def __init__(self, answer):
@@ -334,6 +393,8 @@ echo "$out" | contains -x "nogh 409" \
     && pass "a board reading no repository says so" || fail "no provider: $out"
 echo "$out" | contains -xF "down (502, 'GitHub did not answer')" \
     && pass "GitHub not answering is an error the page shows" || fail "down: $out"
+echo "$out" | contains -xF "opening (200, {'ok': True, 'author': 'dev'}) refused ['5'] 502 502" \
+    && pass "the opening has its own route, with the same checks" || fail "opening: $out"
 
 echo "$out" | contains -xF "task ok (200, {'ok': True, 'text': {'id': 'N1'}}) [('5', 'N1', 0, True, 'd')]" \
     && pass "a tick is passed on and answers with the text as rewritten" || fail "task: $out"
@@ -347,6 +408,10 @@ echo "$out" | contains -xF "task nogh 409" \
     && pass "a board reading no repository ticks nothing" || fail "task nogh: $out"
 
 section "the page"
+
+grep -qE '^\.pvtlnote \{ position: relative; background: var\(--bg\);' "$PAGE_SRC" \
+    && pass "the note on a timeline being read covers the rail behind it" \
+    || fail "the rail runs through the note on a timeline being read"
 
 expect() {
     if printf '%s\n' "$OUT" | contains -xF "$1"; then pass "$2"; else fail "$2 (wanted '$1' in: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
@@ -462,6 +527,7 @@ let answer = conv("", "d0"), gate = null, reads = 0, posts = [], reply, toasts =
 toast = said => { toasts.push(said); };
 fetchWithin = async (url, init) => {
   if (url === "/api/pr/task") { posts.push(JSON.parse(init.body)); return reply(); }
+  if (url.startsWith("/api/pr-opening")) return { ok: false };
   reads++;
   const read = answer;
   await gate;
@@ -573,6 +639,92 @@ JS
     expect "asks again closed then 1 x _ d3 read" "where the one that follows is still read"
     expect "refused _ _ the text changed 1" "a refused tick goes back, says why and reads again"
     expect "closed 0 d5 0" "a tick that lands after the view closed is kept and draws nothing"
+
+    # Each request is answered by hand, so every order of the two reads can be drawn.
+    draw_opening() {
+        page_js - 2>&1 <<'JS'
+let asked = [];
+fetchWithin = url => new Promise(land => asked.push({ kind: url.match(/pr-(\w+)\?|pr\/(task)/).slice(1).find(Boolean), land }));
+renderPRTabs = renderPRFiles = () => {};
+toast = () => {};
+const turn = () => new Promise(r => setTimeout(r, 0));
+const answer = async (kind, body, ok = true) => {
+  const i = asked.findIndex(a => a.kind === kind);
+  asked.splice(i, 1)[0].land({ ok, status: ok ? 200 : 502, json: async () => body });
+  await turn();
+};
+const opening = { author: "dev", bot: false, created: 1, reviewers: [{ author: "ann", state: "APPROVED" }],
+  description: { id: "PR1", html: "early", digest: "d0" } };
+const whole = { ...opening, description: { id: "PR1", html: "whole", digest: "d0" },
+  timeline: [{ kind: "comment", id: "C1", author: "bob", at: 1, html: "said" }] };
+const plain = id => el(id).innerHTML.replace(/<[^>]+>/g, "").trim();
+const drawn = () => [plain("pv-desc-body"), /ann/.test(el("pv-reviewers").innerHTML) ? "ann" : plain("pv-reviewers"),
+  /said/.test(el("pv-timeline").innerHTML) ? "timeline" : plain("pv-timeline")].join(" | ");
+const open = () => {
+  asked = [];
+  PR_CONV.clear();
+  PRVIEW = "412"; PR_TAB = "conversation"; el("pv-conv").dataset.conv = "412";
+  refreshConversation("412", null);
+  drawConversation("412");
+};
+(async () => {
+  open();
+  console.log("asked", asked.map(a => a.kind).join(" "));
+  await answer("opening", opening);
+  console.log("early", drawn(), PR_CONV.get("412").data);
+  await answer("conversation", whole);
+  console.log("then", drawn());
+  refreshConversation("412", null, true);
+  console.log("again", asked.map(a => a.kind).join(" "));
+
+  open();
+  await answer("conversation", whole);
+  await answer("opening", opening);
+  console.log("late", drawn());
+
+  open();
+  await answer("opening", {}, false);
+  console.log("no opening", drawn());
+  await answer("conversation", whole);
+  console.log("no opening then", drawn());
+
+  open();
+  await answer("opening", opening);
+  await answer("conversation", { error: "GitHub did not answer" }, false);
+  console.log("cut off", drawn());
+  refreshConversation("412", null, true);
+  console.log("cut off then", asked.map(a => a.kind).join(" "), drawn());
+
+  open();
+  PRVIEW = "9"; el("pv-conv").dataset.conv = "9"; el("pv-desc-body").innerHTML = "other";
+  await answer("opening", opening);
+  console.log("left", plain("pv-desc-body"));
+
+  // A task ticked before the timeline is there.
+  open();
+  await answer("opening", opening);
+  const text = { dataset: { body: "PR1" }, querySelectorAll: () => [] };
+  setTask({ dataset: { ghtask: "0" }, checked: true, closest: () => text });
+  await answer("task", { text: { id: "PR1", html: "ticked", digest: "d1" } });
+  console.log("ticked", drawn());
+  await answer("conversation", whole);
+  console.log("overtaken", drawn(), asked.map(a => a.kind).join(" "));
+})();
+JS
+    }
+    OUT=$(draw_opening)
+    expect "asked opening conversation" "a first read asks for the opening beside the whole conversation"
+    expect "early early | ann | Reading the reviews and timeline… null" "the description and reviewers show while the timeline is read"
+    expect "then whole | ann | timeline" "and the whole read replaces them"
+    expect "again conversation" "a later read asks for no opening"
+    expect "late whole | ann | timeline" "an opening that lands after the whole read is dropped"
+    expect "no opening Reading the description… | Reading… | Reading the reviews and timeline…" "an opening that cannot be read says nothing"
+    expect "no opening then whole | ann | timeline" "and the whole read draws as ever"
+    expect "cut off early | ann | The reviews and timeline could not be read: GitHub did not answer." "a timeline that cannot be read leaves the description"
+    expect "cut off then conversation early | ann | The reviews and timeline could not be read: GitHub did not answer." "also over the next try"
+    expect "left other" "an opening that lands after another pull request was opened draws nothing there"
+    expect "ticked ticked | ann | Reading the reviews and timeline…" "a task of the description can be ticked before the timeline is there"
+    expect "overtaken ticked | ann | Reading the reviews and timeline… conversation" "and a read that began before the tick does not undo it"
 fi
 
 finish

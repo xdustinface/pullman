@@ -998,11 +998,13 @@ function diffBlocks(pr) {
 
 // Each pull request's conversation as last read: the head it was read at, when,
 // and the answer or why it failed. Read again when the head moves, and at most
-// once a minute while the Conversation tab is open.
+// once a minute while the Conversation tab is open. `opening` is the description and
+// reviewers alone, drawn until the first whole answer lands in `data`.
 const PR_CONV = new Map();
 const PR_CONV_EVERY_MS = 60000;
-// Longer than the 30 seconds the server gives `gh`, so its own error arrives first.
-const PR_CONV_TIMEOUT_MS = 40000;
+// Longer than the server takes to be cut off by GitHub after 10 seconds and to give `gh` 30 more,
+// so its own error arrives first.
+const PR_CONV_TIMEOUT_MS = 50000;
 // Resolved threads the reader unfolded, by thread id.
 const PR_CONV_OPEN = new Set();
 
@@ -1072,6 +1074,28 @@ function convCount(conv) {
   return n;
 }
 
+function keepAvatars(answer) {
+  for (const [who, url] of Object.entries((answer && answer.avatars) || {})) PR_AVATARS.set(who, url);
+}
+
+/* Reads the description and reviewers for `entry`, whose whole read can take many seconds.
+   A failure stays silent, since the whole read reports its own. */
+async function readOpening(number, entry) {
+  let opening;
+  try {
+    const res = await fetchWithin(`/api/pr-opening?number=${encodeURIComponent(number)}`,
+      { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
+    if (!res.ok) return;
+    opening = await res.json();
+  } catch {
+    return;
+  }
+  if (PR_CONV.get(number) !== entry || entry.data) return;
+  entry.opening = opening;
+  keepAvatars(opening);
+  if (String(PRVIEW) === number) drawConversation(number);
+}
+
 /* Reads the conversation when the head moved, when a write asks with `force`, or when a
    tab showing it is open and the last read is a minute old. Never on every render. */
 async function refreshConversation(number, pr, force = false) {
@@ -1084,8 +1108,9 @@ async function refreshConversation(number, pr, force = false) {
   }
   const old = held && ["conversation", "files"].includes(PR_TAB) && Date.now() - held.at >= PR_CONV_EVERY_MS;
   if (held && held.head === head && !old && !force) return;
-  const entry = { head, at: Date.now(), busy: true, data: held ? held.data : null, error: null };
+  const entry = { head, at: Date.now(), busy: true, data: held ? held.data : null, opening: held ? held.opening : null, error: null };
   PR_CONV.set(number, entry);
+  if (!FIXTURE && !entry.data && !entry.opening) readOpening(number, entry);
   try {
     if (FIXTURE) {
       entry.data = ((FIXTURE_STATE && FIXTURE_STATE.pr_conversation) || {})[number]
@@ -1103,7 +1128,7 @@ async function refreshConversation(number, pr, force = false) {
   }
   entry.busy = false;
   entry.at = Date.now();
-  for (const [who, url] of Object.entries((entry.data && entry.data.avatars) || {})) PR_AVATARS.set(who, url);
+  keepAvatars(entry.data);
   if (String(PRVIEW) === number) {
     // A redraw drops the focus and any selected text, so one that changes nothing is skipped.
     const same = held && held.data && !held.error && !entry.error && convKey(held.data) === convKey(entry.data);
@@ -1170,7 +1195,10 @@ async function setTask(box) {
   const text = box.closest("[data-body]");
   const id = text.dataset.body;
   const number = String(PRVIEW);
-  const held = () => convTexts((PR_CONV.get(number) || {}).data || {}).find(t => t.id === id);
+  const held = () => {
+    const { data, opening } = PR_CONV.get(number) || {};
+    return convTexts(data || opening || {}).find(t => t.id === id);
+  };
   const drawn = held();
   if (FIXTURE || !drawn) return;
   const task = { index: Number(box.dataset.ghtask), checked: box.checked };
@@ -1282,16 +1310,17 @@ function drawConversation(number) {
   const caret = heldCaret();
   const entry = PR_CONV.get(number);
   const conv = entry && entry.data;
-  const author = (conv && conv.author) || (pr && pr.author) || "";
-  const created = conv && conv.created != null ? conv.created : pr && pr.created_ts;
+  const opening = conv || (entry && entry.opening);
+  const author = (opening && opening.author) || (pr && pr.author) || "";
+  const created = opening && opening.created != null ? opening.created : pr && pr.created_ts;
   const av = el("pv-desc-av");
-  av.innerHTML = pvFace(author, !!(conv && conv.bot));
+  av.innerHTML = pvFace(author, !!(opening && opening.bot));
   av.title = author;
-  av.classList.toggle("bot", !!(conv && conv.bot));
+  av.classList.toggle("bot", !!(opening && opening.bot));
   el("pv-desc-h").innerHTML = author
-    ? `${pvWho({ author, bot: conv && conv.bot })} opened this pull request ${pvAgo(created)}<span class="sp"></span><span class="chip">Author</span>`
+    ? `${pvWho({ author, bot: opening && opening.bot })} opened this pull request ${pvAgo(created)}<span class="sp"></span><span class="chip">Author</span>`
     : "<b>Description</b>";
-  const description = conv && conv.description;
+  const description = opening && opening.description;
   writeTexts(el("pv-desc-body"), description && pvSaid(description) ? pvBody(description)
     : `<div class="empty">${description ? "This pull request has no description."
       // The page is read from disk, so it can be newer than the board process behind it.
@@ -1300,12 +1329,12 @@ function drawConversation(number) {
   const note = entry && entry.error ? `<div class="pvtlnote">${esc(entry.error)}</div>`
     : !conv ? `<div class="pvtlnote">Reading the reviews and timeline…</div>` : "";
   writeTexts(host, note + (conv ? (conv.timeline || []).map(e => pvTimelineItem(e, pr)).join("") : ""));
-  const reviewers = (conv && conv.reviewers) || [];
+  const reviewers = (opening && opening.reviewers) || [];
   el("pv-reviewers").innerHTML = reviewers.map(r => {
     const [tone, glyph, title] = PV_STANDING[r.state] || PV_STANDING.COMMENTED;
     return `<div class="pvsr">${pvAvatar(r.author, r.bot, "xs")}<span class="nm">${esc(r.author)}</span>${pvBot(r.bot)}`
       + `<span class="sp"></span><span class="t-${tone}" title="${title}">${pvIcon(PV_GLYPH[glyph])}</span></div>`;
-  }).join("") || `<div class="t-mut">${conv ? "No reviews yet." : "Reading…"}</div>`;
+  }).join("") || `<div class="t-mut">${opening ? "No reviews yet." : "Reading…"}</div>`;
   putCaret(caret);
 }
 

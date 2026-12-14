@@ -76,7 +76,7 @@ def reads(argv, timeout=None, stdin=None):
     if stdin is None and any("timelineItems" in a for a in argv):
         g.comment("9", "meanwhile")
         return json.dumps({"data": {"repository": {"pullRequest": PULL}}})
-    return "{}"
+    return json.dumps({"data": {"repository": {"pullRequest": {}}}})
 gh.run = reads
 print("raced", g.conversation("9", "h")["timeline"], "9" in g._conversations)
 PYSRC

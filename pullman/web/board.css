@@ -2111,7 +2111,8 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvev.commit + .pvev.commit { margin-top: -8px; }
 .pvev-subj { color: var(--ink2); font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pvev .ckglyph { width: 14px; height: 14px; flex: none; }
-.pvtlnote { margin: 0 0 18px; padding: 10px 14px; border: 1px dashed var(--line2); border-radius: 8px; color: var(--mut); font-size: 13px; }
+/* Positioned and opaque, so the rail stops at its edge. */
+.pvtlnote { position: relative; background: var(--bg); margin: 0 0 18px; padding: 10px 14px; border: 1px dashed var(--line2); border-radius: 8px; color: var(--mut); font-size: 13px; }
 /* A review thread: its file, the lines it sits on, then its comments. */
 .pvthread { background: var(--surf); border: 1px solid var(--line2); border-radius: 8px; overflow: clip; font: 13.5px/1.5 var(--ui); }
 .pvth-path { display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--surf2); border-bottom: 1px solid var(--line); color: var(--mut); }

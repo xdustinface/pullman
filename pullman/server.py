@@ -1118,6 +1118,16 @@ class BoardHandler(BaseHTTPRequestHandler):
         detail = provider.detail(number) if provider is not None else None
         self._json(HTTPStatus.OK, detail or {"issues": []})
 
+    def _pr_opening(self, query: dict) -> None:
+        """Returns a pull request's description and reviewers, without its timeline."""
+        number = pr_number((query.get("number") or [""])[0])
+        provider = self.server.board.github
+        found = provider.opening(number) if provider is not None else None
+        if found is None:
+            self._error(HTTPStatus.BAD_GATEWAY, "GitHub did not answer")
+            return
+        self._json(HTTPStatus.OK, {"ok": True, **found})
+
     def _pr_conversation(self, query: dict) -> None:
         """Returns a pull request's description, reviewers and timeline, read from GitHub."""
         number = pr_number((query.get("number") or [""])[0])
@@ -1741,6 +1751,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/backlog": _backlog,
         "/api/pr-detail": _pr_detail,
         "/api/pr-commits": _pr_commits,
+        "/api/pr-opening": _pr_opening,
         "/api/pr-conversation": _pr_conversation,
         "/api/pr-files": _pr_files,
         "/api/devices": _devices,

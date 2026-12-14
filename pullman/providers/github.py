@@ -173,18 +173,31 @@ _REVIEWER = (
 )
 # What `written` reads of a description, comment or review.
 _WRITTEN = "id body bodyHTML viewerCanUpdate"
-# One pull request's reviews, review threads and timeline, for the Conversation tab.
-# Each reads its newest end, so a long pull request drops its oldest items.
-CONVERSATION_QUERY = f"""
+
+
+def _pull_query(fields: str) -> str:
+    return f"""
 query($owner: String!, $name: String!, $number: Int!) {{
   repository(owner: $owner, name: $name) {{
-    pullRequest(number: $number) {{
+    pullRequest(number: $number) {{ {fields} }}
+  }}
+}}
+"""
+
+
+_OPENING = f"""
       {_WRITTEN}
       author {_ACTOR}
       createdAt
       reviewRequests(first: 20) {{ nodes {{ requestedReviewer {_REVIEWER} }} }}
       reviews(last: 100) {{ nodes {{ author {_ACTOR} state }} }}
       latestOpinionatedReviews(first: 100) {{ nodes {{ author {_ACTOR} state }} }}
+"""
+# A pull request's description and reviewers, which GitHub answers long before the rest.
+OPENING_QUERY = _pull_query(_OPENING)
+# The Conversation tab's whole content takes two queries, since GitHub cuts one off after about
+# 10 seconds. Each reads its newest end, so a long pull request drops its oldest items.
+THREADS_QUERY = _pull_query(f"""
       reviewThreads(last: 100) {{
         nodes {{
           id isResolved isOutdated path line originalLine diffSide
@@ -196,6 +209,8 @@ query($owner: String!, $name: String!, $number: Int!) {{
           }}
         }}
       }}
+""")
+TIMELINE_QUERY = _pull_query(f"""{_OPENING}
       timelineItems(last: 200, itemTypes: [PULL_REQUEST_COMMIT, ISSUE_COMMENT,
           PULL_REQUEST_REVIEW, REVIEW_REQUESTED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT,
           MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT, READY_FOR_REVIEW_EVENT,
@@ -224,10 +239,9 @@ query($owner: String!, $name: String!, $number: Int!) {{
           ... on ConvertToDraftEvent {{ actor {_ACTOR} createdAt }}
         }}
       }}
-    }}
-  }}
-}}
-"""
+""")
+# How `gh` reports a query GitHub cut off.
+CUT_OFF = re.compile(r"HTTP 50[234]|may be the result of a timeout")
 # One description, comment or review by node id, with the pull request it belongs to.
 WRITTEN_QUERY = f"""
 query($id: ID!) {{
@@ -802,6 +816,33 @@ class GitHubPRProvider:
         self._details[number] = out
         return out
 
+    def _pull(self, query: str, number: str) -> dict:
+        """Returns the fields of one pull request that `query` reads.
+
+        Asks again once when GitHub cut the query off. It keeps the comments it had rendered
+        by then, so the second try is faster.
+        """
+        owner, _, name = self.cfg.repo.partition("/")
+        argv = ["gh", "api", "graphql", "-f", f"query={query}"]
+        argv += ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
+        try:
+            raw = run(argv, timeout=30)
+        except CommandFailed as exc:
+            if not CUT_OFF.search(str(exc)):
+                raise
+            raw = run(argv, timeout=30)
+        return json.loads(raw)["data"]["repository"]["pullRequest"]
+
+    def opening(self, number: str) -> dict | None:
+        """Returns one pull request's description and reviewers, or None on failure.
+
+        Never cached. The page draws it while `conversation` is still reading.
+        """
+        try:
+            return to_opening(self._pull(OPENING_QUERY, number), self._page(number))
+        except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError):
+            return None
+
     def conversation(self, number: str, head: str = "") -> dict | None:
         """Returns one pull request's description, reviewers and timeline, or None on failure.
 
@@ -812,12 +853,13 @@ class GitHubPRProvider:
         hit = self._conversations.get(number)
         if hit is not None and hit[0] == head and now - hit[1] < CONVERSATION_TTL_SECONDS:
             return hit[2]
-        owner, _, name = self.cfg.repo.partition("/")
-        argv = ["gh", "api", "graphql", "-f", f"query={CONVERSATION_QUERY}"]
-        argv += ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
+        queries = (TIMELINE_QUERY, THREADS_QUERY)
         try:
-            pull = json.loads(run(argv, timeout=30))["data"]["repository"]["pullRequest"]
-            out = to_conversation(pull, self._page(number))
+            with ThreadPoolExecutor(
+                max_workers=len(queries), thread_name_prefix="board-conversation"
+            ) as pool:
+                rest, threads = pool.map(lambda query: self._pull(query, number), queries)
+            out = to_conversation({**rest, **threads}, self._page(number))
         except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError):
             return None
         # A read that began before a write may not hold it.
@@ -1305,12 +1347,23 @@ def reviewers(pull: dict, author: str) -> list[dict]:
     return list(out.values())
 
 
+def to_opening(pull: dict, page: str) -> dict:
+    """Returns who opened the pull request at `page`, its description and its reviewers."""
+    author = _who(pull["author"])
+    return {
+        **author,
+        "created": parse_ts(pull.get("createdAt")),
+        "description": written(pull, page),
+        "avatars": avatars(pull),
+        "reviewers": reviewers(pull, author["author"]),
+    }
+
+
 def to_conversation(pull: dict, page: str) -> dict:
     """Returns the GraphQL answer for the pull request at `page` as the Conversation tab draws it.
 
     The timeline runs oldest first, with each review thread under the review that opened it.
     """
-    author = _who(pull["author"])
     timeline = [e for n in _nodes(pull.get("timelineItems")) if (e := timeline_entry(n, page))]
     # A merge closes the pull request too, often a second later, and GitHub shows only the merge.
     merged = next((e["at"] for e in timeline if e["kind"] == "merged"), None)
@@ -1319,14 +1372,7 @@ def to_conversation(pull: dict, page: str) -> dict:
     for node in _nodes(pull.get("reviewThreads")):
         if thread := review_thread(node, page):
             place_thread(timeline, thread)
-    return {
-        **author,
-        "created": parse_ts(pull.get("createdAt")),
-        "description": written(pull, page),
-        "avatars": avatars(pull),
-        "reviewers": reviewers(pull, author["author"]),
-        "timeline": timeline,
-    }
+    return {**to_opening(pull, page), "timeline": timeline}
 
 
 def check_name(check: dict) -> str:
