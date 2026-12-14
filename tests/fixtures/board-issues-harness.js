@@ -103,6 +103,7 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   check("Enter on a focused control is left to it", !press("Enter", account) && ISSUE_OPEN === null, ISSUE_OPEN);
   pick("type", "feat");
   check("Enter leaves a row the filters hide", !press("Enter") && ISSUE_OPEN === null, ISSUE_OPEN);
+  check("and so does x", !press("x") && !ISSUE_PICKED.size, ISSUE_PICKED.size);
   click("issue-drop", "type", { value: "feat" });
 
   // Ticking, and what can be done with the ticked.

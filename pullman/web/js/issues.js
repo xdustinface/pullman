@@ -605,10 +605,11 @@ function issueKey(ev) {
   if (ev.key === "j" || ev.key === "k") { if (ISSUES_ON) stepIssue(ev.key === "j" ? 1 : -1); return ISSUES_ON; }
   if (front) return false;
   if (ev.key === "/") { if (!ISSUE_PICKED.size) el("iq").focus(); return true; }
-  if (ev.key === "x" && ISSUE_AT) { pickIssue(Number(ISSUE_AT), false); return true; }
+  // A filter or a fold may have hidden the row.
+  const atShown = issuesShown().some(i => String(i.number) === String(ISSUE_AT));
+  if (ev.key === "x" && atShown) { pickIssue(Number(ISSUE_AT), false); return true; }
   if (ev.key === "Escape" && ISSUE_PICKED.size) { ISSUE_PICKED.clear(); renderIssues(); return true; }
-  // A focused control answers Enter itself, and a filter or a fold may have hidden the row.
-  if (ev.key === "Enter" && !(ev.target.closest && ev.target.closest("a, button, [tabindex]"))
-      && issuesShown().some(i => String(i.number) === String(ISSUE_AT))) { openIssue(ISSUE_AT); return true; }
+  // A focused control answers Enter itself.
+  if (ev.key === "Enter" && atShown && !(ev.target.closest && ev.target.closest("a, button, [tabindex]"))) { openIssue(ISSUE_AT); return true; }
   return false;
 }
