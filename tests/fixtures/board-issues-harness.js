@@ -186,6 +186,14 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   check("an issue that leaves the list meanwhile keeps its title", posts.length === 2 && posts[1][1].title === title
     && posts[1][1].prompt.includes(title), JSON.stringify(posts));
   ISSUES.rows = ROWS.map(issueRow);
+  posts.length = 0;
+  answer = (url, sent) => ({ ok: true, added: `c${sent.issues}` });
+  renderIssues(); tick(11); tick(14); click("issue-act", "work");
+  ISSUES.rows = ISSUES.rows.filter(i => i.number !== 14);
+  form.pick = "each"; sendIssueAsk(); await drain();
+  check("so does one that leaves while the dialog is open", posts.length === 2 && posts[1][1].title === title
+    && posts[1][1].prompt.includes(title) && !ISSUE_BUSY.size, JSON.stringify(posts));
+  ISSUES.rows = ROWS.map(issueRow);
   ISSUES.rows = ISSUES.rows.concat(Array.from({ length: 21 }, (_, i) => issueRow(row(100 + i, "fix: many"))));
   askWorkIssues(Array.from({ length: 21 }, (_, i) => 100 + i), false);
   check("too many for one card each can only share one", /value="each" disabled/.test(formHTML()), formHTML().slice(-900));

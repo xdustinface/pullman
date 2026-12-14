@@ -6,7 +6,8 @@
 // The ticked issues, by number, and the box ticked last, where a Shift-click starts from.
 const ISSUE_PICKED = new Set();
 let ISSUE_PICKED_LAST = null;
-// What the dialog asks about, as `{kind, numbers, start}`, or null while it is shut.
+// What the dialog asks about, as `{kind, numbers, start, titles}`, or null while it is shut.
+// `titles` are from when it opened, since an issue can leave the list meanwhile.
 let ISSUE_ASK = null;
 // The issues with a change on its way, by number. A second press would send it twice.
 const ISSUE_BUSY = new Set();
@@ -105,9 +106,11 @@ function askCloseIssues(numbers) {
     ${issueAskActs(`This closes ${one ? "it" : "them"} on GitHub. You can reopen ${one ? "it" : "them"} later.`, `Close ${manyIssues(numbers.length)}`, "stop")}`);
 }
 
+const issueFullTitle = n => (issueByNumber(n) || issueData()).title;
+
 /* The prompt of a card for `numbers`. `Closes` is what links the pull request to its issue. */
-function issuePrompt(numbers) {
-  const title = n => (issueByNumber(n) || issueData()).title.replace(/\s+/g, " ");
+function issuePrompt(numbers, titleOf = issueFullTitle) {
+  const title = n => titleOf(n).replace(/\s+/g, " ");
   if (numbers.length === 1) {
     return `Work on issue #${numbers[0]}: ${title(numbers[0])}\n\nRead it with its comments first (\`gh issue view ${numbers[0]} --comments\`). `
       + `The pull request that resolves it says \`Closes #${numbers[0]}\`.`;
@@ -133,7 +136,8 @@ function askWorkIssues(numbers, start) {
   const out = numbers.length - free.length, tooMany = free.length > ISSUE_CARDS_MAX;
   // Issues from different areas rarely belong in one pull request.
   const each = !tooMany && new Set(free.map(n => issueByNumber(n).areas[0] || "")).size > 1;
-  openIssueAsk({ kind: "work", numbers: free, start }, `<div class="composehead">${start ? "Start work on" : "Add to Work:"} ${manyIssues(free.length)}</div>
+  const titles = new Map(free.map(n => [n, issueFullTitle(n)]));
+  openIssueAsk({ kind: "work", numbers: free, start, titles }, `<div class="composehead">${start ? "Start work on" : "Add to Work:"} ${manyIssues(free.length)}</div>
     ${out ? `<div class="composenote">${out} of the ${numbers.length} selected already ${out === 1 ? "has" : "have"} a work card or a pull request and ${out === 1 ? "is" : "are"} left out.</div>` : ""}
     ${issueNames(free)}
     <div class="ireason">${issueChoice("cards", "one", "One card for all of them", "One session, one pull request. Good for a batch of follow-ups.", { on: !each })}
@@ -152,14 +156,14 @@ function issueAskChanged(each) {
 }
 
 function sendIssueAsk() {
-  const { kind, numbers, start } = ISSUE_ASK;
+  const { kind, numbers, start, titles } = ISSUE_ASK;
   const form = el("issue-form");
   const picked = form.querySelector("input[type=radio]:checked").value;
   const text = form.querySelector("textarea").value;
   if (kind === "work" && picked === "one" && !text.trim()) { toast("write the prompt first", null, true); return; }
   closeIssueAsk();
   if (kind === "close") setIssuesState(numbers, "closed", picked, text);
-  else if (picked === "each") makeIssueCards(numbers.map(n => [n]), start);
+  else if (picked === "each") makeIssueCards(numbers.map(n => [n]), start, null, n => titles.get(n));
   else makeIssueCards([numbers], start, text);
 }
 
@@ -227,17 +231,17 @@ async function setIssuesState(numbers, state, reason, comment) {
 
 /* Saves a work card for each group of issues, and starts it with `start`. A group that has
    a card already only gets it started. `prompt` is the text to use for a single card. */
-async function makeIssueCards(groups, start, prompt) {
-  holdIssues(groups.flat(), true);
+async function makeIssueCards(groups, start, prompt, titleOf = issueFullTitle) {
   // Built before the first is sent, since an issue can leave the list during a long run.
   const sends = new Map(groups.map(numbers => {
     const card = start && issueWork(numbers[0]);
     return [numbers, card ? { action: "start", id: card.id } : {
-      action: "add", start, issues: numbers, prompt: prompt || issuePrompt(numbers),
+      action: "add", start, issues: numbers, prompt: prompt || issuePrompt(numbers, titleOf),
       // Several issues have no title of their own, so the card gets an automatic one.
-      title: numbers.length === 1 ? (issueByNumber(numbers[0]) || issueData()).title : null,
+      title: numbers.length === 1 ? titleOf(numbers[0]) : null,
     }];
   }));
+  holdIssues(groups.flat(), true);
   const { done, failed } = await issueEach(groups, start ? "Starting" : "Adding",
     numbers => issueSend("/api/todo", sends.get(numbers)));
   pickIssues(done.flatMap(([numbers]) => numbers), false);
