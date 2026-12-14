@@ -126,7 +126,8 @@ def move_conversation(
 ) -> tuple[str, Path] | None:
     """Returns a session's conversation id and the folder it resumes in, or None."""
     cid = workflow.claude_id(sess.pr, sess.kind)
-    if not cid:
+    # A Codex launch still waiting for its id is newer than the recorded conversation.
+    if not cid or workflow.codex_launch(sess.pr, sess.kind) is not None:
         return None
     if agents.of_conversation(cid) == agents.CODEX:
         # Codex records the folder itself, also one that is gone.

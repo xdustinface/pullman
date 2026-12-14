@@ -836,6 +836,14 @@ if (record["account"], record["moved"], record.get("unprompted")) != ("codex-wor
 (name, cwd, line), = ran
 if (name, cwd) != ("rocket-pr-21", tree) or " resume " not in line or not line.endswith(agents.codex_id(cid)):
     raise SystemExit("relaunched " + repr(ran))
+# A fresh launch that has no conversation yet must not come back as the one it replaced.
+fresh = live("23", "main")
+workflow.set_claude_id("23", "main", rollout(tree, "replaced", more=[{"type": "event_msg", "payload": {"type": "task_complete"}}]))
+workflow.set_codex_launch("23", "main", time.time(), tree, "new")
+account_moves.begin("codex-work", [fresh.name], agent=agents.CODEX)
+account_mover.advance_account_move(server, engine, [fresh], {fresh.name: facts["rocket-pr-21"]}, {fresh.name: 1.0})
+if len(ran) != 1 or [entry["name"] for entry in account_moves.pending()["left"]] != [fresh.name]:
+    raise SystemExit("a fresh launch was moved: " + repr((ran, account_moves.pending())))
 print("ok")'
 
 finish
