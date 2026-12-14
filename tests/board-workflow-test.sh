@@ -1506,7 +1506,8 @@ expect "cut move move move" \
 expect "cutmenu move wait" "the limit's own menu holds a cut-off session no longer, but still holds any other"
 expect "cutkeeps wait wait wait" "but still waits for a typed prompt, work running under it, or an open turn"
 
-out=$(LIMIT_MENU="$LIMIT_MENU" py "
+WATCHER='/bin/sh -c exec 3<&0; "$@" & watcher=$!; wait $watcher sh /opt/homebrew/bin/git -c core.fsmonitor= fsmonitor--daemon run'
+out=$(LIMIT_MENU="$LIMIT_MENU" WATCHER="$WATCHER" py "
 import os
 from pullman import account_moves as m
 print('empty', m.typed_but_not_sent('────' + chr(10) + '❯ ' + chr(10) + '────'))
@@ -1526,10 +1527,12 @@ rows = [
     {'pid': 34, 'ppid': 31, 'command': 'caffeinate -i -t 300'},
     {'pid': 35, 'ppid': 31, 'command': '/Applications/Acme.app/Contents/MacOS/acme-desktop --mcp'},
     {'pid': 36, 'ppid': 31, 'command': 'npm exec @playwright/mcp@latest'},
+    {'pid': 37, 'ppid': 31, 'command': os.environ['WATCHER']},
     {'pid': 40, 'ppid': 0, 'command': 'bash -lc claude'},
     {'pid': 41, 'ppid': 40, 'command': 'claude --resume jkl'},
-    {'pid': 42, 'ppid': 41, 'command': '/bin/zsh -c source ~/.claude/shell-snapshots/snapshot-zsh-1.sh && eval sleep 600'},
+    {'pid': 42, 'ppid': 41, 'command': '/bin/zsh -c source ~/.claude/shell-snapshots/snapshot-zsh-1.sh && eval git fsmonitor--daemon run && pwd -P'},
     {'pid': 43, 'ppid': 41, 'command': 'npm exec @playwright/mcp@latest'},
+    {'pid': 44, 'ppid': 41, 'command': os.environ['WATCHER']},
 ]
 c, busy = m.agent_under(rows, 1); print('quiet', c['pid'], busy)
 c, busy = m.agent_under(rows, 10); print('busy', c['pid'], busy)
@@ -1544,8 +1547,8 @@ expect "menu False" "a menu's highlighted option is not a draft, since a menu ha
 expect "quiet 2 False" "a Claude with nothing under it is at rest"
 expect "busy 11 True" "a Claude with a build running under it is not, and is found by its path too"
 expect "none None False" "a shell with no Claude in it is recognised as such"
-expect "helpers 31 False" "a language server, an MCP server or caffeinate under a Claude is not work, or the session would never move"
-expect "shell 41 True" "a background shell beside an MCP server is work"
+expect "helpers 31 False" "a language server, an MCP server, caffeinate or Claude's own git watcher under a Claude is not work, or the session would never move"
+expect "shell 41 True" "a background shell beside an MCP server and the git watcher is work, even one that names the watcher"
 expect "model opus sonnet None" "the model a running Claude was launched with is carried over"
 
 out=$(py "

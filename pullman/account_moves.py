@@ -652,6 +652,9 @@ def process_table() -> list[dict] | None:
 # other children (MCP servers, language servers, `caffeinate`) are its own, live as long as
 # it does and come back with a restart, so only a shell child counts as work.
 SHELLS = frozenset({"bash", "dash", "fish", "ksh", "sh", "zsh"})
+# How the command of Claude's own git file watcher ends. Claude starts it through a shell, and it
+# lives as long as the session.
+GIT_WATCHER = "fsmonitor--daemon run"
 
 
 def _program(command: str) -> str:
@@ -664,7 +667,7 @@ def _is_work(command: str, agent: str) -> bool:
     if agent == agents.CODEX:
         # Codex's `zsh -lc <command>` replaces itself with the command, so no shell is left to see.
         return not agents.codex_helper(command)
-    return _program(command) in SHELLS
+    return _program(command) in SHELLS and not command.endswith(GIT_WATCHER)
 
 
 def started_before(rows: list[dict], roots: dict[str, int | None], at: float) -> list[str]:
