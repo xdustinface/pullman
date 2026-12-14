@@ -1599,6 +1599,9 @@ press("open"); console.log("open", cols());
 press("open"); console.log("all", cols().split("|").length);
 press("by", { workBy: "time" });
 console.log("time", cols(), html().includes('class="stg'));
+WORK_CARDS[STATE.todos[3].id].facts.at = now() - 40 * 86400;
+STATE.todos[3].started_at = now(); renderWork();
+console.log("reopened", cols());
 press("menu", { workMenu: "show" });
 console.log("menu", el("work-menu").hidden, (el("work-menu").innerHTML.match(/aria-checked="true"/g) || []).length);
 for (const part of ["context", "subagents", "files", "turns", "prs", "stage", "said", "branch"]) press("show", { workShow: part });
@@ -1632,6 +1635,7 @@ JS
 	expect "open In review:3" "the cards with an open pull request can be shown alone"
 	expect "all 5" "and all of them again"
 	expect "time Now:123|This week:456 true" "by when they were last opened, running ones under Now, each with its stage"
+	expect "reopened Now:123|Today:4|This week:56" "a parked card opened today is in Today, however old its last message"
 	expect "menu false 5" "a menu lists what cards show"
 	expect "parts true false false false false" "and each part can be turned on and off"
 	expect "kept time false true" "which the board remembers"

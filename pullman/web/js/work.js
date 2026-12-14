@@ -106,7 +106,8 @@ const keepWorkView = change => setBoardSetting("work_view", { ...workView(), ...
 
 const workFacts = t => (WORK_CARDS[t.id] || {}).facts || {};
 const workOpenPRs = t => ((WORK_CARDS[t.id] || {}).prs || []).filter(isOpenPR);
-const workUsed = t => workFacts(t).at || t.started_at || t.created_at || 0;
+/* When a card was last opened or its conversation last written to, whichever is later. */
+const workUsed = t => Math.max(workFacts(t).at || 0, t.started_at || 0) || t.created_at || 0;
 const workCount = (n, word) => (n ? `<span>${n} ${word}${n === 1 ? "" : "s"}</span>` : "");
 
 /* What the card's session asks, is doing or said last. */
