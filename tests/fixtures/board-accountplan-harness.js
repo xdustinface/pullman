@@ -25,21 +25,29 @@ const account = (extra, ...limits) => ({ id: "claude-1", email: "one@example.com
   state: "ok", expires_at: null, subscribed_at: at(2026, 5, 20, 9), error: "",
   usage: { updated_at: t, limits, reset_credits: 0 }, ...extra });
 const view = (extra, ...limits) => accountView(account(extra, ...limits), "claude", t);
-const row = v => accountRow(v, t, false);
+const row = v => accountRow({ ...v, provider: "claude", vendor: "Claude" }, limitKeys([v]), t, false);
+const text = html => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 const card = v => accountCard({ ...v, provider: "claude", vendor: "Claude" }, v.limits.map(l => l.key), t, null);
 const has = (html, ...parts) => parts.every(p => html.includes(p));
 
 const full = view({}, limit("5 hours", 5, t + 600), limit("Weekly", 63, t + 86400 * 2), limit("Weekly, Fable", 91, null, "Fable"));
 check("a paid plan shows its renewal day", has(card(full), "renews 20 Oct"), true);
-check("the list names every limit in short", row(full).replace(/<[^>]*>/g, "").includes("5h 5% · wk 63% · Fable 91%"), true);
+check("the list has every limit, and when the fullest one resets", text(row(full)), "one@example.com 5% 63% 91% Fri 12:00");
+check("within a day that counts down", has(row(view({}, limit("Weekly", 63, t + 3600))), `in <span class="until-live" data-until="${t + 3600}">`), true);
+check("past a week it is a date", text(row(view({}, limit("30 days", 63, t + 86400 * 20)))), "one@example.com 63% 3 Nov");
+check("a model's own limit never sets the reset shown",
+  text(row(view({}, limit("Weekly", 10, t + 86400 * 2), limit("5 hours, Fable", 95, t + 86400 * 3, "Fable")))), "one@example.com 10% 95% Fri 12:00");
+check("the hover names every limit and its reset", has(row(full), "Weekly: 63% used, resets Fri 12:00", "Weekly, Fable: 91% used"), true);
+check("Settings says when a limit resets too", text(card(full)).includes("Weekly 63% resets Fri 12:00"), true);
 check("Settings draws a meter for each", (card(full).match(/class="lim"/g) || []).length, 3);
 check("a model's own used up limit never holds the account",
   view({}, limit("Weekly", 10), limit("Weekly, Fable", 100, null, "Fable")).blocked, false);
 const out = view({}, limit("5 hours", 100, t + 3600), limit("Weekly", 100, t + 7200));
 check("a used up limit holds it until the last one resets", out.blocked && out.until, t + 7200);
-check("but it can still be picked", has(row(out), "Out of usage until Wed 14:00", 'data-to="claude-1"') && has(card(out), 'data-acct="use"'), true);
+check("but it can still be picked", has(row(out), "Out of usage until Wed 14:00", `data-until="${t + 7200}"`, 'data-to="claude-1"') && has(card(out), 'data-acct="use"'), true);
 const reset = view({}, limit("Weekly", 100, t - 60));
 check("a limit whose reset has passed reads empty", reset.blocked || reset.limits[0].pct, 0);
+check("and says it has reset", text(row(reset)) + "|" + text(card(reset)).includes("Weekly 0% reset"), "one@example.com 0% reset|true");
 const old = view({ usage: { updated_at: t - 7200, limits: [limit("Weekly", 1)] } });
 check("old numbers are marked, with a way to check again", old.stale && has(card(old), "Its limits are", 'data-acct="refresh"'), true);
 
@@ -60,8 +68,9 @@ check("an account not checked yet says that", has(row(view({ usage: null, state:
 const own = accountView({ id: "claude", email: "", is_default: true, state: "unchecked" }, "claude", t);
 check("the terminal's own login is named before its first check", own.name, "Your terminal's login");
 check("and is never offered for removal", card({ ...own, active: false }).includes('data-acct="remove"'), false);
+check("the account in use says so when its sign-in ends soon", has(row({ ...ending, active: true }), "Its sign-in ends Thu 12:00"), true);
 check("the account in use is marked, and offers neither a switch to itself nor its removal",
-  has(row({ ...full, active: true }), 'aria-checked="true"', "In use") && !row({ ...full, active: true }).includes("data-to")
+  has(row({ ...full, active: true }), 'aria-checked="true"') && !row({ ...full, active: true }).includes("data-to")
     && !/data-acct="(use|remove)"/.test(card({ ...full, active: true })), true);
 check("unused limit resets are counted, with the day the first ends",
   has(card(view({ usage: { updated_at: t, limits: [], reset_credits: 2, credits_expire_at: at(2026, 12, 27) } })), "2 unused limit resets, the first expires 27 Dec"), true);

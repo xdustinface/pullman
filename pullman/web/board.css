@@ -603,27 +603,41 @@ button { font: inherit; color: inherit; }
 .plogo.tile { width: 36px; height: 36px; padding: 8px; border-radius: 10px; background: var(--surf3); font-size: 16px; }
 .plogo.tile.claude { background: color-mix(in srgb, var(--claude-mark) 15%, transparent); }
 .acct-chip {
-  display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 11px;
-  border: 1px solid var(--line2); border-radius: 999px; background: var(--surf2);
+  display: flex; align-items: center; gap: 12px; padding: 5px 11px;
+  border: 1px solid var(--line2); border-radius: 10px; background: var(--surf2);
   cursor: pointer; transition: background-color .15s ease, border-color .15s ease;
 }
 .acct-chip:hover { background: var(--surf3); }
 .acct-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.acct-chip .who { font-size: 12.5px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+/* A line per provider, whose cells line up with the other's. */
+.acct-chip .lines { display: grid; grid-template-columns: auto auto 34px auto auto; align-items: center; gap: 2px 8px; }
+.acct-chip .ln { display: contents; }
+.acct-chip .ln .plogo { width: 12px; height: 12px; }
+.acct-chip .who { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; text-align: left; font-size: 12px; line-height: 16px;
+  font-weight: 600; color: var(--accent); white-space: nowrap; }
+.acct-chip .ln .pct, .acct-chip .when, .acct-chip .say { font-family: var(--mono); font-size: 11px; color: var(--mut);
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
+.acct-chip .ln .pct { text-align: right; color: var(--ink2); }
+.acct-chip .when, .acct-chip .say { text-align: left; }
+.acct-chip .say { grid-column: span 3; }
+.acct-chip .own { margin-left: 8px; }
+.acct-chip .ln .warn, .acct-chip .ln.stale .pct, .acct-chip .ln.stale .when { color: var(--warn); }
+.acct-chip .ln .bad { color: var(--bad); }
+.accts .soon { font-weight: 600; color: var(--ink); }
+.accts .done { color: var(--ok); }
 .acct-chip .met, .agus .met { display: flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 11px;
   color: var(--mut); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.acct-chip .met em, .agus .met em { font-style: normal; font-size: 9.5px; color: var(--faint); }
-.acct-chip .met .bar, .agus .met .bar { width: 22px; flex: none; }
-.acct-chip .met .pct.warn, .agus .met .pct.warn { color: var(--warn); }
-.acct-chip .met .pct.bad, .agus .met .pct.bad { color: var(--bad); font-weight: 600; }
+.agus .met em { font-style: normal; font-size: 9.5px; color: var(--faint); }
+.agus .met .bar { width: 22px; flex: none; }
+.agus .met .pct.warn { color: var(--warn); }
+.agus .met .pct.bad { color: var(--bad); font-weight: 600; }
 .acct-chip .met + .met, .agus .met + .met { padding-left: 9px; border-left: 1px solid var(--line2); }
 .acct-chip .caret { font-size: 10px; line-height: 1; color: var(--faint); }
 .acct-chip.open { border-color: color-mix(in srgb, var(--accent) 50%, var(--line2)); background: var(--accent-wash); }
 /* An exhausted active account stalls every session, so it shows on the chip. */
 .acct-chip.out { border-color: color-mix(in srgb, var(--bad) 45%, var(--line2)); background: var(--bad-wash); }
-.acct-chip.out .who { color: var(--bad); }
-.acct-chip.stale .met { color: var(--warn); }
-.acct-chip.busy .who { color: var(--mut); }
+.acct-chip .ln.out .who { color: var(--bad); }
+.acct-chip .ln.busy .who { color: var(--mut); }
 .acct-chip.failed { border-color: var(--bad); }
 .acct-chip .met.cut { color: var(--bad); }
 .acct-chip .spin { display: inline-grid; place-items: center; color: var(--accent); }
@@ -631,12 +645,12 @@ button { font: inherit; color: inherit; }
 @keyframes acct-spin { to { transform: rotate(360deg); } }
 
 .acct-pop {
-  position: absolute; z-index: 40; top: calc(100% + 9px); left: 0; width: 380px; max-width: calc(100vw - 24px); padding: 8px;
+  position: absolute; z-index: 40; top: calc(100% + 9px); left: 0; width: calc(386px + var(--limits) * 56px);
+  max-width: calc(100vw - 54px); padding: 8px;
   max-height: calc(100vh - 80px); overflow-y: auto;
   border: 1px solid var(--line2); border-radius: 14px; background: var(--surf);
   box-shadow: var(--shadow-lg);
 }
-.acct-head { display: flex; align-items: center; gap: 7px; padding: 7px 9px 5px; font-size: 12px; font-weight: 600; color: var(--ink2); }
 .acct-refresh { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none;
   border-radius: 999px; border: 1px solid transparent; background: transparent; color: var(--faint);
   cursor: pointer; padding: 0; }
@@ -656,14 +670,18 @@ button { font: inherit; color: inherit; }
 .acct-foot.alert { color: var(--warn); }
 .acct-foot .linkbtn { font-size: 12px; }
 
-.arow { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline;
-  padding: 7px 9px; border-radius: 9px; cursor: pointer; overflow: hidden; transition: background-color .15s ease; }
+.acct-cols, .arow { display: grid; grid-template-columns: 14px minmax(0, 1fr) repeat(var(--limits), 48px) 92px; gap: 2px 8px; align-items: center; }
+.acct-cols { padding: 5px 9px 4px; font-size: 11px; color: var(--mut); text-align: right; }
+.acct-cols span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-rows + .acct-rows { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
+.arow { position: relative; padding: 8px 9px; border-radius: 9px; cursor: pointer; overflow: hidden; transition: background-color .15s ease; }
 .arow[data-to]:hover { background: var(--surf2); }
 .arow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .arow .nm { min-width: 0; font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.arow .num { font-family: var(--mono); font-size: 11px; color: var(--mut); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.arow .num.stale { opacity: .6; }
-.arow .why { grid-column: 1 / -1; font-size: 11.5px; color: var(--mut); }
+.arow .c { font-family: var(--mono); font-size: 11.5px; color: var(--ink2); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.arow .c.when { color: var(--mut); }
+.arow.stale .c { opacity: .6; }
+.arow .why { grid-column: 2 / -1; font-size: 11.5px; color: var(--mut); }
 .arow .warn { color: var(--warn); } .arow .bad { color: var(--bad); }
 .arow.active { background: var(--accent-wash); }
 .arow.active .nm { color: var(--accent); }

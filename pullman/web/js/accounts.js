@@ -36,8 +36,8 @@ function accountSignedIn(v, t) {
 
 function accountLimit(l, stale, t) {
   if (!l) return `<div class="lim"></div>`;
-  const tone = accountTone(l.pct), name = l.model || l.label;
-  return `<div class="lim" title="${esc(l.label)} limit"><div class="t"><span>${esc(name)}</span><b class="${tone}">${l.pct}%</b></div>`
+  const tone = accountTone(l.pct);
+  return `<div class="lim" title="${esc(l.label)} limit"><div class="t"><span>${esc(l.key)}</span><b class="${tone}">${l.pct}%</b></div>`
     + `<span class="bar${stale ? " stale" : ""}"><i class="${tone}" style="width:${l.pct}%"></i></span>`
     + `<span class="r">${resetText(l, t)}</span></div>`;
 }
@@ -153,9 +153,7 @@ function accountsPane() {
   const providers = accountProviders(data, t);
   const label = data.checking ? "Checking every account's limits…" : "Check every account's limits now";
   return accountNotices(providers.flatMap(q => q.views)) + providers.map(q => {
-    // The account with the most limits sets their order.
-    const fullest = [...q.views].sort((a, b) => b.limits.length - a.limits.length);
-    const keys = [...new Set(fullest.flatMap(v => v.limits.map(l => l.key)))];
+    const keys = limitKeys(q.views);
     const read = q.views.filter(v => v.updated).map(v => v.updated);
     const count = `${q.views.length} account${q.views.length === 1 ? "" : "s"}`;
     return `<section class="acctcard"><div class="aph">${providerLogo(q.id, q.label, "tile")}`
