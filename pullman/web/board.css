@@ -1965,14 +1965,18 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvhead b { font-weight: 600; }
 .pvacts { display: inline-flex; gap: 8px; }
 .pvacts:empty { display: none; }
-/* The tab row, GitHub's: the open tab's border runs into the body under it. */
-.pvtabs { display: flex; align-items: flex-end; gap: 2px; padding: 0 18px; border-bottom: 1px solid var(--line2); flex: none; }
+/* The title bar and the tab row are one surface, with a single line under both. A view
+   without tabs keeps the bar's own line. */
+.pvbar:has(+ .pvtabs:not([hidden])) { padding-bottom: 8px; border-bottom: 0; }
+.pvtabs { display: flex; align-items: flex-end; gap: 2px; padding: 0 18px 0 6px; background: var(--surf);
+  border-bottom: 1px solid var(--line2); flex: none; }
 .pvtabs[hidden] { display: none; }
-.pvtab { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; margin-bottom: -1px;
-  border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: none; color: var(--mut);
+.pvtab { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; margin-bottom: -1px;
+  border: 0; border-bottom: 2px solid transparent; background: none; color: var(--mut);
   font: 500 13.5px var(--ui); cursor: pointer; white-space: nowrap; }
-.pvtab:hover { color: var(--ink); }
-.pvtab[aria-selected="true"] { background: var(--bg); border-color: var(--line2); color: var(--ink); font-weight: 600; }
+.pvtab:hover { border-bottom-color: var(--line2); color: var(--ink); }
+.pvtab:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.pvtab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
 .pvicon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4;
   stroke-linecap: round; stroke-linejoin: round; color: var(--faint); }
 .pvtab[aria-selected="true"] .pvicon { color: var(--ink2); }
