@@ -444,6 +444,43 @@ if time.time() - began > 3:
     raise SystemExit("an exited app-server was waited out instead of noticed")
 print("ok")'
 
+probe "a daemon that is down is started when installed, without the session environment, and never installed" '
+started = home / "daemon-env.json"
+START = "import json, os, sys; json.dump([dict(os.environ), os.getcwd()], open(sys.argv[1], \"w\"))"
+FAIL = "import sys; sys.exit(\"Error: no start\\n\\nCaused by:\\n    the disk is full\")"
+os.environ.update(PULLMAN_SESSION="rocket-pr-1", CLAUDECODE="1", ZMX_SESSION="rocket", ROCKET="kept")
+agents.CODEX_HOME = home / "codex-daemon"
+installed = agents.CODEX_HOME / "packages" / "app-server-daemon" / "current"
+
+def connect(session, code):
+    started.unlink(missing_ok=True)
+    args = argvs("models")
+    args["proxy_argv"] += ["--needs", str(started)]
+    driver = CodexDriver(session, daemon_argv=[sys.executable, "-c", code, str(started)], **args)
+    driver.models()
+    driver.detach()
+    return driver.transport, [e["text"] for e in of(driver, "notice")]
+
+transport, notices = connect("rocket-daemon-1", START)
+if transport != "stdio" or started.exists() or len(notices) != 1 or "control socket" not in notices[0]:
+    raise SystemExit("with no daemon installed: " + repr((transport, started.exists(), notices)))
+installed.mkdir(parents=True)
+if connect("rocket-daemon-2", START) != ("proxy", []):
+    raise SystemExit("the installed daemon was not started and joined")
+env, cwd = json.loads(started.read_text())
+if env.get("ROCKET") != "kept" or [k for k in env if k.startswith(("PULLMAN_", "CLAUDE", "ZMX_"))]:
+    raise SystemExit("the daemon started in " + repr(sorted(env)))
+if pathlib.Path(cwd).resolve() != pathlib.Path.home().resolve():
+    raise SystemExit("the daemon started in the directory " + cwd)
+transport, notices = connect("rocket-daemon-3", FAIL)
+if transport != "stdio" or len(notices) != 1 or "the disk is full" not in notices[0]:
+    raise SystemExit("with a failed start: " + repr((transport, notices)))
+codex_driver.DAEMON_START_TIMEOUT = 0.5
+transport, notices = connect("rocket-daemon-4", "import time; time.sleep(30)")
+if transport != "stdio" or len(notices) != 1 or "too long" not in notices[0]:
+    raise SystemExit("with a start that hangs: " + repr((transport, notices)))
+print("ok")'
+
 probe "a Codex that exits mid-conversation reads as exited, with its last words as a notice" '
 driver = CodexDriver("rocket-pr-8", **argvs("turn", refuse=True, then_exit=True))
 driver.open(pathlib.Path("/work/rocket"), model="codex:gpt-6-luna", mode={"approval_policy": "on-request", "sandbox": "workspace-write"})

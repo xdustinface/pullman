@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in for `codex app-server` that replays one exchange from `codex-app-server/`.
 
-  codex-app-server.py SCRIPT [--ws] [--refuse] [--then-exit] [--record FILE]
+  codex-app-server.py SCRIPT [--ws] [--refuse] [--needs FILE] [--then-exit] [--record FILE]
 
 Each script line is `{"dir": "in" | "out", "msg": ...}`. An "in" message is sent as soon as it
 comes up. An "out" one is what the client must send next: the same method, or for an answer to
@@ -12,8 +12,9 @@ scripts were recorded before the client asked for skills.
 
 --ws speaks WebSocket, as the daemon's socket does through `codex app-server proxy`. It pings
 once after the handshake and splits long messages into two frames. --refuse fails at once, like
-a proxy with no daemon to reach. --then-exit exits when the script ends instead of answering
-every later request with an error. --record appends every client message to FILE.
+a proxy with no daemon to reach, and --needs does so only while FILE is missing. --then-exit
+exits when the script ends instead of answering every later request with an error. --record
+appends every client message to FILE.
 """
 
 from __future__ import annotations
@@ -133,10 +134,11 @@ def main() -> None:
     parser.add_argument("script")
     parser.add_argument("--ws", action="store_true")
     parser.add_argument("--refuse", action="store_true")
+    parser.add_argument("--needs")
     parser.add_argument("--then-exit", action="store_true")
     parser.add_argument("--record")
     args = parser.parse_args()
-    if args.refuse:
+    if args.refuse or (args.needs and not os.path.exists(args.needs)):
         die("failed to connect to the app-server control socket")
     conn = Conn(args.ws, args.record)
     conn.handshake()

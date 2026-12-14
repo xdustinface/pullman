@@ -3,7 +3,8 @@
 The driver joins the shared Codex daemon through `codex app-server proxy`. The proxy relays the
 daemon's control socket byte for byte, and that socket speaks WebSocket, so the proxy's stdio
 carries WebSocket frames rather than JSON lines. When the proxy cannot connect, the driver starts
-a private `codex app-server`, which speaks JSON lines over stdio, and says so in a `notice`.
+an installed daemon and tries again. Failing that, it starts a private `codex app-server`, which
+speaks JSON lines over stdio, and says so in a `notice`.
 """
 
 from __future__ import annotations
@@ -52,6 +53,10 @@ from .agent_driver import (
 CODEX_ARGV = ("codex",)
 REQUEST_TIMEOUT = 30.0
 HANDSHAKE_TIMEOUT = 10.0
+DAEMON_START_TIMEOUT = 15.0
+# The daemon keeps the environment it starts in and runs every client's commands there, so these
+# variables of the board's own session must not reach it.
+SESSION_ENV_PREFIXES = ("PULLMAN_", "CLAUDE", "ZMX_")
 # Fixed by RFC 6455 for the handshake's accept key.
 WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 HEADER_LIMIT = 16384
@@ -99,6 +104,38 @@ def client_info() -> dict:
     except metadata.PackageNotFoundError:
         release = "0"
     return {"name": "pullman", "title": "Pullman", "version": release}
+
+
+def daemon_installed() -> bool:
+    """Whether Codex's shared daemon is installed.
+
+    Starting one that is not installs a large package and an updater, which is left to the user.
+    """
+    return (agents.CODEX_HOME / "packages" / "app-server-daemon" / "current").exists()
+
+
+def start_daemon(argv: list[str]) -> None:
+    """Starts the shared daemon unless it runs already. Raises `AgentError` when it cannot."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(SESSION_ENV_PREFIXES)}
+    try:
+        done = subprocess.run(  # noqa: S603 - argv chosen by the board, never the page
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=DAEMON_START_TIMEOUT,
+            cwd=Path.home(),
+            env=env,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise AgentError("starting it took too long") from None
+    except OSError as exc:
+        raise AgentError(f"could not start it: {exc.strerror or exc}") from exc
+    if done.returncode:
+        lines = done.stderr.strip().splitlines()
+        raise AgentError(lines[-1].strip() if lines else f"its start exited {done.returncode}")
 
 
 def ws_frame(opcode: int, payload: bytes, mask: bool = True) -> bytes:
@@ -405,6 +442,7 @@ class CodexDriver(Emitter):
         codex: tuple[str, ...] | list[str] = CODEX_ARGV,
         proxy_argv: list[str] | None = None,
         stdio_argv: list[str] | None = None,
+        daemon_argv: list[str] | None = None,
         listener: Listener | None = None,
         timeout: float = REQUEST_TIMEOUT,
         env: dict[str, str] | None = None,
@@ -416,6 +454,7 @@ class CodexDriver(Emitter):
         self.env = dict(env or {})
         self.proxy_argv = list(proxy_argv or [*codex, "app-server", "proxy"])
         self.stdio_argv = list(stdio_argv or [*codex, "app-server"])
+        self.daemon_argv = list(daemon_argv or [*codex, "app-server", "daemon", "start"])
         self.listener = listener
         self.timeout = timeout
         self.transport: str | None = None
@@ -642,7 +681,7 @@ class CodexDriver(Emitter):
         if self._proc is not None and self._proc.poll() is None:
             return
         try:
-            self._spawn(self.proxy_argv, _WebSocket, cwd)
+            self._join_daemon(cwd)
             self.transport = "proxy"
             return
         except AgentError as exc:
@@ -657,9 +696,22 @@ class CodexDriver(Emitter):
         self._emit(
             "notice",
             level="warning",
-            text=f"Codex's shared daemon was not reachable ({reason}), "
-            "so this session runs its own app-server.",
+            text=f"Codex's shared server could not be reached ({reason}), so this session runs a "
+            "server of its own. It works as usual, but restarting the board cuts off a reply in "
+            "progress. The conversation is kept, and your next message resumes it.",
         )
+
+    def _join_daemon(self, cwd: Path | None) -> None:
+        """Connects to the shared daemon, starting it first when it is installed but down."""
+        try:
+            self._spawn(self.proxy_argv, _WebSocket, cwd)
+            return
+        except AgentError:
+            self._close()
+            if not daemon_installed():
+                raise
+        start_daemon(self.daemon_argv)
+        self._spawn(self.proxy_argv, _WebSocket, cwd)
 
     def _spawn(self, argv: list[str], channel, cwd: Path | None) -> None:
         proc = start_child(argv, cwd)
