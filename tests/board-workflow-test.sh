@@ -2462,7 +2462,7 @@ echo "== a switch made outside the board moves its sessions too =="
 out=$(py "
 import json, types
 from dataclasses import replace
-from pullman import account_mover, sessions, account_moves as m
+from pullman import account_mover, sessions, workflow, account_moves as m
 from pullman.accounts import store
 from pullman.drivers import Drivers
 m._path().unlink(missing_ok=True); m._switch_path().unlink(missing_ok=True)
@@ -2471,7 +2471,7 @@ rows = [{'pid': 10, 'ppid': 1, 'command': 'bash', 'started': 4000.0},
         {'pid': 20, 'ppid': 1, 'command': 'bash', 'started': 6000.0}]
 m.process_table = lambda: rows
 class Engine:
-    def launched(self, name): return (None, {'rocket-pr-1': 10, 'rocket-pr-2': 20}[name])
+    def launched(self, name): return (None, {'rocket-pr-1': 10, 'rocket-pr-2': 20, 'rocket-pr-909': 10}[name])
 live = [sessions.Session(name=n, pr=n[-1], kind='main', touched=0.0) for n in ('rocket-pr-1', 'rocket-pr-2')]
 server = types.SimpleNamespace(drivers=Drivers())
 work = replace(store.new_home('claude'), email='work@example.org')
@@ -2492,6 +2492,12 @@ switched(work.id, at + 50)
 print('older', m.last_switch()['account'])
 switched('claude', at + 200)
 print('own', m.last_switch()['account'], '|', m.last_switch()['previous'])
+live.append(sessions.Session(name='rocket-pr-909', pr='909', kind='main', touched=0.0))
+workflow.directory().mkdir(parents=True, exist_ok=True)
+workflow._record_path('909').write_text('{')
+switched(work.id, at + 250)
+print('unread', m.pending()['sessions'])
+workflow._record_path('909').unlink(); live.pop()
 m.process_table = lambda: None
 m.record_switch('home', 'work', now=at + 300)
 switched(work.id, at + 400)
@@ -2508,6 +2514,7 @@ expect "taken work@example.org 5000.0 True work@example.org ['rocket-pr-1']" \
 expect "once [] ['rocket-pr-1']" "and taken on once, not again on every poll"
 expect "older home" "a switch older than the board's own record is not taken on, so its own switch is never doubled"
 expect "own Claude's own login | home" "a switch back to the terminal's own login is named as that, and the account left is kept"
+expect "unread ['rocket-pr-1', 'rocket-pr-909']" "a session whose record cannot be read is owed the move too"
 expect "blind 5300.0" "a process table that could not be read takes nothing on yet, so the next poll tries again"
 expect "torn 5300.0" "and an unreadable account list changes nothing"
 

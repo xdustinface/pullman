@@ -174,7 +174,8 @@ def adopt_outside_switch(
     """Owes a move to the sessions a switch this board did not make left on the old account.
 
     The account in use is shared, so a terminal or another board can switch it. Only sessions
-    of `agent` that started before that are owed a move. Returns the process table if read.
+    of `agent` that started before that are owed a move. One whose record cannot be read is
+    owed it too, since a switch is taken on once. Returns the process table if read.
     """
     try:
         in_use = store.in_use(agent)
@@ -194,7 +195,7 @@ def adopt_outside_switch(
     old: list[str] = []
     for sess in live_sessions:
         driver = server.drivers.running(sess.name)
-        if running_agent(sess, server.drivers) != agent:
+        if running_agent(sess, server.drivers) not in (agent, None):
             continue
         if _codex(driver):
             if _home(server, sess.name) != in_use.account.home:
