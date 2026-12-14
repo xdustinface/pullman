@@ -147,6 +147,12 @@ fetch = async (url, opts) => {
   el("ask-cancel").click();
   await stopped;
   WORK_CHOOSING = new Set();
+  WORK_BACKGROUND = new Set(["w1"]);
+  const unseen = confirmDismissPR("77");
+  check("so does one at its prompt with something running in the background", open() && !PENDING_DISMISS.has("77"));
+  el("ask-cancel").click();
+  await unseen;
+  WORK_BACKGROUND = new Set();
   WORK_ATTENTION = {};
   STATE.todos[0].running = false;
   await confirmDismissPR("77");

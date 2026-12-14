@@ -1718,6 +1718,80 @@ if [(s["name"], s["kind"], s["view"], s["agent"]) for s in listed] != [(name, "r
 httpd.shutdown()
 print("ok")'
 
+probe "the page learns which resting work session on a merged card still runs something in the background" '
+import types
+from pullman import account_moves, attention, labels, server, sessions, workflow, workflow_poll
+sessions.adopt("rocket")
+TODO = "2b3c4d5e6f70"
+labels.LABELS_DIR = home / "background-labels"
+labels.LABELS_DIR.mkdir()
+(labels.LABELS_DIR / "conv-background").write_text("pr=#6\n")
+workflow.set_claude_id(TODO, sessions.WORK_KIND, "conv-background")
+pull = {"number": 6, "head_sha": "abc", "branch": "b6", "state": "MERGED"}
+pulls = [pull]
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root=WORK), features={}, accounts=None, forget_sessions=lambda: None,
+                              opened_prs=lambda: {}, finished_prs=lambda *_: {}, snapshot=lambda: {"pulls": pulls, "todos": [], "worktrees": []})
+httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
+httpd.attention = attention.Watch(idle_seconds=0)
+# The table below is too short to tell the login from.
+httpd.login_checked_at = time.time()
+name = sessions.session_name(TODO, sessions.WORK_KIND)
+driver = types.SimpleNamespace(agent="claude", session=name, listener=None, state=lambda: "idle")
+httpd.drivers.add(name, driver, time.time() - 300)
+httpd.drivers.root = lambda session: 1
+log = agent_driver.EventLog(agent_driver.log_path(name))
+quiet = [{"pid": 1, "ppid": 0, "command": "python3 -m pullman.agenthost"}, {"pid": 2, "ppid": 1, "command": "claude --resume x"}]
+build = quiet + [{"pid": 3, "ppid": 2, "command": "/bin/zsh -c cargo build"}]
+table = quiet
+account_moves.process_table = lambda: table
+
+def expect(want, what):
+    httpd.background_checked_at = 0.0
+    got = workflow_poll.poll(httpd)["work_background"]
+    if got != want:
+        raise SystemExit(what + " reads as " + repr(got))
+
+expect([], "a session with nothing running")
+log.append(name, "workflow", {"run": "wf_1", "status": "running"})
+expect([TODO], "a running workflow")
+pull["state"] = "OPEN"
+expect([], "a running workflow on an open card")
+pull["state"] = "MERGED"
+pulls.insert(0, {"number": 7, "head_sha": "abc", "branch": "b7", "state": "OPEN"})
+(labels.LABELS_DIR / "conv-background").write_text("pr=#7,#6\n")
+expect([TODO], "a running workflow on a merged card and an open one")
+log.append(name, "workflow", {"run": "wf_1", "status": "completed"})
+expect([], "an ended workflow")
+log.append(name, "workflow", {"run": "wf_2", "status": "running"})
+log.append(name, "state", {"state": "exited"})
+expect([], "a workflow that went with its process")
+table = build
+expect([TODO], "a background build")
+table = None
+expect([TODO], "an unreadable process table")
+table = quiet
+httpd.drivers.add(name, driver)
+expect([TODO], "a session whose subagent just logged a step")
+
+# Terminal sessions: one at rest, one with a build and one whose root pid is unknown.
+table = build + [{"pid": 10, "ppid": 0, "command": "bash"}, {"pid": 11, "ppid": 10, "command": "claude"}]
+roots = {"quiet": 10, "build": 1, "unknown": None}
+engine = types.SimpleNamespace(launched=lambda name: (None, roots[name]))
+def check(now, *names):
+    held = [sessions.Session(name=n, pr=n, kind=sessions.WORK_KIND, touched=0.0) for n in names]
+    return workflow_poll.background_work(httpd, engine, held, {}, now)
+now = time.time() + 100
+if check(now, *roots) != ["build", "unknown"]:
+    raise SystemExit("the terminal sessions read as " + repr(check(now, *roots)))
+roots["quiet"] = 1
+if check(now + 1, "quiet") or check(now + workflow_poll.BACKGROUND_CHECK_SECONDS, "quiet") != ["quiet"]:
+    raise SystemExit("the check does not keep its answer for its interval")
+roots["fresh"] = 1
+if check(now + workflow_poll.BACKGROUND_CHECK_SECONDS + 1, "fresh") != ["fresh"]:
+    raise SystemExit("a session not checked yet reads as having nothing running")
+httpd.server_close()
+print("ok")'
+
 section "launching sessions through a driver"
 
 # A board whose terminal backend refuses to start anything, so every launch must go to a driver.

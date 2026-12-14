@@ -220,6 +220,10 @@ class BoardServer(ThreadingHTTPServer):
         self.login_checked_at = 0.0
         # When merged pull requests' sessions were last checked for being at rest.
         self.merged_checked_at = 0.0
+        # Whether each work session on a merged or closed card may run something in the
+        # background, and when that was last checked.
+        self.background: dict[str, bool] = {}
+        self.background_checked_at = 0.0
         self.account_watch = account_watch.Watch()
         # The argv the board execs once it stops serving, and what it runs.
         self.restart: tuple[list[str], str] | None = None
