@@ -1,5 +1,5 @@
 """Reads what each work card's sessions did from their transcripts: the pull requests they
-opened, the messages they were sent and the files they edited.
+opened, the messages the person sent them and the files they edited.
 
 A command counts when it runs `gh pr create` and its output names a pull request. When it ran
 is kept with the number, so `opened_by` can check that GitHub created the pull request at that
@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 
 from . import agents, conversations, sessions, todos, workflow
+from .claude_driver import INTERRUPTED
 from .providers import UnreadableState, read_state, write_json
 
 # In the workflow directory. Holds what was found and how far each transcript was read, since
@@ -23,6 +24,8 @@ STATE_FILE = "opened-prs.json"
 _CREATE_RE = re.compile(r"\bgh\b[^\n|;&]*\bpr\s+create\b")
 _USER_RE = re.compile(rb'"(?:type|role)": ?"user"')
 _EDIT_RE = re.compile(rb'"name": ?"(?:Edit|MultiEdit|Write|NotebookEdit)"|"type": ?"FileChange"')
+# What Claude files as the person's message although another session or the CLI wrote it.
+_NOT_TYPED = ("Another Claude session sent a message:", INTERRUPTED)
 # How far this machine's clock may be from GitHub's, in seconds.
 CLOCK_SLACK = 60.0
 
@@ -88,8 +91,8 @@ def scan(repo: str | None) -> dict[str, dict[str, list]]:
 def counts() -> dict[str, dict[str, int]]:
     """Returns the `turns` and `files` the last scan counted, per work card id.
 
-    Those are the messages the card's sessions were sent and the files they edited, without
-    their subagents. Raises `UnreadableState` when the stored result cannot be read.
+    Those are the messages the person sent the card's sessions and the files they edited,
+    without their subagents. Raises `UnreadableState` when the stored result cannot be read.
     """
     held = read_state(workflow.directory() / STATE_FILE, dict)
     return {
@@ -135,7 +138,7 @@ def _read_new(path: Path, card: dict, url: re.Pattern, codex: bool, own: bool) -
 
 
 def _count(obj: dict, card: dict, codex: bool) -> None:
-    """Adds a message the session was sent, or the files it edited, to the card's counts."""
+    """Adds a message the person sent, or the files the session edited, to the card's counts."""
     if obj.get("isSidechain"):
         return
     if codex:
@@ -145,7 +148,9 @@ def _count(obj: dict, card: dict, codex: bool) -> None:
         changes = item.get("changes") if isinstance(item, dict) else None
         files = list(changes) if isinstance(changes, dict) else []
     else:
-        role = (conversations.entry_text(obj) or ("",))[0]
+        role, text = conversations.entry_text(obj) or ("", "")
+        if obj.get("isCompactSummary") or text.startswith(_NOT_TYPED):
+            role = ""
         content = (obj.get("message") or {}).get("content")
         files = [
             (block.get("input") or {}).get("file_path")

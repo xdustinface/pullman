@@ -4226,7 +4226,10 @@ def edits(path, at, **more):
         {"type": "tool_use", "id": path, "name": "Edit", "input": {"file_path": path}}]}, **more}
 def typed(text, at, **more):
     return {"type": "user", "timestamp": stamp(at), "message": {"content": text}, **more}
-write(claude(main), typed("do it", 100), typed("bookkeeping", 100, isMeta=True), edits("/a", 101), edits("/a", 102),
+write(claude(main), typed("do it", 100), typed("bookkeeping", 100, isMeta=True),
+      typed("This session is being continued from a previous conversation.", 100, isCompactSummary=True),
+      typed('Another Claude session sent a message:\n<teammate-message teammate_id="a">hi</teammate-message>', 100),
+      typed([{"type": "text", "text": "[Request interrupted by user for tool use]"}], 100), edits("/a", 101), edits("/a", 102),
       edits("/b", 103), edits("/c", 104, isSidechain=True), typed("and now?", 105),
       said("## Done\n\nIt is\nfixed. " + "x" * 400 + "\n\nMore.", 106), said("a subagent", 107, isSidechain=True),
       said("API Error: no network", 108, isApiErrorMessage=True))
