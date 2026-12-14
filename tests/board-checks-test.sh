@@ -206,6 +206,10 @@ const rerunning = (async () => {
   await rerunChecks(20, "5");
   ok(posts[1] === '/api/pr/rerun {"pr":"20","run":5}', "the workflow's button names no job");
   ok(buttons().startsWith("5, 5/51") && toasts.at(-1) === "bad: GitHub did not re-run it: too old", "a refusal says why and frees the buttons");
+  fetch = (url, opts) => new Promise((_, refuse) => opts.signal.addEventListener("abort", () => refuse(opts.signal.reason)));
+  setTimeout = fn => { queueMicrotask(fn); return 0; };
+  await rerunChecks(20, "5");
+  ok(buttons().startsWith("5, 5/51") && toasts.at(-1).startsWith("bad: GitHub did not answer in time"), "a request that never answers gives up and frees the buttons");
 })();
 
 rerunning.then(() => {

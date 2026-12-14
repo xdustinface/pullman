@@ -102,11 +102,11 @@ async function rerunChecks(number, run, job) {
   renderPRView();
   try {
     if (!FIXTURE) {
-      const res = await fetch("/api/pr/rerun", {
+      const res = await fetchWithin("/api/pr/rerun", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pr: String(number), run: Number(run), job: job ? Number(job) : undefined }),
-      });
+      }, REVIEW_TIMEOUT_MS);
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `the board could not re-run it (${res.status})`);
     }
@@ -116,7 +116,8 @@ async function rerunChecks(number, run, job) {
     setTimeout(renderPRView, PENDING_MS + 50);
   } catch (err) {
     RERUN_PENDING.delete(key);
-    toast(String(err.message || err), null, true);
+    toast(err.name === "AbortError" ? "GitHub did not answer in time. The re-run may still have started."
+      : String(err.message || err), null, true);
   }
   renderPRView();
   ETAG = null;
