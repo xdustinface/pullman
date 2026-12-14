@@ -1,7 +1,7 @@
-"""Decides when a running session may be restarted onto a newly switched Claude account.
+"""Decides when a running session may be restarted onto a newly switched account.
 
-A running Claude keeps its old login until relaunched, so a session is relaunched with
-`--resume` only once provably at rest. Silence is not rest: a build prints nothing for minutes.
+A running agent keeps its old login until relaunched, so a session is relaunched on its
+conversation only once provably at rest. Silence is not rest: a build prints nothing for minutes.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from .agent_driver import BUSY_STATES, is_number, last_turn
 from .providers import write_json
 from .providers.processes import subtree_pids
 
-# Verdicts: relaunch now, wait, nothing to do (no Claude running), or never movable.
+# Verdicts: relaunch now, wait, nothing to do (no agent running), or never movable.
 MOVE = "move"
 WAIT = "wait"
 DONE = "done"
@@ -84,16 +84,42 @@ def _read() -> dict | None:
     return record
 
 
-def begin(account: str, names: list[str], now: float | None = None) -> None:
-    """Starts moving every one of `names` onto `account`, replacing any earlier move."""
+def _named(accounts: dict[str, str]) -> str:
+    """Returns the accounts a move goes to in one phrase, since it can hold both agents'."""
+    return " and ".join(accounts[agent] for agent in sorted(accounts) if accounts[agent])
+
+
+def begin(
+    account: str, names: list[str], now: float | None = None, agent: str = agents.CLAUDE
+) -> None:
+    """Starts moving `names`, sessions of `agent`, onto `account`.
+
+    Replaces any earlier move of that agent's sessions, and keeps the other agent's going.
+    """
     with _record_lock:
+        record = _read()
+        kept: dict[str, str] = {}
+        accounts = {agent: account}
+        if record is not None and not record.get("finished_at"):
+            ran = record.get("agents", {})
+            kept = {n: ran.get(n, agents.CLAUDE) for n in record["sessions"]}
+            kept = {n: a for n, a in kept.items() if a != agent and n not in names}
+            before = record.get("accounts", {})
+            accounts |= {a: before[a] for a in set(kept.values()) if a in before}
+        sessions_owed = sorted({*names, *kept})
         _write(
             {
                 "reason": ACCOUNT,
-                "account": account,
+                "account": _named(accounts),
+                "accounts": accounts,
+                "agents": kept | dict.fromkeys(names, agent),
                 "at": time.time() if now is None else now,
-                "total": len(names),
-                "sessions": sorted(set(names)),
+                "total": len(sessions_owed),
+                "sessions": sessions_owed,
+                "cut_off": [n for n in (record or {}).get("cut_off", []) if n in kept],
+                "login_at": record.get("login_at") if kept else None,
+                "login_settled": record.get("login_settled", []) if kept else [],
+                "login_owed": [n for n in (record or {}).get("login_owed", []) if n in kept],
                 "moved": [],
                 "done": [],
                 "left": [],
@@ -146,13 +172,14 @@ def owe_restart(names: list[str], login_at: float, now: float | None = None) -> 
         return added
 
 
-def _switch_path() -> Path:
-    return todos.state_dir() / "account-switch.json"
+def _switch_path(agent: str = agents.CLAUDE) -> Path:
+    suffix = "" if agent == agents.CLAUDE else f"-{agent}"
+    return todos.state_dir() / f"account-switch{suffix}.json"
 
 
-def _read_switch() -> dict | None:
+def _read_switch(agent: str = agents.CLAUDE) -> dict | None:
     try:
-        record = json.loads(_switch_path().read_text("utf-8"))
+        record = json.loads(_switch_path(agent).read_text("utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(record, dict) or not isinstance(record.get("at"), int | float):
@@ -160,11 +187,13 @@ def _read_switch() -> dict | None:
     return record
 
 
-def record_switch(account: str, previous: str | None, now: float | None = None) -> None:
-    """Records a switch to `account`. A Claude started before it still runs on `previous`."""
+def record_switch(
+    account: str, previous: str | None, now: float | None = None, agent: str = agents.CLAUDE
+) -> None:
+    """Records a switch to `account`. An `agent` started before it still runs on `previous`."""
     with _record_lock, contextlib.suppress(OSError):
         write_json(
-            _switch_path(),
+            _switch_path(agent),
             {
                 "account": account,
                 "previous": previous,
@@ -174,12 +203,14 @@ def record_switch(account: str, previous: str | None, now: float | None = None) 
         )
 
 
-def last_switch() -> dict | None:
-    """Returns the latest switch the board knows of, or None."""
-    return _read_switch()
+def last_switch(agent: str = agents.CLAUDE) -> dict | None:
+    """Returns the latest switch of `agent`'s account the board knows of, or None."""
+    return _read_switch(agent)
 
 
-def adopt_switch(at: float, account: str | None, names: list[str]) -> bool:
+def adopt_switch(
+    at: float, account: str | None, names: list[str], agent: str = agents.CLAUDE
+) -> bool:
     """Takes on a switch this board did not make.
 
     Only a switch newer than the board's own record counts, since a board's own switch is
@@ -187,12 +218,12 @@ def adopt_switch(at: float, account: str | None, names: list[str]) -> bool:
     Returns whether the switch was new.
     """
     with _record_lock:
-        own = _read_switch()
+        own = _read_switch(agent)
         if own is not None and at <= own["at"]:
             return False
         with contextlib.suppress(OSError):
             write_json(
-                _switch_path(),
+                _switch_path(agent),
                 {
                     "account": account,
                     "previous": own.get("account") if own else None,
@@ -201,18 +232,20 @@ def adopt_switch(at: float, account: str | None, names: list[str]) -> bool:
                     "revived": [],
                 },
             )
-    begin(account, names)
+    begin(account, names, agent=agent)
     return True
 
 
-def owe_revival(names: list[str], now: float | None = None) -> list[str]:
+def owe_revival(
+    names: list[str], now: float | None = None, agent: str = agents.CLAUDE
+) -> list[str]:
     """Owes a move to sessions the usage limit cut off on the account switched away from.
 
     Each session is owed one at most once per switch, so a pool with no account left to run
     on never restarts it in a loop. Joins a move in progress. Returns the sessions added.
     """
     with _record_lock:
-        switch = _read_switch()
+        switch = _read_switch(agent)
         if switch is None:
             return []
         revived = set(switch.get("revived") or [])
@@ -221,17 +254,22 @@ def owe_revival(names: list[str], now: float | None = None) -> list[str]:
             return []
         switch["revived"] = sorted(revived | set(added))
         with contextlib.suppress(OSError):
-            write_json(_switch_path(), switch)
+            write_json(_switch_path(agent), switch)
         record = _read()
         if record is not None and not record.get("finished_at"):
             owed = set(record["sessions"])
             record["sessions"] = sorted(owed | set(added))
             record["total"] = record.get("total", 0) + len(set(added) - owed)
             record["cut_off"] = sorted({*record.get("cut_off", []), *added})
+            record["agents"] = record.get("agents", {}) | dict.fromkeys(added, agent)
+            record["accounts"] = record.get("accounts", {}) | {agent: switch.get("account")}
+            record["account"] = _named(record["accounts"])
         else:
             record = {
                 "reason": ACCOUNT,
                 "account": switch.get("account"),
+                "accounts": {agent: switch.get("account")},
+                "agents": dict.fromkeys(added, agent),
                 "at": time.time() if now is None else now,
                 "total": len(added),
                 "sessions": added,
@@ -344,8 +382,24 @@ def entries_from_end(path: Path):
             yield entry
 
 
-def turn_open(path: Path) -> bool | None:
+# Rollout events that open or close a Codex turn.
+_CODEX_OPENED = frozenset({"task_started", "turn_started", "user_message"})
+_CODEX_CLOSED = frozenset({"task_complete", "turn_aborted", "turn_complete"})
+
+
+def _codex_turn_open(path: Path) -> bool | None:
+    for entry in entries_from_end(path):
+        payload = entry.get("payload")
+        kind = payload.get("type") if isinstance(payload, dict) else None
+        if entry.get("type") == "event_msg" and kind in _CODEX_OPENED | _CODEX_CLOSED:
+            return kind in _CODEX_OPENED
+    return None
+
+
+def turn_open(path: Path, agent: str = agents.CLAUDE) -> bool | None:
     """Whether the conversation is mid-turn, or None if the transcript is unreadable.
+
+    `path` is a Claude transcript, or a Codex rollout, which says outright when a turn ends.
 
     Only the transcript knows: the screen and process table cannot see Claude waiting on
     the model between tool calls. A trailing `enqueue` not yet dequeued counts as a turn
@@ -354,6 +408,8 @@ def turn_open(path: Path) -> bool | None:
     """
     queued = 0
     try:
+        if agent == agents.CODEX:
+            return _codex_turn_open(path)
         for entry in entries_from_end(path):
             kind = entry.get("type")
             if kind == "queue-operation":
@@ -516,7 +572,7 @@ def conversation_model(path: Path) -> str | None:
     return None
 
 
-def still_at_rest(path: Path, size: int, stuck: bool = False) -> bool:
+def still_at_rest(path: Path, size: int, stuck: bool = False, agent: str = agents.CLAUDE) -> bool:
     """Whether a conversation judged at rest at `size` bytes has stayed that way.
 
     Any growth refuses the move. A stuck session was judged mid-turn, so only growth counts.
@@ -525,7 +581,7 @@ def still_at_rest(path: Path, size: int, stuck: bool = False) -> bool:
         now = path.stat().st_size
     except OSError:
         return False
-    return now == size and (stuck or turn_open(path) is False)
+    return now == size and (stuck or turn_open(path, agent) is False)
 
 
 def stuck(record: dict, name: str, transcript: Path | None, now: float | None = None) -> bool:
@@ -539,12 +595,15 @@ def stuck(record: dict, name: str, transcript: Path | None, now: float | None = 
     return (time.time() if now is None else now) - written >= LOGIN_STUCK_SECONDS
 
 
-def typed_but_not_sent(screen: str) -> bool:
+def typed_but_not_sent(screen: str, agent: str = agents.CLAUDE) -> bool:
     """Whether text sits in the input box. Relaunching would throw it away.
 
-    A menu replaces the input box, and its caret marks the chosen option, not typed text.
+    A menu replaces the input box, and its caret marks the chosen option, not typed text. Codex
+    draws a suggestion in an empty box, but then reads as at rest.
     """
-    if attention.choosing(screen):
+    if attention.choosing(screen, agent):
+        return False
+    if agent == agents.CODEX and attention.ready_for_a_prompt(screen, agent)[0]:
         return False
     line = sessions.input_line(screen)
     return bool(line) and bool(line[len(sessions.PROMPT_CARET) :].strip())
@@ -589,7 +648,7 @@ def process_table() -> list[dict] | None:
     return rows or None
 
 
-# Claude runs every Bash command, foreground or background, through the user's shell. Its
+# Claude runs every command, foreground or background, through the user's shell. Its
 # other children (MCP servers, language servers, `caffeinate`) are its own, live as long as
 # it does and come back with a restart, so only a shell child counts as work.
 SHELLS = frozenset({"bash", "dash", "fish", "ksh", "sh", "zsh"})
@@ -600,8 +659,12 @@ def _program(command: str) -> str:
     return os.path.basename(first)
 
 
-def _is_claude(command: str) -> bool:
-    return _program(command) == "claude"
+def _is_work(command: str, agent: str) -> bool:
+    """Whether a child of `agent` is a command it runs, rather than a helper of its own."""
+    if agent == agents.CODEX:
+        # Codex's `zsh -lc <command>` replaces itself with the command, so no shell is left to see.
+        return not agents.codex_helper(command)
+    return _program(command) in SHELLS
 
 
 def started_before(rows: list[dict], roots: dict[str, int | None], at: float) -> list[str]:
@@ -614,23 +677,25 @@ def started_before(rows: list[dict], roots: dict[str, int | None], at: float) ->
     )
 
 
-def claude_under(rows: list[dict], root: int | None) -> tuple[dict | None, bool]:
-    """Returns the outermost Claude under `root`, and whether a `SHELLS` child runs under it.
+def agent_under(
+    rows: list[dict], root: int | None, agent: str = agents.CLAUDE
+) -> tuple[dict | None, bool]:
+    """Returns the outermost `agent` process under `root`, and whether a command runs under it.
 
-    Such a child, like a background build, is unseen work that dies with the session.
+    Such a command, like a background build, is unseen work that dies with the session.
     """
     if root is None:
         return None, False
     tree = subtree_pids(rows, root)
     by_pid = {r["pid"]: r for r in rows}
-    claudes = [by_pid[p] for p in tree if p in by_pid and _is_claude(by_pid[p]["command"])]
+    found = [by_pid[p] for p in tree if p in by_pid and _program(by_pid[p]["command"]) == agent]
     outer = next(
-        (c for c in claudes if not _is_claude(by_pid.get(c["ppid"], {}).get("command", ""))),
+        (c for c in found if _program(by_pid.get(c["ppid"], {}).get("command", "")) != agent),
         None,
     )
     if outer is None:
         return None, False
-    busy = any(r["ppid"] == outer["pid"] and _program(r["command"]) in SHELLS for r in rows)
+    busy = any(r["ppid"] == outer["pid"] and _is_work(r["command"], agent) for r in rows)
     return outer, busy
 
 
@@ -648,7 +713,7 @@ def model_of(command: str) -> str | None:
 def decide(
     *,
     ended: bool,
-    running_claude: bool,
+    running: bool,
     conversation: bool,
     tree: bool,
     reader: bool,
@@ -659,6 +724,7 @@ def decide(
     stuck: bool = False,
     cut_off: bool = False,
     state: str | None = None,
+    agent: str = agents.CLAUDE,
 ) -> tuple[str, str]:
     """Returns the verdict for one session still owed a move, and why in plain words.
 
@@ -669,8 +735,8 @@ def decide(
     A driver session passes its driver's `state`, which says outright whether it works or waits
     on a person, in place of its transcript and screen.
     """
-    if ended or not running_claude:
-        return DONE, "no Claude is running in it, so it starts afresh when opened"
+    if ended or not running:
+        return DONE, "no agent is running in it, so it starts afresh when opened"
     if not conversation:
         return LEAVE, "it has no saved conversation to resume, so a restart would empty it"
     if not tree:
@@ -689,10 +755,10 @@ def decide(
     elif turn_open:
         return WAIT, "it is in the middle of a turn"
     else:
-        ready, why = attention.ready_for_a_prompt(screen)
+        ready, why = attention.ready_for_a_prompt(screen, agent)
         if not ready and not cut_off:
             return WAIT, why
-        if typed_but_not_sent(screen):
+        if typed_but_not_sent(screen, agent):
             return WAIT, "a prompt is typed into it but not sent"
     if not at_rest and not cut_off:
         return WAIT, "it has only just finished"

@@ -5,9 +5,18 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from .. import account_moves, accounts, backends, sessions, todos, workflow
+from .. import account_moves, accounts, agents, backends, sessions, todos, workflow
 from ..accounts import checks, store
-from .claude import _brief, _claude_launch, _conversation_path, conversation_home, mark_fresh
+from .claude import (
+    _brief,
+    _claude_launch,
+    _codex_launch,
+    _conversation_path,
+    conversation_cwd,
+    conversation_home,
+    mark_fresh,
+    session_agent,
+)
 from .common import ActionError, ActionResult
 from .pr_sessions import live_sessions
 
@@ -15,8 +24,8 @@ from .pr_sessions import live_sessions
 def account_action(provider, payload: dict, drivers=None) -> ActionResult:
     """Switches the account sessions start on, or checks every account's limits.
 
-    A running Claude keeps the login it started with, so each session live at the switch, in
-    a terminal or run by `drivers`, is recorded as owed a move and restarted once at rest
+    A running agent keeps the login it started with, so each of its sessions live at the switch,
+    in a terminal or run by `drivers`, is recorded as owed a move and restarted once at rest
     (`account_moves`).
     """
     op = payload.get("op")
@@ -44,10 +53,14 @@ def account_action(provider, payload: dict, drivers=None) -> ActionResult:
     except OSError as exc:
         raise ActionError(f"the switch could not be saved: {exc}", 409) from exc
     name = accounts.name(account)
-    account_moves.record_switch(name, accounts.name(previous))
+    account_moves.record_switch(name, accounts.name(previous), agent=kind)
     # Read after the switch, so a session opened during it is owed a move too.
     try:
-        live = [s.name for s in live_sessions(backends.current(), drivers)]
+        live = [
+            s.name
+            for s in live_sessions(backends.current(), drivers)
+            if running_agent(s, drivers) in (kind, None)
+        ]
     except (sessions.SessionError, subprocess.SubprocessError, OSError):
         return ActionResult(
             True,
@@ -56,7 +69,7 @@ def account_action(provider, payload: dict, drivers=None) -> ActionResult:
             "listed, so they stay on the previous account until they are restarted",
             [],
         )
-    account_moves.begin(name, live)
+    account_moves.begin(name, live, agent=kind)
     if not live:
         return ActionResult(True, 0, f"switched to {name}", [])
     count = "session" if len(live) == 1 else "sessions"
@@ -67,6 +80,17 @@ def account_action(provider, payload: dict, drivers=None) -> ActionResult:
         f"{count} move over one by one as each finishes what it is doing",
         [],
     )
+
+
+def running_agent(sess: sessions.Session, drivers=None) -> str | None:
+    """Returns the agent a session runs, or None when its record cannot be read."""
+    driver = drivers and drivers.running(sess.name)
+    if driver:
+        return driver.agent
+    try:
+        return session_agent(sess.pr, sess.kind)
+    except ActionError:
+        return None
 
 
 def move_command(
@@ -81,6 +105,8 @@ def move_command(
     if found is None:
         return None
     cid, where = found
+    if agents.of_conversation(cid) == agents.CODEX:
+        return _codex_launch(resume=agents.codex_id(cid)), where
     launch = _claude_launch(sess.kind, model, _brief(sess.kind))
     return f"{launch} --resume {cid}", where
 
@@ -88,31 +114,40 @@ def move_command(
 def conversation_file(sess: sessions.Session, launched_in: Path, repo_root: Path) -> Path | None:
     """Returns the transcript a move would resume, or None."""
     found = move_conversation(sess, launched_in, repo_root)
-    return None if found is None else _conversation_path(found[1], found[0])
+    if found is None:
+        return None
+    if agents.of_conversation(found[0]) == agents.CODEX:
+        return agents.codex_rollout(found[0])
+    return _conversation_path(found[1], found[0])
 
 
 def move_conversation(
     sess: sessions.Session, launched_in: Path, repo_root: Path
 ) -> tuple[str, Path] | None:
-    """Returns a session's conversation id and the folder Claude filed it under, or None."""
+    """Returns a session's conversation id and the folder it resumes in, or None."""
     cid = workflow.claude_id(sess.pr, sess.kind)
-    if not cid:
+    # A Codex launch still waiting for its id is newer than the recorded conversation.
+    if not cid or workflow.codex_launch(sess.pr, sess.kind) is not None:
         return None
+    if agents.of_conversation(cid) == agents.CODEX:
+        # Codex records the folder itself, also one that is gone.
+        where = conversation_cwd(cid, existing_only=False)
+        return None if where is None else (cid, where)
     where = conversation_home(cid, launched_in, todos.main_checkout(repo_root))
     return None if where is None else (cid, where)
 
 
 def move_session(
-    engine, sess: sessions.Session, repo_root: Path, launched_in: Path, claude_command: str
+    engine, sess: sessions.Session, repo_root: Path, launched_in: Path, agent_command: str
 ) -> None:
-    """Restarts a session's Claude on its conversation, so it reads the active login.
+    """Restarts a session on its conversation, so it starts on the account in use.
 
-    The model comes from the transcript first, since the launch command misses a
-    later `/model` switch.
+    Claude's model comes from the transcript first, since the launch command misses a
+    later `/model` switch. A resumed Codex conversation keeps its own.
     """
     transcript = conversation_file(sess, launched_in, repo_root)
     model = (transcript and account_moves.conversation_model(transcript)) or account_moves.model_of(
-        claude_command
+        agent_command
     )
     command = move_command(sess, launched_in, repo_root, model)
     if command is None:

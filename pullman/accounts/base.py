@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import agents
 from ..agent_driver import JsonLines, Pipe
 from ..cache import cache_dir
 from . import store
@@ -137,6 +138,8 @@ class Provider(ABC):
 
         For the CLI's own login, that `env` has to drop the variables of `selection` itself.
         """
+        if home is not None:
+            return agents.account_words(self.id, home)
         return [f"{name}={value}" for name, value in self.selection(home).items() if value]
 
     def env(self, home: Path | None) -> dict[str, str]:

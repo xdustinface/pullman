@@ -12,6 +12,8 @@ import time
 
 from . import account_moves, sessions, workflow
 from .actions.accounts import conversation_file, move_conversation
+from .actions.claude import session_agent
+from .actions.common import ActionError
 from .actions.pr_sessions import dismiss_sessions
 from .providers import UnreadableState
 
@@ -112,20 +114,25 @@ def _at_rest(
     ended = facts[name][0]
     if not ended and root is None:
         return False
-    claude, busy_below = account_moves.claude_under(rows, root)
+    try:
+        agent = session_agent(sess.pr, sess.kind)
+    except ActionError:
+        return False
+    running, busy_below = account_moves.agent_under(rows, root, agent)
     found = launched_in and move_conversation(sess, launched_in, repo_root)
     transcript = found and conversation_file(sess, launched_in, repo_root)
     term = server.terminals.get(name)
     since = waiting.get(name)
     verdict, _ = account_moves.decide(
         ended=ended,
-        running_claude=claude is not None,
+        running=running is not None,
         conversation=True,
         tree=True,
         reader=bool(term and term.has_readers),
         busy_below=busy_below,
-        turn_open=account_moves.turn_open(transcript) if transcript else None,
+        turn_open=account_moves.turn_open(transcript, agent) if transcript else None,
         screen=facts[name][2],
         at_rest=since is not None and now - since >= MERGED_REST_SECONDS,
+        agent=agent,
     )
     return verdict in (account_moves.MOVE, account_moves.DONE)

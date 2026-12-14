@@ -34,6 +34,7 @@ SCRIPTS = pathlib.Path(os.environ["FIXTURES"]) / "codex-app-server"
 RECORD = home / "sent.ndjson"
 TH = "0b9e6a52-3c1d-7e4f-9a2b-5c8d7e6f1a20"
 T1, T3 = "0b9e6a52-4d2e-7f50-8b3c-6d9e8f7a2b31", "0b9e6a52-6f40-7172-8d5e-8f1a0b9c4d53"
+UNLOADS = {"thread_unload_delay_secs": codex_driver.UNLOAD_DELAY}
 CMD = "/bin/zsh -lc '"'"'just test'"'"'"
 
 def argvs(script, refuse=False, then_exit=False):
@@ -252,7 +253,7 @@ if [e["status"] for e in of(driver, "turn.end")] != ["completed"] or driver.turn
 if [e["seq"] for e in driver.history()] != list(range(1, len(driver.history()) + 1)):
     raise SystemExit("the log is not numbered in order")
 start_params, turn_params = request("thread/start")["params"], request("turn/start")["params"]
-if start_params != {"cwd": "/work/rocket", "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write"}:
+if start_params != {"cwd": "/work/rocket", "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": UNLOADS}:
     raise SystemExit("thread/start " + repr(start_params))
 if turn_params["input"][0]["text"] != "$check 7" or turn_params["sandboxPolicy"] != {"type": "workspaceWrite"}:
     raise SystemExit("turn/start " + repr(turn_params))
@@ -263,8 +264,59 @@ driver.detach()
 if proc.poll() is None or driver.state() == "exited":
     raise SystemExit("a detach left the proxy running or ended the conversation")
 meta = agent_driver.load_meta("rocket-pr-7")
-if meta != {"agent": "codex", "conversation": cid, "cwd": "/work/rocket", "model": "codex:gpt-6-luna", "mode": {"approval_policy": "on-request", "sandbox": "workspace-write"}, "env": {}, "subagents": {}}:
+if abs(meta.pop("opened_at") - time.time()) > 60 or meta.pop("home", "") is not None or meta != {"agent": "codex", "conversation": cid, "cwd": "/work/rocket", "model": "codex:gpt-6-luna", "mode": {"approval_policy": "on-request", "sandbox": "workspace-write"}, "env": {}, "subagents": {}}:
     raise SystemExit("meta " + repr(meta))
+print("ok")'
+
+probe "a handover returns once the shared daemon let go of the conversation, and a plain stop does not wait" '
+codex_driver.UNLOAD_POLL = 0.01
+lines = (SCRIPTS / "turn.ndjson").read_text().splitlines()
+opened = next(i for i, line in enumerate(lines) if json.loads(line)["msg"].get("method") == "account/rateLimits/read")
+def asks(rpc_id, method, result):
+    return [json.dumps({"dir": "out", "msg": {"id": rpc_id, "method": method, "params": {}}}),
+            json.dumps({"dir": "in", "msg": {"id": rpc_id, "result": result}})]
+script = home / "handover.ndjson"
+script.write_text("\n".join([*lines[: opened + 2], *asks(90, "thread/backgroundTerminals/list", {"data": [{"processId": "1"}]}),
+    *asks(91, "thread/unsubscribe", {}), *asks(92, "thread/loaded/list", {"data": [TH]}), *asks(93, "thread/loaded/list", {"data": []})]) + "\n")
+driver = CodexDriver("rocket-ho-1", **argvs(script))
+driver.open(pathlib.Path("/work/rocket"))
+if driver.background_commands() != 1:
+    raise SystemExit("a command left running was not counted")
+driver.stop(hand_over=True)
+if len(asked("thread/loaded/list")) != 2 or driver.state() != "exited":
+    raise SystemExit("sent " + repr([m.get("method") for m in sent()]))
+driver = CodexDriver("rocket-ho-2", **argvs("turn"))
+driver.open(pathlib.Path("/work/rocket"))
+driver.stop()
+if asked("thread/loaded/list"):
+    raise SystemExit("a plain stop waited for the daemon")
+print("ok")'
+
+probe "a conversation on an added account runs on a server of its own in that folder, also after a board restart" '
+fake = home / "codex"
+folder = agents.accounts_root() / "accounts/codex/codex-0a1b2c"
+folder.mkdir(parents=True)
+def program(script):
+    words = argvs(script)["stdio_argv"]
+    fake.write_text("#!/bin/sh\necho \"$@ $CODEX_HOME ${CODEX_ACCESS_TOKEN-}\" >>" + str(home / "ran") + "\nexec " + " ".join(map(str, words)) + "\n")
+    fake.chmod(0o755)
+program("turn")
+os.environ["CODEX_ACCESS_TOKEN"] = "another-login"
+driver = CodexDriver("rocket-ac-1", codex=[str(fake)], home=str(folder), timeout=5)
+driver.open(pathlib.Path("/work/rocket"))
+opened = driver.opened_at
+driver.detach()
+program("resume")
+again = CodexDriver.reattach("rocket-ac-1", codex=[str(fake)], timeout=5)
+ran = (home / "ran").read_text().splitlines()
+if [line.strip() for line in ran] != ["app-server " + str(folder)] * 2:
+    raise SystemExit("ran " + repr(ran))
+if (driver.transport, again.home, again.opened_at) != ("stdio", str(folder), opened):
+    raise SystemExit("reattached on " + repr((driver.transport, again.home, again.opened_at, opened)))
+if any("shared daemon" in e["text"] for e in of(again, "notice")):
+    raise SystemExit("its own server was reported as a problem: " + repr(of(again, "notice")))
+again.stop()
+del os.environ["CODEX_ACCESS_TOKEN"]
 print("ok")'
 
 probe "Codex lists the enabled skills of the conversation's directory once each, and again when they change" '
@@ -285,7 +337,7 @@ print("ok")'
 probe "a restarted board reattaches, logs what it missed once, and answers every kind of request" '
 seen = agent_driver.EventLog(agent_driver.log_path("rocket-pr-7")).seq
 driver = CodexDriver.reattach("rocket-pr-7", **argvs("resume"))
-if request("thread/resume")["params"] != {"threadId": TH, "excludeTurns": True, "cwd": "/work/rocket", "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write"}:
+if request("thread/resume")["params"] != {"threadId": TH, "excludeTurns": True, "cwd": "/work/rocket", "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": UNLOADS}:
     raise SystemExit("resumed with " + repr(request("thread/resume")))
 if [m["method"] for m in sent() if m.get("method") == "thread/turns/list"] != ["thread/turns/list"]:
     raise SystemExit("read the history past the last turn the log saw end")
@@ -1783,7 +1835,23 @@ def check(now, *names, driven={}):
 now = time.time() + 100
 if check(now, *roots) != ["build", "unknown"]:
     raise SystemExit("the terminal sessions read as " + repr(check(now, *roots)))
-roots["quiet"] = 1
+# Codex runs a command as a child of its own, and through the board only its server knows of one.
+workflow.set_claude_id("codex", sessions.WORK_KIND, "codex:0199a213-81c0-7800-8aa1-bbab2a035a53")
+roots["codex"] = 20
+at_rest = [{"pid": 20, "ppid": 0, "command": "bash"}, {"pid": 21, "ppid": 20, "command": "codex"}]
+for below, want in (([], []), ([{"pid": 22, "ppid": 21, "command": "cargo build"}], ["codex"])):
+    table, httpd.background_checked_at = at_rest + below, 0.0
+    if check(now, "codex") != want:
+        raise SystemExit("a Codex terminal running " + repr(below) + " reads as " + repr(check(now, "codex")))
+httpd.drivers.root = lambda session: None
+for count, want in ((0, []), (1, ["codex"])):
+    httpd.drivers.add("codex", types.SimpleNamespace(agent="codex", session="codex", listener=None, state=lambda: "idle", background_commands=lambda: count))
+    httpd.background_checked_at = 0.0
+    if check(now, "codex", driven={"codex": ("idle", 3600.0)}) != want:
+        raise SystemExit("a Codex session with " + str(count) + " commands left running does not read as " + repr(want))
+table = build + [{"pid": 10, "ppid": 0, "command": "bash"}, {"pid": 11, "ppid": 10, "command": "claude"}]
+roots["quiet"], httpd.background_checked_at = 1, now
+httpd.background = {"quiet": False}
 if check(now + 1, "quiet") or check(now + workflow_poll.BACKGROUND_CHECK_SECONDS, "quiet") != ["quiet"]:
     raise SystemExit("the check does not keep its answer for its interval")
 roots["fresh"] = 1
@@ -1970,7 +2038,7 @@ res, name = working.todo_action(WORK, {"action": "start", "id": item["id"]}, dri
 driver = board.running(name)
 cid = workflow.claude_id(item["id"], "work")
 params = request("thread/start")["params"]
-env = {"shell_environment_policy.set.PULLMAN_BOARD": "rocket", "shell_environment_policy.set.PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "shell_environment_policy.set.PULLMAN_SESSION": name}
+env = {**UNLOADS, "shell_environment_policy.set.PULLMAN_BOARD": "rocket", "shell_environment_policy.set.PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "shell_environment_policy.set.PULLMAN_SESSION": name}
 if driver is None or cid != "codex:" + TH or params.get("config") != env or params.get("model") != "gpt-6-luna":
     raise SystemExit("the work card opened " + repr(cid) + " with " + repr(params))
 if (params["approvalPolicy"], params["sandbox"]) != ("never", "danger-full-access") or params["cwd"] != str(WORK):

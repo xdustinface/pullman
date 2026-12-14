@@ -5,15 +5,13 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
-from . import account_moves, agents
+from . import account_moves, accounts
 from .accounts.offer import offer
 
 # Where a session cut off by a usage limit stands.
 CUT_PREVIOUS = "previous"
 CUT_ACTIVE = "active"
 CUT_UNKNOWN = "unknown"
-# A Codex session, which waits for Codex's own limit to reset.
-CUT_CODEX = "codex"
 
 
 @dataclass
@@ -22,27 +20,27 @@ class Watch:
 
     limits_checked_at: float = 0.0
     cut_off: dict[str, str] = field(default_factory=dict)
-    # When each Claude session among them hit its limit, in epoch seconds.
+    # The agent each of them runs, and when it hit its limit, in epoch seconds.
+    agents: dict[str, str] = field(default_factory=dict)
     hit_at: dict[str, float] = field(default_factory=dict)
 
 
-def _offer(server) -> dict | None:
-    """Returns the account to offer instead of the Claude one in use, or None.
+def _offers(server) -> list[dict]:
+    """Returns the account to offer instead of the one in use, for each provider that needs one.
 
     Reads the accounts the page last fetched, so a poll never waits on a check.
     """
-    if server.board.accounts is None:
-        return None
-    entry = server.board.cache.peek("accounts")
+    entry = server.board.cache.peek("accounts") if server.board.accounts is not None else None
     if entry is None or not entry.ok:
-        return None
-    found = next((p for p in entry.value["providers"] if p["id"] == agents.CLAUDE), None)
-    if found is None:
-        return None
-    offered = offer(
-        found["accounts"], found["in_use"], _ran_out(server.account_watch, found), time.time()
-    )
-    return offered and {"provider": found["id"], "in_use": found["in_use"], **offered}
+        return []
+    found = []
+    for provider in entry.value["providers"]:
+        kind, in_use = provider["id"], provider["in_use"]
+        ran_out = _ran_out(server.account_watch, provider)
+        offered = offer(provider["accounts"], in_use, ran_out, time.time())
+        if offered:
+            found.append({"provider": kind, "in_use": in_use, **offered})
+    return found
 
 
 def _ran_out(watch: Watch, provider: dict) -> bool:
@@ -57,17 +55,17 @@ def _ran_out(watch: Watch, provider: dict) -> bool:
     return any(
         watch.hit_at.get(name, 0.0) > since
         for name, where in watch.cut_off.items()
-        if where == CUT_ACTIVE
+        if where == CUT_ACTIVE and watch.agents.get(name) == provider["id"]
     )
 
 
 def report(server) -> dict | None:
-    """Returns what the header shows: the account to offer, and the sessions a limit cut off.
+    """Returns what the header shows: the accounts to offer, and the sessions a limit cut off.
 
     Each cut-off session carries its move state, taken from the account move in progress.
     """
-    switch = account_moves.last_switch()
-    revived = set(switch.get("revived") or []) if switch else set()
+    switches = filter(None, map(account_moves.last_switch, accounts.PROVIDERS))
+    revived = {name for switch in switches for name in switch.get("revived") or []}
     record = account_moves.pending() or {}
     owed = set(record.get("sessions", []))
     left = {entry["name"]: entry["reason"] for entry in record.get("left", [])}
@@ -75,8 +73,6 @@ def report(server) -> dict | None:
     for name, where in sorted(server.account_watch.cut_off.items()):
         if where == CUT_UNKNOWN:
             cut[name] = "what is running in it could not be read"
-        elif where == CUT_CODEX:
-            cut[name] = "it ran out of Codex usage, so it waits for Codex's limit to reset"
         elif where == CUT_ACTIVE:
             cut[name] = "it ran out on the account in use: switch to another one to move it"
         elif name in server.move_waiting:
@@ -87,5 +83,5 @@ def report(server) -> dict | None:
             cut[name] = "already restarted once since the last switch, so it is left alone"
         else:
             cut[name] = "waiting to move"
-    offered = _offer(server)
-    return {"offer": offered, "cut_off": cut} if offered or cut else None
+    offers = _offers(server)
+    return {"offers": offers, "cut_off": cut} if offers or cut else None

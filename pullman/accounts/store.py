@@ -17,20 +17,14 @@ from collections.abc import Iterator
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
+from .. import agents
+from ..agents import accounts_root as root
 from ..providers import UnreadableState, read_state, write_json
 from ..state import private_dir
 
 LIST_FILE = "accounts.json"
 LOCK_FILE = "accounts.lock"
 HOMES_SUBDIR = "accounts"
-
-
-def root() -> Path:
-    """Returns the folder the list and the accounts' folders are in.
-
-    It must not move: macOS files a Claude login under its folder's path.
-    """
-    return Path.home() / ".local" / "share" / "pullman"
 
 
 @dataclass(frozen=True)
@@ -59,14 +53,9 @@ def default(provider: str) -> Account:
     return Account(provider=provider, id=provider)
 
 
-def is_ours(home: str | os.PathLike) -> bool:
-    """Whether `home` is the folder of an added account."""
-    return Path(home).is_relative_to(root() / HOMES_SUBDIR)
-
-
 def not_ours(value: str | None) -> str | None:
     """Returns the folder `value` names, or None for none or one inside an added account's."""
-    return value if value and not is_ours(value) else None
+    return value if value and not agents.account_home(value) else None
 
 
 def _read() -> dict:

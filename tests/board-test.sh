@@ -5048,11 +5048,11 @@ print(len(shlex.join(backends.ZmxBackend._argv(cmd)).encode()) < 1024)
 OUT=$(HOME=/Users/someone PYTHONPATH="$BOARD" python3 -c "
 import pathlib
 import pullman.actions.claude as launch
-from pullman import accounts, backends, config, sessions, state, todos
-from pullman.accounts import claude, store
+from pullman import accounts, agents, backends, config, sessions, state, todos
+from pullman.accounts import store
 home = pathlib.Path('/Users/someone')
 package = home / '.local/pipx/venvs/pullman-board/lib/python3.13/site-packages/pullman'
-claude.ACCOUNT_SCRIPT = package / 'shell/claude-account.sh'
+agents.SHELL_DIR = package / 'shell'
 launch.PROMPTS_DIR = package / 'prompts'
 todos.STATE_DIR = pathlib.Path(state.DEFAULT_ROOT).expanduser() / 'rocket'
 sessions.adopt('rocket')

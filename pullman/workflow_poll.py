@@ -26,7 +26,8 @@ from . import (
     work_stage,
     workflow,
 )
-from .account_mover import advance_account_move
+from .account_mover import advance_account_move, left_running
+from .actions.accounts import running_agent
 from .actions.claude import session_agent
 from .actions.common import ActionError, reap_detached
 from .actions.pr_sessions import end_session
@@ -302,6 +303,7 @@ def _runs_unseen(
     One whose record or processes cannot be read counts, since ending it could cut work off.
     """
     name = sess.name
+    agent = running_agent(sess, server.drivers)
     # Claude's subagents run inside its process, so only their transcripts show all they do.
     try:
         written = conversations.last_written(workflow.claude_id(sess.pr, sess.kind))
@@ -315,13 +317,14 @@ def _runs_unseen(
             return True
         root = server.drivers.root(name)
         if root is None:
-            # A Codex session has no processes of its own.
-            return False
+            # A Codex session has no processes of its own, only Codex's server knows its commands.
+            driver = server.drivers.running(name)
+            return driver is not None and agent == agents.CODEX and left_running(driver)
     else:
         root = engine.launched(name)[1]
-    if rows is None or root is None:
+    if rows is None or root is None or agent is None:
         return True
-    return account_moves.claude_under(rows, root)[1]
+    return account_moves.agent_under(rows, root, agent)[1]
 
 
 def driven_sessions(driver_facts: dict, terminal: set[str], now: float) -> list[sessions.Session]:

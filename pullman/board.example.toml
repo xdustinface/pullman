@@ -423,13 +423,14 @@ check_noise_seconds = 5.0
 # ---------------------------------------------------------------------------
 # Agent accounts: which one sessions start on, and each one's limits.
 # ---------------------------------------------------------------------------
-# On without this section. The header carries a chip naming the Claude account
-# in use, and the chip opens a panel listing every account with its limits.
-# `pullman accounts add claude` adds one through Claude's own sign-in. Picking
-# one starts new sessions on it at once, on every board of this machine, and
-# moves running ones over as each comes to rest. The board offers another
-# account near a limit, and never switches by itself. `enabled = false` only
-# hides the accounts: sessions still start on the one in use.
+# On without this section. The header carries a chip naming the account in
+# use, and the chip opens a panel listing every account with its limits.
+# `pullman accounts add claude` or `add codex` adds one through the provider's
+# own sign-in. Picking one starts new sessions on it at once, on every board of
+# this machine, and moves running ones over as each comes to rest. The board
+# offers another account near a limit, and never switches by itself.
+# `enabled = false` only hides the accounts: sessions still start on the one in
+# use.
 # [accounts]
 
 # ---------------------------------------------------------------------------

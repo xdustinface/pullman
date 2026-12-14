@@ -1,4 +1,4 @@
-"""`pullman accounts` manages the agent accounts. `pullman claude` runs Claude on the one in use."""
+"""`pullman accounts` manages accounts. `pullman claude` and `codex` run on the one in use."""
 
 from __future__ import annotations
 
@@ -39,7 +39,8 @@ def add_parser(sub) -> None:
         action = actions.add_parser(name, help=text)
         action.add_argument("account", help="its id, or its email when only one account has it")
     # Never parsed here. It is listed for `pullman --help`, and `run_agent` gets its arguments.
-    sub.add_parser("claude", help="run Claude on the account in use, with any of its own arguments")
+    for name, provider in accounts.PROVIDERS.items():
+        sub.add_parser(name, help=f"run {provider.label} on the account in use, with any arguments")
 
 
 def run(args: argparse.Namespace) -> int:

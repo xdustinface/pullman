@@ -281,7 +281,9 @@ def _codex_launch(model: object = None, resume: str | None = None) -> str:
     Otherwise Codex's own config decides. A resumed thread keeps its model. Codex runs inline,
     as Claude does, because the page shows the saved conversation only above a normal screen.
     """
-    words = [_CODEX.command]
+    home = _account_home(agents.CODEX)
+    account = agents.account_words(agents.CODEX, home) if home else ["env", *agents.own_codex_env()]
+    words = [shlex.join(account), _CODEX.command]
     if resume:
         words.append("resume")
     words.append("--no-alt-screen")
@@ -306,9 +308,10 @@ def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -
     """
     extra = shlex.join(_claude_args(kind, brief))
     env = "".join(f" {name}={shlex.quote(value)}" for name, value in _session_env(kind))
-    account = _account_in_use()
-    env += "".join(f" {shlex.quote(word)}" for word in _launch_words(account))
-    guard = CLAUDE_ENV_GUARD if account.is_default else ADDED_ACCOUNT_ENV_GUARD
+    home = _account_home(agents.CLAUDE)
+    words = accounts.PROVIDERS[agents.CLAUDE].launch_words(home)
+    env += "".join(f" {shlex.quote(word)}" for word in words)
+    guard = CLAUDE_ENV_GUARD if home is None else ADDED_ACCOUNT_ENV_GUARD
     return (
         f"{board_env()} {guard}{env} {claude_cmd()}{_model_flag(model)}"
         f"{' ' + extra if extra else ''}"
@@ -352,21 +355,20 @@ def account_words() -> list[str]:
 
     Raises `ActionError`.
     """
-    return _launch_words(_account_in_use())
+    return accounts.PROVIDERS[agents.CLAUDE].launch_words(_account_home(agents.CLAUDE))
 
 
-def _launch_words(account: accounts.Account) -> list[str]:
-    return accounts.PROVIDERS[agents.CLAUDE].launch_words(account.home)
+def _account_home(agent: str) -> Path | None:
+    """Returns the folder of the account in use, ready for a launch, or None for the CLI's own.
 
-
-def _account_in_use() -> accounts.Account:
-    """Returns the Claude account in use, ready to start on. Raises `ActionError`."""
+    Raises `ActionError`.
+    """
     try:
-        account = store.in_use(agents.CLAUDE).account
+        account = store.in_use(agent).account
         accounts.prepare(account)
     except (accounts.ProviderError, UnreadableState) as exc:
         raise ActionError(str(exc), 409) from exc
-    return account
+    return account.home
 
 
 def board_env() -> str:
@@ -471,12 +473,11 @@ def plan_launch(
     """Decides which agent and conversation a launch of this kind starts, and where.
 
     An unreadable record raises `ActionError`, like any other refusal. So does an account no
-    Claude can start on, since callers end the running session before they start the launch.
+    agent can start on, since callers end the running session before they start the launch.
     """
     try:
         launch = _plan_conversation(pr, kind, cwd, fresh, home, model, cid, brief, prompt)
-        if launch.agent == agents.CLAUDE:
-            account_words()
+        _account_home(launch.agent)
         return launch
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
@@ -616,7 +617,8 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
     name = sessions.session_name(launch.pr, launch.kind)
     if launch.agent == agents.CODEX:
         model = None if launch.conversation else _chosen_model(launch.model)
-        args: dict = {"env": dict(board_env_pairs(name))}
+        home = _account_home(agents.CODEX)
+        args: dict = {"env": dict(board_env_pairs(name)), "home": home and str(home)}
     else:
         model = _claude_model(launch.model)
         args = {"claude": claude_argv(launch.kind, launch.brief, name)}

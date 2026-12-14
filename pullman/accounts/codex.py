@@ -12,7 +12,7 @@ from pathlib import Path
 from .. import agents
 from ..agent_driver import LIMIT_WINDOWS, JsonLines, is_number
 from ..codex_driver import client_info
-from .base import Limit, Login, Provider, ProviderError, Usage, conversation
+from .base import Limit, Login, Provider, ProviderError, Usage, conversation, link_shared
 
 # How long a question may take before its `codex app-server` is killed.
 ASK_SECONDS = 20.0
@@ -32,6 +32,29 @@ PLANS = {
 # The limit that holds for every model. Any other id is a meter of its own.
 MAIN_LIMIT = "codex"
 DAY_MINUTES = 1440
+
+
+# What every account shares, made if missing, or Codex would give an account one of its own. Codex
+# locks a conversation in `thread-writer-locks`, so two accounts never write one at a time.
+SHARED_DIRS = (
+    "archived_sessions",
+    "plugins",
+    "rules",
+    "sessions",
+    "shell_snapshots",
+    "skills",
+    "thread-writer-locks",
+)
+# What stays an account's own: the login, the models its plan offers, and the shared server, whose
+# socket would run a session on the other login.
+PRIVATE = ("log", "memories", "tmp")
+PRIVATE_STARTS = (".", "app-server", "auth", "models_cache")
+# SQLite finds these beside the database's real path by itself.
+PRIVATE_ENDS = ("-shm", "-wal")
+
+
+def _private(name: str) -> bool:
+    return name in PRIVATE or name.startswith(PRIVATE_STARTS) or name.endswith(PRIVATE_ENDS)
 
 
 class AppServer:
@@ -125,7 +148,9 @@ class CodexAccounts(Provider):
         return str(agents.CODEX_HOME) if agents.CODEX_HOME.is_dir() else super().own_home()
 
     def prepare(self, home: Path) -> None:
-        """Does nothing yet, since no session starts on an added Codex account."""
+        for name in SHARED_DIRS:
+            (agents.CODEX_HOME / name).mkdir(parents=True, exist_ok=True)
+        link_shared(agents.CODEX_HOME, home, _private)
 
     def login(self, home: Path | None) -> Login:
         with app_server(self.command(), self.env(home)) as server:

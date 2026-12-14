@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import time
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -24,9 +25,42 @@ CODEX_PREFIX = "codex:"
 # A Codex model as its catalog names it. Matched in full because it reaches `bash -lc`.
 CODEX_MODEL_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 CODEX_ID_RE = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+SHELL_DIR = Path(__file__).parent / "shell"
+
+
+def accounts_root() -> Path:
+    """Returns the folder of the added accounts' list and folders.
+
+    It must not move: macOS files a Claude login under its folder's path.
+    """
+    return Path.home() / ".local" / "share" / "pullman"
+
+
+def account_home(value: str | os.PathLike) -> bool:
+    """Whether `value` names the folder of an added account, or something in it."""
+    return Path(value).is_relative_to(accounts_root() / "accounts")
+
+
+def account_words(agent: str, home: str | os.PathLike) -> list[str]:
+    """Returns the words that run `agent`'s command on the added account in `home`."""
+    return ["sh", str(SHELL_DIR / f"{agent}-account.sh"), Path(home).name]
+
+
+def _own_codex_home() -> Path:
+    # A board started in a session on an added account inherits that account's folder.
+    value = os.environ.get("CODEX_HOME")
+    return Path(value) if value and not account_home(value) else Path.home() / ".codex"
+
+
+def own_codex_env() -> list[str]:
+    """Returns the words after `env` that point Codex at the terminal's own login."""
+    own = str(CODEX_HOME)
+    # Codex refuses a `CODEX_HOME` that does not exist, but creates its default one.
+    return ["-u", "CODEX_HOME", *([f"CODEX_HOME={own}"] if CODEX_HOME.is_dir() else [])]
+
 
 # Codex's own files, where `CODEX_HOME` puts them. A module global so tests can repoint it.
-CODEX_HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+CODEX_HOME = _own_codex_home()
 
 _COMMANDS = {CLAUDE: "claude", CODEX: "codex"}
 
@@ -178,6 +212,42 @@ def _ask_codex(args: tuple[str, ...], parse):
 def _codex_version() -> tuple[int, ...] | None:
     """Returns the version of the Codex CLI the board launches, or None when unknown."""
     return _ask_codex(("--version",), _version)
+
+
+# The other name `ps` can show for an MCP server's command.
+_SHOWN_AS = {"npx": "npm", "python3": "python"}
+
+
+def codex_helper(command: str) -> bool:
+    """Whether a child of Codex is one of its own helpers, such as a configured MCP server.
+
+    `command` is the child's line in the process table. A server that is not in Codex's own
+    `config.toml`, or that cannot be recognised there, does not count.
+    """
+    words = command.split()
+    if words and os.path.basename(words[0]) == "codex-code-mode-host":
+        return True
+    shown = {*words, *(os.path.basename(word).lower() for word in words)}
+    for server in _mcp_servers():
+        program = os.path.basename(str(server["command"])).lower()
+        args = " ".join(map(str, server.get("args", ()))).split()
+        # `npm exec` leaves its own flags out of the line.
+        named = {arg for arg in args if not arg.startswith("-")}
+        if named <= shown and {program, _SHOWN_AS.get(program)} & shown:
+            return True
+    return False
+
+
+def _mcp_servers() -> list[dict]:
+    """Returns the MCP servers Codex's config starts as a process of their own."""
+    try:
+        config = tomllib.loads((CODEX_HOME / "config.toml").read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+    servers = config.get("mcp_servers")
+    if not isinstance(servers, dict):
+        return []
+    return [s for s in servers.values() if isinstance(s, dict) and s.get("command")]
 
 
 def of_conversation(cid: str | None) -> str:

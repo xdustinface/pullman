@@ -5,6 +5,9 @@ daemon's control socket byte for byte, and that socket speaks WebSocket, so the 
 carries WebSocket frames rather than JSON lines. When the proxy cannot connect, the driver starts
 an installed daemon and tries again. Failing that, it starts a private `codex app-server`, which
 speaks JSON lines over stdio, and says so in a `notice`.
+
+The shared daemon runs on the terminal's own login. A conversation on an added account always gets
+a private `codex app-server` in that account's folder.
 """
 
 from __future__ import annotations
@@ -60,6 +63,12 @@ SESSION_ENV_PREFIXES = ("PULLMAN_", "CLAUDE", "ZMX_")
 # Fixed by RFC 6455 for the handshake's accept key.
 WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 HEADER_LIMIT = 16384
+# How long the daemon keeps a conversation nobody listens to. It holds the conversation's only
+# writer lock until then, so nothing else can resume it. A restarting board is back within it.
+UNLOAD_DELAY = 5
+# How long a handover waits for the daemon to let go, and how often it asks.
+UNLOAD_TIMEOUT = 30.0
+UNLOAD_POLL = 0.25
 # How far back a reattach reads the turns it missed.
 BACKFILL_PAGE = 20
 BACKFILL_PAGES = 5
@@ -340,22 +349,22 @@ def _tokens(usage: dict | None) -> dict:
     }
 
 
-def limits_of(snapshot: dict, used: str, minutes: str, resets: str) -> dict:
-    """Returns a rate limit snapshot's windows by name, given the field names it uses.
+def _windows(snapshot: dict) -> dict:
+    """Returns a rate limit snapshot's windows by name.
 
-    Rollouts write snake_case fields and the app-server camelCase ones. Which slot holds which
-    window changed between Codex versions, so a window is named by its length, never its slot.
+    Which slot holds which window changed between Codex versions, so a window is named by its
+    length, never its slot.
     """
     found = {}
     for slot in ("primary", "secondary"):
         window = snapshot.get(slot)
-        if not isinstance(window, dict) or not is_number(window.get(used)):
+        if not isinstance(window, dict) or not is_number(window.get("usedPercent")):
             continue
-        name = LIMIT_WINDOWS.get(window.get(minutes))
+        name = LIMIT_WINDOWS.get(window.get("windowDurationMins"))
         if name:
-            at = window.get(resets)
+            at = window.get("resetsAt")
             found[name] = {
-                "used_percentage": float(window[used]),
+                "used_percentage": float(window["usedPercent"]),
                 "resets_at": at if is_number(at) else None,
             }
     return found
@@ -377,7 +386,7 @@ def _limits(snapshot: dict | None) -> dict | None:
     """
     if not isinstance(snapshot, dict) or snapshot.get("limitId") not in (None, "codex"):
         return None
-    windows = limits_of(snapshot, "usedPercent", "windowDurationMins", "resetsAt")
+    windows = _windows(snapshot)
     return {"plan": snapshot.get("planType"), **windows} if windows else None
 
 
@@ -446,15 +455,23 @@ class CodexDriver(Emitter):
         listener: Listener | None = None,
         timeout: float = REQUEST_TIMEOUT,
         env: dict[str, str] | None = None,
+        home: str | None = None,
+        opened_at: float | None = None,
     ):
         self.session = checked_session(session)
+        # The folder of the added account it runs on, or None for the terminal's own login.
+        self.home = home
+        # When the conversation was last opened here, which a reattach does not change.
+        self.opened_at = opened_at
         self.log = EventLog(log_path(session))
         # Set in the environment of every command the conversation runs. The shared daemon runs
         # them, so its own environment is not the board's.
         self.env = dict(env or {})
-        self.proxy_argv = list(proxy_argv or [*codex, "app-server", "proxy"])
-        self.stdio_argv = list(stdio_argv or [*codex, "app-server"])
-        self.daemon_argv = list(daemon_argv or [*codex, "app-server", "daemon", "start"])
+        # Codex would otherwise take the account folder a board inherits from a session.
+        words = agents.account_words(self.agent, home) if home else ["env", *agents.own_codex_env()]
+        self.proxy_argv = list(proxy_argv or [*words, *codex, "app-server", "proxy"])
+        self.stdio_argv = list(stdio_argv or [*words, *codex, "app-server"])
+        self.daemon_argv = list(daemon_argv or [*words, *codex, "app-server", "daemon", "start"])
         self.listener = listener
         self.timeout = timeout
         self.transport: str | None = None
@@ -492,6 +509,7 @@ class CodexDriver(Emitter):
         if meta.get("agent") != agents.CODEX or not meta.get("conversation"):
             raise AgentError(f"{session} holds no Codex conversation to reattach to")
         kwargs.setdefault("env", meta.get("env"))
+        kwargs.update(home=meta.get("home"), opened_at=meta.get("opened_at"))
         driver = cls(session, **kwargs)
         try:
             driver.open(
@@ -544,6 +562,7 @@ class CodexDriver(Emitter):
             self.thread, self.cwd = previous
             raise
         self.thread = thread["id"]
+        self.opened_at = self.opened_at or time.time()
         # Applied before `_backfill`, so a live change arriving during its round trip stays.
         self._settle(_state_of(thread.get("status")))
         with self._meta_lock:
@@ -657,17 +676,33 @@ class CodexDriver(Emitter):
         if self.transport == "stdio":
             self._settle("exited")
 
-    def stop(self) -> None:
+    def stop(self, hand_over: bool = False) -> None:
         if self._proc is not None:
             try:
                 self.interrupt()
                 if self.thread:
                     self._request("thread/unsubscribe", {"threadId": self.thread})
+                    # A private app-server lets go of the conversation as it exits.
+                    if hand_over and self.transport == "proxy":
+                        self._wait_unloaded()
             except AgentError:
                 pass
         self._close()
         self.turn = None
         self._settle("exited")
+
+    def _wait_unloaded(self) -> None:
+        """Waits until the daemon unloaded the conversation, or `UNLOAD_TIMEOUT` passed."""
+        deadline = time.monotonic() + UNLOAD_TIMEOUT
+        while time.monotonic() < deadline:
+            if self.thread not in (self._request("thread/loaded/list", {}).get("data") or ()):
+                return
+            time.sleep(UNLOAD_POLL)
+
+    def background_commands(self) -> int:
+        """Returns how many commands the conversation left running, which end with its process."""
+        params = {"threadId": self._thread()}
+        return len(self._request("thread/backgroundTerminals/list", params).get("data") or ())
 
     def history(self, after: int = 0) -> list[dict]:
         return self.log.read(after)
@@ -680,19 +715,23 @@ class CodexDriver(Emitter):
     def _connect(self, cwd: Path | None) -> None:
         if self._proc is not None and self._proc.poll() is None:
             return
-        try:
-            self._join_daemon(cwd)
-            self.transport = "proxy"
-            return
-        except AgentError as exc:
-            self._close()
-            reason = exc
+        reason = None
+        if self.home is None:
+            try:
+                self._join_daemon(cwd)
+                self.transport = "proxy"
+                return
+            except AgentError as exc:
+                self._close()
+                reason = exc
         try:
             self._spawn(self.stdio_argv, JsonLines, cwd)
         except AgentError:
             self._close()
             raise
         self.transport = "stdio"
+        if reason is None:
+            return
         self._emit(
             "notice",
             level="warning",
@@ -726,7 +765,9 @@ class CodexDriver(Emitter):
             raise AgentError(self._gone(proc, "it closed before the handshake")) from None
         self._channel = connection
         threading.Thread(target=self._read, args=(proc, connection), daemon=True).start()
-        self._request("initialize", {"clientInfo": client_info()})
+        # `thread/backgroundTerminals/list` is refused without the experimental API.
+        capabilities = {"experimentalApi": True}
+        self._request("initialize", {"clientInfo": client_info(), "capabilities": capabilities})
         self._send({"method": "initialized"})
 
     def _recorded(self, conversation: str) -> dict[str, dict]:
@@ -755,6 +796,8 @@ class CodexDriver(Emitter):
                 "model": self.model,
                 "mode": self.mode,
                 "env": self.env,
+                "home": self.home,
+                "opened_at": self.opened_at,
                 "subagents": dict(self._running),
             },
         )
@@ -903,10 +946,11 @@ class CodexDriver(Emitter):
             settings["sandbox"] = sandbox
         elif sandbox:
             settings["sandboxPolicy"] = {"type": SANDBOXES[sandbox]}
-        if self.env and thread:
+        if thread:
             # A dotted key sets one value of Codex's config, leaving the rest of the table alone.
             settings["config"] = {
-                f"shell_environment_policy.set.{name}": value for name, value in self.env.items()
+                "thread_unload_delay_secs": UNLOAD_DELAY,
+                **{f"shell_environment_policy.set.{k}": value for k, value in self.env.items()},
             }
         return settings
 

@@ -147,8 +147,11 @@ class AgentDriver(Protocol):
     def detach(self) -> None:
         """Stops listening and leaves the conversation where it is, to reattach to later."""
 
-    def stop(self) -> None:
-        """Ends the conversation's process for good."""
+    def stop(self, hand_over: bool = False) -> None:
+        """Ends the conversation's process for good.
+
+        With `hand_over` it returns once another process can resume the conversation.
+        """
 
     def history(self, after: int = 0) -> list[dict]:
         """Returns the logged events whose `seq` is above `after`."""
