@@ -51,8 +51,8 @@ def stage(card: dict, prs: list[dict], stamp: dict, branch: str, branches: set[s
     """Returns `saved`, `plan`, `build`, `review`, `merged` or `talk`.
 
     `prs` are the pull requests the card's sessions opened. `branch` is the one its session
-    works on, and `branches` are those checked out in a worktree. `talk` is a session with no
-    sign of a change yet: a question, or research.
+    works on, and `branches` are those checked out in a worktree, without the trunk. `talk` is
+    a session with no sign of a change yet: a question, or research.
     """
     if not card.get("session"):
         return "saved"

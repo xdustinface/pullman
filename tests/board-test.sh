@@ -4114,6 +4114,15 @@ got = workflow_poll.work_cards({"todos": cards, "worktrees": []}, pulls, {work.p
 if got != {work.pr: {"stage": "build", "branch": "feat/plan", "prs": [
         {"number": 9, "title": "b", "state": "draft"}, {"number": 7, "title": "a", "state": "merged"}]}}:
     raise SystemExit(f"a started card must carry its stage and every pull request, open ones first: {got}")
+(stamps / f"{work.pr}.json").unlink()
+for project, branch, want in [({"trunk": "dev"}, "dev", "talk"), ({"trunk": "dev"}, "main", "build"),
+                              ({"trunk": None}, "main", "talk"), ({}, "feat/plan", "build")]:
+    (labels.LABELS_DIR / "conv-work").write_text(f"activity=pr\nbranch={branch}\ntopic=t\n")
+    trees = [{"path": "/w", "branch": branch}, {"path": "/d", "branch": None}]
+    got = workflow_poll.work_cards({"todos": cards, "worktrees": trees, "project": project}, {}, {})[work.pr]["stage"]
+    if got != want:
+        raise SystemExit(f"a session on {branch} with {project} reads as {got}, not {want}: the trunk is no build")
+says(phase="implementing", branch="feat/plan")
 work_stage.prune({work.pr})
 kept = work_stage.stamped(work.pr)
 work_stage.prune(set())

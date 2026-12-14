@@ -335,7 +335,8 @@ def work_cards(snap: dict, pulls: dict[str, dict], opened: dict[str, dict]) -> d
     `number`, `title` and `state` (a key of the page's `REF_STATES`). `pulls` holds those on
     the board and the finished ones that left it.
     """
-    branches = {w["branch"] for w in snap.get("worktrees") or [] if w.get("branch")}
+    trunk = (snap.get("project") or {}).get("trunk") or "main"
+    branches = {w["branch"] for w in snap.get("worktrees") or []} - {None, "", trunk}
     out = {}
     for card in snap.get("todos") or []:
         if not card.get("session"):
